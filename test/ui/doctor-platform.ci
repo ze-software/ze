@@ -1,10 +1,10 @@
-# Test: ze doctor --json includes platform detection without errors
+# Test: ze doctor | json includes platform detection without errors
 # VALIDATES: checkPlatform runs and produces valid JSON output.
 
 tmpfs=empty.conf:terminator=EOF_CONF
 # empty config
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config empty.conf
+cmd=foreground:seq=1:exec=ze doctor config empty.conf | json
 expect=stdout:contains="diagnostics"
 reject=stdout:contains=doctor-platform-detect

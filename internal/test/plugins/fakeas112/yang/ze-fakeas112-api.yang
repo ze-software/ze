@@ -15,7 +15,7 @@ module ze-fakeas112-api {
   }
 
   rpc fakeas112-emit {
-    description "Args: <add|del> [asn <N>] [community <c1,c2,...>].";
+    description "Args: <add|del> [family <af>] [asn <N>] [community <c1,c2,...>].";
     ze:help "Emit the AS112 covering prefixes as one route-change batch per family.";
   }
 

@@ -2,69 +2,157 @@ module ze-fakel2tp-cmd {
     namespace "urn:ze:test:fakel2tp:cmd";
     prefix fakel2tpcmd;
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
     // ze:hidden hides the tree, so it does not reach the production CLI
     // completion.
     description "Test-only synthetic L2TP route producer command tree.";
     revision 2026-04-21 { description "Initial revision."; }
+    revision 2026-12-11 {
+        description "The commands move under request and show, so each YANG path is the
+command the plugin registers (request fakel2tp emit, request fakel2tp pool address,
+pppoe-address, release and prefix, show fakel2tp help), and each declares the words
+its handler reads, because the dispatcher refuses every word a command's model does
+not declare.";
+    }
 
-    container fakel2tp {
-        ze:hidden true;
+    grouping pool-request {
+        description "The synthetic session and the pool it draws from, each after its keyword.";
+        leaf id {
+            type string { pattern '[1-9][0-9]{0,4}'; }
+            mandatory true;
+            ze:keyword-only;
+            description "The synthetic session number, from 1 to 65535.";
+            ze:help "Session number";
+        }
+        leaf pool {
+            type string { length "1..64"; }
+            mandatory true;
+            ze:keyword-only;
+            description "The pool name, or 'default' for the default pool.";
+            ze:help "Pool name or default";
+        }
+    }
+
+    container request {
         config false;
-        description "The tree carries ze:hidden, so it does not reach an operator's completion. The
+
+        container fakel2tp {
+            ze:hidden true;
+            config false;
+            description "The tree carries ze:hidden, so it does not reach an operator's completion. The
 plugin emits route-change events on the l2tp namespace. A .ci test drives the
 bgp-redistribute consumer through them, with no kernel module, no UDP listener
 and no PPP.";
-        ze:help "Fakel2tp test commands.";
+            ze:help "Fakel2tp test actions.";
 
-        container emit {
-            config false;
-            ze:command "ze-test-fakel2tp:emit";
-            ze:rpc "ze-fakel2tp-api:fakel2tp-emit";
-            description "The arguments are 'add' or 'remove', an address family, and a prefix. The batch
+            container emit {
+                config false;
+                ze:command "ze-test-fakel2tp:emit";
+                ze:rpc "ze-fakel2tp-api:fakel2tp-emit";
+                description "The action, the address family and the prefix, in that order. The batch
 carries one entry and it goes out under the l2tp protocol ID. The answer carries
 'delivered', the number of consumers that received it.";
-            ze:help "Emit one synthetic L2TP route-change batch.";
-        }
+                ze:help "Emit one synthetic L2TP route-change batch.";
 
-        container help {
-            config false;
-            ze:command "ze-test-fakel2tp:help";
-            ze:rpc "ze-fakel2tp-api:fakel2tp-help";
-            description "The answer lists registered test commands and the route-emitter usage.";
-            ze:help "Print the fakel2tp command surface.";
-        }
+                leaf action {
+                    type enumeration {
+                        enum add { ze:help "Announce the route."; }
+                        enum remove { ze:help "Withdraw the route."; }
+                    }
+                    mandatory true;
+                    ze:positional-only;
+                    description "Whether the batch announces or withdraws the route.";
+                    ze:help "add or remove";
+                }
+                leaf family {
+                    type zt:address-family;
+                    mandatory true;
+                    ze:positional-only;
+                    description "The address family of the route, such as ipv4/unicast.";
+                    ze:help "Address family";
+                }
+                leaf prefix {
+                    type zt:ip-prefix;
+                    mandatory true;
+                    ze:positional-only;
+                    description "The route's prefix in CIDR form.";
+                    ze:help "CIDR prefix";
+                }
+            }
 
-        container pool {
+            container pool {
+                config false;
+                description "Internal synthetic subscribers for pool reload tests.";
+                ze:help "Request a synthetic subscriber allocation.";
+
+                container pppoe-address {
+                    config false;
+                    ze:command "ze-test-fakel2tp:pool-pppoe-address";
+                    ze:rpc "ze-fakel2tp-api:fakel2tp-pool-pppoe-address";
+                    description "Requests an IPv4 address with an explicit PPPoE subscriber identity.";
+                    ze:help "Request a synthetic PPPoE subscriber address.";
+                    uses pool-request;
+                }
+                container release {
+                    config false;
+                    ze:command "ze-test-fakel2tp:pool-release";
+                    ze:rpc "ze-fakel2tp-api:fakel2tp-pool-release";
+                    description "Emits subscriber session-down on the real daemon bus.";
+                    ze:help "Release one explicit synthetic subscriber.";
+
+                    leaf access {
+                        type enumeration {
+                            enum l2tp { ze:help "An L2TP subscriber."; }
+                            enum pppoe { ze:help "A PPPoE subscriber."; }
+                        }
+                        mandatory true;
+                        ze:keyword-only;
+                        description "The access type the subscriber was allocated under.";
+                        ze:help "l2tp or pppoe";
+                    }
+                    leaf id {
+                        type string { pattern '[1-9][0-9]{0,4}'; }
+                        mandatory true;
+                        ze:keyword-only;
+                        description "The synthetic session number, from 1 to 65535.";
+                        ze:help "Session number";
+                    }
+                }
+                container address {
+                    config false;
+                    ze:command "ze-test-fakel2tp:pool-address";
+                    ze:rpc "ze-fakel2tp-api:fakel2tp-pool-address";
+                    description "Requests an IPv4 address and answers address and gateway.";
+                    ze:help "Request a synthetic subscriber address.";
+                    uses pool-request;
+                }
+                container prefix {
+                    config false;
+                    ze:command "ze-test-fakel2tp:pool-prefix";
+                    ze:rpc "ze-fakel2tp-api:fakel2tp-pool-prefix";
+                    description "Requests a delegated IPv6 prefix and answers prefix.";
+                    ze:help "Request a synthetic subscriber prefix.";
+                    uses pool-request;
+                }
+            }
+        }
+    }
+
+    container show {
+        config false;
+
+        container fakel2tp {
+            ze:hidden true;
             config false;
-            description "Internal synthetic subscribers for pool reload tests.";
-            ze:help "Request a synthetic subscriber allocation.";
-            container pppoe-address {
+            description "The tree carries ze:hidden, so it does not reach an operator's completion.";
+            ze:help "Fakel2tp test state.";
+
+            container help {
                 config false;
-                ze:command "ze-test-fakel2tp:pool-pppoe-address";
-                ze:rpc "ze-fakel2tp-api:fakel2tp-pool-pppoe-address";
-                description "Takes id <session-id> pool <default|name> and requests an IPv4 address with an explicit PPPoE subscriber identity.";
-                ze:help "Request a synthetic PPPoE subscriber address.";
-            }
-            container release {
-                config false;
-                ze:command "ze-test-fakel2tp:pool-release";
-                ze:rpc "ze-fakel2tp-api:fakel2tp-pool-release";
-                description "Takes access <l2tp|pppoe> id <session-id> and emits subscriber session-down on the real daemon bus.";
-                ze:help "Release one explicit synthetic subscriber.";
-            }
-            container address {
-                config false;
-                ze:command "ze-test-fakel2tp:pool-address";
-                ze:rpc "ze-fakel2tp-api:fakel2tp-pool-address";
-                description "Takes id <session-id> pool <default|name> and answers address and gateway.";
-                ze:help "Request a synthetic subscriber address.";
-            }
-            container prefix {
-                config false;
-                ze:command "ze-test-fakel2tp:pool-prefix";
-                ze:rpc "ze-fakel2tp-api:fakel2tp-pool-prefix";
-                description "Takes id <session-id> pool <default|name> and answers prefix.";
-                ze:help "Request a synthetic subscriber prefix.";
+                ze:command "ze-test-fakel2tp:help";
+                ze:rpc "ze-fakel2tp-api:fakel2tp-help";
+                description "The answer lists registered test commands and the route-emitter usage.";
+                ze:help "Print the fakel2tp command surface.";
             }
         }
     }

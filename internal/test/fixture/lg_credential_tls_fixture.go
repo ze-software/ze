@@ -88,7 +88,7 @@ func ac21RunStorelessStdin(ctx context.Context, dir string) error {
 
 	cfgText := cfg.String()
 	env := daemonEnvironment(os.Environ(), dir, daemonStoreDisk)
-	valOut, valErr := ac21RunZe(ctx, env, cfgText, "config", "validate", "-")
+	valOut, valErr := ac21RunZe(ctx, env, cfgText, commandOutcomeConfigDirectory, "validate", "-")
 	if valErr == nil {
 		return fmt.Errorf("literal `ze config validate -` without store unexpectedly succeeded:\n%s", valOut)
 	}
@@ -303,12 +303,12 @@ func ac21RunWritableDaemonFlows(ctx context.Context, dir string) error {
 		{verb: sessionEditorSend, text: "set environment looking-glass server unsafe tls false"},
 		{verb: sessionEditorSend, text: "commit verify"},
 		{verb: sessionEditorWait, text: badAddr},
-		{verb: sessionEditorSend, text: "commit now"},
+		{verb: sessionEditorSend, text: drainCommitNowCmd},
 		{verb: sessionEditorWait, text: dpDoorCommitBlocked},
 		{verb: sessionEditorSend, text: "discard all"},
 		{verb: sessionEditorWait, text: "server secure"},
 	}
-	if _, err := runEphemeralEditorPTY(ctx, env, dir, []string{"config", "edit", "hub.conf"}, editorSteps); err != nil {
+	if _, err := runEphemeralEditorPTY(ctx, env, dir, []string{commandOutcomeConfigDirectory, "edit", "hub.conf"}, editorSteps); err != nil {
 		return fmt.Errorf("commit verify / commit refusal: %w", err)
 	}
 
@@ -330,7 +330,7 @@ func ac21RunWritableDaemonFlows(ctx context.Context, dir string) error {
 	}
 
 	// 3. Doctor must report an address-specific config-lg-invalid finding.
-	docOut, docErr := ac21RunZe(ctx, env, "", "doctor", "config", unsafePath, "|", "json")
+	docOut, docErr := ac21RunZe(ctx, env, "", "doctor", commandOutcomeConfigDirectory, unsafePath, "|", "json")
 	if docErr == nil {
 		return fmt.Errorf("`ze doctor` unexpectedly succeeded on unsafe LG plaintext:\n%s", docOut)
 	}
@@ -432,9 +432,14 @@ func ac21RequireHTTPStatus(ctx context.Context, rawURL string, tlsCfg *tls.Confi
 		return err
 	}
 	defer resp.Body.Close() //nolint:errcheck // fixture response cleanup
-	_, _ = io.Copy(io.Discard, resp.Body)
+	// The body of a refusal names the command that failed and why, so it is
+	// part of the failure: a bare status cannot say which engine answer broke.
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if readErr != nil {
+		return fmt.Errorf("GET %s: read the answer: %w", rawURL, readErr)
+	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s returned %d, want 200", rawURL, resp.StatusCode)
+		return fmt.Errorf("GET %s returned %d, want 200: %s", rawURL, resp.StatusCode, body)
 	}
 	return nil
 }
@@ -442,7 +447,7 @@ func ac21RequireHTTPStatus(ctx context.Context, rawURL string, tlsCfg *tls.Confi
 func ac21RequireVerifiedHTTPS(ctx context.Context, port int, root *x509.Certificate, wantCN, secret string) error {
 	pool := x509.NewCertPool()
 	pool.AddCert(root)
-	tlsCfg := &tls.Config{RootCAs: pool, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS12}
+	tlsCfg := &tls.Config{RootCAs: pool, ServerName: addrLoopback, MinVersion: tls.VersionTLS12}
 	dialer := &tls.Dialer{Config: tlsCfg}
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {

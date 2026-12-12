@@ -7,10 +7,10 @@
 //
 // Commands:
 //
-//	fakeredist emit add <family> <prefix> [<nexthop>]
-//	fakeredist emit remove <family> <prefix>
-//	fakeredist emit-burst <N> add <family> <base-prefix>
-//	fakeredist emit-burst <N> remove <family> <base-prefix>
+//	request fakeredist emit add <family> <prefix> [<nexthop>]
+//	request fakeredist emit remove <family> <prefix>
+//	request fakeredist emit-burst <N> add <family> <base-prefix>
+//	request fakeredist emit-burst <N> remove <family> <base-prefix>
 //
 // Each `emit` invocation builds one single-entry RouteChangeBatch and emits
 // it via the local typed handle. `emit-burst` emits N single-entry batches
@@ -46,8 +46,8 @@ import (
 var (
 	errFakeredistNoEventBus                     = errors.New("fakeredist: no event bus")
 	errFakeredistProtocolIdNotRegistered        = errors.New("fakeredist: protocol id not registered")
-	errUsageFakeredistEmitAddremoveFamilyPrefix = errors.New("usage: fakeredist emit <add|remove> <family> <prefix> [<nexthop>]")
-	errUsageFakeredistEmitBurstNAddremove       = errors.New("usage: fakeredist emit-burst <N> <add|remove> <family> <base-prefix>")
+	errUsageFakeredistEmitAddremoveFamilyPrefix = errors.New("usage: request fakeredist emit <add|remove> <family> <prefix> [<nexthop>]")
+	errUsageFakeredistEmitBurstNAddremove       = errors.New("usage: request fakeredist emit-burst <N> <add|remove> <family> <base-prefix>")
 )
 
 // Name is the canonical plugin name.
@@ -298,8 +298,8 @@ func dispatchCommand(_, command string, args []string, _ string, _ []rpc.PipeOpe
 
 // helpStub used by `fakeredist help`.
 func helpStub() string {
-	return "fakeredist emit add|remove <family> <prefix> [<nexthop>]\n" +
-		"fakeredist emit-burst <N> add|remove <family> <base-prefix>\n" +
-		"fakeredist consume <destination-name>\n" +
-		"fakeredist consumed <destination-name>"
+	return "request fakeredist emit add|remove <family> <prefix> [<nexthop>]\n" +
+		"request fakeredist emit-burst <N> add|remove <family> <base-prefix>\n" +
+		"request fakeredist consume <destination-name>\n" +
+		"show fakeredist consumed <destination-name>"
 }

@@ -21,12 +21,12 @@ import (
 	"github.com/ze-software/ze/internal/component/config/infra"
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zessh "github.com/ze-software/ze/internal/component/ssh"
 	coreenv "github.com/ze-software/ze/internal/core/env"
-	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var errNoCommandProvided = errors.New("no command provided")
@@ -61,53 +61,89 @@ func sshSessionPolicy(authorizer plugin.Authorizer) plugin.Authorizer {
 func sshStreamingExecutorFactory(apiServer *pluginserver.Server, d *pluginserver.Dispatcher) zessh.StreamingExecutorFactory {
 	return func(username, remoteAddr string, authorizer plugin.Authorizer) zessh.StreamingExecutor {
 		return func(ctx context.Context, w io.Writer, request zessh.StreamRequest) error {
-			input := request.Line
-			if input == "" {
-				return errNoCommandProvided
+			stream, err := admitSSHStream(d, sshStreamCaller(ctx, apiServer, username, remoteAddr, authorizer), request)
+			if err != nil {
+				return err
 			}
-			cmdCtx := &pluginserver.CommandContext{
-				Server:         apiServer,
-				RequestContext: ctx,
-				Username:       username,
-				RemoteAddr:     remoteAddr,
-				// An SSH session is an operator, authenticated as Username above.
-				Authorizer: sshSessionPolicy(authorizer),
-				Sender:     plugin.OperatorSender(),
-			}
-			// The line is read once, as Dispatch reads a one-shot line; the
-			// line accounted, authorized and run is that line as read.
-			line, readErr := d.ReadStreamLine(input, request.Rendering)
-			accounted := input
-			if readErr == nil {
-				accounted = line.Text()
-			}
-			// RFC 8907 Section 8.3 requires a record for every command,
-			// including a command that the read, authorization or lookup
-			// refuses; a refused read is accounted as typed.
-			defer d.BeginAccounting(cmdCtx, accounted)()
-			if readErr != nil {
-				return readErr
-			}
-			// Streaming commands are currently monitor-style read-only commands.
-			// They still must pass through the same AAA authorizer/accountant as
-			// normal SSH commands; future write-capable streaming commands need
-			// explicit registry metadata instead of this read-only default.
-			if !d.IsAuthorized(cmdCtx, accounted, true) {
-				return pluginserver.ErrUnauthorized
-			}
-			// Route R8: the arguments are judged against the model's leaves
-			// before the stream starts, and the handler runs on the judged
-			// tokens only.
-			handler, validated, argErr := pluginserver.GetStreamingHandlerRendered(&line)
-			if argErr != nil {
-				return argErr
-			}
-			if handler == nil {
-				return fmt.Errorf("unknown streaming command: %q", input)
-			}
-			return handler(ctx, apiServer, w, username, validated)
+			defer stream.end()
+			return stream.handler(ctx, apiServer, w, username, stream.args)
 		}
 	}
+}
+
+// sshStreamCaller is the command context an SSH session's stream line is
+// accounted and authorized under: the session's own identity and the policy
+// its authentication bound, as its normal commands are.
+func sshStreamCaller(ctx context.Context, apiServer *pluginserver.Server, username, remoteAddr string, authorizer plugin.Authorizer) *pluginserver.CommandContext {
+	return &pluginserver.CommandContext{
+		Server:         apiServer,
+		RequestContext: ctx,
+		Username:       username,
+		RemoteAddr:     remoteAddr,
+		// An SSH session is an operator, authenticated as Username above.
+		Authorizer: sshSessionPolicy(authorizer),
+		Sender:     plugin.OperatorSender(),
+	}
+}
+
+// sshAdmittedStream is a stream line an SSH session admitted: read once,
+// accounted, authorized and looked up (admitSSHStream). The caller runs
+// handler with args, and MUST call end once, after the handler returned, to
+// close the accounting interval the admission opened.
+type sshAdmittedStream struct {
+	line    command.StreamLine
+	handler pluginserver.StreamingHandler
+	args    command.ValidatedArgs
+	end     func()
+}
+
+// admitSSHStream is the admission every SSH stream shares, the exec channel's
+// (sshStreamingExecutorFactory) and the interactive session's
+// (sshMonitorSessionFactory): it reads the line once, as Dispatch reads a
+// one-shot line, accounts and authorizes the line as read, and looks the
+// handler up from that same line (pluginserver.GetStreamingHandlerRendered).
+// A line it refuses is the error, its accounting interval already closed, and
+// no handler runs.
+func admitSSHStream(d *pluginserver.Dispatcher, cmdCtx *pluginserver.CommandContext, request zessh.StreamRequest) (*sshAdmittedStream, error) {
+	input := request.Line
+	if input == "" {
+		return nil, errNoCommandProvided
+	}
+	// The line is read once, as Dispatch reads a one-shot line; the line
+	// accounted, authorized and run is that line as read.
+	line, readErr := d.ReadStreamLine(input, request.Rendering)
+	accounted := input
+	if readErr == nil {
+		accounted = line.Text()
+	}
+	// RFC 8907 Section 8.3 requires a record for every command, including a
+	// command that the read, authorization or lookup refuses; a refused read
+	// is accounted as typed.
+	end := d.BeginAccounting(cmdCtx, accounted)
+	if readErr != nil {
+		end()
+		return nil, readErr
+	}
+	// Streaming commands are currently monitor-style read-only commands. They
+	// still must pass through the same AAA authorizer/accountant as normal SSH
+	// commands; future write-capable streaming commands need explicit registry
+	// metadata instead of this read-only default.
+	if !d.IsAuthorized(cmdCtx, accounted, true) {
+		end()
+		return nil, pluginserver.ErrUnauthorized
+	}
+	// Route R8: the arguments are judged against the model's leaves before
+	// the stream starts, and the handler runs on the judged tokens only.
+	handler, validated, argErr := pluginserver.GetStreamingHandlerRendered(&line)
+	if argErr != nil {
+		end()
+		return nil, argErr
+	}
+	if handler == nil {
+		end()
+		return nil, fmt.Errorf("unknown streaming command: %q", input)
+	}
+	return &sshAdmittedStream{line: line, handler: handler, args: validated, end: end}, nil
 }
 
 // standaloneSSHExecutorFactory is the exec-channel executor of the standalone
@@ -230,25 +266,9 @@ func sshWireImpl(handle sshServer, in *sshWireInputs) {
 	// The exec formatter and every session model read a line with the
 	// resolver of the dispatcher that runs it.
 	sshSrv.SetLineResolver(d.LineResolver())
-	sshSrv.SetMonitorFactory(func(ctx context.Context, args []string) (*contract.MonitorSession, error) {
-		opts, err := pluginserver.ParseEventMonitorArgs(args)
-		if err != nil {
-			return nil, err
-		}
-		subs := pluginserver.BuildEventMonitorSubscriptions(opts)
-		var tb textbuf.Buffer
-		id := tb.Str("tui-monitor-").Int(time.Now().UnixNano()).String()
-		client := pluginserver.NewMonitorClient(ctx, id, subs, 64)
-		apiServer.Monitors().Add(client)
-		cancel := func() {
-			apiServer.Monitors().Remove(id)
-		}
-		return &contract.MonitorSession{
-			EventChan:  client.EventChan,
-			Cancel:     cancel,
-			FormatFunc: pluginserver.MonitorEventFormatter(),
-		}, nil
-	})
+	// An interactive session's monitor runs the typed command's own streaming
+	// handler through the admission the exec stream uses.
+	sshSrv.SetMonitorFactory(sshMonitorSessionFactory(apiServer, d))
 	sshSrv.SetPluginProtocolFunc(func(ctx context.Context, reader io.ReadCloser, writer io.WriteCloser) error {
 		return apiServer.HandleAdHocPluginSession(reader, writer)
 	})

@@ -1,4 +1,4 @@
-# Test: ze doctor --json reports unreachable update-check and archive destinations
+# Test: ze doctor | json reports unreachable update-check and archive destinations
 # VALIDATES: AC-10 update-check URL and archive HTTP destination probes.
 #
 # The platform is pinned to plain-linux because the update-check probe runs only
@@ -27,7 +27,7 @@ environment {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config update-archive.conf
+cmd=foreground:seq=1:exec=ze doctor config update-archive.conf | json
 expect=exit:code=0
 expect=stdout:contains=doctor-update-check-unreachable
 expect=stdout:contains=doctor-archive-unreachable

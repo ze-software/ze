@@ -36,7 +36,7 @@ expect=stdout:pattern=refusing to start MCP on non-loopback listener .0\.0\.0\.0
 expect=stdout:contains=set environment mcp tls cert <cert.pem> and set environment mcp tls key <key.pem>
 reject=stdout:contains=s3cret-token
 
-cmd=foreground:seq=2:exec=ze doctor --json config exposed.conf
+cmd=foreground:seq=2:exec=ze doctor config exposed.conf | json
 expect=stdout:contains=config-mcp-invalid
 expect=stdout:pattern=refusing to start MCP on non-loopback listener .{0,4}0\.0\.0\.0:[0-9]+.{0,4} without TLS
 # JSON escapes < and >, so the doctor fix is matched up to its first placeholder.

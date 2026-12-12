@@ -1,4 +1,4 @@
-# Test: ze doctor --json stays silent on a hub that serves managed clients on
+# Test: ze doctor | json stays silent on a hub that serves managed clients on
 #       their own port
 #
 # VALIDATES: spec-managed-server-hardening AC-3 -- the collision check reads the
@@ -28,5 +28,5 @@ bus {
 }
 EOF_SEPARATE
 
-cmd=foreground:seq=1:exec=ze doctor --json config hub-separate.conf
+cmd=foreground:seq=1:exec=ze doctor config hub-separate.conf | json
 reject=stdout:contains=doctor-hub-managed-collision

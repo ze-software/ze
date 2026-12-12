@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -24,6 +25,10 @@ const filterWireTransportsSourcePeer = "source"
 // reconstructed route. The receiving peer independently checks every byte.
 // Its arguments name the scenario, transport, accepted UPDATE count and the
 // exact typed-slot and encoded-route counts expected after the input fence.
+// Only an UPDATE the import chain accepted is forwarded and counted: an
+// ingress denial reaches the observer as the withdrawal of every route the
+// denied UPDATE names (reactor enqueueFilteredIngress), and filterWireAdmitted
+// tells that withdrawal from the source's own.
 func filterWireTransports(ctx context.Context, args []string) error {
 	if len(args) != 5 {
 		return errors.New("filter-wire-transports takes <scenario> <transport> <forwarded> <slot-routes> <batch-routes>")
@@ -39,6 +44,7 @@ func filterWireTransports(ctx context.Context, args []string) error {
 	var forwarded atomic.Int32
 	var sourceEOR atomic.Bool
 	var withdrawn [2]atomic.Int32
+	admitted := &filterWireAdmitted{routes: make(map[string]struct{})}
 	checkFamilyWithdrawals := args[0] == "family"
 	registration := sdk.Registration{
 		CacheConsumer: true,
@@ -81,6 +87,7 @@ func filterWireTransports(ctx context.Context, args []string) error {
 				sourceEOR.Store(true)
 				return nil
 			}
+			routes := filterWireSourceRoutes(event.BGP.Update)
 			withdrawalIndex := -1
 			if checkFamilyWithdrawals {
 				index, err := filterWireFamilyWithdrawal(event.BGP.Update["nlri"])
@@ -90,16 +97,39 @@ func filterWireTransports(ctx context.Context, args []string) error {
 				}
 				withdrawalIndex = index
 			}
-			if err := p.ForwardCached(ctx, rpc.ForwardCachedInput{IDs: id, Destinations: []string{addrLoopbackSecond}}); err != nil {
+			accepted, err := admitted.admit(routes)
+			if err != nil {
+				ReportFailure(err)
 				return err
 			}
-			if withdrawalIndex >= 0 {
+			if !accepted {
+				// A denial's withdrawal is no UPDATE the import chain accepted:
+				// it is released, never forwarded, and never counted as one.
+				if err := p.ReleaseCached(ctx, id); err != nil {
+					return err
+				}
+				if !checkFamilyWithdrawals {
+					return nil
+				}
+				if withdrawalIndex < 0 {
+					err := fmt.Errorf("UPDATE %d withdraws routes never accepted, and is not one of the IPv6 withdrawals: update=%s", id[0], routes.text)
+					ReportFailure(err)
+					return err
+				}
 				if withdrawn[withdrawalIndex].Add(1) != 1 {
 					err := fmt.Errorf("duplicate IPv6 withdrawal in UPDATE %d", id[0])
 					ReportFailure(err)
 					return err
 				}
 				return nil
+			}
+			if withdrawalIndex >= 0 {
+				err := fmt.Errorf("IPv6 withdrawal in UPDATE %d withdraws a route the source had accepted: update=%s", id[0], routes.text)
+				ReportFailure(err)
+				return err
+			}
+			if err := p.ForwardCached(ctx, rpc.ForwardCachedInput{IDs: id, Destinations: []string{addrLoopbackSecond}}); err != nil {
+				return err
 			}
 			forwarded.Add(1)
 			return nil
@@ -231,6 +261,73 @@ func filterWireFamilyWithdrawal(data json.RawMessage) (int, error) {
 		}
 	}
 	return -1, fmt.Errorf("expected one IPv6-only withdrawal of 2001:db8::/32 or 2001:db9::/32, got %s", data)
+}
+
+// filterWireAdmitted holds the routes the source's accepted UPDATEs announced
+// and have not withdrawn since. Every received UPDATE of the source reaches
+// the observer, and a denied one arrives as the withdrawal of every route it
+// names (enqueueFilteredIngress), which a withdrawal the source sent itself
+// resembles: both are del entries alone. What tells them apart is the route.
+// The source's own withdrawal removes a route an accepted UPDATE announced; a
+// denial's withdrawal of a route never accepted removes nothing. A denial of
+// a route announced again after its acceptance would read as the source's own
+// withdrawal, so no scenario of this observer announces a route twice.
+// Safe for concurrent use.
+type filterWireAdmitted struct {
+	mu     sync.Mutex
+	routes map[string]struct{}
+}
+
+// admit answers whether one received UPDATE of the source is one the import
+// chain accepted, and records what it announced and withdrew. An UPDATE that
+// announces a route is accepted. One that only withdraws is the source's own
+// when every route it names was accepted, and a denial's when none was. One
+// that names both kinds, or no route at all, is a defect of the event:
+// the observer could not tell what the import chain did with it.
+func (a *filterWireAdmitted) admit(update updateRoutes) (bool, error) {
+	if update.defect != nil {
+		return false, update.defect
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(update.announced) == 0 {
+		if len(update.withdrawn) == 0 {
+			return false, fmt.Errorf("received UPDATE names no route: update=%s", update.text)
+		}
+		known := 0
+		for _, prefix := range update.withdrawn {
+			if _, accepted := a.routes[prefix]; accepted {
+				known++
+			}
+		}
+		if known == 0 {
+			return false, nil
+		}
+		if known != len(update.withdrawn) {
+			return false, fmt.Errorf("withdrawal names routes accepted and routes never accepted, so it is neither the source's own nor a denial's: update=%s", update.text)
+		}
+	}
+	for _, prefix := range update.withdrawn {
+		delete(a.routes, prefix)
+	}
+	for _, prefix := range update.announced {
+		a.routes[prefix] = struct{}{}
+	}
+	return true, nil
+}
+
+// filterWireSourceRoutes reads the NLRI entries of one received UPDATE event
+// of the source. A member that is not JSON is a defect of the event.
+func filterWireSourceRoutes(update map[string]json.RawMessage) updateRoutes {
+	decoded := make(map[string]any, len(update))
+	for member, raw := range update {
+		var value any
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return updateRoutes{text: string(raw), defect: fmt.Errorf("decode UPDATE member %s: %w", member, err)}
+		}
+		decoded[member] = value
+	}
+	return readUpdateRoutes(decoded)
 }
 
 func filterWireTransportsCounts(ctx context.Context, p *sdk.Plugin) ([2]float64, error) {

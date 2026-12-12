@@ -471,7 +471,7 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 
 	// Deliver to CLI monitors lazily: only format json+parsed when a monitor matches.
 	// Reuse the value from fmtCache if a text/JSON plugin already produced it.
-	monitorDeliverLazyTyped(s, etID, dirID, peerAddr, peer.Name, func() string {
+	monitorDeliverLazyTyped(s, etID, dirID, peer, func() string {
 		if jsonOutput, ok := fmtCache.get(monitorFormatKey); ok {
 			return jsonOutput
 		}
@@ -645,7 +645,7 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 		// common zero-monitor path.
 		if hasMonitors {
 			cachedJSON, hasCachedJSON := fmtCache.get(monitorFormatKey)
-			deliverBatchItemToMonitors(s, encoder, etID, rpcDirToDir(msg.Direction), peer, msg, peerAddr, cachedJSON, hasCachedJSON)
+			deliverBatchItemToMonitors(s, encoder, etID, rpcDirToDir(msg.Direction), peer, msg, cachedJSON, hasCachedJSON)
 		}
 
 		// RFC 4724 Section 2: detect EOR markers in received UPDATEs.
@@ -673,11 +673,11 @@ func deliverBatchItemToMonitors(
 	dir events.Direction,
 	peer *plugin.PeerInfo,
 	msg *bgptypes.RawMessage,
-	peerAddr, cachedJSON string,
+	cachedJSON string,
 	hasCachedJSON bool,
 ) {
 	peerCopy := *peer
-	monitorDeliverLazyTyped(s, etID, dir, peerAddr, peerCopy.Name, func() string {
+	monitorDeliverLazyTyped(s, etID, dir, &peerCopy, func() string {
 		if hasCachedJSON {
 			return cachedJSON
 		}
@@ -802,8 +802,8 @@ func formatMessageForSubscription(encoder *format.JSONEncoder, peer *plugin.Peer
 // pre-resolved typed IDs, avoiding string-to-ID lookups and their associated
 // global event registry RLock acquisitions. Returns immediately via atomic
 // load when no monitors are registered (the common production case).
-func monitorDeliverLazyTyped(s *pluginserver.Server, et events.EventTypeID, dir events.Direction, peerAddr, peerName string, build func() string) {
-	s.Monitors().DeliverLazyTyped(bgpNS(), et, dir, peerAddr, peerName, build)
+func monitorDeliverLazyTyped(s *pluginserver.Server, et events.EventTypeID, dir events.Direction, peer *plugin.PeerInfo, build func() string) {
+	s.Monitors().DeliverLazyTyped(bgpNS(), et, dir, peer, build)
 }
 
 // deliverToProcs enqueues events to long-lived per-process delivery goroutines and
@@ -1051,7 +1051,6 @@ func onPeerStateChangeTo(s *pluginserver.Server, peer *plugin.PeerInfo, state rp
 	if s.Context().Err() != nil {
 		return // Server shutting down, skip event delivery.
 	}
-	peerAddr := peer.AddrStr()
 	stateETID := events.LookupEventTypeID(bgpevents.EventState)
 	hasMonitors := s.Monitors().HasMonitors()
 	if len(procs) == 0 && !hasMonitors {
@@ -1063,7 +1062,7 @@ func onPeerStateChangeTo(s *pluginserver.Server, peer *plugin.PeerInfo, state rp
 	deliverPeerState(s, peer, procs, unheldRoles, state, reason, true, &fmtCache, &scratchArr)
 
 	// CLI monitors still observe delivery time, not one process's grant.
-	monitorDeliverLazyTyped(s, stateETID, events.DirUnspecified, peerAddr, peer.Name, func() string {
+	monitorDeliverLazyTyped(s, stateETID, events.DirUnspecified, peer, func() string {
 		if jsonOutput, ok := fmtCache.get("json"); ok {
 			return jsonOutput
 		}
@@ -1438,7 +1437,7 @@ func onPeerNegotiated(s *pluginserver.Server, encoder *format.JSONEncoder, peer 
 	}
 
 	// Deliver to CLI monitors (negotiated is always JSON format) lazily.
-	monitorDeliverLazyTyped(s, negETID, events.DirUnspecified, peerAddr, peer.Name, func() string {
+	monitorDeliverLazyTyped(s, negETID, events.DirUnspecified, peer, func() string {
 		if formatted {
 			return output
 		}
@@ -1499,7 +1498,7 @@ func onEORReceived(s *pluginserver.Server, peer *plugin.PeerInfo, family string)
 	}
 
 	// Deliver to CLI monitors lazily.
-	monitorDeliverLazyTyped(s, eorETID, events.DirReceived, peerAddr, peer.Name, func() string {
+	monitorDeliverLazyTyped(s, eorETID, events.DirReceived, peer, func() string {
 		if jsonOutput, ok := fmtCache.get("json"); ok {
 			return jsonOutput
 		}
@@ -1737,7 +1736,7 @@ func onMessageSent(s *pluginserver.Server, encoder *format.JSONEncoder, peer *pl
 	// zero-monitor path.
 	if hasMonitors {
 		cachedJSON, hasCachedJSON := fmtCache.get(monitorFormatKey)
-		deliverSentToMonitors(s, encoder, sentETID, peer, &msg, peerAddr, cachedJSON, isUpdate, hasCachedJSON, sentScratch)
+		deliverSentToMonitors(s, encoder, sentETID, peer, &msg, cachedJSON, isUpdate, hasCachedJSON, sentScratch)
 	}
 }
 
@@ -1752,12 +1751,12 @@ func deliverSentToMonitors(
 	sentETID events.EventTypeID,
 	peer *plugin.PeerInfo,
 	msg *bgptypes.RawMessage,
-	peerAddr, cachedJSON string,
+	cachedJSON string,
 	isUpdate, hasCachedJSON bool,
 	scratch *[]byte,
 ) {
 	peerCopy := *peer
-	monitorDeliverLazyTyped(s, sentETID, events.DirSent, peerAddr, peerCopy.Name, func() string {
+	monitorDeliverLazyTyped(s, sentETID, events.DirSent, &peerCopy, func() string {
 		if hasCachedJSON {
 			return cachedJSON
 		}
@@ -1860,7 +1859,7 @@ func deliverPeerLine(s *pluginserver.Server, peer *plugin.PeerInfo, eventType st
 	}
 
 	// Deliver to CLI monitors lazily.
-	monitorDeliverLazyTyped(s, typeID, events.DirUnspecified, peerAddr, peer.Name, func() string {
+	monitorDeliverLazyTyped(s, typeID, events.DirUnspecified, peer, func() string {
 		if jsonOutput, ok := fmtCache.get(plugin.EncodingJSON); ok {
 			return jsonOutput
 		}

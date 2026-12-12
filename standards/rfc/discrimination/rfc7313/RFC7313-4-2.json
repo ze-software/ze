@@ -14,11 +14,11 @@
     "rid": "RFC7313-4-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip",
-    "unit-sha": "d8664ddaf8ccfdd2",
+    "unit-sha": "9c21b603df7fb6e6",
     "claim-sha": "d372ff37132cc5d8",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go::RIBManager.replayConfiguredSent",
-    "producer-sha": "b70ee2b50b8fb98b",
+    "producer-sha": "79b5923089b0a232",
     "break": "body of RIBManager.replayConfiguredSent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

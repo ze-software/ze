@@ -44,7 +44,7 @@ func srv6InvalidSIDIneligible02(ctx context.Context, plugin *sdk.Plugin) error {
 		AFI:       2,
 		SAFI:      1,
 		Prefix:    "2001:db8:1::/48",
-		Interface: "best-fixture0",
+		Interface: deviceBestFixture,
 		RouteType: 1,
 	}); err != nil {
 		return fmt.Errorf("install IPv6 SRv6 locator cover: %w", err)

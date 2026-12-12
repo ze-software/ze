@@ -103,10 +103,10 @@ func TestUpdateRouteRPCWithAuthorization(t *testing.T) {
 			d := NewDispatcher()
 			d.SetAuthorizer(authz.StoreAuthorizer{Store: authz.NewStore()})
 			executed := 0
-			if err := d.Register("send bgp", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+			if err := d.RegisterWithOptions("send bgp", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 				executed++
 				return &plugin.Response{Status: plugin.StatusDone}, nil
-			}, "send bgp"); err != nil {
+			}, "send bgp", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 				t.Fatal(err)
 			}
 			s := &Server{subscriptions: newSubscriptionManager(), dispatcher: d}
@@ -400,11 +400,11 @@ func TestUpdateRouteDirectCancellation(t *testing.T) {
 			s.ctx, s.cancel = context.WithCancel(t.Context())
 			defer s.cancel()
 			entered := make(chan struct{})
-			if err := s.dispatcher.Register("send bgp", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+			if err := s.dispatcher.RegisterWithOptions("send bgp", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 				close(entered)
 				<-ctx.Context().Done()
 				return nil, ctx.Context().Err()
-			}, "wait for route operation cancellation"); err != nil {
+			}, "wait for route operation cancellation", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 				t.Fatal(err)
 			}
 			proc := process.NewProcess(plugin.PluginConfig{Name: "cancel-route"})

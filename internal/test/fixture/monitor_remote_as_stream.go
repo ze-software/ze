@@ -94,7 +94,7 @@ func monitorRemoteASStream(ctx context.Context, args []string) error {
 		return err
 	}
 	transcript.Reset()
-	if _, err := terminal.file.WriteString("monitor event include open,state\r"); err != nil {
+	if _, err := terminal.file.WriteString("monitor event | limit event open,state\r"); err != nil {
 		return err
 	}
 	if err := monitorRemoteASAwait(ctx, terminal, &transcript, "monitor active"); err != nil {

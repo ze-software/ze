@@ -44,6 +44,16 @@ func RegisterMonitorProvider(p MonitorProvider) {
 	monitorProvidersMu.Unlock()
 }
 
+// UnregisterMonitorProvider removes a previously registered monitor provider,
+// as UnregisterStreamingHandler removes a streaming handler, so a test that
+// registers one leaves the process-wide registry as it found it.
+func UnregisterMonitorProvider(prefix string) {
+	key := strings.ToLower(strings.TrimSpace(prefix))
+	monitorProvidersMu.Lock()
+	delete(monitorProviders, key)
+	monitorProvidersMu.Unlock()
+}
+
 // GetMonitorProvider returns a provider for the given command input, or nil.
 func GetMonitorProvider(input string) (*MonitorProvider, []string) {
 	trimmed := strings.TrimSpace(input)
@@ -230,9 +240,10 @@ func (d *Dispatcher) ReadStreamLine(input string, rendering command.StreamRender
 
 // LineResolver answers this dispatcher's resolver (lineCommand) for a daemon
 // surface that reads a line it hands to this dispatcher: the SSH exec
-// formatter and the session model (command.RenderOptions.Resolve, and the
-// model's monitor read through command.ReadStreamLineWith), so a formatter
-// and the dispatcher never resolve one line as two commands.
+// formatter, the session model's formatter (command.RenderOptions.Resolve)
+// and the web editor's formatter, so a formatter and the dispatcher never
+// resolve one line as two commands. A monitor line is not read through it:
+// the hub reads it through ReadStreamLine.
 func (d *Dispatcher) LineResolver() command.CommandResolver {
 	return d.lineCommand
 }

@@ -25,12 +25,12 @@ tmpfs=.support-out-keep:terminator=EOF_KEEP
 placeholder so the runner allocates an isolated working dir
 EOF_KEEP
 
-# `--json` prints the manifest and only the manifest: one {collected,
+# `| json` prints the manifest and only the manifest: one {collected,
 # duration-ms} row per module (SupportManifest, internal/component/support/
 # support.go). The reports and the readiness block are in the ARCHIVE, so the
 # second command reads crashes.json back out of it and the assertions below it
 # hold on the bytes ze wrote there.
-cmd=foreground:seq=1:exec=ze request support archive --module crashes --json --output .:exit=0
+cmd=foreground:seq=1:exec=ze request support archive --module crashes --output . | json:exit=0
 expect=stdout:contains="crashes"
 expect=stdout:contains="collected": true
 

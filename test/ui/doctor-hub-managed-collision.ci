@@ -1,4 +1,4 @@
-# Test: ze doctor --json reports a managed client listener that cannot bind
+# Test: ze doctor | json reports a managed client listener that cannot bind
 #
 # VALIDATES: spec-managed-server-hardening AC-3 -- a hub server block that
 #            declares managed clients on the address the plugin acceptor binds
@@ -24,7 +24,7 @@ bus {
 }
 EOF_COLLISION
 
-cmd=foreground:seq=1:exec=ze doctor --json config hub-collision.conf
+cmd=foreground:seq=1:exec=ze doctor config hub-collision.conf | json
 expect=exit:code=1
 expect=stdout:contains=doctor-hub-managed-collision
 expect=stdout:contains=127.0.0.1:12790

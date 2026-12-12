@@ -41,6 +41,7 @@ func (p *recordingStreamPolicy) Authorize(_, _, command string, _ bool) bool {
 func TestSSHExecStreamAccountsAndAuthorizesLineAsRead(t *testing.T) {
 	const prefix = "monitor test ssh-exec-typed-line"
 	const line = prefix + " alpha | only up | json"
+	withModelFreeText(t, prefix)
 	var handed command.ValidatedArgs
 	pluginserver.RegisterStreamingHandler(prefix, pluginserver.OneShotStreamingOnly,
 		func(_ context.Context, _ *pluginserver.Server, output io.Writer, _ string, args command.ValidatedArgs) error {

@@ -524,9 +524,11 @@ func (f failingCloser) Close() error {
 
 func stderrDrainUnboundedEvents() []report.Issue {
 	var events []report.Issue
-	for _, issue := range report.Errors(0) {
+	issues := report.Errors(0)
+	for i := range issues {
+		issue := &issues[i]
 		if issue.Code == CodeDoctorPluginStderrDrainUnbounded {
-			events = append(events, issue)
+			events = append(events, *issue)
 		}
 	}
 	return events

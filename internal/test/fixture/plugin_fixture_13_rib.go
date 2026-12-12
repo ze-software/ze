@@ -179,16 +179,11 @@ func (a *assertions13) refused(label string, result commandResult13, parts ...st
 	line.Str("OK ").Str(label).Str(": status=").Str(result.status).Byte('\n').StdErr() //nolint:errcheck // fixture output; the .ci reads it
 }
 
-// refusal13 answers nil when the command was refused: an error verdict whose
-// reason holds every part. A refusal answered as status done with an error
-// inside its data is a failure, because a caller that reads the status alone
-// would take it for an answer.
+// refusal13 answers nil when the command was refused (refusalRoute13) with a
+// reason that holds every part.
 func refusal13(label string, result commandResult13, parts []string) error {
-	if result.status != rpc.StatusError {
-		return fmt.Errorf("%s: status=%s, want error: %.200s", label, result.status, result.raw)
-	}
-	if result.err == nil {
-		return fmt.Errorf("%s: refused with no reason", label)
+	if err := refusalRoute13(label, result); err != nil {
+		return err
 	}
 	reason := result.err.Error()
 	for _, part := range parts {
@@ -197,6 +192,35 @@ func refusal13(label string, result commandResult13, parts []string) error {
 		}
 	}
 	return nil
+}
+
+// refusalRoute13 answers nil when result is a refusal on one of the two routes
+// a plugin receives one by. A handler that refuses answers an error verdict,
+// its reason the Go error. The dispatcher, which judges the line before any
+// handler runs (a word the command does not take, a retired spelling),
+// refuses the dispatch-command request itself: the engine writes an RPC error
+// line in place of an answer (dispatchCommandPeerResponse,
+// internal/component/plugin/server/dispatch.go), so the SDK answers no status
+// and an *rpc.RPCCallError holding the refusal.
+//
+// A refusal answered as status done with an error inside its data is a
+// failure, because a caller that reads the status alone would take it for an
+// answer. So is an empty status whose error is not the engine's refusal (a
+// connection that failed), whatever its text says.
+func refusalRoute13(label string, result commandResult13) error {
+	if result.err == nil {
+		return fmt.Errorf("%s: status=%s, refused with no reason: %.200s", label, result.status, result.raw)
+	}
+	if result.status == rpc.StatusError {
+		return nil
+	}
+	if result.status != "" {
+		return fmt.Errorf("%s: status=%s, want error: %.200s: %w", label, result.status, result.raw, result.err)
+	}
+	if _, engineRefused := errors.AsType[*rpc.RPCCallError](result.err); engineRefused {
+		return nil
+	}
+	return fmt.Errorf("%s: no status, and the error is not the engine's refusal: %w", label, result.err)
 }
 
 func (a *assertions13) contains(label string, result commandResult13, substring string) {
@@ -252,7 +276,7 @@ func ribBestSelection13(ctx context.Context, args []string) error {
 		}
 		best := command13(ctx, plugin, "show bgp rib | best")
 		a.status("best-localpref", best)
-		if row := bestPathFor13(best, "10.10.1.0/24"); row == nil || row["best-peer"] != addrPeerTwo {
+		if row := bestPathFor13(best, "10.10.1.0/24"); row == nil || row[fieldBestPeer] != addrPeerTwo {
 			a.failures = append(a.failures, fmt.Errorf("localpref winner=%v want 10.0.0.2", row))
 		}
 		for _, injection := range []struct{ label, command string }{
@@ -263,7 +287,7 @@ func ribBestSelection13(ctx context.Context, args []string) error {
 		}
 		best = command13(ctx, plugin, "show bgp rib | best")
 		a.status("best-aspath", best)
-		if row := bestPathFor13(best, "10.20.1.0/24"); row == nil || row["best-peer"] != addrPeerThree {
+		if row := bestPathFor13(best, "10.20.1.0/24"); row == nil || row[fieldBestPeer] != addrPeerThree {
 			a.failures = append(a.failures, fmt.Errorf("aspath winner=%v want 10.0.0.3", row))
 		}
 		for _, injection := range []struct{ label, command string }{
@@ -274,7 +298,7 @@ func ribBestSelection13(ctx context.Context, args []string) error {
 		}
 		best = command13(ctx, plugin, "show bgp rib | best")
 		a.status("best-tiebreak", best)
-		if row := bestPathFor13(best, "10.30.1.0/24"); row == nil || row["best-peer"] != "10.0.0.5" {
+		if row := bestPathFor13(best, "10.30.1.0/24"); row == nil || row[fieldBestPeer] != "10.0.0.5" {
 			a.failures = append(a.failures, fmt.Errorf("tiebreak winner=%v want 10.0.0.5", row))
 		}
 		count := command13(ctx, plugin, "show bgp rib | best | count")
@@ -312,7 +336,11 @@ func ribWholeSetMED13(ctx context.Context, plugin *sdk.Plugin) error {
 		if err := requireDone13("whole-set MED best", best); err != nil {
 			return err
 		}
-		if row := bestPathFor13(best, prefix); row == nil || row["best-peer"] != addrPeerTwo {
+		row := bestPathFor13(best, prefix)
+		if row == nil {
+			return fmt.Errorf("MED order %v: no best path for %s, want 10.0.0.2", order, prefix)
+		}
+		if row[fieldBestPeer] != addrPeerTwo {
 			return fmt.Errorf("MED order %v: best=%v, want 10.0.0.2", order, row)
 		}
 		reason := command13(ctx, plugin, "show bgp rib | best | limit prefix "+prefix+" | reason")
@@ -366,7 +394,11 @@ func ribWholeSetMED13(ctx context.Context, plugin *sdk.Plugin) error {
 		if err := requireDone13("whole-set MED earlier-criterion best", best); err != nil {
 			return err
 		}
-		if row := bestPathFor13(best, prefix); row == nil || row["best-peer"] != addrPeerOne {
+		row = bestPathFor13(best, prefix)
+		if row == nil {
+			return fmt.Errorf("MED earlier-criterion order %v: no best path for %s, want 10.0.0.1", order, prefix)
+		}
+		if row[fieldBestPeer] != addrPeerOne {
 			return fmt.Errorf("MED earlier-criterion order %v: best=%v, want 10.0.0.1", order, row)
 		}
 	}
@@ -408,25 +440,19 @@ func ribFilterShow13(ctx context.Context, args []string) error {
 			{fieldPath, "show bgp rib | received | limit path 64501", false},
 			{pipeCount, "show bgp rib | count", false},
 			{"family+community", "show bgp rib | received | limit family ipv4/unicast | limit community 65000:100", false},
-			{"prefix-text-shorthand", "show bgp rib bogus", false},
+			{"prefix-text-shorthand", "show bgp rib 10.0.", false},
 			{"two-words", "show bgp rib bogus extra", true},
 		}
 		for _, check := range checks {
 			result := command13(ctx, plugin, check.command)
 			if check.refused {
-				if result.status != rpc.StatusError {
-					return fmt.Errorf("%s: status=%s, want error", check.label, result.status)
-				}
-				if result.err == nil {
-					return fmt.Errorf("%s: no refusal reason", check.label)
-				}
-				// The dispatcher echoes the words the line carried and gives
-				// the pipe form of the default selector as the fix.
-				if !strings.Contains(result.err.Error(), `"show bgp rib bogus extra"`) {
-					return fmt.Errorf("%s: refusal lost the invalid argument: %w", check.label, result.err)
-				}
-				if !strings.Contains(result.err.Error(), "fix: show bgp rib | limit prefix <prefix>") {
-					return fmt.Errorf("%s: refusal names no corrected command: %w", check.label, result.err)
+				// The dispatcher echoes the words the line carried, says the
+				// command does not take them, and gives the pipe form of the
+				// default selector's first key (longest-match), ending in its
+				// kind's example value, as the fix.
+				parts := []string{`"show bgp rib bogus extra" holds words`, "\nfix: show bgp rib | limit longest-match 192.0.2.1"}
+				if err := refusal13(check.label, result, parts); err != nil {
+					return err
 				}
 				continue
 			}
@@ -748,9 +774,10 @@ func ribPipeFilter13(ctx context.Context, args []string) error {
 			{"prefix-filter", "show bgp rib | sent | limit prefix 192.168.1.0/24 | count", 1},
 			// `| limit prefix` is a text filter: leading text matches too.
 			{"prefix-text-filter", "show bgp rib | sent | limit prefix 192.168. | count", 1},
-			// One word after show bgp rib is the `| limit prefix` text (its
-			// default selector): `bogus` begins no prefix, so it counts none.
-			{"shorthand-bogus", "show bgp rib bogus | count", 0},
+			// One word after show bgp rib that begins an IP prefix is the
+			// `| limit prefix` text (its default selector): 203.0.113. begins
+			// no route's prefix, so it counts none.
+			{"shorthand-no-route", "show bgp rib 203.0.113. | count", 0},
 			{"combined-filter", "show bgp rib | received | limit family ipv4/unicast | limit community 65000:100 | count", 0},
 		} {
 			result := command13(ctx, plugin, check.command)
@@ -782,13 +809,14 @@ func ribPipeFilter13(ctx context.Context, args []string) error {
 				"\nfix: "+check.fix)
 		}
 		// Two words left on the path of a route read are refused by the
-		// dispatcher, never read as a selection: one word is the prefix text,
+		// dispatcher, never read as a selection: one word is an IP form,
 		// never two, and no retired spelling is two such words. The refusal
 		// echoes the typed line and names the pipe form of the default
-		// selector as the fix.
+		// selector's first key (longest-match), ending in its kind's example
+		// value, as the fix.
 		a.refused("two-words", command13(ctx, plugin, "show bgp rib in out"),
 			`"show bgp rib in out" holds words`,
-			"\nfix: show bgp rib | limit prefix <prefix>")
+			"\nfix: show bgp rib | limit longest-match 192.0.2.1")
 		return a.finish("RIB pipeline")
 	})
 }

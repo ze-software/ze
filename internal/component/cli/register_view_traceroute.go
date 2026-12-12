@@ -14,8 +14,14 @@ import (
 
 // tracerouteView / traceroutePipedView are the activeView instances for monitor
 // traceroute. Render/update/state stay in model_traceroute.go (Design 1).
-type tracerouteView struct{ st *tracerouteState }
-type traceroutePipedView struct{ st *traceroutePipedState }
+type tracerouteView struct {
+	viewAccounting
+	st *tracerouteState
+}
+type traceroutePipedView struct {
+	viewAccounting
+	st *traceroutePipedState
+}
 
 func (v *tracerouteView) update(m *Model, msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, ok := msg.(traceroutePollMsg); ok {

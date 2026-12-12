@@ -249,11 +249,11 @@ func lgPKIConfig(chain *lgPKIChain, storeNames []string, certificate, token stri
 	if certificate != "" {
 		tb.Str("\t\tcertificate ").Str(certificate).Byte('\n')
 	}
-	if token != "" {
+	if token == "" {
+		tb.Str("\t\tauth-mode open\n")
+	} else {
 		tb.Str("\t\tauth-mode secret\n")
 		tb.Str("\t\tsecret ").Str(token).Byte('\n')
-	} else {
-		tb.Str("\t\tauth-mode open\n")
 	}
 	tb.Str("\t\tserver main {\n\t\t\tip 127.0.0.1;\n\t\t\tport ").Int(int64(port)).Str(";\n\t\t}\n\t}\n}\n")
 	return tb.String()

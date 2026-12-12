@@ -204,11 +204,17 @@ func (covers terminalCovers) metricsState(ctx context.Context, p *sdk.Plugin) er
 
 // pathState reads one cover back from the system RIB.
 func (covers terminalCovers) pathState(ctx context.Context, p *sdk.Plugin, spec terminalCoverSpec) error {
-	var rows []terminalCoverRow
-	status, err := Dispatch(ctx, p, cmdShowRIBCandidatesPrefix+spec.prefix, &rows)
+	// The `| limit prefix` stage shaped the answer, so the engine injects its
+	// pipe metadata, and a bare row list cannot carry it: the rows arrive under
+	// `data`, beside `pipe` (injectPipeMeta, internal/component/command/pipe.go).
+	var answer struct {
+		Data []terminalCoverRow `json:"data"`
+	}
+	status, err := Dispatch(ctx, p, cmdShowRIBCandidatesPrefix+spec.prefix, &answer)
 	if err != nil {
 		return err
 	}
+	rows := answer.Data
 	if status != rpc.StatusDone {
 		return fmt.Errorf("%s cover %s inspection answered %q instead of done", covers.label, spec.prefix, status)
 	}

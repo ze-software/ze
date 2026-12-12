@@ -49,3 +49,28 @@ func TestRunEmitNoEventBus(t *testing.T) {
 	_, err := runEmit([]string{"add", "ipv4/unicast", "10.0.0.0/24"})
 	assert.ErrorIs(t, err, errNoEventBus)
 }
+
+// TestRunEmitWithdrawRefusesAnAttribute proves a withdraw refuses an attribute
+// rather than dropping it unread.
+//
+// VALIDATES: `withdraw <fam> <prefix> nexthop <ip>` is refused before any
+// emit, naming the attribute.
+// PREVENTS: an attribute typed after a withdraw silently ignored.
+func TestRunEmitWithdrawRefusesAnAttribute(t *testing.T) {
+	_, err := runEmit([]string{"withdraw", "ipv4/unicast", "10.0.0.0/24", "nexthop", "192.0.2.1"})
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, errNoEventBus)
+	assert.Contains(t, err.Error(), "nexthop")
+}
+
+// TestRunEmitReadsAttributeKeywordsWithoutRegardToCase proves the attributes
+// are read as the dispatcher's binder claims them: a keyword in any case.
+//
+// VALIDATES: `NEXTHOP` and `TableID` parse, so the call reaches the emit,
+// which fails only for want of an event bus.
+// PREVENTS: a line the dispatcher accepted refused by the handler as an
+// unknown attribute.
+func TestRunEmitReadsAttributeKeywordsWithoutRegardToCase(t *testing.T) {
+	_, err := runEmit([]string{"add", "ipv4/unicast", "10.0.0.0/24", "NEXTHOP", "192.0.2.1", "TableID", "100"})
+	assert.ErrorIs(t, err, errNoEventBus)
+}

@@ -1,4 +1,4 @@
-# Test: ze doctor --json surfaces config semantic validation errors
+# Test: ze doctor | json surfaces config semantic validation errors
 # VALIDATES: AC-5 config validation bridge emits config-mcp-invalid.
 
 tmpfs=mcp-invalid.conf:terminator=EOF_CONF
@@ -14,6 +14,6 @@ environment {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config mcp-invalid.conf
+cmd=foreground:seq=1:exec=ze doctor config mcp-invalid.conf | json
 expect=exit:code=1
 expect=stdout:contains=config-mcp-invalid

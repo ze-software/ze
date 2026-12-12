@@ -51,7 +51,7 @@ func webRecoverStage(ctx context.Context, args []string) error {
 		return err
 	}
 	for _, change := range []struct{ user, path, leaf, value string }{
-		{webRecoverOther, "bgp", "router-id", webRecoverOtherRouter},
+		{webRecoverOther, namespaceBGP, "router-id", webRecoverOtherRouter},
 		{valueTestUser, "system", "host", webRecoverOwnHost},
 	} {
 		token, err := webSessionLogin(client, change.user)

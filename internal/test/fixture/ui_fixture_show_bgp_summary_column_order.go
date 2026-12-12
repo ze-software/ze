@@ -26,7 +26,7 @@ var bgpSummaryPeerOrder = []string{
 	columnState, fieldPeerState, columnStateReason, "reason-detail", "next-retry",
 	"administrative-down", "family-negotiated", "up-down", "established-at",
 	"bgp-version", fieldLocalAS, fieldRouterID, columnUptime,
-	"hostname", "domain", "description", columnGroup,
+	"hostname", "domain", columnDescription, columnGroup,
 	"state-changed", "last-error",
 	"messages-received", "messages-sent", "session-messages-received", "session-messages-sent",
 	"incoming-queue-updates", "outgoing-queue-work-items", "outgoing-buffer-bytes",
@@ -37,7 +37,7 @@ var bgpSummaryPeerOrder = []string{
 	"eor-received", "eor-sent",
 	"connections-established", columnConnectionsDropped, "flap-count", "connect-retry-counter",
 	"connect", "accept",
-	"timers", "messages", "capabilities", "statistics",
+	"timers", "messages", columnCapabilities, "statistics",
 }
 
 // bgpSummaryRecordOrder is the order `show bgp` declares for the record that
@@ -54,14 +54,14 @@ var bgpSummaryRecordOrder = []string{
 // internal/component/bgp/plugins/cmd/peer/peer.go). A column with no declared
 // heading is headed by its key.
 var bgpPeerColumnHeadings = map[string]string{
-	"Neighbor": columnAddress, "Peer": "peer", summaryHeadingRemoteAS: columnRemoteAS, "Local AS": fieldLocalAS,
+	"Neighbor": columnAddress, summaryHeadingPeer: "peer", summaryHeadingRemoteAS: columnRemoteAS, "Local AS": fieldLocalAS,
 	"V": "bgp-version", summaryHeadingState: columnState, "Peer state": fieldPeerState,
 	"Reason": columnStateReason, "Admin down": "administrative-down",
 	"Up/Down": "up-down", "Established (UTC)": "established-at", "Negotiated": "family-negotiated",
 	"MsgRcvd": "messages-received", "MsgSent": "messages-sent", "PfxRcd": "accepted-prefixes",
 	"InQ (UPDATEs)": "incoming-queue-updates", "OutQ (work items)": "outgoing-queue-work-items",
 	"Out buffer (bytes)": "outgoing-buffer-bytes",
-	"PfxSnt":             "sent-prefixes", "Uptime": columnUptime, "Description": "description",
+	"PfxSnt":             "sent-prefixes", summaryHeadingUptime: columnUptime, "Description": columnDescription,
 }
 
 // bgpHeaderCellSeparator is the gap the plain text renderer writes between two

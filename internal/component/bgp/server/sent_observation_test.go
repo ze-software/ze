@@ -128,7 +128,7 @@ func TestSentObservationOrdersCapturedDeliveryBeforeRemoval(t *testing.T) {
 			require.False(t, resurrected, "captured SENT recreated inventory after permanent-removal ACK")
 			// A callback starting after sealing must also be refused, while
 			// the actual wire observation remains available to monitors.
-			monitor := pluginserver.NewMonitorClient(ctx, "retired-sent", []*pluginserver.Subscription{{
+			monitor := pluginserver.NewMonitorClient(ctx, "retired-sent", nil, []*pluginserver.Subscription{{
 				Namespace: events.LookupNamespaceID(bgpevents.Namespace), EventType: events.LookupEventTypeID(bgpevents.EventUpdate),
 				Direction: events.DirSent,
 			}}, 8)

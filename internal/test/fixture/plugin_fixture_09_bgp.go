@@ -374,7 +374,7 @@ func medRemovalBeforeDecision09(ctx context.Context, _ []string) error {
 			return fmt.Errorf("adj-rib-in never stored the route: %s", status.text)
 		}
 		rib := dispatch09(ctx, p, "show bgp rib | adj-rib-in")
-		peerRoutes := adjRIBInPeerRows(rib.data, "127.0.0.1")
+		peerRoutes := adjRIBInLoopbackPeerRows(rib.data)
 		if len(peerRoutes) != 1 {
 			return fmt.Errorf("127.0.0.1 stored %d routes, expected 1: %s", len(peerRoutes), rib.text)
 		}

@@ -78,7 +78,9 @@ type CommitResult struct {
 	Warnings []string
 }
 
-// MonitorSession represents an active streaming monitor.
+// MonitorSession represents an active streaming monitor. EventChan carries
+// the lines the monitor's own streaming handler wrote, already rendered by
+// the daemon, and is closed when the stream ends.
 // When RenderFunc is set, the TUI renders full-screen (alt-screen)
 // instead of appending events to the scrollback viewport. The width
 // RenderFunc receives is the column count its lines may fill, already less
@@ -87,12 +89,26 @@ type CommitResult struct {
 type MonitorSession struct {
 	EventChan  <-chan string
 	Cancel     context.CancelFunc
-	FormatFunc func(string) string
 	RenderFunc func(width, height int) string
 }
 
-// MonitorFactory creates monitor sessions for streaming event display.
-type MonitorFactory func(ctx context.Context, args []string) (*MonitorSession, error)
+// MonitorFactory starts the monitor a typed streaming line names, its pipe
+// chain included, under the session's identity: the daemon reads, accounts,
+// authorizes and looks the line up as the SSH exec stream does, then runs
+// the streaming handler registered for that command with its validated
+// arguments and declared operations. A line it refuses starts no session and
+// is the error.
+type MonitorFactory func(ctx context.Context, line string) (*MonitorSession, error)
+
+// LiveViewAdmission admits a typed line that opens a registered live view
+// (the BGP dashboard, the ping and traceroute views) under the session's
+// identity, as MonitorFactory admits a stream line: the daemon reads,
+// accounts, authorizes and looks the line up as the SSH exec stream does, and
+// starts nothing. A line it refuses opens no view and is the error, its
+// accounting interval already closed. An admitted line answers end, which the
+// caller MUST call once when the view ends, to close the accounting interval
+// the admission opened.
+type LiveViewAdmission func(ctx context.Context, line string) (end func(), err error)
 
 // DashboardFactory creates a dashboard poller function.
 type DashboardFactory func() (func() (string, error), error)

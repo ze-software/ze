@@ -166,10 +166,12 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 						injectViewFactories(&m, executor)
 					}
 					m.SetTranscript(sessionTranscript(username, remoteAddr))
-					monitorFn := srv.MonitorFactoryFunc()
-					if monitorFn != nil {
+					if monitorFn, ok := srv.MonitorFactoryForUser(username, remoteAddr, authorizer); ok {
 						m.SetMonitorFactory(monitorFn)
 					}
+					// A typed line opens a live view only after the stream
+					// admission authorized it under this session's identity.
+					m.SetLiveViewAdmission(sshLiveViewAdmission(params.APIServer, username, remoteAddr, authorizer))
 					m.SetLoginWarnings(cliWarnings)
 					// SetStartMode, not SetMode: the session opens here, so
 					// the welcome follows it onto the operational prompt
@@ -212,10 +214,10 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 			injectViewFactories(&m, executor)
 		}
 		m.SetTranscript(sessionTranscript(username, remoteAddr))
-		monitorFn := srv.MonitorFactoryFunc()
-		if monitorFn != nil {
+		if monitorFn, ok := srv.MonitorFactoryForUser(username, remoteAddr, authorizer); ok {
 			m.SetMonitorFactory(monitorFn)
 		}
+		m.SetLiveViewAdmission(sshLiveViewAdmission(params.APIServer, username, remoteAddr, authorizer))
 		m.SetLoginWarnings(cliWarnings)
 		return m, nil
 	}

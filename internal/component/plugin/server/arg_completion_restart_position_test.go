@@ -22,7 +22,7 @@ func TestPluginRestartCompletionRejectsSecondValueThroughRPC(t *testing.T) {
 	require.NoError(t, dispatcher.RegisterWithOptions("request plugin restart", registration.Handler,
 		"Restart a configured plugin.", RegisterOptions{Complete: registration.Complete, Owner: registration.WireMethod}))
 	require.NoError(t, dispatcher.RegisterWithOptions("system command complete", handleSystemCommandComplete,
-		"Complete command arguments.", RegisterOptions{ReadOnly: true}))
+		"Complete command arguments.", RegisterOptions{ReadOnly: true, ArgDefs: systemCompleteArgs()}))
 	server := &Server{dispatcher: dispatcher}
 	server.procManager.Store(process.NewProcessManager([]plugin.PluginConfig{{Name: "configured"}}))
 	ctx := &CommandContext{Server: server, RequestContext: t.Context(), Sender: plugin.OperatorSender()}

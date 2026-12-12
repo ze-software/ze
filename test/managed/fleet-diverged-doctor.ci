@@ -14,7 +14,7 @@
 #           and, with a daemon running, draw the daemon's own report, where
 #           the same check has to be handed the daemon's store.
 #
-# VALIDATES: four reports of `ze doctor --json` on one store. Managed with no
+# VALIDATES: four reports of `ze doctor | json` on one store. Managed with no
 #            baseline: no doctor-managed-diverged row. Managed with a baseline
 #            that differs from the active hash, daemon stopped: one such row,
 #            a warning that says the configuration differs from the last one

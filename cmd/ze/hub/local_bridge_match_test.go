@@ -44,7 +44,12 @@ const matchStringValue = "x"
 // once through Dispatcher.Dispatch, whose payload is rendered by the same
 // `| json` chain. Either both routes answer and the JSON is identical, or
 // both refuse and the refusal reads the same bytes: the local Diagnostic on
-// stderr against the SSH rendering of the dispatch error. A second call per
+// stderr against the SSH rendering of the dispatch error. The one exception is
+// the command path of a local command at an offline root: a refusal quotes the
+// line as typed and names a fix that runs where it was typed, so the local
+// route names the root (`thanks`) where the daemon route names its daemon
+// path (`show thanks list`), and every other byte must match
+// (matchRefusalOnDaemon). A second call per
 // command carries a word no leaf declares, and both routes must refuse it in
 // the same bytes.
 // A newly generated WireGuard keypair is checked for a valid, fresh private
@@ -152,8 +157,9 @@ func TestLocalCommandDaemonMatchesLocal(t *testing.T) {
 				matchArtifact(t, d, local+" "+matchUndeclaredWord, artifact)
 				return
 			}
-			matchRoutes(t, d, local, daemon)
-			matchRoutes(t, d, local+" "+matchUndeclaredWord, daemon+" "+matchUndeclaredWord)
+			spelling := matchSpelling{local: entry.Path, daemon: daemonPath}
+			matchRoutes(t, d, spelling, local, daemon)
+			matchRoutes(t, d, spelling, local+" "+matchUndeclaredWord, daemon+" "+matchUndeclaredWord)
 		})
 	}
 	if checked == 0 {
@@ -176,7 +182,10 @@ func TestLocalCommandDaemonMatchesLocal(t *testing.T) {
 // what every store-reading command would answer there.
 func matchHistoryStoreStates(t *testing.T, d *pluginserver.Dispatcher, work string) {
 	t.Helper()
-	history := "show config history " + matchStringValue
+	// Both routes are typed the same line, so no word of a refusal is spelled
+	// differently between them.
+	matchHistorySpelling := matchSpelling{local: "show config history", daemon: "show config history"}
+	history := matchHistorySpelling.local + " " + matchStringValue
 
 	t.Run("show config history with a blob artifact", func(t *testing.T) {
 		blob := filepath.Join(work, storage.BlobName)
@@ -188,7 +197,7 @@ func matchHistoryStoreStates(t *testing.T, d *pluginserver.Dispatcher, work stri
 				t.Errorf("remove %s: %v", blob, err)
 			}
 		}()
-		matchRoutes(t, d, history, history)
+		matchRoutes(t, d, matchHistorySpelling, history, history)
 	})
 
 	// A superuser ignores the mode, and then both routes open the folder:
@@ -215,7 +224,7 @@ func matchHistoryStoreStates(t *testing.T, d *pluginserver.Dispatcher, work stri
 			}
 		}()
 		inside := "show config history unreadable/" + matchStringValue
-		matchRoutes(t, d, inside, inside)
+		matchRoutes(t, d, matchHistorySpelling, inside, inside)
 	})
 
 	t.Run("show config history with a store", func(t *testing.T) {
@@ -230,7 +239,7 @@ func matchHistoryStoreStates(t *testing.T, d *pluginserver.Dispatcher, work stri
 		if err := store.Close(); err != nil {
 			t.Fatalf("close store: %v", err)
 		}
-		matchRoutes(t, d, history, history)
+		matchRoutes(t, d, matchHistorySpelling, history, history)
 	})
 }
 
@@ -245,8 +254,11 @@ func matchInput(path, args string) string {
 // matchRoutes runs input on the local route and daemonInput on the daemon
 // route, and fails when an operator would read a different answer or a
 // different refusal. The two inputs differ only for a local command at an
-// offline root, whose daemon path its registration declares.
-func matchRoutes(t *testing.T, d *pluginserver.Dispatcher, input, daemonInput string) {
+// offline root, whose daemon path its registration declares: spelling names
+// the command path each input starts with, and a refusal may differ only in
+// that path, each route naming the one its operator types
+// (matchRefusalOnDaemon).
+func matchRoutes(t *testing.T, d *pluginserver.Dispatcher, spelling matchSpelling, input, daemonInput string) {
 	t.Helper()
 	piped := input + " | json"
 
@@ -291,13 +303,74 @@ func matchRoutes(t *testing.T, d *pluginserver.Dispatcher, input, daemonInput st
 	if strings.TrimRight(localAnswer, "\n") != strings.TrimRight(remoteAnswer, "\n") {
 		t.Errorf("%q: answers differ under | json, first at byte %d\nlocal:  %s\ndaemon: %s", input, matchFirstDifference(localAnswer, remoteAnswer), matchAround(localAnswer, remoteAnswer), matchAround(remoteAnswer, localAnswer))
 	}
-	if dispatchErr != nil && remoteRefusal != localWritten {
+	if dispatchErr != nil && remoteRefusal != matchRefusalOnDaemon(localWritten, spelling) {
 		if strings.Contains(remoteRefusal, "'ze "+input) {
 			t.Logf("%q: the daemon route defers to the local command, by design\nlocal:  %q\ndaemon: %q", input, localWritten, remoteRefusal)
 			return
 		}
 		t.Errorf("%q: refusals differ\nlocal:  %q\ndaemon: %q", input, localWritten, remoteRefusal)
 	}
+}
+
+// matchSpelling is the command path the local route is typed (local) and the
+// one the daemon route is typed (daemon). They differ only for a local command
+// at an offline root, whose registration names its daemon path
+// (registry.Meta.DaemonPath): `thanks` locally, `show thanks list` on the
+// daemon, where no `thanks` command is served (docs/architecture/api/
+// commands.md, the offline-root table).
+type matchSpelling struct {
+	local  string
+	daemon string
+}
+
+// matchRefusalOnDaemon answers the local route's refusal as the daemon route
+// must write it. A refusal quotes the line as its operator typed it and names
+// a fix that runs where it was typed (the leftover-word refusal,
+// internal/component/command tail_judgment.go leftoverRefusal), so the local
+// route names the offline root and the daemon route its daemon path.
+//
+// The path is rewritten only at the four places that refusal names the
+// command: the start of the quoted typed line (`error: "<path> ...`), the
+// path in `holds words <path> does not take`, the line that opens
+// `<path> declares no argument, view or retired spelling`, and the start of
+// the fix (`fix: <path>`). Every other byte must match as printed, so a
+// refusal of another form (the usage text `doctor` prints for an unexpected
+// argument) is compared unchanged, and a daemon refusal that names the
+// offline root at one of those places, a fix that does not run there, fails.
+func matchRefusalOnDaemon(refusal string, spelling matchSpelling) string {
+	if spelling.local == spelling.daemon {
+		return refusal
+	}
+	local, daemon := spelling.local, spelling.daemon
+	lines := strings.Split(refusal, "\n")
+	for i, line := range lines {
+		line = matchRewriteLead(line, `error: "`, local, daemon)
+		line = strings.Replace(line, " holds words "+local+" does not take", " holds words "+daemon+" does not take", 1)
+		line = matchRewriteLead(line, "", local+" declares no argument, view or retired spelling", daemon+" declares no argument, view or retired spelling")
+		lines[i] = matchRewriteLead(line, "fix: ", local, daemon)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// matchRewriteLead answers line with lead+local at its start written as
+// lead+daemon, when local there ends at the end of the line, a space or a
+// closing quote, so it is the whole command and not the start of a longer
+// word. Any other line is answered unchanged.
+func matchRewriteLead(line, lead, local, daemon string) string {
+	rest, found := strings.CutPrefix(line, lead+local)
+	if !found {
+		return line
+	}
+	if rest == "" {
+		return lead + daemon
+	}
+	if rest[0] == ' ' {
+		return lead + daemon + rest
+	}
+	if rest[0] == '"' {
+		return lead + daemon + rest
+	}
+	return line
 }
 
 // matchDoctorInput is the readiness check, whose local exit code carries its

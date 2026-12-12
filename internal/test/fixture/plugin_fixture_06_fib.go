@@ -122,7 +122,7 @@ func fixture06FIBECMPRealtime(ctx context.Context, p *sdk.Plugin) error {
 		return fmt.Errorf("expected ECMP next-hops [10.0.0.11 10.0.0.12], got %v", nextHops)
 	}
 	fmt.Fprintf(os.Stderr, "OK: sysrib ECMP carries both next-hops %v\n", nextHops)
-	if err := fixture06DispatchDone(ctx, p, "request bgp rib withdraw 10.0.0.2 ipv4/unicast "+prefix); err != nil {
+	if err := fixture06DispatchDone(ctx, p, "request bgp rib withdraw peer 10.0.0.2 ipv4/unicast "+prefix); err != nil {
 		return err
 	}
 	rows, err = fixture06PollArray(ctx, p, 30, func(rows []map[string]any) bool {
@@ -195,7 +195,7 @@ func fixture06FIBECMP(ctx context.Context, p *sdk.Plugin) error {
 		return fmt.Errorf("AC-1: %w", err)
 	}
 	fmt.Fprintf(os.Stderr, "OK AC-1: multipath 2-path: best=%v, siblings=%v\n", entry["best-peer"], peers)
-	if err := fixture06DispatchDone(ctx, p, "request bgp rib withdraw 10.0.0.2 ipv4/unicast "+prefix); err != nil {
+	if err := fixture06DispatchDone(ctx, p, "request bgp rib withdraw peer 10.0.0.2 ipv4/unicast "+prefix); err != nil {
 		return err
 	}
 	if !Poll(ctx, 40, fixture06PollDelay, func() bool { return fixture06SiblingCount(fixture06BestEntry(ctx, p)) == 0 }) {

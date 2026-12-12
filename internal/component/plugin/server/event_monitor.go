@@ -6,49 +6,105 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/stringsx"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-var (
-	errDuplicateKeywordInclude               = errors.New("duplicate keyword: include")
-	errIncludeAndExcludeAreMutuallyExclusive = errors.New("include and exclude are mutually exclusive")
-	errIncludeRequiresACommaSeparatedList    = errors.New("include requires a comma-separated list of event types")
-	errDuplicateKeywordExclude               = errors.New("duplicate keyword: exclude")
-	errExcludeRequiresACommaSeparatedList    = errors.New("exclude requires a comma-separated list of event types")
-	errDuplicateKeywordPeer                  = errors.New("duplicate keyword: peer")
-	errPeerRequiresASelectorIpName           = errors.New("peer requires a selector (IP, name, or !exclusion)")
-	errDuplicateKeywordDirection             = errors.New("duplicate keyword: direction")
-	errDirectionRequiresReceivedOrSent       = errors.New("direction requires 'received' or 'sent'")
-	errEmptyEventTypeInListCheck             = errors.New("empty event type in list (check for trailing comma)")
+// EventMonitorCommand is the command path of the event monitor stream.
+const EventMonitorCommand = "monitor event"
+
+// The `| limit` keys a monitor stream narrows by (`monitor event` and
+// `monitor bgp`). Their value kinds are declared by the owner of each command
+// where it registers its pipe filters, so the dispatcher has judged every
+// value before ParseMonitorLimits reads it.
+const (
+	MonitorLimitPeer      = "peer"
+	MonitorLimitEvent     = "event"
+	MonitorLimitDirection = "direction"
 )
 
-// EventMonitorOpts holds parsed arguments for the event monitor command.
+// eventExclusion is the leading byte of an event selection that names the
+// types to leave out, as a peer selector's `!` names the peers to leave out.
+const eventExclusion = '!'
+
+// EventMonitorOpts holds the narrowing of a monitor stream: the event types it
+// keeps or leaves out (at most one of the two lists is set), the peer selector
+// and the direction.
 type EventMonitorOpts struct {
 	IncludeTypes []string
 	ExcludeTypes []string
-	Peer         string
-	Direction    string
+	// Peer is the `| limit peer` value as typed, which the stream header
+	// shows; Peers is that value parsed once by selector.Parse, the selection
+	// the stream matches every event's peer against. Both are empty with no
+	// `| limit peer`.
+	Peer      string
+	Peers     *selector.Selector
+	Direction string
+}
+
+// EventSelection is the value of `| limit event`: the listed event types, and
+// whether the stream leaves them out rather than keeps them.
+type EventSelection struct {
+	Types   []string
+	Exclude bool
+}
+
+// SplitEventSelection reads the value of `| limit event`: a comma-separated
+// list of event types, after a leading ! when it names the types to leave
+// out. The value and each type are trimmed of the spaces around them before
+// either is read (`update, state` and ` !keepalive`, reachable only quoted),
+// as the retired include and exclude words' parser trimmed them, so a space
+// typed before the ! never hides it. The ! applies to the whole list, so it
+// leads the value or nowhere: it answers false for an empty value, a ! alone,
+// a type empty once trimmed (a trailing comma, `update, `), and a type that
+// starts with ! once trimmed (a second leading !, `update, !keepalive`). It
+// judges the form only: the value kind of the command's key judges each type
+// against its registry.
+func SplitEventSelection(value string) (EventSelection, bool) {
+	selection := EventSelection{}
+	value = strings.TrimSpace(value)
+	if value != "" && value[0] == eventExclusion {
+		selection.Exclude = true
+		value = value[1:]
+	}
+	if value == "" {
+		return EventSelection{}, false
+	}
+	parts, count := stringsx.SplitCount(value, ",")
+	selection.Types = make([]string, 0, count)
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return EventSelection{}, false
+		}
+		if part[0] == eventExclusion {
+			return EventSelection{}, false
+		}
+		selection.Types = append(selection.Types, part)
+	}
+	return selection, true
 }
 
 var nextEventMonitorID atomic.Uint64
 
-// StreamEventMonitor is the streaming handler for the "event monitor" command.
-// It parses arguments, creates subscriptions, registers a MonitorClient,
-// and streams events until the context is canceled.
+// StreamEventMonitor is the streaming handler of `monitor event`. It reads the
+// narrowing from the `| limit` operations the command declares, creates the
+// subscriptions, registers a MonitorClient, and streams events until the
+// context is canceled.
 // Registration: called from internal/component/bgp/plugins/cmd/monitor/monitor.go init()
-// via RegisterStreamingHandler("event monitor", StreamEventMonitor).
+// via RegisterStreamingHandler(EventMonitorCommand, ..., StreamEventMonitor).
 func StreamEventMonitor(ctx context.Context, s *Server, w io.Writer, _ string, args command.ValidatedArgs) error {
-	opts, err := ParseEventMonitorArgs(args.Tokens())
+	opts, err := ParseMonitorLimits(EventMonitorCommand, args.PipeOperations())
 	if err != nil {
 		return err
 	}
@@ -59,7 +115,7 @@ func StreamEventMonitor(ctx context.Context, s *Server, w io.Writer, _ string, a
 	clientCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	client := NewMonitorClient(clientCtx, id, subs, 64)
+	client := NewMonitorClient(clientCtx, id, opts.Peers, subs, 64)
 
 	monitors := s.Monitors()
 	monitors.Add(client)
@@ -86,156 +142,92 @@ func StreamEventMonitor(ctx context.Context, s *Server, w io.Writer, _ string, a
 	}
 }
 
-// ParseEventMonitorArgs parses keyword arguments for the event monitor command.
-//
-// Syntax: [include|exclude <types>] [peer <selector>] [direction received|sent]
-// Keywords may appear in any order. Include and exclude are mutually exclusive.
-func ParseEventMonitorArgs(args []string) (*EventMonitorOpts, error) {
+// ParseMonitorLimits reads the narrowing of the monitor stream at path from
+// the `| limit` operations it declares (`| limit peer <selector>`,
+// `| limit event [!]<type>[,<type>]`, `| limit direction received|sent`).
+// The dispatcher judged each value by its key's kind before the stream opened,
+// so a value read here is never refused as the operator's mistake: a key
+// given twice is, because a stream narrows by one value of each key, and an
+// operation or key the stream does not declare, or a value the form does not
+// hold, is a Ze defect answered as one.
+func ParseMonitorLimits(path string, ops []command.PipeOperation) (*EventMonitorOpts, error) {
 	opts := &EventMonitorOpts{}
-	seen := make(map[string]bool)
-
-	for i := 0; i < len(args); i++ {
-		kw := strings.ToLower(args[i])
-
-		if kw == "include" {
-			if seen["include"] {
-				return nil, errDuplicateKeywordInclude
-			}
-			if seen["exclude"] {
-				return nil, errIncludeAndExcludeAreMutuallyExclusive
-			}
-			seen["include"] = true
-			i++
-			if i >= len(args) {
-				return nil, errIncludeRequiresACommaSeparatedList
-			}
-			types, err := parseEventTypeList(args[i])
+	seen := make(map[string]bool, 3)
+	for _, op := range ops {
+		if !strings.EqualFold(op.Name, rpc.LimitOperation) {
+			return nil, undeclaredMonitorOperation(path, op.Name)
+		}
+		if len(op.Args) != 2 {
+			return nil, undeclaredMonitorOperation(path, op.Name)
+		}
+		key, value := strings.ToLower(op.Args[0]), op.Args[1]
+		if seen[key] {
+			return nil, opererr.New(
+				path+" was given | limit "+key+" twice",
+				"a monitor stream narrows by one value of each key; one value may still select several",
+				command.LimitFix(path, key),
+			)
+		}
+		seen[key] = true
+		switch key {
+		case MonitorLimitPeer:
+			peers, err := selector.Parse(value)
 			if err != nil {
-				return nil, err
+				return nil, monitorValueDisagreement(path, key, value)
 			}
-			opts.IncludeTypes = types
-			continue
+			opts.Peer = value
+			opts.Peers = peers
+		case MonitorLimitEvent:
+			selection, ok := SplitEventSelection(value)
+			if !ok {
+				return nil, monitorValueDisagreement(path, key, value)
+			}
+			if selection.Exclude {
+				opts.ExcludeTypes = selection.Types
+			} else {
+				opts.IncludeTypes = selection.Types
+			}
+		case MonitorLimitDirection:
+			direction := strings.ToLower(value)
+			if direction != events.DirectionReceived && direction != events.DirectionSent {
+				return nil, monitorValueDisagreement(path, key, value)
+			}
+			opts.Direction = direction
+		default:
+			return nil, undeclaredMonitorOperation(path, rpc.LimitOperation+" "+key)
 		}
-
-		if kw == "exclude" {
-			if seen["exclude"] {
-				return nil, errDuplicateKeywordExclude
-			}
-			if seen["include"] {
-				return nil, errIncludeAndExcludeAreMutuallyExclusive
-			}
-			seen["exclude"] = true
-			i++
-			if i >= len(args) {
-				return nil, errExcludeRequiresACommaSeparatedList
-			}
-			types, err := parseEventTypeList(args[i])
-			if err != nil {
-				return nil, err
-			}
-			opts.ExcludeTypes = types
-			continue
-		}
-
-		if kw == kwPeer {
-			if seen[kwPeer] {
-				return nil, errDuplicateKeywordPeer
-			}
-			seen[kwPeer] = true
-			i++
-			if i >= len(args) {
-				return nil, errPeerRequiresASelectorIpName
-			}
-			peer := args[i]
-			if peer == "" || peer == "!" || peer == "!!" {
-				return nil, fmt.Errorf("invalid peer selector %q", peer)
-			}
-			if len(peer) > 253 {
-				return nil, fmt.Errorf("peer selector too long (%d chars, max 253)", len(peer))
-			}
-			opts.Peer = peer
-			continue
-		}
-
-		if kw == kwDirection {
-			if seen[kwDirection] {
-				return nil, errDuplicateKeywordDirection
-			}
-			seen[kwDirection] = true
-			i++
-			if i >= len(args) {
-				return nil, errDirectionRequiresReceivedOrSent
-			}
-			d := strings.ToLower(args[i])
-			if d != events.DirectionReceived && d != events.DirectionSent {
-				return nil, fmt.Errorf("invalid direction %q: must be 'received' or 'sent'", d)
-			}
-			opts.Direction = d
-			continue
-		}
-
-		return nil, fmt.Errorf("unknown keyword %q (valid: include, exclude, peer, direction)", kw)
 	}
-
 	return opts, nil
 }
 
-// parseEventTypeList splits a comma-separated list of event types, trims whitespace,
-// validates each type, and rejects empty entries (e.g., trailing comma).
-func parseEventTypeList(raw string) ([]string, error) {
-	parts, count := stringsx.SplitCount(raw, ",")
-	result := make([]string, 0, count)
-	for _, p := range parts {
-		t := strings.TrimSpace(p)
-		if t == "" {
-			return nil, errEmptyEventTypeInListCheck
-		}
-		if err := validateEventTypeAnyNamespace(t); err != nil {
-			return nil, err
-		}
-		result = append(result, t)
-	}
-	return result, nil
+// undeclaredMonitorOperation answers an operation the monitor stream at path
+// was handed and does not declare: the dispatcher hands a stream only the
+// operations its command declares, so this is a Ze defect.
+func undeclaredMonitorOperation(path, operation string) *opererr.Error {
+	return opererr.New(
+		path+" was handed | "+operation+", which it does not declare",
+		"the dispatcher hands a stream only the operations its command declares, so the two disagree",
+		`show command help "`+path+`"`,
+	)
 }
 
-// validateEventTypeAnyNamespace returns nil if the event type is valid in any
-// namespace (BGP or RIB). A bare direction word gets the hint that names the
-// event type it belongs to, because the monitor's own `direction` keyword takes
-// the same words.
-func validateEventTypeAnyNamespace(eventType string) error {
-	if events.IsValidEventAnyNamespace(eventType) {
-		return nil
-	}
-	if hint := events.DirectionWordHint(eventType); hint != "" {
-		return fmt.Errorf("invalid event type %q: %s", eventType, hint)
-	}
-
-	// Build the list of valid types for the error message.
-	all := events.AllEventTypes()
-	seen := make(map[string]bool)
-	for _, types := range all {
-		for _, t := range types {
-			seen[t] = true
-		}
-	}
-	valid := make([]string, 0, len(seen))
-	for k := range seen {
-		valid = append(valid, k)
-	}
-	slices.Sort(valid)
-	return fmt.Errorf("invalid event type %q (valid: %s)", eventType, textbuf.Join(valid, ", "))
+// monitorValueDisagreement answers a value the dispatcher accepted for key and
+// this reader cannot read: the key's kind and the reader disagree, a Ze defect.
+func monitorValueDisagreement(path, key, value string) *opererr.Error {
+	return opererr.New(
+		path+" cannot read the accepted | limit "+key+" value "+value,
+		"the dispatcher accepts this value for the key, and the stream reads it as none, so the command and its declaration disagree",
+		`show command help "`+path+`"`,
+	)
 }
 
 // BuildEventMonitorSubscriptions creates subscriptions from parsed options.
 // With no include/exclude filter, subscribes to all event types across all namespaces.
 // With include, subscribes only to those types (in whichever namespaces they exist).
 // With exclude, subscribes to all types except those listed.
+// The subscriptions select no peer: the monitor client narrows the peers by
+// opts.Peers (NewMonitorClient).
 func BuildEventMonitorSubscriptions(opts *EventMonitorOpts) []*Subscription {
-	var peerFilter *PeerFilter
-	if opts.Peer != "" {
-		peerFilter = &PeerFilter{Selector: opts.Peer}
-	}
-
 	dir := events.ParseDirection(opts.Direction)
 	if dir == events.DirUnspecified {
 		dir = events.DirBoth
@@ -264,10 +256,9 @@ func BuildEventMonitorSubscriptions(opts *EventMonitorOpts) []*Subscription {
 				continue
 			}
 			subs = append(subs, &Subscription{
-				Namespace:  nsID,
-				EventType:  events.LookupEventTypeID(et),
-				Direction:  dir,
-				PeerFilter: peerFilter,
+				Namespace: nsID,
+				EventType: events.LookupEventTypeID(et),
+				Direction: dir,
 			})
 		}
 	}
@@ -275,16 +266,26 @@ func BuildEventMonitorSubscriptions(opts *EventMonitorOpts) []*Subscription {
 	return subs
 }
 
+// FormatMonitorEvents answers the `event=` part of a monitor header for opts,
+// spelled as its `| limit event` value, or "" when the stream keeps every type.
+func FormatMonitorEvents(opts *EventMonitorOpts) string {
+	var tb textbuf.Buffer
+	if len(opts.IncludeTypes) > 0 {
+		return tb.Str("event=").Join(opts.IncludeTypes, ",").String()
+	}
+	if len(opts.ExcludeTypes) > 0 {
+		return tb.Str("event=").Byte(eventExclusion).Join(opts.ExcludeTypes, ",").String()
+	}
+	return ""
+}
+
 // formatEventMonitorHeader returns a human-readable header line for the monitor session.
 func formatEventMonitorHeader(opts *EventMonitorOpts) string {
 	var tb textbuf.Buffer
 	var parts []string
 
-	if len(opts.IncludeTypes) > 0 {
-		parts = append(parts, tb.Str("include=").Join(opts.IncludeTypes, ",").String())
-	}
-	if len(opts.ExcludeTypes) > 0 {
-		parts = append(parts, tb.Reset().Str("exclude=").Join(opts.ExcludeTypes, ",").String())
+	if eventPart := FormatMonitorEvents(opts); eventPart != "" {
+		parts = append(parts, eventPart)
 	}
 	if opts.Peer != "" {
 		parts = append(parts, tb.Reset().Str("peer=").Str(opts.Peer).String())

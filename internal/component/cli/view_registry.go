@@ -52,6 +52,12 @@ type activeView interface {
 	// Security Review), but a failed start never installs a new view, so the old
 	// view is left running untouched.
 	release()
+	// holdAccounting gives the view the close of the accounting interval
+	// the admission of its typed line opened (openTypedView), and
+	// closeAccounting closes it once. A view gets both by embedding
+	// viewAccounting, so a new view cannot leave the interval open.
+	holdAccounting(end func())
+	closeAccounting()
 }
 
 // viewMsg marks a bubbletea message that must be routed to the active view.

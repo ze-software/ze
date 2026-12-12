@@ -79,11 +79,22 @@ func (d *Dispatcher) incompleteCommand(lowerInput string) error {
 // several, the operator typed values without their keywords, so no lone token
 // could be adopted as the selector (adoptablePositional): saying only that a
 // selector is required would read as false to someone who typed one, so the
-// why says first why none was taken, and the fix is the keyword form, as
-// `clear bgp rib out * family ipv4/unicast`, when the two values have one
-// reading. missing is the validator's cause for the absent selector, nil when
-// the validator refused nothing about it.
-func missingSelectorError(matchedCmd *Command, args []string, missing *command.MissingArgumentError) error {
+// why says first why none was taken, and the fix is the keyword form (one
+// value as the selector, the other after the keyword of the command's one
+// other leaf) when the two values read that way in one order only
+// (selectorKeywordReading). Any other fix writes `<selector>`, never a word
+// the operator typed: the dispatcher's tail judgment takes no bare word as the
+// selector by position (command.CommandResolution.GuardedLeaf), so a line with
+// more bare words than the command's open leaves take is answered here, and a
+// guessed selector in the fix would run the command on a word the operator did
+// not give it. A value meant for a keyword-only leaf beside the selector, on a
+// line whose words read one way only, is refused first by the tail judgment,
+// naming that keyword (command.leftoverRefusal), whichever order the words
+// were typed in; words that read both ways (`clear bgp rib out ipv4/unicast
+// ipv6/unicast`) reach this guard. line is every word typed after the command, and
+// missing is the validator's cause for the absent selector, nil when the
+// validator refused nothing about it.
+func missingSelectorError(matchedCmd *Command, line, args []string, missing *command.MissingArgumentError) error {
 	var why, fix textbuf.Buffer
 	if len(args) < 2 {
 		writeSelectorPurpose(&why, matchedCmd, missing)
@@ -98,11 +109,11 @@ func missingSelectorError(matchedCmd *Command, args []string, missing *command.M
 	}
 	why.Str(strings.Join(args, " ")).Str(" are ").Int(int64(len(args))).
 		Str(" values typed without a keyword, so none is taken as the selector")
-	if len(keywords) == 1 && len(args) == 2 {
+	if selector, value, found := selectorKeywordReading(matchedCmd, keywords, line, args); found {
 		why.Str(". ")
 		writeSelectorPurpose(&why, matchedCmd, missing)
-		writeSelectedPath(&fix, matchedCmd, args[0])
-		fix.Str(" ").Str(keywords[0]).Str(" ").Str(args[1])
+		writeSelectedPath(&fix, matchedCmd, selector)
+		fix.Str(" ").Str(keywords[0]).Str(" ").Str(value)
 		return opererr.New(selectorProblem(matchedCmd), why.String(), fix.String())
 	}
 	if len(keywords) > 0 {
@@ -112,6 +123,89 @@ func missingSelectorError(matchedCmd *Command, args []string, missing *command.M
 	writeSelectorPurpose(&why, matchedCmd, missing)
 	writeSelectedPath(&fix, matchedCmd, "<selector>")
 	return opererr.New(selectorProblem(matchedCmd), why.String(), fix.String())
+}
+
+// selectorKeywordReading answers which of args, two values typed without a
+// keyword on matchedCmd, is its selector and which the value of its one other
+// leaf (keywords holds that leaf's name alone), when the two read one way
+// only: the line does not already give that leaf after its keyword, and in
+// exactly one order the leaf's value check accepts its value and the
+// selector's check accepts the selector. Neither order is taken by position:
+// the guard takes no word as the selector by its place in the line, so
+// `ipv4/unicast *` reads as the selector `*` and the family `ipv4/unicast`,
+// and `ipv4/unicast ipv6/unicast`, either of which may be the selector, reads
+// no way. Without one reading, the keyword form would type the leaf twice, a
+// value the leaf refuses, or a selector the operator may not have meant, and
+// the fix would not run what the operator typed (`clear bgp rib out * family
+// ipv4/unicast extra` is no `family extra`). Two equal values read the same
+// either way, so they are one reading.
+func selectorKeywordReading(matchedCmd *Command, keywords, line, args []string) (selector, value string, found bool) {
+	if len(keywords) != 1 {
+		return "", "", false
+	}
+	if len(args) != 2 {
+		return "", "", false
+	}
+	if keywordTyped(line, args, keywords[0]) {
+		return "", "", false
+	}
+	var leaf *command.ArgDef
+	for i := range matchedCmd.ArgDefs {
+		if matchedCmd.ArgDefs[i].Name() == keywords[0] {
+			leaf = &matchedCmd.ArgDefs[i]
+		}
+	}
+	// refuse-by-default: guards missingSelectorError -- keywords names a leaf of matchedCmd, so a miss leaves no keyword form to write.
+	if leaf == nil {
+		return "", "", false
+	}
+	straight := readsAsSelectorAndValue(matchedCmd, leaf, args[0], args[1])
+	swapped := readsAsSelectorAndValue(matchedCmd, leaf, args[1], args[0])
+	if straight && swapped {
+		if args[0] != args[1] {
+			return "", "", false
+		}
+	}
+	if straight {
+		return args[0], args[1], true
+	}
+	if swapped {
+		return args[1], args[0], true
+	}
+	return "", "", false
+}
+
+// readsAsSelectorAndValue reports whether selector and value read as
+// matchedCmd's selector and the value of its leaf: leaf's value check accepts
+// value, and the selector leaf's check accepts selector. A command that
+// declares no selector leaf checks no selector, so any word may be one.
+func readsAsSelectorAndValue(matchedCmd *Command, leaf *command.ArgDef, selector, value string) bool {
+	if command.ValidateArgString(value, leaf) != nil {
+		return false
+	}
+	def := selectorDef(matchedCmd)
+	if def == nil {
+		return true
+	}
+	return command.ValidateArgString(selector, def) == nil
+}
+
+// keywordTyped reports whether line holds keyword as a keyword: more often
+// than among values, the words the validator left unplaced, which are values
+// even when spelled like it.
+func keywordTyped(line, values []string, keyword string) bool {
+	typed := 0
+	for _, word := range line {
+		if strings.EqualFold(word, keyword) {
+			typed++
+		}
+	}
+	for _, word := range values {
+		if strings.EqualFold(word, keyword) {
+			typed--
+		}
+	}
+	return typed > 0
 }
 
 // selectorProblem answers the first line of every refusal of matchedCmd typed

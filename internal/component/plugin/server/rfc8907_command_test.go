@@ -71,7 +71,7 @@ func TestDispatcherDispatch(t *testing.T) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	if err := d.Register("alpha show", handler, "Show alpha"); err != nil {
+	if err := d.RegisterWithOptions("alpha show", handler, "Show alpha", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -167,11 +167,11 @@ func TestDispatchAllowsNonFlagArgs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := NewDispatcher()
 			var got []string
-			if err := d.Register("alpha show", func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+			if err := d.RegisterWithOptions("alpha show", func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 				args := validated.Tokens()
 				got = args
 				return &plugin.Response{Status: plugin.StatusDone}, nil
-			}, "Show alpha"); err != nil {
+			}, "Show alpha", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -248,16 +248,16 @@ func TestDispatcherLongestMatch(t *testing.T) {
 	d := NewDispatcher()
 
 	var matched string
-	if err := d.Register("alpha", func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("alpha", func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		matched = "alpha"
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, ""); err != nil {
+	}, "", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Register("alpha show", func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("alpha show", func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		matched = "alpha show"
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, ""); err != nil {
+	}, "", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.Register("alpha show extensive", func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
@@ -627,20 +627,38 @@ func TestDispatchTypedSelectorMissingValue(t *testing.T) {
 	assert.Contains(t, err.Error(), "\nfix: show demo name detail name <name>")
 }
 
+// demoSectionArg is the optional leaf the selector fixtures declare after
+// their selector, which takes the word typed after the command. The selector
+// leaf is filled by the value typed inside the path (HeadBound), so it takes
+// no word of the tail: without this leaf the trailing word is one the command
+// does not take, and the dispatcher refuses it.
+func demoSectionArg() command.ArgDef {
+	return commandtest.Must(command.NewStringArg("section", nil, nil, command.ArgOptions{}))
+}
+
 // TestDispatchTypedSelectorExtractsValue verifies generic typed selectors populate
 // CommandContext.Selector and still allow trailing handler args.
+//
+// VALIDATES: the value typed after the selector keyword inside the path fills
+// the selector leaf, and the word after the command reaches the leaf the
+// grammar declares for it, never the already-filled selector leaf.
+// PREVENTS: a trailing word read as the selector's value.
 func TestDispatchTypedSelectorExtractsValue(t *testing.T) {
 	d := NewDispatcher()
 
-	var calledName string
+	var calledName, calledSection string
 	var calledArgs []string
 	if err := d.RegisterWithOptions("show demo name detail", func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		calledName = ctx.Selector("name")
+		calledSection, _ = validated.Value("section")
 		calledArgs = args
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, "Show demo detail", RegisterOptions{
-		ArgDefs: []command.ArgDef{commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true}))},
+		ArgDefs: []command.ArgDef{
+			commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true})),
+			demoSectionArg(),
+		},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -650,24 +668,33 @@ func TestDispatchTypedSelectorExtractsValue(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 	assert.Equal(t, "node-1", calledName)
+	assert.Equal(t, "counters", calledSection)
 	assert.Equal(t, []string{"counters"}, calledArgs)
 }
 
 // TestDispatchImplicitSelectorExtractsValue verifies the generic dispatcher can
 // carry one positional selector between a resource token and a later action token.
+//
+// VALIDATES: the selector typed inside the path fills the selector leaf, and
+// the word after the command reaches the leaf the grammar declares for it.
+// PREVENTS: a trailing word read as the selector's value.
 func TestDispatchImplicitSelectorExtractsValue(t *testing.T) {
 	d := NewDispatcher()
 
-	var calledSelector string
+	var calledSelector, calledSection string
 	var calledArgs []string
 	if err := d.RegisterWithOptions("show demo entry detail", func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		calledSelector = ctx.Selector("selector")
+		calledSection, _ = validated.Value("section")
 		calledArgs = args
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, "Show entry detail", RegisterOptions{
 		RequiresSelector: true,
-		ArgDefs:          []command.ArgDef{commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true}))},
+		ArgDefs: []command.ArgDef{
+			commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true})),
+			demoSectionArg(),
+		},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -677,6 +704,7 @@ func TestDispatchImplicitSelectorExtractsValue(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 	assert.Equal(t, "node-1", calledSelector)
+	assert.Equal(t, "counters", calledSection)
 	assert.Equal(t, []string{"counters"}, calledArgs)
 }
 
@@ -1511,16 +1539,21 @@ func TestDispatcherMandatoryMissing(t *testing.T) {
 	assert.Contains(t, err.Error(), "\nfix: show tcp-check host <host> port <port>")
 }
 
-// TestDispatcherNoArgDefsPassthrough verifies commands without ArgDefs skip validation.
+// TestDispatcherNoArgDefsRefusesWords verifies a command that declares no
+// leaf takes no word: the words typed after it are refused before its handler
+// runs, with the line as typed and the command alone as the fix.
 //
-// VALIDATES: Commands without ArgDefs skip validation entirely.
-func TestDispatcherNoArgDefsPassthrough(t *testing.T) {
+// VALIDATES: the leftover refusal (docs/architecture/api/commands.md, the
+// Design decisions row on a word left over after a command's declared
+// grammar) for a builtin with no ArgDefs.
+// PREVENTS: a word the command never declared reaching a handler that ignores
+// it, the pass-through this test pinned before that row.
+func TestDispatcherNoArgDefsRefusesWords(t *testing.T) {
 	d := NewDispatcher()
 
-	var receivedArgs []string
+	called := false
 	handler := func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-		args := validated.Tokens()
-		receivedArgs = args
+		called = true
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
@@ -1529,9 +1562,13 @@ func TestDispatcherNoArgDefsPassthrough(t *testing.T) {
 	}
 
 	resp, err := d.Dispatch(nil, "show version anything goes here")
-	require.NoError(t, err)
-	assert.Equal(t, "done", resp.Status)
-	assert.Equal(t, []string{"anything", "goes", "here"}, receivedArgs)
+	require.Error(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Contains(t, err.Error(), `"show version anything goes here" holds words show version does not take`)
+	assert.Contains(t, err.Error(), "show version declares no argument, view or retired spelling that takes them")
+	assert.Contains(t, err.Error(), "\nfix: show version")
+	assert.False(t, called, "the handler must not run on a refused word")
 }
 
 // TestDispatcherArgValidationUnion verifies union type validation in the dispatcher.
@@ -1691,6 +1728,12 @@ func TestMissingMandatoryOutranksAnUnplaceableToken(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// The keyword group the command's grammar declares beside its leaves, as
+	// ze-policy-cmd.yang declares update on show policy test: the dispatcher
+	// reads it from the model, so `update FFFF` is no word left over.
+	withModelModifierGroups(t, "show policy test peer", map[string][]command.ArgDef{
+		"update": {commandtest.Must(command.NewStringArg("hex", nil, nil, command.ArgOptions{Mandatory: true}))},
+	})
 
 	resp, err := d.Dispatch(nil, "show policy test peer test-peer update FFFF")
 	require.Error(t, err)
@@ -2240,6 +2283,8 @@ func TestMatchBuiltinKeepsArgumentsForLeftoverValues(t *testing.T) {
 // as an address family.
 func TestShowBgpDoesNotSwallowPluginSubcommands(t *testing.T) {
 	d := NewDispatcher()
+	// The plugin registry holds no leaves: its commands' grammar is the model's.
+	withModelFreeText(t, "show bgp rpki roa")
 	if err := d.Register("show bgp", noopHandler, "BGP overview"); err != nil {
 		t.Fatal(err)
 	}
@@ -2859,10 +2904,10 @@ func TestDispatcherRedactsDeniedSecretCommand(t *testing.T) {
 	d.SetAuthorizer(&mockAuthorizer{allow: false})
 	accountant := &fakeAccountant{}
 	d.SetAccountingHook(accountant)
-	if err := d.Register("set", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("set", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		t.Fatal("denied command executed")
 		return nil, errors.New("denied command executed")
-	}, "Set configuration"); err != nil {
+	}, "Set configuration", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
 	input := `set system authentication tacacs server 192.0.2.1 key "private first middle tail-value"`

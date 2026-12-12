@@ -16,7 +16,7 @@ environment {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config runtime-kernel.conf
+cmd=foreground:seq=1:exec=ze doctor config runtime-kernel.conf | json
 expect=exit:code=0
 expect=stdout:contains=doctor-appliance-runtime-kernel
 expect=stdout:contains=cannot check the runtime kernel

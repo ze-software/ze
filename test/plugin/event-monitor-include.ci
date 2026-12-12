@@ -1,6 +1,6 @@
-# Test: `monitor event include update,state` (with an include filter) dispatched from a plugin is refused
+# Test: `monitor event | limit event update,state` (with a kept event type list) dispatched from a plugin is refused
 # VALIDATES: a streaming-only command, typed in full on a route that answers once,
-# is refused with an error naming `ze monitor event include update,state`, the terminal command that streams it
+# is refused with an error naming `ze monitor event | limit event update,state`, the terminal command that streams it
 # PREVENTS: the old reply {"status":"monitor-configured"}, shaped like success and
 # carrying no events (the streaming path itself is proved where it streams)
 
@@ -11,7 +11,7 @@ option=timeout:value=15s
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_PEER
 
-# Compiled test plugin exercises dispatch-command for monitor event include.
+# Compiled test plugin exercises dispatch-command for monitor event | limit event update,state.
 
 # ze bgp configuration
 stdin=ze-bgp:terminator=EOF_CONF

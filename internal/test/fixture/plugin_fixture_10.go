@@ -321,14 +321,14 @@ func fixture10MonitorEvents(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := fixture10WaitEOR(ctx, plugin, "peer1", 60); err != nil {
 		return err
 	}
-	return streamingOnlyRefused(ctx, plugin, "monitor bgp event update,state")
+	return streamingOnlyRefused(ctx, plugin, "monitor bgp | limit event update,state")
 }
 
 func fixture10MonitorPeer(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := fixture10WaitEOR(ctx, plugin, "peer1", 60); err != nil {
 		return err
 	}
-	return streamingOnlyRefused(ctx, plugin, "monitor bgp peer 10.0.0.1")
+	return streamingOnlyRefused(ctx, plugin, "monitor bgp | limit peer 10.0.0.1")
 }
 
 func fixture10MonitorSystemNetlink(ctx context.Context, plugin *sdk.Plugin) error {
@@ -516,7 +516,7 @@ func fixture10FindPrefix(rows []any, prefix string) map[string]any {
 	return nil
 }
 
-var multipathNextHopCovers10 = terminalCovers{label: "multipath", device: "best-fixture0",
+var multipathNextHopCovers10 = terminalCovers{label: "multipath", device: deviceBestFixture,
 	instance: 4271, addresses: []string{"10.0.0.1", "10.0.0.2"}}
 
 func fixture10Multipath(ctx context.Context, plugin *sdk.Plugin) error {

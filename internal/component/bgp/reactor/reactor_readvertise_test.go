@@ -1665,7 +1665,7 @@ func TestRFC2545StaticPassKeepsOtherFamilies(t *testing.T) {
 
 // TestRFC2545ScopedRSWithoutReceiveStoreControl verifies AC-8 / fail-closed
 // behavior when an explicit route-server owner serves an IPv6 peer without a
-// receive store (no replay-routes command registered):
+// receive store (no replay routes command registered):
 //   - The first condition flip raises 1 active doctor-bgp-next-hop-readvertise
 //     warning and 1 coded Warn log, and emits 0 guessed UPDATEs to the peer.
 //   - A repeated flip neither duplicates the warning nor emits a second Warn.

@@ -47,7 +47,7 @@ func plugin01ReplaySetup(ctx context.Context, plugin *sdk.Plugin, peers int, sou
 }
 
 func plugin01ReplayOne(ctx context.Context, plugin *sdk.Plugin, peer string) error {
-	data, err := plugin01RequireDone(ctx, plugin, "request bgp adj-rib-in replay "+peer+" 0")
+	data, err := plugin01RequireDone(ctx, plugin, "request bgp adj-rib-in replay peer "+peer+" 0")
 	if err != nil {
 		return err
 	}

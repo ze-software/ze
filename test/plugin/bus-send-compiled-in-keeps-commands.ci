@@ -225,7 +225,7 @@ bus {
 	endpoint bgp-rr {
 		internal bgp-rr;
 		send {
-			allow [ "cli:request bgp adj-rib-in replay-routes" "cli:request bgp adj-rib-in replay-path" "cli:request bgp adj-rib-in eligibility" "cli:request bgp rib flowspec-gate" "cli:request peer" bgp-rib:gate-query bgp:update ];
+			allow [ "cli:request bgp adj-rib-in replay routes" "cli:request bgp adj-rib-in replay path" "cli:request bgp adj-rib-in eligibility" "cli:request bgp rib flowspec-gate" "cli:request peer" bgp-rib:gate-query bgp:update ];
 		}
 	}
 }
@@ -275,7 +275,7 @@ bus {
 		internal bgp-rr;
 		process separate;
 		send {
-			allow [ "cli:request bgp adj-rib-in replay-routes" "cli:request bgp adj-rib-in replay-path" "cli:request bgp adj-rib-in eligibility" "cli:request bgp rib flowspec-gate" "cli:request peer" bgp-rib:gate-query bgp:update ];
+			allow [ "cli:request bgp adj-rib-in replay routes" "cli:request bgp adj-rib-in replay path" "cli:request bgp adj-rib-in eligibility" "cli:request bgp rib flowspec-gate" "cli:request peer" bgp-rib:gate-query bgp:update ];
 		}
 	}
 }

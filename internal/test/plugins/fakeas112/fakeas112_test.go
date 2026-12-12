@@ -113,3 +113,21 @@ func TestStore_AddIsUnion(t *testing.T) {
 		t.Fatalf("after two single-family adds, snapshot = %v, want both", fams)
 	}
 }
+
+// TestParseEmitArgsKeywordsWithoutRegardToCase proves the keywords are read as
+// the dispatcher's binder claims them: in any case.
+//
+// VALIDATES: `add ASN 65001 Family ipv6` parses to one family and that ASN.
+// PREVENTS: a line the dispatcher accepted refused as an unexpected token.
+func TestParseEmitArgsKeywordsWithoutRegardToCase(t *testing.T) {
+	ea, err := parseEmitArgs([]string{"add", "ASN", "65001", "Family", "ipv6"})
+	if err != nil {
+		t.Fatalf("parseEmitArgs: %v", err)
+	}
+	if ea.asn != 65001 {
+		t.Fatalf("asn = %d, want 65001", ea.asn)
+	}
+	if len(ea.families) != 1 || ea.families[0] != family.IPv6Unicast {
+		t.Fatalf("families = %v, want [ipv6]", ea.families)
+	}
+}

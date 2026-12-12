@@ -11,6 +11,6 @@ tmpfs=empty.conf:terminator=EOF_CONF
 # empty config
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json empty.conf:exit=1
+cmd=foreground:seq=1:exec=ze doctor empty.conf | json:exit=1
 expect=stderr:contains=ze doctor config <file>
 reject=stdout:contains="ready"

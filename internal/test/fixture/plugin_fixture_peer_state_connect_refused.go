@@ -41,8 +41,15 @@ func observeConnectRefused(ctx context.Context, plugin *sdk.Plugin) error {
 	var dispatchErr error
 	var listRow, summaryRow refusedPeerRow
 	found := Poll(ctx, 60, 200*time.Millisecond, func() bool {
-		var peers []refusedPeerRow
-		status, err := Dispatch(ctx, plugin, "show bgp | peers", &peers)
+		// The `| peers` alias expands to `| select peers` (registerAliases,
+		// internal/component/bgp/plugins/cmd/peer/peer.go), which keeps the
+		// `peers` key of the answer and drops the aggregates: the rows arrive
+		// under `peers`, and only `| json` would unwrap that single key.
+		var answer struct {
+			Peers []refusedPeerRow `json:"peers"`
+		}
+		status, err := Dispatch(ctx, plugin, "show bgp | peers", &answer)
+		peers := answer.Peers
 		observedAt := time.Now().UTC()
 		if err != nil {
 			dispatchErr = fmt.Errorf("show bgp | peers: %w", err)

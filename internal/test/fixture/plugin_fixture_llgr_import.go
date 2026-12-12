@@ -27,9 +27,9 @@ func llgrImportNoLLGR(ctx context.Context, _ []string) error {
 			return done13(r) && ok && got == want
 		}
 		if !Poll(ctx, 60, 100*time.Millisecond, func() bool {
-			return count("prefix 10.0.0.0/24 | community 65535:7", 1) &&
-				count("prefix 10.0.1.0/24", 1) &&
-				count("prefix 10.0.1.0/24 | community 65535:7", 0)
+			return count("limit prefix 10.0.0.0/24 | limit community 65535:7", 1) &&
+				count("limit prefix 10.0.1.0/24", 1) &&
+				count("limit prefix 10.0.1.0/24 | limit community 65535:7", 0)
 		}) {
 			return fmt.Errorf("import policy did not add NO_LLGR to exactly the marked source route")
 		}
@@ -43,8 +43,8 @@ func llgrImportNoLLGR(ctx context.Context, _ []string) error {
 			}
 		}
 		if !Poll(ctx, 120, 100*time.Millisecond, func() bool {
-			return count("prefix 10.0.0.0/24", 0) &&
-				count("prefix 10.0.1.0/24 | community 65535:6", 1)
+			return count("limit prefix 10.0.0.0/24", 0) &&
+				count("limit prefix 10.0.1.0/24 | limit community 65535:6", 1)
 		}) {
 			return fmt.Errorf("LLGR did not remove policy-added NO_LLGR while retaining and marking the unmodified control: %s", command13(ctx, p, "show bgp rib | received").text())
 		}

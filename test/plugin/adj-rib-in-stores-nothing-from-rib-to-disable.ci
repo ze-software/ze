@@ -1,7 +1,7 @@
 # QUESTION: On a config that loads `bgp-adj-rib-in` via `bgp-rpki`, when peer A
 # carrying `rib { to disable; from enable; }` sends a route, does `bgp-adj-rib-in`
 # store nothing from peer A and replay nothing from peer A to peer B (at peer-up
-# or on explicit `request bgp adj-rib-in replay`), while `bgp-rpki` runs without
+# or on explicit `request bgp adj-rib-in replay peer`), while `bgp-rpki` runs without
 # error, subscribed scripts still receive peer A's route, and a normal control
 # peer C's route IS stored and replayed to peer B?
 # A unit test cannot decide this because it spans live RPKI validation, UP state
@@ -22,7 +22,7 @@
 #      `show bgp rib | adj-rib-in` holds 10.0.2.0/24 and holds NOTHING for 10.0.1.0/24.
 #   3. Peer B (127.0.0.2, AS 65002, normal) then starts: it receives peer C's
 #      10.0.2.0/24 on peer-up self-replay (seq=1) and EOR (seq=2), and again on
-#      explicit `request bgp adj-rib-in replay 127.0.0.2 0` (seq=3), while
+#      explicit `request bgp adj-rib-in replay peer 127.0.0.2 0` (seq=3), while
 #      rejecting peer A's 10.0.1.0/24 (`reject=bgp:conn=1:scope=announced:pattern=180A0001`).
 
 option=storage:value=disk
@@ -205,7 +205,7 @@ reject=stdout:contains=10.0.1.0/24
 # peer-up replay and on explicit replay, and NEVER peerA's 10.0.1.0/24.
 cmd=background:seq=10:name=peerB:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peerB
 cmd=foreground:seq=11:exec=le test fixture plugin/bus-wait-file peerB.peerup-done:exit=0
-cmd=foreground:seq=12:exec=ze cli -c "request bgp adj-rib-in replay 127.0.0.2 0":exit=0
+cmd=foreground:seq=12:exec=ze cli -c "request bgp adj-rib-in replay peer 127.0.0.2 0":exit=0
 cmd=foreground:seq=13:exec=le test fixture plugin/bus-wait-file peerB.explicit-done:exit=0
 
 cmd=stop:seq=14:name=daemon:signal=term

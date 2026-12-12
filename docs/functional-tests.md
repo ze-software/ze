@@ -633,13 +633,13 @@ always has on a proxy-LCP call.
 
 ### RADIUS accounting, CoA and Disconnect-Request on a PPPoE session
 
-Three fixtures bring one PPPoE subscriber up and follow it through RADIUS:
-`pppoe/accounting-lifecycle`, `pppoe/coa-rate-change` and
-`pppoe/coa-disconnect`. Each runs as the bus endpoint inside ze, and each
+Four fixtures bring one PPPoE subscriber up and follow it through RADIUS:
+`pppoe/accounting-lifecycle`, `pppoe/coa-rate-change`, `pppoe/coa-cos-change`
+and `pppoe/coa-disconnect`. Each runs as the bus endpoint inside ze, and each
 serves RADIUS itself on the port its config names, so it reads every
 Accounting-Request it answered without a log file shared between processes.
 The arguments are the veth end, the RADIUS port and the shared key, and for the
-two Dynamic Authorization fixtures ze's `coa-port` last.
+three Dynamic Authorization fixtures ze's `coa-port` last.
 
 The Access-Accept assigns 10.99.25.10 and carries two Class attributes, the
 first holding NUL, DEL, 0x80 and 0xff so that any text conversion of an echo
@@ -668,6 +668,19 @@ must draw a CoA-ACK and install that rate, then one for `rate:40gbit/10mbit`,
 whose byte rate the kernel TBF cannot hold. That one must draw CoA-NAK with
 Error-Cause 506 and leave 40mbit in place.
 
+`pppoe/coa-cos-change` runs the subscriber on `veth-sub.100`, so the PPPoE
+server binds `veth-bng.100` and that VLAN is the session's access interface,
+whose 802.1p maps the class-of-service plugin writes. Its Access-Accept names
+no profile, and the VLAN must hold no map once the Start arrived. A
+CoA-Request carrying Filter-Id `cos:gold` must draw a CoA-ACK, and when the
+ACK arrives the kernel must already hold the gold profile's maps on the VLAN
+(ingress 5:5, egress 3:6 and 5:5), read over netlink; `show interface | limit
+name veth-bng.100 | extensive` must then list the same maps. A CoA-Request for
+`cos:bronze`, a profile the config does not define, must draw CoA-NAK with
+Error-Cause 506 and leave the gold maps in both places. Every value of the
+profile is non-zero because the kernel reports only a VLAN's non-zero map
+entries.
+
 `pppoe/coa-disconnect` sends a Disconnect-Request naming the Start's
 Acct-Session-Id. It must draw a Disconnect-ACK, a PADT for the session's ID on
 the discovery socket, and one Stop carrying Admin Reset, and the session must
@@ -681,6 +694,7 @@ Identifier or Response Authenticator does not match the request.
 
 <!-- source: internal/test/fixture/pppoe_radius_lifecycle_linux.go -- pppoeRadiusDriver, pppoeRadiusServer, openPPPoELifecycleSession, checkPPPoECounters, checkPPPoEClasses -->
 <!-- source: internal/test/fixture/pppoe_radius_lifecycle_scenarios_linux.go -- pppoeAccountingLifecycle, pppoeCoARateChange, pppoeCoADisconnect, checkShaperRate, waitPADT -->
+<!-- source: internal/test/fixture/pppoe_radius_cos_linux.go -- pppoeCoACoSChange, checkPPPoEAccessShownQoS, checkPPPoEAccessKernelQoS -->
 <!-- source: internal/test/fixture/tunnel_fixture_l2tp_radius.go -- tunnelRadiusDynamicRequest, tunnelRadiusDynamicExchange, tunnelRadiusAttributes, tunnelRadiusCoA -->
 <!-- source: internal/test/fixture/register_pppoe_radius_lifecycle_linux.go -- init -->
 
@@ -2965,6 +2979,18 @@ First occupant: `internal/test/plugins/fakeredist/`. Pattern:
 | `store.go` | Current-set tracking + `reemitAll` for redistribute late-join replay |
 | `register.go` | Plugin registration + `OnExecuteCommand` dispatcher + `ReplayRequest` subscription |
 | `fakeredist_test.go` | Unit tests for the command surface |
+| `yang/ze-fakeredist-cmd.yang` | The command tree, hidden, at the paths the plugin registers (`request fakeredist emit`, `show fakeredist consumed`), declaring every word each handler reads |
+
+A test plugin's commands are judged like any plugin's: the dispatcher reads
+the words after the command against the leaves its YANG declares at that same
+path, and refuses a word the model does not declare before the plugin is asked
+(`docs/architecture/api/commands.md`, "Every route validates", route R9). So
+each test plugin that takes arguments ships a `-cmd` module whose `request` and
+`show` containers mirror its `CommandDecl` names and declare its arguments:
+`fakeredist`, `fakel2tp`, `fakeas112` and `fakefib` do. The plugin is sent the
+words as typed, keywords included. `TestFakeSenderLinesValidateAtThePluginPath`
+(`internal/test/plugins/all`) runs each line shape the fixtures send through
+that judgment.
 
 fakeredist tracks the routes it has emitted (`store.go`) and subscribes to
 `redistevents.ReplayRequest`, re-emitting its current live set tagged with the

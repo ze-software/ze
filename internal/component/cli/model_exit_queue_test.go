@@ -265,7 +265,7 @@ func questionBehindLaterCommand(t *testing.T, later func(turnDone func()) comman
 // VALIDATES: once `quit` asked "Pending changes ... type y to force quit",
 // the status or the error of a command typed after it lands beneath the
 // question: the feedback row still draws the question while confirmQuit
-// waits, a cancelling key then shows that answer, and y still quits.
+// waits, a canceling key then shows that answer, and y still quits.
 // PREVENTS: the later command's status (handleCommandResult wrote it over the
 // question) or its error (feedbackLine drew it before the status) replacing
 // the question while confirmQuit stayed set, so the next key answered a
@@ -302,17 +302,17 @@ func TestQuestionStaysDrawnOverAnswersTypedAfterTheExit(t *testing.T) {
 			assert.False(t, landed.dispatch.busy(), "the later command's turn ends once its answer is applied")
 		})
 
-		t.Run(tc.name+" is shown once the question is cancelled", func(t *testing.T) {
+		t.Run(tc.name+" is shown once the question is canceled", func(t *testing.T) {
 			landed := questionBehindLaterCommand(t, tc.later)
 
 			next, cmd := landed.Update(tea.KeyPressMsg(tea.Key{Code: 'n', Text: "n"}))
-			cancelled := mustModel(t, next)
+			canceled := mustModel(t, next)
 
 			assert.Nil(t, cmd)
-			assert.False(t, cancelled.confirmQuit, "a key other than y cancels the question")
-			assert.False(t, cancelled.quitting)
-			assert.Contains(t, cancelled.feedbackLine(), tc.shown, "cancelling MUST show the answer that landed under the question")
-			assert.NotContains(t, cancelled.feedbackLine(), "Pending changes")
+			assert.False(t, canceled.confirmQuit, "a key other than y cancels the question")
+			assert.False(t, canceled.quitting)
+			assert.Contains(t, canceled.feedbackLine(), tc.shown, "canceling MUST show the answer that landed under the question")
+			assert.NotContains(t, canceled.feedbackLine(), "Pending changes")
 		})
 
 		t.Run(tc.name+" leaves y answering the question", func(t *testing.T) {
@@ -356,10 +356,10 @@ func TestStopQuestionStaysDrawnOverAnswerInFlight(t *testing.T) {
 	assert.NotContains(t, landed.feedbackLine(), laterRefusal, "the error MUST NOT replace the question")
 
 	next, cmd := landed.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEscape}))
-	cancelled := mustModel(t, next)
+	canceled := mustModel(t, next)
 	assert.Nil(t, cmd)
-	assert.False(t, cancelled.confirmStop, "Escape cancels the stop question")
-	assert.Contains(t, cancelled.feedbackLine(), laterRefusal, "cancelling MUST show the error that landed under the question")
+	assert.False(t, canceled.confirmStop, "Escape cancels the stop question")
+	assert.Contains(t, canceled.feedbackLine(), laterRefusal, "canceling MUST show the error that landed under the question")
 }
 
 // TestQuitQuestionReplacesStopAskedWhileQuitWaits proves one question waits

@@ -1618,6 +1618,18 @@ the diagnostic allowance never releases their borrowed store.
 <!-- source: internal/component/cli/history_diagnostic.go -- reportHistoryReadFailure, reportHistoryWriteFailure -->
 <!-- source: cmd/ze/hub/service_web.go -- webService.Shutdown -->
 
+A monitor started from an interactive SSH or `ze cli` session hands a failure
+to its operator as its last line. When the operator can no longer see that
+line, it raises `doctor-monitor-session-failed` from `ssh-server` on
+`monitor-session`: the files its `| save` named could not be written after the
+operator stopped the monitor, the handler's error arrived after that stop, or
+the temporary `.ze-save-` files of a monitor that failed could not be removed.
+It raises at most once per minute across sessions, without the username or the
+error value, which the `hub.ssh` log line under the same code carries. Its
+command is `ze show log recent | limit level warn | limit component hub.ssh`.
+<!-- source: cmd/ze/hub/register_ssh_monitor_diagnostic.go -- raiseMonitorSessionFailed -->
+<!-- source: cmd/ze/hub/ssh_monitor_session.go -- handlerMonitorSession.run, handlerMonitorSession.report -->
+
 The browser request boundary reports a failed recall submission, including an
 invalid receipt, as `doctor-web-history-unavailable`. A failed JSON delivery
 uses `doctor-web-history-response`. Both come from `web-history`, on the fixed

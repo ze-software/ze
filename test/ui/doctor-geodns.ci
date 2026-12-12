@@ -1,4 +1,4 @@
-# Test: ze doctor --json flags geodns configured on a privileged port it cannot bind.
+# Test: ze doctor | json flags geodns configured on a privileged port it cannot bind.
 # VALIDATES: spec-geodns-3 AC-5 - privileged listen-port bind-capability diagnostic.
 # Assumes the functional harness runs unprivileged (no CAP_NET_BIND_SERVICE), so
 # binding port 53 fails and doctor-geodns-port-unavailable fires. The default
@@ -26,6 +26,6 @@ service {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config geodns-doctor.conf
+cmd=foreground:seq=1:exec=ze doctor config geodns-doctor.conf | json
 expect=exit:code=0
 expect=stdout:contains=doctor-geodns-port-unavailable

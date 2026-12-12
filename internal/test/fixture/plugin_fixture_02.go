@@ -246,7 +246,7 @@ func apiRIBWithdraw02(ctx context.Context, plugin *sdk.Plugin) error {
 	if _, err := requireDone02(ctx, plugin, "request bgp rib inject 10.0.0.99 ipv4/unicast 192.168.1.0/24 origin igp"); err != nil {
 		return err
 	}
-	data, err := requireDone02(ctx, plugin, "request bgp rib withdraw 10.0.0.99 ipv4/unicast 192.168.1.0/24")
+	data, err := requireDone02(ctx, plugin, "request bgp rib withdraw peer 10.0.0.99 ipv4/unicast 192.168.1.0/24")
 	if err != nil {
 		return err
 	}
@@ -620,11 +620,11 @@ func deliveryGraphDriver02(ctx context.Context, args []string) error {
 		Receives: bgpReceiveDecls([]string{eventState}, nil),
 		Sends: []sdk.MessageSendDecl{
 			{Message: bgpevents.Namespace + ":" + bgpevents.SendUpdate},
-			{Message: "cli:show bgp"},
-			{Message: "cli:show event delivery"},
+			{Message: busMsgShowBGP},
+			{Message: busMsgShowEventDelivery},
 		},
 	}
-	return Observe(ctx, "delivery-graph-test", reg, deliveryGraph02)
+	return Observe(ctx, pluginNameDeliveryGraph, reg, deliveryGraph02)
 }
 
 func deliveryGraph02(ctx context.Context, plugin *sdk.Plugin) error {
@@ -661,7 +661,7 @@ func deliveryGraph02(ctx context.Context, plugin *sdk.Plugin) error {
 		addrLoopback: {
 			path: "/bgp/peer/peer1",
 			wantEdge: &processEdge{
-				Process: "delivery-graph-test",
+				Process: pluginNameDeliveryGraph,
 				Path:    "/bus/endpoint/delivery-graph-test",
 				Receive: []string{eventState},
 				Origin:  "written",
@@ -671,7 +671,7 @@ func deliveryGraph02(ctx context.Context, plugin *sdk.Plugin) error {
 		"192.0.2.9": {
 			path: "/bgp/peer/peer2",
 			wantEdge: &processEdge{
-				Process: "delivery-graph-test",
+				Process: pluginNameDeliveryGraph,
 				Path:    "/bus/endpoint/delivery-graph-test",
 				Send:    []string{eventUpdate},
 				Origin:  "written",
@@ -703,7 +703,7 @@ func deliveryGraph02(ctx context.Context, plugin *sdk.Plugin) error {
 					sawRole = true
 				}
 			}
-			if edge.Process == "delivery-graph-test" {
+			if edge.Process == pluginNameDeliveryGraph {
 				gotTestEdges = append(gotTestEdges, edge)
 			}
 		}
@@ -805,56 +805,23 @@ func bestpathReason02(ctx context.Context, plugin *sdk.Plugin) error {
 // session is what proves the signer is installed: a password the signer
 // refused would leave no session for `show bfd` to answer with.
 func bfdAuthSimplePassword02(ctx context.Context, plugin *sdk.Plugin) error {
-	if !eorSent02(ctx, plugin, "*", 1, 40) {
-		return errors.New("ze never sent its initial-sync End-of-Rib")
-	}
-	raw, err := requireDone02(ctx, plugin, "show bfd profile | limit name clear-text")
-	if err != nil {
-		return err
-	}
-	profile, err := map02(raw)
-	if err != nil {
-		return fmt.Errorf("profile name: %v (decode: %w)", profile, err)
-	}
-	if profile["name"] != "clear-text" {
-		return fmt.Errorf("profile name: %v (decode: <nil>)", profile)
-	}
-	raw, err = requireDone02(ctx, plugin, "show bfd | limit address 203.0.113.9")
-	if err != nil {
-		return err
-	}
-	envelope, err := map02(raw)
-	if err != nil {
-		return err
-	}
-	sessions, ok := envelope["sessions"].([]any)
-	if !ok {
-		return fmt.Errorf("unexpected sessions envelope: %v", envelope)
-	}
-	if len(sessions) != 1 {
-		return fmt.Errorf("unexpected sessions count: %v", envelope)
-	}
-	session, ok := sessions[0].(map[string]any)
-	if !ok {
-		return fmt.Errorf("unexpected session entry: %v", sessions[0])
-	}
-	if session["peer"] != addrTestNet3Nine {
-		return fmt.Errorf("unexpected session peer: %v", session)
-	}
-	if session["profile"] != "clear-text" {
-		return fmt.Errorf("unexpected session profile: %v", session)
-	}
-	if int02(session["tx-packets"]) == 0 {
-		return fmt.Errorf("no simple-password signed tx packets recorded: %v", session)
-	}
-	return nil
+	return bfdAuthProfileSigns02(ctx, plugin, "clear-text", "simple-password signed")
 }
 
+// bfdAuthSHA102 checks the same for the fast-auth profile, which carries
+// `auth { type keyed-sha1 }`.
 func bfdAuthSHA102(ctx context.Context, plugin *sdk.Plugin) error {
+	return bfdAuthProfileSigns02(ctx, plugin, "fast-auth", "signed")
+}
+
+// bfdAuthProfileSigns02 checks that the BFD profile named profileName exists,
+// that the one session to 203.0.113.9 runs under it, and that the session has
+// transmitted packets. signedWhat names the packets in the failure message.
+func bfdAuthProfileSigns02(ctx context.Context, plugin *sdk.Plugin, profileName, signedWhat string) error {
 	if !eorSent02(ctx, plugin, "*", 1, 40) {
 		return errors.New("ze never sent its initial-sync End-of-Rib")
 	}
-	raw, err := requireDone02(ctx, plugin, "show bfd profile | limit name fast-auth")
+	raw, err := requireDone02(ctx, plugin, "show bfd profile | limit name "+profileName)
 	if err != nil {
 		return err
 	}
@@ -862,7 +829,7 @@ func bfdAuthSHA102(ctx context.Context, plugin *sdk.Plugin) error {
 	if err != nil {
 		return fmt.Errorf("profile name: %v (decode: %w)", profile, err)
 	}
-	if profile["name"] != "fast-auth" {
+	if profile["name"] != profileName {
 		return fmt.Errorf("profile name: %v (decode: <nil>)", profile)
 	}
 	raw, err = requireDone02(ctx, plugin, "show bfd | limit address 203.0.113.9")
@@ -887,11 +854,11 @@ func bfdAuthSHA102(ctx context.Context, plugin *sdk.Plugin) error {
 	if session["peer"] != addrTestNet3Nine {
 		return fmt.Errorf("unexpected session peer: %v", session)
 	}
-	if session["profile"] != "fast-auth" {
+	if session["profile"] != profileName {
 		return fmt.Errorf("unexpected session profile: %v", session)
 	}
 	if int02(session["tx-packets"]) == 0 {
-		return fmt.Errorf("no signed tx packets recorded: %v", session)
+		return fmt.Errorf("no %s tx packets recorded: %v", signedWhat, session)
 	}
 	return nil
 }

@@ -240,7 +240,9 @@ func exitCleanupRecord(t *testing.T, conn net.Conn, cause string) {
 
 func exitCleanupIssue(t *testing.T) report.Issue {
 	t.Helper()
-	for _, issue := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		issue := &warnings[i]
 		if issue.Code != exitCleanupCode {
 			continue
 		}
@@ -253,7 +255,7 @@ func exitCleanupIssue(t *testing.T) report.Issue {
 		if issue.Fix != "ze show warnings" {
 			t.Fatalf("cleanup next command=%q", issue.Fix)
 		}
-		return issue
+		return *issue
 	}
 	t.Fatalf("no retained original cleanup warning contains %q: %+v", exitCleanupCause, report.Warnings())
 	return report.Issue{}

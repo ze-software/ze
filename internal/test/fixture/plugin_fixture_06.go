@@ -124,7 +124,7 @@ func fixture06Registration(name string) *sdk.Registration {
 		return &sdk.Registration{}
 	case "plugin/event-predicate-wait":
 		return &sdk.Registration{
-			Receives: []sdk.MessageReceiveDecl{{Message: "bgp:update"}},
+			Receives: []sdk.MessageReceiveDecl{{Message: busMsgBGPUpdate}},
 		}
 	case "plugin/fib-recursive":
 		return &sdk.Registration{
@@ -385,28 +385,35 @@ func fixture06DNSCacheShow(ctx context.Context, p *sdk.Plugin) error {
 			return fmt.Errorf("show dns cache list | statistics: %s=%v, want number", key, value)
 		}
 	}
-	for _, test := range []struct {
-		command string
-		keys    []string
-	}{
-		{"show dns cache list", []string{fieldCount, fieldEntries}},
-		{"show dns cache record | limit name localhost", []string{fieldCount, fieldEntries, "filter", "pipe"}},
-	} {
-		data, shapeErr := checkShape(test.command, test.keys)
-		if shapeErr != nil {
-			return shapeErr
-		}
-		if _, ok := fixture06Number(data["count"]); !ok {
-			return fmt.Errorf("%s: count=%v, want number", test.command, data["count"])
-		}
-		if _, ok := data["entries"].([]any); !ok {
-			return fmt.Errorf("%s: entries=%v, want list", test.command, data["entries"])
-		}
-		if test.command == "show dns cache record | limit name localhost" && data["filter"] != "localhost" {
-			return fmt.Errorf("%s: filter=%v", test.command, data["filter"])
-		}
+	const listCommand = "show dns cache list"
+	data, err := checkShape(listCommand, []string{fieldCount, fieldEntries})
+	if err != nil {
+		return err
 	}
-	return nil
+	count, counted := fixture06Number(data["count"])
+	if !counted {
+		return fmt.Errorf("%s: count=%v, want number", listCommand, data["count"])
+	}
+	entries, listed := data["entries"].([]any)
+	if !listed {
+		return fmt.Errorf("%s: entries=%v, want list", listCommand, data["entries"])
+	}
+	// The cache is empty here: nothing in this test resolves a name. A
+	// `| limit name` value the cache does not hold is refused, naming the
+	// value, saying the cache holds no record, and fixing with the list,
+	// never answered as an empty table (AC-13 of
+	// spec-cli-command-rationalization-families, the name exception;
+	// handleDNSCacheRecord, unknownCacheRecord).
+	if count != 0 {
+		return fmt.Errorf("%s: count=%v, want an empty cache", listCommand, count)
+	}
+	if len(entries) != 0 {
+		return fmt.Errorf("%s: entries=%v, want an empty cache", listCommand, entries)
+	}
+	return requireRefused04(ctx, p, "show dns cache record | limit name localhost",
+		`dns cache record: no cached record is named "localhost"`,
+		"the DNS cache holds no record",
+		"fix: "+listCommand)
 }
 
 func fixture06DNSLookupShow(ctx context.Context, p *sdk.Plugin) error {

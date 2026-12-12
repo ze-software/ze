@@ -1,4 +1,4 @@
-# Test: ze doctor --json on bus endpoint internal does not require an external binary
+# Test: ze doctor | json on bus endpoint internal does not require an external binary
 # VALIDATES: internal plugins are excluded from plugin-binary runtime checks.
 # PREVENTS: in-process plugins being reported as missing subprocess binaries.
 
@@ -17,7 +17,7 @@ environment {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config internal-clean.conf
+cmd=foreground:seq=1:exec=ze doctor config internal-clean.conf | json
 expect=exit:code=0
 expect=stdout:contains=diagnostics
 reject=stdout:contains=doctor-plugin-missing

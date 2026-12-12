@@ -120,6 +120,9 @@ func TestForkedRIBEventsDecodeForEngineSubscribers(t *testing.T) {
 func TestForkedRIBGateCommandsCrossTheServer(t *testing.T) {
 	const eligibilityCommand = "request bgp rib eligibility"
 	const flowSpecCommand = "request bgp rib flowspec-gate"
+	// The plugin registry holds no leaves: the gate commands' grammar is the
+	// model's, as the RIB plugin's YANG declares it.
+	withModelFreeText(t, eligibilityCommand, flowSpecCommand)
 	flow := forkedRIBFlowSpecFamily(t)
 	peer := netip.MustParseAddr("192.0.2.1")
 	accepted := ribevents.ValidationRoute{Peer: peer, Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("10.0.0.0/24")}

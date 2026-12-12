@@ -87,14 +87,19 @@ func routingRefused(ctx context.Context, plugin *sdk.Plugin, bare, whole string)
 	return nil
 }
 
-func routingRows(ctx context.Context, plugin *sdk.Plugin, command string, nullAsEmpty bool) ([]map[string]any, error) {
+// routingRows dispatches command and answers its JSON list as object rows. A
+// null answer is refused like any other value that is not a list.
+func routingRows(ctx context.Context, plugin *sdk.Plugin, command string) ([]map[string]any, error) {
 	value, err := routingValue(ctx, plugin, command)
 	if err != nil {
 		return nil, err
 	}
-	if value == nil && nullAsEmpty {
-		return []map[string]any{}, nil
-	}
+	return routingRowsOf(command, value)
+}
+
+// routingRowsOf answers value, the JSON answer of command, as object rows, and
+// an error naming command when value is not a list of objects.
+func routingRowsOf(command string, value any) ([]map[string]any, error) {
 	values, ok := value.([]any)
 	if !ok {
 		return nil, fmt.Errorf("%s: expected JSON list, got %#v", command, value)
@@ -312,7 +317,7 @@ func routingAny(rows []map[string]any, predicate func(map[string]any) bool) bool
 }
 
 func ldpConvergenceScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	neighbors, err := routingRows(ctx, plugin, "show ldp neighbor", false)
+	neighbors, err := routingRows(ctx, plugin, "show ldp neighbor")
 	if err != nil {
 		return err
 	}
@@ -324,7 +329,7 @@ func ldpConvergenceScenario(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func ldpReloadScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	bindings, err := routingRows(ctx, plugin, "show ldp binding", false)
+	bindings, err := routingRows(ctx, plugin, "show ldp binding")
 	if err != nil {
 		return err
 	}
@@ -345,14 +350,14 @@ func ldpReloadScenario(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func ldpSessionScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	neighbors, err := routingRows(ctx, plugin, "show ldp neighbor", false)
+	neighbors, err := routingRows(ctx, plugin, "show ldp neighbor")
 	if err != nil {
 		return err
 	}
 	if len(neighbors) != 0 {
 		return fmt.Errorf("show ldp neighbor: expected empty list (no peer), got %#v", neighbors)
 	}
-	bindings, err := routingRows(ctx, plugin, "show ldp binding", false)
+	bindings, err := routingRows(ctx, plugin, "show ldp binding")
 	if err != nil {
 		return err
 	}
@@ -1042,7 +1047,7 @@ func ospfv3VLinkScenario(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func rsvpteBandwidthScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	interfaces, err := routingRows(ctx, plugin, "show rsvp-te interface", false)
+	interfaces, err := routingRows(ctx, plugin, "show rsvp-te interface")
 	if err != nil {
 		return err
 	}
@@ -1066,7 +1071,7 @@ func rsvpteBandwidthScenario(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func rsvpteFRRScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	rows, err := routingRows(ctx, plugin, "show rsvp-te fast-reroute", false)
+	rows, err := routingRows(ctx, plugin, "show rsvp-te fast-reroute")
 	if err != nil {
 		return err
 	}
@@ -1089,7 +1094,7 @@ func rsvpteFRRScenario(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func rsvpteSetupScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	interfaces, err := routingRows(ctx, plugin, "show rsvp-te interface", false)
+	interfaces, err := routingRows(ctx, plugin, "show rsvp-te interface")
 	if err != nil {
 		return err
 	}
@@ -1106,7 +1111,7 @@ func rsvpteSetupScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	if routingNumber(lo, "max-reservable") != 8e9 {
 		return fmt.Errorf("show rsvp-te interface: lo max-reservable=%#v, want 8e9", lo["max-reservable"])
 	}
-	sessions, err := routingRows(ctx, plugin, "show rsvp-te lsp", false)
+	sessions, err := routingRows(ctx, plugin, "show rsvp-te lsp")
 	if err != nil {
 		return err
 	}
@@ -1128,7 +1133,7 @@ func rsvpteSetupScenario(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func rsvpteTeardownScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	sessions, err := routingRows(ctx, plugin, "show rsvp-te lsp", false)
+	sessions, err := routingRows(ctx, plugin, "show rsvp-te lsp")
 	if err != nil {
 		return err
 	}
@@ -1144,7 +1149,7 @@ func rsvpteTeardownScenario(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func rsvpteRerouteScenario(ctx context.Context, plugin *sdk.Plugin) error {
-	tunnels, err := routingRows(ctx, plugin, "show rsvp-te tunnel", false)
+	tunnels, err := routingRows(ctx, plugin, "show rsvp-te tunnel")
 	if err != nil {
 		return err
 	}
@@ -1153,7 +1158,7 @@ func rsvpteRerouteScenario(ctx context.Context, plugin *sdk.Plugin) error {
 			return fmt.Errorf("show rsvp-te tunnel: expected ERO hops, got %#v", tunnel)
 		}
 	}
-	if _, err := routingRows(ctx, plugin, "show rsvp-te lsp", false); err != nil {
+	if _, err := routingRows(ctx, plugin, "show rsvp-te lsp"); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: rsvp-te tunnel + session show dispatched for an ERO tunnel")

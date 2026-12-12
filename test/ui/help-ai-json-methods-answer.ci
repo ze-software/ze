@@ -1,4 +1,4 @@
-# Test: every method ze help ai --json publishes is one a handler registers
+# Test: every method ze help ai | json publishes is one a handler registers
 # VALIDATES: AC-5 and AC-10 of spec-rpc-published-name-does-not-reach-its-handler,
 #            user story 1 -- the RPCs array the MCP tool ze_reference hands a
 #            client carries the method each handler registers, and that method
@@ -11,10 +11,11 @@
 #       documents and a builtin also registers, the case that published twice;
 #       TestBuildPublishesEachRPCOnce (internal/component/aihelp) proves the
 #       universal claim.
-# NOTE: one command on purpose, because an expect matches the ACCUMULATED stdout
-#       of every command in the file.
+# NOTE: one command; every expect and reject below reads that command's span
+#       (docs/architecture/testing/ci-format.md, "Every stream assertion sits
+#       under a command and is scoped to it").
 
-cmd=foreground:seq=1:exec=ze help ai --json
+cmd=foreground:seq=1:exec=ze help ai | json
 expect=exit:code=0
 
 expect=stdout:contains="wire-method": "ze-l2tp:summary"

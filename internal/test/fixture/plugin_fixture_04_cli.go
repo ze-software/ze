@@ -341,7 +341,7 @@ func runCommandPeer04(ctx context.Context, p *sdk.Plugin) error {
 	}
 	found := false
 	for _, row := range mapSlice04(data["peers"]) {
-		if row[fieldAddress] == "127.0.0.1" {
+		if row[fieldAddress] == addrLoopback {
 			found = true
 			break
 		}

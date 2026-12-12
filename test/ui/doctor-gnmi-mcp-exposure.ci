@@ -1,4 +1,4 @@
-# Test: ze doctor --json reports gNMI and MCP management-surface exposure
+# Test: ze doctor | json reports gNMI and MCP management-surface exposure
 # VALIDATES: spec-fixit-mgmt-listener-auth-guard AC-6 -- the offline checkers
 # agree with the boot guard. MCP exposure was already reported through
 # ValidateSemantics; gNMI had a Validate that no entry point called, so doctor
@@ -43,12 +43,12 @@ environment {
 }
 EOF_TOKEN_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config exposed.conf
+cmd=foreground:seq=1:exec=ze doctor config exposed.conf | json
 expect=stdout:contains=config-gnmi-invalid
 expect=stdout:contains=config-mcp-invalid
 expect=stdout:pattern=9339.{0,4} without authentication
 
-cmd=foreground:seq=2:exec=ze doctor --json config token-no-tls.conf
+cmd=foreground:seq=2:exec=ze doctor config token-no-tls.conf | json
 expect=stdout:pattern=19339.{0,4} without TLS
 expect=stdout:contains=set environment gnmi tls cert
 reject=stdout:pattern=19339.{0,4} without authentication

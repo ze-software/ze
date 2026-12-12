@@ -47,7 +47,7 @@ reject=stderr:contains=could not record why ze is stopping
 reject=stderr:contains=created memory store
 reject=stderr:contains=Ze running.
 
-cmd=foreground:seq=2:exec=ze doctor --json config running.conf
+cmd=foreground:seq=2:exec=ze doctor config running.conf | json
 expect=stdout:contains="code": "doctor-plugin-schema-undeclared"
 expect=stdout:pattern=ze refused to start at [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z on a configuration name no schema defines, and it held no config schema of external plugin
 expect=stdout:contains=absent-plugin

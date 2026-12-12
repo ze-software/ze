@@ -39,19 +39,19 @@ fib {
 EOF_BESIDE
 
 # AC-8: `fib dummy` + `static` -> WARNING naming `static` with `delete fib dummy`.
-cmd=foreground:seq=1:exec=ze doctor --json config dummy-with-static.conf:exit=0
+cmd=foreground:seq=1:exec=ze doctor config dummy-with-static.conf | json:exit=0
 expect=stdout:contains="code": "doctor-fib-dummy-holds-routes"
 expect=stdout:contains="severity": "warning"
 expect=stdout:contains=fib dummy is configured, and this config loads static, whose routes reach forwarding only through a data-plane writer: fib dummy holds those routes and writes them to no forwarding table
 expect=stdout:contains="fix": "delete fib dummy"
 
 # AC-8: `fib dummy` alone -> INFO stating selected routes reach no forwarding table.
-cmd=foreground:seq=2:exec=ze doctor --json config dummy-alone.conf:exit=0
+cmd=foreground:seq=2:exec=ze doctor config dummy-alone.conf | json:exit=0
 expect=stdout:contains="severity": "info"
 expect=stdout:contains=fib dummy is configured: ze writes no route the system RIB selects to any forwarding table
 
 # AC-4: `fib dummy` beside `fib kernel` -> ERROR under `doctor-dataplane-mismatch`.
-cmd=foreground:seq=3:exec=ze doctor --json config dummy-beside-kernel.conf:exit=1
+cmd=foreground:seq=3:exec=ze doctor config dummy-beside-kernel.conf | json:exit=1
 expect=stdout:contains="code": "doctor-dataplane-mismatch"
 expect=stdout:contains="severity": "error"
 expect=stdout:contains=fib dummy is configured beside fib kernel: fib dummy is the choice to program no route, and fib kernel programs the kernel data plane

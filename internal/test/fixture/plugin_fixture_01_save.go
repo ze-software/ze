@@ -283,7 +283,11 @@ func plugin01SignalDaemonReload() error {
 }
 
 // plugin01SaveRefusesASelector holds AC-13: a word after the command is
-// refused, and the refusal says why.
+// refused, and the refusal says why and gives the fix. The command node
+// declares no leaf, so the dispatcher refuses the word before the handler
+// runs (the leftover-word row of the command pages): the refusal names the
+// word as one the command does not take, says the command declares nothing
+// that takes it, and gives the bare command as the fix.
 func plugin01SaveRefusesASelector(ctx context.Context, plugin *sdk.Plugin) error {
 	data, status, err := plugin01DispatchMap(ctx, plugin, "update bgp config 192.0.2.7")
 	if err != nil {
@@ -292,11 +296,15 @@ func plugin01SaveRefusesASelector(ctx context.Context, plugin *sdk.Plugin) error
 	if status != rpc.StatusError {
 		return fmt.Errorf("update bgp config 192.0.2.7 answered %s, want an error: %v", status, data)
 	}
-	if refusal := fmt.Sprint(data); !strings.Contains(refusal, "no selector") {
-		return fmt.Errorf("the refusal does not say the command takes no selector: %s", refusal)
+	refusal := fmt.Sprint(data)
+	if !strings.Contains(refusal, `"update bgp config 192.0.2.7" holds words update bgp config does not take`) {
+		return fmt.Errorf("the refusal does not say the command does not take the word: %s", refusal)
 	}
-	if refusal := fmt.Sprint(data); !strings.Contains(refusal, "whole running peer set") {
-		return fmt.Errorf("the refusal does not say the command acts on the whole running set: %s", refusal)
+	if !strings.Contains(refusal, "update bgp config declares no argument") {
+		return fmt.Errorf("the refusal does not say the command declares nothing that takes the word: %s", refusal)
+	}
+	if !strings.Contains(refusal, "fix: update bgp config") {
+		return fmt.Errorf("the refusal does not give the bare command as its fix: %s", refusal)
 	}
 	fmt.Fprintln(os.Stderr, "OK: a selector is refused")
 	return nil

@@ -716,8 +716,9 @@ func srv6BuildIPv6Update(prefix, nextHop string, originASN uint16, localPref uin
 	mpReach := make([]byte, 0, 28)
 	mpReach = append(mpReach, 0x00, 0x02, 0x01, 16) // AFI=2, SAFI=1, NH Len=16
 	mpReach = append(mpReach, nh[:]...)
-	mpReach = append(mpReach, 0x00) // Reserved
-	mpReach = append(mpReach, 48, dst[0], dst[1], dst[2], dst[3], dst[4], dst[5])
+	mpReach = append(mpReach,
+		0x00, // Reserved
+		48, dst[0], dst[1], dst[2], dst[3], dst[4], dst[5])
 
 	attrs := []byte{
 		0x40, 1, 1, 0, // ORIGIN: IGP

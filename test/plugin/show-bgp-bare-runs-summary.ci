@@ -3,12 +3,16 @@
 # VALIDATES: spec-cli-dispatch-child-guard AC-1 and AC-6, and AC-1 of
 #            spec-cli-show-bgp-is-the-command. `container bgp` carries
 #            ze:command "ze-bgp:overview", and since the `summary` child was
-#            retired this is the ONLY spelling of that answer. A token that
-#            names no address family and no registered subcommand comes back as
-#            an unknown command.
+#            retired this is the ONLY spelling of that answer. A word that
+#            names no child, view or retired spelling is the value of the
+#            default key `peer` (docs/architecture/api/commands.md, the
+#            2026-12-09 default-selector row): `show bgp nonsense` runs as
+#            `show bgp | limit peer nonsense`, is refused because no
+#            configured peer matches, and answers what that pipe form answers.
 # PREVENTS:  the operator who types the object with no verb getting an
-#            unknown-command error, and the operator who mistypes a subcommand
-#            being told the token is an invalid address family.
+#            unknown-command error, an unmatched word answered with the
+#            summary or with no rows, and the operator who mistypes a word
+#            being told it is an invalid address family.
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1

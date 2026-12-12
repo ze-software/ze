@@ -1,4 +1,4 @@
-# Test: ze doctor --json warns about BGP MD5 on non-supporting platforms
+# Test: ze doctor | json warns about BGP MD5 on non-supporting platforms
 # VALIDATES: AC-4 BGP MD5 platform detection emits doctor-bgp-md5.
 #
 # The peer carries `connection local ip` and `prefix { maximum }` because the
@@ -55,6 +55,6 @@ bgp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config bgp-md5.conf
+cmd=foreground:seq=1:exec=ze doctor config bgp-md5.conf | json
 expect=exit:code=0
 expect=stdout:contains=doctor-bgp-md5

@@ -46,7 +46,7 @@ func TestHandleSystemDispatch(t *testing.T) {
 		receivedArgs = args
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"result": "ok"}}, nil
 	}
-	if err := d.Register("watchdog announce", handler, "Announce watchdog"); err != nil {
+	if err := d.RegisterWithOptions("watchdog announce", handler, "Announce watchdog", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -75,7 +75,7 @@ func TestHandleSystemDispatchKeywordForm(t *testing.T) {
 		receivedArgs = validated.Tokens()
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
-	if err := d.Register("watchdog announce", handler, "Announce watchdog"); err != nil {
+	if err := d.RegisterWithOptions("watchdog announce", handler, "Announce watchdog", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -243,7 +243,7 @@ func TestHandleSystemDispatchJoinsArgs(t *testing.T) {
 		receivedArgs = args
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
-	if err := d.Register("watchdog withdraw", handler, "Withdraw watchdog"); err != nil {
+	if err := d.RegisterWithOptions("watchdog withdraw", handler, "Withdraw watchdog", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
 

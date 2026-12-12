@@ -2,7 +2,7 @@
 # A unit test cannot decide the daemon's replay command, live forwarding and actual peer wire bytes.
 #
 # Test: adj-rib-in stores a received route and RELAYS it to an established peer
-# VALIDATES: `request bgp adj-rib-in replay <peer> <index>` reconstructs the stored
+# VALIDATES: `request bgp adj-rib-in replay peer <peer> <index>` reconstructs the stored
 #            route and puts it on the destination's wire through the forward rail,
 #            byte-identical to what a live forward of the same route emits.
 # PREVENTS: RelayStoredRoute (internal/component/bgp/reactor/reactor_api_relay.go)

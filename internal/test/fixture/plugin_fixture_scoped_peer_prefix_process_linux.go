@@ -6,83 +6,18 @@
 package fixture
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"strconv"
-	"sync"
 	"syscall"
 
 	"github.com/vishvananda/netns"
 )
 
 var scopedPrefixSentinels = [2]string{"2001:db8:5731::1", "2001:db8:5732::1"}
-
-// scopedPrefixLog preserves daemon output and recognizes only a complete
-// listener-start line for a fresh configured sentinel. Safe for concurrent
-// stdout/stderr copiers. Each line is bounded; overflow fails the fixture.
-type scopedPrefixLog struct {
-	mu        sync.Mutex
-	sink      io.Writer
-	line      [16384]byte
-	used      int
-	listeners [2]bool
-	removals  [2]bool
-}
-
-func (o *scopedPrefixLog) Write(data []byte) (int, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if _, err := o.sink.Write(data); err != nil {
-		return 0, err
-	}
-	for _, value := range data {
-		if value == '\n' {
-			line := o.line[:o.used]
-			if bytes.Contains(line, []byte(`msg="iface: address added, starting listeners"`)) {
-				if bytes.Contains(line, []byte("subsystem=bgp.reactor ")) {
-					for index, sentinel := range scopedPrefixSentinels {
-						if bytes.Contains(line, []byte("address="+sentinel+" ")) {
-							o.listeners[index] = true
-						}
-					}
-				}
-			}
-			if bytes.Contains(line, []byte(`msg="iface: address removed, stopping listener"`)) {
-				if bytes.Contains(line, []byte("subsystem=bgp.reactor ")) {
-					for index, sentinel := range scopedPrefixSentinels {
-						if bytes.Contains(line, []byte("address="+sentinel+" ")) {
-							o.removals[index] = true
-						}
-					}
-				}
-			}
-			o.used = 0
-			continue
-		}
-		if o.used == len(o.line) {
-			return 0, fmt.Errorf("scoped-prefix daemon output exceeded bounded line length")
-		}
-		o.line[o.used] = value
-		o.used++
-	}
-	return len(data), nil
-}
-
-func (o *scopedPrefixLog) listener(index int) bool {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.listeners[index]
-}
-
-func (o *scopedPrefixLog) removed(index int) bool {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.removals[index]
-}
 
 // scopedPrefixRun keeps every source and the recipient alive until all three
 // subject/control pairs and the final public status read are complete. No
@@ -96,7 +31,7 @@ func scopedPrefixRun(ctx context.Context, plan *netnsRunPlan, path *clampedPath,
 	if err := startJointSubnetPeer(ctx, plan.peers[0], path.router, orig, &outputs[0], watched); err != nil {
 		return err
 	}
-	log := &scopedPrefixLog{sink: os.Stdout}
+	log := &sentinelListenerLog{sink: os.Stdout, scenario: "scoped-prefix", sentinels: scopedPrefixSentinels}
 	command, err := scopedPrefixStartDaemon(ctx, plan, path.sender, orig, log)
 	if err != nil {
 		return err

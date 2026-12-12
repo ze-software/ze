@@ -623,7 +623,9 @@ func TestDispatchCommandDirectBridge(t *testing.T) {
 // VALIDATES: dispatch-command-args routes exact command plus args to the registered plugin handler.
 // PREVENTS: typed dispatch using a parallel handler path that diverges from dispatch-command routing.
 func TestDispatchCommandArgsRoutesSameHandlerAsDispatchCommand(t *testing.T) {
-	t.Parallel()
+	// Not parallel: the plugin command's grammar is declared in the process-wide
+	// model source (withModelFreeText).
+	withModelFreeText(t, "request target echo")
 
 	d := NewDispatcher()
 	done := registerExecuteCommandTarget(t, d, "request target echo", 2, func(_ int, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
@@ -665,7 +667,9 @@ func TestDispatchCommandArgsRoutesSameHandlerAsDispatchCommand(t *testing.T) {
 // VALIDATES: dispatch-command-args delivers spaces, quotes, tabs, and backslashes without tokenization.
 // PREVENTS: internal runtime data being reinterpreted as command syntax.
 func TestDispatchCommandArgsPreservesOddArguments(t *testing.T) {
-	t.Parallel()
+	// Not parallel: the plugin command's grammar is declared in the process-wide
+	// model source (withModelFreeText).
+	withModelFreeText(t, "request target odd")
 
 	d := NewDispatcher()
 	wantArgs := []string{"peer key with spaces", `quote"inside`, "tab\tinside", `slash\inside`}

@@ -1,0 +1,138 @@
+# Test: `show metrics <name>` answers as `show metrics | limit name <name>`; two words are refused.
+#
+# QUESTION: Through a live daemon and `ze cli -c` over SSH, does the one word
+# typed after `show metrics` (default key `name`) answer byte for byte as
+# `show metrics | limit name <name>`, and are two words refused with the
+# `| limit` fix?
+# WHY NOT A UNIT TEST: TestCanonicalLine* prove the rewrite against a fixture
+# registry. Only the daemon holding the real `show metrics` registration,
+# answering from its live metrics registry over SSH, proves the rewritten
+# line reaches that handler and renders the same bytes.
+#
+# VALIDATES: spec-cli-command-rationalization-families AC-9 (a keyed default
+#   byte for byte as its pipe form; two words refused with the pipe-form fix).
+# PREVENTS: a metric name ignored (the whole registry answered), a second
+#   word silently dropped.
+#
+# `ze_peers_configured` is a gauge set from the config, so it holds still.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+EOF_PEER1
+
+tmpfs=daemon.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+# The metrics registry exists only when the telemetry exporter starts
+# (metrics.StartExporter in internal/component/bgp/config/loader_create.go):
+# without this block `show metrics` answers "metrics not available".
+telemetry {
+	prometheus {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	filter {
+		import { final accept; }
+		export { final deny; }
+	}
+	session {
+		asn { local 65000; }
+	}
+	peer member-a {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { remote 65001; }
+			family {
+				ipv4/unicast { prefix { maximum 100; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer member-b {
+		connection {
+			remote { ip 192.0.2.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { remote 65002; }
+			family {
+				ipv4/unicast { prefix { maximum 100; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=peer1:exec=le test peer --mode sink --port $PORT:stdin=peer1
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start daemon.conf:name=daemon:ready=Ze running.
+
+# State barrier: member-a Established, so the metrics registry and the log ring are filled.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp | json compact" '"peers-established":1' '"peer":"member-a"':timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+# The narrowing is observable: the pipe form names one metric.
+cmd=foreground:seq=5:exec=ze cli -c "show metrics | limit name ze_peers_configured | json compact":exit=0
+expect=stdout:contains=ze_peers_configured
+reject=stdout:contains=ze_peer_fsm_state
+
+# AC-9: `show metrics ze_peers_configured` answers byte for byte as its pipe form.
+cmd=foreground:seq=6:exec=le test fixture daemon/same-answer ze_peers_configured "show metrics | limit name ze_peers_configured" "show metrics ze_peers_configured":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=7:exec=le test fixture daemon/same-answer ze_peers_configured "show metrics | limit name ze_peers_configured | json compact" "show metrics ze_peers_configured | json compact":exit=0
+expect=stdout:contains=OK:
+
+# AC-9: two words after `show metrics` are refused with the `| limit` fix.
+cmd=foreground:seq=8:exec=ze cli -c "show metrics ze_peers_configured ze_peer_fsm_state":exit=1
+expect=stderr:contains=holds words show metrics does not take
+expect=stderr:contains=never two or more
+expect=stderr:contains=show metrics | limit name name1
+
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=9:name=daemon:signal=term
+cmd=stop:seq=10:name=peer1

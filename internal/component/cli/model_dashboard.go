@@ -323,11 +323,15 @@ func (m *Model) activeDashboard() *dashboardState {
 	return nil
 }
 
-// isDashboardCommand returns true if the input should enter dashboard mode.
-// Follows verb-first convention: "monitor bgp" = <action> <module>.
+// isDashboardCommand reports whether input is the bare `monitor bgp`, the one
+// line that opens the dashboard. Any word after it (a pipe operation such as
+// `| limit peer <sel>`, the default selector's word, a retired filter
+// spelling) narrows or refuses the BGP event stream, which the dashboard
+// cannot show, so such a line falls through to the stream route that judges
+// it and applies its limits.
 func isDashboardCommand(input string) bool {
-	trimmed := strings.TrimSpace(input)
-	return trimmed == "monitor bgp" || strings.HasPrefix(trimmed, "monitor bgp ")
+	words := strings.Fields(input)
+	return len(words) == 2 && words[0] == "monitor" && words[1] == "bgp"
 }
 
 // startDashboard enters dashboard mode.

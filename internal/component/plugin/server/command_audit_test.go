@@ -34,7 +34,13 @@ const (
 func auditDispatcher(t *testing.T, action string, handler Handler) (*Dispatcher, *audit.Log) {
 	t.Helper()
 	d := NewDispatcher()
-	if err := d.RegisterWithOptions(auditedCommand, handler, "write a key", RegisterOptions{AuditAction: action}); err != nil {
+	// The leaves ze-data-cmd.yang declares on update data key: the key, typed
+	// bare, and the content after its keyword.
+	defs := []command.ArgDef{
+		commandtest.Must(command.NewStringArg("key", nil, nil, command.ArgOptions{Mandatory: true})),
+		commandtest.Must(command.NewStringArg("content", nil, nil, command.ArgOptions{Mandatory: true})),
+	}
+	if err := d.RegisterWithOptions(auditedCommand, handler, "write a key", RegisterOptions{AuditAction: action, ArgDefs: defs}); err != nil {
 		t.Fatal(err)
 	}
 	log, err := audit.NewMemory(audit.MinMaxEntries)

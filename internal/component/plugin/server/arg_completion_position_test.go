@@ -22,7 +22,7 @@ func positionCompletionServer(t *testing.T, producer ArgCompleter) (*Server, *Co
 		t.Fatal("completion executed the target handler")
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
 	}, "Complete the next value", RegisterOptions{ReadOnly: true, Complete: producer}))
-	require.NoError(t, dispatcher.RegisterWithOptions("system command complete", handleSystemCommandComplete, "Complete command arguments", RegisterOptions{ReadOnly: true}))
+	require.NoError(t, dispatcher.RegisterWithOptions("system command complete", handleSystemCommandComplete, "Complete command arguments", RegisterOptions{ReadOnly: true, ArgDefs: systemCompleteArgs()}))
 	server := &Server{dispatcher: dispatcher}
 	ctx := &CommandContext{Server: server, RequestContext: t.Context(), Username: "operator", RemoteAddr: "203.0.113.9:4567", Sender: plugin.OperatorSender()}
 	base := &command.Node{Children: map[string]*command.Node{"show": {Children: map[string]*command.Node{"completion": {Children: map[string]*command.Node{"position": {WireMethod: "position-test"}}}}}}}

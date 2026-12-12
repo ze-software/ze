@@ -11,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/clock"
 )
 
@@ -198,7 +197,7 @@ func TestModelTickCannotValidateAnotherLifetime(t *testing.T) {
 }
 
 func TestModelCloseCancelsPollerContexts(t *testing.T) {
-	for _, view := range []string{"ping", "ping-piped", "traceroute", "traceroute-piped", "monitor", "provider"} {
+	for _, view := range []string{"ping", "ping-piped", "traceroute", "traceroute-piped", "monitor", "full-screen-monitor"} {
 		t.Run(view, func(t *testing.T) {
 			m := NewCommandModel(FilesystemAuthorityOperatorLocal)
 			t.Cleanup(func() { require.NoError(t, m.Close()) })
@@ -215,8 +214,14 @@ func TestModelCloseCancelsPollerContexts(t *testing.T) {
 			m.setTracerouteFactory(func(ctx context.Context, _ string, _ int) (<-chan map[string]any, context.CancelFunc, error) {
 				return make(chan map[string]any), capture(ctx), nil
 			})
-			m.SetMonitorFactory(func(ctx context.Context, _ []string) (*MonitorSession, error) {
-				return &MonitorSession{Cancel: capture(ctx)}, nil
+			m.SetMonitorFactory(func(ctx context.Context, _ string) (*MonitorSession, error) {
+				session := &MonitorSession{Cancel: capture(ctx)}
+				// A command with a MonitorProvider answers a full-screen
+				// session from the same factory.
+				if view == "full-screen-monitor" {
+					session.RenderFunc = func(int, int) string { return "" }
+				}
+				return session, nil
 			})
 			var cmd tea.Cmd
 			switch view {
@@ -228,14 +233,8 @@ func TestModelCloseCancelsPollerContexts(t *testing.T) {
 				cmd = m.startTraceroute("monitor traceroute 192.0.2.1")
 			case "traceroute-piped":
 				cmd = m.startTraceroutePiped("monitor traceroute 192.0.2.1 | log")
-			case "monitor":
-				cmd = m.startMonitorSessionFromInput(nil, "lifetime-test")
-			case "provider":
-				cmd = m.startProviderMonitor(&pluginserver.MonitorProvider{
-					CreateFn: func(ctx context.Context, _ []string) (<-chan string, func(int, int) string, func(), error) {
-						return nil, nil, capture(ctx), nil
-					},
-				}, nil)
+			case "monitor", "full-screen-monitor":
+				cmd = m.startMonitorSession("lifetime-test")
 			}
 			require.NotNil(t, cmd)
 			require.NotNil(t, received)

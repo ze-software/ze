@@ -127,6 +127,9 @@ func TestConfigRemovalReleasesStateBeforeDependenciesStop(t *testing.T) {
 		middleCommand  = "request lifecycle middle-release"
 		backendCommand = "request lifecycle backend-release"
 	)
+	// The plugins' commands take a plugin name: the model declares their
+	// grammar, as a compiled-in plugin's YANG does.
+	withModelFreeText(t, middleCommand, backendCommand)
 	var stateMu sync.Mutex
 	installed := map[string]bool{producer: true, middle: true}
 	backendClosed := false

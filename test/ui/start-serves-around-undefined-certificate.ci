@@ -63,7 +63,7 @@ expect=exit:code=1
 expect=stdout:contains=no-such-cert
 
 # `ze doctor` refuses the config through ReadConfig and names the bad reference.
-cmd=foreground:seq=3:exec=ze doctor --json config undefined-cert.conf
+cmd=foreground:seq=3:exec=ze doctor config undefined-cert.conf | json
 expect=exit:code=1
 expect=stdout:contains=doctor-config-parse
 expect=stdout:contains=no-such-cert

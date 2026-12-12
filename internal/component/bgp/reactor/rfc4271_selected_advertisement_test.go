@@ -123,8 +123,12 @@ func TestRFC4271OrdinarySelectedWinnerReachesPeer(t *testing.T) {
 	prefix := netip.MustParsePrefix("198.19.241.0/24")
 	marker := netip.MustParsePrefix("198.19.249.0/24")
 	ownershipLiveSend(t, a, nil, ordinarySelectedAttrs("198.18.249.1", 200), prefix)
-	ownershipLiveSend(t, b, nil, ordinarySelectedAttrs("198.18.249.2", 100), prefix)
+	// A and B arrive on two sessions, so B alone could be elected and advertised
+	// first. A's path is elected before B's is sent, so A stays the winner
+	// throughout and any second announcement of the prefix is a defect.
 	ordinarySelectedStored(t, a, prefix)
+	ordinarySelectedBest(t, prefix, "198.18.249.1")
+	ownershipLiveSend(t, b, nil, ordinarySelectedAttrs("198.18.249.2", 100), prefix)
 	ordinarySelectedStored(t, b, prefix)
 	ordinarySelectedBest(t, prefix, "198.18.249.1")
 	ordinarySelectedWire(t, c, prefix, "198.18.249.1")

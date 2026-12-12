@@ -64,7 +64,7 @@ func leExitCodes(ctx context.Context) error {
 		{why: "a hook that blocks (the hook protocol)", stdin: `{"tool_name":"Bash","tool_input":{"command":"git push --force"}}`,
 			args: []string{"ai", "hooks", "pretool-bash"}, code: 2},
 		{why: "a pass-through program's own failure", stdin: "not json",
-			args: []string{areaTest, "json-ip-bytes", "--ip", "192.0.2.1"}, code: 1},
+			args: []string{areaTest, "json-ip-bytes", "--ip", addrTestNet1First}, code: 1},
 	} {
 		got, err := leExitCodesRun(ctx, lePath, root, line)
 		if err != nil {

@@ -1,9 +1,9 @@
 # Test: declared canonical command examples reach both daemon `show command help`
-# and offline `ze help command --json`.
+# and offline `ze help command | json`.
 #
-# VALIDATES: spec-cli-catalog-and-pipe-gates AC-3 -- `show command help name
+# VALIDATES: spec-cli-catalog-and-pipe-gates AC-3 -- `show command help path
 #   system command help | json` over SSH to a running daemon and offline
-#   `ze help command --json` both emit structured `examples` carrying `command`
+#   `ze help command | json` both emit structured `examples` carrying `command`
 #   and `summary` for real registered commands (`system command help` and
 #   `help command`).
 # PREVENTS: canonical command examples staying isolated in unit tests without
@@ -43,7 +43,7 @@ EOF_CONF
 
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start examples.conf:name=daemon:ready=Ze running.
-cmd=foreground:seq=3:exec=ze cli -c "show command help name system command help | json":exit=0
+cmd=foreground:seq=3:exec=ze cli -c "show command help path system command help | json":exit=0
 expect=stdout:contains="command": "system command help"
 expect=stdout:contains="examples": [
 expect=stdout:contains="command": "system command help name \"system command list\""
@@ -51,10 +51,10 @@ expect=stdout:contains="summary": "Show detailed help, arguments, and pipe opera
 expect=stdout:contains="command": "system command help name \"system command list\" | json"
 expect=stdout:contains="summary": "Show detailed help for system command list as JSON."
 
-cmd=foreground:seq=4:exec=ze help command --json:exit=0
+cmd=foreground:seq=4:exec=ze help command | json:exit=0
 expect=stdout:contains="path": "help command"
 expect=stdout:contains="examples": [
-expect=stdout:contains="command": "help command --json"
+expect=stdout:contains="command": "help command | json"
 expect=stdout:contains="summary": "Print the full command catalog as JSON."
 expect=stdout:contains="command": "system command help name \"system command list\""
 

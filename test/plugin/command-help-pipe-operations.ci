@@ -3,7 +3,7 @@
 # The one question: for a command that declares and overrides operations
 # (`show bgp rib`), one that declares none (`show arp`) and one with
 # aliases (`show bgp`), do `show command help <name> | json` on a running
-# daemon and the offline `ze help command --json` both answer one
+# daemon and the offline `ze help command | json` both answer one
 # `pipe-operations` list from the one introspection function, with the old
 # keys gone? The introspection function's unit tests prove the join over the
 # registries; only the daemon and the offline binary prove commandHelp and
@@ -17,7 +17,7 @@
 #   internal/le/cli/catalog, pipe-filters beside pipe-aliases).
 #
 # Red today: commandHelp answers `pipe-filters` and `pipe-aliases` and no
-#   `pipe-operations`; `ze help command --json` publishes `operators`, `pipes`
+#   `pipe-operations`; `ze help command | json` publishes `operators`, `pipes`
 #   and `pipe-aliases`.
 #
 # Owed to this file before promotion, by the package that builds each part:
@@ -100,7 +100,7 @@ cmd=stop:seq=6:name=daemon:signal=term
 
 # The offline catalog publishes the same list for the same commands, and the
 # three old keys are gone (AC-19, AC-21).
-cmd=foreground:seq=7:exec=ze help command --json:exit=0
+cmd=foreground:seq=7:exec=ze help command | json:exit=0
 expect=stdout:contains="pipe-operations"
 expect=stdout:pattern="source": ?"override"
 reject=stdout:contains="pipe-aliases"

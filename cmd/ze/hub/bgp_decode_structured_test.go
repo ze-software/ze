@@ -40,7 +40,9 @@ func decodedMessageType(t *testing.T, output string) string {
 
 // TestBGPDecodePayloadRendersInEveryFormat pins the invariant that makes the
 // pipe operators work: the decode command answers structured data, so each of
-// "| json", "| yaml" and "| table" renders the SAME payload its own way.
+// "| json", "| yaml" and "| table" renders the SAME payload its own way. The
+// table is asked for with "| recursive" to reach the message type, and the bare
+// "| table" is pinned to its depth-capped summary.
 //
 // VALIDATES: ai/rules/cli.md -- a response payload MUST NOT be text a renderer
 // already formatted.
@@ -63,24 +65,41 @@ func TestBGPDecodePayloadRendersInEveryFormat(t *testing.T) {
 	payload := rendered.Output
 	require.Equal(t, "keepalive", decodedNativeMessageType(t, payload))
 
+	// The message type sits at bgp-decode.messages[0].decoded.bgp.message.type,
+	// below the depth a bare "| table" expands, so the table case asks for
+	// "| recursive", the operator's way to see the whole nested answer.
 	for _, tc := range []struct {
-		format string
-		want   string
+		name  string
+		pipes string
+		want  string
 	}{
-		{"json", `"type": "keepalive"`},
-		{"yaml", "type: keepalive"},
-		{"table", "keepalive"},
+		{"json", "json", `"type": "keepalive"`},
+		{"yaml", "yaml", "type: keepalive"},
+		{"recursive-table", "recursive | table", "keepalive"},
 	} {
-		t.Run(tc.format, func(t *testing.T) {
-			cmdStr, formatFn, pipeErr := command.ProcessPipesDefaultFormatChecked("show bgp decode "+keepaliveHex+" | "+tc.format, "")
+		t.Run(tc.name, func(t *testing.T) {
+			cmdStr, formatFn, pipeErr := command.ProcessPipesDefaultFormatChecked("show bgp decode "+keepaliveHex+" | "+tc.pipes, "")
 			require.Empty(t, pipeErr)
 			require.Equal(t, "show bgp decode "+keepaliveHex, cmdStr)
 
 			out := formatFn(payload)
-			assert.Contains(t, out, tc.want, "%s must render the decoded message type", tc.format)
-			assert.NotEqual(t, payload, out, "%s must transform the payload; an unchanged answer means the renderer could not read it", tc.format)
+			assert.Contains(t, out, tc.want, "%s must render the decoded message type", tc.pipes)
+			assert.NotEqual(t, payload, out, "%s must transform the payload; an unchanged answer means the renderer could not read it", tc.pipes)
 		})
 	}
+
+	// A bare "| table" caps nesting depth: the decoded message is a summary
+	// that counts its fields, and the message type below it is not drawn.
+	t.Run("table", func(t *testing.T) {
+		cmdStr, formatFn, pipeErr := command.ProcessPipesDefaultFormatChecked("show bgp decode "+keepaliveHex+" | table", "")
+		require.Empty(t, pipeErr)
+		require.Equal(t, "show bgp decode "+keepaliveHex, cmdStr)
+
+		out := formatFn(payload)
+		assert.NotEqual(t, payload, out, "table must transform the payload; an unchanged answer means the renderer could not read it")
+		assert.Contains(t, out, "fields", "a bare table must summarize the nesting below its depth cap")
+		assert.NotContains(t, out, "keepalive", "a bare table must not expand past its depth cap")
+	})
 
 	assert.True(t, json.Valid([]byte(payload)), "the payload itself must be valid JSON")
 }

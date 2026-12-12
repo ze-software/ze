@@ -70,14 +70,14 @@ var (
 			columnNextHop, fieldASPath, columnOrigin, "local-preference", fieldMED, "community", "attributes",
 		},
 		{
-			fieldFamily, columnPrefix, "best-peer", "multipath-peers", "attributes",
+			fieldFamily, columnPrefix, fieldBestPeer, "multipath-peers", "attributes",
 		},
 		{
 			"running", "peers", "routes-in", "routes-out", "stale-routes",
 			"route-counts", "route-counts-by-owner", "gr-state",
 		},
 	}
-	catalogAddressFieldsRib    = []string{columnAddress, fieldPeer, "best-peer", columnNextHop}
+	catalogAddressFieldsRib    = []string{columnAddress, fieldPeer, fieldBestPeer, columnNextHop}
 	catalogRibRPFColumns       = []string{"source", fieldFamily, "found", "matched-prefix", columnNextHop, "distance", "metric"}
 	catalogAddressFieldsRibRPF = []string{"source", columnNextHop}
 )

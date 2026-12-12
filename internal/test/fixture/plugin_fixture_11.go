@@ -712,7 +712,9 @@ func policyRemovePrivateAS(ctx context.Context, _ []string) error {
 func policyAS4Suppress(ctx context.Context, _ []string) error {
 	const update = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003F0200000024400101004002060202FBF45BA040030401010101C011060201FA56EA0040050400000064180A0000"
 	return policyObserve(ctx, "policy-test-as4", func(ctx context.Context, p *sdk.Plugin) error {
-		command := "show policy test export filter STRIP update " + update + " | limit peer test-peer" + " source-asn4 false"
+		// source-asn4 is a modifier group of the command, so it stands before
+		// the pipe: after it, the words are extra values of `| limit peer`.
+		command := "show policy test export filter STRIP update " + update + " source-asn4 false | limit peer test-peer"
 		status, data, err := dispatchMap11(ctx, p, command)
 		if err != nil || status != statusDone {
 			return fmt.Errorf("dry-run status=%s: %w", status, err)

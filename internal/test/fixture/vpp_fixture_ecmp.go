@@ -157,7 +157,7 @@ func vppECMPScenario(ctx context.Context, p *sdk.Plugin, logPath string) error {
 	}
 
 	var withdrawCmd textbuf.Buffer
-	withdrawCmd.Str("request bgp rib withdraw ").Str(ecmpNextHop1).Str(" ipv4/unicast ").Str(prefixTenTwenty)
+	withdrawCmd.Str("request bgp rib withdraw peer ").Str(ecmpNextHop1).Str(" ipv4/unicast ").Str(prefixTenTwenty)
 	if err := fixture06DispatchDone(ctx, p, withdrawCmd.String()); err != nil {
 		return err
 	}

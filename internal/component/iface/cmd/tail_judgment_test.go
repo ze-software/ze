@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -132,6 +133,44 @@ func TestIfaceLeftoverWordsRefused(t *testing.T) {
 
 	refusal = refusedLine(t, "show interface name eth0 detail")
 	assert.Contains(t, refusal, "\nfix: show interface | limit name name1")
+}
+
+// TestIfaceStrayWordsRefusedBeforeTheHandler asks whether the words the
+// handlers of `monitor interface rate` and `show interface scan` once refused
+// themselves are refused by the dispatcher's judgment, on the one-shot line
+// and on the stream line alike, with the pipe form as the fix and never a
+// refused word in it.
+//
+// VALIDATES: AC-9 and AC-10. `monitor interface rate eth1 eth2` (two words
+// for its one default key) is refused on the one-shot route (CanonicalLine)
+// and on the stream route (ReadStreamLine, which every stream caller reads
+// before GetStreamingHandlerRendered), with the `| limit name` fix; `show
+// interface scan` declares no leaf and no default selector, so any word after
+// it is refused. Replaces the handler refusals of monitorRateNames and
+// handleShowInterfaceScan, deleted.
+// PREVENTS: a stray word dropped unseen, so every interface is streamed or
+// scanned as if no word had been typed.
+func TestIfaceStrayWordsRefusedBeforeTheHandler(t *testing.T) {
+	recordIfacePaths(t)
+	rateLine := cmdMonitorInterfaceRate + " eth1 eth2"
+	_, err := command.CanonicalLine(rateLine)
+	refusal, operatorError := errors.AsType[*opererr.Error](err)
+	require.True(t, operatorError, "CanonicalLine(%q) answered %v, not an operator error", rateLine, err)
+	assert.Contains(t, refusal.Problem(), "does not take")
+	assert.Equal(t, command.LimitFix(cmdMonitorInterfaceRate, fieldName), refusal.Fix())
+
+	_, err = command.ReadStreamLine(rateLine, command.StreamRenderingEngine)
+	streamRefusal, operatorError := errors.AsType[*opererr.Error](err)
+	require.True(t, operatorError, "ReadStreamLine(%q) answered %v, not an operator error", rateLine, err)
+	assert.Equal(t, refusal.Fix(), streamRefusal.Fix(), "the stream line is refused as the one-shot line is")
+
+	scanLine := cmdShowInterfaceScan + " eth0"
+	_, err = command.CanonicalLine(scanLine)
+	refusal, operatorError = errors.AsType[*opererr.Error](err)
+	require.True(t, operatorError, "CanonicalLine(%q) answered %v, not an operator error", scanLine, err)
+	assert.Contains(t, refusal.Problem(), "does not take")
+	assert.True(t, strings.HasPrefix(refusal.Fix(), cmdShowInterfaceScan), "fix %q does not start with the command", refusal.Fix())
+	assert.NotContains(t, refusal.Fix(), "eth0")
 }
 
 // TestShowRouteDashLimitRefusedByTheDispatcher asks whether the retired

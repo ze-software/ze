@@ -766,7 +766,12 @@ func TestRFC2545SelectedRefreshOnFlip(t *testing.T) {
 			for _, row := range sentRows {
 				if row["prefix"] == w7Prefix.String() {
 					foundW7Sent = true
-					assert.Equal(t, selectedFlipLocalIP, row["next-hop"], "show bgp rib sent must keep resolved IP next hop for W7")
+					// The sent row nests its path attributes, the next hop among them,
+					// under "attributes" (docs/architecture/api/commands.md, uniform
+					// route payload shape).
+					attrs, isMap := row["attributes"].(map[string]any)
+					require.True(t, isMap, "show bgp rib sent row for W7 must carry its attributes as a map, got %#v", row["attributes"])
+					assert.Equal(t, selectedFlipLocalIP, attrs["next-hop"], "show bgp rib sent must keep resolved IP next hop for W7")
 				}
 			}
 			assert.True(t, foundW7Sent, "W7 direct row must appear in show bgp rib sent")

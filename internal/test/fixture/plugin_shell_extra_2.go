@@ -570,7 +570,7 @@ func pluginShellExtra2DebugToggle(ctx context.Context, args []string) error {
 	if err := require("enabled", "set", "debug", "module", "bgp.reactor"); err != nil {
 		return err
 	}
-	if err := require("bgp.reactor", "show", "debug", "profile", "name", "default"); err != nil {
+	if err := require("bgp.reactor", "show", "debug", "profile", "|", "limit", "name", "default"); err != nil {
 		return err
 	}
 	if err := require("disabled", "delete", "debug", "module", "bgp.reactor"); err != nil {
@@ -588,7 +588,7 @@ func pluginShellExtra2DebugToggle(ctx context.Context, args []string) error {
 	if err := require("cleared", "clear", "debug"); err != nil {
 		return err
 	}
-	cleared := pluginShellExtra2Run(ctx, env, "", "show", "debug", "profile", "name", "default")
+	cleared := pluginShellExtra2Run(ctx, env, "", "show", "debug", "profile", "|", "limit", "name", "default")
 	if cleared.err != nil {
 		return pluginShellExtra2CommandFailure("show after clear", cleared)
 	}

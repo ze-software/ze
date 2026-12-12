@@ -14,7 +14,9 @@ import (
 // activeWarning reports whether the bus holds the active warning (source,
 // code, subject).
 func activeWarning(source, code, subject string) bool {
-	for _, w := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		w := &warnings[i]
 		if w.Source == source && w.Code == code && w.Subject == subject {
 			return true
 		}

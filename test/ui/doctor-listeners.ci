@@ -1,4 +1,4 @@
-# Test: ze doctor --json reports service listener readiness failures
+# Test: ze doctor | json reports service listener readiness failures
 # VALIDATES: AC-8, AC-10, AC-13, AC-14, and AC-17 listener diagnostics are emitted.
 #
 # NOTE: the vpn block below describes a real tunnel because doctor probes the
@@ -69,7 +69,7 @@ environment {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config listeners.conf
+cmd=foreground:seq=1:exec=ze doctor config listeners.conf | json
 expect=exit:code=0
 expect=stdout:contains=doctor-bfd-port
 expect=stdout:contains=doctor-ipsec-listen

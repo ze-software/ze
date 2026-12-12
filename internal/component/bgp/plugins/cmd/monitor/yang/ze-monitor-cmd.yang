@@ -3,6 +3,7 @@ module ze-monitor-cmd {
     prefix moncmd;
     import ze-extensions { prefix ze; }
     description "monitor bgp command. Owned by the bgp-monitor plugin so that removing the BGP surface removes this node with its handler. The monitor verb root and all non-BGP monitor subcommands live outside this plugin (cmd/monitor and the per-feature owners). See ai/rules/plugin-self-containment.md.";
+    revision 2026-12-11 { description "The stream is narrowed after the command, by | limit peer, | limit event and | limit direction, and no longer by words in the path."; }
     revision 2026-06-03 { description "Trim to monitor bgp only; the verb root and non-BGP subcommands moved to cmd/monitor and per-feature owners."; }
 
     container monitor {
@@ -17,7 +18,9 @@ module ze-monitor-cmd {
             ze:rpc "ze-bgp-cmd-monitor-api:monitor";
             ze:task-support required;
             description "Shows all peers with state, uptime, and prefix counts. State changes
-highlight as they happen. Ctrl-C to stop.";
+highlight as they happen. Ctrl-C to stop. The event stream is narrowed with
+| limit peer <selector>, | limit event <types> and | limit direction
+received or sent; one word after the command is the peer.";
             ze:help "Live BGP peer dashboard that refreshes automatically.";
         }
     }

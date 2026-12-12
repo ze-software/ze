@@ -6,30 +6,88 @@ package server
 
 import (
 	"context"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 
+	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/selector"
 )
 
 // MonitorClient represents an active monitor session.
 type MonitorClient struct {
-	id            string
+	id string
+	// peers is the `| limit peer` selection the stream opened with, parsed
+	// once, or nil for every peer. It is matched with the selector semantics
+	// of `show bgp | limit peer` (selectorMatchesPeer), so a list, a glob and
+	// `as<N>` select here what they select there.
+	peers *selector.Selector
+	// subscriptions select the event types and the direction. They carry no
+	// PeerFilter (NewMonitorClient refuses one): peers alone narrows the peers.
 	subscriptions []*Subscription
 	EventChan     chan string     // Buffered channel for formatted events.
 	Ctx           context.Context // Client-scoped context for cancellation.
 	Dropped       atomic.Uint64   // Count of events dropped due to full channel.
 }
 
-// NewMonitorClient creates a monitor client with the given subscriptions and buffer size.
+// NewMonitorClient creates a monitor client streaming the events subs select
+// from the peers peers selects (nil for every peer), with the given buffer
+// size. A subscription carrying a PeerFilter is a Ze defect: the monitor
+// never reads it, so the constructor panics rather than stream the events of
+// peers its caller meant to leave out.
 // Caller MUST call MonitorManager.Remove(id) when done to release resources.
-func NewMonitorClient(ctx context.Context, id string, subs []*Subscription, bufSize int) *MonitorClient {
+func NewMonitorClient(ctx context.Context, id string, peers *selector.Selector, subs []*Subscription, bufSize int) *MonitorClient {
+	for _, sub := range subs {
+		if sub.PeerFilter != nil {
+			panic("BUG: monitor client " + id + ": a subscription carries a PeerFilter; a monitor narrows peers by its selector")
+		}
+	}
 	return &MonitorClient{
 		id:            id,
+		peers:         peers,
 		subscriptions: subs,
 		EventChan:     make(chan string, bufSize),
 		Ctx:           ctx,
 	}
+}
+
+// wants reports whether the client streams an event of type et in namespace
+// ns, traveling in direction dir, about peer. It runs per event for every
+// registered monitor and allocates nothing: the selection was parsed when the
+// stream opened.
+func (mc *MonitorClient) wants(ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peer *plugin.PeerInfo) bool {
+	if !mc.wantsEvent(ns, et, dir) {
+		return false
+	}
+	if mc.peers == nil {
+		return true
+	}
+	return selectorMatchesPeer(mc.peers, peer)
+}
+
+// wantsEvent reports whether one of the client's subscriptions selects the
+// event type and direction, whatever the peer.
+func (mc *MonitorClient) wantsEvent(ns events.NamespaceID, et events.EventTypeID, dir events.Direction) bool {
+	for _, sub := range mc.subscriptions {
+		if sub.matchesEvent(ns, et, dir) {
+			return true
+		}
+	}
+	return false
+}
+
+// monitorPeer is the peer the string-keyed Deliver and GetMatching name: its
+// address, when peerAddr is one, and its name. They carry no AS, so a peer
+// they name is in no AS: `as<N>` selects none of their events and `!as<N>`
+// keeps all of them. The BGP event delivery passes the peer it holds to
+// DeliverLazyTyped instead.
+func monitorPeer(peerAddr, peerName string) plugin.PeerInfo {
+	peer := plugin.PeerInfo{AddressStr: peerAddr, Name: peerName}
+	if address, err := netip.ParseAddr(peerAddr); err == nil {
+		peer.Address = address
+	}
+	return peer
 }
 
 // enqueue attempts a non-blocking send to the event channel.
@@ -90,42 +148,25 @@ func (mm *MonitorManager) HasMonitors() bool {
 	return mm.monitorCount.Load() > 0
 }
 
-// GetMatching returns monitors with subscriptions matching the event.
-// A monitor matches if any of its subscriptions match.
-// peerName is the configured peer name (may be empty).
+// GetMatching returns the monitors that stream the event: one of their
+// subscriptions selects its type and direction, and their peer selection
+// holds the peer at peerAddr named peerName (may be empty). The peer carries
+// no AS (monitorPeer).
 func (mm *MonitorManager) GetMatching(namespace, eventType, direction, peerAddr, peerName string) []*MonitorClient {
-	nsID := events.LookupNamespaceID(namespace)
-	etID := events.LookupEventTypeID(eventType)
-	dirID := events.ParseDirection(direction)
-
-	mm.mu.RLock()
-	defer mm.mu.RUnlock()
-
-	var result []*MonitorClient
-	for _, mc := range mm.monitors {
-		for _, sub := range mc.subscriptions {
-			if sub.Matches(nsID, etID, dirID, peerAddr, peerName) {
-				result = append(result, mc)
-				break // Only add monitor once, even if multiple subs match
-			}
-		}
-	}
-	return result
+	peer := monitorPeer(peerAddr, peerName)
+	return mm.getMatchingTyped(events.LookupNamespaceID(namespace), events.LookupEventTypeID(eventType), events.ParseDirection(direction), &peer)
 }
 
-// getMatchingTyped returns monitors with subscriptions matching the event,
-// using pre-resolved typed IDs. Avoids the string-to-ID lookups in GetMatching.
-func (mm *MonitorManager) getMatchingTyped(ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peerAddr, peerName string) []*MonitorClient {
+// getMatchingTyped returns the monitors that stream the event, using
+// pre-resolved typed IDs. Avoids the string-to-ID lookups in GetMatching.
+func (mm *MonitorManager) getMatchingTyped(ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peer *plugin.PeerInfo) []*MonitorClient {
 	mm.mu.RLock()
 	defer mm.mu.RUnlock()
 
 	var result []*MonitorClient
 	for _, mc := range mm.monitors {
-		for _, sub := range mc.subscriptions {
-			if sub.Matches(ns, et, dir, peerAddr, peerName) {
-				result = append(result, mc)
-				break
-			}
+		if mc.wants(ns, et, dir, peer) {
+			result = append(result, mc)
 		}
 	}
 	return result
@@ -134,34 +175,35 @@ func (mm *MonitorManager) getMatchingTyped(ns events.NamespaceID, et events.Even
 // Deliver sends a formatted event to all matching monitors.
 // Uses non-blocking send: if a monitor's channel is full, the event is dropped
 // and the dropped counter is incremented (backpressure).
-// peerName is the configured peer name (may be empty).
+// The peer is the one at peerAddr named peerName (may be empty), and carries
+// no AS (monitorPeer).
 func (mm *MonitorManager) Deliver(namespace, eventType, direction, peerAddr, peerName, output string) {
-	nsID := events.LookupNamespaceID(namespace)
-	etID := events.LookupEventTypeID(eventType)
-	dirID := events.ParseDirection(direction)
+	peer := monitorPeer(peerAddr, peerName)
+	ns := events.LookupNamespaceID(namespace)
+	et := events.LookupEventTypeID(eventType)
+	dir := events.ParseDirection(direction)
 
 	mm.mu.RLock()
 	defer mm.mu.RUnlock()
 
 	for _, mc := range mm.monitors {
-		for _, sub := range mc.subscriptions {
-			if sub.Matches(nsID, etID, dirID, peerAddr, peerName) {
-				mc.enqueue(output)
-				break // Deliver once per monitor
-			}
+		if mc.wants(ns, et, dir, &peer) {
+			mc.enqueue(output)
 		}
 	}
 }
 
 // DeliverLazyTyped is the hot-path variant of Deliver. It accepts
 // pre-resolved typed IDs, skipping the string-to-ID lookups and their
-// associated global event registry RLock acquisitions. Returns immediately
-// via an atomic load when no monitors are registered (the common production case).
-func (mm *MonitorManager) DeliverLazyTyped(ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peerAddr, peerName string, build func() string) {
+// associated global event registry RLock acquisitions, and the peer the event
+// is about, whose address, name and AS a monitor's peer selection reads.
+// Returns immediately via an atomic load when no monitors are registered (the
+// common production case).
+func (mm *MonitorManager) DeliverLazyTyped(ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peer *plugin.PeerInfo, build func() string) {
 	if mm.monitorCount.Load() == 0 {
 		return
 	}
-	matches := mm.getMatchingTyped(ns, et, dir, peerAddr, peerName)
+	matches := mm.getMatchingTyped(ns, et, dir, peer)
 	if len(matches) == 0 {
 		return
 	}

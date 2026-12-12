@@ -250,7 +250,7 @@ func liGNMIUserContext(ctx context.Context, username, password string) (context.
 
 func liBGPRouterIDPath() *gpb.Path {
 	return &gpb.Path{Elem: []*gpb.PathElem{
-		{Name: "bgp"},
+		{Name: namespaceBGP},
 		{Name: "router-id"},
 	}}
 }

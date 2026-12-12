@@ -42,7 +42,7 @@ func TestDispatchInvokesWithValidatedArguments(t *testing.T) {
 	if err := d.RegisterWithOptions("show route test probe", handler, "", RegisterOptions{ReadOnly: true, ArgDefs: defs}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.RegisterWithOptions("show route test free", handler, "", RegisterOptions{ReadOnly: true}); err != nil {
+	if err := d.RegisterWithOptions("show route test free", handler, "", RegisterOptions{ReadOnly: true, ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -59,7 +59,7 @@ func TestDispatchInvokesWithValidatedArguments(t *testing.T) {
 		t.Errorf("handler args = %q, want [abcd]", got)
 	}
 	if _, err := d.Dispatch(nil, "show route test free any thing"); err != nil {
-		t.Fatalf("a command with no definitions refused its tokens: %v", err)
+		t.Fatalf("a command whose rest-of-line leaf takes its words refused them: %v", err)
 	}
 	if len(got) != 2 || got[0] != "any" || got[1] != "thing" {
 		t.Errorf("handler args = %q, want [any thing]", got)

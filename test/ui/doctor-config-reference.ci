@@ -1,4 +1,4 @@
-# Test: ze doctor --json — dangling config reference detected
+# Test: ze doctor | json — dangling config reference detected
 # VALIDATES: AC-1/AC-2 dangling policy reference produces doctor-config-reference diagnostic
 #
 # The peer carries `connection local ip` and `prefix { maximum }` so the only
@@ -47,7 +47,7 @@ bgp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config dangling.conf
+cmd=foreground:seq=1:exec=ze doctor config dangling.conf | json
 expect=exit:code=1
 expect=stdout:contains=doctor-config-reference
 expect=stdout:contains=nonexistent-policy

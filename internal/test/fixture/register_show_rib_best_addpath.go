@@ -33,7 +33,7 @@ const addPathTestPrefix = "10.0.0.0/24"
 // is longer than any prefix the scenarios announce, so it still resolves
 // 10.0.0.1 once a route that covers that address is offered. The instance is
 // the RFC whose admission the route satisfies.
-var bestNextHopCover = terminalCovers{label: "best path", device: "best-fixture0",
+var bestNextHopCover = terminalCovers{label: "best path", device: deviceBestFixture,
 	instance: 4271, addresses: []string{addrPeerOne}}
 
 // showRIBBestAddPath02 proves that two paths one ADD-PATH session announces for

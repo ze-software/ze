@@ -70,7 +70,7 @@ func TestOnEORReceivedReportsEventBusEmitFailure(t *testing.T) {
 
 	buf := captureWarnJSONLog(t)
 	srv := newTestServer(t)
-	mc := pluginserver.NewMonitorClient(t.Context(), "test-eor-monitor", nil, 4)
+	mc := pluginserver.NewMonitorClient(t.Context(), "test-eor-monitor", nil, nil, 4)
 	srv.Monitors().Add(mc)
 	t.Cleanup(func() { srv.Monitors().Remove("test-eor-monitor") })
 
@@ -114,7 +114,7 @@ func TestOnEORReceivedReportsEventBusEmitFailure(t *testing.T) {
 func TestOnEORReceivedSuccessEmitsNoWarning(t *testing.T) {
 	buf := captureWarnJSONLog(t)
 	srv := newTestServer(t)
-	mc := pluginserver.NewMonitorClient(t.Context(), "test-eor-monitor-ok", nil, 4)
+	mc := pluginserver.NewMonitorClient(t.Context(), "test-eor-monitor-ok", nil, nil, 4)
 	srv.Monitors().Add(mc)
 	t.Cleanup(func() { srv.Monitors().Remove("test-eor-monitor-ok") })
 

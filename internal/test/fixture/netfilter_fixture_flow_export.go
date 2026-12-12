@@ -91,13 +91,20 @@ func receiveOne(ctx context.Context, name string, args []string, check func([]by
 	if err != nil {
 		return err
 	}
+	// A declaration query answers before the collector port is bound, with
+	// what Observe declares for the same registration. A query binds nothing,
+	// so two queries running at once never refuse each other the port.
+	registration := &sdk.Registration{}
+	if declared, err := answerQuery(mergeObserverSends(registration)); declared {
+		return err
+	}
 	sock, err := listenUDP(port)
 	if err != nil {
 		return err
 	}
 	defer sock.Close() //nolint:errcheck // fixture teardown
 	_ = sock.SetReadDeadline(time.Now().Add(8 * time.Second))
-	return Observe(ctx, name, &sdk.Registration{}, func(context.Context, *sdk.Plugin) error {
+	return Observe(ctx, name, registration, func(context.Context, *sdk.Plugin) error {
 		data := make([]byte, 65535)
 		n, _, readErr := sock.ReadFromUDP(data)
 		if readErr != nil {
@@ -158,6 +165,11 @@ func multiCollectorReceiver(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	// As in receiveOne: the query is answered before either port is bound.
+	registration := &sdk.Registration{}
+	if declared, err := answerQuery(mergeObserverSends(registration)); declared {
+		return err
+	}
 	sflowSock, err := listenUDP(sflowPort)
 	if err != nil {
 		return err
@@ -168,7 +180,7 @@ func multiCollectorReceiver(ctx context.Context, args []string) error {
 		return err
 	}
 	defer ipfixSock.Close() //nolint:errcheck // fixture teardown
-	return Observe(ctx, "multi-receiver", &sdk.Registration{}, func(context.Context, *sdk.Plugin) error {
+	return Observe(ctx, "multi-receiver", registration, func(context.Context, *sdk.Plugin) error {
 		type result struct {
 			kind string
 			data []byte

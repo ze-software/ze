@@ -41,7 +41,7 @@
 #            plugin is loaded, so no destination has a local-table delivery path, and
 #            adj-rib-in receives `state` for the SOURCE peer only, so its own peer-up
 #            self-replay never fires for either destination. The observer's explicit
-#            `request bgp adj-rib-in replay` is the sole producer.
+#            `request bgp adj-rib-in replay peer` is the sole producer.
 # Killing the relay reddens seq=2 at both destinations while seq=1 stays green.
 # After both original copies have been sent, the observer releases the fourth
 # peer. Its first UPDATE is the same prefix and received identifier from a

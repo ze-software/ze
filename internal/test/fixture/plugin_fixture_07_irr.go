@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -126,11 +127,13 @@ func filterIRRDecision07(ctx context.Context, _ []string) error {
 // held-route tracking have completed. The observer refreshes the set the way
 // an operator does (`update irr all`); the filter must then send a
 // ROUTE-REFRESH (the peer's script checks it before sending the route again).
-// Shutdown waits for that route here, delivered only after the import chain
-// accepted it (reactor_notify.go).
+// Shutdown waits for that route here, announced (an add entry) only after the
+// import chain accepted it (reactor_notify.go). The rejection reaches the
+// observer as the withdrawal of 10.0.0.0/24 (readUpdateRoutes), which is no
+// acceptance and is passed over.
 func filterIRRReadmit07(ctx context.Context, _ []string) error {
 	const name = "plugin/filter-irr-readmit"
-	updates := make(chan string, 4)
+	updates := make(chan updateRoutes, 4)
 	setup := func(p *sdk.Plugin) error {
 		p.OnEvent(func(event string) error {
 			var decoded map[string]any
@@ -147,7 +150,7 @@ func filterIRRReadmit07(ctx context.Context, _ []string) error {
 				return nil
 			}
 			select {
-			case updates <- text07(update):
+			case updates <- readUpdateRoutes(update):
 			default:
 			}
 			return nil
@@ -176,7 +179,7 @@ func filterIRRReadmit07(ctx context.Context, _ []string) error {
 			}
 			for _, value := range array07(object07(received.data)["peers"]) {
 				peer := object07(value)
-				if peer[fieldAddress] == "127.0.0.1" && number07(peer["eor-received"]) >= 1 {
+				if peer[fieldAddress] == addrLoopback && number07(peer["eor-received"]) >= 1 {
 					return true
 				}
 			}
@@ -184,25 +187,44 @@ func filterIRRReadmit07(ctx context.Context, _ []string) error {
 		}) {
 			return fmt.Errorf("the End-of-RIB following the initial rejected UPDATE never arrived: status=%s data=%s error=%w", received.status, text07(received.data), received.err)
 		}
-		select {
-		case update := <-updates:
-			return fmt.Errorf("the IRR filter accepted a route before its list resolved: update=%s", update)
-		default:
+		// Every event queued so far came before the list: none may announce.
+		for drained := false; !drained; {
+			select {
+			case update := <-updates:
+				if update.defect != nil {
+					return update.defect
+				}
+				if len(update.announced) > 0 {
+					return fmt.Errorf("the IRR filter accepted a route before its list resolved: update=%s", update.text)
+				}
+			default:
+				drained = true
+			}
 		}
 		if result := done07(ctx, p, "update irr all"); result.status != statusDone {
 			return fmt.Errorf("update irr all status=%s error=%w", result.status, result.err)
 		}
 		wait := WaitBudget(50, 10*time.Second)
-		select {
-		case update := <-updates:
-			if !strings.Contains(update, "10.0.0.0/24") {
-				return fmt.Errorf("the route sent again is not 10.0.0.0/24: update=%s", update)
+		deadline := time.After(wait)
+		for {
+			select {
+			case update := <-updates:
+				if update.defect != nil {
+					return update.defect
+				}
+				if len(update.announced) == 0 {
+					// The rejection's withdrawal, delivered after the drain.
+					continue
+				}
+				if !slices.Equal(update.announced, []string{prefixTenZero}) {
+					return fmt.Errorf("the route sent again is not 10.0.0.0/24: update=%s", update.text)
+				}
+				return nil
+			case <-deadline:
+				return fmt.Errorf("the route rejected while the IRR list was missing was not accepted within %s of the list arriving", wait)
+			case <-ctx.Done():
+				return ctx.Err()
 			}
-			return nil
-		case <-time.After(wait):
-			return fmt.Errorf("the route rejected while the IRR list was missing was not accepted within %s of the list arriving", wait)
-		case <-ctx.Done():
-			return ctx.Err()
 		}
 	}
 	reg := &sdk.Registration{
@@ -555,17 +577,19 @@ func firewallIRRUpdate07(ctx context.Context, p *sdk.Plugin) error {
 // rpc.FilterUpdateTimeout. The observer waits for the End-of-RIB that follows
 // the UPDATE, which the session counts only after the import verdict, and
 // requires `show bgp irr` to still report the ASN pending then: the verdict
-// came before the list. The first UPDATE event it saw must carry the
-// withdrawal of 10.9.0.0/24 and not the announced 10.0.0.0/24. Once the mock
-// answers, the readmitter's ROUTE-REFRESH (checked by the peer's script)
-// brings the route back, and the observer waits for it accepted. The
-// End-of-RIB is an UPDATE (RFC 4724 Section 2) and reaches the plugin as an
-// UPDATE event once the ingress pass leaves it unjudged (reactor_notify.go),
-// so the observer counts it apart from the route events and requires it
-// delivered before the route sent again.
+// came before the list. The UPDATE event that carries the withdrawal of
+// 10.9.0.0/24 must not announce 10.0.0.0/24: the rejection reaches the
+// observer as the withdrawal of 10.0.0.0/24 (readUpdateRoutes), beside it or in
+// an event of its own, and only an announcement is an acceptance. Once the
+// mock answers, the readmitter's ROUTE-REFRESH (checked by the peer's script)
+// brings the route back, and the observer waits for it announced, after the
+// 10.9.0.0/24 withdrawal. The End-of-RIB is an UPDATE (RFC 4724 Section 2)
+// and reaches the plugin as an UPDATE event once the ingress pass leaves it
+// unjudged (reactor_notify.go), so the observer counts it apart from the route
+// events and requires it delivered before the route sent again.
 func filterIRRUnresolved07(ctx context.Context, _ []string) error {
 	const name = "plugin/filter-wire-irr-unresolved"
-	updates := make(chan string, 4)
+	updates := make(chan updateRoutes, 4)
 	var markers atomic.Int32
 	setup := func(p *sdk.Plugin) error {
 		p.OnEvent(func(event string) error {
@@ -580,8 +604,8 @@ func filterIRRUnresolved07(ctx context.Context, _ []string) error {
 			}
 			// Only UPDATE events are subscribed, so a received event with no
 			// update object is a defect of the event: it reaches the scenario
-			// as its own text, which then names it in the failure.
-			observed := "no update object in the received event: " + event
+			// as its defect, which then names it in the failure.
+			observed := updateRoutes{text: event, defect: errors.New("no update object in the received event: " + event)}
 			if update, isUpdate := bgp["update"].(map[string]any); isUpdate {
 				// RFC 4724 Section 2: the End-of-RIB marker carries no NLRI and
 				// no withdrawn routes, so it is counted, not judged as a route.
@@ -589,7 +613,7 @@ func filterIRRUnresolved07(ctx context.Context, _ []string) error {
 					markers.Add(1)
 					return nil
 				}
-				observed = text07(update)
+				observed = readUpdateRoutes(update)
 			}
 			select {
 			case updates <- observed:
@@ -635,23 +659,42 @@ func filterIRRUnresolved07(ctx context.Context, _ []string) error {
 		if !listed {
 			return fmt.Errorf("show bgp irr does not list ASN 65001: data=%s", text07(pending.data))
 		}
-		var first string
-		select {
-		case first = <-updates:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-		if !strings.Contains(first, "10.9.0.0/24") {
-			return fmt.Errorf("the withdrawal of 10.9.0.0/24 did not apply beside the unresolved announcement: update=%s", first)
-		}
-		if strings.Contains(first, "10.0.0.0/24") {
-			return fmt.Errorf("the IRR filter accepted 10.0.0.0/24 before its list resolved: update=%s", first)
-		}
 		wait := WaitBudget(50, 20*time.Second)
-		select {
-		case update := <-updates:
-			if !strings.Contains(update, "10.0.0.0/24") {
-				return fmt.Errorf("the route sent again is not 10.0.0.0/24: update=%s", update)
+		deadline := time.After(wait)
+		withdrawalApplied := false
+		for {
+			var update updateRoutes
+			select {
+			case update = <-updates:
+			case <-deadline:
+				if !withdrawalApplied {
+					return fmt.Errorf("the withdrawal of 10.9.0.0/24 did not apply beside the unresolved announcement within %s", wait)
+				}
+				return fmt.Errorf("the route rejected while the IRR list was unresolved was not accepted within %s", wait)
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			if update.defect != nil {
+				return update.defect
+			}
+			if slices.Contains(update.withdrawn, "10.9.0.0/24") {
+				// The judged UPDATE itself: it carries the withdrawal and
+				// announces nothing the unresolved list could have authorized.
+				if len(update.announced) > 0 {
+					return fmt.Errorf("the IRR filter accepted %v before its list resolved: update=%s", update.announced, update.text)
+				}
+				withdrawalApplied = true
+				continue
+			}
+			if len(update.announced) == 0 {
+				// The rejection's withdrawal of 10.0.0.0/24 in an event of its own.
+				continue
+			}
+			if !withdrawalApplied {
+				return fmt.Errorf("the IRR filter accepted %v before the withdrawal of 10.9.0.0/24 applied, while its list was unresolved: update=%s", update.announced, update.text)
+			}
+			if !slices.Equal(update.announced, []string{"10.0.0.0/24"}) {
+				return fmt.Errorf("the route sent again is not 10.0.0.0/24: update=%s", update.text)
 			}
 			// Events reach the plugin in arrival order, and the peer sent its
 			// End-of-RIB before the ROUTE-REFRESH that brought the route back.
@@ -659,10 +702,6 @@ func filterIRRUnresolved07(ctx context.Context, _ []string) error {
 				return errors.New("the End-of-RIB the session counted never reached the plugin as an UPDATE event")
 			}
 			return nil
-		case <-time.After(wait):
-			return fmt.Errorf("the route rejected while the IRR list was unresolved was not accepted within %s", wait)
-		case <-ctx.Done():
-			return ctx.Err()
 		}
 	}
 	reg := &sdk.Registration{

@@ -143,7 +143,7 @@ func TestNotifyOneMessageSentDirectEventDispatcherDeliversToMonitors(t *testing.
 		EventType: events.LookupEventTypeID(bgpevents.EventUpdate),
 		Direction: events.DirSent,
 	}
-	mc := pluginserver.NewMonitorClient(t.Context(), "mon-sent-direct", []*pluginserver.Subscription{sub}, 4)
+	mc := pluginserver.NewMonitorClient(t.Context(), "mon-sent-direct", nil, []*pluginserver.Subscription{sub}, 4)
 	srv.Monitors().Add(mc)
 	t.Cleanup(func() { srv.Monitors().Remove("mon-sent-direct") })
 

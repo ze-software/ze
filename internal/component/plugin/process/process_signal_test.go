@@ -51,9 +51,11 @@ func captureProcessWarnLogs(t *testing.T) *lockedLogBuffer {
 
 func groupSignalEvents() []report.Issue {
 	var events []report.Issue
-	for _, issue := range report.Errors(0) {
+	issues := report.Errors(0)
+	for i := range issues {
+		issue := &issues[i]
 		if issue.Code == CodeDoctorPluginGroupSignalFailed {
-			events = append(events, issue)
+			events = append(events, *issue)
 		}
 	}
 	return events

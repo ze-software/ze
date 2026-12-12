@@ -145,6 +145,7 @@ var _ io.Writer = (*webStreamCancelWriter)(nil)
 func TestStreamRoutePartitionsAndHandsDeclaredOperations(t *testing.T) {
 	const prefix = "monitor test stream-declared-operations"
 	const line = prefix + " alpha | only up"
+	withModelFreeText(t, prefix)
 	type handed struct {
 		tokens     []string
 		operations []command.PipeOperation

@@ -21,6 +21,7 @@ import (
 	_ "github.com/ze-software/ze/internal/test/plugins/fakedrain"
 	_ "github.com/ze-software/ze/internal/test/plugins/fakeenrich"
 	_ "github.com/ze-software/ze/internal/test/plugins/fakefib"
+	_ "github.com/ze-software/ze/internal/test/plugins/fakefib/yang"
 	_ "github.com/ze-software/ze/internal/test/plugins/fakefilter/compiledin"
 	_ "github.com/ze-software/ze/internal/test/plugins/fakeinprocess"
 	_ "github.com/ze-software/ze/internal/test/plugins/fakel2tp"

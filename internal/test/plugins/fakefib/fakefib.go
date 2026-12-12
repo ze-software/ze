@@ -27,7 +27,7 @@ const Name = "fakefib"
 
 var (
 	errNoEventBus = errors.New("fakefib: no event bus")
-	errUsageEmit  = errors.New("usage: fakefib emit <add|withdraw> <family> <prefix> [nexthop <ip>] [routetype <blackhole|unreachable|prohibit>] [metric <n>] [tableid <n>] [labels <l1,l2,...>] [srv6-sid <ipv6>]")
+	errUsageEmit  = errors.New("usage: request fakefib emit <add|withdraw> <family> <prefix> [nexthop <ip>] [routetype <blackhole|unreachable|prohibit>] [metric <n>] [tableid <n>] [labels <l1,l2,...>] [srv6-sid <ipv6>]")
 )
 
 var loggerPtr atomic.Pointer[slog.Logger]
@@ -121,6 +121,11 @@ func runEmit(args []string) (json.RawMessage, error) {
 	}
 
 	if action == "withdraw" {
+		// A withdraw names the route alone: an attribute typed after it would
+		// be dropped unread, so it is refused rather than ignored.
+		if len(args) > 3 {
+			return nil, fmt.Errorf("withdraw takes no attribute, got %q", args[3])
+		}
 		change := sysribevents.BestChangeEntry{
 			Action: routeaction.Withdraw,
 			Prefix: prefix,
@@ -147,8 +152,11 @@ func runEmit(args []string) (json.RawMessage, error) {
 	if len(kvArgs)%2 != 0 {
 		return nil, fmt.Errorf("attribute %q has no value", kvArgs[len(kvArgs)-1])
 	}
+	// The attributes are the keyword-only leaves of ze-fakefib-cmd.yang, which
+	// the dispatcher judged before forwarding them as typed: in any order, each
+	// keyword matched without regard to case, as the dispatcher's binder does.
 	for i := 0; i < len(kvArgs); i += 2 {
-		key := kvArgs[i]
+		key := strings.ToLower(kvArgs[i])
 		val := kvArgs[i+1]
 		switch key {
 		case "nexthop":
@@ -211,7 +219,7 @@ func dispatchCommand(_, command string, args []string, _ string, _ []rpc.PipeOpe
 		return rpc.StatusDone, data, nil
 	}
 	if command == "show fakefib help" {
-		return rpc.StatusDone, map[string]any{"help": "fakefib emit add|withdraw <family> <prefix> [nexthop <ip>] [routetype <blackhole|unreachable|prohibit>] [metric <n>] [tableid <n>] [labels <l1,l2,...>] [srv6-sid <ipv6>]"}, nil
+		return rpc.StatusDone, map[string]any{"help": "request fakefib emit add|withdraw <family> <prefix> [nexthop <ip>] [routetype <blackhole|unreachable|prohibit>] [metric <n>] [tableid <n>] [labels <l1,l2,...>] [srv6-sid <ipv6>]"}, nil
 	}
 	return rpc.StatusError, "", fmt.Errorf("unknown command: %s", command)
 }

@@ -4,7 +4,9 @@
 package fakel2tp
 
 import (
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
@@ -18,25 +20,44 @@ import (
 // sessions with this tunnel identifier. The pool remains the production one.
 const poolTunnelID uint16 = 65000
 
+// keywordValues reads args as the dispatcher forwards a command whose leaves
+// are all keyword-only (ze-fakel2tp-cmd.yang): keyword and value pairs, in any
+// order, each keyword matched without regard to case as the dispatcher's binder
+// matches it. It answers the value of each of keywords, and false when a pair
+// is incomplete, a keyword is not one of keywords, one is typed twice, or one
+// is missing.
+func keywordValues(args []string, keywords ...string) (map[string]string, bool) {
+	if len(args) != 2*len(keywords) {
+		return nil, false
+	}
+	values := make(map[string]string, len(keywords))
+	for i := 0; i < len(args); i += 2 {
+		keyword := strings.ToLower(args[i])
+		if !slices.Contains(keywords, keyword) {
+			return nil, false
+		}
+		if _, typed := values[keyword]; typed {
+			return nil, false
+		}
+		values[keyword] = args[i+1]
+	}
+	return values, true
+}
+
 // poolRequest reads the session's typed selector and optional named pool.
 func poolRequest(args []string) (uint16, string, error) {
-	if len(args) != 4 {
+	values, ok := keywordValues(args, "id", "pool")
+	if !ok {
 		return 0, "", poolRequestError()
 	}
-	if args[0] != "id" {
-		return 0, "", poolRequestError()
-	}
-	if args[2] != "pool" {
-		return 0, "", poolRequestError()
-	}
-	id, err := strconv.ParseUint(args[1], 10, 16)
+	id, err := strconv.ParseUint(values["id"], 10, 16)
 	if err != nil {
 		return 0, "", poolRequestError()
 	}
 	if id == 0 {
 		return 0, "", poolRequestError()
 	}
-	name := args[3]
+	name := values["pool"]
 	if name == "default" {
 		name = ""
 	}
@@ -88,18 +109,13 @@ func poolAddressForAccess(args []string, access subscriber.AccessType) (any, err
 // publishes. The observer MUST confirm pool state after this command answers:
 // the bus recipient count does not count synchronous subscribers.
 func poolRelease(args []string) (any, error) {
-	if len(args) != 4 {
-		return nil, poolReleaseError()
-	}
-	if args[0] != "access" {
-		return nil, poolReleaseError()
-	}
-	if args[2] != "id" {
+	values, ok := keywordValues(args, "access", "id")
+	if !ok {
 		return nil, poolReleaseError()
 	}
 	var access subscriber.AccessType
 	// Command tokens are external input; refuse unknown transport names.
-	switch args[1] {
+	switch values["access"] {
 	case transportL2TP:
 		access = subscriber.AccessL2TP
 	case "pppoe":
@@ -107,7 +123,7 @@ func poolRelease(args []string) (any, error) {
 	default:
 		return nil, poolReleaseError()
 	}
-	id, err := strconv.ParseUint(args[3], 10, 16)
+	id, err := strconv.ParseUint(values["id"], 10, 16)
 	if err != nil {
 		return nil, poolReleaseError()
 	}

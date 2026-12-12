@@ -157,44 +157,6 @@ func TestRatesWithoutPluginNameTheFix(t *testing.T) {
 	}
 }
 
-// VALIDATES: a word typed after `monitor interface rate` is refused, by the
-// one-shot answer and by the stream, with the `| limit name <name>` pipe form
-// as its fix, and never forwarded to the plugin as an interface name.
-// PREVENTS: the handler reading interface names from words the model never
-// declares, so the usage line shows nothing to type and the validator judges
-// nothing.
-func TestMonitorInterfaceRateRefusesPositionalName(t *testing.T) {
-	forwarded := false
-	standInPlugin(t, func(string, []string) *plugin.Response {
-		forwarded = true
-		return &plugin.Response{Status: plugin.StatusDone, Data: rawJSON(t, []iface.InterfaceRate{{Name: "eth1"}})}
-	})
-
-	resp, err := handleMonitorInterfaceRate(&pluginserver.CommandContext{}, commandtest.Args("eth1"))
-	if err != nil {
-		t.Fatalf("handler error: %v", err)
-	}
-	if resp.Status != plugin.StatusError {
-		t.Fatalf("monitor interface rate eth1 answered status %q (%v), want a refusal", resp.Status, resp.Data)
-	}
-	if !strings.Contains(resp.Error, "fix: monitor interface rate | limit name name1") {
-		t.Errorf("the refusal does not name the pipe form: %q", resp.Error)
-	}
-	if forwarded {
-		t.Error("the positional word was forwarded to the plugin")
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	streamErr := streamInterfaceRate(ctx, nil, io.Discard, "", commandtest.Args("eth1"))
-	if streamErr == nil {
-		t.Fatal("the stream accepted a positional interface name, want a refusal")
-	}
-	if !strings.Contains(streamErr.Error(), "| limit name <name>") {
-		t.Errorf("the stream refusal does not name the pipe form: %q", streamErr.Error())
-	}
-}
-
 // VALIDATES: two `| limit name` filters on `monitor interface rate` are
 // refused, by the one-shot answer and by the stream, as `show interface rate`
 // refuses them, and nothing is forwarded to the plugin.

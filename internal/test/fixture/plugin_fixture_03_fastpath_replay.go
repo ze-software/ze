@@ -22,7 +22,7 @@ func bgpRSFastpathReplay03(ctx context.Context, p *sdk.Plugin) error {
 	}
 	var last any
 	if !Poll(ctx, 60, 200*time.Millisecond, func() bool {
-		value, err := done03(ctx, p, "show bgp rib rpf ipv4/unicast 10.20.30.1")
+		value, err := done03(ctx, p, "show bgp rib rpf family ipv4/unicast address 10.20.30.1")
 		if err != nil {
 			last = err
 			return false

@@ -31,16 +31,14 @@ func (r *Reactor) observeBeforeImport(peer *Peer, session *Session, kind msgtype
 	if session != peer.establishedSession.Load() {
 		return
 	}
-	owner := peer.sourceOwner
-	if owner == 0 {
+	if peer.sourceOwner == 0 {
 		return
 	}
 	connection := connectionIDOf(session)
 	if connection == 0 {
 		return
 	}
-	settings := peer.Settings()
-	source := importobserve.Session{Address: settings.Address, Name: settings.Name, Owner: owner, Connection: connection}
+	source := importSessionOf(peer, session, connection)
 	if kind == msgtype.TypeUPDATE {
 		if update != nil {
 			receive(importobserve.Message{Session: source, Kind: importobserve.Update, Update: update})
@@ -76,13 +74,29 @@ func (r *Reactor) openImportObservation(peer *Peer) {
 	if receive == nil {
 		return
 	}
-	connection := connectionIDOf(peer.establishedSession.Load())
+	session := peer.establishedSession.Load()
+	connection := connectionIDOf(session)
 	if connection == 0 {
 		return
 	}
-	settings := peer.Settings()
 	receive(importobserve.Message{
 		Kind:    importobserve.Opened,
-		Session: importobserve.Session{Address: settings.Address, Name: settings.Name, Owner: peer.sourceOwner, Connection: connection},
+		Session: importSessionOf(peer, session, connection),
 	})
+}
+
+// importSessionOf names the source an Opened or Update observation carries:
+// the peer's configured address and name, its incarnation, the connection,
+// and the remote AS the session negotiated (unknown while none is published),
+// which `show bgp rib | pre-policy | limit asn` selects by. session MUST be the
+// established session connection belongs to.
+func importSessionOf(peer *Peer, session *Session, connection uint64) importobserve.Session {
+	settings := peer.Settings()
+	return importobserve.Session{
+		Address:    settings.Address,
+		Name:       settings.Name,
+		Owner:      peer.sourceOwner,
+		Connection: connection,
+		AS:         rpc.RemoteASOf(session.negotiatedPeerASNoWait()),
+	}
 }

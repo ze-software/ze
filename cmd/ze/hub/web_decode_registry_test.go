@@ -42,11 +42,16 @@ func decodedNativeMessageType(t *testing.T, output string) string {
 func TestWebOnlyDispatcherUsesRegisteredCommands(t *testing.T) {
 	server, dispatch := standaloneCommandFixture(t)
 	innerCalled := false
+	// Each holder below takes the words typed after it, so it declares them
+	// (fixtureFreeTextArgs): a builtin's leaves on its registration, as the
+	// dispatcher reads them, and in the model, as a reader that holds no
+	// dispatcher reads them.
 	if pluginreg.GetPacketDecoder() == nil {
-		require.NoError(t, server.Dispatcher().Register("show bgp decode", func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+		withModelFreeText(t, "show bgp decode")
+		require.NoError(t, server.Dispatcher().RegisterWithOptions("show bgp decode", func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 			innerCalled = true
 			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"inner": "show bgp decode " + strings.Join(args.Tokens(), " ")}), nil
-		}, "test holder for an uncompiled decoder"))
+		}, "test holder for an uncompiled decoder", pluginserver.RegisterOptions{ArgDefs: fixtureFreeTextArgs()}))
 	}
 	rendered, err := dispatch.JSON(context.Background(), wodCaller, "show bgp decode "+keepaliveHex)
 	defer rendered.TransportComplete()
@@ -58,10 +63,11 @@ func TestWebOnlyDispatcherUsesRegisteredCommands(t *testing.T) {
 		assert.True(t, innerCalled)
 		assert.JSONEq(t, `{"inner":"show bgp decode FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304"}`, rendered.Output)
 	}
-	require.NoError(t, server.Dispatcher().Register("show test-native-forwarding", func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	withModelFreeText(t, "show test-native-forwarding")
+	require.NoError(t, server.Dispatcher().RegisterWithOptions("show test-native-forwarding", func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		innerCalled = true
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"inner": "show test-native-forwarding " + strings.Join(args.Tokens(), " ")}), nil
-	}, "test ordinary command forwarding"))
+	}, "test ordinary command forwarding", pluginserver.RegisterOptions{ArgDefs: fixtureFreeTextArgs()}))
 	innerCalled = false
 	rendered, err = dispatch.JSON(context.Background(), wodCaller, "show test-native-forwarding 1.1.1.1")
 	defer rendered.TransportComplete()

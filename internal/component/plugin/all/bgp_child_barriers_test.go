@@ -69,7 +69,11 @@ func TestRegisteredShowBGPChildShapesBlockNewBranches(t *testing.T) {
 	if shape, declared := command.ShapeForCommand("show bgp"); !declared || shape != command.ShapeTab {
 		t.Errorf("show bgp lost its own tab shape: %s/%v", shape, declared)
 	}
-	if fields := command.AddressFieldsForCommand("show bgp"); !slices.Equal(fields, []string{"address", "peer"}) {
+	// A show bgp peer row holds the peer's IP under "address" and its local
+	// bind address under "local-ip"; "peer" is the configured peer name, never
+	// an IP address (docs/architecture/api/commands.md, the 2026-11-24 row on
+	// peer and address), so it is not an address field.
+	if fields := command.AddressFieldsForCommand("show bgp"); !slices.Equal(fields, []string{"address", "local-ip"}) {
 		t.Errorf("show bgp lost its own address field: %v", fields)
 	}
 }

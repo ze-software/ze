@@ -1,7 +1,7 @@
 //go:build linux
 
 // Design: docs/architecture/l2tp/bng-1-radius-attributes.md -- PPPoE accounting, CoA and Disconnect-Request
-// Related: register_pppoe_radius_lifecycle_linux.go -- registers the three drivers this file serves
+// Related: register_pppoe_radius_lifecycle_linux.go -- registers the four drivers this file serves
 // Related: pppoe_radius_lifecycle_scenarios_linux.go -- the accounting, CoA and Disconnect scenarios
 // Related: pppoe_redistribute_subscriber_linux.go -- the PPPoE admission and IPCP peer it reuses
 // Related: tunnel_fixture_l2tp_radius.go -- RADIUS answer, attribute and Dynamic Authorization helpers

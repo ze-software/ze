@@ -1,5 +1,5 @@
 # Test: the published catalog carries a command's two help texts as two keys
-# VALIDATES: AC-6 -- ze help command --json answers with `description` and
+# VALIDATES: AC-6 -- ze help command | json answers with `description` and
 #            `description` as two distinct lowercase kebab-case keys for a
 #            command that declares both, each rendered whole
 # PREVENTS: one authored string published twice, or a long explanation cut to
@@ -8,7 +8,7 @@
 #       assertion below is about that one entry. The exec string is split on
 #       whitespace by the runner, so the selector cannot be a quoted path.
 
-cmd=foreground:seq=1:exec=ze help command rpf --json
+cmd=foreground:seq=1:exec=ze help command rpf | json
 expect=exit:code=0
 
 expect=stdout:contains="path": "show bgp rib rpf"

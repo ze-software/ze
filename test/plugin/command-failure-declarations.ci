@@ -77,21 +77,21 @@ cmd=background:seq=2:exec=ze start failures.conf:name=daemon:ready=Ze running.
 
 # AC-1: visible command with two declared failures returns exact message, why
 # (present on #1, omitted on #2), and fix (`| json` sorts object keys: fix, message, why).
-cmd=foreground:seq=3:exec=ze cli -c 'show command help name "show fixture failure declared" | json':exit=0
+cmd=foreground:seq=3:exec=ze cli -c 'show command help path "show fixture failure declared" | json':exit=0
 expect=stdout:pattern="command": ?"show fixture failure declared"
 expect=stdout:contains="failures"
 expect=stdout:pattern=\{\s*"fix": ?"ze request plugin restart bgp-rib",\s*"message": ?"selected output dispatcher failed fatally",\s*"why": ?"The dispatcher stopped deciding output for every destination\."\s*\}
 expect=stdout:pattern=\{\s*"fix": ?"ze show bgp rib \| status",\s*"message": ?"an ordinary destination has no deciding refresh worker"\s*\}
 
 # AC-2: hidden command answers exact `show command help` lookup with its declared failure.
-cmd=foreground:seq=4:exec=ze cli -c 'show command help name "show fixture failure hidden" | json':exit=0
+cmd=foreground:seq=4:exec=ze cli -c 'show command help path "show fixture failure hidden" | json':exit=0
 expect=stdout:pattern="command": ?"show fixture failure hidden"
 expect=stdout:contains="failures"
 expect=stdout:pattern=\{\s*"fix": ?"ze show bgp \| peers",\s*"message": ?"replay target session is not active",\s*"why": ?"No live BGP session matches the requested destination\."\s*\}
 
 # AC-1 & AC-3: visible child command declaring no failures omits `"failures"`
 # and does not inherit the parent command's failure declarations.
-cmd=foreground:seq=5:exec=ze cli -c 'show command help name "show fixture failure declared status" | json':exit=0
+cmd=foreground:seq=5:exec=ze cli -c 'show command help path "show fixture failure declared status" | json':exit=0
 expect=stdout:pattern="command": ?"show fixture failure declared status"
 reject=stdout:contains="failures"
 

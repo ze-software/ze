@@ -660,28 +660,14 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if spec, ok := resolveView(args); ok {
-			// Registry longest-prefix match replaces the per-feature
-			// dashboard/ping/traceroute isXCommand chain (editor "run" mode).
-			// start mutates m (sets activeView/status), so evaluate it before
-			// returning m.
-			prev := m.activeView
-			cmd := spec.start(&m, args)
-			// If start installed a new view (success), release the replaced
-			// view's live poller so switching does not leak it (spec Security
-			// Review). A failed start leaves activeView == prev, so the old view
-			// keeps running untouched.
-			if prev != nil && m.activeView != prev {
-				prev.release()
-			}
+			// Registry longest-prefix match (editor "run" mode); the line is
+			// admitted before its view opens. openTypedView mutates m, so
+			// evaluate it before returning m.
+			cmd := m.openTypedView(spec, args)
 			return m, cmd
 		}
 		if isMonitorCommand(args) {
-			monitorArgs, argErr := m.extractMonitorCmdArgs(args)
-			if argErr != nil {
-				m.statusMessage = argErr.Error()
-				return m, nil
-			}
-			cmd := m.startMonitorSessionFromInput(monitorArgs.Tokens(), args)
+			cmd := m.startMonitorSession(args)
 			return m, cmd
 		}
 		m.statusMessage = "running..."
@@ -781,27 +767,14 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 		m.lastCommand = input
 		m.writeCommandEcho()
 		if spec, ok := resolveView(input); ok {
-			// Registry longest-prefix match replaces the per-feature
-			// dashboard/ping/traceroute isXCommand chain (command-only mode).
-			// start mutates m (sets activeView/status), so evaluate it before
-			// returning m.
-			prev := m.activeView
-			cmd := spec.start(&m, input)
-			// Release the replaced view's live poller on a successful switch so
-			// it does not leak (spec Security Review); a failed start leaves
-			// activeView == prev, so the old view keeps running untouched.
-			if prev != nil && m.activeView != prev {
-				prev.release()
-			}
+			// Registry longest-prefix match (operational mode); the line is
+			// admitted before its view opens. openTypedView mutates m, so
+			// evaluate it before returning m.
+			cmd := m.openTypedView(spec, input)
 			return m, cmd
 		}
 		if isMonitorCommand(input) {
-			monitorArgs, argErr := m.extractMonitorCmdArgs(input)
-			if argErr != nil {
-				m.statusMessage = argErr.Error()
-				return m, nil
-			}
-			cmd := m.startMonitorSessionFromInput(monitorArgs.Tokens(), input)
+			cmd := m.startMonitorSession(input)
 			return m, cmd
 		}
 		m.statusMessage = "running..."

@@ -73,7 +73,7 @@ func extractAnnouncedIPv4Prefixes(event string) ([]string, error) {
 	if err := json.Unmarshal([]byte(event), &decoded); err != nil {
 		return nil, fmt.Errorf("decode event JSON: %w", err)
 	}
-	if decoded.Type != "bgp" {
+	if decoded.Type != namespaceBGP {
 		return nil, nil
 	}
 	if decoded.BGP.Message.Type != busSenderModeUpdate {

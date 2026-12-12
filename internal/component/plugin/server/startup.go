@@ -1291,7 +1291,7 @@ func (e *engineStartupSink) onReady(input *rpc.ReadyInput) error {
 	// dispatchPlugin) needs its own entries. Registering here -- before the
 	// StageReady barrier -- ensures all plugin commands are visible by the time
 	// the barrier releases and event loops can trigger inter-plugin dispatch
-	// (e.g., bgp-rs dispatching "adj-rib-in replay").
+	// (e.g., bgp-rs dispatching "request bgp adj-rib-in replay routes").
 	if reg := proc.Registration(); reg == nil {
 		logger().Debug("no registration for plugin", "plugin", proc.Name())
 	} else {
@@ -2546,9 +2546,10 @@ func pipeKeyKinds(values []rpc.KeyValueDecl) map[string]string {
 
 // validateCommandDeclarations judges the per-command members of a Stage 1
 // message (rpc.ValidateCommandDeclarations), then asks what only the engine
-// can answer: whether each value kind a key names is registered in this build.
-// A kind no package registered would refuse every value of its key at
-// dispatch, so the plugin is refused before it starts.
+// can answer: whether each value kind a key or a default-selector choice names
+// is registered in this build. A key kind no package registered would refuse
+// every value of its key at dispatch, and a choice kind would take no word, so
+// the plugin is refused before it starts.
 func validateCommandDeclarations(commands []rpc.CommandDecl, pipes []rpc.PipeDecl) error {
 	if err := rpc.ValidateCommandDeclarations(commands, pipes); err != nil {
 		return err
@@ -2558,6 +2559,17 @@ func validateCommandDeclarations(commands []rpc.CommandDecl, pipes []rpc.PipeDec
 			if _, registered := command.LookupValueKind(kv.Kind); !registered {
 				return fmt.Errorf("pipe %q on %q key-values gives key %s the value kind %q, which no package in this build registers (registered: %s)",
 					pipes[i].Name, pipes[i].Command, kv.Key, kv.Kind, strings.Join(command.ValueKindNames(), ", "))
+			}
+		}
+	}
+	for i := range commands {
+		for _, choice := range commands[i].DefaultSelectorChoices {
+			if choice.Kind == "" {
+				continue
+			}
+			if _, registered := command.LookupValueKind(choice.Kind); !registered {
+				return fmt.Errorf("command %q default-selector-choices gives key %s the value kind %q, which no package in this build registers (registered: %s)",
+					commands[i].Name, choice.Key, choice.Kind, strings.Join(command.ValueKindNames(), ", "))
 			}
 		}
 	}

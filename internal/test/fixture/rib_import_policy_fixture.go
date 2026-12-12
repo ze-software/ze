@@ -181,10 +181,16 @@ func waitCandidates(ctx context.Context, plugin *sdk.Plugin, prefix string, read
 			return false
 		}
 		seen = text02(data)
-		var rows []candidateRow
-		if decode02(data, &rows) != nil {
+		// The `| limit prefix` stage shaped the answer, so the engine injects its
+		// pipe metadata, and a bare row list cannot carry it: the rows arrive under
+		// `data`, beside `pipe` (injectPipeMeta, internal/component/command/pipe.go).
+		var answer struct {
+			Data []candidateRow `json:"data"`
+		}
+		if decode02(data, &answer) != nil {
 			return false
 		}
+		rows := answer.Data
 		if len(rows) != 1 {
 			return false
 		}

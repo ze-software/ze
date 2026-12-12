@@ -73,7 +73,7 @@ func lsFixtureTacacs(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	if err := lsWaitTCPReady(ctx, sshPort, "SSH"); err != nil {
+	if err := lsWaitTCPReady(ctx, sshPort, liLabelSSH); err != nil {
 		return fmt.Errorf("%w\n%s", err, daemon.logText())
 	}
 	if err := lsWaitTCPReady(ctx, webPort, "web"); err != nil {
@@ -164,7 +164,7 @@ func lsFixtureRadius(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	if err := lsWaitTCPReady(ctx, sshPort, "SSH"); err != nil {
+	if err := lsWaitTCPReady(ctx, sshPort, liLabelSSH); err != nil {
 		return fmt.Errorf("%w\n%s", err, daemon.logText())
 	}
 	if err := lsWaitTCPReady(ctx, webPort, "web"); err != nil {
@@ -350,7 +350,7 @@ func lsFixtureRecoveryUser(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	for _, pair := range [][2]string{{sshPort, "SSH"}, {webPort, "web"}, {restPort, serviceREST}, {grpcPort, "gRPC"}} {
+	for _, pair := range [][2]string{{sshPort, liLabelSSH}, {webPort, "web"}, {restPort, serviceREST}, {grpcPort, serviceGRPC}} {
 		if err := lsWaitTCPReady(ctx, pair[0], pair[1]); err != nil {
 			return fmt.Errorf("%w\n%s", err, daemon.logText())
 		}
@@ -437,7 +437,7 @@ func lsFixtureShadowedRecoveryName(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	for _, pair := range [][2]string{{sshPort, "SSH"}, {restPort, serviceREST}, {webPort, "web"}} {
+	for _, pair := range [][2]string{{sshPort, liLabelSSH}, {restPort, serviceREST}, {webPort, "web"}} {
 		if err := lsWaitTCPReady(ctx, pair[0], pair[1]); err != nil {
 			return fmt.Errorf("%w\n%s", err, daemon.logText())
 		}
@@ -530,7 +530,7 @@ func lsFixtureAbsentSection(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	for _, pair := range [][2]string{{sshPort, "SSH"}, {webPort, "web"}, {restPort, serviceREST}, {grpcPort, "gRPC"}} {
+	for _, pair := range [][2]string{{sshPort, liLabelSSH}, {webPort, "web"}, {restPort, serviceREST}, {grpcPort, serviceGRPC}} {
 		if err := lsWaitTCPReady(ctx, pair[0], pair[1]); err != nil {
 			return fmt.Errorf("%w\n%s", err, daemon.logText())
 		}
@@ -612,7 +612,7 @@ func lsFixtureEmptySet(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	for _, pair := range [][2]string{{sshPort, "SSH"}, {webPort, "web"}, {restPort, serviceREST}, {grpcPort, "gRPC"}} {
+	for _, pair := range [][2]string{{sshPort, liLabelSSH}, {webPort, "web"}, {restPort, serviceREST}, {grpcPort, serviceGRPC}} {
 		if err := lsWaitTCPReady(ctx, pair[0], pair[1]); err != nil {
 			return fmt.Errorf("%w\n%s", err, daemon.logText())
 		}
@@ -680,7 +680,7 @@ func lsFixtureChainTerminal(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	if err := lsWaitTCPReady(ctx, sshPort, "SSH"); err != nil {
+	if err := lsWaitTCPReady(ctx, sshPort, liLabelSSH); err != nil {
 		return fmt.Errorf("%w\n%s", err, daemon.logText())
 	}
 	if err := lsWaitTCPReady(ctx, webPort, "web"); err != nil {
@@ -758,7 +758,7 @@ func lsFixtureSharedToken(ctx context.Context, args []string) error {
 	if err := lsWaitTCPReady(ctx, restPort, serviceREST); err != nil {
 		return err
 	}
-	if err := lsWaitTCPReady(ctx, grpcPort, "gRPC"); err != nil {
+	if err := lsWaitTCPReady(ctx, grpcPort, serviceGRPC); err != nil {
 		return err
 	}
 	grpcConn, err := lsNewGRPCClient(grpcPort)

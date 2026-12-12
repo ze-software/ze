@@ -1,11 +1,21 @@
-# Test: ze help --ai --json — machine-readable reference
-# VALIDATES: AC-11 help JSON includes commands, RPCs, dispatch-keys, plugins, families, services
+# Test: ze help ai | json — machine-readable reference
+# VALIDATES: AC-11 help JSON includes commands, RPCs, dispatch-keys, plugins,
+#            families, services, answered as one object under
+#            "command-reference" whose sections sit directly beneath it
+# PREVENTS: the reference losing a top-level section, or the answer losing its
+#           command-reference wrapper, so a client reading the documented shape
+#           finds nothing
+# NOTE: the pipe re-indents the answer by two spaces (marshalPipeJSONIndent), so
+#       a key indented by four spaces is a key of the command-reference object,
+#       not one of a plugin entry (plugins carry "families" too).
 
-cmd=foreground:seq=1:exec=ze help --ai --json
+cmd=foreground:seq=1:exec=ze help ai | json:exit=0
 expect=exit:code=0
-expect=stdout:contains="commands"
-expect=stdout:contains="rpcs"
-expect=stdout:contains="dispatch-keys"
-expect=stdout:contains="plugins"
-expect=stdout:contains="families"
-expect=stdout:contains="services"
+expect=stdout:contains="command-reference"
+expect=stdout:pattern=\A\s*\{\s*"command-reference": \{
+expect=stdout:pattern=(?m)^    "commands": \[
+expect=stdout:pattern=(?m)^    "rpcs": \[
+expect=stdout:pattern=(?m)^    "dispatch-keys": \{
+expect=stdout:pattern=(?m)^    "plugins": \[
+expect=stdout:pattern=(?m)^    "families": \[
+expect=stdout:pattern=(?m)^    "services": \[

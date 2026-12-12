@@ -4,7 +4,7 @@
 # PREVENTS: an agent parsing angle and square brackets out of a rendered string,
 #           and a kind published as a bare number nobody can map onto a meaning
 
-cmd=foreground:seq=1:exec=ze help command sockets --json
+cmd=foreground:seq=1:exec=ze help command sockets | json
 expect=exit:code=0
 expect=stdout:contains="usage": "show system sockets [protocol <tcp
 expect=stdout:contains="grammar"

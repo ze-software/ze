@@ -37,8 +37,12 @@ func TestRFC4271OrdinarySelectedMEDChangeReachesPeer(t *testing.T) {
 	a, b, recipient := peers[0], peers[1], peers[2]
 	prefix := netip.MustParsePrefix("198.19.250.0/24")
 	ownershipLiveSend(t, a, nil, ordinaryBoundaryMEDAttrs("198.18.249.1", 20), prefix)
-	ownershipLiveSend(t, b, nil, ordinaryBoundaryMEDAttrs("198.18.249.2", 30), prefix)
+	// A and B arrive on two sessions, so B alone could be elected and advertised
+	// first. A's path is elected before B's is sent, so the recipient's first
+	// advertisement is A's and the MED change below is the only replacement.
 	ordinarySelectedStored(t, a, prefix)
+	ordinarySelectedBest(t, prefix, "198.18.249.1")
+	ownershipLiveSend(t, b, nil, ordinaryBoundaryMEDAttrs("198.18.249.2", 30), prefix)
 	ordinarySelectedStored(t, b, prefix)
 	ordinarySelectedBest(t, prefix, "198.18.249.1")
 	ordinarySelectedWire(t, recipient, prefix, "198.18.249.1")

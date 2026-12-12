@@ -176,7 +176,7 @@ system {
 	if !displayFillSelectEqualStrings(header, []string{columnAddress, columnState, fieldPeer}) {
 		return fmt.Errorf("peer columns %q, want the three selected ones", header)
 	}
-	for _, absent := range []string{summaryHeadingRemoteAS, columnGroup, "Uptime"} {
+	for _, absent := range []string{summaryHeadingRemoteAS, columnGroup, summaryHeadingUptime} {
 		if strings.Contains(out, absent) {
 			return fmt.Errorf("a column nobody selected survived: %q in %q", absent, out)
 		}
@@ -193,7 +193,7 @@ system {
 	if err != nil {
 		return err
 	}
-	for _, present := range []string{summaryHeadingRemoteAS, columnGroup, "Uptime", "Peer", summaryHeadingState} {
+	for _, present := range []string{summaryHeadingRemoteAS, columnGroup, summaryHeadingUptime, summaryHeadingPeer, summaryHeadingState} {
 		if !strings.Contains(whole, present) {
 			return fmt.Errorf("the unfiltered answer is missing %q: %q", present, whole)
 		}

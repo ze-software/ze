@@ -86,28 +86,22 @@ func rfc8212PolicyStatusDirection(ctx context.Context, plugin *sdk.Plugin, peer,
 	}
 	for _, suffix := range []string{"", " | json"} {
 		command := "show policy chain " + direction + " | limit peer " + peer + suffix
-		var chains []chainEntry
-		if suffix == " | json" {
-			status, err := Dispatch(ctx, plugin, command, &chains)
-			if err != nil {
-				return fmt.Errorf("%s: %w", command, err)
-			}
-			if status != statusDone {
-				return fmt.Errorf("%s status=%s", command, status)
-			}
-		} else {
-			var chain struct {
-				Chains []chainEntry `json:"chains"`
-			}
-			status, err := Dispatch(ctx, plugin, command, &chain)
-			if err != nil {
-				return fmt.Errorf("%s: %w", command, err)
-			}
-			if status != statusDone {
-				return fmt.Errorf("%s status=%s", command, status)
-			}
-			chains = chain.Chains
+		// Both forms answer the chains under `chains`: the `| limit peer`
+		// stage shaped the answer, so the engine injects its pipe metadata
+		// beside `chains` before `| json` formats it, and `| json` unwraps only
+		// a single-key answer (injectPipeMeta, applyJSON,
+		// internal/component/command/pipe.go).
+		var chain struct {
+			Chains []chainEntry `json:"chains"`
 		}
+		status, err := Dispatch(ctx, plugin, command, &chain)
+		if err != nil {
+			return fmt.Errorf("%s: %w", command, err)
+		}
+		if status != statusDone {
+			return fmt.Errorf("%s status=%s", command, status)
+		}
+		chains := chain.Chains
 		if len(chains) != 1 {
 			return fmt.Errorf("%s chains=%v", command, chains)
 		}

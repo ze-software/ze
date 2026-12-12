@@ -140,7 +140,7 @@ func TestUpdateSendDeniedDeliveryTransports(t *testing.T) {
 			}
 			require.Contains(t, procs[0].Registration().Claims, "bgp-peer-up-replay")
 			require.Contains(t, procs[1].Registration().Claims, "bgp-peer-up-replay")
-			monitor := pluginserver.NewMonitorClient(t.Context(), "denial-monitor", []*pluginserver.Subscription{{
+			monitor := pluginserver.NewMonitorClient(t.Context(), "denial-monitor", nil, []*pluginserver.Subscription{{
 				Namespace: events.LookupNamespaceID(bgpevents.Namespace), EventType: events.LookupEventTypeID(bgpevents.EventState),
 				Direction: events.DirUnspecified,
 			}}, 8)

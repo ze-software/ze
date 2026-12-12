@@ -50,6 +50,9 @@ func TestOperationalEnumFixReplaysLiteralValue(t *testing.T) {
 				}, command.ArgOptions{Mandatory: true}))
 			}
 			defs := []command.ArgDef{mode, commandtest.Must(command.NewStringArg("payload", nil, nil, command.ArgOptions{Mandatory: true}))}
+			// The printed fix is replayed through the pipe processor, a reader
+			// that holds no dispatcher: it reads the leaves the model declares.
+			withModelArgDefs(t, defs, path)
 			d := NewDispatcher()
 			calls := 0
 			require.NoError(t, d.RegisterWithOptions(path, func(_ *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
@@ -94,6 +97,7 @@ func TestOperationalEnumFixKeepsMissingArgument(t *testing.T) {
 		commandtest.Must(command.NewEnumArg("mode", []string{"a|b"}, command.ArgOptions{Mandatory: true})),
 		commandtest.Must(command.NewStringArg("payload", nil, nil, command.ArgOptions{Mandatory: true})),
 	}
+	withModelArgDefs(t, defs, path)
 	d := NewDispatcher()
 	calls := 0
 	require.NoError(t, d.RegisterWithOptions(path, func(_ *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {

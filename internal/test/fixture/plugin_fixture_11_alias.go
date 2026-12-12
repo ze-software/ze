@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -639,6 +640,15 @@ func runCollisionAlias(_ context.Context, cli func(string) (string, error)) erro
 	if !strings.Contains(whole, "192.0.2.1") || !strings.Contains(whole, "10.255.255.254") {
 		return fmt.Errorf("bad whole BGP answer: %q", whole)
 	}
+	// The router-id is a field of the router-level object the whole answer
+	// opens with, the object `| peers` below must drop.
+	var router map[string]any
+	if err := json.Unmarshal([]byte(whole), &router); err != nil {
+		return fmt.Errorf("bad whole BGP answer, want the router-level object: %q: %w", whole, err)
+	}
+	if router[fieldRouterID] != "10.255.255.254" {
+		return fmt.Errorf("bad whole BGP answer, want router-id 10.255.255.254 at its top: %q", whole)
+	}
 	// Two counters the summary's compact session table leaves out, present in
 	// the whole answer so their absence below is the alias's selection.
 	counters := []string{columnConnectionsDropped, columnKeepalivesReceived}
@@ -669,8 +679,16 @@ func runCollisionAlias(_ context.Context, cli func(string) (string, error)) erro
 	if !strings.Contains(rows, "192.0.2.1") {
 		return fmt.Errorf("bad peers answer, want the peer rows: %q", rows)
 	}
-	if strings.Contains(rows, "10.255.255.254") {
-		return fmt.Errorf("bad peers answer, it kept the router-id: %q", rows)
+	// The view answers the peer rows alone: the router-level object, and the
+	// router-id at its top, are gone. Each row carries the router-id of its
+	// own session, so finding the address in the text tests nothing about the
+	// view: the shape of the answer does.
+	var peerRows []map[string]any
+	if err := json.Unmarshal([]byte(rows), &peerRows); err != nil {
+		return fmt.Errorf("bad peers answer, it kept the router-level object, want the peer rows alone: %q: %w", rows, err)
+	}
+	if !slices.ContainsFunc(peerRows, func(row map[string]any) bool { return row[fieldAddress] == addrTestNet1First }) {
+		return fmt.Errorf("bad peers answer, no row for peer 192.0.2.1: %q", rows)
 	}
 	return nil
 }

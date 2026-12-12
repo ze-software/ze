@@ -17,9 +17,10 @@ import (
 // subject), false when there is none.
 func raisedError(code, subject string) (report.Issue, bool) {
 	errs := report.Errors(0)
-	for _, event := range errs {
+	for i := range errs {
+		event := &errs[i]
 		if event.Code == code && event.Subject == subject {
-			return event, true
+			return *event, true
 		}
 	}
 	return report.Issue{}, false

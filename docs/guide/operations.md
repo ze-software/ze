@@ -795,7 +795,7 @@ Symptom: peer stays in Connect/Active state
    ```
    Then run the live event stream or BGP dashboard inside an interactive `ze cli` session:
    ```
-   monitor event include state
+   monitor event | limit event state
    monitor bgp
    ```
    <!-- source: internal/component/plugin/server/event_monitor.go -- StreamEventMonitor, ParseEventMonitorArgs -->
@@ -876,7 +876,7 @@ Symptom: session establishes briefly then NOTIFICATION received
 
 2. **Check peer is sending updates** inside an interactive `ze cli` session (or open `monitor bgp`):
    ```
-   monitor event peer transit-a include update direction received
+   monitor event | limit peer transit-a | limit event update | limit direction received
    ```
    <!-- source: internal/component/plugin/server/event_monitor.go -- StreamEventMonitor, ParseEventMonitorArgs -->
 

@@ -398,6 +398,14 @@ func logStartupFailure(stage string, err error) {
 	slogutil.Logger("hub").Error("startup failed", "stage", stage, "err", err)
 }
 
+// printPluginStartupFailure prints the plugin server's startup error as the
+// server answered it: that error names the plugin, the stage it failed at,
+// why and the fix. It is the one writer of that error, whether Engine.Start
+// returned it or WaitForStartupComplete did.
+func printPluginStartupFailure(err error) {
+	fmt.Fprintf(os.Stderr, "error: %v\n", err)
+}
+
 // Both service owners report a defective linked command when it stops startup.
 func reportBuiltinPeerGuardFailure(err error) bool {
 	if !errors.Is(err, pluginserver.ErrSelectorLeafMissing) {
@@ -1478,11 +1486,11 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// a competing fixed deadline here must not truncate declared initialization.
 	if err := pm.SetStartupRunner(func(ctx context.Context) error {
 		if err := apiServer.StartWithContext(ctx); err != nil {
-			return err
+			return pluginStartupFailure{err: err}
 		}
 		if err := apiServer.WaitForStartupComplete(ctx); err != nil {
 			stopAPI()
-			return err
+			return pluginStartupFailure{err: err}
 		}
 		return nil
 	}); err != nil {
@@ -1512,6 +1520,13 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		}
 		if caErr != nil && errors.Is(err, caErr) {
 			return refuseBootLocalCA(err)
+		}
+		// The plugin server's own startup error is printed as it answered it,
+		// without the engine's call-path prefixes (pluginStartupFailure).
+		if pluginFailure, ok := errors.AsType[pluginStartupFailure](err); ok {
+			printPluginStartupFailure(pluginFailure.err)
+			logStartupFailure("starting engine", err)
+			return 1
 		}
 		fmt.Fprintf(os.Stderr, "error starting engine: %v\n", err)
 		logStartupFailure("starting engine", err)
@@ -1922,7 +1937,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// before signaling readiness. The test infrastructure polls ze.ready.file.
 	startupCtx, startupCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	if err := apiServer.WaitForStartupComplete(startupCtx); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		printPluginStartupFailure(err)
 		logStartupFailure("plugin startup", err)
 		startupCancel()
 		reloadCancel()

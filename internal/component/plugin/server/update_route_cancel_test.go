@@ -25,13 +25,13 @@ func TestUpdateRouteSocketCancellationJoinsCommandMutation(t *testing.T) {
 	releaseHandler := sync.OnceFunc(func() { close(release) })
 	defer releaseHandler()
 	dispatcher := NewDispatcher()
-	require.NoError(t, dispatcher.Register("send bgp", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, dispatcher.RegisterWithOptions("send bgp", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		close(entered)
 		<-ctx.Context().Done()
 		close(canceled)
 		<-release
 		return nil, ctx.Context().Err()
-	}, "send bgp"))
+	}, "send bgp", RegisterOptions{ArgDefs: freeTextArgs()}))
 	host := &Server{ctx: work, dispatcher: dispatcher, subscriptions: newSubscriptionManager()}
 	proc := nativeOwnerProcess(t, host)
 	client, engine := net.Pipe()

@@ -43,8 +43,14 @@ func (pingPipedPollMsg) isViewMsg() {}
 // pingView / pingPipedView are the activeView instances for monitor ping. They
 // hold the session state and delegate to the render/poll/stop methods that stay
 // in this file (Design 1).
-type pingView struct{ st *pingState }
-type pingPipedView struct{ st *pingPipedState }
+type pingView struct {
+	viewAccounting
+	st *pingState
+}
+type pingPipedView struct {
+	viewAccounting
+	st *pingPipedState
+}
 
 func (v *pingView) update(m *Model, msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, ok := msg.(pingPollMsg); ok {

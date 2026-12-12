@@ -1,4 +1,4 @@
-# Test: ze doctor --json reports unavailable BGP listener
+# Test: ze doctor | json reports unavailable BGP listener
 # VALIDATES: AC-5 BGP local address that cannot bind emits doctor-bgp-listen.
 #
 # The family carries `prefix { maximum }` because the BGP engine requires it
@@ -58,7 +58,7 @@ environment {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config bgp-listen.conf
+cmd=foreground:seq=1:exec=ze doctor config bgp-listen.conf | json
 expect=exit:code=0
 expect=stdout:contains=doctor-bgp-listen
 expect=stdout:contains=203.0.113.254

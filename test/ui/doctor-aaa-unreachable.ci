@@ -1,4 +1,4 @@
-# Test: ze doctor --json reports unreachable AAA backends
+# Test: ze doctor | json reports unreachable AAA backends
 # VALIDATES: AC-6 and AC-7 TACACS+ and RADIUS server readiness emit dedicated diagnostics.
 
 tmpfs=aaa.conf:terminator=EOF_CONF
@@ -40,7 +40,7 @@ environment {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config aaa.conf
+cmd=foreground:seq=1:exec=ze doctor config aaa.conf | json
 expect=exit:code=0
 expect=stdout:contains=doctor-tacacs-unreachable
 expect=stdout:contains=doctor-radius-unreachable

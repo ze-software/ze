@@ -1,4 +1,4 @@
-# Test: an argument leaf's two texts reach ze help command --json
+# Test: an argument leaf's two texts reach ze help command | json
 # VALIDATES: AC-1 of spec-both-help-texts-reach-every-surface -- an `args`
 #            entry carries `short-help` (the leaf's ze:help) and `description`
 #            (the leaf's description), and neither is derived from the other
@@ -9,7 +9,7 @@
 #       `request log level` (internal/plugins/log/yang/ze-log-cmd.yang) declares
 #       both texts in the tree today.
 
-cmd=foreground:seq=1:exec=ze help command "request log level" --json
+cmd=foreground:seq=1:exec=ze help command "request log level" | json
 expect=exit:code=0
 
 expect=stdout:contains="path": "request log level"

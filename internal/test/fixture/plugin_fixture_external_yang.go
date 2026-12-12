@@ -186,6 +186,19 @@ var externalYANGVariants = map[string]externalYANGVariant{
 			{Name: externalyang.CommandClashPath, ShortHelp: externalyang.DeclaredSummary, Description: externalyang.DeclaredExplanation},
 		},
 	},
+	// Brings the same command and rpc modules as commands, and declares only the
+	// prefix show acme-monitor at Stage 1: each ze:command node starts with that
+	// prefix, the longest registered command, so both nodes are served. The
+	// daemon judges the words after show acme-monitor target by that node's name
+	// leaf, and the plugin receives every word after the prefix it declared.
+	"commands-prefix": {
+		schema: externalyang.Valid(),
+		wants:  []string{externalYANGRoot},
+		extra:  []externalyang.Module{externalyang.Commands(), externalyang.API()},
+		commands: []sdk.CommandDecl{
+			{Name: externalyang.CommandPrefix, ShortHelp: externalyang.DeclaredSummary, Description: externalyang.DeclaredExplanation},
+		},
+	},
 	// Brings both acme-monitor-cmd and acme-monitor-api (so the join succeeds),
 	// and declares only show acme-monitor status at Stage 1, leaving the
 	// ze:command node show acme-monitor target unserved for AC-40.

@@ -102,8 +102,12 @@ func runRawSSHExec(t *testing.T, server *Server, command string) (stdout, stderr
 // channel with a registered streaming base command. Pipe tokens must be removed
 // before the production-shaped stream executor receives its handler input, and
 // the requested renderer must run once for every newline-delimited event.
+// The fixture command takes free text, declared as one ze:rest-of-line leaf
+// (withModelFreeText), so `peer Blue` reaches its handler rather than being
+// refused as words the command does not take.
 func TestSSHRawExecFormatsStreamEventsAndConsumesLog(t *testing.T) {
 	const streamCommand = "monitor ssh-pipe-test"
+	withModelFreeText(t, streamCommand)
 	var received [][]string
 	var dispatched atomic.Bool
 	pluginserver.RegisterStreamingHandler(streamCommand, pluginserver.OneShotSample, func(_ context.Context, _ *pluginserver.Server, output io.Writer, _ string, args command.ValidatedArgs) error {

@@ -23,6 +23,7 @@
 package server_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -95,4 +96,43 @@ func TestRuntimeBuiltinSurfaceGrammar(t *testing.T) {
 		"bridge-exempt builtins not found; exemption path not exercised")
 
 	t.Logf("audited %d builtin command paths; exempt: %v", checked, exempt)
+}
+
+// TestEveryPluginCommandIsItsNodePath validates that every builtin RPC proxying
+// to a plugin command names that command by the path of the YANG node whose
+// ze:command is the RPC's wire method, across every module the daemon links.
+//
+// VALIDATES: for each RPCRegistration with a PluginCommand whose wire method a
+// ze:command node declares, PluginCommand is one of the CLI paths
+// yang.WireMethodToPaths answers for that wire method.
+// PREVENTS: a plugin command name that is no node path (`replay-routes` behind
+// `replay routes`): the plugin registers and its senders dispatch a spelling
+// the model does not declare, so the dispatcher judges the forwarded words
+// against no node and refuses every one.
+func TestEveryPluginCommandIsItsNodePath(t *testing.T) {
+	loader, err := yang.DefaultLoader()
+	require.NoError(t, err, "load YANG")
+	wireToPaths := yang.WireMethodToPaths(loader)
+
+	checked := 0
+	for _, reg := range pluginserver.AllBuiltinRPCs() {
+		if reg.PluginCommand == "" {
+			continue // a builtin that answers without a plugin
+		}
+		paths, declared := wireToPaths[reg.WireMethod]
+		if !declared {
+			continue // no ze:command node: not CLI-dispatchable, so no path to name
+		}
+		checked++
+		assert.True(t, slices.Contains(paths, reg.PluginCommand),
+			"%s: plugin command %q is not its node path (%v)", reg.WireMethod, reg.PluginCommand, paths)
+	}
+
+	// Non-vacuous: the plugin proxies of the RIB, the routing protocols and
+	// the system plugins number well above this floor; fewer means the
+	// composition root or the YANG map stopped feeding this test.
+	if checked < 20 {
+		t.Fatalf("checked too few plugin commands (%d); builtin registration or YANG map is broken", checked)
+	}
+	t.Logf("checked %d plugin commands against their node paths", checked)
 }

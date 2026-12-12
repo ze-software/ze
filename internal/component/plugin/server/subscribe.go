@@ -11,29 +11,36 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/selector"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var (
-	errMissingPeerSelector   = errors.New("missing peer selector")
-	errMissingPluginName     = errors.New("missing plugin name")
-	errMissingNamespace      = errors.New("missing namespace")
-	errExpectedEventKeyword  = errors.New("expected 'event' keyword")
-	errMissingEventType      = errors.New("missing event type")
-	errMissingDirectionValue = errors.New("missing direction value")
-	errEmptyPeerSelector     = errors.New("empty peer selector")
+	errMissingPluginName = errors.New("missing plugin name")
+	errMissingNamespace  = errors.New("missing namespace")
+	errMissingEventType  = errors.New("missing event type")
+	errEmptyPeerSelector = errors.New("empty peer selector")
 )
 
 // Subscribe/unsubscribe handlers are in component/cmd/subscribe/subscribe.go.
 
-// Command keywords for subscription parsing.
+// The leaves of the subscription grammar, as ze-cli-subscribe-cmd declares
+// them for both request subscribe and request unsubscribe. The plugin leaf is
+// cmdPlugin (handler.go).
 const (
-	kwPeer      = "peer"
-	kwEvent     = "event"
-	kwDirection = "direction"
-	nsBGP       = "bgp"
+	kwPeer        = "peer"
+	kwEvent       = "event"
+	kwDirection   = "direction"
+	leafNamespace = "namespace"
+	nsBGP         = "bgp"
 )
+
+// subscriptionUsage is the grammar the leaves above state, in typed order.
+const subscriptionUsage = "[peer <selector> | plugin <name>] [<namespace>] event <type> [direction received|sent|both]"
 
 // Subscription represents an event subscription.
 type Subscription struct {
@@ -75,6 +82,21 @@ func (pf *PeerFilter) Matches(peerAddr, peerName string) bool {
 // Matches returns true if this subscription matches the event.
 // peerAddr is the peer's IP address; peerName is the configured peer name (may be empty).
 func (s *Subscription) Matches(ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peerAddr, peerName string) bool {
+	if !s.matchesEvent(ns, et, dir) {
+		return false
+	}
+	if s.PeerFilter != nil {
+		if !s.PeerFilter.Matches(peerAddr, peerName) {
+			return false
+		}
+	}
+	return true
+}
+
+// matchesEvent reports whether this subscription selects the event type and
+// direction, leaving the peer out. A monitor client reads it alone, because
+// it narrows peers by its own selector (MonitorClient.wants).
+func (s *Subscription) matchesEvent(ns events.NamespaceID, et events.EventTypeID, dir events.Direction) bool {
 	if s.Namespace != ns {
 		return false
 	}
@@ -83,11 +105,6 @@ func (s *Subscription) Matches(ns events.NamespaceID, et events.EventTypeID, dir
 	}
 	if dir != events.DirUnspecified && s.Direction != events.DirBoth && s.Direction != dir {
 		return false
-	}
-	if s.PeerFilter != nil {
-		if !s.PeerFilter.Matches(peerAddr, peerName) {
-			return false
-		}
 	}
 	return true
 }
@@ -313,73 +330,66 @@ func (sm *SubscriptionManager) getMatching(ns events.NamespaceID, et events.Even
 	return result
 }
 
-// ParseSubscription parses a subscribe/unsubscribe command.
-// Format: [peer <sel> | plugin <name>] [<namespace>] event <type> [direction received|sent|both].
-// Namespace defaults to "bgp" when peer is set.
-func ParseSubscription(args []string) (*Subscription, error) {
+// ParseSubscription builds the subscription a subscribe or unsubscribe command
+// asks for from the leaves the command model bound (ze-cli-subscribe-cmd):
+// [peer <sel> | plugin <name>] [<namespace>] event <type> [direction
+// received|sent|both]. The namespace defaults to bgp when peer is given.
+//
+// It reads those leaves and no other word. The namespace is the one leaf a
+// word fills without its keyword, so a second such word cannot be placed and
+// is refused here, for a caller that reached the handler without the
+// dispatcher's judgment of the words past the declared grammar.
+func ParseSubscription(validated command.ValidatedArgs) (*Subscription, error) {
 	sub := &Subscription{
 		Direction: events.DirBoth,
 	}
 
-	i := 0
-
-	// Optional peer/plugin filter
-	if len(args) > i && args[i] == kwPeer {
-		if len(args) < i+2 {
-			return nil, errMissingPeerSelector
+	peerSelector, peerTyped := validated.Value(kwPeer)
+	pluginName, pluginTyped := validated.Value(cmdPlugin)
+	if peerTyped {
+		if pluginTyped {
+			return nil, opererr.New("a subscription takes peer or plugin, not both",
+				"peer restricts it to BGP peers and plugin to the events one plugin emits, and one subscription has one source",
+				"request subscribe "+subscriptionUsage)
 		}
-		selector := args[i+1]
-		if err := validatePeerSelector(selector); err != nil {
+		matched, err := subscriptionPeerSelector(peerSelector)
+		if err != nil {
 			return nil, err
 		}
-		sub.PeerFilter = &PeerFilter{Selector: selector}
-		i += 2
-	} else if len(args) > i && args[i] == cmdPlugin {
-		if len(args) < i+2 {
+		sub.PeerFilter = &PeerFilter{Selector: matched}
+	}
+	if pluginTyped {
+		if pluginName == "" {
 			return nil, errMissingPluginName
 		}
-		sub.PluginFilter = args[i+1]
-		i += 2
+		sub.PluginFilter = pluginName
 	}
 
-	// Namespace (implicit "bgp" when peer filter is set and next token is kwEvent).
-	if len(args) <= i {
-		return nil, errMissingNamespace
+	ns, namespaceTyped, err := subscriptionNamespace(validated)
+	if err != nil {
+		return nil, err
 	}
-	ns := args[i]
-	if sub.PeerFilter != nil && ns == kwEvent {
-		ns = nsBGP
-	} else {
-		if !events.IsValidNamespace(ns) {
-			return nil, fmt.Errorf("invalid namespace: %s (valid: %s)", ns, events.ValidNamespaceNames())
+	if !namespaceTyped {
+		if !peerTyped {
+			return nil, errMissingNamespace
 		}
-		i++
+		ns = nsBGP
+	}
+	if !events.IsValidNamespace(ns) {
+		return nil, fmt.Errorf("invalid namespace: %s (valid: %s)", ns, events.ValidNamespaceNames())
 	}
 	sub.Namespace = events.LookupNamespaceID(ns)
 
-	// kwEvent keyword
-	if len(args) <= i || args[i] != kwEvent {
-		return nil, errExpectedEventKeyword
-	}
-	i++
-
-	// Event type
-	if len(args) <= i {
+	eventType, eventTyped := validated.Value(kwEvent)
+	if !eventTyped {
 		return nil, errMissingEventType
 	}
-	eventType := args[i]
 	if err := validateEventType(ns, eventType); err != nil {
 		return nil, err
 	}
 	sub.EventType = events.LookupEventTypeID(eventType)
-	i++
 
-	// Optional direction
-	if len(args) > i && args[i] == kwDirection {
-		if len(args) <= i+1 {
-			return nil, errMissingDirectionValue
-		}
-		dir := args[i+1]
+	if dir, directionTyped := validated.Value(kwDirection); directionTyped {
 		switch dir {
 		case events.DirectionReceived, events.DirectionSent, events.DirectionBoth:
 			sub.Direction = events.ParseDirection(dir)
@@ -391,31 +401,71 @@ func ParseSubscription(args []string) (*Subscription, error) {
 	return sub, nil
 }
 
-// validatePeerSelector validates a peer selector.
-// Accepts: "*" (all), "!<sel>" (exclusion), IP addresses, peer names.
-func validatePeerSelector(selector string) error {
-	if selector == "" {
-		return errEmptyPeerSelector
+// subscriptionNamespace answers the namespace leaf: typed after its keyword,
+// or else the one word no keyword took. typed is false when neither holds one.
+// A word beside a keyed namespace, or a second bare word, is a word the
+// grammar does not declare, and is refused.
+func subscriptionNamespace(validated command.ValidatedArgs) (ns string, typed bool, err error) {
+	bare := validated.PositionalTokens()
+	ns, typed = validated.Keyed(leafNamespace)
+	if !typed && len(bare) > 0 {
+		ns, typed, bare = bare[0], true, bare[1:]
 	}
-
-	if selector == "*" {
-		return nil
+	if len(bare) == 0 {
+		return ns, typed, nil
 	}
+	var problem textbuf.Buffer
+	problem.Str("unexpected word ").Quoted(bare[0]).Str(" in a subscription")
+	return "", false, opererr.New(problem.String(),
+		"only the namespace stands without a keyword, and every other value follows its own keyword",
+		"request subscribe "+subscriptionUsage)
+}
 
-	// Check for exclusion prefix
-	s := selector
-	if s[0] == '!' {
-		s = s[1:]
-		if s == "" {
-			return fmt.Errorf("invalid peer selector: %s (empty after exclusion)", selector)
-		}
-		// Check for double exclusion
-		if s[0] == '!' {
-			return fmt.Errorf("invalid peer selector: %s (double exclusion)", selector)
-		}
+// subscriptionPeerSelector judges the peer selector of a subscription and
+// returns the literal PeerFilter.Matches compares. A subscription matches an
+// event by its peer's address or name alone, so it takes `*`, one address or
+// one peer name, each optionally after `!`. A list, an `as<N>` and a glob
+// parse as selectors (selector.Parse) but name peers by what an event's
+// address and name cannot answer: kept as a literal, they matched no event
+// and the subscription stayed silent, so they are refused with the command
+// that does select by them. An address is kept as netip.Addr prints it, the
+// form the event carries.
+func subscriptionPeerSelector(value string) (string, error) {
+	if value == "" {
+		return "", errEmptyPeerSelector
 	}
+	parsed, err := selector.Parse(value)
+	if err != nil {
+		return "", opererr.Wrap(err, "peer selector "+value+" is not a peer selector",
+			"a subscription takes *, one peer address or one peer name, each optionally after !",
+			"request subscribe "+subscriptionUsage)
+	}
+	switch parsed.SelectorKind() {
+	case selector.KindAll:
+		return "*", nil
+	case selector.KindAddr:
+		return excludedSelector(parsed.IsExclude(), parsed.IP().String()), nil
+	case selector.KindName:
+		return excludedSelector(parsed.IsExclude(), parsed.NameValue()), nil
+	case selector.KindAddrs, selector.KindASN, selector.KindGlob:
+		return "", opererr.New("peer selector "+value+" names peers by a list, an AS or a glob, which a subscription cannot match",
+			"a subscription matches each event by its peer's address or name alone, so this selector would match no event and the subscription would stay silent",
+			"subscribe once per peer (request subscribe peer <address or name> event <type>), or watch the peers it selects: monitor bgp | limit peer "+value)
+	}
+	// The selector kinds are open to a later addition; one this function does
+	// not name would reach PeerFilter as a literal it never matches.
+	return "", opererr.New("peer selector "+value+" is a kind of selector a subscription does not know",
+		"a subscription matches each event by its peer's address or name alone",
+		"request subscribe "+subscriptionUsage)
+}
 
-	return nil
+// excludedSelector returns the PeerFilter literal for one address or name,
+// with the exclusion prefix when the selector carried one.
+func excludedSelector(exclude bool, peer string) string {
+	if exclude {
+		return "!" + peer
+	}
+	return peer
 }
 
 // validateEventType validates an event type for a namespace.

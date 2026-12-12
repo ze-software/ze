@@ -28,24 +28,15 @@ import (
 )
 
 // monitorRateNames reads the interface `monitor interface rate` narrows to,
-// for the one-shot answer and the stream alike. It refuses a second
-// `| limit name` filter (the plugin answers one interface, so a second name
-// would be dropped unseen) and a word typed after the command. On the
-// dispatcher's route that word was already rewritten into `| limit name`
-// (the command's default selector), so none reaches here; the stream route
-// (pluginserver.GetStreamingHandlerRendered) reads the line without that
-// judgment, and there a word would otherwise be dropped unseen and every
-// interface streamed. The word refusal is a stopgap for that gap alone: it
-// goes, with no replacement here, once the stream route runs the
-// dispatcher's judgment (command.CanonicalLine) on the line.
+// for the one-shot answer and the stream alike, from the pipe alone. It
+// refuses a second `| limit name` filter: the plugin answers one interface,
+// so a second name would be dropped unseen. A word typed after the command
+// never reaches here: every route reads the line through the dispatcher's
+// judgment first (Dispatch, and Dispatcher.ReadStreamLine before
+// pluginserver.GetStreamingHandlerRendered on the stream route), which
+// rewrites one word into `| limit name <name>` (the command's default
+// selector) and refuses two or more.
 func monitorRateNames(args command.ValidatedArgs) ([]string, *opererr.Error) {
-	if len(args.Tokens()) > 0 {
-		return nil, opererr.New(
-			"monitor interface rate: unexpected positional argument",
-			"narrow interface rates through | limit name <name>",
-			command.LimitFix(cmdMonitorInterfaceRate, fieldName),
-		)
-	}
 	names := command.PipeKeyValues(args.PipeOperations(), pipeOpLimit, fieldName)
 	if len(names) > 1 {
 		return nil, opererr.New(
@@ -61,10 +52,15 @@ func monitorRateNames(args command.ValidatedArgs) ([]string, *opererr.Error) {
 // only route to the process that owns the rate tracker.
 var errNoDispatcher = errors.New("no command dispatcher reaches the interface plugin")
 
-// forwardRates reaches the iface plugin's RateCommand through the dispatcher.
+// forwardRates reaches the iface plugin's RateCommand through the dispatcher,
+// narrowed to names. The plugin command takes no argument, so it forwards no
+// word: each name travels as the declared operation `| limit name <name>`
+// (rateNarrowing), which the plugin computes with. The list is named here
+// rather than taken from the caller's line, because a stream's sample has no
+// dispatched line and `monitor interface rate` is not the plugin's command.
 // It is a variable only so a unit test can stand in for the plugin process,
 // which a test of this package cannot start; production never reassigns it.
-var forwardRates = func(ctx *pluginserver.CommandContext, args []string) (*plugin.Response, error) {
+var forwardRates = func(ctx *pluginserver.CommandContext, names []string) (*plugin.Response, error) {
 	if ctx == nil {
 		return nil, errNoDispatcher
 	}
@@ -72,7 +68,21 @@ var forwardRates = func(ctx *pluginserver.CommandContext, args []string) (*plugi
 	if d == nil {
 		return nil, errNoDispatcher
 	}
-	return d.ForwardToPlugin(ctx, iface.RateCommand, args, ctx.PeerSelector())
+	return d.ForwardToPluginWithPipe(ctx, iface.RateCommand, nil, rateNarrowing(names), ctx.PeerSelector())
+}
+
+// rateNarrowing answers the declared operations that narrow RateCommand to
+// names: one `| limit name <name>` per name, nil for none. The handlers refuse
+// a second name before they forward, and the plugin refuses one it receives.
+func rateNarrowing(names []string) []command.PipeOperation {
+	if len(names) == 0 {
+		return nil
+	}
+	operations := make([]command.PipeOperation, 0, len(names))
+	for _, name := range names {
+		operations = append(operations, command.PipeOperation{Name: pipeOpLimit, Args: []string{fieldName, name}})
+	}
+	return operations
 }
 
 // ratesOf asks the iface plugin for its rates through the dispatcher, which
@@ -80,11 +90,11 @@ var forwardRates = func(ctx *pluginserver.CommandContext, args []string) (*plugi
 // in the plugin's process, never in the daemon's (iface/rate_command.go), so
 // reading it here would answer the daemon's empty copy.
 //
-// The answer is the plugin's document: with a name in args, that interface's
+// The answer is the plugin's document: narrowed to a name, that interface's
 // rate (read by oneRate); otherwise every interface's, sorted by name (read
 // by everyRate). A refusal carries the text the operator reads.
-func ratesOf(ctx *pluginserver.CommandContext, args []string) (plugin.RawJSON, error) {
-	resp, err := forwardRates(ctx, args)
+func ratesOf(ctx *pluginserver.CommandContext, names []string) (plugin.RawJSON, error) {
+	resp, err := forwardRates(ctx, names)
 	// No process serves the command: the iface plugin is not running. The
 	// dispatcher's own text names only the command it could not find, so the
 	// refusal says instead which plugin is missing, why, and how to start it,
@@ -126,13 +136,14 @@ func everyRate(raw plugin.RawJSON) ([]iface.InterfaceRate, error) {
 }
 
 // rateResponse is the one-shot answer of `show interface rate` and `monitor
-// interface rate`, always wrapped in a named `{"rates": [...]}` envelope.
-func rateResponse(ctx *pluginserver.CommandContext, args []string) (*plugin.Response, error) {
-	raw, err := ratesOf(ctx, args)
+// interface rate`, narrowed to names, always wrapped in a named
+// `{"rates": [...]}` envelope.
+func rateResponse(ctx *pluginserver.CommandContext, names []string) (*plugin.Response, error) {
+	raw, err := ratesOf(ctx, names)
 	if err != nil {
 		return rateRefusal(err), nil
 	}
-	if len(args) > 0 {
+	if len(names) > 0 {
 		rate, err := oneRate(raw)
 		if err != nil {
 			return rateRefusal(err), nil
@@ -233,11 +244,11 @@ func handleShowFleetSourceIface(ctx *pluginserver.CommandContext, _ command.Vali
 // The loop has no count: it ends only when ctx is canceled, which the
 // streaming caller does when the operator's session ends.
 func streamInterfaceRate(ctx context.Context, server *pluginserver.Server, w io.Writer, _ string, args command.ValidatedArgs) error {
-	tokens, refusal := monitorRateNames(args)
+	names, refusal := monitorRateNames(args)
 	if refusal != nil {
 		return refusal
 	}
-	named := len(tokens) > 0
+	named := len(names) > 0
 	cmdCtx := &pluginserver.CommandContext{Server: server, RequestContext: ctx, Sender: plugin.OperatorSender()}
 
 	enc := json.NewEncoder(w)
@@ -254,7 +265,7 @@ func streamInterfaceRate(ctx context.Context, server *pluginserver.Server, w io.
 			// A second the plugin cannot answer, or answers with a document
 			// that does not decode, prints nothing; only a failed write ends
 			// the stream.
-			raw, err := ratesOf(cmdCtx, tokens)
+			raw, err := ratesOf(cmdCtx, names)
 			if err != nil {
 				continue
 			}

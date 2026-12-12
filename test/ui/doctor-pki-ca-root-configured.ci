@@ -44,7 +44,7 @@ EOF_SETUP
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=foreground:seq=2:exec=sh doctor-config.sh:exit=0
 
-cmd=foreground:seq=3:exec=ze doctor --json config selected.conf:exit=0
+cmd=foreground:seq=3:exec=ze doctor config selected.conf | json:exit=0
 expect=stdout:contains=doctor-pki-ca-root-missing
 expect=stdout:contains=/selected-ca
 expect=stdout:contains=offline caller (effective UID
@@ -55,7 +55,7 @@ cmd=stop:seq=6:name=seed:signal=term
 cmd=foreground:seq=7:exec=cp selected-ca/ca-cert.pem original.pem:exit=0
 cmd=foreground:seq=8:exec=mv selected-ca/ca-key.pem matching.key:exit=0
 
-cmd=foreground:seq=9:exec=ze doctor --json config selected.conf:exit=1
+cmd=foreground:seq=9:exec=ze doctor config selected.conf | json:exit=1
 expect=stdout:contains=doctor-tls-invalid
 expect=stdout:contains=/selected-ca/ca-key.pem
 expect=stdout:contains=offline caller (effective UID
@@ -66,7 +66,7 @@ cmd=foreground:seq=11:exec=test ! -e selected-ca/ca-key.pem:exit=0
 cmd=foreground:seq=12:exec=cmp original.pem selected-ca/ca-cert.pem:exit=0
 cmd=foreground:seq=13:exec=mv matching.key selected-ca/ca-key.pem:exit=0
 
-cmd=foreground:seq=14:exec=ze doctor --json config selected.conf:exit=0
+cmd=foreground:seq=14:exec=ze doctor config selected.conf | json:exit=0
 expect=stdout:contains=doctor-pki-ca-root-status
 expect=stdout:contains=/selected-ca
 expect=stdout:contains=offline caller (effective UID

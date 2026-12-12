@@ -91,7 +91,7 @@ expect=stderr:contains=/meta/ca/cert
 expect=stderr:contains=restore any missing half from a matching backup
 cmd=foreground:seq=7:exec=sh check-refusal.sh:exit=0
 
-cmd=foreground:seq=8:exec=ze doctor --json config recovery.conf:exit=1
+cmd=foreground:seq=8:exec=ze doctor config recovery.conf | json:exit=1
 expect=stdout:contains=doctor-pki-ca-root-legacy
 expect=stdout:contains=ze refused to start at
 expect=stdout:contains=/meta/ca/cert

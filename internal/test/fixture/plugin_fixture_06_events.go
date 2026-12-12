@@ -139,21 +139,21 @@ func fixture06EventMonitorExclude(ctx context.Context, p *sdk.Plugin) error {
 	if err := fixture06WaitEOR(ctx, p, 1); err != nil {
 		return err
 	}
-	return streamingOnlyRefused(ctx, p, "monitor event exclude keepalive")
+	return streamingOnlyRefused(ctx, p, "monitor event | limit event !keepalive")
 }
 
 func fixture06EventMonitorInclude(ctx context.Context, p *sdk.Plugin) error {
 	if err := fixture06WaitEOR(ctx, p, 1); err != nil {
 		return err
 	}
-	return streamingOnlyRefused(ctx, p, "monitor event include update,state")
+	return streamingOnlyRefused(ctx, p, "monitor event | limit event update,state")
 }
 
 func fixture06EventMonitorPeer(ctx context.Context, p *sdk.Plugin) error {
 	if err := fixture06WaitEOR(ctx, p, 1); err != nil {
 		return err
 	}
-	return streamingOnlyRefused(ctx, p, "monitor event peer 10.0.0.1")
+	return streamingOnlyRefused(ctx, p, "monitor event | limit peer 10.0.0.1")
 }
 
 // streamingOnlyRefused dispatches command, a streaming-only command, from a

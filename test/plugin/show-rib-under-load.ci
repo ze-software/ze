@@ -19,7 +19,7 @@
 # command for one plugin to that plugin's single event loop
 # (Plugin.bridgeEventLoop, pkg/plugin/sdk/sdk_dispatch.go, "callbacks are
 # processed serially"), so two commands to bgp-rib never overlap and a fixture
-# built on `request bgp rib withdraw` beside `show bgp rib` measures nothing.
+# built on `request bgp rib withdraw peer` beside `show bgp rib` measures nothing.
 # The UPDATE path is a different goroutine: handleReceivedStructured takes
 # peerMu for its phase 1 and gives it back BEFORE phase 2 inserts or removes
 # anything (rib_structured.go), so a walk holding peerMu.RLock does not hold

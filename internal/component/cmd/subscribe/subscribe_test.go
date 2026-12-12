@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -33,29 +32,30 @@ func validSubscribeArgs() []string {
 
 // TestSubscribeInvalidArgs verifies handleSubscribe rejects invalid arguments.
 //
-// VALIDATES: Bad args produce error response with StatusError.
+// VALIDATES: Bad args are refused: by the command model when the leaves it
+// declares cannot hold them (no event, a keyword with no value, a direction
+// outside its enumeration), and otherwise by the handler with an error
+// response with StatusError.
 // PREVENTS: Malformed subscribe commands accepted silently.
 func TestSubscribeInvalidArgs(t *testing.T) {
 	tests := []struct {
-		name string
-		args []string
+		name         string
+		args         []string
+		modelRefuses bool
 	}{
-		{"empty", nil},
-		{"missing_event_keyword", []string{"bgp", "update"}},
-		{"invalid_namespace", []string{"bmp", "event", "update"}},
-		{"missing_event_type", []string{"bgp", "event"}},
-		{"invalid_event_type", []string{"bgp", "event", "unknown"}},
-		{"invalid_direction", []string{"bgp", "event", "update", "direction", "inbound"}},
+		{"empty", nil, true},
+		{"missing_event_keyword", []string{"bgp", "update"}, true},
+		{"invalid_namespace", []string{"bmp", "event", "update"}, false},
+		{"missing_event_type", []string{"bgp", "event"}, true},
+		{"invalid_event_type", []string{"bgp", "event", "unknown"}, false},
+		{"invalid_direction", []string{"bgp", "event", "update", "direction", "inbound"}, true},
+		{"no_namespace_without_peer", []string{"event", "update"}, false},
+		{"peer_and_plugin", []string{"peer", "*", "plugin", "rib-cache", "bgp", "event", "update"}, false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx := newTestContext(process.NewProcess(plugin.PluginConfig{Name: "test"}))
-
-			resp, err := handleSubscribe(ctx, commandtest.Args(tt.args...))
-			require.Error(t, err)
-			require.NotNil(t, resp)
-			assert.Equal(t, plugin.StatusError, resp.Status)
+			assertSubscriptionRefused(t, cmdSubscribe, handleSubscribe, tt.args, tt.modelRefuses)
 		})
 	}
 }
@@ -67,7 +67,7 @@ func TestSubscribeInvalidArgs(t *testing.T) {
 func TestSubscribeNoProcess(t *testing.T) {
 	ctx := newTestContext(nil)
 
-	resp, err := handleSubscribe(ctx, commandtest.Args(validSubscribeArgs()...))
+	resp, err := handleSubscribe(ctx, boundArgs(t, cmdSubscribe, validSubscribeArgs()...))
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -84,7 +84,7 @@ func TestSubscribeNoSubscriptionManager(t *testing.T) {
 		// Server is nil, so Subscriptions() returns nil
 	}
 
-	resp, err := handleSubscribe(ctx, commandtest.Args(validSubscribeArgs()...))
+	resp, err := handleSubscribe(ctx, boundArgs(t, cmdSubscribe, validSubscribeArgs()...))
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -131,7 +131,7 @@ func TestSubscribeSuccess(t *testing.T) {
 			proc := process.NewProcess(plugin.PluginConfig{Name: "test-plugin"})
 			ctx := newTestContext(proc)
 
-			resp, err := handleSubscribe(ctx, commandtest.Args(tt.args...))
+			resp, err := handleSubscribe(ctx, boundArgs(t, cmdSubscribe, tt.args...))
 			require.NoError(t, err)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusDone, resp.Status)
@@ -154,28 +154,25 @@ func TestSubscribeSuccess(t *testing.T) {
 
 // TestUnsubscribeInvalidArgs verifies handleUnsubscribe rejects invalid arguments.
 //
-// VALIDATES: Bad args produce error response with StatusError.
+// VALIDATES: Bad args are refused by the command model or, when the model
+// accepts them, by the handler with an error response with StatusError.
 // PREVENTS: Malformed unsubscribe commands accepted silently.
 func TestUnsubscribeInvalidArgs(t *testing.T) {
 	tests := []struct {
-		name string
-		args []string
+		name         string
+		args         []string
+		modelRefuses bool
 	}{
-		{"empty", nil},
-		{"missing_event_keyword", []string{"bgp", "update"}},
-		{"invalid_namespace", []string{"bmp", "event", "update"}},
-		{"missing_event_type", []string{"bgp", "event"}},
-		{"invalid_event_type", []string{"bgp-rib", "event", "update"}},
+		{"empty", nil, true},
+		{"missing_event_keyword", []string{"bgp", "update"}, true},
+		{"invalid_namespace", []string{"bmp", "event", "update"}, false},
+		{"missing_event_type", []string{"bgp", "event"}, true},
+		{"invalid_event_type", []string{"bgp-rib", "event", "update"}, false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx := newTestContext(process.NewProcess(plugin.PluginConfig{Name: "test"}))
-
-			resp, err := handleUnsubscribe(ctx, commandtest.Args(tt.args...))
-			require.Error(t, err)
-			require.NotNil(t, resp)
-			assert.Equal(t, plugin.StatusError, resp.Status)
+			assertSubscriptionRefused(t, cmdUnsubscribe, handleUnsubscribe, tt.args, tt.modelRefuses)
 		})
 	}
 }
@@ -187,7 +184,7 @@ func TestUnsubscribeInvalidArgs(t *testing.T) {
 func TestUnsubscribeNoProcess(t *testing.T) {
 	ctx := newTestContext(nil)
 
-	resp, err := handleUnsubscribe(ctx, commandtest.Args(validSubscribeArgs()...))
+	resp, err := handleUnsubscribe(ctx, boundArgs(t, cmdUnsubscribe, validSubscribeArgs()...))
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -204,12 +201,12 @@ func TestUnsubscribeSuccess(t *testing.T) {
 
 	// Subscribe first.
 	args := validSubscribeArgs()
-	_, err := handleSubscribe(ctx, commandtest.Args(args...))
+	_, err := handleSubscribe(ctx, boundArgs(t, cmdSubscribe, args...))
 	require.NoError(t, err)
 	assert.Equal(t, 1, ctx.Subscriptions().Count(proc))
 
 	// Unsubscribe with same args.
-	resp, err := handleUnsubscribe(ctx, commandtest.Args(args...))
+	resp, err := handleUnsubscribe(ctx, boundArgs(t, cmdUnsubscribe, args...))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
@@ -233,7 +230,7 @@ func TestUnsubscribeNotFound(t *testing.T) {
 	ctx := newTestContext(proc)
 
 	// Unsubscribe without subscribing first.
-	resp, err := handleUnsubscribe(ctx, commandtest.Args(validSubscribeArgs()...))
+	resp, err := handleUnsubscribe(ctx, boundArgs(t, cmdUnsubscribe, validSubscribeArgs()...))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)

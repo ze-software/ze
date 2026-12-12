@@ -2,71 +2,167 @@ module ze-fakeredist-cmd {
     namespace "urn:ze:test:fakeredist:cmd";
     prefix fakeredistcmd;
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
     description "Test-only synthetic redistribute producer command tree.
                  Hidden behind ze:hidden so it does not pollute the
                  production CLI completion when an operator runs
                  `ze cli` against a daemon that loaded fakeredist.";
     revision 2026-04-19 { description "Initial revision."; }
     revision 2026-09-04 { description "Add consume / consumed."; }
+    revision 2026-12-11 {
+        description "The commands move under request and show, so each YANG path is the
+command the plugin registers (request fakeredist emit, emit-burst and consume, show
+fakeredist consumed and help), and each declares the words its handler reads, in the
+order the handler reads them, because the dispatcher refuses every word a command's
+model does not declare.";
+    }
 
-    container fakeredist {
-        ze:hidden true;
+    container request {
         config false;
-        description "The tree carries ze:hidden, so it does not reach an operator's completion when
+
+        container fakeredist {
+            ze:hidden true;
+            config false;
+            description "The tree carries ze:hidden, so it does not reach an operator's completion when
 'ze cli' runs against a daemon that loaded fakeredist. The plugin ships in the
 production composition root all the same, which is why emit-burst carries an
 upper bound.";
-        ze:help "Fakeredist test commands.";
+            ze:help "Fakeredist test actions.";
 
-        container emit {
-            config false;
-            ze:command "ze-test-fakeredist:emit";
-            ze:rpc "ze-fakeredist-api:fakeredist-emit";
-            description "The arguments are 'add' or 'remove', an address family, a prefix, and an
-optional next hop. The batch carries one entry. The answer carries 'delivered',
-the number of consumers that received it.";
-            ze:help "Emit one synthetic route-change batch.";
+            container emit {
+                config false;
+                ze:command "ze-test-fakeredist:emit";
+                ze:rpc "ze-fakeredist-api:fakeredist-emit";
+                description "The action, the address family and the prefix come first, in that order, then
+an optional next hop. The batch carries one entry. The answer carries
+'delivered', the number of consumers that received it.";
+                ze:help "Emit one synthetic route-change batch.";
+
+                leaf action {
+                    type enumeration {
+                        enum add { ze:help "Announce the route."; }
+                        enum remove { ze:help "Withdraw the route."; }
+                    }
+                    mandatory true;
+                    description "Whether the batch announces or withdraws the route.";
+                    ze:help "add or remove";
+                }
+                leaf family {
+                    type zt:address-family;
+                    mandatory true;
+                    description "The address family of the route, such as ipv4/unicast.";
+                    ze:help "Address family";
+                }
+                leaf prefix {
+                    type zt:ip-prefix;
+                    mandatory true;
+                    description "The route's prefix in CIDR form.";
+                    ze:help "CIDR prefix, such as 10.0.0.1/32";
+                }
+                leaf next-hop {
+                    type zt:ip-address;
+                    description "The next hop the batch carries. Absent, the entry carries none.";
+                    ze:help "Next-hop address";
+                }
+            }
+
+            container emit-burst {
+                config false;
+                ze:command "ze-test-fakeredist:emit-burst";
+                ze:rpc "ze-fakeredist-api:fakeredist-emit-burst";
+                description "The count, the action, the address family and the base prefix, in that order.
+Each step keeps the prefix length and increments the address, so a peer sees that
+many distinct prefixes.";
+                ze:help "Emit N synthetic batches sequentially.";
+
+                leaf count {
+                    type uint32 { range "1..1000000"; }
+                    mandatory true;
+                    ze:positional-only;
+                    description "How many batches to emit, at most one million per call.";
+                    ze:help "Batch count";
+                }
+                leaf action {
+                    type enumeration {
+                        enum add { ze:help "Announce the routes."; }
+                        enum remove { ze:help "Withdraw the routes."; }
+                    }
+                    mandatory true;
+                    ze:positional-only;
+                    description "Whether each batch announces or withdraws its route.";
+                    ze:help "add or remove";
+                }
+                leaf family {
+                    type zt:address-family;
+                    mandatory true;
+                    ze:positional-only;
+                    description "The address family of the routes, such as ipv4/unicast.";
+                    ze:help "Address family";
+                }
+                leaf prefix {
+                    type zt:ip-prefix;
+                    mandatory true;
+                    ze:positional-only;
+                    description "The first prefix in CIDR form. Each later batch carries the next address under the same length.";
+                    ze:help "Base CIDR prefix";
+                }
+            }
+
+            container consume {
+                config false;
+                ze:command "ze-test-fakeredist:consume";
+                ze:rpc "ze-fakeredist-api:fakeredist-consume";
+                description "Registering one after a producer emitted is what the late-consumer replay is
+asked to repair.";
+                ze:help "Register a synthetic redistribution consumer.";
+
+                leaf destination {
+                    type string { length "1..64"; }
+                    mandatory true;
+                    ze:positional-only;
+                    description "The destination name to register under. It MUST be one of the destinations
+the plugin declares, and it MUST differ from 'fakeredist', because a protocol is
+never redistributed into itself.";
+                    ze:help "Destination name";
+                }
+            }
         }
+    }
 
-        container emit-burst {
-            config false;
-            ze:command "ze-test-fakeredist:emit-burst";
-            ze:rpc "ze-fakeredist-api:fakeredist-emit-burst";
-            description "The arguments are the count, 'add' or 'remove', an address family, and a base
-prefix. The count MUST be a positive integer no larger than 1000000. Each step
-keeps the prefix length and increments the address, so a peer sees that many
-distinct prefixes.";
-            ze:help "Emit N synthetic batches sequentially.";
-        }
+    container show {
+        config false;
 
-        container consume {
+        container fakeredist {
+            ze:hidden true;
             config false;
-            ze:command "ze-test-fakeredist:consume";
-            ze:rpc "ze-fakeredist-api:fakeredist-consume";
-            description "The argument is the destination name to register under. It MUST differ from
-'fakeredist', because a protocol is never redistributed into itself. Registering
-one after a producer emitted is what the late-consumer replay is asked to
-repair.";
-            ze:help "Register a synthetic redistribution consumer.";
-        }
+            description "The tree carries ze:hidden, so it does not reach an operator's completion when
+'ze cli' runs against a daemon that loaded fakeredist.";
+            ze:help "Fakeredist test state.";
 
-        container consumed {
-            config false;
-            ze:command "ze-test-fakeredist:consumed";
-            ze:rpc "ze-fakeredist-api:fakeredist-consumed";
-            description "The argument is the destination name. The answer carries 'prefixes', the
-sorted prefix list the consumer was given, and 'count'.";
-            ze:help "List the prefixes a synthetic consumer holds.";
-        }
+            container consumed {
+                config false;
+                ze:command "ze-test-fakeredist:consumed";
+                ze:rpc "ze-fakeredist-api:fakeredist-consumed";
+                description "The answer carries 'prefixes', the sorted prefix list the consumer was given,
+and 'count'.";
+                ze:help "List the prefixes a synthetic consumer holds.";
 
-        container help {
-            config false;
-            ze:command "ze-test-fakeredist:help";
-            ze:rpc "ze-fakeredist-api:fakeredist-help";
-            description "The answer is the two usage lines of the plugin: 'fakeredist emit add|remove
-<family> <prefix> [<nexthop>]' and 'fakeredist emit-burst <N> add|remove
-<family> <base-prefix>'.";
-            ze:help "Print the fakeredist command surface.";
+                leaf destination {
+                    type string { length "1..64"; }
+                    mandatory true;
+                    ze:positional-only;
+                    description "The destination name the consumer registered under.";
+                    ze:help "Destination name";
+                }
+            }
+
+            container help {
+                config false;
+                ze:command "ze-test-fakeredist:help";
+                ze:rpc "ze-fakeredist-api:fakeredist-help";
+                description "The answer is the usage lines of the plugin's commands.";
+                ze:help "Print the fakeredist command surface.";
+            }
         }
     }
 }

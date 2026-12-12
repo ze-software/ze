@@ -21,7 +21,7 @@ expect=stdout:contains=WARN  [doctor-runtime-not-checked] runtime checks did not
 expect=stdout:contains=fix: ze start
 expect=stdout:contains=ERROR [doctor-config-missing]
 
-cmd=foreground:seq=2:exec=ze doctor --json:exit=1
+cmd=foreground:seq=2:exec=ze doctor | json:exit=1
 expect=stdout:contains="code": "doctor-runtime-not-checked"
 expect=stdout:contains="severity": "warning"
 expect=stdout:contains="fix": "ze start"

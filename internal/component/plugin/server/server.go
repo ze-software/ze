@@ -352,25 +352,47 @@ func (s *Server) wrapHandler(handler Handler, cliCommand string, readOnly bool) 
 			}
 		}
 
-		// Route R4: the params' tokens are judged against the leaves the model
-		// declares for the command, with the selector the params named bound
-		// as the dispatcher binds an inline one, and the handler runs only on
-		// the judged tokens.
+		// Route R4: the params' tokens are judged as the model route judges
+		// them (command.ValidateModelArgs: the tail judgment, then the leaves
+		// the model declares for the command), with the selector the params
+		// named bound as the dispatcher binds an inline one, and the handler
+		// runs only on the judged tokens.
 		var bound map[string]string
 		if rpcParams.Selector != "" {
 			bound = map[string]string{selectorLeaf: rpcParams.Selector}
 		}
 		validated, argErr := command.ValidateModelArgs(cliCommand, rpcParams.Args, bound)
+		input := strings.Join(append([]string{cliCommand}, rpcParams.Args...), " ")
+		// A flag is the client's, and the daemon reads none, so a flag-shaped
+		// word is refused by name before the argument verdict, as Dispatch
+		// refuses it (firstFlagToken, flagRefusal). The tail judgment keeps a
+		// line that holds a flag the command does not declare as typed, and
+		// leaves that flag to this refusal: without it, a word beside such a
+		// flag would reach the handler unread. Keyword and rest-of-line values
+		// are data, so only the tokens the validator left positional are read
+		// once the arguments are judged.
+		flagArgs := rpcParams.Args
+		if argErr == nil {
+			flagArgs = validated.PositionalTokens()
+		}
+		if flag := firstFlagToken(flagArgs); flag != "" {
+			return nil, rpc.NewCodedError("invalid-params", flagRefusal(cliCommand, flag, input).Error())
+		}
 		if argErr != nil {
 			return nil, rpc.NewCodedError("invalid-params", argErr.Error())
 		}
 		// A wire call answers once, as Dispatch does, so a streaming-only
 		// command is refused here the same way.
-		input := strings.Join(append([]string{cliCommand}, rpcParams.Args...), " ")
 		if refusal := streamingOnlyRefusal(cliCommand, input); refusal != nil {
 			return nil, rpc.NewCodedError("streaming-only", refusal.Error())
 		}
 
+		// The operations the judgment staged (a view word, a default
+		// selector's value) are this call's declared list, as Dispatch sets
+		// the line's: a proxy handler forwards ctx.PipeOperations() to its
+		// plugin (routeToProcess), so a list held only in validated would
+		// reach the plugin as no narrowing at all.
+		ctx.pipeOperations = validated.PipeOperations()
 		resp, err := handler(ctx, validated)
 		if err != nil {
 			// Use CLI-facing command name, not internal plugin command name

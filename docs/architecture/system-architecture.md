@@ -548,7 +548,7 @@ Plugins subscribe to events during startup:
 
 ```
 # ze rib subscribes to BGP events
-request subscribe bgp.event.*
+request subscribe bgp event update
 ```
 
 ### Event Publishing

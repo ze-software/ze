@@ -93,10 +93,10 @@ reject=stderr:contains=created memory store
 # The doctor runs in the work directory, so that is ".", the directory
 # `ze start running.conf` created the store in and wrote meta/plugin/last-stop
 # into. The daemon is down, so the ask fails and the local checks run; the
-# fatal-stop check is pre-config and reads ctx.Store. --json makes the code a
+# fatal-stop check is pre-config and reads ctx.Store. `| json` makes the code a
 # field the assertion can name. The pattern asserts the recorded time
 # (fatalStopRow formats it RFC 3339 in UTC).
-cmd=foreground:seq=2:exec=ze doctor --json config running.conf
+cmd=foreground:seq=2:exec=ze doctor config running.conf | json
 expect=stdout:contains="code": "doctor-plugin-fatal-stop"
 expect=stdout:pattern=ze stopped itself at [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z because plugin failure-fatal
 expect=stdout:contains=because plugin failure-fatal failed and its failure policy stops ze

@@ -49,7 +49,7 @@ func TestPluginRestartCompletesConfiguredPlugins(t *testing.T) {
 	s := &Server{dispatcher: d}
 	s.procManager.Store(process.NewProcessManager([]plugin.PluginConfig{{Name: "alpha"}, {Name: "beta"}}))
 	ctx := &CommandContext{Server: s}
-	require.NoError(t, d.RegisterWithOptions("system command complete", handleSystemCommandComplete, "Complete command arguments", RegisterOptions{ReadOnly: true}))
+	require.NoError(t, d.RegisterWithOptions("system command complete", handleSystemCommandComplete, "Complete command arguments", RegisterOptions{ReadOnly: true, ArgDefs: systemCompleteArgs()}))
 
 	values := func(resp *plugin.Response) []string {
 		t.Helper()

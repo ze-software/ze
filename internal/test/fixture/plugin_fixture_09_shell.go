@@ -110,7 +110,8 @@ func lgTLSStatusBody09(ctx context.Context, port int, fingerprint [sha256.Size]b
 		return "", err
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return string(body), fmt.Errorf("TLS request returned HTTP %d", response.StatusCode)
+		// The body of a refusal names the command that failed and why.
+		return string(body), fmt.Errorf("TLS request returned HTTP %d: %s", response.StatusCode, body)
 	}
 	if response.TLS == nil {
 		return "", errors.New("looking glass response has no TLS connection state")

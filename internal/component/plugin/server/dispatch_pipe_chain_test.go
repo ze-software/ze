@@ -462,10 +462,10 @@ func TestDispatchKeepsQuotedPipeArgument(t *testing.T) {
 			t.Parallel()
 			d := NewDispatcher()
 			var handled []string
-			require.NoError(t, d.Register("test echo", func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+			require.NoError(t, d.RegisterWithOptions("test echo", func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 				handled = slices.Clone(validated.Tokens())
 				return &plugin.Response{Status: plugin.StatusDone}, nil
-			}, "test echo"))
+			}, "test echo", RegisterOptions{ArgDefs: freeTextArgs()}))
 
 			resp, err := d.Dispatch(&CommandContext{Username: "alice"}, tt.line)
 			require.NoError(t, err)
@@ -503,7 +503,7 @@ func TestTypedAuthorizerReceivesChainTokens(t *testing.T) {
 		require.NoError(t, d.RegisterWithOptions("test echo", func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 			handled = slices.Clone(validated.Tokens())
 			return &plugin.Response{Status: plugin.StatusDone, Data: rowsDocument}, nil
-		}, "test echo", RegisterOptions{ReadOnly: true}))
+		}, "test echo", RegisterOptions{ReadOnly: true, ArgDefs: freeTextArgs()}))
 		authorizer := &captureCommandArgsAuthorizer{allow: true}
 		d.SetAuthorizer(authorizer)
 
@@ -606,11 +606,11 @@ func echoTarget(t *testing.T) (*Dispatcher, *atomic.Int32, *[]string) {
 	calls := &atomic.Int32{}
 	handled := &[]string{}
 	d := NewDispatcher()
-	require.NoError(t, d.Register("test echo", func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("test echo", func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		calls.Add(1)
 		*handled = slices.Clone(validated.Tokens())
 		return &plugin.Response{Status: plugin.StatusDone, Data: rowsDocument}, nil
-	}, "test echo"))
+	}, "test echo", RegisterOptions{ArgDefs: freeTextArgs()}))
 	return d, calls, handled
 }
 

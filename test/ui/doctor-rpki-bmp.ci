@@ -1,4 +1,4 @@
-# Test: ze doctor --json reports unreachable RPKI and BMP servers
+# Test: ze doctor | json reports unreachable RPKI and BMP servers
 # VALIDATES: AC-10 external service reachability (RPKI, BMP).
 
 tmpfs=rpki-bmp.conf:terminator=EOF_CONF
@@ -33,7 +33,7 @@ environment {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config rpki-bmp.conf
+cmd=foreground:seq=1:exec=ze doctor config rpki-bmp.conf | json
 expect=exit:code=0
 expect=stdout:contains=doctor-rpki-unreachable
 expect=stdout:contains=doctor-bmp-unreachable

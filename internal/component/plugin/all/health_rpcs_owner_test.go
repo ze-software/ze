@@ -25,13 +25,6 @@ type healthRPCOwner struct {
 
 var healthRPCOwners = []healthRPCOwner{
 	{
-		method:      "ze-bgp:show-health",
-		module:      "ze-bgp-api",
-		rpc:         "bgp-health",
-		help:        "Show BGP peer health.",
-		description: "Each row carries the address, session FSM state, peer lifecycle, current",
-	},
-	{
 		method:      "ze-l2tp:show-health",
 		module:      "ze-l2tp-api",
 		rpc:         "l2tp-health",
@@ -40,16 +33,31 @@ var healthRPCOwners = []healthRPCOwner{
 	},
 }
 
+// retiredHealthRPC names a health rpc that was retired with its command, so
+// neither the rpc nor its wire method may be published by any module.
+type retiredHealthRPC struct {
+	method string
+	rpc    string
+}
+
+// retiredHealthRPCs: show bgp health and its rpc bgp-health were retired into
+// `show bgp | status` (ze-bgp-api revision 2026-12-08, ze-peer-cmd revision
+// 2026-12-08, commit 2cb19200b4).
+var retiredHealthRPCs = []retiredHealthRPC{
+	{method: "ze-bgp:show-health", rpc: "bgp-health"},
+}
+
 // TestHealthRPCsPublishedOnlyWithOwner proves each health rpc is declared by
 // the API module of the component that answers it, and is published under the
-// owner's wire method.
+// owner's wire method, and that a retired health rpc is published by no module.
 //
 // VALIDATES: with ze_l2tp and ze_bgp linked, PublishedRPCs.Commands holds
-// ze-l2tp:show-health pointing at ze-l2tp-api:l2tp-health and
-// ze-bgp:show-health pointing at ze-bgp-api:bgp-health, with their help and
-// description text, and ze-cli-show-api declares neither rpc.
+// ze-l2tp:show-health pointing at ze-l2tp-api:l2tp-health, with its help and
+// description text; no rpc in Commands, Protocol or Unnamed is bgp-health or
+// is published as ze-bgp:show-health; ze-cli-show-api declares none of them.
 // PREVENTS: an always-linked module declaring an rpc only a gated component
-// answers, which a build without that component publishes under Unnamed.
+// answers, which a build without that component publishes under Unnamed, and
+// the retired bgp-health rpc coming back beside `show bgp | status`.
 func TestHealthRPCsPublishedOnlyWithOwner(t *testing.T) {
 	schema, err := configyang.DefaultLoader()
 	if err != nil {
@@ -81,10 +89,32 @@ func TestHealthRPCsPublishedOnlyWithOwner(t *testing.T) {
 		}
 	}
 
+	for set, metas := range map[string][]configyang.RPCMeta{
+		"Commands": pub.Commands,
+		"Protocol": pub.Protocol,
+		"Unnamed":  pub.Unnamed,
+	} {
+		for _, meta := range metas {
+			for _, retired := range retiredHealthRPCs {
+				if meta.Name == retired.rpc {
+					t.Errorf("%s:%s is published under %s; it was retired into show bgp | status", meta.Module, meta.Name, set)
+				}
+				if meta.WireMethod == retired.method {
+					t.Errorf("%s is published under %s by %s:%s; it was retired into show bgp | status", retired.method, set, meta.Module, meta.Name)
+				}
+			}
+		}
+	}
+
 	for _, meta := range configyang.ExtractRPCs(schema, "ze-cli-show-api") {
 		for _, owner := range healthRPCOwners {
 			if meta.Name == owner.rpc {
 				t.Errorf("ze-cli-show-api declares %s, which %s owns", owner.rpc, owner.module)
+			}
+		}
+		for _, retired := range retiredHealthRPCs {
+			if meta.Name == retired.rpc {
+				t.Errorf("ze-cli-show-api declares %s, which was retired", retired.rpc)
 			}
 		}
 	}

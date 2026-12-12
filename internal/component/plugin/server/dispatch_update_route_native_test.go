@@ -199,8 +199,8 @@ func TestUpdateRouteRequestResultNativeAndSocketParity(t *testing.T) {
 						}
 						return tc.response, tc.dispatchErr
 					}
-					require.NoError(t, d.RegisterWithOptions(testSendBGP, handler, testSendBGP, RegisterOptions{AcceptsDestinationSession: true}))
-					require.NoError(t, d.RegisterWithOptions("request peer", handler, "request peer", RegisterOptions{AcceptsDestinationSession: true}))
+					require.NoError(t, d.RegisterWithOptions(testSendBGP, handler, testSendBGP, RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
+					require.NoError(t, d.RegisterWithOptions("request peer", handler, "request peer", RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
 
 					s := &Server{subscriptions: newSubscriptionManager(), dispatcher: d}
 					s.ctx, s.cancel = context.WithCancel(t.Context())
@@ -274,10 +274,10 @@ func TestUpdateRouteRequestResultNativeAndSocketParity(t *testing.T) {
 func TestUpdateRouteNativeRejectsWrongInputType(t *testing.T) {
 	d := NewDispatcher()
 	calls := 0
-	require.NoError(t, d.Register("send bgp", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("send bgp", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		calls++
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "send bgp"))
+	}, "send bgp", RegisterOptions{ArgDefs: freeTextArgs()}))
 	s := &Server{subscriptions: newSubscriptionManager(), dispatcher: d}
 	s.ctx, s.cancel = context.WithCancel(t.Context())
 	defer s.cancel()

@@ -270,19 +270,28 @@ func p05CommunityRelationTag(ctx context.Context, args []string) error {
 	})
 }
 
-// p05RequireOneRoute answers an error unless the counted selection holds
-// exactly the one route each community scenario's peer sends (10.0.0.0/24).
-// A status-only check answered done on an empty selection, so it could not
-// see the community missing.
+// p05RequireOneRoute polls command, a counted selection, until it counts
+// exactly the one route each community scenario's peer sends (10.0.0.0/24),
+// and answers an error when the bounded attempts are spent: the last read's
+// error, or the count it read. It counts rather than checking the status,
+// because a status-only check answered done on an empty selection and could
+// not see the community missing. It polls because the callers wait on
+// adj-rib-in first and bgp-rib stores the route a moment later, so one read
+// can count zero while the route is still on its way; a route that never
+// arrives, or arrives without the attribute command selects on, still fails.
 func p05RequireOneRoute(ctx context.Context, plugin *sdk.Plugin, command, subject string) error {
-	count, err := p05Count(ctx, plugin, command, subject)
+	var count float64
+	var err error
+	if Poll(ctx, 40, 100*time.Millisecond, func() bool {
+		count, err = p05Count(ctx, plugin, command, subject)
+		return err == nil && count == 1
+	}) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if count != 1 {
-		return fmt.Errorf("%s: %s counted %v routes, want 1", subject, command, count)
-	}
-	return nil
+	return fmt.Errorf("%s: %s counted %v routes, want 1", subject, command, count)
 }
 
 func p05Count(ctx context.Context, plugin *sdk.Plugin, command, subject string) (float64, error) {

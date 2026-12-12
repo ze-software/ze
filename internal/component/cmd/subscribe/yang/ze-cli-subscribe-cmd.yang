@@ -3,7 +3,54 @@ module ze-cli-subscribe-cmd {
     prefix clisubcmd;
     import ze-extensions { prefix ze; }
     description "Subscribe to and unsubscribe from daemon events";
+    revision 2026-12-11 { description "Declare the subscription grammar as leaves: peer, plugin, namespace, event and direction."; }
     revision 2026-03-16 { description "Initial revision"; }
+
+    // The grammar both commands take, in the order it is typed:
+    // [peer <selector> | plugin <name>] [<namespace>] event <type> [direction <direction>].
+    // The handler reads these leaves and no other word (pluginserver.ParseSubscription).
+    grouping subscription {
+        leaf peer {
+            type string;
+            ze:keyword-only;
+            description "Restricts the subscription to the peers the selector names: * for every
+peer, an address or a peer name, or ! before either to exclude it. With a peer
+the namespace may be left out and is bgp. It cannot be combined with plugin.";
+            ze:help "Peer selector.";
+        }
+        leaf plugin {
+            type string;
+            ze:keyword-only;
+            description "Restricts the subscription to the events the named plugin emits. It
+cannot be combined with peer.";
+            ze:help "Plugin name.";
+        }
+        leaf namespace {
+            type string;
+            description "The event namespace, as show event list names it, such as bgp or
+bgp-rib. It is required unless peer is given, which implies bgp.";
+            ze:help "Event namespace.";
+        }
+        leaf event {
+            type string;
+            mandatory true;
+            ze:keyword-only;
+            description "The event type within the namespace, as show event list names it. A
+type the namespace does not register is refused with the valid types.";
+            ze:help "Event type.";
+        }
+        leaf direction {
+            type enumeration {
+                enum received { ze:help "Deliver the messages received from the peer."; }
+                enum sent { ze:help "Deliver the messages sent to the peer."; }
+                enum both { ze:help "Deliver the messages in both directions."; }
+            }
+            ze:keyword-only;
+            description "Which messages of the event type are delivered. Absent, both
+directions are.";
+            ze:help "Message direction.";
+        }
+    }
 
     container request {
         config false;
@@ -16,6 +63,7 @@ module ze-cli-subscribe-cmd {
             description "Events are delivered asynchronously to your plugin session until
 you unsubscribe. Use 'show event list' to see available event types.";
             ze:help "Start receiving events of one or more types.";
+            uses subscription;
         }
 
         container unsubscribe {
@@ -23,8 +71,9 @@ you unsubscribe. Use 'show event list' to see available event types.";
             ze:command "ze-cmd:bgp-unsubscribe";
             ze:rpc "ze-bgp-api:unsubscribe";
             description "Removes the subscription for the specified event type from your
-current plugin session.";
+current plugin session. Name it with the same words it was subscribed with.";
             ze:help "Stop receiving events you previously subscribed to.";
+            uses subscription;
         }
     }
 }

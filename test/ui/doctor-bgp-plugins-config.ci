@@ -1,5 +1,5 @@
 # Test: ze doctor config reports BGP plugin local config errors (IRR as-set and role)
-# QUESTION: does `ze doctor --json config <file>` run the registered post-config
+# QUESTION: does `ze doctor config <file> | json` run the registered post-config
 #           BGP plugin checks (filter_irr and role) and emit doctor-bgp-irr-as-set-invalid
 #           and doctor-bgp-role-config-unapplied with their exact fix commands?
 # WHY NOT A UNIT TEST: unit tests call checkIRRConfig and checkRoleConfigUnapplied
@@ -44,7 +44,7 @@ bgp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config bgp-plugins-bad.conf:exit=1
+cmd=foreground:seq=1:exec=ze doctor config bgp-plugins-bad.conf | json:exit=1
 expect=stdout:contains="code": "doctor-bgp-irr-as-set-invalid"
 expect=stdout:contains=AS BAD SPACE
 expect=stdout:contains="fix": "set bgp peer bad-irr session irr as-set

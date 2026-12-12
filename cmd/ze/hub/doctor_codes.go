@@ -13,6 +13,9 @@ const (
 	// configuration cannot be served, and ze runs without it
 	// (service_not_started.go).
 	codeDoctorServiceNotStarted = "doctor-service-not-started"
+	// codeDoctorMonitorSessionFailed: an interactive monitor session failed
+	// in a way it could not show its operator (ssh_monitor_session.go).
+	codeDoctorMonitorSessionFailed = "doctor-monitor-session-failed"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -51,6 +54,15 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"The finding names the service, what is wrong and the fix. Apply the fix, then restart ze.",
 		Examples: []string{"ze doctor", showDoctorCommand, "ze show diagnostic doctor-service-not-started"},
 	},
+	{
+		Code:  codeDoctorMonitorSessionFailed,
+		Title: "An interactive monitor session failed where its operator could not see it",
+		Description: "A monitor started from an interactive SSH or ze cli session failed after the operator could no longer see it: " +
+			"the files its | save named could not be written once the operator stopped the monitor, " +
+			"its handler's error arrived after the operator stopped it, or the temporary .ze-save- files of a failed monitor could not be removed. " +
+			"The hub.ssh log line names the user and the error. Read it, remove any .ze-save- file left beside the save destination, and run the monitor again.",
+		Examples: []string{monitorSessionFailedFix, "ze show diagnostic doctor-monitor-session-failed"},
+	},
 }
 
 // registerDoctorCodes registers this package's doctor diagnostic codes.
@@ -61,6 +73,11 @@ func registerDoctorCodes() {
 		}
 	}
 }
+
+// monitorSessionFailedFix is the command that shows the log lines of
+// codeDoctorMonitorSessionFailed: the raise carries neither the username nor
+// the error, and the line does.
+const monitorSessionFailedFix = "ze show log recent | limit level warn | limit component hub.ssh"
 
 // showDoctorCommand is the command that lists every doctor finding, named as
 // the fix or the example of a finding.

@@ -132,7 +132,13 @@ func fixture06DecodeUpdate(ctx context.Context, p *sdk.Plugin) error {
 		return fmt.Errorf("invalid NLRI entry %v", entries[0])
 	}
 	nlri, ok := entry["nlri"].([]any)
-	if !ok || len(nlri) != 1 || nlri[0] != "10.0.0.0/24" {
+	if !ok {
+		return fmt.Errorf("expected exactly [10.0.0.0/24], got %v", entry["nlri"])
+	}
+	if len(nlri) != 1 {
+		return fmt.Errorf("expected exactly [10.0.0.0/24], got %v", entry["nlri"])
+	}
+	if nlri[0] != prefixTenZero {
 		return fmt.Errorf("expected exactly [10.0.0.0/24], got %v", entry["nlri"])
 	}
 	if err := fixture06WaitEOR(ctx, p, 1); err != nil {
@@ -461,7 +467,15 @@ func fixture06FrameCheck(_ context.Context, args []string) error {
 		}
 		head, tail := lines[0], lines[1]
 		characters := utf8.RuneCountInString(tail.message)
-		if err := fail(head.item == shapeDoc && tail.count == 0 && tail.faults == 0 && tail.message == "pki: certificate Жé not found" && tail.messageCount == uint64(len(tail.message)) && int(tail.messageCount) != characters, "invalid failed frame: head=%+v tail=%+v", head, tail); err != nil {
+		// The terminator carries the command's whole operator error, its
+		// problem, why and fix, as the person reading stderr gets it
+		// (writeExecFailure writes err.Error(); pki lookupCert refuses with
+		// opererr.New), so a client reporting the frame's message loses none
+		// of it.
+		const failedMessage = "pki: certificate Жé not found\n" +
+			"the configured PKI store holds no CA or device certificate with that name\n" +
+			"fix: show pki certificates"
+		if err := fail(head.item == shapeDoc && tail.count == 0 && tail.faults == 0 && tail.message == failedMessage && tail.messageCount == uint64(len(tail.message)) && int(tail.messageCount) != characters, "invalid failed frame: head=%+v tail=%+v", head, tail); err != nil {
 			return err
 		}
 		said = fmt.Sprintf("a failed command states its message as %d BYTES, not the %d characters it decodes to", tail.messageCount, characters)

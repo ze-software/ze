@@ -214,15 +214,10 @@ func handleShowInterfaceRateCmd(ctx *pluginserver.CommandContext, validated comm
 }
 
 // handleShowInterfaceScan discovers OS interfaces, classifies them by Ze type,
-// and returns a named JSON object envelope (`{"interfaces": [...]}`).
-func handleShowInterfaceScan(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show interface scan: unexpected positional argument",
-			"show interface scan takes no arguments; narrow output with | where or | match",
-			cmdShowInterfaceScan,
-		)), nil
-	}
+// and returns a named JSON object envelope (`{"interfaces": [...]}`). It reads
+// no argument: the model declares no leaf for the command, so the dispatcher
+// refuses any word typed after it before this handler runs.
+func handleShowInterfaceScan(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	discovered, err := iface.DiscoverInterfaces()
 	if err != nil {
 		return plugin.OperatorErrorResponse(opererr.Wrap(

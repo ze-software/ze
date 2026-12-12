@@ -14,7 +14,7 @@
 #
 # VALIDATES: AC-29 (plan/journal/test-against-broken-path.md, 2026-10-09) --
 # consumer discovery/invocation proof in the reference surface's scope, shared
-# with `ze help ai --json` (internal/component/aihelp).
+# with `ze help ai | json` (internal/component/aihelp).
 # PREVENTS: ze_reference disappearing from tools/list, dropping a top-level
 # reference section, or advertising dispatch keys that cannot be invoked over
 # the same MCP listener.

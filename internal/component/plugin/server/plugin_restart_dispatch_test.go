@@ -67,9 +67,11 @@ func TestRestartCommandRunsFromTheOperatorLine(t *testing.T) {
 // can get wrong, and the completion Tab asks, through the real dispatcher.
 //
 // Goal: the bare command is refused for the name it needs, before the handler
-// runs and without naming a `selector` keyword the command does not have; two
-// names reach the handler's own refusal; Tab still offers the configured
-// plugins once the command is loaded from the YANG tree.
+// runs and without naming a `selector` keyword the command does not have; a
+// second name is a word no leaf takes, so the dispatcher refuses it as a
+// leftover word (leftoverRefusal, internal/component/command/tail_judgment.go)
+// before the handler runs; Tab still offers the configured plugins once the
+// command is loaded from the YANG tree.
 // Method: a process manager configured with two plugins, neither running, so
 // no line can start anything.
 func TestRestartCommandLineRefusalsAndCompletion(t *testing.T) {
@@ -87,15 +89,20 @@ func TestRestartCommandLineRefusalsAndCompletion(t *testing.T) {
 		assert.Contains(t, resp.Error, "This command needs name: The plugin's configured name, as ze doctor and show health name it.")
 		assert.Contains(t, resp.Error, "\nfix: request plugin restart name <name>")
 		assert.NotContains(t, resp.Error, "selector", "the command has no selector keyword to name")
-		assert.NotContains(t, resp.Error, "needs exactly one plugin name", "the handler must not run on a line the model refuses")
+		assert.NotContains(t, resp.Error, "reached its handler without exactly one plugin name", "the handler must not run on a line the model refuses")
 	})
 
 	t.Run("two names", func(t *testing.T) {
+		// The model declares one name leaf, so the second name is a word no
+		// leaf takes: the dispatcher refuses it before the handler runs.
 		resp, err := d.Dispatch(ctx, "request plugin restart alpha beta")
-		require.NoError(t, err)
+		require.Error(t, err)
 		require.NotNil(t, resp)
 		assert.Equal(t, plugin.StatusError, resp.Status)
-		assert.Contains(t, resp.Error, "request plugin restart needs exactly one plugin name")
+		assert.Contains(t, resp.Error, "holds words request plugin restart does not take")
+		assert.Contains(t, resp.Error, "beta")
+		assert.Contains(t, resp.Error, "\nfix: request plugin restart")
+		assert.NotContains(t, resp.Error, "reached its handler without exactly one plugin name", "the handler must not run on a line the dispatcher refuses")
 	})
 
 	t.Run("completion", func(t *testing.T) {

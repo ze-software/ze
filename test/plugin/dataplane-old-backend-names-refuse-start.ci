@@ -39,7 +39,7 @@ expect=stderr:contains=set traffic control backend kernel
 reject=stderr:contains=interface backend loaded
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=2:exec=ze doctor --json config retired.conf:exit=1:timeout=20s
+cmd=foreground:seq=2:exec=ze doctor config retired.conf | json:exit=1:timeout=20s
 expect=stdout:contains=doctor-dataplane-mismatch
 expect=stdout:contains=interface backend \"netlink\"
 expect=stdout:contains=firewall backend \"nft\"

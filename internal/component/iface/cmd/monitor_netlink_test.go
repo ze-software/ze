@@ -4,10 +4,13 @@ package cmd
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 func TestNetlinkMonitor_Wiring(t *testing.T) {
@@ -63,8 +66,10 @@ func TestNetlinkMonitorRPCRegistered(t *testing.T) {
 }
 
 func TestNetlinkMonitorInvalidGroup(t *testing.T) {
-	// The model declares no leaf for this command, so the group word reaches
-	// the handler unjudged and the handler's own check is what refuses it.
+	// On a stream route the tail judgment refuses a word outside the group
+	// choice first (TestNetlinkMonitorGroupWordJudgedByDispatcher). The
+	// handler's own check refuses one handed to it unjudged, so a word
+	// outside the set never subscribes to nothing in silence.
 	args, err := command.ValidateArgs([]string{"bogus"}, nil, nil)
 	if err != nil {
 		t.Fatalf("ValidateArgs with no definitions: %v", err)
@@ -75,6 +80,80 @@ func TestNetlinkMonitorInvalidGroup(t *testing.T) {
 	}
 	if err.Error() != "unknown netlink group (valid: route, link, address, all)" {
 		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// VALIDATES: the group word of `monitor system netlink` is judged against the
+// command's real YANG, whose `group` choice declares route, link, address and
+// all: a word outside the choice is refused on the stream route before any
+// handler is answered, with an operator error naming the problem, why and fix.
+// PREVENTS: an undeclared group word reaching the stream, or the choice
+// missing from the model so that every group word is refused.
+func TestNetlinkMonitorGroupWordJudgedByDispatcher(t *testing.T) {
+	for _, line := range []string{
+		"monitor system netlink bogus",
+		"monitor system netlink route bogus",
+	} {
+		handler, _, err := lookupStreamingLine(line)
+		if err == nil {
+			t.Errorf("%q: accepted, want the tail judgment's refusal", line)
+			continue
+		}
+		if handler != nil {
+			t.Errorf("%q: refused and still answered a handler", line)
+		}
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Errorf("%q: refusal is not an operator error: %v", line, err)
+			continue
+		}
+		if refusal.Problem() == "" || refusal.Why() == "" || refusal.Fix() == "" {
+			t.Errorf("%q: refusal lacks a problem, why or fix: %v", line, err)
+		}
+		if strings.Contains(refusal.Fix(), "bogus") {
+			t.Errorf("%q: fix %q carries the refused word", line, refusal.Fix())
+		}
+	}
+}
+
+// VALIDATES: two group words are refused rather than the second dropped. The
+// group is a choice the model declares given once, so the validator the
+// streaming route runs refuses the second word, with the line without it as
+// the fix (command.ValidateModelArgs, which binds the command's modifier
+// groups); the parser the stream runs refuses two words too, for a caller
+// that hands it tokens no validator judged.
+// PREVENTS: `monitor system netlink route link` streaming routes alone while
+// the operator believes links are streamed too.
+func TestNetlinkMonitorRefusesSecondGroup(t *testing.T) {
+	handler, _, err := lookupStreamingLine("monitor system netlink route link")
+	if err == nil {
+		t.Fatal("monitor system netlink route link: accepted two groups")
+	}
+	if handler != nil {
+		t.Error("monitor system netlink route link: refused and still answered a handler")
+	}
+	judged, ok := errors.AsType[*opererr.Error](err)
+	if !ok {
+		t.Fatalf("refusal is not an operator error: %v", err)
+	}
+	if judged.Problem() == "" || judged.Why() == "" {
+		t.Errorf("refusal lacks a problem or why: %v", err)
+	}
+	if judged.Fix() != cmdMonitorSystemNetlink+" route" {
+		t.Errorf("fix %q, want %q", judged.Fix(), cmdMonitorSystemNetlink+" route")
+	}
+
+	args := []string{"route", "link"}
+	_, err = netlinkGroupFromArgs(args)
+	if err == nil {
+		t.Fatalf("netlinkGroupFromArgs(%v): accepted two groups", args)
+	}
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	if !ok {
+		t.Fatalf("refusal is not an operator error: %v", err)
+	}
+	if refusal.Fix() != cmdMonitorSystemNetlink+" "+netlinkGroupAll {
+		t.Errorf("fix %q, want %q", refusal.Fix(), cmdMonitorSystemNetlink+" "+netlinkGroupAll)
 	}
 }
 

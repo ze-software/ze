@@ -90,7 +90,7 @@ func authzBuiltinCheckShipped(port string) error {
 	}
 	fmt.Fprintln(os.Stderr, "OK: chief allowed "+cmdShowVersion)
 	output, err = extra1Command(port, "chief", "testpass", authzBuiltinMutation)
-	return authzBuiltinNotRefused("chief", authzBuiltinMutation, output, err)
+	return authzBuiltinNotRefused("chief", output, err)
 }
 
 // authzBuiltinCheckOverride asserts that the operator's read-only replaced the
@@ -102,11 +102,11 @@ func authzBuiltinCheckOverride(port string) error {
 		return err
 	}
 	output, err = extra1Command(port, "noc", "oppass", authzBuiltinMutation)
-	if err := authzBuiltinNotRefused("noc", authzBuiltinMutation, output, err); err != nil {
+	if err := authzBuiltinNotRefused("noc", output, err); err != nil {
 		return err
 	}
 	output, err = extra1Command(port, "chief", "testpass", authzBuiltinMutation)
-	return authzBuiltinNotRefused("chief", authzBuiltinMutation, output, err)
+	return authzBuiltinNotRefused("chief", output, err)
 }
 
 // authzBuiltinRefused answers nil when user's command failed with the
@@ -122,22 +122,22 @@ func authzBuiltinRefused(user, command, output string, err error) error {
 	return nil
 }
 
-// authzBuiltinNotRefused answers nil when authorization let user's command
-// through. The command may still fail for a reason of its own (the fixture
-// daemon may have no interface to clear), so only the access-control refusal
-// is a failure here.
-func authzBuiltinNotRefused(user, command, output string, err error) error {
+// authzBuiltinNotRefused answers nil when authorization let user run
+// authzBuiltinMutation. The command may still fail for a reason of its own
+// (the fixture daemon may have no interface to clear), so only the
+// access-control refusal is a failure here.
+func authzBuiltinNotRefused(user, output string, err error) error {
 	// refuse-by-default: guards authzBuiltinCheckShipped -- a command that fails for a reason of its own still passed authorization; only the access-control refusal is a failure, and it is returned.
 	if err != nil {
 		if strings.Contains(err.Error()+output, plugin.UnauthorizedMessage) {
-			return fmt.Errorf("%s should pass authorization for %s: %w: %s", user, command, err, output)
+			return fmt.Errorf("%s should pass authorization for %s: %w: %s", user, authzBuiltinMutation, err, output)
 		}
-		fmt.Fprintln(os.Stderr, "OK: "+user+" passed authorization for "+command+" (the command answered: "+err.Error()+")")
+		fmt.Fprintln(os.Stderr, "OK: "+user+" passed authorization for "+authzBuiltinMutation+" (the command answered: "+err.Error()+")")
 		return nil
 	}
 	if strings.Contains(output, plugin.UnauthorizedMessage) {
-		return errors.New(user + " got the access-control refusal for " + command + " with a zero exit: " + output)
+		return errors.New(user + " got the access-control refusal for " + authzBuiltinMutation + " with a zero exit: " + output)
 	}
-	fmt.Fprintln(os.Stderr, "OK: "+user+" ran "+command)
+	fmt.Fprintln(os.Stderr, "OK: "+user+" ran "+authzBuiltinMutation)
 	return nil
 }

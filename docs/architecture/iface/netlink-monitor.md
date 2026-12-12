@@ -22,6 +22,20 @@ watch those events on the box.
 - The command is a pattern for later system-level streaming monitors, for
   example conntrack or firewall counters.
 
+## The group word is declared
+
+The group word (`route`, `link`, `address`, `all`) is a `ze:modifier "choice"`
+group of the command's YANG node. The dispatcher's tail judgment refuses every
+word a command's grammar does not declare, on a stream line too, so without the
+group every group word was refused. The judgment claims a choice word without
+regard to case and keeps it as a token, because a modifier group's leaf belongs
+to the group and is never bound to a leaf of the command. The handler reads
+that token. It still refuses a word outside the set, and it refuses a second
+group word, which the judgment claims as well.
+
+<!-- source: internal/component/iface/yang/ze-iface-monitor-cmd.yang -- the group choice -->
+<!-- source: internal/component/iface/cmd/monitor_netlink.go -- netlinkGroupFromArgs -->
+
 ## Two placement traps
 
 The YANG entry belongs to the verb's own module. This command is under the

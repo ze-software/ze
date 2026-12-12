@@ -30,6 +30,7 @@ import (
 // declared list comparison fails.
 func TestStreamingLookupPartitions(t *testing.T) {
 	const prefix = "monitor test streaming-lookup-partitions"
+	withModelFreeText(t, prefix)
 	var handed command.ValidatedArgs
 	RegisterStreamingHandler(prefix, OneShotStreamingOnly,
 		func(_ context.Context, _ *Server, output io.Writer, _ string, args command.ValidatedArgs) error {

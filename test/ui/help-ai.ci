@@ -1,7 +1,7 @@
 # Test: ze help ai <section> -- canonical AI reference grammar (subcommand form)
 # VALIDATES: ze help ai api reaches the daemon API listing through dispatchHelp;
 #            ze help ai self-describes its sections; the top-level usage signposts
-#            the leaf; the legacy --ai flag alias still resolves.
+#            the leaf; the retired --ai flag is refused by name.
 
 # Canonical subcommand form reaches the daemon API endpoint listing.
 cmd=foreground:seq=1:exec=ze help ai api:exit=0
@@ -15,10 +15,14 @@ expect=exit:code=0
 expect=stdout:contains=Sections
 expect=stdout:contains=dispatch
 
-# Legacy flag alias still resolves to the same listing (backward compatibility).
-cmd=foreground:seq=3:exec=ze help --ai api:exit=0
-expect=exit:code=0
-expect=stdout:contains=ze-bgp:show-
+# The retired --ai flag is refused by name (dispatchHelp, refuseHelpFlag): ze help
+# takes its subject as a word, so a flag there prints no listing. Its exit is
+# asserted by exit=1 on the cmd line; expect=exit:code= is file-level and the
+# last quick-exit command's value (seq=5) is the one it checks.
+cmd=foreground:seq=3:exec=ze help --ai api:exit=1
+expect=stderr:contains=unexpected flag "--ai"
+expect=stderr:contains=fix: ze help --help
+reject=stdout:contains=Daemon API Commands
 
 # Discoverability: the top-level usage signposts the AI reference leaf.
 cmd=foreground:seq=4:exec=ze --help:exit=0

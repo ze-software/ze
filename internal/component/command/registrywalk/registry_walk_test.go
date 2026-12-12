@@ -290,7 +290,8 @@ func (w registryWalk) allLimits(t *testing.T) []keyedLimit {
 // declaredSelector is one default selector a command declares on one channel.
 type declaredSelector struct {
 	channel declarationChannel
-	key     string // "" for `| first`
+	keys    []string // nil for `| first`; several for command.SelectByFirstAccepting
+	kinds   []string // the own kinds of command.SelectByFirstAccepting choices that name one
 	first   bool
 }
 
@@ -299,21 +300,38 @@ func (s declaredSelector) String() string {
 	if s.first {
 		return s.channel.String() + " | first"
 	}
-	return s.channel.String() + " | limit " + s.key
+	return s.channel.String() + " | limit " + strings.Join(s.keys, " or ")
 }
 
 // selectorsAt answers every default selector path declares, on both channels.
 func (w registryWalk) selectorsAt(path string) []declaredSelector {
 	var selectors []declaredSelector
 	if selector, found := command.DefaultSelectorForCommand(path); found {
-		key, keyed := selector.Key()
-		selectors = append(selectors, declaredSelector{channel: channelRegistry, key: key, first: !keyed && selector.IsFirst()})
+		declared := declaredSelector{channel: channelRegistry, keys: selector.Keys(), first: selector.IsFirst()}
+		for _, choice := range selector.Choices() {
+			if choice.Kind != "" {
+				declared.kinds = append(declared.kinds, choice.Kind)
+			}
+		}
+		selectors = append(selectors, declared)
 	}
 	for _, registration := range w.plugins {
 		for i := range registration.Commands {
 			decl := &registration.Commands[i]
 			if normalizePath(decl.Name) != path {
 				continue
+			}
+			// A selector of choices is a selector of its own, so a command that
+			// also declares default-selector is reported as declaring two.
+			if len(decl.DefaultSelectorChoices) > 0 {
+				declared := declaredSelector{channel: channelPlugin}
+				for _, choice := range decl.DefaultSelectorChoices {
+					declared.keys = append(declared.keys, strings.ToLower(choice.Key))
+					if choice.Kind != "" {
+						declared.kinds = append(declared.kinds, choice.Kind)
+					}
+				}
+				selectors = append(selectors, declared)
 			}
 			value := strings.ToLower(strings.TrimSpace(decl.DefaultSelector))
 			if value == "" {
@@ -323,7 +341,7 @@ func (w registryWalk) selectorsAt(path string) []declaredSelector {
 				selectors = append(selectors, declaredSelector{channel: channelPlugin, first: true})
 				continue
 			}
-			selectors = append(selectors, declaredSelector{channel: channelPlugin, key: value})
+			selectors = append(selectors, declaredSelector{channel: channelPlugin, keys: []string{value}})
 		}
 	}
 	return selectors
@@ -443,11 +461,20 @@ func TestRegistryWalkDefaultSelector(t *testing.T) {
 			if selector.first {
 				continue
 			}
-			if slices.Contains(keys, selector.key) {
-				continue
+			for _, key := range selector.keys {
+				if slices.Contains(keys, key) {
+					continue
+				}
+				lines = append(lines, censusLine("default-selector", path, selector.channel,
+					"default selector "+selector.String()+" names key "+key+", no key of its | limit operation ("+strings.Join(keys, ",")+")"))
 			}
-			lines = append(lines, censusLine("default-selector", path, selector.channel,
-				"default selector "+selector.String()+" names no key of its | limit operation ("+strings.Join(keys, ",")+")"))
+			for _, kind := range selector.kinds {
+				if _, registered := command.LookupValueKind(kind); registered {
+					continue
+				}
+				lines = append(lines, censusLine("default-selector", path, selector.channel,
+					"default selector "+selector.String()+" judges a choice by value kind "+kind+", which no package registered"))
+			}
 		}
 	}
 	if keyed == 0 {
@@ -455,6 +482,21 @@ func TestRegistryWalkDefaultSelector(t *testing.T) {
 	}
 	t.Logf("walked %d paths, %d with | limit keys", len(walk.paths()), keyed)
 	reportCensus(t, "TestRegistryWalkDefaultSelector", lines)
+}
+
+// resolveLine is the command.CommandResolver the stray-word walk judges a line
+// with: the longest leading run of words, at most commandTreeDepthMax, that is
+// a walked command path (a model command, a local route or a plugin's declared
+// command), as the daemon's dispatcher takes the longest command it runs
+// (Dispatcher.resolveLine). A line naming none is answered as unknown.
+func (w registryWalk) resolveLine(words []string) (command.CommandResolution, error) {
+	for n := min(len(words), commandTreeDepthMax); n > 0; n-- {
+		path := normalizePath(strings.Join(words[:n], " "))
+		if _, held := w.commands[path]; held {
+			return command.CommandResolution{Path: path, Consumed: n, Known: true}, nil
+		}
+	}
+	return command.CommandResolution{}, nil
 }
 
 // strayLine answers path followed by enough filler words to fill every leaf
@@ -483,23 +525,34 @@ func takesFreeText(defs []command.ArgDef) bool {
 }
 
 // TestRegistryWalkStrayWord types, after every registered command, a word for
-// each leaf it declares and two words more, and requires command.CanonicalLine
-// to refuse the line with an operator error.
+// each leaf it declares and two words more, and requires the line judgment
+// (command.CanonicalLineWith) to refuse the line with an operator error.
+//
+// Each line is judged under the command it was typed for, resolved by the walk
+// (registryWalk.resolveLine) as the daemon's dispatcher resolves it: the
+// longest leading run of words that names a command it runs, a plugin's
+// included. command.CanonicalLine's own resolver knows only the commands this
+// process records, holds a local route for or finds in the model, and a
+// plugin's commands are recorded at Stage 1, which this test does not run: a
+// plugin command with no model node would name no command there and be
+// answered unchanged, never judged, and one under a model parent (`show bgp
+// healthcheck`) would be judged under the parent's grammar, not its own.
 //
 // A command that declares a rest-of-line leaf takes free text whole and is not
 // probed. On a command with a default selector, one leftover word is its
 // shorthand, so two are typed; two words are refused with the `| limit` fix
 // (AC-9). A plugin command's default selector and retired spellings reach the
-// registries at Stage 1, which this test does not run, so its line is judged
-// as on a command that declares neither; its census line says `plugin`.
+// registries at Stage 1 too, so its line is judged as on a command that
+// declares neither; its census line says `plugin`.
 //
 // VALIDATES: AC-10, every word left over after a command's declared grammar and
 // after the view-word or default-selector rewrite is refused, with a problem,
 // a why and a fix (*opererr.Error).
 // PREVENTS: a command that passes undeclared words through to its handler,
-// which reads or drops them unjudged (tail_judgment.go judgeTailWords, the
-// branch that keeps the tail of a command that declares neither a default
-// selector nor retired spellings).
+// which reads or drops them unjudged: an escape in the tail judgment
+// (tail_judgment.go judgeTailWords, leftoverRefusal) for a command that
+// declares no default selector or retired spellings, or a handler reading an
+// argument its command's model does not declare.
 func TestRegistryWalkStrayWord(t *testing.T) {
 	walk := readRegistryWalk(t)
 	var lines []string
@@ -511,7 +564,7 @@ func TestRegistryWalkStrayWord(t *testing.T) {
 		}
 		probed++
 		line := strayLine(path, held.defs)
-		answered, err := command.CanonicalLine(line)
+		answered, err := command.CanonicalLineWith(line, walk.resolveLine)
 		if err == nil {
 			lines = append(lines, censusLine("stray-word", path, held.channel,
 				"kept the words after its grammar: "+strconv.Quote(line)+" answered "+strconv.Quote(answered)))

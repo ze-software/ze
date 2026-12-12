@@ -6,18 +6,15 @@
 package fixture
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/netip"
 	"os"
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/vishvananda/netlink"
@@ -62,69 +59,6 @@ func rfc2545FlipReplayCmd(fam string) string {
 }
 
 var rfc2545FlipSentinels = [2]string{"2001:db8:5751::1", "2001:db8:5752::1"}
-
-// rfc2545FlipLog preserves daemon output and recognizes complete listener-start
-// and listener-stop log lines for the two configured loopback sentinels. Safe
-// for concurrent stdout/stderr copiers. Each line is bounded; overflow fails.
-type rfc2545FlipLog struct {
-	mu        sync.Mutex
-	sink      io.Writer
-	line      [16384]byte
-	used      int
-	listeners [2]bool
-	removals  [2]bool
-}
-
-func (o *rfc2545FlipLog) Write(data []byte) (int, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if _, err := o.sink.Write(data); err != nil {
-		return 0, err
-	}
-	for _, value := range data {
-		if value == '\n' {
-			line := o.line[:o.used]
-			if bytes.Contains(line, []byte(`msg="iface: address added, starting listeners"`)) {
-				if bytes.Contains(line, []byte("subsystem=bgp.reactor ")) {
-					for index, sentinel := range rfc2545FlipSentinels {
-						if bytes.Contains(line, []byte("address="+sentinel+" ")) {
-							o.listeners[index] = true
-						}
-					}
-				}
-			}
-			if bytes.Contains(line, []byte(`msg="iface: address removed, stopping listener"`)) {
-				if bytes.Contains(line, []byte("subsystem=bgp.reactor ")) {
-					for index, sentinel := range rfc2545FlipSentinels {
-						if bytes.Contains(line, []byte("address="+sentinel+" ")) {
-							o.removals[index] = true
-						}
-					}
-				}
-			}
-			o.used = 0
-			continue
-		}
-		if o.used == len(o.line) {
-			return 0, errors.New("rfc2545-condition-flip daemon output exceeded bounded line length")
-		}
-		o.line[o.used] = value
-		o.used++
-	}
-	return len(data), nil
-}
-
-func (o *rfc2545FlipLog) listener(index int) bool {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.listeners[index]
-}
-
-func (o *rfc2545FlipLog) removed(index int) bool {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.removals[index]
-}
 
 // rfc2545ConditionFlipDriver removes and restores a real shared global IPv6 /64
 // prefix while keeping the recipient's TCP session alive on its /128 bound
@@ -435,7 +369,7 @@ func rfc2545FlipRun(ctx context.Context, plan *netnsRunPlan, path *clampedPath, 
 	if err := startJointSubnetPeer(ctx, plan.peers[0], path.router, orig, &outputs[0], watched); err != nil {
 		return err
 	}
-	log := &rfc2545FlipLog{sink: os.Stdout}
+	log := &sentinelListenerLog{sink: os.Stdout, scenario: "rfc2545-condition-flip", sentinels: rfc2545FlipSentinels}
 	command, err := scopedPrefixStartDaemon(ctx, plan, path.sender, orig, log)
 	if err != nil {
 		return err
@@ -613,7 +547,7 @@ func rfc2545FlipCheckPeerDetail(ctx context.Context, plugin *sdk.Plugin, phase i
 		"local-ip":                  rfc2545FlipLocal,
 		fieldState:                  stateEstablished,
 		fieldConnectionsEstablished: float64(1),
-		"connections-dropped":       float64(0),
+		columnConnectionsDropped:    float64(0),
 	} {
 		if row[key] != want {
 			return nil, nil, fmt.Errorf("rfc2545-condition-flip phase %d %s=%v, want %v", phase, key, row[key], want)
@@ -645,28 +579,28 @@ func rfc2545FlipVerifyForkedStoreBeforeWithdraw(ctx context.Context, plugin *sdk
 		return err
 	}
 	if status != statusDone {
-		return fmt.Errorf("rfc2545-condition-flip forked ipv6 replay-routes status=%s", status)
+		return fmt.Errorf("rfc2545-condition-flip forked ipv6 replay routes status=%s", status)
 	}
 	if v6Page.Family != rfc2545FlipV6Family {
-		return fmt.Errorf("rfc2545-condition-flip forked ipv6 replay-routes family=%q, want %q", v6Page.Family, rfc2545FlipV6Family)
+		return fmt.Errorf("rfc2545-condition-flip forked ipv6 replay routes family=%q, want %q", v6Page.Family, rfc2545FlipV6Family)
 	}
 	if v6Page.IngestedMsgID != nil {
 		return fmt.Errorf("rfc2545-condition-flip forked store unexpectedly set aggregate ingested-msg-id=%d", *v6Page.IngestedMsgID)
 	}
 	if v6Page.More {
-		return errors.New("rfc2545-condition-flip forked ipv6 replay-routes unexpectedly reported more=true")
+		return errors.New("rfc2545-condition-flip forked ipv6 replay routes unexpectedly reported more=true")
 	}
 	if v6Page.LastCursor == "" {
-		return errors.New("rfc2545-condition-flip forked ipv6 replay-routes missing last-cursor")
+		return errors.New("rfc2545-condition-flip forked ipv6 replay routes missing last-cursor")
 	}
 	if len(v6Page.Routes) != 1 {
-		return fmt.Errorf("rfc2545-condition-flip forked ipv6 replay-routes count=%d, want 1", len(v6Page.Routes))
+		return fmt.Errorf("rfc2545-condition-flip forked ipv6 replay routes count=%d, want 1", len(v6Page.Routes))
 	}
 	if !strings.EqualFold(v6Page.Routes[0].NLRIHex, rfc2545FlipSubjectV6Hex) {
-		return fmt.Errorf("rfc2545-condition-flip forked ipv6 replay-routes nlri=%q, want %q", v6Page.Routes[0].NLRIHex, rfc2545FlipSubjectV6Hex)
+		return fmt.Errorf("rfc2545-condition-flip forked ipv6 replay routes nlri=%q, want %q", v6Page.Routes[0].NLRIHex, rfc2545FlipSubjectV6Hex)
 	}
 	if v6Page.Routes[0].MsgID == 0 {
-		return errors.New("rfc2545-condition-flip forked ipv6 replay-routes lost nonzero original receive msg-id")
+		return errors.New("rfc2545-condition-flip forked ipv6 replay routes lost nonzero original receive msg-id")
 	}
 
 	var v4Page ribevents.ReplayPage
@@ -675,19 +609,19 @@ func rfc2545FlipVerifyForkedStoreBeforeWithdraw(ctx context.Context, plugin *sdk
 		return err
 	}
 	if status != statusDone {
-		return fmt.Errorf("rfc2545-condition-flip forked ipv4 replay-routes status=%s", status)
+		return fmt.Errorf("rfc2545-condition-flip forked ipv4 replay routes status=%s", status)
 	}
 	if v4Page.Family != rfc2545FlipV4Family {
-		return fmt.Errorf("rfc2545-condition-flip forked ipv4 replay-routes family=%q, want %q", v4Page.Family, rfc2545FlipV4Family)
+		return fmt.Errorf("rfc2545-condition-flip forked ipv4 replay routes family=%q, want %q", v4Page.Family, rfc2545FlipV4Family)
 	}
 	if len(v4Page.Routes) != 1 {
-		return fmt.Errorf("rfc2545-condition-flip forked ipv4 replay-routes count=%d, want 1", len(v4Page.Routes))
+		return fmt.Errorf("rfc2545-condition-flip forked ipv4 replay routes count=%d, want 1", len(v4Page.Routes))
 	}
 	if !strings.EqualFold(v4Page.Routes[0].NLRIHex, rfc2545FlipControlV4Hex) {
-		return fmt.Errorf("rfc2545-condition-flip forked ipv4 replay-routes nlri=%q, want %q", v4Page.Routes[0].NLRIHex, rfc2545FlipControlV4Hex)
+		return fmt.Errorf("rfc2545-condition-flip forked ipv4 replay routes nlri=%q, want %q", v4Page.Routes[0].NLRIHex, rfc2545FlipControlV4Hex)
 	}
 	if v4Page.Routes[0].MsgID == 0 {
-		return errors.New("rfc2545-condition-flip forked ipv4 replay-routes lost nonzero original receive msg-id")
+		return errors.New("rfc2545-condition-flip forked ipv4 replay routes lost nonzero original receive msg-id")
 	}
 	netnsSay("FORKED-STORE-VERIFIED: nonzero msg-id, absent aggregate watermark, family-scoped tuple replay")
 	return nil
@@ -703,15 +637,15 @@ func rfc2545FlipWaitForkedStoreCleared(ctx context.Context, plugin *sdk.Plugin) 
 			return false
 		}
 		if status != statusDone {
-			lastErr = fmt.Errorf("replay-routes status=%s", status)
+			lastErr = fmt.Errorf("replay routes status=%s", status)
 			return false
 		}
 		if len(page.Routes) != 1 {
-			lastErr = fmt.Errorf("replay-routes count=%d, want 1 post-withdrawal control", len(page.Routes))
+			lastErr = fmt.Errorf("replay routes count=%d, want 1 post-withdrawal control", len(page.Routes))
 			return false
 		}
 		if !strings.EqualFold(page.Routes[0].NLRIHex, rfc2545FlipControlV6Hex) {
-			lastErr = fmt.Errorf("replay-routes nlri=%q, want %q", page.Routes[0].NLRIHex, rfc2545FlipControlV6Hex)
+			lastErr = fmt.Errorf("replay routes nlri=%q, want %q", page.Routes[0].NLRIHex, rfc2545FlipControlV6Hex)
 			return false
 		}
 		if page.Routes[0].MsgID == 0 {

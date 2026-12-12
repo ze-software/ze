@@ -17,6 +17,7 @@ import (
 // browserWrongModelView owns one request-bound producer. The runner starts it
 // with the view, and release MUST join it after request cancellation.
 type browserWrongModelView struct {
+	viewAccounting
 	canceled        chan struct{}
 	producerRelease chan struct{}
 	producerDone    chan struct{}

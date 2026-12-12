@@ -68,11 +68,11 @@ func TestDispatcherQuotedArgumentsReachPolicyAndAccounting(t *testing.T) {
 	authorizer := &captureCommandArgsAuthorizer{allow: true}
 	d.SetAuthorizer(authorizer)
 	var handled []string
-	if err := d.Register("request target echo", func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("request target echo", func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		handled = slices.Clone(args)
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
-	}, ""); err != nil {
+	}, "", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := d.Dispatch(&CommandContext{Username: "alice"}, `request target echo "two words"`)
@@ -94,11 +94,11 @@ func TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution(t *testing
 	accountant := &typedAccountingCapture{}
 	d.SetAccountingHook(accountant)
 	var handled []string
-	if err := d.Register("set", func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("set", func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		handled = slices.Clone(args)
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
-	}, ""); err != nil {
+	}, "", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := d.Dispatch(&CommandContext{Username: "alice"}, `set system authentication tacacs server 192.0.2.1 key "private value"`)
@@ -119,6 +119,7 @@ func TestRFC8907PluginDispatchAccountsCommand(t *testing.T) {
 	d := NewDispatcher()
 	accountant := &fakeAccountant{}
 	d.SetAccountingHook(accountant)
+	withModelFreeText(t, "request target echo")
 	done := registerExecuteCommandTarget(t, d, "request target echo", 1,
 		func(_ int, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
 			if !reflect.DeepEqual(input.Args, []string{"alpha"}) {

@@ -2,40 +2,101 @@ module ze-fakeas112-cmd {
     namespace "urn:ze:test:fakeas112:cmd";
     prefix fakeas112cmd;
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
     description "Test-only synthetic AS112 route producer command tree.
                  Hidden behind ze:hidden so it does not pollute the
                  production CLI completion when an operator runs
                  `ze cli` against a daemon that loaded fakeas112.";
     revision 2026-07-05 { description "Initial revision."; }
+    revision 2026-12-11 {
+        description "The commands move under request and show, so each YANG path is the
+command the plugin registers (request fakeas112 emit, show fakeas112 help), and emit
+declares the words its handler reads, because the dispatcher refuses every word a
+command's model does not declare.";
+    }
 
-    container fakeas112 {
-        ze:hidden true;
+    container request {
         config false;
-        description "The plugin drives the AS112 redistribute producer namespace on
+
+        container fakeas112 {
+            ze:hidden true;
+            config false;
+            description "The plugin drives the AS112 redistribute producer namespace on
 demand. A .ci test can then exercise the bgp-redistribute origin-AS and
 community path, and the real AS112 DNS engine stays stopped. ze:hidden keeps
 this subtree out of the production CLI completion.";
-        ze:help "Fakeas112 test commands.";
+            ze:help "Fakeas112 test actions.";
 
-        container emit {
-            config false;
-            ze:command "ze-test-fakeas112:emit";
-            ze:rpc "ze-fakeas112-api:fakeas112-emit";
-            description "The four covering prefixes are 192.175.48.0/24,
+            container emit {
+                config false;
+                ze:command "ze-test-fakeas112:emit";
+                ze:rpc "ze-fakeas112-api:fakeas112-emit";
+                description "The four covering prefixes are 192.175.48.0/24,
 192.31.196.0/24, 2620:4f:8000::/48 and 2001:4:112::/48. One batch goes out per
-family, tagged with the origin ASN, which is 112 without an asn value. The
-/32 and /128 host addresses bound on lo are never emitted.";
-            ze:help "Emit the AS112 covering prefixes as route-change batches.";
-        }
+family, tagged with the origin ASN. The /32 and /128 host addresses bound on lo
+are never emitted. The action comes first; family, asn and community follow it,
+each after its keyword, in any order.";
+                ze:help "Emit the AS112 covering prefixes as route-change batches.";
 
-        container help {
+                leaf action {
+                    type enumeration {
+                        enum add { ze:help "Announce the covering prefixes."; }
+                        enum del { ze:help "Withdraw the covering prefixes currently announced."; }
+                    }
+                    mandatory true;
+                    description "Whether the batches announce or withdraw the prefixes.";
+                    ze:help "add or del";
+                }
+                leaf family {
+                    type union {
+                        type enumeration {
+                            enum both { ze:help "IPv4 and IPv6 unicast."; }
+                            enum ipv4 { ze:help "IPv4 unicast alone."; }
+                            enum v4 { ze:help "IPv4 unicast alone."; }
+                            enum ipv6 { ze:help "IPv6 unicast alone."; }
+                            enum v6 { ze:help "IPv6 unicast alone."; }
+                        }
+                        type zt:address-family;
+                    }
+                    ze:keyword-only;
+                    description "The families emitted: both, ipv4, v4, ipv6, v6, ipv4/unicast or
+ipv6/unicast. Absent, both are emitted.";
+                    ze:help "Families to emit";
+                }
+                leaf asn {
+                    type uint32;
+                    ze:keyword-only;
+                    description "The origin AS number the batches carry. Absent, 112.";
+                    ze:help "Origin AS number";
+                }
+                leaf community {
+                    type string { length "1..1024"; }
+                    ze:keyword-only;
+                    description "The communities the batches carry, separated by commas, each as
+a well-known name such as nopeer or as ASN:value.";
+                    ze:help "Communities, such as nopeer or 65000:1";
+                }
+            }
+        }
+    }
+
+    container show {
+        config false;
+
+        container fakeas112 {
+            ze:hidden true;
             config false;
-            ze:command "ze-test-fakeas112:help";
-            ze:rpc "ze-fakeas112-api:fakeas112-help";
-            description "The answer is one usage line, as a plain string. It names
-the add and del actions and the family, asn and community keywords that
-'fakeas112 emit' takes.";
-            ze:help "Print the fakeas112 command surface.";
+            description "ze:hidden keeps this subtree out of the production CLI completion.";
+            ze:help "Fakeas112 test state.";
+
+            container help {
+                config false;
+                ze:command "ze-test-fakeas112:help";
+                ze:rpc "ze-fakeas112-api:fakeas112-help";
+                description "The answer is one usage line. It names the add and del actions and
+the family, asn and community keywords that 'request fakeas112 emit' takes.";
+                ze:help "Print the fakeas112 command surface.";
+            }
         }
     }
 }

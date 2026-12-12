@@ -5,9 +5,33 @@ Ze provides real-time BGP event monitoring and a live peer dashboard through the
 
 ## Live Peer Dashboard
 
+Start an interactive session with `ze cli` (or SSH to the router) and type:
+
 ```
-ze cli -c "monitor bgp"
+monitor bgp
 ```
+
+Only the bare `monitor bgp` opens the dashboard. A line with anything after
+it, such as `monitor bgp | limit peer 192.0.2.1` or `monitor bgp 192.0.2.1`,
+streams BGP events narrowed by its filters (see [Filters](#filters)), the same
+stream `ssh router 'monitor bgp | limit peer 192.0.2.1'` prints. Every other
+monitor typed in an interactive session runs that monitor's own stream too:
+`monitor system netlink` shows kernel events and `monitor event` events of
+every namespace. Outside an interactive session, `ze cli -c "monitor bgp"`
+streams BGP events.
+<!-- source: cmd/ze/hub/ssh_monitor_session.go -- sshMonitorSessionFactory -->
+<!-- source: internal/component/cli/model_monitor.go -- startMonitorSession -->
+
+The dashboard, and the `monitor ping` and `monitor traceroute` views, are
+authorized as the command you typed, the same way the streams are: a user
+whose authorization profile denies `monitor bgp` sees the authorization
+refusal and no dashboard opens, even when the profile allows the `show bgp`
+the dashboard reads. The
+command is recorded in the accounting log from the moment the view opens to
+the moment it closes.
+<!-- source: cmd/ze/hub/ssh_monitor_session.go -- sshLiveViewAdmission -->
+<!-- source: internal/component/cli/view_admission.go -- openTypedView, viewAccounting -->
+
 
 The dashboard refreshes every second and shows router identity plus a sortable, color-coded peer table with update rates. Keys: j/k moves, s/S sorts, Enter opens detail, and Esc exits.
 
@@ -53,17 +77,24 @@ behavior. Save the output when you need a record longer than the visible tail.
 
 ### Filters
 
+A stream is narrowed by `| limit` operations after the command, each key given
+at most once:
+
 | Filter | Example | Description |
 |--------|---------|-------------|
-| `peer` | `peer upstream1` | Show events for one peer |
-| `include` | `include update,state` | Filter by event type (comma-separated) |
-| `exclude` | `exclude keepalive` | Exclude event types |
-| `direction` | `direction received` | Only received or sent events |
+| `peer` | `\| limit peer upstream1` | Show events for the peers a selector matches, as `show bgp \| limit peer` reads it: an address, a name, a list, a glob or `as<N>`, and `!` excludes |
+| `event` | `\| limit event update,state` | Keep the listed event types (comma-separated) |
+| `event` | `\| limit event !keepalive` | Leave the listed event types out |
+| `direction` | `\| limit direction received` | Only received or sent events |
+
+One word after `monitor event` is the event selection: `monitor event update`
+streams as `monitor event | limit event update`.
+<!-- source: internal/component/bgp/plugins/cmd/monitor/register.go -- registerMonitorLimits -->
 
 Combine filters:
 
 ```
-ze cli -c "monitor event peer upstream1 include update direction received"
+ze cli -c "monitor event | limit peer upstream1 | limit event update | limit direction received"
 ```
 
 ### Event Types
@@ -863,6 +894,6 @@ exits 0. A save file is written whole when the monitor ends, never while it
 runs; a stream the daemon or the connection breaks writes no file.
 
 ```
-ze cli -c "monitor event include state | match up | save events.log"
+ze cli -c "monitor event | limit event state | match up | save events.log"
 ```
 <!-- source: internal/component/cli/client/main.go -- Run, Execute, StreamMonitor -->

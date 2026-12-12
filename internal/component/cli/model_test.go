@@ -54,7 +54,11 @@ var knownModelFields = map[string]bool{
 	"registeredOperational": true, // Registry-derived mode/history authority, never live-view state.
 	"configAuthorizer":      true, // Per-verb config-mode authorization the session installs, never live-view state.
 	"configName":            true, // Named stored configuration appended to each permission, never live-view state.
-	"monitorFactory":        true, "monitorSession": true,
+	// The session's admission of a typed view line (SetLiveViewAdmission):
+	// the same hook for every registered view, never one view's state; the
+	// interval it opens is held by the view itself (viewAccounting).
+	"liveViewAdmission": true,
+	"monitorFactory":    true, "monitorSession": true,
 	"activeView": true, "viewFactories": true,
 	"loginWarnings": true,
 	"auditRecorder": true, "auditSurface": true, "auditUsername": true, "auditRemoteAddr": true,

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"sync"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // =============================================================================
@@ -22,7 +24,7 @@ import (
 // VALIDATES: Simple "event update" parses correctly.
 // PREVENTS: Basic subscription parsing failures.
 func TestParseSubscriptionBasic(t *testing.T) {
-	sub, err := ParseSubscription([]string{"bgp", "event", "update"})
+	sub, err := parseSubscriptionLine(t, []string{"bgp", "event", "update"})
 	require.NoError(t, err)
 	assert.Equal(t, bgpevents.Namespace, sub.Namespace.String())
 	assert.Equal(t, bgpevents.EventUpdate, sub.EventType.String())
@@ -36,7 +38,7 @@ func TestParseSubscriptionBasic(t *testing.T) {
 // VALIDATES: "peer 10.0.0.1 bgp event update" extracts peer filter.
 // PREVENTS: Peer filter not parsed.
 func TestParseSubscriptionWithPeer(t *testing.T) {
-	sub, err := ParseSubscription([]string{"peer", "10.0.0.1", "bgp", "event", "update"})
+	sub, err := parseSubscriptionLine(t, []string{"peer", "10.0.0.1", "bgp", "event", "update"})
 	require.NoError(t, err)
 	assert.Equal(t, bgpevents.Namespace, sub.Namespace.String())
 	assert.Equal(t, bgpevents.EventUpdate, sub.EventType.String())
@@ -49,7 +51,7 @@ func TestParseSubscriptionWithPeer(t *testing.T) {
 // VALIDATES: "peer * bgp event state" uses glob selector.
 // PREVENTS: Glob selector rejected.
 func TestParseSubscriptionWithPeerGlob(t *testing.T) {
-	sub, err := ParseSubscription([]string{"peer", "*", "bgp", "event", "state"})
+	sub, err := parseSubscriptionLine(t, []string{"peer", "*", "bgp", "event", "state"})
 	require.NoError(t, err)
 	require.NotNil(t, sub.PeerFilter)
 	assert.Equal(t, "*", sub.PeerFilter.Selector)
@@ -57,7 +59,7 @@ func TestParseSubscriptionWithPeerGlob(t *testing.T) {
 
 // TestParseSubscriptionPeerImplicitNamespace verifies peer implies bgp namespace.
 func TestParseSubscriptionPeerImplicitNamespace(t *testing.T) {
-	sub, err := ParseSubscription([]string{"peer", "*", "event", "state"})
+	sub, err := parseSubscriptionLine(t, []string{"peer", "*", "event", "state"})
 	require.NoError(t, err)
 	assert.Equal(t, bgpevents.Namespace, sub.Namespace.String())
 	assert.Equal(t, bgpevents.EventState, sub.EventType.String())
@@ -70,7 +72,7 @@ func TestParseSubscriptionPeerImplicitNamespace(t *testing.T) {
 // VALIDATES: "peer !10.0.0.1 bgp event update" uses exclusion.
 // PREVENTS: Exclusion selector rejected.
 func TestParseSubscriptionWithPeerExclude(t *testing.T) {
-	sub, err := ParseSubscription([]string{"peer", "!10.0.0.1", "bgp", "event", "update"})
+	sub, err := parseSubscriptionLine(t, []string{"peer", "!10.0.0.1", "bgp", "event", "update"})
 	require.NoError(t, err)
 	require.NotNil(t, sub.PeerFilter)
 	assert.Equal(t, "!10.0.0.1", sub.PeerFilter.Selector)
@@ -81,7 +83,7 @@ func TestParseSubscriptionWithPeerExclude(t *testing.T) {
 // VALIDATES: "plugin rib-cache rib event cache" extracts plugin filter.
 // PREVENTS: Plugin filter not parsed.
 func TestParseSubscriptionWithPlugin(t *testing.T) {
-	sub, err := ParseSubscription([]string{"plugin", "rib-cache", "bgp-rib", "event", "cache"})
+	sub, err := parseSubscriptionLine(t, []string{"plugin", "rib-cache", "bgp-rib", "event", "cache"})
 	require.NoError(t, err)
 	assert.Equal(t, "bgp-rib", sub.Namespace.String())
 	assert.Equal(t, "cache", sub.EventType.String())
@@ -106,7 +108,7 @@ func TestParseSubscriptionWithDirection(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sub, err := ParseSubscription(tt.args)
+			sub, err := parseSubscriptionLine(t, tt.args)
 			require.NoError(t, err)
 			assert.Equal(t, tt.direction, sub.Direction)
 		})
@@ -118,7 +120,7 @@ func TestParseSubscriptionWithDirection(t *testing.T) {
 // VALIDATES: "peer 10.0.0.1 bgp event update direction sent" parses fully.
 // PREVENTS: Complex subscriptions failing.
 func TestParseSubscriptionFull(t *testing.T) {
-	sub, err := ParseSubscription([]string{"peer", "10.0.0.1", "bgp", "event", "update", "direction", "sent"})
+	sub, err := parseSubscriptionLine(t, []string{"peer", "10.0.0.1", "bgp", "event", "update", "direction", "sent"})
 	require.NoError(t, err)
 	assert.Equal(t, bgpevents.Namespace, sub.Namespace.String())
 	assert.Equal(t, bgpevents.EventUpdate, sub.EventType.String())
@@ -148,7 +150,7 @@ func TestParseSubscriptionInvalidNamespace(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := ParseSubscription(tt.args)
+			_, err := parseSubscriptionLine(t, tt.args)
 			require.Error(t, err)
 		})
 	}
@@ -172,7 +174,7 @@ func TestParseSubscriptionInvalidDirection(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := ParseSubscription(tt.args)
+			_, err := parseSubscriptionLine(t, tt.args)
 			require.Error(t, err)
 		})
 	}
@@ -195,7 +197,7 @@ func TestParseSubscriptionInvalidEventType(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := ParseSubscription(tt.args)
+			_, err := parseSubscriptionLine(t, tt.args)
 			require.Error(t, err)
 		})
 	}
@@ -216,7 +218,7 @@ func TestParseSubscriptionInvalidPeerSelector(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := ParseSubscription(tt.args)
+			_, err := parseSubscriptionLine(t, tt.args)
 			require.Error(t, err)
 		})
 	}
@@ -227,8 +229,107 @@ func TestParseSubscriptionInvalidPeerSelector(t *testing.T) {
 // VALIDATES: "bgp update" fails (missing "event" keyword).
 // PREVENTS: Command without keyword accepted.
 func TestParseSubscriptionMissingKeyword(t *testing.T) {
-	_, err := ParseSubscription([]string{"bgp", "update"})
+	_, err := parseSubscriptionLine(t, []string{"bgp", "update"})
 	require.Error(t, err)
+}
+
+// TestSubscriptionPeerSelectorKeepsTheFormAnEventCarries proves the peer
+// selectors a subscription can match are accepted, and kept in the form
+// PeerFilter.Matches compares with an event's peer.
+//
+// VALIDATES: `*`, an IPv4 address, a peer name and their `!` forms are kept as
+// typed; an IPv6 address typed in any spelling is kept as netip.Addr prints
+// it, so the subscription matches the event of that peer, whose address is
+// carried in that form, and the excluded form excludes it.
+// PREVENTS: `request subscribe peer 2001:DB8:0::1 event update` being stored
+// as typed, so it compares unequal with the event's `2001:db8::1` and the
+// subscription stays silent.
+func TestSubscriptionPeerSelectorKeepsTheFormAnEventCarries(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		typed string
+		kept  string
+	}{
+		{"all peers", "*", "*"},
+		{"ipv4 address", "192.0.2.1", "192.0.2.1"},
+		{"excluded ipv4 address", "!192.0.2.1", "!192.0.2.1"},
+		{"peer name", "edge1", "edge1"},
+		{"excluded peer name", "!edge1", "!edge1"},
+		{"ipv6 address in upper case and long form", "2001:DB8:0:0::1", "2001:db8::1"},
+		{"excluded ipv6 address", "!2001:db8:0::1", "!2001:db8::1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			words := []string{"peer", tc.typed, "bgp", "event", "update"}
+			sub, err := parseSubscriptionLine(t, words)
+			require.NoError(t, err, "%q", words)
+			require.NotNil(t, sub.PeerFilter)
+			assert.Equal(t, tc.kept, sub.PeerFilter.Selector)
+		})
+	}
+
+	t.Run("canonical ipv6 matches the event of that peer", func(t *testing.T) {
+		sub, err := parseSubscriptionLine(t, []string{"peer", "2001:DB8:0:0::1", "bgp", "event", "update"})
+		require.NoError(t, err)
+		require.NotNil(t, sub.PeerFilter)
+		assert.True(t, sub.PeerFilter.Matches("2001:db8::1", ""), "the event's peer address is the canonical form")
+		assert.False(t, sub.PeerFilter.Matches("2001:db8::2", ""), "another peer is not selected")
+
+		excluded, err := parseSubscriptionLine(t, []string{"peer", "!2001:DB8:0:0::1", "bgp", "event", "update"})
+		require.NoError(t, err)
+		require.NotNil(t, excluded.PeerFilter)
+		assert.False(t, excluded.PeerFilter.Matches("2001:db8::1", ""), "the excluded peer is left out")
+		assert.True(t, excluded.PeerFilter.Matches("2001:db8::2", ""), "every other peer is selected")
+	})
+}
+
+// TestSubscriptionPeerSelectorRefusesWhatCannotMatch proves a peer selector
+// that selects peers by something an event's address and name cannot answer
+// is refused, naming why and the commands that do select by it.
+//
+// VALIDATES: a list of addresses, an `as<N>` selector and a glob, with or
+// without `!` where the selector grammar takes one, are each refused with an
+// operator error whose problem names the typed selector, whose why says the
+// subscription would match no event, and whose fix names a subscription per
+// peer and `monitor bgp | limit peer <selector>`.
+// PREVENTS: such a selector being stored as a literal PeerFilter that equals
+// no event's address or name, so the subscription is accepted and never
+// delivers an event.
+func TestSubscriptionPeerSelectorRefusesWhatCannotMatch(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		typed string
+	}{
+		{"address list", "192.0.2.1,192.0.2.2"},
+		{"as selector", "as65001"},
+		{"excluded as selector", "!as65001"},
+		{"glob", "192.0.2.*"},
+		{"excluded glob", "!192.0.2.*"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			words := []string{"peer", tc.typed, "bgp", "event", "update"}
+			sub, err := parseSubscriptionLine(t, words)
+			require.Error(t, err, "%q answered %+v", words, sub)
+			refusal, isOperatorError := errors.AsType[*opererr.Error](err)
+			require.True(t, isOperatorError, "%q refused with %T: %v", words, err, err)
+			assert.Contains(t, refusal.Problem(), tc.typed, "the problem names the typed selector")
+			assert.Contains(t, refusal.Why(), "match no event", "the why says the subscription would stay silent")
+			assert.Contains(t, refusal.Fix(), "request subscribe peer <address or name> event <type>", "the fix names a subscription per peer")
+			assert.Contains(t, refusal.Fix(), "monitor bgp | limit peer "+tc.typed, "the fix names the command that selects by this selector")
+		})
+	}
+
+	t.Run("a selector that does not parse", func(t *testing.T) {
+		for _, typed := range []string{"!!192.0.2.1", "!", "!*"} {
+			words := []string{"peer", typed, "bgp", "event", "update"}
+			sub, err := parseSubscriptionLine(t, words)
+			require.Error(t, err, "%q answered %+v", words, sub)
+			refusal, isOperatorError := errors.AsType[*opererr.Error](err)
+			require.True(t, isOperatorError, "%q refused with %T: %v", words, err, err)
+			assert.Contains(t, refusal.Problem(), typed, "the problem names the typed selector")
+			assert.NotEmpty(t, refusal.Why())
+			assert.Equal(t, "request subscribe "+subscriptionUsage, refusal.Fix())
+		}
+	})
 }
 
 // =============================================================================
@@ -480,7 +581,7 @@ func TestValidBgpEventTypes(t *testing.T) {
 
 	for _, eventType := range validTypes {
 		t.Run(eventType, func(t *testing.T) {
-			sub, err := ParseSubscription([]string{"bgp", "event", eventType})
+			sub, err := parseSubscriptionLine(t, []string{"bgp", "event", eventType})
 			require.NoError(t, err)
 			assert.Equal(t, eventType, sub.EventType.String())
 		})
@@ -496,7 +597,7 @@ func TestValidRibEventTypes(t *testing.T) {
 
 	for _, eventType := range validTypes {
 		t.Run(eventType, func(t *testing.T) {
-			sub, err := ParseSubscription([]string{"bgp-rib", "event", eventType})
+			sub, err := parseSubscriptionLine(t, []string{"bgp-rib", "event", eventType})
 			require.NoError(t, err)
 			assert.Equal(t, eventType, sub.EventType.String())
 		})

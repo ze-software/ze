@@ -30,7 +30,7 @@ func init() {
 
 // rsvpteInterfaceNames reports the interface names `show rsvp-te interface` lists.
 func rsvpteInterfaceNames(ctx context.Context, plugin *sdk.Plugin) ([]string, error) {
-	rows, err := routingRows(ctx, plugin, "show rsvp-te interface", false)
+	rows, err := routingRows(ctx, plugin, "show rsvp-te interface")
 	if err != nil {
 		return nil, err
 	}

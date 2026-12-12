@@ -9,8 +9,8 @@
 //
 // Commands:
 //
-//	fakel2tp emit add <family> <prefix>
-//	fakel2tp emit remove <family> <prefix>
+//	request fakel2tp emit add <family> <prefix>
+//	request fakel2tp emit remove <family> <prefix>
 //
 // Each invocation builds one single-entry RouteChangeBatch and emits it
 // via l2tpevents.RouteChange. The L2TP events package registers "l2tp"
@@ -38,7 +38,7 @@ import (
 
 var (
 	errFakel2tpNoEventBus                     = errors.New("fakel2tp: no event bus")
-	errUsageFakel2tpEmitAddremoveFamilyPrefix = errors.New("usage: fakel2tp emit <add|remove> <family> <prefix>")
+	errUsageFakel2tpEmitAddremoveFamilyPrefix = errors.New("usage: request fakel2tp emit <add|remove> <family> <prefix>")
 )
 
 // Name is the canonical plugin name.
@@ -156,7 +156,7 @@ var commandRegistrations = []commandRegistration{
 			names = append(names, name)
 		}
 		slices.Sort(names)
-		return map[string]any{"commands": names, "usage": "fakel2tp emit add|remove <family> <prefix>"}, nil
+		return map[string]any{"commands": names, "usage": "request fakel2tp emit add|remove <family> <prefix>"}, nil
 	}},
 }
 

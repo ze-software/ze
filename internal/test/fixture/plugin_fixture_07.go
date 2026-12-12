@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -234,17 +235,10 @@ func waitForPeerUpdate07() ObserverScenario {
 				(number07(row["updates-received"]) >= 1 || number07(row["connections-dropped"]) >= 1)
 		}
 		result := until07(ctx, p, "show bgp | extensive", 40, 125*time.Millisecond, func(result commandResult07) bool {
-			for _, value := range array07(object07(result.data)["peers"]) {
-				if processed(value) {
-					return result.status == statusDone
-				}
-			}
-			return false
+			return slices.ContainsFunc(array07(object07(result.data)["peers"]), processed) && result.status == statusDone
 		})
-		for _, value := range array07(object07(result.data)["peers"]) {
-			if processed(value) {
-				return nil
-			}
+		if slices.ContainsFunc(array07(object07(result.data)["peers"]), processed) {
+			return nil
 		}
 		return fmt.Errorf("peer UPDATE was not processed: status=%s data=%s error=%w", result.status, text07(result.data), result.err)
 	}

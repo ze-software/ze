@@ -39,7 +39,7 @@ option=timeout:value=90s
 # The mandatory RIB is not granted peer events or output here, so it cannot
 # provide a local-table replay. Adj-rib-in receives `state` for the SOURCE only,
 # so its own peer-up replay never fires for the destination. The observer's
-# explicit `request bgp adj-rib-in replay` owns the second copy.
+# explicit `request bgp adj-rib-in replay peer` owns the second copy.
 #
 # WHY THE TWO ARRIVALS MUST BE IDENTICAL. No next-hop mode rewrites the field.
 # The configured common IPv6 link satisfies the joint egress scope predicate.

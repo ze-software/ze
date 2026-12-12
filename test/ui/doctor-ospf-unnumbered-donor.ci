@@ -39,7 +39,7 @@ ospf {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config ospf-unnumbered-donor.conf
+cmd=foreground:seq=1:exec=ze doctor config ospf-unnumbered-donor.conf | json
 expect=stdout:contains=doctor-ospf-unnumbered-donor-absent
 expect=stdout:contains=borrows its address from
 expect=stdout:contains=set ospf interfaces interface lo area 0.0.0.0

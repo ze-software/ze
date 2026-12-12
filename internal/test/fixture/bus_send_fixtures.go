@@ -30,13 +30,14 @@ const (
 	busPollAttempts       = 150
 	busPollDelay          = 100 * time.Millisecond
 
-	busMsgShowBGP     = "cli:show bgp"
-	busMsgClearBGPRib = "cli:clear bgp rib"
-	busMsgBGPUpdate   = "bgp:update"
-	busMsgBGPState    = "bgp:state"
-	busMsgBGPRaw      = "bgp:raw"
-	busMsgSysRIBInst  = "system-rib:route-install"
-	busMsgAcmeAlert   = "acme:alert"
+	busMsgShowBGP           = "cli:show bgp"
+	busMsgShowEventDelivery = "cli:show event delivery"
+	busMsgClearBGPRib       = "cli:clear bgp rib"
+	busMsgBGPUpdate         = "bgp:update"
+	busMsgBGPState          = "bgp:state"
+	busMsgBGPRaw            = "bgp:raw"
+	busMsgSysRIBInst        = "system-rib:route-install"
+	busMsgAcmeAlert         = "acme:alert"
 
 	busCmdShowBGP       = "show bgp"
 	busCmdClearBGPRibIn = "clear bgp rib in *"

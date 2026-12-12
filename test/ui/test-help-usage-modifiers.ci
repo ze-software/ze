@@ -1,7 +1,7 @@
 # Test: an operator discovers the optional trailing groups of a command from its help
 # VALIDATES: AC-10 -- `send bgp <selector> unicast` and `blackhole` end with
 #            `[tag <key> <value>] [for <duration>]`, rendered from the child
-#            containers carrying ze:modifier "once", and `ze help command --json`
+#            containers carrying ze:modifier "once", and `ze help command | json`
 #            publishes both as optional groups (kind "group")
 # VALIDATES: AC-15 -- `resolve ping` states each optional value behind its keyword,
 #            rendered from optional leaves with no extension, and the enumerated
@@ -24,9 +24,9 @@ reject=stdout:pattern=\[tag <key>\] \[<value>\]
 cmd=foreground:seq=2:exec=ze send bgp blackhole help:exit=0
 expect=stderr:pattern=(?m)blackhole <prefix> \[tag <key> <value>\] \[for <duration>\]$
 
-cmd=foreground:seq=3:exec=ze help command blackhole --json:exit=0
-expect=stdout:pattern="text": "tag",\s*"group": \[\s*\{\s*"text": "key",\s*"kind": "value"\s*\},\s*\{\s*"text": "value",\s*"kind": "value"\s*\}\s*\],\s*"kind": "group"
-expect=stdout:pattern="text": "for",\s*"group": \[\s*\{\s*"text": "duration",\s*"kind": "value"\s*\}\s*\],\s*"kind": "group"
+cmd=foreground:seq=3:exec=ze help command blackhole | json:exit=0
+expect=stdout:pattern="group": \[\s*\{\s*"kind": "value",\s*"text": "key"\s*\},\s*\{\s*"kind": "value",\s*"text": "value"\s*\}\s*\],\s*"kind": "group",\s*"text": "tag"
+expect=stdout:pattern="group": \[\s*\{\s*"kind": "value",\s*"text": "duration"\s*\}\s*\],\s*"kind": "group",\s*"text": "for"
 
 cmd=foreground:seq=4:exec=ze resolve ping help:exit=0
 expect=stderr:pattern=(?m)^  ze resolve ping <target> \[source <source>\] \[count <count>\] \[size <size>\] \[do-not-fragment <honor-cache\|bypass-cache>\]$

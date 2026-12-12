@@ -351,7 +351,7 @@ const tableHeaderMarker = summaryHeadingState
 // bgpStage3HeadingKey maps a rendered `show bgp` table column heading back to
 // its Stage 3 JSON key ("Peer" -> "peer").
 func bgpStage3HeadingKey(heading string) string {
-	if heading == "Peer" {
+	if heading == summaryHeadingPeer {
 		return fieldPeer
 	}
 	if key, ok := bgpPeerColumnHeadings[heading]; ok {

@@ -17,6 +17,9 @@
 // NOT such a row: the kind accepts the unknown name (it is in accepts) and the
 // owner refuses it at answer time, proved by the owner's own tests.
 //
+// widened holds the opposite exceptions AC-46 makes on purpose, each a value
+// the handler refused that the kind now accepts, its row's comment saying why.
+//
 // Where the kind the code declares differs from the kind the spec census names,
 // the row holds the code's kind in kind and the census's in censusKind: the
 // handler accepted a set the census kind would not (AC-13 wins over an unread
@@ -55,6 +58,11 @@ type censusRow struct {
 	// kind now refuses, each a silent wrong answer this spec fixes or a
 	// narrowing the reading tables mark.
 	nowRefused []string
+	// widened are values the old handler refused and the kind now accepts on
+	// purpose, under AC-46 of
+	// plan/post-release/features/spec-cli-command-rationalization-families.md;
+	// the row's comment gives the reason.
+	widened []string
 	// enumerated, when set, replaces literal accepted values by the values the
 	// kind's own enumeration answers, for a kind whose values are run-time
 	// state of the host (the interface types present).
@@ -148,6 +156,15 @@ func censusTable() []censusRow {
 			nowRefused: []string{"!*", "!", "!192.0.2.1,192.0.2.2", "192.0.2.1,,192.0.2.2", "a,b"},
 		},
 		{
+			// New on 2026-12-12 (commands.md Design decisions): the routes
+			// learned from the peers whose remote AS is the number.
+			command: "show bgp rib", key: "asn", kind: "as-number",
+			handler:   "bgp/plugins/rib rib_pipeline.go parsePipelineOperations (as<N> selector, selectsPeer PeerASN)",
+			accepts:   []string{"65001", "1.10"},
+			canonical: map[string]string{"1.10": "65546"},
+			refuses:   []string{"as65001", "foo", "4294967296"},
+		},
+		{
 			// AC-11 exception: an unregistered family answered no rows, and
 			// all-family totals under | status and | summary.
 			command: "show bgp rib", key: "family", kind: "address-family",
@@ -177,6 +194,12 @@ func censusTable() []censusRow {
 		{
 			command: "show bgp rib", key: "covering", kind: command.ValueKindIPAddressNoZone,
 			handler: "bgp/plugins/rib rib_pipeline_covering.go parseCoveringAddress",
+			accepts: []string{"192.0.2.1", "2001:db8::1"},
+			refuses: []string{"192.0.2.0/24", "fe80::1%eth0", "foo"},
+		},
+		{
+			command: "show bgp rib", key: "longest-match", kind: command.ValueKindIPAddressNoZone,
+			handler: "bgp/plugins/rib rib_pipeline_covering.go convertLongestMatchAddress",
 			accepts: []string{"192.0.2.1", "2001:db8::1"},
 			refuses: []string{"192.0.2.0/24", "fe80::1%eth0", "foo"},
 		},
@@ -614,8 +637,9 @@ func censusTable() []censusRow {
 		nameRow("show skill", "name", "plugins/skills main.go showSkill", "ze-spec"),
 		// System and meta.
 		// `show metrics label` holds no row: it is a ze:modifier group of
-		// `show metrics`, not a command, and the spec's Phase C item 14 deletes
-		// the registrations that name it.
+		// `show metrics`, not a command, and no registration names it; the
+		// child boundary of `show metrics` keeps a line typing the group with
+		// the command's declarations (claimedByParentGroup).
 		nameRow("show metrics", "name", "cmd/show show.go metric name filter", "ze_bgp_peers"),
 		{
 			command: "show system trace", key: "id", kind: "trace-snapshot-id", censusKind: command.ValueKindUnsignedID,
@@ -714,6 +738,81 @@ func censusTable() []censusRow {
 			accepts: []string{"meta/x", "a b", "..x", strings.Repeat("k", 300)},
 			refuses: []string{"", ".", "..", "/meta/x", "meta/", "meta//x", "meta/./x", "meta/../x", "\xff"},
 		},
+		// Monitor streams: monitor bgp (bgp/plugins/cmd/monitor) and monitor
+		// event (plugin/server event_monitor.go), whose in-path filter words
+		// moved onto | limit.
+		{
+			// The old parser refused only an empty value, ! alone and a
+			// double exclusion; the rest reached the peer filter, which
+			// matched no peer with a selector selector.Parse refuses.
+			command: "monitor bgp", key: "peer", kind: "peer-selection",
+			handler: "bgp/plugins/cmd/monitor monitor.go parseMonitorArgs (peer)",
+			// A peer name longer than 255 bytes, which config refuses for every
+			// peer, is refused too: the old parser streamed nothing for it.
+			accepts:    []string{"*", "192.0.2.1", "edge1", "!192.0.2.1", "as65001", "192.0.2.*", "192.0.2.1,192.0.2.2"},
+			refuses:    []string{"", "!", "!!192.0.2.1"},
+			nowRefused: []string{"!*", "192.0.2.1,,192.0.2.2", "!192.0.2.1,192.0.2.2", strings.Repeat("p", 256)},
+		},
+		{
+			// AC-46 widens what the old parser took: both monitors' event keys
+			// take one event-selection syntax (pluginserver.SplitEventSelection),
+			// whose exclusion after ! replaced monitor event's include and
+			// exclude words, and whose types are trimmed of the spaces around
+			// them, as monitor event's parser trimmed them.
+			command: "monitor bgp", key: "event", kind: "bgp-event-selection",
+			handler: "bgp/plugins/cmd/monitor monitor.go parseMonitorArgs (event, events.IsValidEvent on the BGP namespace)",
+			// A space before the leading ! is trimmed with the rest, so
+			// " !keepalive" leaves keepalive out; a ! inside the list is refused.
+			accepts: []string{"update", "update,state", "open,notification,keepalive"},
+			refuses: []string{"", "bogus", "update,", "update,,state", "update,bogus", "sent", "cache", "!", "!!keepalive", "update, ", "update, !keepalive"},
+			widened: []string{"!keepalive", "update, state", " !keepalive"},
+		},
+		{
+			// AC-46 widens what the old parser took: it compared the
+			// direction as typed, so RECEIVED was refused; every value kind
+			// matches case-insensitively, so the kind lowers it, as monitor
+			// event's parser did.
+			command: "monitor bgp", key: "direction", kind: "event-direction",
+			handler:   "bgp/plugins/cmd/monitor monitor.go parseMonitorArgs (direction)",
+			accepts:   []string{"received", "sent"},
+			canonical: map[string]string{"received": "received", "RECEIVED": "received", "Sent": "sent"},
+			refuses:   []string{"", "both", "in", "receive"},
+			widened:   []string{"RECEIVED", "Sent"},
+		},
+		{
+			// The old parser refused "", "!" and "!!" alone, and a selector
+			// over 253 bytes; the rest reached the peer filter. The kind
+			// bounds a peer name, excluded or not, at the 255 bytes config
+			// allows any peer name, so a name of 254 or 255 bytes, which a
+			// configured peer can carry, is widened, and a longer one stays
+			// refused. A list of addresses is bounded by its addresses alone.
+			command: "monitor event", key: "peer", kind: "peer-selection",
+			handler:    "plugin/server event_monitor.go ParseEventMonitorArgs (peer)",
+			accepts:    []string{"*", "192.0.2.1", "edge1", "!192.0.2.1", "as65001", "192.0.2.*", "192.0.2.1,192.0.2.2"},
+			refuses:    []string{"", "!", "!!", strings.Repeat("p", 256), "!" + strings.Repeat("p", 256)},
+			nowRefused: []string{"!*", "!!192.0.2.1", "192.0.2.1,,192.0.2.2", "!192.0.2.1,192.0.2.2"},
+			widened:    []string{strings.Repeat("p", 254), strings.Repeat("p", 255), "!" + strings.Repeat("p", 255)},
+		},
+		{
+			// include <types> is the selection, exclude <types> the selection
+			// after !. The old parser trimmed the spaces around each type,
+			// reachable only quoted, and so does the kind, before it reads the
+			// leading !: " !keepalive", which include refused as the type
+			// !keepalive, leaves keepalive out, and a ! inside the list stays
+			// refused.
+			command: "monitor event", key: "event", kind: "event-selection",
+			handler: "plugin/server event_monitor.go ParseEventMonitorArgs (include, exclude: parseEventTypeList)",
+			accepts: []string{"update", "update,state", "!keepalive", "!update,state", "update, state"},
+			refuses: []string{"", "bogus", "update,", "update,bogus", "sent", "!", "!!keepalive", "update, ", "update, !keepalive"},
+			widened: []string{" !keepalive"},
+		},
+		{
+			command: "monitor event", key: "direction", kind: "event-direction",
+			handler:   "plugin/server event_monitor.go ParseEventMonitorArgs (direction, lowered)",
+			accepts:   []string{"received", "sent", "RECEIVED", "Sent"},
+			canonical: map[string]string{"RECEIVED": "received", "Sent": "sent"},
+			refuses:   []string{"", "both", "in"},
+		},
 	}
 }
 
@@ -775,6 +874,16 @@ func checkCensusRow(t *testing.T, row censusRow, limit keyedLimit) {
 	for _, value := range row.nowRefused {
 		if _, verdict := kind.Check(value); verdict == command.ValueAccepted {
 			t.Errorf("%s: kind %s accepts %q, an AC-13 exception it must refuse", at, row.kind, value)
+		}
+	}
+	for _, value := range row.widened {
+		canonical, verdict := kind.Check(value)
+		if verdict != command.ValueAccepted {
+			t.Errorf("%s: kind %s refuses %q, an AC-46 widening it must accept", at, row.kind, value)
+			continue
+		}
+		if want, stated := row.canonical[value]; stated && canonical != want {
+			t.Errorf("%s: kind %s answers %q for %q, want %q", at, row.kind, canonical, value, want)
 		}
 	}
 }

@@ -22,7 +22,7 @@
 #      the refused schema, the plugin, acme-unheld-conf, ze:validate and
 #      "acme-no-such-check", the plugin reports no failure of its own, and the
 #      daemon never runs.
-#   2. ze doctor --json reports doctor-plugin-schema-refused with the plugin,
+#   2. ze doctor | json reports doctor-plugin-schema-refused with the plugin,
 #      the module and the name, from the last-stop record.
 #
 # VALIDATES: AC-11 of spec-plugin-external-yang-at-startup, through the daemon.
@@ -54,7 +54,7 @@ reject=stderr:contains=Ze running.
 reject=stderr:contains=FIXTURE: external-yang generation 1 ready
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 
-cmd=foreground:seq=2:exec=ze doctor --json config running.conf
+cmd=foreground:seq=2:exec=ze doctor config running.conf | json
 expect=stdout:contains="code": "doctor-plugin-schema-refused"
 expect=stdout:contains=because it refused a YANG module an external plugin declared
 expect=stdout:contains=unheld-validate

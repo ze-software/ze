@@ -22,8 +22,8 @@ func redistExplicitSourceGrantDriver(ctx context.Context, _ []string) error {
 	reg := &sdk.Registration{
 		Sends: []sdk.MessageSendDecl{
 			{Message: "cli:show bgp rib"},
-			{Message: "cli:show bgp"},
-			{Message: "cli:show event delivery"},
+			{Message: busMsgShowBGP},
+			{Message: busMsgShowEventDelivery},
 		},
 	}
 	return Observe(ctx, "redist-explicit-attach-test", reg, redistExplicitSourceGrantServes)
@@ -40,7 +40,7 @@ func replayPermissionClaimant(ctx context.Context, args []string) error {
 		Claims:   []string{"bgp-peer-up-replay"},
 		Receives: bgpReceiveDecls([]string{eventState}, nil),
 		Sends: []sdk.MessageSendDecl{
-			{Message: "bgp:update"},
+			{Message: busMsgBGPUpdate},
 			{Message: "bgp:raw"},
 		},
 	}

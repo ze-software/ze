@@ -1,0 +1,120 @@
+# Test: `show log recent <n>` answers as `show log recent | first <n>`; a non-count word and two words are refused.
+#
+# QUESTION: Through a live daemon and `ze cli -c` over SSH, does the number
+# typed after `show log recent` (its default selector is a `| first` count, the
+# 2026-12-09 ruling) answer byte for byte as `show log recent | first <n>`, and
+# are a word that is no count and two words refused with the `| first <n>` fix?
+# WHY NOT A UNIT TEST: TestCanonicalLineFirstSelector proves the rewrite
+# against a fixture registry. Only the daemon holding the real
+# `show log recent` registration, answering from its log ring over SSH,
+# proves the rewritten line reaches that handler and renders the same bytes.
+#
+# VALIDATES: spec-cli-command-rationalization-families AC-9 (a `| first`
+#   default byte for byte as its pipe form; refusals with the pipe-form fix).
+# PREVENTS: the `| first` default never wired (the number refused, or taken as
+#   a `| limit` value), the count ignored (every entry answered).
+#
+# The ring answers newest first (`LogRing.Snapshot`, internal/core/slogutil/
+# ring.go), so an entry logged between two runs moves the answer. Only the
+# bgp subsystem logs at info here, and its entries stop once member-a is
+# Established; no peer is unreachable, so no retry warns, and the SSH logins
+# of the steps stay at the warn default. `daemon/same-answer` judges a
+# shorthand only inside a bracket where the pipe form held still; if the ring
+# never holds still it fails with "never held still", naming that cause.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.bgp:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+EOF_PEER1
+
+tmpfs=daemon.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	filter {
+		import { final accept; }
+		export { final deny; }
+	}
+	session {
+		asn { local 65000; }
+	}
+	peer member-a {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { remote 65001; }
+			family {
+				ipv4/unicast { prefix { maximum 100; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=peer1:exec=le test peer --mode sink --port $PORT:stdin=peer1
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start daemon.conf:name=daemon:ready=Ze running.
+
+# State barrier: member-a Established, so the bgp entries of the session start are in the ring.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp | json compact" '"peers-established":1' '"peer":"member-a"':timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+# The count is observable: the ring holds more entries than two, so `| first 2` answers fewer.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show log recent | json compact" '"message"' '"level":"info"':timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+# AC-9 `| first` default: `show log recent 50` answers byte for byte as `show log recent | first 50`.
+cmd=foreground:seq=6:exec=le test fixture daemon/same-answer '"message"' "show log recent | first 50 | json compact" "show log recent 50 | json compact":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=7:exec=le test fixture daemon/same-answer '"message"' "show log recent | first 2 | json compact" "show log recent 2 | json compact":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=8:exec=le test fixture daemon/same-answer info "show log recent | first 50" "show log recent 50":exit=0
+expect=stdout:contains=OK:
+
+# AC-9: a word that is no count, and two words, are refused with `| first <n>`.
+cmd=foreground:seq=9:exec=ze cli -c "show log recent fifty":exit=1
+expect=stderr:contains=show log recent | first <n>
+cmd=foreground:seq=10:exec=ze cli -c "show log recent 50 60":exit=1
+expect=stderr:contains=holds words show log recent does not take
+expect=stderr:contains=show log recent | first <n>
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=11:name=daemon:signal=term
+cmd=stop:seq=12:name=peer1

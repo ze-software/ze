@@ -21,9 +21,11 @@ import (
 // events on the report bus, which the recent-events doctor check renders.
 func restartOverlapEvents() []report.Issue {
 	var events []report.Issue
-	for _, issue := range report.Errors(0) {
+	issues := report.Errors(0)
+	for i := range issues {
+		issue := &issues[i]
 		if issue.Code == CodeDoctorPluginRestartOverlap {
-			events = append(events, issue)
+			events = append(events, *issue)
 		}
 	}
 	return events

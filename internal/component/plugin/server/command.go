@@ -25,6 +25,7 @@ import (
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/opid"
 	"github.com/ze-software/ze/internal/core/redact"
@@ -266,9 +267,10 @@ type CommandContext struct {
 	RendersResidualChain bool
 
 	// pipeOperations is the declared list of the line Dispatch is running:
-	// the operations the command declares, in chain order. Only Dispatch
-	// sets it, from the partition, so no caller can hand a handler an
-	// operation the line did not hold.
+	// the operations the command declares, in chain order. Only the engine
+	// sets it, Dispatch from the partition and the RPC route (wrapHandler)
+	// from the operations its argument judgment staged, so no caller can
+	// hand a handler an operation the line did not hold.
 	pipeOperations []command.PipeOperation
 }
 
@@ -1228,7 +1230,14 @@ func (d *Dispatcher) resolveLine(words []string, match *lineMatch) (command.Comm
 	if cmd, args, selectors, found := d.matchBuiltinTokens(words); found {
 		consumed := len(words) - len(args)
 		*match = lineMatch{cmd: cmd, selectors: selectors, consumed: consumed, builtin: true}
-		return command.CommandResolution{Path: strings.ToLower(cmd.Name), Consumed: consumed, Known: true}, nil
+		// The builtin's own leaves judge its tail, the ones dispatchLine's
+		// ValidateArgs reads, so a word is judged by one declaration. A leaf
+		// a value typed inside the path fills (`request peer edge1 pause`)
+		// takes no word of the tail, so the judgment is told which.
+		return command.CommandResolution{
+			Path: strings.ToLower(cmd.Name), Consumed: consumed, Known: true,
+			HoldsArgDefs: true, ArgDefs: cmd.ArgDefs, HeadBound: headBoundLeaves(selectors),
+		}, nil
 	}
 	*match = lineMatch{}
 	limit := min(len(words), d.maxCommandTokens())
@@ -1252,7 +1261,34 @@ func (d *Dispatcher) resolveLine(words []string, match *lineMatch) (command.Comm
 	if canonical, aliased := d.deprecatedCommandPath(path); aliased {
 		return command.CommandResolution{Path: canonical, Consumed: consumed, Known: true, Respelled: true}, nil
 	}
+	if d.registry != nil && d.registry.hasCommandPath(path) {
+		// A plugin may declare a prefix (`show acme-monitor`) while its model
+		// declares a deeper `ze:command` node (`show acme-monitor target`,
+		// leaf name). The words naming that node are the command, judged by
+		// its leaves, never words its registered parent would refuse;
+		// routeToProcessWithEvents validates against the same node.
+		deeper, err := command.LongestDeclaredCommand(words, consumed)
+		if err != nil {
+			return command.CommandResolution{}, err
+		}
+		if deeper.Known {
+			return deeper, nil
+		}
+	}
 	return command.CommandResolution{Path: path, Consumed: consumed, Known: true}, nil
+}
+
+// headBoundLeaves answers the names of the leaves matchCommandTokens bound to a
+// value typed inside the command path (selectors), nil when none was.
+func headBoundLeaves(selectors map[string]string) []string {
+	if len(selectors) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(selectors))
+	for name := range selectors {
+		names = append(names, name)
+	}
+	return names
 }
 
 // deprecatedCommandPath answers the command lowerPath names under a plugin's
@@ -1579,9 +1615,23 @@ func (d *Dispatcher) Dispatch(ctx *CommandContext, input string) (*plugin.Respon
 	// arguments, and the residual chain runs over the answer. The builtin the
 	// resolver matched is the one dispatchLine runs (lineMatch), so the line
 	// is matched once.
+	//
+	// A builtin whose selector guard answers for this line (selectorAwaited)
+	// is resolved with its selector leaf guarded, so the reader takes no bare
+	// word as the selector by its position alone: a line with more bare words
+	// than the command's open leaves take reaches dispatchLine's selector
+	// guard, which says why none was taken, never a leftover refusal whose fix runs the command
+	// on the first word (CommandResolution.GuardedLeaf).
 	var match lineMatch
 	line, err := command.ReadDispatchLineWith(input, func(words []string) (command.CommandResolution, error) {
-		return d.resolveLine(words, &match)
+		resolved, resolveErr := d.resolveLine(words, &match)
+		if resolveErr != nil {
+			return resolved, resolveErr
+		}
+		if match.builtin && selectorAwaited(match.cmd, match.selectors, ctx) {
+			resolved.GuardedLeaf = selectorLeaf
+		}
+		return resolved, nil
 	})
 	if err == nil {
 		// Accounting, authorization, audit and every refusal below name the
@@ -1761,15 +1811,22 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		// with no arguments at all is still told it "requires a selector"
 		// rather than that leaf "selector" is missing.
 		//
-		// It runs for every matched command, including one whose model declares
-		// no definitions: that call passes the tokens through, and the handler
-		// is invoked only with the value a successful call returned.
+		// It runs for every matched command, including one that declares no
+		// definitions, and the handler is invoked only with the value a
+		// successful call returned. The reader judged the words against the
+		// same definitions (resolveLine hands it cmd.ArgDefs) and refused a
+		// word no leaf takes, so only an invocation flag it kept reaches a
+		// command that declares none.
 		//
 		// No word here is a pipe operation typed as an argument: the reader
 		// already judged the words after the command (command.ReadDispatchLineWith),
 		// running a lone view word as its pipe stage and refusing an operation
 		// inside a longer line with the pipe form as its fix.
-		validated, argErr := command.ValidateArgs(args, matchedCmd.ArgDefs, selectors)
+		//
+		// ValidateCommandArgs, not ValidateArgs: it also binds the leaves of the
+		// command's modifier groups (a choice word such as show policy chain's
+		// direction) and refuses a group given twice, as the model routes do.
+		validated, argErr := command.ValidateCommandArgs(matchedCmd.Name, args, matchedCmd.ArgDefs, selectors)
 		validated = validated.WithPipeOperations(declared)
 
 		// Adopt the trailing positional as the peer selector, under three fences
@@ -1781,7 +1838,7 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		// a command that also carries `leaf selector mandatory` -- from taking
 		// the prefix as the destination.
 		adopted := ""
-		if matchedCmd.RequiresSelector && selectors[selectorLeaf] == "" && (ctx == nil || ctx.Peer == "") {
+		if selectorAwaited(matchedCmd, selectors, ctx) {
 			if value, found := adoptablePositional(validated, argErr); found {
 				if selectors == nil {
 					selectors = make(map[string]string, 1)
@@ -1823,11 +1880,11 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 				// above, including its cause, declared purpose and whole fix.
 				missing, found := errors.AsType[*command.MissingArgumentError](argErr)
 				if !found {
-					return nil, missingSelectorError(matchedCmd, validated.PositionalTokens(), nil)
+					return nil, missingSelectorError(matchedCmd, args, validated.PositionalTokens(), nil)
 				}
 				unplaced := missing.UnplacedTokens()
 				if len(unplaced) > 1 {
-					return nil, missingSelectorError(matchedCmd, unplaced, missing)
+					return nil, missingSelectorError(matchedCmd, args, unplaced, missing)
 				}
 			}
 		}
@@ -1859,14 +1916,13 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		// matches `show l2tp`, whose handler takes `_ command.ValidatedArgs`, and the operator
 		// silently gets the summary for the DEFAULT user with exit 0.
 		//
-		// Only FLAG-shaped tokens are rejected, never leftovers generally: zero
-		// ArgDefs does not mean "takes no arguments" (extractArgDefs reads YANG
-		// leaf children only, so most nodes have none while their handlers still
-		// read positional args). The pipe chain never reaches args: the
-		// partition took it off the line, and a declared operation reaches
-		// the handler in its list. A leading dash, though, is never valid
-		// here: no ArgKind is signed. So a flag can only be a client-side flag
-		// that leaked.
+		// Only FLAG-shaped tokens are rejected here: any other word no leaf
+		// takes was already refused by the reader (the leftover refusal), but
+		// the reader keeps an invocation flag on the line for this refusal to
+		// name. The pipe chain never reaches args: the partition took it off
+		// the line, and a declared operation reaches the handler in its list.
+		// A leading dash is never valid here: no ArgKind is signed. So a flag
+		// can only be a client-side flag that leaked.
 		flagArgs := args
 		if argErr == nil {
 			// Typed keyword/rest values are data. Only tokens that the
@@ -1968,6 +2024,25 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line *command.DispatchLin
 		return d.dispatchSubsystem(ctx, subsystemHandler, commandPart)
 	}
 	return d.dispatchPlugin(ctx, pluginInput, pluginLower, peerSelector)
+}
+
+// selectorAwaited reports whether the selector guard answers for cmd's line:
+// cmd requires a selector, and none was typed inside its path (selectors, as
+// matchCommandTokens bound them) or given out of band (ctx.Peer). Dispatch
+// reads it twice, so the two agree: the line reader is told the selector leaf
+// is guarded (CommandResolution.GuardedLeaf), and dispatchLine adopts a lone
+// spare token as the selector only under it.
+func selectorAwaited(cmd *Command, selectors map[string]string, ctx *CommandContext) bool {
+	if !cmd.RequiresSelector {
+		return false
+	}
+	if selectors[selectorLeaf] != "" {
+		return false
+	}
+	if ctx == nil {
+		return true
+	}
+	return ctx.Peer == ""
 }
 
 // adoptablePositional answers the value command.ValidateArgs bound to the
@@ -2230,22 +2305,33 @@ func (d *Dispatcher) recordCommandAuditOutcome(ctx *CommandContext, action, inpu
 
 // dispatchSubsystem routes a command to a forked subsystem process.
 //
-// The subsystem receives the command as typed, one string, so the judgment is
-// over the tokens after the command the subsystem declared, against the leaves
-// the model declares for it, and a refused call never reaches the process. The
-// string sent is the one whose tokens were judged. The command's declared pipe
-// operations travel beside it, as they do to a plugin process (routeToProcess).
+// The subsystem receives the command as one string, so the judgment is over
+// the tokens after the command the subsystem declared, against the leaves the
+// model declares for it, and a refused call never reaches the process. As on
+// route R9 (routeToProcessWithEvents), only the judged tokens are sent: the
+// string is the command path and those tokens, each quoted as the line reader
+// reads it back (configtext.QuoteCommandWord), and a word the judgment turned
+// into a pipe stage (a view word, a default selector's value) is sent as that
+// operation, ahead of the command's declared pipe operations because it was
+// written before any chain.
 func (d *Dispatcher) dispatchSubsystem(ctx *CommandContext, handler *SubsystemHandler, input string) (*plugin.Response, error) {
 	path, rest := handler.matchCommand(input)
 	args, err := tokenize(rest)
 	if err != nil {
 		return nil, err
 	}
-	if _, argErr := command.ValidateModelArgs(path, args, nil); argErr != nil {
+	validated, argErr := command.ValidateModelArgs(path, args, nil)
+	if argErr != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: argErr.Error()}, argErr
 	}
-	resp, handleErr := handler.Handle(ctx.Context(), input, pluginPipe(ctx.PipeOperations()))
-	if shapeErr := checkOverrideAnswer(path, ctx.PipeOperations(), resp, handleErr); shapeErr != nil {
+	var line textbuf.Buffer
+	line.Str(path)
+	for _, token := range validated.Tokens() {
+		line.Byte(' ').Str(configtext.QuoteCommandWord(token))
+	}
+	pipe := slices.Concat(validated.PipeOperations(), ctx.PipeOperations())
+	resp, handleErr := handler.Handle(ctx.Context(), line.String(), pluginPipe(pipe))
+	if shapeErr := checkOverrideAnswer(path, pipe, resp, handleErr); shapeErr != nil {
 		return plugin.OperatorErrorResponse(shapeErr), shapeErr
 	}
 	return resp, handleErr
@@ -2262,6 +2348,21 @@ func (d *Dispatcher) ForwardToPlugin(cmdCtx *CommandContext, command string, arg
 	return d.routeToProcess(cmdCtx, cmd, args, peerSelector)
 }
 
+// ForwardToPluginWithPipe is ForwardToPlugin for a proxy that names the pipe
+// operations the plugin's command receives: pipe replaces the declared list
+// of the caller's line (cmdCtx.PipeOperations()), which belongs to the command
+// the caller ran, and may be nil. A proxy uses it when the plugin command
+// computes with a narrowing the proxy read from its own line, or when no
+// line was dispatched at all (a stream's sample): `show interface rate` and
+// `monitor interface rate` forward their interface as `| limit name <name>`.
+func (d *Dispatcher) ForwardToPluginWithPipe(cmdCtx *CommandContext, name string, args []string, pipe []command.PipeOperation, peerSelector string) (*plugin.Response, error) {
+	cmd := d.registry.Lookup(name)
+	if cmd == nil {
+		return nil, fmt.Errorf("plugin command %q not registered (plugin may not be running): %w", name, ErrUnknownCommand)
+	}
+	return d.routeToProcessWithEvents(cmdCtx, cmd, args, pipe, peerSelector, false)
+}
+
 // ForwardToPluginAfterEvents applies the captured command owner's queued events
 // before executing a command that reads their projection. The same owner and
 // connection carry both operations under one deadline. Callers MUST NOT hold
@@ -2271,7 +2372,7 @@ func (d *Dispatcher) ForwardToPluginAfterEvents(cmdCtx *CommandContext, command 
 	if cmd == nil {
 		return nil, fmt.Errorf("plugin command %q not registered (plugin may not be running): %w", command, ErrUnknownCommand)
 	}
-	return d.routeToProcessWithEvents(cmdCtx, cmd, args, peerSelector, true)
+	return d.routeToProcessWithEvents(cmdCtx, cmd, args, cmdCtx.PipeOperations(), peerSelector, true)
 }
 
 // matchPluginCommand finds the longest registered plugin command that prefixes
@@ -2383,20 +2484,27 @@ func (d *Dispatcher) dispatchPlugin(ctx *CommandContext, input, lowerInput, peer
 // Every other answer is one document and becomes the plugin.RawJSON payload it
 // has always been.
 func (d *Dispatcher) routeToProcess(cmdCtx *CommandContext, cmd *RegisteredCommand, args []string, peerSelector string) (*plugin.Response, error) {
-	return d.routeToProcessWithEvents(cmdCtx, cmd, args, peerSelector, false)
+	return d.routeToProcessWithEvents(cmdCtx, cmd, args, cmdCtx.PipeOperations(), peerSelector, false)
 }
 
-func (d *Dispatcher) routeToProcessWithEvents(cmdCtx *CommandContext, cmd *RegisteredCommand, args []string, peerSelector string, applyEvents bool) (*plugin.Response, error) {
+// routeToProcessWithEvents runs route R9 for cmd: pipe is the declared list
+// the caller hands the plugin (the caller's line's, or the one a proxy names
+// through ForwardToPluginWithPipe).
+func (d *Dispatcher) routeToProcessWithEvents(cmdCtx *CommandContext, cmd *RegisteredCommand, args []string, pipe []command.PipeOperation, peerSelector string, applyEvents bool) (*plugin.Response, error) {
 	// Route R9, every plugin-process command: the tokens are judged against
-	// the leaves the model declares for the plugin's command, before any
+	// the leaves the model declares for the plugin's command, or for the
+	// deepest command node it declares below it (modelJudgedArgs), before any
 	// process is asked, and only the judged tokens are sent. A builtin proxy
 	// forwarding here is judged again for the plugin's path, with the
-	// selectors the dispatcher already bound.
+	// selectors the dispatcher already bound. A forwarded word the judgment
+	// turns into a pipe stage (a view word, or the value of the command's
+	// default selector) is sent as that operation, ahead of pipe because it
+	// was written before any chain, so no forwarded word is dropped unseen.
 	var bound map[string]string
 	if cmdCtx != nil {
 		bound = cmdCtx.Selectors
 	}
-	validated, argErr := command.ValidateModelArgs(cmd.LowerName, args, bound)
+	sent, staged, argErr := modelJudgedArgs(cmd.LowerName, args, bound)
 	if argErr != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: argErr.Error()}, argErr
 	}
@@ -2436,9 +2544,9 @@ func (d *Dispatcher) routeToProcessWithEvents(cmdCtx *CommandContext, cmd *Regis
 	// chain over the answer.
 	input := &rpc.ExecuteCommandInput{
 		Command: cmd.Name,
-		Args:    validated.Tokens(),
+		Args:    sent,
 		Peer:    peerSelector,
-		Pipe:    pluginPipe(cmdCtx.PipeOperations()),
+		Pipe:    pluginPipe(slices.Concat(staged, pipe)),
 	}
 	answer, err := conn.SendExecuteCommandAnswer(rpcCtx, input)
 	if err != nil {
@@ -2452,6 +2560,36 @@ func (d *Dispatcher) routeToProcessWithEvents(cmdCtx *CommandContext, cmd *Regis
 
 	defer cancel()
 	return documentPluginResponse(cmd.Name, answer)
+}
+
+// modelJudgedArgs judges args, the words typed after the plugin command
+// registered as lowerName, against the leaves the model declares, and answers
+// the words the plugin is sent and the pipe stages the judgment made of the
+// others (a view word, a default selector's value), which the plugin is sent
+// as operations. A plugin may register a prefix (`show acme-monitor`) whose
+// model declares a deeper `ze:command` node (`show acme-monitor target`, leaf
+// name), as resolveLine reads the line: the words after that node are judged
+// by its leaves, and the plugin still receives every word after the name it
+// registered, the node's own words first.
+func modelJudgedArgs(lowerName string, args []string, bound map[string]string) (tokens []string, staged []command.PipeOperation, err error) {
+	nameWords := strings.Fields(lowerName)
+	deeper, err := command.LongestDeclaredCommand(slices.Concat(nameWords, args), len(nameWords))
+	if err != nil {
+		return nil, nil, err
+	}
+	if !deeper.Known {
+		validated, argErr := command.ValidateModelArgs(lowerName, args, bound)
+		if argErr != nil {
+			return nil, nil, argErr
+		}
+		return validated.Tokens(), validated.PipeOperations(), nil
+	}
+	nodeWords := deeper.Consumed - len(nameWords)
+	validated, argErr := command.ValidateModelArgs(deeper.Path, args[nodeWords:], bound)
+	if argErr != nil {
+		return nil, nil, argErr
+	}
+	return slices.Concat(args[:nodeWords], validated.Tokens()), validated.PipeOperations(), nil
 }
 
 // drainCommandEvents never substitutes a replacement process or connection for

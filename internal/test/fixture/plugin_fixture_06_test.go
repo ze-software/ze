@@ -12,7 +12,14 @@ import (
 func TestFixture06FrameCheckAcceptsEveryContractCase(t *testing.T) {
 	t.Parallel()
 	streamedBody := strings.Repeat("{}\n", 257)
-	failedMessage := "pki: certificate Жé not found"
+	// The failed case's message is the whole operator error the daemon writes
+	// on the terminator: pki lookupCert refuses with opererr.New, whose Error()
+	// is the problem, why and fix lines, and writeExecFailure frames that text
+	// as it is. Its 132 bytes decode to 130 characters, which the checker
+	// tells apart.
+	failedMessage := "pki: certificate Жé not found\n" +
+		"the configured PKI store holds no CA or device certificate with that name\n" +
+		"fix: show pki certificates"
 	tests := []struct {
 		name  string
 		frame string

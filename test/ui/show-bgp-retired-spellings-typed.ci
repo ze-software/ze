@@ -1,0 +1,193 @@
+# Test: `show bgp` and `show bgp rib` judge their tail and their `| limit family`
+#       and `| limit protocol` values by the owner's declared retired spellings
+#       and value kinds, and answer each refusal with its exact fix.
+#
+# QUESTION: Through a live daemon and `ze cli -c` over SSH, does the dispatcher
+# match the words after `show bgp` and `show bgp rib` against the retired
+# spellings their owners declare (whole tail only, literal over typed
+# placeholder over any-word, a typed placeholder filled only when its key's
+# kind accepts the word), judge `| limit family` by the address-family kind and
+# `| limit protocol` by the route-protocol kind, and refuse a tail no pattern
+# matches with the generic leftover refusal, never a fix it would have had to
+# copy an unchecked word into?
+# WHY NOT A UNIT TEST: TestMatchRetiredSpelling*, TestCanonicalLine* and
+# TestJudgeKeyValue* prove the matcher, the order and the kinds over fixture
+# registrations. Only a daemon that linked the real declarations
+# (bgp/plugins/cmd/peer show_bgp_retired.go, bgp/plugins/cmd/rib rib.go) and
+# the kinds the BGP subsystem registers, answering over SSH, proves what an
+# operator is told on the real route.
+#
+# VALIDATES: spec-cli-command-rationalization-families AC-11 (the `show bgp`
+#   and `show bgp rib` cases its `.ci` names, and the matching-rule cases), and
+#   AC-9's order (a typed retired pattern beats the default key `peer`).
+# PREVENTS: a short form accepted as a family, an unregistered family on
+#   `show bgp rib` answered with no rows, a refused word copied into a fix,
+#   a pattern matching the leading words of a longer tail, and the pipe chain
+#   judged before the tail.
+#
+# Red before AC-11 at the time of writing: `show bgp rib | limit family ipv4`
+# (seq 6) answered no rows. The rest pins behaviour the code holds now.
+#
+# Method: test/plugin/rib-argument-form-refused.ci (ze init, ze start, `ze cli
+# -c` over SSH on $PORT). No BGP peer connects: every case is a refusal, or a
+# count of an empty RIB.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=retired.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start retired.conf:name=daemon:ready=Ze running.
+
+# State barrier: bgp-rib serves `show bgp rib` before any line is judged against it.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show bgp rib | received | count | json compact" '"count":0':timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+# AC-11: the literal short form `ipv4` keeps its migration hint.
+cmd=foreground:seq=4:exec=ze cli -c "show bgp ipv4":exit=1
+expect=stderr:contains=is a retired spelling
+expect=stderr:contains=BGP address-family scoping moved onto show bgp with | limit family <afi/safi>
+expect=stderr:contains=fix: show bgp | limit family ipv4/unicast
+
+# AC-11: `| limit family` on `show bgp` takes registered names only.
+cmd=foreground:seq=5:exec=ze cli -c "show bgp | limit family ipv4":exit=1
+expect=stderr:contains=unknown BGP family ipv4
+expect=stderr:contains=Registered address families are
+expect=stderr:contains=fix: show bgp | limit family ipv4/unicast
+
+# AC-11: the same on `show bgp rib`, whose `family` key declares the same kind.
+# Red before AC-11: the RIB matched the raw string and answered no rows.
+cmd=foreground:seq=6:exec=ze cli -c "show bgp rib | limit family ipv4":exit=1
+expect=stderr:contains=unknown BGP family ipv4
+expect=stderr:contains=Registered address families are
+expect=stderr:contains=fix: show bgp rib | limit family ipv4/unicast
+
+# AC-11: a registered family is accepted and answers (an empty RIB counts 0).
+cmd=foreground:seq=7:exec=ze cli -c "show bgp rib | limit family ipv4/unicast | count | json":exit=0
+expect=stdout:pattern="count": ?0
+reject=stderr:contains=unknown BGP family
+
+# AC-11: `protocol <protocol>` fills a registered protocol into its fix.
+cmd=foreground:seq=8:exec=ze cli -c "show bgp rib protocol bgp":exit=1
+expect=stderr:contains=is a retired spelling
+expect=stderr:contains=Per-protocol RIB filtering moved onto show bgp rib with | limit protocol <proto>
+expect=stderr:contains=fix: show bgp rib | limit protocol bgp
+
+# AC-11: an unregistered protocol meets `protocol *`: usage text, the word not copied.
+cmd=foreground:seq=9:exec=ze cli -c "show bgp rib protocol foo":exit=1
+expect=stderr:contains=is a retired spelling
+expect=stderr:contains=fix: show bgp rib | limit protocol <proto>
+reject=stderr:contains=limit protocol foo
+
+# AC-11: the dispatcher refuses an unregistered `| limit protocol` value, listing
+# the registered protocols, before the line reaches the RIB.
+cmd=foreground:seq=10:exec=ze cli -c "show bgp rib | limit protocol foo":exit=1
+expect=stderr:contains=unknown RIB protocol foo
+expect=stderr:pattern=Registered RIB protocols are .*bgp
+expect=stderr:contains=fix: show bgp rib | limit protocol bgp
+
+# AC-11: a two-word retired spelling holding the view word `best` answers with
+# its own why and fix, not the generic pipe-operation refusal.
+cmd=foreground:seq=11:exec=ze cli -c "show bgp rib best status":exit=1
+expect=stderr:contains=is a retired spelling
+expect=stderr:contains=Best-path status moved onto show bgp rib as | best | status
+expect=stderr:contains=fix: show bgp rib | best | status
+
+# AC-11: no pattern matches `foo bar` (`<afi> <safi>` refuses foo/bar), so the
+# generic leftover refusal answers and no `| limit family` fix is made up.
+cmd=foreground:seq=12:exec=ze cli -c "show bgp foo bar":exit=1
+expect=stderr:contains=holds words show bgp does not take
+expect=stderr:contains=fix: show bgp | limit peer 192.0.2.1
+reject=stderr:contains=limit family
+reject=stderr:contains=is a retired spelling
+
+# AC-11 matching rule: `family <afi> <safi>` fills ipv6/multicast; the
+# two-word literal `family ipv6` cannot match a three-word tail.
+cmd=foreground:seq=13:exec=ze cli -c "show bgp family ipv6 multicast":exit=1
+expect=stderr:contains=is a retired spelling
+expect=stderr:contains=fix: show bgp | limit family ipv6/multicast
+reject=stderr:contains=limit family ipv6/unicast
+
+# AC-11 matching rule: ipv4/foo is no family, so `family * *` answers with usage text.
+cmd=foreground:seq=14:exec=ze cli -c "show bgp family ipv4 foo":exit=1
+expect=stderr:contains=is a retired spelling
+expect=stderr:contains=fix: show bgp | limit family <afi/safi>
+reject=stderr:contains=limit family ipv4/unicast
+
+# AC-11 matching rule: `peer * history` matches with the any-word in the middle.
+cmd=foreground:seq=15:exec=ze cli -c "show bgp peer 192.0.2.1 history":exit=1
+expect=stderr:contains=is a retired spelling
+expect=stderr:contains=peer FSM history moved onto show bgp; narrow by peer with | limit peer <sel>
+expect=stderr:contains=fix: show bgp | history
+
+# AC-11 matching rule: `health` matches one word only, never the leading word
+# of a longer tail.
+cmd=foreground:seq=16:exec=ze cli -c "show bgp health foo":exit=1
+expect=stderr:contains=holds words show bgp does not take
+reject=stderr:contains=is a retired spelling
+reject=stderr:contains=fix: show bgp | status
+
+# AC-11: the tail is judged before the pipe chain, so the retired spelling
+# answers, not a refusal of the pipe.
+cmd=foreground:seq=17:exec=ze cli -c "show bgp ipv4 | capabilities":exit=1
+expect=stderr:contains=is a retired spelling
+expect=stderr:contains=fix: show bgp | limit family ipv4/unicast
+
+# AC-9 order: the typed `<fam>` pattern beats the default key `peer`.
+cmd=foreground:seq=18:exec=ze cli -c "show bgp ipv4/unicast":exit=1
+expect=stderr:contains=is a retired spelling
+expect=stderr:contains=fix: show bgp | limit family ipv4/unicast
+reject=stderr:contains=limit peer ipv4/unicast
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=19:name=daemon:signal=term

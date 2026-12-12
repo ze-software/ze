@@ -108,6 +108,7 @@ const (
 	addrTestNet2Nexthop        = "198.51.100.162"
 	addrTestNet3Nine           = "203.0.113.9"
 	configPathRouterID         = "bgp.router-id"
+	deviceBestFixture          = "best-fixture0" // The interface the next-hop covers of the best-path scenarios name.
 	hostnamePyPeer             = "py-peer"
 	metricPeerStateTransitions = "ze_peer_state_transitions_total"
 	metricPoolUsedRatio        = "ze_bgp_pool_used_ratio"
@@ -143,6 +144,7 @@ const (
 	fieldAddress            = "address"    // The peer address field in a payload.
 	fieldAnnounce           = "announce"   // The summary-format NLRI flag for a legacy announcement.
 	fieldAttributes         = "attributes" // The path-attribute object of a route row.
+	fieldBestPeer           = "best-peer"  // The peer whose path a best-path row elected.
 	fieldChecks             = "checks"
 	fieldCommand            = "command" // The field in a payload or a query.
 	fieldCommands           = "commands"
@@ -237,10 +239,12 @@ const (
 
 // Table columns, render operators, pipe operators and answer shapes.
 const (
-	aliasPeers               = "peers"   // The name of a declared pipe alias.
-	aliasSummary             = "summary" // The name of a declared pipe alias.
-	columnAddress            = "address" // The column in a rendered table.
+	aliasPeers               = "peers"        // The name of a declared pipe alias.
+	aliasSummary             = "summary"      // The name of a declared pipe alias.
+	columnAddress            = "address"      // The column in a rendered table.
+	columnCapabilities       = "capabilities" // The negotiated-capabilities column of a BGP peer row.
 	columnConnectionsDropped = "connections-dropped"
+	columnDescription        = "description" // The configured-description column of a BGP peer row.
 	columnDomain             = "domain"
 	columnGroup              = "group"    // The column in a rendered table.
 	columnHostname           = "hostname" // The peer FQDN capability's host name column.
@@ -463,7 +467,9 @@ const (
 	modeStopCCN                = "stopccn"
 	nameNoSuchInterface        = "no-such-interface"
 	pluginNameAddRemove        = "add-remove"
+	pluginNameDeliveryGraph    = "delivery-graph-test" // The plugin whose bus delivery graph the plugin fixtures observe.
 	profileFast                = "fast"
+	profileHeap                = "heap" // The pprof heap profile type.
 	profileQEMU                = "qemu" // The kernel profile.
 	profileResidential         = "residential"
 	scenarioCLIReadsMetaKeys   = "cli-reads-meta-keys"
@@ -503,7 +509,10 @@ const (
 	logZeRunning           = "Ze running" // The log line a daemon prints once it serves.
 	pemPrivateKey          = "PRIVATE KEY"
 	reloadOutcomeApplied   = "applied" // The last-outcome of a reload the daemon applied.
+	serviceGRPC            = "gRPC"    // The gRPC listener, as a readiness wait names it.
 	serviceREST            = "REST"    // The REST listener, as a readiness wait names it.
+	summaryHeadingPeer     = "Peer"    // Also heads the peer column of the looking glass route table.
 	summaryHeadingRemoteAS = "Remote AS"
 	summaryHeadingState    = "State"
+	summaryHeadingUptime   = "Uptime"
 )

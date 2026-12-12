@@ -18,14 +18,12 @@ import (
 // MonitorSession represents an active monitor streaming session inside the TUI.
 // The model holds at most one active session. Events arrive on EventChan;
 // the model polls with a ticker and appends them to the viewport.
-// MonitorSession represents an active monitor streaming session inside the TUI.
 // Type alias of contract.MonitorSession so ssh, web, and hub use the same type.
 type MonitorSession = contract.MonitorSession
 
-// MonitorFactory creates a monitor session for the given arguments.
-// The context controls the session lifetime; cancel stops delivery.
-// args are the parsed monitor keywords (e.g., ["peer", "10.0.0.1"]).
-// MonitorFactory creates a monitor session.
+// MonitorFactory starts the monitor a typed streaming line names, chain
+// included, running that command's own streaming handler. The context
+// controls the session lifetime; cancel stops delivery.
 // Type alias of contract.MonitorFactory so ssh, web, and hub use the same type.
 type MonitorFactory = contract.MonitorFactory
 
@@ -41,64 +39,27 @@ func isMonitorCommand(input string) bool {
 	return pluginserver.IsStreamingCommand(input)
 }
 
-// extractMonitorCmdArgs answers the arguments after the matched streaming
-// prefix, judged against the leaves the model declares for it, the same
-// judgment the SSH streaming route applies, as the value the stream lookup
-// answers: its tokens and the operations of the typed chain the monitor
-// declares. A refused argument starts no session.
-//
-// The line is read with the dispatcher's resolver the hub set
-// (SetLineResolver), so the session judges it under the command the daemon
-// runs.
-func (m *Model) extractMonitorCmdArgs(input string) (command.ValidatedArgs, error) {
-	resolve := m.lineResolver
-	// refuse-by-default: guards extractMonitorCmdArgs -- a model with no dispatcher behind it (the offline editor) reads the line with this process's resolver, the one that knows its commands.
-	if resolve == nil {
-		line, err := command.ReadStreamLine(input, command.StreamRenderingEngine)
-		if err != nil {
-			return command.ValidatedArgs{}, err
-		}
-		return monitorLineArgs(&line)
-	}
-	line, err := command.ReadStreamLineWith(input, command.StreamRenderingEngine, resolve)
-	if err != nil {
-		return command.ValidatedArgs{}, err
-	}
-	return monitorLineArgs(&line)
-}
-
-// monitorLineArgs answers the value the one stream lookup answers for line
-// (pluginserver.GetStreamingHandlerRendered).
-func monitorLineArgs(line *command.StreamLine) (command.ValidatedArgs, error) {
-	_, validated, err := pluginserver.GetStreamingHandlerRendered(line)
-	if err != nil {
-		return command.ValidatedArgs{}, err
-	}
-	return validated, nil
-}
-
 // SetLineResolver sets the resolver of the daemon dispatcher this model's
 // lines go to (pluginserver.Dispatcher.LineResolver, through the SSH server).
-// The formatter and the monitor read judge a line with it.
+// The formatter judges a line with it.
 func (m *Model) SetLineResolver(resolve command.CommandResolver) {
 	m.lineResolver = resolve
 }
 
-// startMonitorSessionFromInput creates a monitor session. It first checks
-// for a registered MonitorProvider (full-screen TUI); if none matches, it
-// falls back to the event-bus factory (log mode).
-func (m *Model) startMonitorSessionFromInput(args []string, fullInput string) tea.Cmd {
-	if provider, provArgs := pluginserver.GetMonitorProvider(fullInput); provider != nil {
-		return m.startProviderMonitor(provider, provArgs)
-	}
-
+// startMonitorSession hands the typed streaming line, its pipe chain
+// included, to the monitor factory, which runs the typed command's own
+// streaming handler under the session's identity (contract.MonitorFactory).
+// A session with a RenderFunc is shown full-screen; any other appends each
+// line it delivers to the scrollback (log mode). A line the factory refuses
+// starts no session and its error is shown.
+func (m *Model) startMonitorSession(input string) tea.Cmd {
 	if m.monitorFactory == nil {
 		m.statusMessage = "monitor not available (no daemon connection)"
 		return nil
 	}
 
 	ctx, cancel := context.WithCancel(m.dispatch.ctx)
-	session, err := m.monitorFactory(ctx, args)
+	session, err := m.monitorFactory(ctx, input)
 	// refuse-by-default: guards Model.Update -- the error is shown by setError; a nil tea.Cmd asks Bubble Tea for no follow-up, it is not an answer.
 	if err != nil {
 		cancel()
@@ -113,31 +74,10 @@ func (m *Model) startMonitorSessionFromInput(args []string, fullInput string) te
 		cancel()
 	}
 
-	m.outputBuf.WriteString("--- monitor active (Esc to stop) ---\n")
-	m.setViewportText(m.outputBuf.String())
-	m.viewport.GotoBottom()
-	m.statusMessage = "monitoring (Esc to stop)"
-
-	return m.tick(monitorPollInterval, monitorPollMsg{})
-}
-
-func (m *Model) startProviderMonitor(provider *pluginserver.MonitorProvider, args []string) tea.Cmd {
-	ctx, cancel := context.WithCancel(m.dispatch.ctx)
-	eventCh, renderFn, provCancel, err := provider.CreateFn(ctx, args)
-	// refuse-by-default: guards Model.Update -- the error is shown by setError; a nil tea.Cmd asks Bubble Tea for no follow-up, it is not an answer.
-	if err != nil {
-		cancel()
-		m.setError(err)
-		return nil
-	}
-
-	m.monitorSession = &MonitorSession{
-		EventChan: eventCh,
-		Cancel: func() {
-			provCancel()
-			cancel()
-		},
-		RenderFunc: renderFn,
+	if session.RenderFunc == nil {
+		m.outputBuf.WriteString("--- monitor active (Esc to stop) ---\n")
+		m.setViewportText(m.outputBuf.String())
+		m.viewport.GotoBottom()
 	}
 	m.statusMessage = "monitoring (Esc to stop)"
 
@@ -186,9 +126,6 @@ func (m Model) handleMonitorPoll() (tea.Model, tea.Cmd) {
 			if m.outputBuf.Len() > 0 {
 				m.outputBuf.WriteString("\n")
 			}
-			if m.monitorSession.FormatFunc != nil {
-				event = m.monitorSession.FormatFunc(event)
-			}
 			m.outputBuf.WriteString(event)
 		}
 	}
@@ -213,8 +150,10 @@ func (m Model) handleMonitorPoll() (tea.Model, tea.Cmd) {
 }
 
 // SetMonitorFactory sets the factory used to create monitor sessions.
-// When set, streaming commands (e.g., "monitor event") in the interactive TUI enter streaming mode.
-// When nil, streaming commands fall through to the regular executor (non-streaming).
+// When set, a streaming command typed in the interactive TUI (`monitor event`,
+// `monitor bgp | limit peer 10.0.0.1`, `monitor system netlink`) runs its own
+// streaming handler in a monitor session. When nil, a streaming command
+// starts nothing and the model reports that no monitor is available.
 func (m *Model) SetMonitorFactory(f MonitorFactory) {
 	m.monitorFactory = f
 }

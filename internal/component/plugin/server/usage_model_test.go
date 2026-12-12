@@ -433,25 +433,32 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			// The four commands ze-refresh-cmd.yang merges onto the same
 			// container. They declared the selector themselves and now inherit
 			// it, so the definition they bind against must be identical.
-			path:  "request peer refresh",
-			input: "request peer edge1 refresh",
-			args:  []string{},
+			// refresh, borr and eorr each send one AFI/SAFI (RFC 2918 Section
+			// 3, RFC 7313 Section 3), and their handler refused a line with no
+			// family before the family leaf was declared, reading the family
+			// as its first word: the form it accepted carries the family bare.
+			path:             "request peer refresh",
+			input:            "request peer edge1 refresh ipv4/unicast",
+			requiresSelector: true,
+			args:             []string{"ipv4/unicast"},
 			// applyExtractedSelectors bridges the `selector` leaf onto
 			// CommandContext.Peer, which is what every peer-scoped handler
 			// reads. The map is the assertion; the bridge is asserted below.
 			selectors: map[string]string{"selector": "edge1"},
 		},
 		{
-			path:      "request peer borr",
-			input:     "request peer edge1 borr",
-			args:      []string{},
-			selectors: map[string]string{"selector": "edge1"},
+			path:             "request peer borr",
+			input:            "request peer edge1 borr ipv4/unicast",
+			requiresSelector: true,
+			args:             []string{"ipv4/unicast"},
+			selectors:        map[string]string{"selector": "edge1"},
 		},
 		{
-			path:      "request peer eorr",
-			input:     "request peer edge1 eorr",
-			args:      []string{},
-			selectors: map[string]string{"selector": "edge1"},
+			path:             "request peer eorr",
+			input:            "request peer edge1 eorr ipv4/unicast",
+			requiresSelector: true,
+			args:             []string{"ipv4/unicast"},
+			selectors:        map[string]string{"selector": "edge1"},
 		},
 		{
 			path:      "request peer clear soft",
@@ -606,11 +613,11 @@ func TestModifierGroupsLeaveDispatchUntouched(t *testing.T) {
 			// It is lifted out by name, which is the point: it is the only token
 			// in the path that is a value, and the tail is untouched by it.
 			path:       "send bgp flowspec",
-			input:      "send bgp * flowspec destination 192.0.2.0/24 protocol =6 destination-port =80 rate-limit 9600",
+			input:      "send bgp * flowspec destination-ipv4 192.0.2.0/24 protocol =6 destination-port =80 rate-limit 9600",
 			ownArgDefs: 1,
 			selectors:  map[string]string{"selector": "*"},
 			args: []string{
-				"destination", "192.0.2.0/24", "protocol", "=6",
+				"destination-ipv4", "192.0.2.0/24", "protocol", "=6",
 				"destination-port", "=80", "rate-limit", "9600",
 			},
 		},

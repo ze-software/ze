@@ -3,7 +3,7 @@
 // Design: docs/functional-tests.md -- an LDP neighbor on a veth pair
 // Related: ldp_neighbor_linux.go -- the neighbor these scenarios drive
 // Related: register_ldp_neighbor_linux.go -- the fixture names
-// Related: routing_fixture.go -- routingRows
+// Related: routing_fixture.go -- routingValue and routingRowsOf
 
 package fixture
 
@@ -232,9 +232,19 @@ func describeLDPSessionEvents(records []ldpSessionEventRecord) string {
 // ldpNeighborState answers the state `show ldp neighbor` reports for the
 // neighbor, and an error when the daemon reports no such neighbor.
 func ldpNeighborState(ctx context.Context, plugin *sdk.Plugin) (string, error) {
-	rows, err := routingRows(ctx, plugin, "show ldp neighbor", true)
+	const command = "show ldp neighbor"
+	value, err := routingValue(ctx, plugin, command)
 	if err != nil {
 		return "", err
+	}
+	// A null answer is a neighbor table with no row: it falls through to the
+	// no-such-neighbor error below, never to a state.
+	rows := []map[string]any{}
+	if value != nil {
+		rows, err = routingRowsOf(command, value)
+		if err != nil {
+			return "", err
+		}
 	}
 	for _, row := range rows {
 		if row["lsr-id"] != ldpNeighborPeerAddress {

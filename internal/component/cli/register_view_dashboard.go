@@ -11,7 +11,10 @@ import tea "charm.land/bubbletea/v2"
 // dashboardView is the activeView instance for the bgp-monitor dashboard. Its
 // pull-poll factory (no target args) proves the lifecycle interface spans the
 // heterogeneous factory signatures (A-1).
-type dashboardView struct{ st *dashboardState }
+type dashboardView struct {
+	viewAccounting
+	st *dashboardState
+}
 
 func (v *dashboardView) update(m *Model, msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -46,7 +49,7 @@ func init() {
 	RegisterView(viewSpec{
 		key:     ViewKeyDashboard,
 		prefix:  "monitor bgp",
-		matches: isDashboardCommand, // "monitor bgp" [args]; no piped variant.
+		matches: isDashboardCommand, // bare "monitor bgp" only; any word or pipe streams.
 		browser: dashboardBrowserControls,
 		start: func(m *Model, _ string) tea.Cmd {
 			return m.startDashboard()

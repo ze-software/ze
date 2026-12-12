@@ -45,8 +45,7 @@ prefix list, and 'count'.";
 
   rpc fakeredist-help {
     description "The answer is one JSON object with a single key, help. That key
-holds two usage lines, one for fakeredist emit and one for fakeredist
-emit-burst.";
+holds the usage line of each command the plugin serves.";
     ze:help "Print the fakeredist command surface.";
   }
 }

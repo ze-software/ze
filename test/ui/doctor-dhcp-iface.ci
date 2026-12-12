@@ -1,4 +1,4 @@
-# Test: ze doctor --json reports missing DHCP listen interface
+# Test: ze doctor | json reports missing DHCP listen interface
 # VALIDATES: AC-4 DHCP server with missing listen interface emits doctor-dhcp-iface.
 
 tmpfs=dhcp-missing-iface.conf:terminator=EOF_CONF
@@ -10,7 +10,7 @@ service {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config dhcp-missing-iface.conf
+cmd=foreground:seq=1:exec=ze doctor config dhcp-missing-iface.conf | json
 expect=exit:code=1
 expect=stdout:contains=doctor-dhcp-iface
 expect=stdout:contains=ze-doctor-missing0

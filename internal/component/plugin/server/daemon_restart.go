@@ -203,12 +203,10 @@ func (s *Server) SetRestartFunc(action func()) {
 // canceled before acceptance cannot request teardown; cancellation after the
 // success answer cannot retract an action whose receipt can already be lost.
 // The transport MUST call TransportComplete after its response write attempt.
-func handleDaemonRestart(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		refusal := opererr.New("request restart does not take arguments",
-			"no daemon restart was accepted", "ze request restart")
-		return plugin.OperatorErrorResponse(refusal), refusal
-	}
+//
+// The model declares no leaf for request restart, so the dispatcher refuses a
+// word typed after it (the tail judgment) before this handler runs.
+func handleDaemonRestart(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	if ctx == nil {
 		return daemonRestartUnavailable()
 	}

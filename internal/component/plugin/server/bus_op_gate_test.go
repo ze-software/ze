@@ -265,11 +265,11 @@ func TestUpdateRouteRestrictsToUpdateSubcommands(t *testing.T) {
 	require.NoError(t, d.RegisterWithOptions("send bgp", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		dispatched++
 		return &plugin.Response{Status: plugin.StatusDone, Data: &plugin.RouteResult{Announced: 1}}, nil
-	}, "send test route", RegisterOptions{AcceptsDestinationSession: true}))
+	}, "send test route", RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
 	require.NoError(t, d.RegisterWithOptions("request peer", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		dispatched++
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "request test marker", RegisterOptions{AcceptsDestinationSession: true}))
+	}, "request test marker", RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
 
 	s := &Server{dispatcher: d, subscriptions: newSubscriptionManager()}
 	s.ctx, s.cancel = context.WithCancel(t.Context())

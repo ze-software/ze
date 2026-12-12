@@ -24,7 +24,7 @@ bus {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config pool-external.conf:exit=1
+cmd=foreground:seq=1:exec=ze doctor config pool-external.conf | json:exit=1
 expect=stdout:contains=doctor-plugin-external-unsupported
 expect=stdout:contains=runs l2tp-pool as a separate process, which works only inside the daemon
 expect=stdout:contains=bus { endpoint pool-probe { internal l2tp-pool; } }

@@ -33,7 +33,7 @@ func managedFleetDeviceShorthandDriver(ctx context.Context, args []string) error
 				}
 				if err := storageLiveRefused(ctx, s.hubOperator,
 					"show fleet device "+caTrustClientName+" "+fleetShorthandOther,
-					"show fleet device | limit name <name>"); err != nil {
+					"show fleet device | limit name name1"); err != nil {
 					return err
 				}
 				return storageLiveOK("fleet device shorthand answered as its pipe form")

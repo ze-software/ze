@@ -87,15 +87,15 @@ cmd=background:seq=1:exec=ze start monitor.conf:name=daemon:ready=Ze running.
 # AC-36: the key set; `match state` still runs in the daemon, so no OPEN
 # event reaches the client. The `| save` of the AC needs a client that
 # writes files and is cli-monitor-pipe-typed-line.ci's question.
-cmd=foreground:seq=2:exec=le test fixture plugin/ssh-exec-line stream $PORT2 $PORT3 'monitor event include open,state | match state' up open ZE_CLI_RENDER=client:timeout=45s
+cmd=foreground:seq=2:exec=le test fixture plugin/ssh-exec-line stream $PORT2 $PORT3 'monitor event | limit event open,state | match state' up open ZE_CLI_RENDER=client:timeout=45s
 expect=exit:code=0
-expect=stderr:contains=OK: monitor event include open,state | match state printed up and no line holding open
+expect=stderr:contains=OK: monitor event | limit event open,state | match state printed up and no line holding open
 
 # AC-37: a value other than the defined one is refused by name, before any
 # command runs: the header of the monitor never prints.
-cmd=foreground:seq=3:exec=le test fixture plugin/ssh-exec-line refused $PORT2 - 'monitor event include state' ZE_CLI_RENDER monitoring ZE_CLI_RENDER=everything:timeout=30s
+cmd=foreground:seq=3:exec=le test fixture plugin/ssh-exec-line refused $PORT2 - 'monitor event | limit event state' ZE_CLI_RENDER monitoring ZE_CLI_RENDER=everything:timeout=30s
 expect=exit:code=0
-expect=stderr:contains=OK: monitor event include state refused, naming ZE_CLI_RENDER
+expect=stderr:contains=OK: monitor event | limit event state refused, naming ZE_CLI_RENDER
 
 # AC-37: on a one-shot exec the key changes nothing: the daemon renders the
 # whole chain, so the answer is the count document, not rows.

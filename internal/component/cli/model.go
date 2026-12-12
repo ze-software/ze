@@ -273,8 +273,8 @@ type Model struct {
 	// Monitor streaming state (generic monitor view; not a registered live view)
 	monitorFactory MonitorFactory // Creates monitor sessions (nil if unavailable)
 	// lineResolver is the daemon dispatcher's resolver (SetLineResolver): the
-	// formatter and the monitor read judge a line under the command the
-	// dispatcher runs. Nil in a process with no dispatcher.
+	// formatter judges a line under the command the dispatcher runs. Nil in a
+	// process with no dispatcher.
 	lineResolver   command.CommandResolver
 	monitorSession *MonitorSession // Active monitor session (nil when not monitoring)
 
@@ -284,6 +284,9 @@ type Model struct {
 	// when none); viewFactories keys each view's injected concrete factory.
 	activeView    activeView     // Active live view (nil when none)
 	viewFactories map[string]any // Per-view factory, keyed by viewSpec.key
+	// liveViewAdmission admits a typed line before its live view opens (nil:
+	// the attached console, which authenticates nobody; SetLiveViewAdmission).
+	liveViewAdmission LiveViewAdmission
 
 	// Login warnings (set by SSH session, displayed on first render)
 	loginWarnings []LoginWarning
@@ -613,8 +616,28 @@ func (m Model) Init() tea.Cmd {
 	return nil
 }
 
-// Update implements tea.Model.
+// Update implements tea.Model. A live view that this message took off the
+// screen (the operator stopped it, its last probe ended it, another view
+// replaced it) closes the accounting interval its admitted line opened
+// (viewAccounting), so no stop path of any view carries its own close.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	shown := m.activeView
+	next, cmd := m.update(msg)
+	updated, isModel := next.(Model)
+	// A view's update may answer a model of its own (the browser driver
+	// refuses such a view and releases it). This Model is no longer the
+	// one running, so the interval closes with the session (Model.Close).
+	if !isModel {
+		return next, cmd
+	}
+	if shown != nil && updated.activeView != shown {
+		shown.closeAccounting()
+	}
+	return updated, cmd
+}
+
+// update is Update before the live-view accounting settles.
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	if tick, ok := msg.(modelTickMsg); ok {
 		if tick.owner != m.dispatch || tick.owner.ctx.Err() != nil {

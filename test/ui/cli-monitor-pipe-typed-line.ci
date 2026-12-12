@@ -14,7 +14,7 @@
 #   (internal/component/cli/client/main.go StreamMonitor today), so accounting
 #   records a line nobody typed and the client decides which rows it keeps.
 #
-# Red today: the ACCT START record is `monitor event include open,state`
+# Red today: the ACCT START record is `monitor event | limit event open,state`
 #   with no chain. The file assertions pass today (the client filters and
 #   saves); they must stay green when the daemon takes `match` over.
 #
@@ -96,16 +96,16 @@ bgp {
 EOF_CONF
 
 cmd=background:seq=1:exec=le mock tacacs --port $PORT --key ze-mock-key --user admin:testpass:15:name=tacacs:ready=le mock tacacs: listening on
-expect=stderr:pattern=ACCT START seq=[0-9]+ total=[0-9]+ cmd="monitor event include open,state \| match state \| save events.log"
-reject=stderr:pattern=ACCT START .*cmd="monitor event include open,state"
+expect=stderr:pattern=ACCT START seq=[0-9]+ total=[0-9]+ cmd="monitor event \| limit event open,state \| match state \| save events.log"
+reject=stderr:pattern=ACCT START .*cmd="monitor event \| limit event open,state"
 
 cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start monitor.conf:name=daemon:ready=Ze running.
 
-cmd=background:seq=4:exec=ze cli -c "monitor event include open,state | match state | save events.log":name=client:ready=monitoring
+cmd=background:seq=4:exec=ze cli -c "monitor event | limit event open,state | match state | save events.log":name=client:ready=monitoring
 cmd=foreground:seq=5:exec=le test fixture ui/await-save-file monitoring:timeout=40s:exit=0
 
-cmd=foreground:seq=6:exec=le test fixture plugin/ssh-exec-line stream $PORT2 $PORT3 'monitor event include state' up -:timeout=45s
+cmd=foreground:seq=6:exec=le test fixture plugin/ssh-exec-line stream $PORT2 $PORT3 'monitor event | limit event state' up -:timeout=45s
 expect=exit:code=0
 
 # The client formats each kept event before it saves it

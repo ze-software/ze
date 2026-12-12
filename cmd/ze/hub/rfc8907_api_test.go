@@ -392,6 +392,7 @@ func TestAPIStreamSourceRunsStreamingHandler(t *testing.T) {
 	require.NoError(t, err)
 
 	const command = "test api stream source lines"
+	withModelFreeText(t, command)
 	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(command) })
 	var seen struct {
 		server   *pluginserver.Server

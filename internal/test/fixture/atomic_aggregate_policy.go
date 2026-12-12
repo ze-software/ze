@@ -68,7 +68,7 @@ func atomicAggregatePolicyForwarder(ctx context.Context, args []string) error {
 	}
 	declaration := &sdk.Registration{
 		CacheConsumer: true,
-		Sends:         []sdk.MessageSendDecl{{Message: "bgp:update"}},
+		Sends:         []sdk.MessageSendDecl{{Message: busMsgBGPUpdate}},
 		Receives:      bgpReceiveDecls([]string{eventUpdate}, []string{addrLoopbackSecond}),
 	}
 	if declared, err := answerQuery(declaration); declared {

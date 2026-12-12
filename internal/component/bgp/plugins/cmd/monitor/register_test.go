@@ -54,7 +54,13 @@ func TestMonitorBGPStreamingRoute(t *testing.T) {
 // the read a stream route makes, then the one lookup, a refused read answered
 // first.
 func lookupStreamingLine(input string) (pluginserver.StreamingHandler, command.ValidatedArgs, error) {
-	line, err := command.ReadStreamLine(input, command.StreamRenderingEngine)
+	return lookupStreamingLineRendered(input, command.StreamRenderingEngine)
+}
+
+// lookupStreamingLineRendered is lookupStreamingLine for the rendering its
+// caller states.
+func lookupStreamingLineRendered(input string, rendering command.StreamRendering) (pluginserver.StreamingHandler, command.ValidatedArgs, error) {
+	line, err := command.ReadStreamLine(input, rendering)
 	if err != nil {
 		return nil, command.ValidatedArgs{}, err
 	}

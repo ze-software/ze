@@ -2,15 +2,70 @@ package server
 
 import (
 	"fmt"
+	"net/netip"
 	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	plugin "github.com/ze-software/ze/internal/component/plugin"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/selector"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// monitorTestPeer is the peer at 10.0.0.1 the typed deliveries name, as the
+// string-keyed GetMatching and Deliver name it.
+func monitorTestPeer() *plugin.PeerInfo {
+	peer := monitorPeer("10.0.0.1", "")
+	return &peer
+}
+
+// VALIDATES: a monitor client's peer selection is matched per event with no
+// allocation, for every selector kind a `| limit peer` value parses into:
+// all, an address, a list, a name, `as<N>`, a glob and an exclusion.
+// PREVENTS: a per-event allocation in the monitor match, such as an address
+// written through String() or a glob split into fields, which every event
+// pays for every registered monitor (ai/rules/performance.md).
+func TestMonitorClientPeerSelectionAllocatesNothing(t *testing.T) {
+	peer := plugin.PeerInfo{
+		Address: netip.MustParseAddr("192.0.2.1"), AddressStr: "192.0.2.1",
+		Name: "edge1", PeerAS: rpc.RemoteASOf(65001),
+	}
+	ns := events.LookupNamespaceID(bgpevents.Namespace)
+	et := events.LookupEventTypeID(bgpevents.EventUpdate)
+	for _, selection := range []string{"*", "192.0.2.1", "192.0.2.9,192.0.2.1", "edge1", "as65001", "192.0.2.*", "!as65002"} {
+		peers, err := selector.Parse(selection)
+		require.NoError(t, err, "%q", selection)
+		mc := NewMonitorClient(t.Context(), "alloc", peers, []*Subscription{
+			{Namespace: ns, EventType: et, Direction: events.DirBoth},
+		}, 1)
+		require.True(t, mc.wants(ns, et, events.DirReceived, &peer), "%q does not select the peer it names", selection)
+		allocs := testing.AllocsPerRun(100, func() {
+			mc.wants(ns, et, events.DirReceived, &peer)
+		})
+		assert.Zero(t, allocs, "matching the peer against %q allocates", selection)
+	}
+}
+
+// VALIDATES: a monitor client refuses a subscription that carries a
+// PeerFilter, which it would never read.
+// PREVENTS: a caller narrowing a monitor by a subscription's PeerFilter and
+// streaming the events of every peer, because the monitor narrows peers by
+// its selector alone.
+func TestNewMonitorClientRefusesAPeerFilter(t *testing.T) {
+	ns := events.LookupNamespaceID(bgpevents.Namespace)
+	et := events.LookupEventTypeID(bgpevents.EventUpdate)
+	assert.PanicsWithValue(t,
+		"BUG: monitor client peer-filtered: a subscription carries a PeerFilter; a monitor narrows peers by its selector",
+		func() {
+			NewMonitorClient(t.Context(), "peer-filtered", nil, []*Subscription{
+				{Namespace: ns, EventType: et, Direction: events.DirBoth, PeerFilter: &PeerFilter{Selector: "10.0.0.1"}},
+			}, 1)
+		})
+}
 
 // =============================================================================
 // MonitorManager Add/Remove Tests
@@ -23,7 +78,7 @@ import (
 func TestMonitorManagerAddRemove(t *testing.T) {
 	mm := NewMonitorManager()
 
-	mc := NewMonitorClient(t.Context(), "test-1", []*Subscription{
+	mc := NewMonitorClient(t.Context(), "test-1", nil, []*Subscription{
 		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirBoth},
 	}, 256)
 
@@ -47,19 +102,18 @@ func TestMonitorManagerGetMatching(t *testing.T) {
 	ctx := t.Context()
 
 	// Monitor 1: subscribes to updates from all peers.
-	mc1 := NewMonitorClient(ctx, "all-updates", []*Subscription{
+	mc1 := NewMonitorClient(ctx, "all-updates", nil, []*Subscription{
 		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirBoth},
 	}, 256)
 
 	// Monitor 2: subscribes to state events only.
-	mc2 := NewMonitorClient(ctx, "state-only", []*Subscription{
+	mc2 := NewMonitorClient(ctx, "state-only", nil, []*Subscription{
 		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventState), Direction: events.DirBoth},
 	}, 256)
 
 	// Monitor 3: subscribes to updates from specific peer.
-	mc3 := NewMonitorClient(ctx, "peer-updates", []*Subscription{
-		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirBoth,
-			PeerFilter: &PeerFilter{Selector: "10.0.0.1"}},
+	mc3 := NewMonitorClient(ctx, "peer-updates", selector.Addr(netip.MustParseAddr("10.0.0.1")), []*Subscription{
+		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirBoth},
 	}, 256)
 
 	mm.Add(mc1)
@@ -104,7 +158,7 @@ func matchIDs(clients []*MonitorClient) []string {
 func TestMonitorManagerCleanup(t *testing.T) {
 	mm := NewMonitorManager()
 
-	mc := NewMonitorClient(t.Context(), "cleanup-test", []*Subscription{
+	mc := NewMonitorClient(t.Context(), "cleanup-test", nil, []*Subscription{
 		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirBoth},
 	}, 256)
 
@@ -129,11 +183,11 @@ func TestMonitorDelivery(t *testing.T) {
 	mm := NewMonitorManager()
 	ctx := t.Context()
 
-	mc1 := NewMonitorClient(ctx, "receiver", []*Subscription{
+	mc1 := NewMonitorClient(ctx, "receiver", nil, []*Subscription{
 		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirBoth},
 	}, 256)
 
-	mc2 := NewMonitorClient(ctx, "non-receiver", []*Subscription{
+	mc2 := NewMonitorClient(ctx, "non-receiver", nil, []*Subscription{
 		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventState), Direction: events.DirBoth},
 	}, 256)
 
@@ -168,7 +222,7 @@ func TestMonitorBackpressure(t *testing.T) {
 	mm := NewMonitorManager()
 
 	// Use small buffer to test backpressure.
-	mc := NewMonitorClient(t.Context(), "slow-client", []*Subscription{
+	mc := NewMonitorClient(t.Context(), "slow-client", nil, []*Subscription{
 		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirBoth},
 	}, 2) // tiny buffer
 
@@ -208,7 +262,7 @@ func TestMonitorManagerConcurrency(t *testing.T) {
 	// Concurrent adds.
 	for i := range goroutines {
 		wg.Go(func() {
-			mc := NewMonitorClient(ctx, fmt.Sprintf("client-%d", i), []*Subscription{
+			mc := NewMonitorClient(ctx, fmt.Sprintf("client-%d", i), nil, []*Subscription{
 				{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirBoth},
 			}, 256)
 			mm.Add(mc)
@@ -226,7 +280,7 @@ func TestMonitorManagerConcurrency(t *testing.T) {
 					events.LookupNamespaceID(bgpevents.Namespace),
 					events.LookupEventTypeID(bgpevents.EventUpdate),
 					events.DirReceived,
-					"10.0.0.1", "",
+					monitorTestPeer(),
 					func() string {
 						return `{"test":"lazy"}`
 					},
@@ -262,10 +316,10 @@ func TestHasMonitorsAddRemove(t *testing.T) {
 	mm := NewMonitorManager()
 	ctx := t.Context()
 
-	mc1 := NewMonitorClient(ctx, "a", []*Subscription{
+	mc1 := NewMonitorClient(ctx, "a", nil, []*Subscription{
 		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirBoth},
 	}, 256)
-	mc2 := NewMonitorClient(ctx, "b", []*Subscription{
+	mc2 := NewMonitorClient(ctx, "b", nil, []*Subscription{
 		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirBoth},
 	}, 256)
 
@@ -287,7 +341,7 @@ func TestHasMonitorsDuplicateAdd(t *testing.T) {
 	mm := NewMonitorManager()
 	ctx := t.Context()
 
-	mc := NewMonitorClient(ctx, "dup", []*Subscription{
+	mc := NewMonitorClient(ctx, "dup", nil, []*Subscription{
 		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirBoth},
 	}, 256)
 
@@ -321,7 +375,7 @@ func TestDeliverLazyTypedNoMonitors(t *testing.T) {
 		events.LookupNamespaceID("bgp"),
 		events.LookupEventTypeID(bgpevents.EventUpdate),
 		events.DirReceived,
-		"10.0.0.1", "",
+		monitorTestPeer(),
 		func() string {
 			called++
 			return `{"should":"not appear"}`
@@ -335,7 +389,7 @@ func TestDeliverLazyTypedNoMonitors(t *testing.T) {
 func TestDeliverLazyTypedNoMatch(t *testing.T) {
 	mm := NewMonitorManager()
 
-	mc := NewMonitorClient(t.Context(), "state-only", []*Subscription{
+	mc := NewMonitorClient(t.Context(), "state-only", nil, []*Subscription{
 		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventState), Direction: events.DirBoth},
 	}, 256)
 	mm.Add(mc)
@@ -345,7 +399,7 @@ func TestDeliverLazyTypedNoMatch(t *testing.T) {
 		events.LookupNamespaceID("bgp"),
 		events.LookupEventTypeID(bgpevents.EventUpdate),
 		events.DirReceived,
-		"10.0.0.1", "",
+		monitorTestPeer(),
 		func() string {
 			called++
 			return `{"should":"not appear"}`
@@ -361,10 +415,10 @@ func TestDeliverLazyTypedMatch(t *testing.T) {
 	mm := NewMonitorManager()
 	ctx := t.Context()
 
-	mc1 := NewMonitorClient(ctx, "one", []*Subscription{
+	mc1 := NewMonitorClient(ctx, "one", nil, []*Subscription{
 		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirBoth},
 	}, 256)
-	mc2 := NewMonitorClient(ctx, "two", []*Subscription{
+	mc2 := NewMonitorClient(ctx, "two", nil, []*Subscription{
 		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirBoth},
 	}, 256)
 	mm.Add(mc1)
@@ -376,7 +430,7 @@ func TestDeliverLazyTypedMatch(t *testing.T) {
 		events.LookupNamespaceID("bgp"),
 		events.LookupEventTypeID(bgpevents.EventUpdate),
 		events.DirReceived,
-		"10.0.0.1", "",
+		monitorTestPeer(),
 		func() string {
 			called++
 			return payload
@@ -400,10 +454,10 @@ func TestGetMatchingTyped(t *testing.T) {
 	mm := NewMonitorManager()
 	ctx := t.Context()
 
-	mc1 := NewMonitorClient(ctx, "all-updates", []*Subscription{
+	mc1 := NewMonitorClient(ctx, "all-updates", nil, []*Subscription{
 		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirBoth},
 	}, 256)
-	mc2 := NewMonitorClient(ctx, "state-only", []*Subscription{
+	mc2 := NewMonitorClient(ctx, "state-only", nil, []*Subscription{
 		{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventState), Direction: events.DirBoth},
 	}, 256)
 	mm.Add(mc1)
@@ -414,7 +468,7 @@ func TestGetMatchingTyped(t *testing.T) {
 		events.LookupNamespaceID("bgp"),
 		events.LookupEventTypeID(bgpevents.EventUpdate),
 		events.DirReceived,
-		"10.0.0.1", "",
+		monitorTestPeer(),
 	)
 
 	assert.Equal(t, len(stringResult), len(typedResult), "typed and string matching must return the same count")
@@ -431,7 +485,7 @@ func TestHasMonitorsConcurrency(t *testing.T) {
 
 	for i := range goroutines {
 		wg.Go(func() {
-			mc := NewMonitorClient(ctx, fmt.Sprintf("c-%d", i), []*Subscription{
+			mc := NewMonitorClient(ctx, fmt.Sprintf("c-%d", i), nil, []*Subscription{
 				{Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID(bgpevents.EventUpdate), Direction: events.DirBoth},
 			}, 256)
 			mm.Add(mc)

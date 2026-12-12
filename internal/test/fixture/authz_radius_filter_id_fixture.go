@@ -81,7 +81,7 @@ func authzRadiusFilterID(ctx context.Context, args []string) error {
 		return fmt.Errorf("%w\n%s", err, daemon.contents())
 	}
 	output, err = extra1Command(sshPort, "admin", "testpass", authzBuiltinMutation)
-	if err := authzBuiltinNotRefused("admin (Filter-Id admin)", authzBuiltinMutation, output, err); err != nil {
+	if err := authzBuiltinNotRefused("admin (Filter-Id admin)", output, err); err != nil {
 		return fmt.Errorf("%w\n%s", err, daemon.contents())
 	}
 	output, err = extra1Command(sshPort, "ghost", "testpass", cmdShowVersion)

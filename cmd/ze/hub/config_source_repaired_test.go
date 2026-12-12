@@ -203,9 +203,10 @@ func captureStderrFile(t *testing.T, step func()) string {
 }
 
 // AC-15 and R-10, stored source: `ze start` without a file reads the active
-// pointer, whose version repair dropped. The daemon refuses with exit 1
-// naming the pointer and the stamp, serves nothing, and leaves every pointer
-// where repair left it.
+// pointer, whose version repair dropped. The daemon refuses with exit 1 and
+// the three-part operator error (readConfigOperatorError: what failed for which
+// config, why with the cause naming the pointer and the stamp, and the fix
+// line), serves nothing, and leaves every pointer where repair left it.
 func TestRunRepairedStoreStoredSource(t *testing.T) {
 	scenario := buildRepairedStore(t)
 	store, err := storage.Open(scenario.dir)
@@ -219,7 +220,12 @@ func TestRunRepairedStoreStoredSource(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("run = %d, want 1\n%s", code, logged)
 	}
-	for _, want := range []string{"error: read config", zefs.KeyConfigActive.Key(repairedName), scenario.active} {
+	for _, want := range []string{
+		"error: cannot read configuration from " + repairedName,
+		zefs.KeyConfigActive.Key(repairedName),
+		scenario.active,
+		"\nfix: ",
+	} {
 		if !strings.Contains(logged, want) {
 			t.Fatalf("refusal does not name %q:\n%s", want, logged)
 		}

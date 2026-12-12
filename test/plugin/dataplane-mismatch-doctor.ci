@@ -1,5 +1,5 @@
 # Test: ze doctor reports doctor-dataplane-mismatch on a kernel firewall under interface backend vpp.
-# Question: does `ze doctor --json config <file>` on a stored file with
+# Question: does `ze doctor config <file> | json` on a stored file with
 #           `interface backend vpp` and a kernel `firewall` block report
 #           `doctor-dataplane-mismatch` at error severity with the fix
 #           `set firewall backend vpp`, even with no daemon running?
@@ -41,7 +41,7 @@ firewall {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config mismatch.conf:timeout=20s
+cmd=foreground:seq=1:exec=ze doctor config mismatch.conf | json:timeout=20s
 expect=exit:code=1
 expect=stdout:contains=doctor-dataplane-mismatch
 expect=stdout:contains=firewall

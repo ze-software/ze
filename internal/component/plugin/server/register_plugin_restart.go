@@ -121,10 +121,15 @@ const (
 // process until they settle.
 func handlePluginRestart(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	names := ctx.ArgsOrSelector(validated.Tokens(), pluginRestartLeaf)
+	// The model declares one mandatory name leaf, and the dispatcher refuses a
+	// line without it (ValidateArgs) or with a second word (the tail judgment)
+	// before this handler runs, so any other count is a dispatch defect. It is
+	// still answered as a refusal the operator reads, naming the command that
+	// restarts one plugin, because a handler's error is what the operator sees.
 	if len(names) != 1 {
-		return plugin.OperatorErrorResponse(opererr.New("request plugin restart needs exactly one plugin name",
-			"the command restarts one plugin, so which one must be named",
-			"ze request plugin restart <name>, with a name from ze show doctor")), nil
+		return plugin.OperatorErrorResponse(opererr.New("request plugin restart reached its handler without exactly one plugin name",
+			"the dispatcher refuses such a line before the restart runs, so this is a defect in ze; nothing was restarted",
+			"ze request plugin restart <name>, with one name from ze show doctor")), nil
 	}
 	name := names[0]
 	if ctx.Server == nil {

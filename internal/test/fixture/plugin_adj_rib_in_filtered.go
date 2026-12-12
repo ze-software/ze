@@ -13,11 +13,13 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-func adjRIBInPeerRows(data any, addr string) []any {
+// adjRIBInLoopbackPeerRows answers the Adj-RIB-In rows of the peer at
+// 127.0.0.1, the address every scenario that reads them peers from.
+func adjRIBInLoopbackPeerRows(data any) []any {
 	allRows := list09(map09(data)["routes"])
 	matched := make([]any, 0, len(allRows))
 	for _, entry := range allRows {
-		if map09(entry)[fieldAddress] == addr {
+		if map09(entry)[fieldAddress] == addrLoopback {
 			matched = append(matched, entry)
 		}
 	}
@@ -86,7 +88,7 @@ func adjRIBInFilteredVisible(ctx context.Context, _ []string) error {
 		if !done09(show) {
 			return fmt.Errorf("show bgp rib | adj-rib-in failed: %s", show.text)
 		}
-		peerRows := adjRIBInPeerRows(show.data, "127.0.0.1")
+		peerRows := adjRIBInLoopbackPeerRows(show.data)
 		if len(peerRows) != 2 {
 			return fmt.Errorf("127.0.0.1 stored %d rows, expected 2: %s", len(peerRows), show.text)
 		}
@@ -159,7 +161,7 @@ func adjRIBInFilteredStatus(ctx context.Context, _ []string) error {
 		if !done09(show) {
 			return fmt.Errorf("show bgp rib | adj-rib-in failed: %s", show.text)
 		}
-		peerRows := adjRIBInPeerRows(show.data, "127.0.0.1")
+		peerRows := adjRIBInLoopbackPeerRows(show.data)
 		deniedRow := findAdjRIBInRow(peerRows, "180a0002")
 		if deniedRow == nil {
 			return fmt.Errorf("policy-denied 10.0.2.0/24 missing from adj-rib-in: %s", show.text)
@@ -222,7 +224,7 @@ func adjRIBInFilteredAbsentForPlainPeer(ctx context.Context, _ []string) error {
 		if !done09(show) {
 			return fmt.Errorf("show bgp rib | adj-rib-in failed: %s", show.text)
 		}
-		peerRows := adjRIBInPeerRows(show.data, "127.0.0.1")
+		peerRows := adjRIBInLoopbackPeerRows(show.data)
 		if len(peerRows) != 1 {
 			return fmt.Errorf("plain peer stored %d rows, want 1: %s", len(peerRows), show.text)
 		}

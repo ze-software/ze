@@ -29,6 +29,8 @@ func TestStreamingHandlerRegistry(t *testing.T) {
 	handlerA := func(_ context.Context, _ *Server, _ io.Writer, _ string, _ command.ValidatedArgs) error { return nil }
 	handlerB := func(_ context.Context, _ *Server, _ io.Writer, _ string, _ command.ValidatedArgs) error { return nil }
 
+	// The stream route judges the words against the model (command.ReadStreamLine).
+	withModelFreeText(t, "monitor event")
 	RegisterStreamingHandler("monitor event", OneShotSample, handlerA)
 	RegisterStreamingHandler("monitor bgp", OneShotSample, handlerB)
 
@@ -62,6 +64,8 @@ func TestStreamingHandlerPrefixMatch(t *testing.T) {
 		matched = "monitor"
 		return nil
 	})
+	// The stream route judges the words against the model (command.ReadStreamLine).
+	withModelFreeText(t, "monitor event", "monitor")
 	RegisterStreamingHandler("monitor event", OneShotSample, func(_ context.Context, _ *Server, _ io.Writer, _ string, _ command.ValidatedArgs) error {
 		matched = "monitor event"
 		return nil
@@ -96,6 +100,8 @@ func TestIsStreamingCommand(t *testing.T) {
 	}()
 
 	handler := func(_ context.Context, _ *Server, _ io.Writer, _ string, _ command.ValidatedArgs) error { return nil }
+	// The stream route judges the words against the model (command.ReadStreamLine).
+	withModelFreeText(t, "monitor event")
 	RegisterStreamingHandler("monitor event", OneShotSample, handler)
 
 	require.True(t, IsStreamingCommand("monitor event"))

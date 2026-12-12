@@ -23,7 +23,7 @@
 #      the refused schema, the plugin, acme-clash-cmd, "show version" and
 #      ze-cli-show-cmd, the plugin reports no failure of its own, and the
 #      daemon never runs.
-#   2. ze doctor --json reports doctor-plugin-schema-refused with the plugin
+#   2. ze doctor | json reports doctor-plugin-schema-refused with the plugin
 #      and the module, from the last-stop record, saying a YANG module was
 #      refused rather than a config schema.
 #
@@ -56,7 +56,7 @@ reject=stderr:contains=Ze running.
 reject=stderr:contains=FIXTURE: external-yang generation 1 ready
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 
-cmd=foreground:seq=2:exec=ze doctor --json config running.conf
+cmd=foreground:seq=2:exec=ze doctor config running.conf | json
 expect=stdout:contains="code": "doctor-plugin-schema-refused"
 expect=stdout:contains=because it refused a YANG module an external plugin declared
 expect=stdout:contains=clash-command

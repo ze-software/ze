@@ -2,16 +2,16 @@
 # normal peer A has stored routes and a peer B carrying `rib { from disable; }`
 # comes up, does B receive NO replayed route from A while still receiving its
 # own configured routes, End-of-RIB, and direct routes, and does `request bgp
-# adj-rib-in replay` targeting B refuse naming B and `rib { from disable; }`?
+# adj-rib-in replay peer` targeting B refuse naming B and `rib { from disable; }`?
 # A unit test cannot decide this because it spans live RPKI validation into
 # `bgp-adj-rib-in`, UP state-event projection of `rib-from-disable`, session-
 # ready signaling for End-of-RIB, live peer-B wire bytes, and CLI dispatch of
-# `request bgp adj-rib-in replay`.
+# `request bgp adj-rib-in replay peer`.
 #
 # VALIDATES: spec-exabgp-origin-intake-compatibility AC-22 (design item 6).
 # PREVENTS: `bgp-adj-rib-in` replaying learned routes to a `rib { from disable; }`
 #           peer on session up, stalling End-of-RIB by failing to report the
-#           session ready, or accepting explicit `request bgp adj-rib-in replay`
+#           session ready, or accepting explicit `request bgp adj-rib-in replay peer`
 #           for that peer.
 #
 # NON-VACUITY:
@@ -22,7 +22,7 @@
 #      receives its configured route 192.168.10.0/24 (18C0A80A) and EOR
 #      (proving session-ready fired), and MUST NEVER receive 10.0.1.0/24
 #      (180A0001).
-#   3. `request bgp adj-rib-in replay 127.0.0.2 0` is refused (exit 1) naming
+#   3. `request bgp adj-rib-in replay peer 127.0.0.2 0` is refused (exit 1) naming
 #      127.0.0.2 and `rib { from disable; }`.
 #   4. A direct route 198.51.100.0/24 (18C63364) still reaches peer B, acting
 #      as a final wire fence proving the refused replay sent nothing.
@@ -167,7 +167,7 @@ cmd=background:seq=6:name=peerB:exec=le test peer --bind 127.0.0.2 --port $PORT:
 cmd=foreground:seq=7:exec=le test fixture plugin/bus-wait-file peerB.eor:exit=0
 
 # Explicit replay targeting peerB MUST be refused naming peerB and `rib { from disable; }`.
-cmd=foreground:seq=8:exec=ze cli -c "request bgp adj-rib-in replay 127.0.0.2 0":exit=1
+cmd=foreground:seq=8:exec=ze cli -c "request bgp adj-rib-in replay peer 127.0.0.2 0":exit=1
 expect=stderr:contains=127.0.0.2
 expect=stderr:contains=rib { from disable; }
 

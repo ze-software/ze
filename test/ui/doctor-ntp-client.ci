@@ -1,4 +1,4 @@
-# Test: ze doctor --json reports unreachable NTP servers
+# Test: ze doctor | json reports unreachable NTP servers
 # VALIDATES: AC-8 NTP client readiness emits doctor-ntp-server-unreachable.
 
 tmpfs=ntp-client.conf:terminator=EOF_CONF
@@ -12,6 +12,6 @@ environment {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config ntp-client.conf
+cmd=foreground:seq=1:exec=ze doctor config ntp-client.conf | json
 expect=exit:code=0
 expect=stdout:contains=doctor-ntp-server-unreachable

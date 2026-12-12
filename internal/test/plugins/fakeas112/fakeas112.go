@@ -19,7 +19,7 @@
 //
 // Command:
 //
-//	fakeas112 emit <add|del> [family <ipv4|ipv6|both>] [asn <N>] [community <c1,c2,...>]
+//	request fakeas112 emit <add|del> [family <ipv4|ipv6|both>] [asn <N>] [community <c1,c2,...>]
 //
 // `family` (default both) selects which address family(ies) to emit, so a
 // single-stack test can drive one family the way the real producer does under an
@@ -50,7 +50,7 @@ import (
 
 var (
 	errFakeas112NoEventBus         = errors.New("fakeas112: no event bus")
-	errUsageFakeas112Emit          = errors.New("usage: fakeas112 emit <add|del> [family <ipv4|ipv6|both>] [asn <N>] [community <c1,c2,...>]")
+	errUsageFakeas112Emit          = errors.New("usage: request fakeas112 emit <add|del> [family <ipv4|ipv6|both>] [asn <N>] [community <c1,c2,...>]")
 	errFakeas112MissingASNValue    = errors.New("fakeas112: `asn` requires a value")
 	errFakeas112MissingCommsValue  = errors.New("fakeas112: `community` requires a value")
 	errFakeas112MissingFamilyValue = errors.New("fakeas112: `family` requires a value (ipv4|ipv6|both)")
@@ -217,7 +217,10 @@ type emitArgs struct {
 
 // parseEmitArgs parses the emit token stream: a mandatory action followed by
 // optional `family <af>`, `asn <N>`, and `community <c1,c2,...>` keyword
-// arguments in any order.
+// arguments in any order. The tokens are the words the dispatcher forwards
+// after judging them against ze-fakeas112-cmd.yang, which declares those three
+// leaves keyword-only; a keyword is matched without regard to case, as the
+// dispatcher's binder matches it.
 func parseEmitArgs(args []string) (emitArgs, error) {
 	if len(args) < 1 {
 		return emitArgs{}, errUsageFakeas112Emit
@@ -229,7 +232,7 @@ func parseEmitArgs(args []string) (emitArgs, error) {
 	out := emitArgs{action: action, families: emitFamilies, asn: defaultOriginASN}
 	i := 1
 	for i < len(args) {
-		switch args[i] {
+		switch strings.ToLower(args[i]) {
 		case "family":
 			if i+1 >= len(args) {
 				return emitArgs{}, errFakeas112MissingFamilyValue
@@ -313,5 +316,5 @@ func dispatchCommand(_, command string, args []string, _ string, _ []rpc.PipeOpe
 // helpStub used by `fakeas112 help`. It answers an object for the same reason
 // runEmit does: a bare string is a JSON string scalar, which the engine refuses.
 func helpStub() map[string]any {
-	return map[string]any{"usage": "fakeas112 emit add|del [family <ipv4|ipv6|both>] [asn <N>] [community <c1,c2,...>]"}
+	return map[string]any{"usage": "request fakeas112 emit add|del [family <ipv4|ipv6|both>] [asn <N>] [community <c1,c2,...>]"}
 }

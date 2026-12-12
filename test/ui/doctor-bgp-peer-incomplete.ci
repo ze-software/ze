@@ -43,7 +43,7 @@ bgp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config incomplete-peer.conf:exit=1
+cmd=foreground:seq=1:exec=ze doctor config incomplete-peer.conf | json:exit=1
 expect=stdout:contains=doctor-bgp-peer-incomplete
 expect=stdout:contains=bgp peer peer1 is not started
 expect=stdout:contains="fix": "set bgp peer peer1 session asn remote

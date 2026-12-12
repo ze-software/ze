@@ -127,37 +127,3 @@ func TestDirectionTokenSpellsEachDirection(t *testing.T) {
 		}
 	}
 }
-
-// TestDirectionWordHintNamesTheReplacement verifies the message a bare
-// direction word gets.
-//
-// VALIDATES: "sent" alone is refused with the spelling that replaces it.
-// PREVENTS: an operator who wrote the retired `receive [ sent ]` being told
-// only that the token is invalid.
-func TestDirectionWordHintNamesTheReplacement(t *testing.T) {
-	hint := DirectionWordHint("sent")
-	if hint == "" {
-		t.Fatal("a bare direction word must be explained")
-	}
-	if !contains(hint, "update-sent") {
-		t.Errorf("hint = %q, must name the replacement spelling", hint)
-	}
-	if DirectionWordHint("received") == "" {
-		t.Error("received is a direction word too")
-	}
-	if DirectionWordHint("both") == "" {
-		t.Error("both is a direction word too")
-	}
-	if DirectionWordHint("update") != "" {
-		t.Error("an event type is not a direction word")
-	}
-}
-
-func contains(haystack, needle string) bool {
-	for i := 0; i+len(needle) <= len(haystack); i++ {
-		if haystack[i:i+len(needle)] == needle {
-			return true
-		}
-	}
-	return false
-}

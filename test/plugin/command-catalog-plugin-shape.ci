@@ -14,7 +14,7 @@
 # Method: a daemon starts bgp-rpki, bgp-adj-rib-in and bgp-rib in process, with
 # no peer and no cache server, because a declaration is sent at plugin startup
 # and needs neither. `ze cli` then asks the daemon for `show command help` and a
-# second, DAEMONLESS `ze help command --json` process is asked the same
+# second, DAEMONLESS `ze help command | json` process is asked the same
 # questions. Both answers are compared for `show bgp rpki roa`, key by key.
 #
 # The values asserted are the ones a surface cannot invent:

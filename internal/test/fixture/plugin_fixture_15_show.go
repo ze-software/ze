@@ -265,16 +265,34 @@ func plugin15ShowBGPBare(ctx context.Context, p *sdk.Plugin) error {
 			return fmt.Errorf("show bgp is not the summary, %s is missing", key)
 		}
 	}
+	// One word after `show bgp` that names no child, view or retired spelling
+	// is the value of its default key, `peer` (docs/architecture/api/commands.md,
+	// the 2026-12-09 default-selector row): the line runs as
+	// `show bgp | limit peer nonsense`, which no configured peer matches, so it
+	// is refused naming the peers there are, and it answers what the pipe form
+	// answers. It is never the summary and never a family typo.
 	unknown := plugin15Dispatch(ctx, p, "show bgp nonsense")
 	message := unknown.text()
 	if unknown.status != statusError {
-		return fmt.Errorf("show bgp nonsense must report an unknown command; status=%s data=%q", unknown.status, message)
+		return fmt.Errorf("show bgp nonsense must be refused as an unmatched peer; status=%s data=%q", unknown.status, message)
 	}
-	if !strings.Contains(message, "show bgp nonsense") {
-		return fmt.Errorf("show bgp nonsense must report an unknown command; status=%s data=%q", unknown.status, message)
+	if !strings.Contains(message, `no BGP peer matches "nonsense"`) {
+		return fmt.Errorf("show bgp nonsense must be refused as an unmatched peer; status=%s data=%q", unknown.status, message)
+	}
+	if !strings.Contains(message, "fix: show bgp | limit peer peer1") {
+		return fmt.Errorf("show bgp nonsense must name the configured peer in its fix; got %q", message)
 	}
 	if strings.Contains(message, "invalid family") || strings.Contains(message, "afi/safi") {
-		return fmt.Errorf("an unregistered subcommand is not a family typo; got %q", message)
+		return fmt.Errorf("an unmatched peer word is not a family typo; got %q", message)
+	}
+	piped := plugin15Dispatch(ctx, p, "show bgp | limit peer nonsense")
+	if piped.status != unknown.status {
+		return fmt.Errorf("show bgp nonsense answered status %s, show bgp | limit peer nonsense answered %s",
+			unknown.status, piped.status)
+	}
+	if piped.text() != message {
+		return fmt.Errorf("show bgp nonsense answered differently from show bgp | limit peer nonsense: %q against %q",
+			message, piped.text())
 	}
 	fmt.Fprintf(os.Stderr, "OK: show bgp answers the summary for %v peer(s)\n", data["peers-configured"])
 	return nil
@@ -552,7 +570,7 @@ func plugin15RIBBestWalk(ctx context.Context, p *sdk.Plugin) error {
 				}
 				if len(entries) != 0 {
 					first, _ := entries[0].(map[string]any)
-					for _, field := range []string{fieldFamily, columnPrefix, "best-peer", fieldAttributes} {
+					for _, field := range []string{fieldFamily, columnPrefix, fieldBestPeer, fieldAttributes} {
 						if _, ok := first[field]; !ok {
 							failures = append(failures, fmt.Sprintf("best: row is missing %q", field))
 						}

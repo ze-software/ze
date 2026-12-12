@@ -45,7 +45,7 @@ bgp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config rfc8212.conf
+cmd=foreground:seq=1:exec=ze doctor config rfc8212.conf | json
 expect=exit:code=0
 expect=stdout:contains=doctor-bgp-rfc8212-no-policy
 expect=stdout:contains=peer peer1

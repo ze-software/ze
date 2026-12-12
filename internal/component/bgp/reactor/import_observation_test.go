@@ -25,7 +25,9 @@ func (*preImportTestBus) Subscribe(string, string, func(any)) func() { return fu
 
 // TestPreImportObservationPrecedesPolicyRewrite proves the receive entry
 // point reaches the observer before the ingress step edits the UPDATE.
-// Accepted delivery still sees only the rewritten payload.
+// Accepted delivery still sees only the rewritten payload. The observation
+// names the remote AS the session negotiated, which `show bgp rib |
+// pre-policy | limit asn` selects by.
 func TestPreImportObservationPrecedesPolicyRewrite(t *testing.T) {
 	addr := netip.MustParseAddr("192.0.2.9")
 	enc := bgpctx.EncodingContextForASN4(true)
@@ -33,6 +35,7 @@ func TestPreImportObservationPrecedesPolicyRewrite(t *testing.T) {
 	require.NoError(t, err)
 	source := wkPeer(t, addr.String(), 65001, enc, ctxID)
 	session := source.newSession()
+	session.negotiatedPeerAS.Store(65001)
 	source.establishedSession.Store(session)
 
 	attrs := []byte{
@@ -50,6 +53,7 @@ func TestPreImportObservationPrecedesPolicyRewrite(t *testing.T) {
 	bus := &preImportTestBus{}
 	stop, err := importobserve.Subscribe(bus, func(observation importobserve.Message) {
 		require.Equal(t, session.connectionID, observation.Session.Connection)
+		require.Equal(t, rpc.RemoteASOf(65001), observation.Session.AS, "the observation names the negotiated remote AS")
 		observed = append(observed, bytes.Clone(observation.Update.Payload()))
 	})
 	require.NoError(t, err)

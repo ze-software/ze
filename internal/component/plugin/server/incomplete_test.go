@@ -148,25 +148,33 @@ func TestDispatcherRunsAWholeCommandThatIsAlsoAPrefix(t *testing.T) {
 //
 // VALIDATES: the refusal is an operator error that names the command, says
 // what a selector is, and ends with the fix `request peer <selector>
-// teardown` on the bare form and the keyword form on the two-value form, and
-// the line it names is one Dispatch accepts.
+// teardown` on the bare form; on two values either of which may be the
+// selector (a free-text reason) the fix is that same line and the why names
+// the keyword reason; on two values that read one way only (a reason the
+// model limits to `maintenance`) the fix is the keyword form with the
+// selector inside the path; and the line it names is one Dispatch accepts.
 // PREVENTS: a refusal whose fix, `request peer teardown <selector>`, is a
-// line the dispatcher does not read the selector from.
+// line the dispatcher does not read the selector from, and a keyword form
+// that guesses which of two valid readings the operator meant.
 func TestSelectorRefusalPlacesTheSelectorWhereDispatchReadsIt(t *testing.T) {
 	const help = "* for every peer, or an address, a peer name or an AS pattern"
-	defs := []command.ArgDef{
-		commandtest.Must(command.NewStringArg(selectorLeaf, nil, nil,
-			command.ArgOptions{Mandatory: true, Anchor: "peer", ShortHelp: help})),
-		commandtest.Must(command.NewStringArg("reason", nil, nil, command.ArgOptions{})),
-	}
-	d := NewDispatcher()
 	var gotPeer string
-	handler := func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-		gotPeer = ctx.Peer
-		return &plugin.Response{Status: plugin.StatusDone}, nil
+	teardown := func(reason command.ArgDef) *Dispatcher {
+		defs := []command.ArgDef{
+			commandtest.Must(command.NewStringArg(selectorLeaf, nil, nil,
+				command.ArgOptions{Mandatory: true, Anchor: "peer", ShortHelp: help})),
+			reason,
+		}
+		d := NewDispatcher()
+		handler := func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+			gotPeer = ctx.Peer
+			return &plugin.Response{Status: plugin.StatusDone}, nil
+		}
+		require.NoError(t, d.RegisterWithOptions("request peer teardown", handler, "Tear a session down",
+			RegisterOptions{RequiresSelector: true, ArgDefs: defs}))
+		return d
 	}
-	require.NoError(t, d.RegisterWithOptions("request peer teardown", handler, "Tear a session down",
-		RegisterOptions{RequiresSelector: true, ArgDefs: defs}))
+	d := teardown(commandtest.Must(command.NewStringArg("reason", nil, nil, command.ArgOptions{})))
 
 	_, err := d.Dispatch(&CommandContext{}, "request peer teardown")
 	require.Error(t, err)
@@ -177,6 +185,30 @@ func TestSelectorRefusalPlacesTheSelectorWhereDispatchReadsIt(t *testing.T) {
 	require.True(t, isOperatorError, "the refusal must be an operator error")
 	assert.Equal(t, "request peer <selector> teardown", refusal.Fix())
 
+	// The selector and the free-text reason are both plain strings, so
+	// `192.0.2.1 maintenance` reads as well with `maintenance` as the
+	// selector and `192.0.2.1` as the reason. The keyword form this case once
+	// expected (`request peer 192.0.2.1 teardown reason maintenance`) took the
+	// first value as the selector by position alone: it guessed one of two
+	// valid readings, so the guard writes `<selector>` and names the keyword.
+	// The model declares no narrower kind for either leaf that could pick one
+	// reading, and telling an address from a peer name here would judge the
+	// words outside the model.
+	_, err = d.Dispatch(&CommandContext{}, "request peer teardown 192.0.2.1 maintenance")
+	require.Error(t, err)
+	assert.Equal(t, "request peer teardown requires a selector\n"+
+		"192.0.2.1 maintenance are 2 values typed without a keyword, so none is taken as the selector,"+
+		" and each other value is typed after its keyword: reason."+
+		" This command needs selector: "+help+"\n"+
+		"fix: request peer <selector> teardown", err.Error())
+	refusal, isOperatorError = errors.AsType[*opererr.Error](err)
+	require.True(t, isOperatorError, "the refusal must be an operator error")
+	assert.Equal(t, "request peer <selector> teardown", refusal.Fix())
+
+	// A reason the model limits to `maintenance` cannot take `192.0.2.1`, so
+	// the two values read one way only, and the keyword form names both, the
+	// selector where Dispatch reads it.
+	d = teardown(commandtest.Must(command.NewEnumArg("reason", []string{"maintenance"}, command.ArgOptions{})))
 	_, err = d.Dispatch(&CommandContext{}, "request peer teardown 192.0.2.1 maintenance")
 	require.Error(t, err)
 	assert.Equal(t, "request peer teardown requires a selector\n"+

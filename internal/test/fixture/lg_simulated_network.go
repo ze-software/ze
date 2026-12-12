@@ -687,7 +687,7 @@ func lgSimulatedPeersProblem(page string, speakers []chaosscenario.Speaker) stri
 	}
 	rows := make(map[string][]string, len(table.rows))
 	for _, row := range table.rows {
-		address, cellErr := table.cell(row, "Peer")
+		address, cellErr := table.cell(row, summaryHeadingPeer)
 		if cellErr != nil {
 			return "peers page: " + cellErr.Error()
 		}
@@ -828,7 +828,7 @@ func lgSimulatedSearchRows(ctx context.Context, base string, prefix netip.Prefix
 	routes := make([]lgSimulatedRoute, 0, len(table.rows))
 	for _, row := range table.rows {
 		cells := map[string]string{}
-		for _, column := range []string{"Prefix", "Peer", "Next Hop", "AS Path"} {
+		for _, column := range []string{"Prefix", summaryHeadingPeer, "Next Hop", "AS Path"} {
 			value, cellErr := table.cell(row, column)
 			if cellErr != nil {
 				return nil, fmt.Errorf("search for %s: %w", prefix, cellErr)
@@ -838,7 +838,7 @@ func lgSimulatedSearchRows(ctx context.Context, base string, prefix netip.Prefix
 		if cells["Prefix"] != prefix.String() {
 			return nil, fmt.Errorf("search for %s listed a route for %s", prefix, cells["Prefix"])
 		}
-		routes = append(routes, lgSimulatedRoute{peer: cells["Peer"], nextHop: cells["Next Hop"], asPath: cells["AS Path"]})
+		routes = append(routes, lgSimulatedRoute{peer: cells[summaryHeadingPeer], nextHop: cells["Next Hop"], asPath: cells["AS Path"]})
 	}
 	lgSimulatedSortRoutes(routes)
 	return routes, nil

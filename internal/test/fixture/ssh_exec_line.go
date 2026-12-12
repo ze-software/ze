@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -57,7 +58,8 @@ const (
 // Arguments: <stream|once|refused> <ssh-port> <bgp-port or -> <line> <want>
 // <reject or -> [KEY=VALUE ...]. want is a substring of a stdout line
 // (stream, once) or of stderr (refused); reject is a substring no stdout line
-// may hold. Every line the daemon printed is echoed to stderr as
+// may hold (once, refused), or the BGP message type no streamed event may be
+// of (stream, sshExecLineEventOfType). Every line the daemon printed is echoed to stderr as
 // "ssh-exec: <line>" so a failing run shows what arrived.
 func sshExecLine(ctx context.Context, args []string) error {
 	if len(args) < 6 {
@@ -211,8 +213,8 @@ func sshExecLineStream(ctx context.Context, session *ssh.Session, line, bgpPort,
 		if err != nil {
 			return fmt.Errorf("%q never printed a line holding %q: %w", line, want, err)
 		}
-		if reject != "" && strings.Contains(event, reject) {
-			return fmt.Errorf("%q printed %q, which holds %q", line, event, reject)
+		if reject != "" && sshExecLineEventOfType(event, reject) {
+			return fmt.Errorf("%q printed %q, an event of message type %q", line, event, reject)
 		}
 		if strings.Contains(event, want) {
 			sshExecLineOK(line, "printed "+want+" and no line holding "+reject)
@@ -220,6 +222,26 @@ func sshExecLineStream(ctx context.Context, session *ssh.Session, line, bgpPort,
 		}
 	}
 	return fmt.Errorf("%q printed %d lines and none held %q", line, sshExecLineEventsMax, want)
+}
+
+// sshExecLineEventOfType reports whether one printed stream line is an event
+// of the BGP message type messageType. A JSON event is decoded and judged by
+// its bgp.message.type, so the pipe metadata the daemon attaches to it (the
+// typed `| limit event open,state` is carried as its arg) never reads as the
+// type. A line in a rendered format is judged by the `type=<t>` field its
+// message row prints; the raw word alone is no verdict for the same reason.
+func sshExecLineEventOfType(event, messageType string) bool {
+	var decoded struct {
+		BGP struct {
+			Message struct {
+				Type string `json:"type"`
+			} `json:"message"`
+		} `json:"bgp"`
+	}
+	if json.Unmarshal([]byte(event), &decoded) == nil {
+		return decoded.BGP.Message.Type == messageType
+	}
+	return strings.Contains(event, "type="+messageType)
 }
 
 // sshExecLineRead moves each stdout line onto lines and closes lines when

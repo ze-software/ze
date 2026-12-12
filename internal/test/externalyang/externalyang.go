@@ -296,10 +296,13 @@ func API() Module {
 }
 
 // CommandStatus and CommandTarget are the commands Commands declares, as the
-// plugin declares them at Stage 1.
+// plugin declares them at Stage 1. CommandPrefix is the words both start with,
+// which a plugin may declare at Stage 1 in their place: the daemon serves each
+// ze:command node under the longest declared command it starts with.
 const (
 	CommandStatus = "show acme-monitor status"
 	CommandTarget = "show acme-monitor target"
+	CommandPrefix = "show acme-monitor"
 )
 
 // DeclaredSummary and DeclaredExplanation are the two help texts the plugin

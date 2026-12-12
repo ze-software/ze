@@ -86,9 +86,11 @@ func clearOutSentScenarioOutcome(t *testing.T, mode string, held, cancelHeld boo
 	if proc.HasStructuredHandler() != (mode == "direct") {
 		t.Fatalf("RIB transport does not match %s", mode)
 	}
-	monitor := pluginserver.NewMonitorClient(ctx, "clear-out-sent", []*pluginserver.Subscription{{
+	// The monitor narrows peers by its selector, the parsed `| limit peer
+	// 127.0.0.1`; its subscription selects only the event type and direction.
+	monitor := pluginserver.NewMonitorClient(ctx, "clear-out-sent", selector.Addr(netip.MustParseAddr("127.0.0.1")), []*pluginserver.Subscription{{
 		Namespace: events.LookupNamespaceID("bgp"), EventType: events.LookupEventTypeID("update"),
-		Direction: events.DirSent, PeerFilter: &pluginserver.PeerFilter{Selector: "127.0.0.1"},
+		Direction: events.DirSent,
 	}}, 32)
 	srv.Monitors().Add(monitor)
 	t.Cleanup(func() { srv.Monitors().Remove("clear-out-sent") })

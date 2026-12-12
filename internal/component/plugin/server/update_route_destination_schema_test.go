@@ -160,8 +160,8 @@ func TestUpdateRouteRegisteredEntryEnforcesVariantContract(t *testing.T) {
 				}
 				return &plugin.Response{Status: plugin.StatusDone}, nil
 			}
-			require.NoError(t, dispatcher.RegisterWithOptions("send bgp", handler, "send test route", RegisterOptions{AcceptsDestinationSession: true}))
-			require.NoError(t, dispatcher.RegisterWithOptions("request peer", handler, "request test marker", RegisterOptions{AcceptsDestinationSession: true}))
+			require.NoError(t, dispatcher.RegisterWithOptions("send bgp", handler, "send test route", RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
+			require.NoError(t, dispatcher.RegisterWithOptions("request peer", handler, "request test marker", RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
 			host := &Server{ctx: t.Context(), dispatcher: dispatcher, subscriptions: newSubscriptionManager()}
 			proc := nativeOwnerProcess(t, host)
 			op := lookupEngineOp(rpc.MethodUpdateRoute)

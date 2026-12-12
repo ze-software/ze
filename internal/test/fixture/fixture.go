@@ -444,7 +444,7 @@ var defaultObserverSends = []sdk.MessageSendDecl{
 	{Message: "cli:batch-validate"},
 	{Message: "cli:monitor"},
 	{Message: "cli:resolve"},
-	{Message: "bgp:update"},
+	{Message: busMsgBGPUpdate},
 	{Message: "bgp:refresh"},
 	{Message: "bgp:raw"},
 	{Message: "bgp:enhanced-refresh"},

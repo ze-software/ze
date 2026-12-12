@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -245,9 +246,14 @@ func TestRestartCommandOfRunningFatalPluginKeepsDaemonUp(t *testing.T) {
 
 // TestRestartCommandRefusals runs the command where it cannot restart.
 //
-// VALIDATES: an unknown name, a missing name, several names, no server, no
-// process manager and a config transaction in flight are refused, and the
-// refusal during a transaction leaves the running process in place.
+// VALIDATES: an unknown name, no server, no process manager and a config
+// transaction in flight are refused, and the refusal during a transaction
+// leaves the running process in place. A missing name and several names are
+// refused by the dispatcher before the handler runs
+// (TestRestartCommandLineRefusalsAndCompletion, "bare" and "two names"); the
+// handler reached with either count anyway answers an operator refusal that
+// names the defect and the command that restarts one plugin, and restarts
+// nothing.
 // PREVENTS: a restart that replaces the process a reload is talking to.
 func TestRestartCommandRefusals(t *testing.T) {
 	configured := &Server{startupDone: make(chan struct{})}
@@ -259,8 +265,6 @@ func TestRestartCommandRefusals(t *testing.T) {
 		args command.ValidatedArgs
 	}{
 		{"unknown name", &CommandContext{Server: configured}, commandtest.Args("name", "nope")},
-		{"missing name", &CommandContext{Server: configured}, commandtest.Args()},
-		{"several names", &CommandContext{Server: configured}, commandtest.Args("alpha", "beta")},
 		{"no server", &CommandContext{}, commandtest.Args("name", "alpha")},
 		{"no process manager", &CommandContext{Server: &Server{}}, commandtest.Args("name", "alpha")},
 	}
@@ -268,6 +272,36 @@ func TestRestartCommandRefusals(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if resp := restartByCommand(t, tc.ctx, tc.args); resp.Status == plugin.StatusDone {
 				t.Fatalf("accepted: %+v", resp)
+			}
+		})
+	}
+
+	// The dispatcher never hands the handler these counts; a handler reached
+	// with one anyway is a dispatch defect, which it refuses as such.
+	wrongCounts := []struct {
+		name string
+		args command.ValidatedArgs
+	}{
+		{"missing name reaches the handler", commandtest.Args()},
+		{"several names reach the handler", commandtest.Args("alpha", "beta")},
+	}
+	for _, tc := range wrongCounts {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, err := handlePluginRestart(&CommandContext{Server: configured}, tc.args)
+			if err != nil {
+				t.Fatalf("the refusal must be the operator's answer, not a Go error: %v", err)
+			}
+			if resp == nil {
+				t.Fatal("a wrong count answered nothing")
+			}
+			if resp.Status != plugin.StatusError {
+				t.Fatalf("accepted: %+v", resp)
+			}
+			if !strings.Contains(resp.Error, "request plugin restart reached its handler without exactly one plugin name") {
+				t.Fatalf("refusal %q does not name the dispatch defect", resp.Error)
+			}
+			if !strings.Contains(resp.Error, "\nfix: ze request plugin restart <name>") {
+				t.Fatalf("refusal %q does not name the command that restarts one plugin", resp.Error)
 			}
 		})
 	}

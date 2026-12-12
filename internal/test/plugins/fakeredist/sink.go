@@ -23,8 +23,8 @@ import (
 )
 
 var (
-	errUsageFakeredistConsume  = errors.New("usage: fakeredist consume <destination-name>")
-	errUsageFakeredistConsumed = errors.New("usage: fakeredist consumed <destination-name>")
+	errUsageFakeredistConsume  = errors.New("usage: request fakeredist consume <destination-name>")
+	errUsageFakeredistConsumed = errors.New("usage: show fakeredist consumed <destination-name>")
 )
 
 // sinkDestinations are the destination names a synthetic consumer may register

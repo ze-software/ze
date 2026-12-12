@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -410,7 +411,10 @@ func plugin16SystemProfile(ctx context.Context, p *sdk.Plugin) error {
 	if err != nil {
 		return err
 	}
-	if data["type"] != "heap" || data["format"] != "pprof-base64" {
+	if data["type"] != profileHeap {
+		return fmt.Errorf("profile: type=%v format=%v", data["type"], data["format"])
+	}
+	if data["format"] != "pprof-base64" {
 		return fmt.Errorf("profile: type=%v format=%v", data["type"], data["format"])
 	}
 	payload, ok := data["data"].(string)
@@ -581,15 +585,29 @@ func plugin16WarningsFilter(ctx context.Context, p *sdk.Plugin) error {
 			return fmt.Errorf("non-bgp warning in filtered result: %v", warning)
 		}
 	}
-	none, err := plugin16DoneMap(ctx, p, "show warnings | limit source nonexistent", "warnings nonexistent")
-	if err != nil {
-		return err
+	// A source the warnings hold none of is refused, naming the sources held,
+	// never answered with no rows (docs/architecture/api/commands.md, the
+	// 2026-12-10 row on per-command `| limit` key types: `source` is a name).
+	none := plugin16Dispatch(ctx, p, "show warnings | limit source nonexistent")
+	refusal := none.text()
+	if none.status != statusError {
+		return fmt.Errorf("warnings nonexistent: an unheld source must be refused; status=%s data=%s", none.status, refusal)
 	}
-	noneCount, ok := plugin16Number(none["count"])
-	if !ok || noneCount != 0 {
-		return fmt.Errorf("expected 0 for nonexistent source, got %v", none["count"])
+	for _, want := range []string{
+		`show warnings holds no source "nonexistent"`,
+		"the source values it holds are ",
+		"fix: show warnings | limit source ",
+	} {
+		if !strings.Contains(refusal, want) {
+			return fmt.Errorf("warnings nonexistent: refusal lacks %q: %s", want, refusal)
+		}
 	}
-	fmt.Fprintf(os.Stderr, "OK: filter works (total=%d bgp=%d nonexistent=0)\n", total, bgpCount)
+	if !strings.Contains(refusal, namespaceBGP) {
+		return fmt.Errorf("warnings nonexistent: refusal does not name the held source %s: %s", namespaceBGP, refusal)
+	}
+	var okLine textbuf.Buffer
+	okLine.Str("OK: filter works (total=").Int(total).Str(" bgp=").Int(bgpCount).Str(" nonexistent refused)")
+	fmt.Fprintln(os.Stderr, okLine.String())
 	return nil
 }
 

@@ -26,12 +26,12 @@ expect=exit:code=0
 expect=stdout:contains=WARN  [doctor-storage-unavailable]
 expect=stdout:contains=ready (0 errors,
 
-cmd=foreground:seq=2:exec=ze doctor --json kernel-capabilities
+cmd=foreground:seq=2:exec=ze doctor kernel-capabilities | json
 expect=stdout:contains="capabilities"
 expect=stdout:contains="ready"
 
 cmd=foreground:seq=3:exec=ze doctor bogus
 expect=exit:code=1
 expect=stderr:contains=unexpected argument: bogus
-expect=stderr:contains=ze doctor [--json] [config <file>]
+expect=stderr:contains=ze doctor [config <file>] [| json]
 reject=stdout:contains=ready

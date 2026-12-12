@@ -63,7 +63,7 @@ expect=stdout:contains=destination-address 2001:db8::1/128
 cmd=foreground:seq=2:exec=ze config validate vyos-firewall.conf:exit=0
 expect=exit:code=0
 
-cmd=foreground:seq=3:exec=ze doctor --json config vyos-firewall.conf:timeout=60s
+cmd=foreground:seq=3:exec=ze doctor config vyos-firewall.conf | json:timeout=60s
 expect=stdout:contains=doctor-firewall-set-overlap
 expect=stdout:contains=delete firewall table wan set nets element 10.1.0.0/16
 

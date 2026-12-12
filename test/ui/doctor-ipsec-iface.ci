@@ -1,4 +1,4 @@
-# Test: ze doctor --json reports a missing vpn ipsec interface
+# Test: ze doctor | json reports a missing vpn ipsec interface
 # VALIDATES: the ike plugin's doctor check is reachable from the USER entry
 # point, not merely present in the registry -- registration, phase filtering,
 # platform filtering and the diagnostic code all have to line up for this to
@@ -30,7 +30,7 @@ vpn {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config ipsec-missing-iface.conf
+cmd=foreground:seq=1:exec=ze doctor config ipsec-missing-iface.conf | json
 expect=exit:code=1
 expect=stdout:contains=doctor-ipsec-iface
 expect=stdout:contains=ze-doctor-missing0

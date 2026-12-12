@@ -1,4 +1,4 @@
-# Test: ze doctor --json accepts an mcp server entry that names no port
+# Test: ze doctor | json accepts an mcp server entry that names no port
 # VALIDATES: the SECOND operator surface. `ze config validate` and `ze doctor`
 # reach MCP validation through different code -- cmd_validate.go builds its own
 # result, config.ValidateSemantics feeds the doctor bridge -- so a config the one
@@ -30,7 +30,7 @@ environment {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config mcp-port-default.conf
+cmd=foreground:seq=1:exec=ze doctor config mcp-port-default.conf | json
 # The positive assertion first: doctor ran and produced its report. Without it a
 # doctor that printed nothing at all would satisfy the absence below.
 expect=stdout:contains="schema-version": 1

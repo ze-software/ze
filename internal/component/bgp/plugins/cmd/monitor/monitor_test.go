@@ -3,6 +3,7 @@ package monitor
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -13,21 +14,24 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/events"
 )
 
+// TestMain registers the RIB event namespace the `monitor event` tests name
+// (cache, route): the bgp-rib plugin registers it in a daemon, and this test
+// binary does not link that plugin. The BGP namespace is registered by
+// internal/component/bgp/plugin, which filter_words_test.go links, so its
+// event types are the daemon's own, with no direction word among them.
 func TestMain(m *testing.M) {
-	// Register bgp namespace since bgp/server/register.go init() doesn't run in this test package.
-	_ = events.RegisterNamespace(bgpevents.Namespace,
-		bgpevents.EventUpdate, bgpevents.EventOpen, bgpevents.EventNotification,
-		bgpevents.EventKeepalive, bgpevents.EventRefresh, bgpevents.EventState,
-		bgpevents.EventNegotiated, bgpevents.EventEOR, bgpevents.EventCongested,
-		bgpevents.EventResumed, bgpevents.EventRPKI, bgpevents.EventListenerReady,
-		bgpevents.EventUpdateNotification, events.DirectionSent,
-	)
+	if err := events.RegisterNamespace(ribevents.Namespace, ribevents.EventCache, ribevents.EventRoute); err != nil {
+		fmt.Fprintln(os.Stderr, "register the RIB event namespace:", err) //nolint:errcheck // test setup output
+		os.Exit(1)
+	}
 	os.Exit(m.Run())
 }
 
@@ -50,201 +54,6 @@ func (sb *syncBuffer) String() string {
 }
 
 // =============================================================================
-// Monitor Arg Parsing Tests
-// =============================================================================
-
-// TestParseMonitorArgs verifies basic keyword parsing.
-//
-// VALIDATES: Individual keywords (peer, event, direction) parse correctly.
-// PREVENTS: Keyword parsing failures for valid inputs.
-func TestParseMonitorArgs(t *testing.T) {
-	tests := []struct {
-		name      string
-		args      []string
-		wantPeer  string
-		wantDir   string
-		wantTypes []string
-	}{
-		{
-			name:      "peer_filter",
-			args:      []string{"peer", "10.0.0.1"},
-			wantPeer:  "10.0.0.1",
-			wantDir:   "",
-			wantTypes: nil,
-		},
-		{
-			name:      "event_filter",
-			args:      []string{"event", "update"},
-			wantPeer:  "",
-			wantDir:   "",
-			wantTypes: []string{"update"},
-		},
-		{
-			name:      "direction_received",
-			args:      []string{"direction", "received"},
-			wantPeer:  "",
-			wantDir:   "received",
-			wantTypes: nil,
-		},
-		{
-			name:      "direction_sent",
-			args:      []string{"direction", "sent"},
-			wantPeer:  "",
-			wantDir:   "sent",
-			wantTypes: nil,
-		},
-		{
-			name:      "all_keywords",
-			args:      []string{"peer", "10.0.0.1", "event", "update", "direction", "received"},
-			wantPeer:  "10.0.0.1",
-			wantDir:   "received",
-			wantTypes: []string{"update"},
-		},
-		{
-			name:      "peer_glob",
-			args:      []string{"peer", "*"},
-			wantPeer:  "*",
-			wantDir:   "",
-			wantTypes: nil,
-		},
-		{
-			name:      "peer_name",
-			args:      []string{"peer", "upstream-1"},
-			wantPeer:  "upstream-1",
-			wantDir:   "",
-			wantTypes: nil,
-		},
-		{
-			name:      "peer_exclusion",
-			args:      []string{"peer", "!10.0.0.1"},
-			wantPeer:  "!10.0.0.1",
-			wantDir:   "",
-			wantTypes: nil,
-		},
-		{
-			name:      "peer_name_exclusion",
-			args:      []string{"peer", "!upstream-1"},
-			wantPeer:  "!upstream-1",
-			wantDir:   "",
-			wantTypes: nil,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			opts, err := parseMonitorArgs(tt.args)
-			require.NoError(t, err)
-			assert.Equal(t, tt.wantPeer, opts.peer)
-			assert.Equal(t, tt.wantDir, opts.direction)
-			assert.Equal(t, tt.wantTypes, opts.eventTypes)
-		})
-	}
-}
-
-// TestParseMonitorArgsMultipleEvents verifies comma-separated event types.
-//
-// VALIDATES: "event update,state" expands to two event types.
-// PREVENTS: Comma-separated events not split correctly.
-func TestParseMonitorArgsMultipleEvents(t *testing.T) {
-	tests := []struct {
-		name      string
-		args      []string
-		wantTypes []string
-	}{
-		{
-			name:      "two_events",
-			args:      []string{"event", "update,state"},
-			wantTypes: []string{"update", "state"},
-		},
-		{
-			name:      "three_events",
-			args:      []string{"event", "update,state,open"},
-			wantTypes: []string{"update", "state", "open"},
-		},
-		{
-			name:      "all_bgp_events",
-			args:      []string{"event", "update,open,notification,keepalive,refresh,state,negotiated,eor"},
-			wantTypes: []string{"update", "open", "notification", "keepalive", "refresh", "state", "negotiated", "eor"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			opts, err := parseMonitorArgs(tt.args)
-			require.NoError(t, err)
-			assert.Equal(t, tt.wantTypes, opts.eventTypes)
-		})
-	}
-}
-
-// TestParseMonitorArgsInvalid verifies error handling for bad inputs.
-//
-// VALIDATES: Invalid keywords, values, and missing arguments return errors.
-// PREVENTS: Invalid monitor args silently accepted.
-func TestParseMonitorArgsInvalid(t *testing.T) {
-	tests := []struct {
-		name string
-		args []string
-	}{
-		{"unknown_keyword", []string{"foo", "bar"}},
-		{"missing_peer_value", []string{"peer"}},
-		{"missing_event_value", []string{"event"}},
-		{"missing_direction_value", []string{"direction"}},
-		{"invalid_direction", []string{"direction", "inbound"}},
-		{"invalid_event_type", []string{"event", "unknown"}},
-		{"invalid_event_in_list", []string{"event", "update,bogus"}},
-		{"empty_event_in_list", []string{"event", "update,,state"}},
-		{"duplicate_keyword", []string{"peer", "10.0.0.1", "peer", "10.0.0.2"}},
-		{"empty_exclusion", []string{"peer", "!"}},
-		{"double_exclusion", []string{"peer", "!!10.0.0.1"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := parseMonitorArgs(tt.args)
-			require.Error(t, err, "expected error for args: %v", tt.args)
-		})
-	}
-}
-
-// TestParseMonitorArgsDefaults verifies no-args defaults.
-//
-// VALIDATES: No args → all events, all peers, both directions.
-// PREVENTS: Defaults not applied correctly.
-func TestParseMonitorArgsDefaults(t *testing.T) {
-	opts, err := parseMonitorArgs(nil)
-	require.NoError(t, err)
-	assert.Empty(t, opts.peer, "default peer should be empty (all peers)")
-	assert.Empty(t, opts.direction, "default direction should be empty (both)")
-	assert.Nil(t, opts.eventTypes, "default event types should be nil (all events)")
-}
-
-// TestParseMonitorArgsKeywordOrder verifies keywords work in any order.
-//
-// VALIDATES: "direction received peer 10.0.0.1 event update" parses same as canonical order.
-// PREVENTS: Parser depends on keyword ordering.
-func TestParseMonitorArgsKeywordOrder(t *testing.T) {
-	tests := []struct {
-		name string
-		args []string
-	}{
-		{"canonical", []string{"peer", "10.0.0.1", "event", "update", "direction", "received"}},
-		{"reversed", []string{"direction", "received", "event", "update", "peer", "10.0.0.1"}},
-		{"mixed", []string{"event", "update", "peer", "10.0.0.1", "direction", "received"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			opts, err := parseMonitorArgs(tt.args)
-			require.NoError(t, err)
-			assert.Equal(t, "10.0.0.1", opts.peer)
-			assert.Equal(t, "received", opts.direction)
-			assert.Equal(t, []string{"update"}, opts.eventTypes)
-		})
-	}
-}
-
-// =============================================================================
 // ze-bgp:monitor RPC
 // =============================================================================
 
@@ -253,7 +62,7 @@ func TestParseMonitorArgsKeywordOrder(t *testing.T) {
 // shared StreamingOnlyRPC, which answers an error if a route ever skipped the
 // refusal. It replaces the old handleMonitor tests, which asserted the
 // `{"status":"monitor-configured"}` echo. The argument parsing they also
-// covered is proven by the parseMonitorArgs tests above and, on the streaming
+// covered is proven by the tests of filter_words_test.go and, on the streaming
 // path, by TestStreamMonitorWithFilters and TestStreamMonitorInvalidArgs.
 //
 // VALIDATES: the registered handler for WireMethod returns an error and no reply.
@@ -282,53 +91,52 @@ func TestMonitorRPCIsStreamingOnly(t *testing.T) {
 
 // TestBuildSubscriptions verifies subscription construction from parsed options.
 //
-// VALIDATES: Correct subscription count, direction, namespace, and peer filter.
-// PREVENTS: Wrong number of subscriptions or missing peer filter.
+// VALIDATES: Correct subscription count, direction and namespace, and no
+// subscription narrowing the peers, which the monitor client does by
+// opts.Peers (TestMonitorLimitPeerSelectsTheMatchingPeers proves it).
+// PREVENTS: Wrong number of subscriptions, or a PeerFilter the client refuses.
 func TestBuildSubscriptions(t *testing.T) {
 	tests := []struct {
-		name        string
-		opts        *monitorOpts
-		wantCount   int
-		wantDir     events.Direction
-		wantPeerNil bool
-		wantPeerSel string
+		name      string
+		opts      *pluginserver.EventMonitorOpts
+		wantCount int
+		wantDir   events.Direction
 	}{
 		{
-			name:        "no_filters_subscribes_all_events",
-			opts:        &monitorOpts{},
-			wantCount:   len(allBGPEventTypes),
-			wantDir:     events.DirBoth,
-			wantPeerNil: true,
+			name:      "no_filters_subscribes_all_events",
+			opts:      &pluginserver.EventMonitorOpts{},
+			wantCount: len(allBGPEventTypes),
+			wantDir:   events.DirBoth,
 		},
 		{
-			name:        "specific_events",
-			opts:        &monitorOpts{eventTypes: []string{"update", "state"}},
-			wantCount:   2,
-			wantDir:     events.DirBoth,
-			wantPeerNil: true,
+			name:      "specific_events",
+			opts:      &pluginserver.EventMonitorOpts{IncludeTypes: []string{"update", "state"}},
+			wantCount: 2,
+			wantDir:   events.DirBoth,
 		},
 		{
-			name:        "with_peer_filter",
-			opts:        &monitorOpts{peer: "10.0.0.1"},
-			wantCount:   len(allBGPEventTypes),
-			wantDir:     events.DirBoth,
-			wantPeerNil: false,
-			wantPeerSel: "10.0.0.1",
+			name:      "excluded_events",
+			opts:      &pluginserver.EventMonitorOpts{ExcludeTypes: []string{"keepalive"}},
+			wantCount: len(allBGPEventTypes) - 1,
+			wantDir:   events.DirBoth,
 		},
 		{
-			name:        "with_direction",
-			opts:        &monitorOpts{direction: "received"},
-			wantCount:   len(allBGPEventTypes),
-			wantDir:     events.DirReceived,
-			wantPeerNil: true,
+			name:      "with_peer_filter",
+			opts:      &pluginserver.EventMonitorOpts{Peer: "10.0.0.1"},
+			wantCount: len(allBGPEventTypes),
+			wantDir:   events.DirBoth,
 		},
 		{
-			name:        "all_filters",
-			opts:        &monitorOpts{peer: "10.0.0.2", eventTypes: []string{"update"}, direction: "sent"},
-			wantCount:   1,
-			wantDir:     events.DirSent,
-			wantPeerNil: false,
-			wantPeerSel: "10.0.0.2",
+			name:      "with_direction",
+			opts:      &pluginserver.EventMonitorOpts{Direction: "received"},
+			wantCount: len(allBGPEventTypes),
+			wantDir:   events.DirReceived,
+		},
+		{
+			name:      "all_filters",
+			opts:      &pluginserver.EventMonitorOpts{Peer: "10.0.0.2", IncludeTypes: []string{"update"}, Direction: "sent"},
+			wantCount: 1,
+			wantDir:   events.DirSent,
 		},
 	}
 
@@ -340,12 +148,9 @@ func TestBuildSubscriptions(t *testing.T) {
 			for _, sub := range subs {
 				assert.Equal(t, "bgp", sub.Namespace.String(), "namespace should be bgp")
 				assert.Equal(t, tt.wantDir, sub.Direction, "direction mismatch")
-				if tt.wantPeerNil {
-					assert.Nil(t, sub.PeerFilter, "peer filter should be nil")
-				} else {
-					require.NotNil(t, sub.PeerFilter, "peer filter should not be nil")
-					assert.Equal(t, tt.wantPeerSel, sub.PeerFilter.Selector)
-				}
+				// The monitor client narrows the peers by opts.Peers, so no
+				// subscription carries a PeerFilter, with or without a peer.
+				assert.Nil(t, sub.PeerFilter, "a monitor subscription narrows no peer: the client does")
 			}
 		})
 	}
@@ -362,37 +167,42 @@ func TestBuildSubscriptions(t *testing.T) {
 func TestFormatHeader(t *testing.T) {
 	tests := []struct {
 		name string
-		opts *monitorOpts
+		opts *pluginserver.EventMonitorOpts
 		want string
 	}{
 		{
 			name: "no_filters",
-			opts: &monitorOpts{},
+			opts: &pluginserver.EventMonitorOpts{},
 			want: "monitoring: all events, all peers",
 		},
 		{
 			name: "peer_only",
-			opts: &monitorOpts{peer: "10.0.0.1"},
+			opts: &pluginserver.EventMonitorOpts{Peer: "10.0.0.1"},
 			want: "monitoring: peer=10.0.0.1",
 		},
 		{
 			name: "event_only",
-			opts: &monitorOpts{eventTypes: []string{"update", "state"}},
+			opts: &pluginserver.EventMonitorOpts{IncludeTypes: []string{"update", "state"}},
 			want: "monitoring: event=update,state",
 		},
 		{
 			name: "direction_only",
-			opts: &monitorOpts{direction: "received"},
+			opts: &pluginserver.EventMonitorOpts{Direction: "received"},
 			want: "monitoring: direction=received",
 		},
 		{
 			name: "all_filters",
-			opts: &monitorOpts{peer: "10.0.0.1", eventTypes: []string{"update", "state"}, direction: "received"},
+			opts: &pluginserver.EventMonitorOpts{Peer: "10.0.0.1", IncludeTypes: []string{"update", "state"}, Direction: "received"},
 			want: "monitoring: peer=10.0.0.1 event=update,state direction=received",
 		},
 		{
+			name: "events_left_out",
+			opts: &pluginserver.EventMonitorOpts{ExcludeTypes: []string{"keepalive", "open"}},
+			want: "monitoring: event=!keepalive,open",
+		},
+		{
 			name: "peer_glob",
-			opts: &monitorOpts{peer: "*"},
+			opts: &pluginserver.EventMonitorOpts{Peer: "*"},
 			want: "monitoring: peer=*",
 		},
 	}
@@ -464,7 +274,10 @@ func TestStreamMonitorWithFilters(t *testing.T) {
 	var buf syncBuffer
 	done := make(chan error, 1)
 	go func() {
-		done <- StreamMonitor(ctx, mm, &buf, []string{"peer", "10.0.0.1", "event", "update"})
+		done <- StreamMonitor(ctx, mm, &buf, []command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{"peer", "10.0.0.1"}},
+			{Name: pipeOpLimit, Args: []string{"event", "update"}},
+		})
 	}()
 
 	// Wait for registration.
@@ -499,14 +312,21 @@ func TestStreamMonitorWithFilters(t *testing.T) {
 	assert.NotContains(t, output, noMatchEvent, "non-matching event should not appear")
 }
 
-// TestStreamMonitorInvalidArgs verifies StreamMonitor returns error for bad args.
+// TestStreamMonitorInvalidArgs verifies StreamMonitor returns error for an
+// operation it does not declare and for a key given twice.
 //
-// VALIDATES: Invalid args cause immediate error return without registering.
-// PREVENTS: StreamMonitor blocking forever on bad input.
+// VALIDATES: Such operations cause immediate error return without registering.
+// PREVENTS: StreamMonitor blocking forever on bad input, or dropping a value.
 func TestStreamMonitorInvalidArgs(t *testing.T) {
-	mm := pluginserver.NewMonitorManager()
-	var buf bytes.Buffer
-	err := StreamMonitor(t.Context(), mm, &buf, []string{"bogus"})
-	require.Error(t, err)
-	assert.Equal(t, 0, mm.Count(), "no client should be registered on error")
+	for _, ops := range [][]command.PipeOperation{
+		{{Name: "bogus"}},
+		{{Name: pipeOpLimit, Args: []string{"family", "ipv4/unicast"}}},
+		{{Name: pipeOpLimit, Args: []string{"peer", "10.0.0.1"}}, {Name: pipeOpLimit, Args: []string{"peer", "10.0.0.2"}}},
+	} {
+		mm := pluginserver.NewMonitorManager()
+		var buf bytes.Buffer
+		err := StreamMonitor(t.Context(), mm, &buf, ops)
+		require.Error(t, err, "%v", ops)
+		assert.Equal(t, 0, mm.Count(), "no client should be registered on error")
+	}
 }

@@ -91,14 +91,14 @@ bgp {
 EOF_CONF
 
 cmd=background:seq=1:exec=le mock tacacs --port $PORT --key ze-mock-key --user admin:testpass:15:name=tacacs:ready=le mock tacacs: listening on
-expect=stderr:pattern=ACCT START seq=[0-9]+ total=[0-9]+ cmd="monitor event include open,state \| match state"
-reject=stderr:pattern=ACCT START .*cmd="monitor event include open,state"
+expect=stderr:pattern=ACCT START seq=[0-9]+ total=[0-9]+ cmd="monitor event \| limit event open,state \| match state"
+reject=stderr:pattern=ACCT START .*cmd="monitor event \| limit event open,state"
 
 cmd=background:seq=2:exec=ze start monitor.conf:name=daemon:ready=Ze running.
 
-cmd=foreground:seq=3:exec=le test fixture plugin/ssh-exec-line stream $PORT2 $PORT3 'monitor event include open,state | match state' up open:timeout=45s
+cmd=foreground:seq=3:exec=le test fixture plugin/ssh-exec-line stream $PORT2 $PORT3 'monitor event | limit event open,state | match state' up open:timeout=45s
 expect=exit:code=0
-expect=stderr:contains=OK: monitor event include open,state | match state printed up and no line holding open
+expect=stderr:contains=OK: monitor event | limit event open,state | match state printed up and no line holding open
 reject=stderr:contains=ZE-OBSERVER-FAIL
 
 cmd=stop:seq=4:name=daemon:signal=term

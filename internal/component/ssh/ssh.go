@@ -157,6 +157,12 @@ type StreamingExecutor func(ctx context.Context, w io.Writer, request StreamRequ
 // The identity and authorizer are the same values used by normal commands.
 type StreamingExecutorFactory func(username, remoteAddr string, authorizer plugin.Authorizer) StreamingExecutor
 
+// MonitorSessionFactory creates the monitor factory of one interactive
+// session: the monitors it starts are read, accounted, authorized and run
+// under this identity and authorizer, the same values the session's normal
+// commands and the exec stream use.
+type MonitorSessionFactory func(username, remoteAddr string, authorizer plugin.Authorizer) contract.MonitorFactory
+
 // SessionRequest selects the configuration and initial mode of a terminal.
 // An empty selection keeps the daemon's normal SSH login behavior.
 type SessionRequest struct {
@@ -227,7 +233,7 @@ type Server struct {
 	executorFactory          CommandExecutorFactory   // set after reactor starts; creates per-session executors
 	streamingExecutorFactory StreamingExecutorFactory // set after reactor starts; for monitor commands
 	pluginProtocolFunc       PluginProtocolFunc       // set after reactor starts; for plugin debug shell
-	monitorFactory           contract.MonitorFactory  // set after reactor starts; for TUI monitor mode
+	monitorFactory           MonitorSessionFactory    // set after reactor starts; for TUI monitor mode
 	lineResolver             command.CommandResolver  // the dispatcher's resolver, for the formatters (SetLineResolver)
 	sessionModelFactory      SessionModelFactory      // set by hub; creates TUI model per session
 	loginWarningsFunc        LoginWarningsFunc        // set by daemon; returns login warnings for SSH sessions
@@ -385,9 +391,11 @@ func (s *Server) SetPluginProtocolFunc(f PluginProtocolFunc) {
 	s.pluginProtocolFunc = f
 }
 
-// SetMonitorFactory sets the factory for TUI monitor sessions.
-// Called after the reactor starts to wire streaming monitor into interactive SSH sessions.
-func (s *Server) SetMonitorFactory(f contract.MonitorFactory) {
+// SetMonitorFactory sets the factory for TUI monitor sessions, made per
+// session under its identity (MonitorFactoryForUser). Called after the
+// reactor starts, beside SetStreamingExecutorFactory, to wire streaming
+// monitors into interactive SSH sessions.
+func (s *Server) SetMonitorFactory(f MonitorSessionFactory) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.monitorFactory = f
@@ -463,11 +471,17 @@ func (s *Server) LineResolver() command.CommandResolver {
 	return s.lineResolver
 }
 
-// MonitorFactoryFunc returns the monitor factory, or nil if not set.
-func (s *Server) MonitorFactoryFunc() contract.MonitorFactory {
+// MonitorFactoryForUser returns the monitor factory of an authenticated
+// interactive session, and false when no monitor factory is set: a server
+// with no daemon behind it starts no monitor.
+func (s *Server) MonitorFactoryForUser(username, remoteAddr string, authorizer plugin.Authorizer) (contract.MonitorFactory, bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.monitorFactory
+	factory := s.monitorFactory
+	s.mu.Unlock()
+	if factory == nil {
+		return nil, false
+	}
+	return factory(username, remoteAddr, authorizer), true
 }
 
 // LoginWarningsFunc returns the login warnings function, or nil if not set.

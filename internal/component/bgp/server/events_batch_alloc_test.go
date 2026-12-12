@@ -166,7 +166,7 @@ func TestDeliverBatchAndSentToMonitorsPreservesOutput(t *testing.T) {
 		EventType: events.LookupEventTypeID(bgpevents.EventUpdate),
 		Direction: events.DirBoth,
 	}
-	mc := pluginserver.NewMonitorClient(t.Context(), "mon-batch-sent", []*pluginserver.Subscription{sub}, 4)
+	mc := pluginserver.NewMonitorClient(t.Context(), "mon-batch-sent", nil, []*pluginserver.Subscription{sub}, 4)
 	srv.Monitors().Add(mc)
 	t.Cleanup(func() { srv.Monitors().Remove("mon-batch-sent") })
 

@@ -81,10 +81,10 @@ func quoteRefusalTarget(t *testing.T) (*Dispatcher, *int, *[]string) {
 	dispatcher := NewDispatcher()
 	calls := new(int)
 	received := new([]string)
-	require.NoError(t, dispatcher.Register("show quote", func(_ *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, dispatcher.RegisterWithOptions("show quote", func(_ *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		(*calls)++
 		*received = args.Tokens()
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"answered": true}}, nil
-	}, "Inspect a quoted value"))
+	}, "Inspect a quoted value", RegisterOptions{ArgDefs: freeTextArgs()}))
 	return dispatcher, calls, received
 }

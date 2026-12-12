@@ -1,0 +1,113 @@
+# Test: `show pki certificate <name>` and its output forms answer as their pipe forms.
+#
+# QUESTION: Through a live daemon and `ze cli -c` over SSH, does the one word
+# typed after `show pki certificate` (default key `name`) answer byte for byte
+# as `show pki certificate | limit name <name>`, does a child form
+# (`show pki certificate pem`) win the word `pem` and then take its own
+# certificate name, does a modifier keyword (`fingerprint sha256 <name>`) keep
+# its word before the default key takes the next, and are two words refused?
+# WHY NOT A UNIT TEST: TestCanonicalLine* (TestCanonicalLineKeywordClaimsTheWord
+# included) prove the rewrite against a fixture registry. Only the daemon
+# holding the real PKI registrations, their `ze:modifier` keywords from the
+# YANG model and a configured certificate store proves the rewritten line
+# reaches the PKI handlers and renders the same bytes over SSH.
+#
+# VALIDATES: spec-cli-command-rationalization-families AC-9 (shorthand byte for
+#   byte as the pipe form on four exact-path commands, child wins, a keyword
+#   claims its word before the default key, two words refused).
+# PREVENTS: a rewrite that drops the name (every certificate answered), `pem`
+#   read as a certificate name, `sha256` taken as the default key's value.
+#
+# dev-1 and dev-2 hold the same certificate under two store names, so an
+# answer that ignored the name carries two certificates where the pipe form
+# carries one.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=pki.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+pki {
+	ca test-ca {
+		certificate MIIBejCCAR+gAwIBAgIUASUIVXkq6uaKIefHVx5TTlbqBa0wCgYIKoZIzj0EAwIwEjEQMA4GA1UEAwwHVGVzdCBDQTAeFw0yNjA1MjcyMTEzMzlaFw0zNjA1MjQyMTEzMzlaMBIxEDAOBgNVBAMMB1Rlc3QgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARqGLUVOKEwCqhSj29rXAWT18dt8Q/OxiPHQOL0UgVRPaEb3efVwRRoEYy1NXgzPZ99UpShLzyYUMgfxCwy2xXuo1MwUTAdBgNVHQ4EFgQURqPveUJj82PXb4jn5zwIY/G3TNgwHwYDVR0jBBgwFoAURqPveUJj82PXb4jn5zwIY/G3TNgwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEAoRUwCiZXZZUbUl/Z2K2leoWBtxmwwHel90o1gHUKKoUCIQCjRFKmgUxiRiNLiFhXcgbkD8glVlwbVbxkW2d8MT7X1g==
+	}
+	certificate dev-1 {
+		certificate MIIBbDCCARKgAwIBAgIUaqCyTtq9FBqPTZhuFff2Mpzuf7UwCgYIKoZIzj0EAwIwEjEQMA4GA1UEAwwHVGVzdCBDQTAeFw0yNjA1MjcyMTEzMzlaFw0zNjA1MjQyMTEzMzlaMBYxFDASBgNVBAMMC1Rlc3QgRGV2aWNlMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJaBraKhv1svTYU3pLuHZzLRDloOaD9Pu4XYDTAxBsNh3/SGG2Kfd3XdfinZ9SarAZjgAHm20Oo0hPX+lguH4S6NCMEAwHQYDVR0OBBYEFB9fIwVA4QHPQxi1fkDCKVx7C5SuMB8GA1UdIwQYMBaAFEaj73lCY/Nj12+I5+c8CGPxt0zYMAoGCCqGSM49BAMCA0gAMEUCIQDBx83D3sYBj67cznpq1vhqXpRNdlA0Smw40BpaTnDGLwIgbLWaxwZ/e+4qpZ08K1578o73K/nm4QQ1loJRZW1Y9yQ=
+		private {
+			key MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgcB7/8yWgsXMhdewDNNnoIrIm0uflDeXk7p+tYC4A3UqhRANCAAQloGtoqG/Wy9NhTeku4dnMtEOWg5oP0+7hdgNMDEGw2Hf9IYbYp93dd1+Kdn1JqsBmOAAebbQ6jSE9f6WC4fhL
+		}
+	}
+	certificate dev-2 {
+		certificate MIIBbDCCARKgAwIBAgIUaqCyTtq9FBqPTZhuFff2Mpzuf7UwCgYIKoZIzj0EAwIwEjEQMA4GA1UEAwwHVGVzdCBDQTAeFw0yNjA1MjcyMTEzMzlaFw0zNjA1MjQyMTEzMzlaMBYxFDASBgNVBAMMC1Rlc3QgRGV2aWNlMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJaBraKhv1svTYU3pLuHZzLRDloOaD9Pu4XYDTAxBsNh3/SGG2Kfd3XdfinZ9SarAZjgAHm20Oo0hPX+lguH4S6NCMEAwHQYDVR0OBBYEFB9fIwVA4QHPQxi1fkDCKVx7C5SuMB8GA1UdIwQYMBaAFEaj73lCY/Nj12+I5+c8CGPxt0zYMAoGCCqGSM49BAMCA0gAMEUCIQDBx83D3sYBj67cznpq1vhqXpRNdlA0Smw40BpaTnDGLwIgbLWaxwZ/e+4qpZ08K1578o73K/nm4QQ1loJRZW1Y9yQ=
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	session {
+		asn { local 65000; }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start pki.conf:name=daemon:ready=Ze running.
+
+# State barrier: both store entries are listed.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show pki certificates | json compact" dev-1 dev-2:timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+# The narrowing is observable: the pipe form names dev-1 and not dev-2.
+cmd=foreground:seq=4:exec=ze cli -c "show pki certificate | limit name dev-1 | json compact":exit=0
+expect=stdout:contains=dev-1
+reject=stdout:contains=dev-2
+
+# AC-9: `show pki certificate dev-1` answers byte for byte as its pipe form.
+cmd=foreground:seq=5:exec=le test fixture daemon/same-answer dev-1 "show pki certificate | limit name dev-1" "show pki certificate dev-1":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=6:exec=le test fixture daemon/same-answer dev-2 "show pki certificate | limit name dev-2 | json compact" "show pki certificate dev-2 | json compact":exit=0
+expect=stdout:contains=OK:
+
+# AC-9 child wins: `pem` names the child form, whose own default key takes dev-1.
+cmd=foreground:seq=7:exec=le test fixture daemon/same-answer "BEGIN CERTIFICATE" "show pki certificate pem | limit name dev-1" "show pki certificate pem dev-1":exit=0
+expect=stdout:contains=OK:
+
+# AC-9 keyword first: `sha256` is the fingerprint form's modifier keyword, and the next word is the name.
+cmd=foreground:seq=8:exec=le test fixture daemon/same-answer dev-1 "show pki certificate fingerprint sha256 | limit name dev-1 | json compact" "show pki certificate fingerprint sha256 dev-1 | json compact":exit=0
+expect=stdout:contains=OK:
+
+# AC-9: two words are refused; the fix names the `| limit` pipe form.
+cmd=foreground:seq=9:exec=ze cli -c "show pki certificate dev-1 dev-2":exit=1
+expect=stderr:contains=holds words show pki certificate does not take
+expect=stderr:contains=never two or more
+expect=stderr:contains=show pki certificate | limit name name1
+reject=stdout:contains=BEGIN CERTIFICATE
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=10:name=daemon:signal=term

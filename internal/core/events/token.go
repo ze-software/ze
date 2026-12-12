@@ -64,23 +64,3 @@ func DirectionToken(eventType string, dir Direction) string {
 		panic("BUG: events: invalid direction")
 	}
 }
-
-// DirectionWordHint explains a token that is a bare direction word, and
-// returns "" for every other token. A direction belongs to the type it applies
-// to, so "sent" on its own names nothing. It was a receive token in its own
-// right until the type carried the direction, which is why the word an
-// operator typed then must say what to type now.
-func DirectionWordHint(token string) string {
-	var tb textbuf.Buffer
-	switch token {
-	case DirectionReceived, DirectionSent:
-		return tb.Quoted(token).
-			Str(" is a direction, not an event type: name the type and its direction, as in ").
-			Quoted(DirectionToken("update", ParseDirection(token))).String()
-	case DirectionBoth:
-		return tb.Quoted(token).
-			Str(" is a direction, not an event type: a type with no direction means both, as in ").
-			Quoted("update").String()
-	}
-	return ""
-}
