@@ -229,6 +229,7 @@ whole language in minutes. Every generic operator lives in one catalog
 After a pipe character, Tab orders candidates into four groups: command views and branches, filters and search, shaping and orientation, and formats.
 Inside each group, candidates stay in alphabetical order, with command-owned views and aliases listed ahead of generic views in group 1.
 After `| select`, `| hide`, `| get`, `| where`, `| sort`, and `| limit`, Tab suggests declared field or key names, comparison operators after `| where <field>`, and `desc` or `asc` after `| sort <field>`.
+After a view (`| status`, `| summary`, `| count`, or a view of the command's own name), Tab offers only the operations the pipe partition accepts there: the catalog operations and the formats, never `| limit` or another operation of the command's own name, which the line would refuse (`docs/architecture/cli/command-completion.md`).
 
 <!-- source: internal/component/command/completer.go -- pipeCompletionGroupForEntry, completePipeForCommand, completePipeArg, completeCommandFields, completeWhereArg, completeSortArg -->
 

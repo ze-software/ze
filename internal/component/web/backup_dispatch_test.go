@@ -25,6 +25,7 @@ import (
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -189,13 +190,18 @@ func TestBackupDispatcherRefusesCanceledAdmission(t *testing.T) {
 
 // TestBackupDispatcherCannotAcceptAnAccountFromInput proves only transport
 // authentication selects ownership; an account keyword cannot impersonate Alice.
+// The command declares no account argument, so the dispatcher refuses the
+// leftover `account alice` words before any handler runs, and its fix is the
+// line without them.
 func TestBackupDispatcherCannotAcceptAnAccountFromInput(t *testing.T) {
 	dispatch := backupCommandDispatcher(t)
-	response, err := dispatch(t.Context(), plugin.CallerIdentity{Username: "bob"},
-		"request config artifact upload begin name private.zefs total 1 account alice")
-	require.NoError(t, err)
-	require.NotNil(t, response)
-	require.Equal(t, plugin.StatusError, response.Status)
+	const line = "request config artifact upload begin name private.zefs total 1 account alice"
+	_, err := dispatch(t.Context(), plugin.CallerIdentity{Username: "bob"}, line)
+	require.Error(t, err, "an account word typed by bob must be refused")
+	refusal, parseErr := opererr.FromRendered(err.Error())
+	require.NoError(t, parseErr, "the refusal is an operator error: %v", err)
+	require.Contains(t, refusal.Problem(), line, "the refusal names the line holding the account words")
+	require.Equal(t, "request config artifact upload begin name private.zefs total 1", refusal.Fix())
 	for _, user := range []string{"alice", "bob"} {
 		list := backupCommand(t, dispatch, user, "show config artifact list")
 		require.NotContains(t, fmt.Sprint(list.Data), "private.zefs")

@@ -893,7 +893,10 @@ func TestAliasesForCommandListsPluginAliases(t *testing.T) {
 
 	// The same answer reaches the completer, which offers the name and the
 	// description in the operator slot of a pipe segment.
-	offered := completePipeForCommand(declaring, "tot")
+	offered, err := completePipeForCommand(declaring, "", "tot")
+	if err != nil {
+		t.Fatalf("completePipeForCommand(%s, %q): %v", declaring, "tot", err)
+	}
 	if len(offered) != 1 || offered[0].Text != "totals" || offered[0].Description != want.Description {
 		t.Errorf("completePipeForCommand(%s, %q) = %+v, want the declared alias", declaring, "tot", offered)
 	}

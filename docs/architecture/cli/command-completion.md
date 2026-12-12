@@ -146,6 +146,8 @@ After a pipe, Tab offers the command's `pipe-operations` list (`PipeOperationsFo
 Within each group, suggestions stay sorted alphabetically, and `cli.Completion.Group` carries the group tag forward.
 Each candidate shows the description from `PipeOperationsForCommand`, so an override displays the command's own description and unsupported operators are omitted.
 
+Once the command has stopped taking its own operations, Tab offers only what the pipe partition accepts there. The partition stops at the first view that replaces the command's answer (`| status`, `| summary`, `| count`, or an own-named operation marked `ReplacesAnswer`) and at the first operation it does not hand the command, and refuses every operation of the command's own name typed after that point with the reordered line (`docs/architecture/api/commands.md`, the row on `| limit` as pre-processing). So `show bgp rib | status | <TAB>` offers `where`, `count`, the other catalog operations and the formats, and no `limit`, `received` or second own-named view; `show bgp rib | status | limit <TAB>` offers no key. The completer does not restate that rule: `lateOperationJudge` appends each candidate to the stages typed before the one being typed and asks the partition whether it refuses it there, so Tab and a run of the line cannot disagree.
+
 Argument completion after a pipe operator adapts to the operator:
 
 - `| select` and `| hide` offer declared column names from `DeclaredColumnsForCommand`, skipping fields already named in that stage.
@@ -158,6 +160,7 @@ The command part is read by `ReadCommandPart`, and the stage being typed starts 
 A bar inside a quoted value (`| match "a|b`) therefore stays inside its stage rather than starting a new one.
 <!-- source: internal/component/command/pipe_catalog.go -- PipeCompletionGroup -->
 <!-- source: internal/component/command/completer.go -- pipeCompletionGroupForEntry, completePipeForCommand, completePipeArg, completePipeKeys, completePipeKeyValue, completeCommandFields, completeWhereArg, completeSortArg, typedPipeStage -->
+<!-- source: internal/component/command/pipe_partition.go -- lateOperationJudge, partitionPipeChainWith -->
 <!-- source: internal/component/cli/completer_command.go -- Completion -->
 
 The local `set cli format` preference is offered only in the session's current

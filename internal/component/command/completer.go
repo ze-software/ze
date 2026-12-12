@@ -120,33 +120,47 @@ func pipeCompletionGroupForEntry(entry PipeOperationEntry) PipeCompletionGroup {
 // (PipeOperationsForCommand), the list `show command help` answers, each with
 // the description that list carries: an override shows the command's own
 // description, not the generic's. A name the chain would refuse on this
-// command is not offered. Suggestions are ordered into four functional groups
-// (views & branches -> filters & search -> shaping & orientation -> formats)
-// and sorted alphabetically within each group.
+// command is not offered, and neither is a name the partition refuses after
+// chain, the stages typed before partial (lateOperationJudge): past a view or
+// a residual operation, an operation of the command's own name, whose
+// argument is not completed there either. Suggestions are ordered into four
+// functional groups (views & branches -> filters & search -> shaping &
+// orientation -> formats) and sorted alphabetically within each group.
 //
 // An argument is matched on the LAST token typed, not on everything after the
 // operator name. `| select address st` asks about "st". Matching the whole
 // tail "address st" against a field name answers nothing after the first
 // field.
-func completePipeForCommand(command, partial string) []Suggestion {
+func completePipeForCommand(command, chain, partial string) ([]Suggestion, error) {
+	refusedLate, err := lateOperationJudge(command, chain)
+	if err != nil {
+		return nil, err
+	}
 	trimmed := strings.TrimSpace(partial)
 	fields := strings.Fields(trimmed)
 	naming := len(fields) > 1 || (len(fields) == 1 && strings.HasSuffix(partial, " "))
 
 	if naming {
+		// refuse-by-default: guards TreeCompleter.CompleteChecked -- the partition refuses this operation after the stages typed before it, so no argument of it is offered
+		if refusedLate(fields[0]) {
+			return nil, nil
+		}
 		typed := fields[1:]
 		last := ""
 		if !strings.HasSuffix(partial, " ") {
 			last = typed[len(typed)-1]
 			typed = typed[:len(typed)-1]
 		}
-		return completePipeArg(command, fields[0], typed, last)
+		return completePipeArg(command, fields[0], typed, last), nil
 	}
 
 	operations := PipeOperationsForCommand(command)
 	matched := make([]groupedPipeOperation, 0, len(operations))
 	for _, operation := range operations {
 		if !strings.HasPrefix(operation.Name, trimmed) {
+			continue
+		}
+		if refusedLate(operation.Name) {
 			continue
 		}
 		matched = append(matched, groupedPipeOperation{
@@ -170,7 +184,7 @@ func completePipeForCommand(command, partial string) []Suggestion {
 			Group:       item.group.String(),
 		}
 	}
-	return completions
+	return completions, nil
 }
 
 // completePipeArg completes the argument of the named operator. typed holds the
@@ -412,13 +426,14 @@ func (c *TreeCompleter) CompleteChecked(input string) ([]Suggestion, error) {
 		// The command part is read under the one grammar (ReadCommandPart), so
 		// the operations offered are the ones of the command the line names.
 		// The stage being typed is cut by the same grammar, so a quoted bar
-		// inside a value stays in its stage.
+		// inside a value stays in its stage, and the stages typed before it
+		// are what the partition judges the candidates after.
 		commandPart, _ := ReadCommandPart(input)
-		stage, stageErr := typedPipeStage(input, pipeAt)
+		typed, stage, stageErr := typedPipeStage(input, pipeAt)
 		if stageErr != nil {
 			return nil, stageErr
 		}
-		return completePipeForCommand(commandPart, stage), nil
+		return completePipeForCommand(commandPart, typed, stage)
 	}
 	if err != nil {
 		return nil, err
@@ -547,7 +562,7 @@ func GhostTextFrom(input string, completions []Suggestion) string {
 		return ""
 	}
 	if pipeAt >= 0 {
-		afterPipe, stageErr := typedPipeStage(input, pipeAt)
+		_, afterPipe, stageErr := typedPipeStage(input, pipeAt)
 		// refuse-by-default: a chain the grammar refuses has no stage to extend
 		if stageErr != nil {
 			return ""
@@ -811,17 +826,19 @@ func commonPrefix(a, b string) string {
 	return a[:minLen]
 }
 
-// typedPipeStage answers the text of the pipe stage the operator is typing:
-// what follows the last pipe the chain grammar (scanChain) reads as a
-// separator. pipeAt is the offset of the first unquoted pipe in input, as
-// ScanInvocation answers it. A bar inside a quoted value is no separator, so
-// `| match "a|b` is still the `match` stage. A chain the grammar refuses (an
-// undefined quoted escape) has no stage, and the error says why.
-func typedPipeStage(input string, pipeAt int) (string, error) {
+// typedPipeStage answers the text of the pipe stage the operator is typing,
+// stage: what follows the last pipe the chain grammar (scanChain) reads as a
+// separator, and typed, the chain text before it, every stage in it whole and
+// without the pipe that opens the chain. pipeAt is the offset of the first
+// unquoted pipe in input, as ScanInvocation answers it. A bar inside a quoted
+// value is no separator, so `| match "a|b` is still the `match` stage. A
+// chain the grammar refuses (an undefined quoted escape) has no stage, and the
+// error says why.
+func typedPipeStage(input string, pipeAt int) (typed, stage string, err error) {
 	chain := input[pipeAt+1:]
 	scanned, err := scanChain(chain)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return chain[scanned.lastStageAt:], nil
+	return chain[:scanned.lastStageAt], chain[scanned.lastStageAt:], nil
 }

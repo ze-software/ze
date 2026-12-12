@@ -42,6 +42,10 @@ import (
 // declared shape then no longer describes what the residual chain is handed,
 // so the residual chain is not judged against it
 // (validateDeclaredShapeAfterReplace).
+// lateRefused holds the chain index of every operation of the command's own
+// name refused for being typed after the boundary (lateOperations), nil when
+// none is: the completer reads it (lateOperationJudge), so Tab never offers
+// an operation this partition refuses there.
 type pipePartition struct {
 	command        string
 	declared       []PipeOperation
@@ -50,6 +54,7 @@ type pipePartition struct {
 	meta           pipeChainMeta
 	renderDepth    int
 	answerReplaced bool
+	lateRefused    []int
 }
 
 // emptyKeyedValue is a keyed operation the partition refused for its empty
@@ -184,9 +189,45 @@ func partitionPipeChainWith(trimmed string, ops []pipeOp, lookupFilters func() (
 		}
 	}
 	if late.refused() {
+		part.lateRefused = slices.Concat(late.narrowing, late.laterViews)
 		part.residual = []pipeOp{{kind: pipeInvalid, arg: lateOperationRefusal(part.command, ops, &late)}}
 	}
 	return part
+}
+
+// lateOperationJudge answers the function that reports whether the partition
+// refuses an operation named name, typed as the next stage after typed on
+// command, because the command no longer takes its own operations there: past
+// its first residual operation or its first view (lateOperationRefusal).
+// typed is the chain text before the stage being typed, without the pipe that
+// opens the chain, every stage in it whole.
+//
+// The answer is the partition's own, never a second reading of its rule: the
+// named operation is appended to the typed stages, aliases expanded as a run
+// expands them, and the line partitioned. A catalog operation is never refused
+// this way, since after the boundary it runs as the generic. A typed chain the
+// partition refuses earlier for another reason (a catalog argument it refuses)
+// reaches no boundary, so no name is refused as late: that line is refused
+// whatever follows it.
+//
+// An error is the chain grammar's refusal of typed (an undefined quoted
+// escape).
+func lateOperationJudge(command, typed string) (func(name string) bool, error) {
+	scanned, err := scanChain(typed)
+	if err != nil {
+		return nil, err
+	}
+	_, prior := expandPipeChain(command, chainPipeOps(scanned.operations))
+	return func(name string) bool {
+		_, next := expandPipeChain(command, chainPipeOps([][]string{{name}}))
+		part := partitionPipeChain(command, slices.Concat(prior, next))
+		for _, i := range part.lateRefused {
+			if i >= len(prior) {
+				return true
+			}
+		}
+		return false
+	}, nil
 }
 
 // endsCommandData reports whether the declared filter is a view that replaces

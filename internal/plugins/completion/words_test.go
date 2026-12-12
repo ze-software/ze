@@ -275,10 +275,14 @@ func TestWordsPipeOperatorsFiltered(t *testing.T) {
 		t.Fatalf("expected exit 0, got %d", code)
 	}
 
-	output := buf.String()
-	for _, pipe := range []string{"match\t", "count\t", "table\t", "no-more\t"} {
-		if strings.Contains(output, pipe) {
-			t.Errorf("words output should not contain pipe operator %q", pipe)
+	// Each record is `<candidate>\t<summary>`, and a candidate is judged whole:
+	// a command whose name ends in an operator's name (`nexthop-table`) is no
+	// pipe operator.
+	pipes := []string{"match", "count", "table", "no-more"}
+	for record := range strings.SplitSeq(strings.TrimSpace(buf.String()), "\n") {
+		candidate, _, _ := strings.Cut(record, "\t")
+		if slices.Contains(pipes, candidate) {
+			t.Errorf("words output should not contain pipe operator %q: record %q", candidate, record)
 		}
 	}
 }
