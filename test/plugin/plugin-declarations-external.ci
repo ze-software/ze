@@ -52,10 +52,17 @@
 #
 # Honors ZE_PLUGIN_MODE=declare by writing a declare marker and printing the
 # Stage 1 declaration line; writes a run-loop marker only outside declare mode.
+# The declaration brings the -cmd module whose ze:command node is the path of
+# the command it declares, as Stage 1 requires of every declared command
+# (commands-are-nodes, refuseNodelessCommands). Every container the module adds
+# carries its ze:help summary, as every command node owes one: a node with none
+# is named by path in a WARN line on stderr (validateNode,
+# internal/component/config/yang/command.go), and a reject reads stderr too, so
+# a module without them is the test's defect, not ze's.
 tmpfs=marker.sh:terminator=EOF_MARKER
 if [ "$ZE_PLUGIN_MODE" = "declare" ]; then
     echo declared > "declared-$1.marker"
-    printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"commands":[{"name":"show query answer","short-help":"Show the answer."}]}'
+    printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"schemas":[{"module":"ze-ci-plugin-declarations-external-cmd","namespace":"urn:ze:test:ci:plugin-declarations-external:cmd","yang-text":"module ze-ci-plugin-declarations-external-cmd { namespace \"urn:ze:test:ci:plugin-declarations-external:cmd\"; prefix ci; import ze-extensions { prefix ze; } container show { config false; container query { config false; ze:help \"Show the query results.\"; container answer { config false; ze:help \"Show the answer.\"; ze:command \"ze-ci-plugin-declarations-external:show-query-answer\"; } } } }"}],"commands":[{"name":"show query answer","short-help":"Show the answer."}]}'
     exit 0
 fi
 echo started > "started-$1.marker"
@@ -84,9 +91,13 @@ expect=stdout:pattern=acme-out-of-process +external +not-available
 reject=stdout:pattern=acme-out-of-process +external +declared
 # The command the program would have declared is in no row.
 reject=stdout:contains=show query answer
-# What the binary carries is still answered, with its command.
+# What the binary carries is still answered. Its command is read in seq=4: the
+# bare table stops at depth 1 and prints a row's command list as a count
+# (`1 item`), never the names (summarizeSlice,
+# internal/component/command/pipe_table_layout.go;
+# docs/architecture/cli/output-and-pipes.md, "Default depth limit and nested
+# summaries"), so a command name is not in this rendering for any row.
 expect=stdout:pattern=mrt +internal +declared
-expect=stdout:contains=request mrt dump-rib
 
 # The row as a program reads it: the state is a field, and the reason says why
 # and names the daemon form, the session that reaches a running ze, and the
@@ -103,14 +114,23 @@ expect=stdout:contains=sh marker.sh by-ze
 reject=stdout:contains="commands"
 reject=stdout:contains=show query answer
 
+# What the binary carries is still answered with its command when a config is
+# named: the mrt row as a program reads it holds the command mrt declares.
+# `match mrt` selects that one row before the rendering, as
+# plugin-declarations-pipes.ci does with no config.
+cmd=foreground:seq=4:exec=ze cli -c "show plugin declarations config plugin-declarations.conf | match mrt | json":exit=0
+expect=stdout:pattern="name": "mrt",
+expect=stdout:pattern="state": "declared"
+expect=stdout:pattern="name": "request mrt dump-rib"
+
 # A path that does not exist is refused by name, so a typo is never reported as
 # a config that declares no plugin.
-cmd=foreground:seq=4:exec=ze show plugin declarations config no-such-file.conf:exit=1
+cmd=foreground:seq=5:exec=ze show plugin declarations config no-such-file.conf:exit=1
 expect=stderr:contains=no-such-file.conf
 
 # Control: the command the row's reason names starts the same program, with no
 # daemon, and that start leaves its marker in this directory.
-cmd=foreground:seq=5:exec=ze show plugin conformance run "sh marker.sh by-checker":exit=0
+cmd=foreground:seq=6:exec=ze show plugin conformance run "sh marker.sh by-checker":exit=0
 expect=stdout:pattern=program-starts +declare +pass
 expect=stdout:pattern=declaration-line +declare +pass
 

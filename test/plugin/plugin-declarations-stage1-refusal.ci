@@ -43,7 +43,14 @@
 #
 # Each plugin is a script, because a declaration holds double quotes and the
 # config's run string is itself double-quoted. Each leaves a marker named after
-# its first argument when it is started.
+# its first argument when it is started. Each declaration brings its own -cmd
+# module, whose ze:command node is the path of the command it declares, so the
+# commands-are-nodes entry of the Stage 1 table passes and the doctor-checks
+# entry is the only one the refused declaration fails. Every container a module
+# adds carries its ze:help summary, as every command node owes one: a node with
+# none is named by path in a WARN line on stderr (validateNode,
+# internal/component/config/yang/command.go), and a reject reads stderr too, so
+# a module without them is the test's defect, not ze's.
 
 # A doctor check whose diagnostic code lacks the doctor- prefix. The daemon
 # refuses it at Stage 1 (validateDoctorCheckDecls,
@@ -54,7 +61,7 @@
 tmpfs=refused-doctor-code.sh:terminator=EOF_REFUSED
 if [ "$ZE_PLUGIN_MODE" = "declare" ]; then
     echo declared > "declared-refused-$1.marker"
-    printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"commands":[{"name":"show refused answer","short-help":"Show the answer."}],"doctor-checks":[{"name":"plugin-ready","phase":"pre-config","codes":["plugin-not-ready"]}]}'
+    printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"schemas":[{"module":"ze-ci-plugin-declarations-stage1-refusal-refused-cmd","namespace":"urn:ze:test:ci:plugin-declarations-stage1-refusal-refused:cmd","yang-text":"module ze-ci-plugin-declarations-stage1-refusal-refused-cmd { namespace \"urn:ze:test:ci:plugin-declarations-stage1-refusal-refused:cmd\"; prefix ci; import ze-extensions { prefix ze; } container show { config false; container refused { config false; ze:help \"Show the refused results.\"; container answer { config false; ze:help \"Show the answer.\"; ze:command \"ze-ci-plugin-declarations-stage1-refusal-refused:show-refused-answer\"; } } } }"}],"commands":[{"name":"show refused answer","short-help":"Show the answer."}],"doctor-checks":[{"name":"plugin-ready","phase":"pre-config","codes":["plugin-not-ready"]}]}'
     exit 0
 fi
 echo started > "started-refused-$1.marker"
@@ -64,7 +71,7 @@ EOF_REFUSED
 tmpfs=accepted.sh:terminator=EOF_ACCEPTED
 if [ "$ZE_PLUGIN_MODE" = "declare" ]; then
     echo declared > "declared-accepted-$1.marker"
-    printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"commands":[{"name":"show accepted answer","short-help":"Show the answer."}],"doctor-checks":[{"name":"plugin-ready","phase":"pre-config","codes":["doctor-plugin-not-ready"]}]}'
+    printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"schemas":[{"module":"ze-ci-plugin-declarations-stage1-refusal-accepted-cmd","namespace":"urn:ze:test:ci:plugin-declarations-stage1-refusal-accepted:cmd","yang-text":"module ze-ci-plugin-declarations-stage1-refusal-accepted-cmd { namespace \"urn:ze:test:ci:plugin-declarations-stage1-refusal-accepted:cmd\"; prefix ci; import ze-extensions { prefix ze; } container show { config false; container accepted { config false; ze:help \"Show the accepted results.\"; container answer { config false; ze:help \"Show the answer.\"; ze:command \"ze-ci-plugin-declarations-stage1-refusal-accepted:show-accepted-answer\"; } } } }"}],"commands":[{"name":"show accepted answer","short-help":"Show the answer."}],"doctor-checks":[{"name":"plugin-ready","phase":"pre-config","codes":["doctor-plugin-not-ready"]}]}'
     exit 0
 fi
 echo started > "started-accepted-$1.marker"
@@ -113,6 +120,9 @@ reject=stdout:pattern= (declare|1|5) +fail
 cmd=foreground:seq=3:exec=ze show plugin conformance run "sh refused-doctor-code.sh by-checker" name plugin-refused:exit=1
 expect=stdout:pattern=doctor-checks +1 +fail +invalid doctor check: invalid doctor check code
 expect=stdout:contains=must start with
+# Its command is the path of the node its module brings, so the refusal is the
+# doctor check alone.
+expect=stdout:pattern=commands-are-nodes +1 +pass
 
 # Both the declarations command (S-3 schema query) and the conformance checker
 # ran the scripts in declare mode; neither started a run loop.

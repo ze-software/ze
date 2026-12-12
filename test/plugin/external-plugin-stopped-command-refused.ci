@@ -1,0 +1,163 @@
+# Test: a stopped external plugin's command answers a refusal naming the plugin and its restart
+#
+# Question: when an external plugin that brought a -cmd YANG module at boot has
+# stopped, the daemon still holds the module's command node, so every surface
+# offers the command. Does running it answer the operator error that names the
+# plugin's endpoint and the fix `ze request plugin restart <endpoint>`, rather
+# than a bare "unknown command", and does that fix bring the command back?
+# Why not a unit test: the answer needs the module set published at boot from a
+# real forked plugin's Stage 1 (yang.PublishedExternalModules), the plugin's
+# registrations released by a real process exit (retirePolicyExit), and the
+# line typed over `ze cli -c` reaching Dispatcher.dispatchPlugin's no-match
+# path, where externalCommandRefusal reads the published modules. No unit test
+# holds all three, and none drives externalCommandRefusal today.
+#
+# The plugin is a REAL external process built on the public Go SDK
+# (internal/test/fixture/plugin_fixture_external_yang.go, variant `commands`):
+# it brings acme-monitor, acme-monitor-cmd and acme-monitor-api, declares
+# `show acme-monitor status` and `show acme-monitor target` at Stage 1, and
+# answers each command with the command and its arguments. It declares no
+# failure policy, which ze reads as ignore (pluginFailurePolicy,
+# internal/component/plugin/server/failure_policy.go), so once it exits the
+# daemon does not start it again.
+#
+# The endpoint is named acme-probe, unlike the module root acme-monitor and the
+# command words, so the refusal is proved to name the ENDPOINT the operator
+# restarts (DeclaredModules records declaration.Plugin, the endpoint, as the
+# module's owner), not a word of the command.
+#
+# How the plugin is stopped: acme-probe.sh writes its own pid and execs the
+# fixture, so the pid it wrote is the plugin process's pid (exec keeps it, and
+# the daemon forks that process once: HoldDeclaredPlugins holds the boot
+# declaration and the tier never forks it a second time). Under a declaration
+# query it writes nothing. stop-plugin.sh sends that pid SIGKILL, which is a
+# plugin that failed: no bye, no clean close.
+#
+# Synchronization (no sleeps):
+#   - seq 2: daemon/await-answer runs the command until it exits zero with the
+#     plugin's answer, so the SSH listener accepts and the plugin is running.
+#   - seq 5: after the kill, superviseProcess calls applyFailurePolicy, and
+#     policy ignore reaches retirePolicyExit -> retireEndedGeneration, which
+#     releases the plugin's registrations (releasePluginRegistrations) and only
+#     after that records the stop (pm.RecordStopped), raising the bus warning
+#     doctor-plugin-stopped. Waiting for that warning therefore waits for the
+#     command to be unregistered. The barrier waits on `show warnings`, not on
+#     the command the next step asserts.
+#   - seq 7: `request plugin restart` answers only once the new generation
+#     completed its handshake (pluginRestartCompletion), so seq 8 needs no wait.
+#
+# Steps:
+#   1-3. control: while the plugin runs, the command is answered by the plugin
+#        (exit 0, its answer names the command), and no refusal is printed.
+#   4-6. the plugin is killed; once it is recorded down, the same command line
+#        exits 1 with the refusal's problem, why and fix, exactly as
+#        pluginNotRunningRefusal (plugin_command_absence.go) writes them.
+#   7-8. the fix the refusal names is run, and the same command is answered
+#        again.
+#
+# Red proof: delete the externalCommandRefusal call from Dispatcher.dispatchPlugin
+#   (internal/component/plugin/server/command.go, the block under "A line on the
+#   node of an external plugin's module is that plugin's command"), so the
+#   no-match path returns the bare ErrUnknownCommand. Seq 6 then prints
+#   "unknown command" alone, and its three expect=stderr lines fail. The bare
+#   error contains "unknown command" too, which is why no step asserts that
+#   text: it cannot tell the two answers apart.
+#
+# VALIDATES: spec-cli-command-rationalization-families AC-91 (the external half
+#   of a plugin command offered while its plugin does not run): externalCommandRefusal
+#   reached from dispatchPlugin, naming the endpoint and `ze request plugin restart`.
+# PREVENTS: a stopped external plugin's command, which every surface still
+#   offers, answering "unknown command" with no plugin named and no fix.
+
+option=timeout:value=60s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=acme-probe.sh:mode=755:terminator=EOF_PROBE
+#!/bin/sh
+set -eu
+if [ "${ZE_PLUGIN_MODE:-}" != "declare" ]; then
+	printf '%s\n' "$$" > acme-probe.pid
+fi
+exec le test fixture plugin/external-yang commands
+EOF_PROBE
+
+tmpfs=stop-plugin.sh:mode=755:terminator=EOF_STOP
+#!/bin/sh
+set -eu
+pid=$(cat acme-probe.pid)
+kill -KILL "$pid"
+printf 'killed %s\n' "$pid"
+EOF_STOP
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint acme-probe {
+		external {
+			run "sh acme-probe.sh";
+		}
+		encoding json;
+	}
+}
+
+acme-monitor {
+	target probe-a
+	interval 5
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+
+# Barrier: the plugin runs and the SSH listener accepts.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer "show acme-monitor status" "show acme-monitor status":exit=0
+
+# Control: while the plugin runs, the plugin answers the command.
+cmd=foreground:seq=3:exec=ze cli -c "show acme-monitor status":exit=0
+expect=stdout:contains=show acme-monitor status
+reject=stderr:contains=is not available
+
+# The plugin fails.
+cmd=foreground:seq=4:exec=sh stop-plugin.sh:exit=0
+expect=stdout:contains=killed
+
+# Barrier: the daemon released its registrations and recorded it down.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer doctor-plugin-stopped "show warnings | json":exit=0
+
+# AC-91: the node is still offered, and running it names the endpoint and the fix.
+cmd=foreground:seq=6:exec=ze cli -c "show acme-monitor status":exit=1
+expect=stderr:contains=the command "show acme-monitor status" is not available: plugin "acme-probe" serves it and is not running (stopped, failed, or still starting)
+expect=stderr:contains=a plugin command is a node of the command tree, so every surface offers it whether or not its plugin runs, and only the running plugin answers it
+expect=stderr:contains=fix: ze request plugin restart acme-probe
+# A command-scoped reject reads both streams, so it rejects the fix of the
+# refusal that names no plugin (forwardRefusal), not the command words, which
+# this refusal's own problem line carries.
+reject=stderr:contains=ze show plugin list
+
+# The fix the refusal names works: the plugin starts again and answers.
+cmd=foreground:seq=7:exec=ze cli -c "request plugin restart acme-probe | json":exit=0
+expect=stdout:contains=plugin acme-probe started again
+
+cmd=foreground:seq=8:exec=ze cli -c "show acme-monitor status":exit=0
+expect=stdout:contains=show acme-monitor status
+reject=stderr:contains=is not available
+
+cmd=stop:seq=9:name=daemon:signal=term

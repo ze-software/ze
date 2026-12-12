@@ -43,11 +43,17 @@ option=env:var=ze.plugin.query.timeout:value=2s
 
 # Under S-3, parsing the config offline queries each declared external program
 # in declare mode (ZE_PLUGIN_MODE=declare), never starting its run loop. Each
-# script below writes its run-loop marker only outside declare mode.
+# script below writes its run-loop marker only outside declare mode. The one
+# that declares brings the -cmd module whose ze:command node is the path of its
+# command, as Stage 1 requires of every declared command (commands-are-nodes).
+# Every container the module adds carries its ze:help summary, as every command
+# node owes one: a node with none is named by path in a WARN line on stderr
+# (validateNode, internal/component/config/yang/command.go), and a reject reads
+# stderr too, so a module without them is the test's defect, not ze's.
 tmpfs=declares.sh:terminator=EOF_DECLARES
 if [ "$ZE_PLUGIN_MODE" = "declare" ]; then
     echo declared > "declared-declares-$1.marker"
-    printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"commands":[{"name":"show query answer","short-help":"Show the answer."}]}'
+    printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"schemas":[{"module":"ze-ci-plugin-declarations-states-cmd","namespace":"urn:ze:test:ci:plugin-declarations-states:cmd","yang-text":"module ze-ci-plugin-declarations-states-cmd { namespace \"urn:ze:test:ci:plugin-declarations-states:cmd\"; prefix ci; import ze-extensions { prefix ze; } container show { config false; container query { config false; ze:help \"Show the query results.\"; container answer { config false; ze:help \"Show the answer.\"; ze:command \"ze-ci-plugin-declarations-states:show-query-answer\"; } } } }"}],"commands":[{"name":"show query answer","short-help":"Show the answer."}]}'
     exit 0
 fi
 echo started > "started-declares-$1.marker"
