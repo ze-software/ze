@@ -64,9 +64,13 @@ func goroutineModeArgs(mode string) command.ValidatedArgs {
 
 // VALIDATES: `| summary` selects the counts view, and `| summary` beside `|
 // recursive` or beside `| limit mode full` is refused with a pipe form as its
-// fix.
-// PREVENTS: a declared `| summary` the handler never reads, so `| summary |
-// recursive` and `| summary | limit mode full` silently answer the full dump.
+// fix. The chains are typed in the order that reaches the handler: the
+// partition hands the command nothing typed after `| summary`, a view that
+// replaces its answer, so `| summary | recursive` runs the generic
+// `| recursive` over the counts and `| summary | limit mode full` is refused
+// with the reordered line before the handler runs.
+// PREVENTS: a declared `| summary` the handler never reads, so `| recursive |
+// summary` and `| limit mode full | summary` silently answer the full dump.
 func TestGoroutinesSummaryPipe(t *testing.T) {
 	summary := command.PipeOperation{Name: pipeOpSummary}
 	resp, err := handleShowSystemGoroutines(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{summary}))
@@ -82,9 +86,9 @@ func TestGoroutinesSummaryPipe(t *testing.T) {
 	}
 
 	conflicts := map[string][]command.PipeOperation{
-		"| summary | recursive":            {summary, {Name: pipeOpRecursive}},
-		"| summary | limit mode full":      {summary, {Name: pipeOpLimit, Args: []string{limitKeyMode, goroutineModeFull}}},
-		"| summary | limit mode blocked":   {summary, {Name: pipeOpLimit, Args: []string{limitKeyMode, goroutineModeBlocked}}},
+		"| recursive | summary":            {{Name: pipeOpRecursive}, summary},
+		"| limit mode full | summary":      {{Name: pipeOpLimit, Args: []string{limitKeyMode, goroutineModeFull}}, summary},
+		"| limit mode blocked | summary":   {{Name: pipeOpLimit, Args: []string{limitKeyMode, goroutineModeBlocked}}, summary},
 		"| limit mode summary | recursive": {{Name: pipeOpLimit, Args: []string{limitKeyMode, goroutineModeSummary}}, {Name: pipeOpRecursive}},
 	}
 	for chain, ops := range conflicts {

@@ -30,11 +30,18 @@ func init() {
 	)
 }
 
-// selectPeerViewPipe picks the single mutually exclusive view pipe operation
-// (`status`, `summary`, `extensive`, `capabilities`, `statistics`, `history`,
-// or `session-facts`) carried by validated, returning an operator error when
-// two different views are chained.
-func selectPeerViewPipe(validated command.ValidatedArgs, baseCommand string) (string, *plugin.Response, error) {
+// selectPeerViewPipe answers the view pipe operation (`status`, `summary`,
+// `extensive`, `capabilities`, `statistics`, `history`, or `session-facts`)
+// validated carries, or "" when it carries none. Each view replaces the
+// answer (the catalog's `| status` and `| summary`, and the others marked
+// ReplacesAnswer where peer.go registers them), so the dispatcher's partition
+// hands the command one view at most: it refuses a second view of the
+// command's own name with the later one as the fix, and runs a catalog view
+// typed after a view as its generic over that view's answer. A second,
+// different view handed anyway is a fault between the dispatcher and this
+// handler, answered as one (command.TwoViewsFault) rather than with one view
+// dropped; the same view twice is one view.
+func selectPeerViewPipe(validated command.ValidatedArgs) (string, *opererr.Error) {
 	selected := ""
 	for _, op := range validated.PipeOperations() {
 		name := strings.ToLower(op.Name)
@@ -44,19 +51,15 @@ func selectPeerViewPipe(validated command.ValidatedArgs, baseCommand string) (st
 		default:
 			continue
 		}
-		if selected != "" {
-			if selected != name {
-				fault := opererr.New(
-					"conflicting peer view pipes: "+selected+" and "+name,
-					"status, summary, extensive, capabilities, statistics, history, and session-facts each build a different view and cannot be combined in one pipe chain",
-					baseCommand+" | "+selected,
-				)
-				return "", plugin.OperatorErrorResponse(fault), fault
-			}
+		if selected == "" {
+			selected = name
+			continue
 		}
-		selected = name
+		if selected != name {
+			return "", command.TwoViewsFault(cmdBgp, selected, name)
+		}
 	}
-	return selected, nil, nil
+	return selected, nil
 }
 
 // lastErrorString renders a peer's last NOTIFICATION for the "last-error"
@@ -294,9 +297,9 @@ func handleBgpOverview(ctx *pluginserver.CommandContext, validated command.Valid
 		return errResp, err
 	}
 	selectors := peerLimitSelectors(validated)
-	view, errResp, err := selectPeerViewPipe(validated, bgpBaseCommandWithLimits(selectors, families))
-	if err != nil {
-		return errResp, err
+	view, viewFault := selectPeerViewPipe(validated)
+	if viewFault != nil {
+		return plugin.OperatorErrorResponse(viewFault), viewFault
 	}
 
 	ops := validated.PipeOperations()
@@ -370,18 +373,6 @@ func handleBgpOverview(ctx *pluginserver.CommandContext, validated command.Valid
 	}
 
 	return applyOverviewGetPaths(resp, getPaths)
-}
-
-func bgpBaseCommandWithLimits(selectors []string, families []family.Family) string {
-	var tb textbuf.Buffer
-	tb.Str(cmdBgp)
-	for _, sel := range selectors {
-		tb.Str(" | limit peer ").Str(sel)
-	}
-	for _, fam := range families {
-		tb.Str(" | limit family ").Str(fam.String())
-	}
-	return tb.String()
 }
 
 // parseLimitFamilies converts the `| limit family` values to families. The

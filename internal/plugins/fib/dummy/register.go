@@ -190,6 +190,9 @@ func pipeDecls() []sdk.PipeDecl {
 			Name:        pipeOpCounters,
 			Description: "Show the route and label counters fib-dummy holds and programs nowhere",
 			Argument:    pipeArgNone,
+			// A view: the counters replace the route rows, so the daemon
+			// hands this plugin nothing typed after `| counters`.
+			ReplacesAnswer: true,
 		},
 	}
 }

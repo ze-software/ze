@@ -85,7 +85,10 @@ func TestJudgeKeyValueAccepts(t *testing.T) {
 func TestJudgeKeyValueRefusesUnknown(t *testing.T) {
 	registerValueKindForTest(t, testColorKind())
 	widgetFilters(t)
-	_, verdict, refusal := JudgeKeyValue("show widget", "show widget | status", "limit", "color", "blue")
+	// The fix head is the command and the operations typed before the
+	// refused `| limit`: a `| limit` before it, since the partition hands the
+	// command no `| limit` typed after a view such as `| status`.
+	_, verdict, refusal := JudgeKeyValue("show widget", "show widget | limit color green", "limit", "color", "blue")
 	if verdict != KeyValueRefused || refusal == nil {
 		t.Fatalf("verdict %v, refusal %v; want refused", verdict, refusal)
 	}
@@ -95,7 +98,7 @@ func TestJudgeKeyValueRefusesUnknown(t *testing.T) {
 	if refusal.Why() != "Registered colors are green, red" {
 		t.Errorf("why %q", refusal.Why())
 	}
-	if refusal.Fix() != "show widget | status | limit color red" {
+	if refusal.Fix() != "show widget | limit color green | limit color red" {
 		t.Errorf("fix %q", refusal.Fix())
 	}
 }

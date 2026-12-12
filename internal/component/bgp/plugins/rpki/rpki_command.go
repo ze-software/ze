@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -122,12 +123,15 @@ func (rp *rPKIPlugin) showRPKICommand(pipes []sdk.PipeOperation) (string, any, e
 
 	wantStatus := hasPipeOp(pipes, pipeOpStatus)
 	wantSummary := hasPipeOp(pipes, pipeOpSummary)
-	if wantStatus && wantSummary {
-		return statusError, "", opererr.New(
-			"cannot combine | status and | summary on show bgp rpki",
-			"status and summary are mutually exclusive views",
-			"show bgp rpki | status",
-		)
+	// Each view replaces the answer, so the dispatcher's partition hands the
+	// command one of them at most and runs one typed after the other as the
+	// catalog's generic over the first one's answer. Both handed anyway are a
+	// fault between the dispatcher and this plugin, answered as one rather
+	// than with one view dropped.
+	if wantStatus {
+		if wantSummary {
+			return statusError, "", command.TwoViewsFault(commandShowRPKI, pipeOpStatus, pipeOpSummary)
+		}
 	}
 	// A `| limit` typed before the view narrows what it counts.
 	if wantStatus {

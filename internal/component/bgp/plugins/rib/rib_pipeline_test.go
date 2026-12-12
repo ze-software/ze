@@ -988,22 +988,27 @@ func TestFilterMatchCrossFieldInEntry(t *testing.T) {
 
 // --- Phase 4b: Terminal ordering validation ---
 
-// TestParsePipelineTerminalBeforeFilter verifies filter after terminal returns error.
+// TestParsePipelineTerminalBeforeFilter verifies a filter handed after a
+// terminal is refused as an internal fault. The dispatcher's partition hands
+// the RIB nothing typed after a terminal, a view that replaces the routes
+// (TestRIBViewEndsTheCommandData in bgp/plugins/cmd/rib), so only a fault
+// between the two hands it one.
 //
 // VALIDATES: AC-10 — terminal before filter is invalid.
 // PREVENTS: Silently ignoring filters placed after a terminal stage.
 func TestParsePipelineTerminalBeforeFilter(t *testing.T) {
 	_, _, _, _, errMsg := parsePipelineOperations(ribPipe("count", "limit", "path", "64501"))
-	assert.Contains(t, errMsg, "filter after terminal")
+	assert.Contains(t, errMsg, "internal fault: the RIB was handed | limit after the terminal | count")
 }
 
-// TestParsePipelineTwoTerminals verifies multiple terminals return error.
+// TestParsePipelineTwoTerminals verifies a second terminal is refused as an
+// internal fault, the dispatcher handing the RIB nothing after the first.
 //
 // VALIDATES: AC-10 — multiple terminals not allowed.
 // PREVENTS: Ambiguous pipeline with two terminal stages.
 func TestParsePipelineTwoTerminals(t *testing.T) {
 	_, _, _, _, errMsg := parsePipelineOperations(ribPipe("count", "histogram"))
-	assert.Contains(t, errMsg, "multiple terminals not allowed")
+	assert.Contains(t, errMsg, "internal fault: the RIB was handed | histogram after the terminal | count")
 }
 
 // --- Phase 4c: Zero-count and explicit scope ---

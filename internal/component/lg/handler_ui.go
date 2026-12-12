@@ -257,8 +257,9 @@ func (s *LGServer) handleUIPeerRoutes(w http.ResponseWriter, r *http.Request) {
 
 	// Get the prefix-length histogram (fast, constant memory).
 	var tb textbuf.Buffer
-	// `histogram` is a terminal, and bgp-rib refuses an operation after a
-	// terminal (parsePipelineOperations), so the peer selector comes first.
+	// `histogram` is a view that replaces the routes with its answer, and the
+	// dispatcher's partition refuses an operation of the RIB's own name typed
+	// after it (lateOperationRefusal), so the peer selector comes first.
 	zeData, failure := s.askCtx(ctx, tb.Str(cmdRIBReceived).Str(pipePeer).Str(address).Str(pipeHistogram).String())
 	if failure != nil && failure.permissionDenied {
 		http.Error(w, engineRefusal(failure).Error(), http.StatusForbidden)

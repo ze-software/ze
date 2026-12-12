@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -1244,12 +1245,15 @@ func (rs *routeServer) showRSCommand(pipes []sdk.PipeOperation) (string, any, er
 
 	wantStatus := rsHasPipeOp(pipes, pipeOpStatus)
 	wantSummary := rsHasPipeOp(pipes, pipeOpSummary)
-	if wantStatus && wantSummary {
-		return statusError, "", opererr.New(
-			"cannot combine | status and | summary on show bgp rs",
-			"status and summary are mutually exclusive views",
-			cmdShowBGPRS+" | status",
-		)
+	// Each view replaces the answer, so the dispatcher's partition hands the
+	// command one of them at most and runs one typed after the other as the
+	// catalog's generic over the first one's answer. Both handed anyway are a
+	// fault between the dispatcher and this plugin, answered as one rather
+	// than with one view dropped.
+	if wantStatus {
+		if wantSummary {
+			return statusError, "", command.TwoViewsFault(cmdShowBGPRS, pipeOpStatus, pipeOpSummary)
+		}
 	}
 
 	rows, peersUp := rs.peerRows(selectors)

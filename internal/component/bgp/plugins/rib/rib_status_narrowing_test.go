@@ -133,10 +133,6 @@ func TestRIBStatusCountsTheNarrowedRoutes(t *testing.T) {
 	require.True(t, isRow, "gr-state row: %v", gr[0])
 	assert.Equal(t, "2", grRow[kwBoundOwner])
 
-	// A `| limit` typed after the view is the line's narrowing all the same.
-	after := statusDocument(t, r, "status", "limit", "prefix", "10.0.0.")
-	assert.EqualValues(t, 2, after["routes-in"])
-
 	// `| best | status` keeps its family, and counts a narrowing's routes.
 	best := statusDocument(t, r, "best", "status")
 	assert.EqualValues(t, 5, best["total-routes"])
@@ -149,28 +145,32 @@ func TestRIBStatusCountsTheNarrowedRoutes(t *testing.T) {
 	assert.EqualValues(t, 1, narrowed["peers-with-rib"])
 }
 
-// TestRIBStatusOperationsAfterTheViewWorkOnItsCounts drives showPipeline with
-// operations typed after `| status` or `| summary`.
+// TestRIBStatusRefusesOperationsHandedAfterTheView drives showPipeline with
+// operations the dispatcher's partition never hands the RIB: one after
+// `| status` or `| summary`, or a terminal before it. The partition refuses
+// such a line, or runs what follows the view as its generic, before the RIB
+// is asked (TestRIBViewEndsTheCommandData in cmd/rib).
 //
-// VALIDATES: an operation after the view runs its generic over the counts the
-// view answered, and a route operation typed there is refused with the line
-// that runs it before the view.
-// PREVENTS: an operation after the view refused as a narrowing the view
-// cannot count, or a route operation dropped from the answer.
-func TestRIBStatusOperationsAfterTheViewWorkOnItsCounts(t *testing.T) {
+// VALIDATES: the RIB answers an internal fault for operations the partition
+// cannot hand it, naming the operation and the view.
+// PREVENTS: a `| limit` handed after the view folded into the narrowing as if
+// typed before it, which the row on `| limit` as pre-processing forbids, or
+// any operation after the view dropped from the answer with no refusal.
+func TestRIBStatusRefusesOperationsHandedAfterTheView(t *testing.T) {
 	r := newNarrowingRIB(t)
 
-	answer := r.showPipeline("*", ribPipe("limit", "prefix", "10.0.0.", "summary", "status"))
-	_, refused := answer.(pipelineRefusal)
-	require.False(t, refused, "the generic | status over the summary: %v", answer)
-	raw, isRaw := answer.(json.RawMessage)
-	require.True(t, isRaw, "the generic's answer is the JSON it wrote: %T", answer)
-	var document map[string]any
-	require.NoError(t, json.Unmarshal(raw, &document))
-
-	answer = r.showPipeline("*", ribPipe("limit", "prefix", "10.0.0.", "status", "received"))
-	refusal, refused := answer.(pipelineRefusal)
-	require.True(t, refused, "a route operation after the counts: %v", answer)
-	assert.Contains(t, refusal.reason.Error(), "| received works on routes")
-	assert.Contains(t, refusal.reason.Error(), "fix: show bgp rib | received | status")
+	for _, tc := range []struct {
+		operations []string
+		problem    string
+	}{
+		{[]string{"status", "limit", "prefix", "10.0.0."}, "show bgp rib was handed | limit after | status"},
+		{[]string{"limit", "prefix", "10.0.0.", "status", "received"}, "show bgp rib was handed | received after | status"},
+		{[]string{"summary", "status"}, "show bgp rib was handed | status after | summary"},
+		{[]string{"totals", "status"}, "show bgp rib was handed | status after the terminal | totals"},
+	} {
+		answer := r.showPipeline("*", ribPipe(tc.operations...))
+		refusal, refused := answer.(pipelineRefusal)
+		require.True(t, refused, "%v must be refused: %v", tc.operations, answer)
+		assert.Contains(t, refusal.reason.Error(), "internal fault: "+tc.problem, "%v", tc.operations)
+	}
 }

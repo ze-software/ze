@@ -276,15 +276,29 @@ func plugin15RPKIPipeSummary(ctx context.Context, _ []string) error {
 	if _, leaked := statusView["sessions-total"]; leaked {
 		return fmt.Errorf("`show bgp rpki | status` unexpectedly carried summary field sessions-total: %v", statusView)
 	}
-	code, out, stderr, runErr := cli("show bgp rpki | status | summary")
+	// The status view replaces the plugin's answer: a `| summary` typed after
+	// it runs as the generic over the status answer, and a `| limit` typed
+	// after it is refused with the line that narrows before the view
+	// (docs/architecture/api/commands.md, the row on `| limit` as
+	// pre-processing).
+	const summaryAfterView = "show bgp rpki | status | summary"
+	code, out, stderr, runErr := cli(summaryAfterView)
 	if runErr != nil {
-		return fmt.Errorf("`show bgp rpki | status | summary` failed to execute: %w", runErr)
+		return fmt.Errorf("`%s` failed to execute: %w", summaryAfterView, runErr)
+	}
+	if code != 0 {
+		return fmt.Errorf("`%s` must answer the generic summary of the status: exit=%d out=%s stderr=%s", summaryAfterView, code, out, stderr)
+	}
+	const limitAfterView = "show bgp rpki | status | limit prefix 192.0.2.0/24"
+	code, out, stderr, runErr = cli(limitAfterView)
+	if runErr != nil {
+		return fmt.Errorf("`%s` failed to execute: %w", limitAfterView, runErr)
 	}
 	if code == 0 {
-		return fmt.Errorf("`show bgp rpki | status | summary` must fail as mutually exclusive: exit=%d out=%s stderr=%s", code, out, stderr)
+		return fmt.Errorf("`%s` must be refused: exit=%d out=%s stderr=%s", limitAfterView, code, out, stderr)
 	}
-	if !strings.Contains(strings.ToLower(out+stderr), "mutually exclusive") {
-		return fmt.Errorf("`show bgp rpki | status | summary` must fail as mutually exclusive: exit=%d out=%s stderr=%s", code, out, stderr)
+	if !strings.Contains(out+stderr, "fix: show bgp rpki | limit prefix 192.0.2.0/24 | status") {
+		return fmt.Errorf("`%s` must be refused with the reordered line as its fix: exit=%d out=%s stderr=%s", limitAfterView, code, out, stderr)
 	}
 	for _, command := range []string{"show bgp rpki", "show bgp rpki | summary", "show bgp rpki | status"} {
 		code, out, stderr, runErr := cli(command)
@@ -506,8 +520,11 @@ environment {
 	}
 	runCLI := func(command string) (string, error) {
 		code, out, stderr, runErr := cli(command)
-		if runErr != nil || code != 0 {
-			return "", fmt.Errorf("%s exit=%d: %w %s", command, code, runErr, stderr)
+		if runErr != nil {
+			return "", fmt.Errorf("%s failed to execute: %w", command, runErr)
+		}
+		if code != 0 {
+			return "", fmt.Errorf("%s exit=%d: %s", command, code, stderr)
 		}
 		return out, nil
 	}

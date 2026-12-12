@@ -164,3 +164,31 @@ func TestRPKISummaryAfterLimitCountsTheNarrowedData(t *testing.T) {
 		})
 	}
 }
+
+// TestRPKITwoViewsAreAnInternalFault asks what `show bgp rpki` answers when
+// handed both `| status` and `| summary`, which the dispatcher never hands.
+//
+// VALIDATES: spec-cli-command-rationalization-families, "Operations after a
+// view": the plugin answers the internal fault naming both views
+// (command.TwoViewsFault), in either order.
+// PREVENTS: the plugin answering the status view and dropping the summary,
+// a silently wrong answer to a fault between the dispatcher and it.
+func TestRPKITwoViewsAreAnInternalFault(t *testing.T) {
+	rp := newStage3TestRPKIPlugin()
+	want := command.TwoViewsFault(commandShowRPKI, pipeOpStatus, pipeOpSummary).Error()
+	for _, pipes := range [][]sdk.PipeOperation{
+		{{Name: pipeOpStatus}, {Name: pipeOpSummary}},
+		{{Name: pipeOpSummary}, {Name: pipeOpStatus}},
+	} {
+		status, _, err := rp.handleCommandWithPipes(commandShowRPKI, nil, pipes)
+		if err == nil {
+			t.Fatalf("%+v: answered no error", pipes)
+		}
+		if status != statusError {
+			t.Errorf("%+v: status = %q, want %q", pipes, status, statusError)
+		}
+		if err.Error() != want {
+			t.Errorf("%+v: error = %q, want %q", pipes, err.Error(), want)
+		}
+	}
+}

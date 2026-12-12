@@ -116,36 +116,86 @@ func TestIRRStatusAfterGetCoversTheBranch(t *testing.T) {
 // VALIDATES: a `| get` typed after `| status` reads the status answer, so
 // `show bgp irr | status | get ok` answers exactly 2, the ASNs whose stored
 // list is enforced (AS65001 and AS65002; AS65003 is pending, AS65004 failed).
-// PREVENTS: the handler answering the whole status document and dropping the
-// `| get` typed after the view.
+// The dispatcher hands the plugin `| status` alone, since the view replaced
+// its answer, and runs the generic `| get ok` over that answer.
+// PREVENTS: the `| get` typed after the view handed to the plugin, or
+// dropped from the answer.
 func TestIRRGetAfterStatusReadsTheStatus(t *testing.T) {
 	registerIRRPipesForTest(t)
 
-	const line = "show bgp irr | status | get ok"
-	if _, _, errMsg := command.ProcessPipesDefaultFormatChecked(line, ""); errMsg != "" {
-		t.Fatalf("pipe chain %q refused before the plugin: %s", line, errMsg)
+	const input = "show bgp irr | status | get ok"
+	line, err := command.ReadDispatchLine(input)
+	if err != nil {
+		t.Fatalf("%s: %v", input, err)
+	}
+	if refusal := line.ResidualRefusal(); refusal != nil {
+		t.Fatalf("pipe chain %q refused before the plugin: %v", input, refusal)
+	}
+	declared := line.DeclaredOperations()
+	if len(declared) != 1 || declared[0].Name != pipeOpStatus {
+		t.Fatalf("%s handed the plugin %+v, want | status alone", input, declared)
 	}
 
 	plug := newStatusAfterGetIRRPlugin()
 	st, data, err := plug.handleCommandWithPipes(cmdShowIRR, nil, []sdk.PipeOperation{
-		{Name: pipeOpStatus},
-		{Name: pipeOpGet, Args: []string{"ok"}},
+		{Name: declared[0].Name, Args: declared[0].Args},
 	})
 	if err != nil {
-		t.Fatalf("%s: unexpected error: %v", line, err)
+		t.Fatalf("%s: unexpected error: %v", input, err)
 	}
 	if st != statusDone {
-		t.Fatalf("%s: status = %q, want %q", line, st, statusDone)
+		t.Fatalf("%s: status = %q, want %q", input, st, statusDone)
 	}
-	raw, err := json.Marshal(data)
+	document, err := json.Marshal(data)
 	if err != nil {
-		t.Fatalf("%s: marshal answer: %v", line, err)
+		t.Fatalf("%s: marshal answer: %v", input, err)
+	}
+	rendered, _, failure := line.ApplyAnswerStep(string(document))
+	if failure != "" {
+		t.Fatalf("%s: the generic | get ok refused the status answer: %s", input, failure)
 	}
 	var got any
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("%s: answer is not JSON: %v (%s)", line, err, raw)
+	if err := json.Unmarshal([]byte(rendered), &got); err != nil {
+		t.Fatalf("%s: answer is not JSON: %v (%s)", input, err, rendered)
 	}
 	if got != float64(2) {
-		t.Errorf("%s = %s, want 2 (the ok count of the status answer)", line, raw)
+		t.Errorf("%s = %s, want 2 (the ok count of the status answer)", input, rendered)
+	}
+}
+
+// TestIRROperationAfterViewIsAnInternalFault asks what `show bgp irr`
+// answers when handed an operation after its view, which the dispatcher
+// never hands: a second view, or a `| get` the generic runs over the view's
+// answer.
+//
+// VALIDATES: spec-cli-command-rationalization-families, "Operations after a
+// view": a second view is refused as two views (command.TwoViewsFault), any
+// other operation as one typed after the view (command.AfterViewFault).
+// PREVENTS: the plugin answering the first view and dropping what follows
+// it, a silently wrong answer to a fault between the dispatcher and it.
+func TestIRROperationAfterViewIsAnInternalFault(t *testing.T) {
+	plug := newStatusAfterGetIRRPlugin()
+	for _, tc := range []struct {
+		name  string
+		pipes []sdk.PipeOperation
+		want  string
+	}{
+		{"status then summary", []sdk.PipeOperation{{Name: pipeOpStatus}, {Name: pipeOpSummary}},
+			command.TwoViewsFault(cmdShowIRR, pipeOpStatus, pipeOpSummary).Error()},
+		{"summary then status", []sdk.PipeOperation{{Name: pipeOpSummary}, {Name: pipeOpStatus}},
+			command.TwoViewsFault(cmdShowIRR, pipeOpSummary, pipeOpStatus).Error()},
+		{"status then get", []sdk.PipeOperation{{Name: pipeOpStatus}, {Name: pipeOpGet, Args: []string{"ok"}}},
+			command.AfterViewFault(cmdShowIRR, pipeOpStatus, pipeOpGet).Error()},
+	} {
+		st, _, err := plug.handleCommandWithPipes(cmdShowIRR, nil, tc.pipes)
+		if err == nil {
+			t.Fatalf("%s: handed to the plugin, answered no error", tc.name)
+		}
+		if st != statusError {
+			t.Errorf("%s: status = %q, want %q", tc.name, st, statusError)
+		}
+		if err.Error() != tc.want {
+			t.Errorf("%s: error = %q, want %q", tc.name, err.Error(), tc.want)
+		}
 	}
 }

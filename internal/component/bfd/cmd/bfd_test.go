@@ -222,8 +222,11 @@ func TestHandleShowBFD_LimitAddress(t *testing.T) {
 }
 
 // VALIDATES: handleShowBFD projects `| status` and `| summary` views, composes
-// them with `| limit address <peer>`, and refuses combining `| status | summary`.
-// PREVENTS: broken status/summary view projections or silent precedence conflicts.
+// them with `| limit address <peer>`, and is handed `| status` alone for
+// `show bfd | status | summary`, the summary left to the engine's generic.
+// PREVENTS: broken status/summary view projections, or two views reaching the
+// handler, which refuses them as an internal fault
+// (TestHandleShowBFD_TwoViewsAreAnInternalFault).
 func TestHandleShowBFD_StatusAndSummary(t *testing.T) {
 	withStubService(t, &stubService{sessions: []bfdapi.SessionState{
 		{Peer: "203.0.113.1", VRF: "default", Mode: "single-hop", State: "up", Diag: "none", DetectMult: 3, TxInterval: 50 * time.Millisecond, RxInterval: 50 * time.Millisecond, DetectionInterval: 150 * time.Millisecond, Profile: "fast"},
@@ -265,15 +268,47 @@ func TestHandleShowBFD_StatusAndSummary(t *testing.T) {
 		t.Fatalf("summary count = %v, want 1", summaryMap[fieldCount])
 	}
 
-	conflictResp, err := handleShowBFD(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpStatus},
-		{Name: pipeOpSummary},
-	}))
+	// `| summary` typed after `| status` is not handed to the command: the
+	// status view replaced its answer, so the engine runs the generic
+	// `| summary` over it, and the handler sees one view.
+	twoViews, err := command.ReadDispatchLine("show bfd | status | summary")
 	if err != nil {
-		t.Fatalf("handleShowBFD conflict: %v", err)
+		t.Fatalf("ReadDispatchLine two views: %v", err)
 	}
-	if conflictResp.Status != plugin.StatusError {
-		t.Fatalf("conflict status = %q, want %q", conflictResp.Status, plugin.StatusError)
+	if refusal := twoViews.ResidualRefusal(); refusal != nil {
+		t.Fatalf("show bfd | status | summary refused: %v", refusal)
+	}
+	declared := twoViews.DeclaredOperations()
+	if len(declared) != 1 || declared[0].Name != pipeOpStatus {
+		t.Fatalf("show bfd | status | summary handed %+v, want | status alone", declared)
+	}
+}
+
+// VALIDATES: spec-cli-command-rationalization-families, "Operations after a
+// view": handleShowBFD handed both `| status` and `| summary`, which the
+// dispatcher never hands, answers the internal fault naming both views.
+// PREVENTS: the handler answering one view and dropping the other, a silently
+// wrong answer to a fault between the dispatcher and the handler.
+func TestHandleShowBFD_TwoViewsAreAnInternalFault(t *testing.T) {
+	withStubService(t, &stubService{sessions: []bfdapi.SessionState{
+		{Peer: "203.0.113.1", VRF: "default", Mode: "single-hop", State: "up", DetectMult: 3},
+	}})
+
+	for _, ops := range [][]command.PipeOperation{
+		{{Name: pipeOpStatus}, {Name: pipeOpSummary}},
+		{{Name: pipeOpSummary}, {Name: pipeOpStatus}},
+	} {
+		resp, err := handleShowBFD(nil, commandtest.Args().WithPipeOperations(ops))
+		if err != nil {
+			t.Fatalf("handleShowBFD %+v: %v", ops, err)
+		}
+		if resp.Status != plugin.StatusError {
+			t.Fatalf("%+v status = %q, want %q", ops, resp.Status, plugin.StatusError)
+		}
+		want := command.TwoViewsFault(cmdShowBFD, pipeOpStatus, pipeOpSummary).Problem()
+		if !strings.Contains(resp.Error, want) {
+			t.Fatalf("%+v error = %q, want it to hold %q", ops, resp.Error, want)
+		}
 	}
 }
 

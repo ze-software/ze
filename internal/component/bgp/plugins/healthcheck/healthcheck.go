@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -652,12 +653,15 @@ func (m *probeManager) handleShowWithPipes(_ []string, pipes []sdk.PipeOperation
 
 	wantStatus := hcHasPipeOp(pipes, pipeOpStatus)
 	wantSummary := hcHasPipeOp(pipes, pipeOpSummary)
-	if wantStatus && wantSummary {
-		return statusError, "", opererr.New(
-			"cannot combine | status and | summary on show bgp healthcheck",
-			"status and summary are mutually exclusive views",
-			cmdShowHealthcheck+" | status",
-		)
+	// Each view replaces the answer, so the dispatcher's partition hands the
+	// command one of them at most and runs one typed after the other as the
+	// catalog's generic over the first one's answer. Both handed anyway are a
+	// fault between the dispatcher and this plugin, answered as one rather
+	// than with one view dropped.
+	if wantStatus {
+		if wantSummary {
+			return statusError, "", command.TwoViewsFault(cmdShowHealthcheck, pipeOpStatus, pipeOpSummary)
+		}
 	}
 
 	m.mu.Lock()

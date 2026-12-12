@@ -138,7 +138,10 @@ func registerFIBDummyDeclarationsForTest(t *testing.T) {
 		require.True(t, known, "pipe argument kind %q of %q", decl.Argument, decl.Name)
 		filters = append(filters, command.PluginPipeFilter{
 			Command: decl.Command,
-			Filter:  command.PipeFilter{Name: decl.Name, Description: decl.Description, Argument: kind},
+			Filter: command.PipeFilter{
+				Name: decl.Name, Description: decl.Description, Argument: kind,
+				ReplacesAnswer: decl.ReplacesAnswer,
+			},
 		})
 	}
 	require.NoError(t, command.RegisterPluginPipeFilters(owner, cmds, filters))

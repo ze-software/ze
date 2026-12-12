@@ -253,11 +253,16 @@ func TestDispatchShowBGPPeerStatistics(t *testing.T) {
 		cmd     string
 		wantFix string
 	}{
-		{"show bgp | capabilities | statistics", "show bgp | capabilities"},
-		{"show bgp | limit family ipv4/unicast | capabilities | statistics", "show bgp | limit family ipv4/unicast | capabilities"},
-		{"show bgp | limit peer 192.0.2.1 | capabilities | statistics", "show bgp | limit peer 192.0.2.1 | capabilities"},
-		{"show bgp | limit peer 192.0.2.1 | session-facts | capabilities", "show bgp | limit peer 192.0.2.1 | session-facts"},
-		{"show bgp | limit peer 192.0.2.1 | extensive | capabilities", "show bgp | limit peer 192.0.2.1 | extensive"},
+		// The partition refuses a second view of the command's own name,
+		// its fix the line holding only the later view, since the command
+		// answers one view; a `| limit` after a view moves before it.
+		{"show bgp | capabilities | statistics", "show bgp | statistics"},
+		{"show bgp | limit family ipv4/unicast | capabilities | statistics", "show bgp | limit family ipv4/unicast | statistics"},
+		{"show bgp | limit peer 192.0.2.1 | capabilities | statistics", "show bgp | limit peer 192.0.2.1 | statistics"},
+		{"show bgp | limit peer 192.0.2.1 | session-facts | capabilities", "show bgp | limit peer 192.0.2.1 | capabilities"},
+		{"show bgp | limit peer 192.0.2.1 | extensive | capabilities", "show bgp | limit peer 192.0.2.1 | capabilities"},
+		{"show bgp | summary | capabilities", "show bgp | capabilities"},
+		{"show bgp | statistics | limit peer 192.0.2.1", "show bgp | limit peer 192.0.2.1 | statistics"},
 	}
 	for _, tc := range conflicts {
 		t.Run("conflict/"+tc.cmd, func(t *testing.T) {

@@ -179,7 +179,6 @@ func TestSelectorValue(t *testing.T) {
 		{"missing value", []sdk.PipeOperation{{Name: pipeOpLimit, Args: []string{"name"}}}, "", vrrpViewDefault, true},
 		{"unknown key", []sdk.PipeOperation{{Name: pipeOpLimit, Args: []string{"bogus", "eth0"}}}, "", vrrpViewDefault, true},
 		{"empty value", []sdk.PipeOperation{{Name: pipeOpLimit, Args: []string{"name", ""}}}, "", vrrpViewDefault, true},
-		{"conflicting views", []sdk.PipeOperation{{Name: pipeOpStatistics}, {Name: pipeOpSummary}}, "", vrrpViewDefault, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

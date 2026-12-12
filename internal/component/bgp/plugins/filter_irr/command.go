@@ -109,16 +109,6 @@ func (plug *irrPlugin) showIRRWithPipes(pipes []sdk.PipeOperation) (string, any,
 		return statusError, nil, refusal
 	}
 
-	wantStatus := irrHasPipeOp(pipes, pipeOpStatus)
-	wantSummary := irrHasPipeOp(pipes, pipeOpSummary)
-	if wantStatus && wantSummary {
-		return statusError, nil, opererr.New(
-			"cannot combine | status and | summary on show bgp irr",
-			"status and summary are mutually exclusive views",
-			cmdShowIRR+" | status",
-		)
-	}
-
 	recursive := irrHasPipeOp(pipes, pipeOpRecursive)
 	view, hasView := irrViewPosition(pipes)
 	if !hasView {
@@ -128,17 +118,32 @@ func (plug *irrPlugin) showIRRWithPipes(pipes []sdk.PipeOperation) (string, any,
 	// The operations apply in the order typed (docs/architecture/api/commands.md,
 	// Design decisions: a pipe operation works on the answer of the command
 	// before it): a `| get` typed before the view selects the answer the view
-	// describes, and one typed after it reads the view's answer.
+	// describes. The view is the last operation this plugin is handed: it
+	// replaces the answer, so the dispatcher's partition runs a `| get`, a
+	// `| recursive` or a second view typed after it as the catalog's generic
+	// over the view's answer, and refuses a `| limit` typed there. An
+	// operation handed after the view anyway is a fault between the dispatcher
+	// and this plugin, answered as one rather than applied or dropped.
 	viewName := strings.ToLower(pipes[view].Name)
-	status, data, viewErr := plug.renderIRRView(filter, viewName, irrGetPaths(pipes[:view]), recursive)
-	if viewErr != nil {
-		return status, data, viewErr
+	if fault := irrAfterViewFault(viewName, pipes[view+1:]); fault != nil {
+		return statusError, nil, fault
 	}
-	after := irrGetPaths(pipes[view+1:])
+	return plug.renderIRRView(filter, viewName, irrGetPaths(pipes[:view]), recursive)
+}
+
+// irrAfterViewFault answers the internal fault of after, the operations
+// handed after the view viewName, or nil when none is: a second view is
+// refused as two views (command.TwoViewsFault), any other operation as one
+// typed after the view (command.AfterViewFault).
+func irrAfterViewFault(viewName string, after []sdk.PipeOperation) error {
 	if len(after) == 0 {
-		return status, data, nil
+		return nil
 	}
-	return applyIRRGetPaths(data, after)
+	next := strings.ToLower(after[0].Name)
+	if _, isView := irrViewPosition(after[:1]); isView {
+		return command.TwoViewsFault(cmdShowIRR, viewName, next)
+	}
+	return command.AfterViewFault(cmdShowIRR, viewName, next)
 }
 
 // renderIRRView answers `| status` or `| summary` (viewName). With no `| get`

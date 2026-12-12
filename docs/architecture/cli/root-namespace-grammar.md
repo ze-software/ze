@@ -35,7 +35,7 @@ command path:
 | Incorrect | Correct | Why |
 |-----------|---------|-----|
 | `show interface <name>` or `show interface name <name> detail` | `show interface \| limit name <name> \| extensive` | Display commands stop at the subject; narrowing and detail belong after the pipe (R10) |
-| `show interface <name> counters` or `show interface name <name> counters` | `show interface \| counters \| limit name <name>` | Display narrowing names its YANG key after `\| limit` (R10) |
+| `show interface <name> counters` or `show interface name <name> counters` | `show interface \| limit name <name> \| counters` | Display narrowing names its YANG key after `\| limit`, typed before the view that replaces the answer (R10) |
 | `show l2tp session <id>` or `show l2tp session id <id> detail` | `show l2tp session \| limit id <id>` | Display narrowing uses `\| limit id <id>`, never a path selector (R10) |
 | `show vpn ipsec peer <name>` or `show vpn ipsec peer name <name> detail` | `show vpn ipsec \| limit peer <name>` | Display narrowing uses `\| limit name <name>`, never a path selector (R10) |
 | `clear interface <name> counters` | `clear interface name <name> counters` | Action commands keep their typed selector in the path before the action |

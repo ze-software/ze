@@ -145,3 +145,27 @@ func TestShowBranchesCarryDifferentRowFields(t *testing.T) {
 	require.True(t, errors.As(err, &leftover), "two words must be refused, got %v", err)
 	assert.Equal(t, "show bgp healthcheck | limit name name1", leftover.Fix())
 }
+
+// TestShowHealthcheckTwoViewsAreAnInternalFault asks what
+// `show bgp healthcheck` answers when handed both `| status` and
+// `| summary`, which the dispatcher never hands.
+//
+// VALIDATES: spec-cli-command-rationalization-families, "Operations after a
+// view": the plugin answers the internal fault naming both views
+// (command.TwoViewsFault), in either order.
+// PREVENTS: the plugin answering the status view and dropping the summary,
+// a silently wrong answer to a fault between the dispatcher and it.
+func TestShowHealthcheckTwoViewsAreAnInternalFault(t *testing.T) {
+	mgr := newTestManager()
+	mgr.probes["dns"] = &runningProbe{config: ProbeConfig{Name: "dns", Group: "hc"}}
+	want := command.TwoViewsFault(cmdShowHealthcheck, pipeOpStatus, pipeOpSummary).Error()
+	for _, pipes := range [][]sdk.PipeOperation{
+		{{Name: pipeOpStatus}, {Name: pipeOpSummary}},
+		{{Name: pipeOpSummary}, {Name: pipeOpStatus}},
+	} {
+		st, _, err := mgr.handleCommandWithPipes(cmdShowHealthcheck, nil, pipes)
+		require.Error(t, err, "%+v", pipes)
+		assert.Equal(t, statusError, st, "%+v", pipes)
+		assert.Equal(t, want, err.Error(), "%+v", pipes)
+	}
+}

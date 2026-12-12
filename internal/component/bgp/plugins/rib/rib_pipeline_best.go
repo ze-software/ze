@@ -462,11 +462,13 @@ func hasReasonTerminal(stages []pipelineStage) bool {
 
 // parseBestPipelineOperations reads the operations the engine declared for
 // `show bgp rib | best` (no scope: keyed `| limit` filters, reducers, and
-// optional `| reason` terminal).
+// optional `| reason` terminal). A terminal is the last operation the
+// dispatcher hands, so one handed after it is an internal fault
+// (afterTerminalProblem).
 func parseBestPipelineOperations(operations []sdk.PipeOperation) (string, []pipelineStage, string) {
 	selector := ""
 	var stages []pipelineStage
-	sawTerminal := false
+	terminal := "" // the terminal read so far, none yet
 	for _, operation := range operations {
 		keyword := operation.Name
 		if keyword == pipeOpBest {
@@ -499,10 +501,10 @@ func parseBestPipelineOperations(operations []sdk.PipeOperation) (string, []pipe
 			if problem := operationTakesNoValue(operation); problem != "" {
 				return "", nil, problem
 			}
-			if sawTerminal {
-				return "", nil, "multiple terminals not allowed"
+			if terminal != "" {
+				return "", nil, afterTerminalProblem(terminal, keyword)
 			}
-			sawTerminal = true
+			terminal = keyword
 			stages = append(stages, pipelineStage{kind: keyword, terminal: true})
 			continue
 		}
@@ -513,9 +515,8 @@ func parseBestPipelineOperations(operations []sdk.PipeOperation) (string, []pipe
 			var tb textbuf.Buffer
 			return "", nil, tb.Str("unknown keyword: ").Str(keyword).String()
 		}
-		if sawTerminal {
-			var tb textbuf.Buffer
-			return "", nil, tb.Str("filter after terminal: ").Str(keyword).String()
+		if terminal != "" {
+			return "", nil, afterTerminalProblem(terminal, keyword)
 		}
 		if keyword == filterLimit {
 			key, value, problem := parseLimitOperation(operation)

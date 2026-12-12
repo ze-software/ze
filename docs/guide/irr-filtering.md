@@ -168,8 +168,9 @@ These commands use the CLI's default `text` format. Its indented key/value layou
 
 The `prefix` command takes the configured peer name. Confirm that the status is `ok`, the resolved AS-SET is correct, and the prefix counts are plausible.
 
-`show bgp irr | status` and `| summary` count the enrolled ASNs the `| limit` selects: how many are `ok`, `pending` and in `error`, and their prefix totals. The operations apply in the order you type them. A `| get` typed before the view selects what it describes, so `show bgp irr | get prefixes | status` answers the status of the prefix rows (their `count`), not of every ASN. A `| get` typed after the view reads the view's answer, so `show bgp irr | status | get ok` answers the number of ASNs whose list is `ok`.
+`show bgp irr | status` and `| summary` count the enrolled ASNs the `| limit` selects: how many are `ok`, `pending` and in `error`, and their prefix totals. The operations apply in the order you type them. A `| get` typed before the view selects what it describes, so `show bgp irr | get prefixes | status` answers the status of the prefix rows (their `count`), not of every ASN. The view replaces the command's answer, so what follows it works on that answer: a `| get` typed after the view reads it, so `show bgp irr | status | get ok` answers the number of ASNs whose list is `ok`, and a `| limit` typed after the view is refused with the line that types it first (`show bgp irr | limit peer <peer> | status`).
 <!-- source: internal/component/bgp/plugins/filter_irr/command.go -- showIRRWithPipes, renderIRRView, genericIRRView -->
+<!-- source: internal/component/command/pipe_partition.go -- partitionPipeChainWith, lateOperationRefusal -->
 
 Test both a registered and an unregistered route without changing policy:
 

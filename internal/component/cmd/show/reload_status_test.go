@@ -115,6 +115,35 @@ func TestHandleShowReloadStatusTracksMultipleReloads(t *testing.T) {
 	}
 }
 
+// TestShowSystemReloadStatusAfterHistoryAnswersTheStatus asks what
+// `show system reload | history | status` answers, the line the dispatcher
+// hands for `| status | history` once it reorders it: `| history` selects the
+// history rows and is handed first, and `| status`, a view that replaces the
+// answer, is handed last.
+//
+// Method: the handler is handed `| history` then `| status`, the only order
+// the dispatcher hands both in.
+//
+// VALIDATES: spec-cli-command-rationalization-families, "Operations after a
+// view": the view handed last is the answer.
+// PREVENTS: the two operations folded into the status and history side by
+// side, an answer holding the history the status view replaces.
+func TestShowSystemReloadStatusAfterHistoryAnswersTheStatus(t *testing.T) {
+	srv := &pluginserver.Server{}
+	ctx := &pluginserver.CommandContext{Server: srv}
+	srv.MarkReloadProcessed(true)
+
+	resp, err := handleShowSystemReload(ctx, withPipes(commandtest.Args(),
+		[]command.PipeOperation{{Name: pipeOpHistory}, {Name: pipeOpStatus}}))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
+	data, ok := resp.Data.(plugin.Map)
+	require.True(t, ok, "Data should be plugin.Map, got %T", resp.Data)
+	assert.Equal(t, uint64(1), data["generation"], "the status view answers the generation")
+	_, hasHistory := data[reloadKeyHistory]
+	assert.False(t, hasHistory, "the status view replaces the answer, history included")
+}
+
 // reloadStatusView drives `show system reload | status`, the view the
 // retired `show system reload status` path answered, so the status tests keep
 // proving the same answer through the consolidated handler.

@@ -1314,7 +1314,7 @@ func (r *RIBManager) showPipeline(selector string, operations []sdk.PipeOperatio
 	protocols := command.PipeKeyValues(cmdOps, filterLimit, limitKeyProtocol)
 
 	// `| status` and `| summary` count the routes the operations before them
-	// select, and the operations after them work on the counts.
+	// select; the dispatcher hands the RIB nothing typed after them.
 	if statusViewAt(operations) >= 0 {
 		return r.statusPipeline(selector, operations)
 	}
@@ -1650,6 +1650,11 @@ const validLimitKeysList = "peer, asn, family, prefix, exact, covering, longest-
 // parsePipelineOperations reads the operations the engine declared for the
 // line into scope, selector, received walk and ordered stage list.
 // Returns (scope, peerSelector, walk, stages, errorMessage).
+//
+// A terminal is the last operation the RIB is handed: each is a view that
+// replaces the routes with its answer, so the dispatcher's partition hands the
+// command nothing typed after it (ReplacesAnswer, bgp/plugins/cmd/rib). An
+// operation after one is a fault between the two (afterTerminalProblem).
 func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, receivedWalk, []pipelineStage, string) {
 	scope := scopeSentReceived
 	selector := ""
@@ -1658,7 +1663,7 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 	inspection := false
 	expandProvenance := false
 
-	sawTerminal := false
+	terminal := "" // the terminal read so far, none yet
 	scopeName := ""
 
 	for _, operation := range operations {
@@ -1667,9 +1672,8 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 			if problem := operationTakesNoValue(operation); problem != "" {
 				return "", "", nil, nil, problem
 			}
-			if sawTerminal {
-				var tb textbuf.Buffer
-				return "", "", nil, nil, tb.Str("filter after terminal: ").Str(keyword).String()
+			if terminal != "" {
+				return "", "", nil, nil, afterTerminalProblem(terminal, keyword)
 			}
 			if scopeName != "" {
 				var tb textbuf.Buffer
@@ -1709,10 +1713,10 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 			if problem := operationTakesNoValue(operation); problem != "" {
 				return "", "", nil, nil, problem
 			}
-			if sawTerminal {
-				return "", "", nil, nil, "multiple terminals not allowed"
+			if terminal != "" {
+				return "", "", nil, nil, afterTerminalProblem(terminal, keyword)
 			}
-			sawTerminal = true
+			terminal = keyword
 			stages = append(stages, pipelineStage{kind: keyword, terminal: true})
 			continue
 		}
@@ -1725,9 +1729,8 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 			var tb textbuf.Buffer
 			return "", "", nil, nil, tb.Str("unknown keyword: ").Str(keyword).String()
 		}
-		if sawTerminal {
-			var tb textbuf.Buffer
-			return "", "", nil, nil, tb.Str("filter after terminal: ").Str(keyword).String()
+		if terminal != "" {
+			return "", "", nil, nil, afterTerminalProblem(terminal, keyword)
 		}
 
 		if keyword == filterLimit {
@@ -1936,6 +1939,20 @@ func limitValueFault(key, value string) string {
 	var problem textbuf.Buffer
 	return problem.Str("internal fault: the RIB was handed | limit ").Str(key).Byte(' ').Quoted(value).
 		Str(", a value the dispatcher's check of the key refuses").String()
+}
+
+// afterTerminalProblem is the problem of an operation, keyword, handed after
+// the terminal it names. A terminal (`| count`, `| totals`, `| histogram`,
+// `| graph`, `| reason`) is a view that replaces the routes with its answer,
+// so the dispatcher's partition hands the RIB nothing typed after it: it
+// refuses an operation of the RIB's own name there with the reordered line,
+// and runs a catalog one over the terminal's answer. Handed one, the RIB and
+// the dispatcher disagree, which is an internal fault.
+func afterTerminalProblem(terminal, keyword string) string {
+	var problem textbuf.Buffer
+	return problem.Str("internal fault: the RIB was handed | ").Str(keyword).
+		Str(" after the terminal | ").Str(terminal).
+		Str(", and the dispatcher hands nothing typed after a terminal").String()
 }
 
 // familyNotHeldProblem is the problem of a `| limit family` name the RIB

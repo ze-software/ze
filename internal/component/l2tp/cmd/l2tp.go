@@ -214,12 +214,15 @@ func registerL2TPDisplayMetadata() {
 	command.RegisterChildBoundary(cmdShowL2TP, nil)
 	command.RegisterChildBoundary(cmdShowL2TPTunnel, nil)
 
+	// `| statistics` is a view: it replaces the summary with the protocol
+	// counters, so the dispatcher hands the command nothing typed after it.
 	command.RegisterPipeFilters(
 		[]string{cmdShowL2TP},
 		command.PipeFilter{
-			Name:        pipeOpStatistics,
-			Description: "Show aggregate L2TP protocol counters",
-			Argument:    command.ArgNone,
+			Name:           pipeOpStatistics,
+			Description:    "Show aggregate L2TP protocol counters",
+			Argument:       command.ArgNone,
+			ReplacesAnswer: true,
 		},
 	)
 	command.RegisterPipeFilters(

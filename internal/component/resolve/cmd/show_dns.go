@@ -154,10 +154,13 @@ func init() {
 	command.RegisterShape([]string{cmdShowDNSCacheList}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowDNSCacheList}, dnsCacheColumns)
 	command.RegisterAddressFields([]string{cmdShowDNSCacheList})
+	// `| statistics` is a view: it replaces the cache rows with the counters,
+	// so the dispatcher hands the command nothing typed after it.
 	command.RegisterPipeFilters([]string{cmdShowDNSCacheList}, command.PipeFilter{
-		Name:        pipeOpStatistics,
-		Description: "Show DNS cache hit, miss, eviction, expiry, and hit-rate counters",
-		Argument:    command.ArgNone,
+		Name:           pipeOpStatistics,
+		Description:    "Show DNS cache hit, miss, eviction, expiry, and hit-rate counters",
+		Argument:       command.ArgNone,
+		ReplacesAnswer: true,
 	})
 
 	command.RegisterShape([]string{cmdShowDNSCacheRecord}, command.ShapeTab)

@@ -1789,7 +1789,7 @@ ze show interface                                       # List all interfaces (a
 ze show interface | summary                                 # One-line-per-interface summary
 ze show interface scan                                  # Discover and classify every OS interface
 ze cli -c "show interface | limit name <n> | extensive" # Show details for one interface
-ze cli -c "show interface | counters | limit name <n>"    # Counters only for named interface
+ze cli -c "show interface | limit name <n> | counters"    # Counters only for named interface
 ze cli -c "show interface | limit type <type>"          # Filter by type (ethernet, bridge, vxlan, wireguard, ...)
 ze show interface | errors                                # Interfaces with non-zero Rx/Tx error or drop counters
 ze show interface rate                                  # Per-second rate data for all interfaces
@@ -2533,8 +2533,11 @@ ze show system goroutines | recursive            # Full stack dump (same as | li
 ze cli -c "show system goroutines | limit mode blocked | limit plugin <name>"  # Goroutines of one plugin process
 ```
 
-`| summary` beside `| recursive`, or beside a `| limit mode` other than `summary`,
-asks for two views at once and is refused. The `full` mode uses singleflight deduplication: concurrent requests share
+`| summary` after `| recursive`, or after a `| limit mode` other than `summary`,
+and `| recursive` beside a `| limit mode` other than `full`, ask for two views at
+once and are refused. `| summary` replaces the command's answer, so nothing typed
+after it reaches the command: a `| recursive` there runs over the counts, and a
+`| limit` there is refused with the line that types it before `| summary`. The `full` mode uses singleflight deduplication: concurrent requests share
 a single 16 MB allocation. Pipe through `| limit plugin <name>` to inspect an internal
 or forked plugin process on its independent runtime-inspect worker (returning
 `plugin`, `process-mode`, and `pid`, or a non-destructive `fallback: true` host
@@ -2719,7 +2722,9 @@ ze show system file-descriptors | recursive     # Full FD list with targets
 ```
 
 Returns total, by-type (socket/pipe/file/anon_inode), soft-limit, hard-limit.
-`| summary` beside `| recursive` asks for two views at once and is refused. Linux only.
+`| summary` after `| recursive` asks for two views at once and is refused.
+`| summary` replaces the command's answer, so a `| recursive` typed after it runs
+over the totals. Linux only.
 
 <!-- source: internal/component/cmd/show/fd_linux.go -- handleShowSystemFD -->
 
@@ -4937,7 +4942,7 @@ unicast; `mp <family> add <prefixes>`, `mp <family> del <prefixes>` and
 
 | Command | Access | Purpose |
 |---------|--------|---------|
-| `show bgp rib \| status` | read-only | RIB status (`peers`, `routes-in`, `routes-out`, `stale-routes`, and row arrays `route-counts[]`, `route-counts-by-owner[]`, `gr-state[]`), counted over the routes the operations before it select. `\| limit family` scopes the table counts, under `\| best` too; any other `\| limit` key, a scope (`\| received`), `\| first`, `\| last` or `\| match` narrows them to the selected routes, so `show bgp rib 10.0.0.0/8 \| status` counts that prefix's routes and the peers holding them, without the table facts (`rib-entries`, `table-version`). An operation after `\| status` works on the counts; a route operation there is refused with the line that runs it first (`show bgp rib \| received \| status`) <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_status.go -- statusPipeline, walkedStatusAnswer, applyAfterView --> |
+| `show bgp rib \| status` | read-only | RIB status (`peers`, `routes-in`, `routes-out`, `stale-routes`, and row arrays `route-counts[]`, `route-counts-by-owner[]`, `gr-state[]`), counted over the routes the operations before it select. `\| limit family` scopes the table counts, under `\| best` too; any other `\| limit` key, a scope (`\| received`), `\| first`, `\| last` or `\| match` narrows them to the selected routes, so `show bgp rib 10.0.0.0/8 \| status` counts that prefix's routes and the peers holding them, without the table facts (`rib-entries`, `table-version`). `\| status` is the last operation the RIB is handed: a catalog operation after it works on the counts (`show bgp rib \| status \| where peer == edge1`), a route operation or a `\| limit` there is refused with the line that runs it first (`show bgp rib \| received \| status`), and a view of the RIB's own (`\| totals`, `\| histogram`, `\| graph`) with that view alone <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_status.go -- statusPipeline, walkedStatusAnswer, viewNotLastRefusal --> <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChainWith, lateOperationRefusal --> |
 | `show bgp rib \| summary` | read-only | Compact RIB totals with no route rows, narrowed as `\| status` is |
 | `show bgp rib` | read-only | Stream Adj-RIB-In and Adj-RIB-Out routes |
 | `show bgp rib \| pre-policy` | read-only | Show the original routes retained by `bgp pre-policy-rib`. Use `\| limit peer`, `\| limit asn`, `\| limit family`, or `\| limit exact` to select routes. `\| limit peer` takes every peer selector form (a name, an address, a comma-separated list, a glob such as `192.0.2.*`, `as<N>`, and their `!` exclusions), and `\| limit asn <N>` selects the sessions whose negotiated remote AS is N, as in the Adj-RIB-In; a line selects its peers once. `selection-totals` counts the retained destinations and paths for that selection, and `coverage` reports which snapshots are complete. <!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show, readPrePolicySelection --> <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- admitsPeer, readPeerLimit --> |

@@ -143,7 +143,7 @@ func TestPipelineCoveringKeyword(t *testing.T) {
 		{"twice", []string{"received", "limit", "covering", "10.1.2.3", "limit", "covering", "10.1.2.4"},
 			[]string{"duplicate covering filter"}},
 		{"after a terminal", []string{"received", "count", "limit", "covering", "10.1.2.3"},
-			[]string{"filter after terminal: limit"}},
+			[]string{"internal fault: the RIB was handed | limit after the terminal | count"}},
 	} {
 		t.Run("refuses "+bad.name, func(t *testing.T) {
 			_, _, walk, stages, errMsg := parsePipelineOperations(ribPipe(bad.args...))

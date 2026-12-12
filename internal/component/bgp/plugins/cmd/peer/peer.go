@@ -162,30 +162,39 @@ func init() {
 			Description: "Router statistics and a compact per-peer session table",
 			Argument:    command.ArgNone,
 		},
+		// The views below each build a different answer in place of the peer
+		// rows, as `| status` and `| summary` do: each is marked as replacing
+		// the answer, so the partition hands the command one view at most
+		// (selectPeerViewPipe) and refuses a second with the later one.
 		command.PipeFilter{
-			Name:        pipeOpExtensive,
-			Description: "Include full peer detail",
-			Argument:    command.ArgNone,
+			Name:           pipeOpExtensive,
+			Description:    "Include full peer detail",
+			Argument:       command.ArgNone,
+			ReplacesAnswer: true,
 		},
 		command.PipeFilter{
-			Name:        pipeOpCapabilities,
-			Description: "Show negotiated capabilities per peer",
-			Argument:    command.ArgNone,
+			Name:           pipeOpCapabilities,
+			Description:    "Show negotiated capabilities per peer",
+			Argument:       command.ArgNone,
+			ReplacesAnswer: true,
 		},
 		command.PipeFilter{
-			Name:        pipeOpStatistics,
-			Description: "Show per-peer update statistics with rates",
-			Argument:    command.ArgNone,
+			Name:           pipeOpStatistics,
+			Description:    "Show per-peer update statistics with rates",
+			Argument:       command.ArgNone,
+			ReplacesAnswer: true,
 		},
 		command.PipeFilter{
-			Name:        pipeOpHistory,
-			Description: "Show FSM state transitions across matched peers",
-			Argument:    command.ArgNone,
+			Name:           pipeOpHistory,
+			Description:    "Show FSM state transitions across matched peers",
+			Argument:       command.ArgNone,
+			ReplacesAnswer: true,
 		},
 		command.PipeFilter{
-			Name:        pipeOpSessionFacts,
-			Description: "Project per-session peer inspection facts in deterministic order",
-			Argument:    command.ArgNone,
+			Name:           pipeOpSessionFacts,
+			Description:    "Project per-session peer inspection facts in deterministic order",
+			Argument:       command.ArgNone,
+			ReplacesAnswer: true,
 		},
 		command.PipeFilter{
 			Name:        pipeOpGet,

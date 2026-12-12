@@ -205,6 +205,18 @@ func fakeRIBRead(cmd string) (fakeRIBQuery, bool, string) {
 	return fakeRIBPipeline(operations)
 }
 
+// fakeRIBAfterTerminal is the refusal of an operation, keyword, typed after
+// the terminal it names, in the words afterTerminalProblem gives it
+// (rib_pipeline.go). A terminal is a view that replaces the routes with its
+// answer, so through the daemon the dispatcher's partition refuses such a line
+// before bgp-rib is asked; the fake, which stands in for both, refuses it with
+// the plugin's words, and refuses a `| best` typed there too, as the partition
+// does.
+func fakeRIBAfterTerminal(terminal, keyword string) string {
+	return "internal fault: the RIB was handed | " + keyword + " after the terminal | " + terminal +
+		", and the dispatcher hands nothing typed after a terminal"
+}
+
 // fakeRIBValue reads the one value of a value-taking operation as
 // operationValue does: `match` joins its words with one space, every other
 // operation takes exactly one word.
@@ -256,7 +268,7 @@ func fakeRIBPipeline(operations []fakeRIBOperation) (fakeRIBQuery, bool, string)
 				return fakeRIBQuery{}, best, refusal
 			}
 			if query.terminal != "" {
-				return fakeRIBQuery{}, best, "filter after terminal: " + keyword
+				return fakeRIBQuery{}, best, fakeRIBAfterTerminal(query.terminal, keyword)
 			}
 			continue
 		}
@@ -265,7 +277,7 @@ func fakeRIBPipeline(operations []fakeRIBOperation) (fakeRIBQuery, bool, string)
 				return fakeRIBQuery{}, best, refusal
 			}
 			if query.terminal != "" {
-				return fakeRIBQuery{}, best, "filter after terminal: " + keyword
+				return fakeRIBQuery{}, best, fakeRIBAfterTerminal(query.terminal, keyword)
 			}
 			if query.scope != "" {
 				return fakeRIBQuery{}, best, "multiple route direction filters: " + query.scope + " and " + keyword
@@ -278,14 +290,14 @@ func fakeRIBPipeline(operations []fakeRIBOperation) (fakeRIBQuery, bool, string)
 				return fakeRIBQuery{}, best, refusal
 			}
 			if query.terminal != "" {
-				return fakeRIBQuery{}, best, "multiple terminals not allowed"
+				return fakeRIBQuery{}, best, fakeRIBAfterTerminal(query.terminal, keyword)
 			}
 			query.terminal = keyword
 			continue
 		}
 		if keyword == fakeRIBLimit {
 			if query.terminal != "" {
-				return fakeRIBQuery{}, best, "filter after terminal: " + keyword
+				return fakeRIBQuery{}, best, fakeRIBAfterTerminal(query.terminal, keyword)
 			}
 			if refusal := fakeRIBLimitFilter(&query, operation, best, &peerSelected); refusal != "" {
 				return fakeRIBQuery{}, best, refusal
@@ -296,7 +308,7 @@ func fakeRIBPipeline(operations []fakeRIBOperation) (fakeRIBQuery, bool, string)
 			return fakeRIBQuery{}, best, "unknown keyword: " + keyword
 		}
 		if query.terminal != "" {
-			return fakeRIBQuery{}, best, "filter after terminal: " + keyword
+			return fakeRIBQuery{}, best, fakeRIBAfterTerminal(query.terminal, keyword)
 		}
 		if _, refusal := fakeRIBValue(operation, keyword+" requires a value"); refusal != "" {
 			return fakeRIBQuery{}, best, refusal

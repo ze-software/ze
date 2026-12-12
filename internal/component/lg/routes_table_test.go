@@ -109,8 +109,15 @@ func TestAPIRoutesCountRefusesAnEngineError(t *testing.T) {
 // a spelling bgp-rib accepts.
 //
 // The page asked for `show bgp rib histogram peer <address>`, which the plugin
-// refuses as a filter after a terminal, so the page showed an error and no
-// histogram for every peer.
+// refused as a filter after a terminal, so the page showed an error and no
+// histogram for every peer. A peer selector typed after `| histogram` is still
+// refused, as an operation after the terminal (fakeRIBAfterTerminal).
+//
+// The page never shows the plugin's refusal text: a refused command reaches it
+// as engineRefusal's text inside the error banner, the only markup that writes
+// class="error-banner" (errorBanner). So the test refuses the banner, whatever
+// order the operations take, and requires the histogram row fakeHistogramAnswer
+// carries, in the markup of peerRoutesContent's prefix-length table.
 //
 // VALIDATES: the histogram the plugin answers reaches the page.
 // PREVENTS: an empty histogram and an error banner over a populated peer.
@@ -124,8 +131,11 @@ func TestUIPeerPageReadsTheHistogram(t *testing.T) {
 		t.Fatalf("read body: %v", err)
 	}
 	body := string(raw)
-	if strings.Contains(body, "filter after terminal") {
-		t.Fatalf("the peer page shows the plugin's refusal:\n%s", body)
+	if strings.Contains(body, `class="error-banner"`) {
+		t.Fatalf("the peer page shows an engine refusal:\n%s", body)
+	}
+	if !strings.Contains(body, "<tr><td>ipv4/unicast</td><td>/24</td><td>100</td></tr>") {
+		t.Fatalf("the peer page shows no histogram row for ipv4/unicast /24:\n%s", body)
 	}
 	if !strings.Contains(body, "10.0.0.0/24") {
 		t.Fatalf("the peer page lists no route:\n%s", body)

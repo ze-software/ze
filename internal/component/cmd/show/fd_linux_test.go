@@ -86,18 +86,21 @@ func TestShowSystemFDRecursivePipe(t *testing.T) {
 	}
 }
 
-// VALIDATES: `| summary | recursive` is refused, naming the pipe form that
-// answers the per-descriptor rows as its fix.
-// PREVENTS: the declared `| summary` going unread, so `| summary | recursive`
+// VALIDATES: `| recursive | summary` is refused, naming the pipe form that
+// answers the per-descriptor rows as its fix. The chain is typed in the order
+// that reaches the handler: the partition hands the command nothing typed
+// after `| summary`, a view that replaces its answer, so `| summary |
+// recursive` runs the generic `| recursive` over the totals.
+// PREVENTS: the declared `| summary` going unread, so `| recursive | summary`
 // silently answers the per-descriptor rows the summary view excludes.
 func TestShowSystemFDSummaryConflictsWithRecursive(t *testing.T) {
-	ops := []command.PipeOperation{{Name: pipeOpSummary}, {Name: pipeOpRecursive}}
+	ops := []command.PipeOperation{{Name: pipeOpRecursive}, {Name: pipeOpSummary}}
 	resp, err := handleShowSystemFD(nil, commandtest.Args().WithPipeOperations(ops))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if resp.Status != plugin.StatusError {
-		t.Fatalf("| summary | recursive answered status %q, want a refusal", resp.Status)
+		t.Fatalf("| recursive | summary answered status %q, want a refusal", resp.Status)
 	}
 	if !strings.Contains(resp.Error, "fix: ze show system file-descriptors | recursive") {
 		t.Errorf("the refusal does not name the pipe form: %q", resp.Error)

@@ -186,15 +186,20 @@ func toCommandPipeOps(operations []sdk.PipeOperation) []command.PipeOperation {
 	return out
 }
 
-func parseStatusSummaryFlags(cmd string, cmdOps []command.PipeOperation) (wantStatus, wantSummary bool, err error) {
+// statusSummaryFlags reports whether cmdOps, the operations handed cmd, carry
+// `| status` and `| summary`. The dispatcher's partition hands a command one
+// of them at most: each replaces the answer, so one typed after the other runs
+// as the catalog's generic over the first one's answer and never reaches this
+// plugin. Both handed anyway are a fault between the dispatcher and this
+// plugin, answered as one (command.TwoViewsFault) rather than with one view
+// dropped.
+func statusSummaryFlags(cmd string, cmdOps []command.PipeOperation) (wantStatus, wantSummary bool, err error) {
 	wantStatus = command.HasPipeOperation(cmdOps, pipeOpStatus)
 	wantSummary = command.HasPipeOperation(cmdOps, pipeOpSummary)
-	if wantStatus && wantSummary {
-		return false, false, opererr.New(
-			"cannot combine | status and | summary on "+cmd,
-			"status and summary are mutually exclusive views",
-			"ze "+cmd+" | status",
-		)
+	if wantStatus {
+		if wantSummary {
+			return false, false, command.TwoViewsFault(cmd, pipeOpStatus, pipeOpSummary)
+		}
 	}
 	return wantStatus, wantSummary, nil
 }
@@ -202,7 +207,7 @@ func parseStatusSummaryFlags(cmd string, cmdOps []command.PipeOperation) (wantSt
 // showISIS renders bare `show isis`, `show isis | status`, and `show isis | summary`.
 func (e *engine) showISIS(pipes []sdk.PipeOperation) (string, any, error) {
 	cmdOps := toCommandPipeOps(pipes)
-	wantStatus, wantSummary, err := parseStatusSummaryFlags(cmdShowISIS, cmdOps)
+	wantStatus, wantSummary, err := statusSummaryFlags(cmdShowISIS, cmdOps)
 	if err != nil {
 		return rpc.StatusError, "", err
 	}
@@ -309,7 +314,7 @@ func (e *engine) showISIS(pipes []sdk.PipeOperation) (string, any, error) {
 // showNeighbor renders `show isis neighbor` wrapped in `{"neighbors": [...]}`.
 func (e *engine) showNeighbor(pipes []sdk.PipeOperation) (string, any, error) {
 	cmdOps := toCommandPipeOps(pipes)
-	wantStatus, wantSummary, err := parseStatusSummaryFlags(cmdShowNeighbor, cmdOps)
+	wantStatus, wantSummary, err := statusSummaryFlags(cmdShowNeighbor, cmdOps)
 	if err != nil {
 		return rpc.StatusError, "", err
 	}
@@ -358,7 +363,7 @@ func (e *engine) showNeighbor(pipes []sdk.PipeOperation) (string, any, error) {
 // TLVs are decoded lazily only when `| depth N` (N >= 2) or `| recursive` is requested.
 func (e *engine) showDatabase(pipes []sdk.PipeOperation) (string, any, error) {
 	cmdOps := toCommandPipeOps(pipes)
-	wantStatus, wantSummary, err := parseStatusSummaryFlags(cmdShowDatabase, cmdOps)
+	wantStatus, wantSummary, err := statusSummaryFlags(cmdShowDatabase, cmdOps)
 	if err != nil {
 		return rpc.StatusError, "", err
 	}
@@ -478,7 +483,7 @@ func countLSPRows(rows []any) (l1Count, l2Count, ownCount, overloadCount, purged
 // the one word the dispatcher rewrites into that pipe (`show isis route ipv6`).
 func (e *engine) showRoute(pipes []sdk.PipeOperation) (string, any, error) {
 	cmdOps := toCommandPipeOps(pipes)
-	wantStatus, wantSummary, err := parseStatusSummaryFlags(cmdShowRoute, cmdOps)
+	wantStatus, wantSummary, err := statusSummaryFlags(cmdShowRoute, cmdOps)
 	if err != nil {
 		return rpc.StatusError, "", err
 	}
@@ -607,7 +612,7 @@ func unjudgedRouteFamily(value string) *opererr.Error {
 // showInterface renders `show isis interface` wrapped in `{"interfaces": [...]}`.
 func (e *engine) showInterface(pipes []sdk.PipeOperation) (string, any, error) {
 	cmdOps := toCommandPipeOps(pipes)
-	wantStatus, wantSummary, err := parseStatusSummaryFlags(cmdShowInterface, cmdOps)
+	wantStatus, wantSummary, err := statusSummaryFlags(cmdShowInterface, cmdOps)
 	if err != nil {
 		return rpc.StatusError, "", err
 	}
@@ -650,7 +655,7 @@ func (e *engine) showInterface(pipes []sdk.PipeOperation) (string, any, error) {
 // showHostname renders `show isis hostname` wrapped in `{"hostnames": [...]}`.
 func (e *engine) showHostname(pipes []sdk.PipeOperation) (string, any, error) {
 	cmdOps := toCommandPipeOps(pipes)
-	wantStatus, wantSummary, err := parseStatusSummaryFlags(cmdShowHostname, cmdOps)
+	wantStatus, wantSummary, err := statusSummaryFlags(cmdShowHostname, cmdOps)
 	if err != nil {
 		return rpc.StatusError, "", err
 	}
@@ -692,7 +697,7 @@ func (e *engine) showHostname(pipes []sdk.PipeOperation) (string, any, error) {
 // showSPFLog renders `show isis spf-log` wrapped in `{"entries": [...]}`.
 func (e *engine) showSPFLog(pipes []sdk.PipeOperation) (string, any, error) {
 	cmdOps := toCommandPipeOps(pipes)
-	wantStatus, wantSummary, err := parseStatusSummaryFlags(cmdShowSPFLog, cmdOps)
+	wantStatus, wantSummary, err := statusSummaryFlags(cmdShowSPFLog, cmdOps)
 	if err != nil {
 		return rpc.StatusError, "", err
 	}

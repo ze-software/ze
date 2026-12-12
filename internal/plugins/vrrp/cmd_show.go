@@ -240,6 +240,10 @@ func pipeDecls() []sdk.PipeDecl {
 			Name:        pipeOpStatistics,
 			Description: "Show per-virtual-router advertisement and packet-error counters",
 			Argument:    pipeArgNone,
+			// The counters replace the virtual-router rows: a view, so the
+			// partition refuses `| status | statistics` with the later view
+			// and hands this plugin one view per line.
+			ReplacesAnswer: true,
 		},
 		{
 			Command:     cmdShowVRRP,
@@ -405,7 +409,11 @@ func countVRRPViews(views []instanceView) vrrpViewCounts {
 
 // parseVRRPShowPipe parses `show vrrp` declared pipe operations (`| limit name`,
 // `| statistics`, `| status`, `| summary`), refusing unknown operations, invalid
-// limit arguments, repeated limit filters, or conflicting views.
+// limit arguments or repeated limit filters. It is handed one view at most:
+// each of the three replaces the answer, so the dispatcher's partition hands
+// the command no operation typed after the first view and refuses a line
+// typing `| statistics` after another view (pipeDecls, ReplacesAnswer). Two
+// different views handed anyway are refused as an internal fault (setView).
 func parseVRRPShowPipe(pipe []sdk.PipeOperation) (vrrpShowQuery, error) {
 	var query vrrpShowQuery
 	var foundLimit bool
@@ -447,22 +455,19 @@ func parseVRRPShowPipe(pipe []sdk.PipeOperation) (vrrpShowQuery, error) {
 			foundLimit = true
 
 		case pipeOpStatistics:
-			if query.view != vrrpViewDefault && query.view != vrrpViewStatistics {
-				return vrrpShowQuery{}, errConflictingVRRPViews()
+			if fault := query.setView(vrrpViewStatistics); fault != nil {
+				return vrrpShowQuery{}, fault
 			}
-			query.view = vrrpViewStatistics
 
 		case pipeOpStatus:
-			if query.view != vrrpViewDefault && query.view != vrrpViewStatus {
-				return vrrpShowQuery{}, errConflictingVRRPViews()
+			if fault := query.setView(vrrpViewStatus); fault != nil {
+				return vrrpShowQuery{}, fault
 			}
-			query.view = vrrpViewStatus
 
 		case pipeOpSummary:
-			if query.view != vrrpViewDefault && query.view != vrrpViewSummary {
-				return vrrpShowQuery{}, errConflictingVRRPViews()
+			if fault := query.setView(vrrpViewSummary); fault != nil {
+				return vrrpShowQuery{}, fault
 			}
-			query.view = vrrpViewSummary
 
 		default:
 			return vrrpShowQuery{}, opererr.New(
@@ -475,10 +480,31 @@ func parseVRRPShowPipe(pipe []sdk.PipeOperation) (vrrpShowQuery, error) {
 	return query, nil
 }
 
-func errConflictingVRRPViews() error {
-	return opererr.New(
-		"show vrrp: conflicting view pipe operations",
-		"choose only one of | statistics, | status, or | summary per command",
-		fixShowVRRPStatistics,
-	)
+// setView records view, the view one operation selects. The same view typed
+// twice is one view. A second, different view is a fault between the
+// dispatcher and this plugin, answered as one (command.TwoViewsFault) rather
+// than answering the later view and dropping the first.
+func (q *vrrpShowQuery) setView(view vrrpShowView) error {
+	if q.view != vrrpViewDefault && q.view != view {
+		return command.TwoViewsFault(cmdShowVRRP, q.view.operation(), view.operation())
+	}
+	q.view = view
+	return nil
+}
+
+// operation answers the pipe operation that selects view. The default view
+// has none: no operation selects it (setView).
+func (v vrrpShowView) operation() string {
+	switch v {
+	case vrrpViewStatistics:
+		return pipeOpStatistics
+	case vrrpViewStatus:
+		return pipeOpStatus
+	case vrrpViewSummary:
+		return pipeOpSummary
+	case vrrpViewDefault:
+		panic("BUG: vrrp: the default show vrrp view has no operation")
+	default:
+		panic("BUG: vrrp: unknown show vrrp view")
+	}
 }

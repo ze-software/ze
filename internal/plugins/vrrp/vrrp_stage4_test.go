@@ -42,11 +42,12 @@ func registerVRRPPipesForTest(t *testing.T) {
 		filters = append(filters, command.PluginPipeFilter{
 			Command: decl.Command,
 			Filter: command.PipeFilter{
-				Name:        decl.Name,
-				Description: decl.Description,
-				Argument:    kind,
-				Keys:        decl.Keys,
-				KeyKinds:    keyKinds,
+				Name:           decl.Name,
+				Description:    decl.Description,
+				Argument:       kind,
+				Keys:           decl.Keys,
+				KeyKinds:       keyKinds,
+				ReplacesAnswer: decl.ReplacesAnswer,
 			},
 		})
 	}

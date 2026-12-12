@@ -86,7 +86,7 @@ func TestPipelineExactKeyword(t *testing.T) {
 		{"twice", []string{"received", "limit", "exact", "10.0.0.0/8", "limit", "exact", "10.1.0.0/16"},
 			[]string{"duplicate exact filter"}},
 		{"after a terminal", []string{"received", "count", "limit", "exact", "10.0.0.0/8"},
-			[]string{"filter after terminal: limit"}},
+			[]string{"internal fault: the RIB was handed | limit after the terminal | count"}},
 	} {
 		t.Run("refuses "+bad.name, func(t *testing.T) {
 			_, _, walk, stages, errMsg := parsePipelineOperations(ribPipe(bad.args...))

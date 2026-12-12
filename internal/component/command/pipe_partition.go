@@ -244,6 +244,44 @@ func endsCommandData(filter PipeFilter) bool {
 	return endsAnswer(generic)
 }
 
+// TwoViewsFault answers the refusal of a command handler handed two views
+// that each replace its answer, first and second (`status` and `summary`, or
+// two views of the command's own name marked ReplacesAnswer). The partition
+// hands a command one such view at most (partitionPipeChain, the prefix
+// rule), so two are a fault between the dispatcher and the handler of
+// commandName. It is answered as that fault, never by answering one view and
+// dropping the other. Every handler that answers a view uses it, so the fault
+// reads the same on each command.
+func TwoViewsFault(commandName, first, second string) *opererr.Error {
+	var problem textbuf.Buffer
+	problem.Str("internal fault: ").Str(commandName).Str(" was handed two views, | ").Str(first).
+		Str(" and | ").Str(second)
+	return viewFault(commandName, problem.String())
+}
+
+// AfterViewFault answers the refusal of a command handler handed the
+// operation after typed after view, a view that replaces its answer. The
+// partition hands a command nothing after such a view (partitionPipeChain,
+// the prefix rule), so after reaching the handler of commandName is a fault
+// between the two, answered as that fault rather than applied or dropped.
+// A handler that reads its operations in order uses it, and TwoViewsFault
+// when after is a view too.
+func AfterViewFault(commandName, view, after string) *opererr.Error {
+	var problem textbuf.Buffer
+	problem.Str("internal fault: ").Str(commandName).Str(" was handed | ").Str(after).
+		Str(" after the view | ").Str(view)
+	return viewFault(commandName, problem.String())
+}
+
+// viewFault answers problem, a fault of commandName's handler handed more
+// than the partition hands after a view, with its why and fix.
+func viewFault(commandName, problem string) *opererr.Error {
+	var why textbuf.Buffer
+	why.Str("The dispatcher hands a command no operation typed after a view that replaces its answer, so the dispatcher and ").
+		Str(commandName).Str(" disagree.")
+	return opererr.New(problem, why.String(), "ze show doctor")
+}
+
 // residualEndsData reports whether op, an operation the command does not
 // declare, is a catalog view that replaces the answer it is applied to.
 func residualEndsData(op pipeOp) bool {

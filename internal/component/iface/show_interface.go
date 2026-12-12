@@ -88,8 +88,9 @@ type ShowInterfaceQuery struct {
 
 // NewShowInterfaceQuery judges the pipe operations of one `show interface`
 // line. Every operation is applied or refused: one the query does not know,
-// a `| limit` that is not a known key and a value, a second name or type, and
-// two different views are refused with problem, why and fix, never dropped.
+// a `| limit` that is not a known key and a value, and a second name or type
+// are refused with problem, why and fix, never dropped. Two different views,
+// which the dispatcher never hands, are refused as an internal fault.
 // The dispatcher has already judged each `| limit` value by its key's kind.
 func NewShowInterfaceQuery(ops []command.PipeOperation) (ShowInterfaceQuery, *opererr.Error) {
 	var query ShowInterfaceQuery
@@ -130,14 +131,34 @@ func NewShowInterfaceQuery(ops []command.PipeOperation) (ShowInterfaceQuery, *op
 			"show interface | limit type <type>",
 		)
 	}
+	// Each of `| summary`, `| status`, `| errors` and `| counters` replaces the
+	// answer, so the dispatcher's partition hands the command nothing typed
+	// after one: two views are a fault between the two, never a line an
+	// operator typed.
 	if len(query.views) > 1 {
-		return ShowInterfaceQuery{}, opererr.New(
-			"show interface: combine at most one view pipe",
-			"only one of | summary, | status, | errors, or | counters can shape the answer at a time",
-			"show interface | summary",
-		)
+		return ShowInterfaceQuery{}, command.TwoViewsFault(ShowInterfaceCommand,
+			query.views[0].operation(), query.views[1].operation())
 	}
 	return query, nil
+}
+
+// operation answers the pipe operation that selects view. The default view
+// has none: no operation adds it to a query (addView).
+func (v showInterfaceView) operation() string {
+	switch v {
+	case showIfaceViewSummary:
+		return ShowInterfaceOpSummary
+	case showIfaceViewStatus:
+		return ShowInterfaceOpStatus
+	case showIfaceViewErrors:
+		return ShowInterfaceOpErrors
+	case showIfaceViewCounters:
+		return ShowInterfaceOpCounters
+	case showIfaceViewDefault:
+		panic("BUG: iface: the default show interface view has no operation")
+	default:
+		panic("BUG: iface: unknown show interface view")
+	}
 }
 
 // addLimit records one `| limit <key> <value>` operation.

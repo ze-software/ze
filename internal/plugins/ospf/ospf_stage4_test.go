@@ -462,10 +462,18 @@ func TestOSPFStage4PipesAndBoundaries(t *testing.T) {
 	if _, hasAreas := sumObj["areas"]; hasAreas {
 		t.Errorf("show ospf | summary should omit areas table")
 	}
-	if st, _, err := executeOSPFCommand(v4, inst, v6, cmdShowProcess, nil, []sdk.PipeOperation{
-		{Name: ospfPipeStatus}, {Name: ospfPipeSummary},
-	}); err == nil || st != ospfStatusError {
-		t.Errorf("show ospf | status | summary should be refused")
+	// `| summary` after `| status` is not handed to the command: the status
+	// view replaced its answer, and the engine runs the generic `| summary`
+	// over it, so the handler sees one view.
+	twoViews, err := command.ReadDispatchLine("show ospf | status | summary")
+	if err != nil {
+		t.Fatalf("ReadDispatchLine show ospf | status | summary: %v", err)
+	}
+	if refusal := twoViews.ResidualRefusal(); refusal != nil {
+		t.Fatalf("show ospf | status | summary refused: %v", refusal)
+	}
+	if declared := twoViews.DeclaredOperations(); len(declared) != 1 || declared[0].Name != ospfPipeStatus {
+		t.Errorf("show ospf | status | summary handed %+v, want | status alone", declared)
 	}
 
 	// 3. show ospf ipv6 | status and | summary.
@@ -590,6 +598,34 @@ func TestOSPFStage4PipesAndBoundaries(t *testing.T) {
 		{Name: ospfPipeLimit, Args: []string{keywordAddressFamily, afNameIPv4Multicast}},
 	}); err == nil || st != ospfStatusError {
 		t.Errorf("non-running AF ipv4-multicast should be refused")
+	}
+}
+
+// TestOSPFStage4TwoViewsAreAnInternalFault asks what `show ospf` and
+// `show ospf ipv6` answer when handed both `| status` and `| summary`, which
+// the dispatcher never hands.
+//
+// VALIDATES: spec-cli-command-rationalization-families, "Operations after a
+// view": each answers the internal fault naming both views
+// (command.TwoViewsFault).
+// PREVENTS: the handler answering the status view and dropping the summary,
+// a silently wrong answer to a fault between the dispatcher and the plugin.
+func TestOSPFStage4TwoViewsAreAnInternalFault(t *testing.T) {
+	v4, inst, v6 := newStage4TestEngines(t)
+	for _, cmd := range []string{cmdShowProcess, cmdShowIPv6} {
+		st, _, err := executeOSPFCommand(v4, inst, v6, cmd, nil, []sdk.PipeOperation{
+			{Name: ospfPipeStatus}, {Name: ospfPipeSummary},
+		})
+		if st != ospfStatusError {
+			t.Errorf("%s | status | summary status = %q, want %q", cmd, st, ospfStatusError)
+		}
+		if err == nil {
+			t.Fatalf("%s handed | status and | summary answered no error", cmd)
+		}
+		want := command.TwoViewsFault(cmd, ospfPipeStatus, ospfPipeSummary).Error()
+		if err.Error() != want {
+			t.Errorf("%s error = %q, want %q", cmd, err.Error(), want)
+		}
 	}
 }
 

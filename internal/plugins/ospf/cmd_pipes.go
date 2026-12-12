@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	ospflsdb "github.com/ze-software/ze/internal/plugins/ospf/lsdb"
@@ -376,15 +377,27 @@ func executeOSPFCommand(e *engine, inst *instanceManager, v6 *v6EngineSet, cmd s
 	}
 }
 
+// ospfTwoViewsFault answers the refusal of cmd handed both `| status` and
+// `| summary`, or nil. Each view replaces the answer, so the dispatcher's
+// partition hands the command one of them at most and runs one typed after
+// the other as the catalog's generic over the first one's answer. Both handed
+// anyway are a fault between the dispatcher and this plugin, answered as one
+// (command.TwoViewsFault) rather than with one view dropped.
+func ospfTwoViewsFault(cmd string, wantStatus, wantSummary bool) error {
+	if !wantStatus {
+		return nil
+	}
+	if !wantSummary {
+		return nil
+	}
+	return command.TwoViewsFault(cmd, ospfPipeStatus, ospfPipeSummary)
+}
+
 func executeShowOSPFProcess(e *engine, pipes []sdk.PipeOperation) (string, any, error) {
 	wantStatus := ospfHasPipeOp(pipes, ospfPipeStatus)
 	wantSummary := ospfHasPipeOp(pipes, ospfPipeSummary)
-	if wantStatus && wantSummary {
-		return ospfStatusError, "", opererr.New(
-			"cannot combine | status and | summary on show ospf",
-			"status and summary are mutually exclusive views",
-			"show ospf | status",
-		)
+	if fault := ospfTwoViewsFault(cmdShowProcess, wantStatus, wantSummary); fault != nil {
+		return ospfStatusError, "", fault
 	}
 	proc := e.processSummary()
 	if wantStatus {
@@ -418,12 +431,8 @@ func executeShowOSPFProcess(e *engine, pipes []sdk.PipeOperation) (string, any, 
 func executeShowOSPFIPv6(v6 *v6EngineSet, pipes []sdk.PipeOperation) (string, any, error) {
 	wantStatus := ospfHasPipeOp(pipes, ospfPipeStatus)
 	wantSummary := ospfHasPipeOp(pipes, ospfPipeSummary)
-	if wantStatus && wantSummary {
-		return ospfStatusError, "", opererr.New(
-			"cannot combine | status and | summary on show ospf ipv6",
-			"status and summary are mutually exclusive views",
-			"show ospf ipv6 | status",
-		)
+	if fault := ospfTwoViewsFault(cmdShowIPv6, wantStatus, wantSummary); fault != nil {
+		return ospfStatusError, "", fault
 	}
 	instances := v6.afSummary()
 	if instances == nil {

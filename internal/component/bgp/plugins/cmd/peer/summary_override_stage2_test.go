@@ -196,12 +196,23 @@ func TestBgpSummaryOverrideAndPeersAliasEndToEnd(t *testing.T) {
 	}
 }
 
-// VALIDATES: combining `| capabilities` and `| summary` on `show bgp` is
-// refused as conflicting peer views rather than silently ignoring one view.
-// PREVENTS: a multi-view pipe chain returning an arbitrary view without error.
+// VALIDATES: `| capabilities` typed after the `| summary` override on
+// `show bgp` is refused when the line is built, its fix the line holding
+// only the later view; `| summary` typed after `| capabilities` is not handed
+// to the command, which is handed the capabilities view alone and the engine
+// runs the generic `| summary` over its answer.
+// PREVENTS: a multi-view pipe chain reaching the handler, which refuses two
+// views as an internal fault (TestShowBGPTwoViewsAreAnInternalFault).
 func TestBgpSummaryOverrideConflictsWithCapabilitiesView(t *testing.T) {
 	ctx := newDispatchContext(&mockReactor{})
-	_, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp | capabilities | summary")
+	_, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp | summary | capabilities")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "conflicting peer view pipes")
+	assert.Contains(t, err.Error(), "fix: show bgp | capabilities")
+
+	line, err := command.ReadDispatchLine("show bgp | capabilities | summary")
+	require.NoError(t, err)
+	require.NoError(t, line.ResidualRefusal())
+	declared := line.DeclaredOperations()
+	require.Len(t, declared, 1, "the command is handed one view: %+v", declared)
+	assert.Equal(t, pipeOpCapabilities, declared[0].Name)
 }

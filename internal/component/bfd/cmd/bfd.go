@@ -174,9 +174,9 @@ func handleShowBFD(_ *pluginserver.CommandContext, validated command.ValidatedAr
 		)), nil
 	}
 
-	view, viewErr := selectShowBFDView(ops)
-	if viewErr != nil {
-		return plugin.OperatorErrorResponse(viewErr), nil //nolint:nilerr // operational error in Response
+	view, viewFault := selectShowBFDView(ops)
+	if viewFault != nil {
+		return plugin.OperatorErrorResponse(viewFault), nil //nolint:nilerr // internal fault in Response
 	}
 
 	var sessions []bfdapi.SessionState
@@ -230,25 +230,25 @@ func handleShowBFD(_ *pluginserver.CommandContext, validated command.ValidatedAr
 	}
 }
 
+// selectShowBFDView answers the view ops select. The dispatcher's partition
+// hands the command one view at most: `| status` and `| summary` each replace
+// the answer, so a view typed after another runs as the catalog's generic
+// over the first view's answer and never reaches this handler. Both views
+// handed anyway are a fault between the dispatcher and this handler, answered
+// as one (command.TwoViewsFault) rather than with one view dropped.
 func selectShowBFDView(ops []command.PipeOperation) (showBFDView, *opererr.Error) {
-	view := showBFDViewDefault
-	count := 0
-	if command.HasPipeOperation(ops, pipeOpStatus) {
-		view = showBFDViewStatus
-		count++
+	wantStatus := command.HasPipeOperation(ops, pipeOpStatus)
+	wantSummary := command.HasPipeOperation(ops, pipeOpSummary)
+	if wantStatus {
+		if wantSummary {
+			return showBFDViewDefault, command.TwoViewsFault(cmdShowBFD, pipeOpStatus, pipeOpSummary)
+		}
+		return showBFDViewStatus, nil
 	}
-	if command.HasPipeOperation(ops, pipeOpSummary) {
-		view = showBFDViewSummary
-		count++
+	if wantSummary {
+		return showBFDViewSummary, nil
 	}
-	if count > 1 {
-		return showBFDViewDefault, opererr.New(
-			"show bfd: combine at most one view pipe",
-			"only one of | status or | summary can shape the answer at a time",
-			"show bfd | status",
-		)
-	}
-	return view, nil
+	return showBFDViewDefault, nil
 }
 
 func formatShowBFDStatus(sessions []bfdapi.SessionState) *plugin.Response {

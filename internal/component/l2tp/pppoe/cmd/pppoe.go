@@ -97,12 +97,15 @@ func registerPPPoEDisplayMetadata() {
 	command.RegisterDefaultSelector([]string{cmdShowPPPoESession}, command.SelectByKey(limitKeyID))
 
 	command.RegisterChildBoundary(cmdShowPPPoE, nil)
+	// `| statistics` is a view: it replaces the summary with the protocol
+	// counters, so the dispatcher hands the command nothing typed after it.
 	command.RegisterPipeFilters(
 		[]string{cmdShowPPPoE},
 		command.PipeFilter{
-			Name:        pipeOpStatistics,
-			Description: "Show PPPoE protocol message counters",
-			Argument:    command.ArgNone,
+			Name:           pipeOpStatistics,
+			Description:    "Show PPPoE protocol message counters",
+			Argument:       command.ArgNone,
+			ReplacesAnswer: true,
 		},
 	)
 	command.RegisterPipeFilters(

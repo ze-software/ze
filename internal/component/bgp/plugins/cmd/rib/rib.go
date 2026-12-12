@@ -467,7 +467,7 @@ func registerPipeFilters() {
 		command.PipeFilter{Name: pipeOpSentReceived, Description: "Select received and advertised routes, the default"},
 		command.PipeFilter{Name: pipeOpCandidates, Description: "Select accepted and locally originated route candidates"},
 		command.PipeFilter{Name: pipeOpBest, Description: "Show the winning best path for each prefix"},
-		command.PipeFilter{Name: pipeOpReason, Description: "Explain best-path selection (RFC 4271 Section 9.1.2)"},
+		command.PipeFilter{Name: pipeOpReason, Description: "Explain best-path selection (RFC 4271 Section 9.1.2)", ReplacesAnswer: true},
 		command.PipeFilter{Name: pipeOpAdjRIBIn, Description: "Show raw Adj-RIB-In routes from bgp-adj-rib-in"},
 		command.PipeFilter{Name: pipeOpPrePolicy, Description: "Show pre-import routes retained by bgp-adj-rib-in"},
 		command.PipeFilter{Name: pipeOpStatus, Description: "Show RIB or Adj-RIB-In status, peer counts, and graceful restart state", Argument: command.ArgNone},
@@ -479,9 +479,9 @@ func registerPipeFilters() {
 		command.PipeFilter{Name: pipeOpDepth, Description: "Expand nested structures and route provenance up to depth N", Argument: command.ArgCount},
 		command.PipeFilter{Name: pipeOpRecursive, Description: "Expand all nested structures including route provenance", Argument: command.ArgNone},
 		command.PipeFilter{Name: pipeOpCIDROnly, Description: "Select IPv4 unicast routes with non-classful masks"},
-		command.PipeFilter{Name: pipeOpTotals, Description: "Count distinct destinations and individual matching paths"},
-		command.PipeFilter{Name: pipeOpHistogram, Description: "Count routes by family and prefix length"},
-		command.PipeFilter{Name: pipeOpGraph, Description: "Render AS-path topology graph"},
+		command.PipeFilter{Name: pipeOpTotals, Description: "Count distinct destinations and individual matching paths", ReplacesAnswer: true},
+		command.PipeFilter{Name: pipeOpHistogram, Description: "Count routes by family and prefix length", ReplacesAnswer: true},
+		command.PipeFilter{Name: pipeOpGraph, Description: "Render AS-path topology graph", ReplacesAnswer: true},
 	)
 
 	// show bgp rib rpf answers a single Loc-RIB lookup document and takes no

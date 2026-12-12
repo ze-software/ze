@@ -95,15 +95,20 @@ func init() {
 			Description: "Show interface operational status summary",
 			Argument:    command.ArgNone,
 		},
+		// `| errors` and `| counters` are views: each replaces the interface
+		// rows with counter rows, so the dispatcher hands the command nothing
+		// typed after either, and the query one view per line.
 		command.PipeFilter{
-			Name:        pipeOpErrors,
-			Description: "Show interfaces with non-zero error or drop counters",
-			Argument:    command.ArgNone,
+			Name:           pipeOpErrors,
+			Description:    "Show interfaces with non-zero error or drop counters",
+			Argument:       command.ArgNone,
+			ReplacesAnswer: true,
 		},
 		command.PipeFilter{
-			Name:        pipeOpCounters,
-			Description: "Show interface Rx and Tx counters",
-			Argument:    command.ArgNone,
+			Name:           pipeOpCounters,
+			Description:    "Show interface Rx and Tx counters",
+			Argument:       command.ArgNone,
+			ReplacesAnswer: true,
 		},
 		command.PipeFilter{
 			Name:        pipeOpExtensive,

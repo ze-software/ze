@@ -968,8 +968,8 @@ kind and the expected answer.
 | Hidden (`ze:hidden true` on the command or an ancestor, or a plugin command declared `Hidden`) | Not offered | Not offered | Not offered. It still runs when typed in full |
 | Builtin RPC, local, local-data | Offered | Offered | Offered: the daemon serves each through its handler |
 | Local or local-data at an offline root, with a declared daemon path | Not offered: the daemon path is, as its own registration (only `ze cli -c` still answers local-data in its own process) | Offered | Not offered: the daemon path is, as its own registration |
-| Plugin command (Stage 1 declaration) | Offered | Not offered: no plugin runs in the shell's process | Offered |
-| Plugin command whose path is a schema node with no `ze:command` of its own (`Modeled`: the shipped schema holds a node for the path, and the `ze:command` sits on a node below it) | Offered | Offered: shell completion walks the shipped schema, which holds the node | Offered |
+| Plugin command (Stage 1 declaration) with no node in the shipped schema. Only an external plugin produces it: each command a compiled-in plugin declares is the path of a `ze:command` node (`TestEveryPluginCommandIsItsNodePath`), so its builtin registration classifies it | Offered | Not offered: no plugin runs in the shell's process | Offered |
+| Plugin command whose path is a schema node with no `ze:command` of its own (`Modeled`: the shipped schema holds a node for the path, and the `ze:command` sits on a node below it). No plugin produces it today: a compiled-in plugin's command must be a `ze:command` node path, and an external plugin's modules are not in the shipped schema. An external plugin that declares a prefix of its own node gets the row above | Offered | Offered: shell completion walks the shipped schema, which holds the node | Offered |
 | Streaming (`RegisterStreamingHandler`) | Offered as a stream | Offered as a stream | By its one-shot declaration: `OneShotSample` offered, `OneShotStreamingOnly` not ("One-shot answer of a streaming command") |
 | A live view with no RPC | Offered as TUI-only, when `cli.RegisterView` declares it | Not offered | Not offered. An undeclared one fails the check. No view is TUI-only today |
 
@@ -978,6 +978,7 @@ completer, `buildCommandMeta` (the MCP, REST and gRPC list) and the `ze cli`
 tree. `command-completion.md` names each one.
 <!-- source: internal/component/command/surface.go -- AnswerSurface, answerOfflineRoot, answerView, ListedOnDaemonSurfaces, OffersCommand -->
 <!-- source: cmd/ze/hub/surface_parity_test.go -- TestEveryCommandOnEverySurface -->
+<!-- source: internal/component/plugin/server/grammar_audit_test.go -- TestEveryPluginCommandIsItsNodePath -->
 
 ---
 
@@ -2624,7 +2625,18 @@ show bgp rib [| view] [| limit <key> <value>...] [| terminal]  # Unified route d
     path pattern: <asn>[,<asn>...] is a run anywhere in the AS path;
              ^ first ties the run to the start of the path, $ last ties it to the end
              (65001$: originated by AS 65001; ^65010,65001$: exactly that path)
-    terminals: count, first <n>, last <n>, totals, histogram, graph (AS topology in text)
+    reducers: first <n>, last <n> (the routes stay rows)
+    terminals: count, totals, histogram, graph (AS topology in text), and | reason
+             under | best. Each is a view that replaces the routes with its answer
+             (ReplacesAnswer, or the catalog's | count), so it is the last operation
+             the RIB is handed: an operation of the RIB's own name typed after one
+             is refused by the partition with the line that runs it before the
+             view (show bgp rib | totals | limit peer edge1 -> show bgp rib | limit
+             peer edge1 | totals), a second view typed after one is fixed as the
+             later view alone (show bgp rib | totals | histogram -> show bgp rib
+             | histogram), and a catalog operation after one runs over its answer.
+             Handed an operation after a terminal anyway, the RIB answers an
+             internal fault (afterTerminalProblem)
     received row: age is the whole seconds since the route's stored attributes last
              changed; an equal re-announcement keeps it growing. Absent when the RIB
              holds no time for the route, and on advertised rows
@@ -2648,12 +2660,14 @@ show bgp rib [| view] [| limit <key> <value>...] [| terminal]  # Unified route d
              them (the 2026-12-12 decision row on a | limit after a view). | where
              filters the view's answer (show bgp rib | status | where peer == edge1).
              The partition refuses it (lateOperationRefusal), so the RIB is not
-             asked; owed: the folding of such a | limit in statusPipeline
-             (rib_pipeline_status.go), now unreachable, is still to be deleted.
-             Another operation after the view runs its generic over the counts, in
-             the engine; an operation of the RIB's own name there (a scope, a
-             view) is refused by the partition with the line that runs it before the
-             view (show bgp rib | received | status).
+             asked. Another operation after the view runs its generic over the
+             counts, in the engine (show bgp rib | status | summary); an operation
+             of the RIB's own name there (a scope) is refused by the partition
+             with the line that runs it before the view (show bgp rib | received
+             | status), and a terminal there with the terminal alone (show bgp rib
+             | status | totals -> show bgp rib | totals). The RIB is handed
+             nothing after | status or | summary, and no terminal before it:
+             handed either, it answers an internal fault (viewNotLastRefusal).
              | adj-rib-in | status counts only the routes every peer, family, prefix,
              exact, covering and longest-match limit selects (show bgp rib 10.0.0.0/8 | adj-rib-in | status)
 show bgp rib | status                        # RIB status (peer/owner route-count arrays and gr-state)
@@ -3740,15 +3754,22 @@ when its key's kind accepts the word (`show interface eth0` runs as
 `show interface | limit name eth0`); and else, whatever the command declares,
 a refusal whose problem quotes every word of the line as typed (the words an
 open leaf took included, so `request bgp rib withdraw protocol bmp 192.0.2.1
-extra` is quoted with its `bmp 192.0.2.1`), whose why says what a refusing
+extra` is quoted with its `bmp 192.0.2.1`) and then names the words left
+over, so the operator reads which of the words typed were refused
+(`"show host bogus extra" holds the words bogus extra, which show host does
+not take`; a word holding a space is quoted, and a word typed after a
+credential keyword is named as `<redacted>`, as the quoted line masks it;
+`writeLeftoverWords`), whose why says what a refusing
 kind expected, and whose fix is the command with the words its grammar took
 (`request bgp rib withdraw protocol bmp 192.0.2.1`), in pipe form where the
 command has a view or `| limit` keys. A lone leftover word that exactly one
 `ze:keyword-only` leaf accepts, whose keyword the line does not hold, on a
 command with no default selector, is that leaf's value typed without its
 keyword (with the selector guarded, the bare word of the one reading above):
-the why adds `<word> is a value of <leaf>, typed after its keyword` and the
-fix keeps every other word where it was typed and types the value after the
+the problem names that value as the word refused, even where position left
+the selector's word over (`clear bgp rib out ipv4/unicast *` holds the word
+`ipv4/unicast`), the why adds `<word> is a value of <leaf>, typed after its
+keyword` and the fix keeps every other word where it was typed and types the value after the
 keyword, with no pipe form (`clear bgp rib out * ipv4/unicast` and
 `clear bgp rib out ipv4/unicast *` both get the fix
 `clear bgp rib out * family ipv4/unicast`; `keywordOnlyTaker`,
@@ -3762,7 +3783,7 @@ names its views, read from its pipe-filter and pipe-alias registrations
 (`commandViews`), and its fix is the first of them in pipe form, so
 `show host bogus` answers with `cpu`, `kernel` and the other sections. Each
 route then invokes the handler only with the tokens of the value it got.
-<!-- source: internal/component/command/tail_judgment.go -- judgeTail, leftoverWords, guardAnswers, loneKeywordValue, selectorStage, leftoverRefusal, keywordOnlyTaker, commandViews -->
+<!-- source: internal/component/command/tail_judgment.go -- judgeTail, leftoverWords, guardAnswers, loneKeywordValue, selectorStage, leftoverRefusal, writeLeftoverWords, keywordOnlyTaker, commandViews -->
 <!-- source: internal/component/command/dispatch_line.go -- CommandResolution -->
 <!-- source: internal/component/command/modifier_claims.go -- ModifierClaimsOf, ModifierClaims.claimAt -->
 <!-- source: internal/component/command/local_data.go -- modelRouteOperations --> A route that holds no definitions of its own judges against the
@@ -5606,6 +5627,18 @@ The conversion from a `CommandDecl` to what the registries hold is one function,
 `command.PluginShapesFromDecls`. A test that renders a plugin's answers under the
 plugin's own declarations calls it too, so it registers the same shapes as Stage 1.
 
+**A command the daemon serves through a builtin proxy declares in-core too.** A
+compiled-in plugin that registers an `RPCRegistration` naming its command as the
+`PluginCommand` calls `command.RegisterDeclaredShapes(commandDecls())` from its
+own `init()`: the same declaration list it sends at Stage 1, converted by the
+same function and normalized the same way, written through `declare`. The
+command then has its shape where no Stage 1 message arrives: a unit-test binary,
+a client reading the registries, a daemon whose plugin is not running. The
+Stage 1 restatement is the equal value `declareFor` accepts with no record under
+the plugin's name, so `UnregisterPluginShapes` on plugin stop leaves it in
+place. `commandtest.RequireDeclaredShapesInCore` is the test each such package
+runs over its own `commandDecls()`.
+
 **A plugin can never panic the daemon with a declaration.** The three registries
 keep the panic on `declare`, which only Go compiled into the daemon reaches. The
 plugin route is `declareFor`, which is the same four cases with the panic
@@ -5619,13 +5652,15 @@ the empty declaration a shim left behind, rather than deleting the path.
 
 The declaration lives in the daemon's registry. So `| select <partial>` (and
 `| hide`, `| get`, `| where`, `| sort`) offers a plugin command's field names in
-the daemon-hosted session, and offers none in `ze cli` with no command argument.
+the daemon-hosted session, and offers none in `ze cli` with no command argument,
+unless the plugin also declares in-core, as a command served through a builtin
+proxy does (above).
 That is the same client-side gap the alias table above records, for the same
 reason.
 
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl -->
 <!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateDeclaredFieldName, registerPluginShapes -->
-<!-- source: internal/component/command/answer_shape.go -- PluginShapesFromDecls, RegisterPluginShapes, UnregisterPluginShapes -->
+<!-- source: internal/component/command/answer_shape.go -- PluginShapesFromDecls, RegisterPluginShapes, RegisterDeclaredShapes, UnregisterPluginShapes -->
 <!-- source: internal/component/command/column_order.go -- declarationRegistry, declare, declareFor, withdraw -->
 <!-- source: internal/component/command/completer.go -- completeCommandFields, completePipeForCommand, completePipeArg -->
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->

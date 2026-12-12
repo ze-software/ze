@@ -212,7 +212,7 @@ keeps the first `n` rows. One chain can carry several `| limit` operators:
 
 ```
 show interface | limit name eth0 | extensive
-show interface | counters | limit name eth0
+show interface | limit name eth0 | counters
 show bfd | limit address 192.0.2.2
 show ospf database | limit type router
 show isis route | limit family ipv6

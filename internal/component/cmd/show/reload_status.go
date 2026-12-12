@@ -85,9 +85,12 @@ func handleShowSystemReload(ctx *pluginserver.CommandContext, validated command.
 		}
 	}
 
+	// `| status` replaces the answer, so the dispatcher hands it last and
+	// nothing after it: with `| history` before it, the status is the answer.
+	// `| history` selects the history rows, which `| first` and `| limit
+	// operation` narrow wherever they are typed before a view.
 	wantStatus := command.HasPipeOperation(ops, pipeOpStatus)
-	wantHistory := command.HasPipeOperation(ops, pipeOpHistory)
-	if wantHistory {
+	if command.HasPipeOperation(ops, pipeOpHistory) {
 		if !wantStatus {
 			return &plugin.Response{Status: plugin.StatusDone, Data: reloadHistoryData(ctx, limit, opID)}, nil
 		}
@@ -97,9 +100,7 @@ func handleShowSystemReload(ctx *pluginserver.CommandContext, validated command.
 		return refusal, nil
 	}
 	if wantStatus {
-		if !wantHistory {
-			return &plugin.Response{Status: plugin.StatusDone, Data: status}, nil
-		}
+		return &plugin.Response{Status: plugin.StatusDone, Data: status}, nil
 	}
 	return &plugin.Response{
 		Status: plugin.StatusDone,
