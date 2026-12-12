@@ -67,7 +67,7 @@ The foundation every consumer stands on, so that a consumer gains named groups b
 | The group name | The policy component's scoped tree validator over `policy/address-group[*]` refuses a group whose name the `@` pattern (`@[a-zA-Z0-9][a-zA-Z0-9_-]*`) cannot reference, naming the group and the fix to rename it, whether the group is empty or not. Registered on the wildcard block, it answers the concrete entries it refuses, so the start leaves out only those |
 | Delivery | The daemon reads the tree. A compiled-in plugin reads its `ConfigReads: policy` section in process or forked (AC-15). For external modules the host projects the same answer onto the requested section (AC-26) |
 | The one registry of named definitions (ruling 8) | The `policy` section is the one declaration of every named definition, and no consumer declares or keeps names of its own. Two views of it exist, both already present: in the daemon, `policy.Registry` (`BuildRegistry`), which already holds every non-filter list under `policy` as data by list name (`LookupData`, `NamesOf`); in any process, the `policy` section as the tree or the Stage 2 delivery holds it. The core leaf's definition lookup is the one seam over them: it answers a named definition's entry by kind (the list name under `policy`, here `address-group`) and name, as defined, not defined, or not delivered, with two constructors: over a `policy` section, and over a function answering by kind and name (the registry's `LookupData`, reached by the policy chain's compilers through their `InstanceResolver`). The source resolves through it for external modules too, never by reading the section itself. A new group kind needs no change to the lookup |
-| Per-family resolution | A list of members (literals, `none` and `@name`) resolves, over a definition lookup, into its IPv4 prefixes and its IPv6 prefixes in written order, and says whether the list is the literal `none`, names every group it expanded that holds `none`, and names every group it expanded that holds nothing. An unknown name, an undelivered section, a member-source resolver error, and a list whose every member is an empty group (which the walk refuses first) are errors. The only empty answer is one that `none` produced, and the answer says which `none` |
+| Per-family resolution | A list of members (literals, `none` and `@name`) resolves, over a definition lookup, into its IPv4 prefixes and its IPv6 prefixes in written order, and says whether the list is the literal `none`, names every group it expanded that holds `none`, and names every group it expanded that holds nothing. An unknown name, an undelivered section, a member-source resolver error, and a list whose every member is an empty group (which the walk refuses first) are errors. Distinguish explicit `none` and empty complements from missing input |
 
 Not owned here, and why:
 
@@ -111,6 +111,35 @@ Rulings 3, 4, 6, 7 and 10 decide every case. The producer of each refusal is a w
 | A present list with no member at a consumer leaf (`[ ]`, or its last member deleted) | Refused: problem "`<leaf>` is an empty list"; why "an empty address list means nothing on its own"; fix "`set <leaf> none`, to admit or match nobody, or `delete <leaf>`, for no restriction" | the walk asks the source's empty-list refusal |
 
 A consumer whose resolved "nobody" would be read as "any" by what it programs (a traffic selector, a kernel match with no member) matches nothing or refuses at verify; it never lowers nobody as an empty match. An explicit `none` and missing members stay distinct to the end: the resolution answer names each, so a consumer can say which one made a list hold nobody.
+
+### Membership sources and inversion
+
+`policy { address-group outside { cidr [ 192.0.2.0/24 ]; invert yes; } }` matches IPv4 addresses outside that prefix.
+
+The policy YANG list owns `invert` (yes or no, default no). Do not count
+it as a source. The shared registry counts at most one of `cidr`, `dns`,
+`url`, `country` and `dynamic`. Refuse a second source at every gate.
+A source-free group is a placeholder. Refuse `invert yes` on a placeholder
+or `cidr [ none ]` even if unused. Suggest removing the modifier or
+supplying members. Keep inversion out of the four non-address group types.
+
+For `cidr`, complement the union inside each represented address family
+before combining the group with other alternatives. A missing family
+contributes nothing. First validate each referenced group's family against
+a single-family table. A mixed group needs at least one compatible family.
+The complement of a complete family is a valid empty result. Track this
+explicitly alongside the original families, separately from a placeholder.
+Deliver the same exact disjoint prefix cover and empty-result metadata to
+compiled and external consumers. For a list like `[ @outside 192.0.2.7 ]`
+the literal can add back one host excluded by the group. Preserve the
+original lengths of ordinary entries for service longest-prefix decisions.
+Apply each consumer's bounds after expansion and refuse overflow.
+
+Live readers apply the same modifier once to validated membership. Retain
+source identity and polarity across verify, update, rollback and restore.
+A failed fetch never supplies an empty input for inversion. An authoritative
+empty result matches nobody. A dynamic target always learns the actual key.
+Its reader evaluates polarity against current keys in that table.
 
 ### URL-fed and DNS-fed groups
 
@@ -298,6 +327,17 @@ The derived pages and their decision rows are checked against the affected direc
 | `docs/architecture/cli/command-namespacing.md` | Design decisions | `internal/component/plugin/server` | "The BGP Egress Peer Engineering and link-state exporter configuration" | agrees | No config paths moved |
 | `docs/architecture/bgp/structural-forwarding.md` | Design decisions | `internal/component/plugin/server` | "Record the exact count, latest reason and time for" | agrees | Config failures never count as peer or route refusals |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "is Ze's one named list of addresses and prefixes" | agrees | This spec is that list: one definition under `policy`, one shared type (`policy:address-member`) that carries the reference on the typedef itself, one source; the host supplies external programs with the shared answer, so no consumer resolves `@name` with code of its own, and no leaf carries a second declaration of the reference, in a compiled-in module or an external one. URL-fed and DNS-fed members are member sources of the same group, not lists of their own kind |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group` with `interface`, `mark-group` with `mark` and `mac-group` with `mac` under `policy`" | agrees | The shared address type and forwarding group types retain the selected names. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "A nonempty group with no address of the table’s family is refused even beside usable literals or groups" | agrees | Forwarding checks each group against the table before merging alternatives. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "The longest matching prefix wins across service `allow-from` and `deny-from`" | agrees | Service lookup preserves the original prefix lengths until it selects the winner. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Equal-length matches on both service lists deny access" | agrees | The same service decision resolves equal matches for sockets and WireGuard. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "A management access change that would lock out the committing session requires a confirmed commit with automatic rollback" | agrees | The management commit guard checks its own source before publication. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Protect the entire `policy` root against data-plane pruning at startup" | agrees | The policy owner holds boot for its full root. Definition errors retain their narrower scope. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Investigate chained set lookups and XFRM marks before setting any expansion limit on local IPsec bypass or discard policies" | agrees | The protocol consumer must compare enforcement paths before proposing a local bound. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "An address group has at most one membership source among `cidr`, `dns`, `url`, `country` and `dynamic`" | agrees | The source registry enforces exclusivity. Consumers union list members and intersect distinct conditions. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "An address group `url` accepts HTTP and HTTPS without a scheme warning" | agrees | The URL worker accepts both schemes silently and verifies HTTPS. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Use the group-level `invert yes` modifier for the complement of membership" | agrees | The policy definition owns a single modifier applied after the source union. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "`invert yes` applies to `cidr`, `dns`, `url`, `country` and `dynamic`" | agrees | The shared check rejects inverted placeholders and nobody. Live sources guard empty results before complementing. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "Refuse the commit: a deny, drop or reject rule that names an empty address group" | agrees | A list whose every member is an empty group is refused at commit, reload and validate, at every position and so at every blocking one, with the fix; scoped at start. The later row of 2026-12-12 qualifies it: an empty group beside other members is accepted, so the refusal applies when the empty group stands alone, which is the case the row was decided on (AC-14) |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "One keyword, `none`, may stand alone in any address list and means nobody" | agrees | `none` is a branch of the member type; the source accepts it only alone and refuses it as a list key; an empty list present at a consumer leaf is refused with the fix to write `none` (AC-20); an absent list keeps its meaning. The clause refusing a blocking rule naming a group that holds `none` is superseded by the 2026-12-11 row below and is not carried; the empty-group clause is qualified by the 2026-12-12 row and is carried for a sole empty reference (AC-14) |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "whose own address list is the literal `[ none ]` is accepted and blocks nobody" | agrees | `[ none ]` is accepted at every leaf; the source asks nothing about the rule that holds it (AC-21) |
@@ -536,7 +576,7 @@ The derived pages and their decision rows are checked against the affected direc
 |----|------|--------------|----------------------|
 | R-1 | The firewall's refusals change words or order when the member half moves | `TestParseAddressListRefusals` or a firewall parse `.ci` red | The parser calls the classification per member and the builders in its own order, with the core predicate as the builder's input; those tests stay as written (AC-8) |
 | R-2 | A typedef-carried reference changes a leaf that already carries its own reference | a leaf with two sources | The schema build refuses a leaf whose own reference differs from its type's, naming both (AC-7) |
-| R-4 | A consumer reads an unknown, undelivered or empty group as an empty list | an open service or an empty match | Unknown and undelivered are errors; a list of only empty groups is refused by the walk and is an error of the resolution; the only empty answer is `none`'s, which the answer names; a consumer that would read nobody as "any" matches nothing or refuses (AC-10, AC-14) |
+| R-4 | A consumer reads an unknown, undelivered or empty group as an empty list | an open service or an empty match | Unknown and undelivered are errors; a list of only empty groups is refused by the walk and is an error of the resolution; explicit nobody and empty complements retain provenance; a consumer that would read nobody as "any" matches nothing or refuses (AC-10, AC-14) |
 | R-5 | The foundation lands with no consumer, so `@name` reaches no user | a merged foundation with no `.ci` that resolves `@name` from a real leaf | Closure waits for `spec-service-source-access-lists.md` "Phase: Wiring", whose `.ci` files prove `@name` end to end (Implementation Steps) |
 | R-6 | A large group slows every commit | verify time | The source indexes the groups once per parent node (the walk caches its answer); resolution is linear in the members |
 | R-7 | A compiled-in consumer omits its policy read or an external one misses a group-only update | stale restriction | AC-15 checks registrations and AC-26 checks inferred reads and rollback |
@@ -602,6 +642,7 @@ The derived pages and their decision rows are checked against the affected direc
 | AC-24 | A config file read at start whose group `typo` holds `banana`, whose group `long` holds `10.0.0.0/33`, and whose group `sp` holds the quoted value `"10.0.0.0 /8"`, and group `blank` holding `[ "" ]` (one malformed token retained through parsing, distinct from `[ ]`), each named by a fixture service | ze starts; each group is left out with the core leaf's non-address refusal naming the leaf and the value, the accepted forms (a prefix, an address, `@group`, `none`) and the fix; each naming service is reported as in AC-18; at commit and `ze config validate` the same members are refused | Every member the source accepts |
 | AC-25 | A test member source registered from a fixture `init()` with node `fixture-src` and a resolver; a group `r` holding only that node; a second registration of `fixture-src`; the resolver answering 203.0.113.0/24, then an error "nothing stored" | `r` holds a member: `[ @r ]` at a consumer leaf is accepted and not refused as empty; the second registration is refused naming the node; resolution of `[ @r ]` answers IPv4 203.0.113.0/24, then an error naming `r` and the resolver's error, never an empty answer | Groups whose members come from `cidr` alone, when no member source is linked |
 | AC-26 | A fixture external module, compiled through `CompileExternal` and joined, that imports `ze-policy-conf` and declares a leaf of type `policy:address-member`, with no Go code registered for it; it holds `@noc`, then `@nco`, then `192.0.2.7` | `@noc` is accepted and offered on Tab; `@nco` is refused with the AC-4 refusal naming the external leaf; `192.0.2.7` is stored as `192.0.2.7/32`; the same in `ze config validate` with the module published by query mode. Omitting the owning root fails declaration with the path and required root. Stage 1 requests only its own root for the remaining cases. Assert configure receives original data and matching host answers for a scalar, mixed-union list, multi-key augment and sole map key, IPv4 and IPv6, absent, literal none, group none and empty beside a member. No policy ownership, claim, raw section, diff or auto-load. Unknown and sole-empty fail offline before any run loop. For commit, SIGHUP and restore change only the referenced group, then both it and owned data, then an unrelated group, then remove the leaf. Verify and apply exactly once per effective change, clear on removal, no callback for unrelated changes. Check active and candidate operation pairs, forced verify failure, apply rollback and late compensation restore old results. At boot inject an unknown and a left-out group under a shared root. `mandatory no` stops only the failed plugin and preserves other owners, default `yes` leaves management only, a failed mandatory management fixture exits 1. Assert doctor path, reason, correction and restart | Unrelated union branches and compiled-in delivery stay unchanged |
+| AC-27 | Invert two IPv4 prefixes, add back a literal and compare the compiled and external views. Repeat with a full family, a missing family, an empty definition, explicit nobody and two source kinds. | Both readers get the same exact membership. Full coverage inverts to nobody. A missing family stays absent. Refuse the last three invalid definitions at every gate. | Uninverted groups keep their original lengths. |
 
 ## End-to-End User Stories
 
@@ -641,6 +682,7 @@ The derived pages and their decision rows are checked against the affected direc
 | `TestTypedefChainCarriesExtensions` (`internal/component/config/yang/compiler`) | AC-7: a typedef's `ze:reference` and `ze:help` reach the chain of a derived typedef and of a union member | |
 | `TestTypedefReferenceReachesLeaf`, `TestTypedefReferenceScopedToBranch`, `TestLeafWithTwoReferencesRefused` (`internal/component/config/yang`), over a fixture module | AC-7, AC-12 | |
 | `TestExternalModuleLeafNeedsNoRegistration` (`internal/component/config/yang`, an external fixture module through `CompileExternal`) | AC-26 | |
+| `TestAddressGroupInversion`, `TestExternalGroupInversion` | AC-27, polarity-only reload and rollback | |
 | `TestExternalProjectionTransition`, `TestProjectionOperationCoverage`, `TestProjectionCompensation`, `TestExternalOwnerBootScope` (`internal/component/plugin/server`) | AC-26 | |
 | `TestNormalizeHostByBranchType` (`internal/component/config`) | AC-5, AC-12, AC-16 | |
 | `TestParseAddressListAgreesWithCoreRule` (`internal/component/firewall`) | AC-9; the existing `TestParseAddressList*` and `TestParseAddressMatch*` stay as written (AC-8) | |
@@ -774,7 +816,7 @@ none
 |---|--------|---------|----------|
 | C-1 | Per-entry expiry in static policy groups | Values only. Keep timeout support in the kernel model and reject timed entries during migration. | Decided 2026-12-12, ruling 11 |
 | C-2 | Three readings of rulings 7 and 10, shown so Thomas can correct them: `[ @quarantine 10.0.0.0/8 ]` (a group holding `none` beside a prefix) blocks 10.0.0.0/8; `[ @standby @spare ]` (two empty groups and nothing else) is refused as "a sole empty reference"; `[ @standby @quarantine ]` (an empty group beside a group holding `none`) is accepted and means nobody, by `quarantine`'s word | Each reading as stated (recommended), or its opposite; each is one predicate in the source | reading, shown at the presentation |
-| C-3 | The names of the typed groups and their leaves (`port-group` with `port`, `interface-group` with `interface`, `mark-group` with `mark`, `mac-group` with `mac`); the main session's naming, owned by `spec-address-group-consumers-1-forwarding.md`, shown here because ruling 8 is presented with this design | As named (recommended: each list names its kind and each leaf the form of its entries, as ruling 9 does for `cidr`), or Thomas's names | open |
+| C-3 | Typed lists and leaves | `port-group port`, `interface-group interface`, `mark-group mark`, `mac-group mac` | Decided 2026-12-12, decision 2 |
 
 Decided, no longer a choice: what a deny, drop or reject rule does when it names an empty group (Thomas chose "Refuse the commit", ruling 3, now qualified by ruling 10); a blocking rule whose own list is the literal `[ none ]` (the last revision's C-3, decided by ruling 6: accepted). Moot: the last revision's C-1, what `@x` means when it names both a firewall set and a group, since firewall sets no longer exist (ruling 8).
 
@@ -812,7 +854,7 @@ Each phase edits the pages its change makes wrong before the next phase starts.
 ### Security Review Checklist
 | Check | What to look for |
 |-------|-----------------|
-| Fail-open | An unknown name, an undelivered section and a member-source error answer an error, never an empty list; the only empty answer is `none`'s, named in the answer; a list of only empty groups and an empty consumer list are refused; an empty group beside members contributes exactly nothing and is named in the answer; a missing `policy` read is refused by the pairing test for compiled-in registrations |
+| Fail-open | An unknown name, an undelivered section and a member-source error answer an error, never an empty list; explicit nobody and empty complements retain provenance; a list of only empty groups and an empty consumer list are refused; an empty group beside members contributes exactly nothing and is named in the answer; a missing `policy` read is refused by the pairing test for compiled-in registrations |
 | Input validation | Host bits, zone, non-address, nested `@name`, `none` beside members or as a key, the name pattern |
 
 ### Failure Routing
