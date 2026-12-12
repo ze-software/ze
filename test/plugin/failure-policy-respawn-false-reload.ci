@@ -27,9 +27,42 @@ tmpfs=respawn-false.py:mode=755:terminator=EOF_PLUGIN
 #!/usr/bin/env -S python3 -I
 import json, os, socket, ssl, sys
 
+# The -cmd module whose ze:command nodes are the paths of the two declared
+# commands, as Stage 1 requires of every declared command (commands-are-nodes).
+CMD_YANG = """module ze-ci-failure-policy-respawn-false-reload-cmd {
+    namespace "urn:ze:test:ci:failure-policy-respawn-false-reload:cmd";
+    prefix ci;
+    import ze-extensions { prefix ze; }
+    container show {
+        config false;
+        container respawn-false {
+            config false;
+            container status {
+                config false;
+                ze:command "ze-ci-failure-policy-respawn-false-reload:show-respawn-false-status";
+            }
+        }
+    }
+    container request {
+        config false;
+        container respawn-false {
+            config false;
+            container exit {
+                config false;
+                ze:command "ze-ci-failure-policy-respawn-false-reload:request-respawn-false-exit";
+            }
+        }
+    }
+}"""
+
 DECL = {
     "protocol-version": 1,
     "failure-policy": "restart",
+    "schemas": [{
+        "module": "ze-ci-failure-policy-respawn-false-reload-cmd",
+        "namespace": "urn:ze:test:ci:failure-policy-respawn-false-reload:cmd",
+        "yang-text": CMD_YANG,
+    }],
     "commands": [
         {"name": "show respawn-false status", "short-help": "Show generation status."},
         {"name": "request respawn-false exit", "short-help": "Exit this plugin generation."},

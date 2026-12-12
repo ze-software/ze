@@ -33,15 +33,18 @@
 # line. The command starts the program in its own directory, which is the
 # test's directory, where the runner writes these files.
 
-# The line the protocol's own writer produces for a plugin with one command
-# (validDeclaration, conformance_test.go).
+# The line the protocol's own writer produces for a plugin with one command and
+# the -cmd module whose ze:command node is that command's path, so the command
+# is a node (commands-are-nodes) and the node is served (command-nodes-served),
+# as validDeclaration (conformance_test.go) is. Every line below that declares
+# the command brings the same module.
 tmpfs=conforming.sh:terminator=EOF_CONFORMING
-printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"commands":[{"name":"show query answer","short-help":"Show the answer."}]}'
+printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"schemas":[{"module":"ze-ci-plugin-conformance-declare-cmd","namespace":"urn:ze:test:ci:plugin-conformance-declare:cmd","yang-text":"module ze-ci-plugin-conformance-declare-cmd { namespace \"urn:ze:test:ci:plugin-conformance-declare:cmd\"; prefix ci; import ze-extensions { prefix ze; } container show { config false; container query { config false; container answer { config false; ze:command \"ze-ci-plugin-conformance-declare:show-query-answer\"; } } } }"}],"commands":[{"name":"show query answer","short-help":"Show the answer."}]}'
 EOF_CONFORMING
 
 # The same line, and then a status that is not 0.
 tmpfs=exits-three.sh:terminator=EOF_EXITS_THREE
-printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"commands":[{"name":"show query answer","short-help":"Show the answer."}]}'
+printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"schemas":[{"module":"ze-ci-plugin-conformance-declare-cmd","namespace":"urn:ze:test:ci:plugin-conformance-declare:cmd","yang-text":"module ze-ci-plugin-conformance-declare-cmd { namespace \"urn:ze:test:ci:plugin-conformance-declare:cmd\"; prefix ci; import ze-extensions { prefix ze; } container show { config false; container query { config false; container answer { config false; ze:command \"ze-ci-plugin-conformance-declare:show-query-answer\"; } } } }"}],"commands":[{"name":"show query answer","short-help":"Show the answer."}]}'
 exit 3
 EOF_EXITS_THREE
 
@@ -52,13 +55,13 @@ EOF_NO_VERSION
 
 # printf reads the escapes of its format, so this line ends CR LF.
 tmpfs=crlf.sh:terminator=EOF_CRLF
-printf '%s\r\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"commands":[{"name":"show query answer","short-help":"Show the answer."}]}'
+printf '%s\r\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"schemas":[{"module":"ze-ci-plugin-conformance-declare-cmd","namespace":"urn:ze:test:ci:plugin-conformance-declare:cmd","yang-text":"module ze-ci-plugin-conformance-declare-cmd { namespace \"urn:ze:test:ci:plugin-conformance-declare:cmd\"; prefix ci; import ze-extensions { prefix ze; } container show { config false; container query { config false; container answer { config false; ze:command \"ze-ci-plugin-conformance-declare:show-query-answer\"; } } } }"}],"commands":[{"name":"show query answer","short-help":"Show the answer."}]}'
 EOF_CRLF
 
 # A banner on standard output, in front of a declaration that is itself valid.
 tmpfs=two-lines.sh:terminator=EOF_TWO_LINES
 echo starting up
-printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"commands":[{"name":"show query answer","short-help":"Show the answer."}]}'
+printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"schemas":[{"module":"ze-ci-plugin-conformance-declare-cmd","namespace":"urn:ze:test:ci:plugin-conformance-declare:cmd","yang-text":"module ze-ci-plugin-conformance-declare-cmd { namespace \"urn:ze:test:ci:plugin-conformance-declare:cmd\"; prefix ci; import ze-extensions { prefix ze; } container show { config false; container query { config false; container answer { config false; ze:command \"ze-ci-plugin-conformance-declare:show-query-answer\"; } } } }"}],"commands":[{"name":"show query answer","short-help":"Show the answer."}]}'
 EOF_TWO_LINES
 
 # A doctor check whose diagnostic code lacks the doctor- prefix
@@ -70,8 +73,15 @@ EOF_DOCTOR_CODE
 # A command that declares an answer shape ze does not have (the answer-shapes
 # case of stage1Cases, internal/component/plugin/server/stage1_checks_test.go).
 tmpfs=answer-shape.sh:terminator=EOF_ANSWER_SHAPE
-printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"commands":[{"name":"show query answer","shape":"no-such-shape"}]}'
+printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"schemas":[{"module":"ze-ci-plugin-conformance-declare-cmd","namespace":"urn:ze:test:ci:plugin-conformance-declare:cmd","yang-text":"module ze-ci-plugin-conformance-declare-cmd { namespace \"urn:ze:test:ci:plugin-conformance-declare:cmd\"; prefix ci; import ze-extensions { prefix ze; } container show { config false; container query { config false; container answer { config false; ze:command \"ze-ci-plugin-conformance-declare:show-query-answer\"; } } } }"}],"commands":[{"name":"show query answer","shape":"no-such-shape"}]}'
 EOF_ANSWER_SHAPE
+
+# The command alone, with no module: no ze:command node has its path, in a
+# module the program brings or in ze's own (refuseNodelessCommands,
+# internal/component/plugin/server/stage1_commands.go).
+tmpfs=nodeless.sh:terminator=EOF_NODELESS
+printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"commands":[{"name":"show query answer","short-help":"Show the answer."}]}'
+EOF_NODELESS
 
 # --- A conforming program -------------------------------------------------
 # Every declare-mode check and every Stage 1 check the declaration reaches
@@ -85,6 +95,8 @@ expect=stdout:pattern=protocol-version +1 +pass
 expect=stdout:pattern=doctor-checks +1 +pass
 expect=stdout:pattern=answer-shapes +1 +pass
 expect=stdout:pattern=help-texts +1 +pass
+expect=stdout:pattern=command-nodes-served +1 +pass
+expect=stdout:pattern=commands-are-nodes +1 +pass
 expect=stdout:pattern=command-names +5 +pass
 # A passing report still says what it did not judge, with the reason. Without
 # these rows a report with no failure reads as full conformance.
@@ -171,3 +183,15 @@ expect=stdout:pattern=exits-clean +declare +not-judged +the program did not star
 expect=stdout:pattern=declaration-line +declare +not-judged
 expect=stdout:pattern=protocol-version +1 +not-judged
 reject=stdout:pattern= (declare|1|5) +pass
+
+# --- A command that is the path of no ze:command node ------------------------
+# The line is exactly the strict form, and the program brings no module, so no
+# node is left unserved. The command has no node, in a module the program
+# brings or in ze's own, so the row fails with the text the daemon refuses it
+# with at Stage 1 (nodelessCommandRefusal).
+cmd=foreground:seq=11:exec=ze show plugin conformance run "sh nodeless.sh" name conformance-subject:exit=1
+expect=stdout:pattern=declaration-line +declare +pass
+expect=stdout:pattern=command-nodes-served +1 +pass
+expect=stdout:pattern=commands-are-nodes +1 +fail
+expect=stdout:contains=show query answer
+expect=stdout:contains=at Stage 1, and no ze:command node has that path, in the modules it brings or in ze's own

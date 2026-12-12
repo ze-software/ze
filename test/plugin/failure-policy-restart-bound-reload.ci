@@ -33,9 +33,32 @@ tmpfs=crash-loop.py:mode=755:terminator=EOF_CRASH
 #!/usr/bin/env -S python3 -I
 import json, os, socket, ssl, sys
 
+# The -cmd module whose ze:command node is the path of the declared command,
+# as Stage 1 requires of every declared command (commands-are-nodes).
+CMD_YANG = """module ze-ci-failure-policy-restart-bound-reload-cmd {
+    namespace "urn:ze:test:ci:failure-policy-restart-bound-reload:cmd";
+    prefix ci;
+    import ze-extensions { prefix ze; }
+    container show {
+        config false;
+        container crash-loop {
+            config false;
+            container status {
+                config false;
+                ze:command "ze-ci-failure-policy-restart-bound-reload:show-crash-loop-status";
+            }
+        }
+    }
+}"""
+
 DECL = {
     "protocol-version": 1,
     "failure-policy": "restart",
+    "schemas": [{
+        "module": "ze-ci-failure-policy-restart-bound-reload-cmd",
+        "namespace": "urn:ze:test:ci:failure-policy-restart-bound-reload:cmd",
+        "yang-text": CMD_YANG,
+    }],
     "commands": [{"name": "show crash-loop status", "short-help": "Show crash-loop status."}],
 }
 

@@ -55,9 +55,11 @@ EOF_RELEASE
 tmpfs=slow-other.sh:mode=755:terminator=EOF_SLOW
 #!/bin/sh
 set -eu
+# A declaration query is answered by the fixture itself, so the declaration
+# (its command and the -cmd module whose node is that command's path) is the
+# one the fixture sends when it runs, written in one place.
 if [ "${ZE_PLUGIN_MODE:-}" = "declare" ]; then
-	printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"commands":[{"name":"show restart-generation status"}]}'
-	exit 0
+	exec le test fixture plugin/restart-generation
 fi
 if [ -f slow-other-gen1.started ] && [ ! -f slow-other-gen2.done ]; then
 	printf 'stalled\n' > slow-other.stalled.fifo
@@ -73,9 +75,32 @@ tmpfs=crash-loop.py:mode=755:terminator=EOF_CRASH
 #!/usr/bin/env -S python3 -I
 import json, os, socket, ssl, sys
 
+# The -cmd module whose ze:command node is the path of the declared command,
+# as Stage 1 requires of every declared command (commands-are-nodes).
+CMD_YANG = """module ze-ci-plugin-restart-refused-keeps-disable-cmd {
+    namespace "urn:ze:test:ci:plugin-restart-refused-keeps-disable:cmd";
+    prefix ci;
+    import ze-extensions { prefix ze; }
+    container show {
+        config false;
+        container crash-loop {
+            config false;
+            container status {
+                config false;
+                ze:command "ze-ci-plugin-restart-refused-keeps-disable:show-crash-loop-status";
+            }
+        }
+    }
+}"""
+
 DECL = {
     "protocol-version": 1,
     "failure-policy": "restart",
+    "schemas": [{
+        "module": "ze-ci-plugin-restart-refused-keeps-disable-cmd",
+        "namespace": "urn:ze:test:ci:plugin-restart-refused-keeps-disable:cmd",
+        "yang-text": CMD_YANG,
+    }],
     "commands": [{"name": "show crash-loop status", "short-help": "Show crash-loop status."}],
 }
 
