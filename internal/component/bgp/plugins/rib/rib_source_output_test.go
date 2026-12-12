@@ -87,7 +87,9 @@ func TestSourcePolicyJoinsReplacementOfNeverWrittenWinner(t *testing.T) {
 		initialOnce.Do(func() { close(initialRelease) })
 		replacementOnce.Do(func() { close(replacementRelease) })
 		if !joined {
-			selectedDispatchAwait(t, ctx, result)
+			if err := selectedDispatchAwait(t, ctx, result); err != nil {
+				t.Logf("joined the goroutine of an aborted run, which returned: %v", err)
+			}
 		}
 	})
 	input := rpc.SourcePolicyInput{}
@@ -157,7 +159,9 @@ func staleSourceSettlement(t *testing.T, expiry bool) {
 		d.cancel()
 		once.Do(func() { close(release) })
 		if !joined {
-			selectedDispatchAwait(t, ctx, result)
+			if err := selectedDispatchAwait(t, ctx, result); err != nil {
+				t.Logf("joined the goroutine of an aborted run, which returned: %v", err)
+			}
 		}
 	})
 	grState := r.grState[1220]
@@ -263,7 +267,9 @@ func TestLiveLeaseWorkerKeepsPurgedSourceUntilWriterJoins(t *testing.T) {
 		if !joined {
 			cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
-			selectedDispatchAwait(t, cleanup, result)
+			if err := selectedDispatchAwait(t, cleanup, result); err != nil {
+				t.Logf("joined the goroutine of an aborted run, which returned: %v", err)
+			}
 		}
 	})
 	go func() { _, _, err := r.purgeStaleCommand([]string{source.String()}); result <- err }()

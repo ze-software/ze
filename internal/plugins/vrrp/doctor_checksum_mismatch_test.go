@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/test/sim"
 )
 
-func buildV3IPv4Advert(t *testing.T, vrid, priority uint8, src netip.Addr, vip netip.Addr, mode packet.ChecksumMode) transport.RxItem {
+func buildV3IPv4Advert(t *testing.T, vrid, priority uint8, src, vip netip.Addr, mode packet.ChecksumMode) transport.RxItem {
 	t.Helper()
 	var buf [packet.MaxLenV3v4]byte
 	adv := packet.Advertisement{

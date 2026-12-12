@@ -35,7 +35,7 @@ func selectedRefreshState(t *testing.T, r *RIBManager, native bool, peer netip.A
 	}
 	event := Event{Type: "state", PeerOwner: owner, State: "up", SelectedDestination: true,
 		DestinationSession: session, InitialReplay: session, Reason: rpc.ReasonAttached}
-	event.Peer = []byte(fmt.Sprintf(`{"remote":{"address":%q}}`, peer.String()))
+	event.Peer = fmt.Appendf(nil, `{"remote":{"address":%q}}`, peer.String())
 	payload, err := json.Marshal(event)
 	require.NoError(t, err)
 	r.dispatchText(string(payload))
@@ -507,7 +507,9 @@ func waitSelectedRefreshBarrier(t *testing.T, ctx context.Context, d *selectedDi
 		if !joined {
 			cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
-			selectedDispatchAwait(t, cleanup, result)
+			if err := selectedDispatchAwait(t, cleanup, result); err != nil {
+				t.Logf("joined the goroutine of an aborted run, which returned: %v", err)
+			}
 		}
 	})
 	go func() { result <- d.barrier(observed, peer) }()

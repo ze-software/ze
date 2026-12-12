@@ -163,8 +163,10 @@ func TestRIBDrainReplayCommand(t *testing.T) {
 	status, answer, err = r.handleCommand(cmdDrainReplay, "", []string{"generation", "0", "epoch", "1", "cut", "0"})
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
-	assert.Equal(t, 3, answer.(map[string]any)["resent"])
-	assert.Equal(t, 2, answer.(map[string]any)["peers"])
+	ansMap, ok = answer.(map[string]any)
+	require.True(t, ok, "drain replay answer is %T, want map[string]any", answer)
+	assert.Equal(t, 3, ansMap["resent"])
+	assert.Equal(t, 2, ansMap["peers"])
 
 	// Newer epoch (generation 0 epoch 2) is accepted and advances snapshot epoch.
 	recorded = nil
@@ -279,7 +281,9 @@ func TestRIBDrainWalkIncludesIneligible(t *testing.T) {
 	status, answer, err := r.handleCommand(cmdDrainReplay, "", []string{"generation", "0", "epoch", "1", "cut", "0"})
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
-	assert.Equal(t, 2, answer.(map[string]any)["resent"])
+	ansMap, ok := answer.(map[string]any)
+	require.True(t, ok, "drain replay answer is %T, want map[string]any", answer)
+	assert.Equal(t, 2, ansMap["resent"])
 	require.Len(t, replayedCmds, 2)
 	for _, meta := range replayedMetas {
 		assert.Equal(t, metaReplayDrain, meta[metaKeyReplay])

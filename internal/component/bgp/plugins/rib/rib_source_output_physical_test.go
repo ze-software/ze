@@ -57,7 +57,9 @@ func TestGRSourceCleanupJoinsHeldSelectedOutput(t *testing.T) {
 					dispatcher.cancel()
 					once.Do(func() { close(release) })
 					if !joined {
-						selectedDispatchAwait(t, ctx, result)
+						if err := selectedDispatchAwait(t, ctx, result); err != nil {
+							t.Logf("joined the goroutine of an aborted run, which returned: %v", err)
+						}
 					}
 				})
 				state := r.grState[1230]

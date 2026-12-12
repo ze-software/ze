@@ -39,14 +39,17 @@ func TestRIBStatusCountsDestinationsPerOwner(t *testing.T) {
 	}
 
 	plain := r.statusWithPrefixCounts(scopedTo(fam), false)
-	plainOwners := plain["route-counts-by-owner"].([]map[string]any)
+	plainOwners, isList := plain["route-counts-by-owner"].([]map[string]any)
+	require.True(t, isList, "plain route-counts-by-owner is %T, want []map[string]any", plain["route-counts-by-owner"])
 	require.Equal(t, map[string]any{"owner": "1", rowKeyAddress: addr.String(), "in": 2, "out": 2}, ownerRow(plainOwners, "1"))
 
 	resultCode, status, err := r.handleCommand(cmdShowRIB, "*", nil, ribPipe(filterLimit, rowKeyFamily, fam.String(), pipeOpStatus)...)
 	require.NoError(t, err)
 	require.Equal(t, statusDone, resultCode)
-	data := status.(map[string]any)
-	owners := data["route-counts-by-owner"].([]map[string]any)
+	data, isMap := status.(map[string]any)
+	require.True(t, isMap, "status answer is %T, want map[string]any", status)
+	owners, isList := data["route-counts-by-owner"].([]map[string]any)
+	require.True(t, isList, "status route-counts-by-owner is %T, want []map[string]any", data["route-counts-by-owner"])
 	require.Equal(t, map[string]any{"owner": "1", rowKeyAddress: addr.String(), "in": 2, "out": 2, "accepted-prefixes": 1, "sent-prefixes": 1}, ownerRow(owners, "1"))
 	require.Equal(t, map[string]any{"owner": "2", rowKeyAddress: addr.String(), "in": 0, "out": 0, "accepted-prefixes": 0, "sent-prefixes": 0}, ownerRow(owners, "2"))
 }

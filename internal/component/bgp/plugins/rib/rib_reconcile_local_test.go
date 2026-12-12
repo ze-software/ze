@@ -237,8 +237,10 @@ func TestReconcileExportLocalReplaysOnlyNonSelectedLocal(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
-	assert.Equal(t, 0, answer.(map[string]any)[reconcileKeyReplayed])
-	assert.Equal(t, 1, answer.(map[string]any)[reconcileKeySkippedUnrecorded])
+	ansMap, ok = answer.(map[string]any)
+	require.True(t, ok, "reconcile answer is %T, want map[string]any", answer)
+	assert.Equal(t, 0, ansMap[reconcileKeyReplayed])
+	assert.Equal(t, 1, ansMap[reconcileKeySkippedUnrecorded])
 	assert.Empty(t, captured, "unrecorded-only peer must emit zero route commands")
 	assert.Equal(t, 0, cursorCalls, "unrecorded-only peer must not even open a cursor session")
 
@@ -248,8 +250,10 @@ func TestReconcileExportLocalReplaysOnlyNonSelectedLocal(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
-	assert.Equal(t, 0, answer.(map[string]any)[reconcileKeyReplayed])
-	assert.Equal(t, 0, answer.(map[string]any)[reconcileKeySkippedUnrecorded])
+	ansMap, ok = answer.(map[string]any)
+	require.True(t, ok, "reconcile answer is %T, want map[string]any", answer)
+	assert.Equal(t, 0, ansMap[reconcileKeyReplayed])
+	assert.Equal(t, 0, ansMap[reconcileKeySkippedUnrecorded])
 	assert.Empty(t, captured)
 
 	// 4. Unknown peer and empty ribOut return zero counts with no panic.
@@ -258,8 +262,10 @@ func TestReconcileExportLocalReplaysOnlyNonSelectedLocal(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
-	assert.Equal(t, 0, answer.(map[string]any)[reconcileKeyReplayed])
-	assert.Equal(t, 0, answer.(map[string]any)[reconcileKeySkippedUnrecorded])
+	ansMap, ok = answer.(map[string]any)
+	require.True(t, ok, "reconcile answer is %T, want map[string]any", answer)
+	assert.Equal(t, 0, ansMap[reconcileKeyReplayed])
+	assert.Equal(t, 0, ansMap[reconcileKeySkippedUnrecorded])
 
 	peer3 := netip.MustParseAddr("192.0.2.30")
 	r.peerMeta[3] = &peerMetadata{Address: peer3, Session: 303, refreshOwner: 3, refreshSession: 303}
@@ -269,8 +275,10 @@ func TestReconcileExportLocalReplaysOnlyNonSelectedLocal(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
-	assert.Equal(t, 0, answer.(map[string]any)[reconcileKeyReplayed])
-	assert.Equal(t, 0, answer.(map[string]any)[reconcileKeySkippedUnrecorded])
+	ansMap, ok = answer.(map[string]any)
+	require.True(t, ok, "reconcile answer is %T, want map[string]any", answer)
+	assert.Equal(t, 0, ansMap[reconcileKeyReplayed])
+	assert.Equal(t, 0, ansMap[reconcileKeySkippedUnrecorded])
 
 	// 5. Malformed arguments are refused with an operator error naming the command.
 	for _, badArgs := range [][]string{

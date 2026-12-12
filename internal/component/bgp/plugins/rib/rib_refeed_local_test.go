@@ -296,7 +296,9 @@ func TestRIBRefeedLocalNextHopSelfAndExplicit(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
-	assert.Equal(t, 0, answer.(map[string]any)["rebuilt"])
+	rebuiltAnswer, ok := answer.(map[string]any)
+	require.True(t, ok, "refeed-local answer is %T, want map[string]any", answer)
+	assert.Equal(t, 0, rebuiltAnswer["rebuilt"])
 	assert.Empty(t, sent)
 
 	// 3. JSON (forked transport) ingest on an ORDINARY destination (`refreshOrdinary: true`),
@@ -388,7 +390,9 @@ func TestRIBRefeedLocalNextHopSelfAndExplicit(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
-	assert.Equal(t, 2, answer.(map[string]any)["rebuilt"], "refeed-local must rebuild direct rows on an ordinary destination too")
+	rebuiltAnswer, ok = answer.(map[string]any)
+	require.True(t, ok, "refeed-local answer is %T, want map[string]any", answer)
+	assert.Equal(t, 2, rebuiltAnswer["rebuilt"], "refeed-local must rebuild direct rows on an ordinary destination too")
 	require.Len(t, sent, 2)
 	assert.Contains(t, sent[0].Command, "nhop set self")
 	assert.Equal(t, "601", sent[0].Meta[bgptypes.SentOwnerMessageMeta])

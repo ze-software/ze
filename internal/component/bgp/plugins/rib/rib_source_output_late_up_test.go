@@ -100,7 +100,9 @@ func TestLateDestinationUPKeepsPurgedSourceUntilWriterJoins(t *testing.T) {
 		if !joined {
 			cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
-			selectedDispatchAwait(t, cleanup, result)
+			if err := selectedDispatchAwait(t, cleanup, result); err != nil {
+				t.Logf("joined the goroutine of an aborted run, which returned: %v", err)
+			}
 		}
 	})
 	go func() { _, _, err := r.purgeStaleCommand([]string{source.String()}); result <- err }()

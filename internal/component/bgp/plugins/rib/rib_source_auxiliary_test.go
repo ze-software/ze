@@ -76,7 +76,9 @@ func TestGRSourceAuxiliaryOutputOwnsOriginalLease(t *testing.T) {
 					t.Cleanup(func() {
 						once.Do(func() { close(unblock) })
 						if !joined {
-							selectedDispatchAwait(t, ctx, done)
+							if err := selectedDispatchAwait(t, ctx, done); err != nil {
+								t.Logf("joined the goroutine of an aborted run, which returned: %v", err)
+							}
 						}
 						// Unknown debt is intentionally retained until owner
 						// shutdown; fixture teardown MUST NOT manufacture join.
