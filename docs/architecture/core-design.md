@@ -152,13 +152,21 @@ Pipe declarations resolve at the area plus its declared action verb, so an
 action returning rows can override a document-shaped area's declaration.
 Argument values stay as the original argv, outside that metadata path; a
 value containing spaces or a pipe character is not reinterpreted as a command
-or pipe. The line is read once by the partition every route runs
+or pipe. Each verb of an area's action table is a command path of the shared
+engine (`command.RegisterCommandPath`, recorded from the table when
+`leroot.ActionsOf` first reads it), so the engine, which refuses any word
+typed after a command that the command does not declare, reads
+`le <area> <verb>` as the command and finds no word after it. The action's
+keyword words never join that line: the action table's parser judges them.
+The line is read once by the partition every route runs
 (`command.ReadLocalLine`): an operation the tool's path declares reaches its
 handler in the declared list (`ValidatedArgs.PipeOperations`), never as argv
 words, and the residual chain renders its answer.
-<!-- source: internal/le/le/root/leroot.go -- Run -->
+<!-- source: internal/le/le/root/leroot.go -- Run, ActionsOf, recordActionPaths -->
 <!-- source: internal/component/command/local_data.go -- ReadLocalLine -->
 <!-- test: internal/le/le/root/dispatch_test.go TestDispatchUsesTheDeclaredActionShapeWithoutReparsingArguments -->
+<!-- test: internal/le/le/root/verb_path_test.go TestActionVerbLinesReadWithTheirOwnWords -->
+<!-- test: internal/le/verb_path_census_test.go TestEveryActionVerbLineReadsWithoutRefusal -->
 <!-- test: internal/le/le/root/run_declared_test.go TestRunHandsDeclaredOperationsNotArgv -->
 
 An area that needs a turn before every le command, native hooks included,

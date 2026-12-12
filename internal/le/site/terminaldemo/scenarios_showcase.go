@@ -206,7 +206,7 @@ func showcaseCustomer() labFixture {
 			if err != nil {
 				return nil, err
 			}
-			pid, err := startCommand(demoHarness, []string{demoHarnessWord, ipPeer, flagMode, peerModeSink, flagBind, "127.0.0.4", flagPort, "1179", flagASN, "65001", routes}, environ, filepath.Join(state, "customer.log"))
+			pid, err := startCommand(demoHarness, []string{demoHarnessWord, ipPeer, flagMode, peerModeSink, flagBind, loopbackSecondPeerAddress, flagPort, "1179", flagASN, "65001", routes}, environ, filepath.Join(state, "customer.log"))
 			if err != nil {
 				return nil, err
 			}

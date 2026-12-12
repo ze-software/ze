@@ -156,7 +156,7 @@ func requireIRRRoutes(document string, accepted bool) error {
 	}
 	found, completed := false, false
 	for _, route := range answer.Routes {
-		if route.Address != "127.0.0.4" {
+		if route.Address != loopbackSecondPeerAddress {
 			continue
 		}
 		switch route.Key {
@@ -200,7 +200,7 @@ func requireIRRCustomerCleared() error {
 		found     bool
 	)
 	for _, entry := range peers.Peers {
-		if entry.Address == "127.0.0.4" {
+		if entry.Address == loopbackSecondPeerAddress {
 			peerState, found = entry.PeerState, true
 			break
 		}
@@ -228,7 +228,7 @@ func requireIRRCustomerCleared() error {
 		return fmt.Errorf("customer departure answer lacks Adj-RIB-In: %s", document)
 	}
 	for _, route := range answer.Routes {
-		if route.Address == "127.0.0.4" {
+		if route.Address == loopbackSecondPeerAddress {
 			return fmt.Errorf("previous customer routes have not cleared: %s", document)
 		}
 	}

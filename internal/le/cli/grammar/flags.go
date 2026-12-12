@@ -87,10 +87,15 @@ type goSurface struct {
 	// so the count is published rather than dropped.
 	UnresolvedSetNames int
 	// UnresolvedFlagNames counts parser and FlagSpec names that are neither a
-	// literal nor a string constant of their own package.
+	// literal nor a string built from the constants of their own package, and
+	// FlagSpec elements that name no FlagSpec this scan can read.
 	UnresolvedFlagNames int
-	// constants caches each directory's package-level string constants, parsed
-	// on the first parser or FlagSpec name that is an identifier rather than a literal.
+	// UnresolvedFlagRegistrations counts RegisterCommandFlags calls whose path
+	// or FlagSpec slice this scan cannot read. Their flags are declared at
+	// runtime and seen declared by nothing here, so the count is published.
+	UnresolvedFlagRegistrations int
+	// constants caches each directory's package-level constants and variables,
+	// parsed on the first name that is an identifier rather than a literal.
 	constants map[string]*packageConstants
 	// UnattributedFlags counts flag declarations on a set the enclosing
 	// function did not build, whose command this scan cannot decide.
@@ -158,14 +163,12 @@ func scanGoFile(path, rel string, surface *goSurface) error {
 	}
 	surface.FilesRead++
 
-	constants := surface.packageConstantsOf(filepath.Dir(path))
-	specSets := flagSpecSets(file, constants, surface)
+	names := fileScope(file, surface.packageConstantsOf(filepath.Dir(path)))
+	registrations(file, names, surface)
 	ast.Inspect(file, func(node ast.Node) bool {
 		switch typed := node.(type) {
-		case *ast.CallExpr:
-			registryCall(typed, specSets, constants, surface)
 		case *ast.FuncDecl:
-			functionFlagSets(typed, fset, rel, constants, surface)
+			functionFlagSets(typed, fset, rel, names, surface)
 		case *ast.BasicLit:
 			if typed.Kind != token.STRING {
 				return true
@@ -189,9 +192,37 @@ type scanError struct{ message string }
 
 func (e *scanError) Error() string { return e.message }
 
+// registrations reads every registry call of one file. A call inside a range
+// over a table written as a composite literal is read once per element, with
+// the loop's value variable bound to that element: the yang tools register
+// `"yang "+tool.name` with `tool.flags` for each row of their table. A range
+// this scan cannot read is walked once with no binding, so a call in it that
+// names the loop variable stays unresolved and is counted.
+//
+// The recursion follows the nesting of range statements in one source file,
+// so the source's own depth bounds it.
+func registrations(node ast.Node, names scope, surface *goSurface) {
+	ast.Inspect(node, func(node ast.Node) bool {
+		switch typed := node.(type) {
+		case *ast.CallExpr:
+			registryCall(typed, names, surface)
+		case *ast.RangeStmt:
+			table, ok := names.table(typed)
+			if !ok {
+				return true
+			}
+			for _, element := range table.elements {
+				registrations(typed.Body, names.bind(table, element), surface)
+			}
+			return false
+		}
+		return true
+	})
+}
+
 // registryCall records a root registration, a flag declaration, or a local
 // data registration, each of which is a population a feeder reads.
-func registryCall(call *ast.CallExpr, specSets map[string][]string, constants *packageConstants, surface *goSurface) {
+func registryCall(call *ast.CallExpr, names scope, surface *goSurface) {
 	selector, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
 		return
@@ -212,7 +243,7 @@ func registryCall(call *ast.CallExpr, specSets map[string][]string, constants *p
 			if len(call.Args) == 0 {
 				return
 			}
-			path, resolved := stringOrConstant(call.Args[0], constants)
+			path, resolved := names.str(call.Args[0], 0)
 			if !resolved {
 				return
 			}
@@ -220,181 +251,48 @@ func registryCall(call *ast.CallExpr, specSets map[string][]string, constants *p
 		}
 		return
 	}
-	path, ok := stringArg(call, 0)
-	if !ok {
-		return
-	}
 	if pkg.Name != "registry" && pkg.Name != "cmdregistry" {
 		return
 	}
 	switch selector.Sel.Name {
 	case "RegisterRootHandler", "MustRegisterRootHandler", "RegisterRoot":
-		surface.Roots = append(surface.Roots, path)
-	case "RegisterCommandFlags":
-		if len(call.Args) < 2 {
+		path, ok := stringArg(call, 0)
+		if !ok {
 			return
 		}
-		surface.Declared[path] = append(surface.Declared[path], flagSpecNames(call.Args[1], specSets, constants, surface)...)
+		surface.Roots = append(surface.Roots, path)
+	case "RegisterCommandFlags":
+		flagRegistration(call, names, surface)
 	}
 }
 
-// flagSpecSets answers every `<name> := []registry.FlagSpec{...}` in one file,
-// so a RegisterCommandFlags call given a variable is still resolved. The l2tp
-// CLI declares one set and registers it under three paths.
-func flagSpecSets(file *ast.File, constants *packageConstants, surface *goSurface) map[string][]string {
-	sets := map[string][]string{}
-	ast.Inspect(file, func(node ast.Node) bool {
-		assign, ok := node.(*ast.AssignStmt)
-		if !ok || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
-			return true
-		}
-		name, ok := assign.Lhs[0].(*ast.Ident)
-		if !ok {
-			return true
-		}
-		if names := compositeFlagSpecNames(assign.Rhs[0], constants, surface); names != nil {
-			sets[name.Name] = names
-		}
-		return true
-	})
-	return sets
-}
-
-// flagSpecNames answers the flag tokens a RegisterCommandFlags argument holds,
-// whether it is written inline or named by a variable this file assigns.
-func flagSpecNames(arg ast.Expr, specSets map[string][]string, constants *packageConstants, surface *goSurface) []string {
-	if names := compositeFlagSpecNames(arg, constants, surface); names != nil {
-		return names
+// flagRegistration records the flag tokens one RegisterCommandFlags call
+// declares under its path. The path and the FlagSpec slice are read in every
+// shape resolve.go reads. A call whose path or slice this scan cannot read is
+// counted rather than dropped: its flags are declared at runtime, so dropping
+// it would make F4 report each of them as a flag nobody declared.
+func flagRegistration(call *ast.CallExpr, names scope, surface *goSurface) {
+	if len(call.Args) < 2 {
+		surface.UnresolvedFlagRegistrations++
+		return
 	}
-	if ident, ok := arg.(*ast.Ident); ok {
-		return specSets[ident.Name]
-	}
-	return nil
-}
-
-// compositeFlagSpecNames reads the Name field of every FlagSpec in a composite
-// literal. A Name written as an identifier is resolved through the package's
-// string constants (`init` spells `--managed` once, in the file that parses
-// it), and one that resolves to nothing is counted in UnresolvedFlagNames
-// rather than dropped: a dropped name makes the F4 check report a declared
-// flag as undeclared.
-func compositeFlagSpecNames(expr ast.Expr, constants *packageConstants, surface *goSurface) []string {
-	composite, ok := expr.(*ast.CompositeLit)
+	path, ok := names.str(call.Args[0], 0)
 	if !ok {
-		return nil
+		surface.UnresolvedFlagRegistrations++
+		return
 	}
-	names := make([]string, 0, len(composite.Elts))
-	for _, element := range composite.Elts {
-		spec, ok := element.(*ast.CompositeLit)
-		if !ok {
-			continue
-		}
-		for _, field := range spec.Elts {
-			pair, ok := field.(*ast.KeyValueExpr)
-			if !ok {
-				continue
-			}
-			key, ok := pair.Key.(*ast.Ident)
-			if !ok || key.Name != "Name" {
-				continue
-			}
-			if name, ok := literalString(pair.Value); ok {
-				names = append(names, name)
-				continue
-			}
-			ident, ok := pair.Value.(*ast.Ident)
-			if !ok {
-				surface.UnresolvedFlagNames++
-				continue
-			}
-			name, ok := constants.lookup(ident.Name)
-			if !ok {
-				surface.UnresolvedFlagNames++
-				continue
-			}
-			names = append(names, name)
-		}
+	tokens, ok := names.specNames(call.Args[1], surface)
+	if !ok {
+		surface.UnresolvedFlagRegistrations++
+		return
 	}
-	return names
-}
-
-// packageConstantsOf answers the constant resolver for one directory, shared by
-// every file the walk reads there.
-func (s *goSurface) packageConstantsOf(dir string) *packageConstants {
-	if s.constants == nil {
-		s.constants = map[string]*packageConstants{}
-	}
-	if constants, ok := s.constants[dir]; ok {
-		return constants
-	}
-	constants := &packageConstants{dir: dir}
-	s.constants[dir] = constants
-	return constants
-}
-
-// packageConstants resolves a package-level string constant by name. The
-// directory's sources are parsed on the first lookup only: nearly every
-// directory declares its flags as literals and never asks.
-type packageConstants struct {
-	dir string
-	// values is nil until the first lookup, then holds every top-level
-	// `name = "literal"` constant of the directory's non-test sources.
-	values map[string]string
-}
-
-// lookup answers the string a package-level constant holds, and false for a
-// name that is not one: not declared, not a string, or not a plain literal (an
-// iota or an expression is not a spelling this scan can compare).
-func (c *packageConstants) lookup(name string) (string, bool) {
-	if c.values == nil {
-		c.values = map[string]string{}
-		entries, err := os.ReadDir(c.dir)
-		if err != nil {
-			return "", false
-		}
-		fset := token.NewFileSet()
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
-				continue
-			}
-			file, err := parser.ParseFile(fset, filepath.Join(c.dir, entry.Name()), nil, 0)
-			if err != nil {
-				// scanGoFile reports the parse error for this file; the
-				// constant it might hold is simply unresolved here.
-				continue
-			}
-			collectStringConstants(file, c.values)
-		}
-	}
-	value, ok := c.values[name]
-	return value, ok
-}
-
-// collectStringConstants adds every top-level `name = "literal"` constant of
-// file to values.
-func collectStringConstants(file *ast.File, values map[string]string) {
-	for _, decl := range file.Decls {
-		gen, ok := decl.(*ast.GenDecl)
-		if !ok || gen.Tok != token.CONST {
-			continue
-		}
-		for _, spec := range gen.Specs {
-			vs, ok := spec.(*ast.ValueSpec)
-			if !ok || len(vs.Names) != len(vs.Values) {
-				continue
-			}
-			for i, name := range vs.Names {
-				if value, ok := literalString(vs.Values[i]); ok {
-					values[name.Name] = value
-				}
-			}
-		}
-	}
+	surface.Declared[path] = append(surface.Declared[path], tokens...)
 }
 
 // functionFlagSets records every flag set one function builds, with the flags
-// it declares on each. Names use the same package constant resolver as FlagSpec
-// declarations, so a shared constant does not hide the parser from F4.
+// it declares on each. Names are read by the same resolver as FlagSpec
+// declarations (scope.str, resolve.go), so a shared constant does not hide the
+// parser from F4.
 //
 // Resolution is by identifier within the function, which is what a flag set is:
 // built on one line and given its flags on the next few.
@@ -405,7 +303,7 @@ func collectStringConstants(file *ast.File, values map[string]string) {
 // *flag.FlagSet)`, internal/component/bgp/plugins/nlri/*/register.go), and the
 // command those flags belong to is decided by the caller, which a static scan
 // of one function cannot follow.
-func functionFlagSets(function *ast.FuncDecl, fset *token.FileSet, rel string, constants *packageConstants, surface *goSurface) {
+func functionFlagSets(function *ast.FuncDecl, fset *token.FileSet, rel string, names scope, surface *goSurface) {
 	if function.Body == nil {
 		return
 	}
@@ -454,7 +352,7 @@ func functionFlagSets(function *ast.FuncDecl, fset *token.FileSet, rel string, c
 			return true
 		}
 		position, known := index[receiver.Name]
-		name, resolved := stringOrConstant(call.Args[at], constants)
+		name, resolved := names.str(call.Args[at], 0)
 		switch {
 		case !known && resolved:
 			surface.UnattributedFlags++
@@ -468,39 +366,6 @@ func functionFlagSets(function *ast.FuncDecl, fset *token.FileSet, rel string, c
 		return true
 	})
 	surface.FlagSets = append(surface.FlagSets, sets...)
-}
-
-// stringOrConstant answers a string literal, or the string constant an
-// identifier names: a flag name or a registered command path. It respects a
-// local binding before consulting constants from sibling files. Variables and nonliteral constants remain unresolved rather
-// than borrowing an outer constant with the same name.
-func stringOrConstant(expression ast.Expr, constants *packageConstants) (string, bool) {
-	if name, ok := literalString(expression); ok {
-		return name, true
-	}
-	ident, ok := expression.(*ast.Ident)
-	if !ok {
-		return "", false
-	}
-	if ident.Obj == nil {
-		return constants.lookup(ident.Name)
-	}
-	if ident.Obj.Kind != ast.Con {
-		return "", false
-	}
-	spec, ok := ident.Obj.Decl.(*ast.ValueSpec)
-	if !ok {
-		return "", false
-	}
-	if len(spec.Names) != len(spec.Values) {
-		return "", false
-	}
-	for index, name := range spec.Names {
-		if name.Name == ident.Name {
-			return literalString(spec.Values[index])
-		}
-	}
-	return "", false
 }
 
 // isSelector reports whether an expression is `<pkg>.<name>`.
@@ -519,19 +384,6 @@ func stringArg(call *ast.CallExpr, at int) (string, bool) {
 		return "", false
 	}
 	return literalString(call.Args[at])
-}
-
-// literalString answers the value of a string-literal expression.
-func literalString(expr ast.Expr) (string, bool) {
-	lit, ok := expr.(*ast.BasicLit)
-	if !ok || lit.Kind != token.STRING {
-		return "", false
-	}
-	value, err := strconv.Unquote(lit.Value)
-	if err != nil {
-		return "", false
-	}
-	return value, true
 }
 
 // commandPaths answers every path the command tree dispatches, in the spelling
@@ -596,6 +448,7 @@ func checkFlagRegister(surface goSurface, daemonPaths map[string]bool, roots []s
 	result.FlagSetsRead = len(surface.FlagSets)
 	result.FlagNamesUnresolved = surface.UnresolvedFlagNames
 	result.FlagSetNamesUnresolved = surface.UnresolvedSetNames
+	result.FlagRegistrationsUnresolved = surface.UnresolvedFlagRegistrations
 	result.FlagsUnattributed = surface.UnattributedFlags
 
 	served := map[string]bool{}

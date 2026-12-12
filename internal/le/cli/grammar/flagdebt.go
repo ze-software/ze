@@ -165,14 +165,6 @@ var flagDeclarationDebt = map[string]flagPathDebt{
 		Reason: "the flags are parsed in internal/plugins/signal/main.go and no RegisterCommandFlags call declares them",
 		Flags:  []string{"--host", "--port"},
 	},
-	"yang completion": {
-		Reason: "the flags are parsed in internal/component/config/yang/cli/main.go and no RegisterCommandFlags call declares them",
-		Flags:  []string{"--min-prefix"},
-	},
-	"yang doc": {
-		Reason: "the flags are parsed in internal/component/config/yang/cli/main.go and no RegisterCommandFlags call declares them",
-		Flags:  []string{"--list"},
-	},
 }
 
 // partitionDebt splits the hits into the ones that fail the gate and the ones

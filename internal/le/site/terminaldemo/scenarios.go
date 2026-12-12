@@ -208,7 +208,7 @@ func runCLIDashboard(action string) error {
 		peers := [][]string{
 			{ipPeer, flagMode, peerModeSink, flagBind, loopbackPeerAddress, flagPort, "1179", flagASN, "65001"},
 			{ipPeer, flagMode, peerModeSink, flagBind, "127.0.0.3", flagPort, "1179", flagASN, "65002"},
-			{ipPeer, flagMode, peerModeSink, flagBind, "127.0.0.4", flagPort, "1179", flagASN, "64496"},
+			{ipPeer, flagMode, peerModeSink, flagBind, loopbackSecondPeerAddress, flagPort, "1179", flagASN, "64496"},
 		}
 		if err := startPeersAndDaemon(id, peers, "daemon.log", 100); err != nil {
 			return err

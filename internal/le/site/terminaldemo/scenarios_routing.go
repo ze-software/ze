@@ -347,5 +347,8 @@ const (
 	nsEdge              = "edge"
 	ipVeth              = "veth"
 	loopbackPeerAddress = "127.0.0.2"
-	tapeWaitCommand     = "Wait"
+	// loopbackSecondPeerAddress is the bind address of a lab's second sink
+	// peer, beside the one on loopbackPeerAddress.
+	loopbackSecondPeerAddress = "127.0.0.4"
+	tapeWaitCommand           = "Wait"
 )

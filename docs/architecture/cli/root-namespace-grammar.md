@@ -191,16 +191,32 @@ out of a command's words (`commands.md`, "Arguments"). A gate that judged flag
 shape differently from the daemon would pass a command string the daemon
 rejects.
 
-## Decision: a declared name is a literal or a package constant
+## Decision: a declaration is read in every shape the registry accepts
 
-`compositeFlagSpecNames` (`internal/le/cli/grammar/flags.go`) reads each
-`FlagSpec.Name`. A literal is the common case. A name written as an identifier
-is resolved through the string constants of its own package, parsed on the first
-lookup only, because a package that spells one flag token in its parser, its
-help page and its registration declares the token once (`init` and
-`flagManaged`). A name that resolves to nothing is counted in
-`flag-names-unresolved` and never dropped: a dropped name made F4 report a
-declared flag as undeclared on 2026-09-17.
+<!-- source: internal/le/cli/grammar/resolve.go -- scope, the declaration shapes the scan reads -->
+
+`flagRegistration` (`internal/le/cli/grammar/flags.go`) reads each
+`registry.RegisterCommandFlags` call through `scope`
+(`internal/le/cli/grammar/resolve.go`). A literal is the common case. Beside it
+the scan reads, because a package that spells one flag token in its parser, its
+help page and its registration declares the token once:
+
+| Shape | Example in the tree |
+|-------|---------------------|
+| A `Name` or a path that is a constant of its own package, in any of its files | `init` and `flagManaged`; `help`'s `cmdHelpCommand` |
+| A string concatenated from literals and constants, including a constant built from constants | `"--" + leafCompletionDepth`, `"bgp "+bgpCmdDecode` |
+| A FlagSpec slice held by a variable, package-level or assigned in the function with `:=`, `=` or `var` | `fmtFlags`, `storePathFlag` |
+| A FlagSpec element held by a variable | `inspectionAccountFlag` |
+| A path and slice bound by a range over a table written as a composite literal | `"yang "+tool.name` with `tool.flags` |
+
+A variable holding a string is never read through: its value is decided at
+runtime, and an outer constant with the same name is never borrowed for it. A
+name that resolves to nothing is counted in `flag-names-unresolved`, and a call
+whose path or slice resolves to nothing in `flag-registrations-unresolved`;
+neither is dropped. A dropped name made F4 report a declared flag as undeclared
+on 2026-09-17, and on 2026-12-11 the shapes above, unread, made F4 report
+thirteen flags `config` and `yang` declare: eleven open findings, and two that
+the debt ledger carried as `yang completion` and `yang doc`.
 
 The path a `command.MustRegisterLocalData` call registers is read the same way
 (`registryCall`), because F2 sets aside a command string whose path is served

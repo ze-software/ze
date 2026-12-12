@@ -224,7 +224,7 @@ func TestResultIsStructuredData(t *testing.T) {
 		`"pending-namespace-split"`, `"valid"`,
 		`"flag-findings"`, `"flag-debt"`, `"flag-sets-read"`, `"flag"`, `"rule"`,
 		`"flag-sets-in-scope"`, `"flag-sets-out-of-scope"`,
-		`"flag-names-unresolved"`, `"flag-set-names-unresolved"`,
+		`"flag-names-unresolved"`, `"flag-set-names-unresolved"`, `"flag-registrations-unresolved"`,
 		`"client-literals-served-locally"`, `"go-files-read"`,
 	} {
 		if !strings.Contains(string(raw), key) {

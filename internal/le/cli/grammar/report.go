@@ -150,6 +150,10 @@ type Result struct {
 	FlagNamesUnresolved int `json:"flag-names-unresolved"`
 	// FlagSetNamesUnresolved counts flag sets whose own name is not a literal.
 	FlagSetNamesUnresolved int `json:"flag-set-names-unresolved"`
+	// FlagRegistrationsUnresolved counts RegisterCommandFlags calls whose path
+	// or FlagSpec slice the scan cannot read, so no feeder saw their flags
+	// declared.
+	FlagRegistrationsUnresolved int `json:"flag-registrations-unresolved"`
 	// FlagsUnattributed counts flag declarations on a set the enclosing
 	// function did not build, so no command owns them here.
 	FlagsUnattributed int `json:"flag-declarations-unattributed"`
@@ -205,11 +209,12 @@ func (r *Result) Text() string {
 		tb.Str("Command strings with a flag whose path is served in-process: ").
 			Int(int64(r.ClientLiteralsServedLocally)).Byte('\n')
 	}
-	if r.FlagSetNamesUnresolved > 0 || r.FlagNamesUnresolved > 0 || r.FlagsUnattributed > 0 {
+	if r.FlagSetNamesUnresolved > 0 || r.FlagNamesUnresolved > 0 || r.FlagsUnattributed > 0 || r.FlagRegistrationsUnresolved > 0 {
 		tb.Str("Flag declarations no static scan can place: ").
 			Int(int64(r.FlagSetNamesUnresolved)).Str(" set name(s), ").
 			Int(int64(r.FlagNamesUnresolved)).Str(" flag name(s), ").
-			Int(int64(r.FlagsUnattributed)).Str(" on a set built elsewhere\n")
+			Int(int64(r.FlagsUnattributed)).Str(" on a set built elsewhere, ").
+			Int(int64(r.FlagRegistrationsUnresolved)).Str(" registration(s)\n")
 	}
 
 	if r.PendingSplit > 0 {

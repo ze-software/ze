@@ -29,7 +29,7 @@ func TestRenderIncludesRFC2545CommandFailureDeclarations(t *testing.T) {
 		visiblePath  = "clear bgp rib out-excluding-owner"
 		refreshPath  = "request bgp rib refresh-selected"
 		refeedPath   = "request bgp rib refeed-local"
-		replayPath   = "request bgp adj-rib-in replay-routes"
+		replayPath   = "request bgp adj-rib-in replay routes"
 		ownerBGPRIB  = "bgp-rib"
 		ownerAdjRIBI = "bgp-adj-rib-in"
 	)

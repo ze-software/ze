@@ -318,7 +318,7 @@ func validateRIBFIB() error {
 	if err := requireAll(kernel, prefix, "proto 250"); err != nil {
 		return fmt.Errorf("kernel route: %w", err)
 	}
-	withdraw, err := cli(env, "request bgp rib withdraw 192.0.2.10 ipv4/unicast "+prefix)
+	withdraw, err := cli(env, "request bgp rib withdraw peer 192.0.2.10 ipv4/unicast "+prefix)
 	if err != nil {
 		return err
 	}
