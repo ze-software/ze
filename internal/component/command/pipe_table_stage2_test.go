@@ -382,7 +382,7 @@ func TestDisplayWidthANSIAndUTF8(t *testing.T) {
 
 // VALIDATES: spec-cli-pipe-column-modifiers AC-5, AC-6 -- RenderRecordsWithOptions
 // applies terminal width, nesting depth (including declared depth overrides),
-// didGet shape reset, and orientation modifiers on streamed answers while
+// answerReplaced shape reset, and orientation modifiers on streamed answers while
 // leaving structured formats byte-identical across widths and depths.
 // PREVENTS: streamed SSH exec answers ignoring width/depth/orientation options
 // or altering structured formats.

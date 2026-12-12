@@ -36,14 +36,20 @@ import (
 // emptyValues records each keyed operation refused only for its empty value
 // (`| limit name ""`), whose refusal also sits in residual: the line reader
 // has the key's kind word that refusal (judgeDeclaredLimits).
+// answerReplaced records that a declared operation replaced the shape of the
+// command's answer before the residual chain runs: a `| get` that re-rooted
+// it, or a view that ended the command's data (endsCommandData). The command's
+// declared shape then no longer describes what the residual chain is handed,
+// so the residual chain is not judged against it
+// (validateDeclaredShapeAfterReplace).
 type pipePartition struct {
-	command     string
-	declared    []PipeOperation
-	residual    []pipeOp
-	emptyValues []emptyKeyedValue
-	meta        pipeChainMeta
-	renderDepth int
-	didGet      bool
+	command        string
+	declared       []PipeOperation
+	residual       []pipeOp
+	emptyValues    []emptyKeyedValue
+	meta           pipeChainMeta
+	renderDepth    int
+	answerReplaced bool
 }
 
 // emptyKeyedValue is a keyed operation the partition refused for its empty
@@ -62,12 +68,17 @@ type emptyKeyedValue struct {
 // cannot hide a follower it makes invalid.
 //
 // The prefix rule: an operation the command declares is taken only while every
-// operation before it was taken too. From the first residual operation on, a
+// operation before it was taken too, and none of them was a view that replaces
+// the command's answer (endsCommandData: a catalog view such as `| status`,
+// `| summary` or `| count`, or an operation of the command's own name marked
+// ReplacesAnswer). That view is taken, and it is the last: the command's data
+// ends there. From the first residual operation or the first such view on, a
 // generic-named operation (an override) stays residual and runs as the generic
 // over the answer in hand, and an operation only the command declares is
-// refused by name, with the operator's line reordered as its fix: the command
-// applies it before its answer exists, so it cannot follow an operation that
-// acts on that answer.
+// refused by name, with the operator's line fixed (lateOperationRefusal): the
+// command applies it to its own data before its answer exists, so it moves
+// before the operation that acts on that answer, and a second view of the
+// command's own name replaces the first, since the command answers one view.
 //
 // A command that declares no set leaves the chain whole. On a command that
 // does, an operation that is neither generic nor declared is refused with the
@@ -121,28 +132,26 @@ func partitionPipeChainWith(trimmed string, ops []pipeOp, lookupFilters func() (
 		return part
 	}
 
-	firstResidual := -1
-	var late []int
+	late := lateOperations{boundary: -1}
 	for i, op := range ops {
 		filter, args, declared := declaredOperation(set, op)
 		if !declared {
 			if op.kind == pipeUnknown {
 				op = pipeOp{kind: pipeInvalid, arg: unknownFilterError(part.command, op.words, set)}
 			}
-			if firstResidual < 0 {
-				firstResidual = i
-			}
+			late.passed(i, residualEndsData(op))
 			part.residual = append(part.residual, op)
 			continue
 		}
-		if firstResidual >= 0 {
+		if late.boundary >= 0 {
 			if _, generic := lookupPipeOperatorByName(filter.Name); generic {
-				// An override typed after a residual operation is the generic,
-				// over the answer in hand: the order the operator typed.
+				// An override typed after the boundary is the generic, over
+				// the answer in hand: the order the operator typed.
+				late.passed(i, endsCommandData(filter))
 				part.residual = append(part.residual, op)
 				continue
 			}
-			late = append(late, i)
+			late.own(i, filter.ReplacesAnswer)
 			continue
 		}
 		if msg := validateDeclaredArgument(filter, args); msg != "" {
@@ -160,15 +169,150 @@ func partitionPipeChainWith(trimmed string, ops []pipeOp, lookupFilters func() (
 			// words typed for accounting and authorization.
 			args = []string{strings.ToLower(args[0]), args[1]}
 		}
+		view := endsCommandData(filter)
+		if view {
+			part.answerReplaced = true
+		}
 		if filter.Name == pipeNameGet {
-			part.didGet = true
+			part.answerReplaced = true
 		}
 		part.declared = append(part.declared, PipeOperation{Name: filter.Name, Args: args})
+		if view {
+			// The view is the command's last operation: what follows acts on
+			// the answer it replaced the command's data with.
+			late.passed(i, true)
+		}
 	}
-	if len(late) > 0 {
-		part.residual = []pipeOp{{kind: pipeInvalid, arg: lateOperationRefusal(part.command, ops, firstResidual, late)}}
+	if late.refused() {
+		part.residual = []pipeOp{{kind: pipeInvalid, arg: lateOperationRefusal(part.command, ops, &late)}}
 	}
 	return part
+}
+
+// endsCommandData reports whether the declared filter is a view that replaces
+// the command's answer: an override of a catalog view (endsAnswer), or an
+// operation of the command's own name marked ReplacesAnswer.
+func endsCommandData(filter PipeFilter) bool {
+	if filter.ReplacesAnswer {
+		return true
+	}
+	generic, isGeneric := lookupPipeOperatorByName(filter.Name)
+	if !isGeneric {
+		return false
+	}
+	return endsAnswer(generic)
+}
+
+// residualEndsData reports whether op, an operation the command does not
+// declare, is a catalog view that replaces the answer it is applied to.
+func residualEndsData(op pipeOp) bool {
+	entry, known := lookupPipeOperatorByKind(op.kind)
+	if !known {
+		return false
+	}
+	return endsAnswer(entry)
+}
+
+// endsAnswer reports whether the catalog operator generic answers something
+// other than the rows it is given, so nothing that narrows those rows can follow
+// it: the shape its override is held to is one count or one document
+// (`count`, `status`, `summary`). The catalog entry decides, so an operator the
+// catalog adds is judged by the shape its entry states.
+func endsAnswer(generic PipeOperator) bool {
+	switch generic.override {
+	case overrideCount, overrideDocument:
+		return true
+	case overrideNone, overrideRowsAtMost, overrideRows, overrideStructured:
+		return false
+	default:
+		panic("BUG: unknown override shape of " + generic.Name)
+	}
+}
+
+// lateOperations records, while the partition walks a chain, what the command
+// is not handed: boundary is the first operation it is not handed whole (the
+// first residual operation) or the last it is handed (the first view that
+// ends its data), -1 until one is met. views holds every operation from the
+// boundary on that replaces the answer, in typed order; narrowing every
+// operation of the command's own name typed after the boundary that works on
+// the command's data; laterViews every operation of the command's own name
+// marked ReplacesAnswer typed after a view.
+//
+// NOT safe for concurrent use: one partition owns it.
+type lateOperations struct {
+	boundary   int
+	views      []int
+	narrowing  []int
+	laterViews []int
+}
+
+// passed records operation i, which the command is not handed after it
+// (residual) or is handed as its last (a view): view says it replaces the
+// answer.
+func (l *lateOperations) passed(i int, view bool) {
+	if l.boundary < 0 {
+		l.boundary = i
+	}
+	if view {
+		l.views = append(l.views, i)
+	}
+}
+
+// own records operation i, of the command's own name and typed after the
+// boundary. A view typed after another view is a second answer; any other
+// operation, a view after no view included, moves before the boundary, and a
+// view moved that way still counts as a view for the operations after it.
+func (l *lateOperations) own(i int, view bool) {
+	if !view {
+		l.narrowing = append(l.narrowing, i)
+		return
+	}
+	if len(l.views) > 0 {
+		l.laterViews = append(l.laterViews, i)
+		return
+	}
+	l.narrowing = append(l.narrowing, i)
+	l.views = append(l.views, i)
+}
+
+// refused reports whether the partition refuses the line.
+func (l *lateOperations) refused() bool {
+	if len(l.laterViews) > 0 {
+		return true
+	}
+	return len(l.narrowing) > 0
+}
+
+// kept answers the view the fixed line keeps when the line holds two views of
+// the command's own name, the last one typed, or -1 when it holds no second
+// view.
+func (l *lateOperations) kept() int {
+	if len(l.laterViews) == 0 {
+		return -1
+	}
+	return l.laterViews[len(l.laterViews)-1]
+}
+
+// dropped reports whether the fixed line leaves operation i out: a view typed
+// before the view it keeps.
+func (l *lateOperations) dropped(i int) bool {
+	kept := l.kept()
+	if i >= kept {
+		return false
+	}
+	if slices.Contains(l.views, i) {
+		return true
+	}
+	return slices.Contains(l.laterViews, i)
+}
+
+// moved reports whether the fixed line writes operation i at the boundary
+// rather than where it was typed.
+func (l *lateOperations) moved(i int) bool {
+	if i == l.kept() {
+		return true
+	}
+	return slices.Contains(l.narrowing, i)
 }
 
 // renderDepthInOps reads the nesting depth requested by `depth <n>` or
@@ -371,36 +515,66 @@ func unknownFilterError(command string, words []string, set pipeFilterSet) strin
 	return tb.Str("unknown pipe filter for ").Str(command).Str(": ").Str(name).Str(" (valid: ").Str(valid).Byte(')').String()
 }
 
-// lateOperationRefusal refuses the first operation only the command declares
-// that was typed after a residual one, and gives the operator's line reordered
-// as the fix: the operations before the first residual one, then every late
-// declared operation in the order typed, then the rest of the chain.
-func lateOperationRefusal(command string, ops []pipeOp, firstResidual int, late []int) string {
-	isLate := make(map[int]bool, len(late))
-	for _, i := range late {
-		isLate[i] = true
-	}
+// lateOperationRefusal refuses the operations of the command's own name that
+// late holds, as an operator error whose fix is the operator's line fixed: the
+// operations before the boundary, then every narrowing operation in the order
+// typed, then the view kept when the line holds two views of the command's own
+// name, then the rest of the chain, less each view the kept one replaces.
+// Nothing else the operator typed is dropped.
+//
+// The refusal names the second view when there is one, since the command
+// answers one view; otherwise the first narrowing operation and the operation
+// at the boundary it must come before.
+func lateOperationRefusal(command string, ops []pipeOp, late *lateOperations) string {
 	var line textbuf.Buffer
 	line.Str(command)
-	for _, op := range ops[:firstResidual] {
+	for _, op := range ops[:late.boundary] {
 		writeChainOp(&line, op)
 	}
-	for _, i := range late {
-		writeChainOp(&line, ops[i])
-	}
-	for i := firstResidual; i < len(ops); i++ {
-		if !isLate[i] {
+	for _, i := range late.narrowing {
+		if !late.dropped(i) {
 			writeChainOp(&line, ops[i])
 		}
 	}
-	name := chainOpName(ops[late[0]])
-	after := chainOpName(ops[firstResidual])
+	kept := late.kept()
+	if kept >= 0 {
+		writeChainOp(&line, ops[kept])
+	}
+	for i := late.boundary; i < len(ops); i++ {
+		if late.moved(i) {
+			continue
+		}
+		if late.dropped(i) {
+			continue
+		}
+		writeChainOp(&line, ops[i])
+	}
 	// The refusal repeats the operator's line, so a secret on it is masked as
 	// every echo of a line is (redact.Command).
-	var tb textbuf.Buffer
-	return tb.Str("pipe operation ").Str(name).Str(" belongs to ").Str(redact.Command(command)).
-		Str(" and must come before ").Str(after).
-		Str(": the command applies it before its answer exists; use: ").Str(redact.Command(line.String())).String()
+	owner := redact.Command(command)
+	fix := redact.Command(line.String())
+	var problem, why textbuf.Buffer
+	if kept >= 0 {
+		name := chainOpName(ops[kept])
+		first := chainOpName(ops[late.views[0]])
+		problem.Str("pipe operation ").Str(name).Str(" of ").Str(owner).Str(" is typed after ").Str(first).
+			Str(", and both replace the command's answer")
+		why.Str(name).Str(" answers in place of ").Str(owner).Str(", as ").Str(first).
+			Str(" does, and the command answers one of them")
+		return opererr.New(problem.String(), why.String(), fix).Error()
+	}
+	name := chainOpName(ops[late.narrowing[0]])
+	after := chainOpName(ops[late.boundary])
+	problem.Str("pipe operation ").Str(name).Str(" of ").Str(owner).Str(" is typed after ").Str(after)
+	why.Str(owner).Str(" applies ").Str(name).Str(" to its own data before it answers, and ").Str(after).
+		Str(" acts on that answer, so ").Str(name).Str(" must come before ").Str(after)
+	if slices.Contains(late.views, late.boundary) {
+		// The view replaced the command's data, and its answer is filtered
+		// post-processing, by a generic (the row on `| limit` as
+		// pre-processing).
+		why.Str("; to filter the answer of ").Str(after).Str(", use | ").Str(pipeNameWhere)
+	}
+	return opererr.New(problem.String(), why.String(), fix).Error()
 }
 
 // writeChainOp appends one operation to a line as the operator types it: a

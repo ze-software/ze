@@ -1112,12 +1112,14 @@ func validatePipeArgument(op pipeOp) string {
 // properties that only an entry point knows: whether the command streams, and
 // whether filesystem effects belong to the local operator.
 func validatePipesForSurface(command string, ops []pipeOp, surface pipeSurface, saveAllowed bool) string {
-	return validatePipesForSurfaceAfterGet(command, ops, surface, saveAllowed, false)
+	return validatePipesForSurfaceAfterReplace(command, ops, surface, saveAllowed, false)
 }
 
-// validatePipesForSurfaceAfterGet is validatePipesForSurface when a declared
-// `| get` may already have re-rooted the document on the server (didGet).
-func validatePipesForSurfaceAfterGet(command string, ops []pipeOp, surface pipeSurface, saveAllowed, didGet bool) string {
+// validatePipesForSurfaceAfterReplace is validatePipesForSurface when a
+// declared operation may already have replaced the answer's shape on the
+// server (answerReplaced): a `| get` that re-rooted the document, or a view
+// that ended the command's data.
+func validatePipesForSurfaceAfterReplace(command string, ops []pipeOp, surface pipeSurface, saveAllowed, answerReplaced bool) string {
 	if msg := validatePipeLanguage(ops); msg != "" {
 		return msg
 	}
@@ -1127,7 +1129,7 @@ func validatePipesForSurfaceAfterGet(command string, ops []pipeOp, surface pipeS
 	if msg := validateSaveOps(ops, saveAllowed); msg != "" {
 		return msg
 	}
-	return validateDeclaredShapeAfterGet(command, ops, didGet)
+	return validateDeclaredShapeAfterReplace(command, ops, answerReplaced)
 }
 
 func validateStreamOps(ops []pipeOp, surface pipeSurface) string {
@@ -1168,20 +1170,22 @@ func validateSelectNarrowing(ops []pipeOp) string {
 // validateDeclaredShape refuses an operator the command's DECLARED shape cannot
 // support, before the command runs.
 func validateDeclaredShape(command string, ops []pipeOp) string {
-	return validateDeclaredShapeAfterGet(command, ops, false)
+	return validateDeclaredShapeAfterReplace(command, ops, false)
 }
 
-// validateDeclaredShapeAfterGet is validateDeclaredShape with didGet indicating
-// whether a declared `| get` already ran on the server and re-rooted the
-// document. Once `| get` appears in the chain (declared or residual), the
-// parent command's declared shape is cleared so downstream row operators act on
-// the re-rooted sub-tree at runtime rather than failing prematurely against the
-// parent ShapeDoc. ShapeBlob still refuses `| get` itself before any reset.
-func validateDeclaredShapeAfterGet(command string, ops []pipeOp, didGet bool) string {
+// validateDeclaredShapeAfterReplace is validateDeclaredShape with
+// answerReplaced indicating whether a declared operation already replaced the
+// answer's shape on the server: a `| get` that re-rooted the document, or a
+// view that ended the command's data (endsCommandData). Once that happened, or
+// once `| get` appears in the residual chain, the parent command's declared
+// shape is cleared so downstream row operators act on the answer they are
+// handed at runtime rather than failing prematurely against the parent
+// ShapeDoc. ShapeBlob still refuses `| get` itself before any reset.
+func validateDeclaredShapeAfterReplace(command string, ops []pipeOp, answerReplaced bool) string {
 	shape, declared := ShapeForCommand(command)
 	addressFields := AddressFieldsForCommand(command)
 	rendered := false
-	shapeCleared := didGet
+	shapeCleared := answerReplaced
 
 	for _, op := range ops {
 		if isFormatOp(op.kind) {
@@ -1951,7 +1955,7 @@ func processPipesChecked(input string) (command string, format func(string) stri
 	part := partitionPipeChain(command, ops)
 	style = applyRenderOptions(style, RenderOptions{}, part.renderDepth)
 	command, ops, meta := part.command, part.residual, part.meta
-	if msg := validatePipesForSurfaceAfterGet(command, ops, pipeSurfaceOneShot, true, part.didGet); msg != "" {
+	if msg := validatePipesForSurfaceAfterReplace(command, ops, pipeSurfaceOneShot, true, part.answerReplaced); msg != "" {
 		return command, nil, msg
 	}
 
@@ -2079,7 +2083,7 @@ func processStreamPipes(input, sessionFormat string, saveAllowed bool) (cmd stri
 	// takes a context, not a ValidatedArgs).
 	flags.Declared = slices.Clone(part.declared)
 
-	if msg := validatePipesForSurfaceAfterGet(cmd, ops, pipeSurfaceStream, saveAllowed, part.didGet); msg != "" {
+	if msg := validatePipesForSurfaceAfterReplace(cmd, ops, pipeSurfaceStream, saveAllowed, part.answerReplaced); msg != "" {
 		return cmd, nil, PipeFlags{}, nil, msg
 	}
 

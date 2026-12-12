@@ -2647,10 +2647,12 @@ show bgp rib [| view] [| limit <key> <value>...] [| terminal]  # Unified route d
              narrows the RIB's routes before it answers, and the view has replaced
              them (the 2026-12-12 decision row on a | limit after a view). | where
              filters the view's answer (show bgp rib | status | where peer == edge1).
-             Owed: statusPipeline (rib_pipeline_status.go) still folds a | limit
-             typed after the view into the narrowing before the count.
-             Another operation after the view runs its generic over the counts; a
-             route operation there is refused with the line that runs it before the
+             The partition refuses it (lateOperationRefusal), so the RIB is not
+             asked; owed: the folding of such a | limit in statusPipeline
+             (rib_pipeline_status.go), now unreachable, is still to be deleted.
+             Another operation after the view runs its generic over the counts, in
+             the engine; an operation of the RIB's own name there (a scope, a
+             view) is refused by the partition with the line that runs it before the
              view (show bgp rib | received | status).
              | adj-rib-in | status counts only the routes every peer, family, prefix,
              exact, covering and longest-match limit selects (show bgp rib 10.0.0.0/8 | adj-rib-in | status)
@@ -4548,7 +4550,7 @@ modes and canonical examples belong to one command and never inherit.
 | `RegisterShape` | whether the answer holds rows (`tab`, `map`) or one document (`doc`) | `validateDeclaredShape`, before the command runs, and `ze help command '\|' json` |
 | `RegisterColumns` | the order the table and text renderers put this command's columns in | `tableStyle.orderKeys`, through the four `ProcessPipes*` wrappers, and the four catalog readers as `column-orders` |
 | `RegisterAddressFields` | that a field of the answer holds an IP address | `validateDeclaredShape`, which admits `\| resolve` and `\| origin` only where a field is declared |
-| `RegisterPipeFilters` | the pipe operations this command runs in its own handler. Each states `PipeFilter.Argument` (none, optional, text, count, fields, or path) and optional `PipeFilter.Keys` (`ArgText` on non-overrides, for `\| limit <key> <val>`). A generic name is an override for any data operator (`status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`). Formats, `transpose`, `vertical`, `wide`, `no-more`, `save`, and `log` cannot be overridden. Each override keeps the generic's argument kind (no `Keys`) and answer shape: an integer `count` object for `count`, one JSON object for `status`/`summary` (`overrideDocument`), any JSON value for `get`/`depth`/`recursive` (`overrideStructured`), at most N rows for `first`/`last`, and rows for the rest. On a monitor, each event is checked instead ("The stream route partitions in one lookup"). | `partitionPipeChain` validates declared arguments (keyed arity, key membership, value length) and saves `renderDepth` and `didGet` before it strips overrides. It hands declared operations to the handler in `ValidatedArgs.PipeOperations` (read with `PipeDepth`, `PipeGetPaths`, `HasPipeOperation`, `PipeKeyValues`). The line reader (`CanonicalLine`) runs a declared word typed alone after the command as its view and refuses one typed inside a longer line, and judges a `\| limit` value by its key's kind (`PipeFilter.KeyKinds`), an empty value the partition refused included (`emptyValues`), so a typed key's kind words that refusal. `CheckOverrideAnswer`, `StreamLine.Run`, and the completer also read this registry. |
+| `RegisterPipeFilters` | the pipe operations this command runs in its own handler. Each states `PipeFilter.Argument` (none, optional, text, count, fields, or path) and optional `PipeFilter.Keys` (`ArgText` on non-overrides, for `\| limit <key> <val>`). An operation of the command's own name that is a view replacing its answer states `PipeFilter.ReplacesAnswer`, refused on an override and on `limit`; the partition hands the command nothing of its own name after such a view. A generic name is an override for any data operator (`status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`). Formats, `transpose`, `vertical`, `wide`, `no-more`, `save`, and `log` cannot be overridden. Each override keeps the generic's argument kind (no `Keys`) and answer shape: an integer `count` object for `count`, one JSON object for `status`/`summary` (`overrideDocument`), any JSON value for `get`/`depth`/`recursive` (`overrideStructured`), at most N rows for `first`/`last`, and rows for the rest. On a monitor, each event is checked instead ("The stream route partitions in one lookup"). | `partitionPipeChain` validates declared arguments (keyed arity, key membership, value length) and saves `renderDepth` and `answerReplaced` before it strips overrides. It hands declared operations to the handler in `ValidatedArgs.PipeOperations` (read with `PipeDepth`, `PipeGetPaths`, `HasPipeOperation`, `PipeKeyValues`). The line reader (`CanonicalLine`) runs a declared word typed alone after the command as its view and refuses one typed inside a longer line, and judges a `\| limit` value by its key's kind (`PipeFilter.KeyKinds`), an empty value the partition refused included (`emptyValues`), so a typed key's kind words that refusal. `CheckOverrideAnswer`, `StreamLine.Run`, and the completer also read this registry. |
 | `RegisterAliases` | a name an operator types in the operator slot, standing for a chain (see "Pipe aliases" below) | `lookupAlias` |
 | `RegisterFailures` | optional operational failure modes (`message`, optional `why`, `fix` without a leading `fix: ` prefix), matched by exact normalized command path with no prefix inheritance | `FailuresForCommand` (for daemon `show command help`, `system command help`, and `plugin command help` as `failures`) and `DeclaredForCommand` (for `ze <verb> ... --help`, `ze help command '\|' json` and `--verbose`, `./le cli list`, `./le cli catalog`, and `./le site`) |
 | `RegisterExamples` | optional canonical example invocations (`command` without a leading `ze ` prefix, starting with the owning command path, and single-line `summary`), matched by exact normalized command path with no prefix inheritance | `ExamplesForCommand` (for daemon `show command help`, `system command help`, and `plugin command help` as `examples`) and `DeclaredForCommand` / `ReadDeclarations().AllExamples()` (for `ze <verb> ... --help`, `ze help command '\|' json` and `--verbose`, `./le cli catalog`, `./le site`, and `./le cli dispatch check`) |
@@ -5012,9 +5014,10 @@ the rendering with its digits intact.
 Five `ClassData` operators (`status`, `summary`, `get`, `depth`, and `recursive`)
 apply to `structuredShapes` (`doc`, `map`, `tab`) and are refused on `blob`.
 Once `| get <field[.sub]>` appears in a chain (or a command runs a declared
-`get` override and sets `pipePartition.didGet`), `validateDeclaredShape` clears
-the parent command's declared shape so downstream row operators validate against
-the extracted branch at runtime. On a multi-list document, `rowOperatorRefusal`
+`get` override, or a declared view that ends its data, and the partition sets
+`pipePartition.answerReplaced`), `validateDeclaredShape` clears the parent
+command's declared shape so downstream row operators validate against the
+answer they are handed at runtime. On a multi-list document, `rowOperatorRefusal`
 names the list keys and suggests `| get <list-key> | <op>`.
 
 `| where <field> <op> <value>` evaluates `=`, `==`, `!=`, `~`, `>`, `<`, `>=`,
@@ -5026,17 +5029,39 @@ and BGP route `attributes`. The parser refuses `$it` and closure syntax.
 and places missing values last.
 
 `partitionPipeChain` records `renderDepth` from `| depth <n>` (`1..64`) or
-`| recursive` (mutually exclusive) and `didGet` from declared `| get`. It does
-this before it strips command-owned operations, so lazy server handlers and
-human renderers stay aligned. Handlers read declared zoom and depth operations
+`| recursive` (mutually exclusive), and `answerReplaced` from a declared
+`| get` or a declared view that ends the command's data. It reads the depth
+before it strips command-owned operations, so lazy server handlers and human
+renderers stay aligned. Handlers read declared zoom and depth operations
 through `command.PipeDepth(ops)` and `command.PipeGetPaths(ops)`.
 
 **An operation the command does not declare stays in the chain.**
 `partitionPipeChain` takes out only the operations the command's set declares,
-and only while no residual operation precedes them: after the first one, a
-generic name the command also declares runs as the generic, and a name only
-the command declares is refused with the line reordered as its fix. Every
-other kind stays in the chain `ApplyPipes` runs over the answer. Both sides run
+and only while no residual operation precedes them and no view that ends the
+command's data was taken before them. Such a view replaces the command's
+answer (`endsCommandData`): an override of a catalog operator whose answer is
+one count or one document (`| count`, `| status`, `| summary`), or an
+operation of the command's own name declared with `ReplacesAnswer`
+(`replaces-answer` at Stage 1), such as a counters view. The view is the
+last operation the command is handed. After the first residual operation or
+that view, a generic name the command also declares runs as the generic over
+the answer in hand, so `show bgp rib | status | summary` runs the generic
+`| summary` over the status answer, and `| where` filters the view's answer.
+A name only the command declares is refused when the line is built
+(`lateOperationRefusal`), with an operator error whose fix is the line fixed:
+an operation that works on the command's data (a scope such as `| received`,
+any `| limit`) moves before the operation it was typed after, since the
+command applies it before its answer exists (`show bgp rib | status | limit
+peer edge1` is fixed as `show bgp rib | limit peer edge1 | status`, the
+2026-12-12 decision row on `| limit` as pre-processing). A second view of the
+command's own name marked `ReplacesAnswer`, typed after a view, replaces it,
+since the command answers one view: where `| statistics` carries the mark,
+`show vrrp | status | statistics` is fixed
+as `show vrrp | statistics`. Nothing else the operator typed leaves the fixed
+line. `ReplacesAnswer` is refused at registration on a generic operator's
+override, whose catalog entry decides, and on `| limit`
+(`replacesAnswerRefusal`). Every other kind stays in the chain `ApplyPipes`
+runs over the answer. Both sides run
 in the daemon. Without that rule a kind named nowhere reached neither side, for every command that registers
 filters of its own, and nothing reported the loss.
 `TestColumnOpsSurviveFoldFiltersOnFilteredCommand`,
@@ -5044,8 +5069,8 @@ filters of its own, and nothing reported the loss.
 `test/ui/display-fill-filtered-command.ci` are what hold that.
 
 <!-- source: internal/component/command/column_order.go -- RegisterColumns, ColumnsForCommand, commandRegistry -->
-<!-- source: internal/component/command/pipe_filter.go -- RegisterPipeFilters, lookupPipeFilters, PipeDepth, PipeGetPaths -->
-<!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, renderDepthInOps -->
+<!-- source: internal/component/command/pipe_filter.go -- RegisterPipeFilters, lookupPipeFilters, PipeDepth, PipeGetPaths, replacesAnswerRefusal -->
+<!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, renderDepthInOps, endsCommandData, lateOperationRefusal -->
 <!-- source: internal/component/command/pipe_columns.go -- parseSelect, parseHide, parseFill, columnsInChain, narrowSelect, applySelect, applyHide, selectFields, selectRecord, selectAmbiguousError -->
 <!-- source: internal/component/command/pipe.go -- validateSelectNarrowing, validateDeclaredShape, rowOperatorRefusal -->
 <!-- source: internal/component/command/pipe_tree_ops.go -- applyGet, applyStatus, applySummary -->

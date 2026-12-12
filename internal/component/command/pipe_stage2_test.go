@@ -135,10 +135,10 @@ func TestStage2SelectAndHideColumns(t *testing.T) {
 
 // TestStage2DepthMutualExclusionAndPartitionHelpers verifies depth 1..64 bounds,
 // depth/recursive and orientation mutual exclusions, PipeDepth/PipeGetPaths,
-// partitionPipeChain renderDepth/didGet retention, and CheckOverrideAnswer
+// partitionPipeChain renderDepth/answerReplaced retention, and CheckOverrideAnswer
 // overrideDocument/overrideStructured enforcement.
 // VALIDATES: Phase 1 partition helpers, depth/orientation mutual exclusions, and override contracts.
-// PREVENTS: declared depth/get overrides losing renderDepth/didGet or invalid overrides passing.
+// PREVENTS: declared depth/get overrides losing renderDepth/answerReplaced or invalid overrides passing.
 func TestStage2DepthMutualExclusionAndPartitionHelpers(t *testing.T) {
 	restoreFilters := EmptyPipeFiltersForTest()
 	t.Cleanup(restoreFilters)
@@ -179,14 +179,14 @@ func TestStage2DepthMutualExclusionAndPartitionHelpers(t *testing.T) {
 		}
 	}
 
-	// Declared depth and get survive partitionPipeChain with renderDepth and didGet set.
+	// Declared depth and get survive partitionPipeChain with renderDepth and answerReplaced set.
 	cmd, ops := parsePipeChain("show test lazy | get peers | depth 3 | where state == up | count")
 	part := partitionPipeChain(cmd, ops)
 	if part.renderDepth != 3 {
 		t.Errorf("part.renderDepth = %d, want 3", part.renderDepth)
 	}
-	if !part.didGet {
-		t.Errorf("part.didGet = false, want true")
+	if !part.answerReplaced {
+		t.Errorf("part.answerReplaced = false, want true")
 	}
 	if d, rec := PipeDepth(part.declared); d != 3 || rec {
 		t.Errorf("PipeDepth = (%d, %v), want (3, false)", d, rec)
@@ -195,7 +195,7 @@ func TestStage2DepthMutualExclusionAndPartitionHelpers(t *testing.T) {
 		t.Errorf("PipeGetPaths = %v, want [peers]", paths)
 	}
 	// Downstream row operators after declared get pass validateDeclaredShape on ShapeDoc.
-	if msg := validateDeclaredShapeAfterGet(part.command, part.residual, part.didGet); msg != "" {
+	if msg := validateDeclaredShapeAfterReplace(part.command, part.residual, part.answerReplaced); msg != "" {
 		t.Errorf("validateDeclaredShape after declared get failed: %s", msg)
 	}
 

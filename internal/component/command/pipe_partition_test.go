@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // partitionOf partitions input the way every route does: the chain parsed,
@@ -59,11 +61,14 @@ func TestPartitionTakesDeclaredOnlyAsAPrefix(t *testing.T) {
 		if len(part.residual) != 1 || part.residual[0].kind != pipeInvalid {
 			t.Fatalf("residual = %+v, want one refusal", part.residual)
 		}
-		msg := part.residual[0].arg
-		for _, want := range []string{"peer", "before table", "use: show prefix rows | peer 10.0.0.1 | table"} {
-			if !strings.Contains(msg, want) {
-				t.Errorf("refusal %q does not hold %q", msg, want)
+		refusal := partitionRefusal(t, part)
+		for _, want := range []string{"peer", "before table"} {
+			if !strings.Contains(refusal.Error(), want) {
+				t.Errorf("refusal %q does not hold %q", refusal.Error(), want)
 			}
+		}
+		if refusal.Fix() != "show prefix rows | peer 10.0.0.1 | table" {
+			t.Errorf("fix = %q, want the line with peer before table", refusal.Fix())
 		}
 	})
 
@@ -80,6 +85,150 @@ func TestPartitionTakesDeclaredOnlyAsAPrefix(t *testing.T) {
 			t.Errorf("command = %q, want the command part unchanged", part.command)
 		}
 	})
+}
+
+// partitionRefusal answers the operator error a partition carries as its one
+// residual operation, failing the test when the partition refused nothing or
+// refused with text that is not an operator error.
+func partitionRefusal(t *testing.T, part pipePartition) *opererr.Error {
+	t.Helper()
+	if len(part.residual) != 1 || part.residual[0].kind != pipeInvalid {
+		t.Fatalf("declared %+v residual %+v, want one refusal", part.declared, part.residual)
+	}
+	refusal, err := opererr.FromRendered(part.residual[0].arg)
+	if err != nil {
+		t.Fatalf("refusal %q is not an operator error: %v", part.residual[0].arg, err)
+	}
+	return refusal
+}
+
+// TestPartitionStopsClaimingAfterAView asks whether a view that replaces the
+// command's answer ends what the command is handed: an operation of the
+// command's own name typed after it is refused with the reordered line, a
+// second own-named view is refused with the later view alone, and a catalog
+// operation after it runs as the generic over the view's answer.
+// Method: one command declares a keyed limit, a scope (received), the status
+// and summary overrides, and two own-named views carrying ReplacesAnswer; each
+// line is partitioned and its declared list, residual chain and refusal read.
+// VALIDATES: spec-cli-command-rationalization-families, "Operations after a
+// view" steps 1 to 4; docs/architecture/api/commands.md Design decisions, the
+// row on `| limit` as pre-processing.
+// PREVENTS: `show bgp rib | status | limit peer edge1` handed to the command
+// whole, which then folds the limit into the narrowing as if typed first, and
+// `| status | summary` reaching the command instead of the generic.
+func TestPartitionStopsClaimingAfterAView(t *testing.T) {
+	ResetPipeFiltersForTest()
+	t.Cleanup(ResetPipeFiltersForTest)
+	RegisterPipeFilters([]string{"show view rows"},
+		PipeFilter{Name: "limit", Description: "rows of one peer", Argument: ArgText, Keys: []string{"peer"}},
+		PipeFilter{Name: "received", Description: "received rows only"},
+		PipeFilter{Name: "status", Description: "status of the rows"},
+		PipeFilter{Name: "summary", Description: "totals of the rows"},
+		PipeFilter{Name: "statistics", Description: "counters of the rows", ReplacesAnswer: true},
+		PipeFilter{Name: "totals", Description: "totals by kind", ReplacesAnswer: true},
+	)
+
+	for _, tc := range []struct {
+		name string
+		line string
+		fix  string
+	}{
+		{name: "a limit after a catalog view", line: "show view rows | status | limit peer edge1",
+			fix: "show view rows | limit peer edge1 | status"},
+		{name: "a scope after a catalog view", line: "show view rows | summary | received",
+			fix: "show view rows | received | summary"},
+		{name: "a limit after an own-named view", line: "show view rows | statistics | limit peer edge1",
+			fix: "show view rows | limit peer edge1 | statistics"},
+		{name: "a limit after a view and a generic", line: "show view rows | status | where peer == edge1 | limit peer edge1",
+			fix: "show view rows | limit peer edge1 | status | where peer == edge1"},
+		{name: "a second own-named view after a catalog view", line: "show view rows | status | statistics",
+			fix: "show view rows | statistics"},
+		{name: "a second own-named view after an own-named view", line: "show view rows | statistics | totals",
+			fix: "show view rows | totals"},
+		{name: "a second view with a limit after it", line: "show view rows | status | statistics | limit peer edge1",
+			fix: "show view rows | limit peer edge1 | statistics"},
+	} {
+		t.Run(tc.name+" is refused with the fixed line", func(t *testing.T) {
+			refusal := partitionRefusal(t, partitionOf(tc.line))
+			if refusal.Fix() != tc.fix {
+				t.Errorf("%s: fix = %q, want %q", tc.line, refusal.Fix(), tc.fix)
+			}
+			if refusal.Problem() == "" || refusal.Why() == "" {
+				t.Errorf("%s: refusal %q lacks a problem or a why", tc.line, refusal.Error())
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name     string
+		line     string
+		declared []PipeOperation
+		residual []pipeKind
+	}{
+		{name: "a catalog view after a catalog view runs as the generic", line: "show view rows | status | summary",
+			declared: []PipeOperation{{Name: "status"}}, residual: []pipeKind{pipeSummary}},
+		{name: "a catalog view after an own-named view runs as the generic", line: "show view rows | statistics | status",
+			declared: []PipeOperation{{Name: "statistics"}}, residual: []pipeKind{pipeStatus}},
+		{name: "where after a view filters the view's answer", line: "show view rows | status | where peer == edge1",
+			declared: []PipeOperation{{Name: "status"}}, residual: []pipeKind{pipeWhere}},
+		{name: "every narrowing typed before the view is the command's", line: "show view rows | limit peer edge1 | received | status",
+			declared: []PipeOperation{{Name: "limit", Args: []string{"peer", "edge1"}}, {Name: "received"}, {Name: "status"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			part := partitionOf(tc.line)
+			if !samePipeOperations(part.declared, tc.declared) {
+				t.Errorf("%s: declared = %+v, want %+v", tc.line, part.declared, tc.declared)
+			}
+			if got := residualKinds(part.residual); !slices.Equal(got, tc.residual) {
+				t.Errorf("%s: residual = %v, want %v", tc.line, got, tc.residual)
+			}
+			if !part.answerReplaced {
+				t.Errorf("%s: answerReplaced = false, want true: the declared view replaced the answer", tc.line)
+			}
+		})
+	}
+
+	t.Run("a narrowing operation alone leaves the answer shape", func(t *testing.T) {
+		part := partitionOf("show view rows | limit peer edge1 | received")
+		if part.answerReplaced {
+			t.Errorf("answerReplaced = true, want false: no view replaced the answer")
+		}
+	})
+}
+
+// TestReplacesAnswerRefusedOutsideAnOwnView asks whether a declaration that
+// marks an operation as replacing the answer is refused where the mark cannot
+// hold: on a generic operator's override, whose answer shape the catalog
+// decides, and on `| limit`, which narrows the command's data and never
+// replaces its answer.
+// Method: each declaration is registered on a fresh path and must panic with
+// a BUG naming the operation; an own-named view carrying the mark registers.
+// VALIDATES: spec-cli-command-rationalization-families, "Operations after a
+// view" step 5, for a compiled-in owner.
+// PREVENTS: a `| limit` read as the end of the command's data, so every
+// operation after it is refused.
+func TestReplacesAnswerRefusedOutsideAnOwnView(t *testing.T) {
+	ResetPipeFiltersForTest()
+	t.Cleanup(ResetPipeFiltersForTest)
+
+	for _, tc := range []struct {
+		path   string
+		filter PipeFilter
+	}{
+		{path: "show replaces override", filter: PipeFilter{Name: "status", ReplacesAnswer: true}},
+		{path: "show replaces where", filter: PipeFilter{Name: "where", Argument: ArgText, ReplacesAnswer: true}},
+		{path: "show replaces limit", filter: PipeFilter{Name: "limit", Argument: ArgText, Keys: []string{"peer"}, ReplacesAnswer: true}},
+	} {
+		text := recordPanic(func() { RegisterPipeFilters([]string{tc.path}, tc.filter) })
+		if !strings.HasPrefix(text, "BUG: ") || !strings.Contains(text, tc.filter.Name) {
+			t.Errorf("%s: panic %q, want a BUG naming %s", tc.path, text, tc.filter.Name)
+		}
+	}
+	if text := recordPanic(func() {
+		RegisterPipeFilters([]string{"show replaces own"}, PipeFilter{Name: "statistics", ReplacesAnswer: true})
+	}); text != "" {
+		t.Errorf("an own-named view carrying ReplacesAnswer panicked: %q", text)
+	}
 }
 
 // TestPartitionTakesParsedOverridesAndAliases asks whether the partition
@@ -637,6 +786,7 @@ func TestLimitKeyedValidationAndPartition(t *testing.T) {
 			input    string
 			want     []string
 			mustHide string
+			fix      string
 		}{
 			{
 				name:  "missing key and value (0 args)",
@@ -677,7 +827,8 @@ func TestLimitKeyedValidationAndPartition(t *testing.T) {
 			{
 				name:  "limit after residual operator",
 				input: peerCmd + " | json | limit peer edge1",
-				want:  []string{"limit", "before json", "use: " + peerCmd + " | limit peer edge1 | json"},
+				want:  []string{"limit", "before json"},
+				fix:   peerCmd + " | limit peer edge1 | json",
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -696,6 +847,11 @@ func TestLimitKeyedValidationAndPartition(t *testing.T) {
 				}
 				if tc.mustHide != "" && strings.Contains(msg, tc.mustHide) {
 					t.Errorf("refusal leaked oversized value")
+				}
+				if tc.fix != "" {
+					if refusal := partitionRefusal(t, part); refusal.Fix() != tc.fix {
+						t.Errorf("fix = %q, want %q", refusal.Fix(), tc.fix)
+					}
 				}
 			})
 		}

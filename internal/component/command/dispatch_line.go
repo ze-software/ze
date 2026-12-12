@@ -299,7 +299,7 @@ func (l *DispatchLine) HasAnswerStep() bool {
 // surface. `| save` is refused here, because the daemon never writes a
 // caller's file, and so is every fault the partition carried.
 func (l *DispatchLine) ResidualRefusal() error {
-	msg := validatePipesForSurfaceAfterGet(l.part.command, l.part.residual, pipeSurfaceOneShot, false, l.part.didGet)
+	msg := validatePipesForSurfaceAfterReplace(l.part.command, l.part.residual, pipeSurfaceOneShot, false, l.part.answerReplaced)
 	if msg == "" {
 		return nil
 	}

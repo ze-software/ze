@@ -707,7 +707,15 @@ The rest of the chain, the generic operators, Ze applies to your answer.
 
 A declared operation is taken only while no generic operator precedes it:
 `show my-plugin sessions | table | top-talkers 5` is refused with the line
-reordered. You can declare any overridable generic data operator's name
+reordered. A view that replaces your answer is the last operation you are
+handed: your override of `count`, `status` or `summary`, or an operation of
+your own name you declare with `"replaces-answer": true` (a counters or
+totals view, never `limit` and never an alias). After it, an operation of
+your own name is refused with the line fixed: `show my-plugin sessions |
+status | limit peer edge1` with `show my-plugin sessions | limit peer edge1 |
+status`, and a second view carrying the mark with the later view alone. A
+generic operator after it, `| where` included, runs over the view's answer.
+You can declare any overridable generic data operator's name
 (`status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`,
 `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`)
 to compute it in the handler. Your answer is then held to the generic's shape:

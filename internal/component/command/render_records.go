@@ -82,7 +82,7 @@ func RenderRecordsWithOptions(
 	if msg := ValidatePipes(chain); msg != "" {
 		return RecordAnswer{}, errors.New(msg)
 	}
-	if msg := validateDeclaredShapeAfterGet(command, chain, part.didGet); msg != "" {
+	if msg := validateDeclaredShapeAfterReplace(command, chain, part.answerReplaced); msg != "" {
 		return RecordAnswer{}, errors.New(msg)
 	}
 	if requiresDocumentPipeline(chain) {

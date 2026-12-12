@@ -419,7 +419,13 @@ func TestStreamLineHoldsOverrideEventsToShape(t *testing.T) {
 		{name: "match, a sentence", chain: "| match up", good: `{"peer":"Blue","state":"up"}`, wrong: `peer Blue is up`, refused: true, answered: "an event that is not one JSON document"},
 		{name: "first, two documents in one event", chain: "| first 1", good: `{"peer":"Blue"}`, wrong: `{"peer":"Blue"} {"peer":"Red"}`, refused: true, answered: "an event that is not one JSON document"},
 		{name: "first, more events than asked", chain: "| first 1", good: `{"peer":"Blue"}`, wrong: `{"peer":"Red"}`},
-		{name: "count followed by an own operation", chain: "| count | top-talkers", good: `{"count":3}`, wrong: `{"prefix":"10.0.0.0/8"}`},
+		// An own operation after `| count` is refused when the line is built
+		// (TestPartitionStopsClaimingAfterAView), so the override it follows
+		// here is one that keeps the command's rows. Its wrong event is one
+		// match's own check refuses (checkRowEvent: not JSON), so the row goes
+		// red if the earlier override were judged instead of the list's last
+		// operation, which is the command's own (lastOverride).
+		{name: "an override followed by an own operation", chain: "| match up | top-talkers", good: `{"peer":"Blue"}`, wrong: `peer Blue is up`},
 		{name: "no declared operation", chain: "", good: `{"count":3}`, wrong: `{"prefix":"10.0.0.0/8"}`},
 	} {
 		for _, rendering := range renderings {

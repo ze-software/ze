@@ -1059,6 +1059,18 @@ module ze-plugin-engine {
                         ze:help "Value kind name.";
                     }
                 }
+                leaf replaces-answer {
+                    type boolean;
+                    description
+                        "Marks an operation of the command's own name as a view that replaces
+                         the command's answer, rather than narrowing the data the answer is
+                         built from. The daemon hands the command no operation of its own name
+                         typed after it, refusing the line with the fixed one, and runs a generic
+                         operator typed after it over the view's answer. Permitted only on an
+                         operation, never on an alias, an override of a generic operator or
+                         limit.";
+                    ze:help "The operation is a view that replaces the command's answer.";
+                }
             }
             list participant-nodes {
                 key "schema-path";

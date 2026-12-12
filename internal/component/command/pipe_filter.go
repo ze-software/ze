@@ -43,6 +43,16 @@ type PipeFilter struct {
 	// names MUST be one of Keys. A key it does not name is not judged; the
 	// registry walk refuses such a key once every owner has typed its keys.
 	KeyKinds map[string]string
+	// ReplacesAnswer marks an operation of the command's own name that is a
+	// view: it replaces the command's answer, as VRRP `| statistics` does,
+	// rather than narrowing the data the answer is built from. The partition
+	// reads it as the end of the command's data (partitionPipeChainWith): an
+	// operation of the command's own name typed after it is refused with the
+	// fixed line, and a catalog operation after it runs as the generic over the
+	// view's answer. It is refused on a generic operator's override, whose
+	// catalog entry already says whether it replaces the answer, and on
+	// `| limit`, which narrows the command's data (replacesAnswerRefusal).
+	ReplacesAnswer bool
 }
 
 type pipeFilterSet struct {
@@ -201,6 +211,9 @@ func declaredFilterRefusal(commands []string, filter PipeFilter) string {
 		return tb.Str("pipe filter ").Str(filter.Name).Str(" of ").Str(paths).
 			Str(" names value kinds but declares no keys").String()
 	}
+	if refusal := replacesAnswerRefusal(paths, filter); refusal != "" {
+		return refusal
+	}
 	generic, isGeneric := lookupPipeOperatorByName(filter.Name)
 	if isGeneric {
 		if !generic.Overridable() {
@@ -251,6 +264,29 @@ func declaredFilterRefusal(commands []string, filter PipeFilter) string {
 				Str(" gives key ").Str(key).Str(" the value kind ").Quoted(kind).
 				Str(", which is not a lowercase token").String()
 		}
+	}
+	return ""
+}
+
+// replacesAnswerRefusal refuses ReplacesAnswer where it cannot hold: on an
+// override of a generic operator, whose catalog entry decides whether it ends
+// the command's data (endsCommandData), and on `| limit`, which narrows the
+// command's data before it answers (docs/architecture/api/commands.md, Design
+// decisions, the row on `| limit` as pre-processing). Marked there, the
+// partition would refuse every operation of the command typed after it.
+func replacesAnswerRefusal(paths string, filter PipeFilter) string {
+	if !filter.ReplacesAnswer {
+		return ""
+	}
+	var tb textbuf.Buffer
+	if generic, isGeneric := lookupPipeOperatorByName(filter.Name); isGeneric {
+		return tb.Str("pipe filter ").Str(filter.Name).Str(" of ").Str(paths).
+			Str(" overrides the generic ").Str(generic.Name).
+			Str(" and cannot be marked as one that replaces the answer: the catalog decides that for a generic").String()
+	}
+	if filter.Name == pipeNameLimit {
+		return tb.Str("pipe filter ").Str(filter.Name).Str(" of ").Str(paths).
+			Str(" cannot be marked as one that replaces the answer: | limit narrows the command's data before it answers").String()
 	}
 	return ""
 }

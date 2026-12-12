@@ -2073,6 +2073,14 @@ func validatePipeDecls(pipes []rpc.PipeDecl, commands []rpc.CommandDecl) error {
 		if err := validatePipeKeys(p, argKind); err != nil {
 			return err
 		}
+		// An alias stands for a chain of operators, each of which already says
+		// whether it replaces the answer; only an operation is a view of its own.
+		// Where the mark cannot hold on an operation (a generic's override,
+		// limit), the pipe filter registry refuses it (registerPluginPipes).
+		if p.ReplacesAnswer && p.Argument == "" {
+			return fmt.Errorf("pipe alias %q on %q declares replaces-answer, which is permitted only on pipe operations",
+				p.Name, clampDeclared(p.Command))
+		}
 		// The alias description is a one-line summary, and completion writes it
 		// into the same tab-separated format a command summary goes into.
 		if err := validateDeclaredText(p.Description, maxSummaryLen, textOneLine); err != nil {
@@ -2227,11 +2235,12 @@ func registerPluginPipes(owner string, pipes []rpc.PipeDecl, commands []rpc.Comm
 		operations = append(operations, command.PluginPipeFilter{
 			Command: p.Command,
 			Filter: command.PipeFilter{
-				Name:        p.Name,
-				Description: p.Description,
-				Argument:    argument,
-				Keys:        slices.Clone(p.Keys),
-				KeyKinds:    pipeKeyKinds(p.KeyValues),
+				Name:           p.Name,
+				Description:    p.Description,
+				Argument:       argument,
+				Keys:           slices.Clone(p.Keys),
+				KeyKinds:       pipeKeyKinds(p.KeyValues),
+				ReplacesAnswer: p.ReplacesAnswer,
 			},
 		})
 	}

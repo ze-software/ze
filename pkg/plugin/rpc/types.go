@@ -613,6 +613,14 @@ type PipeDecl struct {
 	// on `| <name> <key> <value>` before the command runs. Permitted only where
 	// Keys is, and when present it types every key of Keys.
 	KeyValues []KeyValueDecl `json:"key-values,omitempty"`
+	// ReplacesAnswer marks an operation of the command's own name that is a
+	// view: it replaces the command's answer (a counters or totals view)
+	// rather than narrowing the data the answer is built from. The daemon
+	// hands the command no operation of its own name typed after it, refusing
+	// the line with the fixed one, and runs a generic operator typed after it
+	// over the view's answer. Permitted only on an operation (never on an
+	// alias), and never on an override of a generic operator or on `limit`.
+	ReplacesAnswer bool `json:"replaces-answer,omitempty"`
 }
 
 // EnricherDecl declares a show enricher the plugin provides.

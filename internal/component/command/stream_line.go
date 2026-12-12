@@ -132,7 +132,7 @@ func streamAppliedOperations(part pipePartition, typed [][]string, rendering Str
 	case StreamRenderingUnspecified:
 		panic("BUG: ReadStreamLine called without a rendering")
 	}
-	if msg := validatePipesForSurfaceAfterGet(part.command, residual, pipeSurfaceStream, false, part.didGet); msg != "" {
+	if msg := validatePipesForSurfaceAfterReplace(part.command, residual, pipeSurfaceStream, false, part.answerReplaced); msg != "" {
 		return nil, opererr.New("the live monitor pipe chain was refused", msg,
 			"remove the refused pipe and repeat the monitor command")
 	}

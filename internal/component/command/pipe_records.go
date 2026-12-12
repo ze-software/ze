@@ -68,7 +68,7 @@ func applyPipesRecords(
 	if msg := ValidatePipes(ops); msg != "" {
 		return faultRecords(msg), fields, ""
 	}
-	if msg := validateDeclaredShapeAfterGet(command, ops, part.didGet); msg != "" {
+	if msg := validateDeclaredShapeAfterReplace(command, ops, part.answerReplaced); msg != "" {
 		return faultRecords(msg), fields, ""
 	}
 
