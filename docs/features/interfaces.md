@@ -1330,10 +1330,11 @@ A `ze doctor` check (`doctor-iface-macvlan`) probes kernel macvlan capability
 
 A plugin compiled into ze that granted itself device name prefixes
 (`iface.MustGrantOwnedDeviceNames`, from its `init()`) can also own bridges and
-links. It asks for them through engine operations, so the same calls work when
-the plugin runs internal and when it runs as a separate process, and the owner
-is the plugin's authenticated name (`docs/architecture/api/process-protocol.md`,
-"Owned interface devices and firewall table contribution").
+links. The engine checks the grant against the plugin's compiled registration
+name, even when the endpoint uses an alias. To fork a plugin that holds a
+grant, configure `bus { endpoint <name> { internal <granted-plugin>; process separate; } }`.
+An `external` endpoint receives no grant, even when it runs the same binary.
+See [Owned interface devices and firewall table contribution](../architecture/api/process-protocol.md#owned-interface-devices-and-firewall-table-contribution).
 
 **Bridges.** A plugin sends its complete set of bridges: name, MTU and
 addresses. Each name lies inside one of its granted prefixes. iface records the
@@ -1402,7 +1403,8 @@ macvlans.
 <!-- source: internal/component/iface/owned_bridge_link.go -- ReplaceOwnedBridges, CreateOwnedLink, RemoveOwnedLink, WithdrawOwnedDevices, reconcileOwnedBridges, reassertOwnedBridge, reconcileOwnedBridgeAddresses, forgetGoneOwnedLinks, deleteOwnedDevicesOnStop, closeBackendAfterOwnedDevices -->
 <!-- source: internal/component/iface/owned_namespace_linux.go -- openOwnedLinkNamespace -->
 <!-- source: internal/component/iface/config_apply.go -- reconcileOwnedDevices (bridge pass, orphan scan) -->
-<!-- source: internal/component/iface/device_owner.go -- ownedDevicePrefixes, refuseGrantedDeviceName, updateOwnedDeviceGauge -->
+<!-- source: internal/component/iface/device_owner.go -- ownedDevicePrefixes, refuseGrantedDeviceName, updateOwnedDeviceGauge, RefuseUngrantedDeviceOwner -->
+<!-- test: internal/component/iface/device_owner_test.go -- TestOwnedDeviceRefusalNamesForkedRegistration -->
 <!-- source: internal/component/iface/config.go -- refuseDuplicateInterfaceNames -->
 <!-- source: internal/component/iface/register.go -- the stop path -->
 <!-- source: internal/component/iface/cmd/owned_devices.go -- ownedDevicesCleanup -->

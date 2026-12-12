@@ -32,6 +32,32 @@ func ensureContainerIdentityGrant() {
 	})
 }
 
+// TestForeignOwnedDeviceRefusalNamesEndpointOnce checks the RPC handler's
+// complete refusal before decoding. A foreign program using a granted endpoint
+// name must get one recovery line and no nested, unnamed plugin error.
+func TestForeignOwnedDeviceRefusalNamesEndpointOnce(t *testing.T) {
+	ensureContainerIdentityGrant()
+	foreign := process.NewProcess(plugin.PluginConfig{
+		Name: containerIdentityOwner,
+		Run:  "ze plugin container",
+	})
+	_, err := ownedBridgesReplaceHandler(nil, t.Context(), foreign, nil)
+	failure, ok := errors.AsType[*opererr.Error](err)
+	if !ok {
+		t.Fatalf("expected an operator refusal, got %v", err)
+	}
+	const problem = "Plugin container may not ask for owned interface devices"
+	const fix = "bus { endpoint <name> { internal <granted-plugin>; process separate; } }"
+	if failure.Problem() != problem || failure.Fix() != fix {
+		t.Fatalf("unexpected owned-device refusal: %v", err)
+	}
+	rendered := err.Error()
+	if strings.Count(rendered, "may not ask for owned interface devices") != 1 ||
+		strings.Count(rendered, "fix: ") != 1 || !strings.HasSuffix(rendered, "fix: "+fix) {
+		t.Fatalf("expected one named refusal and one final recovery line, got %q", rendered)
+	}
+}
+
 // TestOwnedDevicesAuthorizedByCompiledIdentity proves that the owned interface
 // device handlers authorize callers by compiled registration identity
 // (proc.RegistrationName()), not the operator's configured endpoint alias

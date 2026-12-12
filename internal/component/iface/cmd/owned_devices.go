@@ -20,7 +20,6 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -51,13 +50,7 @@ func noteOwnedDeviceCaller(owner string, proc *process.Process) {
 // the operator-facing refusal.
 func refuseOwnedDeviceCaller(proc *process.Process) (string, error) {
 	owner := proc.RegistrationName()
-	if err := iface.RefuseUngrantedDeviceOwner(owner); err != nil {
-		if owner == "" {
-			return "", opererr.Wrap(err,
-				"Plugin "+proc.Name()+" may not ask for owned interface devices",
-				"Only a plugin compiled into this ze binary that granted itself device names may create bridges and links, so no outside process can place a device in any network namespace",
-				"Configure a compiled-in plugin with a device-name grant instead of an external program")
-		}
+	if err := iface.RefuseUngrantedDeviceEndpoint(owner, proc.Name()); err != nil {
 		return "", err
 	}
 	return owner, nil

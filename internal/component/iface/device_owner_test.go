@@ -43,6 +43,21 @@ func TestOwnedBridgeRequestRefusesCallerWithoutGrant(t *testing.T) {
 	}
 }
 
+// TestOwnedDeviceRefusalNamesForkedRegistration checks the recovery offered
+// when an external process has no compiled identity. Only an internal endpoint
+// with process separate keeps the device grant across the fork.
+func TestOwnedDeviceRefusalNamesForkedRegistration(t *testing.T) {
+	err := RefuseUngrantedDeviceOwner("")
+	failure, ok := errors.AsType[*opererr.Error](err)
+	if !ok {
+		t.Fatalf("expected an operator refusal for a foreign process, got %v", err)
+	}
+	const want = "bus { endpoint <name> { internal <granted-plugin>; process separate; } }"
+	if got := failure.Fix(); got != want {
+		t.Fatalf("owned-device recovery = %q, want %q", got, want)
+	}
+}
+
 // TestOwnedDeviceGrantRefusesOverlappingPrefix checks that two owners cannot
 // hold prefixes where one starts the other, since both could then ask for the
 // same device name. Method: grant one prefix, then expect a panic for a longer

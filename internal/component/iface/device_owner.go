@@ -291,20 +291,29 @@ func refuseGrantedDeviceName(kind, name string) error {
 	return nil
 }
 
-// RefuseUngrantedDeviceOwner answers an operator error when owner made no
-// grant with MustGrantOwnedDeviceNames, and nil when it did. The engine
-// operations call it with the authenticated process name before they change
-// any state. Safe for concurrent use.
+// RefuseUngrantedDeviceOwner checks a direct caller whose compiled name
+// also identifies it to the operator. Safe for concurrent use.
 func RefuseUngrantedDeviceOwner(owner string) error {
+	return RefuseUngrantedDeviceEndpoint(owner, owner)
+}
+
+// RefuseUngrantedDeviceEndpoint checks only the compiled owner against
+// MustGrantOwnedDeviceNames. The configured endpoint names the caller in a
+// refusal even when a foreign program has no owner. Safe for concurrent use.
+func RefuseUngrantedDeviceEndpoint(owner, endpoint string) error {
 	deviceNameGrants.mu.RLock()
 	_, granted := deviceNameGrants.owners[owner]
 	deviceNameGrants.mu.RUnlock()
 	if granted {
 		return nil
 	}
+	caller := "Plugin"
+	if endpoint != "" {
+		caller += " " + endpoint
+	}
 	return opererr.New(
-		"Plugin "+owner+" may not ask for owned interface devices",
+		caller+" may not ask for owned interface devices",
 		"Only a plugin compiled into this ze binary that granted itself device names may create bridges and links, so no outside process can place a device in any network namespace",
-		"Run the plugin compiled into ze under its own name: set plugin external <name> run \"ze plugin <name>\"",
+		"bus { endpoint <name> { internal <granted-plugin>; process separate; } }",
 	)
 }

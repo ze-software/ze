@@ -48,9 +48,8 @@ firewall {
 }
 bus {
 	endpoint fakeowner {
-		external {
-			run "ze plugin fakeowner";
-		}
+		internal fakeowner;
+		process separate;
 		encoding json;
 	}
 }
