@@ -208,7 +208,12 @@ var (
 //
 // With no checkout (a container, or a QEMU guest's mount point with no
 // registry) the run is unadmitted: no registry exists to share, so the
-// command runs in this process. On the host the answer depends on the ticket:
+// command runs in this process. A line whose last word asks the runner for
+// its help (leroot.PassThroughAsksForHelp) runs in this process too, with no
+// admission: the runner prints its help and starts no work, which is how the
+// pretool hook reads that line when it lets a subagent type it, so the help
+// never queues behind a suite another session runs. On the host every other
+// line's answer depends on the ticket:
 //
 //   - KindInside: a parent job already holds a slot (le test functional, or
 //     this command re-run as the child below), so the run is in-process.
@@ -219,6 +224,9 @@ var (
 //     the slot is held, and the harness writes to the process's stdout. The
 //     child finds the entry job.RunClaimed names and answers KindInside.
 func admitRun(label string, words, args []string, run func([]string) int) int {
+	if leroot.PassThroughAsksForHelp(args) {
+		return run(args)
+	}
 	root, err := checkoutRoot()
 	if errors.Is(err, lepath.ErrNoCheckout) {
 		return run(args)

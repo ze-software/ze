@@ -62,6 +62,18 @@ spec owns the design that makes the hooks read a line as the shell that runs
 it reads it, or refuse a guarded line bash cannot parse (journal
 `bash-guard-misses-a-command-shape.md`, 2026-12-04).
 
+**Fourth symptom, a program body read as shell (2026-12-12).** The owner-record
+guard (`ownerRecordBodiesNamed`, `internal/le/hookruntime/ownerrecord.go`)
+reads the body of a quoted here-document that `python3 -` runs as its program
+token by token, as a script a shell would run. Where a `{` has a backquote
+before the `}` that may close it (`braceMayCloseUnquoted`),
+`braceGroupOpening` cannot place the brace, `ownerRecordTokenReadings`
+answers false, and `ownerRecordTokenNamed` reads the unread token as naming
+`tmp/spec-design`, whatever bytes it holds: the body text `` {/`,{} `` alone
+refuses the line. Deciding how such a body is read changes the guard's model
+and the flipped row of `TestHereDocumentBodyIsData`, so this spec owns that
+design (journal `hook-existing-patterns-false-positive.md`, 2026-12-12).
+
 **Goal.** The bash guards know which arguments of a `./le` command are data
 that no shell runs (a commit subject or body, a review or approval reason, a
 `no-news` reason), declared by the command that owns them rather than listed
@@ -159,3 +171,4 @@ job typed anywhere it can run.
 | `hook-existing-patterns-false-positive` | 2026-11-19 | `bashGovernedWrite` over the `governed*` patterns: `plan/` or `ai/rules/` matched anywhere in a path, so an in-place edit of `internal/le/ai/rules/digest_test.go`, and a `./le commit create` body quoting that edit, read as writes to the rule tree |
 | `hook-existing-patterns-false-positive` | 2026-11-20 | `bashGovernedWrite` over the `governed*` patterns: a `sed` search pattern naming a `plan/` path read as a write to `plan/` while every operand was under `internal/` |
 | `hook-existing-patterns-false-positive` | 2026-11-20 | `bashLossyPipe`: a `./le commit create` body string quoting `./le go lint run scope` read as an expensive command filtered through `grep` |
+| `hook-existing-patterns-false-positive` | 2026-12-12 | `ownerRecordTokenNamed`: an unreadable token in a `python3` here-document body (`` {/`,{} ``) read as naming `tmp/spec-design` |

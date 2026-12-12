@@ -631,6 +631,17 @@ func zeTestParseRunCLI(args []string) (*zeTestRunCLIFlags, error) {
 	fs.IntVar(&cli.count, "count", 1, "run each test N times")
 	fs.BoolVar(&cli.draft, "draft", false, "discover from test/draft/<suite> instead of test/<suite> (tests under development)")
 
+	// A help word last asks for this type's help wherever it stands, so
+	// `le test bgp plugin help` and `le test bgp encode 12 --help` print the
+	// page `le test bgp plugin --help` prints, and a trailing help word is
+	// never read as a test selector (asksForHelp).
+	if asksForHelp(args[1:]) {
+		if err := commandflag.Parse(fs, []string{"--help"}); err != nil {
+			return nil, err
+		}
+		return nil, nil //nolint:nilnil // Help was rendered successfully; zeTestBgpMain uses nil flags to stop without running a suite.
+	}
+
 	if err := commandflag.Parse(fs, args[1:]); err != nil {
 		return nil, err
 	}

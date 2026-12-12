@@ -114,6 +114,20 @@ encode --list` hands `--list` to the child. A pass-through area
 a trailing help spelling included: `./le mrt statistics --help` is the MRT
 analyzer's own `statistics --help`.
 
+A line whose last word is a help word is a help question to that program,
+read the same way by the pretool hook and by a test runner
+(`leroot.PassThroughAsksForHelp`). The hook lets a subagent type it, since it
+starts no work, so a test runner (`./le test bgp`, `./le test editor`, every
+suite) answers it in the calling process, with no job slot, and prints its
+usage and runs nothing: `./le test bgp help`, `./le test bgp plugin help` and
+`./le test ospf -a --help` print help, and never queue behind another
+session's suite. Every other `./le test <runner>` line is a run, which the
+hook hands back from a subagent; a whole suite still needs `-a`.
+
+<!-- source: internal/le/le/root/heavy.go -- PassThroughAsksForHelp -->
+<!-- source: internal/le/test/harnesstool/harnesstool.go -- admitRun -->
+<!-- source: internal/test/cli/helpers.go -- asksForHelp -->
+
 A shape rule cannot replace the four words. Only the grammar an area publishes
 tells le its own option from one you forward to a child.
 
@@ -2243,7 +2257,9 @@ them (`censusSelfAdmitting`), and every harness RUNNER under `le test` is one
 by its registration. A few take no slot at all, and the action's help page and
 `./le help ai commands | json` (its `no-slot` field) print why. A runner takes the slot, then runs
 itself again as a child inside it, so the slot's log grows with the run's output
-(`RunnerAnswer`, `internal/le/test/harnesstool/harnesstool.go`). A harness HELPER
+(`RunnerAnswer`, `internal/le/test/harnesstool/harnesstool.go`). A runner line
+whose last word is a help word takes no slot: it prints the runner's usage in
+the calling process (`leroot.PassThroughAsksForHelp`). A harness HELPER
 tool (`peer`, `rpki`, a mock, `fixture`) never admits, because the suite that
 started it already holds the slot. `./le test stress-repro` holds ONE slot for
 its whole run and names it as the parent of its parallel `le test <suite>`

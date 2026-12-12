@@ -179,7 +179,7 @@ func zeTestExabgpMain(args []string) error {
 		suiteName = args[0]
 		args = args[1:]
 	}
-	if len(args) > 0 && isHelpArg(args[0]) {
+	if asksForHelp(args) {
 		printExaBGPUsage()
 		return nil
 	}

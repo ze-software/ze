@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -138,4 +139,35 @@ func TestHarnessSuiteAdmitsOnHostOnly(t *testing.T) {
 			t.Errorf("a helper tool touched the job registry: %v", err)
 		}
 	})
+}
+
+// TestRunnerHelpTakesNoSlot drives a runner's answer with a trailing help
+// word on a host with a checkout.
+// VALIDATES: a runner line whose last word asks for help runs the handler in
+// this process, once, with the words as typed, and never opens the job
+// registry, the reading the pretool hook takes of that line
+// (leroot.PassThroughAsksForHelp).
+// PREVENTS: `./le test bgp help` queueing behind another session's suite for
+// a slot, and running as a child, before it prints its usage.
+func TestRunnerHelpTakesNoSlot(t *testing.T) {
+	const runner = "test zzhelp"
+	var received [][]string
+	answer := RunnerAnswer(runner, func(args []string) int {
+		received = append(received, args)
+		return 0
+	})
+	for _, words := range [][]string{{"help"}, {"plugin", "help"}, {"plugin", "-a", "--help"}, {"-h"}} {
+		root := t.TempDir()
+		hostFacts(t, root, nil, "/nonexistent")
+		received = nil
+		if _, code := answer(words); code != 0 {
+			t.Errorf("le %s %v answered %d, want the handler's 0", runner, words, code)
+		}
+		if len(received) != 1 || !slices.Equal(received[0], words) {
+			t.Errorf("le %s %v: the handler ran in-process with %q, want once with the words as typed", runner, words, received)
+		}
+		if _, err := os.Stat(filepath.Join(root, job.JobsDir)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("le %s %v touched the job registry: %v", runner, words, err)
+		}
+	}
 }

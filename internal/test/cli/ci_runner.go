@@ -64,7 +64,7 @@ func runCISubcommandInner(cfg CIRunnerConfig, args []string) error {
 		_ = b.StdErr()
 	}
 
-	if len(args) > 0 && isHelpArg(args[0]) {
+	if asksForHelp(args) {
 		fs.Usage()
 		return nil
 	}

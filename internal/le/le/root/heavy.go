@@ -424,6 +424,20 @@ func argvKeyword(row leaction.Row) (string, bool) {
 	return "", false
 }
 
+// PassThroughAsksForHelp reports whether words, the words a pass-through area
+// (RegisterForwarding) hands its program, ask that program for its help: the
+// last word is a help word (leaction.IsHelpArg). It is the one reading of
+// that question. HeavyLine reads such a line as starting no work, so the
+// pretool hook lets a subagent type it; a runner's answer
+// (internal/le/test/harnesstool, RunnerAnswer) therefore takes no job slot
+// for it, and the runner MUST print its help and run nothing.
+func PassThroughAsksForHelp(words []string) bool {
+	if len(words) == 0 {
+		return false
+	}
+	return isHelpArg(words[len(words)-1])
+}
+
 // heavyByName reports whether the area registered its whole name as admitted,
 // heavy or expensive.
 func heavyByName(name string) bool {
@@ -445,7 +459,7 @@ func heavyInTable(name string, list leaction.List, rest []string) (string, bool)
 	if list.PassesWords {
 		// Every word is the program's, a trailing help word included: the
 		// program prints its own help and starts no work.
-		if len(rest) != 0 && isHelpArg(rest[len(rest)-1]) {
+		if PassThroughAsksForHelp(rest) {
 			return "", false
 		}
 		if judge, judged := carrierJudgeOf(name); judged {

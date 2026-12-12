@@ -112,7 +112,7 @@ func cmdWebMain(args []string) error {
 		os.Stderr.WriteString(webUsageExamples) //nolint:errcheck // terminal output
 	}
 
-	if len(args) > 0 && isHelpArg(args[0]) {
+	if asksForHelp(args) {
 		fs.Usage()
 		return nil
 	}

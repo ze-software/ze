@@ -35,7 +35,24 @@ func FindBaseDir() (string, error) {
 }
 
 func isHelpArg(s string) bool {
-	return s == "help" || s == "-h" || s == "--help"
+	return s == "help" || s == "-h" || s == "-help" || s == "--help"
+}
+
+// asksForHelp reports whether a runner's words ask for its usage: the first
+// word or the last is a help word. le reads a line whose last word is one as
+// a help question that starts no work (leroot.PassThroughAsksForHelp), so
+// the pretool hook lets a subagent type it and the runner answers it without
+// a job slot (harnesstool.RunnerAnswer). The runner MUST then print its
+// usage and run nothing: read as a test selector, `./le test bgp plugin help`
+// started the plugin suite.
+func asksForHelp(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if isHelpArg(args[0]) {
+		return true
+	}
+	return isHelpArg(args[len(args)-1])
 }
 
 // listFlagUsage is the flag help of -l and --list in every runner. Each hands

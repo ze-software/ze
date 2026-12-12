@@ -36,7 +36,7 @@ func zeTestVppMain(args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(cli.testArgs) > 0 && isHelpArg(cli.testArgs[0]) {
+	if asksForHelp(cli.testArgs) {
 		zeTestPrintVPPUsage()
 		return nil
 	}
