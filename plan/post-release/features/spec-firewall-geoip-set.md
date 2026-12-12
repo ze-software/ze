@@ -65,7 +65,6 @@ licence, for data the RIR files already give).
 | Current DNS provider | `internal/component/firewall/config.go` `domainSetMatch` and `providedV6Twin` | Supplies sets by family | Replaced by remote-group before this work. No country-specific branch goes in the firewall. |
 | Policy groups | Foundation, typed registry and member sources | Resolves a name and enforces one source | Register country membership and its source identity. |
 | Address-group owner | Remote-group, steps 3 through 14 | Publishes and follows versioned datasets | Extend its fetch, retry, storage, notice and doctor paths. Keep separate accepted inputs for the five registries. |
-
 | State storage | `pkg/plugin/sdk/sdk_state.go` `StateGet`, `StatePut`, `internal/component/plugin/server/dispatch_state.go` `opStatePut`, `statestore.RegisterPluginKeys` | The server writes before the SDK checks cancellation again in `stateCall`. | Give only the owner raw input grants. Confirm the manifest before releasing either generation. |
 | Candidate delivery | Foundation `ConfigReads` and `joinConfigReads` | Delivers additional config roots without ownership | Deliver system registry settings to the firewall alongside policy, even on a system-only edit. |
 
