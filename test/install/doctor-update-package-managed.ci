@@ -1,6 +1,6 @@
 # Test: ze doctor reports doctor-update-package-managed when auto-apply is enabled on package-managed installs
 # QUESTION: when a versioned prefix carries <prefix>/share/ze/install-method holding "deb"
-#   and the config sets system { update-check { auto-apply true; } }, does `ze doctor --json`
+#   and the config sets system { update-check { auto-apply true; } }, does `ze doctor | json`
 #   emit warning code `doctor-update-package-managed` with `delete system update-check auto-apply`
 #   and the package upgrade command, stay silent when auto-apply is false, and resolve
 #   `ze show diagnostic doctor-update-package-managed`?
@@ -42,7 +42,7 @@ EOF_NOAUTO
 tmpfs=check-no-auto-apply.sh:mode=0755:terminator=EOF_CHECK
 #!/bin/sh
 set -eu
-out=$(./usr/local/bin/ze doctor --json config no-auto-apply.conf)
+out=$(./usr/local/bin/ze doctor config no-auto-apply.conf '|' json)
 if printf '%s\n' "$out" | grep -q "doctor-update-package-managed"; then
   printf 'unexpected doctor-update-package-managed in:\n%s\n' "$out" >&2
   exit 1
@@ -51,10 +51,10 @@ EOF_CHECK
 
 cmd=foreground:seq=1:exec=le test fixture ui/install-launcher setup-real . 26.49.71:exit=0
 
-cmd=foreground:seq=2:exec=./usr/local/bin/ze doctor --json config auto-apply.conf:exit=0
+cmd=foreground:seq=2:exec=./usr/local/bin/ze doctor config auto-apply.conf | json:exit=0
 expect=stdout:contains=doctor-update-package-managed
 expect=stdout:contains=delete system update-check auto-apply
-expect=stdout:contains=sudo apt install ./ze_\u003cversion\u003e_\u003carch\u003e.deb
+expect=stdout:contains=sudo apt install ./ze_<version>_<arch>.deb
 reject=stdout:contains=ignored on gokrazy
 
 cmd=foreground:seq=3:exec=./usr/local/bin/ze doctor config auto-apply.conf:exit=0

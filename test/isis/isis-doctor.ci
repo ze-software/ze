@@ -1,7 +1,7 @@
 # Test: IS-IS doctor checks (spec-isis-13 config-sanity + surfaced raw-socket).
 #
 # VALIDATES: spec-isis-13 -- the IS-IS doctor codes are registered and explainable
-#            (ze show diagnostic), and `ze doctor --json` against a config whose explicit
+#            (ze show diagnostic), and `ze doctor | json` against a config whose explicit
 #            system-id disagrees with the NET emits doctor-isis-system-id-mismatch
 #            (AC-12). The raw-socket code (owned by isis-3) is surfaced by
 #            ze show diagnostic too (AC-11 surface); its firing path needs CAP_NET_RAW and
@@ -44,9 +44,9 @@ expect=exit:code=0
 expect=stdout:contains=doctor-isis-raw-socket
 expect=stdout:contains=CAP_NET_RAW
 
-# --- ze doctor --json fires the system-id-mismatch check (AC-12). ------------
+# --- ze doctor | json fires the system-id-mismatch check (AC-12). ------------
 # `ze doctor` exits non-zero when it finds a problem (a SeverityError diagnostic),
 # so a fired config-sanity check returns exit code 1 (cf. doctor-config-reference).
-cmd=foreground:seq=4:exec=ze doctor --json config isis-mismatch.conf:exit=1
+cmd=foreground:seq=4:exec=ze doctor config isis-mismatch.conf | json:exit=1
 expect=exit:code=1
 expect=stdout:contains=doctor-isis-system-id-mismatch

@@ -1,7 +1,7 @@
 # Test: ze doctor reports a missing hugepage reservation when VPP is enabled
 # Spec: plan/spec-vpp-host-tuning.md AC-9
 # VALIDATES: with vpp.enabled and no hugepages reserved (the fixture root has no
-#            hugepages sysfs tree), `ze doctor --json` surfaces
+#            hugepages sysfs tree), `ze doctor | json` surfaces
 #            doctor-vpp-hugepages end-to-end.
 #
 # ONE COMMAND on purpose. expect=stdout: is FILE-level: the runner checks it
@@ -27,5 +27,5 @@ EOF_ON
 # internal/component/vpp/doctor_linux.go), an error diagnostic makes the report
 # not-ready, and `ze doctor` exits 1 when it is not ready. An exit=0 here would
 # assert that the check does NOT fire, contradicting the stdout assertion below.
-cmd=foreground:seq=1:exec=ze doctor --json config vpp-on.conf:exit=1
+cmd=foreground:seq=1:exec=ze doctor config vpp-on.conf | json:exit=1
 expect=stdout:contains=doctor-vpp-hugepages

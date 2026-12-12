@@ -43,7 +43,7 @@ l2tp {
 }
 EOF_START
 
-cmd=foreground:seq=1:exec=ze doctor --json config policer.conf:exit=1
+cmd=foreground:seq=1:exec=ze doctor config policer.conf | json:exit=1
 expect=stdout:contains=doctor-traffic-ingress-policer-unavailable
 expect=stdout:contains=traffic-ingress-policer
 expect=stdout:contains=CONFIG_NET_ACT_POLICE

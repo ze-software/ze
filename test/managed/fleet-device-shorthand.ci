@@ -1,0 +1,10 @@
+# Question: does a single device name after show fleet device select exactly
+# the same device as | limit name, while two names are refused?
+# Only a hub with a connected device and a second declared device can prove
+# which device the operator sees over SSH as the session changes.
+# VALIDATES: spec-cli-command-rationalization-families AC-9 and AC-28.
+# PREVENTS: identical answers that list both devices.
+
+option=timeout:value=180s
+cmd=foreground:seq=1:exec=le test fixture managed/fleet-device-shorthand $PORT $PORT2 $PORT3:timeout=180s:exit=0
+expect=stdout:contains=OK: fleet device shorthand answered as its pipe form

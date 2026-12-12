@@ -1,7 +1,7 @@
 # Test: ze doctor inspects effective systemd unit and ordered drop-ins in one bounded query
 # QUESTION: when /etc/systemd/system/ze.service is absent and systemd serves a vendor unit at
 #   /usr/lib/systemd/system/ze.service overridden by ordered drop-ins via `systemctl show`,
-#   does `ze doctor --json` merge the vendor unit and drop-ins cleanly, and emit
+#   does `ze doctor | json` merge the vendor unit and drop-ins cleanly, and emit
 #   `doctor-service-query` when the query fails or exceeds the 64 KiB cap?
 # WHY NOT A UNIT TEST: unit tests in internal/plugins/systemd/doctor_effective_test.go drive
 #   checkServiceInstall directly; this .ci proves the real compiled ze binary links the
@@ -78,7 +78,7 @@ environment {
 EOF_CONF
 
 # Step 1: effective vendor unit plus ordered drop-in passes without service diagnostics.
-cmd=foreground:seq=1:exec=ze doctor --json config doctor.conf:exit=0
+cmd=foreground:seq=1:exec=ze doctor config doctor.conf | json:exit=0
 expect=stdout:contains="ready": true
 reject=stdout:contains=doctor-service-query
 reject=stdout:contains=doctor-service-executable
@@ -86,14 +86,14 @@ reject=stdout:contains=doctor-service-stop
 reject=stdout:contains=doctor-service-restart
 
 # Step 2: unreadable effective-unit query emits registered doctor-service-query warning.
-cmd=foreground:seq=2:exec=env ze.test.doctor.service-query=missing-query.txt ze doctor --json config doctor.conf:exit=0
+cmd=foreground:seq=2:exec=env ze.test.doctor.service-query=missing-query.txt ze doctor config doctor.conf | json:exit=0
 expect=stdout:contains=doctor-service-query
 expect=stdout:contains=systemctl show
 expect=stdout:contains=ze.service
 
 # Step 3: output exceeding 64 KiB (65537 bytes) emits doctor-service-query naming the 65536-byte cap.
 cmd=foreground:seq=3:exec=sh make-overcap.sh:exit=0
-cmd=foreground:seq=4:exec=ze doctor --json config doctor.conf:exit=0
+cmd=foreground:seq=4:exec=ze doctor config doctor.conf | json:exit=0
 expect=stdout:contains=doctor-service-query
 expect=stdout:contains=65536
 
