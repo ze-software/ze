@@ -370,29 +370,16 @@ func (c *Conn) writeFrame(ctx context.Context, buf []byte) error {
 	}
 
 	c.mu.Lock()
-	joinCancellation, err := c.armWriteCancellation(ctx)
+	guard, err := c.armWriteCancellation(ctx, deadline)
 	if err != nil {
 		c.mu.Unlock()
 		return err
 	}
-	dlWriter, hasDL := c.writeCloser.(writeDeadliner)
-	if hasDL {
-		if err := dlWriter.SetWriteDeadline(deadline); err != nil {
-			joinCancellation()
-			c.mu.Unlock()
-			return fmt.Errorf("set write deadline: %w", err)
-		}
-	} else {
-		c.armWatchdogLocked()
+	n, writeErr := c.writer.RawWriter().Write(buf)
+	if guard.join != nil && writeErr == nil && n != len(buf) {
+		writeErr = io.ErrShortWrite
 	}
-	_, writeErr := c.writer.RawWriter().Write(buf)
-	watchdogFired := false
-	if hasDL {
-		_ = dlWriter.SetWriteDeadline(time.Time{})
-	} else {
-		watchdogFired = c.disarmWatchdogLocked()
-	}
-	joinCancellation()
+	watchdogFired := c.finishWrite(guard, writeErr)
 	c.mu.Unlock()
 
 	if writeErr == nil {
@@ -682,29 +669,13 @@ func (c *Conn) writeBatchWithDeadline(ctx context.Context, id uint64, events [][
 	}
 
 	c.mu.Lock()
-	joinCancellation, err := c.armWriteCancellation(ctx)
+	guard, err := c.armWriteCancellation(ctx, deadline)
 	if err != nil {
 		c.mu.Unlock()
 		return err
 	}
-	dlWriter, hasDL := c.writeCloser.(writeDeadliner)
-	if hasDL {
-		if err := dlWriter.SetWriteDeadline(deadline); err != nil {
-			joinCancellation()
-			c.mu.Unlock()
-			return fmt.Errorf("set write deadline: %w", err)
-		}
-	} else {
-		c.armWatchdogLocked()
-	}
 	writeErr := WriteBatchFrame(c.writer.RawWriter(), id, events)
-	watchdogFired := false
-	if hasDL {
-		_ = dlWriter.SetWriteDeadline(time.Time{})
-	} else {
-		watchdogFired = c.disarmWatchdogLocked()
-	}
-	joinCancellation()
+	watchdogFired := c.finishWrite(guard, writeErr)
 	c.mu.Unlock()
 
 	if writeErr == nil {

@@ -3431,12 +3431,17 @@ closure keeps its existing order.
 A transport failure or missing cancellation receipt is an explicit
 `CancellationUnsettledError`; a lifecycle barrier must fail instead of claiming
 that remote work joined. Cancellation during a partial request write closes
-the stream, because its incomplete frame cannot be reused. Typed calls carry
+the stream, because its incomplete frame cannot be reused. When a socket
+write returns success after cancellation, the peer may already hold the
+entire request. The caller still sends `cancel-request` and waits for
+settlement on that connection. A write still blocked one second after an
+accepted deadline interrupt forces transport closure and leaves settlement
+unconfirmed. Typed calls carry
 the caller's context directly and have the same final-writer obligation.
 Ordinary non-opt-in RPC methods keep their existing cancellation behavior.
 <!-- source: pkg/plugin/rpc/cancel.go -- cancellation receipts, SelectedCallContext -->
 <!-- source: pkg/plugin/rpc/mux_cancel.go -- MuxConn.CallRPCCancellable, cancelAndJoin -->
-<!-- source: pkg/plugin/rpc/write_cancel.go -- Conn.armWriteCancellation -->
+<!-- source: pkg/plugin/rpc/write_cancel.go -- Conn.armWriteCancellation, Conn.installWriteInterrupt -->
 <!-- source: internal/component/plugin/server/request_cancel.go -- runtimeRequests, selectedCancellationScope, opCancelRequest -->
 <!-- source: internal/component/plugin/server/request_runtime.go -- serveRuntimeRequests -->
 

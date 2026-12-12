@@ -239,13 +239,25 @@ receipt or transport failure returns `CancellationUnsettledError`, never a
 successful remote join. A partial cancellable frame ends the connection rather
 than leaving a reusable stream with incomplete framing. The selected-output
 contract specifies its work and cancellation deadlines.
+
+The peer can read a complete request before the sender's `Write` returns.
+On a transport with write deadlines, cancellation interrupts the write with
+an immediate deadline. The sender joins that interrupt before clearing the
+deadline. A successful full write can then send the cancellation request on
+the same connection. A short or failed write closes both halves before the
+next writer can use the stream. If a transport lacks deadline support or
+refuses the interrupt, the sender closes both halves to unblock the write.
+If the transport accepts the interrupt but the write remains blocked for
+one second, the sender also closes both halves. A write that returns first
+disarms this fallback before releasing the stream to the next writer.
+
 Every live request also reserves its correlation ID until its response attempt
 ends. A duplicate live ID, from any method, ends the connection and cancels and
 joins admitted work; the daemon never answers the duplicate under an ID the
 original call still owns. Completed IDs are not retained as history.
 <!-- source: pkg/plugin/rpc/cancel.go -- CancelRequestInput, CancelRequestOutput, CancellationUnsettledError -->
 <!-- source: pkg/plugin/rpc/mux_cancel.go -- MuxConn.CallRPCCancellable, cancelAndJoin -->
-<!-- source: pkg/plugin/rpc/write_cancel.go -- Conn.armWriteCancellation -->
+<!-- source: pkg/plugin/rpc/write_cancel.go -- Conn.armWriteCancellation, Conn.installWriteInterrupt, Conn.finishWrite -->
 
 ### Event Format (Engine → Plugin)
 
