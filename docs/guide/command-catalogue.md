@@ -9608,7 +9608,13 @@ registered. Each row carries the command name, its summary and its long
 explanation. Add the word verbose to put the source of each row beside it.
 
 Mode: read-only | Wire: `ze-plugin:system-command-list`
-Usage: `system command list`
+Usage: `system command list [verbose]`
+
+**Arguments:**
+
+| Name | Type | Required | Values | Summary | Description |
+|------|------|----------|--------|---------|-------------|
+| `verbose` | `flag` |  |  | Include each command's source. | The source names the plugin instance registered on the command path. If no plugin is registered there, the source is builtin. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
