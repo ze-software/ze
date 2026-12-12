@@ -106,7 +106,8 @@ type engine struct {
 	// ri is the RFC 7770 Router Information LSA metric series and riOrig the OSPFv2 opaque
 	// origination state (spec-ospf-ext-3); both are AF-neutral and owned by the RI consumer
 	// (ri.go). riGRState is the graceful-restart capability seam (ext-9 sets it; nil = not
-	// GR-capable) feeding the RFC 7770 sec 2.5 informational bits 0/1. riSeen tracks OSPFv3
+	// GR-capable) feeding the RFC 7770 sec 2.5 informational bits 0/1; guarded by mu, because
+	// a reload rewrites it while the retransmit loop originates the RI LSA. riSeen tracks OSPFv3
 	// peer RI LSA identities already counted into ze_ospf_ri_received_total (guarded by riMu).
 	ri             riMetrics
 	riOrig         *riOriginator

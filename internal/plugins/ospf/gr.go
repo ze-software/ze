@@ -187,6 +187,9 @@ func (e *engine) grFactKey() string {
 
 // configure stores the resolved GR config on the manager (called from setConfig/reconcile) and
 // wires the RFC 7770 informational-capability seam so the RI LSA advertises GR bits 0/1.
+// The seam is written under the engine's mu because a reload calls this while the
+// neighbor retransmit loop is originating the RI LSA, and deriveRICapabilities reads the
+// seam under that same lock. The two locks are taken one after the other, never nested.
 func (m *grManager) configure(cfg gracefulRestartConfig) {
 	if m == nil {
 		return
@@ -194,7 +197,9 @@ func (m *grManager) configure(cfg gracefulRestartConfig) {
 	m.mu.Lock()
 	m.cfg = cfg
 	m.mu.Unlock()
+	m.e.mu.Lock()
 	m.e.riGRState = m.riGRCapabilities
+	m.e.mu.Unlock()
 }
 
 // setGRMetrics binds the ze_ospf_gr_* series (called from the engine setMetrics).
