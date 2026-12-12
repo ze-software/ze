@@ -2357,3 +2357,15 @@ closed included. Tests:
 **General lesson.** A gate that judges a design compares the write with what
 the repository already holds before it reads the result as new work. The
 question is what the write adds, and a file at a new path can add nothing.
+
+## A session note was mistaken for a raw Go check (2026-12-12)
+
+Session d1880895 reported that the Bash hook refused an `echo` append to
+the session state file because the note mentioned `go vet`. The command
+wrote prose. It ran no Go tool. The original quoting was not retained, so
+the exact parser branch is unconfirmed.
+
+Check the raw job guard in `internal/le/hookruntime/rawheavy.go` with a
+quoted note redirected to a state file. The note should pass. A real
+invocation in a command substitution must still be judged. The guard
+must decide from the command being run, independent of the message.
