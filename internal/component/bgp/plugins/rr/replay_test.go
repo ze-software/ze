@@ -29,7 +29,7 @@ type replayDispatchCall struct {
 // its OWN name, because the destination grants `send [ update ]` to bgp-rr and
 // gives the receive store nothing.
 //
-// Method: answer the replay-routes reads on a DirectBridge, the first with a
+// Method: answer the replay routes reads on a DirectBridge, the first with a
 // two-page walk (More set) and the delta with an empty page, and record every
 // RelayStoredRoute the plugin makes.
 //

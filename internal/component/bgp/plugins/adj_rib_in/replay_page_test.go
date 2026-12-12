@@ -107,7 +107,7 @@ func TestReplayRoutesWholeTableAcrossPages(t *testing.T) {
 // always names its cursor, so a call without one is a caller defect, not a
 // request for the whole table.
 //
-// VALIDATES: replay-routes with only a target answers statusError.
+// VALIDATES: replay routes with only a target answers statusError.
 // PREVENTS: an owner that dropped its cursor silently restarting from 0 on
 // every page and looping.
 func TestReplayRoutesRefusesMissingCursor(t *testing.T) {
@@ -435,7 +435,7 @@ func ipv6TestRoute(index byte, attrHex string, msgID uint64) (compactRouteKey, *
 }
 
 // TestAdjRIBInReplayRoutesFamilySelector covers the additive trailing
-// "family <afi/safi>" selector on request bgp adj-rib-in replay-routes and the
+// "family <afi/safi>" selector on request bgp adj-rib-in replay routes and the
 // ribevents.RelayReplayFamily walk across both DirectBridge and forked JSON
 // transports.
 //
@@ -839,21 +839,21 @@ func matchAdjReplayRoutesDecl(decl command.CommandFailure, err error) bool {
 		return true
 	}
 	switch decl.Message {
-	case "adj-rib-in replay-routes: invalid target peer address <target> (expected an IP address)":
-		return strings.HasPrefix(text, "adj-rib-in replay-routes: invalid target peer address ") &&
+	case "request bgp adj-rib-in replay routes: invalid target peer address <target> (expected an IP address)":
+		return strings.HasPrefix(text, "request bgp adj-rib-in replay routes: invalid target peer address ") &&
 			strings.HasSuffix(text, " (expected an IP address)")
-	case "adj-rib-in replay-routes: invalid from-index <from-index> (expected a non-negative integer)":
-		return strings.HasPrefix(text, "adj-rib-in replay-routes: invalid from-index ") &&
+	case "request bgp adj-rib-in replay routes: invalid from-index <from-index> (expected a non-negative integer)":
+		return strings.HasPrefix(text, "request bgp adj-rib-in replay routes: invalid from-index ") &&
 			strings.HasSuffix(text, " (expected a non-negative integer)")
-	case "adj-rib-in replay-routes: invalid max-msg-id <max-msg-id> (expected a non-negative integer)":
-		return strings.HasPrefix(text, "adj-rib-in replay-routes: invalid max-msg-id ") &&
+	case "request bgp adj-rib-in replay routes: invalid max-msg-id <max-msg-id> (expected a non-negative integer)":
+		return strings.HasPrefix(text, "request bgp adj-rib-in replay routes: invalid max-msg-id ") &&
 			strings.HasSuffix(text, " (expected a non-negative integer)")
-	case "adj-rib-in replay-routes: invalid family replay cursor <cursor> (expected 0 or <msg-id>:<store-sequence>)":
-		return strings.HasPrefix(text, "adj-rib-in replay-routes: invalid family replay cursor ")
-	case "adj-rib-in replay-routes: unknown family <afi/safi>":
-		return strings.HasPrefix(text, "adj-rib-in replay-routes: unknown family ")
-	case "adj-rib-in replay-routes: eligible <afi/safi> route from source <source> has no receive message ID":
-		return strings.HasPrefix(text, "adj-rib-in replay-routes: eligible ") &&
+	case "request bgp adj-rib-in replay routes: invalid family replay cursor <cursor> (expected 0 or <msg-id>:<store-sequence>)":
+		return strings.HasPrefix(text, "request bgp adj-rib-in replay routes: invalid family replay cursor ")
+	case "request bgp adj-rib-in replay routes: unknown family <afi/safi>":
+		return strings.HasPrefix(text, "request bgp adj-rib-in replay routes: unknown family ")
+	case "request bgp adj-rib-in replay routes: eligible <afi/safi> route from source <source> has no receive message ID":
+		return strings.HasPrefix(text, "request bgp adj-rib-in replay routes: eligible ") &&
 			strings.Contains(text, " route from source ") &&
 			strings.HasSuffix(text, " has no receive message ID")
 	case "decode adj-rib-in replay sources: invalid JSON payload":
@@ -864,7 +864,7 @@ func matchAdjReplayRoutesDecl(decl command.CommandFailure, err error) bool {
 }
 
 // TestAdjRIBInReplayRoutesFailureDeclarations proves AC-12 in both directions
-// for request bgp adj-rib-in replay-routes.
+// for request bgp adj-rib-in replay routes.
 //
 // VALIDATES: AC-12 — (a) every declared failure in the command registry is
 // produced by driving replayRoutesCommand and matches its declared operator

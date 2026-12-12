@@ -93,6 +93,26 @@ func TestClearBgpRibUnkeyedValuesAreRefused(t *testing.T) {
 	}
 }
 
+// assertLeftoverRefusal dispatches line and requires the dispatcher's leftover
+// refusal of path: an error response carrying the same text, an operator
+// error whose problem quotes line as typed, whose why says path takes no such
+// word (followed by whyTail, empty when the refusal carries no keyword hint),
+// and whose fix is exactly fix, alone on the last line.
+func assertLeftoverRefusal(t *testing.T, d *pluginserver.Dispatcher, line, path, whyTail, fix string) {
+	t.Helper()
+	resp, err := d.Dispatch(&pluginserver.CommandContext{}, line)
+	require.Error(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Equal(t, err.Error(), resp.Error)
+	refusal, isOperatorError := errors.AsType[*opererr.Error](err)
+	require.True(t, isOperatorError, "the refusal must be an operator error: %v", err)
+	assert.Equal(t, `"`+line+`" holds words `+path+" does not take", refusal.Problem())
+	assert.Equal(t, path+" declares no argument, view or retired spelling that takes them"+whyTail, refusal.Why())
+	assert.Equal(t, fix, refusal.Fix())
+	assert.True(t, strings.HasSuffix(err.Error(), "\nfix: "+fix), "the fix must be the last line: %q", err.Error())
+}
+
 // assertSelectorRefusal requires err to be the operator error that refuses
 // path for its missing selector: the problem names path, the why starts with
 // whyStart and names `*` for every peer from the selector leaf's model text,
@@ -109,20 +129,25 @@ func assertSelectorRefusal(t *testing.T, err error, path, whyStart, fix string) 
 }
 
 // TestClearBgpRibOutPositionalFamilyIsRefused proves the family typed with no
-// keyword reaches no handler, and that the refusal names the keyword form.
+// keyword reaches no handler. The model declares `family` ze:keyword-only on
+// clear bgp rib out, as its handler reads it only after the keyword, so `*`
+// is the selector and the bare family is a word the command does not take.
 // Method: dispatch `clear bgp rib out * ipv4/unicast` through the builtin
-// dispatcher. Two spare positionals leave the selector unbound, so the
-// dispatcher's selector guard refuses it, the path a daemon takes.
+// dispatcher, the path a daemon takes; the dispatcher's leftover refusal
+// answers before the selector guard and the forwarder.
 //
-// VALIDATES: the refusal says why `*` was not taken and names `family`.
-// PREVENTS: a refusal that tells an operator who typed `*` they gave no selector.
+// VALIDATES: the problem quotes the line as typed, `*` included; the why names
+// the family as the value of its keyword; the fix keeps the selector the
+// grammar took, types the family after its keyword so the pasted fix clears
+// the one family the operator named, and is the last line.
+// PREVENTS: a model that binds the bare family its handler refuses, which
+// turned one typo into a selector-guard refusal telling an operator who typed
+// `*` that none was taken as the selector.
 func TestClearBgpRibOutPositionalFamilyIsRefused(t *testing.T) {
 	d, _ := ribClearDispatcher(t)
-	resp, err := d.Dispatch(&pluginserver.CommandContext{}, cmdRibClearOut+" * ipv4/unicast")
-	require.Error(t, err)
-	assert.Nil(t, resp)
-	assert.Contains(t, err.Error(), "none is taken as the selector")
-	assert.Contains(t, err.Error(), cmdRibClearOut+" * family ipv4/unicast")
+	assertLeftoverRefusal(t, d, cmdRibClearOut+" * ipv4/unicast", cmdRibClearOut,
+		"; ipv4/unicast is a value of family, typed after its keyword",
+		cmdRibClearOut+" * family ipv4/unicast")
 }
 
 // TestClearBgpRibWholeFormsReachThePlugin proves every whole form passes the
@@ -179,7 +204,10 @@ func TestClearBgpRibArgs(t *testing.T) {
 		{"in every peer", cmdRibClearIn, []string{"*"}, []string{"*"}},
 		{"in one peer", cmdRibClearIn, []string{"10.0.0.1"}, []string{"10.0.0.1"}},
 		{"out every peer", cmdRibClearOut, []string{"*"}, []string{"*"}},
-		{"out one family", cmdRibClearOut, []string{"*", "family", "ipv4/unicast"}, []string{"*", "ipv4/unicast"}},
+		// The family goes after its keyword: the hand-off judges the
+		// forwarded words against the plugin's path, whose family leaf is
+		// keyword-only.
+		{"out one family", cmdRibClearOut, []string{"*", "family", "ipv4/unicast"}, []string{"*", "family", "ipv4/unicast"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -195,8 +223,10 @@ func TestClearBgpRibArgs(t *testing.T) {
 
 // TestClearBgpRibArgsExtraToken proves a token no leaf took is refused rather
 // than dropped. Method: bind `* ipv4/unicast`, where the family arrives with no
-// keyword and two spare positionals leave neither leaf singly bound, and read
-// ribClearArgs.
+// keyword, so the keyword-only family leaf takes nothing and the word stays a
+// token no leaf took, and read ribClearArgs. The dispatcher refuses that line
+// before the forwarder (TestClearBgpRibOutPositionalFamilyIsRefused); this
+// pins the forwarder's own refusal for a route that skipped the judgment.
 //
 // VALIDATES: the refusal names the keyword form of the family.
 // PREVENTS: a replay of every family for an operator who named one.

@@ -416,8 +416,7 @@ func TestRIBShowInStaleFlag(t *testing.T) {
 	for _, rt := range routes {
 		rtMap, ok := rt.(map[string]any)
 		require.True(t, ok)
-		attrs, _ := rtMap[rowKeyAttributes].(map[string]any)
-		_, hasStale := attrs["stale"]
+		_, hasStale := rtMap[rowKeyStale]
 		assert.False(t, hasStale, "non-stale routes should not have stale field")
 	}
 
@@ -443,19 +442,25 @@ func TestRIBShowInStaleFlag(t *testing.T) {
 	for _, rt := range routes {
 		rtMap, ok := rt.(map[string]any)
 		require.True(t, ok)
+		// The stale marks are route metadata: they sit on the row, never under
+		// its path attributes (rib-storage-design.md, "Stale Route Tracking").
 		attrs, _ := rtMap[rowKeyAttributes].(map[string]any)
-		if stale, has := attrs["stale"]; has {
+		_, nestedStale := attrs[rowKeyStale]
+		assert.False(t, nestedStale, "stale must not be nested under attributes")
+		_, nestedLevel := attrs[rowKeyStaleLevel]
+		assert.False(t, nestedLevel, "stale-level must not be nested under attributes")
+		if stale, has := rtMap[rowKeyStale]; has {
 			if s, ok := stale.(bool); ok && s {
 				staleCount++
 				// Verify stale-level is also present with numeric value.
-				lvl, hasLevel := attrs["stale-level"]
+				lvl, hasLevel := rtMap[rowKeyStaleLevel]
 				assert.True(t, hasLevel, "stale routes should have stale-level field")
 				assert.Equal(t, float64(1), lvl, "default stale level should be 1")
 				continue
 			}
 		}
 		freshCount++
-		_, hasLevel := attrs["stale-level"]
+		_, hasLevel := rtMap[rowKeyStaleLevel]
 		assert.False(t, hasLevel, "fresh routes should not have stale-level field")
 	}
 	assert.Equal(t, 2, staleCount, "should have 2 stale routes")

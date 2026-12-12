@@ -51,7 +51,7 @@ func TestShowBGPRIBUnifiedLimitAndBestWiring(t *testing.T) {
 	require.True(t, ok, "show bgp rib must declare keyed limit pipe filter")
 	assert.Equal(t, command.ArgText, limitFilter.Argument)
 	assert.ElementsMatch(t, []string{
-		"peer", "family", "prefix", "exact", "covering",
+		"peer", "asn", "family", "prefix", "exact", "covering", "longest-match",
 		"path", "regexp", "community", "community-list", "as-path-list", "protocol",
 	}, limitFilter.Keys)
 
@@ -65,7 +65,7 @@ func TestShowBGPRIBUnifiedLimitAndBestWiring(t *testing.T) {
 	}
 
 	for _, retiredOp := range []string{
-		"family", "prefix", "exact", "covering", "path", "aspath",
+		"family", "prefix", "exact", "covering", "longest-match", "path", "aspath",
 		"regexp", "community", "community-list", "as-path-list", "detail",
 	} {
 		assert.NotContains(t, byName, retiredOp, "retired bare filter %q must not be registered on show bgp rib", retiredOp)

@@ -63,7 +63,10 @@ func TestAdjRetainedGateKeepsOriginalValidationBothRails(t *testing.T) {
 			require.NoError(t, err)
 			_, snapshot, err := p.r.handleCommand("request bgp adj-rib-in enable-validation", []string{"refresh"}, "")
 			require.NoError(t, err)
-			rows := snapshot.(map[string]any)["routes"].([]map[string]any)
+			answer, ok := snapshot.(map[string]any)
+			require.True(t, ok)
+			rows, ok := answer["routes"].([]map[string]any)
+			require.True(t, ok)
 			retainedRows := 0
 			for _, row := range rows {
 				if row["gr-retained"] == true {

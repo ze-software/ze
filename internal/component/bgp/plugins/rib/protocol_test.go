@@ -69,10 +69,10 @@ func TestRIBPluginFiveStageProtocol(t *testing.T) {
 	assert.Contains(t, commandNames, "show bgp rib rpf")
 	// Route injection (manual RIB manipulation)
 	assert.Contains(t, commandNames, "request bgp rib inject")
-	assert.Contains(t, commandNames, "request bgp rib withdraw")
+	assert.Contains(t, commandNames, "request bgp rib withdraw peer")
 	// Protocol-scoped route management (BMP integration)
-	assert.Contains(t, commandNames, "request bgp rib withdraw-protocol")
-	assert.Contains(t, commandNames, "request bgp rib withdraw-router")
+	assert.Contains(t, commandNames, "request bgp rib withdraw protocol")
+	assert.Contains(t, commandNames, "request bgp rib withdraw router")
 	// Zero-copy forward-handle fast path (rib-arch-6)
 	assert.Contains(t, commandNames, "request bgp rib fastpath")
 	// Retired commands moved onto `show bgp rib` pipe views or standard help.

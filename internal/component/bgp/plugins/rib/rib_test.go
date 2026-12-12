@@ -2244,7 +2244,7 @@ func TestOutboundResendSingleFamily(t *testing.T) {
 		},
 	})
 
-	status, data, err := r.handleCommand("clear bgp rib out", "*", []string{"*", family.IPv4Unicast.String()})
+	status, data, err := r.handleCommand("clear bgp rib out", "*", []string{"*", "family", family.IPv4Unicast.String()})
 	require.NoError(t, err)
 	assert.Equal(t, "done", status)
 
@@ -2253,6 +2253,39 @@ func TestOutboundResendSingleFamily(t *testing.T) {
 	// The test plugin's send fails, so the selected route is reported refused.
 	assert.Equal(t, float64(0), result["resent"], "a refused route is not resent")
 	assert.Equal(t, float64(1), result["refused"], "should attempt only ipv4/unicast routes")
+}
+
+// TestOutboundResendRefusesAFamilyWithoutItsKeyword proves the words after the
+// selector of clear bgp rib out are `family <afi/safi>` or nothing: the family
+// leaf of the command model is keyword-only, so the dispatcher hands the
+// plugin the keyword form, and any other words are refused before a route is
+// resent.
+//
+// VALIDATES: clearOutFamilyArg refuses a bare family, a lone keyword, another
+// keyword and a word after the family.
+// PREVENTS: a bare or misspelled family dropped in silence, which replayed
+// every family for an operator who named one.
+func TestOutboundResendRefusesAFamilyWithoutItsKeyword(t *testing.T) {
+	r := newTestRIBManager(t)
+	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1"), Session: 11}
+	r.peerUp[1] = true
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
+		family.IPv4Unicast: {
+			"10.0.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
+		},
+	})
+
+	for _, words := range [][]string{
+		{"*", family.IPv4Unicast.String()},
+		{"*", "family"},
+		{"*", "families", family.IPv4Unicast.String()},
+		{"*", "family", family.IPv4Unicast.String(), "extra"},
+	} {
+		status, data, err := r.handleCommand("clear bgp rib out", "*", words)
+		require.ErrorIs(t, err, errBgpRibClearOutFamilyGrammar, "words %q", words)
+		assert.Equal(t, statusError, status, "words %q", words)
+		assert.Empty(t, data, "words %q must resend nothing", words)
+	}
 }
 
 // TestStatusJSONMultiFamilyCount verifies status counts across families.
@@ -2512,7 +2545,7 @@ func TestWithdrawRoute_Basic(t *testing.T) {
 	require.NoError(t, err)
 
 	// Withdraw.
-	status, data, err := r.handleCommand("request bgp rib withdraw", "", []string{"10.0.0.1", family.IPv4Unicast.String(), "10.0.0.0/24"})
+	status, data, err := r.handleCommand("request bgp rib withdraw peer", "", []string{"10.0.0.1", family.IPv4Unicast.String(), "10.0.0.0/24"})
 	require.NoError(t, err)
 	assert.Equal(t, "done", status)
 	assert.Contains(t, dataStr(t, data), `"existed":true`)
@@ -2622,7 +2655,7 @@ func TestWithdrawRoute_NonExistent(t *testing.T) {
 	_, _, err := r.handleCommand("request bgp rib inject", "", []string{"10.0.0.1", family.IPv4Unicast.String(), "10.0.0.0/24"})
 	require.NoError(t, err)
 
-	status, data, err := r.handleCommand("request bgp rib withdraw", "", []string{"10.0.0.1", family.IPv4Unicast.String(), "192.168.0.0/24"})
+	status, data, err := r.handleCommand("request bgp rib withdraw peer", "", []string{"10.0.0.1", family.IPv4Unicast.String(), "192.168.0.0/24"})
 	require.NoError(t, err)
 	assert.Equal(t, "done", status)
 	assert.Contains(t, dataStr(t, data), `"existed":false`)
@@ -2749,7 +2782,7 @@ func TestInjectRoute_NonSimpleFamily(t *testing.T) {
 func TestWithdrawRoute_InvalidPeerAddress(t *testing.T) {
 	r := newTestRIBManager(t)
 
-	status, _, err := r.handleCommand("request bgp rib withdraw", "", []string{"not-an-ip", family.IPv4Unicast.String(), "10.0.0.0/24"})
+	status, _, err := r.handleCommand("request bgp rib withdraw peer", "", []string{"not-an-ip", family.IPv4Unicast.String(), "10.0.0.0/24"})
 	require.Error(t, err)
 	assert.Equal(t, "error", status)
 	assert.Contains(t, err.Error(), "invalid peer address")
@@ -2876,7 +2909,7 @@ func TestInjectRoute_IPv4MappedIPv6NextHop(t *testing.T) {
 func TestWithdrawRoute_MissingArgs(t *testing.T) {
 	r := newTestRIBManager(t)
 
-	status, _, err := r.handleCommand("request bgp rib withdraw", "", []string{"10.0.0.1", family.IPv4Unicast.String()})
+	status, _, err := r.handleCommand("request bgp rib withdraw peer", "", []string{"10.0.0.1", family.IPv4Unicast.String()})
 	require.Error(t, err)
 	assert.Equal(t, "error", status)
 	assert.Contains(t, err.Error(), "usage:")

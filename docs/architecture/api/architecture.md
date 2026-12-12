@@ -533,13 +533,13 @@ own the peer-up replay for the peers they serve (`rs-client` peers for `bgp-rs`,
 internal peers for `bgp-rr`), and the engine treats them as owning it for a
 peer only when their compiled filter allows sending `bgp:update` to that peer.
 The routes are held by `bgp-adj-rib-in`, which registers to receive updates, so
-the owner reads them from the store (`request bgp adj-rib-in replay-routes`, one
+the owner reads them from the store (`request bgp adj-rib-in replay routes`, one
 page per call, each page bounded to half the transport frame so the answer and
 the owner's relay of it each fit one frame) and sends each page with its own
 `relay-stored-route` call. A validation change takes the same route: the owner
-reads the path's current state (`request bgp adj-rib-in replay-path`, a
+reads the path's current state (`request bgp adj-rib-in replay path`, a
 one-route page) and relays it itself. A relay `bgp-adj-rib-in` sends itself (its
-own self-replay, or the operator's `request bgp adj-rib-in replay`) is judged
+own self-replay, or the operator's `request bgp adj-rib-in replay peer`) is judged
 on its own compiled filter and refused toward a peer its filter does not admit
 for `bgp:update`.
 

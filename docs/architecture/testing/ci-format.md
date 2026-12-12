@@ -2704,7 +2704,7 @@ command=request bgp rib inject 10.0.0.1 ipv4/unicast 172.16.0.0/16 origin igp ne
 command=show rib
 expect=output:matches=172\.16\.[0-9.]+/16:timeout=10
 expect=output:json=0.prefix=172.16.0.0/16:timeout=10
-command=request bgp rib withdraw 10.0.0.1 ipv4/unicast 172.16.0.0/16
+command=request bgp rib withdraw peer 10.0.0.1 ipv4/unicast 172.16.0.0/16
 command=show rib
 expect=output:absent=172.16.0.0/16:timeout=10
 ```

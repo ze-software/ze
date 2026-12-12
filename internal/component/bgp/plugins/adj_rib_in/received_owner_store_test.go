@@ -160,7 +160,8 @@ func TestAdjReplayPathKeepsOriginalSourceBothRails(t *testing.T) {
 			args[6] = "42"
 			_, data, err = p.r.replayPathCommand(args)
 			require.NoError(t, err)
-			page = data.(ribevents.ReplayPage)
+			page, ok = data.(ribevents.ReplayPage)
+			require.True(t, ok)
 			require.Len(t, page.Routes, 1)
 			require.False(t, page.Routes[0].Withdraw)
 			require.Equal(t, uint64(72), page.Routes[0].MsgID)
@@ -168,7 +169,9 @@ func TestAdjReplayPathKeepsOriginalSourceBothRails(t *testing.T) {
 			args[6] = "43"
 			_, data, err = p.r.replayPathCommand(args)
 			require.NoError(t, err)
-			require.True(t, data.(ribevents.ReplayPage).Routes[0].Withdraw)
+			page, ok = data.(ribevents.ReplayPage)
+			require.True(t, ok)
+			require.True(t, page.Routes[0].Withdraw)
 			args[5] = "0"
 			_, _, err = p.r.replayPathCommand(args)
 			require.Error(t, err)

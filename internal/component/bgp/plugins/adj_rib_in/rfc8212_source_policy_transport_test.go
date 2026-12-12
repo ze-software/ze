@@ -64,7 +64,7 @@ func startAdjRIBInOverTransport(t *testing.T, ctx context.Context, transport plu
 }
 
 // adjTransportReplayed counts, per source peer, the routes a replay to the
-// target carries, asked through the plugin's replay-routes command.
+// target carries, asked through the plugin's replay routes command.
 func adjTransportReplayed(t *testing.T, ctx context.Context, engine *pluginengine.Engine) map[string]int {
 	t.Helper()
 	document, err := engine.Execute(ctx, ribevents.ReplayRoutesCommand, []string{adjTransportTarget, "0"})

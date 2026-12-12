@@ -189,7 +189,7 @@ func TestShowRendersInEveryFormat(t *testing.T) {
 	}
 }
 
-// TestStatusHoldsNoRowSet proves `r.status()` emits `peers[]` rows (`address`,
+// TestStatusHoldsNoRowSet proves `r.status` emits `peers[]` rows (`address`,
 // `routes`) alongside scalar `running` and `total-routes`, with no
 // `identity-key`.
 //
@@ -199,7 +199,7 @@ func TestShowRendersInEveryFormat(t *testing.T) {
 func TestStatusHoldsNoRowSet(t *testing.T) {
 	r := populatedManager(t)
 
-	envelope, isEnvelope := r.status().(map[string]any)
+	envelope, isEnvelope := r.status(&adjRIBInQueryOptions{}).(map[string]any)
 	require.True(t, isEnvelope, "`request bgp adj-rib-in query-status` answers an envelope")
 
 	peers, isPeerRows := envelope["peers"].([]map[string]any)

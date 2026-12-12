@@ -213,14 +213,24 @@ func (cl extCommunityByteList) MarshalJSON() ([]byte, error) {
 	return buf, nil
 }
 
+// writeStaleFact writes a stale route's graceful-restart marks onto its row:
+// `"stale": true` and `"stale-level": N`, both omitted for a fresh route. The
+// stale level is per-route metadata, never a path attribute
+// (rib-storage-design.md, "Stale Route Tracking"), so it sits on the route row
+// beside the prefix and never inside the row's `attributes` map.
+func writeStaleFact(row map[string]any, level uint8) {
+	if level <= storage.StaleLevelFresh {
+		return
+	}
+	row[rowKeyStale] = true
+	row[rowKeyStaleLevel] = level
+}
+
 // enrichRouteMapFromEntry adds path attributes from a pool-based RouteEntry to a route map.
 // Only adds attributes that are present (valid handle) — missing attributes are omitted.
-// Each attribute value is wrapped with RFC 4271 flag booleans.
+// Each attribute value is wrapped with RFC 4271 flag booleans. It writes path
+// attributes only: the route's stale marks are metadata (writeStaleFact).
 func enrichRouteMapFromEntry(routeMap map[string]any, entry storage.RouteEntry) {
-	if entry.StaleLevel > storage.StaleLevelFresh {
-		routeMap["stale"] = true
-		routeMap["stale-level"] = entry.StaleLevel
-	}
 	b := entry.GetBundle()
 	if b.HasNextHop() {
 		if data, err := pool.NextHop.Get(b.NextHop); err == nil {

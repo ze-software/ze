@@ -8,15 +8,20 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
-// Session identifies the exact source at the observation boundary.
+// Session identifies the exact source at the observation boundary. AS is the
+// remote AS the session negotiated, unknown while none is published, which
+// `show bgp rib | pre-policy | limit asn` selects by. A Closed message carries
+// only Owner and Connection.
 type Session struct {
 	Address    netip.Addr
 	Name       string
 	Owner      uint64
 	Connection uint64
+	AS         rpc.RemoteAS
 }
 
 type Kind uint8

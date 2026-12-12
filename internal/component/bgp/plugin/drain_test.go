@@ -18,6 +18,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	// The dispatcher judges the reactor's drain-replay line against its node in
+	// ze-rib-cmd.yang, which a daemon links through the plugin composition root.
+	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/rib/yang"
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"

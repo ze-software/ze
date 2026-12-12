@@ -1138,10 +1138,18 @@ func (rr *routeReflector) statusDoc() map[string]any {
 	rr.mu.RUnlock()
 	return map[string]any{
 		"running":  true,
-		"peers":    total,
+		keyPeers:   total,
 		"peers-up": up,
 	}
 }
+
+// The keys of the show rr answers that the command declarations also name as
+// columns (commandDecls).
+const (
+	keyPeers   = "peers"
+	keyAddress = "address"
+	keyRemote  = "remote"
+)
 
 // peerStatus returns peer state.
 func (rr *routeReflector) peerStatus() any {
@@ -1151,9 +1159,9 @@ func (rr *routeReflector) peerStatus() any {
 	peers := make([]map[string]any, 0, len(rr.peers))
 	for _, p := range rr.peers {
 		row := map[string]any{
-			"address": p.Address,
-			"remote":  map[string]any{"as": p.ASN},
-			"up":      p.Up,
+			keyAddress: p.Address,
+			keyRemote:  map[string]any{"as": p.ASN},
+			"up":       p.Up,
 		}
 		// The families key is absent, never empty, while the peer is down or no
 		// OPEN is recorded: a down entry may hold an earlier session's set.
@@ -1163,7 +1171,7 @@ func (rr *routeReflector) peerStatus() any {
 		peers = append(peers, row)
 	}
 
-	return map[string]any{"peers": peers}
+	return map[string]any{keyPeers: peers}
 }
 
 // recordedFamilyNames is the recorded family set as sorted family names.
@@ -1439,7 +1447,7 @@ func commandDecls() []sdk.CommandDecl {
 			Name:      cmdShowRR,
 			ShortHelp: "Show route reflector status and peer counts",
 			Shape:     "doc",
-			Columns:   []string{"running", "peers", "peers-up"},
+			Columns:   []string{"running", keyPeers, "peers-up"},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowRR, Summary: "Show route reflector running state and peer counts"},
 				{Command: cmdShowRR + " | status", Summary: "Show route reflector operational state"},
@@ -1450,8 +1458,8 @@ func commandDecls() []sdk.CommandDecl {
 			Name:          cmdShowRRPeers,
 			ShortHelp:     "Show route reflector client peer states",
 			Shape:         "tab",
-			Columns:       []string{"address", "remote", "up"},
-			AddressFields: []string{"address"},
+			Columns:       []string{keyAddress, keyRemote, "up"},
+			AddressFields: []string{keyAddress},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowRRPeers, Summary: "Show tracked route reflector client peers"},
 			},

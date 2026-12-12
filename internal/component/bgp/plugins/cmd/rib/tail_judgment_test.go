@@ -42,18 +42,21 @@ func canonicalRefusal(t *testing.T, line string) *opererr.Error {
 // TestShowBGPRIBTailIsJudgedByTheDispatcher proves the words typed after
 // show bgp rib are judged by the declarations registerTailJudgment and
 // registerPipeFilters make, before any handler runs: a lone view word runs as
-// its view, one word is the `| limit prefix` value, each retired spelling is
-// refused with the fix forwardRibRoutes gave before, the old scope words `in`
-// and `out` are refused with the views that replaced them, and two words get
-// the generic refusal. The handler no longer reads a word (AC-9, AC-11).
+// its view, one word that is an IP form is an address (`| limit longest-match`), a
+// prefix (`| limit exact`) or the start of one (`| limit prefix`), any other
+// word is refused with the `| limit` key it was meant for, each retired
+// spelling is refused with the fix forwardRibRoutes gave before, the old scope
+// words `in` and `out` are refused with the views that replaced them, and two
+// words get the generic refusal. The handler no longer reads a word (AC-9,
+// AC-11).
 //
-// VALIDATES: the default selector over the prefix text, the view words, the
-// retired spellings with their typed `protocol <protocol>` placeholder, the
-// `in` and `out` spellings winning over the default selector, and the generic
-// refusal.
-// PREVENTS: a word after show bgp rib reaching forwardRibRoutes, a typed word
-// no check accepted being copied into a fix, or `show bgp rib in` answering no
-// rows as prefix text.
+// VALIDATES: the IP-only default selector (commands.md, the 2026-12-12 row),
+// its refusal and fix, the view words, the retired spellings with their typed
+// `protocol <protocol>` placeholder, the `in` and `out` spellings winning over
+// the default selector, and the generic refusal.
+// PREVENTS: a word after show bgp rib reaching forwardRibRoutes, a peer name
+// read as prefix text that answers no rows, a typed word no check accepted
+// being copied into a fix, or `show bgp rib in` answering no rows.
 func TestShowBGPRIBTailIsJudgedByTheDispatcher(t *testing.T) {
 	recordRibPaths(t)
 
@@ -68,18 +71,68 @@ func TestShowBGPRIBTailIsJudgedByTheDispatcher(t *testing.T) {
 		}
 	})
 
-	t.Run("one word is the default prefix key's value", func(t *testing.T) {
-		// `| limit prefix` is a text filter (route-prefix-text): partial
-		// leading text and a word that begins no prefix are its values too.
+	t.Run("one word is an IP form: address, prefix or the start of one", func(t *testing.T) {
+		// commands.md, the 2026-12-12 row: an address runs as its longest
+		// match, a prefix as that prefix exactly, and the start of a
+		// prefix as the prefix text, in that order.
 		for _, tc := range []struct{ line, canonical string }{
-			{"show bgp rib 192.0.2.0/24", "show bgp rib | limit prefix 192.0.2.0/24"},
+			{"show bgp rib 10.1.1.1", "show bgp rib | limit longest-match 10.1.1.1"},
+			{"show bgp rib 2001:db8::1", "show bgp rib | limit longest-match 2001:db8::1"},
+			{"show bgp rib 10.0.0.0/8", "show bgp rib | limit exact 10.0.0.0/8"},
+			{"show bgp rib 192.0.2.0/24", "show bgp rib | limit exact 192.0.2.0/24"},
+			{"show bgp rib 2001:db8::/32", "show bgp rib | limit exact 2001:db8::/32"},
 			{"show bgp rib 10.0.", "show bgp rib | limit prefix 10.0."},
-			{"show bgp rib foo", "show bgp rib | limit prefix foo"},
+			{"show bgp rib 10.0", "show bgp rib | limit prefix 10.0"},
+			{"show bgp rib 10", "show bgp rib | limit prefix 10"},
+			{"show bgp rib 10.0.0.0/2", "show bgp rib | limit prefix 10.0.0.0/2"},
+			{"show bgp rib 2001:db8:", "show bgp rib | limit prefix 2001:db8:"},
+			{"show bgp rib FE80:", "show bgp rib | limit prefix fe80:"},
 		} {
 			canonical, err := command.CanonicalLine(tc.line)
 			require.NoError(t, err, "%q", tc.line)
 			assert.Equal(t, tc.canonical, canonical, "%q", tc.line)
 		}
+	})
+
+	t.Run("any other word is refused with the key it was meant for", func(t *testing.T) {
+		for _, tc := range []struct{ line, fix, why string }{
+			{"show bgp rib member-a", "show bgp rib | limit peer member-a", "| limit peer selects"},
+			{"show bgp rib 192.0.2.*", "show bgp rib | limit peer 192.0.2.*", "| limit peer selects"},
+			{"show bgp rib as65001", "show bgp rib | limit peer as65001", "| limit peer selects"},
+			{"show bgp rib fe80", "show bgp rib | limit peer fe80", "with at least one colon"},
+			{"show bgp rib 65000", "show bgp rib | limit asn 65000", "| limit asn selects"},
+			{"show bgp rib 2001", "show bgp rib | limit asn 2001", "| limit asn selects"},
+			{"show bgp rib ipv4/unicast", "show bgp rib | limit family ipv4/unicast", "| limit family"},
+			{"show bgp rib 65000:100", "show bgp rib | limit community 65000:100", "| limit community"},
+			// A mistyped IP form names no other key: the fix shows the
+			// address form, and the why the IP forms.
+			{"show bgp rib 256.", "show bgp rib | limit longest-match", "IPv4 octets from 0 to 255"},
+			{"show bgp rib 10.0.0.1/8", "show bgp rib | limit longest-match", "a mask only after a whole address"},
+		} {
+			refusal := canonicalRefusal(t, tc.line)
+			assert.Contains(t, refusal.Problem(), tc.line, "%q: the problem quotes the line", tc.line)
+			assert.Contains(t, refusal.Fix(), tc.fix, "%q", tc.line)
+			assert.Contains(t, refusal.Why(), tc.why, "%q", tc.line)
+		}
+		assert.NotContains(t, canonicalRefusal(t, "show bgp rib 256.").Fix(), "256.",
+			"a word no key's type accepted is not copied into the fix")
+	})
+
+	t.Run("the explicit pipe form keeps every key", func(t *testing.T) {
+		// The default word takes only IP forms; `| limit prefix` typed in
+		// full stays the text filter, and the refused words reach their keys.
+		for _, tc := range []struct{ line, canonical string }{
+			{"show bgp rib | limit prefix foo", "show bgp rib | limit prefix foo"},
+			{"show bgp rib | limit peer member-a", "show bgp rib | limit peer member-a"},
+			{"show bgp rib | limit asn 65000", "show bgp rib | limit asn 65000"},
+			{"show bgp rib | limit asn 1.10", "show bgp rib | limit asn 65546"},
+		} {
+			canonical, err := command.CanonicalLine(tc.line)
+			require.NoError(t, err, "%q", tc.line)
+			assert.Equal(t, tc.canonical, canonical, "%q", tc.line)
+		}
+		refusal := canonicalRefusal(t, "show bgp rib | limit asn as65000")
+		assert.Contains(t, refusal.Problem(), "| limit asn", "an AS number is typed without as")
 	})
 
 	t.Run("the child command wins its word", func(t *testing.T) {
@@ -89,17 +142,24 @@ func TestShowBGPRIBTailIsJudgedByTheDispatcher(t *testing.T) {
 	})
 
 	t.Run("retired spellings keep their fix", func(t *testing.T) {
+		// A word the typed `protocol <proto>` pattern's kind refused meets the
+		// any-word pattern, whose why is followed by what that kind expected
+		// (commands.md, the Arguments step of the dispatcher).
+		protocolKind, registered := command.LookupValueKind(valueKindRouteProtocol)
+		require.True(t, registered, "the route-protocol kind is registered")
+		whyRefusedProtocol := whyRetiredProtocol + "; " + command.KindWhy(protocolKind)
+		require.Contains(t, whyRefusedProtocol, tailTestProtocol, "the kind's why names the registered protocols")
 		for _, tc := range []struct{ line, why, fix string }{
 			{"show bgp rib best status", whyRetiredBestStatus, "show bgp rib | best | status"},
 			{"show bgp rib protocol", whyRetiredProtocol, "show bgp rib | limit protocol <proto>"},
 			{"show bgp rib protocol " + tailTestProtocol, whyRetiredProtocol, "show bgp rib | limit protocol " + tailTestProtocol},
-			{"show bgp rib protocol foo", whyRetiredProtocol, "show bgp rib | limit protocol <proto>"},
+			{"show bgp rib protocol foo", whyRefusedProtocol, "show bgp rib | limit protocol <proto>"},
 			{"show bgp rib commands", whyRetiredHelp, `show command help "show bgp rib"`},
 			{"show bgp rib events", whyRetiredHelp, `show command help "show bgp rib"`},
 			{"show bgp rib help", whyRetiredHelp, `show command help "show bgp rib"`},
-			// The old scope words: as one word each would be prefix text
-			// that answers no rows, so the retired spelling wins over the
-			// default selector and names the view that replaced it.
+			// The old scope words: the retired spelling wins over the default
+			// selector, which would refuse them as words that are not IP
+			// forms, and names the view that replaced it.
 			{"show bgp rib in", whyRetiredIn, "show bgp rib | received"},
 			{"show bgp rib IN", whyRetiredIn, "show bgp rib | received"},
 			{"show bgp rib in | count", whyRetiredIn, "show bgp rib | received"},
@@ -153,6 +213,7 @@ func TestShowBGPRIBLimitValuesAreTyped(t *testing.T) {
 		{"show bgp rib | limit family IPv4/Unicast", "show bgp rib | limit family ipv4/unicast"},
 		{"show bgp rib | limit protocol " + tailTestProtocol, "show bgp rib | limit protocol " + tailTestProtocol},
 		{"show bgp rib | limit covering 192.0.2.1", "show bgp rib | limit covering 192.0.2.1"},
+		{"show bgp rib | limit longest-match 192.0.2.1", "show bgp rib | limit longest-match 192.0.2.1"},
 		{"show bgp rib | limit path ^64501,64502$", "show bgp rib | limit path ^64501,64502$"},
 		{"show bgp rib | limit community 65000:100", "show bgp rib | limit community 65000:100"},
 	} {

@@ -267,7 +267,7 @@ func TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale(t *testing.T) {
 func TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes(t *testing.T) {
 	// Part 1: legacy SENT-backed peer via `clear bgp rib out`.
 	r, sequence := rfc7313SequencedRIB(t)
-	status, data, err := r.handleCommand("clear bgp rib out", "*", []string{rfc7313RefreshPeer, "ipv4/unicast"})
+	status, data, err := r.handleCommand("clear bgp rib out", "*", []string{rfc7313RefreshPeer, "family", "ipv4/unicast"})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 	resMap, ok := data.(map[string]any)
@@ -295,18 +295,22 @@ func TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes(t *testing.T) 
 
 	// Legacy Negative 1: non-matching selector emits no BoRR/routes/EoRR.
 	*sequence = nil
-	status, data, err = r.handleCommand("clear bgp rib out", "*", []string{"peer 192.0.2.254", "ipv4/unicast"})
+	status, data, err = r.handleCommand("clear bgp rib out", "*", []string{"peer 192.0.2.254", "family", "ipv4/unicast"})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
-	require.Equal(t, 0, data.(map[string]any)["peers"])
+	resMap, ok = data.(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, 0, resMap["peers"])
 	require.Empty(t, *sequence)
 
 	// Legacy Negative 2: family with no Adj-RIB-Out routes emits no BoRR/EoRR.
 	*sequence = nil
-	status, data, err = r.handleCommand("clear bgp rib out", "*", []string{rfc7313RefreshPeer, "ipv4/multicast"})
+	status, data, err = r.handleCommand("clear bgp rib out", "*", []string{rfc7313RefreshPeer, "family", "ipv4/multicast"})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
-	require.Equal(t, 0, data.(map[string]any)["peers"])
+	resMap, ok = data.(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, 0, resMap["peers"])
 	require.Empty(t, *sequence)
 
 	// Legacy Negative 3: down peer emits no BoRR/EoRR.
@@ -314,10 +318,12 @@ func TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes(t *testing.T) 
 	r.peerUp[1] = false
 	r.peerMu.Unlock()
 	*sequence = nil
-	status, data, err = r.handleCommand("clear bgp rib out", "*", []string{rfc7313RefreshPeer, "ipv4/unicast"})
+	status, data, err = r.handleCommand("clear bgp rib out", "*", []string{rfc7313RefreshPeer, "family", "ipv4/unicast"})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
-	require.Equal(t, 0, data.(map[string]any)["peers"])
+	resMap, ok = data.(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, 0, resMap["peers"])
 	require.Empty(t, *sequence)
 
 	// Part 2: admitted ordinary destination via `clear bgp rib out` -> selectedDispatch.requestLocalRefresh.
@@ -390,7 +396,7 @@ func TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes(t *testing.T) 
 	mu.Unlock()
 
 	// Ordinary Positive: brackets BoRR -> route -> EoRR once via selectedDispatch, zero legacy duplicate!
-	status, data, err = ordRIB.handleCommand("clear bgp rib out", "*", []string{ordPeer.String(), "ipv4/unicast"})
+	status, data, err = ordRIB.handleCommand("clear bgp rib out", "*", []string{ordPeer.String(), "family", "ipv4/unicast"})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 	resMap, ok = data.(map[string]any)
@@ -412,20 +418,24 @@ func TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes(t *testing.T) 
 	mu.Lock()
 	events = nil
 	mu.Unlock()
-	status, data, err = ordRIB.handleCommand("clear bgp rib out", "*", []string{"peer 192.0.2.254", "ipv4/unicast"})
+	status, data, err = ordRIB.handleCommand("clear bgp rib out", "*", []string{"peer 192.0.2.254", "family", "ipv4/unicast"})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
-	require.Equal(t, 0, data.(map[string]any)["peers"])
+	resMap, ok = data.(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, 0, resMap["peers"])
 	require.NoError(t, d.barrier(ctx, ordPeer))
 	mu.Lock()
 	require.Empty(t, events)
 	mu.Unlock()
 
 	// Ordinary Negative 2: empty family with no Adj-RIB-Out routes queues nothing.
-	status, data, err = ordRIB.handleCommand("clear bgp rib out", "*", []string{ordPeer.String(), "ipv4/multicast"})
+	status, data, err = ordRIB.handleCommand("clear bgp rib out", "*", []string{ordPeer.String(), "family", "ipv4/multicast"})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
-	require.Equal(t, 0, data.(map[string]any)["peers"])
+	resMap, ok = data.(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, 0, resMap["peers"])
 	require.NoError(t, d.barrier(ctx, ordPeer))
 	mu.Lock()
 	require.Empty(t, events)
@@ -435,10 +445,12 @@ func TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes(t *testing.T) 
 	ordRIB.peerMu.Lock()
 	ordRIB.peerUp[55] = false
 	ordRIB.peerMu.Unlock()
-	status, data, err = ordRIB.handleCommand("clear bgp rib out", "*", []string{ordPeer.String(), "ipv4/unicast"})
+	status, data, err = ordRIB.handleCommand("clear bgp rib out", "*", []string{ordPeer.String(), "family", "ipv4/unicast"})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
-	require.Equal(t, 0, data.(map[string]any)["peers"])
+	resMap, ok = data.(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, 0, resMap["peers"])
 	require.NoError(t, d.barrier(ctx, ordPeer))
 	mu.Lock()
 	require.Empty(t, events)

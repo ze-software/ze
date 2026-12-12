@@ -26,7 +26,7 @@ ze cli -c "show rib"
 Withdraw the same candidate with the matching synthetic peer, family, and prefix:
 
 ```bash
-ze cli -c "request bgp rib withdraw 192.0.2.10 ipv4/unicast 198.51.100.0/24"
+ze cli -c "request bgp rib withdraw peer 192.0.2.10 ipv4/unicast 198.51.100.0/24"
 ```
 
 The `bgp-rib` and `rib` plugins provide best-path and system-RIB selection.

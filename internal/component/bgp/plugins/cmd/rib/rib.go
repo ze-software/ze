@@ -16,6 +16,8 @@ import (
 	"errors"
 	"maps"
 	"net/netip"
+	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -34,7 +36,7 @@ const (
 	cmdRibClearOut               = "clear bgp rib out"
 	cmdRibClearOutExcludingOwner = "clear bgp rib out-excluding-owner"
 	cmdRibInject                 = "request bgp rib inject"
-	cmdRibWithdraw               = "request bgp rib withdraw"
+	cmdRibWithdraw               = "request bgp rib withdraw peer"
 	cmdRibRPF                    = "show bgp rib rpf"
 	cmdRibFastpath               = "request bgp rib fastpath"
 	// Hidden internal plumbing commands served by bgp-adj-rib-in and reached
@@ -108,38 +110,44 @@ const (
 const (
 	limitKeyExact         = "exact"
 	limitKeyCovering      = "covering"
+	limitKeyLongestMatch  = "longest-match"
 	limitKeyPath          = "path"
 	limitKeyRegexp        = "regexp"
 	limitKeyCommunityList = "community-list"
 	limitKeyASPathList    = "as-path-list"
 	limitKeyProtocol      = "protocol"
+	limitKeyASN           = "asn"
 )
 
 // The value kinds the `| limit` keys of show bgp rib name, as
 // internal/component/bgp/plugin registers them (ValueKindPeerSelection,
 // ValueKindAddressFamily, ValueKindRoutePrefixText, ValueKindExactPrefix,
 // ValueKindRIBPathPattern, ValueKindASPathRegexp, ValueKindCommunity,
-// ValueKindRouteProtocol). A kind is named, never imported: the dispatcher
-// resolves the name when it judges a value, and refuses a value whose key
-// names a kind no package registered. `prefix` is the RIB's text filter (the
-// routes whose prefix begins with the text), not an IP prefix.
+// ValueKindRouteProtocol, ValueKindASNumber), and the kind the default
+// selector judges a prefix-text word by (ValueKindIPPrefixFragment). A kind is
+// named, never imported: the dispatcher resolves the name when it judges a
+// value, and refuses a value whose key names a kind no package registered.
+// `prefix` is the RIB's text filter (the routes whose prefix begins with the
+// text), not an IP prefix.
 const (
-	valueKindPeerSelection   = "peer-selection"
-	valueKindAddressFamily   = "address-family"
-	valueKindRoutePrefixText = "route-prefix-text"
-	valueKindExactPrefix     = "exact-prefix"
-	valueKindRIBPathPattern  = "rib-path-pattern"
-	valueKindASPathRegexp    = "as-path-regexp"
-	valueKindCommunity       = "community"
-	valueKindRouteProtocol   = "route-protocol"
+	valueKindIPPrefixFragment = "ip-prefix-fragment"
+	valueKindASNumber         = "as-number"
+	valueKindPeerSelection    = "peer-selection"
+	valueKindAddressFamily    = "address-family"
+	valueKindRoutePrefixText  = "route-prefix-text"
+	valueKindExactPrefix      = "exact-prefix"
+	valueKindRIBPathPattern   = "rib-path-pattern"
+	valueKindASPathRegexp     = "as-path-regexp"
+	valueKindCommunity        = "community"
+	valueKindRouteProtocol    = "route-protocol"
 )
 
 // The why sentences of show bgp rib's retired spellings, as the handler gave
 // them before the dispatcher judged the words typed after the command. The
 // old scope words `in` and `out` had no sentence of their own: the handler
-// refused them as words naming no subcommand, and as one word they would now
-// be the `| limit prefix` text and answer no rows, so they are retired with
-// the views that replaced them.
+// refused them as words naming no subcommand, so they are retired with the
+// views that replaced them, and their retired spellings answer before the
+// default selector refuses them as words that are not IP forms.
 const (
 	whyRetiredBestStatus = "Best-path status moved onto show bgp rib as | best | status"
 	whyRetiredProtocol   = "Per-protocol RIB filtering moved onto show bgp rib with | limit protocol <proto>"
@@ -164,11 +172,261 @@ func init() {
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-clear-in", Handler: forwardRibClearIn, PluginCommand: cmdRibClearIn, RequiresSelector: true},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-clear-out", Handler: forwardRibClearOut, PluginCommand: cmdRibClearOut, RequiresSelector: true},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-clear-out-excluding-owner", Handler: forwardRibClearOutExcludingOwner, PluginCommand: cmdRibClearOutExcludingOwner},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-inject", Handler: forwardRibInject, PluginCommand: cmdRibInject},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-withdraw", Handler: forwardRibWithdraw, PluginCommand: cmdRibWithdraw},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-fastpath", Handler: forwardRibFastpath, PluginCommand: cmdRibFastpath},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:fleet-source-bgp-rib", Handler: forwardFleetSourceBGPRIB, PluginCommand: cmdFleetSourceBGPRIB},
 	)
+	pluginserver.RegisterRPCs(positionalRPCs()...)
+}
+
+// positionalCommand is a bgp-rib or bgp-adj-rib-in command whose handler reads
+// its arguments by position. ze-rib-cmd.yang declares them as the leaves of the
+// command's node, in the order the handler reads them, so the dispatcher judges
+// every word and refuses one left over; the forwarder hands the plugin the
+// bound values back in that order (positionalArgs).
+type positionalCommand struct {
+	wireMethod string
+	// path is the command's node in ze-rib-cmd.yang and the name its plugin
+	// registers, one spelling: a plugin-originated dispatch is judged against
+	// the node of the name it sends, so a plugin name that is no node path
+	// would have every forwarded word refused.
+	path   string
+	leaves []positionalLeaf
+	// adjRIBIn is true for a command bgp-adj-rib-in serves, whose absence
+	// is answered with the fix that loads it (forwardToAdjRIBIn).
+	adjRIBIn bool
+}
+
+// positionalLeaf is one leaf of a positionalCommand as its handler reads it:
+// a value in its place, a keyword followed by its value, or a flag's keyword
+// alone. The name is the leaf's name in ze-rib-cmd.yang, which is also the
+// keyword the handler reads for a keyword or flag leaf.
+type positionalLeaf struct {
+	name string
+	form leafForm
+}
+
+// leafForm is how a positionalLeaf reaches the plugin's handler.
+type leafForm uint8
+
+const (
+	formUnspecified leafForm = iota
+	// formValue is a value in its place, typed bare or after the leaf's keyword.
+	formValue
+	// formKeyword is the leaf's keyword then its value (ze:keyword-only).
+	formKeyword
+	// formFlag is the leaf's keyword alone (a YANG empty leaf).
+	formFlag
+	// formRest is the words of a ze:rest-of-line leaf, each in its place.
+	formRest
+	// formRestKeyword is the leaf's keyword then the words of its
+	// ze:rest-of-line value, for a handler that reads the keyword.
+	formRestKeyword
+)
+
+// Leaves the bgp-rib and bgp-adj-rib-in handlers read, named as
+// ze-rib-cmd.yang declares them.
+const (
+	leafPeer         = "peer"
+	leafFamily       = "family"
+	leafPrefix       = "prefix"
+	leafProtocol     = "protocol"
+	leafCommunity    = "community"
+	leafPathID       = "path-id"
+	leafMsgID        = "msg-id"
+	leafPeerOwner    = "peer-owner"
+	leafConnectionID = "connection-id"
+	leafOwner        = "owner"
+	leafConnection   = "connection"
+	leafSession      = "session"
+	leafDestination  = "destination"
+	leafOnDown       = "on-down"
+)
+
+// positionalCommands lists the commands of this package's YANG module whose
+// handler reads positional words, each with its leaves in the handler's order,
+// and the bgp-adj-rib-in commands whose handler reads none, with no leaf.
+func positionalCommands() []positionalCommand {
+	value := func(name string) positionalLeaf { return positionalLeaf{name: name, form: formValue} }
+	keyword := func(name string) positionalLeaf { return positionalLeaf{name: name, form: formKeyword} }
+	flag := func(name string) positionalLeaf { return positionalLeaf{name: name, form: formFlag} }
+	rest := func(name string) positionalLeaf { return positionalLeaf{name: name, form: formRest} }
+	restKeyword := func(name string) positionalLeaf { return positionalLeaf{name: name, form: formRestKeyword} }
+	routeTarget := []positionalLeaf{value(leafPeer), value(leafFamily), value(leafPrefix)}
+	decision := []positionalLeaf{value(leafMsgID), value(leafPeerOwner), value(leafConnectionID)}
+	physicalSource := []positionalLeaf{keyword(leafOwner), keyword(leafConnection)}
+	boundSession := []positionalLeaf{value(leafPeer), keyword(leafOwner), keyword(leafSession), keyword(leafFamily)}
+	return []positionalCommand{
+		{wireMethod: "ze-bgp:rib-retain-routes", path: "request bgp rib retain-routes",
+			leaves: []positionalLeaf{value("selector"), flag(leafOnDown), rest(leafFamily)}},
+		{wireMethod: "ze-bgp:rib-source-retain-routes", path: "request bgp rib source retain-routes",
+			leaves: slices.Concat(physicalSource, []positionalLeaf{flag(leafOnDown), restKeyword("families")})},
+		{wireMethod: "ze-bgp:rib-source-release-routes", path: "request bgp rib source release-routes", leaves: physicalSource},
+		{wireMethod: "ze-bgp:rib-source-mark-stale", path: "request bgp rib source mark-stale",
+			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword("restart-time"), keyword("stale-level"), keyword(leafFamily)})},
+		{wireMethod: "ze-bgp:rib-source-purge-stale", path: "request bgp rib source purge-stale",
+			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword(leafFamily)})},
+		{wireMethod: "ze-bgp:rib-source-attach-community", path: "request bgp rib source attach-community",
+			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword(leafFamily), keyword(leafCommunity)})},
+		{wireMethod: "ze-bgp:rib-source-delete-with-community", path: "request bgp rib source delete-with-community",
+			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword(leafFamily), keyword(leafCommunity)})},
+		{wireMethod: "ze-bgp:rib-recovery", path: "request bgp rib recovery", leaves: []positionalLeaf{
+			value(leafDestination), value("destination-owner"), value(leafFamily), value("add-path"), value("sent-add-path"),
+			keyword("limit"), rest("key"),
+		}},
+		{wireMethod: "ze-bgp:rib-drain-replay", path: "request bgp rib drain-replay",
+			leaves: []positionalLeaf{keyword("generation"), keyword("epoch"), keyword("cut")}},
+		{wireMethod: "ze-bgp:rib-reconcile-export-local", path: "request bgp rib reconcile-export-local",
+			leaves: []positionalLeaf{value(leafDestination), value(leafPeerOwner), value("session-id")}},
+		{wireMethod: "ze-bgp:rib-refeed-local", path: "request bgp rib refeed-local", leaves: boundSession},
+		{wireMethod: "ze-bgp:rib-refresh-selected", path: "request bgp rib refresh-selected",
+			leaves: slices.Concat(boundSession, []positionalLeaf{restKeyword(leafPrefix)})},
+		{wireMethod: "ze-bgp:rib-flowspec-gate", path: "request bgp rib flowspec-gate", leaves: []positionalLeaf{value("query")}},
+		{wireMethod: "ze-bgp:adj-rib-in-replay-routes", path: "request bgp adj-rib-in replay routes",
+			adjRIBIn: true, leaves: []positionalLeaf{
+				value(leafDestination), value("cursor"), value("max-msg-id"), keyword("source-progress"), keyword(leafFamily),
+			}},
+		{wireMethod: "ze-bgp:adj-rib-in-replay-path", path: "request bgp adj-rib-in replay path",
+			adjRIBIn: true, leaves: []positionalLeaf{
+				value(leafDestination), value("source"), value(leafFamily), value(leafPrefix), value(leafPathID),
+				value(leafPeerOwner), value(leafConnectionID),
+			}},
+		{wireMethod: "ze-bgp:adj-rib-in-eligibility", path: "request bgp adj-rib-in eligibility", adjRIBIn: true,
+			leaves: []positionalLeaf{value("query")}},
+		{wireMethod: "ze-bgp:adj-rib-in-batch-validate", path: "request bgp adj-rib-in batch-validate", adjRIBIn: true,
+			leaves: []positionalLeaf{rest("decision")}},
+		{wireMethod: "ze-bgp:rib-inject", path: cmdRibInject, leaves: slices.Concat(routeTarget, []positionalLeaf{
+			keyword("origin"), keyword("nhop"), keyword("nexthop"), keyword("aspath"), keyword("localpref"), keyword("med"),
+		})},
+		{wireMethod: "ze-bgp:rib-withdraw", path: cmdRibWithdraw, leaves: routeTarget},
+		{wireMethod: "ze-bgp:rib-mark-stale", path: "request bgp rib mark-stale",
+			leaves: []positionalLeaf{value(leafPeer), value("restart-time"), value("level"), value(leafFamily)}},
+		{wireMethod: "ze-bgp:rib-purge-stale", path: "request bgp rib purge-stale",
+			leaves: []positionalLeaf{value(leafPeer), value(leafFamily)}},
+		{wireMethod: "ze-bgp:rib-release-routes", path: "request bgp rib release-routes",
+			leaves: []positionalLeaf{value("selector")}},
+		{wireMethod: "ze-bgp:rib-attach-community", path: "request bgp rib attach-community",
+			leaves: []positionalLeaf{value(leafPeer), value(leafFamily), value(leafCommunity)}},
+		{wireMethod: "ze-bgp:rib-delete-with-community", path: "request bgp rib delete-with-community",
+			leaves: []positionalLeaf{value(leafPeer), value(leafFamily), value(leafCommunity)}},
+		{wireMethod: "ze-bgp:rib-withdraw-protocol", path: "request bgp rib withdraw protocol",
+			leaves: []positionalLeaf{value(leafProtocol), value("peer-key")}},
+		{wireMethod: "ze-bgp:rib-withdraw-router", path: "request bgp rib withdraw router",
+			leaves: []positionalLeaf{value(leafProtocol), value("router")}},
+		{wireMethod: "ze-bgp:adj-rib-in-replay", path: "request bgp adj-rib-in replay peer",
+			adjRIBIn: true,
+			leaves:   []positionalLeaf{value(leafPeer), value("from-index"), value("max-msg-id")}},
+		{wireMethod: "ze-bgp:adj-rib-in-accept-routes", path: "request bgp adj-rib-in accept-routes", adjRIBIn: true,
+			leaves: slices.Concat(routeTarget, []positionalLeaf{value(leafPathID), value("state")}, decision)},
+		{wireMethod: "ze-bgp:adj-rib-in-reject-routes", path: "request bgp adj-rib-in reject-routes", adjRIBIn: true,
+			leaves: slices.Concat(routeTarget, []positionalLeaf{value(leafPathID)}, decision)},
+		{wireMethod: "ze-bgp:adj-rib-in-revalidate", path: "request bgp adj-rib-in revalidate", adjRIBIn: true,
+			leaves: []positionalLeaf{value(leafFamily), value(leafPrefix)}},
+		{wireMethod: "ze-bgp:adj-rib-in-enable-validation", path: "request bgp adj-rib-in enable-validation", adjRIBIn: true,
+			leaves: []positionalLeaf{{name: "refresh", form: formFlag}, keyword("timeout")}},
+		// The bgp-adj-rib-in commands whose handler reads no word: their nodes
+		// declare no leaf, so the dispatcher refuses every word typed after
+		// one. The query commands take their peer from the selector.
+		{wireMethod: "ze-bgp:adj-rib-in-disable-validation", path: "request bgp adj-rib-in disable-validation", adjRIBIn: true},
+		{wireMethod: "ze-bgp:adj-rib-in-claim-replay", path: "request bgp adj-rib-in claim-replay", adjRIBIn: true},
+		{wireMethod: "ze-bgp:adj-rib-in-query-routes", path: cmdAdjRIBInQueryRoutes, adjRIBIn: true},
+		{wireMethod: "ze-bgp:adj-rib-in-query-pre-policy", path: cmdAdjRIBInQueryPrePolicy, adjRIBIn: true},
+		{wireMethod: "ze-bgp:adj-rib-in-query-status", path: cmdAdjRIBInQueryStatus, adjRIBIn: true},
+	}
+}
+
+// positionalRPCs answers one proxy registration per positionalCommand.
+func positionalRPCs() []pluginserver.RPCRegistration {
+	commands := positionalCommands()
+	registrations := make([]pluginserver.RPCRegistration, 0, len(commands))
+	for _, positional := range commands {
+		registrations = append(registrations, pluginserver.RPCRegistration{
+			WireMethod:    positional.wireMethod,
+			Handler:       forwardPositional(positional),
+			PluginCommand: positional.path,
+		})
+	}
+	return registrations
+}
+
+// forwardPositional answers the proxy handler of one positionalCommand: it
+// hands the plugin the values the dispatcher bound, in the handler's order, and
+// no bound selector beside them (boundValuesHandoff).
+func forwardPositional(positional positionalCommand) pluginserver.Handler {
+	target := positional.path
+	return func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+		args, fault := positionalArgs(positional.path, validated, positional.leaves)
+		if fault != nil {
+			return plugin.OperatorErrorResponse(fault), fault
+		}
+		// args state every value the dispatcher bound, so the plugin's path is
+		// judged on them alone (boundValuesHandoff).
+		handoff := boundValuesHandoff(ctx)
+		if positional.adjRIBIn {
+			return forwardToAdjRIBIn(handoff, target, args)
+		}
+		return ctx.Dispatcher().ForwardToPlugin(handoff, target, args, ctx.PeerSelector())
+	}
+}
+
+// positionalArgs answers the words a positional handler reads, rebuilt from
+// what the dispatcher bound against leaves. A formValue leaf is its value in its
+// place: the value typed after its keyword when there was one, else the next
+// word typed bare, in the order typed, because the handler reads values by
+// position and which leaf a bare word fills is the handler's grammar. A
+// formKeyword leaf that was given is its keyword then its value, and a formFlag
+// leaf that was typed is its keyword. A formRest leaf is the words of its
+// rest-of-line value, and a formRestKeyword leaf its keyword then those words.
+// A leaf not given is left out, so an optional trailing value stays absent.
+//
+// A bare word left once every leaf took its own is refused by the dispatcher
+// before this runs, on every route (its leftover refusal, judgeTail, reads
+// the same leaves). One that still arrives here is a Ze defect, a route that
+// skipped that judgment: it is answered as one rather than dropped, because no
+// leaf holds it and the plugin would answer a line the operator did not type.
+func positionalArgs(path string, validated command.ValidatedArgs, leaves []positionalLeaf) ([]string, *opererr.Error) {
+	bare := validated.PositionalTokens()
+	args := make([]string, 0, len(validated.Tokens()))
+	for _, leaf := range leaves {
+		switch leaf.form {
+		case formValue:
+			if value, keyed := validated.Keyed(leaf.name); keyed {
+				args = append(args, value)
+				continue
+			}
+			if len(bare) == 0 {
+				continue
+			}
+			args = append(args, bare[0])
+			bare = bare[1:]
+		case formKeyword:
+			if value, keyed := validated.Keyed(leaf.name); keyed {
+				args = append(args, leaf.name, value)
+			}
+		case formFlag:
+			if validated.Flag(leaf.name) {
+				args = append(args, leaf.name)
+			}
+		case formRest:
+			if text, given := validated.Keyed(leaf.name); given {
+				args = append(args, strings.Fields(text)...)
+			}
+		case formRestKeyword:
+			if text, given := validated.Keyed(leaf.name); given {
+				args = append(args, leaf.name)
+				args = append(args, strings.Fields(text)...)
+			}
+		case formUnspecified:
+			panic("BUG: cmd/rib: positional leaf " + leaf.name + " declares no form")
+		}
+	}
+	if len(bare) > 0 {
+		var problem, why, fix textbuf.Buffer
+		problem.Str(path).Str(" reached its handler holding a word none of its arguments takes")
+		why.Str("the dispatcher refuses such a word before any handler runs, so a route skipped that judgment: a Ze defect")
+		fix.Str("show command help ").Quoted(path)
+		return nil, opererr.New(problem.String(), why.String(), fix.String())
+	}
+	return args, nil
 }
 
 // registerPipeFilters declares the Stage 3 unified pipe operations, answer
@@ -181,18 +439,20 @@ func registerPipeFilters() {
 	command.RegisterPipeFilters([]string{cmdRibShow},
 		command.PipeFilter{
 			Name:        pipeOpLimit,
-			Description: "Narrow routes by peer, family, prefix, exact, covering, path, regexp, community, policy list, or protocol",
+			Description: "Narrow routes by peer, peer AS, family, prefix, exact, covering, longest match, path, regexp, community, policy list, or protocol",
 			Argument:    command.ArgText,
 			Keys: []string{
-				fieldPeer, fieldFamily, fieldPrefix, limitKeyExact, limitKeyCovering,
+				fieldPeer, limitKeyASN, fieldFamily, fieldPrefix, limitKeyExact, limitKeyCovering, limitKeyLongestMatch,
 				limitKeyPath, limitKeyRegexp, fieldCommunities, limitKeyCommunityList, limitKeyASPathList, limitKeyProtocol,
 			},
 			KeyKinds: map[string]string{
 				fieldPeer:             valueKindPeerSelection,
+				limitKeyASN:           valueKindASNumber,
 				fieldFamily:           valueKindAddressFamily,
 				fieldPrefix:           valueKindRoutePrefixText,
 				limitKeyExact:         valueKindExactPrefix,
 				limitKeyCovering:      command.ValueKindIPAddressNoZone,
+				limitKeyLongestMatch:  command.ValueKindIPAddressNoZone,
 				limitKeyPath:          valueKindRIBPathPattern,
 				limitKeyRegexp:        valueKindASPathRegexp,
 				fieldCommunities:      valueKindCommunity,
@@ -299,17 +559,27 @@ func registerPipeFilters() {
 }
 
 // registerTailJudgment declares what the dispatcher needs to judge a word
-// typed after show bgp rib (command.CanonicalLine): its default selector, the
-// `| limit prefix` key, so `show bgp rib 192.0.2.0/24` runs as
-// `show bgp rib | limit prefix 192.0.2.0/24` and `show bgp rib 10.0.` as
-// `| limit prefix 10.0.` (the key is a text filter), and its retired
-// spellings. A lone `status` or `best` is a view of the command and runs as
+// typed after show bgp rib (command.CanonicalLine): its default selector of
+// IP forms, so `show bgp rib 10.1.1.1` runs as `show bgp rib | limit
+// longest-match 10.1.1.1`, `show bgp rib 192.0.2.0/24` as `| limit exact
+// 192.0.2.0/24` and `show bgp rib 10.0.` as `| limit prefix 10.0.` (the key
+// is a text filter), and its retired spellings. A lone `status` or `best` is a view of the command and runs as
 // `| status` or `| best`; a retired spelling and a second word are refused by
 // the dispatcher, so no word reaches forwardRibRoutes. The retired spellings
 // are matched before the default selector, so the old scope words `in` and
 // `out` are refused with their views rather than taken as prefix text.
 func registerTailJudgment() {
-	command.RegisterDefaultSelector([]string{cmdRibShow}, command.SelectByKey(fieldPrefix))
+	// One word after show bgp rib is an IP form and only an IP form: an
+	// address is its longest match (the paths of the most specific prefix
+	// containing it, as on other routers), a prefix that prefix exactly, and
+	// the start of a prefix the prefix text (docs/architecture/api/commands.md,
+	// the 2026-12-12 row). Any other word is refused, its fix typing it for
+	// the key the IP prefix fragment kind says it belongs to.
+	command.RegisterDefaultSelector([]string{cmdRibShow}, command.SelectByFirstAccepting(
+		command.SelectorChoice{Key: limitKeyLongestMatch},
+		command.SelectorChoice{Key: limitKeyExact},
+		command.SelectorChoice{Key: fieldPrefix, Kind: valueKindIPPrefixFragment},
+	))
 	command.RegisterRetiredSpellings([]string{cmdRibShow},
 		command.RetiredSpelling{Pattern: "best status", Why: whyRetiredBestStatus, Replacement: "show bgp rib | best | status"},
 		command.RetiredSpelling{Pattern: "protocol", Why: whyRetiredProtocol, Replacement: fixRetiredProtocol},
@@ -338,26 +608,27 @@ func forwardRibRoutes(ctx *pluginserver.CommandContext, validated command.Valida
 	hasSummary := command.HasPipeOperation(ops, pipeOpSummary)
 
 	if hasPrePolicy {
-		return forwardToAdjRIBIn(ctx, cmdAdjRIBInQueryPrePolicy)
+		return forwardToAdjRIBIn(ctx, cmdAdjRIBInQueryPrePolicy, nil)
 	}
 	if hasAdjRIBIn && (hasStatus || hasSummary) {
-		return forwardToAdjRIBIn(ctx, cmdAdjRIBInQueryStatus)
+		return forwardToAdjRIBIn(ctx, cmdAdjRIBInQueryStatus, nil)
 	}
 	if hasAdjRIBIn {
-		return forwardToAdjRIBIn(ctx, cmdAdjRIBInQueryRoutes)
+		return forwardToAdjRIBIn(ctx, cmdAdjRIBInQueryRoutes, nil)
 	}
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdRibShow, nil, ctx.PeerSelector())
 }
 
-// forwardToAdjRIBIn forwards an Adj-RIB-In view from show bgp rib to one of
-// bgp-adj-rib-in's hidden internal plumbing commands and turns an absent plugin
-// into an actionable opererr naming bgp-adj-rib-in.
-func forwardToAdjRIBIn(ctx *pluginserver.CommandContext, targetCmd string) (*plugin.Response, error) {
-	resp, err := ctx.Dispatcher().ForwardToPlugin(ctx, targetCmd, nil, ctx.PeerSelector())
+// forwardToAdjRIBIn forwards a command bgp-adj-rib-in serves, with args: an
+// Adj-RIB-In view from show bgp rib to one of its hidden plumbing commands, or
+// one of the request bgp adj-rib-in commands (positionalCommands). It turns an
+// absent plugin into an actionable opererr naming bgp-adj-rib-in.
+func forwardToAdjRIBIn(ctx *pluginserver.CommandContext, targetCmd string, args []string) (*plugin.Response, error) {
+	resp, err := ctx.Dispatcher().ForwardToPlugin(ctx, targetCmd, args, ctx.PeerSelector())
 	if err != nil && isAdjRIBInPluginAbsentError(err) {
 		fault := opererr.Wrap(err,
-			"Cannot inspect Adj-RIB-In because plugin bgp-adj-rib-in is not running",
-			"Adj-RIB-In and pre-policy views require the bgp-adj-rib-in plugin process to be loaded and running",
+			"Cannot reach the Adj-RIB-In because plugin bgp-adj-rib-in is not running",
+			"The Adj-RIB-In and pre-policy views and the request bgp adj-rib-in commands are answered by the bgp-adj-rib-in plugin process, which must be loaded and running",
 			"Enable bgp-adj-rib-in in your BGP configuration and check its status with: ze show plugin list",
 		)
 		return plugin.OperatorErrorResponse(fault), fault
@@ -462,7 +733,7 @@ func forwardRibClearIn(ctx *pluginserver.CommandContext, validated command.Valid
 		return errResp, err
 	}
 	args[0] = sel
-	return ctx.Dispatcher().ForwardToPlugin(ribClearHandoff(ctx), cmdRibClearIn, args, args[0])
+	return ctx.Dispatcher().ForwardToPlugin(boundValuesHandoff(ctx), cmdRibClearIn, args, args[0])
 }
 
 const (
@@ -479,8 +750,8 @@ type ribFromDisabledResender interface {
 	ResendRIBFromDisabledPeersFamily(ctx context.Context, rawSel string, filterFam family.Family) (resent, refused, peers int, err error)
 }
 
-// forwardRibClearOut hands the bgp-rib plugin the bound selector, then the
-// bound family when one was given, the two positions the plugin reads, and
+// forwardRibClearOut hands the bgp-rib plugin the bound selector, then
+// `family <name>` when a family was given, the words the plugin reads, and
 // also asks the reactor to re-advertise matching peers with `rib from disable`
 // (C-14, AC-20), summing resent, refused, and peers counts across both.
 func forwardRibClearOut(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -493,7 +764,7 @@ func forwardRibClearOut(ctx *pluginserver.CommandContext, validated command.Vali
 		return errResp, err
 	}
 	args[0] = sel
-	fwdResp, fwdErr := ctx.Dispatcher().ForwardToPluginAfterEvents(ribClearHandoff(ctx), cmdRibClearOut, args, args[0])
+	fwdResp, fwdErr := ctx.Dispatcher().ForwardToPluginAfterEvents(boundValuesHandoff(ctx), cmdRibClearOut, args, args[0])
 
 	resender, hasResender := ctx.Reactor().(ribFromDisabledResender)
 	if !hasResender {
@@ -512,11 +783,13 @@ func resendRIBFromDisabledForClearOut(
 	if reqCtx == nil {
 		reqCtx = context.Background()
 	}
-	if len(args) >= 2 {
-		filterFam, ok := family.LookupFamily(args[1])
+	// args is the selector, then `family <name>` when one was given
+	// (ribClearArgs), so the family name is the third word.
+	if len(args) == 3 {
+		filterFam, ok := family.LookupFamily(args[2])
 		if !ok {
 			var problem, why, fix textbuf.Buffer
-			problem.Str("clear bgp rib out: unknown address family ").Quoted(args[1])
+			problem.Str("clear bgp rib out: unknown address family ").Quoted(args[2])
 			why.Str("the family argument must name a registered BGP address family")
 			fix.Str("clear bgp rib out ").Str(args[0]).Str(" family ipv4/unicast")
 			return 0, 0, 0, opererr.New(problem.String(), why.String(), fix.String())
@@ -654,7 +927,7 @@ func forwardRibClearOutExcludingOwner(ctx *pluginserver.CommandContext, validate
 	if refusal != nil {
 		return refusal, nil
 	}
-	return ctx.Dispatcher().ForwardToPluginAfterEvents(ribClearHandoff(ctx), cmdRibClearOutExcludingOwner, args, "*")
+	return ctx.Dispatcher().ForwardToPluginAfterEvents(boundValuesHandoff(ctx), cmdRibClearOutExcludingOwner, args, "*")
 }
 
 func ribClearOutExcludingOwnerArgs(validated command.ValidatedArgs) ([]string, *plugin.Response) {
@@ -680,25 +953,29 @@ func ribClearOutExcludingOwnerRefusal() *plugin.Response {
 		"Use clear bgp rib out-excluding-owner owner <nonzero owner> [family <afi/safi>]"))
 }
 
-// ribClearHandoff answers the context the clear forwarders hand the bgp-rib
-// plugin: the caller's, with no selector bound. The plugin reads a positional
-// grammar, `<selector> [<family>]` (rib_commands.go), the form gr.go sends on
-// the args route, so the forwarded arguments state the selector themselves.
+// boundValuesHandoff answers the context a forwarder hands the plugin when the
+// forwarded arguments state every value the dispatcher bound: the caller's,
+// with no selector bound. The clear forwarders state the selector first, then
+// `family <name>` on clear bgp rib out (rib_commands.go), and a positional
+// proxy (positionalArgs) states each leaf's value, one typed inside the
+// command's path included (`request bgp adj-rib-in replay peer 127.0.0.2 0`
+// binds the peer leaf from the path word peer).
 // The hand-off judges those arguments against the plugin's path with the
-// context's bound selectors too (routeToProcess, route R9), and a selector
-// stated twice leaves the positional one for the family leaf:
-// `clear bgp rib out *` was refused as an invalid family. The copy keeps the
-// caller's own binding intact for anything that reads it after the handler.
-func ribClearHandoff(ctx *pluginserver.CommandContext) *pluginserver.CommandContext {
+// context's bound selectors too (routeToProcess, route R9), and a value stated
+// twice leaves its positional copy for the next leaf: `clear bgp rib out *` was
+// refused as an invalid family, and `replay peer 127.0.0.2 0` as an invalid
+// max-msg-id. The copy keeps the caller's own binding intact for anything that
+// reads it after the handler.
+func boundValuesHandoff(ctx *pluginserver.CommandContext) *pluginserver.CommandContext {
 	handoff := *ctx
 	handoff.Selectors = nil
 	return &handoff
 }
 
 // ribClearArgs answers the arguments the bgp-rib plugin reads for a clear bgp
-// rib command: the bound selector first, then the bound family when one was
-// given (only clear bgp rib out declares one). A call with no selector answers
-// the refusal instead, and no arguments.
+// rib command: the bound selector first, then `family <name>` when a family
+// was given (only clear bgp rib out declares one). A call with no selector
+// answers the refusal instead, and no arguments.
 func ribClearArgs(ctx *pluginserver.CommandContext, validated command.ValidatedArgs, path string) ([]string, *plugin.Response) {
 	selector, found := ribClearSelector(ctx)
 	if !found {
@@ -709,9 +986,13 @@ func ribClearArgs(ctx *pluginserver.CommandContext, validated command.ValidatedA
 	// when one was given. A token beyond those was bound to no leaf, so the
 	// forwarder cannot say what it means: dropping it would replay every
 	// family for an operator who named one, so the call is refused instead.
+	// The family is forwarded after its keyword: the hand-off judges these
+	// arguments against the plugin's path, whose family leaf is keyword-only
+	// (ze-rib-cmd.yang), so a bare family would be refused there as a word
+	// the command does not take.
 	tokensMax := 1
 	if family, given := validated.Value(ribClearFamilyLeaf); given {
-		args = append(args, family)
+		args = append(args, ribClearFamilyLeaf, family)
 		tokensMax = 3
 	}
 	if len(validated.Tokens()) > tokensMax {
@@ -732,16 +1013,6 @@ func ribClearExtraToken(path string) *plugin.Response {
 		tb.Str(" and nothing after it: ").Str(path).Str(" *")
 	}
 	return &plugin.Response{Status: plugin.StatusError, Error: tb.String()}
-}
-
-func forwardRibInject(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdRibInject, args, ctx.PeerSelector())
-}
-
-func forwardRibWithdraw(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdRibWithdraw, args, ctx.PeerSelector())
 }
 
 func forwardRibRPF(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {

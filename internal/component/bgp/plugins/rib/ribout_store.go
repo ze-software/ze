@@ -173,6 +173,14 @@ func (k cidr6OutKey) ribOutKey() ribOutKey {
 	}
 }
 
+// ribOutCIDRKey is the compact map key of one IP version's CIDR Adj-RIB-Out
+// entries, cidr4OutKey or cidr6OutKey. putCIDR and updateCIDREntries hold the
+// one body both versions share: the two differ only in key type.
+type ribOutCIDRKey interface {
+	comparable
+	ribOutKey() ribOutKey
+}
+
 func releaseCIDRHandles(ce cidrOutEntry) {
 	if ce.attrHandle.IsValid() {
 		_ = pool.RibOut.Release(ce.attrHandle)
@@ -502,79 +510,54 @@ func (p *peerRibOut) familyForWrite(fam family.Family) *familyRibOut {
 }
 
 func (p *peerRibOut) putCIDR4(f *familyRibOut, key cidr4OutKey, entry ribOutEntry, cache *ribOutProvCache) (ribOutEntry, bool) {
-	if f.v4 == nil {
-		f.v4 = make(map[cidr4OutKey]cidrOutEntry)
-	}
-	newProv := provenanceFromEntry(&entry)
-	newHasExtra := entryHasExtra(&entry)
-	oldCE, existed := f.v4[key]
-	var oldEntry ribOutEntry
-	var provID uint32
-	if existed {
-		oldHasExtra := oldCE.flags&ribOutFlagHasExtra != 0
-		var oldExtra ribOutExtra
-		if oldHasExtra {
-			oldExtra = f.extra4[key]
-		}
-		oldEntry = p.decodeCIDR(oldCE, oldExtra, oldHasExtra)
-		provID = p.replaceProv(oldCE.provID, newProv, cache)
-		if !newHasExtra && oldHasExtra {
-			delete(f.extra4, key)
-			if len(f.extra4) == 0 {
-				f.extra4 = nil
-			}
-		}
-	} else {
-		provID = p.internProvCached(newProv, cache)
-	}
-	if newHasExtra {
-		if f.extra4 == nil {
-			f.extra4 = make(map[cidr4OutKey]ribOutExtra, 1)
-		}
-		f.extra4[key] = ribOutExtra{nativeNLRI: entry.NativeNLRI, inputMeta: entry.InputMeta}
-	}
-	f.v4[key] = p.encodeCIDR(&entry, provID, newHasExtra)
-	if len(f.v4) > f.peakV4 {
-		f.peakV4 = len(f.v4)
-	}
-	return oldEntry, existed
+	return putCIDR(p, &f.v4, &f.extra4, &f.peakV4, key, entry, cache)
 }
 
 func (p *peerRibOut) putCIDR6(f *familyRibOut, key cidr6OutKey, entry ribOutEntry, cache *ribOutProvCache) (ribOutEntry, bool) {
-	if f.v6 == nil {
-		f.v6 = make(map[cidr6OutKey]cidrOutEntry)
+	return putCIDR(p, &f.v6, &f.extra6, &f.peakV6, key, entry, cache)
+}
+
+// putCIDR stores entry under key in one IP version's compact maps of a
+// family: entries, the extras kept beside them, and the peak size the reclaim
+// threshold reads. It answers the entry it replaced, and whether there was one.
+func putCIDR[K ribOutCIDRKey](p *peerRibOut, entries *map[K]cidrOutEntry, extras *map[K]ribOutExtra, peak *int, //nolint:gocritic // ptrToRefParam: putCIDR makes the family's nil entries and extras maps and nils an emptied extras map, which only a pointer reaches
+	key K, entry ribOutEntry, cache *ribOutProvCache,
+) (ribOutEntry, bool) {
+	if *entries == nil {
+		*entries = make(map[K]cidrOutEntry)
 	}
+	table := *entries
 	newProv := provenanceFromEntry(&entry)
 	newHasExtra := entryHasExtra(&entry)
-	oldCE, existed := f.v6[key]
+	oldCE, existed := table[key]
 	var oldEntry ribOutEntry
 	var provID uint32
 	if existed {
 		oldHasExtra := oldCE.flags&ribOutFlagHasExtra != 0
 		var oldExtra ribOutExtra
 		if oldHasExtra {
-			oldExtra = f.extra6[key]
+			oldExtra = (*extras)[key]
 		}
 		oldEntry = p.decodeCIDR(oldCE, oldExtra, oldHasExtra)
 		provID = p.replaceProv(oldCE.provID, newProv, cache)
 		if !newHasExtra && oldHasExtra {
-			delete(f.extra6, key)
-			if len(f.extra6) == 0 {
-				f.extra6 = nil
+			delete(*extras, key)
+			if len(*extras) == 0 {
+				*extras = nil
 			}
 		}
 	} else {
 		provID = p.internProvCached(newProv, cache)
 	}
 	if newHasExtra {
-		if f.extra6 == nil {
-			f.extra6 = make(map[cidr6OutKey]ribOutExtra, 1)
+		if *extras == nil {
+			*extras = make(map[K]ribOutExtra, 1)
 		}
-		f.extra6[key] = ribOutExtra{nativeNLRI: entry.NativeNLRI, inputMeta: entry.InputMeta}
+		(*extras)[key] = ribOutExtra{nativeNLRI: entry.NativeNLRI, inputMeta: entry.InputMeta}
 	}
-	f.v6[key] = p.encodeCIDR(&entry, provID, newHasExtra)
-	if len(f.v6) > f.peakV6 {
-		f.peakV6 = len(f.v6)
+	table[key] = p.encodeCIDR(&entry, provID, newHasExtra)
+	if len(table) > *peak {
+		*peak = len(table)
 	}
 	return oldEntry, existed
 }
@@ -628,68 +611,8 @@ func (p *peerRibOut) removeCIDR6(f *familyRibOut, key cidr6OutKey) (ribOutEntry,
 }
 
 func (p *peerRibOut) updateFamilyEntries(f *familyRibOut, fn func(key ribOutKey, entry *ribOutEntry) (updated, remove bool)) {
-	for k, ce := range f.v4 {
-		hasExtra := ce.flags&ribOutFlagHasExtra != 0
-		var extra ribOutExtra
-		if hasExtra {
-			extra = f.extra4[k]
-		}
-		entry := p.decodeCIDR(ce, extra, hasExtra)
-		updated, remove := fn(k.ribOutKey(), &entry)
-		if remove {
-			delete(f.v4, k)
-			if hasExtra {
-				delete(f.extra4, k)
-			}
-			p.releaseProv(ce.provID)
-			continue
-		}
-		if updated {
-			newProv := provenanceFromEntry(&entry)
-			newHasExtra := entryHasExtra(&entry)
-			provID := p.replaceProv(ce.provID, newProv, nil)
-			if newHasExtra {
-				if f.extra4 == nil {
-					f.extra4 = make(map[cidr4OutKey]ribOutExtra, 1)
-				}
-				f.extra4[k] = ribOutExtra{nativeNLRI: entry.NativeNLRI, inputMeta: entry.InputMeta}
-			} else if hasExtra {
-				delete(f.extra4, k)
-			}
-			f.v4[k] = p.encodeCIDR(&entry, provID, newHasExtra)
-		}
-	}
-	for k, ce := range f.v6 {
-		hasExtra := ce.flags&ribOutFlagHasExtra != 0
-		var extra ribOutExtra
-		if hasExtra {
-			extra = f.extra6[k]
-		}
-		entry := p.decodeCIDR(ce, extra, hasExtra)
-		updated, remove := fn(k.ribOutKey(), &entry)
-		if remove {
-			delete(f.v6, k)
-			if hasExtra {
-				delete(f.extra6, k)
-			}
-			p.releaseProv(ce.provID)
-			continue
-		}
-		if updated {
-			newProv := provenanceFromEntry(&entry)
-			newHasExtra := entryHasExtra(&entry)
-			provID := p.replaceProv(ce.provID, newProv, nil)
-			if newHasExtra {
-				if f.extra6 == nil {
-					f.extra6 = make(map[cidr6OutKey]ribOutExtra, 1)
-				}
-				f.extra6[k] = ribOutExtra{nativeNLRI: entry.NativeNLRI, inputMeta: entry.InputMeta}
-			} else if hasExtra {
-				delete(f.extra6, k)
-			}
-			f.v6[k] = p.encodeCIDR(&entry, provID, newHasExtra)
-		}
-	}
+	updateCIDREntries(p, f.v4, &f.extra4, fn)
+	updateCIDREntries(p, f.v6, &f.extra6, fn)
 	for k := range f.opaque {
 		entry := f.opaque[k]
 		updated, remove := fn(k, &entry)
@@ -702,6 +625,46 @@ func (p *peerRibOut) updateFamilyEntries(f *familyRibOut, fn func(key ribOutKey,
 		}
 	}
 	f.reclaimEmptyMaps()
+}
+
+// updateCIDREntries runs fn over one IP version's compact entries of a family
+// (updateFamilyEntries): an entry fn removes leaves entries and extras and
+// releases its provenance, and an entry fn updates is encoded again, its
+// extras kept or dropped beside it.
+func updateCIDREntries[K ribOutCIDRKey](p *peerRibOut, entries map[K]cidrOutEntry, extras *map[K]ribOutExtra, //nolint:gocritic // ptrToRefParam: an updated entry that gains extras makes the family's nil extras map, which only a pointer reaches
+	fn func(key ribOutKey, entry *ribOutEntry) (updated, remove bool),
+) {
+	for k, ce := range entries {
+		hasExtra := ce.flags&ribOutFlagHasExtra != 0
+		var extra ribOutExtra
+		if hasExtra {
+			extra = (*extras)[k]
+		}
+		entry := p.decodeCIDR(ce, extra, hasExtra)
+		updated, remove := fn(k.ribOutKey(), &entry)
+		if remove {
+			delete(entries, k)
+			if hasExtra {
+				delete(*extras, k)
+			}
+			p.releaseProv(ce.provID)
+			continue
+		}
+		if updated {
+			newProv := provenanceFromEntry(&entry)
+			newHasExtra := entryHasExtra(&entry)
+			provID := p.replaceProv(ce.provID, newProv, nil)
+			if newHasExtra {
+				if *extras == nil {
+					*extras = make(map[K]ribOutExtra, 1)
+				}
+				(*extras)[k] = ribOutExtra{nativeNLRI: entry.NativeNLRI, inputMeta: entry.InputMeta}
+			} else if hasExtra {
+				delete(*extras, k)
+			}
+			entries[k] = p.encodeCIDR(&entry, provID, newHasExtra)
+		}
+	}
 }
 
 // Empty reports whether the family view holds zero routes.

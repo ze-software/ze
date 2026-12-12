@@ -90,6 +90,10 @@ const (
 	jsonKeyPeerOwner = "peer-owner"
 	jsonKeyRunning   = "running"
 	jsonKeySource    = "source"
+	// The route counts of the `show bgp rib | status` and `| summary` answers.
+	jsonKeyRoutesIn    = "routes-in"
+	jsonKeyRoutesOut   = "routes-out"
+	jsonKeyStaleRoutes = "stale-routes"
 )
 
 const (
@@ -1922,6 +1926,50 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 	r.setPeerRIBFromDisableLocked(peerOwner, peerAddr, isUp && se.RIBFromDisable)
 	r.recordPeerName(peerOwner, se.PeerName)
 
+	transition := peerTransition{
+		owner:               peerOwner,
+		addr:                peerAddr,
+		destinationSession:  se.DestinationSession,
+		reason:              se.Reason,
+		wasUp:               wasUp,
+		isUp:                isUp,
+		seenBefore:          seenBefore,
+		ordinaryDestination: ordinaryDestination,
+		ribFromDisable:      se.RIBFromDisable,
+		initialReplay:       se.InitialReplay,
+	}
+	effects := r.applyPeerTransitionLocked(transition)
+	r.peerMu.Unlock()
+	r.settlePeerTransition(transition, effects)
+
+	// Call on every peer-up, including with zero groups: replayRoutesWithCursor
+	// is what signals "plugin session ready", and an empty Adj-RIB-Out still has
+	// to say "nothing to replay, proceed".
+	r.launchPeerUpReplay(peerOwner, se.PeerAddress, effects.cameUp, effects.replayGroups, se.InitialReplay, transition.becameUp() && se.Reason != rpc.ReasonAttached && !se.RIBFromDisable)
+}
+
+// peerTransition is the session change one state event reports for a peer,
+// as both state rails (handleStructuredState and handleState) read it, so the
+// two apply one transition rather than two copies of it.
+type peerTransition struct {
+	owner               uint64
+	addr                netip.Addr
+	destinationSession  uint64
+	reason              string
+	wasUp               bool
+	isUp                bool
+	seenBefore          bool
+	ordinaryDestination bool
+	ribFromDisable      bool
+	initialReplay       uint64
+}
+
+// becameUp reports the down->up transition of the session.
+func (t peerTransition) becameUp() bool { return t.isUp && !t.wasUp }
+
+// peerTransitionEffects is the work applyPeerTransitionLocked leaves for its
+// caller to do after it releases peerMu.
+type peerTransitionEffects struct {
 	// cameUp records the down->up TRANSITION explicitly. It must not be inferred
 	// from replayGroups != nil: collectGroupedRibOutRoutes returns nil both when
 	// the peer did not come up and when it came up with nothing to replay, and a
@@ -1929,86 +1977,99 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 	// replayRoutesWithCursor's empty-groups ready signal (rib_replay.go:250-253)
 	// unreachable and delayed every fresh session's EOR by 2.5s.
 	// See ai/rules/evidence.md (the zero-value trap).
-	cameUp := false
-	peerBecameUp := isUp && !wasUp
-	var replayGroups []replayGroup
-	purgePeer := false
-	var sourceKeys []affectedPrefix
-	var retiredStages []retiredStageHandle
-	departed := !isUp
-	if !wasUp {
-		departed = se.Reason == rpc.ReasonPeerRemoved
+	cameUp       bool
+	replayGroups []replayGroup
+	// purgePeer asks for the purge of the departed peer's best-path state,
+	// which runs only after peerMu is released: an election may hold a shard
+	// while a synchronous Loc-RIB subscriber reads peer state.
+	purgePeer     bool
+	sourceKeys    []affectedPrefix
+	retiredStages []retiredStageHandle
+}
+
+// applyPeerTransitionLocked applies a peer's session change to the RIB state
+// peerMu guards. RFC 4724: when retainedPeers[peer] is set (by bgp-gr through
+// "request bgp rib retain-routes"), Adj-RIB-In is preserved on peer-down
+// instead of being deleted.
+// Caller MUST hold peerMu for writing, and MUST do the returned effects'
+// work after releasing it.
+func (r *RIBManager) applyPeerTransitionLocked(t peerTransition) peerTransitionEffects {
+	var effects peerTransitionEffects
+	departed := !t.isUp
+	if !t.wasUp {
+		departed = t.reason == rpc.ReasonPeerRemoved
 	}
-	if se.Reason == rpc.ReasonPeerRemoved {
-		delete(r.retainedPeers, peerOwner)
+	if t.reason == rpc.ReasonPeerRemoved {
+		delete(r.retainedPeers, t.owner)
 	}
 
-	if peerBecameUp {
-		delete(r.retainedPeers, peerOwner)
-		r.retireReplayDestinationExceptSessionLocked(peerOwner, se.DestinationSession)
+	if t.becameUp() {
+		// A fresh session replaces stale state: clear the retain flag.
+		delete(r.retainedPeers, t.owner)
+		r.retireReplayDestinationExceptSessionLocked(t.owner, t.destinationSession)
 		// Ordinary destinations replay current selection through their captured
 		// worker, including on attach. Legacy attached observers have no replay
 		// receipt or send authority. A peer with `rib from disable` receives no
 		// routes from the RIB, though it still signals session ready when an
 		// initial-replay fence is armed so End-of-RIB / live forwards are not held.
-		if !ordinaryDestination && se.Reason != rpc.ReasonAttached {
-			if se.RIBFromDisable {
-				cameUp = se.InitialReplay != 0
+		if !t.ordinaryDestination && t.reason != rpc.ReasonAttached {
+			if t.ribFromDisable {
+				effects.cameUp = t.initialReplay != 0
 			} else {
-				cameUp = true
-				replayGroups = r.collectPeerUpReplay(peerOwner, seenBefore)
+				effects.cameUp = true
+				effects.replayGroups = r.collectPeerUpReplay(t.owner, t.seenBefore)
 			}
 		}
 	} else if departed {
-		r.cancelPeerReplayLocked(peerOwner)
-		r.retireReplaySessionLocked(peerOwner, se.DestinationSession)
-		delete(r.borrActive, peerOwner)
-		r.dropSourcePolicyLocked(peerOwner)
-		if r.retainedPeers[peerOwner] {
-			logger().Debug("retaining Adj-RIB-In for GR", "peer", peerAddr)
+		r.cancelPeerReplayLocked(t.owner)
+		r.retireReplaySessionLocked(t.owner, t.destinationSession)
+		delete(r.borrActive, t.owner)
+		r.dropSourcePolicyLocked(t.owner)
+		// The peer went down: clear its Adj-RIB-In unless retained for GR.
+		if r.retainedPeers[t.owner] {
+			logger().Debug("retaining Adj-RIB-In for GR", "peer", t.addr)
 		} else {
-			r.retirePendingSourceLocked(peerOwner)
-			retiredStages = r.markRetiredStagesForSourceLocked(peerOwner)
-			if peerRIB := r.bgpPeers[peerOwner]; peerRIB != nil {
-				sourceKeys = r.captureScopedSourceKeysLocked(peerRIB)
+			r.retirePendingSourceLocked(t.owner)
+			effects.retiredStages = r.markRetiredStagesForSourceLocked(t.owner)
+			if peerRIB := r.bgpPeers[t.owner]; peerRIB != nil {
+				effects.sourceKeys = r.captureScopedSourceKeysLocked(peerRIB)
 				peerRIB.Release()
-				delete(r.bgpPeers, peerOwner)
+				delete(r.bgpPeers, t.owner)
 			}
-			r.clearPeerRouteMetadataLocked(peerOwner)
+			r.clearPeerRouteMetadataLocked(t.owner)
 			r.refreshSelfNextHopsLocked()
-			// Purge only after releasing peerMu: an election may hold a shard
-			// while a synchronous Loc-RIB subscriber reads peer state.
-			purgePeer = true
+			effects.purgePeer = true
 		}
 	}
-	if se.Reason == rpc.ReasonPeerRemoved {
-		r.forgetPeerSourceLocked(peerOwner)
+	if t.reason == rpc.ReasonPeerRemoved {
+		r.forgetPeerSourceLocked(t.owner)
 	}
-	r.peerMu.Unlock()
+	return effects
+}
 
-	if len(retiredStages) > 0 {
+// settlePeerTransition does the work applyPeerTransitionLocked left for after
+// peerMu is released: it joins the retired replay stages, clears the per-peer
+// failure records of a peer that is not up, and purges a departed peer.
+// Caller MUST NOT hold peerMu.
+func (r *RIBManager) settlePeerTransition(t peerTransition, effects peerTransitionEffects) {
+	if len(effects.retiredStages) > 0 {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		r.cancelAndJoinRetiredStages(ctx, retiredStages, nil)
+		r.cancelAndJoinRetiredStages(ctx, effects.retiredStages, nil)
 	}
 
-	if !isUp {
-		peerStr := peerAddr.String()
+	if !t.isUp {
+		peerStr := t.addr.String()
 		r.nlriSplitFailures.clearPeer(peerStr)
 		r.clearSessionReadyFailure(peerStr)
 	}
-	if purgePeer {
-		if se.Reason == rpc.ReasonPeerRemoved {
-			r.sourceLeases.forgetAdmission(peerOwner)
+	if effects.purgePeer {
+		if t.reason == rpc.ReasonPeerRemoved {
+			r.sourceLeases.forgetAdmission(t.owner)
 		}
-		r.emitPurgedWithdraws(r.purgeBestPrevForOwner(bestPeer{owner: peerOwner, address: peerAddr.String()}))
-		r.reconcileSourceKeys(sourceKeys)
+		r.emitPurgedWithdraws(r.purgeBestPrevForOwner(bestPeer{owner: t.owner, address: t.addr.String()}))
+		r.reconcileSourceKeys(effects.sourceKeys)
 	}
-
-	// Call on every peer-up, including with zero groups: replayRoutesWithCursor
-	// is what signals "plugin session ready", and an empty Adj-RIB-Out still has
-	// to say "nothing to replay, proceed".
-	r.launchPeerUpReplay(peerOwner, se.PeerAddress, cameUp, replayGroups, se.InitialReplay, peerBecameUp && se.Reason != rpc.ReasonAttached && !se.RIBFromDisable)
 }
 
 // handleState processes peer state changes.
@@ -2063,85 +2124,25 @@ func (r *RIBManager) handleState(event *Event) {
 	r.setPeerRIBFromDisableLocked(peerOwner, peerAddr, isUp && event.RIBFromDisable)
 	r.recordPeerName(peerOwner, event.GetPeerName())
 
-	// See handleStructuredState for why the transition is tracked explicitly
-	// rather than inferred from replayGroups != nil.
-	cameUp := false
-	peerBecameUp := isUp && !wasUp
-	var replayGroups []replayGroup
-	purgePeer := false
-	var sourceKeys []affectedPrefix
-	var retiredStages []retiredStageHandle
-	departed := !isUp
-	if !wasUp {
-		departed = event.Reason == rpc.ReasonPeerRemoved
+	transition := peerTransition{
+		owner:               peerOwner,
+		addr:                peerAddr,
+		destinationSession:  event.DestinationSession,
+		reason:              event.Reason,
+		wasUp:               wasUp,
+		isUp:                isUp,
+		seenBefore:          seenBefore,
+		ordinaryDestination: ordinaryDestination,
+		ribFromDisable:      event.RIBFromDisable,
+		initialReplay:       event.InitialReplay,
 	}
-	if event.Reason == rpc.ReasonPeerRemoved {
-		delete(r.retainedPeers, peerOwner)
-	}
-
-	if peerBecameUp {
-		// Peer came up - clear retain flag (fresh session replaces stale state).
-		// Ordinary output and legacy attached observers use neither this
-		// SENT-history replay nor its readiness (see handleStructuredState).
-		delete(r.retainedPeers, peerOwner)
-		r.retireReplayDestinationExceptSessionLocked(peerOwner, event.DestinationSession)
-		if !ordinaryDestination && event.Reason != rpc.ReasonAttached {
-			if event.RIBFromDisable {
-				cameUp = event.InitialReplay != 0
-			} else {
-				cameUp = true
-				replayGroups = r.collectPeerUpReplay(peerOwner, seenBefore)
-			}
-		}
-	} else if departed {
-		r.cancelPeerReplayLocked(peerOwner)
-		r.retireReplaySessionLocked(peerOwner, event.DestinationSession)
-		delete(r.borrActive, peerOwner)
-		r.dropSourcePolicyLocked(peerOwner)
-		// Peer went down - clear Adj-RIB-In unless retained for GR.
-		if r.retainedPeers[peerOwner] {
-			logger().Debug("retaining Adj-RIB-In for GR", "peer", peerAddr)
-		} else {
-			r.retirePendingSourceLocked(peerOwner)
-			retiredStages = r.markRetiredStagesForSourceLocked(peerOwner)
-			if peerRIB := r.bgpPeers[peerOwner]; peerRIB != nil {
-				sourceKeys = r.captureScopedSourceKeysLocked(peerRIB)
-				peerRIB.Release()
-				delete(r.bgpPeers, peerOwner)
-			}
-			r.clearPeerRouteMetadataLocked(peerOwner)
-			r.refreshSelfNextHopsLocked()
-			// See handleStructuredState for the off-peer-lock purge contract.
-			purgePeer = true
-		}
-	}
-	if event.Reason == rpc.ReasonPeerRemoved {
-		r.forgetPeerSourceLocked(peerOwner)
-	}
+	effects := r.applyPeerTransitionLocked(transition)
 	r.peerMu.Unlock()
-
-	if len(retiredStages) > 0 {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		r.cancelAndJoinRetiredStages(ctx, retiredStages, nil)
-	}
-
-	if !isUp {
-		peerStr := peerAddr.String()
-		r.nlriSplitFailures.clearPeer(peerStr)
-		r.clearSessionReadyFailure(peerStr)
-	}
-	if purgePeer {
-		if event.Reason == rpc.ReasonPeerRemoved {
-			r.sourceLeases.forgetAdmission(peerOwner)
-		}
-		r.emitPurgedWithdraws(r.purgeBestPrevForOwner(bestPeer{owner: peerOwner, address: peerAddr.String()}))
-		r.reconcileSourceKeys(sourceKeys)
-	}
+	r.settlePeerTransition(transition, effects)
 
 	// I/O operations after releasing lock. Called on every peer-up, including
 	// with zero groups (see handleStructuredState).
-	r.launchPeerUpReplay(peerOwner, event.GetPeerAddress(), cameUp, replayGroups, event.InitialReplay, peerBecameUp && event.Reason != rpc.ReasonAttached && !event.RIBFromDisable)
+	r.launchPeerUpReplay(peerOwner, event.GetPeerAddress(), effects.cameUp, effects.replayGroups, event.InitialReplay, transition.becameUp() && event.Reason != rpc.ReasonAttached && !event.RIBFromDisable)
 }
 
 // updatePeerMetadata extracts and stores peer metadata from received events.
@@ -2298,10 +2299,10 @@ func commandDecls() []sdk.CommandDecl {
 		},
 		// Route injection (manual RIB manipulation)
 		{Name: "request bgp rib inject"},
-		{Name: "request bgp rib withdraw"},
+		{Name: "request bgp rib withdraw peer"},
 		// Protocol-scoped route management (BMP integration)
-		{Name: "request bgp rib withdraw-protocol"},
-		{Name: "request bgp rib withdraw-router"},
+		{Name: "request bgp rib withdraw protocol"},
+		{Name: "request bgp rib withdraw router"},
 		// Zero-copy forward-handle fast path (rib-arch-6)
 		{Name: "request bgp rib fastpath"},
 	}, sourceCommandDecls())

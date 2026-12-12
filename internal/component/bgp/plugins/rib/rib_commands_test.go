@@ -744,7 +744,7 @@ func TestWithdrawUsesProtocolSlot(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, r.ribInPool[bgpProtocolID]["10.0.0.1"].Len())
 
-	status, data, err := r.handleCommand("request bgp rib withdraw", "", []string{
+	status, data, err := r.handleCommand("request bgp rib withdraw peer", "", []string{
 		"10.0.0.1", "ipv4/unicast", "10.0.0.0/24",
 	})
 	require.NoError(t, err)

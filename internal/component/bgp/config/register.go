@@ -36,14 +36,15 @@ const attachmentOwnerBGP = "bgp"
 const attachmentImportBGP = "bgp import"
 
 // The config path elements init spells its retired-leaf and misplaced-block
-// paths with: the bgp root, its group and peer lists, and the bus and rib
-// blocks a peer's config may hold.
+// paths with: the bgp root, its group and peer lists, and the bus, rib and
+// session blocks a peer's config may hold.
 const (
-	configRootBGP   = "bgp"
-	configListGroup = "group"
-	configListPeer  = "peer"
-	configBlockBus  = "bus"
-	configBlockRIB  = "rib"
+	configRootBGP      = "bgp"
+	configListGroup    = "group"
+	configListPeer     = "peer"
+	configBlockBus     = "bus"
+	configBlockRIB     = "rib"
+	configBlockSession = "session"
 )
 
 // reportSourceBGP is the source BGP raises its report-bus issues under, and
@@ -107,10 +108,10 @@ func init() {
 		policychain.BuiltinNextHopAuto,
 	)
 	for _, path := range [][]string{
-		{configRootBGP, "session"},
-		{configRootBGP, configListGroup, "session"},
-		{configRootBGP, configListPeer, "session"},
-		{configRootBGP, configListGroup, configListPeer, "session"},
+		{configRootBGP, configBlockSession},
+		{configRootBGP, configListGroup, configBlockSession},
+		{configRootBGP, configListPeer, configBlockSession},
+		{configRootBGP, configListGroup, configListPeer, configBlockSession},
 	} {
 		zeconfig.MustRegisterRetiredLeaf(path, "next-hop", nil,
 			"export policy (filter { export { filters [ next-hop:self | next-hop:unchanged ]; } } or policy { statement <name> { rule <name> { set { next-hop ...; } action ...; } } })")

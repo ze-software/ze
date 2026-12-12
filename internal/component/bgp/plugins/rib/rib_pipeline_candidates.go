@@ -54,6 +54,7 @@ func newCandidateTableSource(r *RIBManager, selectorStr string, walk receivedWal
 		}
 	}
 	d.mu.Unlock()
+	source.narrowToLongestMatch()
 
 	slices.SortFunc(source.origins, func(left, right tableOrigin) int {
 		if familyOrder := cmp.Compare(left.origin.input.Route.Family, right.origin.input.Route.Family); familyOrder != 0 {
@@ -73,15 +74,43 @@ func newCandidateTableSource(r *RIBManager, selectorStr string, walk receivedWal
 	return source
 }
 
+// narrowToLongestMatch takes the local origins into a longest-match walk: a
+// locally originated route is a candidate as a received one is, so the
+// longest prefix containing the address is the longest of both. The inbound
+// walk was resolved over the received routes alone (newInboundSource); the
+// origins candidateWalkMatches kept (every one containing the address) widen
+// it, and then only the origins of the longest prefix of their family stay.
+// Any other walk is left as it is.
+func (s *candidateTableSource) narrowToLongestMatch() {
+	lookup, isLongest := s.inbound.walk.(longestMatchRead)
+	if !isLongest {
+		return
+	}
+	for _, entry := range s.origins {
+		if entry.key.prefix.IsValid() {
+			lookup = lookup.note(entry.key.family, entry.key.prefix)
+		}
+	}
+	s.inbound.walk = lookup
+	s.origins = slices.DeleteFunc(s.origins, func(entry tableOrigin) bool {
+		return !lookup.selects(entry.key.family, entry.key.prefix)
+	})
+}
+
 func candidateWalkMatches(walk receivedWalk, key advertiseKey) bool {
 	switch request := walk.(type) {
 	case exactRead:
 		return key.prefix == request.prefix
 	case coveringRead:
 		return key.prefix.Contains(request.address)
-	default:
+	case longestMatchRead:
+		// Every origin containing the address is kept here, and
+		// narrowToLongestMatch keeps the longest once all are known.
+		return key.prefix.Contains(request.address)
+	case wholeTableRead:
 		return true
 	}
+	return true
 }
 
 func (s *candidateTableSource) Next() (RouteItem, bool) {

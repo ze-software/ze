@@ -528,10 +528,18 @@ func parseBestPipelineOperations(operations []sdk.PipeOperation) (string, []pipe
 					return "", nil, "duplicate peer filter"
 				}
 				selector = value
+			case limitKeyASN:
+				peerSelector, problem := peerSelectorOfASN(value, selector)
+				if problem != "" {
+					return "", nil, problem
+				}
+				selector = peerSelector
 			case filterCovering:
 				return "", nil, coveringOnBestRefusal
 			case filterExact:
 				return "", nil, exactOnBestRefusal
+			case filterLongestMatch:
+				return "", nil, longestMatchOnBestRefusal
 			case limitKeyProtocol:
 				return "", nil, "limit protocol is not available with | best; use show bgp rib | limit protocol <proto>"
 			case filterCommunityList, filterASPathList:
@@ -670,11 +678,17 @@ func explainBestCandidates(fam family.Family, prefix string, candidates []*Candi
 // the bytes carry, so moving a field here moves it in every answer this command
 // produces, on the wire and in the document a bounded walk collapses to.
 type bestResult struct {
-	Family         string         `json:"family"`
-	Prefix         string         `json:"prefix"`
-	BestPeer       string         `json:"best-peer"`
-	MultipathPeers []string       `json:"multipath-peers,omitempty"` // cmd-3: ECMP siblings (primary excluded)
-	Attrs          map[string]any `json:"attributes,omitempty"`
+	Family         string   `json:"family"`
+	Prefix         string   `json:"prefix"`
+	BestPeer       string   `json:"best-peer"`
+	MultipathPeers []string `json:"multipath-peers,omitempty"` // cmd-3: ECMP siblings (primary excluded)
+	// Stale and StaleLevel are the best path's graceful-restart marks: route
+	// metadata, so they sit on the row beside the prefix and never inside
+	// Attrs, as on a `show bgp rib` row (writeStaleFact). Both are omitted
+	// for a fresh route.
+	Stale      bool           `json:"stale,omitempty"`
+	StaleLevel uint8          `json:"stale-level,omitempty"`
+	Attrs      map[string]any `json:"attributes,omitempty"`
 }
 
 // bestRowCapacity is the room one encoded best-path row is given before the
@@ -766,6 +780,10 @@ func bestResultFor(item RouteItem) bestResult {
 	}
 	if !item.HasInEntry {
 		return br
+	}
+	if item.InEntry.StaleLevel > storage.StaleLevelFresh {
+		br.Stale = true
+		br.StaleLevel = item.InEntry.StaleLevel
 	}
 	attrs := make(map[string]any)
 	enrichRouteMapFromEntry(attrs, item.InEntry)

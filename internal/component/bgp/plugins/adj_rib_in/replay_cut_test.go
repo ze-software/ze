@@ -60,7 +60,7 @@ func replayCutFixture(t *testing.T, msgID uint64) (*AdjRIBInManager, *[]rpc.Stor
 func TestReplayCutZeroBoundsTheReplay(t *testing.T) {
 	r, relayed := replayCutFixture(t, 9)
 
-	status, data, err := r.handleCommand("request bgp adj-rib-in replay",
+	status, data, err := r.handleCommand("request bgp adj-rib-in replay peer",
 		[]string{"10.0.0.99", "0", "0"}, "")
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
@@ -79,7 +79,7 @@ func TestReplayCutZeroBoundsTheReplay(t *testing.T) {
 func TestReplayCutOmittedIsUnbounded(t *testing.T) {
 	r, relayed := replayCutFixture(t, 9)
 
-	status, _, err := r.handleCommand("request bgp adj-rib-in replay",
+	status, _, err := r.handleCommand("request bgp adj-rib-in replay peer",
 		[]string{"10.0.0.99", "0"}, "")
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
@@ -98,7 +98,7 @@ func TestReplayCutOmittedIsUnbounded(t *testing.T) {
 func TestReplayCutKeepsUnknownMessageID(t *testing.T) {
 	r, relayed := replayCutFixture(t, 0)
 
-	status, _, err := r.handleCommand("request bgp adj-rib-in replay",
+	status, _, err := r.handleCommand("request bgp adj-rib-in replay peer",
 		[]string{"10.0.0.99", "0", "0"}, "")
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
@@ -127,7 +127,7 @@ func TestReplayCutBoundaryIsInclusive(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r, relayed := replayCutFixture(t, tc.msgID)
 
-			status, _, err := r.handleCommand("request bgp adj-rib-in replay",
+			status, _, err := r.handleCommand("request bgp adj-rib-in replay peer",
 				[]string{"10.0.0.99", "0", tc.cutArg}, "")
 			require.NoError(t, err)
 			assert.Equal(t, statusDone, status)
@@ -145,7 +145,7 @@ func TestReplayCutBoundaryIsInclusive(t *testing.T) {
 func TestReplayCutRejectsMalformedArgument(t *testing.T) {
 	r, relayed := replayCutFixture(t, 9)
 
-	status, _, err := r.handleCommand("request bgp adj-rib-in replay",
+	status, _, err := r.handleCommand("request bgp adj-rib-in replay peer",
 		[]string{"10.0.0.99", "0", "not-a-number"}, "")
 	require.Error(t, err)
 	assert.Equal(t, statusError, status)

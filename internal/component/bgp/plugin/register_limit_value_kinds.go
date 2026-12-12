@@ -71,17 +71,24 @@ func init() {
 		Form: "An AS number is a decimal number from 1 to 4294967295, or the asdot form X.Y; " +
 			"AS 0 is reserved (RFC 7607)",
 	})
+	// textbuf.Buffer.String empties the buffer, so the sentence is read once
+	// and the string shared by both forms.
+	var peerNameBound textbuf.Buffer
+	peerNameForm := peerNameBound.Str("a peer name is at most ").Int(selector.PeerNameLenMax).
+		Str(" bytes").String()
 	command.RegisterValueKind(command.ValueKind{
 		Name: ValueKindPeerSelector, Check: checkPeerSelector,
 		Noun: "peer", Plural: "peers", Example: "192.0.2.1",
 		Form: "A peer is one peer's IP address, such as 192.0.2.1, or its configured name; " +
-			"*, a list, an exclusion, as<N> and a glob select more than one peer",
+			"*, a list, an exclusion, as<N> and a glob select more than one peer; " +
+			peerNameForm,
 	})
 	command.RegisterValueKind(command.ValueKind{
 		Name: ValueKindPeerSelection, Check: checkPeerSelection,
 		Noun: "peer selector", Plural: "peer selectors", Example: "192.0.2.1",
 		Form: "A peer selector is *, an IP address, a comma-separated list of addresses, as<N>, " +
-			"a glob such as 192.0.2.*, a peer name, or one of those after ! to exclude it",
+			"a glob such as 192.0.2.*, a peer name, or one of those after ! to exclude it; " +
+			peerNameForm,
 	})
 	command.RegisterValueKind(command.ValueKind{
 		Name: ValueKindRouteProtocol, Check: checkRouteProtocol,
@@ -168,7 +175,8 @@ func checkNonzeroASNumber(value string) (string, command.ValueVerdict) {
 // name, the only forms the IRR handler's peer match (matchesIRRPeer) compares,
 // and answers the address as netip.Addr prints it or the name as typed. `*`,
 // an exclusion, a list, `as<N>` and a glob select more than one peer, so each
-// is malformed here, as is a value selector.Parse refuses.
+// is malformed here, as is a value selector.Parse refuses and a name longer
+// than any configured peer's (peerNameTooLong).
 func checkPeerSelector(value string) (string, command.ValueVerdict) {
 	parsed, err := selector.Parse(value)
 	if err != nil {
@@ -181,6 +189,9 @@ func checkPeerSelector(value string) (string, command.ValueVerdict) {
 	case selector.KindAddr:
 		return parsed.IP().String(), command.ValueAccepted
 	case selector.KindName:
+		if peerNameTooLong(parsed) {
+			return "", command.ValueMalformed
+		}
 		return parsed.NameValue(), command.ValueAccepted
 	case selector.KindAll, selector.KindAddrs, selector.KindASN, selector.KindGlob:
 		return "", command.ValueMalformed
@@ -190,14 +201,31 @@ func checkPeerSelector(value string) (string, command.ValueVerdict) {
 	return "", command.ValueMalformed
 }
 
-// checkPeerSelection accepts every selector selector.Parse accepts and answers
-// it as typed: the handler that reads it parses it again into the peers it
-// selects.
+// checkPeerSelection accepts every selector selector.Parse accepts, except a
+// peer name longer than any configured peer's, and answers it as typed: the
+// handler that reads it parses it again into the peers it selects.
 func checkPeerSelection(value string) (string, command.ValueVerdict) {
-	if _, err := selector.Parse(value); err != nil {
+	parsed, err := selector.Parse(value)
+	if err != nil {
+		return "", command.ValueMalformed
+	}
+	if peerNameTooLong(parsed) {
 		return "", command.ValueMalformed
 	}
 	return value, command.ValueAccepted
+}
+
+// peerNameTooLong reports whether parsed names a peer, excluded or not, by a
+// name longer than selector.PeerNameLenMax. Config refuses such a name for
+// every peer, so the selector could select none: refused at the key, it is
+// never answered as a stream or a table with no peer in it. Only a name is
+// bounded here; an address, a list of addresses, as<N>, a glob and * are
+// bounded by their own form.
+func peerNameTooLong(parsed *selector.Selector) bool {
+	if parsed.SelectorKind() != selector.KindName {
+		return false
+	}
+	return len(parsed.NameValue()) > selector.PeerNameLenMax
 }
 
 // checkRouteProtocol accepts a protocol name the redistribution protocol

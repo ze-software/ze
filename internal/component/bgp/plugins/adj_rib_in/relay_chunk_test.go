@@ -202,7 +202,7 @@ func TestReplayLastIndexSurvivesMultiChunkRelay(t *testing.T) {
 		return nil
 	}
 
-	status, data, err := r.handleCommand("request bgp adj-rib-in replay", []string{"127.0.0.2"}, "")
+	status, data, err := r.handleCommand("request bgp adj-rib-in replay peer", []string{"127.0.0.2"}, "")
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
 
@@ -240,7 +240,7 @@ func TestReplayCommandReportsRelayFailure(t *testing.T) {
 	relayErr := errors.New("engine refused the frame")
 	r.routeRelayer = func(_ string, _ []rpc.StoredRoute) error { return relayErr }
 
-	status, _, err := r.handleCommand("request bgp adj-rib-in replay", []string{"127.0.0.2"}, "")
+	status, _, err := r.handleCommand("request bgp adj-rib-in replay peer", []string{"127.0.0.2"}, "")
 	assert.Equal(t, statusError, status)
 	require.ErrorIs(t, err, relayErr, "the cause reaches the caller")
 	assert.Contains(t, err.Error(), "127.0.0.2", "the destination names which replay failed")

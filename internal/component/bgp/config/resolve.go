@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/naming"
+	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -606,9 +607,6 @@ func checkDuplicateRemoteIPs(peerMap map[string]any) error {
 // Note: validateAndTrackPeerName was removed. Peer name validation is now done
 // directly in the resolve loops since the name IS the list key, not a field in resolved.
 
-// maxPeerNameLen is the maximum length for peer names.
-const maxPeerNameLen = 255
-
 // reservedPeerNames contains the names a peer must not take. A bgp `peer`
 // container declares each one as a keyword.
 //
@@ -636,7 +634,7 @@ func validatePeerName(name string) error {
 	if name == "*" {
 		return fmt.Errorf("invalid peer name %q: reserved wildcard", name)
 	}
-	if err := naming.ValidateNodeName("peer", name, maxPeerNameLen); err != nil {
+	if err := naming.ValidateNodeName("peer", name, selector.PeerNameLenMax); err != nil {
 		return err
 	}
 	if !format.IsJSONSafe(name) {
@@ -658,7 +656,7 @@ func validateGroupName(name string) error {
 	if name == "" {
 		return errInvalidGroupNameMustNotBe
 	}
-	if err := naming.ValidateNodeName("group", name, maxPeerNameLen); err != nil {
+	if err := naming.ValidateNodeName("group", name, selector.PeerNameLenMax); err != nil {
 		return err
 	}
 	if !format.IsJSONSafe(name) {

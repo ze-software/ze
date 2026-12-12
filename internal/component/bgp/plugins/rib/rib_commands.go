@@ -239,9 +239,9 @@ func doRegisterBuiltinCommands() {
 				if len(args) == 0 {
 					return statusError, "", errBgpRibClearOutRequiresA
 				}
-				var family string
-				if len(args) >= 2 && strings.Contains(args[1], "/") {
-					family = args[1]
+				family, err := clearOutFamilyArg(args[1:])
+				if err != nil {
+					return statusError, "", err
 				}
 				return statusDone, r.outboundResend(args[0], family), nil
 			}},
@@ -290,7 +290,7 @@ func doRegisterBuiltinCommands() {
 			func(r *RIBManager, sel string, args []string) (string, any, error) {
 				return r.injectRoute(sel, args)
 			}},
-		{[]string{"request bgp rib withdraw"}, "Withdraw route from adj-rib-in: <peer> <family> <prefix>",
+		{[]string{"request bgp rib withdraw peer"}, "Withdraw route from adj-rib-in: <peer> <family> <prefix>",
 			func(r *RIBManager, sel string, args []string) (string, any, error) {
 				return r.withdrawRoute(sel, args)
 			}},
@@ -563,7 +563,7 @@ func (r *RIBManager) validateIPv6NextHop(peer netip.Addr, fam family.Family) err
 }
 
 // withdrawRoute removes a route from adj-rib-in.
-// Syntax: request bgp rib withdraw <peer> <family> <prefix>
+// Syntax: request bgp rib withdraw peer <peer> <family> <prefix>
 // The peer address is a label; no live BGP session required.
 func (r *RIBManager) withdrawRoute(_ string, args []string) (string, any, error) {
 	if len(args) < 3 {
@@ -575,7 +575,11 @@ func (r *RIBManager) withdrawRoute(_ string, args []string) (string, any, error)
 
 	peer, err := netip.ParseAddr(args[0])
 	if err != nil {
-		return statusError, "", fmt.Errorf("bgp rib withdraw: invalid peer address %q: %w (expected an IP address)", args[0], err)
+		var problem textbuf.Buffer
+		problem.Str(`request bgp rib withdraw peer: invalid peer address "`).Str(args[0]).Byte('"')
+		return statusError, "", opererr.Wrap(err, problem.String(),
+			"The peer must be the IPv4 or IPv6 address the route was injected for.",
+			"ze request bgp rib withdraw peer <peer> <family> <prefix>")
 	}
 
 	nlriBytes, err := prefixToWire(familyStr, prefix, 0, false)
@@ -1063,11 +1067,11 @@ func (r *RIBManager) ribSummary(scope statusFamilyScope) map[string]any {
 	})
 
 	result := map[string]any{
-		jsonKeyRunning: true,
-		jsonKeyPeers:   len(r.peerUp),
-		"routes-in":    routesIn,
-		"routes-out":   routesOut,
-		"stale-routes": staleRoutes,
+		jsonKeyRunning:     true,
+		jsonKeyPeers:       len(r.peerUp),
+		jsonKeyRoutesIn:    routesIn,
+		jsonKeyRoutesOut:   routesOut,
+		jsonKeyStaleRoutes: staleRoutes,
 	}
 	if haveTable {
 		result["rib-entries"] = destinations
@@ -1173,9 +1177,9 @@ func (r *RIBManager) statusWithPrefixCounts(scope statusFamilyScope, distinct bo
 	result := map[string]any{
 		jsonKeyRunning:          true,
 		jsonKeyPeers:            len(r.peerUp),
-		"routes-in":             routesIn,
-		"routes-out":            routesOut,
-		"stale-routes":          staleRoutes,
+		jsonKeyRoutesIn:         routesIn,
+		jsonKeyRoutesOut:        routesOut,
+		jsonKeyStaleRoutes:      staleRoutes,
 		"route-counts":          counts.encodeAddressRows(distinct),
 		"route-counts-by-owner": counts.encodeOwnerRows(distinct),
 	}
@@ -1189,38 +1193,52 @@ func (r *RIBManager) statusWithPrefixCounts(scope statusFamilyScope, distinct bo
 	}
 
 	// Add per-peer GR state as a row array if any peers have stale routes.
-	if len(r.grState) > 0 {
-		owners := make([]uint64, 0, len(r.grState))
-		for owner := range r.grState {
-			owners = append(owners, owner)
-		}
-		slices.Sort(owners)
-
-		grRows := make([]map[string]any, 0, len(owners))
-		for _, owner := range owners {
-			state := r.grState[owner]
-			address, known := r.peerAddressLocked(owner)
-			if !known {
-				continue
-			}
-			row := map[string]any{
-				kwBoundOwner:   textbuf.StringUint(owner),
-				rowKeyAddress:  address.String(),
-				"stale-at":     state.StaleAt.Format(time.RFC3339),
-				"restart-time": state.RestartTime,
-				"expires-at":   state.ExpiresAt.Format(time.RFC3339),
-			}
-			if name := r.peerNames[owner]; name != "" {
-				row[rowKeyPeer] = name
-			}
-			grRows = append(grRows, row)
-		}
-		if len(grRows) > 0 {
-			result["gr-state"] = grRows
-		}
+	if grRows := r.grStateRowsLocked(admitEveryOwner); len(grRows) > 0 {
+		result[jsonKeyGRState] = grRows
 	}
 
 	return result
+}
+
+// jsonKeyGRState names the status rows of the peers in graceful restart.
+const jsonKeyGRState = "gr-state"
+
+// admitEveryOwner admits every peer to grStateRowsLocked: the whole-table
+// status reports every peer in graceful restart.
+func admitEveryOwner(uint64) bool { return true }
+
+// grStateRowsLocked answers one row per peer in graceful restart whose owner
+// admit accepts, in owner order. A peer whose address is no longer known has
+// no row. Caller MUST hold peerMu.
+func (r *RIBManager) grStateRowsLocked(admit func(owner uint64) bool) []map[string]any {
+	owners := make([]uint64, 0, len(r.grState))
+	for owner := range r.grState {
+		if admit(owner) {
+			owners = append(owners, owner)
+		}
+	}
+	slices.Sort(owners)
+
+	grRows := make([]map[string]any, 0, len(owners))
+	for _, owner := range owners {
+		state := r.grState[owner]
+		address, known := r.peerAddressLocked(owner)
+		if !known {
+			continue
+		}
+		row := map[string]any{
+			kwBoundOwner:   textbuf.StringUint(owner),
+			rowKeyAddress:  address.String(),
+			"stale-at":     state.StaleAt.Format(time.RFC3339),
+			"restart-time": state.RestartTime,
+			"expires-at":   state.ExpiresAt.Format(time.RFC3339),
+		}
+		if name := r.peerNames[owner]; name != "" {
+			row[rowKeyPeer] = name
+		}
+		grRows = append(grRows, row)
+	}
+	return grRows
 }
 
 // retainRoutes marks a peer's Adj-RIB-In for retention during GR.
@@ -1544,21 +1562,30 @@ func purgeStaleRefused(peer netip.Addr, refused error) error {
 		"`bgp:update` from this RIB endpoint", peer, refused)
 }
 
-// bestPathStatus returns summary statistics about the best-path computation.
-func (r *RIBManager) bestPathStatus() any {
+// bestPathStatus returns summary statistics about the best-path computation:
+// the peers holding an Adj-RIB-In, and the routes they hold, of the one family
+// scope names or of every family. A line narrowed by anything else is counted
+// by walking the routes it selects (statusPipeline).
+func (r *RIBManager) bestPathStatus(scope statusFamilyScope) any {
 	r.peerMu.RLock()
 	defer r.peerMu.RUnlock()
 
+	routesOf := func(peerRIB *storage.PeerRIB) int {
+		if scope.scoped {
+			return peerRIB.FamilyLen(scope.fam)
+		}
+		return peerRIB.Len()
+	}
 	totalPeers := 0
 	totalRoutes := 0
 	for _, peerRIB := range r.bgpPeers {
 		totalPeers++
-		totalRoutes += peerRIB.Len()
+		totalRoutes += routesOf(peerRIB)
 	}
 	for _, protoPeers := range r.ribInPool {
 		for _, peerRIB := range protoPeers {
 			totalPeers++
-			totalRoutes += peerRIB.Len()
+			totalRoutes += routesOf(peerRIB)
 		}
 	}
 
@@ -2344,4 +2371,23 @@ func (r *RIBManager) refeedLocalCommand(_ string, args []string) (string, any, e
 		return statusError, nil, err
 	}
 	return statusDone, result, nil
+}
+
+// clearOutFamilyArg reads the words of `clear bgp rib out` after its selector:
+// none, for every family, or `family <afi/safi>`. The family leaf of the
+// command model is keyword-only (ze-rib-cmd.yang), so the dispatcher hands the
+// plugin the family after its keyword, as the forwarder of
+// bgp/plugins/cmd/rib sends it. Any other words are refused: dropping them
+// would replay every family for an operator who named one.
+func clearOutFamilyArg(words []string) (string, error) {
+	if len(words) == 0 {
+		return "", nil
+	}
+	if len(words) != 2 {
+		return "", errBgpRibClearOutFamilyGrammar
+	}
+	if words[0] != kwBoundFamily {
+		return "", errBgpRibClearOutFamilyGrammar
+	}
+	return words[1], nil
 }

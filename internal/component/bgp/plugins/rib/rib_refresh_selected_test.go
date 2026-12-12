@@ -1442,7 +1442,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 				assert.Equal(t, map[string]any{"refreshed-destinations": 0, "refused-destinations": 1}, data)
 				rendered, parseErr := opererr.FromRendered(cmdErr.Error())
 				require.NoError(t, parseErr)
-				assert.Equal(t, "ze clear bgp rib out 192.0.2.79 ipv4/unicast", rendered.Fix())
+				assert.Equal(t, "ze clear bgp rib out 192.0.2.79 family ipv4/unicast", rendered.Fix())
 				return cmdErr
 			}},
 			{name: "g3_request_refresh_unnegotiated_family", run: func(t *testing.T) error {
@@ -1456,7 +1456,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 				require.Equal(t, statusError, st)
 				rendered, parseErr := opererr.FromRendered(cmdErr.Error())
 				require.NoError(t, parseErr)
-				assert.Equal(t, "ze clear bgp rib out 192.0.2.79 ipv6/unicast", rendered.Fix())
+				assert.Equal(t, "ze clear bgp rib out 192.0.2.79 family ipv6/unicast", rendered.Fix())
 				return cmdErr
 			}},
 			{name: "g3_request_refresh_marker_writer_unavailable", run: func(t *testing.T) error {
@@ -1573,7 +1573,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 				assert.False(t, sawEoRR)
 				rendered, parseErr := opererr.FromRendered(cmdErr.Error())
 				require.NoError(t, parseErr)
-				assert.Equal(t, "ze clear bgp rib out 192.0.2.70 ipv4/unicast", rendered.Fix())
+				assert.Equal(t, "ze clear bgp rib out 192.0.2.70 family ipv4/unicast", rendered.Fix())
 				return cmdErr
 			}},
 			{name: "g4_rung_ii_aux_live_beside_ended", run: func(t *testing.T) error {
@@ -1596,7 +1596,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 				rendered, parseErr := opererr.FromRendered(cmdErr.Error())
 				require.NoError(t, parseErr)
 				assert.Len(t, strings.Split(rendered.Why(), "\n"), 2)
-				assert.Equal(t, "ze clear bgp rib out 192.0.2.71 ipv4/unicast", rendered.Fix())
+				assert.Equal(t, "ze clear bgp rib out 192.0.2.71 family ipv4/unicast", rendered.Fix())
 				return cmdErr
 			}},
 			{name: "g4_aux_borr_error", run: func(t *testing.T) error {
@@ -1669,7 +1669,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 					assert.Equal(t, map[string]any{"refreshed-destinations": 0, "refused-destinations": 1}, data)
 					rendered, parseErr := opererr.FromRendered(err.Error())
 					require.NoError(t, parseErr)
-					assert.Equal(t, "ze clear bgp rib out 192.0.2.70 ipv4/unicast", rendered.Fix())
+					assert.Equal(t, "ze clear bgp rib out 192.0.2.70 family ipv4/unicast", rendered.Fix())
 					cmdErr = err
 				})
 				return cmdErr

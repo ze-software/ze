@@ -119,6 +119,22 @@ func TestAdjRIBInQueryRoutesFilterAndNestedAttributes(t *testing.T) {
 	byName := query(t, sdk.PipeOperation{Name: pipeOpLimit, Args: []string{routeKeyPeer, "edge1"}})
 	assert.Len(t, byName[routeKeyRoutes], 1)
 
+	// A name compares exactly, as the RIB and the config compare it: the
+	// config holds `edge1` and `EDGE1` as two peers, so `EDGE1` names none
+	// here, and its exclusion admits every route. `!edge1` admits the peer
+	// configured without a name, which no name selector names.
+	byOtherCase := query(t, sdk.PipeOperation{Name: pipeOpLimit, Args: []string{routeKeyPeer, "EDGE1"}})
+	assert.Empty(t, byOtherCase[routeKeyRoutes], "a name in another case is another peer's name")
+	notOtherCase := query(t, sdk.PipeOperation{Name: pipeOpLimit, Args: []string{routeKeyPeer, "!EDGE1"}})
+	assert.Len(t, notOtherCase[routeKeyRoutes], 2)
+	notName := query(t, sdk.PipeOperation{Name: pipeOpLimit, Args: []string{routeKeyPeer, "!edge1"}})
+	notNameRoutes, ok := notName[routeKeyRoutes].([]any)
+	require.True(t, ok)
+	require.Len(t, notNameRoutes, 1)
+	notNameRow, ok := notNameRoutes[0].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "192.0.2.2", notNameRow[routeKeyAddress], "the unnamed peer is outside every name")
+
 	// | limit family, | limit prefix, | limit exact, | limit covering narrow cleanly.
 	byExact := query(t,
 		sdk.PipeOperation{Name: pipeOpLimit, Args: []string{routeKeyFamily, "ipv4/unicast"}},
@@ -140,9 +156,12 @@ func TestAdjRIBInQueryRoutesFilterAndNestedAttributes(t *testing.T) {
 	assert.Len(t, firstOnly[routeKeyRoutes], 1)
 
 	lastOnly := query(t, sdk.PipeOperation{Name: pipeOpLast, Args: []string{"1"}})
-	lastRows := lastOnly[routeKeyRoutes].([]any)
+	lastRows, isList := lastOnly[routeKeyRoutes].([]any)
+	require.True(t, isList, "| last answers its routes as a list")
 	require.Len(t, lastRows, 1)
-	assert.Equal(t, "192.0.2.2", lastRows[0].(map[string]any)[routeKeyAddress])
+	lastRow, isRow := lastRows[0].(map[string]any)
+	require.True(t, isRow, "| last answers each route as an object")
+	assert.Equal(t, "192.0.2.2", lastRow[routeKeyAddress])
 
 	matched := query(t, sdk.PipeOperation{Name: pipeOpMatch, Args: []string{"edge1"}})
 	assert.Len(t, matched[routeKeyRoutes], 1)
@@ -221,4 +240,94 @@ func TestAdjRIBInQueryStatusPeerRowArray(t *testing.T) {
 	assert.Equal(t, "192.0.2.2", doc.Peers[1][routeKeyAddress])
 	assert.NotContains(t, doc.Peers[1], routeKeyPeer)
 	assert.Equal(t, float64(1), doc.Peers[1][routeKeyRoutes])
+}
+
+// TestAdjRIBInQueryStatusHonoursLimits drives the status command with the
+// operations show bgp rib declares and forwards: `show bgp rib <prefix> |
+// adj-rib-in | status` arrives with the default selector staged as
+// `| limit prefix`, and the `| limit` keys of the route query reach it too.
+//
+// VALIDATES: status and summary count only the routes every `| limit` selects
+// (peer by address or name, family, prefix, exact, covering), per peer and in
+// total, keep a row for each peer the peer limit admits, and refuse a route
+// operation (`| first`, `| match`, `| count`) or an operation the Adj-RIB-In
+// does not hold, each with its fix.
+// PREVENTS: handleCommand answering r.status() without reading the pipes, so
+// a prefix or peer typed on the line was dropped and the whole Adj-RIB-In
+// counted as if it were the narrowed one.
+func TestAdjRIBInQueryStatusHonoursLimits(t *testing.T) {
+	r := newTestManager(t)
+	r.handleReceived(stage3NamedPeerUpdate(t, "192.0.2.1", "edge1", "10.0.0.0/24", "180a0000", "192.0.2.1"))
+	r.handleReceived(stage3NamedPeerUpdate(t, "192.0.2.2", "", "10.0.1.0/24", "180a0100", "192.0.2.2"))
+
+	type statusDoc struct {
+		TotalRoutes int              `json:"total-routes"`
+		Peers       []map[string]any `json:"peers"`
+	}
+	statusOf := func(t *testing.T, view string, limits ...sdk.PipeOperation) statusDoc {
+		t.Helper()
+		pipes := append([]sdk.PipeOperation{{Name: pipeOpAdjRIBIn}}, limits...)
+		pipes = append(pipes, sdk.PipeOperation{Name: view})
+		status, data, err := r.handleCommand(cmdAdjRIBInQueryStatus, nil, "*", pipes...)
+		require.NoError(t, err)
+		require.Equal(t, statusDone, status)
+		encoded, err := json.Marshal(data)
+		require.NoError(t, err)
+		var doc statusDoc
+		require.NoError(t, json.Unmarshal(encoded, &doc))
+		return doc
+	}
+	limit := func(key, value string) sdk.PipeOperation {
+		return sdk.PipeOperation{Name: pipeOpLimit, Args: []string{key, value}}
+	}
+	routesOf := func(doc statusDoc) map[string]float64 {
+		counts := make(map[string]float64, len(doc.Peers))
+		for _, row := range doc.Peers {
+			address, isText := row[routeKeyAddress].(string)
+			require.True(t, isText, "a status row names its peer address as text")
+			routes, isNumber := row[routeKeyRoutes].(float64)
+			require.True(t, isNumber, "a status row counts its routes as a number")
+			counts[address] = routes
+		}
+		return counts
+	}
+
+	whole := statusOf(t, pipeOpStatus)
+	assert.Equal(t, 2, whole.TotalRoutes)
+	assert.Equal(t, map[string]float64{"192.0.2.1": 1, "192.0.2.2": 1}, routesOf(whole))
+
+	byPrefix := statusOf(t, pipeOpStatus, limit(routeKeyPrefix, "10.0.1.0/24"))
+	assert.Equal(t, 1, byPrefix.TotalRoutes, "the prefix the default selector staged narrows the total")
+	assert.Equal(t, map[string]float64{"192.0.2.1": 0, "192.0.2.2": 1}, routesOf(byPrefix),
+		"every peer keeps its row, counting only the prefix's routes")
+
+	byName := statusOf(t, pipeOpSummary, limit(routeKeyPeer, "edge1"))
+	assert.Equal(t, 1, byName.TotalRoutes)
+	assert.Equal(t, map[string]float64{"192.0.2.1": 1}, routesOf(byName), "the peer limit admits one peer, by its name")
+
+	byAddress := statusOf(t, pipeOpStatus, limit(routeKeyPeer, "192.0.2.2"))
+	assert.Equal(t, map[string]float64{"192.0.2.2": 1}, routesOf(byAddress), "the peer limit admits one peer, by its address")
+
+	otherFamily := statusOf(t, pipeOpStatus, limit(routeKeyFamily, "ipv6/unicast"))
+	assert.Equal(t, 0, otherFamily.TotalRoutes, "no route of another family is counted")
+
+	exact := statusOf(t, pipeOpStatus, limit(limitKeyExact, "10.0.0.0/24"))
+	assert.Equal(t, map[string]float64{"192.0.2.1": 1, "192.0.2.2": 0}, routesOf(exact))
+
+	covering := statusOf(t, pipeOpStatus, limit(limitKeyCovering, "10.0.1.9"))
+	assert.Equal(t, map[string]float64{"192.0.2.1": 0, "192.0.2.2": 1}, routesOf(covering))
+
+	refused := []sdk.PipeOperation{
+		{Name: pipeOpFirst, Args: []string{"1"}},
+		{Name: pipeOpMatch, Args: []string{"edge1"}},
+		{Name: pipeOpCount},
+		{Name: "received"},
+	}
+	for _, op := range refused {
+		_, _, err := r.handleCommand(cmdAdjRIBInQueryStatus, nil, "*",
+			sdk.PipeOperation{Name: pipeOpAdjRIBIn}, sdk.PipeOperation{Name: pipeOpStatus}, op)
+		require.Error(t, err, "| %s is refused beside | status", op.Name)
+		assert.Contains(t, err.Error(), "| "+op.Name)
+		assert.Contains(t, err.Error(), "fix: ze show bgp rib | adj-rib-in | status")
+	}
 }

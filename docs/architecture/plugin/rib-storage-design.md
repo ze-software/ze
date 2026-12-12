@@ -308,7 +308,7 @@ The engine also sends `ordinary-replay-owned`, `rib-from-disable`, and
 `rib-from-disable` on received ROUTE-REFRESH events). Adj-RIB-In records the
 peer state and reports readiness, but skips both received-route and FlowSpec
 automatic replay while `ordinary-replay-owned` or `rib-from-disable` is set
-(with `rib-from-disable`, `request bgp adj-rib-in replay <peer>` is also refused,
+(with `rib-from-disable`, `request bgp adj-rib-in replay peer <peer>` is also refused,
 naming the peer and the `rib from` line to remove). This prevents retained
 input from bypassing current selection on reconnect or reaching a peer excluded
 from the RIB. With neither flag set, existing RS/RR claims and per-peer
@@ -513,7 +513,7 @@ downstream work is done.
 | Phase | `bgp-rib` | `bgp-adj-rib-in` |
 |-------|-----------|------------------|
 | Prepare | Refuses a source whose session is down, a token older than a path it already holds (a stored epoch above `policy-epoch`), and a source another open transaction holds. Pins the identity of every stored path: family, NLRI, received message ID and attribute fingerprint | Same refusals. Pins the `RawRoute` pointers of the source's installed and validation-pending routes |
-| Apply | Records the denial bound on the source's `PeerRIB`, keeping the bound it held before: every path stored at or below the captured epoch leaves candidacy (`candidateAdmitted`) and FlowSpec authorization, in place. Withdraws the forwarded copies those paths own at every destination and holds their sent entries, then re-elects each pinned route and emits the best changes, one batch per family, before the receipt | Records the bound, keeping the previous one; `routeEligible`, replay and `replay-path` exclude the paths, VPN and the other families keyed by NLRI included |
+| Apply | Records the denial bound on the source's `PeerRIB`, keeping the bound it held before: every path stored at or below the captured epoch leaves candidacy (`candidateAdmitted`) and FlowSpec authorization, in place. Withdraws the forwarded copies those paths own at every destination and holds their sent entries, then re-elects each pinned route and emits the best changes, one batch per family, before the receipt | Records the bound, keeping the previous one; `routeEligible`, replay and `replay path` exclude the paths, VPN and the other families keyed by NLRI included |
 | Abort | With target zero (prepared, never applied) only releases the pins: no restamp, no re-election, no write; a zero target after apply is refused. Otherwise restamps each pinned path still stored with the same identity to `next-policy-epoch`. After an apply it also drops every other denied path, puts back the bound from before the apply, returns the held copies of restored paths to the sent inventory under the new epoch and announces them again. A held copy whose key another owner now holds at that destination (the survivor a recovery round wrote) is announced again too and stays out of the inventory: the destination owes it to its recovery election, which chooses between the restored path and the survivor and writes the winner. It then re-elects and emits. No Route Refresh and no import evaluation | Restamps the pinned pointers still stored; after an apply, drops the rest and puts back the previous bound |
 | Finalize | Admitted only after apply: abort closes a transaction that was not applied. Removes the denied paths, so no denied state is retained for a later recovery, and releases the held sent entries. The bound stays | Same, without sent entries |
 
@@ -1079,7 +1079,7 @@ bound. On a destination without ADD-PATH a nonzero `Limit` only bounds the
 survivor list.
 
 The external command is
-`request bgp rib recovery <destination> <family> <add-path> <sent-add-path> [limit <paths>] <key>...`,
+`request bgp rib recovery <destination> <destination-owner> <family> <add-path> <sent-add-path> [limit <paths>] <key>...`,
 one argument per key in `ribevents.FormatRecoveryKey`'s form,
 `<nlri-hex>=<excluded>,<excluded>`. The `limit` pair is written only for a
 nonzero `Limit`, and a stated limit is 1 to 65535: `limit 0` is refused, never
@@ -1271,6 +1271,50 @@ policy-denied replacement withdraws the obsolete advertised identity.
 <!-- source: internal/component/bgp/reactor/forward_pool.go -- fwdBatchHandler, refuseClosedForwardDestination, releaseItem -->
 <!-- source: internal/component/bgp/reactor/recovery_owed.go -- recoveryWorker.run -->
 <!-- source: internal/component/bgp/plugins/rs/server.go -- recoverRouteSel, RunRouteServer -->
+
+### Declared grammar of the RIB and Adj-RIB-In requests
+
+Every `request bgp rib` and `request bgp adj-rib-in` command whose handler
+reads words (`inject`, `withdraw`, `mark-stale`, `purge-stale`, `retain-routes`,
+`release-routes`, `attach-community`, `delete-with-community`, the six
+`source` commands, `recovery`, `drain-replay`, `reconcile-export-local`,
+`refeed-local`, `refresh-selected`, `flowspec-gate`; `replay`, `accept-routes`,
+`reject-routes`, `revalidate`, `enable-validation`, `eligibility`,
+`batch-validate`) declares those words as leaves of its node in
+`ze-rib-cmd.yang`, in the order the handler reads them. A value the handler
+reads in its place is a plain leaf, a value it reads after a keyword is
+`ze:keyword-only`, a word list (`retain-routes` families, `recovery` keys,
+`refresh-selected` prefixes, `batch-validate` decisions) is a
+`ze:rest-of-line` leaf, and a JSON payload or a key list declares a 16 MiB
+length, since an undeclared string is capped at 1024 bytes. An identifier
+(`path-id`, `msg-id`, `connection-id`, `session-id`) is a string of digits,
+as the CLI grammar's R8 requires; the handler still parses the number.
+
+A builtin proxy in `internal/component/bgp/plugins/cmd/rib` (`positionalCommands`)
+serves each node: the dispatcher validates the line against the leaves and
+refuses a bare word no leaf took (its leftover-word refusal, on every route),
+and the proxy hands the plugin the bound values back in the handler's order
+(`positionalArgs`). A bare word that still reaches the proxy is answered as a
+Ze defect, a route that skipped the dispatcher's judgment, never dropped.
+Each plugin command is named by the path of its node, one spelling for the
+operator, the proxy, the plugin and its senders. A command whose left word is
+a sibling command takes a two-word path (R9): `withdraw protocol`, `withdraw
+router`, `replay routes` and `replay path`. A command whose siblings put an
+action keyword where it puts its first value types that value with the
+keyword `peer` (R6, R11): `withdraw peer <peer> <family> <prefix>` and
+`replay peer <peer> [<from-index> [<max-msg-id>]]`. The plugins that send
+these commands (`bgp-gr`, `bgp-bmp`, `bgp-rpki`, `bgp-rs`, `bgp-rr`) send
+them with pre-split arguments (`DispatchCommandArgs`), which the dispatcher
+forwards to the plugin without the builtin table, judging the words against
+the node of the name sent, so a plugin name that is no node path would have
+every word refused (`TestPluginCommandIsTheNodePath` holds the two
+spellings equal). `claim-replay` and `disable-validation` read no word and declare no
+node here, and the hidden query commands are reached only from `show bgp rib`,
+whose proxy (`forwardToAdjRIBIn`) hands them no word.
+
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- positionalCommands, positionalArgs, forwardPositional -->
+<!-- source: internal/component/command/tail_judgment.go -- leftoverRefusal -->
+<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgsResponse -->
 
 ### Supersedes
 
@@ -1848,13 +1892,28 @@ the configured maximum.
 
 `bgp pre-policy-rib peer <name> family <afi/safi>` enables an independent
 diagnostic copy for that exact peer name or address and family. Inspect it with
-`show bgp rib | pre-policy`. The `| limit peer`, `| limit family`, and
-`| limit exact` filters select a peer, family, or exact prefix. `coverage.complete`
+`show bgp rib | pre-policy`. The `| limit peer`, `| limit asn`, `| limit family`,
+and `| limit exact` filters select peers, a family, or an exact prefix. The view
+selects its peers through the Adj-RIB-In's own peer match (`admitsPeer`,
+`readPeerLimit`), so `| limit peer` takes every selector form (a name, an
+address, a list, a glob, `as<N>`, a `!` exclusion), a name compared exactly
+as the RIB and the reactor compare it (`selector.MatchesPeerName`), and
+`| limit asn <N>`
+selects the sessions whose remote AS is N, the AS the session negotiated,
+which the reactor's import observation carries (`importobserve.Session.AS`).
+A watched peer with no observed session has no known AS, so `as<N>` never
+selects it and `!as<N>` always does. A line selects its peers once. A line
+whose filters admit no watched peer and family, such as a name no watched
+peer carries, is refused, naming `bgp pre-policy-rib` and the filters to
+check, rather than answered as an empty selection.
+`coverage.complete`
 reports whether every selected exchange is complete. `coverage.families` explains
 the state of each selected peer and family. The `routes` rows show the
 currently held paths, including paths that import policy denied.
 `selection-totals` counts distinct destinations and held paths after those
-three filters. General row pipes can further narrow the displayed rows.
+filters. General row pipes can further narrow the displayed rows.
+<!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- readPrePolicySelection, admitsSession, admitsWatched -->
+<!-- source: internal/component/bgp/reactor/import_observation.go -- importSessionOf -->
 
 The in-process reactor lends each UPDATE admitted by session validation and
 receive limits before import edits or rejects it, including withdrawals.
@@ -1888,7 +1947,7 @@ identifier and the route the NLRI names — except for a peer whose current
 session carries `rib-to-disable`. When a peer's UP event carries
 `rib-to-disable`, any pre-UP routes for that source are purged, subsequent
 structured and JSON UPDATEs from that session store nothing in `ribIn` or
-`pending` (so nothing is replayed or served to `replay-routes` / `replay-path`),
+`pending` (so nothing is replayed or served to `replay routes` / `replay path`),
 validation decisions for it are ignored without early-decision buffering or
 drop-counter increments, and `routeEligible` returns `true` so live forwarding
 on `bgp-rr` or `bgp-rs` is not blocked while RPKI validation is active. The plain unicast and multicast
@@ -1918,10 +1977,10 @@ source peer other than the target, within the requested from-index and
 max-msg-id cut, except FlowSpec routes, whose snapshots come
 only from the selecting RIB, routes a validation decision marked
 `Ineligible`, and routes marked `ImportFiltered`. A replay owner (`bgp-rs`, `bgp-rr`) reads it page by page through
-the hidden `request bgp adj-rib-in replay-routes` (`buildReplayPage`) and relays
+the hidden `request bgp adj-rib-in replay routes` (`buildReplayPage`) and relays
 each page under its own send grant; the store relays the whole walk itself
 (`buildReplayRoutes`) only for its own self-replay and the operator's
-`request bgp adj-rib-in replay`. A page is the lowest store sequences across all
+`request bgp adj-rib-in replay peer`. A page is the lowest store sequences across all
 sources, cut at a byte budget. One bound holds across every source: the page
 keeps the lowest sequences seen so far that fit the budget together, drops its
 highest whenever a route pushes it over, and, once it has dropped one, ends a
@@ -1950,7 +2009,12 @@ match that Session before it can remove received state, so a late predecessor
 DOWN cannot purge a replacement or another configured Peer at the same address.
 
 Operator address selectors deliberately match every owner with that observed
-address. Name selectors match the configured name recorded by the state event.
+address. Name selectors match the configured name recorded by the state event,
+exactly and case included, through the comparison the Adj-RIB-In views share
+(`selector.MatchesPeerName`): the config holds `edge-A` and `edge-a` as two
+peers, so one `| limit peer edge-A` selects the same peers in `show bgp rib`,
+`| adj-rib-in` and `| pre-policy`, and a session with no recorded name is
+selected by no name and by every `!<name>`.
 An internal lifecycle operation carries its captured owner directly. Route
 counts remain an address-based display and sum owners sharing an address.
 `gr-state` uses decimal owner keys and includes `peer-address` in each value.
@@ -2142,7 +2206,7 @@ replay, so a remote answer cannot release a reused or reminted mapping.
 <!-- source: internal/core/bgp/ribevents/gate_remote.go -- remoteValidation -->
 <!-- source: internal/core/bgp/ribevents/flowspec_remote.go -- remoteFlowSpec -->
 
-The internal `replay-path` command takes destination, source address, family,
+The internal `replay path` command takes destination, source address, family,
 prefix, path identifier, original peer owner and original physical connection. It answers the current path, including pending or ineligible
 state, as a one-route replay page, and relays nothing: the caller (`bgp-rs`,
 `bgp-rr`) relays it under its own send grant to the reactor's validation gate for
@@ -3158,7 +3222,8 @@ copy is still current.
 
 `PeerRIB` provides aggregate methods: `MarkAllStale`, `PurgeFamilyStale`, `PurgeAllStale`, `StaleCount`.
 
-**RIB commands:** `rib mark-stale <peer> <restart-time> [level]` and `rib purge-stale <peer> [family]`.
+**RIB commands:** `request bgp rib mark-stale <peer> <restart-time> [<level> [<family>]]` and
+`request bgp rib purge-stale <peer> [<family>]`.
 Called by bgp-gr plugin via `DispatchCommand`. The optional level parameter defaults to 1
 (GR-stale); level 2 triggers best-path depreference (LLGR-stale). Generic composable commands
 `rib attach-community` and `rib delete-with-community` allow plugins to manipulate route
@@ -3167,9 +3232,30 @@ communities without RIB code changes. The RIB stores per-peer GR state
 (restart-time + 5s margin) that auto-purges stale routes if bgp-gr never sends
 `purge-stale` or `release-routes`.
 
-<!-- source: internal/component/bgp/plugins/rib/rib_commands.go — markStaleCommand, registerCommunityCommands -->
+The words these handlers read by position are declared as the leaves of each
+command's node in `ze-rib-cmd.yang`, in the order the handler reads them:
+`inject`, `withdraw peer`, `mark-stale`, `purge-stale`, `release-routes`,
+`attach-community <peer> <family> <community-hex>`, `delete-with-community`
+(the same three), `withdraw protocol <protocol> <peer-key>` and
+`withdraw router <protocol> <router>` under `request bgp rib`, and `replay
+peer <peer> [<from-index> [<max-msg-id>]]`, `accept-routes`, `reject-routes`,
+`revalidate <family> <prefix>` and `enable-validation [refresh] [timeout
+<seconds>]` under `request bgp adj-rib-in`. The dispatcher judges every word
+against them and refuses one left over before the plugin is asked. A proxy in
+`bgp/plugins/cmd/rib` forwards each, handing the plugin the bound values in the
+handler's order, so a value typed after its leaf's keyword (`mark-stale peer
+192.0.2.1 restart-time 60`) reaches the handler in its place.
 
-**Show output:** `show bgp rib | received` includes `"stale": true` and `"stale-level": N` on stale routes (omitted when level is 0).
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go — markStaleCommand, registerCommunityCommands -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go — positionalCommands, positionalArgs, forwardPositional -->
+
+**Show output:** `show bgp rib | received` includes `"stale": true` and `"stale-level": N` on stale routes (omitted when level is 0),
+and `show bgp rib | best` the same two on the row of a stale best path. Both
+are route metadata, so they sit on the route row beside `prefix`, never inside
+its `attributes` map, which holds the BGP path attributes alone.
+<!-- source: internal/component/bgp/plugins/rib/rib_attr_format.go — writeStaleFact -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_best.go — bestResultFor -->
+
 `show bgp rib | status` includes the aggregate `stale-routes` count and
 `gr-state` row array with `owner`, `address`, `stale-at`, and `expires-at`
 absolute times.
@@ -3484,6 +3570,28 @@ too: its source collects prefixes with a whole-table walk of every peer.
 <!-- source: internal/component/bgp/plugins/rib/storage/peerrib.go -- IterateCovering, iterateExact over several families -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, coveringRead, convertCoveringAddress, refuseCoveringScope, coveringOnBestRefusal -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- parsePipelineOperations, showPipeline, inboundSource -->
+
+### The longest-match read
+
+`show bgp rib | limit longest-match <address>`, which `show bgp rib <address>`
+runs as, answers the longest match: the received paths of the most specific
+prefix containing the address, one prefix per family, with every ADD-PATH path
+of it and each row's `best` mark. The longest prefix is taken over every
+selected peer, never per peer, so a peer holding only a shorter covering prefix
+contributes no row. Since that prefix is known only once every selected peer has
+been asked, each source constructor resolves the walk before it reads a row:
+it reads each selected peer's covering path (`PeerRIB.IterateCovering`, bounded
+by the address length) to find the longest prefix of each family, then reads
+those prefixes alone (`PeerRIB.IterateExact`). The candidates scope also counts
+the locally originated routes containing the address. An address no route
+contains answers no row. The value kind, the refusal on the sent scopes and on
+`| best`, and the refusal of a second lookup key on the line are those of
+`covering`. `bgp-adj-rib-in` answers the same key under `| adj-rib-in`, taking
+the longest prefix over the routes its other limits admit.
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- longestMatchRead, resolveLongestMatch, longestMatchConflict, refuseLongestMatchScope, longestMatchOnBestRefusal -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- newInboundSource, newProtocolInboundSource -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_candidates.go -- narrowToLongestMatch -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- resolveLongestMatchLocked, admitsLongestMatch -->
 
 ### The exact read
 
@@ -4488,7 +4596,7 @@ reports refreshed and refused destination counts; when any destination fails
 destinations on the problem line, listing one why line per failed destination
 naming its peer, family, and cause, and selecting one fix command by strict
 precedence (plugin restart on fatal `selectedDispatch`, `ze clear bgp rib out
-<peer> <afi/safi>` for one live failure, the command as typed for two or more
+<peer> family <afi/safi>` for one live failure, the command as typed for two or more
 live failures, or `ze show bgp | limit peer <peer> | recursive` when every failed session
 ended); another destination's success does not clear it. A destination whose
 replay settles an engine refusal with `failure-cause` 1 counts as refused at

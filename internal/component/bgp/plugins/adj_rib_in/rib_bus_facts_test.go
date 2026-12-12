@@ -25,7 +25,7 @@ import (
 // TestAdjRIBInSkipsReplayForRIBFromDisabledPeer verifies AC-22: when a peer's
 // UP event carries `rib-from-disable`, bgp-adj-rib-in skips both stored-route
 // and FlowSpec automatic peer-up replay, still calls signalSessionReady so
-// End-of-RIB is not held, and refuses `request bgp adj-rib-in replay <peer>`
+// End-of-RIB is not held, and refuses `request bgp adj-rib-in replay peer <peer>`
 // naming the peer and the `rib from` line to remove.
 //
 // VALIDATES: spec design item 6, AC-22 (adj_rib_in/rib.go, source_state.go, rib_commands.go).

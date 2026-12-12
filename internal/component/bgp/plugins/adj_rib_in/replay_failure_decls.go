@@ -9,58 +9,58 @@ import (
 )
 
 const (
-	fixReplayRoutesUsage   = "ze request bgp adj-rib-in replay-routes <peer> <cursor> [<max-msg-id>] [family <afi/safi>]"
-	fixReplaySequenceUsage = "ze request bgp adj-rib-in replay-routes <peer> <from-index> [<max-msg-id>]"
-	fixReplayCutUsage      = "ze request bgp adj-rib-in replay-routes <peer> <cursor> <max-msg-id> [family <afi/safi>]"
-	fixReplayFamilyUsage   = "ze request bgp adj-rib-in replay-routes <peer> 0|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>"
-	fixReplaySourceUsage   = "ze request bgp adj-rib-in replay-routes <peer> 0 source-progress <json>"
+	fixReplayRoutesUsage   = "ze request bgp adj-rib-in replay routes <peer> <cursor> [<max-msg-id>] [family <afi/safi>]"
+	fixReplaySequenceUsage = "ze request bgp adj-rib-in replay routes <peer> <from-index> [<max-msg-id>]"
+	fixReplayCutUsage      = "ze request bgp adj-rib-in replay routes <peer> <cursor> <max-msg-id> [family <afi/safi>]"
+	fixReplayFamilyUsage   = "ze request bgp adj-rib-in replay routes <peer> 0|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>"
+	fixReplaySourceUsage   = "ze request bgp adj-rib-in replay routes <peer> 0 source-progress <json>"
 	fixShowAdjRIBInStatus  = "ze show bgp rib | adj-rib-in | status"
 )
 
 func replayRoutesFailureDecls() []sdk.CommandFailureDecl {
 	return []sdk.CommandFailureDecl{
 		{
-			Message: "request bgp adj-rib-in replay-routes requires <target> <from-index> [<max-msg-id>]",
+			Message: "request bgp adj-rib-in replay routes requires <target> <from-index> [<max-msg-id>]",
 			Why:     "Supply a target peer IP address and cursor, with optional max-msg-id or trailing family <afi/safi>.",
 			Fix:     fixReplayRoutesUsage,
 		},
 		{
-			Message: "adj-rib-in replay-routes: invalid target peer address <target> (expected an IP address)",
+			Message: "request bgp adj-rib-in replay routes: invalid target peer address <target> (expected an IP address)",
 			Why:     "The target peer argument must parse as an IPv4 or IPv6 address.",
 			Fix:     fixReplayRoutesUsage,
 		},
 		{
-			Message: "adj-rib-in replay-routes: source-progress requires exact form <target> 0 source-progress <json>",
+			Message: "request bgp adj-rib-in replay routes: source-progress requires exact form <target> 0 source-progress <json>",
 			Why:     "The source-progress projection takes exactly four arguments and cannot be combined with a family suffix.",
 			Fix:     fixReplaySourceUsage,
 		},
 		{
-			Message: "adj-rib-in replay-routes: invalid from-index <from-index> (expected a non-negative integer)",
+			Message: "request bgp adj-rib-in replay routes: invalid from-index <from-index> (expected a non-negative integer)",
 			Why:     "The sequence cursor must parse as an unsigned 64-bit integer.",
 			Fix:     fixReplaySequenceUsage,
 		},
 		{
-			Message: "adj-rib-in replay-routes: family requires <afi/safi>",
+			Message: "request bgp adj-rib-in replay routes: family requires <afi/safi>",
 			Why:     "The trailing family selector must name a registered address family.",
 			Fix:     fixReplayFamilyUsage,
 		},
 		{
-			Message: "adj-rib-in replay-routes: invalid max-msg-id <max-msg-id> (expected a non-negative integer)",
+			Message: "request bgp adj-rib-in replay routes: invalid max-msg-id <max-msg-id> (expected a non-negative integer)",
 			Why:     "The upper message ID cut must parse as an unsigned 64-bit integer.",
 			Fix:     fixReplayCutUsage,
 		},
 		{
-			Message: "adj-rib-in replay-routes: invalid family replay cursor <cursor> (expected 0 or <msg-id>:<store-sequence>)",
+			Message: "request bgp adj-rib-in replay routes: invalid family replay cursor <cursor> (expected 0 or <msg-id>:<store-sequence>)",
 			Why:     "A family-scoped replay cursor must be 0 or two nonzero unsigned integers separated by a colon.",
 			Fix:     fixReplayFamilyUsage,
 		},
 		{
-			Message: "adj-rib-in replay-routes: unknown family <afi/safi>",
+			Message: "request bgp adj-rib-in replay routes: unknown family <afi/safi>",
 			Why:     "The requested address family is not registered.",
 			Fix:     fixReplayFamilyUsage,
 		},
 		{
-			Message: "adj-rib-in replay-routes: eligible <afi/safi> route from source <source> has no receive message ID",
+			Message: "request bgp adj-rib-in replay routes: eligible <afi/safi> route from source <source> has no receive message ID",
 			Why:     "Family-scoped replay orders routes by ascending receive message ID and cannot order a route without one.",
 			Fix:     fixShowAdjRIBInStatus,
 		},

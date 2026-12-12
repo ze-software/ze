@@ -82,11 +82,14 @@ type RouteItem struct {
 	// and markNextHopFacts: the prefix for CIDR families, or cloned raw wire
 	// NLRI bytes for non-CIDR entries carrying OtherAttrs (such as transposed
 	// VPN SRv6 Service SIDs).
-	route             netip.Prefix
-	rawNLRI           []byte
-	pathID            uint32
-	addPath           bool
-	storeOwner        uint64 // containing observation only, never source authority
+	route   netip.Prefix
+	rawNLRI []byte
+	pathID  uint32
+	addPath bool
+	// storeOwner is the owner of the peer whose table holds the row: the
+	// containing observation of a received row, the destination of a sent
+	// one, 0 for a protocol RIB's peer. Never source authority.
+	storeOwner        uint64
 	nativeDestination string // canonical non-CIDR destination for prefix counts
 
 	// readAt is the route clock reading taken when the source read InEntry.
@@ -204,6 +207,13 @@ func newInboundSource(r *RIBManager, selectorStr string, walk receivedWalk) *inb
 		if sel.Matches(peerRIB.PeerAddress()) {
 			peers = append(peers, inboundPeerRef{peer: address, peerRIB: peerRIB})
 		}
+	}
+	if _, isLongest := walk.(longestMatchRead); isLongest {
+		peerRIBs := make([]*storage.PeerRIB, 0, len(peers))
+		for _, ref := range peers {
+			peerRIBs = append(peerRIBs, ref.peerRIB)
+		}
+		walk = resolveLongestMatch(walk, peerRIBs)
 	}
 	// Sorted so the WALK is deterministic. r.bgpPeers is a map, so the order it
 	// yields peers in differs between runs, and a streaming answer cannot sort
@@ -337,6 +347,13 @@ func newProtocolInboundSource(r *RIBManager, protoID redistevents.ProtocolID, se
 	// Sorted for the reason newInboundSource states: a streamed answer cannot
 	// order its rows after the fact.
 	slices.Sort(peers)
+	if _, isLongest := walk.(longestMatchRead); isLongest {
+		peerRIBs := make([]*storage.PeerRIB, 0, len(peers))
+		for _, peer := range peers {
+			peerRIBs = append(peerRIBs, protoPeers[peer])
+		}
+		walk = resolveLongestMatch(walk, peerRIBs)
+	}
 	return &protocolInboundSource{r: r, protoID: protoID, selector: selectorStr, walk: walk, peers: peers}
 }
 
@@ -496,6 +513,7 @@ func (s *outboundSource) Next() (RouteItem, bool) {
 				Direction: rpc.DirectionSent,
 				OutRoute:  rt,
 				route:     destination, nativeDestination: native,
+				storeOwner: peer,
 			})
 			return true
 		})
@@ -1119,6 +1137,8 @@ const (
 	rowKeyPrefix     = "prefix"
 	rowKeyAttributes = "attributes"
 	rowKeyNextHop    = "next-hop"
+	rowKeyStale      = "stale"
+	rowKeyStaleLevel = "stale-level"
 )
 
 func (jt *routesDocument) Meta() PipelineMeta {
@@ -1154,7 +1174,9 @@ func showRowJSON(item RouteItem) ([]byte, error) {
 
 // serializeRouteItem converts a RouteItem to a JSON-serializable map.
 // BGP path attributes are always nested under "attributes" so `show bgp rib`
-// and `show bgp rib | best` share one uniform route payload shape.
+// and `show bgp rib | best` share one uniform route payload shape, and the
+// route's own metadata (its stale marks among it) stays on the row beside them
+// (docs/architecture/api/commands.md, the 2026-11-24 uniform route payload row).
 func serializeRouteItem(item RouteItem) map[string]any {
 	routeMap := map[string]any{
 		rowKeyFamily: item.Family,
@@ -1167,6 +1189,7 @@ func serializeRouteItem(item RouteItem) map[string]any {
 		if len(attrs) > 0 {
 			routeMap[rowKeyAttributes] = attrs
 		}
+		writeStaleFact(routeMap, item.InEntry.StaleLevel)
 		if item.addPath {
 			routeMap["path-id"] = item.pathID
 			routeMap["add-path"] = true
@@ -1215,6 +1238,9 @@ const (
 	pipeOpRecursive = "recursive"
 
 	limitKeyProtocol = "protocol"
+	// limitKeyASN selects the routes learned from the peers whose remote AS
+	// is the value (peerSelectorOfASN).
+	limitKeyASN = "asn"
 
 	errDepthRequiresPositiveNumber = "depth requires a positive number"
 )
@@ -1237,6 +1263,11 @@ const (
 	// filterCovering selects the received routes whose prefix contains one
 	// address (`| limit covering <ip>`).
 	filterCovering = "covering"
+
+	// filterLongestMatch selects the received routes of the most specific
+	// prefix containing one address (`| limit longest-match <ip>`), the
+	// answer `show bgp rib <address>` gives.
+	filterLongestMatch = "longest-match"
 
 	// filterExact selects the received routes of one prefix (`| limit exact <pfx>`).
 	filterExact = "exact"
@@ -1277,32 +1308,15 @@ func stripLimitKey(operations []sdk.PipeOperation, key string) []sdk.PipeOperati
 func (r *RIBManager) showPipeline(selector string, operations []sdk.PipeOperation) any {
 	cmdOps := toCommandPipeOps(operations)
 	hasBest := command.HasPipeOperation(cmdOps, pipeOpBest)
-	hasStatus := command.HasPipeOperation(cmdOps, pipeOpStatus)
-	hasSummary := command.HasPipeOperation(cmdOps, pipeOpSummary)
 	hasReason := command.HasPipeOperation(cmdOps, bestTerminalReason)
 	depthVal, recursive := command.PipeDepth(cmdOps)
 	expandProvenance := recursive || depthVal >= 2
 	protocols := command.PipeKeyValues(cmdOps, filterLimit, limitKeyProtocol)
 
-	if hasStatus && hasSummary {
-		return refusePipeline("use either | status or | summary, not both", "show bgp rib | status")
-	}
-	if hasBest && (hasStatus || hasSummary) {
-		return r.bestPathStatus()
-	}
-	if hasStatus {
-		scope, err := singleStatusFamilyFilter(cmdOps)
-		if err != nil {
-			return pipelineRefusal{reason: err}
-		}
-		return r.statusWithPrefixCounts(scope, true)
-	}
-	if hasSummary {
-		scope, err := singleStatusFamilyFilter(cmdOps)
-		if err != nil {
-			return pipelineRefusal{reason: err}
-		}
-		return r.ribSummary(scope)
+	// `| status` and `| summary` count the routes the operations before them
+	// select, and the operations after them work on the counts.
+	if statusViewAt(operations) >= 0 {
+		return r.statusPipeline(selector, operations)
 	}
 	if hasBest {
 		if len(protocols) > 0 {
@@ -1324,35 +1338,15 @@ func (r *RIBManager) showPipeline(selector string, operations []sdk.PipeOperatio
 		return data
 	}
 
-	scope, pipeSelector, walk, stages, errMsg := parsePipelineOperations(operations)
-	if errMsg != "" {
-		return refusePipeline(errMsg, "show bgp rib | count")
-	}
-	// A covering or exact walk reads the received routes' tries, so a scope
-	// that holds sent routes refuses it rather than answering half the scope.
-	switch held := walk.(type) {
-	case coveringRead:
-		if scope != scopeReceived && scope != scopeCandidates {
-			return refuseCoveringScope(held.address)
-		}
-	case exactRead:
-		if scope != scopeReceived && scope != scopeCandidates {
-			return refuseExactScope(held.prefix)
-		}
-	case wholeTableRead:
-	}
-	if pipeSelector != "" {
-		selector = pipeSelector
-	}
-	if err := r.bindInspectionPolicies(scope, stages); err != nil {
-		return pipelineRefusal{reason: err}
+	scope, selector, walk, stages, refusal := r.selectRoutes(selector, operations, "show bgp rib | count")
+	if refusal != nil {
+		return *refusal
 	}
 
-	// Lazy provenance (AC-6, R-8): exact or covering lookup combined with
-	// | recursive or | depth >= 2 enriches matching routes with detail fields.
-	_, isExact := walk.(exactRead)
-	_, isCovering := walk.(coveringRead)
-	if !hasTerminal(stages) && expandProvenance && (isExact || isCovering) {
+	// Lazy provenance (AC-6, R-8): an exact, covering or longest-match lookup
+	// combined with | recursive or | depth >= 2 enriches matching routes with
+	// detail fields.
+	if !hasTerminal(stages) && expandProvenance && isLookupWalk(walk) {
 		source, release := r.newShowSource(selector, scope, walk, false)
 		defer release()
 
@@ -1412,6 +1406,47 @@ func (r *RIBManager) showPipeline(selector string, operations []sdk.PipeOperatio
 	return map[string]any{jsonKeyCount: meta.Count}
 }
 
+// selectRoutes reads the operations of a `show bgp rib` walk into its scope,
+// peer selector, received walk and stages, the selector the line typed
+// replacing the one the handler was given, and binds the inspection policies
+// its stages name. A line that cannot be walked answers the refusal, which
+// names fix when the operations themselves are invalid.
+func (r *RIBManager) selectRoutes(selector string, operations []sdk.PipeOperation, fix string) (string, string, receivedWalk, []pipelineStage, *pipelineRefusal) {
+	scope, pipeSelector, walk, stages, errMsg := parsePipelineOperations(operations)
+	if errMsg != "" {
+		refusal := refusePipeline(errMsg, fix)
+		return "", "", nil, nil, &refusal
+	}
+	// A covering, longest-match or exact walk reads the received routes'
+	// tries, so a scope that holds sent routes refuses it rather than
+	// answering half the scope.
+	switch held := walk.(type) {
+	case longestMatchRead:
+		if scope != scopeReceived && scope != scopeCandidates {
+			refusal := refuseLongestMatchScope(held.address)
+			return "", "", nil, nil, &refusal
+		}
+	case coveringRead:
+		if scope != scopeReceived && scope != scopeCandidates {
+			refusal := refuseCoveringScope(held.address)
+			return "", "", nil, nil, &refusal
+		}
+	case exactRead:
+		if scope != scopeReceived && scope != scopeCandidates {
+			refusal := refuseExactScope(held.prefix)
+			return "", "", nil, nil, &refusal
+		}
+	case wholeTableRead:
+	}
+	if pipeSelector != "" {
+		selector = pipeSelector
+	}
+	if err := r.bindInspectionPolicies(scope, stages); err != nil {
+		return "", "", nil, nil, &pipelineRefusal{reason: err}
+	}
+	return scope, selector, walk, stages, nil
+}
+
 // statusFamilyScope is the family `| status` and `| summary` count: one
 // family, or every family. The zero value is everyFamily, the scope of a line
 // with no `| limit family`; scopedTo builds the other.
@@ -1460,9 +1495,9 @@ const showRowsEnvelopeKey = "routes"
 // nest a reader inside a reader, which deadlocks the moment a writer queues
 // between them: Go's RWMutex makes a later RLock wait behind a waiting writer.
 //
-// walk selects which received routes the received scope reads. showPipeline
-// refuses a covering or exact walk on the other two scopes before it gets here, which
-// is why only the received case passes it on.
+// walk selects which received routes the received and candidates scopes read.
+// selectRoutes refuses a covering, longest-match or exact walk on the sent
+// scopes before it gets here, which is why only those two cases pass it on.
 func (r *RIBManager) newShowSource(selector, scope string, walk receivedWalk, countDestinations bool) (pipelineIterator, func()) {
 	r.peerMu.RLock()
 	defer r.peerMu.RUnlock()
@@ -1609,8 +1644,8 @@ var scopeKeywords = map[string]string{
 	"candidates":    scopeCandidates,
 }
 
-// validLimitKeys lists all 11 keyed filters accepted under `| limit <key> <val>`.
-const validLimitKeysList = "peer, family, prefix, exact, covering, path, regexp, community, community-list, as-path-list, protocol"
+// validLimitKeys lists all 13 keyed filters accepted under `| limit <key> <val>`.
+const validLimitKeysList = "peer, asn, family, prefix, exact, covering, longest-match, path, regexp, community, community-list, as-path-list, protocol"
 
 // parsePipelineOperations reads the operations the engine declared for the
 // line into scope, selector, received walk and ordered stage list.
@@ -1706,7 +1741,25 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 					return "", "", nil, nil, "duplicate peer filter"
 				}
 				selector = value
+			case limitKeyASN:
+				peerSelector, problem := peerSelectorOfASN(value, selector)
+				if problem != "" {
+					return "", "", nil, nil, problem
+				}
+				selector = peerSelector
+			case filterLongestMatch:
+				if problem := longestMatchConflict(walk); problem != "" {
+					return "", "", nil, nil, problem
+				}
+				addr, errMsg := convertLongestMatchAddress(value)
+				if errMsg != "" {
+					return "", "", nil, nil, errMsg
+				}
+				walk = longestMatchRead{address: addr}
 			case filterCovering:
+				if _, held := walk.(longestMatchRead); held {
+					return "", "", nil, nil, longestMatchConflict(coveringRead{})
+				}
 				if _, held := walk.(coveringRead); held {
 					return "", "", nil, nil, "duplicate covering filter: one address per lookup"
 				}
@@ -1719,6 +1772,9 @@ func parsePipelineOperations(operations []sdk.PipeOperation) (string, string, re
 				}
 				walk = coveringRead{address: addr}
 			case filterExact:
+				if _, held := walk.(longestMatchRead); held {
+					return "", "", nil, nil, longestMatchConflict(exactRead{})
+				}
 				if _, held := walk.(exactRead); held {
 					return "", "", nil, nil, "duplicate exact filter: one prefix per lookup"
 				}

@@ -79,8 +79,8 @@ var rrDependencies = []string{"bgp-adj-rib-in", "bgp-rib"}
 func rrBusSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: events.NamespaceCLI + ":request bgp adj-rib-in claim-replay"},
-		{Message: events.NamespaceCLI + ":request bgp adj-rib-in replay-routes"},
-		{Message: events.NamespaceCLI + ":request bgp adj-rib-in replay-path"},
+		{Message: events.NamespaceCLI + ":request bgp adj-rib-in replay routes"},
+		{Message: events.NamespaceCLI + ":request bgp adj-rib-in replay path"},
 		{Message: events.NamespaceCLI + ":request bgp adj-rib-in eligibility"},
 		{Message: events.NamespaceCLI + ":request bgp rib flowspec-gate"},
 		{Message: events.NamespaceCLI + ":request peer"},

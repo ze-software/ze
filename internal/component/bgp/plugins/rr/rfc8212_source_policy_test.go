@@ -192,7 +192,7 @@ func spSameEpochs(t *testing.T, what string, got, want map[string]uint64) {
 // transaction and a transaction aborted with a target.
 //
 // VALIDATES: no phase sends the engine or the receive store anything: no
-// relay, no replay-path question, no update-route. bgp-rib withdraws and
+// relay, no replay path question, no update-route. bgp-rib withdraws and
 // restores the reflected copies, so a write here would duplicate them.
 // PREVENTS: the removed relays coming back, which sent duplicate UPDATEs and
 // destroyed the released receipt bgp-rib's abort needs at ADD-PATH clients.

@@ -405,8 +405,8 @@ modifies or rejects them. The shared pool bounds total retained paths
 (`maximum-paths`, range 1..262144, default 32768) and wire bytes
 (`maximum-wire-bytes`, range 1024..268435456, default 33554432). Pre-policy
 copies never install routes into Loc-RIB or advertise routes to peers. Inspect
-retained paths with `show bgp rib | pre-policy`, using `| limit peer`,
-`| limit family`, or `| limit exact` pipes.
+retained paths with `show bgp rib | pre-policy`, using `| limit peer` (any
+peer selector), `| limit asn`, `| limit family`, or `| limit exact` pipes.
 
 <!-- source: internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang -- pre-policy-rib -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show -->

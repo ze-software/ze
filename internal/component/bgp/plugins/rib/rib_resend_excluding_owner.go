@@ -545,8 +545,10 @@ func (request *ownerExcludedResend) buildFailureError(r *RIBManager, failures []
 	case len(liveFailures) == 1:
 		var fb textbuf.Buffer
 		fb.Str("ze clear bgp rib out ").Str(liveFailures[0].peer.String())
+		// The family leaf of clear bgp rib out is keyword-only: a bare family
+		// after the selector is refused, so the fix types its keyword.
 		if liveFailures[0].family != (family.Family{}) {
-			fb.Byte(' ').Str(liveFailures[0].family.String())
+			fb.Str(" family ").Str(liveFailures[0].family.String())
 		}
 		fix = fb.String()
 	case len(liveFailures) >= 2:

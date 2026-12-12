@@ -5,6 +5,8 @@ package plugin
 
 import (
 	"net/netip"
+	"strconv"
+	"strings"
 	"unicode"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -40,18 +42,50 @@ const (
 	// 10.0.0.0/8 and 10.0.4.0/24 alike. It is not ValueKindIPPrefix, which
 	// would refuse the partial text the RIB has always matched.
 	ValueKindRoutePrefixText = "route-prefix-text"
+	// ValueKindIPPrefixFragment is the start of an IPv4 or IPv6 prefix as Ze
+	// prints it (`10.0.`, `2001:db8:`, `10.0.0.0/2`): the one word typed after
+	// `show bgp rib` it takes as the `| limit prefix` text, once neither an
+	// address nor an exact prefix took it (checkIPPrefixFragment). It is
+	// narrower than ValueKindRoutePrefixText, which `| limit prefix` typed in
+	// full keeps: a word that cannot begin an IP prefix is refused here rather
+	// than answered with no rows.
+	ValueKindIPPrefixFragment = "ip-prefix-fragment"
 )
 
 // routePrefixTextBytesMax bounds a value of ValueKindRoutePrefixText, the
 // bound the generic name kind keeps for one word.
 const routePrefixTextBytesMax = 255
 
+// ipPrefixFragmentBytesMax bounds a value of ValueKindIPPrefixFragment: the
+// longest prefix netip prints, an IPv6 address with all eight groups and a
+// three-digit mask (`ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff/128`), is 43.
+const ipPrefixFragmentBytesMax = 43
+
+// The `| limit` keys of show bgp rib a word the IP prefix fragment refused may
+// belong to (ribWordBelongs). They are show bgp rib's key names, which
+// bgp/plugins/cmd/rib declares; the dispatcher uses one only when that
+// command's `| limit` declares it and its type accepts the word.
+const (
+	ribKeyASN       = "asn"
+	ribKeyFamily    = "family"
+	ribKeyCommunity = "community"
+	ribKeyPeer      = "peer"
+)
+
+// The sentences ribWordBelongs gives a refusal's why.
+const (
+	whyWordIsASN       = "A number that cannot begin an IP prefix is read as an AS number, and | limit asn selects the routes learned from the peers in that AS"
+	whyWordIsFamily    = "An address family selects routes with | limit family"
+	whyWordIsCommunity = "A community selects routes with | limit community"
+	whyWordIsPeer      = "A word that is not an IP address, an IP prefix or the start of one is read as a peer, and | limit peer selects the routes of the peers it names"
+)
+
 func init() {
 	command.RegisterValueKind(command.ValueKind{
 		Name: ValueKindExactPrefix, Check: checkExactPrefix,
 		Noun: "exact prefix", Plural: "exact prefixes", Example: "192.0.2.0/24",
 		Form: "An exact prefix is an IPv4 or IPv6 prefix with its mask, no host bits set and no zone; " +
-			"for the routes that contain an address, use | limit covering <address>.",
+			"for the paths of the most specific prefix containing an address, use | limit longest-match <address>, and for every prefix containing it, | limit covering <address>.",
 	})
 	command.RegisterValueKind(command.ValueKind{
 		Name: ValueKindRIBPathPattern, Check: checkRIBPathPattern,
@@ -78,6 +112,229 @@ func init() {
 		Form: "A prefix text is one word of at most 255 bytes, with no space or control character; " +
 			"it matches the routes whose prefix begins with that text, so 10.0. matches 10.0.0.0/8 and 10.0.4.0/24.",
 	})
+	command.RegisterValueKind(command.ValueKind{
+		Name: ValueKindIPPrefixFragment, Check: checkIPPrefixFragment, Belongs: ribWordBelongs,
+		Noun: "IP prefix fragment", Plural: "IP prefix fragments", Example: "10.0.",
+		Form: "One word after the command is an IP address, an IP prefix, or the start of one as Ze prints it: " +
+			"IPv4 octets from 0 to 255 joined by dots, such as 10.0., or IPv6 groups of one to four hex digits " +
+			"with at least one colon, such as 2001:db8:, with no leading zero in an octet or a group, " +
+			"and a mask only after a whole address.",
+	})
+}
+
+// checkIPPrefixFragment accepts the start of a prefix as netip prints a route's
+// prefix, which is the text `| limit prefix` matches the start of
+// (newPrefixFilter), and answers it in lower case:
+//
+//   - with no colon, IPv4: one to four octets joined by dots, the last of
+//     which may be empty after a dot (`10.`, `10.0.`); an octet is one to three
+//     digits from 0 to 255 with no leading zero (`0` alone is one);
+//   - with a colon, IPv6: groups of one to four hex digits joined by colons,
+//     with no leading zero in a group, at most one `::`, which may start the
+//     text, and a single colon that may end it; at most eight groups, and at
+//     most six beside a `::`, because netip writes `::` only for two or more
+//     zero groups; a dotted IPv4 tail is not taken;
+//   - a mask only after a whole address written in that grammar, its text the
+//     start of some length up to the address's bit length at which the address
+//     has no host bits (`10.0.0.0/2` begins `10.0.0.0/20`).
+//
+// A word with no colon is judged as IPv4 only: `fe80` or `2001` would begin an
+// IPv6 prefix, and is also a peer name or an AS number, so it is refused
+// rather than read as prefix text that answers no rows; typed with its colon
+// (`fe80:`) it is taken.
+func checkIPPrefixFragment(value string) (string, command.ValueVerdict) {
+	if value == "" {
+		return "", command.ValueMalformed
+	}
+	if len(value) > ipPrefixFragmentBytesMax {
+		return "", command.ValueMalformed
+	}
+	text := strings.ToLower(value)
+	address, mask, masked := strings.Cut(text, "/")
+	if !addressFragment(address) {
+		return "", command.ValueMalformed
+	}
+	if masked {
+		if !maskFragment(address, mask) {
+			return "", command.ValueMalformed
+		}
+	}
+	return text, command.ValueAccepted
+}
+
+// addressFragment reports whether address begins an address as netip prints
+// one: IPv6 when it holds a colon, IPv4 when it does not.
+func addressFragment(address string) bool {
+	if strings.Contains(address, ":") {
+		return ipv6Fragment(address)
+	}
+	return ipv4Fragment(address)
+}
+
+// ipv4Fragment reports whether address begins a dotted IPv4 address as netip
+// prints one: at most four octets, the last of which may be empty after a dot.
+func ipv4Fragment(address string) bool {
+	octets := strings.Split(address, ".")
+	if len(octets) > 4 {
+		return false
+	}
+	for i, octet := range octets {
+		if octet == "" {
+			if i > 0 && i == len(octets)-1 {
+				continue
+			}
+			return false
+		}
+		if !octetText(octet) {
+			return false
+		}
+	}
+	return true
+}
+
+// octetText reports whether text is an IPv4 octet as netip prints one: one to
+// three digits, from 0 to 255, with no leading zero.
+func octetText(text string) bool {
+	if len(text) > 3 {
+		return false
+	}
+	if len(text) > 1 && text[0] == '0' {
+		return false
+	}
+	number := 0
+	for i := range len(text) {
+		if text[i] < '0' {
+			return false
+		}
+		if text[i] > '9' {
+			return false
+		}
+		number = number*10 + int(text[i]-'0')
+	}
+	return number <= 255
+}
+
+// ipv6Fragment reports whether address, which holds a colon, begins an IPv6
+// address as netip prints one (checkIPPrefixFragment states the grammar).
+func ipv6Fragment(address string) bool {
+	if strings.Count(address, "::") > 1 {
+		return false
+	}
+	if strings.Contains(address, ":::") {
+		return false
+	}
+	compressed := strings.Contains(address, "::")
+	if strings.HasPrefix(address, ":") && !compressed && address != ":" {
+		return false
+	}
+	groups := 0
+	for group := range strings.SplitSeq(address, ":") {
+		if group == "" {
+			continue
+		}
+		if !hexGroupText(group) {
+			return false
+		}
+		groups++
+	}
+	groupsMax := 8
+	if compressed {
+		groupsMax = 6
+	}
+	// A text that ends with one colon after a group owes one more group.
+	if strings.HasSuffix(address, ":") && !strings.HasSuffix(address, "::") {
+		groups++
+	}
+	return groups <= groupsMax
+}
+
+// hexGroupText reports whether text is an IPv6 group as netip prints one: one
+// to four lower-case hex digits with no leading zero.
+func hexGroupText(text string) bool {
+	if len(text) > 4 {
+		return false
+	}
+	if len(text) > 1 && text[0] == '0' {
+		return false
+	}
+	for i := range len(text) {
+		digit := text[i] >= '0' && text[i] <= '9'
+		letter := text[i] >= 'a' && text[i] <= 'f'
+		if !digit && !letter {
+			return false
+		}
+	}
+	return true
+}
+
+// maskFragment reports whether mask, typed after address (which
+// addressFragment accepted), begins a mask netip would print for it: address
+// is a whole address with no zone, and some length up to its bit length whose
+// decimal text begins with mask leaves it no host bits. The lengths are at most
+// 129, so the walk is bounded.
+func maskFragment(address, mask string) bool {
+	addr, err := netip.ParseAddr(address)
+	if err != nil {
+		return false
+	}
+	if addr.Zone() != "" {
+		return false
+	}
+	for bits := 0; bits <= addr.BitLen(); bits++ {
+		if !strings.HasPrefix(strconv.Itoa(bits), mask) {
+			continue
+		}
+		if netip.PrefixFrom(addr, bits).Masked().Addr() == addr {
+			return true
+		}
+	}
+	return false
+}
+
+// ribWordBelongs answers, for a word the IP prefix fragment refused, the
+// `| limit` key of show bgp rib the word was most likely meant for and the
+// sentence the refusal's why gives: a bare number is an AS number (`asn`), a
+// registered address family `family`, a community `community`, and any word a
+// peer selector reads, a name, a glob or `as<N>`, `peer`. Each check is
+// bounded by the word's length, and the dispatcher bounds that.
+func ribWordBelongs(value string) (key, why string) {
+	if _, verdict := checkASNumber(value); verdict == command.ValueAccepted {
+		return ribKeyASN, whyWordIsASN
+	}
+	if _, verdict := checkAddressFamily(value); verdict == command.ValueAccepted {
+		return ribKeyFamily, whyWordIsFamily
+	}
+	if _, verdict := checkCommunity(value); verdict == command.ValueAccepted {
+		return ribKeyCommunity, whyWordIsCommunity
+	}
+	// A mistyped IP form (`256.`, `10.0.0.1/8`) is a peer name to the
+	// selector, but the operator meant an IP: naming `| limit peer` would fix
+	// the wrong thing, so no key is named and the fix shows the IP forms.
+	if mistypedIPForm(value) {
+		return "", ""
+	}
+	if _, verdict := checkPeerSelection(value); verdict == command.ValueAccepted {
+		return ribKeyPeer, whyWordIsPeer
+	}
+	return "", ""
+}
+
+// mistypedIPForm reports whether value is written only with the characters of
+// an IP form (digits, hex letters, dots, colons and a slash) and holds a dot, a
+// colon or a slash, so it was typed as an IP form rather than as a name.
+func mistypedIPForm(value string) bool {
+	punctuated := false
+	for i := range len(value) {
+		switch c := value[i]; {
+		case c == '.', c == ':', c == '/':
+			punctuated = true
+		case c >= '0' && c <= '9':
+		case c >= 'a' && c <= 'f', c >= 'A' && c <= 'F':
+		default:
+			return false
+		}
+	}
+	return punctuated
 }
 
 // checkRoutePrefixText accepts what the RIB's `| limit prefix` matched

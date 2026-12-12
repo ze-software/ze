@@ -358,7 +358,7 @@ and pool handles once.
 
 `validationChanged` enqueues route keys on the route server's existing source
 workers. Each worker flushes its buffered live UPDATEs before asking Adj-RIB-In
-for `replay-path`, which answers the current retained path or an explicit
+for `replay path`, which answers the current retained path or an explicit
 withdrawal for a removed path; the worker relays that answer itself, under the
 route server's own send grant. This callback performs no RPC on the emitting
 Adj-RIB-In command handler. Recovery therefore uses the stored bytes without
@@ -600,7 +600,7 @@ it receives all UPDATE and state events; event delivery alone cannot provide
 that lookup.
 
 For FlowSpec changes, route-server workers fetch the current path attributes
-directly from the selecting RIB instead of using the CIDR-only `replay-path`
+directly from the selecting RIB instead of using the CIDR-only `replay path`
 command. The reflector queues the same recovery work on its validation worker.
 Both use `RelayStoredRoute`, including its normal reflection and egress policy
 checks. The reconstruction retains FlowSpec's required empty next-hop field.

@@ -64,7 +64,7 @@ func structuredFilteredEvent(t *testing.T, ctxID bgpctx.ContextID, peer string, 
 
 func statusMap(t *testing.T, r *AdjRIBInManager) map[string]any {
 	t.Helper()
-	m, ok := r.status().(map[string]any)
+	m, ok := r.status(&adjRIBInQueryOptions{}).(map[string]any)
 	require.True(t, ok, "status must return map[string]any")
 	return m
 }
@@ -379,7 +379,7 @@ func TestAdjRIBInSuspendForRevalidationKeepsImportFiltered(t *testing.T) {
 	assert.Equal(t, 1, pendingCount, "only accepted route moves to pending")
 	assert.Equal(t, float64(1), gv.values[peer].val, "filtered gauge must stay 1 across RPKI refresh")
 
-	st, ok := r.status().(map[string]any)
+	st, ok := r.status(&adjRIBInQueryOptions{}).(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, 1, st["total-routes"], "import-filtered route stays visible in Adj-RIB-In")
 	assert.Equal(t, 1, st["filtered-routes"])

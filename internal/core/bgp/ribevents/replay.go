@@ -33,13 +33,13 @@ import (
 // judged on the store's own grant and refused.
 //
 // Legacy sequence-paged form: "<destination> <from-index> [<max-msg-id>]", the
-// same cursor and cut as `request bgp adj-rib-in replay`. The projection-only
+// same cursor and cut as `request bgp adj-rib-in replay peer`. The projection-only
 // form is "<destination> 0 source-progress <json>", which answers
 // ReplaySourceProgress. The family-scoped form is
 // "<destination> 0 [<max-msg-id>] family <afi/safi>" for the first page and
 // "<destination> <msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>"
 // to resume.
-const ReplayRoutesCommand = "request bgp adj-rib-in replay-routes"
+const ReplayRoutesCommand = "request bgp adj-rib-in replay routes"
 
 // ReplayFamilyArgument introduces the optional trailing address-family selector
 // on route-page forms of ReplayRoutesCommand.
@@ -57,7 +57,7 @@ const ReplayFamilyArgument = "family"
 //
 // Arguments: "<destination> <source> <family> <prefix> <path-id> <peer-owner> <connection-id>".
 // The final values are the immutable originals carried by ValidationRoute.
-const ReplayPathCommand = "request bgp adj-rib-in replay-path"
+const ReplayPathCommand = "request bgp adj-rib-in replay path"
 
 // ReconcileExportLocalCommand asks bgp-rib to replay non-selected,
 // non-config-static locally originated Adj-RIB-Out entries for one destination
@@ -258,23 +258,23 @@ type ReplayFamilyProgress struct {
 
 // errReplayPageStalled reports a page that claims more routes but does not move
 // the cursor, which would ask for the same page forever.
-var errReplayPageStalled = errors.New("replay-routes: the store answered more routes without advancing " +
+var errReplayPageStalled = errors.New("request bgp adj-rib-in replay routes: the store answered more routes without advancing " +
 	"last-index, so the replay stopped rather than ask for the same page again")
 
 var (
 	// errReplayFamilyMissing refuses a scoped reply that omits the echoed family,
 	// so an older store that ignores the family suffix cannot supply unfiltered
 	// routes silently.
-	errReplayFamilyMissing = errors.New("replay-routes: family-scoped answer omitted echoed family")
+	errReplayFamilyMissing = errors.New("request bgp adj-rib-in replay routes: family-scoped answer omitted echoed family")
 	// errReplayFamilyMismatch refuses a scoped reply whose echoed family or route
 	// family disagrees with the requested family.
-	errReplayFamilyMismatch = errors.New("replay-routes: family-scoped answer family mismatch")
+	errReplayFamilyMismatch = errors.New("request bgp adj-rib-in replay routes: family-scoped answer family mismatch")
 	// errReplayCursorInvalid refuses a non-empty scoped page whose last-cursor is
 	// missing or malformed.
-	errReplayCursorInvalid = errors.New("replay-routes: family-scoped answer returned invalid last-cursor")
+	errReplayCursorInvalid = errors.New("request bgp adj-rib-in replay routes: family-scoped answer returned invalid last-cursor")
 	// errReplayTupleStalled refuses a scoped page that fails to advance its
 	// (MsgID, sequence) tuple cursor strictly past the previous page.
-	errReplayTupleStalled = errors.New("replay-routes: the store did not advance its family replay tuple cursor")
+	errReplayTupleStalled = errors.New("request bgp adj-rib-in replay routes: the store did not advance its family replay tuple cursor")
 )
 
 // RelayReplayFamily walks the store's family-scoped replay for destination and
@@ -294,14 +294,14 @@ func RelayReplayFamily(ctx context.Context, dispatch ReplayDispatch, relay Repla
 	famName := fam.String()
 	resolved, ok := family.LookupFamily(famName)
 	if !ok {
-		return progress, fmt.Errorf("replay-routes: unregistered family %q", famName)
+		return progress, fmt.Errorf("request bgp adj-rib-in replay routes: unregistered family %q", famName)
 	}
 	if resolved != fam {
-		return progress, fmt.Errorf("replay-routes: unregistered family %q", famName)
+		return progress, fmt.Errorf("request bgp adj-rib-in replay routes: unregistered family %q", famName)
 	}
 	if cut != "" {
 		if _, err := strconv.ParseUint(cut, 10, 64); err != nil {
-			return progress, fmt.Errorf("replay-routes: invalid max-msg-id %q: %w", cut, err)
+			return progress, fmt.Errorf("request bgp adj-rib-in replay routes: invalid max-msg-id %q: %w", cut, err)
 		}
 	}
 

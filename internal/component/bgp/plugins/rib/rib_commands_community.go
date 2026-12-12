@@ -19,10 +19,11 @@ import (
 var (
 	errBgpRibClearInRequiresA                     = errors.New("clear bgp rib in requires a selector (* for all peers)")
 	errBgpRibClearOutRequiresA                    = errors.New("clear bgp rib out requires a selector (* for all peers)")
+	errBgpRibClearOutFamilyGrammar                = errors.New("clear bgp rib out takes a selector and an optional family after its keyword: clear bgp rib out * family ipv4/unicast")
 	errBgpRibRetainRoutesRequiresA                = errors.New("request bgp rib retain-routes requires a selector (* for all peers)")
 	errBgpRibReleaseRoutesRequiresA               = errors.New("request bgp rib release-routes requires a selector (* for all peers)")
 	errUsageRibInjectPeerFamilyPrefix             = errors.New("usage: request bgp rib inject <peer> <family> <prefix> [origin <val>] [nhop|nexthop <ip>] [aspath <asn,...>] [localpref <n>] [med <n>]")
-	errUsageRibWithdrawPeerFamilyPrefix           = errors.New("usage: request bgp rib withdraw <peer> <family> <prefix>")
+	errUsageRibWithdrawPeerFamilyPrefix           = errors.New("usage: request bgp rib withdraw peer <peer> <family> <prefix>")
 	errMarkStaleRequiresPeerRestartTime           = errors.New("mark-stale requires <peer> <restart-time> [level [family]]")
 	errStaleLevelMustBe00                         = errors.New("stale level must be > 0 (0 means fresh)")
 	errPurgeStaleRequiresPeer                     = errors.New("purge-stale requires <peer>")

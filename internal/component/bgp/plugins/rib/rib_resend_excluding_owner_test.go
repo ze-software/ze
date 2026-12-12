@@ -452,7 +452,7 @@ func TestRIBOwnerExcludedResendRetriesOvertakenReplay(t *testing.T) {
 				require.Contains(t, whyLines[0], "ipv4/unicast")
 				require.Contains(t, whyLines[0], "198.51.101.0/24")
 				require.Contains(t, whyLines[0], "no EoRR")
-				require.Equal(t, "ze clear bgp rib out 192.0.2.70 ipv4/unicast", rendered.Fix())
+				require.Equal(t, "ze clear bgp rib out 192.0.2.70 family ipv4/unicast", rendered.Fix())
 			})
 		})
 
@@ -684,7 +684,7 @@ func TestRIBOwnerExcludedResendRetriesOvertakenReplay(t *testing.T) {
 				require.Contains(t, whyLines[0], "ipv4/unicast")
 				require.Contains(t, whyLines[0], "198.51.101.0/24")
 				require.Contains(t, whyLines[0], "no EoRR")
-				require.Equal(t, "ze clear bgp rib out 192.0.2.70 ipv4/unicast", rendered.Fix())
+				require.Equal(t, "ze clear bgp rib out 192.0.2.70 family ipv4/unicast", rendered.Fix())
 			})
 		})
 
@@ -843,7 +843,7 @@ func TestOwnerExcludedResendOperatorErrorPrecedence(t *testing.T) {
 		require.Contains(t, whyLines[1], "192.0.2.71")
 		require.Contains(t, whyLines[1], "transient peer write error")
 		require.Contains(t, whyLines[1], "no EoRR")
-		require.Equal(t, "ze clear bgp rib out 192.0.2.71 ipv4/unicast", rendered.Fix())
+		require.Equal(t, "ze clear bgp rib out 192.0.2.71 family ipv4/unicast", rendered.Fix())
 	})
 
 	t.Run("rung_iii_multiple_live_failures_repeats_typed_command", func(t *testing.T) {

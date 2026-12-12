@@ -40,7 +40,7 @@ func (b *notifyTestBus) Subscribe(_, _ string, _ func(any)) func() { return func
 // VALIDATES: noteValidationChange emits only when this store's lookup is the
 // gate that the forward path and selection consult.
 // PREVENTS: the route server and reflector replaying every received route a
-// second time. Each emission makes bgp-rs call replay-path for every target, so
+// second time. Each emission makes bgp-rs call replay path for every target, so
 // with validation never enabled every UPDATE reached the destination twice,
 // and a replayed announcement could follow the withdrawal of the same prefix.
 func TestValidationChangeNeedsRegisteredGate(t *testing.T) {

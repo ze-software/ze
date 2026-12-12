@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -75,7 +76,7 @@ func TestPrePolicySnapshotCompletenessNeedsOpenOrRefresh(t *testing.T) {
 	eor := prePolicyUpdate(t, prePolicyTestPeer, []byte{0, 0, 0, 0})
 	store.observe(eor) // Capture was enabled after the session opened.
 	checkState := func(want string) {
-		view, err := store.snapshot(prePolicySelection{peer: "edge", family: family.IPv4Unicast})
+		view, err := store.snapshot(prePolicySelection{peerFilter: "edge", peerSel: selector.ParseDefault("edge"), family: family.IPv4Unicast})
 		require.NoError(t, err)
 		require.Len(t, view.coverage, 1)
 		require.Equal(t, want, view.coverage[0]["status"])
@@ -121,12 +122,15 @@ func TestPrePolicyRouteViewFiltersAndDecodes(t *testing.T) {
 		{Name: pipeOpLimit, Args: []string{limitKeyExact, "203.0.113.4/24"}},
 	})
 	require.NoError(t, err)
-	answer := result.(map[string]any)
+	answer, ok := result.(map[string]any)
+	require.True(t, ok)
 	require.Equal(t, map[string]any{"prefix-count": 1, "path-count": 1}, answer["selection-totals"])
-	coverage := answer["coverage"].(map[string]any)
+	coverage, ok := answer["coverage"].(map[string]any)
+	require.True(t, ok)
 	require.Equal(t, false, coverage["complete"])
 	require.Len(t, coverage["families"], 1)
-	rows := answer[routeKeyRoutes].([]map[string]any)
+	rows, ok := answer[routeKeyRoutes].([]map[string]any)
+	require.True(t, ok)
 	require.Len(t, rows, 1)
 	require.Equal(t, "192.0.2.1", rows[0][routeKeyAddress])
 	require.Equal(t, "edge", rows[0][routeKeyPeer])

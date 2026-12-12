@@ -233,7 +233,7 @@ func TestRRValidationReadFailureRetriesAtNextSettlement(t *testing.T) {
 			return &rpc.DispatchCommandOutput{Status: statusDone, Data: json.RawMessage(`{"answers":[true]}`)}, nil
 		}
 		if !allowed.Load() {
-			return nil, errors.New("required current replay-path read unavailable")
+			return nil, errors.New("required current replay path read unavailable")
 		}
 		data, err := json.Marshal(ribevents.ReplayPage{Routes: []rpc.StoredRoute{row}})
 		return &rpc.DispatchCommandOutput{Status: statusDone, Data: data}, err
@@ -257,7 +257,7 @@ func TestRRValidationReadFailureRetriesAtNextSettlement(t *testing.T) {
 	stop := rr.startValidation(t.Context())
 	defer stop()
 	require.NoError(t, rr.dispatchText(validationEvent(t, ribevents.ValidationRoute{Peer: source.address, PeerOwner: 701, ConnectionID: 41, Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("10.0.0.0/24")})))
-	require.ErrorContains(t, rr.settleValidation(ctx), "required current replay-path read unavailable")
+	require.ErrorContains(t, rr.settleValidation(ctx), "required current replay path read unavailable")
 	require.Zero(t, relayed.Load())
 	require.NoError(t, rr.unsettledWork())
 	allowed.Store(true)

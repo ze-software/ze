@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -30,8 +31,13 @@ import (
 const coverageStatusComplete = "complete"
 
 type prePolicySelection struct {
-	peer          string
-	peerAddr      netip.Addr
+	// peerFilter is the line's peer selector (the request's peer, or its
+	// `| limit peer` or `| limit asn`), "" for every peer, and peerSel that
+	// selector parsed once, nil when peerFilter is "". admitsPeer reads both,
+	// as for the received routes, so every selector form (a name, an address,
+	// a list, a glob, `as<N>`, a `!` exclusion) selects alike in both views.
+	peerFilter    string
+	peerSel       *selector.Selector
 	family        family.Family
 	prefix        netip.Prefix
 	matchPatterns []string
@@ -39,17 +45,26 @@ type prePolicySelection struct {
 	countOnly     bool
 }
 
-func (s prePolicySelection) matchesSession(watchedName string, source importobserve.Session) bool {
-	if s.peer == "" {
-		return true
+// admitsSession reports whether the selection admits the observed session
+// source, by its address, its configured name and its negotiated remote AS.
+func (s prePolicySelection) admitsSession(source importobserve.Session) bool {
+	// The config refuses an empty peer name (validatePeerName), so an empty
+	// Name is the observation's one spelling of a session with no name.
+	src := routeSource{address: source.Address, name: source.Name, nameKnown: source.Name != ""}
+	src.as, src.asKnown = source.AS.ASN()
+	return admitsPeer(s.peerFilter, s.peerSel, src)
+}
+
+// admitsWatched reports whether the selection admits a watched peer no
+// session was observed for, by the key it is watched under (name): its
+// address when the key is one (addr), else its name. No session told its
+// remote AS, so `as<N>` never admits it and `!as<N>` always does.
+func (s prePolicySelection) admitsWatched(name string, addr netip.Addr) bool {
+	src := routeSource{address: addr}
+	if !addr.IsValid() {
+		src.name, src.nameKnown = name, true
 	}
-	if s.peer == watchedName {
-		return true
-	}
-	if s.peer == source.Name {
-		return true
-	}
-	return s.peerAddr.IsValid() && s.peerAddr == source.Address
+	return admitsPeer(s.peerFilter, s.peerSel, src)
 }
 
 func matchesConfiguredPeer(name string, addr netip.Addr, source importobserve.Session) bool {
@@ -61,10 +76,13 @@ func matchesConfiguredPeer(name string, addr netip.Addr, source importobserve.Se
 
 func readPrePolicySelection(peer string, pipes []sdk.PipeOperation) (prePolicySelection, error) {
 	const prePolicyFix = "ze show bgp rib | pre-policy | limit peer <peer> | limit family <afi/safi>"
-	selection := prePolicySelection{peer: peer}
-	if selection.peer == "*" {
-		selection.peer = ""
+	selection := prePolicySelection{peerFilter: peer}
+	if selection.peerFilter == "*" {
+		selection.peerFilter = ""
 	}
+	// pipePeer is the peer selection a `| limit peer` or `| limit asn` of this
+	// line already made: a line selects its peers once, as in the RIB.
+	pipePeer := ""
 	seenLimit := make(map[string]struct{}, len(pipes))
 	for _, pipe := range pipes {
 		name := strings.ToLower(pipe.Name)
@@ -75,7 +93,7 @@ func readPrePolicySelection(peer string, pipes []sdk.PipeOperation) (prePolicySe
 			if len(pipe.Args) != 2 {
 				return prePolicySelection{}, opererr.New(
 					"pre-policy limit filter requires a key and a value",
-					"Use | limit <key> <value> with one of peer, family, or exact",
+					"Use | limit <key> <value> with one of peer, asn, family, or exact",
 					prePolicyFix,
 				)
 			}
@@ -86,10 +104,15 @@ func readPrePolicySelection(peer string, pipes []sdk.PipeOperation) (prePolicySe
 			}
 			seenLimit[key] = struct{}{}
 			switch key {
-			case routeKeyPeer:
-				selection.peer = value
-				if value == "*" {
-					selection.peer = ""
+			case routeKeyPeer, limitKeyASN:
+				peerSelector, err := readPeerLimit(pipeOpPrePolicy, key == limitKeyASN, value, pipePeer)
+				if err != nil {
+					return prePolicySelection{}, err
+				}
+				pipePeer = peerSelector
+				selection.peerFilter = peerSelector
+				if peerSelector == "*" {
+					selection.peerFilter = ""
 				}
 			case routeKeyFamily:
 				fam, ok := family.LookupFamily(value)
@@ -106,7 +129,7 @@ func readPrePolicySelection(peer string, pipes []sdk.PipeOperation) (prePolicySe
 			default:
 				return prePolicySelection{}, opererr.New(
 					"unsupported pre-policy limit key "+strconv.Quote(key),
-					"Pre-policy route queries support limit keys: peer, family, exact",
+					"Pre-policy route queries support limit keys: peer, asn, family, exact",
 					prePolicyFix,
 				)
 			}
@@ -145,9 +168,8 @@ func readPrePolicySelection(peer string, pipes []sdk.PipeOperation) (prePolicySe
 			return prePolicySelection{}, fmt.Errorf("unsupported pre-policy route filter %q", pipe.Name)
 		}
 	}
-	if address, err := netip.ParseAddr(selection.peer); err == nil {
-		selection.peer = address.String()
-		selection.peerAddr = address
+	if selection.peerFilter != "" {
+		selection.peerSel = selector.ParseDefault(selection.peerFilter)
 	}
 	return selection, nil
 }
@@ -192,7 +214,7 @@ func (s *prePolicyStore) snapshot(selection prePolicySelection) (prePolicyView, 
 					continue
 				}
 				matched = true
-				if !selection.matchesSession(name, session.source) {
+				if !selection.admitsSession(session.source) {
 					continue
 				}
 				source := sourceFamily{owner: session.source.Owner, family: fam}
@@ -201,7 +223,7 @@ func (s *prePolicyStore) snapshot(selection prePolicySelection) (prePolicyView, 
 					seen[source] = struct{}{}
 				}
 			}
-			if !matched && (selection.peer == "" || selection.peer == name) {
+			if !matched && selection.admitsWatched(name, watchedAddr) {
 				entry := map[string]any{routeKeyFamily: fam.String(), "status": "no-observed-session"}
 				if watchedAddr.IsValid() {
 					entry[routeKeyAddress] = watchedAddr.String()
@@ -279,7 +301,7 @@ func (s *prePolicyStore) show(peer string, pipes []sdk.PipeOperation) (any, erro
 			cmp.Compare(a.key.identity, b.key.identity), cmp.Compare(a.key.pathID, b.key.pathID))
 	})
 	slices.SortFunc(view.coverage, func(a, b map[string]any) int {
-		return cmp.Or(cmp.Compare(coverageSortKey(a), coverageSortKey(b)), cmp.Compare(a[routeKeyFamily].(string), b[routeKeyFamily].(string)))
+		return cmp.Or(cmp.Compare(coverageSortKey(a), coverageSortKey(b)), cmp.Compare(coverageFamily(a), coverageFamily(b)))
 	})
 	rows := make([]map[string]any, 0, len(view.paths))
 	type destination struct {
@@ -307,6 +329,19 @@ func (s *prePolicyStore) show(peer string, pipes []sdk.PipeOperation) (any, erro
 		"selection-totals": map[string]any{"prefix-count": len(prefixes), "path-count": len(rows)},
 		routeKeyRoutes:     rows,
 	}, nil
+}
+
+// coverageFamily answers the family name of a coverage entry, which show
+// sorts by. Both builders of an entry, snapshot for a watched peer with no
+// observed session and addSession for a session, set routeKeyFamily to the
+// family's name, so an entry without one is a Ze defect: the comparator of a
+// sort has no error to return, and it panics naming the defect.
+func coverageFamily(entry map[string]any) string {
+	name, ok := entry[routeKeyFamily].(string)
+	if !ok {
+		panic("BUG: adj_rib_in: a pre-policy coverage entry carries no family name")
+	}
+	return name
 }
 
 func coverageSortKey(entry map[string]any) string {

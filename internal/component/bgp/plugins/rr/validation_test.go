@@ -89,7 +89,7 @@ func TestValidationReplaysRetainedUnicastDuringReentrantBurst(t *testing.T) {
 		select {
 		case call := <-calls:
 			want := []string{"192.0.2.2", "192.0.2.1", "ipv4/unicast", "203.0.113.0/24", "7", "701", "41"}
-			if call.command != "request bgp adj-rib-in replay-path" || !slices.Equal(call.args, want) {
+			if call.command != "request bgp adj-rib-in replay path" || !slices.Equal(call.args, want) {
 				t.Fatalf("wrong retained-path reconciliation: %+v", call)
 			}
 		case <-ctx.Done():

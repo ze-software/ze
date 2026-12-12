@@ -16,6 +16,7 @@ import (
 	configcli "github.com/ze-software/ze/internal/component/config/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/selector"
 )
 
 // resolvedPeer extracts a peer's map from a ResolveBGPTree result, failing the test if missing.
@@ -903,7 +904,7 @@ func TestResolveBGPTree_PeerNamePunctuationOnly(t *testing.T) {
 
 // TestResolveBGPTree_PeerNameTooLong verifies very long peer names are rejected.
 //
-// VALIDATES: Peer names exceeding maxPeerNameLen (255) are rejected.
+// VALIDATES: Peer names exceeding selector.PeerNameLenMax (255) are rejected.
 // PREVENTS: DoS via oversized names in JSON responses.
 func TestResolveBGPTree_PeerNameTooLong(t *testing.T) {
 	tree := config.NewTree()
@@ -912,7 +913,7 @@ func TestResolveBGPTree_PeerNameTooLong(t *testing.T) {
 	bgpLocal.Set("as", "65000")
 	bgp.SetContainer("local", bgpLocal)
 
-	longName := strings.Repeat("a", maxPeerNameLen+1) // 256 chars
+	longName := strings.Repeat("a", selector.PeerNameLenMax+1) // 256 chars
 
 	peerTree := config.NewTree()
 	peerRemote := config.NewTree()
@@ -929,7 +930,7 @@ func TestResolveBGPTree_PeerNameTooLong(t *testing.T) {
 
 // TestResolveBGPTree_PeerNameAtMaxLength verifies names exactly at the limit are accepted.
 //
-// VALIDATES: Boundary: name of exactly maxPeerNameLen characters is valid.
+// VALIDATES: Boundary: name of exactly selector.PeerNameLenMax characters is valid.
 // PREVENTS: Off-by-one in length validation.
 func TestResolveBGPTree_PeerNameAtMaxLength(t *testing.T) {
 	tree := config.NewTree()
@@ -938,7 +939,7 @@ func TestResolveBGPTree_PeerNameAtMaxLength(t *testing.T) {
 	bgpLocal.Set("as", "65000")
 	bgp.SetContainer("local", bgpLocal)
 
-	exactName := strings.Repeat("x", maxPeerNameLen) // exactly 255 chars
+	exactName := strings.Repeat("x", selector.PeerNameLenMax) // exactly 255 chars
 
 	peerTree := config.NewTree()
 	peerRemote := config.NewTree()
@@ -1029,7 +1030,7 @@ func TestResolveBGPTree_GroupNameValidation(t *testing.T) {
 
 // TestResolveBGPTree_GroupNameTooLong verifies very long group names are rejected.
 //
-// VALIDATES: Group names exceeding maxPeerNameLen (255) are rejected.
+// VALIDATES: Group names exceeding selector.PeerNameLenMax (255) are rejected.
 // PREVENTS: DoS via oversized group names.
 func TestResolveBGPTree_GroupNameTooLong(t *testing.T) {
 	tree := config.NewTree()
@@ -1038,7 +1039,7 @@ func TestResolveBGPTree_GroupNameTooLong(t *testing.T) {
 	bgpLocal.Set("as", "65000")
 	bgp.SetContainer("local", bgpLocal)
 
-	longName := strings.Repeat("g", maxPeerNameLen+1) // 256 chars
+	longName := strings.Repeat("g", selector.PeerNameLenMax+1) // 256 chars
 
 	groupTree := config.NewTree()
 	peerTree := config.NewTree()

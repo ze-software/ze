@@ -4,6 +4,74 @@ module ze-rib-cmd {
     import ze-extensions { prefix ze; }
     import ze-types { prefix zt; }
     description "BGP RIB operations: query routes, manage Adj-RIB, inject test routes";
+    revision 2026-12-11 { description "request bgp rib inject, withdraw, withdraw protocol, withdraw router, mark-stale, purge-stale, retain-routes, release-routes, attach-community, delete-with-community, the six source commands, recovery, drain-replay, reconcile-export-local, refeed-local, refresh-selected and flowspec-gate, and request bgp adj-rib-in replay, replay routes, replay path, accept-routes, reject-routes, revalidate, enable-validation, eligibility and batch-validate, declare the words their handlers read, in the order the handlers read them, so the dispatcher judges every word and refuses one left over. The plugin commands withdraw-protocol, withdraw-router, replay-routes and replay-path are renamed to their node paths withdraw protocol, withdraw router, replay routes and replay path, because their left word is a sibling command. clear bgp rib out declares its family ze:keyword-only, as its handler reads it only after the keyword family, so a bare family after the selector is refused as a word the command does not take. The plugin commands withdraw and replay are renamed withdraw peer and replay peer, so the keyword peer types the address in the position where their sibling commands put an action keyword (CLI grammar R6 and R11), and eligibility names its JSON word query, as a leaf named after the verb request would be read as the value typed after that verb. The nodes of the plugin-to-plugin commands request bgp rib source, request bgp adj-rib-in replay routes, replay path and eligibility carry ze:hidden, as their plugins declare those commands hidden, so no operator help, completion or catalog lists them. request bgp adj-rib-in disable-validation, and the hidden claim-replay, query-routes, query-pre-policy and query-status, gain the nodes they lacked, each declaring no leaf, so every command bgp-adj-rib-in serves has its node and a word typed after one of them is refused."; }
+
+    grouping physical-source {
+        description "The original connection a source command acts on, named by its owner and connection numbers.";
+        leaf owner {
+            type uint64;
+            mandatory true;
+            ze:keyword-only;
+            description "The owner number of the peer.";
+            ze:help "Peer owner";
+        }
+        leaf connection {
+            type uint64;
+            mandatory true;
+            ze:keyword-only;
+            description "The connection number of the peer's original session.";
+            ze:help "Connection number";
+        }
+    }
+
+    grouping source-family-community {
+        description "The family and the community a long-lived graceful restart source command acts on.";
+        leaf family {
+            type zt:address-family;
+            mandatory true;
+            ze:keyword-only;
+            description "The family of the stale routes, such as ipv4/unicast.";
+            ze:help "Address family";
+        }
+        leaf community {
+            type string;
+            mandatory true;
+            ze:keyword-only;
+            description "The community in hexadecimal, as the wire carries it.";
+            ze:help "Community in hex";
+        }
+    }
+
+    grouping bound-session {
+        description "One captured destination session and family: the peer, then its owner, session and family after their keywords.";
+        leaf peer {
+            type zt:ip-address;
+            mandatory true;
+            description "The destination peer.";
+            ze:help "Peer address";
+        }
+        leaf owner {
+            type uint64;
+            mandatory true;
+            ze:keyword-only;
+            description "The owner number of the destination.";
+            ze:help "Peer owner";
+        }
+        leaf session {
+            type uint64;
+            mandatory true;
+            ze:keyword-only;
+            description "The destination session number.";
+            ze:help "Destination session";
+        }
+        leaf family {
+            type zt:address-family;
+            mandatory true;
+            ze:keyword-only;
+            description "The family, such as ipv4/unicast.";
+            ze:help "Address family";
+        }
+    }
     revision 2026-12-08 { description "Unify RIB and Adj-RIB-In inspection onto show bgp rib with keyed | limit filters and view pipes; retire status, best, best status, and protocol subcommands; declare mandatory family and address leaves on show bgp rib rpf."; }
     revision 2026-12-06 { description "Rename the RIB peer narrowing pipe operation from | peer <selector> to | limit peer <selector>."; }
     revision 2026-11-26 { description "Added hidden show fleet source bgp-rib read-only sample producer."; }
@@ -27,9 +95,11 @@ module ze-rib-cmd {
                 description "Inspect BGP RIB, best-path, status, and Adj-RIB-In views through pipe
 operations: | received, | sent (or | advertised), | best (with | reason),
 | adj-rib-in, | pre-policy, | status, | summary; server-side narrowing via
-| limit <key> <value> (peer, family, prefix, exact, covering, path, regexp,
-community, community-list, as-path-list, protocol); lazy provenance via
-| recursive or | depth 2 on exact and covering lookups; and | count, | first,
+| limit <key> <value> (peer, asn, family, prefix, exact, covering,
+longest-match, path, regexp, community, community-list, as-path-list,
+protocol); one word after the command is an address (| limit longest-match),
+a prefix (| limit exact) or the start of one (| limit prefix); lazy provenance
+via | recursive or | depth 2 on exact, covering and longest-match lookups; and | count, | first,
 | last, | match, | histogram, | graph, or | totals.";
                 ze:help "Query routes, best paths, status, and Adj-RIB-In views in the BGP RIB.";
 
@@ -164,7 +234,9 @@ peer it matches is replayed.";
                     }
                     leaf family {
                         type zt:address-family;
-                        description "An address family such as ipv4/unicast. Absent, every family the
+                        ze:keyword-only;
+                        description "An address family such as ipv4/unicast, typed after its keyword as
+family ipv4/unicast; a bare family after the selector is refused. Absent, every family the
 session negotiated is replayed.";
                         ze:help "Address family to replay, such as ipv4/unicast";
                     }
@@ -195,18 +267,571 @@ session negotiated is replayed.";
                     ze:rpc "ze-rib-api:inject";
                     ze:task-support forbidden;
                     description "Behaves as if the route was received from a peer. Use this for
-testing policy filters or simulating route announcements.";
+testing policy filters or simulating route announcements. The peer, the family and the
+prefix come first, in that order; each attribute after them is typed after its keyword.";
                     ze:help "Inject a synthetic route into the Adj-RIB-In.";
+
+                    leaf peer {
+                        type zt:ip-address;
+                        mandatory true;
+                        description "The address the route is filed under. No session is needed.";
+                        ze:help "Peer address label";
+                    }
+                    leaf family {
+                        type zt:address-family;
+                        mandatory true;
+                        description "A simple prefix family: IPv4 or IPv6, unicast or multicast.";
+                        ze:help "Address family, such as ipv4/unicast";
+                    }
+                    leaf prefix {
+                        type string;
+                        mandatory true;
+                        description "The prefix in CIDR form, encoded as the route's NLRI.";
+                        ze:help "CIDR prefix, such as 10.0.0.0/24";
+                    }
+                    leaf origin {
+                        type string;
+                        ze:keyword-only;
+                        description "igp, egp or incomplete. Absent, the route carries igp.";
+                        ze:help "Origin: igp, egp or incomplete";
+                    }
+                    leaf nhop {
+                        type zt:ip-address;
+                        ze:keyword-only;
+                        description "The next hop. An IPv6 value for an IPv4 prefix needs extended-nexthop.";
+                        ze:help "Next-hop IP address";
+                    }
+                    leaf nexthop {
+                        type zt:ip-address;
+                        ze:keyword-only;
+                        description "The next hop under its long spelling. Give nhop or nexthop, not both.";
+                        ze:help "Next-hop IP address";
+                    }
+                    leaf aspath {
+                        type string;
+                        ze:keyword-only;
+                        description "The ASNs of the AS_PATH in order, separated by commas.";
+                        ze:help "AS path, such as 64500,64501";
+                    }
+                    leaf localpref {
+                        type uint32;
+                        ze:keyword-only;
+                        description "The LOCAL_PREF value. Absent, the route carries none.";
+                        ze:help "LOCAL_PREF value";
+                    }
+                    leaf med {
+                        type uint32;
+                        ze:keyword-only;
+                        description "The MULTI_EXIT_DISC value. Absent, the route carries none.";
+                        ze:help "MULTI_EXIT_DISC value";
+                    }
                 }
 
                 container withdraw {
                     config false;
-                    ze:command "ze-bgp:rib-withdraw";
-                    ze:rpc "ze-rib-api:withdraw";
+                    description "Removes routes from the Adj-RIB-In: one route a peer is filed under, every
+route a protocol filed under one peer key, or every route it filed under one router.";
+                    ze:help "Withdraw routes from the Adj-RIB-In.";
+
+                    container peer {
+                        config false;
+                        ze:command "ze-bgp:rib-withdraw";
+                        ze:rpc "ze-rib-api:withdraw";
+                        ze:task-support forbidden;
+                        description "Removes a previously injected or received route from a peer's
+Adj-RIB-In, triggering best-path recomputation. The peer, the family and the prefix are
+typed in that order.";
+                        ze:help "Withdraw a route from the Adj-RIB-In.";
+
+                        leaf peer {
+                            type zt:ip-address;
+                            mandatory true;
+                            description "The address the route is filed under.";
+                            ze:help "Peer address label";
+                        }
+                        leaf family {
+                            type zt:address-family;
+                            mandatory true;
+                            description "The family of the route, such as ipv4/unicast.";
+                            ze:help "Address family, such as ipv4/unicast";
+                        }
+                        leaf prefix {
+                            type string;
+                            mandatory true;
+                            description "The prefix in CIDR form.";
+                            ze:help "CIDR prefix to withdraw";
+                        }
+                    }
+
+                    container protocol {
+                        config false;
+                        ze:command "ze-bgp:rib-withdraw-protocol";
+                        ze:task-support forbidden;
+                        description "Removes every route a protocol filed under one peer key, as BMP does when
+a monitored peer goes down. The protocol comes first, then the peer key.";
+                        ze:help "Withdraw all routes of a peer under a protocol.";
+
+                        leaf protocol {
+                            type string;
+                            mandatory true;
+                            description "The protocol the routes were filed under.";
+                            ze:help "Protocol name";
+                        }
+                        leaf peer-key {
+                            type string;
+                            mandatory true;
+                            description "The key the protocol filed the peer's routes under.";
+                            ze:help "Peer key";
+                        }
+                    }
+
+                    container router {
+                        config false;
+                        ze:command "ze-bgp:rib-withdraw-router";
+                        ze:task-support forbidden;
+                        description "Removes every route a protocol filed under one router, as BMP does when
+a monitored router goes away. The protocol comes first, then the router prefix.";
+                        ze:help "Withdraw all routes of a router under a protocol.";
+
+                        leaf protocol {
+                            type string;
+                            mandatory true;
+                            description "The protocol the routes were filed under.";
+                            ze:help "Protocol name";
+                        }
+                        leaf router {
+                            type string;
+                            mandatory true;
+                            description "The prefix of the keys the protocol filed the router's routes under.";
+                            ze:help "Router key prefix";
+                        }
+                    }
+                }
+
+                container mark-stale {
+                    config false;
+                    ze:command "ze-bgp:rib-mark-stale";
                     ze:task-support forbidden;
-                    description "Removes a previously injected or received route from a peer's
-Adj-RIB-In, triggering best-path recomputation.";
-                    ze:help "Withdraw a route from the Adj-RIB-In.";
+                    description "Graceful restart (RFC 4724) marks the routes of a restarting peer stale
+rather than removing them. The peer and the restart time come first, then an optional
+stale level, then an optional family that limits the mark to one family.";
+                    ze:help "Mark a peer's routes stale.";
+
+                    leaf peer {
+                        type zt:ip-address;
+                        mandatory true;
+                        description "The address of the peer whose routes are marked.";
+                        ze:help "Peer address";
+                    }
+                    leaf restart-time {
+                        type uint16;
+                        mandatory true;
+                        description "Seconds the stale routes are kept before they are purged.";
+                        ze:help "Restart time in seconds";
+                    }
+                    leaf level {
+                        type uint8 { range "1..max"; }
+                        description "The stale level to mark at. Absent, level 1. Level 0 means fresh, so it is refused.";
+                        ze:help "Stale level";
+                    }
+                    leaf family {
+                        type zt:address-family;
+                        description "Typed after the level. Given, only the routes of that family are marked.";
+                        ze:help "Address family, such as ipv4/unicast";
+                    }
+                }
+
+                container purge-stale {
+                    config false;
+                    ze:command "ze-bgp:rib-purge-stale";
+                    ze:task-support forbidden;
+                    description "Removes the routes of a peer still marked stale, as graceful restart does
+when the restart time runs out. The peer comes first, then an optional family.";
+                    ze:help "Purge a peer's stale routes.";
+
+                    leaf peer {
+                        type zt:ip-address;
+                        mandatory true;
+                        description "The address of the peer whose stale routes are purged.";
+                        ze:help "Peer address";
+                    }
+                    leaf family {
+                        type zt:address-family;
+                        description "Given, only that family is purged. Absent, every family the peer holds.";
+                        ze:help "Address family, such as ipv4/flow";
+                    }
+                }
+
+                container release-routes {
+                    config false;
+                    ze:command "ze-bgp:rib-release-routes";
+                    ze:task-support forbidden;
+                    description "Ends the retention graceful restart asked for, so the peer's routes
+are treated as any other peer's again.";
+                    ze:help "Release a peer's retained routes.";
+
+                    leaf selector {
+                        type zt:peer-selector;
+                        mandatory true;
+                        description "The peers whose retained routes are released.";
+                        ze:help "Peer address or selector";
+                    }
+                }
+
+                container attach-community {
+                    config false;
+                    ze:command "ze-bgp:rib-attach-community";
+                    ze:task-support forbidden;
+                    description "Long-lived graceful restart (RFC 9494) attaches a community to the stale
+routes of one peer and family. The peer, the family and the community come in that order.";
+                    ze:help "Attach a community to a peer's stale routes.";
+
+                    leaf peer {
+                        type zt:ip-address;
+                        mandatory true;
+                        description "The address of the peer whose stale routes take the community.";
+                        ze:help "Peer address";
+                    }
+                    leaf family {
+                        type zt:address-family;
+                        mandatory true;
+                        description "The family of the stale routes, such as ipv4/unicast.";
+                        ze:help "Address family";
+                    }
+                    leaf community {
+                        type string;
+                        mandatory true;
+                        description "The community in hexadecimal, as the wire carries it.";
+                        ze:help "Community in hex";
+                    }
+                }
+
+                container delete-with-community {
+                    config false;
+                    ze:command "ze-bgp:rib-delete-with-community";
+                    ze:task-support forbidden;
+                    description "Removes the stale routes of one peer and family that carry a community,
+as long-lived graceful restart does for NO_LLGR. The peer, the family and the community
+come in that order.";
+                    ze:help "Delete a peer's stale routes that carry a community.";
+
+                    leaf peer {
+                        type zt:ip-address;
+                        mandatory true;
+                        description "The address of the peer whose stale routes are deleted.";
+                        ze:help "Peer address";
+                    }
+                    leaf family {
+                        type zt:address-family;
+                        mandatory true;
+                        description "The family of the stale routes, such as ipv4/unicast.";
+                        ze:help "Address family";
+                    }
+                    leaf community {
+                        type string;
+                        mandatory true;
+                        description "The community in hexadecimal, as the wire carries it.";
+                        ze:help "Community in hex";
+                    }
+                }
+
+                container retain-routes {
+                    config false;
+                    ze:command "ze-bgp:rib-retain-routes";
+                    ze:task-support forbidden;
+                    description "Graceful restart (RFC 4724) keeps a restarting peer's routes rather than
+removing them when its session drops. The peers come first, then on-down, then the families
+to keep, each a word of its own. on-down hands the withdrawals of the routes not kept to the
+forwarding owner.";
+                    ze:help "Retain the routes of a peer across its restart.";
+
+                    leaf selector {
+                        type zt:peer-selector;
+                        mandatory true;
+                        description "The peers whose routes are retained.";
+                        ze:help "Peer address or selector";
+                    }
+                    leaf on-down {
+                        type empty;
+                        description "Given, the routes not retained are withdrawn by the forwarding owner.";
+                        ze:help "Delegate the withdrawals of unretained routes";
+                    }
+                    leaf family {
+                        type string;
+                        ze:rest-of-line;
+                        description "The families retained, each a word of its own. Absent, every family.";
+                        ze:help "Address families, such as ipv4/unicast ipv6/unicast";
+                    }
+                }
+
+                container source {
+                    config false;
+                    ze:hidden true;
+                    description "These act on the routes of one original connection of a peer, named by its
+owner and connection numbers, as bgp-gr asks for them across a restart.";
+                    ze:help "Request actions on the routes of one peer connection.";
+
+                    container retain-routes {
+                        config false;
+                        ze:command "ze-bgp:rib-source-retain-routes";
+                        ze:task-support forbidden;
+                        description "Keeps the routes of one connection across its restart. The owner and the
+connection come first, then on-down, then the families, after the families keyword.";
+                        ze:help "Retain the routes of one connection.";
+
+                        uses physical-source;
+                        leaf on-down {
+                            type empty;
+                            description "The routes not retained are withdrawn by the forwarding owner. The command refuses a line without it.";
+                            ze:help "Delegate the withdrawals of unretained routes";
+                        }
+                        leaf families {
+                            type string;
+                            ze:rest-of-line;
+                            description "The families retained, each a word of its own. The command refuses a line without one.";
+                            ze:help "Address families, such as ipv4/unicast";
+                        }
+                    }
+
+                    container release-routes {
+                        config false;
+                        ze:command "ze-bgp:rib-source-release-routes";
+                        ze:task-support forbidden;
+                        description "Ends the retention of the routes of one connection, which are released.";
+                        ze:help "Release the retained routes of one connection.";
+
+                        uses physical-source;
+                    }
+
+                    container mark-stale {
+                        config false;
+                        ze:command "ze-bgp:rib-source-mark-stale";
+                        ze:task-support forbidden;
+                        description "Marks the retained routes of one connection stale (RFC 4724). The restart
+time is required; the stale level and the family are optional.";
+                        ze:help "Mark the routes of one connection stale.";
+
+                        uses physical-source;
+                        leaf restart-time {
+                            type uint16;
+                            mandatory true;
+                            ze:keyword-only;
+                            description "Seconds the stale routes are kept before they are purged.";
+                            ze:help "Restart time in seconds";
+                        }
+                        leaf stale-level {
+                            type uint8 { range "1..max"; }
+                            ze:keyword-only;
+                            description "The stale level to mark at. Absent, level 1. Level 0 means fresh, so it is refused.";
+                            ze:help "Stale level";
+                        }
+                        leaf family {
+                            type zt:address-family;
+                            ze:keyword-only;
+                            description "Given, only the routes of that family are marked.";
+                            ze:help "Address family, such as ipv4/unicast";
+                        }
+                    }
+
+                    container purge-stale {
+                        config false;
+                        ze:command "ze-bgp:rib-source-purge-stale";
+                        ze:task-support forbidden;
+                        description "Removes the routes of one connection still marked stale.";
+                        ze:help "Purge the stale routes of one connection.";
+
+                        uses physical-source;
+                        leaf family {
+                            type zt:address-family;
+                            ze:keyword-only;
+                            description "Given, only that family is purged. Absent, every family.";
+                            ze:help "Address family, such as ipv4/unicast";
+                        }
+                    }
+
+                    container attach-community {
+                        config false;
+                        ze:command "ze-bgp:rib-source-attach-community";
+                        ze:task-support forbidden;
+                        description "Long-lived graceful restart (RFC 9494) attaches a community to the stale
+routes of one connection and family.";
+                        ze:help "Attach a community to the stale routes of one connection.";
+
+                        uses physical-source;
+                        uses source-family-community;
+                    }
+
+                    container delete-with-community {
+                        config false;
+                        ze:command "ze-bgp:rib-source-delete-with-community";
+                        ze:task-support forbidden;
+                        description "Removes the stale routes of one connection and family that carry a
+community, as long-lived graceful restart does for NO_LLGR.";
+                        ze:help "Delete the stale routes of one connection that carry a community.";
+
+                        uses physical-source;
+                        uses source-family-community;
+                    }
+                }
+
+                container recovery {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:rib-recovery";
+                    ze:task-support forbidden;
+                    description "The reactor reads the paths a destination is owed after its connection went
+down. The destination, its owner, the family and the two ADD-PATH states come first, in that
+order, then an optional limit, then one key per path, each a word of its own.";
+                    ze:help "Read source-owned DOWN recovery.";
+
+                    leaf destination {
+                        type zt:ip-address;
+                        mandatory true;
+                        description "The destination peer the paths are owed to.";
+                        ze:help "Destination address";
+                    }
+                    leaf destination-owner {
+                        type uint64;
+                        mandatory true;
+                        description "The owner number of the destination.";
+                        ze:help "Destination owner";
+                    }
+                    leaf family {
+                        type zt:address-family;
+                        mandatory true;
+                        description "The family of the paths, such as ipv4/unicast.";
+                        ze:help "Address family";
+                    }
+                    leaf add-path {
+                        type boolean;
+                        mandatory true;
+                        description "Whether the destination receives ADD-PATH.";
+                        ze:help "ADD-PATH received";
+                    }
+                    leaf sent-add-path {
+                        type boolean;
+                        mandatory true;
+                        description "Whether the destination was sent ADD-PATH.";
+                        ze:help "ADD-PATH sent";
+                    }
+                    leaf limit {
+                        type uint16 { range "1..65535"; }
+                        ze:keyword-only;
+                        description "The most paths answered. Absent, no limit.";
+                        ze:help "Path limit";
+                    }
+                    leaf key {
+                        type string { length "1..16777216"; }
+                        ze:rest-of-line;
+                        description "The keys, each <nlri-hex>=<excluded,...>. The command refuses a line without one.";
+                        ze:help "Recovery keys";
+                    }
+                }
+
+                container drain-replay {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:rib-drain-replay";
+                    ze:task-support forbidden;
+                    description "Graceful shutdown replays the Adj-RIB-Out of one drain epoch. The generation
+and the epoch are required, the cut is optional.";
+                    ze:help "Replay Adj-RIB-Out for BGP graceful shutdown drain.";
+
+                    leaf generation {
+                        type uint64;
+                        mandatory true;
+                        ze:keyword-only;
+                        description "The drain generation.";
+                        ze:help "Drain generation";
+                    }
+                    leaf epoch {
+                        type uint64;
+                        mandatory true;
+                        ze:keyword-only;
+                        description "The drain epoch counter.";
+                        ze:help "Drain epoch";
+                    }
+                    leaf cut {
+                        type uint64;
+                        ze:keyword-only;
+                        description "The cut the replay stops at. Absent, 0.";
+                        ze:help "Replay cut";
+                    }
+                }
+
+                container reconcile-export-local {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:rib-reconcile-export-local";
+                    ze:task-support forbidden;
+                    description "Reconciles the non-selected local Adj-RIB-Out entries of one destination
+session after an export policy change. The destination, the peer owner and the session
+come in that order.";
+                    ze:help "Reconcile local Adj-RIB-Out entries after an export policy change.";
+
+                    leaf destination {
+                        type zt:ip-address;
+                        mandatory true;
+                        description "The destination peer.";
+                        ze:help "Destination address";
+                    }
+                    leaf peer-owner {
+                        type uint64;
+                        mandatory true;
+                        description "The owner number of the destination.";
+                        ze:help "Peer owner";
+                    }
+                    leaf session-id {
+                        type string { pattern '[0-9]+'; }
+                        mandatory true;
+                        description "The destination session number.";
+                        ze:help "Session ID";
+                    }
+                }
+
+                container refeed-local {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:rib-refeed-local";
+                    ze:task-support forbidden;
+                    description "Rebuilds the direct local Adj-RIB-Out rows of one captured session and family.";
+                    ze:help "Rebuild direct local Adj-RIB-Out rows for one session and family.";
+
+                    uses bound-session;
+                }
+
+                container refresh-selected {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:rib-refresh-selected";
+                    ze:task-support forbidden;
+                    description "Runs a settled selected-output refresh for one captured session and family,
+or, after the prefix keyword, for the keys listed only.";
+                    ze:help "Refresh the selected output of one session and family.";
+
+                    uses bound-session;
+                    leaf prefix {
+                        type string { length "1..16777216"; }
+                        ze:rest-of-line;
+                        description "The keys re-offered, each a CIDR prefix or hex NLRI. Absent, the whole family.";
+                        ze:help "Prefix keys";
+                    }
+                }
+
+                container flowspec-gate {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:rib-flowspec-gate";
+                    ze:task-support forbidden;
+                    description "Answers the FlowSpec lookup another process asks for, as one JSON request.";
+                    ze:help "Answer the FlowSpec lookup for another process.";
+
+                    leaf query {
+                        type string { length "1..16777216"; }
+                        mandatory true;
+                        description "The JSON request, as one word.";
+                        ze:help "FlowSpec lookup request";
+                    }
                 }
 
                 container fastpath {
@@ -227,6 +852,378 @@ counters. Each of the three answers the same counter snapshot.";
                         mandatory true;
                         description "One of the three words. Any other word is refused by name.";
                         ze:help "enable, disable or status";
+                    }
+                }
+            }
+
+            container adj-rib-in {
+                config false;
+                description "The actions act on the routes bgp-adj-rib-in holds as each peer sent them,
+before import policy. A validator such as RPKI decides the pending routes through them.";
+                ze:help "Request Adj-RIB-In actions.";
+
+                container replay {
+                    config false;
+                    description "Replays stored routes: all of them to one peer, or one page or one path for
+a replay owner that relays them itself.";
+                    ze:help "Replay stored routes.";
+
+                    container peer {
+                        config false;
+                        ze:command "ze-bgp:adj-rib-in-replay";
+                        ze:task-support forbidden;
+                        description "Sends one peer the stored routes every other peer sent. The target peer
+comes first, then an optional index to start from, then an optional highest message ID.";
+                        ze:help "Replay stored routes to one peer.";
+
+                        leaf peer {
+                            type zt:ip-address;
+                            mandatory true;
+                            description "The peer the routes are replayed to.";
+                            ze:help "Target peer address";
+                        }
+                        leaf from-index {
+                            type uint64;
+                            description "The store index to start from. Absent, 0: every stored route.";
+                            ze:help "Store index to start from";
+                        }
+                        leaf max-msg-id {
+                            type string { pattern '[0-9]+'; }
+                            description "Typed after the index. Given, a route received after that message is left out.";
+                            ze:help "Highest message ID replayed";
+                        }
+                    }
+
+                    container routes {
+                        config false;
+                        ze:hidden true;
+                        ze:command "ze-bgp:adj-rib-in-replay-routes";
+                        ze:task-support forbidden;
+                        description "Answers one page of the stored routes for a replay owner to relay itself.
+The destination and the cursor come first, then an optional highest message ID, then either
+the family to page through or source-progress with its JSON request.";
+                        ze:help "Answer one page of stored routes for a replay owner.";
+
+                        leaf destination {
+                            type zt:ip-address;
+                            mandatory true;
+                            description "The peer the routes are replayed to.";
+                            ze:help "Destination address";
+                        }
+                        leaf cursor {
+                            type string;
+                            mandatory true;
+                            description "Where the page starts: a store index, or <msg-id>:<store-sequence> to resume a family page.";
+                            ze:help "Page cursor";
+                        }
+                        leaf max-msg-id {
+                            type string { pattern '[0-9]+'; }
+                            description "Typed after the cursor. Given, a route received after that message is left out.";
+                            ze:help "Highest message ID replayed";
+                        }
+                        leaf source-progress {
+                            type string { length "1..16777216"; }
+                            ze:keyword-only;
+                            description "The JSON source-progress request. Given, the answer is the progress projection, and the cursor is 0.";
+                            ze:help "Source-progress request";
+                        }
+                        leaf family {
+                            type zt:address-family;
+                            ze:keyword-only;
+                            description "Given, the page holds that family's routes in message order.";
+                            ze:help "Address family";
+                        }
+                    }
+
+                    container path {
+                        config false;
+                        ze:hidden true;
+                        ze:command "ze-bgp:adj-rib-in-replay-path";
+                        ze:task-support forbidden;
+                        description "Answers the current state of one source path for one destination, after
+its validation changed. The seven values come in the order the parameters list them.";
+                        ze:help "Answer the current state of one source path.";
+
+                        leaf destination {
+                            type zt:ip-address;
+                            mandatory true;
+                            description "The peer the path is answered for.";
+                            ze:help "Destination address";
+                        }
+                        leaf source {
+                            type zt:ip-address;
+                            mandatory true;
+                            description "The peer that sent the path.";
+                            ze:help "Source address";
+                        }
+                        leaf family {
+                            type zt:address-family;
+                            mandatory true;
+                            description "The family of the path.";
+                            ze:help "Address family";
+                        }
+                        leaf prefix {
+                            type string;
+                            mandatory true;
+                            description "The path's prefix as the store keys it.";
+                            ze:help "Route prefix";
+                        }
+                        leaf path-id {
+                            type string { pattern '[0-9]+'; }
+                            mandatory true;
+                            description "The ADD-PATH path ID, 0 when the session negotiated none.";
+                            ze:help "Path ID";
+                        }
+                        leaf peer-owner {
+                            type uint64;
+                            mandatory true;
+                            description "The owner number of the source.";
+                            ze:help "Peer owner of the source";
+                        }
+                        leaf connection-id {
+                            type string { pattern '[0-9]+'; }
+                            mandatory true;
+                            description "The connection number of the source.";
+                            ze:help "Connection ID of the source";
+                        }
+                    }
+                }
+
+                container accept-routes {
+                    config false;
+                    ze:command "ze-bgp:adj-rib-in-accept-routes";
+                    ze:task-support forbidden;
+                    description "Installs one pending route under the validation state given. The peer,
+the family, the prefix, the path ID and the state come in that order, then an optional
+message ID, then an optional pair of peer owner and connection ID.";
+                    ze:help "Install one pending route under a validation state.";
+
+                    leaf peer {
+                        type zt:ip-address;
+                        mandatory true;
+                        description "The address of the peer that sent the route.";
+                        ze:help "Peer address";
+                    }
+                    leaf family {
+                        type zt:address-family;
+                        mandatory true;
+                        description "The family of the route, such as ipv4/unicast.";
+                        ze:help "Address family";
+                    }
+                    leaf prefix {
+                        type string;
+                        mandatory true;
+                        description "The route's prefix as the store keys it.";
+                        ze:help "Route prefix";
+                    }
+                    leaf path-id {
+                        type string { pattern '[0-9]+'; }
+                        mandatory true;
+                        description "The ADD-PATH path ID, 0 when the session negotiated none.";
+                        ze:help "Path ID";
+                    }
+                    leaf state {
+                        type uint8 { range "1..3"; }
+                        mandatory true;
+                        description "1 for Valid, 2 for NotFound, 3 for Invalid.";
+                        ze:help "Validation state: 1, 2 or 3";
+                    }
+                    leaf msg-id {
+                        type string { pattern '[0-9]+'; }
+                        description "The message the decision is for. Absent or 0, the decision is unversioned.";
+                        ze:help "Message ID of the decision";
+                    }
+                    leaf peer-owner {
+                        type uint64;
+                        description "Typed after the message ID, with the connection ID: the source the route came from.";
+                        ze:help "Peer owner of the source";
+                    }
+                    leaf connection-id {
+                        type string { pattern '[0-9]+'; }
+                        description "Typed after the peer owner. Both are 0, or both are nonzero.";
+                        ze:help "Connection ID of the source";
+                    }
+                }
+
+                container reject-routes {
+                    config false;
+                    ze:command "ze-bgp:adj-rib-in-reject-routes";
+                    ze:task-support forbidden;
+                    description "Discards one pending route. The peer, the family, the prefix and the path ID
+come in that order, then an optional message ID, then an optional pair of peer owner and
+connection ID.";
+                    ze:help "Discard one pending route.";
+
+                    leaf peer {
+                        type zt:ip-address;
+                        mandatory true;
+                        description "The address of the peer that sent the route.";
+                        ze:help "Peer address";
+                    }
+                    leaf family {
+                        type zt:address-family;
+                        mandatory true;
+                        description "The family of the route, such as ipv4/unicast.";
+                        ze:help "Address family";
+                    }
+                    leaf prefix {
+                        type string;
+                        mandatory true;
+                        description "The route's prefix as the store keys it.";
+                        ze:help "Route prefix";
+                    }
+                    leaf path-id {
+                        type string { pattern '[0-9]+'; }
+                        mandatory true;
+                        description "The ADD-PATH path ID, 0 when the session negotiated none.";
+                        ze:help "Path ID";
+                    }
+                    leaf msg-id {
+                        type string { pattern '[0-9]+'; }
+                        description "The message the decision is for. Absent or 0, the decision is unversioned.";
+                        ze:help "Message ID of the decision";
+                    }
+                    leaf peer-owner {
+                        type uint64;
+                        description "Typed after the message ID, with the connection ID: the source the route came from.";
+                        ze:help "Peer owner of the source";
+                    }
+                    leaf connection-id {
+                        type string { pattern '[0-9]+'; }
+                        description "Typed after the peer owner. Both are 0, or both are nonzero.";
+                        ze:help "Connection ID of the source";
+                    }
+                }
+
+                container revalidate {
+                    config false;
+                    ze:command "ze-bgp:adj-rib-in-revalidate";
+                    ze:task-support forbidden;
+                    description "Answers the installed routes of one prefix, so a validator can validate
+them again. The family comes first, then the prefix.";
+                    ze:help "List the installed routes of one prefix for revalidation.";
+
+                    leaf family {
+                        type zt:address-family;
+                        mandatory true;
+                        description "The family of the prefix, such as ipv4/unicast.";
+                        ze:help "Address family";
+                    }
+                    leaf prefix {
+                        type string;
+                        mandatory true;
+                        description "The prefix whose installed routes are answered.";
+                        ze:help "Route prefix";
+                    }
+                }
+
+                container enable-validation {
+                    config false;
+                    ze:command "ze-bgp:adj-rib-in-enable-validation";
+                    ze:task-support forbidden;
+                    description "Turns the validation gate on, so each new route waits in the pending state
+until a validator decides it.";
+                    ze:help "Turn the validation gate on.";
+
+                    leaf refresh {
+                        type empty;
+                        description "Given, the installed routes are suspended for validation again and listed in the answer.";
+                        ze:help "Revalidate the installed routes too";
+                    }
+                    leaf timeout {
+                        type uint16 { range "1..65535"; }
+                        ze:keyword-only;
+                        description "Seconds a route waits for a decision before it is installed. Absent, the current timeout stays.";
+                        ze:help "Validation timeout in seconds";
+                    }
+                }
+
+                container disable-validation {
+                    config false;
+                    ze:command "ze-bgp:adj-rib-in-disable-validation";
+                    ze:task-support forbidden;
+                    description "Turns the validation gate off, so a new route no longer waits for a validator,
+and installs the routes pending a decision as not validated. Route authorization that does not come from
+validation is unchanged. The command takes no argument: a word typed after it is refused.";
+                    ze:help "Remove RPKI gating without changing independent route authorization.";
+                }
+
+                container claim-replay {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:adj-rib-in-claim-replay";
+                    ze:task-support forbidden;
+                    description "Takes peer-up replay ownership for the calling replay owner, a route reflector
+or route server that joined after bgp-adj-rib-in was configured, which stands the
+Adj-RIB-In's own peer-up replay down. The command takes no argument: a word typed after it
+is refused.";
+                    ze:help "Take peer-up replay ownership from the Adj-RIB-In.";
+                }
+
+                container query-routes {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:adj-rib-in-query-routes";
+                    ze:task-support forbidden;
+                    description "Answers the stored Adj-RIB-In routes for show bgp rib | adj-rib-in. The peer
+comes with the request's peer selector; the command takes no argument: a word typed after
+it is refused.";
+                    ze:help "Query stored Adj-RIB-In routes for show bgp rib | adj-rib-in.";
+                }
+
+                container query-pre-policy {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:adj-rib-in-query-pre-policy";
+                    ze:task-support forbidden;
+                    description "Answers the received routes retained before import policy for show bgp rib |
+pre-policy. The peer comes with the request's peer selector; the command takes no
+argument: a word typed after it is refused.";
+                    ze:help "Query routes retained before import policy for show bgp rib | pre-policy.";
+                }
+
+                container query-status {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:adj-rib-in-query-status";
+                    ze:task-support forbidden;
+                    description "Answers the Adj-RIB-In status and per-peer route counts for show bgp rib |
+adj-rib-in | status. The peer comes with the request's peer selector; the command takes no
+argument: a word typed after it is refused.";
+                    ze:help "Query Adj-RIB-In status for show bgp rib | adj-rib-in | status.";
+                }
+
+                container eligibility {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-bgp:adj-rib-in-eligibility";
+                    ze:task-support forbidden;
+                    description "Answers whether stored paths are eligible, for a route reflector or route
+server that relays them. The query is one JSON word.";
+                    ze:help "Answer the eligibility of stored paths.";
+
+                    leaf query {
+                        type string { length "1..16777216"; }
+                        mandatory true;
+                        description "The JSON eligibility query, as one word.";
+                        ze:help "Eligibility query";
+                    }
+                }
+
+                container batch-validate {
+                    config false;
+                    ze:command "ze-bgp:adj-rib-in-batch-validate";
+                    ze:task-support forbidden;
+                    description "Applies several validation decisions at once. Each decision is nine words: the
+action, the peer, the family, the prefix, the path ID, the state, the message ID, the peer
+owner and the connection ID.";
+                    ze:help "Apply a batch of validation decisions.";
+
+                    leaf decision {
+                        type string { length "1..16777216"; }
+                        ze:rest-of-line;
+                        description "The decisions, nine words each. The command refuses a word count that is not a multiple of nine.";
+                        ze:help "Validation decisions";
                     }
                 }
             }

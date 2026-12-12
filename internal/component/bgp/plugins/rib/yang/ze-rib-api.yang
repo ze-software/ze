@@ -62,8 +62,9 @@ module ze-rib-api {
         description "Unified BGP RIB inspection over pipe operations: scope (| received, | sent,
                      | advertised, | sent-received, | candidates), views (| best, | reason,
                      | status, | summary, | adj-rib-in, | pre-policy), keyed narrowing
-                     (| limit <key> <value> for peer, family, prefix, exact, covering, path,
-                     regexp, community, community-list, as-path-list, protocol), lazy provenance
+                     (| limit <key> <value> for peer, asn, family, prefix, exact, covering,
+                     longest-match, path, regexp, community, community-list, as-path-list,
+                     protocol), lazy provenance
                      (| recursive, | depth <n>), and reducers (| count, | first, | last,
                      | match, | histogram, | graph, | totals).";
         ze:help "Query BGP RIB routes, best paths, status, and Adj-RIB-In views.";

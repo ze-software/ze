@@ -52,7 +52,7 @@ func retainedRelay(t *testing.T, r *AdjRIBInManager, command string, args ...str
 	}
 	_, result, err := r.handleCommand(command, args, "")
 	require.NoError(t, err)
-	// replay-path answers its route for the caller to relay (owner relay).
+	// replay path answers its route for the caller to relay (owner relay).
 	if page, isPage := result.(ribevents.ReplayPage); isPage {
 		require.Empty(t, relayed, "the store must answer the path, never relay it itself")
 		return page.Routes, nil
@@ -83,11 +83,11 @@ func TestASPARetainedPathReplayRecovery(t *testing.T) {
 	r.validationTimeout = time.Nanosecond
 	r.sweepExpiredPending()
 	r.unlockValidation()
-	routes, firstReplay := retainedRelay(t, r, "request bgp adj-rib-in replay", "192.0.2.99")
+	routes, firstReplay := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Len(t, routes, 1)
 	require.Equal(t, uint32(1), routes[0].PathID, "the rejected sibling is not replayable")
 
-	retained, _ := retainedRelay(t, r, "request bgp adj-rib-in replay-path",
+	retained, _ := retainedRelay(t, r, "request bgp adj-rib-in replay path",
 		"192.0.2.99", "192.0.2.1", "ipv4/unicast", "203.0.113.0/24", "0", "1", "41")
 	require.Equal(t, []rpc.StoredRoute{{
 		SourcePeer: "192.0.2.1", SourceOwner: 1, SourceConnectionID: 41, Family: "ipv4/unicast", MsgID: 40,
@@ -98,7 +98,7 @@ func TestASPARetainedPathReplayRecovery(t *testing.T) {
 	retainedDecision(t, r, "a", 0, 40)
 	lastIndex, ok := firstReplay["last-index"].(uint64)
 	require.True(t, ok, "replay last-index is %T, want uint64", firstReplay["last-index"])
-	delta, _ := retainedRelay(t, r, "request bgp adj-rib-in replay", "192.0.2.99",
+	delta, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99",
 		strconv.FormatUint(lastIndex, 10))
 	// The delta is a peer-up replay, so it carries the initial-update mark the
 	// targeted reconciliation (a live change) does not.
@@ -109,13 +109,13 @@ func TestASPARetainedPathReplayRecovery(t *testing.T) {
 	require.Equal(t, wantDelta, delta, "acceptance rediscovers only the recovered path without an UPDATE")
 
 	retainedReceive(t, r, 41, []byte{0, 8, 0, 0, 0, 0, 24, 203, 0, 113, 0, 0})
-	gone, _ := retainedRelay(t, r, "request bgp adj-rib-in replay-path",
+	gone, _ := retainedRelay(t, r, "request bgp adj-rib-in replay path",
 		"192.0.2.99", "192.0.2.1", "ipv4/unicast", "203.0.113.0/24", "0", "1", "41")
 	require.Equal(t, []rpc.StoredRoute{{
 		SourcePeer: "192.0.2.1", SourceOwner: 1, SourceConnectionID: 41, Family: "ipv4/unicast", Withdraw: true,
 		NLRIHex: "18cb0071", NLRIFraming: rpc.NLRIFramingPrefixOnly,
 	}}, gone, "an absent path is an explicit withdrawal, not an empty announcement")
-	routes, _ = retainedRelay(t, r, "request bgp adj-rib-in replay", "192.0.2.99")
+	routes, _ = retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Len(t, routes, 1)
 	require.Equal(t, uint32(1), routes[0].PathID, "withdrawing path zero must not remove its sibling")
 }
@@ -143,7 +143,7 @@ func TestASPARetainedEarlyReplacementSurvivesTimeout(t *testing.T) {
 	r.sweepExpiredPending()
 	r.unlockValidation()
 	retainedDecision(t, r, "a", 0, 50)
-	stale, _ := retainedRelay(t, r, "request bgp adj-rib-in replay", "192.0.2.99")
+	stale, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Empty(t, stale, "a late accept cannot revive the predecessor of a known replacement")
 	body := rfc4271Announce(2, 0, 0, 0, 0, 24, 203, 0, 113)
 	retainedReceive(t, r, 51, body)
@@ -152,11 +152,11 @@ func TestASPARetainedEarlyReplacementSurvivesTimeout(t *testing.T) {
 	r.validationTimeout = time.Nanosecond
 	r.sweepExpiredPending()
 	r.unlockValidation()
-	routes, _ := retainedRelay(t, r, "request bgp adj-rib-in replay", "192.0.2.99")
+	routes, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Empty(t, routes, "the older pending deadline cannot expose either generation")
 
 	retainedDecision(t, r, "a", 0, 51)
-	routes, _ = retainedRelay(t, r, "request bgp adj-rib-in replay", "192.0.2.99")
+	routes, _ = retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Equal(t, []rpc.StoredRoute{{
 		SourcePeer: "192.0.2.1", SourceOwner: 1, SourceConnectionID: 41, Family: "ipv4/unicast", MsgID: 51,
 		AttrHex: hex.EncodeToString(body[4:18]), NextHopHex: "0a000002",

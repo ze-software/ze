@@ -195,7 +195,7 @@ func TestShowAndRevalidateNameNLRIKeyedRoutes(t *testing.T) {
 	assert.Equal(t, identity, routes[0]["prefix"])
 }
 
-// TestReplayRelaysComplexRoutesAsStored drives "request bgp adj-rib-in replay"
+// TestReplayRelaysComplexRoutesAsStored drives "request bgp adj-rib-in replay peer"
 // and reads every field of the StoredRoute the engine is handed for an ADD-PATH
 // labeled route: the NLRI without its identifier, the identifier in PathID, the
 // framing that tells the engine so, and the attributes and next hop as received.

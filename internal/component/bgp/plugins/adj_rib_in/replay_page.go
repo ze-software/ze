@@ -33,18 +33,18 @@ func (r *AdjRIBInManager) replayRoutesCommand(args []string) (string, any, error
 	}
 	targetPeer, err := netip.ParseAddr(args[0])
 	if err != nil {
-		return statusError, "", fmt.Errorf("adj-rib-in replay-routes: invalid target peer address %q: %w (expected an IP address)", args[0], err)
+		return statusError, "", fmt.Errorf("request bgp adj-rib-in replay routes: invalid target peer address %q: %w (expected an IP address)", args[0], err)
 	}
 	// Dispatch source-progress before parsing the optional family suffix so the
 	// projection remains independent and rejects any combined family arguments.
 	if len(args) >= 3 {
 		if args[2] == ribevents.ReplaySourceProgressArgument {
 			if len(args) != 4 {
-				return statusError, "", errors.New("adj-rib-in replay-routes: source-progress requires exact form <target> 0 source-progress <json>")
+				return statusError, "", errors.New("request bgp adj-rib-in replay routes: source-progress requires exact form <target> 0 source-progress <json>")
 			}
 			fromIndex, parseErr := strconv.ParseUint(args[1], 10, 64)
 			if parseErr != nil {
-				return statusError, "", fmt.Errorf("adj-rib-in replay-routes: invalid from-index %q: %w (expected a non-negative integer)", args[1], parseErr)
+				return statusError, "", fmt.Errorf("request bgp adj-rib-in replay routes: invalid from-index %q: %w (expected a non-negative integer)", args[1], parseErr)
 			}
 			return r.replaySourceProgressCommand(fromIndex, args[3])
 		}
@@ -55,13 +55,13 @@ func (r *AdjRIBInManager) replayRoutesCommand(args []string) (string, any, error
 		return r.replaySequencePage(targetPeer, args[1], "")
 	case 3:
 		if args[2] == ribevents.ReplayFamilyArgument {
-			return statusError, "", errors.New("adj-rib-in replay-routes: family requires <afi/safi>")
+			return statusError, "", errors.New("request bgp adj-rib-in replay routes: family requires <afi/safi>")
 		}
 		return r.replaySequencePage(targetPeer, args[1], args[2])
 	case 4:
 		if args[2] != ribevents.ReplayFamilyArgument {
 			if args[3] == ribevents.ReplayFamilyArgument {
-				return statusError, "", errors.New("adj-rib-in replay-routes: family requires <afi/safi>")
+				return statusError, "", errors.New("request bgp adj-rib-in replay routes: family requires <afi/safi>")
 			}
 			return statusError, "", errAdjRibInReplayRoutesArgs
 		}
@@ -79,13 +79,13 @@ func (r *AdjRIBInManager) replayRoutesCommand(args []string) (string, any, error
 func (r *AdjRIBInManager) replaySequencePage(targetPeer netip.Addr, fromArg, cutArg string) (string, any, error) {
 	fromIndex, err := strconv.ParseUint(fromArg, 10, 64)
 	if err != nil {
-		return statusError, "", fmt.Errorf("adj-rib-in replay-routes: invalid from-index %q: %w (expected a non-negative integer)", fromArg, err)
+		return statusError, "", fmt.Errorf("request bgp adj-rib-in replay routes: invalid from-index %q: %w (expected a non-negative integer)", fromArg, err)
 	}
 	cut := unboundedReplay()
 	if cutArg != "" {
 		maxMsgID, parseErr := strconv.ParseUint(cutArg, 10, 64)
 		if parseErr != nil {
-			return statusError, "", fmt.Errorf("adj-rib-in replay-routes: invalid max-msg-id %q: %w (expected a non-negative integer)", cutArg, parseErr)
+			return statusError, "", fmt.Errorf("request bgp adj-rib-in replay routes: invalid max-msg-id %q: %w (expected a non-negative integer)", cutArg, parseErr)
 		}
 		cut = replayUpTo(maxMsgID)
 	}
@@ -102,19 +102,19 @@ func (r *AdjRIBInManager) replaySequencePage(targetPeer netip.Addr, fromArg, cut
 func (r *AdjRIBInManager) replayFamilyPage(targetPeer netip.Addr, cursorArg, cutArg, familyArg string) (string, any, error) {
 	cursor, err := ribevents.ParseReplayTupleCursor(cursorArg)
 	if err != nil {
-		return statusError, "", fmt.Errorf("adj-rib-in replay-routes: %w", err)
+		return statusError, "", fmt.Errorf("request bgp adj-rib-in replay routes: %w", err)
 	}
 	cut := unboundedReplay()
 	if cutArg != "" {
 		maxMsgID, parseErr := strconv.ParseUint(cutArg, 10, 64)
 		if parseErr != nil {
-			return statusError, "", fmt.Errorf("adj-rib-in replay-routes: invalid max-msg-id %q: %w (expected a non-negative integer)", cutArg, parseErr)
+			return statusError, "", fmt.Errorf("request bgp adj-rib-in replay routes: invalid max-msg-id %q: %w (expected a non-negative integer)", cutArg, parseErr)
 		}
 		cut = replayUpTo(maxMsgID)
 	}
 	fam, ok := family.LookupFamily(familyArg)
 	if !ok {
-		return statusError, "", fmt.Errorf("adj-rib-in replay-routes: unknown family %q", familyArg)
+		return statusError, "", fmt.Errorf("request bgp adj-rib-in replay routes: unknown family %q", familyArg)
 	}
 
 	page, err := r.buildFamilyReplayPage(targetPeer, cursor, cut, fam, ribevents.ReplayPageBudget)
@@ -302,7 +302,7 @@ func (r *AdjRIBInManager) buildFamilyReplayPage(targetPeer netip.Addr, cursor ri
 				return true
 			}
 			if rt.MsgID == 0 {
-				walkErr = fmt.Errorf("adj-rib-in replay-routes: eligible %s route from source %s has no receive message ID", famName, sourceStr)
+				walkErr = fmt.Errorf("request bgp adj-rib-in replay routes: eligible %s route from source %s has no receive message ID", famName, sourceStr)
 				return false
 			}
 			if cut.excludes(rt.MsgID) {

@@ -32,7 +32,7 @@ handles whichever result shape arrives.
 
 `forbidden` is a safety property, not a formality. It marks the commands that
 mutate state: `clear bgp rib in`, `clear bgp rib out`, `request bgp rib inject`
-and `request bgp rib withdraw`. And it is why the server-directed rule never
+and `request bgp rib withdraw peer`. And it is why the server-directed rule never
 moves a route injection into the background.
 
 When a tool groups several commands, a single `forbidden` action makes the whole

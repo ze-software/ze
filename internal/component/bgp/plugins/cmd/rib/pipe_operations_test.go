@@ -90,7 +90,7 @@ func TestRibDeclaresTheWordsItsReadersAccept(t *testing.T) {
 	require.True(t, ok, "%s must declare %s", cmdRibShow, pipeOpLimit)
 	assert.Equal(t, command.ArgText, limitFilter.Argument)
 	assert.ElementsMatch(t, []string{
-		fieldPeer, fieldFamily, fieldPrefix, "exact", "covering",
+		fieldPeer, "asn", fieldFamily, fieldPrefix, "exact", "covering", "longest-match",
 		"path", "regexp", fieldCommunities, "community-list", "as-path-list", "protocol",
 	}, limitFilter.Keys)
 
@@ -103,7 +103,7 @@ func TestRibDeclaresTheWordsItsReadersAccept(t *testing.T) {
 		assert.Contains(t, routes, name, "%s does not declare %s", cmdRibShow, name)
 	}
 	for _, retired := range []string{
-		"aspath", "detail", fieldFamily, fieldPrefix, "exact", "covering",
+		"aspath", "detail", fieldFamily, fieldPrefix, "exact", "covering", "longest-match",
 		"path", "regexp", fieldCommunities, "community-list", "as-path-list",
 	} {
 		assert.NotContains(t, routes, retired, "%s must not declare retired operation %s", cmdRibShow, retired)

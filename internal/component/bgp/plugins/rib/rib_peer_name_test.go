@@ -20,7 +20,8 @@ import (
 // state event the engine sends when they come up; the show pipeline is then
 // asked for each by name, and for a name neither carries.
 // VALIDATES: a name selects exactly its own session's routes, a negated name
-// every other session's, and a name no session carries none.
+// every other session's, and a name no session carries (the same name in
+// another case included) none.
 // PREVENTS: a name selector reaching bgp-rib without its recorded peer name
 // and matching nothing, so `show bgp rib | received | limit peer injector`
 // answered 0 routes for a session holding 1000.
@@ -62,6 +63,10 @@ func TestRIBShowSelectsASessionByItsName(t *testing.T) {
 		{[]string{"received", "limit", "peer", "transit", "count"}, 1},
 		{[]string{"received", "limit", "peer", "!injector", "count"}, 1},
 		{[]string{"received", "limit", "peer", "nosuch", "count"}, 0},
+		// A name compares exactly, as the config and the Adj-RIB-In views
+		// compare it: `INJECTOR` would be another configured peer.
+		{[]string{"received", "limit", "peer", "INJECTOR", "count"}, 0},
+		{[]string{"received", "limit", "peer", "!INJECTOR", "count"}, 2},
 		{[]string{"received", "limit", "peer", "192.0.2.1", "count"}, 1},
 	}
 	for _, tt := range tests {

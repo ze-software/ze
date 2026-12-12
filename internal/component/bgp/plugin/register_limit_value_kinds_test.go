@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/selector"
 )
 
 // kindCase is one value a kind's check is asked about, with the canonical
@@ -139,6 +140,48 @@ func TestPeerKinds(t *testing.T) {
 		{"192.0.2.1,edge1", "", command.ValueMalformed},
 		{"!192.0.2.1,192.0.2.2", "", command.ValueMalformed},
 	})
+}
+
+// TestPeerKindsBoundTheName pins the name bound of peer-selector and
+// peer-selection.
+//
+// VALIDATES: a peer name of selector.PeerNameLenMax bytes is accepted by both
+// kinds, excluded or not; one byte more is malformed; a list of addresses
+// longer than that bound stays accepted, because the bound is on a name, not
+// on the selector.
+// PREVENTS: a `| limit peer` name no configured peer can carry (config refuses
+// it) streaming or answering nothing; the 253-byte limit the retired
+// `monitor event peer` parser held was lost when the peer-selection kind
+// replaced it, with nothing in its place.
+func TestPeerKindsBoundTheName(t *testing.T) {
+	longest := strings.Repeat("p", selector.PeerNameLenMax)
+	tooLong := longest + "p"
+	addresses := strings.TrimSuffix(strings.Repeat("2001:db8:ffff:ffff:ffff:ffff:ffff:ffff,", 8), ",")
+	if len(addresses) <= selector.PeerNameLenMax {
+		t.Fatalf("address list of %d bytes does not pass the name bound", len(addresses))
+	}
+	judgeKindCases(t, ValueKindPeerSelection, []kindCase{
+		{longest, longest, command.ValueAccepted},
+		{"!" + longest, "!" + longest, command.ValueAccepted},
+		{tooLong, "", command.ValueMalformed},
+		{"!" + tooLong, "", command.ValueMalformed},
+		{addresses, addresses, command.ValueAccepted},
+	})
+	judgeKindCases(t, ValueKindPeerSelector, []kindCase{
+		{longest, longest, command.ValueAccepted},
+		{tooLong, "", command.ValueMalformed},
+	})
+
+	// Both kinds state the bound in the why of their refusal.
+	for _, kindName := range []string{ValueKindPeerSelector, ValueKindPeerSelection} {
+		kind, registered := command.LookupValueKind(kindName)
+		if !registered {
+			t.Fatalf("value kind %s is not registered", kindName)
+		}
+		if !strings.HasSuffix(kind.Form, "; a peer name is at most 255 bytes") {
+			t.Errorf("%s: the refusal's why does not state the name bound: %q", kindName, kind.Form)
+		}
+	}
 }
 
 // testRouteProtocol is a protocol this test registers, with a valid drain

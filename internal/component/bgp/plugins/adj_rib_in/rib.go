@@ -387,7 +387,7 @@ func commandDecls() []sdk.CommandDecl {
 			Hidden:    true,
 		},
 		{
-			Name:      "request bgp adj-rib-in replay",
+			Name:      "request bgp adj-rib-in replay peer",
 			ShortHelp: "Replay the stored routes of every other peer to one target peer.",
 		},
 		// Plugin-to-plugin plumbing: the replay owner (bgp-rr, bgp-rs) or the

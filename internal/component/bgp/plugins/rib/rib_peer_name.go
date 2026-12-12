@@ -41,15 +41,46 @@ func (r *RIBManager) recordPeerName(peer uint64, name string) {
 //
 // The caller MUST hold peerMu, for reading or writing.
 func (r *RIBManager) selectsPeer(sel *selector.Selector, peer uint64) bool {
-	if sel.SelectorKind() != selector.KindName {
-		address, known := r.peerAddressLocked(peer)
-		return known && sel.Matches(address)
+	switch sel.SelectorKind() {
+	case selector.KindName:
+		// The name the state event recorded answers a name selector, exactly
+		// as the Adj-RIB-In views match it (MatchesPeerName); a session
+		// configured without a name has no entry and is named by none.
+		name, known := r.peerNames[peer]
+		return sel.MatchesPeerName(name, known)
+	case selector.KindASN:
+		// selector.Matches answers false for as<N>, which needs the peer's
+		// AS: the observed remote AS of this owner answers it, and an owner
+		// whose AS is not yet observed is in no AS (MatchesPeerAS).
+		asn, known := r.peerASLocked(peer)
+		return sel.MatchesPeerAS(asn, known)
+	case selector.KindAll, selector.KindAddr, selector.KindAddrs, selector.KindGlob:
 	}
-	named := r.peerNames[peer] == sel.NameValue()
-	if sel.IsExclude() {
-		return !named
+	address, known := r.peerAddressLocked(peer)
+	return known && sel.Matches(address)
+}
+
+// peerASLocked answers the observed remote AS of owner, and false for an owner
+// with no observation or whose AS is not yet known (PeerASN 0).
+// Caller MUST hold peerMu for reading or writing.
+func (r *RIBManager) peerASLocked(owner uint64) (uint32, bool) {
+	meta := r.peerMeta[owner]
+	if meta == nil {
+		return 0, false
 	}
-	return named
+	if meta.PeerASN == 0 {
+		return 0, false
+	}
+	return meta.PeerASN, true
+}
+
+// peerSelectorOfASN answers the peer selector `| limit asn <value>` stands
+// for, and the problem that refuses the line, through selector.OfLimitASN,
+// the one reading of that key the Adj-RIB-In shares. It exists only because
+// the RIB's pipe parsers hold the line's peer selector in a local named
+// selector, which hides the package there.
+func peerSelectorOfASN(value, held string) (string, string) {
+	return selector.OfLimitASN(value, held)
 }
 
 // peerAddressLocked reads observed display/selector data from the one owner

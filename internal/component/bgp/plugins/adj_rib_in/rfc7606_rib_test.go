@@ -763,7 +763,7 @@ func TestMultipleNLRIsPerUpdate(t *testing.T) {
 
 // TestAdjRibInReplayArgsPassthrough verifies replay receives correct target peer and from-index.
 //
-// VALIDATES: handleCommand("request bgp adj-rib-in replay", args=["127.0.0.2", "0"]) replays routes for 127.0.0.2.
+// VALIDATES: handleCommand("request bgp adj-rib-in replay peer", args=["127.0.0.2", "0"]) replays routes for 127.0.0.2.
 // PREVENTS: Args being dropped, causing replay to target "*" instead of specific peer.
 func TestAdjRibInReplayArgsPassthrough(t *testing.T) {
 	r := newTestManager(t)
@@ -789,8 +789,8 @@ func TestAdjRibInReplayArgsPassthrough(t *testing.T) {
 	}
 
 	// Call handleCommand with the selector that would come from args
-	// This simulates: command="request bgp adj-rib-in replay", args=["127.0.0.2", "0"]
-	status, data, err := r.handleCommand("request bgp adj-rib-in replay", []string{"127.0.0.2", "0"}, "")
+	// This simulates: command="request bgp adj-rib-in replay peer", args=["127.0.0.2", "0"]
+	status, data, err := r.handleCommand("request bgp adj-rib-in replay peer", []string{"127.0.0.2", "0"}, "")
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 
@@ -806,11 +806,11 @@ func TestAdjRibInReplayArgsPassthrough(t *testing.T) {
 
 // TestAdjRibInReplayArgsEmpty verifies empty selector returns an error.
 //
-// VALIDATES: handleCommand("request bgp adj-rib-in replay", nil) returns error requiring target peer.
+// VALIDATES: handleCommand("request bgp adj-rib-in replay peer", nil) returns error requiring target peer.
 // PREVENTS: Replay running without a target peer, which could cause unexpected behavior.
 func TestAdjRibInReplayArgsEmpty(t *testing.T) {
 	r := newTestManager(t)
-	status, _, err := r.handleCommand("request bgp adj-rib-in replay", nil, "")
+	status, _, err := r.handleCommand("request bgp adj-rib-in replay peer", nil, "")
 	assert.Equal(t, statusError, status)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "requires target peer address")

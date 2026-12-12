@@ -278,7 +278,7 @@ been exercised.
 
 ## Family-scoped Adj-RIB-In replay paging
 
-`request bgp adj-rib-in replay-routes` keeps its two legacy sequence-paged forms
+`request bgp adj-rib-in replay routes` keeps its two legacy sequence-paged forms
 (`<peer> <from-index>` and `<peer> <from-index> <max-msg-id>`, resuming from
 `ReplayPage.LastIndex` in ascending store sequence via `ribevents.RelayReplay`)
 and its independent four-argument source-progress projection

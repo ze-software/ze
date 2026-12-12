@@ -1,10 +1,11 @@
-// Design: docs/architecture/plugin/rib-storage-design.md — covering and exact reads for `show bgp rib | received | covering <address>` and `| exact <prefix>`
+// Design: docs/architecture/plugin/rib-storage-design.md — covering, longest-match and exact reads for `show bgp rib | limit covering <address>`, `| limit longest-match <address>` and `| limit exact <prefix>`
 // Overview: rib_pipeline.go — iterator pipeline for RIB show commands
 // Related: storage/peerrib.go — PeerRIB.IterateCovering and PeerRIB.IterateExact, the trie reads this file selects
 package rib
 
 import (
 	"net/netip"
+	"slices"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/family"
@@ -12,16 +13,17 @@ import (
 )
 
 // receivedWalk names which of a peer's received routes a source reads. It is
-// one of three variants, each holding only its own payload: wholeTableRead
-// (every route), coveringRead (the routes whose prefix contains one address)
-// and exactRead (the routes of one prefix). The unexported method seals it, so
-// no type outside these three is one, and no value can name both an address
-// and a prefix.
+// one of four variants, each holding only its own payload: wholeTableRead
+// (every route), coveringRead (the routes whose prefix contains one address),
+// longestMatchRead (the routes of the most specific prefix containing one
+// address) and exactRead (the routes of one prefix). The unexported method
+// seals it, so no type outside these four is one, and no value names both an
+// address and a prefix.
 //
-// `covering <address>` and `exact <prefix>` select the routes a source reads,
-// the way `peer <selector>` selects the peers, so they are parsed into the walk
-// rather than into a filter stage. A filter stage sees every row the source
-// yields, and a covering or exact question answered by a filter would read the
+// `covering <address>`, `longest-match <address>` and `exact <prefix>` select
+// the routes a source reads, the way `peer <selector>` selects the peers, so
+// they are parsed into the walk rather than into a filter stage. A filter stage
+// sees every row the source yields, and a lookup answered by a filter would read the
 // whole table to keep a handful of rows, on a looking glass endpoint anyone
 // can reach.
 //
@@ -54,6 +56,122 @@ type coveringRead struct {
 
 func (w coveringRead) read(peerRIB *storage.PeerRIB, fn func(fam family.Family, nlriBytes []byte, entry storage.RouteEntry) bool) {
 	peerRIB.IterateCovering(w.address, fn)
+}
+
+// longestMatchRead reads the routes of the most specific prefix containing
+// address, as `show ip bgp <address>` answers on other routers: of the routes
+// the line selects, only the paths of the longest prefix that contains the
+// address, one prefix per family, with every ADD-PATH path of it. A peer
+// holding only a shorter covering prefix contributes no row, because the
+// longest match is taken over the whole selection, never per peer.
+//
+// The longest prefix is known only once every selected peer has been asked, so
+// the parsed value (address alone) is resolved before a source reads it:
+// resolveLongestMatch notes each selected peer's covering prefixes and marks
+// the walk resolved. Every source constructor resolves it (newInboundSource,
+// newProtocolInboundSource, newCandidateTableSource).
+type longestMatchRead struct {
+	address netip.Addr
+	// longest holds, in family order, the most specific prefix containing
+	// address that the selection holds in each family. Empty once resolved
+	// means no selected route contains the address: the answer is no row.
+	longest  []familyPrefix
+	resolved bool
+}
+
+// familyPrefix is one family's longest prefix of a longestMatchRead.
+type familyPrefix struct {
+	fam    family.Family
+	prefix netip.Prefix
+}
+
+func (w longestMatchRead) read(peerRIB *storage.PeerRIB, fn func(fam family.Family, nlriBytes []byte, entry storage.RouteEntry) bool) {
+	if !w.resolved {
+		panic("BUG: rib: a longest-match walk was read before resolveLongestMatch ran over its selection")
+	}
+	for _, held := range w.longest {
+		keepGoing := true
+		peerRIB.IterateExact(held.prefix, func(fam family.Family, nlriBytes []byte, entry storage.RouteEntry) bool {
+			if fam != held.fam {
+				return true
+			}
+			keepGoing = fn(fam, nlriBytes, entry)
+			return keepGoing
+		})
+		if !keepGoing {
+			return
+		}
+	}
+}
+
+// resolveOver notes the prefixes containing the address that peerRIB holds,
+// keeping in each family the most specific one seen so far. It reads only the
+// trie entries on the path to the address (PeerRIB.IterateCovering).
+func (w longestMatchRead) resolveOver(peerRIB *storage.PeerRIB) longestMatchRead {
+	// The ADD-PATH flags are read before the iteration, for the reason
+	// PeerRIB.IsAddPath states: asking inside the callback takes the read
+	// lock the iteration already holds.
+	addPath := peerRIB.AddPathFamilies()
+	peerRIB.IterateCovering(w.address, func(fam family.Family, nlriBytes []byte, _ storage.RouteEntry) bool {
+		route, _, identified := receivedRouteIdentity(fam, nlriBytes, addPath[fam])
+		if identified {
+			w = w.note(fam, route)
+		}
+		return true
+	})
+	return w
+}
+
+// note answers w holding prefix as the longest of fam when it is more specific
+// than the one w holds for fam, or when w holds none for fam.
+func (w longestMatchRead) note(fam family.Family, prefix netip.Prefix) longestMatchRead {
+	for i := range w.longest {
+		if w.longest[i].fam != fam {
+			continue
+		}
+		if prefix.Bits() > w.longest[i].prefix.Bits() {
+			w.longest[i].prefix = prefix
+		}
+		return w
+	}
+	w.longest = append(w.longest, familyPrefix{fam: fam, prefix: prefix})
+	// family.FamilyLess is the order PeerRIB.IterateExact reads families in.
+	slices.SortFunc(w.longest, func(left, right familyPrefix) int {
+		if family.FamilyLess(left.fam, right.fam) {
+			return -1
+		}
+		if family.FamilyLess(right.fam, left.fam) {
+			return 1
+		}
+		return 0
+	})
+	return w
+}
+
+// selects reports whether a route of fam keyed by prefix is one the resolved
+// walk reads: the longest prefix of its family.
+func (w longestMatchRead) selects(fam family.Family, prefix netip.Prefix) bool {
+	for _, held := range w.longest {
+		if held.fam == fam {
+			return held.prefix == prefix
+		}
+	}
+	return false
+}
+
+// resolveLongestMatch answers walk resolved over peerRIBs when it is a
+// longest-match walk, and walk itself otherwise. Caller holds peerMu, as the
+// source constructors that call it do.
+func resolveLongestMatch(walk receivedWalk, peerRIBs []*storage.PeerRIB) receivedWalk {
+	lookup, isLongest := walk.(longestMatchRead)
+	if !isLongest {
+		return walk
+	}
+	for _, peerRIB := range peerRIBs {
+		lookup = lookup.resolveOver(peerRIB)
+	}
+	lookup.resolved = true
+	return lookup
 }
 
 // exactRead reads only the trie entry keyed by prefix, with every ADD-PATH
@@ -137,3 +255,64 @@ const coveringOnBestRefusal = "covering is not available with | best: " +
 // `| limit exact`.
 const exactOnBestRefusal = "exact is not available with | best: " +
 	"it reads received routes, so use show bgp rib | limit exact <prefix>"
+
+// refuseLongestMatchScope refuses a longest-match walk asked of the sent
+// routes, for the reason refuseCoveringScope states: the Adj-RIB-Out holds no
+// prefix trie to read the path to an address from.
+func refuseLongestMatchScope(addr netip.Addr) pipelineRefusal {
+	var fix textbuf.Buffer
+	fix.Str("show bgp rib | received | limit longest-match ").Str(addr.String())
+	return refusePipeline("longest-match reads received routes only, not sent routes", fix.String())
+}
+
+// longestMatchOnBestRefusal is the refusal `show bgp rib | best` answers for
+// `| limit longest-match`. The received rows of `show bgp rib <address>`
+// already mark the winning path with `best`.
+const longestMatchOnBestRefusal = "longest-match is not available with | best: " +
+	"it reads received routes and marks the best path, so use show bgp rib | limit longest-match <address>"
+
+// convertLongestMatchAddress converts the value of `longest-match` to its
+// address. The dispatcher judged it by the key's `ip-address-no-zone` value
+// kind (bgp/plugins/cmd/rib), so a value that does not convert, or carries a
+// zone, is an internal fault (limitValueFault).
+func convertLongestMatchAddress(value string) (netip.Addr, string) {
+	addr, err := netip.ParseAddr(value)
+	if err != nil {
+		return netip.Addr{}, limitValueFault(filterLongestMatch, value)
+	}
+	if addr.Zone() != "" {
+		return netip.Addr{}, limitValueFault(filterLongestMatch, value)
+	}
+	return addr, ""
+}
+
+// longestMatchConflict answers why a longest-match lookup cannot join the walk
+// a line already names, or "" when it names none. A walk reads one selection,
+// and the longest match, every covering prefix and one prefix are three.
+func longestMatchConflict(walk receivedWalk) string {
+	switch walk.(type) {
+	case longestMatchRead:
+		return "duplicate longest-match filter: one address per lookup"
+	case coveringRead:
+		return "longest-match and covering select different routes, so one lookup takes one of them: " +
+			"longest-match lists the paths of the most specific prefix containing the address, covering every prefix containing it"
+	case exactRead:
+		return "longest-match and exact select different routes, so one lookup takes one of them: " +
+			"longest-match lists the paths of the most specific prefix containing an address, exact the paths of one prefix"
+	case wholeTableRead:
+		return ""
+	}
+	return ""
+}
+
+// isLookupWalk reports whether walk reads one address's or one prefix's routes
+// rather than the whole table.
+func isLookupWalk(walk receivedWalk) bool {
+	switch walk.(type) {
+	case exactRead, coveringRead, longestMatchRead:
+		return true
+	case wholeTableRead:
+		return false
+	}
+	return false
+}

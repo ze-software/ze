@@ -40,7 +40,7 @@ func TestRPKIDisablePreservesReceivedGenerations(t *testing.T) {
 	retainedDecision(t, r, "i", 0, 41)
 	_, _, err = r.handleCommand("request bgp adj-rib-in disable-validation", nil, "")
 	require.NoError(t, err)
-	routes, _ := retainedRelay(t, r, "request bgp adj-rib-in replay", "192.0.2.99")
+	routes, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Equal(t, []rpc.StoredRoute{{
 		SourcePeer: "192.0.2.1", SourceOwner: 1, SourceConnectionID: 41, Family: "ipv4/unicast", MsgID: 40, PathID: 1,
 		AttrHex: hex.EncodeToString(body[4:18]), NextHopHex: "0a000001",
@@ -48,13 +48,13 @@ func TestRPKIDisablePreservesReceivedGenerations(t *testing.T) {
 	}}, routes, "only the unsuperseded pending sibling is released")
 	// A queued decision after disable must not recreate its removed policy.
 	retainedDecision(t, r, "i", 1, 40)
-	afterLateDecision, _ := retainedRelay(t, r, "request bgp adj-rib-in replay", "192.0.2.99")
+	afterLateDecision, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Equal(t, routes, afterLateDecision)
 	newBody := rfc4271Announce(2, 0, 0, 0, 0, 24, 203, 0, 113)
 	retainedReceive(t, r, 41, newBody)
 	_, snapshot, err := r.handleCommand("request bgp adj-rib-in enable-validation", []string{"refresh"}, "")
 	require.NoError(t, err)
-	pending, _ := retainedRelay(t, r, "request bgp adj-rib-in replay", "192.0.2.99")
+	pending, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Empty(t, pending, "reload holds received routes until the new policy decides")
 	snapshotBody, ok := snapshot.(map[string]any)
 	require.True(t, ok, "snapshot is %T", snapshot)
@@ -70,7 +70,7 @@ func TestRPKIDisablePreservesReceivedGenerations(t *testing.T) {
 	require.Equal(t, uint64(41), latest["msg-id"])
 	require.Equal(t, hex.EncodeToString(newBody[4:18]), latest["attr-hex"])
 	retainedDecision(t, r, "a", 0, 41)
-	recovered, _ := retainedRelay(t, r, "request bgp adj-rib-in replay", "192.0.2.99")
+	recovered, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Equal(t, []rpc.StoredRoute{{
 		SourcePeer: "192.0.2.1", SourceOwner: 1, SourceConnectionID: 41, Family: "ipv4/unicast", MsgID: 41,
 		AttrHex: hex.EncodeToString(newBody[4:18]), NextHopHex: "0a000002",
@@ -95,7 +95,7 @@ func TestValidationTimeoutControlsPendingReplay(t *testing.T) {
 	}
 	r.sweepExpiredPending()
 	r.unlockValidation()
-	held, _ := retainedRelay(t, r, "request bgp adj-rib-in replay", "192.0.2.99")
+	held, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Empty(t, held, "the configured minute has not elapsed")
 
 	_, _, err = r.handleCommand("request bgp adj-rib-in enable-validation",
@@ -104,7 +104,7 @@ func TestValidationTimeoutControlsPendingReplay(t *testing.T) {
 	r.mu.Lock()
 	r.sweepExpiredPending()
 	r.unlockValidation()
-	released, _ := retainedRelay(t, r, "request bgp adj-rib-in replay", "192.0.2.99")
+	released, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Len(t, released, 1)
 	require.Equal(t, uint32(0), released[0].PathID)
 	require.Equal(t, uint64(40), released[0].MsgID)
@@ -136,7 +136,7 @@ func TestReplayDelegatesFlowSpecToSelectingRIB(t *testing.T) {
 	}
 	require.Equal(t, 2, peerCounts["192.0.2.1"],
 		"both the unicast and FlowSpec routes must be present before replay")
-	routes, _ := retainedRelay(t, r, "request bgp adj-rib-in replay", "192.0.2.99")
+	routes, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Len(t, routes, 1)
 	require.Equal(t, "ipv4/unicast", routes[0].Family)
 	require.Equal(t, "18c63364", routes[0].NLRIHex)
