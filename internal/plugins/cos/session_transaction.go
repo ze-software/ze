@@ -25,8 +25,6 @@ import (
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-const sessionCommand = "request class-of-service session"
-
 // sessionTransactionRequest is the raw RPC value. Unknown fields, excessive
 // payloads and fields belonging to another operation are refused at admission.
 type sessionTransactionRequest struct {
@@ -474,11 +472,11 @@ func (h *cosHandler) retainSessionCleanupFailure(change *preparedCoSChange, caus
 // result to their own single publication boundary, never back into this keeper.
 func (h *cosHandler) retainSessionCleanupCause(change *preparedCoSChange, cause error) error {
 	failure, retained := h.pending.(*failedCoSChange)
-	if !retained {
+	if retained {
+		failure.latest = cause
+	} else {
 		failure = &failedCoSChange{preparedCoSChange: change, first: cause}
 		h.pending = failure
-	} else {
-		failure.latest = cause
 	}
 	return errors.Join(failure.first, failure.latest)
 }

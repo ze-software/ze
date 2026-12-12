@@ -194,10 +194,11 @@ func readyOf(diags []diagnostic.Diagnostic) bool {
 
 // readDoctorRequest reads the words after doctor. The config file is the value
 // of the config keyword (ai/rules/cli.md: keyword before value), so no
-// free-form token sits in a positional slot. doctor declares no flag, so a
-// flag-shaped word is refused by name (command.RefuseUndeclaredFlags): the
-// retired `--json` with the fix `doctor | json`. The daemon dispatcher refuses
-// a flag before the handler runs.
+// free-form token sits in a positional slot. doctor declares no flag, so every
+// local route refuses a flag-shaped word other than a help request by name
+// before the handler runs (command.RefuseUndeclaredFlags): the retired
+// `--json` with the fix `doctor | json`. The daemon dispatcher refuses a flag
+// before the handler runs.
 func readDoctorRequest(args []string) (doctorRequest, error) {
 	var request doctorRequest
 	for index := 0; index < len(args); index++ {
@@ -231,9 +232,6 @@ func readDoctorRequest(args []string) (doctorRequest, error) {
 			request.help = true
 			return request, nil
 		default:
-			if refusal := command.RefuseUndeclaredFlags(doctorPath, []string{arg}); refusal != nil {
-				return request, refusal
-			}
 			return request, errors.New("unexpected argument: " + arg + "; a config file is named with ze doctor config <file>")
 		}
 	}

@@ -14,6 +14,8 @@ import (
 
 // TestNTPRuntimeRefusalsCarryOperatorRecovery checks the errors before they
 // cross SDK serialization: every branch retains its cause and a usable command.
+// A word typed after the command is no branch here: the daemon refuses it
+// before it asks the worker (TestNTPCommandWordsJudgedByDispatcher).
 func TestNTPRuntimeRefusalsCarryOperatorRecovery(t *testing.T) {
 	previous := loadState()
 	t.Cleanup(func() { storeState(previous) })
@@ -21,16 +23,14 @@ func TestNTPRuntimeRefusalsCarryOperatorRecovery(t *testing.T) {
 	for _, current := range []struct {
 		name    string
 		command string
-		args    []string
 		cause   string
 	}{
-		{name: "arguments", command: commandNTPStatus, args: []string{"unexpected"}, cause: "takes no arguments"},
 		{name: "unknown command", command: "show system unknown", cause: "unknown NTP command"},
 		{name: "unpublished status", command: commandNTPStatus, cause: "has not published"},
 		{name: "unpublished peers", command: commandNTPPeers, cause: "has not published"},
 	} {
 		t.Run(current.name, func(t *testing.T) {
-			status, data, err := executeNTPCommand("1", current.command, current.args, "", nil)
+			status, data, err := executeNTPCommand("1", current.command, nil, "", nil)
 			if status != plugin.StatusError || data != nil || err == nil {
 				t.Fatalf("runtime refusal status=%q data=%v error=%v", status, data, err)
 			}

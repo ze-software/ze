@@ -5,13 +5,17 @@
 // VALIDATES: every ze-isis:show-* / ze-isis:clear-* command declared in the
 // grammar has a registered RPC handler with a PluginCommand (so the command is
 // reachable rather than 404ing at dispatch, the project's recurring "unwired"
-// defect); the proxy handlers reject extra args and a nil dispatcher gracefully.
+// defect); a proxy answers a nil dispatcher gracefully; and a word typed after
+// any of these commands is judged by the dispatcher before a proxy runs.
 // PREVENTS: a show/clear command whose wire method is declared but never wired,
-// and a proxy that panics on a nil dispatcher or silently accepts stray args.
+// a proxy that panics on a nil dispatcher, and a stray word passed through to
+// the IS-IS engine.
 
 package isis
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // TestISISShowClearRPCsRegistered: the surviving show/clear surface is registered,
@@ -64,39 +69,49 @@ func TestISISProxyNilDispatcher(t *testing.T) {
 	assert.Contains(t, resp.Error, "dispatcher unavailable")
 }
 
-// TestISISShowProxyArgsRejected: every surviving proxy of a command that declares no
-// default selector rejects extra args before touching the dispatcher (the proxied
-// plugin commands take none), and the retired `detail` token returns an actionable
-// pipe replacement. `show isis route` declares `family` its default selector, so its
-// proxy reads no positional word: the dispatcher judged it first
-// (TestISISRouteFamilyJudgedByDispatcher).
-func TestISISShowProxyArgsRejected(t *testing.T) {
-	handlers := []func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error){
-		forwardShowISIS, forwardShowNeighbor, forwardShowDatabase,
-		forwardShowInterface, forwardShowHostname,
-		forwardShowSPFLog, forwardClearAdjacency, forwardClearCounters,
-	}
-	for _, h := range handlers {
-		resp, err := h(&pluginserver.CommandContext{}, commandtest.Args("extra"))
-		require.NoError(t, err)
-		require.NotNil(t, resp)
-		assert.Equal(t, plugin.StatusError, resp.Status)
-		assert.Contains(t, resp.Error, "unexpected argument")
+// TestISISCommandWordsJudgedByDispatcher drives the real declarations of every
+// `show isis*` and `clear isis*` command (no leaf, the views of pipeDecls, the
+// default selector of `show isis route`, the retired spelling of `show isis
+// database`) through command.CanonicalLine, the judgment the dispatcher and
+// ForwardToPlugin both run (command.ValidateModelArgs) before a proxy or the
+// engine is asked. The proxies and the engine read no word themselves.
+//
+// VALIDATES: AC-10 for IS-IS: a word no declaration takes is refused with a
+// problem echoing the line, a why, and a fix that starts with the command and
+// carries no refused word; AC-11: `show isis database detail` is refused with
+// the declared why and the pipe form that replaced it.
+// PREVENTS: a stray word reaching the IS-IS engine, which no longer refuses
+// one, or the retired detail word answered with a generic refusal that does
+// not name `| depth 2`.
+func TestISISCommandWordsJudgedByDispatcher(t *testing.T) {
+	registerISISPipesForTest(t)
+
+	for _, cmd := range []string{
+		cmdShowISIS, cmdShowNeighbor, cmdShowDatabase, cmdShowInterface,
+		cmdShowHostname, cmdShowSPFLog, cmdClearAdjacency, cmdClearCounters,
+	} {
+		line := cmd + " extra"
+		_, err := command.CanonicalLine(line)
+		refusal, isRefusal := errors.AsType[*opererr.Error](err)
+		require.True(t, isRefusal, "%q: want an operator refusal, got %v", line, err)
+		assert.Equal(t, `"`+line+`" holds words `+cmd+` does not take`, refusal.Problem(), "problem of %q", line)
+		assert.NotEmpty(t, refusal.Why(), "why of %q", line)
+		assert.True(t, strings.HasPrefix(refusal.Fix(), cmd), "fix of %q = %q, want a %s line", line, refusal.Fix(), cmd)
+		assert.NotContains(t, refusal.Fix(), "extra", "fix of %q must not carry the refused word", line)
 	}
 
-	dbResp, err := forwardShowDatabase(&pluginserver.CommandContext{}, commandtest.Args("detail"))
-	require.NoError(t, err)
-	require.NotNil(t, dbResp)
-	assert.Equal(t, plugin.StatusError, dbResp.Status)
-	assert.Contains(t, dbResp.Error, "retired")
-	assert.Contains(t, dbResp.Error, "| depth 2")
+	_, err := command.CanonicalLine("show isis database detail")
+	retired, isRefusal := errors.AsType[*opererr.Error](err)
+	require.True(t, isRefusal, "show isis database detail: want an operator refusal, got %v", err)
+	assert.Equal(t, `"show isis database detail" is a retired spelling`, retired.Problem())
+	assert.Equal(t, whyRetiredDatabaseDetail, retired.Why())
+	assert.Equal(t, cmdShowDatabase+" | depth 2", retired.Fix())
 
-	// The route proxy neither reads nor refuses the word: it goes straight to the
-	// dispatcher, absent in this context.
-	rtResp, err := forwardShowRoute(&pluginserver.CommandContext{}, commandtest.Args("ipv6"))
-	require.NoError(t, err)
-	require.NotNil(t, rtResp)
-	assert.Equal(t, plugin.StatusError, rtResp.Status)
-	assert.Contains(t, rtResp.Error, "dispatcher unavailable")
-	assert.NotContains(t, rtResp.Error, "unexpected argument")
+	// `detail` followed by another word matches no declared spelling, since a
+	// spelling matches the whole tail, and is refused as words the command
+	// does not take.
+	_, err = command.CanonicalLine("show isis database detail extra")
+	stray, isRefusal := errors.AsType[*opererr.Error](err)
+	require.True(t, isRefusal, "show isis database detail extra: want an operator refusal, got %v", err)
+	assert.Equal(t, `"show isis database detail extra" holds words show isis database does not take`, stray.Problem())
 }

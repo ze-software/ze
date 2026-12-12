@@ -103,15 +103,24 @@ func TestExplainKnownDiagnosticJSON(t *testing.T) {
 	assert.NotEmpty(t, printed.Description)
 }
 
-// TestExplainRefusesTheRetiredJSONFlag checks `--json` is refused by name,
-// with the pipe that renders the explanation as JSON as its fix, rather than
-// read as a second code.
+// TestExplainRefusesTheRetiredJSONFlag checks `--json` is refused by name on
+// the local route, before the handler runs, with the pipe that renders the
+// explanation as JSON as its fix, rather than read as a second code.
+// Method: the local data route ServeLocal serves the registered handler for
+// the whole line; the refusal is the route's (command.RefuseUndeclaredFlags),
+// so the handler is not called directly.
 func TestExplainRefusesTheRetiredJSONFlag(t *testing.T) {
-	refused := runQuiet(t, "--json", "config-parse")
-	assert.Equal(t, 1, refused.Code)
-	assert.Nil(t, refused.Payload)
-	assert.Contains(t, refused.Diagnostic, `unexpected flag "--json"`)
-	assert.Contains(t, refused.Diagnostic, "show diagnostic | json")
+	var answer string
+	var code int
+	var served bool
+	written := captureOutput(t, func() {
+		answer, code, served = command.ServeLocal(cmdShowDiagnostic+" --json config-parse", "")
+	})
+	require.True(t, served, "no local route served %s", cmdShowDiagnostic)
+	assert.Equal(t, 1, code)
+	assert.Empty(t, answer, "a refused flag answered the explanation")
+	assert.Contains(t, written, `unexpected flag "--json"`)
+	assert.Contains(t, written, "fix: show diagnostic | json")
 }
 
 // TestExplainUnknownDiagnostic checks an unknown code is refused with exit

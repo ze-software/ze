@@ -217,11 +217,13 @@ func TestShowSkillFullSpellingsThroughTheModel(t *testing.T) {
 // name, is refused by the tail judgment of ValidateModelArgs with the
 // `| recursive` fix (the name filled in when typed), the declared retired
 // spelling of register.go; the flag `--full`, which the judgment leaves out of
-// the command's grammar, reaches the handler and is refused there with the
-// same fix; `| recursive` without `| limit name` is refused. PREVENTS: `full`
-// read as a skill's name by the default `name` selector, or the expanded
-// document asked for without a skill. Method: command.ValidateModelArgs, then
-// the handler for what the judgment lets through.
+// the command's grammar, is refused by the local route before the handler
+// runs, with the same fix, from its declaration as a retired spelling of one
+// word (command.RefuseUndeclaredFlags); `| recursive` without `| limit name`
+// is refused. PREVENTS: `full` read as a skill's name by the default `name`
+// selector, or the expanded document asked for without a skill. Method:
+// command.ValidateModelArgs, the local route ServeLocal for the flag, then the
+// handler for what the judgment lets through.
 func TestShowSkillFullFlagTakesNoValue(t *testing.T) {
 	for retired, fix := range map[string]string{
 		leafFull:         showSkillRecFix,
@@ -233,11 +235,10 @@ func TestShowSkillFullFlagTakesNoValue(t *testing.T) {
 		assert.Equal(t, fix, refusal.Fix(), "retired %q should point to | recursive", retired)
 	}
 
-	validatedFlag, err := command.ValidateModelArgs(cmdShowSkill, []string{flagFull}, nil)
-	require.NoError(t, err, "the judgment leaves the flag %q to the handler", flagFull)
-	res := showSkill(validatedFlag)
-	assert.Equal(t, 1, res.Code, "retired %q should be refused", flagFull)
-	assert.Contains(t, res.Diagnostic, showSkillRecFix, "retired %q should point to | recursive", flagFull)
+	code, answer, written := serveLocalCaptured(t, cmdShowSkill+" "+flagFull)
+	assert.Equal(t, 1, code, "retired %q should be refused", flagFull)
+	assert.Empty(t, answer, "retired %q answered", flagFull)
+	assert.Contains(t, written, "fix: "+showSkillRecFix, "retired %q should point to | recursive", flagFull)
 
 	validatedRec, err := command.ValidateModelArgs(cmdShowSkill, nil, nil)
 	require.NoError(t, err)

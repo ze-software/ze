@@ -12,6 +12,15 @@ module ze-l2tp-cmd {
          Adds 'show l2tp' commands for inspection, 'clear l2tp' commands
          for teardown, and 'request l2tp' operator actions.";
 
+    revision 2026-12-12 {
+        description "clear l2tp tunnel id, clear l2tp session id, user and address declare the
+                     words their handlers read (the ID, user name or address, the session
+                     qualifiers and the disconnect audit), so the dispatcher, which refuses
+                     every word a command does not declare, passes them to the handler.
+                     The tunnel and session IDs are strings whose pattern accepts 1 to
+                     65535, as every command identifier is string-typed.";
+    }
+
     revision 2026-11-26 {
         description "Add hidden show fleet source l2tp read-only sample producer.";
     }
@@ -58,6 +67,33 @@ Equal session and tunnel IDs on different listeners require this qualifier.";
             description "Require the displayed immutable original reference. An ended
 original refuses instead of selecting a replacement with the same numeric IDs.";
             ze:help "Require the displayed immutable session reference.";
+        }
+    }
+
+    grouping disconnect-audit-cli {
+        description "The optional audit a session clear records against the captured original
+(disconnect-audit in ze-l2tp-api), as the operator types it. The reason is free
+text and takes the rest of the line, so it is declared last.";
+        leaf actor {
+            type string { length "1..256"; }
+            ze:keyword-only;
+            description "The actor label recorded with the disconnect request. Authorization
+continues to use the authenticated caller.";
+            ze:help "Audit actor label for this disconnect request.";
+        }
+        leaf cause {
+            type uint32;
+            ze:keyword-only;
+            description "The RADIUS Disconnect-Cause audit value.";
+            ze:help "RADIUS Disconnect-Cause audit value.";
+        }
+        leaf reason {
+            type string;
+            ze:keyword-only;
+            ze:rest-of-line;
+            description "The free-text disconnect reason. The handler reads it up to the next
+audit keyword, so quote text that contains one.";
+            ze:help "Audit reason for clearing this session.";
         }
     }
 
@@ -257,6 +293,25 @@ Check here when tunnel control messages stop moving.";
 tunnel is disconnected. Pass the local tunnel ID: clear l2tp tunnel id
 <id>.";
                     ze:help "Gracefully tear down one L2TP tunnel.";
+
+                    leaf tunnel-id {
+                        // Identifiers are string-typed (grammar rule R8 in
+                        // ai/rules/cli.md, checked by internal/component/command/grammar
+                        // checker.go); the pattern keeps the 1..65535 numeric set,
+                        // leading zeros included as before. RFC 2661 Section
+                        // 5.3: "The value of 0 for Session ID and Tunnel ID is
+                        // special and MUST NOT be used as an Assigned Session ID or
+                        // Assigned Tunnel ID."
+                        type string {
+                            pattern '0*([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])' {
+                                error-message "tunnel-id is a decimal number from 1 to 65535: RFC 2661 reserves 0, which is never assigned. Give the local-tid of a row show l2tp tunnel lists.";
+                            }
+                        }
+                        mandatory true;
+                        description "The ID Ze assigned to the tunnel, the local-tid of a tunnels row. Zero
+is refused because RFC 2661 reserves it.";
+                        ze:help "Local tunnel ID (1..65535).";
+                    }
                 }
 
                 container all {
@@ -288,6 +343,22 @@ session; a stale reference refuses before audit or mutation. A listener name
 resolves to its original bound endpoint. Unknown names and ambiguous selections
 are refused. Quote reasons that contain another keyword.";
                     ze:help "Disconnect one subscriber session.";
+
+                    leaf session-id {
+                        // A string with the tunnel-id pattern of clear l2tp tunnel
+                        // id, for the same reasons (R8, RFC 2661 Section 5.3).
+                        type string {
+                            pattern '0*([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])' {
+                                error-message "session-id is a decimal number from 1 to 65535: RFC 2661 reserves 0, which is never assigned. Give the session-id of a row show l2tp session lists.";
+                            }
+                        }
+                        mandatory true;
+                        description "The ID Ze assigned to the session. Zero is refused because RFC 2661
+reserves it.";
+                        ze:help "Local session ID (1..65535).";
+                    }
+                    uses session-read-cli-qualifiers;
+                    uses disconnect-audit-cli;
                 }
 
                 container user {
@@ -300,6 +371,14 @@ When several sessions carry the name, nothing is cleared and the refusal lists
 one clear l2tp session id command for each, as a RADIUS Disconnect-Request
 matching several sessions is refused.";
                     ze:help "Disconnect the subscriber session of one user name.";
+
+                    leaf username {
+                        type string { length "1..253"; }
+                        mandatory true;
+                        description "The user name of the session, compared byte for byte.";
+                        ze:help "Subscriber user name.";
+                    }
+                    uses disconnect-audit-cli;
                 }
 
                 container address {
@@ -311,6 +390,17 @@ clear l2tp session address <ipv4> [actor <label>] [reason <text>] [cause <code>]
 When several sessions hold the address, nothing is cleared and the refusal lists
 one clear l2tp session id command for each.";
                     ze:help "Disconnect the subscriber session holding one IPv4 address.";
+
+                    // Not named address: a leaf named after the keyword it follows
+                    // is bound from the path and never reaches the handler's words.
+                    leaf assigned-address {
+                        type string { length "1..45"; }
+                        mandatory true;
+                        description "The IPv4 address IPCP assigned to the session. The handler refuses
+any other address, an IPv6 one included.";
+                        ze:help "Assigned IPv4 address.";
+                    }
+                    uses disconnect-audit-cli;
                 }
 
                 container all {

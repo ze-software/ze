@@ -294,7 +294,7 @@ func TestRouteMonitoringStreamsKeepTheirOwnRoutes(t *testing.T) {
 	<-done
 	var wantWithdrawn []string
 	for _, key := range slices.Backward(wantKeys) {
-		wantWithdrawn = append(wantWithdrawn, "request bgp rib withdraw-protocol "+key)
+		wantWithdrawn = append(wantWithdrawn, "request bgp rib withdraw protocol "+key)
 	}
 	if !slices.Equal(withdrawn, wantWithdrawn) {
 		t.Errorf("peer down asked %q, want %q", withdrawn, wantWithdrawn)

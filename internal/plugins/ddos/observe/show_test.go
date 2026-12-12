@@ -1,8 +1,9 @@
 // VALIDATES: `show ddos`, `show ddos | status`, `show ddos | summary`, and
 // `show ddos | incidents` (`| get incidents`) surface the live incident store
 // through the registered in-process RPC handler.
-// PREVENTS: the incident store staying unreachable from the CLI, or retired
-// positional subcommands (`status`, `incidents`) executing silently.
+// PREVENTS: the incident store staying unreachable from the CLI. The words
+// typed after `show ddos` are judged by the dispatcher before the handler
+// runs (show_dispatch_test.go).
 
 package observe
 

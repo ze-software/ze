@@ -308,13 +308,12 @@ func parseArchiveRequest(validated command.ValidatedArgs) (archiveRequest, comma
 }
 
 // positionalArgument takes a token no flag or leaf claimed: the config file,
-// once. A second one is refused with the usage, and a flag the path does not
-// declare by name (command.RefuseUndeclaredFlags): the retired `--json` with
-// the fix `request support archive | json`.
+// once. A second one is refused with the usage. A flag the path does not
+// declare never reaches here: every local route refuses it by name before the
+// handler runs (command.RefuseUndeclaredFlags), the retired `--json` with the
+// fix `request support archive | json`, and the daemon refuses every flag. A
+// dash-leading token that is no flag's shape is refused with the usage.
 func positionalArgument(req *archiveRequest, token string) (command.LocalAnswer, bool) {
-	if refusal := command.RefuseUndeclaredFlags(archivePath, []string{token}); refusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal)), true
-	}
 	if strings.HasPrefix(token, "-") {
 		return command.LocalRefusal(1, "error: unknown flag: "+token+"\n"+usageText()), true
 	}

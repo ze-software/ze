@@ -17,6 +17,13 @@ import (
 // has something to change. The firewall needs no feature tag.
 const blobTestConfig = "firewall {\ntable wan {\nfamily inet\n}\n}\n"
 
+// wantShowConfigCatFix is the fix every refusal of a `show config cat` line
+// names, the handler's and the dispatcher's alike: the pipe form carrying the
+// store-key kind's example, so it runs when pasted. It is written out rather
+// than read from command.LimitFix, so a change to how the fix is composed
+// turns these tests red.
+const wantShowConfigCatFix = "show config cat | limit id ze.conf"
+
 // captureBlobStdio runs fn with stdout and stderr redirected to pipes and
 // answers its exit code and what it wrote to each. Not safe for parallel tests.
 func captureBlobStdio(t *testing.T, fn func() int) (code int, stdout, stderr string) {
@@ -255,8 +262,8 @@ func TestShowConfigCatLimitPipe(t *testing.T) {
 	bare := answerSilently(t, "dataCatWithStore bare", func() command.LocalAnswer {
 		return dataCatWithStore(store, empty)
 	})
-	if bare.Payload != nil || bare.Code != exitError || !strings.Contains(bare.Diagnostic, showConfigCatFix) {
-		t.Errorf("bare show config cat = %+v; want refusal naming %q", bare, showConfigCatFix)
+	if bare.Payload != nil || bare.Code != exitError || !strings.Contains(bare.Diagnostic, wantShowConfigCatFix) {
+		t.Errorf("bare show config cat = %+v; want refusal naming %q", bare, wantShowConfigCatFix)
 	}
 
 	// The positional form is the default selector's value (AC-9): the
@@ -265,8 +272,8 @@ func TestShowConfigCatLimitPipe(t *testing.T) {
 	if got, err := command.CanonicalLine("show config cat blob.conf"); err != nil || got != "show config cat | limit id blob.conf" {
 		t.Errorf("CanonicalLine(show config cat blob.conf) = %q, %v; want the | limit id form", got, err)
 	}
-	if _, err := command.CanonicalLine("show config cat blob.conf other.conf"); err == nil || !strings.Contains(err.Error(), showConfigCatFix) {
-		t.Errorf("CanonicalLine(two words) error = %v; want refusal naming %q", err, showConfigCatFix)
+	if _, err := command.CanonicalLine("show config cat blob.conf other.conf"); err == nil || !strings.Contains(err.Error(), wantShowConfigCatFix) {
+		t.Errorf("CanonicalLine(two words) error = %v; want refusal naming %q", err, wantShowConfigCatFix)
 	}
 
 	// The name-kind owner rule: a key the store does not hold is refused naming

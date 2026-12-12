@@ -294,8 +294,12 @@ built on Linux only. On another system the fetch's `applyLayers`
 
 Each command is a YANG command node of the plugin's command module, bound to
 a wire method the plugin's package registers as a proxy to the plugin's
-process, internal or forked (`imageCommandRPCs`, `forwardToPlugin`). As for
-the restart, the plugin command stops before the keyword of its first leaf.
+process, internal or forked (`imageCommandRPCs`). As for the restart, the
+plugin command is the path of its command node, the keyword of its first leaf
+included (`delete container volume name`): the daemon judges the forwarded
+words again, against the leaves the model declares for the plugin command,
+before it asks the process, and a path short of the keyword names a node that
+declares no leaf, where every forwarded word would be refused.
 The words and the answer shapes are table C-1 of
 `plan/post-release/features/spec-container-4-operator-surface.md`.
 
@@ -312,12 +316,19 @@ The words and the answer shapes are table C-1 of
 | `delete container volume name <volume> instance <container>` | `ze-container:delete-volume` | `instance`, `name`, `size` |
 | `clear container layer name <container>` | `ze-container:clear-layer` | `name`, `cleared`, `restarted` |
 
+A command whose node declares leaves has a proxy that forwards the values the
+dispatcher bound to them, never the words as typed (`forwardLeaves`,
+`forwardedArgs`): the one value of a one-leaf command, and for the volume
+delete the volume, the `instance` keyword and the container, whatever order
+the operator typed the two leaves in. A command with no leaf forwards its
+judged words, which are none (`forwardToPlugin`).
+
 In the plugin's process, `handleCommand` looks the command up in
-`imageCommandHandlers`. A handler reads its leaves by their keywords; a
-command with one leaf also takes the bare word a programmatic sender passes.
-The volume delete reads both of its leaves by keyword only. A missing leaf is
-refused with the command that supplies it, and the store's operation is not
-called.
+`imageCommandHandlers`. A handler reads each value at its place
+(`forwardedValue`, `forwardedVolume`), never after a keyword, so a container
+called `name` is still a container. Words of any other shape never left a
+proxy, so they are refused as a Ze defect with the command that runs it, and
+the store's operation is not called.
 
 A fetch and an update run for minutes, and a plugin command is cut at 30
 seconds unless it declares its own bound. The two commands declare one hour,
@@ -430,9 +441,10 @@ client never sends to the mirror.
 <!-- test: internal/plugins/container/imagestore/registry_list_test.go TestRegistryListIsParsed, TestConfigWithoutRegistryIsTheZeroList, TestRegistryListRefusals, TestRegistryListBoundsAreInclusive, TestRefusalNeverRepeatsThePassword, TestRegistryWithNoEntryIsReachedByTheDefault, TestRegistryEntryDecidesTheClientConfiguration, TestSchemaAcceptsRegistryEntry, TestSchemaRefusesMalformedRegistryEntry -->
 <!-- test: internal/plugins/container/imagestore/registry_list_fetch_test.go TestRegistryEntryMirrorIsAskedFirstOverHTTP, TestRegistryCredentialsReachTheRegistryNeverItsMirror -->
 
-<!-- source: internal/plugins/container/image_cmd.go -- imageCommandDecls, imageCommandRPCs, forwardToPlugin, imageCommandHandlers, runImageCommand, keywordValue, singleValue -->
+<!-- source: internal/plugins/container/image_cmd.go -- imageCommandDecls, imageCommandRPCs, forwardToPlugin, forwardLeaves, forwardArgs, forwardedArgs, imageCommandHandlers, runImageCommand, forwardedValue, forwardedVolume, forwardFault -->
 <!-- source: internal/plugins/container/container.go -- commandDecls, handleCommand -->
 <!-- test: internal/plugins/container/image_cmd_test.go TestEveryImageCommandIsDeclaredAndHandled, TestImageCommandsReachTheStore, TestImageCommandRefusesWhatItCannotRun, TestFetchCommandDeclaresItsBound -->
+<!-- test: internal/plugins/container/image_forward_test.go TestLeafCommandLinesPassTheForwardJudgment, TestLeafCommandsReachTheStoreThroughTheForward, TestRestartForwardsTheBoundName -->
 
 ## Resolve
 

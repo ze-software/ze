@@ -45,7 +45,7 @@ NLRI operations: `add`, `del`, `eor` per address family.
 | `clear bgp rib in <selector>` | Clear Adj-RIB-In (`*` for all peers) |
 | `clear bgp rib out <selector> [family <family>]` | Resend Adj-RIB-Out (`*` for all peers) |
 | `request bgp rib inject <peer> <family> <prefix> [attrs...]` | Insert route into Adj-RIB-In (no live session needed) |
-| `request bgp rib withdraw <peer> <family> <prefix>` | Remove route from Adj-RIB-In |
+| `request bgp rib withdraw peer <peer> <family> <prefix>` | Remove route from Adj-RIB-In |
 
 Inject attributes: `origin <igp|egp|incomplete>`, `nhop|nexthop <ip>`, `aspath <asn,asn,...>`, `localpref <n>`, `med <n>`. Peer address is a label (valid IP, no session required). Only simple prefix families (IPv4/IPv6 unicast/multicast).
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- injectRoute, withdrawRoute -->
@@ -76,10 +76,10 @@ Named update windows for atomic route changes:
 |---------|-------------|
 | `request commit start <name>` | Begin named update window |
 | `request commit end <name>` | End window and send updates |
-| `request commit eor <name>` | Send End-of-RIB for window |
+| `request commit eor <name>` | End window, send updates, then End-of-RIB |
 | `request commit rollback <name>` | Discard changes |
 | `request commit show <name>` | Show commit status |
-| `request commit withdraw <name>` | Withdraw all routes in window |
+| `request commit withdraw <name> route <prefix>` | Queue one prefix withdrawal in window |
 | `request commit list` | List named commits |
 
 <!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- commit workflow handlers -->

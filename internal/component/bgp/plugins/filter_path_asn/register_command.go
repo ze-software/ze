@@ -16,7 +16,6 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 const (
@@ -115,16 +114,11 @@ func registerRejectASNShapes() {
 
 // forwardShowRejectASN forwards `show bgp reject-asn` and any declared
 // `| limit name <name>` pipe operation (carried automatically by
-// ForwardToPlugin from ctx.PipeOperations()). Stray positional arguments are
-// refused with the pipe form as the fix.
-func forwardShowRejectASN(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show bgp reject-asn: unexpected positional argument",
-			"narrow reject-asn lists through the limit pipe operation",
-			fixShowRejectASNPipe,
-		)), nil
-	}
+// ForwardToPlugin from ctx.PipeOperations()). It forwards no argument: the
+// model declares no leaf for the command, so the dispatcher rewrites one word
+// typed after it into `| limit name <name>` (its default selector) and
+// refuses any other word, with the pipe form as the fix, before this runs.
+func forwardShowRejectASN(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowRejectASN, nil, ctx.PeerSelector())
 }
 

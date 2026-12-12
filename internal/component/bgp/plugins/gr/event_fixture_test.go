@@ -7,13 +7,17 @@ import "testing"
 // sent OPEN to.
 const grEventFixtureOwner uint64 = 701
 
+// grEventFixtureConnection is the captured connection grEventFixture binds its
+// original sent OPEN to. Callers' events MUST carry it.
+const grEventFixtureConnection uint64 = 41
+
 // grEventFixture binds an original sent OPEN and owns its state-manager timers.
-// Callers MUST supply the captured connection used by their events, whose
-// owner MUST be grEventFixtureOwner; cleanup MUST retire this manager's same
-// original owner after the test.
-func grEventFixture(t testing.TB, address string, connection uint64) *grPlugin {
+// The captured connection is grEventFixtureConnection, whose owner is
+// grEventFixtureOwner; cleanup MUST retire this manager's same original owner
+// after the test.
+func grEventFixture(t testing.TB, address string) *grPlugin {
 	t.Helper()
-	source := grFixtureSource(t, address, grEventFixtureOwner, connection)
+	source := grFixtureSource(t, address, grEventFixtureOwner, grEventFixtureConnection)
 	gp := &grPlugin{
 		peerCaps:     make(map[uint64]*grPeerCap),
 		peerLLGRCaps: make(map[uint64]*llgrPeerCap),

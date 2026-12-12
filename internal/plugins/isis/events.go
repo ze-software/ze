@@ -29,6 +29,10 @@ import (
 // sample belongs to.
 const labelLevel = "level"
 
+// labelInterface is the Prometheus label that carries the interface a sample
+// belongs to.
+const labelInterface = "interface"
+
 // Namespace is the IS-IS event-bus namespace.
 const Namespace = "isis"
 

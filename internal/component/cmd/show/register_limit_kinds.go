@@ -96,7 +96,10 @@ func init() {
 		Form: "A trace snapshot ID is trace- and a number, as ze show system trace lists it",
 	})
 
-	command.RegisterDefaultSelector([]string{cmdShowMetrics, cmdShowMetricsLabel}, command.SelectByKey(limitKeyName))
+	// `label` is a ze:modifier group of `show metrics`, never a command, so
+	// the selector is declared on the command alone: the dispatcher resolves
+	// `show metrics label <key> <value>` to `show metrics` and reads it there.
+	command.RegisterDefaultSelector([]string{cmdShowMetrics}, command.SelectByKey(limitKeyName))
 	command.RegisterDefaultSelector([]string{cmdShowSystemTrace}, command.SelectByKey(limitKeyID))
 	command.RegisterDefaultSelector([]string{cmdShowWarnings, cmdShowErrors}, command.SelectByKey(limitKeySource))
 	command.RegisterDefaultSelector([]string{cmdShowAudit}, command.SelectByKey(limitKeyActor))

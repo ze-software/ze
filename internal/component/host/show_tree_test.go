@@ -59,9 +59,12 @@ func (d noProbeDetector) DetectDMI() (*DMIInfo, error) {
 	return nil, ErrUnsupported
 }
 
-// VALIDATES: an unknown section word refused on `show host` names every valid
-// branch, through the canonical treeBranchList(), on both refusal sites: the
-// positional argument and the `| get` root branch.
+// VALIDATES: an unknown branch refused on `show host | get` names every valid
+// branch, through the canonical treeBranchList(). A word typed after
+// `show host` itself is judged by the dispatcher's line reader, which runs a
+// view word as its pipe form and refuses any other word with its own fix
+// (internal/plugins/host-cmd/cmd TestShowHostDispatcherRefusesUnknownWords),
+// so this package has no positional refusal left to test.
 // PREVENTS: a refusal that leaves the operator guessing the valid names, or one
 // that hardcodes a parallel list that drifts from treeBranches. Replaces
 // TestDetectSection_UnknownReturnsSentinel, whose DetectSection entry point was
@@ -69,23 +72,6 @@ func (d noProbeDetector) DetectDMI() (*DMIInfo, error) {
 func TestShowHost_UnknownSectionNamesBranches(t *testing.T) {
 	const word = "not-a-section"
 	branches := treeBranchList()
-
-	t.Run("positional", func(t *testing.T) {
-		refusal := RefuseShowHostPositionalArgs([]string{word})
-		if refusal == nil {
-			t.Fatalf("RefuseShowHostPositionalArgs(%q) = nil; want a refusal", word)
-		}
-		msg := refusal.Error()
-		if !strings.Contains(msg, branches) {
-			t.Errorf("refusal %q must contain treeBranchList() = %q", msg, branches)
-		}
-		if !strings.Contains(refusal.Problem(), word) {
-			t.Errorf("refusal problem %q must echo the operator word %q", refusal.Problem(), word)
-		}
-		if refusal.Fix() == "" {
-			t.Errorf("refusal %q carries no fix", msg)
-		}
-	})
 
 	t.Run("get", func(t *testing.T) {
 		val, err := EvaluateShowHost(noProbeDetector{t: t}, ShowRequest{GetPaths: []string{word}})
@@ -106,15 +92,17 @@ func TestShowHost_UnknownSectionNamesBranches(t *testing.T) {
 }
 
 // VALIDATES: a 1 MiB operator word is echoed truncated to maxNameInError bytes
-// plus the "...(truncated)" marker on both show host refusal sites, so each
-// refusal stays at or under 4096 bytes.
-// PREVENTS: a huge argv or `| get` path turning into a 1 MiB error string in
+// plus the "...(truncated)" marker on the show host `| get` refusal, so the
+// refusal stays at or under 4096 bytes. The bound on a word typed after
+// `show host` itself is the dispatcher's
+// (internal/plugins/host-cmd/cmd TestShowHostDispatcherBoundsEchoedWord).
+// PREVENTS: a huge `| get` path turning into a 1 MiB error string in
 // logs and responses. Replaces TestDetectSection_UnknownNameCapped, whose
 // DetectSection entry point was retired with the positional section commands.
 func TestShowHost_UnknownNameCapped(t *testing.T) {
 	const marker = "...(truncated)"
 	const msgMax = 4096
-	// Both sites lowercase the word before echoing it, so a lowercase word is
+	// The site lowercases the word before echoing it, so a lowercase word is
 	// echoed byte for byte up to the cap.
 	longWord := strings.Repeat("x", 1<<20)
 	wantEcho := strings.Repeat("x", maxNameInError) + marker
@@ -131,14 +119,6 @@ func TestShowHost_UnknownNameCapped(t *testing.T) {
 			t.Errorf("refusal echoes more than %d bytes of the operator word", maxNameInError)
 		}
 	}
-
-	t.Run("positional", func(t *testing.T) {
-		refusal := RefuseShowHostPositionalArgs([]string{longWord})
-		if refusal == nil {
-			t.Fatal("RefuseShowHostPositionalArgs(1 MiB word) = nil; want a refusal")
-		}
-		check(t, refusal.Error())
-	})
 
 	t.Run("get", func(t *testing.T) {
 		_, err := EvaluateShowHost(noProbeDetector{t: t}, ShowRequest{GetPaths: []string{longWord}})

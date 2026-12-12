@@ -11,21 +11,15 @@
 package host
 
 import (
-	"encoding/json"
 	"errors"
-	"os"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/command"
 	hostinv "github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
-	// commandShowHost is the command this package answers offline.
-	commandShowHost = "show host"
-
 	offlinePipeStatus  = "status"
 	offlinePipeSummary = "summary"
 )
@@ -42,8 +36,8 @@ func activeOfflineDetector() hostinv.SectionDetector {
 	return det
 }
 
-// setOfflineDetectorForTest swaps the detector used by RunShow and
-// runShowOfflineData and returns a restore function for t.Cleanup.
+// setOfflineDetectorForTest swaps the detector used by runShowOfflineData and
+// returns a restore function for t.Cleanup.
 func setOfflineDetectorForTest(det hostinv.SectionDetector) func() {
 	offlineDetectorMu.Lock()
 	prev := offlineDetector
@@ -56,17 +50,6 @@ func setOfflineDetectorForTest(det hostinv.SectionDetector) func() {
 	}
 }
 
-// RunShow implements `show host` as an offline fallback when invoked directly.
-// Positional section arguments (`cpu`, `all`, `platform`, etc.) are refused
-// with actionable guidance to the pipe form (`show host | <branch>` or
-// `show host | recursive`). Returns 0 on success, 1 on error.
-//
-// It prints through command.PrintLocalAnswerWith, the writer every local route
-// prints a LocalAnswer with, so its refusals read as the offline fallback's.
-func RunShow(validated command.ValidatedArgs) int {
-	return command.PrintLocalAnswerWith(commandShowHost, evaluateOfflineHost(validated), renderJSON)
-}
-
 // runShowOfflineData is the structured-data offline fallback registered for
 // `show host`. Returning LocalAnswer lets command.ServeOfflineDataWithOptions
 // run the full pipe chain (declared branch operations, aliases, generic row
@@ -75,15 +58,13 @@ func runShowOfflineData(validated command.ValidatedArgs, _ command.DaemonUnanswe
 	return evaluateOfflineHost(validated)
 }
 
+// evaluateOfflineHost answers `show host` from the pipe operations alone. No
+// word typed after the command reaches it: the line reader (CanonicalLine)
+// runs a word that names a view as its pipe form and refuses any other word,
+// the declared retired spellings `all` and `nic` included, and the offline
+// route (command.ServeOfflineDataWithOptions) refuses a flag the command does
+// not declare before it calls this fallback.
 func evaluateOfflineHost(validated command.ValidatedArgs) command.LocalAnswer {
-	// CanonicalLine refuses every word typed after `show host`, except on a
-	// line that also holds a client flag the command does not declare: it then
-	// keeps the tail as typed (command.judgeTail), and this route has no flag
-	// refusal of its own, so the word reaches this handler and is refused here.
-	if refusal := hostinv.RefuseShowHostPositionalArgs(validated.Tokens()); refusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
-	}
-
 	req, conflict := parseOfflineShowRequest(validated.PipeOperations())
 	if conflict != nil {
 		return command.LocalRefusal(1, command.LocalErrorLine(conflict))
@@ -143,21 +124,4 @@ func parseOfflineShowRequest(ops []command.PipeOperation) (hostinv.ShowRequest, 
 	default:
 		return hostinv.ShowRequest{View: hostinv.ShowViewOverview}, nil
 	}
-}
-
-// renderJSON writes the inventory as indented JSON to stdout. The path is
-// PrintLocalAnswerWith's and is not read: the inventory renders one way.
-func renderJSON(_ string, data any) int {
-	b, err := json.MarshalIndent(data, "", "  ")
-	if err != nil {
-		var tb textbuf.Buffer
-		tb.Str("error: marshal: ").Err(err).Str("\n").StdErr() //nolint:errcheck // CLI error
-		return 1
-	}
-	if _, err := os.Stdout.Write(append(b, '\n')); err != nil {
-		var tb textbuf.Buffer
-		tb.Str("error: write: ").Err(err).Str("\n").StdErr() //nolint:errcheck // CLI error
-		return 1
-	}
-	return 0
 }

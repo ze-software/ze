@@ -382,10 +382,14 @@ test rather than an operator's problem.
 `Keys: []string{"name"}` on `show bgp reject-asn` and an empty filter floor on
 `show bgp reject-asn known transit-free`. `partitionPipeChain` validates `<key>
 <val>` before dispatch and delivers the declared operation in
-`ValidatedArgs.PipeOperations()` / `ExecuteCommandInput.Pipe`;
-`forwardShowRejectASN` refuses stray positional tokens and forwards to the
-plugin process, where `showRejectASN` extracts the requested list name from the
-pipe list.
+`ValidatedArgs.PipeOperations()` / `ExecuteCommandInput.Pipe`. One word typed
+after `show bgp reject-asn` is the list name: the command's default selector
+(`RegisterDefaultSelector`, the same function) makes the dispatcher rewrite
+`show bgp reject-asn NO-TRANSIT` into `show bgp reject-asn | limit name
+NO-TRANSIT`, and it refuses two or more words with that pipe form as the fix,
+before any handler runs. `forwardShowRejectASN` reads no argument and forwards
+to the plugin process, where `showRejectASN` extracts the requested list name
+from the pipe list.
 
 ## The counter
 

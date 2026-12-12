@@ -529,7 +529,15 @@ apart, and a command naming no scope gets both directions, as the plugin's
 default does, so a caller that forgets its scope lists a route Ze sent. The best-routes table was empty on
 every router and green in every test. `test/plugin/lg-best-table.ci` drives the
 real `bgp-rib` and checks the table and the count over HTTP, so it is the check
-that the fake still matches the plugin. `test/plugin/lg-received-sent.ci` drives
+that the fake still matches the plugin. A received or sent row nests its path
+attributes under `attributes` too, beside its `peer`, `direction`, `family` and
+`prefix`, and `extractRoutes` lifts them to the top of every row it reads
+(`liftRouteAttributes`). The fake kept those rows flat after the plugin nested
+them, so the route tables, the search, the birdwatcher endpoints and the
+next-hop graph read no next hop or AS path from the real plugin while every unit
+test stayed green; `test/plugin/lg-covering-lookup.ci`,
+`test/plugin/lg-named-next-hop.ci` and `test/plugin/lg-simulated-network.ci`
+caught it. `test/plugin/lg-received-sent.ci` drives
 a session that both sends and receives routes, and checks that each endpoint in
 Section 3.2 answers its own direction.
 

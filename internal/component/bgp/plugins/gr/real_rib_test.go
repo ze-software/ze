@@ -166,8 +166,10 @@ func (r *realGRRIB) requireStale(prefix string, level int) {
 	r.t.Helper()
 	routes := r.routes(prefix)
 	require.Len(r.t, routes, 1, prefix)
-	attrs, _ := routes[0]["attributes"].(map[string]any)
-	require.Equal(r.t, float64(level), attrs["stale-level"], prefix)
+	// The stale level is route metadata, so it sits on the route row and never
+	// under the row's path attributes.
+	require.Equal(r.t, float64(level), routes[0]["stale-level"], prefix)
+	require.Equal(r.t, true, routes[0]["stale"], prefix)
 }
 
 const grReceivedAttrs = "40010100400200400304c0000201"

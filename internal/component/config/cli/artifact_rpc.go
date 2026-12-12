@@ -95,9 +95,12 @@ func attachServerArtifactsLocked(server *pluginserver.Server, owner *artifact.Ow
 type artifactOperation func(context.Context, *artifact.Owner, string, command.ValidatedArgs) (plugin.ResponseData, error)
 
 const (
-	artifactFieldID    = "artifact"
-	artifactFieldKey   = "key"
-	artifactFieldBytes = "bytes"
+	artifactFieldID     = "artifact"
+	artifactFieldKey    = "key"
+	artifactFieldBytes  = "bytes"
+	artifactFieldLabel  = "label"
+	artifactFieldNames  = "names"
+	artifactFieldDigest = "digest"
 )
 
 func artifactHandler(operation artifactOperation) pluginserver.Handler {
@@ -226,7 +229,7 @@ func artifactUploadFinish(ctx context.Context, owner *artifact.Owner, user strin
 		return nil, err
 	}
 	if w.ID != "" {
-		return plugin.Map{artifactFieldID: w.ID, "label": w.Label, "names": w.Names, artifactFieldBytes: w.Bytes}, nil
+		return plugin.Map{artifactFieldID: w.ID, artifactFieldLabel: w.Label, artifactFieldNames: w.Names, artifactFieldBytes: w.Bytes}, nil
 	}
 	return artifactTransfer(t), nil
 }
@@ -258,7 +261,7 @@ func artifactList(ctx context.Context, owner *artifact.Owner, user string, _ com
 }
 func artifactInfo(ctx context.Context, owner *artifact.Owner, user string, args command.ValidatedArgs) (plugin.ResponseData, error) {
 	w, err := owner.Inspect(ctx, user, artifactValue(args, "artifact"))
-	return plugin.Map{artifactFieldID: w.ID, "label": w.Label, "names": w.Names, artifactFieldBytes: w.Bytes, "digest": w.Digest}, err
+	return plugin.Map{artifactFieldID: w.ID, artifactFieldLabel: w.Label, artifactFieldNames: w.Names, artifactFieldBytes: w.Bytes, artifactFieldDigest: w.Digest}, err
 }
 func artifactDelete(ctx context.Context, owner *artifact.Owner, user string, args command.ValidatedArgs) (plugin.ResponseData, error) {
 	id := artifactValue(args, "artifact")

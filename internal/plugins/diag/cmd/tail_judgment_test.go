@@ -23,9 +23,21 @@ import (
 // (leftoverRefusal in internal/component/command/tail_judgment.go).
 const captureLeftoverWhy = "show capture declares no argument, view or retired spelling that takes them"
 
-// captureSelectorFix is the fix the dispatcher gives a leftover word: the
-// command in pipe form with the default key's usage text.
-const captureSelectorFix = "show capture | limit peer <peer>"
+// captureSelectorFix is the fix the dispatcher gives a leftover word after
+// `show capture l2tp 5`: the command with the protocol and tunnel-id leaves
+// its grammar took, in pipe form with the example of the ip-address kind the
+// default key declares, so the fix runs when pasted and keeps the capture the
+// operator narrowed (leftoverRefusal, writeLimitUsage).
+const captureSelectorFix = "show capture l2tp 5 | limit peer 192.0.2.1"
+
+// assertFixRuns asserts the fix of refusal is a line the dispatcher runs as
+// typed: judged with no refusal and no rewrite.
+func assertFixRuns(t *testing.T, refusal *opererr.Error) {
+	t.Helper()
+	canonical, err := command.CanonicalLine(refusal.Fix())
+	require.NoError(t, err, "the fix %q must run as typed", refusal.Fix())
+	assert.Equal(t, refusal.Fix(), canonical)
+}
 
 // recordCapturePath records show capture as the dispatcher does when it
 // registers the command, so command.CanonicalLine knows it.
@@ -91,10 +103,12 @@ func TestCaptureTailIsJudgedByTheDispatcher(t *testing.T) {
 
 	t.Run("a word that is no address is refused by the kind", func(t *testing.T) {
 		refusal := captureRefusal(t, "show capture l2tp 5 edge1")
-		assert.Equal(t, `"show capture edge1" holds words show capture does not take`, refusal.Problem())
+		assert.Equal(t, `"show capture l2tp 5 edge1" holds words show capture does not take`, refusal.Problem(),
+			"the problem quotes the line as typed, the words the leaves took included")
 		assert.Equal(t, captureLeftoverWhy+"; "+command.KindWhy(ipAddress), refusal.Why(),
 			"the why names what the peer key's kind expected")
 		assert.Equal(t, captureSelectorFix, refusal.Fix())
+		assertFixRuns(t, refusal)
 	})
 
 	t.Run("a typed peer that is no address is refused with a pasteable fix", func(t *testing.T) {
@@ -102,16 +116,16 @@ func TestCaptureTailIsJudgedByTheDispatcher(t *testing.T) {
 		assert.Equal(t, "invalid IP address in | limit peer", refusal.Problem())
 		assert.Equal(t, command.KindWhy(ipAddress), refusal.Why())
 		assert.Equal(t, "show capture | limit peer 192.0.2.1", refusal.Fix())
-		canonical, err := command.CanonicalLine(refusal.Fix())
-		require.NoError(t, err, "the fix %q must run as typed", refusal.Fix())
-		assert.Equal(t, refusal.Fix(), canonical)
+		assertFixRuns(t, refusal)
 	})
 
 	t.Run("two words after the leaves are refused", func(t *testing.T) {
 		refusal := captureRefusal(t, "show capture l2tp 5 192.0.2.1 192.0.2.2")
-		assert.Equal(t, `"show capture 192.0.2.1 192.0.2.2" holds words show capture does not take`, refusal.Problem())
+		assert.Equal(t, `"show capture l2tp 5 192.0.2.1 192.0.2.2" holds words show capture does not take`, refusal.Problem(),
+			"the problem quotes the line as typed, the words the leaves took included")
 		assert.Equal(t, captureLeftoverWhy+"; one word after it is the value of its default selector, never two or more",
 			refusal.Why())
 		assert.Equal(t, captureSelectorFix, refusal.Fix())
+		assertFixRuns(t, refusal)
 	})
 }

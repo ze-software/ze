@@ -175,11 +175,12 @@ func writeFmtUsage(diag *textbuf.Buffer) {
 // daemon, so the leaves are how every other surface makes them.
 var fmtLeafOptions = []string{"check", configVerbDiff}
 
-// fmtLeafArgs answers the words fmtAnswer parses: each typed leaf becomes its
-// option in front of the words no leaf took. A choice made both ways is
-// refused rather than read once.
+// fmtLeafArgs answers the words fmtAnswer parses: each typed flag leaf becomes
+// its option in front of the file leaf, typed by position or by name
+// (fileLeafTokens), and the local flags typed beside it. A choice made both
+// ways is refused rather than read once.
 func fmtLeafArgs(validated command.ValidatedArgs) ([]string, *command.LocalAnswer) {
-	words := validated.PositionalTokens()
+	words := fileLeafTokens(validated)
 	var options []string
 	for _, leaf := range fmtLeafOptions {
 		if !validated.Flag(leaf) {

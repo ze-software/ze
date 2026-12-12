@@ -12,10 +12,7 @@ import (
 
 	_ "github.com/ze-software/ze/internal/component/cmd/show/yang"
 	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	_ "github.com/ze-software/ze/internal/component/config/yang"
-	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	_ "github.com/ze-software/ze/internal/plugins/host-cmd/yang"
 )
@@ -53,10 +50,12 @@ func TestShowHostDispatcherRefusesRetiredSpellings(t *testing.T) {
 
 // VALIDATES: AC-10, a word after `show host` that is no view, child or
 // retired spelling of it is refused by the dispatcher: the problem echoes the
-// words typed, and the fix is the bare command, which runs when pasted and
-// carries no refused word. A retired word with another word after it matches
-// no declared spelling, since a spelling matches the whole tail, and is
-// refused the same way.
+// words typed, the why names the views of `show host`, since the command
+// declares no default selector, and the fix is the command with its first
+// view (`show host | cpu`), which runs when pasted and carries no refused
+// word. A retired word with another word after it matches no declared
+// spelling, since a spelling matches the whole tail, and is refused the same
+// way.
 // PREVENTS: an unknown section word passed through to the handler and
 // answered as the overview, or a fix that echoes the refused word.
 func TestShowHostDispatcherRefusesUnknownWords(t *testing.T) {
@@ -68,29 +67,12 @@ func TestShowHostDispatcherRefusesUnknownWords(t *testing.T) {
 		refusal := showHostRefusal(t, tc.line)
 		require.Equal(t, `"show host `+tc.typed+`" holds words show host does not take`, refusal.Problem(),
 			"problem of %q", tc.line)
-		require.Equal(t, "show host", refusal.Fix(), "fix of %q", tc.line)
+		require.Contains(t, refusal.Why(), "its views, typed after a pipe, are cpu, ", "why of %q", tc.line)
+		require.Equal(t, "show host | cpu", refusal.Fix(), "fix of %q", tc.line)
 		for word := range strings.FieldsSeq(tc.typed) {
 			require.NotContains(t, refusal.Fix(), word, "fix of %q must not carry the refused word", tc.line)
 		}
 	}
-}
-
-// VALIDATES: a word that reaches the handler beside an undeclared client flag
-// (the RPC wrapper route has no flag refusal) is refused as the operator's
-// mistake, with the pipe fix, and never as an unknown command, which the RPC
-// wrapper and the web-only dispatcher would answer as an absent plugin or a
-// missing daemon.
-// PREVENTS: a retired spelling answered as the overview, or reworded as
-// "command not available (plugin may not be running)".
-func TestShowHostHandlerRefusesWordBesideFlag(t *testing.T) {
-	resp, err := handleShowHost(nil, commandtest.Args("all", "--bogus-flag"))
-	require.Error(t, err)
-	require.False(t, errors.Is(err, pluginserver.ErrUnknownCommand), "refusal must not read as an unknown command: %v", err)
-	refusal, ok := errors.AsType[*opererr.Error](err)
-	require.True(t, ok, "refusal is not an operator error: %v", err)
-	require.Equal(t, "show host | recursive", refusal.Fix())
-	require.NotNil(t, resp)
-	require.Equal(t, plugin.StatusError, resp.Status)
 }
 
 // VALIDATES: a 1 MiB word typed after `show host` is refused with the word

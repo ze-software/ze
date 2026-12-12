@@ -71,7 +71,7 @@ func TestCoSLegacySharedCleanupKeepsAllCausesAndOtherProgress(t *testing.T) {
 	}
 	delete(failures, names[1])
 	before := maps.Clone(writes)
-	err := executeCoSCleanupForReview(t, engine, nil)
+	err := executeCoSCleanupForReview(t, engine)
 	if err == nil {
 		t.Fatal("the cleanup pass acknowledged two unconfirmed original restorations")
 	}
@@ -97,7 +97,7 @@ func TestCoSLegacySharedCleanupKeepsAllCausesAndOtherProgress(t *testing.T) {
 		}
 	}
 	clear(failures)
-	if err := executeCoSCleanupForReview(t, engine, nil); err != nil {
+	if err := executeCoSCleanupForReview(t, engine); err != nil {
 		t.Fatalf("healthy original retry failed: %v", err)
 	}
 	for _, name := range names {
@@ -108,25 +108,4 @@ func TestCoSLegacySharedCleanupKeepsAllCausesAndOtherProgress(t *testing.T) {
 	if writes[names[1]] != before[names[1]]+1 {
 		t.Fatal("retry replayed an already confirmed original restoration")
 	}
-}
-
-// Cleanup is a closed operator action. Extra arguments must refuse before a
-// healthy or failed owner is touched, so a malformed command cannot do work.
-func TestCoSLegacySharedCleanupArgumentsRefuseBeforeNativeWrite(t *testing.T) {
-	f, engine, bus := newRegisteredCoSCleanupReview(t)
-	registeredCoSCleanupReviewUp(t, bus, 62110)
-	f.failWrites = 1
-	registeredCoSCleanupReviewDown(t, bus, 62110)
-	writes := f.writes
-	err := executeCoSCleanupForReview(t, engine, []string{"unexpected"})
-	if err == nil {
-		t.Fatal("cleanup accepted an undeclared argument")
-	}
-	if f.writes != writes {
-		t.Fatal("cleanup changed native maps before refusing its extra argument")
-	}
-	if err := executeCoSCleanupForReview(t, engine, nil); err != nil {
-		t.Fatalf("the valid command could not recover the original owner: %v", err)
-	}
-	f.requireMaps(f.original)
 }

@@ -3,6 +3,7 @@ package filter_path_asn
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/opererr"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -253,7 +255,8 @@ func TestShowCountsPeersPerDirection(t *testing.T) {
 //
 // VALIDATES: `show bgp reject-asn | limit name <name>` answers that list alone,
 // and an unknown name is an ERROR listing the held names rather than an empty
-// list; a word typed after the command is rewritten into `| limit name`.
+// list; a word typed after the command is rewritten into `| limit name`, and
+// two words are refused by the dispatcher with the pipe form as the fix.
 // PREVENTS: a mistyped name answering an empty entry set, which reads as a list
 // that holds no ASN rather than as a list that does not exist
 // (ai/rules/principles.md).
@@ -281,6 +284,15 @@ func TestShowByNameAnswersOneList(t *testing.T) {
 	canonical, err := command.CanonicalLine(cmdShowRejectASN + " NO-TRANSIT")
 	require.NoError(t, err)
 	assert.Equal(t, cmdShowRejectASN+" | limit name NO-TRANSIT", canonical)
+
+	// Two words are no list name: the dispatcher refuses them before the
+	// proxy runs (it forwards no argument), with the `| limit name` pipe form
+	// as the fix, never a refused word in it.
+	_, err = command.CanonicalLine(cmdShowRejectASN + " NO-TRANSIT extra")
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "two words: want an operator refusal, got %v", err)
+	assert.Contains(t, refusal.Problem(), "does not take")
+	assert.Equal(t, cmdShowRejectASN+" | limit name name1", refusal.Fix(), "the fix pastes the name kind's example")
 }
 
 // TestClassKDisplayCommandsLimitByKey proves `show bgp reject-asn` declares

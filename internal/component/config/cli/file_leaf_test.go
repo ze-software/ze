@@ -3,8 +3,12 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/component/command"
 )
 
 // fileLeafConfig is a configuration validation accepts, so the answers
@@ -15,18 +19,19 @@ const fileLeafConfig = "bgp {\n    router-id 203.0.113.1;\n    session { asn { l
 // `file` leaf reads the same one file whether the leaf is typed by name or by
 // position.
 //
-// Goal: `show config validation file f` and `show config graph file f`, the
-// spelling a generated MCP tool sends, answer exactly what the positional
-// `... f` answers, on the local and the daemon route, and that answer is a
-// success, so two equal refusals cannot pass. The keyword was counted as a
-// second file: validation refused "takes one config file, got 2" and graph
-// read a file named "file".
+// Goal: `show config validation file f`, `show config graph file f`, `show
+// config dump file f` and `show config fmt file f`, the spelling a generated
+// MCP tool sends, answer exactly what the positional `... f` answers, on the
+// local and the daemon route, and that answer is a success, so two equal
+// refusals cannot pass. The keyword was counted as a second file: validation
+// refused "takes one config file, got 2", and graph and dump read a file
+// named "file".
 // Method: each spelling through command.ValidateModelArgs and the registered
 // handler (answerOn), comparing code, payload and diagnostic.
 func TestFileLeafKeyedFormReadsOneFile(t *testing.T) {
 	file := confinedConfigDir(t, fileLeafConfig)
 
-	for _, path := range []string{"show config validation", "show config graph"} {
+	for _, path := range []string{"show config validation", "show config graph", "show config dump", "show config fmt"} {
 		for _, remote := range []bool{false, true} {
 			positional := answerOn(t, path, []string{file}, remote)
 			if positional.Code != 0 {
@@ -44,15 +49,64 @@ func TestFileLeafKeyedFormReadsOneFile(t *testing.T) {
 
 // TestValidationKeyedFileWithSecondFileRefused proves the keyed form does not
 // hide a second file: `show config validation file a b` names two files and
-// is refused with the count, as `show config validation a b` is.
+// is refused, as `show config validation a b` is.
+//
+// The model declares one `file` leaf, so the second file is a word left over
+// after the command's grammar, which every route refuses before the handler
+// runs (spec-cli-command-rationalization-families AC-10): the refusal quotes
+// the line as typed and its fix keeps only the file the leaf took.
 func TestValidationKeyedFileWithSecondFileRefused(t *testing.T) {
 	file := confinedConfigDir(t, fileLeafConfig)
 
-	refusal := answerOn(t, "show config validation", []string{"file", file, file}, false)
-	if refusal.Code == 0 {
-		t.Fatalf("validation of two files succeeded: %s", encodedAnswer(t, refusal))
+	const path = "show config validation"
+	for _, tokens := range [][]string{{"file", file, file}, {file, file}} {
+		_, err := command.ValidateModelArgs(path, tokens, nil)
+		if err == nil {
+			t.Fatalf("%s %q: validation of two files was accepted", path, tokens)
+		}
+		if !strings.Contains(err.Error(), "holds words "+path+" does not take") {
+			t.Errorf("%s %q: refusal %q does not name the word left over", path, tokens, err)
+		}
+		lines := strings.Split(err.Error(), "\n")
+		if fix, want := lines[len(lines)-1], "fix: "+path+" "+strings.Join(tokens[:len(tokens)-1], " "); fix != want {
+			t.Errorf("%s %q: refusal ends %q, want %q: the fix keeps the one file the leaf took", path, tokens, fix, want)
+		}
 	}
-	if !strings.Contains(refusal.Diagnostic, "takes one config file, got 2") {
-		t.Errorf("refusal %q does not name the two files", refusal.Diagnostic)
+}
+
+// TestDiffLeavesKeyedFormComparesTheSameFiles proves `show config diff` reads
+// its two sides from the leaves the model declares, however each is typed.
+//
+// Goal: `show config diff from a to b`, the spelling a generated MCP tool
+// sends, and the mixed `show config diff a to b` answer exactly what the
+// positional `show config diff a b` answers, on the local and the daemon
+// route, and that answer is a success, so two equal refusals cannot pass.
+// Reading the raw tokens counted each keyword as a file, so the keyed form
+// was refused for holding four words.
+// Method: each spelling through command.ValidateModelArgs and the registered
+// handler (answerOn), comparing code, payload and diagnostic.
+func TestDiffLeavesKeyedFormComparesTheSameFiles(t *testing.T) {
+	file := confinedConfigDir(t, fileLeafConfig)
+	// The newer side changes one value, so the answer says which side is
+	// which: a keyed form read in the wrong order answers the change reversed.
+	newer := filepath.Join(filepath.Dir(file), "newer.conf")
+	if err := os.WriteFile(newer, []byte(strings.Replace(fileLeafConfig, "203.0.113.1", "203.0.113.2", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	const path = "show config diff"
+	for _, remote := range []bool{false, true} {
+		positional := answerOn(t, path, []string{file, newer}, remote)
+		if positional.Code != 0 || !strings.Contains(encodedAnswer(t, positional), "203.0.113.2") {
+			t.Fatalf("%s %s %s (remote %v) answered no change, so this test proves nothing: %s",
+				path, file, newer, remote, encodedAnswer(t, positional))
+		}
+		for _, tokens := range [][]string{{"from", file, "to", newer}, {"to", newer, "from", file}, {file, "to", newer}} {
+			keyed := answerOn(t, path, tokens, remote)
+			if encodedAnswer(t, keyed) != encodedAnswer(t, positional) {
+				t.Errorf("%s %q (remote %v) answered\n%s\nthe positional form\n%s",
+					path, tokens, remote, encodedAnswer(t, keyed), encodedAnswer(t, positional))
+			}
+		}
 	}
 }

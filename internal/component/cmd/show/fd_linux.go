@@ -23,14 +23,11 @@ func init() {
 	)
 }
 
+// handleShowSystemFD reads only the pipe operations: the model declares no
+// leaf for the command, so the dispatcher runs a view word as its pipe (`show
+// system file-descriptors recursive` as `| recursive`) and refuses any other
+// word, naming the views, before this handler runs.
 func handleShowSystemFD(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show system file-descriptors: unexpected positional argument",
-			"the per-descriptor rows are a pipe view, not a command argument",
-			"ze show system file-descriptors | recursive",
-		)), nil
-	}
 	// `| recursive` adds one row per open descriptor beside the totals;
 	// `| summary` and the bare command answer the totals alone, so the two
 	// views together contradict each other and are refused.

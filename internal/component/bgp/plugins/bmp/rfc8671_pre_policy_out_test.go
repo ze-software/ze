@@ -255,7 +255,8 @@ func TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs(t *testing.T) 
 		bp.handleStructuredEvent(prePolicyOutEvent("10.0.0.1", body, true))
 		got := <-res
 		require.NoError(t, got.err)
-		rm := got.msg.(*RouteMonitoring)
+		rm, ok := got.msg.(*RouteMonitoring)
+		require.True(t, ok, "expected *RouteMonitoring, got %T", got.msg)
 		require.Equal(t, PeerFlagO, rm.Peer.Flags&(PeerFlagO|PeerFlagL))
 
 		wireBody := rm.BGPUpdate[message.HeaderLen:]
@@ -291,7 +292,8 @@ func TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs(t *testing.T) 
 		bp.handleStructuredEvent(prePolicyOutEvent("10.0.0.1", bareBody, true))
 		got := <-res
 		require.NoError(t, got.err)
-		rm := got.msg.(*RouteMonitoring)
+		rm, ok := got.msg.(*RouteMonitoring)
+		require.True(t, ok, "expected *RouteMonitoring, got %T", got.msg)
 
 		wireBody := rm.BGPUpdate[message.HeaderLen:]
 		sections, err := wire.ParseUpdateSections(wireBody)
@@ -324,7 +326,8 @@ func TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs(t *testing.T) 
 		bp.handleStructuredEvent(prePolicyOutEvent("10.0.0.1", body, true))
 		got := <-res
 		require.NoError(t, got.err)
-		rm := got.msg.(*RouteMonitoring)
+		rm, ok := got.msg.(*RouteMonitoring)
+		require.True(t, ok, "expected *RouteMonitoring, got %T", got.msg)
 		require.Equal(t, PeerFlagO, rm.Peer.Flags&(PeerFlagO|PeerFlagL))
 
 		wireBody := rm.BGPUpdate[message.HeaderLen:]
@@ -403,7 +406,8 @@ func TestRFC8671PrePolicyAdjRIBOutPreservesKnownMandatoryAttrsAndWithdrawals(t *
 		bp.handleStructuredEvent(prePolicyOutEvent("10.0.0.1", body, false))
 		got := <-res
 		require.NoError(t, got.err)
-		rm := got.msg.(*RouteMonitoring)
+		rm, ok := got.msg.(*RouteMonitoring)
+		require.True(t, ok, "expected *RouteMonitoring, got %T", got.msg)
 
 		wireBody := rm.BGPUpdate[message.HeaderLen:]
 		require.True(t, bytes.Equal(wireBody, body), "known IPv4 pre-policy UPDATE must be conveyed verbatim without zeroing")
@@ -428,7 +432,8 @@ func TestRFC8671PrePolicyAdjRIBOutPreservesKnownMandatoryAttrsAndWithdrawals(t *
 		bp.handleStructuredEvent(prePolicyOutEvent("10.0.0.1", body, false))
 		got := <-res
 		require.NoError(t, got.err)
-		rm := got.msg.(*RouteMonitoring)
+		rm, ok := got.msg.(*RouteMonitoring)
+		require.True(t, ok, "expected *RouteMonitoring, got %T", got.msg)
 
 		wireBody := rm.BGPUpdate[message.HeaderLen:]
 		require.True(t, bytes.Equal(wireBody, body), "known IPv6 pre-policy UPDATE must be conveyed verbatim")
@@ -454,7 +459,8 @@ func TestRFC8671PrePolicyAdjRIBOutPreservesKnownMandatoryAttrsAndWithdrawals(t *
 		bp.handleStructuredEvent(prePolicyOutEvent("10.0.0.1", withdrawBody, true))
 		got := <-res
 		require.NoError(t, got.err)
-		rm := got.msg.(*RouteMonitoring)
+		rm, ok := got.msg.(*RouteMonitoring)
+		require.True(t, ok, "expected *RouteMonitoring, got %T", got.msg)
 
 		wireBody := rm.BGPUpdate[message.HeaderLen:]
 		require.Equal(t, withdrawBody, wireBody, "withdrawal-only pre-policy UPDATE must not gain mandatory attributes")

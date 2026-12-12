@@ -151,11 +151,7 @@ func TestRFC9494RestartTimeThenLongLivedStaleTime(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		routes := rib.routes("198.51.100.0/24")
-		if len(routes) != 1 {
-			return false
-		}
-		attrs, ok := routes[0]["attributes"].(map[string]any)
-		return ok && attrs["stale-level"] == float64(2)
+		return len(routes) == 1 && routes[0]["stale-level"] == float64(2)
 	}, 5*time.Second, 10*time.Millisecond, "the Restart Time elapsed and the retained route never entered LLGR")
 
 	gp.state.mu.Lock()

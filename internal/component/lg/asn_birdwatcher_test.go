@@ -114,7 +114,9 @@ func TestBirdwatcherNeighborASReadsEveryNotation(t *testing.T) {
 // unreadable-AS warning is active for one peer.
 func assertUnreadableASWarning(t *testing.T, subject string, want bool) {
 	t.Helper()
-	for _, issue := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		issue := &warnings[i]
 		if issue.Source == reportSourceLG && issue.Code == reportCodeUnreadableAS && issue.Subject == subject {
 			if !want {
 				t.Errorf("a readable AS number left a warning on the bus: %s", issue.Message)

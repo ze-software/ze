@@ -188,7 +188,7 @@ The plugin is `container`, in `internal/plugins/container`, gated by
 A disabled container is accepted and held in the `disabled` state; an enabled
 one is started by its worker.
 
-<!-- source: internal/plugins/container/register.go -- registerContainer, verifyContainerSections, forwardRestart -->
+<!-- source: internal/plugins/container/register.go -- registerContainer, verifyContainerSections -->
 <!-- source: internal/plugins/container/config.go -- parseContainerSections, parseSectionsWith -->
 <!-- source: internal/plugins/container/container.go -- runContainerEngine, handleCommand -->
 <!-- source: internal/plugins/container/supervise.go -- supervisor.install, supervisor.apply, supervisor.restart, supervisor.drain -->

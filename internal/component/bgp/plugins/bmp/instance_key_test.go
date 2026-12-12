@@ -105,7 +105,7 @@ func TestShowBMPPeersListsEachRDInstanceUnderItsOwnKey(t *testing.T) {
 // Down of one withdraws only its own.
 //
 // VALIDATES: Route Monitoring injects under bmpCompositeKey for each instance,
-// and Peer Down sends withdraw-protocol for each stream key of that instance
+// and Peer Down sends withdraw protocol for each stream key of that instance
 // alone (bmpFeedKey over its four feeds), never the other instance's. The RIB
 // stores and withdraws by that key (rib_inject.go withdrawAllForPeer,
 // TestWithdrawAllForPeer).
@@ -161,10 +161,10 @@ func TestRDInstancePeersReachTheRIBUnderSeparateKeys(t *testing.T) {
 		t.Errorf("routes injected under %q, want %q then %q", injected, keyOne, keyTwo)
 	}
 	want := []string{
-		"request bgp rib withdraw-protocol " + keyOne,
-		"request bgp rib withdraw-protocol " + keyOne + ":adj-rib-in-post-policy",
-		"request bgp rib withdraw-protocol " + keyOne + ":adj-rib-out-pre-policy",
-		"request bgp rib withdraw-protocol " + keyOne + ":adj-rib-out-post-policy",
+		"request bgp rib withdraw protocol " + keyOne,
+		"request bgp rib withdraw protocol " + keyOne + ":adj-rib-in-post-policy",
+		"request bgp rib withdraw protocol " + keyOne + ":adj-rib-out-pre-policy",
+		"request bgp rib withdraw protocol " + keyOne + ":adj-rib-out-post-policy",
 	}
 	if !slices.Equal(withdrawn, want) {
 		t.Errorf("peer down asked %q, want %q", withdrawn, want)

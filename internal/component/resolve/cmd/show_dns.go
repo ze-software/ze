@@ -30,8 +30,10 @@ const (
 	cmdShowDNSCacheRecord   = "show dns cache record"
 	pipeOpLimit             = "limit"
 	pipeOpStatistics        = "statistics"
-	fixShowDNSCacheStats    = "show dns cache list | statistics"
 	fixShowDNSCacheRecord   = "show dns cache record | limit name <name>"
+	// resultKeyStatus is the answer key that carries a lookup's DNS status, or
+	// why the cache cannot answer.
+	resultKeyStatus = "status"
 )
 
 // dnsLookups is the one place Go names the record types `show dns lookup`
@@ -179,21 +181,12 @@ func init() {
 	)
 }
 
+// handleDNSCacheList serves `show dns cache list`, and its counters with
+// `| statistics`. It reads only the pipe: the model declares no leaf for the
+// command, so the dispatcher runs the view word `statistics` as its pipe and
+// refuses any other word (the retired `stats` included), naming the view,
+// before this handler runs.
 func handleDNSCacheList(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if tokens := validated.Tokens(); len(tokens) != 0 {
-		if strings.EqualFold(tokens[0], "stats") {
-			return plugin.OperatorErrorResponse(opererr.New(
-				"dns cache list: unexpected arguments (show dns cache stats is retired)",
-				"view DNS cache hit, miss, eviction, expiry, and hit-rate counters through | statistics",
-				fixShowDNSCacheStats,
-			)), nil
-		}
-		return plugin.OperatorErrorResponse(opererr.New(
-			"dns cache list: unexpected arguments",
-			"show dns cache list takes no positional arguments",
-			cmdShowDNSCacheList,
-		)), nil
-	}
 	if command.HasPipeOperation(validated.PipeOperations(), pipeOpStatistics) {
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(getDNSCacheStats())}, nil
 	}
@@ -335,7 +328,7 @@ func handleDNSLookup(_ *pluginserver.CommandContext, validated command.Validated
 	if lookupErr != nil {
 		var dnsErr *net.DNSError
 		if errors.As(lookupErr, &dnsErr) && dnsErr.IsNotFound {
-			result["status"] = "NXDOMAIN"
+			result[resultKeyStatus] = "NXDOMAIN"
 		} else {
 			result["error"] = lookupErr.Error()
 		}
@@ -346,7 +339,7 @@ func handleDNSLookup(_ *pluginserver.CommandContext, validated command.Validated
 	// stdlib path above reaches the same field through net.DNSError, which is
 	// the only signal it carries.
 	if lookupErr == nil && status != dns.StatusUnspecified && status != dns.StatusSuccess {
-		result["status"] = status.String()
+		result[resultKeyStatus] = status.String()
 	}
 
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(result)}, nil
@@ -355,7 +348,7 @@ func handleDNSLookup(_ *pluginserver.CommandContext, validated command.Validated
 func getDNSCacheStats() map[string]any {
 	if resolvers == nil || resolvers.DNS == nil {
 		return map[string]any{
-			"status": msgCacheUnavailable,
+			resultKeyStatus: msgCacheUnavailable,
 		}
 	}
 	s := resolvers.DNS.CacheStats()
@@ -380,12 +373,12 @@ func getDNSCacheStats() map[string]any {
 func getDNSCacheEntries(filterName string) map[string]any {
 	if resolvers == nil {
 		return map[string]any{
-			"status": msgCacheUnavailable,
+			resultKeyStatus: msgCacheUnavailable,
 		}
 	}
 	if resolvers.DNS == nil {
 		return map[string]any{
-			"status": msgCacheUnavailable,
+			resultKeyStatus: msgCacheUnavailable,
 		}
 	}
 	entries := resolvers.DNS.CacheEntries()

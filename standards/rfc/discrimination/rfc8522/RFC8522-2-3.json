@@ -1,24 +1,24 @@
 [
   {
     "rid": "RFC8522-2-3",
-    "polarity": "positive",
+    "polarity": "negative",
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections",
-    "unit-sha": "7279bb1a9892ba87",
-    "claim-sha": "30cd25177e50d0b3",
+    "unit-sha": "f7659feeeee398d3",
+    "claim-sha": "e021abd136faa40c",
     "route": "revert",
     "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522",
-    "producer-sha": "bbc00be416df2bbe",
+    "producer-sha": "64fe0355a82bc924",
     "break": "body of LGServer.handleRFC8522 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8522-2-3",
-    "polarity": "negative",
+    "polarity": "positive",
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections",
-    "unit-sha": "7279bb1a9892ba87",
-    "claim-sha": "e021abd136faa40c",
+    "unit-sha": "f7659feeeee398d3",
+    "claim-sha": "30cd25177e50d0b3",
     "route": "revert",
     "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522",
-    "producer-sha": "bbc00be416df2bbe",
+    "producer-sha": "64fe0355a82bc924",
     "break": "body of LGServer.handleRFC8522 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

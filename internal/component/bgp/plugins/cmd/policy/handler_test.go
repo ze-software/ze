@@ -357,11 +357,10 @@ func TestPolicyLimitPeerNarrowsChainAndDryRun(t *testing.T) {
 	assert.Contains(t, string(raw), "192.0.2.2")
 	assert.Contains(t, string(raw), "198.51.100.3")
 
-	// The direction reaches the handler bound to the model's `direction` leaf,
-	// as ValidateArgs binds it on the daemon route.
-	directionDefs := []command.ArgDef{commandtest.Must(command.NewEnumArg(policyLeafDirection,
-		[]string{policyDirImport, policyDirExport}, command.ArgOptions{}))}
-	importArgs, err := command.ValidateArgs([]string{policyDirImport}, directionDefs, nil)
+	// The direction reaches the handler bound to the `direction` leaf of the
+	// model's choice group, as the model route binds it: the definitions and
+	// the groups are the shipped YANG's, not ones this test declares.
+	importArgs, err := command.ValidateModelArgs(cmdShowPolicyChain, []string{policyDirImport}, nil)
 	require.NoError(t, err)
 	narrowResp, err := handleShowPolicyChain(ctx, importArgs.WithPipeOperations([]command.PipeOperation{limitOp("edge-1")}))
 	require.NoError(t, err)

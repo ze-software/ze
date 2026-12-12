@@ -44,9 +44,9 @@ func recordPolicyPaths(t *testing.T) {
 func TestPolicyTailIsJudgedByTheDispatcher(t *testing.T) {
 	recordPolicyPaths(t)
 
-	// The first unclaimed word is the direction leaf's: the dispatcher gives an
-	// open positional leaf its word before the default selector runs, so the peer
-	// is the word after the direction.
+	// The direction is a word of the command's choice group, which the
+	// dispatcher claims before the default selector runs, so the peer is the
+	// word after the direction.
 	t.Run("one word after the direction of show policy chain is the peer", func(t *testing.T) {
 		for _, tc := range []struct{ line, canonical string }{
 			{"show policy chain import edge1", "show policy chain import | limit peer edge1"},

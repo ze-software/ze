@@ -54,16 +54,16 @@ type bmpShowQuery struct {
 }
 
 // handleCommand answers the commands this plugin serves. `show bmp` is the only
-// one: any other name, and any positional word after `show bmp`, is refused
-// with the pipe form that replaced it.
-func (bp *bmpPlugin) handleCommand(command string, args []string, pipes []sdk.PipeOperation) (string, any, error) {
+// one, and any other name is refused. It reads no argument: the model declares
+// no leaf for `show bmp`, so the engine judges every word typed after it before
+// any process is asked (command.ValidateModelArgs on the plugin route), running
+// a view word as its pipe (`show bmp peers` as `show bmp | peers`) and refusing
+// any other word with the views as its fix.
+func (bp *bmpPlugin) handleCommand(command string, _ []string, pipes []sdk.PipeOperation) (string, any, error) {
 	if command != cmdShowBMP {
 		var tb textbuf.Buffer
 		tb.Str("bmp: unknown command ").Quoted(boundedBMPWord(command))
 		return statusError, "", opererr.New(tb.String(), "the bgp-bmp plugin serves show bmp only", cmdShowBMP)
-	}
-	if len(args) > 0 {
-		return statusError, "", refuseBMPPositionalArgs(args)
 	}
 	query, err := parseBMPShowPipe(pipes)
 	if err != nil {
@@ -223,24 +223,6 @@ func bmpBranchOf(args []string) (string, error) {
 		"show bmp | get takes one branch name",
 		"the show bmp tree holds the branches sessions, peers, collectors and rib",
 		"show bmp | get peers")
-}
-
-// refuseBMPPositionalArgs refuses a word after `show bmp`. The four retired
-// subcommands and the retired status view are named with the pipe that
-// replaced each; any other word is refused without echoing it.
-func refuseBMPPositionalArgs(args []string) *opererr.Error {
-	switch word := strings.ToLower(args[0]); word {
-	case branchSessions, branchPeers, branchCollectors, branchRIB, pipeOpStatus:
-		var problem, why, fix textbuf.Buffer
-		problem.Quoted(cmdShowBMP + " " + word).Str(" is retired")
-		why.Str("BMP ").Str(word).Str(" moved onto show bmp as the | ").Str(word).Str(" pipe view")
-		fix.Str(cmdShowBMP).Str(" | ").Str(word)
-		return opererr.New(problem.String(), why.String(), fix.String())
-	}
-	return opererr.New(
-		"show bmp takes no positional arguments",
-		"select a view with | status, | summary, | sessions, | peers, | collectors or | rib",
-		cmdShowBMP)
 }
 
 // boundedBMPWord bounds an operator-typed word before it lands in a refusal.

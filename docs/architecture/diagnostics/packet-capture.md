@@ -25,6 +25,17 @@ Raw capture is opt-in because the byte copy is the expensive half. Activation
 uses `atomic.Pointer` with `CompareAndSwap`, so an RPC handler goroutine can
 enable a ring that a reactor goroutine reads on the hot path.
 
+`show capture raw` declares three enumeration leaves: `action` (`start`,
+`stop`, `dump`), `protocol` (`l2tp`, `bgp`, `bfd`) and `format` (`pcap`,
+`json`, the default). Each is typed after its keyword
+(`show capture raw action dump protocol bgp format pcap`) or alone, since no
+word belongs to two of them (`show capture raw dump bgp pcap`). A word that
+no unfilled leaf's enumeration holds, a second protocol included, is refused
+naming it, where it was once skipped; a line with no action is refused with
+the grammar.
+
+<!-- source: internal/plugins/diag/cmd/capture_raw.go -- captureRawLeaves, captureRawUsage -->
+
 `show capture raw start` with a protocol named (`bgp` or `bfd`) is an error when
 that capture did not start: no running BGP reactor offers raw capture, or the
 BFD plugin is not loaded. The error names the cause and the command to check.

@@ -1,5 +1,5 @@
 // Design: docs/architecture/cli/output-and-pipes.md -- show bmp structured tree and pipe views
-// Related: cmd_show_view.go -- handleCommand, parseBMPShowPipe, refuseBMPPositionalArgs
+// Related: cmd_show_view.go -- handleCommand, parseBMPShowPipe
 
 package bmp
 
@@ -140,9 +140,10 @@ func TestShowBMPBranchAliasesExpandToGet(t *testing.T) {
 	}, aliases)
 }
 
-// VALIDATES: the plugin refuses two views at once, an unknown branch, a
-// positional word, and a command it does not serve.
-// PREVENTS: a silently ignored pipe or word answering the bare tree.
+// VALIDATES: the plugin refuses two views at once, an unknown branch, and a
+// command it does not serve. A word typed after `show bmp` never reaches the
+// plugin: the dispatcher judges it first (TestShowBMPWordsJudgedByTheDispatcher).
+// PREVENTS: a silently ignored pipe answering the bare tree.
 func TestShowBMPRefusals(t *testing.T) {
 	bp := showBMPFixture(t)
 	cases := []struct {
@@ -156,9 +157,6 @@ func TestShowBMPRefusals(t *testing.T) {
 		{"branch and status", cmdShowBMP, nil, append(bmpBranchPipe(branchPeers), sdk.PipeOperation{Name: pipeOpStatus}), "one view at a time"},
 		{"unknown branch", cmdShowBMP, nil, bmpBranchPipe("routes"), "takes one branch name"},
 		{"dotted branch", cmdShowBMP, nil, bmpBranchPipe("peers.0"), "takes one branch name"},
-		{"retired peers", cmdShowBMP, []string{"peers"}, nil, `"show bmp peers" is retired`},
-		{"retired rib", cmdShowBMP, []string{"rib"}, nil, "show bmp | rib"},
-		{"unknown word", cmdShowBMP, []string{"x"}, nil, "takes no positional arguments"},
 		{"unknown command", "bmp unknown", nil, nil, "serves show bmp only"},
 	}
 	for _, tc := range cases {

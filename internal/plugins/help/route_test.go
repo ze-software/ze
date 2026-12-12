@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/help"
 )
 
@@ -37,12 +38,14 @@ func answerSilently(t *testing.T, path string, handler func(command.ValidatedArg
 }
 
 // VALIDATES: help command answers its rows as DATA and help ai its reference
-// as DATA; neither handler writes, and a bare word keeps its local meaning
-// (A-6): `json` is a filter word for help command and names no section for
-// help ai, whose answer is then the whole reference, as with no word.
+// as DATA; neither handler writes, and a bare word keeps its declared meaning
+// (A-6): `json` is the filter leaf's value for help command, and help ai,
+// which declares no leaf that takes it, refuses it before its handler runs
+// (AC-10) rather than answering the whole reference as if no word were typed.
 // PREVENTS: a handler that prints on the caller's terminal, which on the
-// daemon route would print on the daemon's stdout and answer nothing, and a
-// model leaf that turns a bare filter word into a rendering option.
+// daemon route would print on the daemon's stdout and answer nothing, a
+// model leaf that turns a bare filter word into a rendering option, and a
+// word help ai does not take dropped in silence.
 func TestHelpHandlersAnswerDataAndWriteNothing(t *testing.T) {
 	all, err := help.CollectCommands()
 	require.NoError(t, err)
@@ -64,15 +67,19 @@ func TestHelpHandlersAnswerDataAndWriteNothing(t *testing.T) {
 	assert.Empty(t, written)
 	whole, isReference := summary.Payload.(help.ReferenceAnswer)
 	require.True(t, isReference, "help ai answered %T", summary.Payload)
-	for _, args := range [][]string{{"json"}, {"cli", "api"}} {
+	assert.NotEmpty(t, whole.Reference, "help ai with no word answers the whole reference")
+	for _, args := range [][]string{{"cli", "api"}} {
 		answer, written := answerSilently(t, "help ai", help.AnswerAIHelp, args)
 		assert.Empty(t, written, "help ai %v wrote on stdout or stderr", args)
 		reference, isReference := answer.Payload.(help.ReferenceAnswer)
 		require.True(t, isReference, "help ai %v answered %T", args, answer.Payload)
 		assert.Equal(t, help.AIHelpAnswer(args).Payload, reference, "help ai %v", args)
 	}
-	jsonWord, _ := answerSilently(t, "help ai", help.AnswerAIHelp, []string{"json"})
-	assert.Equal(t, whole, jsonWord.Payload, "a bare json must answer the whole reference")
+	_, err = command.ValidateModelArgs("help ai", []string{"json"}, nil)
+	require.Error(t, err, "help ai json: a word no leaf of help ai takes must be refused")
+	var refusal *opererr.Error
+	require.ErrorAs(t, err, &refusal, "help ai json: the refusal is an operator error")
+	assert.Contains(t, refusal.Problem(), "does not take", "help ai json: the leftover-word refusal")
 }
 
 // VALIDATES: the renderer both commands register prints every answer and

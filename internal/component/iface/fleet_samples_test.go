@@ -266,7 +266,7 @@ func TestFleetSampleTrackerEdgeCasesAndCommandWiring(t *testing.T) {
 		globalTracker.Store(rt)
 		defer globalTracker.Store(nil)
 
-		status, data, err := executeCommand(FleetSourceCommand, nil)
+		status, data, err := executeCommand(FleetSourceCommand, nil, nil)
 		if err != nil || status != "done" {
 			t.Fatalf("executeCommand status=%q err=%v", status, err)
 		}

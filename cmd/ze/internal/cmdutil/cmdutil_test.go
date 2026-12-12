@@ -14,6 +14,7 @@ import (
 	cli "github.com/ze-software/ze/internal/component/cli/client"
 	cmd "github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	cmdregistry "github.com/ze-software/ze/internal/component/command/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -638,7 +639,7 @@ func declaredChildlessNode(t *testing.T) []string {
 // registers one before declaring its path, and this test is what keeps it
 // working. Checked 2026-08-08.
 //
-// PREVENTS: the regression that made RunShow (internal/plugins/host/host.go)
+// PREVENTS: the regression that made the offline fallback (internal/plugins/host)
 // unreachable through `ze show host` when `container host` still declared no
 // ze:command. RunCommand gated its subcommand-list branch on Declared alone,
 // printed the list and exited 1, and the fallback lookup two lines above it
@@ -879,11 +880,21 @@ func TestReadOnlyCommandUnderShowKeepsItsRoot(t *testing.T) {
 // the handler's argument. Asserting res.Local would therefore pin the shape of
 // an intermediate that carries the flag either way, and would say nothing about
 // whether the handler ever got it.
+//
+// The flag is one this test declares on the path (registry.RegisterCommandFlags):
+// every local route refuses a flag its path does not declare before any
+// handler runs (command.RefuseUndeclaredFlags), so only a declared flag can
+// reach a handler, and `show version` itself declares none (its `--extended`
+// is retired, fixed with `show version | extensive`).
 func TestLocalHandlerUnderVerbGetsItsFlag(t *testing.T) {
 	defer cmd.ResetLocalForTest()
+	const path, flag = "show version", "--probe"
+	prior := cmdregistry.CommandFlags(path)
+	t.Cleanup(func() { cmdregistry.RegisterCommandFlags(path, prior) })
+	cmdregistry.RegisterCommandFlags(path, []cmdregistry.FlagSpec{{Name: flag, Description: "a flag this test declares"}})
 
 	var got []string
-	if err := cmd.RegisterLocal("show version", func(validated cmd.ValidatedArgs) int {
+	if err := cmd.RegisterLocal(path, func(validated cmd.ValidatedArgs) int {
 		args := validated.Tokens()
 		got = args
 		return 3
@@ -891,11 +902,11 @@ func TestLocalHandlerUnderVerbGetsItsFlag(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if code := RunCommand([]string{"show", "version", "--extended"}, "show"); code != 3 {
-		t.Errorf("RunCommand(`ze show version --extended`) = %d, want 3: the local handler was not reached", code)
+	if code := RunCommand([]string{"show", "version", flag}, "show"); code != 3 {
+		t.Errorf("RunCommand(`ze show version %s`) = %d, want 3: the local handler was not reached", flag, code)
 	}
-	if len(got) != 1 || got[0] != "--extended" {
-		t.Errorf("handler args = %v, want [--extended]", got)
+	if len(got) != 1 || got[0] != flag {
+		t.Errorf("handler args = %v, want [%s]", got, flag)
 	}
 }
 

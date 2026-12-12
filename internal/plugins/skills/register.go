@@ -74,11 +74,15 @@ func init() {
 	// The retired word `full` asked for the expanded document, which
 	// `| recursive` answers. It is matched before the default selector, so it
 	// is never read as a skill's name. The flags `--full` and `--json` are no
-	// words of the command's grammar: the handler refuses the retired `--full`
-	// with the `| recursive` fix and `--json`, a retired rendering flag, with
-	// the `| json` fix.
+	// words of the command's grammar: every local route refuses a flag the
+	// command does not declare before its handler runs
+	// (command.RefuseUndeclaredFlags), the retired `--full`, declared here as
+	// a retired spelling of one word, with the `| recursive` fix, and `--json`,
+	// a retired rendering flag, with the `| json` fix.
 	const fullWhy = "expanded skill content is requested through the recursive pipe operator, not a word"
+	const fullFlagWhy = "expanded skill content is requested through the recursive pipe operator, not a flag"
 	command.RegisterRetiredSpellings([]string{cmdShowSkill},
+		command.RetiredSpelling{Pattern: flagFull, Why: fullFlagWhy, Replacement: showSkillRecFix},
 		command.RetiredSpelling{Pattern: leafFull, Why: fullWhy, Replacement: showSkillRecFix},
 		command.RetiredSpelling{Pattern: "<name> " + leafFull, Why: fullWhy, Replacement: showSkillRecFix},
 		command.RetiredSpelling{Pattern: leafFull + " <name>", Why: fullWhy, Replacement: showSkillRecFix},

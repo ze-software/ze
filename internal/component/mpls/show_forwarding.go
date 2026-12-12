@@ -41,25 +41,12 @@ const (
 // from a running VPP.
 var forwardingReaderFor = selectedForwardingReader
 
+// handleShowMPLSForwarding serves `show mpls forwarding`, capped with
+// `| first <n>`. It reads only the pipe: the model declares no leaf for the
+// command, so before this runs the dispatcher answers the retired positional
+// `limit` and `limit <n>` (declared in register.go) with `| first <n>`, and
+// refuses any other word typed after the command.
 func handleShowMPLSForwarding(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if len(args) > 0 {
-		if strings.EqualFold(args[0], "limit") {
-			return plugin.OperatorErrorResponse(opererr.New(
-				"show mpls forwarding: positional limit is retired",
-				"cap MPLS forwarding entries through the first pipe operation",
-				fixShowMPLSForwarding,
-			)), nil
-		}
-		var tb textbuf.Buffer
-		tb.Str("show mpls forwarding: unexpected argument ").Quoted(args[0])
-		return plugin.OperatorErrorResponse(opererr.New(
-			tb.String(),
-			"show mpls forwarding takes no positional arguments; cap rows with | first <n>",
-			fixShowMPLSForwarding,
-		)), nil
-	}
-
 	limit, limitErr := parseForwardingFirstLimit(validated.PipeOperations(), defaultForwardingLimit)
 	if limitErr != nil {
 		return plugin.OperatorErrorResponse(limitErr), nil

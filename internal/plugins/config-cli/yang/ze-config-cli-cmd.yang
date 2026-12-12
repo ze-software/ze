@@ -5,6 +5,7 @@ module ze-config-cli-cmd {
     // These handlers inspect, compare, and format configuration files through
     // the config backend. See ai/rules/plugin-self-containment.md.
     description "The show config command tree, owned by the config CLI.";
+    revision 2026-12-11 { description "Declare the file show config dump and show config fmt read, and the two sides of show config diff, so every word they take is a leaf the model states."; }
     revision 2026-12-06 { description "Select the stored snapshot of show config cat through | limit id <id>."; }
     revision 2026-11-17 { description "Expose supplied conversion, repair plans and masked source inspection through shared producers."; }
     revision 2026-11-16 { description "Add bounded caller-supplied configuration inspection and comparison through the same command handlers on every surface."; }
@@ -332,6 +333,12 @@ inheritance have been applied. It reads the file you name, so it shows what the
 daemon would load from it. To see what a running daemon applied, use
 show config running.";
                 ze:help "Show the fully resolved configuration tree of a file.";
+                leaf file {
+                    type string { length "1..4096"; }
+                    description "The config file to resolve, or - to read it on stdin. Without it the
+command is refused with show config running, which answers what the daemon applied.";
+                    ze:help "Config file path, or - for stdin.";
+                }
                 leaf strip-private {
                     type empty;
                     description "Replace every sensitive value in the answer with a marker, so the tree
@@ -356,6 +363,18 @@ are replaced with a placeholder.";
                 description "Shows what was added, removed, or changed. Commonly used with rollback
 revisions to review what changed before you roll back.";
                 ze:help "Compare two configuration versions side by side.";
+                leaf from {
+                    type string { length "1..4096"; }
+                    mandatory true;
+                    description "The older side of the comparison: a configuration file, or the number of a stored revision of the file named by to (see show config history).";
+                    ze:help "Configuration file or revision number to compare from.";
+                }
+                leaf to {
+                    type string { length "1..4096"; }
+                    mandatory true;
+                    description "The newer side of the comparison: a configuration file.";
+                    ze:help "Configuration file to compare to.";
+                }
             }
 
             container history {
@@ -394,6 +413,12 @@ printed by show config list using | limit id <id>.";
 rewrite the file in place, use 'ze config fmt -w' from the CLI.";
                 ze:help "Pretty-print the configuration with consistent formatting.";
 
+                leaf file {
+                    type string { length "1..4096"; }
+                    description "The config file to format, or - to read it on stdin. Without it the
+command is refused with its usage.";
+                    ze:help "Config file path, or - for stdin.";
+                }
                 leaf check {
                     type empty;
                     description "Answers whether the file needs formatting instead of the formatted text:

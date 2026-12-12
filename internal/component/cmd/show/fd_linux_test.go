@@ -46,9 +46,10 @@ func TestParseProcSelfLimits(t *testing.T) {
 	}
 }
 
-// VALIDATES: `| recursive` adds one row per open descriptor under "fds", the
-// bare command and `| summary` answer the totals alone, and a positional word
-// (the retired `detail`) is refused with the pipe form as its fix.
+// VALIDATES: `| recursive` adds one row per open descriptor under "fds", and
+// the bare command and `| summary` answer the totals alone. A word typed after
+// the command (the retired `detail`) never reaches the handler: the dispatcher
+// refuses it (TestFileDescriptorsWordJudgedByTheDispatcher).
 // PREVENTS: `| recursive` silently answering the summary because the handler
 // read only a positional `detail` token the model never declared.
 func TestShowSystemFDRecursivePipe(t *testing.T) {
@@ -82,17 +83,6 @@ func TestShowSystemFDRecursivePipe(t *testing.T) {
 	}
 	if _, present := fdsOf([]command.PipeOperation{{Name: pipeOpSummary}}); present {
 		t.Error("| summary answered per-descriptor rows")
-	}
-
-	resp, err := handleShowSystemFD(nil, commandtest.Args("detail"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.Status != plugin.StatusError {
-		t.Fatalf("a positional detail answered status %q, want a refusal", resp.Status)
-	}
-	if !strings.Contains(resp.Error, "| recursive") {
-		t.Errorf("the refusal does not name the pipe form: %q", resp.Error)
 	}
 }
 

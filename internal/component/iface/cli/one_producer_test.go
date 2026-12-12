@@ -80,13 +80,13 @@ func TestShowInterfaceOneProducer(t *testing.T) {
 	})
 
 	noArgDefs(t)
-	daemonList := unwrapInterfacesEnvelope(t, callShowInterfaceRPC(t, "ze-iface:show-interface", nil), false)
+	daemonList := unwrapInterfacesEnvelope(t, callShowInterfaceRPC(t, nil), false)
 	localList := captureShow(t, false)
 	if daemonList != localList {
 		t.Errorf("show interface differs:\ndaemon %s\nlocal  %s", daemonList, localList)
 	}
 
-	daemonOne := unwrapInterfacesEnvelope(t, callShowInterfaceRPC(t, "ze-iface:show-interface", []command.PipeOperation{
+	daemonOne := unwrapInterfacesEnvelope(t, callShowInterfaceRPC(t, []command.PipeOperation{
 		{Name: "limit", Args: []string{"name", "one-producer-a"}},
 		{Name: "extensive"},
 	}), true)
@@ -119,15 +119,20 @@ func unwrapInterfacesEnvelope(t *testing.T, raw string, single bool) string {
 	return compactJSON(t, items[0])
 }
 
-// callShowInterfaceRPC runs the registered daemon handler of wire and answers
-// its payload re-encoded as compact JSON.
-func callShowInterfaceRPC(t *testing.T, wire string, pipes []command.PipeOperation, words ...string) string {
+// showInterfaceWire is the wire method of the daemon's `show interface`
+// handler.
+const showInterfaceWire = "ze-iface:show-interface"
+
+// callShowInterfaceRPC runs the registered daemon handler of `show interface`
+// and answers its payload re-encoded as compact JSON.
+func callShowInterfaceRPC(t *testing.T, pipes []command.PipeOperation) string {
 	t.Helper()
+	const wire = showInterfaceWire
 	for _, rpc := range pluginserver.AllBuiltinRPCs() {
 		if rpc.WireMethod != wire {
 			continue
 		}
-		resp, err := rpc.Handler(nil, commandtest.Args(words...).WithPipeOperations(pipes))
+		resp, err := rpc.Handler(nil, commandtest.Args().WithPipeOperations(pipes))
 		if err != nil {
 			t.Fatalf("%s: %v", wire, err)
 		}

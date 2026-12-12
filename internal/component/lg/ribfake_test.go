@@ -34,18 +34,18 @@ const fakeBestPathAnswer = `{"best-path":[{"family":"ipv4/unicast","prefix":"10.
 // fakeReceivedRow and fakeSentRow are one row each of what `show bgp rib`
 // answers with no terminal: rows under showRowsEnvelopeKey, each one
 // serializeRouteItem (internal/component/bgp/plugins/rib/rib_pipeline.go),
-// naming its own peer and direction as fields. The received row is a route
-// 10.0.0.1 sent Ze; the sent row is a route Ze sent 10.0.0.1, under a prefix
-// the received side does not hold, so an answer that mixes the two scopes
-// shows.
+// naming its own peer and direction as fields and nesting its path
+// attributes under `attributes`. The received row is a route 10.0.0.1 sent
+// Ze; the sent row is a route Ze sent 10.0.0.1, under a prefix the received
+// side does not hold, so an answer that mixes the two scopes shows.
 const (
 	fakeReceivedRow = `{"peer":"10.0.0.1","direction":"received",` +
-		`"family":"ipv4/unicast","prefix":"10.0.0.0/24","next-hop":"10.0.0.1","origin":"igp",` +
+		`"family":"ipv4/unicast","prefix":"10.0.0.0/24","attributes":{"next-hop":"10.0.0.1","origin":"igp",` +
 		`"as-path":[65001,65002],"local-preference":100,"med":0,` +
-		`"community":["65000:100","65001:200"],"large-community":["65000:0:100"]}`
+		`"community":["65000:100","65001:200"],"large-community":["65000:0:100"]}}`
 	fakeSentRow = `{"peer":"10.0.0.1","direction":"sent",` +
-		`"family":"ipv4/unicast","prefix":"192.0.2.0/24","next-hop":"10.0.0.254","origin":"igp",` +
-		`"as-path":[],"local-preference":100}`
+		`"family":"ipv4/unicast","prefix":"192.0.2.0/24","attributes":{"next-hop":"10.0.0.254","origin":"igp",` +
+		`"as-path":[],"local-preference":100}}`
 )
 
 // fakeRouteRowsAnswer is the `received` scope: the rows 10.0.0.1 sent Ze.
@@ -545,7 +545,7 @@ func fakeMatchASPath(path []uint32, pattern string) bool {
 }
 
 // fakeRowASPath is the AS path of one fixed row: the row's own `as-path`, or
-// the one under `attributes` in a best-path row.
+// the one under `attributes`, where every bgp-rib row nests it.
 func fakeRowASPath(row map[string]any) []uint32 {
 	raw, has := row["as-path"].([]any)
 	if !has {

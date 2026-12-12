@@ -1028,12 +1028,17 @@ Selector patterns: `*` (all), `<ip>` (specific), `!<ip>` (all except)
 
 | Command | Description |
 |---------|-------------|
-| `bgp request commit <name> start` | Begin batch |
-| `bgp request commit <name> end` | Flush batch |
-| `bgp request commit <name> eor` | Flush + send EOR |
-| `bgp request commit <name> rollback` | Discard batch |
-| `bgp request commit <name> show` | Show queued count |
-| `bgp request commit list` | List active batches |
+| `request commit start <name>` | Begin batch |
+| `request commit withdraw <name> route <prefix>` | Queue one withdrawal |
+| `request commit end <name>` | Flush batch |
+| `request commit eor <name>` | Flush + send EOR |
+| `request commit rollback <name>` | Discard batch |
+| `request commit show <name>` | Show queued count |
+| `request commit list` | List active batches |
+
+The older order `request commit <name> <action>` is still accepted, and its
+answer carries a `deprecated` key naming the spelling above
+(`docs/architecture/api/commands.md`, "Named Commits (Batching)").
 <!-- source: internal/component/bgp/transaction/commit_manager.go -- CommitManager -->
 <!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- commit handlers -->
 
@@ -1098,9 +1103,14 @@ Plugins subscribe to events via commands (not config).
 ### Subscription Commands
 
 ```
-request subscribe [peer <sel> | plugin <name>] <namespace> event <type> [direction received|sent|both]
-request unsubscribe [peer <sel> | plugin <name>] <namespace> event <type> [direction received|sent|both]
+request subscribe [peer <sel> | plugin <name>] [<namespace>] event <type> [direction received|sent|both]
+request unsubscribe [peer <sel> | plugin <name>] [<namespace>] event <type> [direction received|sent|both]
 ```
+
+The namespace is required unless `peer` is given, which implies `bgp`. Every
+other value follows its keyword, and a word the grammar does not declare is
+refused (`docs/architecture/api/commands.md`, "Event Subscription Commands").
+<!-- source: internal/component/plugin/server/subscribe.go -- ParseSubscription -->
 
 Selector patterns:
 - `peer <sel>` - filter by peer: `*` (all), `<ip>` (specific), `!<ip>` (all except)
@@ -1119,8 +1129,8 @@ request subscribe bgp event update direction received           # all peers, rec
 request subscribe peer upstream1 event update                   # specific peer, both directions
 request subscribe peer * event state                            # explicit all peers
 request subscribe peer !upstream1 event update direction sent   # all except one, sent only
-request subscribe plugin rib-cache rib event cache              # events from specific plugin
-request subscribe rib event route                               # RIB route events
+request subscribe plugin bgp-rib bgp-rib event cache           # events from specific plugin
+request subscribe bgp-rib event route                           # RIB route events
 ```
 
 ### BGP Event Types
@@ -1290,8 +1300,8 @@ bgp plugin ack async
 request subscribe bgp event update direction received
 request subscribe bgp event update direction sent
 request subscribe peer * event state
-request subscribe rib event cache
-request subscribe rib event route
+request subscribe bgp-rib event cache
+request subscribe bgp-rib event route
 ```
 
 **Barrier semantics:** All plugins must complete each stage before any proceed to next.

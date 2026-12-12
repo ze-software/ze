@@ -80,6 +80,7 @@ func init() {
 	}
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: wireCleanupCommand, Handler: forwardCleanupCommand, PluginCommand: cleanupCommand},
+		sessionCommandRPC(),
 	)
 }
 
@@ -243,13 +244,10 @@ const (
 	wireCleanupCommand = "ze-cos:cleanup"
 )
 
-func forwardCleanupCommand(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if len(validated.Tokens()) > 0 {
-		return plugin.OperatorErrorResponse(opererr.New(
-			cleanupCommand+" takes no arguments",
-			"No extra tokens are accepted by the class-of-service cleanup command.",
-			"ze "+cleanupCommand)), nil
-	}
+// forwardCleanupCommand reads no word typed after the command: its YANG node
+// declares no leaf, so the dispatcher refuses every such word before this
+// runs, and nothing is forwarded but the command.
+func forwardCleanupCommand(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

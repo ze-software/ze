@@ -338,7 +338,9 @@ func TestShowHostRetiredPathsAndRPCsRefused(t *testing.T) {
 	}{
 		{"show host all", "show host | recursive"},
 		{"show host nic", "show host | nics"},
-		{"show host bogus", "show host"},
+		// show host declares no default selector, so the fix of a word that
+		// is none of its views is the command with its first view.
+		{"show host bogus", "show host | cpu"},
 	}
 
 	for _, tc := range cases {

@@ -171,7 +171,7 @@ var runtimeDoctorChecks = []runtimeDoctorCheck{
 
 // restartCommand answers the command that restarts the named container.
 func restartCommand(name string) string {
-	return "ze " + cmdRequestRestart + " " + selectorKeyword + " " + name
+	return "ze " + cmdRequestRestart + " " + name
 }
 
 // setInstanceStatement answers the config statement that sets leaf of the

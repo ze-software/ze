@@ -167,5 +167,5 @@ func TestShowConfigCatRequiresEditAuthorization(t *testing.T) {
 	require.NotErrorIs(t, bareErr, pluginserver.ErrUnauthorized)
 	require.NotNil(t, bareResp)
 	require.Equal(t, plugin.StatusError, bareResp.Status)
-	require.Contains(t, bareResp.Error, showConfigCatFix)
+	require.Contains(t, bareResp.Error, wantShowConfigCatFix)
 }

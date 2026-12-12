@@ -1,13 +1,16 @@
 package commit
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // TestHandlerCommitList verifies commit list returns active commits.
@@ -159,7 +162,7 @@ func TestHandlerCommitWithdrawRoute(t *testing.T) {
 	require.NoError(t, err)
 
 	// Withdraw a route.
-	resp, err := handleCommit(ctx, commandtest.Args("test-commit", "withdraw", "route", "10.0.0.0/24"))
+	resp, err := handleCommit(ctx, commitArgs(t, "test-commit", "withdraw", "route", "10.0.0.0/24"))
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 
@@ -179,7 +182,7 @@ func TestHandlerCommitWithdrawIPv6(t *testing.T) {
 	_, err := handleCommit(ctx, commandtest.Args("test-commit", "start"))
 	require.NoError(t, err)
 
-	resp, err := handleCommit(ctx, commandtest.Args("test-commit", "withdraw", "route", "2001:db8::/32"))
+	resp, err := handleCommit(ctx, commitArgs(t, "test-commit", "withdraw", "route", "2001:db8::/32"))
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 
@@ -198,14 +201,16 @@ func TestHandlerCommitWithdrawInvalidPrefix(t *testing.T) {
 	_, err := handleCommit(ctx, commandtest.Args("test-commit", "start"))
 	require.NoError(t, err)
 
-	resp, err := handleCommit(ctx, commandtest.Args("test-commit", "withdraw", "route", "not-a-prefix"))
+	resp, err := handleCommit(ctx, commitArgs(t, "test-commit", "withdraw", "route", "not-a-prefix"))
 	require.Error(t, err)
 	assert.Equal(t, "error", resp.Status)
 }
 
 // TestHandlerCommitWithdrawMissingPrefix verifies withdraw rejects missing prefix.
 //
-// VALIDATES: Withdraw route requires prefix argument.
+// VALIDATES: Withdraw route requires prefix argument: the model refuses the
+// route keyword with no value before the handler runs, and the handler
+// refuses a withdraw that names no route at all.
 // PREVENTS: Panic on missing args.
 func TestHandlerCommitWithdrawMissingPrefix(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
@@ -213,9 +218,18 @@ func TestHandlerCommitWithdrawMissingPrefix(t *testing.T) {
 	_, err := handleCommit(ctx, commandtest.Args("test-commit", "start"))
 	require.NoError(t, err)
 
-	resp, err := handleCommit(ctx, commandtest.Args("test-commit", "withdraw", "route"))
+	_, err = command.ValidateModelArgs(cmdRequestCommit, []string{"test-commit", "withdraw", "route"}, nil)
+	require.Error(t, err, "the route keyword with no prefix never reaches the handler")
+
+	resp, err := handleCommit(ctx, commitArgs(t, "test-commit", "withdraw"))
 	require.Error(t, err)
 	assert.Equal(t, "error", resp.Status)
+	refusal, isOperatorError := errors.AsType[*opererr.Error](err)
+	require.True(t, isOperatorError, "withdraw with no route refused with %T: %v", err, err)
+	assert.Equal(t, "missing route after commit withdraw test-commit", refusal.Problem())
+	assert.NotEmpty(t, refusal.Why())
+	assert.Equal(t, "request commit withdraw test-commit route <prefix>", refusal.Fix())
+	assert.Equal(t, refusal.Error(), resp.Error, "the response carries the operator error")
 }
 
 // TestHandlerCommitListAfterStart verifies list shows started commits.
@@ -291,7 +305,7 @@ func TestCommit_ActionFirstWithdraw(t *testing.T) {
 	_, err := handleCommit(ctx, commandtest.Args("start", "my-commit"))
 	require.NoError(t, err)
 
-	resp, err := handleCommit(ctx, commandtest.Args("withdraw", "my-commit", "route", "10.0.0.0/24"))
+	resp, err := handleCommit(ctx, commitArgs(t, "withdraw", "my-commit", "route", "10.0.0.0/24"))
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 	data, ok := resp.Data.(plugin.Map)

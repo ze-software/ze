@@ -22,9 +22,10 @@ import (
 
 // showInterfaceLocal answers `ze show interface`. InvokeLocal has judged the
 // line: a word typed after the command arrives as its view or its `| limit
-// name`, and a token left is a flag the command does not declare, which is
-// refused by name (refuseShowInterfaceTokens). Every refusal is answered
-// before the backend is loaded, so a refused line never touches it.
+// name`, and InvokeLocal has refused a flag the command does not declare by
+// name (command.RefuseUndeclaredFlags); a token left over is refused here
+// (refuseShowInterfaceTokens). Every refusal is answered before the backend is
+// loaded, so a refused line never touches it.
 func showInterfaceLocal(validated command.ValidatedArgs) (answer command.LocalAnswer) {
 	query, refusal := judgeShowInterface(validated)
 	if refusal != nil {
@@ -68,17 +69,15 @@ func answerShowInterface(query ifacepkg.ShowInterfaceQuery) command.LocalAnswer 
 	return command.LocalAnswer{Payload: payload}
 }
 
-// refuseShowInterfaceTokens refuses the tokens the judgment left: `show
-// interface` declares no flag (registry.RegisterCommandFlags), so every flag
-// is refused by name, a rendering flag with the pipe that renders its format
-// (`show interface | json`). The judgment turned every other word into a view
-// or a `| limit` value, or refused it, and keeps a word as a token only on a
-// line holding an undeclared flag, which is refused first. A token left with
-// no flag before it would be a word nobody judged, so it is refused too.
+// refuseShowInterfaceTokens refuses a token the judgment left. `show
+// interface` declares no flag (registry.RegisterCommandFlags), so the local
+// route has refused every flag by name before the handler runs, a rendering
+// flag with the pipe that renders its format (`show interface | json`)
+// (command.RefuseUndeclaredFlags), and the daemon refuses every flag itself.
+// The judgment turned every other word into a view or a `| limit` value, or
+// refused it, so a token left over would be a word nobody judged, and it is
+// refused.
 func refuseShowInterfaceTokens(tokens []string) error {
-	if refusal := command.RefuseUndeclaredFlags(ifacepkg.ShowInterfaceCommand, tokens); refusal != nil {
-		return refusal
-	}
 	if len(tokens) == 0 {
 		return nil
 	}

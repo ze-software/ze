@@ -32,7 +32,7 @@ func scrapeMetrics(t *testing.T, reg *metrics.PrometheusRegistry) string {
 // removalTestPeer, mirroring the state after an OPEN with graceful-restart.
 func newGRPluginWithGRCap(t testing.TB) *grPlugin {
 	t.Helper()
-	gp := grEventFixture(t, removalTestPeer, 41)
+	gp := grEventFixture(t, removalTestPeer)
 	gp.peerCaps[701] = &grPeerCap{
 		connectionID: 41,
 		RestartTime:  120,

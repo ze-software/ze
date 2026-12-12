@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -118,16 +119,89 @@ func (plug *irrPlugin) showIRRWithPipes(pipes []sdk.PipeOperation) (string, any,
 		)
 	}
 
-	getPaths := irrGetPaths(pipes)
 	recursive := irrHasPipeOp(pipes, pipeOpRecursive)
-
-	if wantStatus {
-		return plug.renderIRRStatus(filter, false)
-	}
-	if wantSummary {
-		return plug.renderIRRStatus(filter, true)
+	view, hasView := irrViewPosition(pipes)
+	if !hasView {
+		return plug.renderIRRBranch(filter, irrGetPaths(pipes), recursive)
 	}
 
+	// The operations apply in the order typed (docs/architecture/api/commands.md,
+	// Design decisions: a pipe operation works on the answer of the command
+	// before it): a `| get` typed before the view selects the answer the view
+	// describes, and one typed after it reads the view's answer.
+	viewName := strings.ToLower(pipes[view].Name)
+	status, data, viewErr := plug.renderIRRView(filter, viewName, irrGetPaths(pipes[:view]), recursive)
+	if viewErr != nil {
+		return status, data, viewErr
+	}
+	after := irrGetPaths(pipes[view+1:])
+	if len(after) == 0 {
+		return status, data, nil
+	}
+	return applyIRRGetPaths(data, after)
+}
+
+// renderIRRView answers `| status` or `| summary` (viewName). With no `| get`
+// before it, the view is this plugin's own count over the enrolled ASNs the
+// `| limit` selects. After a `| get`, it describes the branch the get selected,
+// which holds no ASN state to count, so it is the catalog's generic view of
+// that answer, the one the engine runs over any command's answer.
+func (plug *irrPlugin) renderIRRView(filter irrLimitFilter, viewName string, before []string, recursive bool) (string, any, error) {
+	if len(before) == 0 {
+		return plug.renderIRRStatus(filter, viewName == pipeOpSummary)
+	}
+	status, data, err := plug.renderIRRBranch(filter, before, recursive)
+	if err != nil {
+		return status, data, err
+	}
+	return genericIRRView(data, viewName)
+}
+
+// genericIRRView runs the catalog's `| status` or `| summary` (viewName) over
+// data, the answer of a `| get`, and answers its JSON document.
+func genericIRRView(data any, viewName string) (string, any, error) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return statusError, nil, err
+	}
+	var chain textbuf.Buffer
+	chain.Str(viewName).Str(" | json")
+	format, problem := command.ProcessStandalonePipesChecked(chain.String())
+	if problem != "" {
+		// The chain is built here from a declared view name, so a refusal is a
+		// Ze defect and never an operator's mistake.
+		var fault textbuf.Buffer
+		fault.Str("BUG: bgp-filter-irr: the catalog refused | ").Str(chain.String()).Str(": ").Str(problem)
+		return statusError, nil, errors.New(fault.String())
+	}
+	out := format(string(raw))
+	if command.IsPipeError(out) {
+		return statusError, nil, opererr.New(
+			strings.TrimPrefix(out, command.PipeErrorPrefix),
+			"| "+viewName+" after | get describes the branch the get selected",
+			cmdShowIRR+" | "+viewName,
+		)
+	}
+	return statusDone, json.RawMessage(out), nil
+}
+
+// irrViewPosition answers the position of the first `| status` or `| summary`
+// in the typed chain, and false when neither is typed.
+func irrViewPosition(pipes []sdk.PipeOperation) (int, bool) {
+	for i, op := range pipes {
+		if strings.EqualFold(op.Name, pipeOpStatus) {
+			return i, true
+		}
+		if strings.EqualFold(op.Name, pipeOpSummary) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// renderIRRBranch answers `show bgp irr` with no view: the entries, or the
+// branch the `| get` paths select, the `prefixes` branch built lazily.
+func (plug *irrPlugin) renderIRRBranch(filter irrLimitFilter, getPaths []string, recursive bool) (string, any, error) {
 	if len(getPaths) > 0 {
 		segments := strings.Split(getPaths[0], ".")
 		first := strings.ToLower(segments[0])

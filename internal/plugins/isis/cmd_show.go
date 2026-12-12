@@ -23,8 +23,6 @@
 package isis
 
 import (
-	"strings"
-
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -60,80 +58,53 @@ func init() {
 	)
 }
 
-func forwardShowISIS(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return forwardToISIS(ctx, cmdShowISIS, args)
+// Each proxy below reads no word typed after its command: no `show isis*` or
+// `clear isis*` command declares a leaf, so the dispatcher rewrites a lone view
+// word, or the default selector's value of `show isis route`, into its pipe
+// stage, answers a declared retired spelling with its own why and fix, and
+// refuses every other word before the proxy runs. The pipe operations reach
+// the engine through ForwardToPlugin.
+
+func forwardShowISIS(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	return forwardToISIS(ctx, cmdShowISIS)
 }
 
-func forwardShowNeighbor(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return forwardToISIS(ctx, cmdShowNeighbor, args)
+func forwardShowNeighbor(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	return forwardToISIS(ctx, cmdShowNeighbor)
 }
 
-func forwardShowDatabase(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return forwardToISIS(ctx, cmdShowDatabase, args)
+func forwardShowDatabase(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	return forwardToISIS(ctx, cmdShowDatabase)
 }
 
-// forwardShowRoute reads no positional word: `show isis route` declares a
-// default selector, so the dispatcher has rewritten the one word typed after
-// it into `| limit family <family>`, or refused it, before this runs.
 func forwardShowRoute(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	return forwardToISIS(ctx, cmdShowRoute, nil)
+	return forwardToISIS(ctx, cmdShowRoute)
 }
 
-func forwardShowInterface(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return forwardToISIS(ctx, cmdShowInterface, args)
+func forwardShowInterface(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	return forwardToISIS(ctx, cmdShowInterface)
 }
 
-func forwardShowHostname(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return forwardToISIS(ctx, cmdShowHostname, args)
+func forwardShowHostname(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	return forwardToISIS(ctx, cmdShowHostname)
 }
 
-func forwardShowSPFLog(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return forwardToISIS(ctx, cmdShowSPFLog, args)
+func forwardShowSPFLog(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	return forwardToISIS(ctx, cmdShowSPFLog)
 }
 
-func forwardClearAdjacency(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return forwardToISIS(ctx, cmdClearAdjacency, args)
+func forwardClearAdjacency(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	return forwardToISIS(ctx, cmdClearAdjacency)
 }
 
-func forwardClearCounters(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	return forwardToISIS(ctx, cmdClearCounters, args)
-}
-
-// refuseISISExtraArgs refuses stray positional arguments (including the
-// retired `database detail` subcommand) with the exact pipe form as the fix.
-// `show isis route` never reaches it: its default selector makes the
-// dispatcher judge every word typed after it.
-func refuseISISExtraArgs(cmd string, args []string) *opererr.Error {
-	if cmd == cmdShowDatabase && strings.EqualFold(args[0], "detail") {
-		return opererr.New(
-			`unexpected argument "detail"; show isis database detail is retired`,
-			"TLV detail expansion moved onto show isis database via | depth 2 or | recursive",
-			"ze "+cmdShowDatabase+" | depth 2",
-		)
-	}
-	return opererr.New(
-		"unexpected argument; "+cmd+" takes none",
-		"this IS-IS command accepts no positional arguments",
-		"ze "+cmd,
-	)
+func forwardClearCounters(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	return forwardToISIS(ctx, cmdClearCounters)
 }
 
 // forwardToISIS routes a fixed plugin command to the IS-IS engine. The proxied
-// commands accept no positional arguments (narrowing and detail expansion live
-// in pipe operations carried automatically by ForwardToPlugin), so any extra
-// args are rejected.
-func forwardToISIS(ctx *pluginserver.CommandContext, cmd string, args []string) (*plugin.Response, error) {
-	if len(args) > 0 {
-		return plugin.OperatorErrorResponse(refuseISISExtraArgs(cmd, args)), nil
-	}
+// commands take no argument (narrowing and detail expansion live in pipe
+// operations, carried automatically by ForwardToPlugin), so no word is sent.
+func forwardToISIS(ctx *pluginserver.CommandContext, cmd string) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -142,5 +113,5 @@ func forwardToISIS(ctx *pluginserver.CommandContext, cmd string, args []string) 
 			"ze show status",
 		)), nil
 	}
-	return d.ForwardToPlugin(ctx, cmd, args, ctx.PeerSelector())
+	return d.ForwardToPlugin(ctx, cmd, nil, ctx.PeerSelector())
 }

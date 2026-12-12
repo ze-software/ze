@@ -31,14 +31,14 @@ import (
 // config root's owner.
 const pluginName = "container"
 
-// The restart command: its path in the command tree, the wire method the
-// YANG node binds (yang/ze-container-cmd.yang), and the keyword that types
-// its selector. The three strings are the contract between the schema, the
-// proxy registration and handleCommand.
+// The restart command: its path in the command tree, which is the path of
+// its YANG command node with the name keyword included, as for the image
+// commands (image_cmd.go), and the wire method that node binds
+// (yang/ze-container-cmd.yang). The two strings are the contract between the
+// schema, the proxy registration and handleCommand.
 const (
-	cmdRequestRestart  = "request container restart"
+	cmdRequestRestart  = "request container restart name"
 	wireRequestRestart = "ze-container:request-restart"
-	selectorKeyword    = "name"
 )
 
 // containerPlaceholder is the invocation-form token of a container name in a
@@ -48,8 +48,9 @@ const (
 	containerPlaceholder = "<container>"
 	keyState             = "state"
 	// keyName is the key and the column of a container's or a volume's name
-	// in an answer. It is not selectorKeyword, the word of a command line,
-	// though both read "name".
+	// in an answer. It is not the name keyword of a command line, which
+	// ends the path of a command such as cmdRequestRestart, though both
+	// read "name".
 	keyName = "name"
 	// textUnspecified is what the zero of a state or a stream prints as.
 	textUnspecified = "unspecified"
@@ -259,9 +260,9 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:      cmdRequestRestart,
 			ShortHelp: "Stop the named container, then start it again.",
-			// The selector is mandatory, and both catalogs publish these
-			// tokens as the invocation form.
-			Args: []string{selectorKeyword, containerPlaceholder},
+			// The container is mandatory, and both catalogs publish the
+			// path and this token as the invocation form.
+			Args: []string{containerPlaceholder},
 		},
 		listCommandDecl(),
 	}, imageCommandDecls()...)
@@ -292,25 +293,15 @@ func handleCommand(ctx context.Context, sup *supervisor, command string, args []
 		var tb textbuf.Buffer
 		return rpc.StatusError, nil, errors.New(tb.Str("container: unknown command ").Quoted(command).String())
 	}
-	name := selectorValue(args)
-	if name == "" {
-		return rpc.StatusError, nil, opererr.New(
-			"request container restart needs the name of a container",
-			"the command restarts one container, and none was named",
-			"ze request container restart name NAME",
-		)
+	// The proxy forwards the one value bound to the node's leaf
+	// (forwardedArgs), read at its place.
+	name, err := forwardedValue(cmdRequestRestart, "ze "+cmdRequestRestart+" NAME", args)
+	if err != nil {
+		return rpc.StatusError, nil, err
 	}
 	state, err := sup.restart(ctx, name)
 	if err != nil {
 		return rpc.StatusError, nil, err
 	}
 	return rpc.StatusDone, map[string]any{keyName: name, keyState: state.String()}, nil
-}
-
-// selectorValue answers the value after the name keyword, or the one bare
-// word a programmatic sender passes after it stripped the keyword. It answers
-// empty for a keyword with nothing after it: that is an incomplete command,
-// never a container called "name".
-func selectorValue(args []string) string {
-	return singleValue(args, selectorKeyword)
 }

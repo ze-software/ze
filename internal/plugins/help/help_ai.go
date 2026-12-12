@@ -71,13 +71,11 @@ type referenceView struct {
 }
 
 // aiHelpAnswer builds the `help ai` answer from the tokens. No flag is read
-// (rendering is the pipe's), so a flag is refused by name: the retired
-// `--json` with the fix `help ai | json`. A bare `json` names no section, so
-// it answers the whole reference.
+// (rendering is the pipe's): the local route has refused every flag by name
+// before this runs (command.RefuseUndeclaredFlags), the retired `--json` with
+// the fix `help ai | json`. A bare `json` names no section, so it answers the
+// whole reference.
 func aiHelpAnswer(args []string) command.LocalAnswer {
-	if refusal := command.RefuseUndeclaredFlags(cmdHelpAI, args); refusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
-	}
 	ref, err := aihelp.Build()
 	if err != nil {
 		var diag bytes.Buffer
@@ -557,6 +555,7 @@ func printRIBPipeline(rw *helpfmt.RenderWriter) {
 	rw.Line("    | limit family <afi/safi>   Address family (e.g. ipv4/unicast)")
 	rw.Line("    | limit protocol <protocol> Protocol source (e.g. bmp)")
 	rw.Line("    | limit prefix <pattern>    Prefix text match (e.g. 192.168); also matches longer prefixes")
+	rw.Line("    | limit longest-match <ip>  Received paths of the most specific prefix containing the address, best marked")
 	rw.Line("    | limit covering <address>  Received routes whose prefix contains the address, most specific first")
 	rw.Line("    | limit exact <prefix>      Received routes of exactly that prefix (e.g. 10.0.0.0/8)")
 	rw.Line("    | limit path <pattern>      AS-path: 64501 (anywhere), ^64501 (anchored), 64501,64502 (contiguous)")

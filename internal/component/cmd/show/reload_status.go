@@ -165,8 +165,8 @@ func reloadOperationRefusal(ctx *pluginserver.CommandContext, opID string) *plug
 	}
 	records := ctx.Server.ReloadHistory(0, "")
 	held := make([]string, 0, len(records))
-	for _, record := range records {
-		held = append(held, record.OpID)
+	for i := range records {
+		held = append(held, records[i].OpID)
 	}
 	return unheldNameRefusal(cmdShowSystemReload, limitKeyOperation, opID, held, false)
 }

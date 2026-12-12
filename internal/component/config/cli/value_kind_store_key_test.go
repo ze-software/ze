@@ -106,8 +106,8 @@ func TestShowConfigCatJudgesTheKeyByItsKind(t *testing.T) {
 	if err == nil {
 		t.Fatal("CanonicalLine(show config cat .) accepted a malformed key")
 	}
-	if !strings.Contains(err.Error(), configStoreKeyKind.Form) || !strings.Contains(err.Error(), showConfigCatFix) {
-		t.Errorf("CanonicalLine(show config cat .) error = %v; want the kind's form and fix %q", err, showConfigCatFix)
+	if !strings.Contains(err.Error(), configStoreKeyKind.Form) || !strings.Contains(err.Error(), wantShowConfigCatFix) {
+		t.Errorf("CanonicalLine(show config cat .) error = %v; want the kind's form and fix %q", err, wantShowConfigCatFix)
 	}
 
 	_, err = command.CanonicalLine("show config cat | limit id meta/../x")

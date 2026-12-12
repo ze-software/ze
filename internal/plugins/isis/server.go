@@ -420,7 +420,7 @@ func (e *engine) setMetrics(reg metrics.Registry) {
 	e.adjUp = reg.GaugeVec(
 		"ze_isis_adjacencies_up",
 		"Current number of IS-IS adjacencies in the Up state, by level and interface.",
-		[]string{labelLevel, "interface"},
+		[]string{labelLevel, labelInterface},
 	)
 	e.adjTotal = reg.GaugeVec(
 		"ze_isis_adjacencies_total",
@@ -454,7 +454,7 @@ func (e *engine) setMetrics(reg metrics.Registry) {
 	e.authFailures = reg.CounterVec(
 		"ze_isis_auth_failures_total",
 		"Total IS-IS PDUs rejected because authentication verification failed, by level and interface.",
-		[]string{labelLevel, "interface"},
+		[]string{labelLevel, labelInterface},
 	)
 	e.ksMu.Unlock()
 	e.publishPseudonodeMetric()
@@ -828,8 +828,12 @@ func (e *engine) closeCircuit(name string) {
 	// Hello worker. MUST join its complete retirement before the caller opens
 	// replacement transport; DisableInterface above cannot hold this mutex
 	// because its synchronous onCircuitDown callback acquires it itself.
+	// onCircuitDown takes the mutex before it removes a binding and keeps it
+	// until the retirement is complete, so once a binding is gone from the
+	// maps, acquiring the mutex returns only after that retirement finished.
+	// The mutex guards nothing here: it is released as soon as it is held.
 	e.circuitLifecycleMu.Lock()
-	e.circuitLifecycleMu.Unlock()
+	e.circuitLifecycleMu.Unlock() //nolint:gocritic,staticcheck // badLock, SA2001: the empty critical section joins the retirement onCircuitDown holds
 	e.mu.Lock()
 	delete(e.running, name)
 	e.mu.Unlock()

@@ -45,7 +45,7 @@ func TestCoSLegacySharedCleanupRetriesOnlyFailedReportClear(t *testing.T) {
 	}
 	subject := warnings[0].Subject
 	writes := f.writes
-	err := executeCoSCleanupForReview(t, engine, nil)
+	err := executeCoSCleanupForReview(t, engine)
 	if err == nil {
 		t.Fatal("cleanup claimed success after its original warning-clear publication failed")
 	}
@@ -70,7 +70,7 @@ func TestCoSLegacySharedCleanupRetriesOnlyFailedReportClear(t *testing.T) {
 	failClear = false
 	f.handler.mu.Unlock()
 	writes = f.writes
-	if err := executeCoSCleanupForReview(t, engine, nil); err != nil {
+	if err := executeCoSCleanupForReview(t, engine); err != nil {
 		t.Fatalf("healthy warning-clear retry failed: %v", err)
 	}
 	if f.writes != writes {
@@ -79,7 +79,7 @@ func TestCoSLegacySharedCleanupRetriesOnlyFailedReportClear(t *testing.T) {
 	if warnings := report.Warnings(); len(warnings) != 0 {
 		t.Fatalf("healthy original warning-clear retry left %+v", warnings)
 	}
-	if err := executeCoSCleanupForReview(t, engine, nil); err != nil {
+	if err := executeCoSCleanupForReview(t, engine); err != nil {
 		t.Fatal(err)
 	}
 	if f.writes != writes {
@@ -102,7 +102,7 @@ func TestCoSLegacySharedCleanupReturnsNativeAndPublicationFailures(t *testing.T)
 	f.failWrites = 1
 	registeredCoSCleanupReviewDown(t, bus, 63101)
 	f.failWrites = 1
-	err := executeCoSCleanupForReview(t, engine, nil)
+	err := executeCoSCleanupForReview(t, engine)
 	if err == nil {
 		t.Fatal("cleanup acknowledged a native failure and failed report publication")
 	}
@@ -143,7 +143,7 @@ func TestCoSLegacySharedCleanupReportRetryPreservesLivePolicy(t *testing.T) {
 	}
 	f.failWrites = 0
 	writes := f.writes
-	if err := executeCoSCleanupForReview(t, engine, nil); err == nil {
+	if err := executeCoSCleanupForReview(t, engine); err == nil {
 		t.Fatal("live cleanup acknowledged failed warning-clear delivery")
 	}
 	if f.writes != writes+1 {
@@ -158,7 +158,7 @@ func TestCoSLegacySharedCleanupReportRetryPreservesLivePolicy(t *testing.T) {
 	failClear = false
 	f.handler.mu.Unlock()
 	writes = f.writes
-	if err := executeCoSCleanupForReview(t, engine, nil); err != nil {
+	if err := executeCoSCleanupForReview(t, engine); err != nil {
 		t.Fatal(err)
 	}
 	if f.writes != writes {

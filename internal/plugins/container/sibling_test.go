@@ -279,7 +279,7 @@ func TestSiblingApplyFailureRefusesTheCommit(t *testing.T) {
 func TestSiblingCommandIsDeclaredAndDispatched(t *testing.T) {
 	set := &siblingRegistry{}
 	var handed []string
-	set.addCommand(SiblingCommand{
+	set.addCommand(&SiblingCommand{
 		Decl:       sdk.CommandDecl{Name: "show container network list", ShortHelp: "Show the container networks."},
 		WireMethod: "ze-container:show-network-list",
 		Handle: func(_ context.Context, args []string) (any, error) {
@@ -317,10 +317,10 @@ func TestSiblingCommandIsDeclaredAndDispatched(t *testing.T) {
 	}
 
 	assertPanics(t, "a sibling taking the restart command", func() {
-		set.addCommand(SiblingCommand{Decl: sdk.CommandDecl{Name: cmdRequestRestart}, WireMethod: "w", Handle: func(context.Context, []string) (any, error) { return struct{}{}, nil }})
+		set.addCommand(&SiblingCommand{Decl: sdk.CommandDecl{Name: cmdRequestRestart}, WireMethod: "w", Handle: func(context.Context, []string) (any, error) { return struct{}{}, nil }})
 	})
 	assertPanics(t, "a sibling taking an image command", func() {
-		set.addCommand(SiblingCommand{Decl: sdk.CommandDecl{Name: cmdShowImageList}, WireMethod: "w", Handle: func(context.Context, []string) (any, error) { return struct{}{}, nil }})
+		set.addCommand(&SiblingCommand{Decl: sdk.CommandDecl{Name: cmdShowImageList}, WireMethod: "w", Handle: func(context.Context, []string) (any, error) { return struct{}{}, nil }})
 	})
 }
 

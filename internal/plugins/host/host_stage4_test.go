@@ -209,7 +209,9 @@ func TestOfflineShowHostPipeParityAndLazyEvaluation(t *testing.T) {
 		}{
 			{"show host all", "show host | recursive"},
 			{"show host nic", "show host | nics"},
-			{"show host bogus", "show host"},
+			// show host declares no default selector, so the fix of a word
+			// that is none of its views is the command with its first view.
+			{"show host bogus", "show host | cpu"},
 		} {
 			code, served, stdout, stderr := runOfflineCapture(t, tc.input)
 			require.True(t, served, "%s must be served by offline fallback", tc.input)
@@ -226,8 +228,9 @@ func TestOfflineShowHostPipeParityAndLazyEvaluation(t *testing.T) {
 	})
 
 	// A line that holds a client flag `show host` does not declare keeps its
-	// words as typed in the line reader, so this route must still refuse the
-	// word beside the flag rather than answer the overview.
+	// words as typed in the line reader, so the offline route itself must
+	// refuse the flag by name (command.RefuseUndeclaredFlags) before it calls
+	// the fallback, rather than answer the overview.
 	t.Run("word beside an undeclared flag exits 1 and runs no detector", func(t *testing.T) {
 		spy := newSpyOfflineDetector()
 		t.Cleanup(setOfflineDetectorForTest(spy))
@@ -237,6 +240,7 @@ func TestOfflineShowHostPipeParityAndLazyEvaluation(t *testing.T) {
 			require.True(t, served, "%s must be served by offline fallback", input)
 			assert.Equal(t, 1, code, "%s must exit 1, stderr: %s", input, stderr)
 			assert.Empty(t, stdout, "%s must print no inventory", input)
+			assert.Contains(t, stderr, `unexpected flag "--bogus-flag"`, "%s must be refused by the flag's name", input)
 			assert.NotContains(t, stderr, "note: this ze process answered", "failed refusal must not emit success note")
 		}
 		assert.Empty(t, spy.snapshot(), "a refused line must not run any detector")

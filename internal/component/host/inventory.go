@@ -24,10 +24,9 @@ const strUnknown = "unknown"
 const cpuNamePrefix = "cpu"
 
 // The inventory section names. A DetectError names the section that failed,
-// and the `show host` tree (show_tree.go) names its branches and the retired
-// section words with them.
+// and the `show host` tree (show_tree.go) names its branches with them, and
+// answers the singular `nic` typed as a `| get` branch with the plural `nics`.
 const (
-	sectionAll      = "all"
 	sectionCPU      = "cpu"
 	sectionDMI      = "dmi"
 	sectionKernel   = "kernel"

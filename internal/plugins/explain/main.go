@@ -26,10 +26,6 @@ import (
 // registered under.
 const keyDiagnostic = "diagnostic"
 
-// cmdShowDiagnostic is the command path the handler is registered under and
-// its refusals name.
-const cmdShowDiagnostic = "show diagnostic"
-
 // answer is the explanation of one diagnostic code. Every route renders it
 // through the pipe layer: `ze show diagnostic <code> '|' json` prints it as
 // JSON, under its envelope key, and the text drawing is drawText.
@@ -55,13 +51,10 @@ func Run(validated command.ValidatedArgs) command.LocalAnswer {
 		}
 	}
 
-	// The command declares no flag, so a flag-shaped word is refused by name
-	// rather than read as a code: the retired `--json` with the fix
-	// `show diagnostic | json`.
-	if refusal := command.RefuseUndeclaredFlags(cmdShowDiagnostic, codes); refusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
-	}
-
+	// The command declares no flag, so the local route has refused every
+	// flag-shaped word but a help request by name before this runs
+	// (command.RefuseUndeclaredFlags): the retired `--json` with the fix
+	// `show diagnostic | json`. The daemon refuses every flag itself.
 	if len(codes) == 0 {
 		return command.LocalRefusal(1, "error: missing diagnostic code\n"+usage())
 	}

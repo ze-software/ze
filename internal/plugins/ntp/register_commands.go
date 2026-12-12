@@ -30,13 +30,12 @@ func commandDecls() []sdk.CommandDecl {
 }
 
 // executeNTPCommand reads only this process's worker state. The daemon reaches
-// it through the same command callback for internal and forked runners.
-func executeNTPCommand(_, name string, args []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
-	if len(args) != 0 {
-		return plugin.StatusError, nil, opererr.New(name+" takes no arguments",
-			"The NTP runtime commands read one state document and accept no arguments.",
-			"ze show system ntp")
-	}
+// it through the same command callback for internal and forked runners. It is
+// handed no word typed after the command: neither YANG node declares a leaf,
+// so the daemon refuses every such word before it asks this process
+// (command.ValidateModelArgs, on the proxy's route and the dispatcher's), and
+// the handlers read no argument.
+func executeNTPCommand(_, name string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
 	var handler pluginserver.Handler
 	switch name {
 	case commandNTPStatus:
@@ -49,11 +48,7 @@ func executeNTPCommand(_, name string, args []string, _ string, _ []sdk.PipeOper
 			"This worker serves show system ntp and show system ntp peers.",
 			"ze show system ntp")
 	}
-	validated, err := command.ValidateArgs(args, nil, nil)
-	if err != nil {
-		return plugin.StatusError, nil, err
-	}
-	response, err := handler(nil, validated)
+	response, err := handler(nil, command.ValidatedArgs{})
 	if err != nil {
 		return plugin.StatusError, nil, err
 	}
@@ -66,17 +61,22 @@ func executeNTPCommand(_, name string, args []string, _ string, _ []sdk.PipeOper
 	return response.Status, response.Data, nil
 }
 
-func forwardShowSystemNTP(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
-	return forwardNTPCommand(ctx, args, commandNTPStatus)
+// The two proxies read no word typed after the command: neither YANG node
+// declares a leaf, so the dispatcher refuses every such word before a proxy
+// runs, and the worker (executeNTPCommand) reads none.
+
+func forwardShowSystemNTP(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	return forwardNTPCommand(ctx, commandNTPStatus)
 }
 
-func forwardShowSystemNTPPeers(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
-	return forwardNTPCommand(ctx, args, commandNTPPeers)
+func forwardShowSystemNTPPeers(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	return forwardNTPCommand(ctx, commandNTPPeers)
 }
 
 // forwardNTPCommand permits an inactive answer only from the accepted config.
-// An active client is read through its runtime command, never daemon-local state.
-func forwardNTPCommand(ctx *pluginserver.CommandContext, args command.ValidatedArgs, name string) (*plugin.Response, error) {
+// An active client is read through its runtime command, never daemon-local
+// state. The command carries no word to the worker.
+func forwardNTPCommand(ctx *pluginserver.CommandContext, name string) (*plugin.Response, error) {
 	cfg, refusal := commandNTPConfig(ctx)
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
@@ -92,7 +92,7 @@ func forwardNTPCommand(ctx *pluginserver.CommandContext, args command.ValidatedA
 	if ctx.Dispatcher() == nil {
 		return plugin.OperatorErrorResponse(ntpStateUnavailable()), nil
 	}
-	response, err := ctx.Dispatcher().ForwardToPlugin(ctx, name, args.Tokens(), ctx.PeerSelector())
+	response, err := ctx.Dispatcher().ForwardToPlugin(ctx, name, nil, ctx.PeerSelector())
 	if err != nil {
 		return plugin.OperatorErrorResponse(ntpCommandReadRefusal(name, err)), nil
 	}

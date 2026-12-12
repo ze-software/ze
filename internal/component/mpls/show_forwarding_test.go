@@ -3,6 +3,7 @@ package mpls
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -30,15 +31,6 @@ func TestShowMPLSForwardingArgs(t *testing.T) {
 		assert.Equal(t, plugin.StatusDone, resp.Status)
 	})
 
-	t.Run("retired positional limit rejects with pipe guidance", func(t *testing.T) {
-		for _, tokens := range [][]string{{"limit"}, {"limit", "5"}} {
-			resp, err := handleShowMPLSForwarding(nil, commandtest.Args(tokens...))
-			require.NoError(t, err)
-			assert.Equal(t, plugin.StatusError, resp.Status)
-			assert.Contains(t, resp.Error, "fix: "+fixShowMPLSForwarding)
-		}
-	})
-
 	t.Run("first without value rejects", func(t *testing.T) {
 		resp, err := handleShowMPLSForwarding(nil, firstPipeArgs())
 		require.NoError(t, err)
@@ -60,13 +52,46 @@ func TestShowMPLSForwardingArgs(t *testing.T) {
 		assert.Contains(t, resp.Error, "invalid first value")
 	})
 
-	t.Run("unexpected positional rejects with pipe guidance", func(t *testing.T) {
-		resp, err := handleShowMPLSForwarding(nil, commandtest.Args("bogus"))
-		require.NoError(t, err)
-		assert.Equal(t, plugin.StatusError, resp.Status)
-		assert.Contains(t, resp.Error, "show mpls forwarding")
-		assert.Contains(t, resp.Error, "fix: "+fixShowMPLSForwarding)
-	})
+}
+
+// requireForwardingRefusal answers the operator error the dispatcher's one
+// judgment (command.CanonicalLine) gives line, failing the test when the line
+// is not refused with one.
+func requireForwardingRefusal(t *testing.T, line string) *opererr.Error {
+	t.Helper()
+	require.NoError(t, command.RegisterCommandPath(cmdShowMPLSForwarding))
+	_, err := command.CanonicalLine(line)
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "%q: want an operator refusal, got %v", line, err)
+	return refusal
+}
+
+// VALIDATES: the words typed after `show mpls forwarding` are judged by the
+// dispatcher (command.CanonicalLine) before the handler runs. The model
+// declares no leaf on the command, so the retired positional row cap (`limit`
+// and `limit 5`) is answered by its declared retired spelling, whose fix is
+// `show mpls forwarding | first <n>` with the typed count never copied in,
+// and any other word is refused as a word the command does not take, quoting
+// the line, with the command alone as the fix (it has no view and no
+// `| limit` key to name).
+// PREVENTS: a word after `show mpls forwarding` reaching the handler, which
+// reads only `| first`, so the whole table would answer a question the
+// operator did not ask; or the retired `limit` losing its `| first <n>` hint.
+// Replaces the handler's own refusals, which the dispatcher made unreachable.
+func TestShowMPLSForwardingWordsJudgedByTheDispatcher(t *testing.T) {
+	for _, line := range []string{cmdShowMPLSForwarding + " limit", cmdShowMPLSForwarding + " limit 5"} {
+		refusal := requireForwardingRefusal(t, line)
+		assert.Contains(t, refusal.Problem(), "is a retired spelling", line)
+		assert.Contains(t, refusal.Problem(), line, "the problem quotes the line as typed")
+		assert.Equal(t, showMPLSForwardingLimitRetiredWhy, refusal.Why(), line)
+		assert.Equal(t, "show mpls forwarding | first <n>", refusal.Fix(), line)
+	}
+
+	line := cmdShowMPLSForwarding + " bogus"
+	refusal := requireForwardingRefusal(t, line)
+	assert.Contains(t, refusal.Problem(), "does not take", line)
+	assert.Contains(t, refusal.Problem(), line, "the problem quotes the line as typed")
+	assert.Equal(t, cmdShowMPLSForwarding, refusal.Fix(), "the fix carries no refused word")
 }
 
 // withEmptyForwardingTable swaps the data-plane reader for one that answers

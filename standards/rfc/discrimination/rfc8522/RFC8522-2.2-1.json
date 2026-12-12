@@ -3,7 +3,7 @@
     "rid": "RFC8522-2.2-1",
     "polarity": "positive",
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RandomParameterIgnored",
-    "unit-sha": "fcac239b7fd96b65",
+    "unit-sha": "2d38810f7749c0ef",
     "claim-sha": "f3e7862a36bcfd39",
     "route": "revert",
     "producer": "internal/component/lg/handler_rfc8522.go::parseRFC8522Query",

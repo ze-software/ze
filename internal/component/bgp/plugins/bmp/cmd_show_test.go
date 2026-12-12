@@ -1,15 +1,16 @@
 package bmp
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/command/commandtest"
-	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/command"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // VALIDATES: `show bmp` is the one BMP proxy RPC, and the four retired
@@ -48,28 +49,65 @@ func TestShowBMPHandlersNonNil(t *testing.T) {
 	assert.NotNil(t, forwardShowBMP, "handler show bmp must not be nil")
 }
 
-// VALIDATES: a retired subcommand typed after `show bmp` is refused by the
-// proxy with the pipe that replaced it, before anything is forwarded.
-// PREVENTS: the proxy forwarding a stray word the plugin silently drops.
-func TestForwardShowBMPRefusesRetiredSubcommands(t *testing.T) {
-	for _, word := range []string{"sessions", "peers", "collectors", "rib", "status"} {
-		t.Run(word, func(t *testing.T) {
-			resp, err := forwardShowBMP(&pluginserver.CommandContext{}, commandtest.Args(word))
-			require.NoError(t, err)
-			require.NotNil(t, resp)
-			assert.Equal(t, plugin.StatusError, resp.Status)
-			assert.Contains(t, resp.Error, `"show bmp `+word+`" is retired`)
-			assert.Contains(t, resp.Error, "show bmp | "+word)
+// registerBMPPipesForTest registers the pipe operations and branch aliases
+// `show bmp` declares (pipeDecls) as Stage 1 registers them for the running
+// plugin (registerPluginPipes in plugin/server/startup.go), and records the
+// command path, so CanonicalLine judges the words after `show bmp` against the
+// plugin's own declarations.
+func registerBMPPipesForTest(t *testing.T) {
+	t.Helper()
+	const owner = "test-bmp-dispatch"
+	var operations []command.PluginPipeFilter
+	var aliases []command.PluginAlias
+	for _, decl := range pipeDecls() {
+		if decl.Argument == "" {
+			aliases = append(aliases, command.PluginAlias{
+				Command: decl.Command,
+				Alias:   command.Alias{Name: decl.Name, Description: decl.Description, Expansion: decl.Expansion},
+			})
+			continue
+		}
+		argument, known := command.PipeArgKindNamed(decl.Argument)
+		require.True(t, known, "pipe %q states argument %q, outside the vocabulary", decl.Name, decl.Argument)
+		operations = append(operations, command.PluginPipeFilter{
+			Command: decl.Command,
+			Filter:  command.PipeFilter{Name: decl.Name, Description: decl.Description, Argument: argument},
 		})
 	}
+	commands := []string{cmdShowBMP}
+	require.NoError(t, command.RegisterPluginPipeFilters(owner, commands, operations))
+	t.Cleanup(func() { command.UnregisterPluginPipeFilters(owner) })
+	require.NoError(t, command.RegisterPluginAliases(owner, commands, aliases))
+	t.Cleanup(func() { command.UnregisterPluginAliases(owner) })
+	require.NoError(t, command.RegisterCommandPath(cmdShowBMP))
 }
 
-// VALIDATES: an unknown word after `show bmp` is refused without being echoed.
-func TestForwardShowBMPRefusesUnknownWord(t *testing.T) {
-	resp, err := forwardShowBMP(&pluginserver.CommandContext{}, commandtest.Args("bogus-word"))
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "show bmp takes no positional arguments")
-	assert.NotContains(t, resp.Error, "bogus-word")
+// VALIDATES: AC-9 and AC-10, the words typed after `show bmp` are judged by
+// the dispatcher's one judgment (command.CanonicalLine) from the plugin's own
+// declarations, before the proxy or the plugin runs: each retired subcommand
+// word and `status` names a view and runs as its pipe, and any other word is
+// refused with a problem quoting the line, a why naming the views, and a fix
+// in pipe form that does not carry the refused word.
+// PREVENTS: a stray word after `show bmp` reaching the proxy, which forwards
+// no argument, so the bare tree would answer a question the operator did not
+// ask. Replaces the proxy's own refusal (refuseBMPPositionalArgs, deleted).
+func TestShowBMPWordsJudgedByTheDispatcher(t *testing.T) {
+	registerBMPPipesForTest(t)
+	for _, view := range []string{branchSessions, branchPeers, branchCollectors, branchRIB, pipeOpStatus, pipeOpSummary} {
+		got, err := command.CanonicalLine(cmdShowBMP + " " + view)
+		require.NoError(t, err, "show bmp %s", view)
+		assert.Equal(t, cmdShowBMP+" | "+view, got, "show bmp %s runs as its view", view)
+	}
+
+	for _, line := range []string{cmdShowBMP + " bogus-word", cmdShowBMP + " peers extra"} {
+		_, err := command.CanonicalLine(line)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "%q: want an operator refusal, got %v", line, err)
+		assert.Contains(t, refusal.Problem(), "does not take", line)
+		assert.Contains(t, refusal.Why(), branchSessions, "%q: the why names the views", line)
+		assert.Contains(t, refusal.Why(), pipeOpStatus, "%q: the why names the views", line)
+		assert.True(t, strings.HasPrefix(refusal.Fix(), cmdShowBMP+" | "), "%q: fix %q is not the pipe form", line, refusal.Fix())
+		assert.NotContains(t, refusal.Fix(), "bogus-word", line)
+		assert.NotContains(t, refusal.Fix(), "extra", line)
+	}
 }

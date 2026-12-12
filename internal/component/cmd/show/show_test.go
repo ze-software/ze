@@ -7,8 +7,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	_ "github.com/ze-software/ze/internal/component/cmd/show/yang"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	_ "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -382,8 +384,10 @@ func TestShowMetricsQueryFiltersSeriesByLabel(t *testing.T) {
 
 // TestShowMetricsQueryBareAndPipeBoundary verifies bare `show metrics` returns
 // all matching series across metrics, `| limit name <n>` narrows to one metric,
-// conflicting names and unknown pipe ops are refused, and sibling commands
-// under `show metrics` do not inherit the `limit` pipe filter.
+// conflicting names and unknown pipe ops are refused, a line typing the
+// `label` modifier group keeps the shape, columns and `limit` pipe filter of
+// `show metrics`, and sibling commands under `show metrics` do not inherit the
+// `limit` pipe filter.
 func TestShowMetricsQueryBareAndPipeBoundary(t *testing.T) {
 	reg := metrics.NewPrometheusRegistry()
 	first := reg.CounterVec("ze_test_filter_total", "First metric.", []string{"peer"})
@@ -435,12 +439,23 @@ func TestShowMetricsQueryBareAndPipeBoundary(t *testing.T) {
 	assert.Equal(t, plugin.StatusError, badOpResp.Status)
 	assert.Contains(t, badOpResp.Error, "unknown pipe operation other")
 
-	for _, path := range []string{cmdShowMetrics, cmdShowMetricsLabel} {
-		filters := command.PipeFiltersForCommand(path)
-		require.Len(t, filters, 1, path)
-		assert.Equal(t, pipeOpLimit, filters[0].Name, path)
-		assert.Equal(t, command.ArgText, filters[0].Argument, path)
-		assert.Equal(t, []string{limitKeyName}, filters[0].Keys, path)
+	// The label group is typed after the command, once or repeated, and the
+	// line keeps the command's declarations: the group is no child branch, and
+	// no declaration names it.
+	for _, line := range []string{
+		cmdShowMetrics,
+		"show metrics label peer p1",
+		"show metrics label a b label c d",
+	} {
+		filters := command.PipeFiltersForCommand(line)
+		require.Len(t, filters, 1, line)
+		assert.Equal(t, pipeOpLimit, filters[0].Name, line)
+		assert.Equal(t, command.ArgText, filters[0].Argument, line)
+		assert.Equal(t, []string{limitKeyName}, filters[0].Keys, line)
+		shape, declared := command.ShapeForCommand(line)
+		assert.True(t, declared, line)
+		assert.Equal(t, command.ShapeTab, shape, line)
+		assert.Equal(t, []command.ColumnOrder{{keyLine}}, command.ColumnsForCommand(line), line)
 	}
 	for _, sibling := range []string{"show metrics list", "show metrics values", "show metrics pool"} {
 		assert.Empty(t, command.PipeFiltersForCommand(sibling), "sibling %q must not inherit limit from show metrics", sibling)

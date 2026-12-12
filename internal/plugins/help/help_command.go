@@ -178,12 +178,10 @@ func answerHelpCommand(validated command.ValidatedArgs) command.LocalAnswer {
 
 // helpCommandAnswer builds the `help command` answer from the tokens.
 func helpCommandAnswer(args []string) command.LocalAnswer {
-	// Only the flags registered on the path are read (flagsHelpCommand), so any
-	// other is refused by name: the retired `--json` with the fix
+	// Only the flags registered on the path are read (flagsHelpCommand): the
+	// local route has refused any other by name before this runs
+	// (command.RefuseUndeclaredFlags), the retired `--json` with the fix
 	// `help command | json`.
-	if refusal := command.RefuseUndeclaredFlags(cmdHelpCommand, args); refusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
-	}
 	entries, err := collectCommands()
 	if err != nil {
 		var tb textbuf.Buffer
@@ -359,9 +357,9 @@ func collectCommands() ([]commandEntry, error) {
 // publishing one here would be the only surface offering it.
 //
 // The YANG node wins wherever one exists. A plugin command can be modeled and
-// still carry no wire method, `request container restart` among them, so it reaches
-// this function with an authored summary, long help and grammar already
-// written. Taking the declaration's texts over those would publish the
+// still carry no wire method, when its ze:command sits on a child below its
+// path, so it reaches this function with an authored summary, long help and
+// grammar already written. Taking the declaration's texts over those would publish the
 // plugin's one-line summary in place of the model's, and drop the grammar.
 //
 // For a command no node models, Usage carries the invocation form the plugin

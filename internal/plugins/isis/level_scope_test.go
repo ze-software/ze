@@ -477,7 +477,10 @@ func TestISISInstanceL2DefaultCircuitProducesReachability(t *testing.T) {
 		t.Error("own L2 LSP does not advertise the Up neighbor at circuit cost 15")
 	}
 	for _, value := range eng.interfaceSnapshot() {
-		row := value.(interfaceRow)
+		row, isRow := value.(interfaceRow)
+		if !isRow {
+			t.Fatalf("interface snapshot holds %T, want interfaceRow", value)
+		}
 		if row.Level != "l2" {
 			t.Errorf("interface %s reports level %s, want effective l2", row.Name, row.Level)
 		}

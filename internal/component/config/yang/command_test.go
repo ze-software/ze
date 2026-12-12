@@ -298,7 +298,7 @@ func TestRibCmdModule(t *testing.T) {
 	ribRequest := requestBGP.Child("rib")
 	require.NotNil(t, ribRequest)
 	assert.Equal(t, "ze-bgp:rib-inject", GetCommandExtension(ribRequest.Child("inject")))
-	assert.Equal(t, "ze-bgp:rib-withdraw", GetCommandExtension(ribRequest.Child("withdraw")))
+	assert.Equal(t, "ze-bgp:rib-withdraw", GetCommandExtension(ribRequest.Child("withdraw").Child("peer")))
 }
 
 // TestRefreshCmdModule verifies ze-refresh-cmd.yang (route refresh from route_refresh plugin).
@@ -704,7 +704,8 @@ func TestBuildCommandTreeCommandNodes(t *testing.T) {
 	requestRIB := request.Children["bgp"].Children["rib"]
 	require.NotNil(t, requestRIB)
 	assert.Equal(t, "ze-bgp:rib-inject", requestRIB.Children["inject"].WireMethod)
-	assert.Equal(t, "ze-bgp:rib-withdraw", requestRIB.Children["withdraw"].WireMethod)
+	assert.Equal(t, "", requestRIB.Children["withdraw"].WireMethod, "request bgp rib withdraw groups the withdraw actions and has no WireMethod")
+	assert.Equal(t, "ze-bgp:rib-withdraw", requestRIB.Children["withdraw"].Children["peer"].WireMethod)
 	// Verify command package is used (tree is *command.Node from BuildCommandTree)
 	require.IsType(t, &command.Node{}, tree)
 }

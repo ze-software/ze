@@ -6,11 +6,7 @@
 package cos
 
 import (
-	"errors"
-
-	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/metrics"
-	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
@@ -50,15 +46,10 @@ func (h *cosHandler) stopOwners() *stoppedCosHandler { return &stoppedCosHandler
 
 // No BNG session can retain cleanup work in this build. The same visible
 // command still reports its empty pass instead of leaving an unserved schema.
+// It is handed no word typed after the command: the daemon refuses every such
+// word before it asks this process (command.ValidateModelArgs).
 func registerCleanupCommand(handlers map[string]func([]string, string) (string, any, error)) {
-	handlers[cleanupCommand] = func(args []string, _ string) (string, any, error) {
-		if len(args) != 0 {
-			err := opererr.Wrap(errors.New("class-of-service cleanup does not accept arguments"),
-				"Class-of-service cleanup did not finish", "The cleanup command takes no arguments",
-				"ze request class-of-service cleanup")
-			response := plugin.OperatorErrorResponse(err)
-			return response.Status, response, err
-		}
+	handlers[cleanupCommand] = func(_ []string, _ string) (string, any, error) {
 		return rpc.StatusDone, sharedCoSCleanupResult{}, nil
 	}
 }

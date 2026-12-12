@@ -7,33 +7,36 @@ package container
 
 import (
 	"context"
-	"slices"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // The image commands: the plugin command each declares, and the wire method
 // its YANG node binds (yang/ze-container-cmd.yang). As for the restart, a
-// plugin command stops before the keyword of its first leaf, and the YANG
-// command node is that keyword's node. The two strings of each pair are the
-// contract between the schema, the proxy registration and handleCommand.
+// plugin command is the path of its YANG command node, the keyword of its
+// first leaf included (`delete container volume name`), because the daemon
+// judges the forwarded words again against the leaves the model declares for
+// the plugin command before it asks the process (routeToProcess): a shorter
+// plugin command names a node that declares no leaf, and every forwarded word
+// would be refused there. The two strings of each pair are the contract
+// between the schema, the proxy registration and handleCommand.
 const (
 	cmdShowImageList        = "show container image list"
 	cmdShowStore            = "show container store"
 	cmdShowVolumeList       = "show container volume list"
-	cmdCreateImage          = "create container image"
-	cmdUpdateImage          = "update container image"
-	cmdUpdateImageRollback  = "update container image rollback"
-	cmdDeleteImage          = "delete container image"
+	cmdCreateImage          = "create container image reference"
+	cmdUpdateImage          = "update container image name"
+	cmdUpdateImageRollback  = "update container image rollback name"
+	cmdDeleteImage          = "delete container image digest"
 	cmdDeleteImageAll       = "delete container image all"
-	cmdDeleteVolume         = "delete container volume"
-	cmdClearLayer           = "clear container layer"
+	cmdDeleteVolume         = "delete container volume name"
+	cmdClearLayer           = "clear container layer name"
 	wireShowImageList       = "ze-container:show-image-list"
 	wireShowStore           = "ze-container:show-store"
 	wireShowVolumeList      = "ze-container:show-volume-list"
@@ -44,20 +47,23 @@ const (
 	wireDeleteImageAll      = "ze-container:delete-image-all"
 	wireDeleteVolume        = "ze-container:delete-volume"
 	wireClearLayer          = "ze-container:clear-layer"
-	referenceKeyword        = "reference"
-	digestKeyword           = "digest"
-	instanceKeyword         = "instance"
-	shapeDocument           = "doc"
-	shapeTable              = "tab"
-	keyImages               = "images"
-	keyVolumes              = "volumes"
-	fixCreateImage          = "ze create container image reference REFERENCE"
-	fixUpdateImage          = "ze update container image name NAME"
-	fixUpdateImageRollback  = "ze update container image rollback name NAME"
-	fixDeleteImage          = "ze delete container image digest DIGEST"
-	fixDeleteVolume         = "ze delete container volume name VOLUME instance NAME"
-	fixClearLayer           = "ze clear container layer name NAME"
-	fixShowImageList        = "ze show container image list"
+	// leafValue is the leaf of every image command node that takes the
+	// word after the node's keyword, and of the restart's.
+	leafValue = "value"
+	// instanceKeyword is the volume delete's second leaf, and the keyword
+	// an operator types before it.
+	instanceKeyword        = "instance"
+	shapeDocument          = "doc"
+	shapeTable             = "tab"
+	keyImages              = "images"
+	keyVolumes             = "volumes"
+	fixCreateImage         = "ze create container image reference REFERENCE"
+	fixUpdateImage         = "ze update container image name NAME"
+	fixUpdateImageRollback = "ze update container image rollback name NAME"
+	fixDeleteImage         = "ze delete container image digest DIGEST"
+	fixDeleteVolume        = "ze delete container volume name VOLUME instance NAME"
+	fixClearLayer          = "ze clear container layer name NAME"
+	fixShowImageList       = "ze show container image list"
 )
 
 // fetchCommandTimeoutSeconds is the bound the fetch and the update declare
@@ -98,27 +104,27 @@ func imageCommandDecls() []sdk.CommandDecl {
 		{
 			Name:      cmdCreateImage,
 			ShortHelp: "Fetch an image into the store and start the containers that wait for it.",
-			Args:      []string{referenceKeyword, "<image>"},
+			Args:      []string{"<image>"},
 			Shape:     shapeDocument,
 			Timeout:   fetchCommandTimeoutSeconds,
 		},
 		{
 			Name:      cmdUpdateImage,
 			ShortHelp: "Fetch the named container's image again and move it to a new digest.",
-			Args:      []string{selectorKeyword, containerPlaceholder},
+			Args:      []string{containerPlaceholder},
 			Shape:     shapeDocument,
 			Timeout:   fetchCommandTimeoutSeconds,
 		},
 		{
 			Name:      cmdUpdateImageRollback,
 			ShortHelp: "Return the named container to its previous image and its writes.",
-			Args:      []string{selectorKeyword, containerPlaceholder},
+			Args:      []string{containerPlaceholder},
 			Shape:     shapeDocument,
 		},
 		{
 			Name:      cmdDeleteImage,
 			ShortHelp: "Delete the stored image a digest names, unless a container holds it.",
-			Args:      []string{digestKeyword, "<digest>"},
+			Args:      []string{"<digest>"},
 			Shape:     shapeDocument,
 		},
 		{
@@ -129,51 +135,105 @@ func imageCommandDecls() []sdk.CommandDecl {
 		{
 			Name:      cmdDeleteVolume,
 			ShortHelp: "Delete a stored volume the configuration no longer declares.",
-			Args:      []string{selectorKeyword, "<volume>", instanceKeyword, containerPlaceholder},
+			Args:      []string{"<volume>", instanceKeyword, containerPlaceholder},
 			Shape:     shapeDocument,
 		},
 		{
 			Name:      cmdClearLayer,
 			ShortHelp: "Empty the named container's writable layer.",
-			Args:      []string{selectorKeyword, containerPlaceholder},
+			Args:      []string{containerPlaceholder},
 			Shape:     shapeDocument,
 		},
 	}
 }
 
 // imageCommandRPCs are the proxies the YANG command nodes bind: each forwards
-// its command to this plugin's process, internal or forked.
+// its command to this plugin's process, internal or forked. A command whose
+// node declares leaves forwards the values bound to them (forwardLeaves).
 func imageCommandRPCs() []pluginserver.RPCRegistration {
 	return []pluginserver.RPCRegistration{
 		{WireMethod: wireShowImageList, Handler: forwardToPlugin(cmdShowImageList), PluginCommand: cmdShowImageList},
 		{WireMethod: wireShowStore, Handler: forwardToPlugin(cmdShowStore), PluginCommand: cmdShowStore},
 		{WireMethod: wireShowVolumeList, Handler: forwardToPlugin(cmdShowVolumeList), PluginCommand: cmdShowVolumeList},
-		{WireMethod: wireCreateImage, Handler: forwardToPlugin(cmdCreateImage), PluginCommand: cmdCreateImage},
-		{WireMethod: wireUpdateImage, Handler: forwardToPlugin(cmdUpdateImage), PluginCommand: cmdUpdateImage},
-		{WireMethod: wireUpdateImageRollback, Handler: forwardToPlugin(cmdUpdateImageRollback), PluginCommand: cmdUpdateImageRollback},
-		{WireMethod: wireDeleteImage, Handler: forwardToPlugin(cmdDeleteImage), PluginCommand: cmdDeleteImage},
+		{WireMethod: wireCreateImage, Handler: forwardLeaves(cmdCreateImage), PluginCommand: cmdCreateImage},
+		{WireMethod: wireUpdateImage, Handler: forwardLeaves(cmdUpdateImage), PluginCommand: cmdUpdateImage},
+		{WireMethod: wireUpdateImageRollback, Handler: forwardLeaves(cmdUpdateImageRollback), PluginCommand: cmdUpdateImageRollback},
+		{WireMethod: wireDeleteImage, Handler: forwardLeaves(cmdDeleteImage), PluginCommand: cmdDeleteImage},
 		{WireMethod: wireDeleteImageAll, Handler: forwardToPlugin(cmdDeleteImageAll), PluginCommand: cmdDeleteImageAll},
-		{WireMethod: wireDeleteVolume, Handler: forwardToPlugin(cmdDeleteVolume), PluginCommand: cmdDeleteVolume},
-		{WireMethod: wireClearLayer, Handler: forwardToPlugin(cmdClearLayer), PluginCommand: cmdClearLayer},
+		{WireMethod: wireDeleteVolume, Handler: forwardLeaves(cmdDeleteVolume), PluginCommand: cmdDeleteVolume},
+		{WireMethod: wireClearLayer, Handler: forwardLeaves(cmdClearLayer), PluginCommand: cmdClearLayer},
 	}
 }
 
-// forwardToPlugin answers the proxy of pluginCommand.
-//
-// It MUST forward, never dispatch: dispatching the same command string would
-// route it straight back to this handler and recurse.
+// forwardToPlugin answers the proxy of pluginCommand, whose node declares no
+// leaf: the dispatcher refused any word typed after it, so the judged tokens
+// are forwarded as they are.
 func forwardToPlugin(pluginCommand string) pluginserver.Handler {
 	return func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-		dispatcher := ctx.Dispatcher()
-		if dispatcher == nil {
-			return plugin.OperatorErrorResponse(opererr.New(
-				pluginCommand+" was not run: the daemon's command dispatcher is not available",
-				"the command is answered by the container plugin's process, and nothing can forward it there while the daemon starts or stops",
-				"ze show doctor",
-			)), nil
-		}
-		return dispatcher.ForwardToPlugin(ctx, pluginCommand, validated.Tokens(), ctx.PeerSelector())
+		return forwardArgs(ctx, pluginCommand, validated.Tokens())
 	}
+}
+
+// forwardLeaves answers the proxy of pluginCommand, whose node declares the
+// leaves forwardedArgs reads: it forwards the values the dispatcher bound to
+// them, never the words as typed, so the plugin's process reads each value at
+// a fixed place whatever order the operator typed the leaves in.
+func forwardLeaves(pluginCommand string) pluginserver.Handler {
+	return func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+		args, refusal := forwardedArgs(pluginCommand, validated)
+		if refusal != nil {
+			return plugin.OperatorErrorResponse(refusal), nil
+		}
+		return forwardArgs(ctx, pluginCommand, args)
+	}
+}
+
+// forwardArgs forwards pluginCommand with args to this plugin's process.
+//
+// It MUST forward, never dispatch: dispatching the same command string would
+// route it straight back to the proxy and recurse.
+func forwardArgs(ctx *pluginserver.CommandContext, pluginCommand string, args []string) (*plugin.Response, error) {
+	dispatcher := ctx.Dispatcher()
+	if dispatcher == nil {
+		return plugin.OperatorErrorResponse(opererr.New(
+			pluginCommand+" was not run: the daemon's command dispatcher is not available",
+			"the command is answered by the container plugin's process, and nothing can forward it there while the daemon starts or stops",
+			exampleShowDoctor,
+		)), nil
+	}
+	return dispatcher.ForwardToPlugin(ctx, pluginCommand, args, ctx.PeerSelector())
+}
+
+// forwardedArgs answers the words the proxy of pluginCommand forwards: the
+// value bound to the leaf value and, for the volume delete, the instance
+// keyword and the value bound to that leaf. The keyword travels with the
+// second value because the daemon judges the forwarded words again against
+// the node's leaves (routeToProcess), as it judged the operator's line.
+//
+// The dispatcher refuses a line that leaves a mandatory leaf unbound before
+// any proxy runs, so a refusal here is a Ze defect, named as one.
+func forwardedArgs(pluginCommand string, validated command.ValidatedArgs) ([]string, *opererr.Error) {
+	value, found := validated.Value(leafValue)
+	if !found {
+		return nil, unboundLeaf(pluginCommand, leafValue)
+	}
+	if pluginCommand != cmdDeleteVolume {
+		return []string{value}, nil
+	}
+	instance, found := validated.Value(instanceKeyword)
+	if !found {
+		return nil, unboundLeaf(pluginCommand, instanceKeyword)
+	}
+	return []string{value, instanceKeyword, instance}, nil
+}
+
+// unboundLeaf is the refusal of a proxy that finds leaf unbound.
+func unboundLeaf(pluginCommand, leaf string) *opererr.Error {
+	return opererr.New(
+		pluginCommand+" was not run: no value was bound to its "+leaf+" leaf",
+		"the daemon binds every mandatory leaf of the command before its proxy runs, so a line that reaches the proxy without one is a Ze defect",
+		exampleShowDoctor,
+	)
 }
 
 // imageCommandHandler answers one image command in the plugin's process.
@@ -243,49 +303,33 @@ func handleShowVolumeList(ctx context.Context, operations ImageOperations, _ []s
 }
 
 func handleCreateImage(ctx context.Context, operations ImageOperations, args []string) (any, error) {
-	reference := singleValue(args, referenceKeyword)
-	if reference == "" {
-		return nil, opererr.New(
-			cmdCreateImage+" reference needs an image reference",
-			"the command fetches one image, and none was named",
-			fixCreateImage,
-		)
+	reference, err := forwardedValue(cmdCreateImage, fixCreateImage, args)
+	if err != nil {
+		return nil, err
 	}
 	return operations.FetchImage(ctx, reference)
 }
 
 func handleUpdateImage(ctx context.Context, operations ImageOperations, args []string) (any, error) {
-	instance := selectorValue(args)
-	if instance == "" {
-		return nil, opererr.New(
-			cmdUpdateImage+" name needs the name of a container",
-			"the command fetches the image of one container, and none was named",
-			fixUpdateImage,
-		)
+	instance, err := forwardedValue(cmdUpdateImage, fixUpdateImage, args)
+	if err != nil {
+		return nil, err
 	}
 	return operations.UpdateImage(ctx, instance)
 }
 
 func handleUpdateImageRollback(ctx context.Context, operations ImageOperations, args []string) (any, error) {
-	instance := selectorValue(args)
-	if instance == "" {
-		return nil, opererr.New(
-			cmdUpdateImageRollback+" name needs the name of a container",
-			"the command returns one container to its previous image, and none was named",
-			fixUpdateImageRollback,
-		)
+	instance, err := forwardedValue(cmdUpdateImageRollback, fixUpdateImageRollback, args)
+	if err != nil {
+		return nil, err
 	}
 	return operations.RollbackImage(ctx, instance)
 }
 
 func handleDeleteImage(ctx context.Context, operations ImageOperations, args []string) (any, error) {
-	digest := singleValue(args, digestKeyword)
-	if digest == "" {
-		return nil, opererr.New(
-			cmdDeleteImage+" digest needs a digest",
-			"the command deletes the one image a digest names, and none was given; the image listing shows each digest",
-			fixShowImageList,
-		)
+	digest, err := forwardedValue(cmdDeleteImage, fixDeleteImage, args)
+	if err != nil {
+		return nil, err
 	}
 	return operations.DeleteImage(ctx, digest)
 }
@@ -294,68 +338,56 @@ func handleDeleteImageAll(ctx context.Context, operations ImageOperations, _ []s
 	return operations.DeleteAllImages(ctx)
 }
 
-// handleDeleteVolume reads its two leaves by their keywords only: with two
-// values, a bare word could be either.
 func handleDeleteVolume(ctx context.Context, operations ImageOperations, args []string) (any, error) {
-	volume := keywordValue(args, selectorKeyword)
-	if volume == "" {
-		return nil, opererr.New(
-			cmdDeleteVolume+" name needs the name of a volume",
-			"the command deletes one volume of one container, and no volume was named",
-			fixDeleteVolume,
-		)
-	}
-	instance := keywordValue(args, instanceKeyword)
-	if instance == "" {
-		return nil, opererr.New(
-			cmdDeleteVolume+" needs the container the volume belongs to, after the instance keyword",
-			"two containers may each hold a volume of the same name",
-			fixDeleteVolume,
-		)
+	volume, instance, err := forwardedVolume(args)
+	if err != nil {
+		return nil, err
 	}
 	return operations.DeleteVolume(ctx, instance, volume)
 }
 
 func handleClearLayer(ctx context.Context, operations ImageOperations, args []string) (any, error) {
-	instance := selectorValue(args)
-	if instance == "" {
-		return nil, opererr.New(
-			cmdClearLayer+" name needs the name of a container",
-			"the command empties the writable layer of one container, and none was named",
-			fixClearLayer,
-		)
+	instance, err := forwardedValue(cmdClearLayer, fixClearLayer, args)
+	if err != nil {
+		return nil, err
 	}
 	return operations.ClearLayer(ctx, instance)
 }
 
-// keywordValue answers the value after keyword in args. It answers empty for
-// a keyword that is absent or has nothing after it: that is an incomplete
-// command, never a value spelled like the keyword.
-func keywordValue(args []string, keyword string) string {
-	for i, arg := range args {
-		if arg != keyword {
-			continue
-		}
-		if i+1 < len(args) {
-			return args[i+1]
-		}
-		return ""
+// forwardedValue answers the one word the proxy of a one-leaf command
+// forwards (forwardedArgs): the value the dispatcher bound to the leaf. The
+// word is read at its place, never looked for after a keyword, so a value
+// spelled like a keyword (a container called "name") is still a value.
+func forwardedValue(pluginCommand, fix string, args []string) (string, error) {
+	if len(args) == 1 {
+		return args[0], nil
 	}
-	return ""
+	return "", forwardFault(pluginCommand, fix, args)
 }
 
-// singleValue answers the value of a command with one leaf: the word after
-// keyword, or the one bare word a programmatic sender passes after it
-// stripped the keyword. A keyword with nothing after it answers empty.
-func singleValue(args []string, keyword string) string {
-	if slices.Contains(args, keyword) {
-		return keywordValue(args, keyword)
+// forwardedVolume answers the volume and the container the proxy of the
+// volume delete forwards (forwardedArgs): the volume, the instance keyword,
+// then the container, each read at its place.
+func forwardedVolume(args []string) (volume, instance string, err error) {
+	if len(args) != 3 {
+		return "", "", forwardFault(cmdDeleteVolume, fixDeleteVolume, args)
 	}
-	if len(args) != 1 {
-		return ""
+	if args[1] != instanceKeyword {
+		return "", "", forwardFault(cmdDeleteVolume, fixDeleteVolume, args)
 	}
-	if strings.HasPrefix(args[0], "-") {
-		return ""
-	}
-	return args[0]
+	return args[0], args[2], nil
+}
+
+// forwardFault refuses a command that arrived with other words than its
+// proxy forwards. The proxy forwards only the values bound to the command's
+// leaves, at fixed places, so any other shape is a Ze defect; the words are
+// not quoted back, and their count is enough to find it.
+func forwardFault(pluginCommand, fix string, args []string) *opererr.Error {
+	var problem textbuf.Buffer
+	problem.Str(pluginCommand).Str(" was not run: it arrived with ").Int(int64(len(args))).Str(" words, not the values its proxy forwards")
+	return opererr.New(
+		problem.String(),
+		"the daemon's proxy forwards the values bound to the command's leaves at fixed places, so any other words are a Ze defect",
+		fix,
+	)
 }

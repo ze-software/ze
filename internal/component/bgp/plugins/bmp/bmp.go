@@ -776,10 +776,10 @@ func (bp *bmpPlugin) handleSession(conn net.Conn) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_, _, err := bp.plugin.DispatchCommandArgs(ctx, "request bgp rib withdraw-router", []string{protocolBMP, remote}, "")
+		_, _, err := bp.plugin.DispatchCommandArgs(ctx, "request bgp rib withdraw router", []string{protocolBMP, remote}, "")
 		if err != nil {
 			if !bp.isStopping() {
-				bp.reportReceiverRIBSyncFailure(remote, "withdraw-router", "session end", err)
+				bp.reportReceiverRIBSyncFailure(remote, "withdraw router", "session end", err)
 			}
 		}
 	}()
@@ -913,10 +913,10 @@ func (bp *bmpPlugin) processTermination(remote string, _ *Termination) {
 	if bp.plugin != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_, _, err := bp.plugin.DispatchCommandArgs(ctx, "request bgp rib withdraw-router", []string{protocolBMP, remote}, "")
+		_, _, err := bp.plugin.DispatchCommandArgs(ctx, "request bgp rib withdraw router", []string{protocolBMP, remote}, "")
 		if err != nil {
 			if !bp.isStopping() {
-				bp.reportReceiverRIBSyncFailure(remote, "withdraw-router", "termination", err)
+				bp.reportReceiverRIBSyncFailure(remote, "withdraw router", "termination", err)
 			}
 		}
 	}
@@ -963,7 +963,7 @@ func bmpCompositeKey(router string, ph PeerHeader) string {
 //
 // The key is unique for each peerStateKey, so `show bmp | peers` (which reports
 // it as rib-peer) never lists two peers under one RIB key. Every key starts
-// with "<router>:", which is the prefix withdraw-router matches.
+// with "<router>:", which is the prefix withdraw router matches.
 func bmpPeerKey(router string, ph PeerHeader) string {
 	var b textbuf.Buffer
 	writePeerKey(&b, router, ph)
@@ -1143,10 +1143,10 @@ func (bp *bmpPlugin) withdrawPeerFeed(feedKey string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, _, err := bp.plugin.DispatchCommandArgs(ctx, "request bgp rib withdraw-protocol", []string{protocolBMP, feedKey}, "")
+	_, _, err := bp.plugin.DispatchCommandArgs(ctx, "request bgp rib withdraw protocol", []string{protocolBMP, feedKey}, "")
 	if err != nil {
 		if !bp.isStopping() {
-			bp.reportReceiverRIBSyncFailure(feedKey, "withdraw-protocol", "peer down", err)
+			bp.reportReceiverRIBSyncFailure(feedKey, "withdraw protocol", "peer down", err)
 		}
 	}
 }

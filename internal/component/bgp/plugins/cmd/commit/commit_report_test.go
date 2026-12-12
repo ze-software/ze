@@ -29,7 +29,7 @@ func startAndWithdraw(t *testing.T, reactor *mockReactor, name string) *pluginse
 	ctx := newTestContext(reactor)
 	_, err := handleCommit(ctx, commandtest.Args("start", name))
 	require.NoError(t, err)
-	_, err = handleCommit(ctx, commandtest.Args("withdraw", name, "route", "10.0.0.0/24"))
+	_, err = handleCommit(ctx, commitArgs(t, "withdraw", name, "route", "10.0.0.0/24"))
 	require.NoError(t, err)
 	return ctx
 }
@@ -186,7 +186,7 @@ func TestCommitAnswerKeysAreKebabCase(t *testing.T) {
 		{"end", "keys"},
 	}
 	for _, args := range commands {
-		resp, _ := handleCommit(ctx, commandtest.Args(args...))
+		resp, _ := handleCommit(ctx, commitArgs(t, args...))
 		require.NotNil(t, resp, "%v", args)
 		data, ok := resp.Data.(plugin.Map)
 		if !ok {
@@ -232,6 +232,14 @@ func TestCommitEndAnswerRendersAsRows(t *testing.T) {
 	for _, address := range []string{"10.0.0.2", "10.0.0.3"} {
 		assert.True(t, strings.Contains(table, address), "table must carry a row for %s:\n%s", address, table)
 	}
-	assert.Contains(t, table, bgptypes.CommitReasonNotEstablished,
-		"the reason is a field on the row, so the renderer shows it")
+
+	// The default rendering stops at a bounded depth and summarizes a peer
+	// row below it (docs/architecture/api/commands.md, the 2026-12-07 row on
+	// one rich data tree per subject), so the operator reads the row's fields
+	// with `| recursive`, which expands every level.
+	_, format, problem := command.ProcessPipesDefaultFormatChecked("request commit | recursive | table", "")
+	require.Empty(t, problem, "the recursive table chain must be accepted")
+	expanded := format(string(encoded))
+	assert.Contains(t, expanded, bgptypes.CommitReasonNotEstablished,
+		"the reason is a field on the row, so the recursive renderer shows it:\n%s", expanded)
 }

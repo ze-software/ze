@@ -166,8 +166,8 @@ type Resolution struct {
 // TestSyntheticOfflineFallbackBeatsGroupingContainer keeps it working from a
 // synthetic registration. `show host` was that case until it was declared: with
 // no ze:command and nine children it read as a bare grouping container, so
-// RunCommand printed a subcommand list, exited 1, and RunShow
-// (internal/plugins/host/host.go) was unreachable through `ze show host`.
+// RunCommand printed a subcommand list, exited 1, and the offline fallback
+// (internal/plugins/host) was unreachable through `ze show host`.
 //
 // The fallback lookup is longest-prefix, matching cmd.LookupLocal: a
 // fallback at `show host` also covers `show host cpu`, a path no command

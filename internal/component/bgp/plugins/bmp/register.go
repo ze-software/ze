@@ -16,9 +16,9 @@ import (
 
 func bmpBusSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
-		{Message: events.NamespaceCLI + ":request bgp rib withdraw-router"},
+		{Message: events.NamespaceCLI + ":request bgp rib withdraw router"},
 		{Message: events.NamespaceCLI + ":show bgp rib"},
-		{Message: events.NamespaceCLI + ":request bgp rib withdraw-protocol"},
+		{Message: events.NamespaceCLI + ":request bgp rib withdraw protocol"},
 		{Message: ribevents.Namespace + ":" + ribevents.EventReplayRequest},
 		{Message: bgpevents.Namespace + ":" + bgpevents.SendRaw},
 	}

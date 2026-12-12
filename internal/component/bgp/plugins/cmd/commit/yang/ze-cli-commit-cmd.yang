@@ -3,6 +3,7 @@ module ze-cli-commit-cmd {
     prefix clicommitcmd;
     import ze-extensions { prefix ze; }
     description "Named commit groups for atomic route updates";
+    revision 2026-12-11 { description "Declare the commit grammar as leaves: action, name and route."; }
     revision 2026-03-16 { description "Initial revision"; }
 
     container request {
@@ -13,10 +14,38 @@ module ze-cli-commit-cmd {
             ze:command "ze-bgp:commit";
             ze:rpc "ze-bgp-api:commit";
             description "Actions: start (begin a commit), end (finalize), eor (signal end of
-RIB), rollback (undo), show (inspect), withdraw (remove all routes
-in a commit), list (show all commits). Grammar: request commit <action>
-<name> [args].";
+RIB), rollback (undo), show (inspect), withdraw (queue a route withdrawal), list
+(show all commits). Grammar: request commit <action> [<name>] [route <prefix>].
+The older order request commit <name> <action> is still accepted, and its answer
+carries a deprecated key naming the current spelling.";
             ze:help "Group route changes into named atomic commits.";
+            leaf action {
+                type enumeration {
+                    enum list { ze:help "Answer the open commit names and their count."; }
+                    enum start { ze:help "Open a commit under the name."; }
+                    enum end { ze:help "Send what the commit queued, without an End-of-RIB."; }
+                    enum eor { ze:help "Send what the commit queued, then an End-of-RIB."; }
+                    enum rollback { ze:help "Discard what the commit queued."; }
+                    enum show { ze:help "Answer what the commit holds."; }
+                    enum withdraw { ze:help "Queue the withdrawal of the route given after route."; }
+                }
+                mandatory true;
+                description "What to do with the commit. Every action except list needs a name.";
+                ze:help "Commit action.";
+            }
+            leaf name {
+                type string;
+                description "The name of the commit the action operates on. start is what first
+creates it. list takes none.";
+                ze:help "Commit name.";
+            }
+            leaf route {
+                type string;
+                ze:keyword-only;
+                description "The IPv4 or IPv6 prefix whose withdrawal withdraw queues. Only
+withdraw takes it, and withdraw needs it.";
+                ze:help "Prefix to withdraw.";
+            }
         }
     }
 }

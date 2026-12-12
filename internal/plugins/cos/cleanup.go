@@ -15,10 +15,11 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-func executeCoSCleanup(args []string, _ string) (string, any, error) {
-	if len(args) != 0 {
-		return sharedCoSCleanupFailure(sharedCoSCleanupResult{}, errors.New("class-of-service cleanup does not accept arguments"))
-	}
+// executeCoSCleanup runs `request class-of-service cleanup` in the plugin. It
+// is handed no word typed after the command: the command's YANG node declares
+// no leaf, so the daemon refuses every such word before it asks this process
+// (command.ValidateModelArgs, on the forwarder's route and the dispatcher's).
+func executeCoSCleanup(_ []string, _ string) (string, any, error) {
 	if dynamicHandler == nil {
 		return sharedCoSCleanupFailure(sharedCoSCleanupResult{}, errors.New("the original class-of-service cleanup owner is not running"))
 	}

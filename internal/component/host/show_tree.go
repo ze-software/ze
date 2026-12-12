@@ -84,7 +84,7 @@ var treeBranches = []string{
 }
 
 // maxNameInError bounds the length of an operator-typed word echoed in a
-// show host refusal. Without a cap, a 1 MiB argv or a misbehaving caller would
+// show host | get refusal. Without a cap, a 1 MiB path or a misbehaving caller would
 // produce a 1 MiB error string that lands in logs and responses. 256 bytes is
 // enough to surface the typo an operator actually typed while keeping the
 // error string small.
@@ -101,55 +101,6 @@ func treeBranchList() string {
 // The copy keeps a caller from reordering the canonical list.
 func TreeBranchNamesForTest() []string {
 	return slices.Clone(treeBranches)
-}
-
-// RefuseShowHostPositionalArgs returns an actionable operator error when any
-// positional tokens follow `show host`, translating retired subcommand paths
-// onto their pipe replacements. Returns nil when args is empty.
-func RefuseShowHostPositionalArgs(args []string) *opererr.Error {
-	if len(args) == 0 {
-		return nil
-	}
-	first := strings.ToLower(strings.TrimSpace(args[0]))
-	if first == "" {
-		return opererr.New(
-			"show host takes no positional arguments",
-			"select a hardware branch after a pipe (valid: "+treeBranchList()+")",
-			"show host",
-		)
-	}
-	switch first {
-	case sectionAll:
-		return opererr.New(
-			"show host all was retired",
-			"bare show host returns the hardware overview directly, and | recursive expands every section",
-			"show host | recursive",
-		)
-	case sectionNIC:
-		return opererr.New(
-			"show host nic was retired",
-			"hardware sections are selected after a pipe on show host, using the plural branch name nics",
-			showHostCmdPrefix+branchNICs,
-		)
-	case branchCPU, branchNICs, branchDMI, branchMemory, branchThermal, branchStorage, branchKernel, branchPlatform:
-		return opererr.New(
-			"show host "+first+" was retired",
-			"hardware sections are selected after a pipe on show host rather than as subcommands",
-			showHostCmdPrefix+first,
-		)
-	default:
-		echoed := first
-		if len(echoed) > maxNameInError {
-			echoed = echoed[:maxNameInError] + "...(truncated)"
-		}
-		var problem textbuf.Buffer
-		problem.Str("unknown section ").Quoted(echoed).Str(" on show host")
-		return opererr.New(
-			problem.String(),
-			"show host takes no positional section arguments; select a branch after a pipe (valid: "+treeBranchList()+", status, summary, recursive)",
-			showHostCmdPrefix+branchCPU,
-		)
-	}
 }
 
 // EvaluateShowHost evaluates a `show host` request lazily against det.

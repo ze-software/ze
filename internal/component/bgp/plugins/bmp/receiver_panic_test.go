@@ -80,7 +80,7 @@ func (e *fakeEngine) inject(_, peerKey string, _ []byte) error {
 }
 
 func (e *fakeEngine) dispatch(_ context.Context, command string, args []string, _ string) (*rpc.DispatchCommandOutput, error) {
-	if command == "request bgp rib withdraw-router" && len(args) == 2 {
+	if command == "request bgp rib withdraw router" && len(args) == 2 {
 		e.mu.Lock()
 		e.withdrawn = append(e.withdrawn, args[1])
 		e.mu.Unlock()
@@ -103,7 +103,7 @@ func routeMonitoring() []byte {
 // TestBMPReceiverPanicContained proves the BMP receive task's panic boundary through the
 // receiver's real entry: a TCP listener served by acceptLoop, with two monitored routers
 // connected. Router A's Route Monitoring panics inside the route injection; the plugin
-// must survive, end only A's session through its own teardown (close, withdraw-router,
+// must survive, end only A's session through its own teardown (close, withdraw router,
 // state removal), keep router B's session receiving, and log, count and crash-record the
 // panic.
 //
@@ -192,7 +192,7 @@ func TestBMPReceiverPanicContained(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("withdraw-router calls = %q, want exactly router A %q", withdrawn, remoteA)
+			t.Fatalf("withdraw router calls = %q, want exactly router A %q", withdrawn, remoteA)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

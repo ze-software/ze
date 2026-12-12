@@ -10,14 +10,11 @@
 package container
 
 import (
-	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	containeryang "github.com/ze-software/ze/internal/plugins/container/yang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -43,7 +40,7 @@ func registerContainer() {
 	// Each YANG command node binds a wire method, and its proxy forwards it
 	// to this plugin's process, internal or forked.
 	pluginserver.RegisterRPCs(append([]pluginserver.RPCRegistration{
-		{WireMethod: wireRequestRestart, Handler: forwardRestart, PluginCommand: cmdRequestRestart},
+		{WireMethod: wireRequestRestart, Handler: forwardLeaves(cmdRequestRestart), PluginCommand: cmdRequestRestart},
 		listCommandRPC(),
 	}, imageCommandRPCs()...)...)
 
@@ -122,20 +119,4 @@ func registerContainerDiagnosticCodes() {
 func verifyContainerSections(sections []sdk.ConfigSection) error {
 	_, _, err := parseContainerSections(sections)
 	return err
-}
-
-// forwardRestart proxies the restart command to this plugin's process.
-//
-// It MUST forward, never dispatch: dispatching the same command string would
-// route it straight back to this handler and recurse.
-func forwardRestart(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	dispatcher := ctx.Dispatcher()
-	if dispatcher == nil {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"request container restart was not run: the daemon's command dispatcher is not available",
-			"the command is answered by the container plugin's process, and nothing can forward it there while the daemon starts or stops",
-			"ze show doctor",
-		)), nil
-	}
-	return dispatcher.ForwardToPlugin(ctx, cmdRequestRestart, validated.Tokens(), ctx.PeerSelector())
 }

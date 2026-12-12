@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -121,7 +122,10 @@ func unheldNameRefusal(command, key, value string, held []string, fold bool) *pl
 	slices.Sort(names)
 
 	var what, why, fix textbuf.Buffer
-	what.Str(command).Str(" holds no ").Str(key).Byte(' ').Quoted(value)
+	// The typed value is echoed masked, as every echo of a line is: a
+	// password hash typed as a name never reaches the refusal or a log line
+	// that carries it.
+	what.Str(command).Str(" holds no ").Str(key).Byte(' ').Quoted(redact.Command(value))
 	fix.Str(command)
 	if len(names) == 0 {
 		why.Str(command).Str(" holds no ").Str(key).Str(" value now, so | limit ").Str(key).Str(" selects nothing")

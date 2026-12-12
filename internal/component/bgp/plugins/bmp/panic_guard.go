@@ -25,7 +25,7 @@ type bmpPanicTasks struct {
 	guard *taskguard.Guard
 	// receive is bmpPlugin.handleSession, which decodes what one monitored router
 	// sends: its panic ends that router's session through the session's own
-	// teardown (withdraw-router, state removal, close).
+	// teardown (withdraw router, state removal, close).
 	receive taskguard.Task
 }
 

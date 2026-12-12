@@ -78,12 +78,14 @@ func TestDdosStage4GatesAndChildBoundary(t *testing.T) {
 	require.NotContains(t, byMethod, "ze-ddos:show-incidents")
 }
 
-// TestDdosStage4PayloadContractAndRefusals proves bare `show ddos`, `| status`,
-// `| summary`, `| get incidents`, and retired positional refusals.
+// TestDdosStage4PayloadContractAndRetiredWords proves bare `show ddos`,
+// `| summary`, and the retired positional spellings `show ddos status` and
+// `show ddos incidents` running as their pipe forms through the dispatcher.
 //
-// VALIDATES: spec-cli-command-rationalization-families AC-4 and AC-6 for DDoS.
-// PREVENTS: invalid JSON envelopes or silent acceptance of retired subcommands.
-func TestDdosStage4PayloadContractAndRefusals(t *testing.T) {
+// VALIDATES: spec-cli-command-rationalization-families AC-4, AC-6 and AC-9 for DDoS.
+// PREVENTS: invalid JSON envelopes, or a retired positional spelling answered
+// as the bare overview.
+func TestDdosStage4PayloadContractAndRetiredWords(t *testing.T) {
 	s := newStore(10, time.Minute)
 	s.open(&ddosevent.AttackDetected{
 		Interface: "eth0",
@@ -110,16 +112,16 @@ func TestDdosStage4PayloadContractAndRefusals(t *testing.T) {
 	require.Equal(t, 1, sumMap[fieldActiveAttacks])
 	require.Equal(t, 1, sumMap[fieldIncidentsCount])
 
-	for _, tc := range []struct {
-		arg     string
-		wantFix string
-	}{
-		{"status", fixShowDdosStatus},
-		{"incidents", fixShowDdosIncidents},
+	// The retired positional spellings are judged by the dispatcher before
+	// the handler runs (AC-9): each runs as the pipe form the old refusal
+	// named as its fix, so it is never answered as the bare overview. Any
+	// other word is refused there (TestShowDdosWordsJudgedByDispatcher).
+	for word, pipeForm := range map[string]string{
+		pipeOpStatus:   fixShowDdosStatus,
+		aliasIncidents: fixShowDdosIncidents,
 	} {
-		r, err := handleShowDdos(nil, commandtest.Args(tc.arg))
-		require.NoError(t, err)
-		require.Equal(t, plugin.StatusError, r.Status)
-		require.Contains(t, r.Error, tc.wantFix)
+		got, err := command.CanonicalLine(cmdShowDdos + " " + word)
+		require.NoError(t, err, "%s %s must run as its pipe form", cmdShowDdos, word)
+		require.Equal(t, pipeForm, got, "pipe form of %s %s", cmdShowDdos, word)
 	}
 }

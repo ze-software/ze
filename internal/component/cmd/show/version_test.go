@@ -125,25 +125,70 @@ func TestShowVersionLocalAnswersTheDaemonPayload(t *testing.T) {
 }
 
 // TestShowVersionRetiredExtendedFlagNamesTheView asks whether `ze show
-// version --extended` is refused by name, with the view that replaced it.
+// version --extended` is refused by name on the local route, before the
+// handler runs, with the view that replaced it.
 //
-// VALIDATES: the retired flag answers no payload, exit 1, and a fix naming
-// `show version | extensive`.
+// VALIDATES: the retired flag, declared as a retired spelling of show version
+// (registerShowVersion), answers nothing on stdout, exit 1, and a refusal on
+// stderr naming the flag, its why and the fix `show version | extensive`,
+// through the handler LookupLocal serves and InvokeLocal, the `ze <verb>`
+// route (command.RefuseUndeclaredFlags).
 // PREVENTS: the flag being read again (a second spelling of the view), or
-// refused with a fix that does not reach the build details.
+// refused with the command's help, a fix that does not reach the build
+// details.
 func TestShowVersionRetiredExtendedFlagNamesTheView(t *testing.T) {
-	answer := showVersionLocal(commandtest.Args(flagVersionExtendedRetired))
-	if answer.Code != 1 {
-		t.Fatalf("exit %d, want 1: %s", answer.Code, answer.Diagnostic)
+	replaced := command.ReplaceArgDefSourceForTest(func(string) ([]command.ArgDef, error) { return nil, nil })
+	t.Cleanup(func() { command.ReplaceArgDefSourceForTest(replaced) })
+
+	words := []string{"show", "version", flagVersionExtendedRetired}
+	handler, rest, err := command.LookupLocal(words, func(string) (bool, error) { return false, nil })
+	if err != nil {
+		t.Fatal(err)
 	}
-	if answer.Payload != nil {
-		t.Errorf("payload %v, want none", answer.Payload)
+	if handler == nil {
+		t.Fatal("no local handler serves show version")
 	}
-	if !strings.Contains(answer.Diagnostic, `unexpected flag "--extended"`) {
-		t.Errorf("diagnostic %q does not name the flag", answer.Diagnostic)
+	outReader, outWriter, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(answer.Diagnostic, "show version | extensive") {
-		t.Errorf("diagnostic %q does not name the fix show version | extensive", answer.Diagnostic)
+	errReader, errWriter, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	savedOut, savedErr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = outWriter, errWriter
+	code := command.InvokeLocal(cmdShowVersion, handler, rest)
+	os.Stdout, os.Stderr = savedOut, savedErr
+	if err := outWriter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := errWriter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := io.ReadAll(outReader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr, err := io.ReadAll(errReader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if code != 1 {
+		t.Fatalf("exit %d, want 1: %s", code, stderr)
+	}
+	if len(stdout) != 0 {
+		t.Errorf("stdout %q, want nothing", stdout)
+	}
+	if !strings.Contains(string(stderr), `unexpected flag "--extended"`) {
+		t.Errorf("stderr %q does not name the flag", stderr)
+	}
+	if !strings.Contains(string(stderr), versionExtendedRetiredWhy) {
+		t.Errorf("stderr %q does not say why the flag is retired", stderr)
+	}
+	if !strings.Contains(string(stderr), "fix: show version | extensive") {
+		t.Errorf("stderr %q does not name the fix show version | extensive", stderr)
 	}
 }
 
@@ -182,7 +227,7 @@ func TestShowVersionLocalRendersTheBuildDetailsAsLines(t *testing.T) {
 	if strings.Contains(extensive, `\n`) {
 		t.Errorf("| extensive output carries an escaped newline: %q", extensive)
 	}
-	for _, line := range strings.Split(zeversion.Extended(), "\n") {
+	for line := range strings.SplitSeq(zeversion.Extended(), "\n") {
 		if !strings.Contains(extensive, strings.TrimSpace(line)) {
 			t.Errorf("| extensive output %q lacks the build detail line %q", extensive, line)
 		}

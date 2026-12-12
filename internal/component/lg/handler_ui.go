@@ -960,7 +960,13 @@ func extractRoutes(ze map[string]any) []any {
 }
 
 // normalizeRouteRows gives every route row the two things the looking glass
-// reads: a `peer-address`, and its attributes unwrapped.
+// reads: a `peer-address`, and its attributes at the top of the row, unwrapped.
+//
+// `show bgp rib` nests a row's path attributes (next hop, AS path, origin and
+// the rest) under `attributes` (serializeRouteItem,
+// internal/component/bgp/plugins/rib/rib_pipeline.go), as the best-path answer
+// does; liftRouteAttributes brings them to the top, where every page and
+// endpoint reads them.
 //
 // peer is the key the row was grouped under, for the grouped shape. A flat row
 // names its own peer in a `peer` field and passes "" here.
@@ -986,10 +992,28 @@ func normalizeRouteRows(routes []any, peer string, keepUnknown bool) []any {
 				rm["peer-address"] = own
 			}
 		}
+		liftRouteAttributes(rm)
 		unwrapRouteAttrs(rm)
 		out = append(out, rm)
 	}
 	return out
+}
+
+// liftRouteAttributes moves the members of a row's `attributes` record to the
+// top of the row and removes the record. A row field is never overwritten by
+// an attribute of the same name. A row with no `attributes` record is left as
+// it is.
+func liftRouteAttributes(rm map[string]any) {
+	attrs, nested := rm[bestPathAttrsKey].(map[string]any)
+	if !nested {
+		return
+	}
+	delete(rm, bestPathAttrsKey)
+	for k, v := range attrs {
+		if _, has := rm[k]; !has {
+			rm[k] = v
+		}
+	}
 }
 
 // The best-path answer `show bgp rib | best` gives, one bestResult row per prefix
@@ -1017,13 +1041,7 @@ func normalizeBestPathRows(rows []any) []any {
 		if !ok {
 			continue
 		}
-		attrs, _ := rm[bestPathAttrsKey].(map[string]any)
-		delete(rm, bestPathAttrsKey)
-		for k, v := range attrs {
-			if _, has := rm[k]; !has {
-				rm[k] = v
-			}
-		}
+		liftRouteAttributes(rm)
 		if peer, isString := rm[bestPathPeerKey].(string); isString && peer != "" {
 			rm["peer-address"] = peer
 		}

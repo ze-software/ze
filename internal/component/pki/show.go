@@ -10,7 +10,6 @@ import (
 	"encoding/pem"
 	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -24,6 +23,11 @@ import (
 const (
 	pipeOpLimit  = "limit"
 	limitKeyName = "name"
+
+	// fieldAlgorithm is the leaf of the fingerprint form's algorithm choice
+	// group (ze-pki-cmd.yang), which the handler reads bound, and the field
+	// of its answer that echoes the digest taken.
+	fieldAlgorithm = "algorithm"
 
 	cmdPKICertificates           = "show pki certificates"
 	cmdPKICertificate            = "show pki certificate"
@@ -63,7 +67,7 @@ func init() {
 
 	command.RegisterShape([]string{cmdPKICertificateFingerprint}, command.ShapeDoc)
 	command.RegisterColumns([]string{cmdPKICertificateFingerprint},
-		command.ColumnOrder{fieldName, "algorithm", "fingerprint"},
+		command.ColumnOrder{fieldName, fieldAlgorithm, "fingerprint"},
 	)
 	command.RegisterAddressFields([]string{cmdPKICertificateFingerprint})
 
@@ -315,18 +319,21 @@ func handleShowPKICertificateBundlePEM(_ *pluginserver.CommandContext, validated
 }
 
 // handleShowPKICertificateFingerprint answers the `fingerprint` form. The
-// algorithm is the one word of the model's algorithm choice group, which the
-// dispatcher binds as a keyword, and SHA-256 when the operator types none; any
-// other word is judged by the dispatcher before this handler runs.
+// algorithm is the leaf of the model's algorithm choice group: every route
+// binds the choice word typed to it, lowered as the model declares it
+// (command.ValidateCommandArgs, command.ValidateModelArgs), and the handler
+// reads that bound value, taking SHA-256, the model's stated default, when
+// the operator typed none. A word the group does not claim never reaches
+// here as an algorithm: the dispatcher takes it as the certificate name or
+// refuses it as a leftover word (command.CanonicalLine).
 func handleShowPKICertificateFingerprint(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
 	cert, errResp := certNamed(validated, fixPKICertificateFingerprint)
 	if errResp != nil {
 		return errResp, nil
 	}
-	algo := algoSHA256
-	if len(args) > 0 {
-		algo = strings.ToLower(args[0])
+	algo, typed := validated.Value(fieldAlgorithm)
+	if !typed {
+		algo = algoSHA256
 	}
 	return certFingerprint(cert.name, cert.ca, cert.entry, algo)
 }
@@ -456,6 +463,10 @@ func certFingerprint(name string, ca *CACertEntry, entry *CertificateEntry, algo
 		sum := sha512.Sum512(raw)
 		fp = hex.EncodeToString(sum[:])
 	default:
+		// The model's enumeration judges the word before any route binds it,
+		// and TestFingerprintAlgorithmsMatchTheModel holds that enumeration to
+		// the three cases above, so a word reaches here only when the two
+		// disagree: it is refused rather than hashed under a guessed digest.
 		var tb textbuf.Buffer
 		return plugin.OperatorErrorResponse(opererr.New(
 			tb.Str("pki: unsupported hash algorithm ").Str(algo).Str(" (use sha256, sha384, sha512)").String(),
@@ -467,9 +478,9 @@ func certFingerprint(name string, ca *CACertEntry, entry *CertificateEntry, algo
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			fieldName:     name,
-			"algorithm":   algo,
-			"fingerprint": formatFingerprint(fp),
+			fieldName:      name,
+			fieldAlgorithm: algo,
+			"fingerprint":  formatFingerprint(fp),
 		},
 	}, nil
 }

@@ -115,8 +115,9 @@ func useShowBackend(t *testing.T, name string, ifs []ifacepkg.InterfaceInfo) {
 // token left that the handler could read as an interface name.
 //
 // VALIDATES: AC-9 on the local route: `errors` runs as `| errors`, `eth0` as
-// `| limit name eth0`; `--json` stays a token, the undeclared flag the handler
-// refuses by name (TestShowInterfaceLocalWordAfterFlagRefused).
+// `| limit name eth0`, leaving no token. An undeclared flag beside the word
+// never reaches the handler: the route refuses it by name
+// (TestShowInterfaceLocalWordAfterFlagRefused).
 // PREVENTS: the handler reading Tokens() for a name and answering every
 // interface for `ze show interface eth0` or `ze show interface errors`.
 func TestShowInterfaceLocalWordsArriveAsPipes(t *testing.T) {
@@ -128,9 +129,9 @@ func TestShowInterfaceLocalWordsArriveAsPipes(t *testing.T) {
 	assert.Empty(t, errorsView.PipeOperations()[0].Args)
 	assert.Empty(t, errorsView.Tokens())
 
-	named := judgedShowInterface(t, "eth0", "--json")
+	named := judgedShowInterface(t, "eth0")
 	assert.Equal(t, []command.PipeOperation{{Name: ifacepkg.ShowInterfaceOpLimit, Args: []string{ifacepkg.ShowInterfaceKeyName, "eth0"}}}, named.PipeOperations())
-	assert.Equal(t, []string{"--json"}, named.Tokens())
+	assert.Empty(t, named.Tokens())
 }
 
 // TestShowInterfaceLocalJSONWordIsAName pins what the judgment answers for the
@@ -250,7 +251,7 @@ func TestShowInterfaceLocalAnswersAsTheDaemon(t *testing.T) {
 		require.NoError(t, err, "show interface %q", line.words)
 		var local any
 		require.NoError(t, json.Unmarshal(encoded, &local), "show interface %q: %s", line.words, encoded)
-		assert.Equal(t, callShowInterfaceRPC(t, "ze-iface:show-interface", line.pipes), compactJSON(t, local),
+		assert.Equal(t, callShowInterfaceRPC(t, line.pipes), compactJSON(t, local),
 			"show interface %q", line.words)
 	}
 }

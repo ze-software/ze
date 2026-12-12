@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/transaction"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -15,6 +14,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -54,10 +54,7 @@ const (
 )
 
 var (
-	errMissingCommitArguments   = errors.New("missing commit arguments")
-	errMissingWithdrawArguments = errors.New("missing withdraw arguments")
-	errExpectedRouteKeyword     = errors.New("expected 'route' keyword")
-	errMissingPrefix            = errors.New("missing prefix")
+	errMissingCommitArguments = errors.New("missing commit arguments")
 
 	// errCommitNotCarriedInFull is what a shortfall error unwraps to, so a Go
 	// caller can tell a shortfall from a command that could not run at all. It
@@ -142,7 +139,13 @@ var commitActionKeywords = map[string]bool{
 	actionRollback: true, actionShow: true, actionWithdraw: true,
 }
 
-// handleCommit dispatches commit subcommands.
+// leafRoute is the keyword-only leaf of request commit that carries the prefix
+// withdraw queues (ze-cli-commit-cmd).
+const leafRoute = "route"
+
+// handleCommit dispatches commit subcommands from the leaves the command model
+// bound (ze-cli-commit-cmd): the action and name leaves, which take the words
+// no keyword took, in the order typed, and the route leaf after its keyword.
 //
 // Canonical grammar (action before identifier):
 //
@@ -158,8 +161,8 @@ var commitActionKeywords = map[string]bool{
 //
 //	commit <name> start|end|eor|rollback|show|withdraw ...
 func handleCommit(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	if len(args) == 0 {
+	words := validated.PositionalTokens()
+	if len(words) == 0 {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  "usage: commit start|end|eor|rollback|show|withdraw <name> or commit list",
@@ -171,47 +174,119 @@ func handleCommit(ctx *pluginserver.CommandContext, validated command.ValidatedA
 		return errResp, err
 	}
 
-	switch args[0] {
-	case actionList:
+	call, errResp, err := commitCallOf(words)
+	if err != nil {
+		return errResp, err
+	}
+	route, routeTyped := validated.Keyed(leafRoute)
+	if routeTyped && call.action != actionWithdraw {
+		return commitWordRefusal(leafRoute, call.action)
+	}
+	if call.action == actionList {
+		if call.name != "" {
+			return commitWordRefusal(call.name, actionList)
+		}
 		return handleCommitList(ctx)
-	case actionStart, actionEnd, actionEOR, actionRollback, actionShow:
-		if len(args) < 2 {
-			var tb textbuf.Buffer
-			return &plugin.Response{
-				Status: plugin.StatusError,
-				Error:  tb.Str("usage: commit ").Str(args[0]).Str(" <name>").String(),
-			}, fmt.Errorf("missing name for commit %s", args[0])
-		}
-		return dispatchCommitAction(ctx, args[0], args[1], args[2:], false)
-	case actionWithdraw:
-		if len(args) < 2 {
-			return &plugin.Response{
-				Status: plugin.StatusError,
-				Error:  "usage: commit withdraw <name> route <prefix>",
-			}, errMissingWithdrawArguments
-		}
-		return dispatchCommitAction(ctx, actionWithdraw, args[1], args[2:], false)
 	}
-
-	// Deprecated: commit <name> <action> [args...]
-	if len(args) < 2 {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "usage: commit start|end|eor|rollback|show|withdraw <name>",
-		}, fmt.Errorf("missing action for commit %q", args[0])
+	if call.name == "" {
+		return commitNameRefusal(call.action)
 	}
-	if !commitActionKeywords[args[1]] {
-		var tb textbuf.Buffer
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  tb.Str("unknown commit action: ").Str(args[1]).String(),
-		}, fmt.Errorf("unknown commit action: %s", args[1])
+	if call.action == actionWithdraw && !routeTyped {
+		return commitRouteRefusal(call.name)
 	}
-	return dispatchCommitAction(ctx, args[1], args[0], args[2:], true)
+	return dispatchCommitAction(ctx, call.action, call.name, route, call.deprecated)
 }
 
-// dispatchCommitAction routes a commit action to the right handler.
-func dispatchCommitAction(ctx *pluginserver.CommandContext, action, name string, extraArgs []string, deprecated bool) (*plugin.Response, error) {
+// commitCall is the action and name the words no keyword took spell, in
+// either order the grammar accepts.
+type commitCall struct {
+	action     string
+	name       string // empty when no name was typed
+	deprecated bool   // typed in the older <name> <action> order
+}
+
+// commitCallOf reads the action and name leaves from the words no keyword
+// took. The action comes first, or second after the name in the deprecated
+// order. A word past those two is a word the grammar does not declare, and is
+// refused.
+func commitCallOf(words []string) (commitCall, *plugin.Response, error) {
+	var call commitCall
+	switch {
+	case commitActionKeywords[words[0]]:
+		call.action, words = words[0], words[1:]
+		if len(words) > 0 {
+			call.name, words = words[0], words[1:]
+		}
+	case len(words) < 2:
+		return call, &plugin.Response{
+			Status: plugin.StatusError,
+			Error:  "usage: commit start|end|eor|rollback|show|withdraw <name>",
+		}, fmt.Errorf("missing action for commit %q", words[0])
+	case !commitActionKeywords[words[1]]:
+		var tb textbuf.Buffer
+		return call, &plugin.Response{
+			Status: plugin.StatusError,
+			Error:  tb.Str("unknown commit action: ").Str(words[1]).String(),
+		}, fmt.Errorf("unknown commit action: %s", words[1])
+	default:
+		call.name, call.action, call.deprecated, words = words[0], words[1], true, words[2:]
+	}
+	if len(words) > 0 {
+		resp, err := commitWordRefusal(words[0], call.action)
+		return call, resp, err
+	}
+	return call, nil, nil
+}
+
+// commitWordRefusal refuses a word that action does not take, naming the
+// grammar it does take.
+func commitWordRefusal(word, action string) (*plugin.Response, error) {
+	var problem textbuf.Buffer
+	problem.Str("unexpected word ").Quoted(word).Str(" after commit ").Str(action)
+	refusal := opererr.New(problem.String(),
+		"commit list takes no name, withdraw takes a name and route <prefix>, and every other action takes a name alone",
+		commitGrammarOf(action))
+	return plugin.OperatorErrorResponse(refusal), refusal
+}
+
+// commitNameRefusal refuses an action other than list typed with no name.
+func commitNameRefusal(action string) (*plugin.Response, error) {
+	var problem textbuf.Buffer
+	problem.Str("missing name after commit ").Str(action)
+	refusal := opererr.New(problem.String(),
+		"every commit action but list acts on one named commit, and request commit list answers the names open now",
+		commitGrammarOf(action))
+	return plugin.OperatorErrorResponse(refusal), refusal
+}
+
+// commitRouteRefusal refuses a withdraw on the named commit typed with no
+// route. The fix carries the name the operator typed.
+func commitRouteRefusal(name string) (*plugin.Response, error) {
+	var problem, fix textbuf.Buffer
+	problem.Str("missing route after commit withdraw ").Str(name)
+	fix.Str("request commit withdraw ").Str(name).Str(" route <prefix>")
+	refusal := opererr.New(problem.String(),
+		"withdraw queues the withdrawal of one prefix, given after the route keyword",
+		fix.String())
+	return plugin.OperatorErrorResponse(refusal), refusal
+}
+
+// commitGrammarOf is the line an operator types for action, the fix every
+// commit refusal names.
+func commitGrammarOf(action string) string {
+	var grammar textbuf.Buffer
+	grammar.Str("request commit ").Str(action)
+	if action == actionWithdraw {
+		grammar.Str(" <name> route <prefix>")
+	} else if action != actionList {
+		grammar.Str(" <name>")
+	}
+	return grammar.String()
+}
+
+// dispatchCommitAction routes a commit action to the right handler. route is
+// the prefix withdraw queues, and is read by withdraw alone.
+func dispatchCommitAction(ctx *pluginserver.CommandContext, action, name, route string, deprecated bool) (*plugin.Response, error) {
 	withDeprecation := func(resp *plugin.Response, err error) (*plugin.Response, error) {
 		if !deprecated || resp == nil || resp.Status != plugin.StatusDone {
 			return resp, err
@@ -236,13 +311,7 @@ func dispatchCommitAction(ctx *pluginserver.CommandContext, action, name string,
 	case actionShow:
 		return withDeprecation(handleNamedCommitShow(ctx, name))
 	case actionWithdraw:
-		if len(extraArgs) == 0 {
-			return &plugin.Response{
-				Status: plugin.StatusError,
-				Error:  "usage: commit withdraw <name> route <prefix>",
-			}, errMissingWithdrawArguments
-		}
-		return withDeprecation(handleNamedCommitWithdraw(ctx, name, extraArgs))
+		return withDeprecation(handleNamedCommitWithdraw(ctx, name, route))
 	default:
 		var tb textbuf.Buffer
 		return &plugin.Response{
@@ -494,8 +563,9 @@ func handleNamedCommitShow(ctx *pluginserver.CommandContext, name string) (*plug
 }
 
 // handleNamedCommitWithdraw queues a route withdrawal to a named commit.
-// Syntax: commit <name> withdraw route <prefix>.
-func handleNamedCommitWithdraw(ctx *pluginserver.CommandContext, name string, args []string) (*plugin.Response, error) {
+// Syntax: commit withdraw <name> route <prefix>; route is the value of the
+// route leaf.
+func handleNamedCommitWithdraw(ctx *pluginserver.CommandContext, name, route string) (*plugin.Response, error) {
 	cm, errResp, cmErr := requireCommitManager(ctx)
 	if cmErr != nil {
 		return errResp, cmErr
@@ -508,28 +578,12 @@ func handleNamedCommitWithdraw(ctx *pluginserver.CommandContext, name string, ar
 		}, err
 	}
 
-	// args[0] should be "route"
-	if len(args) < 1 || !strings.EqualFold(args[0], "route") {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "usage: commit <name> withdraw route <prefix>",
-		}, errExpectedRouteKeyword
-	}
-
-	if len(args) < 2 {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "usage: commit <name> withdraw route <prefix>",
-		}, errMissingPrefix
-	}
-
-	// Parse prefix
-	prefix, err := netip.ParsePrefix(args[1])
+	prefix, err := netip.ParsePrefix(route)
 	if err != nil {
 		var tb textbuf.Buffer
 		return &plugin.Response{
 			Status: plugin.StatusError,
-			Error:  tb.Str("invalid prefix: ").Str(args[1]).String(),
+			Error:  tb.Str("invalid prefix: ").Str(route).String(),
 		}, err
 	}
 

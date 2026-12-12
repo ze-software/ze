@@ -37,7 +37,7 @@ func init() {
 	)
 	command.RegisterShape([]string{"show config artifact list"}, command.ShapeTab)
 	command.RegisterColumns([]string{"show config artifact list"}, command.ColumnOrder{
-		artifactFieldID, "label", artifactFieldBytes, "names", "digest",
+		artifactFieldID, artifactFieldLabel, artifactFieldBytes, artifactFieldNames, artifactFieldDigest,
 	})
 	command.RegisterShape([]string{"show config artifact source"}, command.ShapeBlob)
 	command.RegisterShape([]string{"show config artifact info", "show config artifact transfer read",

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 
 	mdns "github.com/miekg/dns"
@@ -75,15 +76,41 @@ func TestDNSCacheStats_WithResolver(t *testing.T) {
 	})
 }
 
+// requireDNSCacheListRefusal answers the operator error the dispatcher's one
+// judgment (command.CanonicalLine) gives line, a `show dns cache list` line
+// holding words the command does not take, after checking the three parts
+// every such refusal carries: the problem names words the command does not
+// take, the why names the view `statistics`, and the fix is exactly the
+// command in its pipe form, never a refused word.
+func requireDNSCacheListRefusal(t *testing.T, line string) *opererr.Error {
+	t.Helper()
+	require.NoError(t, command.RegisterCommandPath(cmdShowDNSCacheList))
+	_, err := command.CanonicalLine(line)
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "%q: want an operator refusal, got %v", line, err)
+	assert.Contains(t, refusal.Problem(), "does not take", line)
+	assert.Contains(t, refusal.Why(), pipeOpStatistics, "%q: the why names the view", line)
+	assert.Equal(t, "show dns cache list | statistics", refusal.Fix(), line)
+	return refusal
+}
+
+// VALIDATES: the words typed after `show dns cache list` are judged by the
+// dispatcher (command.CanonicalLine) against the model, which declares no
+// leaf on the command, before the handler runs: the view word `statistics`
+// runs as `| statistics`, and the retired `show dns cache stats` spelling
+// (`stats`) is refused with the pipe form as its fix. The retired
+// ze-resolve:show-dns-cache-stats RPC stays unregistered.
+// PREVENTS: the retired spelling reaching the handler, or its RPC coming
+// back. Replaces the handler's own refusal (deleted with
+// fixShowDNSCacheStats), which the dispatcher made unreachable.
 func TestDNSCacheStats_RejectsActionLikeArgs(t *testing.T) {
-	withTestResolver(t, func() {
-		resp, err := handleDNSCacheList(nil, commandtest.Args("stats"))
-		require.NoError(t, err)
-		assert.Equal(t, plugin.StatusError, resp.Status)
-		assert.Contains(t, resp.Error, "unexpected arguments")
-		assert.Contains(t, resp.Error, fixShowDNSCacheStats)
-		assert.Nil(t, resp.Data)
-	})
+	require.NoError(t, command.RegisterCommandPath(cmdShowDNSCacheList))
+	got, err := command.CanonicalLine(cmdShowDNSCacheList + " " + pipeOpStatistics)
+	require.NoError(t, err)
+	assert.Equal(t, "show dns cache list | statistics", got)
+
+	_ = requireDNSCacheListRefusal(t, cmdShowDNSCacheList+" stats")
+
 	for _, r := range pluginserver.AllBuiltinRPCs() {
 		assert.NotEqual(t, "ze-resolve:show-dns-cache-stats", r.WireMethod,
 			"retired ze-resolve:show-dns-cache-stats must not be registered")
@@ -115,24 +142,33 @@ func TestDNSCacheList_WithResolver(t *testing.T) {
 	})
 }
 
+// VALIDATES: an action-like word typed after `show dns cache list` is refused
+// by the dispatcher (command.CanonicalLine) before the handler runs: the
+// retired `stats` and the sibling command's `record example.com` are words
+// the command does not take, and each refusal quotes the line, names the view
+// `statistics`, and gives `show dns cache list | statistics` as the fix,
+// with no refused word in it.
+// PREVENTS: a word after `show dns cache list` reaching the handler, which
+// reads only the pipe, so the full cache would answer a question the operator
+// did not ask. Replaces the handler's own refusal, which the dispatcher made
+// unreachable.
 func TestDNSCacheList_RejectsActionLikeArgs(t *testing.T) {
 	tests := []struct {
 		name string
-		args []string
+		args string
 	}{
-		{name: "stats keyword", args: []string{"stats"}},
-		{name: "record keyword with hostname", args: []string{"record", "example.com"}},
+		{name: "stats keyword", args: "stats"},
+		{name: "record keyword with hostname", args: "record example.com"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			withTestResolver(t, func() {
-				resp, err := handleDNSCacheList(nil, commandtest.Args(tt.args...))
-				require.NoError(t, err)
-				assert.Equal(t, plugin.StatusError, resp.Status)
-				assert.Contains(t, resp.Error, "unexpected arguments")
-				assert.Nil(t, resp.Data)
-			})
+			line := cmdShowDNSCacheList + " " + tt.args
+			refusal := requireDNSCacheListRefusal(t, line)
+			assert.Contains(t, refusal.Problem(), line, "the problem quotes the line as typed")
+			for word := range strings.FieldsSeq(tt.args) {
+				assert.NotContains(t, refusal.Fix(), word, "the fix carries no refused word")
+			}
 		})
 	}
 }

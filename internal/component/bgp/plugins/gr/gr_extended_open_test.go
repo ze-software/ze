@@ -30,7 +30,7 @@ func TestGRReadsExtendedOpen(t *testing.T) {
 		filler int
 	}{{"base form", 10}, {"RFC 9072 form", 200}} {
 		t.Run(tc.name, func(t *testing.T) {
-			gp := grEventFixture(t, testPeer, 41)
+			gp := grEventFixture(t, testPeer)
 			params := []capability.OptionalParam{
 				// Graceful Restart: restart time 120, IPv4 unicast with F set.
 				capability.RawParam(2, []byte{64, 6, 0x00, 0x78, 0x00, 0x01, 0x01, 0x80}),

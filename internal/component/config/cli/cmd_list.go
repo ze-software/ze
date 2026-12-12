@@ -24,7 +24,6 @@ const (
 	cmdShowConfigCat = "show config cat"
 	pipeOpLimit      = "limit"
 	limitKeyID       = "id"
-	showConfigCatFix = "show config cat | limit id <id>"
 
 	// cmdShowConfigList lists the keys `show config cat` reads.
 	cmdShowConfigList = "show config list"
@@ -139,6 +138,15 @@ func cmdCatWithStorage(store storage.Storage, args []string) int {
 	return command.PrintLocalAnswer(cmdShowConfigCat, catAnswer(store, args))
 }
 
+// showConfigCatFix answers the pipe form that reads one stored snapshot, as
+// the dispatcher's own refusal of a second word after `show config cat` writes
+// it (command.LimitFix): its value is the store-key kind's example, so the fix
+// runs when pasted, and the handler's refusals and the dispatcher's name one
+// line.
+func showConfigCatFix() string {
+	return command.LimitFix(cmdShowConfigCat, limitKeyID)
+}
+
 // dataCat answers `show config cat | limit id <id>` on both local and daemon
 // routes by extracting the snapshot id from the declared `limit` pipe filter.
 func dataCat(validated command.ValidatedArgs) command.LocalAnswer {
@@ -159,7 +167,7 @@ func dataCatWithStore(store storage.Storage, validated command.ValidatedArgs) co
 		return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.New(
 			cmdShowConfigCat+": unknown pipe operation "+op.Name,
 			"the command supports only | limit id <id>",
-			showConfigCatFix,
+			showConfigCatFix(),
 		)))
 	}
 	ids := command.PipeKeyValues(ops, pipeOpLimit, limitKeyID)
@@ -167,7 +175,7 @@ func dataCatWithStore(store storage.Storage, validated command.ValidatedArgs) co
 		return command.LocalRefusal(exitError, command.LocalErrorLine(opererr.New(
 			cmdShowConfigCat+": a snapshot id is required",
 			"show config cat prints one stored configuration snapshot; run show config list to list available ids",
-			showConfigCatFix,
+			showConfigCatFix(),
 		)))
 	}
 	selected := ids[0]

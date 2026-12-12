@@ -181,7 +181,7 @@ func TestShowInterfacePPPoEClientDNSServers(t *testing.T) {
 		globalPPPoEClients.Store(&pppoeClientSet{mu: &mu, active: map[string]*PPPoEClient{"wan": h.client, "backup": idle}})
 		defer globalPPPoEClients.Store(saved)
 
-		status, data, err := executeCommand(PPPoEClientCommand, nil)
+		status, data, err := executeCommand(PPPoEClientCommand, nil, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", PPPoEClientCommand, err)
 		}

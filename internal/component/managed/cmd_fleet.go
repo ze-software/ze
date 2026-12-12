@@ -417,21 +417,13 @@ func answerFleetStatus(validated command.ValidatedArgs) command.LocalAnswer {
 // answers from the store. In the daemon it answers from the store and from the
 // owner of its hub client: the daemon is the one being asked, so it asks
 // nobody.
+//
+// It reads only the pipe: the model declares no leaf for `show fleet`, so on
+// every route the line reader (command.CanonicalLine, and judgeTail on the
+// `ze show fleet` route) runs a view word typed after the command, the
+// retired `show fleet status` included, as `| status` or `| summary`, and
+// refuses any other word, naming the views, before this runs.
 func answerFleetStatusWith(validated command.ValidatedArgs, ask daemonAsk) command.LocalAnswer {
-	if tokens := validated.Tokens(); len(tokens) > 0 {
-		if strings.EqualFold(tokens[0], pipeOpStatus) {
-			return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
-				"show fleet status has been retired",
-				"local fleet status is served on show fleet and show fleet | status",
-				showFleetCommand+" | "+pipeOpStatus,
-			)))
-		}
-		return command.LocalRefusal(1, command.LocalErrorLine(opererr.New(
-			showFleetCommand+": unexpected argument "+strings.Join(tokens, " "),
-			"show fleet takes no positional arguments",
-			showFleetCommand,
-		)))
-	}
 	wantSummary := false
 	for _, op := range validated.PipeOperations() {
 		switch {
@@ -677,18 +669,6 @@ func storeManagedFlag(path string, write keyWrite, managed bool) *opererr.Error 
 	return nil
 }
 
-// noArguments refuses a leave or rejoin typed with words after it. Both act on
-// this device alone and take none.
-func noArguments(path string, validated command.ValidatedArgs) *opererr.Error {
-	if len(validated.Tokens()) == 0 {
-		return nil
-	}
-	return opererr.New(
-		path+": the command takes no argument",
-		"it acts on this device alone, so nothing was changed",
-		path)
-}
-
 // flagWrite is the managed flag write of a leave or a rejoin in a daemon,
 // handed to the target, which runs it first under the lock its start and stop
 // share. refusal keeps what the write answered, so the command tells a flag
@@ -917,22 +897,20 @@ func noDeclaredHub() *opererr.Error {
 
 // handleFleetDisable answers `request fleet disable` in the daemon. It writes
 // the flag through the store handle the daemon owns: opening the store afresh
-// here would be a second writer, which the owner lock refuses.
-func handleFleetDisable(cmdCtx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if refusal := noArguments(pathFleetDisable, validated); refusal != nil {
-		return plugin.OperatorErrorResponse(refusal), nil
-	}
+// here would be a second writer, which the owner lock refuses. The model
+// declares no leaf for the command, so the dispatcher refuses any word typed
+// after it before this runs.
+func handleFleetDisable(cmdCtx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	actor, surface := divergenceAuditContext(cmdCtx)
 	return fleetChangeResponse(disableOnDaemonWithAudit(statestore.Store(), statestore.Write, fleetTarget.Load(), actor, surface))
 }
 
 // handleFleetEnable answers `request fleet enable` in the daemon. It reads the
 // active configuration through a read-only handle beside the daemon's own, as
-// the fleet status does, and writes the flag through the daemon's handle.
-func handleFleetEnable(cmdCtx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if refusal := noArguments(pathFleetEnable, validated); refusal != nil {
-		return plugin.OperatorErrorResponse(refusal), nil
-	}
+// the fleet status does, and writes the flag through the daemon's handle. The
+// model declares no leaf for the command, so the dispatcher refuses any word
+// typed after it before this runs.
+func handleFleetEnable(cmdCtx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	folder := resolve.StoreDir("")
 	store, err := storage.OpenReadOnly(folder, folder)
 	if err != nil {
@@ -957,16 +935,20 @@ func fleetChangeResponse(changed fleetChange, refusal *opererr.Error) (*plugin.R
 // stoppedChange is a leave or rejoin on a store no daemon holds.
 type stoppedChange func(store storage.Storage) (fleetChange, *opererr.Error)
 
-// requestFleetDisableLocal is `ze request fleet disable`.
-func requestFleetDisableLocal(validated command.ValidatedArgs) int {
+// requestFleetDisableLocal is `ze request fleet disable`. The model declares
+// no leaf for the command, so the local route's judgment (command.InvokeLocal)
+// refuses any word typed after it before this runs.
+func requestFleetDisableLocal(_ command.ValidatedArgs) int {
 	return command.PrintLocalAnswer(pathFleetDisable,
-		changeFleetLocal(pathFleetDisable, validated, daemonroute.OverSSH, disableStopped))
+		changeFleetLocal(pathFleetDisable, daemonroute.OverSSH, disableStopped))
 }
 
-// requestFleetEnableLocal is `ze request fleet enable`.
-func requestFleetEnableLocal(validated command.ValidatedArgs) int {
+// requestFleetEnableLocal is `ze request fleet enable`. The model declares no
+// leaf for the command, so the local route's judgment (command.InvokeLocal)
+// refuses any word typed after it before this runs.
+func requestFleetEnableLocal(_ command.ValidatedArgs) int {
 	return command.PrintLocalAnswer(pathFleetEnable,
-		changeFleetLocal(pathFleetEnable, validated, daemonroute.OverSSH, enableStopped))
+		changeFleetLocal(pathFleetEnable, daemonroute.OverSSH, enableStopped))
 }
 
 // changeFleetLocal is a leave or rejoin in the operator's own process, over
@@ -974,10 +956,7 @@ func requestFleetEnableLocal(validated command.ValidatedArgs) int {
 // store as its writer and runs change. While a daemon owns the store that open
 // answers storage.ErrBusy, and the line goes to that daemon, which acts on its
 // own handle and on its hub client.
-func changeFleetLocal(path string, validated command.ValidatedArgs, ask daemonroute.Ask, change stoppedChange) command.LocalAnswer {
-	if refusal := noArguments(path, validated); refusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
-	}
+func changeFleetLocal(path string, ask daemonroute.Ask, change stoppedChange) command.LocalAnswer {
 	folder := resolve.StoreDir("")
 	store, err := storage.Open(folder)
 	if errors.Is(err, storage.ErrBusy) {

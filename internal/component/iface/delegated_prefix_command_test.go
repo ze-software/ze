@@ -169,7 +169,7 @@ func TestDelegatedPrefixCommandRefusesWithoutWorker(t *testing.T) {
 	_, err := delegatedPrefixAnswer(nil, time.Now())
 	assert.True(t, errors.Is(err, errDelegationWorkerNotRunning))
 
-	status, _, err := executeCommand(strings.ToUpper(DelegatedPrefixCommand), nil)
+	status, _, err := executeCommand(strings.ToUpper(DelegatedPrefixCommand), nil, nil)
 	assert.Equal(t, "error", status)
 	assert.True(t, errors.Is(err, errDelegationWorkerNotRunning))
 }

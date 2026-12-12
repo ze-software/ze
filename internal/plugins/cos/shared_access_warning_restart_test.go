@@ -68,7 +68,7 @@ func TestCoSLegacySharedRegisteredRestartKeepsReportOnlyWarning(t *testing.T) {
 		}
 		f.handler.mu.Unlock()
 		writes := f.writes
-		cleanupErr := executeCoSCleanupForReview(t, engine, nil)
+		cleanupErr := executeCoSCleanupForReview(t, engine)
 		if cleanupErr == nil {
 			t.Fatal("original cleanup acknowledged failed warning clearance")
 		}
@@ -106,7 +106,7 @@ func TestCoSLegacySharedRegisteredRestartKeepsReportOnlyWarning(t *testing.T) {
 			return publish(input)
 		}
 		f.handler.mu.Unlock()
-		if err := executeCoSCleanupForReview(t, engine, nil); err != nil {
+		if err := executeCoSCleanupForReview(t, engine); err != nil {
 			t.Fatalf("replacement could not clear the transferred original warning: %v", err)
 		}
 		if clears != 1 {
@@ -121,7 +121,7 @@ func TestCoSLegacySharedRegisteredRestartKeepsReportOnlyWarning(t *testing.T) {
 		if warnings := report.Warnings(); len(warnings) != 0 {
 			t.Fatalf("replacement abandoned the transferred original warning: %+v", warnings)
 		}
-		if err := executeCoSCleanupForReview(t, engine, nil); err != nil {
+		if err := executeCoSCleanupForReview(t, engine); err != nil {
 			t.Fatal(err)
 		}
 		if clears != 1 {

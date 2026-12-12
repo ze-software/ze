@@ -1,12 +1,13 @@
 // Design: docs/architecture/cli/output-and-pipes.md -- Stage 4 structured envelopes, metadata, and pipes for show isis*
 // Related: register.go -- commandDecls, pipeDecls, and ChildBoundary registration
 // Related: show_views.go -- structured envelopes and pipe handlers
-// Related: cmd_show.go -- builtin RPC proxies and retired-path refusals
+// Related: cmd_show.go -- builtin RPC proxies
 
 package isis
 
 import (
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"os"
 	"reflect"
@@ -17,9 +18,9 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
-	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/isis/adjacency"
 	"github.com/ze-software/ze/internal/plugins/isis/lsdb"
 	"github.com/ze-software/ze/internal/plugins/isis/packet"
@@ -175,7 +176,7 @@ func newStage4PopulatedEngine(t *testing.T) *engine {
 
 func execISISRaw(t *testing.T, eng *engine, cmd string, pipes []sdk.PipeOperation) []byte {
 	t.Helper()
-	status, data, err := eng.executeCommand(cmd, nil, pipes)
+	status, data, err := eng.executeCommand(cmd, pipes)
 	require.NoError(t, err, "command %q pipes %+v failed", cmd, pipes)
 	require.Equal(t, rpc.StatusDone, status, "command %q status", cmd)
 	raw, err := json.Marshal(data)
@@ -233,7 +234,7 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 		require.NotEmpty(t, decl.Columns, "command %q must declare human-first Columns", path)
 		require.Equal(t, want.addressFields, decl.AddressFields, "command %q AddressFields", path)
 	}
-	for _, retired := range []string{retiredShowDatabaseDetail, "show isis route ipv6"} {
+	for _, retired := range []string{"show isis database detail", "show isis route ipv6"} {
 		_, exists := showFound[retired]
 		require.False(t, exists, "retired command %q must be removed from commandDecls()", retired)
 	}
@@ -385,7 +386,7 @@ func TestISISStage4PayloadContractsAndPipes(t *testing.T) {
 	_, hasNETs := summaryObj["nets"]
 	require.False(t, hasNETs, "show isis | summary must stay compact without nets array")
 
-	st, _, err := eng.executeCommand(cmdShowISIS, nil, []sdk.PipeOperation{
+	st, _, err := eng.executeCommand(cmdShowISIS, []sdk.PipeOperation{
 		{Name: pipeOpStatus},
 		{Name: pipeOpSummary},
 	})
@@ -436,7 +437,7 @@ func TestISISStage4PayloadContractsAndPipes(t *testing.T) {
 		require.True(t, foundTLVs, "expanded database must include decoded TLVs")
 	}
 
-	st, _, err = eng.executeCommand(cmdShowDatabase, nil, []sdk.PipeOperation{
+	st, _, err = eng.executeCommand(cmdShowDatabase, []sdk.PipeOperation{
 		{Name: pipeOpDepth, Args: []string{"0"}},
 	})
 	require.Error(t, err)
@@ -482,7 +483,7 @@ func TestISISStage4PayloadContractsAndPipes(t *testing.T) {
 	// isis-route-family kind, TestISISRouteFamilyJudgedByDispatcher) is refused
 	// by the engine as an internal error, never answered; an unknown limit key
 	// is refused too.
-	st, _, err = eng.executeCommand(cmdShowRoute, nil, []sdk.PipeOperation{
+	st, _, err = eng.executeCommand(cmdShowRoute, []sdk.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{limitKeyFamily, "ipv99"}},
 	})
 	require.Error(t, err)
@@ -490,7 +491,7 @@ func TestISISStage4PayloadContractsAndPipes(t *testing.T) {
 	require.Contains(t, err.Error(), "internal error")
 	require.Contains(t, err.Error(), "show isis route | limit family ipv6")
 
-	st, _, err = eng.executeCommand(cmdShowRoute, nil, []sdk.PipeOperation{
+	st, _, err = eng.executeCommand(cmdShowRoute, []sdk.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{"peer", "192.0.2.2"}},
 	})
 	require.Error(t, err)
@@ -522,16 +523,21 @@ func TestISISStage4PayloadContractsAndPipes(t *testing.T) {
 		require.True(t, sumHasCount, "%s | summary must include %q", tc.cmd, tc.summaryKey)
 	}
 
-	// 6. Retired paths refuse cleanly at both proxy and engine layers with exact pipe fixes.
-	resp, err := forwardShowDatabase(&pluginserver.CommandContext{}, commandtest.Args("detail"))
-	require.NoError(t, err)
-	require.Equal(t, plugin.StatusError, resp.Status)
-	require.Contains(t, resp.Error, "show isis database | depth 2")
+	// 6. The retired `show isis database detail` is refused by the dispatcher,
+	// before any handler runs, with the why and the exact pipe fix that `show
+	// isis database` declares as a retired spelling (AC-11), and the engine
+	// serves no command of that name.
+	_, err = command.CanonicalLine("show isis database detail")
+	retired, isRefusal := errors.AsType[*opererr.Error](err)
+	require.True(t, isRefusal, "show isis database detail: want an operator refusal, got %v", err)
+	require.Equal(t, `"show isis database detail" is a retired spelling`, retired.Problem())
+	require.Equal(t, whyRetiredDatabaseDetail, retired.Why())
+	require.Equal(t, "show isis database | depth 2", retired.Fix())
 
-	st, _, err = eng.executeCommand(retiredShowDatabaseDetail, nil, nil)
+	st, _, err = eng.executeCommand("show isis database detail", nil)
 	require.Error(t, err)
 	require.Equal(t, rpc.StatusError, st)
-	require.Contains(t, err.Error(), "show isis database | depth 2")
+	require.Contains(t, err.Error(), "unknown command")
 
 	// `show isis route ipv6` is no longer refused: `show isis route` declares
 	// `family` its default selector, so the dispatcher runs it as its pipe form
@@ -540,7 +546,7 @@ func TestISISStage4PayloadContractsAndPipes(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "show isis route | limit family ipv6", line)
 
-	st, _, err = eng.executeCommand("show isis route ipv6", nil, nil)
+	st, _, err = eng.executeCommand("show isis route ipv6", nil)
 	require.Error(t, err)
 	require.Equal(t, rpc.StatusError, st)
 	require.Contains(t, err.Error(), "unknown command")

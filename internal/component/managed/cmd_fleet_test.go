@@ -621,10 +621,8 @@ func TestFleetLocalRouteStoresFlagWithoutDaemon(t *testing.T) {
 			fleetStatusStore(t,
 				map[string]string{zefs.KeyInstanceManaged.Pattern: want.before},
 				map[string]string{fleetStatusConfigName: fleetStatusConfig})
-			validated, err := command.ValidateArgs(nil, nil, nil)
-			require.NoError(t, err)
 
-			got := changeFleetLocal(want.path, validated, noDaemonAsked, want.change)
+			got := changeFleetLocal(want.path, noDaemonAsked, want.change)
 
 			require.Equal(t, 0, got.Code, "diagnostic: %s", got.Diagnostic)
 			assert.Equal(t, fleetChange{
@@ -668,10 +666,7 @@ func TestFleetLocalRouteSendsBusyStoreToDaemon(t *testing.T) {
 		sentFolder, sentLine = askedFolder, askedLine
 		return []byte(`{"managed":false,"client":"stopped","connection":"not-connected","note":"` + noteLeftClosed + `"}`), nil
 	}
-	validated, err := command.ValidateArgs(nil, nil, nil)
-	require.NoError(t, err)
-
-	got := changeFleetLocal(pathFleetDisable, validated, daemon, func(storage.Storage) (fleetChange, *opererr.Error) {
+	got := changeFleetLocal(pathFleetDisable, daemon, func(storage.Storage) (fleetChange, *opererr.Error) {
 		t.Error("the local route wrote a store a daemon owns")
 		return fleetChange{}, nil
 	})
@@ -683,20 +678,28 @@ func TestFleetLocalRouteSendsBusyStoreToDaemon(t *testing.T) {
 	assert.Equal(t, "true\n", storedManagedFlag(t, owner), "the test's daemon changed nothing, so the local route must not have either")
 }
 
-// TestFleetCommandTakesNoArgument proves that a leave typed with a word after
-// it is refused: the model declares no leaf for either command, so the
-// validator passes the word through and the handler is the one that refuses.
+// TestFleetCommandTakesNoArgument proves that a leave or a rejoin typed with a
+// word after it is refused by the line reader every route runs
+// (command.CanonicalLine), before any handler: the model declares no leaf,
+// view or default selector for either command, so the word is one the command
+// does not take, and the fix is the command itself, with no refused word.
 //
-// VALIDATES: noArguments, with the command itself as the fix.
-// PREVENTS: `request fleet disable <anything>` read as a leave.
+// VALIDATES: the dispatcher's leftover-word refusal for `request fleet
+// disable` and `request fleet enable`, with the command itself as the fix.
+// PREVENTS: `request fleet disable <anything>` read as a leave. Replaces the
+// handlers' own refusal (noArguments, deleted), which the line reader made
+// unreachable.
 func TestFleetCommandTakesNoArgument(t *testing.T) {
-	validated, err := command.ValidateArgs([]string{"edge-01"}, nil, nil)
-	require.NoError(t, err)
-
-	refusal := noArguments(pathFleetDisable, validated)
-
-	require.NotNil(t, refusal)
-	assert.Equal(t, pathFleetDisable, refusal.Fix())
+	for _, path := range []string{pathFleetDisable, pathFleetEnable} {
+		require.NoError(t, command.RegisterCommandPath(path))
+		line := path + " edge-01"
+		_, err := command.CanonicalLine(line)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "%q: want an operator refusal, got %v", line, err)
+		assert.Contains(t, refusal.Problem(), "does not take", line)
+		assert.Contains(t, refusal.Problem(), line, "the problem quotes the line as typed")
+		assert.Equal(t, path, refusal.Fix(), line)
+	}
 }
 
 // TestFleetStatusHeldFields proves the two fields `show fleet` takes
@@ -870,15 +873,18 @@ func TestShowFleetStatusReportsChainFields(t *testing.T) {
 }
 
 // TestShowFleetPipesAndRetiredStatus proves bare `show fleet` supports `| status`
-// and `| summary`, refuses retired positional `show fleet status` pointing to
-// `show fleet | status`, keeps its pipes behind a child boundary so sibling
-// subcommands do not inherit them, and does not shadow declared daemon-only
-// child commands in LookupLocalData.
+// and `| summary`, that the line reader every route runs
+// (command.CanonicalLine) runs the retired positional `show fleet status` as
+// `show fleet | status` and refuses any other word with `show fleet | status`
+// as the fix, keeps its pipes behind a child boundary so sibling subcommands
+// do not inherit them, and does not shadow declared daemon-only child commands
+// in LookupLocalData.
 //
 // VALIDATES: CLI rationalization Phase 5A (AC-6, AC-8): retiring `show fleet status`
 // onto `show fleet` with `| status` and `| summary`.
-// PREVENTS: retired `show fleet status` silently succeeding, `| summary` leaking
-// onto `show fleet devices`, or local-data lookup shadowing daemon subcommands.
+// PREVENTS: a word after `show fleet` reaching the handler, which reads only
+// the pipe, `| summary` leaking onto `show fleet devices`, or local-data lookup
+// shadowing daemon subcommands.
 func TestShowFleetPipesAndRetiredStatus(t *testing.T) {
 	noDaemon := func() (fleetStatus, error) { return fleetStatus{}, errNoDaemon }
 	fleetStatusStore(t,
@@ -915,15 +921,20 @@ func TestShowFleetPipesAndRetiredStatus(t *testing.T) {
 		assert.Equal(t, ChainStateNoDaemon, summary.ChainState)
 	})
 
-	t.Run("retired positional status is refused with replacement fix", func(t *testing.T) {
-		validated, err := command.ValidateArgs([]string{"status"}, nil, nil)
+	t.Run("retired positional status runs as its view, any other word is refused", func(t *testing.T) {
+		require.NoError(t, command.RegisterCommandPath(showFleetCommand))
+		got, err := command.CanonicalLine(showFleetCommand + " " + pipeOpStatus)
 		require.NoError(t, err)
-		got := command.AnswerLocal(func(args command.ValidatedArgs) command.LocalAnswer {
-			return answerFleetStatusWith(args, noDaemon)
-		}, validated)
-		assert.NotEqual(t, 0, got.Code)
-		assert.Nil(t, got.Payload)
-		assert.Contains(t, got.Diagnostic, "show fleet | status")
+		assert.Equal(t, "show fleet | status", got)
+
+		line := showFleetCommand + " bogus"
+		_, err = command.CanonicalLine(line)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "%q: want an operator refusal, got %v", line, err)
+		assert.Contains(t, refusal.Problem(), "does not take", line)
+		assert.Contains(t, refusal.Why(), pipeOpStatus, "the why names the views")
+		assert.Contains(t, refusal.Why(), pipeOpSummary, "the why names the views")
+		assert.Equal(t, "show fleet | status", refusal.Fix(), "the fix is the first view, with no refused word")
 	})
 
 	t.Run("child boundary keeps show fleet pipes off subcommands", func(t *testing.T) {

@@ -252,12 +252,14 @@ func registerShowMetadata() {
 	command.RegisterShape([]string{"show event delivery"}, command.ShapeDoc)
 	command.RegisterColumns([]string{"show event delivery"}, command.ColumnOrder{"edges", "peers", keyCount})
 
-	// Metrics.
+	// Metrics. `label` is the ze:modifier "repeat" group of `show metrics`, no
+	// command: the child boundary keeps a line that types it with these
+	// declarations, so none is made on the group.
 	command.RegisterChildBoundary(cmdShowMetrics, nil)
-	command.RegisterShape([]string{cmdShowMetrics, cmdShowMetricsLabel}, command.ShapeTab)
-	command.RegisterColumns([]string{cmdShowMetrics, cmdShowMetricsLabel}, command.ColumnOrder{keyLine})
+	command.RegisterShape([]string{cmdShowMetrics}, command.ShapeTab)
+	command.RegisterColumns([]string{cmdShowMetrics}, command.ColumnOrder{keyLine})
 	command.RegisterPipeFilters(
-		[]string{cmdShowMetrics, cmdShowMetricsLabel},
+		[]string{cmdShowMetrics},
 		command.PipeFilter{
 			Name:        pipeOpLimit,
 			Description: "Filter Prometheus metrics to one metric by name",
@@ -496,9 +498,8 @@ func filterIssuesByOpID(issues []report.Issue, opID string) []report.Issue {
 // so the keyword that introduces the value comes from a closed set and the
 // label name it selects on comes from the operator (ai/rules/cli.md).
 const (
-	cmdShowMetrics      = "show metrics"
-	cmdShowMetricsLabel = "show metrics label"
-	argLabel            = "label"
+	cmdShowMetrics = "show metrics"
+	argLabel       = "label"
 	// metricsQueryForm is the line an operator types, and every error below
 	// states it, so the reader sees what to type next.
 	metricsQueryForm = "show metrics [label <key> <value> ...] | limit name <name>"

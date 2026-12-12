@@ -149,8 +149,8 @@ func (f *fakeImageStore) ClearLayer(_ context.Context, instance string) (ClearAn
 }
 
 // TestImageCommandsReachTheStore proves each image command reaches the
-// store's operation with the values its leaves carry, by keyword and, for a
-// one-leaf command, as the bare word a programmatic sender passes.
+// store's operation with the values its proxy forwards (forwardedArgs), each
+// read at its place: a value spelled like a keyword is still the value.
 //
 // Method: handleCommand over a supervisor whose store answers the image
 // commands, then the calls the store recorded.
@@ -161,17 +161,17 @@ func TestImageCommandsReachTheStore(t *testing.T) {
 		command string
 		args    []string
 	}{
-		{cmdCreateImage, []string{referenceKeyword, "redis"}},
+		{cmdCreateImage, []string{"redis"}},
 		{cmdCreateImage, []string{"nginx:1.27"}},
 		{cmdShowImageList, nil},
 		{cmdShowStore, nil},
 		{cmdShowVolumeList, nil},
-		{cmdUpdateImage, []string{selectorKeyword, "web"}},
+		{cmdUpdateImage, []string{"web"}},
 		{cmdUpdateImageRollback, []string{"web"}},
-		{cmdDeleteImage, []string{digestKeyword, "0123456789ab"}},
+		{cmdDeleteImage, []string{"0123456789ab"}},
 		{cmdDeleteImageAll, nil},
-		{cmdDeleteVolume, []string{selectorKeyword, "data", instanceKeyword, "web"}},
-		{cmdClearLayer, []string{selectorKeyword, "web"}},
+		{cmdDeleteVolume, []string{"data", instanceKeyword, "web"}},
+		{cmdClearLayer, []string{"name"}},
 	}
 	for _, c := range commands {
 		status, _, err := handleCommand(context.Background(), sup, c.command, c.args)
@@ -185,7 +185,7 @@ func TestImageCommandsReachTheStore(t *testing.T) {
 	want := []string{
 		"fetch redis", "fetch nginx:1.27", "list images", "store", "list volumes",
 		"update web", "rollback web", "delete 0123456789ab", "delete all",
-		"delete volume data of web", "clear web",
+		"delete volume data of web", "clear name",
 	}
 	if !slices.Equal(store.calls, want) {
 		t.Errorf("store calls %v, want %v", store.calls, want)
@@ -193,28 +193,39 @@ func TestImageCommandsReachTheStore(t *testing.T) {
 }
 
 // TestImageCommandRefusesWhatItCannotRun proves an image command is refused
-// with an operator error, never answered, when its leaves are missing or the
-// store of this build answers no image command.
+// with an operator error, never answered, when it arrives with other words
+// than its proxy forwards or the store of this build answers no image
+// command.
 //
-// Method: a volume delete with no instance keyword over a store that answers
-// the image commands, then a listing over the runtime's fake store, which is
-// a Store and no ImageOperations.
+// Method: volume deletes with no instance, with another word in place of the
+// instance keyword, and a one-leaf command with the keyword its proxy never
+// forwards, over a store that answers the image commands; then a listing
+// over the runtime's fake store, which is a Store and no ImageOperations.
 func TestImageCommandRefusesWhatItCannotRun(t *testing.T) {
 	imageStore := &fakeImageStore{}
 	sup := newSupervisor(slogutil.DiscardLogger(), nil, storeFactoryOf(imageStore), nil)
-	status, _, err := handleCommand(context.Background(), sup, cmdDeleteVolume, []string{selectorKeyword, "data"})
-	if status != rpc.StatusError {
-		t.Errorf("a volume delete with no instance answered status %s, want %s", status, rpc.StatusError)
-	}
-	if _, ok := errors.AsType[*opererr.Error](err); !ok {
-		t.Errorf("a volume delete with no instance answered %v, want an operator error", err)
+	for _, c := range []struct {
+		command string
+		args    []string
+	}{
+		{cmdDeleteVolume, []string{"data"}},
+		{cmdDeleteVolume, []string{"data", "of", "web"}},
+		{cmdUpdateImage, []string{"name", "web"}},
+	} {
+		status, _, err := handleCommand(context.Background(), sup, c.command, c.args)
+		if status != rpc.StatusError {
+			t.Errorf("%s %v answered status %s, want %s", c.command, c.args, status, rpc.StatusError)
+		}
+		if _, ok := errors.AsType[*opererr.Error](err); !ok {
+			t.Errorf("%s %v answered %v, want an operator error", c.command, c.args, err)
+		}
 	}
 	if len(imageStore.calls) != 0 {
-		t.Errorf("the refused command reached the store: %v", imageStore.calls)
+		t.Errorf("a refused command reached the store: %v", imageStore.calls)
 	}
 
 	plain := newSupervisor(slogutil.DiscardLogger(), nil, storeFactoryOf(&fakeStore{}), nil)
-	status, _, err = handleCommand(context.Background(), plain, cmdShowImageList, nil)
+	status, _, err := handleCommand(context.Background(), plain, cmdShowImageList, nil)
 	if status != rpc.StatusError {
 		t.Errorf("a listing over a store with no image command answered status %s, want %s", status, rpc.StatusError)
 	}

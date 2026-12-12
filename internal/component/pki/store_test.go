@@ -583,7 +583,7 @@ func TestShowPKICertFingerprintSHA512(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	resp, err := handleShowPKICertificateFingerprint(nil, limitCertNameArgs("dev-1", "sha512"))
+	resp, err := handleShowPKICertificateFingerprint(nil, fingerprintArgs(t, "dev-1", "sha512"))
 	if err != nil {
 		t.Fatalf("show pki certificate fingerprint sha512 | limit name dev-1: %v", err)
 	}
@@ -604,18 +604,127 @@ func TestShowPKICertFingerprintSHA512(t *testing.T) {
 	}
 }
 
-func TestShowPKICertFingerprintBadAlgo(t *testing.T) {
+// fingerprintArgs judges words as every route judges the tail of the
+// fingerprint form (command.ValidateModelArgs: the tail judgment, then the
+// leaves and the modifier groups the model declares, the algorithm choice
+// group among them), then adds `| limit name <name>` to the operations the
+// judgment produced, so the handler receives the value a typed line gives it.
+func fingerprintArgs(t *testing.T, name string, words ...string) command.ValidatedArgs {
+	t.Helper()
+	validated, err := command.ValidateModelArgs(cmdPKICertificateFingerprint, words, nil)
+	if err != nil {
+		t.Fatalf("ValidateModelArgs(%q, %q): %v", cmdPKICertificateFingerprint, words, err)
+	}
+	operations := append(validated.PipeOperations(), command.PipeOperation{
+		Name: pipeOpLimit, Args: []string{limitKeyName, name},
+	})
+	return validated.WithPipeOperations(operations)
+}
+
+// VALIDATES: AC-51 and AC-9 on the fingerprint form: the algorithm the handler
+// hashes with is the value the routes bind to the model's algorithm choice
+// group, lowered as the model declares it, and the handler reads no word
+// itself. Each digest's length is checked, so a word bound but not used would
+// show as the SHA-256 length.
+// PREVENTS: the handler parsing the typed words again beside the binding, so
+// that a route which judged the line and a handler which read it could
+// disagree on the algorithm; and a word no route bound being hashed with.
+func TestShowPKICertFingerprintReadsTheBoundAlgorithm(t *testing.T) {
 	cfg := testPKIConfig(t)
 	if err := Load(cfg); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 
-	resp, err := handleShowPKICertificateFingerprint(nil, limitCertNameArgs("dev-1", "md5"))
-	if err != nil {
-		t.Fatalf("show pki certificate fingerprint md5 | limit name dev-1: %v", err)
+	for _, tc := range []struct {
+		typed, algorithm string
+		digestOctets     int
+	}{
+		{"sha256", algoSHA256, 32},
+		{"sha384", algoSHA384, 48},
+		{"sha512", algoSHA512, 64},
+		{"SHA384", algoSHA384, 48},
+	} {
+		t.Run(tc.typed, func(t *testing.T) {
+			validated := fingerprintArgs(t, "dev-1", tc.typed)
+			bound, found := validated.Value(fieldAlgorithm)
+			if !found || bound != tc.algorithm {
+				t.Fatalf("Value(%q) = %q, %v after %q, want %q bound", fieldAlgorithm, bound, found, tc.typed, tc.algorithm)
+			}
+			resp, err := handleShowPKICertificateFingerprint(nil, validated)
+			if err != nil {
+				t.Fatalf("handler error: %v", err)
+			}
+			data, ok := resp.Data.(plugin.Map)
+			if !ok {
+				t.Fatalf("answer is %T (status %v, error %q), want plugin.Map", resp.Data, resp.Status, resp.Error)
+			}
+			if data[fieldAlgorithm] != tc.algorithm {
+				t.Errorf("algorithm = %v, want %q", data[fieldAlgorithm], tc.algorithm)
+			}
+			fp, _ := data["fingerprint"].(string)
+			// Each octet is two hex digits, and a colon separates two octets.
+			if want := tc.digestOctets*3 - 1; len(fp) != want {
+				t.Errorf("fingerprint length = %d, want %d for %s", len(fp), want, tc.algorithm)
+			}
+		})
 	}
-	if resp.Status != "error" {
-		t.Errorf("expected error for md5, got %q", resp.Status)
+
+	t.Run("a word no route bound is not read", func(t *testing.T) {
+		resp, err := handleShowPKICertificateFingerprint(nil, limitCertNameArgs("dev-1", algoSHA512))
+		if err != nil {
+			t.Fatalf("handler error: %v", err)
+		}
+		data, ok := resp.Data.(plugin.Map)
+		if !ok {
+			t.Fatalf("answer is %T (status %v, error %q), want plugin.Map", resp.Data, resp.Status, resp.Error)
+		}
+		if data[fieldAlgorithm] != algoSHA256 {
+			t.Errorf("algorithm = %v with sha512 only among the tokens, want the default %q", data[fieldAlgorithm], algoSHA256)
+		}
+	})
+}
+
+// VALIDATES: AC-9 on the fingerprint form: a word the algorithm choice group
+// does not declare (md5) is never bound as the algorithm. Typed alone, the
+// dispatcher's judgment takes it as the certificate name, which the handler
+// answers as not found; typed before a name, it is refused as a leftover word
+// before any handler runs. Replaces TestShowPKICertFingerprintBadAlgo, which
+// handed md5 to the handler as a raw token for the handler to refuse.
+// PREVENTS: md5 answered with a digest, or hashed under the default
+// algorithm as if the operator had typed none.
+func TestShowPKICertFingerprintBogusAlgorithmIsNoAlgorithm(t *testing.T) {
+	cfg := testPKIConfig(t)
+	if err := Load(cfg); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	registerPKICertificatePaths(t)
+
+	validated, err := command.ValidateModelArgs(cmdPKICertificateFingerprint, []string{"md5"}, nil)
+	if err != nil {
+		t.Fatalf("ValidateModelArgs(md5): %v", err)
+	}
+	if algo, bound := validated.Value(fieldAlgorithm); bound {
+		t.Fatalf("md5 was bound as the algorithm %q", algo)
+	}
+	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyName)
+	if len(names) != 1 || names[0] != "md5" {
+		t.Fatalf("limit names = %q, want md5 taken as the certificate name", names)
+	}
+	resp, err := handleShowPKICertificateFingerprint(nil, validated)
+	if err != nil {
+		t.Fatalf("handler error: %v", err)
+	}
+	if resp.Status != plugin.StatusError || !strings.Contains(resp.Error, "certificate md5 not found") {
+		t.Fatalf("show pki certificate fingerprint md5 = status %v, error %q, want certificate md5 not found", resp.Status, resp.Error)
+	}
+
+	_, err = command.CanonicalLine("show pki certificate fingerprint md5 dev-1")
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	if !ok {
+		t.Fatalf("CanonicalLine(fingerprint md5 dev-1) = %v, want an operator refusal", err)
+	}
+	if !strings.Contains(refusal.Problem(), "md5") {
+		t.Errorf("refusal problem = %q, want it to name md5", refusal.Problem())
 	}
 }
 
@@ -634,9 +743,6 @@ func TestShowPKICertFingerprintNotFound(t *testing.T) {
 	}
 }
 
-// VALIDATES: the fingerprint form takes one algorithm word and refuses a second
-// token. The model states a choice group there, which the dispatcher passes
-// through unchecked, so the handler is the only guard on it.
 // registerPKICertificatePaths records the certificate forms as the daemon
 // dispatcher does when it builds, so command.CanonicalLine knows the command
 // each line names. The model the keyword claims are read from (`confirm`, the

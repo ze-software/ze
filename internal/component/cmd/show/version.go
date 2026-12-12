@@ -11,7 +11,9 @@
 // (zeversion.BuildIdentity), and the text drawing registered here
 // (drawShowVersionExtensive) prints them as the lines `ze version --extended`
 // prints, through the same formatter (zeversion.DrawExtended). The retired
-// `--extended` flag is refused by name with that view as its fix.
+// `--extended` flag is declared as a retired spelling with that view as its
+// fix, which every local route's flag refusal names
+// (command.RefuseUndeclaredFlags).
 
 package show
 
@@ -26,7 +28,6 @@ import (
 	cmdregistry "github.com/ze-software/ze/internal/component/command/registry"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	zeversion "github.com/ze-software/ze/internal/core/version"
 )
@@ -44,6 +45,9 @@ const (
 
 	// flagVersionExtendedRetired is the flag `| extensive` replaced.
 	flagVersionExtendedRetired = "--extended"
+
+	// versionExtendedRetiredWhy says why the retired flag is refused.
+	versionExtendedRetiredWhy = "show version takes no flag: its build details are the | extensive view"
 )
 
 // versionDetailIndent indents the build detail lines under the release line,
@@ -56,13 +60,23 @@ var (
 )
 
 // registerShowVersion declares the `| extensive` view of show version, the
-// text drawing of its answer, and its local route. The daemon route is the
-// ze-cmd:show-version RPC registered with the other show RPCs.
+// retired `--extended` flag it replaced, the text drawing of its answer, and
+// its local route. The daemon route is the ze-cmd:show-version RPC registered
+// with the other show RPCs.
 func registerShowVersion() {
 	command.RegisterPipeFilters([]string{cmdShowVersion}, command.PipeFilter{
 		Name:        pipeOpVersionExtensive,
 		Description: "Also show the build details: commit, Go toolchain, platform and image",
 		Argument:    command.ArgNone,
+	})
+	// The local routes refuse a flag show version does not declare before its
+	// handler runs, and name a flag declared here as retired with its
+	// replacement (command.RefuseUndeclaredFlags), so `--extended` is fixed
+	// with the view rather than with the command's help.
+	command.RegisterRetiredSpellings([]string{cmdShowVersion}, command.RetiredSpelling{
+		Pattern:     flagVersionExtendedRetired,
+		Why:         versionExtendedRetiredWhy,
+		Replacement: cmdShowVersion + " | " + pipeOpVersionExtensive,
 	})
 	command.MustRegisterEnvelopeTextRenderer([]string{keyVersion, keyVersionBuild}, drawShowVersionExtensive)
 	command.MustRegisterLocalAnswerMeta(cmdShowVersion, showVersionLocal, command.RenderLocalAnswer, cmdregistry.Meta{
@@ -128,25 +142,9 @@ func handleShowVersion(_ *pluginserver.CommandContext, validated command.Validat
 }
 
 // showVersionLocal answers `ze show version` in the caller's process, for the
-// binary the caller runs. The model declares no leaf for show version, so a
-// token the judgment left is a flag: the retired `--extended` is refused with
-// the view that replaced it, any other with the command's help
-// (command.RefuseUndeclaredFlags).
+// binary the caller runs. The model declares no leaf and no flag for show
+// version, so the local route has refused every flag, the retired
+// `--extended` with the view that replaced it, before this runs.
 func showVersionLocal(validated command.ValidatedArgs) command.LocalAnswer {
-	tokens := validated.Tokens()
-	if slices.Contains(tokens, flagVersionExtendedRetired) {
-		return command.LocalRefusal(1, command.LocalErrorLine(retiredExtendedRefusal()))
-	}
-	if refusal := command.RefuseUndeclaredFlags(cmdShowVersion, tokens); refusal != nil {
-		return command.LocalRefusal(1, command.LocalErrorLine(refusal))
-	}
 	return command.LocalAnswer{Payload: showVersionPayload(validated.PipeOperations())}
-}
-
-// retiredExtendedRefusal is the refusal of `show version --extended`: the
-// build details are the `| extensive` view of the command now.
-func retiredExtendedRefusal() *opererr.Error {
-	return opererr.New(`unexpected flag "`+flagVersionExtendedRetired+`"`,
-		"show version takes no flag: its build details are the | extensive view",
-		cmdShowVersion+" | "+pipeOpVersionExtensive)
 }

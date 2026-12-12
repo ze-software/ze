@@ -93,12 +93,24 @@ func TestSkillsListJSON(t *testing.T) {
 	require.Len(t, entries, len(inventory))
 	assert.Equal(t, "ze", entries[0].Name)
 
-	refused := runQuiet(t, showSkills, "--json")
-	assert.Equal(t, 1, refused.Code)
-	assert.Nil(t, refused.Payload)
-	assert.Contains(t, refused.Diagnostic, `unexpected flag "--json"`)
-	assert.True(t, strings.HasSuffix(strings.TrimSuffix(refused.Diagnostic, "\n"), "fix: "+cmdShowSkills+" | json"),
-		"show skills --json refusal = %q, want the | json fix as its last line", refused.Diagnostic)
+	code, answer, written := serveLocalCaptured(t, cmdShowSkills+" --json")
+	assert.Equal(t, 1, code)
+	assert.Empty(t, answer)
+	assert.Contains(t, written, `unexpected flag "--json"`)
+	assert.True(t, strings.HasSuffix(strings.TrimSuffix(written, "\n"), "fix: "+cmdShowSkills+" | json"),
+		"show skills --json refusal = %q, want the | json fix as its last line", written)
+}
+
+// serveLocalCaptured serves line on the local data route (command.ServeLocal)
+// and answers its exit code, the rendered answer, and what the route wrote on
+// stdout and stderr: a refusal of a flag the command does not declare is the
+// route's (command.RefuseUndeclaredFlags), written before any handler runs.
+func serveLocalCaptured(t *testing.T, line string) (code int, answer, written string) {
+	t.Helper()
+	served := false
+	written = captureOutput(t, func() { answer, code, served = command.ServeLocal(line, "") })
+	require.True(t, served, "no local route served %q", line)
+	return code, answer, written
 }
 
 // runQuietSkillOps runs showSkill with the given pipe operations and optional
@@ -216,8 +228,9 @@ func TestSkillsGetInnerSkill(t *testing.T) {
 // name with the `| json` fix (ai/rules/cli.md: no rendering flag exists), the
 // retired `--full` with the `| recursive` fix, and any other flag by name with
 // the command's help. PREVENTS: a flag dropped as if it were not typed, or a
-// rendering flag answering again. Method: the handler with each flag (the
-// tail judgment leaves flags to it), then the local route running `| json`.
+// rendering flag answering again. Method: the local route with each flag (the
+// route refuses a flag the command does not declare before the handler runs,
+// command.RefuseUndeclaredFlags), then the local route running `| json`.
 func TestSkillsGetJSON(t *testing.T) {
 	encoded, err := json.Marshal(runQuietSkill(t, "ze").Payload)
 	require.NoError(t, err)
@@ -231,12 +244,12 @@ func TestSkillsGetJSON(t *testing.T) {
 		flagFull:  showSkillRecFix,
 		"--bogus": `show command help "` + cmdShowSkill + `"`,
 	} {
-		refused := runQuietSkill(t, "ze", flag)
-		assert.Equal(t, 1, refused.Code, "show skill %s", flag)
-		assert.Nil(t, refused.Payload, "show skill %s", flag)
-		assert.Contains(t, refused.Diagnostic, flag, "show skill %s", flag)
-		assert.True(t, strings.HasSuffix(strings.TrimSuffix(refused.Diagnostic, "\n"), fix),
-			"show skill %s refusal = %q, want %q as its last line", flag, refused.Diagnostic, fix)
+		code, answer, written := serveLocalCaptured(t, cmdShowSkill+" ze "+flag)
+		assert.Equal(t, 1, code, "show skill ze %s", flag)
+		assert.Empty(t, answer, "show skill ze %s", flag)
+		assert.Contains(t, written, `unexpected flag "`+flag+`"`, "show skill ze %s", flag)
+		assert.True(t, strings.HasSuffix(strings.TrimSuffix(written, "\n"), fix),
+			"show skill ze %s refusal = %q, want %q as its last line", flag, written, fix)
 	}
 
 	out, code, served := command.ServeLocal(cmdShowSkill+" | limit name ze | json", "")

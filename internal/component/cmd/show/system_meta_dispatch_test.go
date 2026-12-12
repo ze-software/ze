@@ -5,6 +5,7 @@ package show
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -77,5 +78,31 @@ func TestSystemMetaDispatcherRefusesValueOutsideKind(t *testing.T) {
 		require.Contains(t, refusal.Error(), tc.problem, "problem of %q", tc.line)
 		require.NotEmpty(t, refusal.Why(), "why of %q", tc.line)
 		require.Contains(t, refusal.Fix(), tc.fix, "fix of %q", tc.line)
+	}
+}
+
+// VALIDATES: AC-9 and AC-10, `show system file-descriptors` declares no leaf
+// and no default selector, so the dispatcher runs a view word as its pipe and
+// refuses any other word (the retired `detail` included) before the handler
+// runs, with a why naming the views and a fix in pipe form that does not carry
+// the refused word. Replaces the handler's own refusal of a positional word.
+// PREVENTS: `show system file-descriptors detail` reaching the handler, which
+// reads pipes only and would answer the totals as if no word had been typed.
+func TestFileDescriptorsWordJudgedByTheDispatcher(t *testing.T) {
+	got, err := command.CanonicalLine(cmdShowSystemFileDescriptors + " recursive")
+	require.NoError(t, err)
+	require.Equal(t, cmdShowSystemFileDescriptors+" | recursive", got)
+
+	for _, line := range []string{
+		cmdShowSystemFileDescriptors + " detail",
+		cmdShowSystemFileDescriptors + " recursive extra",
+	} {
+		refusal := systemMetaRefusal(t, line)
+		require.Contains(t, refusal.Problem(), "does not take", line)
+		require.Contains(t, refusal.Why(), pipeOpRecursive, "%q: the why names the views", line)
+		require.True(t, strings.HasPrefix(refusal.Fix(), cmdShowSystemFileDescriptors+" | "),
+			"%q: fix %q is not the pipe form", line, refusal.Fix())
+		require.NotContains(t, refusal.Fix(), "detail", line)
+		require.NotContains(t, refusal.Fix(), "extra", line)
 	}
 }

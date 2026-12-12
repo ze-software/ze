@@ -3,6 +3,7 @@ module ze-debug-cmd {
     prefix debugcmd;
     import ze-extensions { prefix ze; }
     description "Debug state: the live state the daemon reports, and the stored profile in debug.zefs that the set, delete and clear debug commands edit and show debug profile reads. Owned by the debug plugin, which registers every handler. See ai/rules/plugin-self-containment.md.";
+    revision 2026-12-11 { description "Give the level and flag leaves of set and delete debug module by their keyword only: a bare word after the module name is no option."; }
     revision 2026-12-09 { description "Move show debug profile name and module selection from path leaves onto | limit name <name> and | limit module <prefix>."; }
     revision 2026-10-08 { description "Declare the debug profile commands the debug plugin already served: set debug, delete debug, clear debug and show debug profile."; }
     revision 2026-06-13 { description "Initial: show debug returns live slogutil levels, flags, and scopes."; }
@@ -55,11 +56,13 @@ refused.";
                 }
                 leaf level {
                     type string;
+                    ze:keyword-only;
                     description "One of disabled, debug, info, warn or error. Any other word is refused.";
                     ze:help "Log level for the subsystem.";
                 }
                 leaf flag {
                     type string;
+                    ze:keyword-only;
                     description "A flag the subsystem declares. A flag it does not declare is refused and
 the valid flags are listed.";
                     ze:help "Debug flag to enable.";
@@ -164,6 +167,7 @@ hold succeeds and changes nothing, so a repeated command is safe.";
                 }
                 leaf flag {
                     type string;
+                    ze:keyword-only;
                     description "The flag to remove. The module stays enabled.";
                     ze:help "Debug flag to remove.";
                 }

@@ -2,13 +2,13 @@ package support
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 )
 
 // printArchiveJSON prints on stdout the document `ze request support archive
@@ -31,13 +31,33 @@ func printArchiveJSON(validated command.ValidatedArgs) int {
 	return 0
 }
 
-// VALIDATES: the retired `--json` flag is refused by name, with the pipe that
-// renders the manifest as JSON as its fix, before anything is collected.
+// VALIDATES: the retired `--json` flag is refused by name on the local route,
+// with the pipe that renders the manifest as JSON as its fix, before the
+// handler runs and so before anything is collected: the route refuses a flag
+// the path does not declare (command.RefuseUndeclaredFlags).
 // PREVENTS: `--json` read as an unknown flag whose fix names no pipe.
+// Method: Answer served under its path for this test (the registration lives
+// in internal/plugins/support), through command.ServeLocal.
 func TestArchiveRefusesTheRetiredJSONFlag(t *testing.T) {
-	answer := command.AnswerLocal(Answer, commandtest.Args("--json", "--output", t.TempDir()))
-	require.Equal(t, 1, answer.Code)
-	require.Nil(t, answer.Payload, "a refused flag collected an archive")
-	require.Contains(t, answer.Diagnostic, `unexpected flag "--json"`)
-	require.Contains(t, answer.Diagnostic, "request support archive | json")
+	ran := false
+	t.Cleanup(command.AddLocalDataForTest(archivePath, func(validated command.ValidatedArgs) command.LocalAnswer {
+		ran = true
+		return Answer(validated)
+	}))
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	saved := os.Stderr
+	os.Stderr = writer
+	answer, code, served := command.ServeLocal(archivePath+" --json --output "+t.TempDir(), "")
+	os.Stderr = saved
+	require.NoError(t, writer.Close())
+	stderr, err := io.ReadAll(reader)
+	require.NoError(t, err)
+
+	require.True(t, served, "no local route served %s", archivePath)
+	require.Equal(t, 1, code)
+	require.Empty(t, answer)
+	require.False(t, ran, "a refused flag reached the handler, which collects an archive")
+	require.Contains(t, string(stderr), `unexpected flag "--json"`)
+	require.Contains(t, string(stderr), "fix: request support archive | json")
 }

@@ -154,17 +154,15 @@ func registerShowHost() {
 }
 
 func handleShowHost(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	// The line reader refuses every word typed after `show host` (its retired
-	// spellings and the leftover-word refusal), except beside a client flag
-	// the command does not declare: it then keeps the tail as typed
-	// (command.judgeTail). Dispatch refuses that flag before this handler,
-	// but the RPC wrapper route (Server.wrapHandler, command.ValidateModelArgs)
-	// has no flag refusal, so a word can still arrive here and is refused.
-	// The refusal is the operator's mistake, never an unknown command.
-	if refusal := host.RefuseShowHostPositionalArgs(validated.Tokens()); refusal != nil {
-		return plugin.OperatorErrorResponse(refusal), refusal
-	}
-
+	// The handler reads the pipe operations alone. The line reader runs a
+	// word typed after `show host` that names a view as its pipe form and
+	// refuses any other word (the retired spellings and the leftover-word
+	// refusal), except beside a client flag the command does not declare: it
+	// then keeps the tail as typed (command.judgeTail), and every route
+	// refuses that flag by name before a handler runs: the dispatcher and the
+	// RPC wrapper route R4 (Server.wrapHandler) refuse every flag, and the
+	// local routes every flag the command does not declare. No word typed
+	// after `show host` reaches this handler.
 	req, conflict := parseShowHostPipeRequest(validated.PipeOperations())
 	if conflict != nil {
 		return plugin.OperatorErrorResponse(conflict), conflict

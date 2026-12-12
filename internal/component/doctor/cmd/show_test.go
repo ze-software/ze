@@ -75,9 +75,22 @@ func TestDoctorOneProducer(t *testing.T) {
 	require.Empty(t, rest)
 
 	local := command.AnswerLocal(handler, commandtest.Args("kernel-capabilities"))
-	require.Equal(t, 0, local.Code, "local diagnostic: %s", local.Diagnostic)
+	require.Empty(t, local.Diagnostic, "the local route answered a refusal or the help page")
 	want, err := json.Marshal(local.Payload)
 	require.NoError(t, err)
+	// The local route exits 1 when a kernel feature is absent, as the text
+	// drawing does, and 0 only when every feature is present (exitNotReady):
+	// the code follows the answer's own readiness, whatever this host holds.
+	var readiness struct {
+		Ready *bool `json:"ready"`
+	}
+	require.NoError(t, json.Unmarshal(want, &readiness))
+	require.NotNil(t, readiness.Ready, "the kernel answer carries no ready field: %s", want)
+	wantCode := 1
+	if *readiness.Ready {
+		wantCode = 0
+	}
+	require.Equal(t, wantCode, local.Code, "local exit code for a kernel answer whose ready is %t", *readiness.Ready)
 
 	resp, err := HandleDoctor(&pluginserver.CommandContext{}, commandtest.Args("kernel-capabilities"))
 	require.NoError(t, err)

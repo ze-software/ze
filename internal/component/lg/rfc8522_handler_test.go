@@ -274,7 +274,11 @@ func TestRFC8522WellKnownPrefixAndRejections(t *testing.T) {
 		t.Fatalf("backend error status = %d, want 502", recErr.Code)
 	}
 	errPayload := decodeJSend(t, recErr)
-	if strings.Contains(errPayload["message"].(string), errRFC8522TestEngineFailed.Error()) {
+	message, isString := errPayload["message"].(string)
+	if !isString {
+		t.Fatalf("backend error message is %T, want a string", errPayload["message"])
+	}
+	if strings.Contains(message, errRFC8522TestEngineFailed.Error()) {
 		t.Fatalf("backend error leaked internal message: %q", errPayload["message"])
 	}
 
@@ -350,7 +354,11 @@ func TestRFC8522RandomParameterIgnored(t *testing.T) {
 	if baseRec.Code != http.StatusOK {
 		t.Fatalf("baseline status = %d, want 200", baseRec.Code)
 	}
-	baseData := decodeJSend(t, baseRec)["data"].(map[string]any)
+	decoded := decodeJSend(t, baseRec)
+	baseData, isMap := decoded["data"].(map[string]any)
+	if !isMap {
+		t.Fatalf("baseline data is %T, want an object", decoded["data"])
+	}
 
 	targets := []string{
 		"/.well-known/looking-glass/v1/ping/192.0.2.1?random=",
@@ -364,7 +372,7 @@ func TestRFC8522RandomParameterIgnored(t *testing.T) {
 		}
 		body := decodeJSend(t, rec)
 		assertJSendKeys(t, body, jsendSuccess)
-		gotData := body["data"].(map[string]any)
+		gotData := rfc8522Data(t, body)
 		for _, field := range []string{"router", "format", "output", "min", "avg", "max", "rate"} {
 			if !reflect.DeepEqual(gotData[field], baseData[field]) {
 				t.Fatalf("GET %s changed data.%s: got %v, want %v", target, field, gotData[field], baseData[field])
@@ -379,6 +387,17 @@ func TestRFC8522RandomParameterIgnored(t *testing.T) {
 			t.Fatalf("dispatched command = %q, want %q (random leaked into command)", cmd, "show ping 192.0.2.1")
 		}
 	}
+}
+
+// rfc8522Data answers the JSend data object of a decoded RFC 8522 body, and
+// fails the test when data is not an object.
+func rfc8522Data(t *testing.T, body map[string]any) map[string]any {
+	t.Helper()
+	data, isMap := body["data"].(map[string]any)
+	if !isMap {
+		t.Fatalf("JSend data is %T, want an object", body["data"])
+	}
+	return data
 }
 
 // TestRFC8522JSendEnvelopeAndTiming proves JSend compliance across success,
@@ -431,7 +450,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	}
 	bodyOK := decodeJSend(t, recOK)
 	assertJSendKeys(t, bodyOK, jsendSuccess)
-	dataOK := bodyOK["data"].(map[string]any)
+	dataOK := rfc8522Data(t, bodyOK)
 	assertRequiredDataFields(t, dataOK, beforeOK, afterOK)
 	if dataOK["router"] != testRFC8522Hostname {
 		t.Fatalf("data.router = %v, want %q", dataOK["router"], testRFC8522Hostname)
@@ -458,21 +477,21 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	}
 	bodyRouteOK := decodeJSend(t, recRouteOK)
 	assertJSendKeys(t, bodyRouteOK, jsendSuccess)
-	if rfc8522OutputText(t, bodyRouteOK["data"].(map[string]any)) == "" {
+	if rfc8522OutputText(t, rfc8522Data(t, bodyRouteOK)) == "" {
 		t.Fatalf("show route success missing data.output")
 	}
 
 	recRouters := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers")
 	bodyRouters := decodeJSend(t, recRouters)
 	assertJSendKeys(t, bodyRouters, jsendSuccess)
-	if _, has := bodyRouters["data"].(map[string]any)["routers"]; !has {
+	if _, has := rfc8522Data(t, bodyRouters)["routers"]; !has {
 		t.Fatalf("routers missing data.routers")
 	}
 
 	recDetails := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers/0")
 	bodyDetails := decodeJSend(t, recDetails)
 	assertJSendKeys(t, bodyDetails, jsendSuccess)
-	detailsData := bodyDetails["data"].(map[string]any)
+	detailsData := rfc8522Data(t, bodyDetails)
 	if _, hasID := detailsData["id"]; !hasID {
 		t.Fatalf("routers/0 missing data.id")
 	}
@@ -492,10 +511,14 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	if recSlow.Code != http.StatusOK {
 		t.Fatalf("slow ping status = %d, want 200", recSlow.Code)
 	}
-	slowData := decodeJSend(t, recSlow)["data"].(map[string]any)
+	slowData := rfc8522Data(t, decodeJSend(t, recSlow))
 	assertRequiredDataFields(t, slowData, beforeSlow, afterSlow)
 	maxSlowRuntime := afterSlow.Sub(beforeSlow).Seconds() + 0.001
-	if rt := slowData["runtime"].(float64); rt < 0.01 || rt > maxSlowRuntime {
+	rt, isNumber := slowData["runtime"].(float64)
+	if !isNumber {
+		t.Fatalf("runtime is %T, want a number", slowData["runtime"])
+	}
+	if rt < 0.01 || rt > maxSlowRuntime {
 		t.Fatalf("slow ping data.runtime = %v, want in [0.01, %.6f]", rt, maxSlowRuntime)
 	}
 

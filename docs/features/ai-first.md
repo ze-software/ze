@@ -63,7 +63,8 @@ command catalog` answers its catalog rows as data: it prints the table, and
 reference` answers its Markdown page as text, and the structured reference is
 the MCP `ze_reference` tool. A bare word means the
 same on every surface: `help command json` filters on the word `json`, and
-`help ai json` prints the summary.
+`help ai json` is refused, because `help ai` declares no argument that takes
+the word; `help ai` alone prints the summary.
 <!-- source: internal/plugins/help/register.go -- render, renderTo -->
 <!-- source: internal/plugins/help/help_command.go -- catalogAnswer, helpCommandAnswer, drawCatalog -->
 <!-- source: internal/plugins/help/help_ai.go -- aiHelpAnswer, referenceAnswer -->

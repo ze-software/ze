@@ -69,10 +69,11 @@ func handleShowPolicyChain(ctx *pluginserver.CommandContext, validated command.V
 	}
 
 	// The direction is the `direction` leaf of the command's choice modifier
-	// group, which the model binds to import or export; every other word was
-	// rewritten into `| limit peer <word>` or refused by the dispatcher before
-	// this handler runs, so it reads no positional word itself. Absent, both
-	// halves are shown.
+	// group: the validator binds the word typed, import or export, to that
+	// leaf (command.ValidateCommandArgs, ValidateModelArgs) and refuses a
+	// second one; every other word was rewritten into `| limit peer <word>` or
+	// refused by the dispatcher before this handler runs, so it reads no
+	// positional word itself. Absent, both halves are shown.
 	direction, _ := validated.Value(policyLeafDirection)
 
 	selectors := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyPeer)

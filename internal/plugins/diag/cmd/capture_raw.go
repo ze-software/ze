@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // Each action selects a handler and is echoed in its response.
@@ -30,44 +31,111 @@ const (
 	keyBytes     = "bytes"
 )
 
+// The leaves of show capture raw (ze-diag-cmd). Each is an enumeration, and
+// no value belongs to two of them, so a word typed without its keyword fills
+// the one leaf whose enumeration holds it.
+const (
+	leafCaptureAction   = "action"
+	leafCaptureProtocol = "protocol"
+	leafCaptureFormat   = "format"
+	fmtJSON             = "json"
+)
+
+// captureRawUsage is the grammar the leaves above state.
+const captureRawUsage = "show capture raw start|stop|dump [l2tp|bgp|bfd] [pcap|json] | first N"
+
+// enumeration: yang ze-diag-cmd/show/capture/raw/action
+var captureRawActions = map[string]bool{
+	captureRawActionStart: true,
+	captureRawActionStop:  true,
+	captureRawActionDump:  true,
+}
+
+// enumeration: yang ze-diag-cmd/show/capture/raw/format
+var captureRawFormats = map[string]bool{
+	fmtPcap: true,
+	fmtJSON: true,
+}
+
+// captureRawCall is what one show capture raw line asks for.
+type captureRawCall struct {
+	action   string // empty when none was typed
+	protocol string // empty for every protocol
+	format   string
+}
+
 func handleCaptureRaw(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	action := ""
-	protocol := ""
-	format := "json"
 	limit, _, refusal := captureFirstCount(validated.PipeOperations(), "show capture raw dump")
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
-	for _, a := range args {
-		if captureRawProtocols[a] {
-			protocol = a
-			continue
-		}
-		switch a {
-		case captureRawActionStart, captureRawActionStop, captureRawActionDump:
-			action = a
-		case fmtPcap, "json":
-			format = a
-		}
+	call, refusal := captureRawLeaves(validated)
+	if refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), nil
 	}
 
-	switch action {
+	switch call.action {
 	case captureRawActionStart:
-		return captureRawStart(ctx, protocol)
+		return captureRawStart(ctx, call.protocol)
 	case captureRawActionStop:
-		return captureRawStop(ctx, protocol)
+		return captureRawStop(ctx, call.protocol)
 	case captureRawActionDump:
-		return captureRawDump(ctx, protocol, format, limit)
+		return captureRawDump(ctx, call.protocol, call.format, limit)
 	default:
-		// The action words are the YANG enumeration, so an empty action is the
-		// only value that reaches here: the operator typed none.
+		// captureRawLeaves takes an action only from its enumeration, so an
+		// empty action is the only value that reaches here: the operator typed
+		// none.
 		return plugin.OperatorErrorResponse(opererr.New(
 			"show capture raw: no action given",
 			"the command starts, stops or dumps a capture of protocol messages "+
-				"(show capture raw start|stop|dump [l2tp|bgp|bfd] [pcap|json] | first N), and does nothing without one",
+				"("+captureRawUsage+"), and does nothing without one",
 			"show capture raw dump")), nil
 	}
+}
+
+// captureRawLeaves reads the action, protocol and format leaves: each typed
+// after its keyword, or the word typed without one that its enumeration holds,
+// as the model placed it. A word no unfilled leaf takes is a word the grammar
+// does not declare, and is refused.
+func captureRawLeaves(validated command.ValidatedArgs) (captureRawCall, *opererr.Error) {
+	call := captureRawCall{format: fmtJSON}
+	leaves := [...]struct {
+		name   string
+		values map[string]bool
+		into   *string
+	}{
+		{leafCaptureAction, captureRawActions, &call.action},
+		{leafCaptureProtocol, captureRawProtocols, &call.protocol},
+		{leafCaptureFormat, captureRawFormats, &call.format},
+	}
+	var filled [len(leaves)]bool
+	for i := range leaves {
+		if value, typed := validated.Keyed(leaves[i].name); typed {
+			*leaves[i].into, filled[i] = value, true
+		}
+	}
+	for _, word := range validated.PositionalTokens() {
+		placed := false
+		for i := range leaves {
+			if filled[i] {
+				continue
+			}
+			if !leaves[i].values[word] {
+				continue
+			}
+			*leaves[i].into, filled[i], placed = word, true, true
+			break
+		}
+		if placed {
+			continue
+		}
+		var problem textbuf.Buffer
+		problem.Str("show capture raw: unexpected word ").Quoted(word)
+		return captureRawCall{}, opererr.New(problem.String(),
+			"the command takes one action, at most one protocol and at most one format ("+captureRawUsage+")",
+			"show capture raw dump")
+	}
+	return call, nil
 }
 
 // captureRawStartRefusal answers an error when the operator named bgp or bfd

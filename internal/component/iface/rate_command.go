@@ -25,12 +25,22 @@ import (
 )
 
 // RateCommand is the plugin command the iface plugin answers with its rate
-// tracker's current rates. Without an argument it answers every interface as
-// a list sorted by name; with one interface name it answers that interface.
+// tracker's current rates. With no pipe operation it answers every interface
+// as a list sorted by name; narrowed by `| limit name <name>` it answers that
+// interface. It takes no argument: the narrowing arrives as the declared pipe
+// operation, never as a word (rateNarrowing).
 //
 // The name is the YANG path of `show interface rate`, so the dispatcher judges
-// a forwarded call against the same leaves as the operator's own command.
+// a forwarded call against the same leaves as the operator's own command, and
+// turns a forwarded word into the command's default selector stage.
 const RateCommand = "show interface rate"
+
+// rateLimitOperation and rateLimitKey spell the one pipe operation RateCommand
+// computes with: `| limit name <name>`.
+const (
+	rateLimitOperation = "limit"
+	rateLimitKey       = "name"
+)
 
 // errRateTrackerNotRunning is the refusal of a rate command that reaches a
 // process where no tracker was started. runEngine starts the tracker before
@@ -75,8 +85,9 @@ func commandDecls() []sdk.CommandDecl {
 	}
 }
 
-// executeCommand answers a command the dispatcher routed to this plugin.
-func executeCommand(command string, args []string) (string, any, error) {
+// executeCommand answers a command the dispatcher routed to this plugin, with
+// the declared pipe operations the request carried beside its arguments.
+func executeCommand(command string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
 	switch {
 	case strings.EqualFold(command, PPPoEClientCommand):
 		statuses, err := pppoeClientAnswer(globalPPPoEClients.Load())
@@ -97,7 +108,16 @@ func executeCommand(command string, args []string) (string, any, error) {
 		}
 		return rpc.StatusDone, snap, nil
 	case strings.EqualFold(command, RateCommand):
-		data, err := rateAnswer(globalTracker.Load(), args)
+		// No word reaches here: the model declares no leaf for the command,
+		// and the dispatcher turns a word into its `| limit name` stage. A
+		// word that arrived anyway is refused, never ignored.
+		if len(args) > 0 {
+			return rpc.StatusError, nil, opererr.New(
+				"show interface rate: the interface plugin received the word "+args[0]+" as an argument",
+				"the command takes no argument; it narrows to one interface through | limit name",
+				"show interface rate | limit name "+args[0])
+		}
+		data, err := rateAnswer(globalTracker.Load(), pipe)
 		if err != nil {
 			return rpc.StatusError, nil, err
 		}
@@ -135,14 +155,60 @@ func unknownRateInterface(name string, rates map[string]InterfaceRate) error {
 	return opererr.New(problem, why.String(), "show interface rate | limit name "+names[0])
 }
 
+// rateNarrowing reads the interface RateCommand narrows to from pipe, the
+// declared operations the request carried: named is false when pipe holds
+// none. It refuses an operation other than `| limit name <name>`, an empty
+// name and a second name, because the answer is one interface or all of
+// them, so any of those would otherwise be dropped unseen.
+func rateNarrowing(pipe []sdk.PipeOperation) (name string, named bool, err error) {
+	for _, operation := range pipe {
+		if !strings.EqualFold(operation.Name, rateLimitOperation) {
+			return "", false, opererr.New(
+				"show interface rate: the interface plugin does not run | "+operation.Name,
+				"the only operation it computes with is | limit name <name>; the dispatcher runs every other one over the answer",
+				"show interface rate | limit name <name>")
+		}
+		if len(operation.Args) != 2 {
+			return "", false, opererr.New(
+				"show interface rate: | limit needs a key and a value",
+				"the command narrows by | limit name <name>",
+				"show interface rate | limit name <name>")
+		}
+		if !strings.EqualFold(operation.Args[0], rateLimitKey) {
+			return "", false, opererr.New(
+				"show interface rate: unknown limit key "+operation.Args[0],
+				"the command narrows by interface name only",
+				"show interface rate | limit name <name>")
+		}
+		if operation.Args[1] == "" {
+			return "", false, opererr.New(
+				"show interface rate: the interface plugin received an empty | limit name value",
+				"the name kind the key declares refuses an empty word, so the dispatcher and this plugin disagree",
+				"ze show doctor")
+		}
+		if named {
+			return "", false, opererr.New(
+				"show interface rate: multiple limit name filters are not supported",
+				"show interface rate narrows to one interface name at a time",
+				"show interface rate | limit name "+name)
+		}
+		name, named = operation.Args[1], true
+	}
+	return name, named, nil
+}
+
 // rateAnswer is the answer of RateCommand over tracker: one interface when
-// args names one, otherwise every interface sorted by name.
-func rateAnswer(tracker *rateTracker, args []string) (any, error) {
+// pipe narrows to one (rateNarrowing), otherwise every interface sorted by
+// name.
+func rateAnswer(tracker *rateTracker, pipe []sdk.PipeOperation) (any, error) {
 	if tracker == nil {
 		return nil, errRateTrackerNotRunning
 	}
-	if len(args) > 0 {
-		name := args[0]
+	name, named, err := rateNarrowing(pipe)
+	if err != nil {
+		return nil, err
+	}
+	if named {
 		rate, ok := tracker.get(name)
 		if !ok {
 			return nil, unknownRateInterface(name, tracker.snapshot())

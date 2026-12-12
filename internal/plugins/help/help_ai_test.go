@@ -3,12 +3,15 @@ package help_test
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/aihelp"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/plugins/help"
 )
 
@@ -92,21 +95,42 @@ func TestHelpAINarrowsTheReferenceToItsSections(t *testing.T) {
 	assert.Equal(t, whole.Reference, all.Reference, "all carries the whole reference")
 }
 
-// VALIDATES: the retired rendering flag `--json` is refused with the pipe
-// form that replaces it, and the retired section flags (`--ai`, `--api`) are
-// refused by name.
+// serveHelpAICaptured serves line on the local data route (command.ServeLocal)
+// and answers its exit code, the rendered answer and what the route wrote on
+// stderr.
+func serveHelpAICaptured(t *testing.T, line string) (code int, answer, stderr string) {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	saved := os.Stderr
+	os.Stderr = writer
+	answer, code, served := command.ServeLocal(line, "")
+	os.Stderr = saved
+	require.NoError(t, writer.Close())
+	written, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	require.NoError(t, reader.Close())
+	require.True(t, served, "no local route served %q", line)
+	return code, answer, string(written)
+}
+
+// VALIDATES: on the local route, the retired rendering flag `--json` is
+// refused with the pipe form that replaces it, and the retired section flags
+// (`--ai`, `--api`) are refused by name, before the handler runs: the route
+// refuses a flag `help ai` does not declare (command.RefuseUndeclaredFlags).
 // PREVENTS: a rendering flag beside the pipe layer (ai/rules/cli.md), and a
 // retired spelling kept as an alias.
 func TestHelpAIRefusesFlags(t *testing.T) {
-	refused := help.AIHelpAnswer([]string{"--json"})
-	assert.Equal(t, 1, refused.Code)
-	assert.Nil(t, refused.Payload)
-	assert.Contains(t, refused.Diagnostic, "help ai | json", "the refusal names the pipe form")
+	code, answer, stderr := serveHelpAICaptured(t, "help ai --json")
+	assert.Equal(t, 1, code)
+	assert.Empty(t, answer)
+	assert.Contains(t, stderr, "fix: help ai | json", "the refusal names the pipe form")
 
 	for _, word := range []string{"--ai", "--api", "--all"} {
-		answer := help.AIHelpAnswer([]string{word})
-		assert.Equal(t, 1, answer.Code, "help ai %s", word)
-		assert.Contains(t, answer.Diagnostic, word, "help ai %s: the refusal names the flag", word)
+		code, answer, stderr := serveHelpAICaptured(t, "help ai "+word)
+		assert.Equal(t, 1, code, "help ai %s", word)
+		assert.Empty(t, answer, "help ai %s", word)
+		assert.Contains(t, stderr, `unexpected flag "`+word+`"`, "help ai %s: the refusal names the flag", word)
 	}
 }
 

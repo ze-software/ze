@@ -92,15 +92,34 @@ func optionAnswer(err error) command.LocalAnswer {
 	return refused(err.Error())
 }
 
+// The leaves and the modifier group `set debug module` and `delete debug
+// module` declare (ze-debug-cmd): the module name, the level and flag leaves
+// given by keyword, and the scope group of a kind and a value.
+const (
+	leafModuleName = "module-name"
+	optLevel       = "level"
+	optFlag        = "flag"
+	optScope       = "scope"
+	verbSet        = "set"
+	verbDelete     = "delete"
+)
+
+// moduleOption is the one option a set or delete debug module command names:
+// its keyword, and its values in typed order (one for level and flag, the
+// kind and the value for scope).
+type moduleOption struct {
+	keyword string
+	values  []string
+}
+
 // runSetModule handles `set debug module <name> [level <l> | flag <f> | scope <k> <v>]`.
 // Bare `set debug module <name>` enables debug for the subsystem at the default
 // level; the optional keyword adds/sets a level, flag, or scope.
 func runSetModule(validated command.ValidatedArgs) command.LocalAnswer {
-	args := validated.Tokens()
-	if len(args) == 0 {
-		return refused("usage: set debug module <name> [level <level> | flag <flag> | scope <kind> <value>]")
+	module, option, err := moduleArgsOf(validated, verbSet)
+	if err != nil {
+		return optionAnswer(err)
 	}
-	module := args[0]
 	if module == "" || strings.ContainsAny(module, "/\x00") {
 		return invalidSubsystem(module)
 	}
@@ -110,8 +129,8 @@ func runSetModule(validated command.ValidatedArgs) command.LocalAnswer {
 	if !p.HasModule(module) {
 		p.toggleModule(module)
 	}
-	if len(args) > 1 {
-		if err := setModuleSetting(p, module, args[1:]); err != nil {
+	if option != nil {
+		if err := setModuleSetting(p, module, *option); err != nil {
 			return optionAnswer(err)
 		}
 	}
@@ -121,34 +140,88 @@ func runSetModule(validated command.ValidatedArgs) command.LocalAnswer {
 	return changed(debugChange{Subject: subjectModule, Name: module, Result: "enabled"})
 }
 
-// setModuleSetting applies a level/flag/scope sub-option for `set`. The keyword
-// follows a variable module selector, so this is argument parsing, not command
-// dispatch.
-func setModuleSetting(p *Profile, module string, args []string) error {
-	keyword := args[0]
-	if keyword == "level" {
-		if len(args) < 2 {
-			return refuseOption("usage: set debug module <name> level <level>")
+// moduleArgsOf reads the module name and its option from what the model bound
+// for `<verb> debug module`: the module-name leaf, the level and flag leaves
+// after their keywords, and the scope group's kind and value, which the
+// handler parses as a modifier group's owner does. One command sets or
+// removes one option, so a second one is refused (refuseTrailingWords), and
+// so is a word that none of them takes.
+func moduleArgsOf(validated command.ValidatedArgs, verb string) (module string, option *moduleOption, err error) {
+	bare := validated.PositionalTokens()
+	var options []moduleOption
+	if level, typed := validated.Keyed(optLevel); typed {
+		options = append(options, moduleOption{keyword: optLevel, values: []string{level}})
+	}
+	if flag, typed := validated.Keyed(optFlag); typed {
+		options = append(options, moduleOption{keyword: optFlag, values: []string{flag}})
+	}
+	if at := slices.IndexFunc(bare, func(word string) bool { return strings.EqualFold(word, optScope) }); at >= 0 {
+		if len(bare) < at+3 {
+			return "", nil, refuseOption("usage: " + moduleOptionUsage(verb, optScope))
 		}
-		if err := refuseTrailingWords(args, 2, "set debug module <name> level <level>"); err != nil {
-			return err
+		options = append(options, moduleOption{keyword: optScope, values: []string{bare[at+1], bare[at+2]}})
+		bare = slices.Delete(bare, at, at+3)
+	}
+
+	module, named := validated.Keyed(leafModuleName)
+	if !named && len(bare) > 0 {
+		module, named, bare = bare[0], true, bare[1:]
+	}
+	if !named {
+		return "", nil, refuseOption("usage: " + moduleUsage(verb))
+	}
+	if len(bare) > 0 {
+		var tb textbuf.Buffer
+		return "", nil, refuseOption(tb.Str("error: unexpected word ").Quoted(bare[0]).Str(" after ").Str(verb).
+			Str(" debug module ").Str(module).Str(": the command takes a module name and at most one option (usage: ").
+			Str(moduleUsage(verb)).Str(")").String())
+	}
+	if len(options) == 0 {
+		return module, nil, nil
+	}
+	if len(options) > 1 {
+		words := make([]string, 0, 6)
+		for _, typed := range options {
+			words = append(words, typed.keyword)
+			words = append(words, typed.values...)
 		}
-		level := args[1]
+		return "", nil, refuseTrailingWords(words, 1+len(options[0].values), moduleOptionUsage(verb, options[0].keyword))
+	}
+	return module, &options[0], nil
+}
+
+// moduleUsage is the whole grammar of `<verb> debug module`. delete has no
+// level to remove.
+func moduleUsage(verb string) string {
+	if verb == verbDelete {
+		return "delete debug module <name> [flag <flag> | scope <kind> <value>]"
+	}
+	return "set debug module <name> [level <level> | flag <flag> | scope <kind> <value>]"
+}
+
+// moduleOptionUsage is the grammar of one option of `<verb> debug module`.
+func moduleOptionUsage(verb, keyword string) string {
+	var tb textbuf.Buffer
+	tb.Str(verb).Str(" debug module <name> ").Str(keyword)
+	if keyword == optScope {
+		return tb.Str(" <kind> <value>").String()
+	}
+	return tb.Str(" <").Str(keyword).Str(">").String()
+}
+
+// setModuleSetting applies a level/flag/scope option for `set`.
+func setModuleSetting(p *Profile, module string, option moduleOption) error {
+	switch option.keyword {
+	case optLevel:
+		level := option.values[0]
 		if !slogutil.ValidateLevel(level) {
 			var tb textbuf.Buffer
 			return refuseOption(tb.Str("error: invalid level ").Quoted(level).Str(" (valid: disabled, debug, info, warn, error)").String())
 		}
 		p.SetLevel(module, level)
 		return nil
-	}
-	if keyword == "flag" {
-		if len(args) < 2 {
-			return refuseOption("usage: set debug module <name> flag <flag>")
-		}
-		if err := refuseTrailingWords(args, 2, "set debug module <name> flag <flag>"); err != nil {
-			return err
-		}
-		flag := args[1]
+	case optFlag:
+		flag := option.values[0]
 		if debugyang.HasModule(module) && !debugyang.ValidateFlag(module, flag) {
 			var tb textbuf.Buffer
 			lines := []string{tb.Str("error: unknown flag ").Quoted(flag).Str(" for ").Str(module).String()}
@@ -162,26 +235,19 @@ func setModuleSetting(p *Profile, module string, args []string) error {
 			p.toggleFlag(module, flag)
 		}
 		return nil
-	}
-	if keyword == "scope" {
-		if len(args) < 3 {
-			return refuseOption("usage: set debug module <name> scope <kind> <value>")
-		}
-		if err := refuseTrailingWords(args, 3, "set debug module <name> scope <kind> <value>"); err != nil {
-			return err
-		}
-		kind := args[1]
+	case optScope:
+		kind, value := option.values[0], option.values[1]
 		if debugyang.HasModule(module) && !debugyang.ValidateScope(module, kind) {
 			var tb textbuf.Buffer
 			return refuseOption(tb.Str("error: unknown scope ").Quoted(kind).Str(" for ").Str(module).String())
 		}
-		if !p.HasScope(module, kind, args[2]) {
-			p.toggleScope(module, kind, args[2])
+		if !p.HasScope(module, kind, value) {
+			p.toggleScope(module, kind, value)
 		}
 		return nil
 	}
 	var tb textbuf.Buffer
-	return refuseOption(tb.Str("unknown debug option: ").Str(keyword).String())
+	return refuseOption(tb.Str("unknown debug option: ").Str(option.keyword).String())
 }
 
 // refuseTrailingWords refuses any word after the `used` words one option
@@ -200,11 +266,10 @@ func refuseTrailingWords(args []string, used int, usage string) error {
 // Bare `delete debug module <name>` disables debug for the subsystem entirely;
 // the optional keyword removes just one flag or scope.
 func runDeleteModule(validated command.ValidatedArgs) command.LocalAnswer {
-	args := validated.Tokens()
-	if len(args) == 0 {
-		return refused("usage: delete debug module <name> [flag <flag> | scope <kind> <value>]")
+	module, option, err := moduleArgsOf(validated, verbDelete)
+	if err != nil {
+		return optionAnswer(err)
 	}
-	module := args[0]
 
 	storePath := debugStorePath()
 	p := loadOrNewProfile(storePath)
@@ -215,14 +280,14 @@ func runDeleteModule(validated command.ValidatedArgs) command.LocalAnswer {
 		}
 		return changed(debugChange{Subject: subjectModule, Name: module, Result: resultDisabled})
 	}
-	if len(args) == 1 {
+	if option == nil {
 		p.toggleModule(module) // present -> removes the whole module
 		if err := saveAndApply(storePath, p); err != nil {
 			return storeRefusal(err)
 		}
 		return changed(debugChange{Subject: subjectModule, Name: module, Result: resultDisabled})
 	}
-	if err := deleteModuleSetting(p, module, args[1:]); err != nil {
+	if err := deleteModuleSetting(p, module, *option); err != nil {
 		return optionAnswer(err)
 	}
 	if err := saveAndApply(storePath, p); err != nil {
@@ -231,36 +296,23 @@ func runDeleteModule(validated command.ValidatedArgs) command.LocalAnswer {
 	return changed(debugChange{Subject: subjectModule, Name: module, Result: "updated"})
 }
 
-// deleteModuleSetting removes a flag/scope sub-option for `delete`. Keyword
-// after a variable selector: argument parsing, not command dispatch.
-func deleteModuleSetting(p *Profile, module string, args []string) error {
-	keyword := args[0]
-	if keyword == "flag" {
-		if len(args) < 2 {
-			return refuseOption("usage: delete debug module <name> flag <flag>")
-		}
-		if err := refuseTrailingWords(args, 2, "delete debug module <name> flag <flag>"); err != nil {
-			return err
-		}
-		if p.HasFlag(module, args[1]) {
-			p.toggleFlag(module, args[1])
+// deleteModuleSetting removes a flag/scope option for `delete`. delete
+// declares no level leaf, so no level reaches here from the model.
+func deleteModuleSetting(p *Profile, module string, option moduleOption) error {
+	switch option.keyword {
+	case optFlag:
+		if p.HasFlag(module, option.values[0]) {
+			p.toggleFlag(module, option.values[0])
 		}
 		return nil
-	}
-	if keyword == "scope" {
-		if len(args) < 3 {
-			return refuseOption("usage: delete debug module <name> scope <kind> <value>")
-		}
-		if err := refuseTrailingWords(args, 3, "delete debug module <name> scope <kind> <value>"); err != nil {
-			return err
-		}
-		if p.HasScope(module, args[1], args[2]) {
-			p.toggleScope(module, args[1], args[2])
+	case optScope:
+		if p.HasScope(module, option.values[0], option.values[1]) {
+			p.toggleScope(module, option.values[0], option.values[1])
 		}
 		return nil
 	}
 	var tb textbuf.Buffer
-	return refuseOption(tb.Str("unknown debug option: ").Str(keyword).String())
+	return refuseOption(tb.Str("unknown debug option: ").Str(option.keyword).String())
 }
 
 // runSetTimeout handles `set debug timeout <duration>`.

@@ -95,13 +95,13 @@ func registeredCoSCleanupReviewDown(t *testing.T, bus ze.EventBus, session uint1
 	}
 }
 
-func executeCoSCleanupForReview(t *testing.T, engine *pluginengine.Engine, args []string) error {
+func executeCoSCleanupForReview(t *testing.T, engine *pluginengine.Engine) error {
 	t.Helper()
 	// This bounds the test's observation only. It is not evidence that a
 	// native backend operation can be canceled by an RPC caller timeout.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	_, err := engine.Execute(ctx, cleanupCommandForReview, args)
+	_, err := engine.Execute(ctx, cleanupCommandForReview, nil)
 	return err
 }
 
@@ -152,7 +152,7 @@ func TestCoSLegacySharedCleanupCommandRetriesFailedFinalRestore(t *testing.T) {
 	registeredCoSCleanupReviewDown(t, bus, 491)
 	writes := f.writes
 	f.failWrites = 1
-	err := executeCoSCleanupForReview(t, engine, nil)
+	err := executeCoSCleanupForReview(t, engine)
 	if err == nil {
 		t.Fatal("cleanup acknowledged an unconfirmed native restoration")
 	}
@@ -165,7 +165,7 @@ func TestCoSLegacySharedCleanupCommandRetriesFailedFinalRestore(t *testing.T) {
 	if _, retained := sessionStore.Load(fixtureCoSKey(sharedCoSTestTunnel, 491)); !retained {
 		t.Fatal("the failed cleanup command lost original session custody")
 	}
-	if err := executeCoSCleanupForReview(t, engine, nil); err != nil {
+	if err := executeCoSCleanupForReview(t, engine); err != nil {
 		t.Fatalf("the healthy cleanup retry failed: %v", err)
 	}
 	f.requireMaps(f.original)
@@ -173,7 +173,7 @@ func TestCoSLegacySharedCleanupCommandRetriesFailedFinalRestore(t *testing.T) {
 		t.Fatal("confirmed cleanup retained the departed session")
 	}
 	writes = f.writes
-	if err := executeCoSCleanupForReview(t, engine, nil); err != nil {
+	if err := executeCoSCleanupForReview(t, engine); err != nil {
 		t.Fatal(err)
 	}
 	if f.writes != writes {
@@ -189,7 +189,7 @@ func TestCoSLegacySharedCleanupCommandFindsUnpublishedCompensation(t *testing.T)
 	registeredCoSCleanupReviewUp(t, bus, 492)
 	f.failWrites = 0
 	writes := f.writes
-	if err := executeCoSCleanupForReview(t, engine, nil); err != nil {
+	if err := executeCoSCleanupForReview(t, engine); err != nil {
 		t.Fatalf("the unpublished original compensation could not recover: %v", err)
 	}
 	if f.writes != writes+1 {
@@ -231,7 +231,7 @@ func TestCoSLegacySharedCleanupCommandPreservesLiveTransactions(t *testing.T) {
 			}
 			f.requireMaps(different)
 			writes := f.writes
-			if err := executeCoSCleanupForReview(t, engine, nil); err != nil {
+			if err := executeCoSCleanupForReview(t, engine); err != nil {
 				t.Fatal(err)
 			}
 			if f.writes != writes {

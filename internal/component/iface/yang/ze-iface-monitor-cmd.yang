@@ -5,6 +5,7 @@ module ze-iface-monitor-cmd {
     // The handler streams kernel netlink events through the iface backend:
     // routes, links, and addresses. See ai/rules/plugin-self-containment.md.
     description "The monitor system netlink command tree, owned by the iface component.";
+    revision 2026-12-11 { description "Declared the netlink group word as a choice group, so the dispatcher's tail judgment claims it."; }
     revision 2026-06-06 { description "Relocated monitor system netlink out of the central monitor schema (plugin self-containment)."; }
 
     container monitor {
@@ -25,6 +26,25 @@ module ze-iface-monitor-cmd {
 state changes, address assignments. Filter with route, link, address, or
 all.";
                 ze:help "Watch kernel networking changes in real time.";
+
+                container group {
+                    config false;
+                    ze:modifier "choice";
+                    description "Without one, every group is streamed, as all does. The word is
+case-insensitive, and any other word is refused before the stream starts.";
+                    ze:help "Which netlink events to stream.";
+                    leaf group {
+                        type enumeration {
+                            enum route { ze:help "Stream route adds and deletes."; }
+                            enum link { ze:help "Stream link state changes."; }
+                            enum address { ze:help "Stream address assignments and removals."; }
+                            enum all { ze:help "Stream route, link and address events together."; }
+                        }
+                        description "The handler subscribes to the netlink multicast group the word
+                                     names, or to all three for all.";
+                        ze:help "The netlink group to stream.";
+                    }
+                }
             }
         }
     }

@@ -41,9 +41,9 @@ func init() {
 	)
 	// One word left after the command's own leaves is a peer selector:
 	// `show policy chain import edge1` answers as
-	// `show policy chain import | limit peer edge1`. The first unclaimed word is
-	// the direction leaf's, as the dispatcher gives an open positional leaf its
-	// word before the default selector runs.
+	// `show policy chain import | limit peer edge1`. The direction is a word of
+	// the command's choice group, which the dispatcher claims before the
+	// default selector runs.
 	command.RegisterDefaultSelector([]string{cmdShowPolicyChain, cmdShowPolicyTest},
 		command.SelectByKey(limitKeyPeer))
 	pluginserver.RegisterRPCs(

@@ -3,11 +3,11 @@
     "rid": "RFC8522-2.3.1-5",
     "polarity": "positive",
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming",
-    "unit-sha": "0584e56b46dd21a1",
+    "unit-sha": "061a6827b68e5a70",
     "claim-sha": "3e029f656bd0616c",
     "route": "revert",
     "producer": "internal/component/lg/handler_rfc8522.go::writeRFC8522Success",
-    "producer-sha": "c6cfd9a4b4ee7cb7",
+    "producer-sha": "6bbcbae4f25eb7d0",
     "break": "body of writeRFC8522Success replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

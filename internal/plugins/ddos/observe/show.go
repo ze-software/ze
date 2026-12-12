@@ -81,13 +81,11 @@ func init() {
 
 // handleShowDdos answers bare `show ddos` (rich overview with status counts and
 // recent incident ring), `| status`, `| summary`, and `| get <field>` (including
-// the `| incidents` alias). Retired positional `status` / `incidents` arguments
-// are refused with pipe guidance.
+// the `| incidents` alias). It reads no word typed after the command: `show
+// ddos` declares no leaf, so the dispatcher rewrites a lone view word (`show
+// ddos status`, `show ddos incidents`) into its pipe stage and refuses every
+// other word before this runs.
 func handleShowDdos(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if tokens := validated.Tokens(); len(tokens) > 0 {
-		return refuseShowDdosExtraArgs(tokens), nil
-	}
-
 	ops := validated.PipeOperations()
 	hasStatus := command.HasPipeOperation(ops, pipeOpStatus)
 	hasSummary := command.HasPipeOperation(ops, pipeOpSummary)
@@ -173,29 +171,6 @@ func showDdosGetBranch(path string, enabled bool, activeAttacks, incidentsCount 
 			"show ddos: unknown branch "+path,
 			"valid show ddos branches: enabled, active-attacks, incidents-count, incidents",
 			fixShowDdosIncidents,
-		))
-	}
-}
-
-func refuseShowDdosExtraArgs(tokens []string) *plugin.Response {
-	switch strings.ToLower(tokens[0]) {
-	case pipeOpStatus:
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show ddos status is retired",
-			"inspect DDoS observation health through | status",
-			fixShowDdosStatus,
-		))
-	case aliasIncidents:
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show ddos incidents is retired",
-			"inspect the DDoS incident ring through | incidents or | get incidents",
-			fixShowDdosIncidents,
-		))
-	default:
-		return plugin.OperatorErrorResponse(opererr.New(
-			"show ddos: unexpected positional argument",
-			"show ddos takes no positional arguments; select a view with pipes",
-			fixShowDdosStatus,
 		))
 	}
 }

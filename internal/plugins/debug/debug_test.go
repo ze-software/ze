@@ -1,6 +1,9 @@
 // VALIDATES: set debug module <m> enables the subsystem (level debug), idempotent.
 // VALIDATES: delete debug module <m> disables it.
 // VALIDATES: set/delete debug module <m> flag <f> add/remove a flag entry.
+// The module commands are driven with the words bound by the command model
+// (moduleArgs), as every route binds them, because their handlers read the
+// leaves and not the typed words.
 // VALIDATES: set debug active name <n> loads and applies a saved profile.
 // VALIDATES: invalid flag/level rejected with a YANG-derived error.
 // VALIDATES: set debug timeout bounds (0..1440m).
@@ -46,7 +49,7 @@ func TestDebugEnableModule(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	code := runSetModule(commandtest.Args("test.debug.enable")).Code
+	code := runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.enable")).Code
 	if code != 0 {
 		t.Fatalf("set debug module returned %d, want 0", code)
 	}
@@ -64,10 +67,10 @@ func TestDebugEnableIdempotent(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	if code := runSetModule(commandtest.Args("test.debug.idem")).Code; code != 0 {
+	if code := runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.idem")).Code; code != 0 {
 		t.Fatalf("first enable returned %d, want 0", code)
 	}
-	if code := runSetModule(commandtest.Args("test.debug.idem")).Code; code != 0 {
+	if code := runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.idem")).Code; code != 0 {
 		t.Fatalf("second enable returned %d, want 0", code)
 	}
 
@@ -84,8 +87,8 @@ func TestDebugDisableModule(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	runSetModule(commandtest.Args("test.debug.disable"))
-	code := runDeleteModule(commandtest.Args("test.debug.disable")).Code
+	runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.disable"))
+	code := runDeleteModule(moduleArgs(t, cmdDeleteDebugModule, "test.debug.disable")).Code
 	if code != 0 {
 		t.Fatalf("delete debug module returned %d, want 0", code)
 	}
@@ -102,7 +105,7 @@ func TestDebugDisableIdempotent(t *testing.T) {
 	defer cleanup()
 
 	// Deleting an already-absent module is a no-op success.
-	code := runDeleteModule(commandtest.Args("never.enabled")).Code
+	code := runDeleteModule(moduleArgs(t, cmdDeleteDebugModule, "never.enabled")).Code
 	if code != 0 {
 		t.Errorf("delete of absent module returned %d, want 0", code)
 	}
@@ -115,7 +118,7 @@ func TestDebugSetFlag(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	code := runSetModule(commandtest.Args("test.debug.flag", "flag", "update")).Code
+	code := runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.flag", "flag", "update")).Code
 	if code != 0 {
 		t.Fatalf("set flag returned %d, want 0", code)
 	}
@@ -128,8 +131,8 @@ func TestDebugDeleteFlag(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	runSetModule(commandtest.Args("test.debug.delflag", "flag", "update"))
-	code := runDeleteModule(commandtest.Args("test.debug.delflag", "flag", "update")).Code
+	runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.delflag", "flag", "update"))
+	code := runDeleteModule(moduleArgs(t, cmdDeleteDebugModule, "test.debug.delflag", "flag", "update")).Code
 	if code != 0 {
 		t.Fatalf("delete flag returned %d, want 0", code)
 	}
@@ -142,7 +145,7 @@ func TestDebugSetDirectionScope(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	code := runSetModule(commandtest.Args("test.debug.dirscope", "scope", "direction", "receive")).Code
+	code := runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.dirscope", "scope", "direction", "receive")).Code
 	if code != 0 {
 		t.Fatalf("set direction scope returned %d, want 0", code)
 	}
@@ -155,7 +158,7 @@ func TestDebugSetNeighborScope(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	code := runSetModule(commandtest.Args("test.debug.scope", "scope", "neighbor", "192.0.2.1")).Code
+	code := runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.scope", "scope", "neighbor", "192.0.2.1")).Code
 	if code != 0 {
 		t.Fatalf("set neighbor scope returned %d, want 0", code)
 	}
@@ -168,7 +171,7 @@ func TestDebugShowProfileByName(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	runSetModule(commandtest.Args("test.debug.show"))
+	runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.show"))
 
 	args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{limitKeyName, "default"}},
@@ -187,7 +190,7 @@ func TestDebugShowProfileModuleFilter(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	runSetModule(commandtest.Args("test.debug.filt.a"))
+	runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.filt.a"))
 
 	// `show debug profile | limit name default | limit module <prefix>` filters
 	// the subtree (preserving the historical `debug show <module>` view).
@@ -240,7 +243,7 @@ func TestDebugShowProfileMalformedArgsRejected(t *testing.T) {
 	// The owner rule of the `name` kind (AC-13): a profile the store does
 	// not hold, and a module prefix that selects no module of the profile,
 	// are refused naming what is held, never answered with an empty table.
-	runSetModule(commandtest.Args("test.debug.held"))
+	runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.held"))
 	for _, tc := range []struct {
 		ops  []command.PipeOperation
 		want []string
@@ -285,7 +288,7 @@ func TestDebugShowProfileList(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	runSetModule(commandtest.Args("test.debug.list"))
+	runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.list"))
 
 	code := runShowProfile(commandtest.Args()).Code
 	if code != 0 {
@@ -300,7 +303,7 @@ func TestDebugRestore(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	runSetModule(commandtest.Args("test.debug.restore"))
+	runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.restore"))
 
 	slogutil.RestoreLevel("test.debug.restore")
 	levels := slogutil.ListLevels()
@@ -326,7 +329,7 @@ func TestDebugProfileSaveList(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	runSetModule(commandtest.Args("test.debug.profsave"))
+	runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.profsave"))
 
 	code := runSaveProfile(commandtest.Args("test-profile")).Code
 	if code != 0 {
@@ -346,7 +349,7 @@ func TestDebugProfileDelete(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	runSetModule(commandtest.Args("test.debug.profdel"))
+	runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.profdel"))
 	runSaveProfile(commandtest.Args("to-delete"))
 
 	code := runDeleteProfileName(commandtest.Args("to-delete")).Code
@@ -382,7 +385,7 @@ func TestDebugClear(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	runSetModule(commandtest.Args("test.debug.clear"))
+	runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.clear"))
 
 	code := runClear(commandtest.Args()).Code
 	if code != 0 {
@@ -401,7 +404,7 @@ func TestDebugUnregisteredSubsystemAccepted(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	code := runSetModule(commandtest.Args("any.module.name")).Code
+	code := runSetModule(moduleArgs(t, cmdSetDebugModule, "any.module.name")).Code
 	if code != 0 {
 		t.Errorf("unregistered subsystem returned %d, want 0 (profile stores intent)", code)
 	}
@@ -411,7 +414,7 @@ func TestDebugInvalidModuleName(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	code := runSetModule(commandtest.Args("has/slash")).Code
+	code := runSetModule(moduleArgs(t, cmdSetDebugModule, "has/slash")).Code
 	if code != 1 {
 		t.Errorf("module with slash returned %d, want 1", code)
 	}
@@ -548,12 +551,12 @@ func TestDebugInvalidFlagRejected(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	code := runSetModule(commandtest.Args("test.debug.flagval", "flag", "nonexistent")).Code
+	code := runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.flagval", "flag", "nonexistent")).Code
 	if code != 1 {
 		t.Errorf("invalid flag returned %d, want 1", code)
 	}
 
-	code = runSetModule(commandtest.Args("test.debug.flagval", "flag", "update")).Code
+	code = runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.flagval", "flag", "update")).Code
 	if code != 0 {
 		t.Errorf("valid flag returned %d, want 0", code)
 	}
@@ -569,7 +572,7 @@ func TestDebugNoFlagsRegisteredAcceptsAny(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	code := runSetModule(commandtest.Args("test.debug.noflag", "flag", "anything")).Code
+	code := runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.noflag", "flag", "anything")).Code
 	if code != 0 {
 		t.Errorf("flag with no modules should be accepted (no validation), got %d", code)
 	}
@@ -582,8 +585,8 @@ func TestDebugOverlappingModulesSpecificWins(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	runSetModule(commandtest.Args("test.debug.overlap", "level", "debug"))
-	runSetModule(commandtest.Args("test.debug.overlap.child", "level", "info"))
+	runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.overlap", "level", "debug"))
+	runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.overlap.child", "level", "info"))
 
 	levels := slogutil.ListLevels()
 	if levels["test.debug.overlap.child"] != "info" {
@@ -598,7 +601,7 @@ func TestDebugInvalidLevelRejected(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	code := runSetModule(commandtest.Args("test.debug.badlevel", "level", "bogus")).Code
+	code := runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.badlevel", "level", "bogus")).Code
 	if code != 1 {
 		t.Errorf("invalid level returned %d, want 1", code)
 	}
@@ -611,7 +614,7 @@ func TestDebugSetLevel(t *testing.T) {
 	cleanup := setupTestDebugStore(t)
 	defer cleanup()
 
-	code := runSetModule(commandtest.Args("test.debug.level", "level", "info")).Code
+	code := runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.level", "level", "info")).Code
 	if code != 0 {
 		t.Fatalf("set level returned %d, want 0", code)
 	}
@@ -654,7 +657,7 @@ func TestDebugModuleSettingRefusesTrailingWords(t *testing.T) {
 
 	before := slogutil.ListLevels()["test.debug.trailing"]
 	answer, written := captureDebugOutput(t, func() command.LocalAnswer {
-		return runSetModule(commandtest.Args("test.debug.trailing", "level", "error", "flag", "x"))
+		return runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.trailing", "level", "error", "flag", "x"))
 	})
 	if answer.Code != 1 || answer.Payload != nil {
 		t.Fatalf("set with trailing words answered code %d payload %v, want a refusal with code 1", answer.Code, answer.Payload)
@@ -669,11 +672,19 @@ func TestDebugModuleSettingRefusesTrailingWords(t *testing.T) {
 		t.Errorf("level changed from %q to %q although the command was refused", before, level)
 	}
 
-	if code := runSetModule(commandtest.Args("test.debug.trailing", "flag", "f")).Code; code != 0 {
+	if code := runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.trailing", "flag", "f")).Code; code != 0 {
 		t.Fatalf("set flag returned %d, want 0", code)
 	}
+	stray, err := command.ValidateModelArgs(cmdDeleteDebugModule, []string{"test.debug.trailing", "flag", "f", "extra"}, nil)
+	if err != nil {
+		// The dispatcher's leftover judgment refuses the word before the handler runs.
+		if !strings.Contains(err.Error(), "extra") {
+			t.Errorf("refusal %q does not name the unexpected word extra", err)
+		}
+		return
+	}
 	answer, written = captureDebugOutput(t, func() command.LocalAnswer {
-		return runDeleteModule(commandtest.Args("test.debug.trailing", "flag", "f", "extra"))
+		return runDeleteModule(stray)
 	})
 	if answer.Code != 1 {
 		t.Fatalf("delete with a trailing word returned %d, want 1", answer.Code)
@@ -705,7 +716,9 @@ func TestDebugAnswersAreDataAndDrawAsBefore(t *testing.T) {
 	}{
 		{"empty list", func() command.LocalAnswer { return runShowProfile(commandtest.Args()) },
 			"show debug profile", "no saved profiles\n"},
-		{"set module", func() command.LocalAnswer { return runSetModule(commandtest.Args("test.debug.draw", "flag", "f")) },
+		{"set module", func() command.LocalAnswer {
+			return runSetModule(moduleArgs(t, cmdSetDebugModule, "test.debug.draw", "flag", "f"))
+		},
 			"set debug module", "debug module test.debug.draw enabled\n"},
 		{"timeout", func() command.LocalAnswer { return runSetTimeout(commandtest.Args("90s")) },
 			"set debug timeout", "debug timeout set to 2m\n"},
@@ -724,9 +737,13 @@ func TestDebugAnswersAreDataAndDrawAsBefore(t *testing.T) {
 			"MODULE           LEVEL  FLAGS  SCOPES\n------           -----  -----  ------\ntest.debug.draw  debug  f      \n"},
 		{"restore", func() command.LocalAnswer { return runRestoreProfile(commandtest.Args("p1")) },
 			"set debug active name", "debug profile \"p1\" applied\n"},
-		{"delete flag", func() command.LocalAnswer { return runDeleteModule(commandtest.Args("test.debug.draw", "flag", "f")) },
+		{"delete flag", func() command.LocalAnswer {
+			return runDeleteModule(moduleArgs(t, cmdDeleteDebugModule, "test.debug.draw", "flag", "f"))
+		},
 			"delete debug module", "debug module test.debug.draw updated\n"},
-		{"delete module", func() command.LocalAnswer { return runDeleteModule(commandtest.Args("test.debug.draw")) },
+		{"delete module", func() command.LocalAnswer {
+			return runDeleteModule(moduleArgs(t, cmdDeleteDebugModule, "test.debug.draw"))
+		},
 			"delete debug module", "debug module test.debug.draw disabled\n"},
 		{"delete profile", func() command.LocalAnswer { return runDeleteProfileName(commandtest.Args("p1")) },
 			"delete debug profile name", "debug profile \"p1\" deleted\n"},

@@ -95,7 +95,7 @@ func TestShowInterfaceLocalErrorsViewWord(t *testing.T) {
 	// The handler closed the backend it loaded; the daemon handler reads the
 	// one the package's init loaded.
 	require.NoError(t, ifacepkg.LoadBackend(backendKernel))
-	daemonRows := decodeInterfaceRows(t, callShowInterfaceRPC(t, "ze-iface:show-interface",
+	daemonRows := decodeInterfaceRows(t, callShowInterfaceRPC(t,
 		[]command.PipeOperation{{Name: ifacepkg.ShowInterfaceOpErrors}}))
 	daemonNames := make([]string, 0, len(daemonRows))
 	for _, row := range daemonRows {

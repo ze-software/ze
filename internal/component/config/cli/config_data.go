@@ -87,14 +87,16 @@ func withRuntimeStore(configPath, named string, fn func(storage.Storage) command
 // plausible. The payload is the map `--json` emits, from the same
 // resolveDump call, so the two spellings cannot disagree.
 //
+// The file is the model's `file` leaf, typed by position or by name
+// (fileLeafTokens), so the dispatcher refuses any other word before this runs.
 // Masking the secrets SELECTS what is answered, so the model declares it as
 // the flag leaf `strip-private`, which every surface can send; the local
 // `--strip-private` spelling reads the same.
 func dataDump(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
-	stripPrivate := false
+	stripPrivate := validated.Flag(leafStripPrivate)
 	var configPath string
-	for _, arg := range args {
+	for _, arg := range fileLeafTokens(validated) {
 		if arg == flagStripPrivate || arg == leafStripPrivate {
 			stripPrivate = true
 			continue
@@ -285,7 +287,8 @@ func validationBytesAnswerWithContext(data []byte, name string, vctx config.Vali
 }
 
 // fileLeafTokens answers the words of a command whose model declares a `file`
-// leaf (show config validation, show config graph) with that leaf's value as
+// leaf (show config validation, show config graph, show config dump, show
+// config fmt) with that leaf's value as
 // a plain word: the file arrives positionally (`show config validation f`) or
 // by name (`show config validation file f`, the form a generated MCP tool
 // sends). Reading the raw tokens counted the keyword as a second file, so
@@ -356,15 +359,39 @@ func renderConfigDiffText(answer json.RawMessage) (string, error) {
 	return drawConfigDiff(diff), nil
 }
 
-// diffCallerPaths answers the words of `show config diff` with every file
-// path confined to where the route may read (command.CallerPath). A leading
-// revision number names no file, and readDiffInputs reads it as one; the file
-// after it still names the store opened beside it, so it is confined too.
+// The two leaves of `show config diff`, older side first.
+const (
+	diffLeafFrom = "from"
+	diffLeafTo   = "to"
+)
+
+// diffLeafTokens answers the two sides of `show config diff` in the order
+// readDiffInputs reads them, older first. Each side is a leaf the model
+// declares, typed by position (`show config diff a b`) or by name (`from a to
+// b`, the form a generated MCP tool sends), so the keyed value is placed where
+// its side goes: reading the raw tokens counted each keyword as a file.
+func diffLeafTokens(validated command.ValidatedArgs) []string {
+	words := make([]string, 0, 2)
+	if from, keyed := validated.Keyed(diffLeafFrom); keyed {
+		words = append(words, from)
+	}
+	words = append(words, validated.PositionalTokens()...)
+	if to, keyed := validated.Keyed(diffLeafTo); keyed {
+		words = append(words, to)
+	}
+	return words
+}
+
+// diffCallerPaths answers the two sides of `show config diff` (diffLeafTokens)
+// with every file path confined to where the route may read
+// (command.CallerPath). A leading revision number names no file, and
+// readDiffInputs reads it as one; the file after it still names the store
+// opened beside it, so it is confined too.
 //
 // A call with other than two words is answered unchanged: readDiffInputs refuses
 // the count with its usage line, which says more than a path refusal would.
 func diffCallerPaths(validated command.ValidatedArgs) ([]string, error) {
-	tokens := validated.Tokens()
+	tokens := diffLeafTokens(validated)
 	if len(tokens) != 2 {
 		return tokens, nil
 	}

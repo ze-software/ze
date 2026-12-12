@@ -41,17 +41,32 @@ const (
 	routeFamilyIPv4Hyphen  = "ipv4-unicast"
 	routeFamilyIPv6Hyphen  = "ipv6-unicast"
 
-	colSystemID = "system-id"
-	colLevel    = "level"
-	colIPv4     = "ipv4"
-	colIPv6     = "ipv6"
-	colNextHop  = "next-hop"
+	colSystemID  = "system-id"
+	colLevel     = "level"
+	colIPv4      = "ipv4"
+	colIPv6      = "ipv6"
+	colNextHop   = "next-hop"
+	colInterface = "interface"
+
+	// The count keys the summary and status views answer, which the command
+	// declarations also name as columns.
+	keyInterfacesTotal  = "interfaces-total"
+	keyInterfacesActive = "interfaces-active"
+	keyAdjacenciesUp    = "adjacencies-up"
+	keyLSPsL1           = "lsps-l1"
+	keyLSPsL2           = "lsps-l2"
+	keyRoutesIPv4       = "routes-ipv4"
+	keyRoutesIPv6       = "routes-ipv6"
 
 	tokenLevel1  = "l1"
 	tokenLevel2  = "l2"
 	tokenStateUp = "up"
 
-	retiredShowDatabaseDetail = "show isis database detail"
+	// retiredWordDetail is the word of the retired `show isis database
+	// detail`, declared as a retired spelling of `show isis database`.
+	retiredWordDetail = "detail"
+	// whyRetiredDatabaseDetail is the why its refusal gives.
+	whyRetiredDatabaseDetail = "TLV detail expansion moved onto show isis database via | depth 2 or | recursive"
 )
 
 // isisOverview is the bare `show isis` speaker overview document.
@@ -122,63 +137,35 @@ type isisRouteRow struct {
 }
 
 // executeCommand dispatches the surviving `show isis*` and `clear isis*`
-// commands with their declared pipe operations and refuses retired paths or
-// unexpected positional arguments with actionable operator errors.
-// `show isis route` reads no positional word: it declares a default selector,
-// so the dispatcher rewrites or refuses every word typed after it before the
-// command runs (commandDecls).
-func (e *engine) executeCommand(cmd string, args []string, pipes []sdk.PipeOperation) (string, any, error) {
+// commands with their declared pipe operations. It is handed no word typed
+// after the command: no IS-IS command declares a leaf, so the daemon judged
+// every such word before the command reached this process (a lone view word or
+// the default selector's value of `show isis route` rewritten into its pipe
+// stage, the retired `show isis database detail` answered by its declared
+// retired spelling, every other word refused), on the dispatcher's route and
+// on ForwardToPlugin's alike (command.ValidateModelArgs).
+func (e *engine) executeCommand(cmd string, pipes []sdk.PipeOperation) (string, any, error) {
 	switch cmd {
 	case cmdShowISIS:
-		if len(args) > 0 {
-			return rpc.StatusError, "", refuseISISExtraArgs(cmd, args)
-		}
 		return e.showISIS(pipes)
 	case cmdShowNeighbor:
-		if len(args) > 0 {
-			return rpc.StatusError, "", refuseISISExtraArgs(cmd, args)
-		}
 		return e.showNeighbor(pipes)
 	case cmdShowDatabase:
-		if len(args) > 0 {
-			return rpc.StatusError, "", refuseISISExtraArgs(cmd, args)
-		}
 		return e.showDatabase(pipes)
 	case cmdShowRoute:
 		return e.showRoute(pipes)
 	case cmdShowInterface:
-		if len(args) > 0 {
-			return rpc.StatusError, "", refuseISISExtraArgs(cmd, args)
-		}
 		return e.showInterface(pipes)
 	case cmdShowHostname:
-		if len(args) > 0 {
-			return rpc.StatusError, "", refuseISISExtraArgs(cmd, args)
-		}
 		return e.showHostname(pipes)
 	case cmdShowSPFLog:
-		if len(args) > 0 {
-			return rpc.StatusError, "", refuseISISExtraArgs(cmd, args)
-		}
 		return e.showSPFLog(pipes)
 	case cmdClearAdjacency:
-		if len(args) > 0 {
-			return rpc.StatusError, "", refuseISISExtraArgs(cmd, args)
-		}
 		n := e.clearAdjacencies()
 		return rpc.StatusDone, clearResult{Action: cmdClearAdjacency, Cleared: n}, nil
 	case cmdClearCounters:
-		if len(args) > 0 {
-			return rpc.StatusError, "", refuseISISExtraArgs(cmd, args)
-		}
 		e.clearCounters()
 		return rpc.StatusDone, clearResult{Action: cmdClearCounters, Cleared: 0}, nil
-	case retiredShowDatabaseDetail:
-		return rpc.StatusError, "", opererr.New(
-			`"show isis database detail" is retired`,
-			"TLV detail expansion moved onto show isis database via | depth 2 or | recursive",
-			"ze "+cmdShowDatabase+" | depth 2",
-		)
 	default:
 		return rpc.StatusError, "", opererr.New(
 			"unknown command: "+cmd,
@@ -393,8 +380,8 @@ func (e *engine) showDatabase(pipes []sdk.PipeOperation) (string, any, error) {
 	if wantStatus {
 		return rpc.StatusDone, map[string]any{
 			"lsps-total":      len(rows),
-			"lsps-l1":         l1Count,
-			"lsps-l2":         l2Count,
+			keyLSPsL1:         l1Count,
+			keyLSPsL2:         l2Count,
 			"lsps-own":        ownCount,
 			"lsps-overloaded": overloadCount,
 			"lsps-purged":     purgedCount,
@@ -404,8 +391,8 @@ func (e *engine) showDatabase(pipes []sdk.PipeOperation) (string, any, error) {
 	if wantSummary {
 		return rpc.StatusDone, map[string]any{
 			"lsps-total":      len(rows),
-			"lsps-l1":         l1Count,
-			"lsps-l2":         l2Count,
+			keyLSPsL1:         l1Count,
+			keyLSPsL2:         l2Count,
 			"lsps-own":        ownCount,
 			"lsps-overloaded": overloadCount,
 			"lsps-purged":     purgedCount,
@@ -533,8 +520,8 @@ func (e *engine) showRoute(pipes []sdk.PipeOperation) (string, any, error) {
 	if wantStatus {
 		return rpc.StatusDone, map[string]any{
 			"routes-total": len(rows),
-			"routes-ipv4":  v4Count,
-			"routes-ipv6":  v6Count,
+			keyRoutesIPv4:  v4Count,
+			keyRoutesIPv6:  v6Count,
 			"routes-l1":    l1Count,
 			"routes-l2":    l2Count,
 			"routes":       rows,
@@ -543,8 +530,8 @@ func (e *engine) showRoute(pipes []sdk.PipeOperation) (string, any, error) {
 	if wantSummary {
 		return rpc.StatusDone, map[string]any{
 			"routes-total": len(rows),
-			"routes-ipv4":  v4Count,
-			"routes-ipv6":  v6Count,
+			keyRoutesIPv4:  v4Count,
+			keyRoutesIPv6:  v6Count,
 			"routes-l1":    l1Count,
 			"routes-l2":    l2Count,
 		}, nil
@@ -642,19 +629,19 @@ func (e *engine) showInterface(pipes []sdk.PipeOperation) (string, any, error) {
 
 	if wantStatus {
 		return rpc.StatusDone, map[string]any{
-			"interfaces-total":   len(rows),
-			"interfaces-active":  activeCount,
+			keyInterfacesTotal:   len(rows),
+			keyInterfacesActive:  activeCount,
 			"interfaces-passive": passiveCount,
-			"adjacencies-up":     adjUp,
+			keyAdjacenciesUp:     adjUp,
 			"interfaces":         rows,
 		}, nil
 	}
 	if wantSummary {
 		return rpc.StatusDone, map[string]any{
-			"interfaces-total":   len(rows),
-			"interfaces-active":  activeCount,
+			keyInterfacesTotal:   len(rows),
+			keyInterfacesActive:  activeCount,
 			"interfaces-passive": passiveCount,
-			"adjacencies-up":     adjUp,
+			keyAdjacenciesUp:     adjUp,
 		}, nil
 	}
 	return rpc.StatusDone, map[string]any{"interfaces": rows}, nil

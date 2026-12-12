@@ -603,14 +603,16 @@ func runISISPluginWithFactory(ctx context.Context, p *sdk.Plugin, buildEngine fu
 	// OnExecuteCommand: dispatch the `show isis*` / `clear isis*` surface with
 	// declared pipe operations (show_views.go). Each show command returns a
 	// named JSON object envelope; the clear actions mutate runtime state and
-	// return a status payload.
-	p.OnExecuteCommand(func(_, cmd string, cmdArgs []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
+	// return a status payload. No word typed after a command reaches here: no
+	// IS-IS command declares a leaf, and the daemon judges the words before
+	// it asks this process (executeCommand).
+	p.OnExecuteCommand(func(_, cmd string, _ []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
 		e := currentEngine()
 		if e == nil {
 			return rpc.StatusError, "", opererr.New("IS-IS engine not started",
 				"The IS-IS plugin has not completed startup configuration yet.", "ze show status")
 		}
-		return e.executeCommand(cmd, cmdArgs, pipes)
+		return e.executeCommand(cmd, pipes)
 	})
 
 	err := p.Run(ctx, &sdk.Registration{
@@ -658,9 +660,9 @@ func commandDecls() []sdk.CommandDecl {
 			Shape: shapeDoc,
 			Columns: []string{
 				"configured", colSystemID, "hostname", colLevel, "metric-style",
-				"overload", "draining", "interfaces-total", "interfaces-active",
-				"adjacencies-total", "adjacencies-up", "lsps-l1", "lsps-l2",
-				"routes-ipv4", "routes-ipv6", "spf-runs", "nets",
+				"overload", "draining", keyInterfacesTotal, keyInterfacesActive,
+				"adjacencies-total", keyAdjacenciesUp, keyLSPsL1, keyLSPsL2,
+				keyRoutesIPv4, keyRoutesIPv6, "spf-runs", "nets",
 				"lsp-lifetime", "lsp-refresh-interval",
 			},
 			Examples: []sdk.CommandExampleDecl{
@@ -676,7 +678,7 @@ func commandDecls() []sdk.CommandDecl {
 				"a neighbors array. Use | status or | summary for adjacency rollups.",
 			Shape: shapeTab,
 			Columns: []string{
-				colSystemID, "interface", colLevel, "state",
+				colSystemID, colInterface, colLevel, "state",
 				colIPv4, colIPv6, "hold-time", "hold-expiry-unix",
 			},
 			AddressFields: []string{colIPv4, colIPv6},
@@ -694,6 +696,11 @@ func commandDecls() []sdk.CommandDecl {
 			Shape: shapeTab,
 			Columns: []string{
 				"lsp-id", colLevel, "sequence", "lifetime", "checksum", "overload", "own",
+			},
+			// The retired `show isis database detail`, refused by the
+			// dispatcher with this why and the pipe form that replaced it.
+			RetiredSpellings: []rpc.RetiredSpellingDecl{
+				{Pattern: retiredWordDetail, Why: whyRetiredDatabaseDetail, Replacement: cmdShowDatabase + " | " + pipeOpDepth + " 2"},
 			},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowDatabase, Summary: "Show IS-IS link-state database headers"},
@@ -730,7 +737,7 @@ func commandDecls() []sdk.CommandDecl {
 			Shape: shapeTab,
 			Columns: []string{
 				"name", colLevel, "circuit-type", "metric",
-				"adjacencies-up", "passive", "hello-interval", "hold-multiplier",
+				keyAdjacenciesUp, "passive", "hello-interval", "hold-multiplier",
 			},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowInterface, Summary: "Show all IS-IS-enabled circuits"},

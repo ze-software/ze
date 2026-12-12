@@ -22,6 +22,32 @@ module ze-cos-cmd {
                 ze:help "Retry failed cleanup with the original access owners.";
                 ze:command "ze-cos:cleanup";
             }
+
+            container session {
+                config false;
+                ze:hidden true;
+                ze:command "ze-cos:session";
+                ze:task-support forbidden;
+                description
+                    "Prepares, applies, commits or rolls back one subscriber's class-of-service
+                     maps, as the RADIUS dynamic-authorization handler (l2tp-auth-radius) asks
+                     it to. The transaction is one JSON word after the keyword transaction, and
+                     the source peer of the request owns it.";
+                ze:help "Run one subscriber class-of-service transaction.";
+
+                leaf transaction {
+                    type string {
+                        length "1..8192";
+                    }
+                    mandatory true;
+                    ze:keyword-only;
+                    description
+                        "The JSON class-of-service transaction, as one word: its operation, and
+                         the subscriber and profile of a prepare or the token of a later
+                         operation.";
+                    ze:help "Class-of-service transaction JSON";
+                }
+            }
         }
     }
 }

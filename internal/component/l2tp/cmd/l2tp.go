@@ -982,10 +982,14 @@ func fsmTransitionsJSON(transitions []l2tp.FSMTransition) map[string]any {
 // -----------------------------------------------------------------
 
 func handleTunnelTeardown(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	tid, err := parseIDArg(args, argTunnelID)
+	// The tunnel-id leaf is a string (grammar rule R8) whose YANG pattern
+	// refuses 0 and values above 65535 before dispatch; parseIDArg is the
+	// conversion and refuses the same set for any caller that skipped it.
+	tid, err := parseIDArg(validated.Tokens(), argTunnelID)
 	if err != nil {
-		return errResponse(err), nil
+		return plugin.OperatorErrorResponse(opererr.Wrap(err, "L2TP tunnel ID is invalid",
+			"clear l2tp tunnel id takes the local tunnel ID Ze assigned, a decimal number from 1 to 65535",
+			"show l2tp tunnel")), nil
 	}
 	svc := l2tp.LookupService()
 	if svc == nil {

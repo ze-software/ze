@@ -65,7 +65,7 @@ const (
 
 // FixFetch answers the command that fetches reference.
 func FixFetch(reference string) string {
-	return "ze " + cmdCreateImage + " " + referenceKeyword + " " + reference
+	return "ze " + cmdCreateImage + " " + reference
 }
 
 // FixRegistryCredentials answers the config statement that sets the

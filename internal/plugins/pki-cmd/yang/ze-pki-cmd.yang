@@ -86,8 +86,9 @@ is a command of its own.";
                         config false;
                         ze:modifier "choice";
                         description "The keyword takes one word, sha256, sha384 or sha512, and the
-word is case-insensitive. Any other word fails with the message 'pki:
-unsupported hash algorithm'. A second word after the algorithm is refused.";
+word is case-insensitive. Any other word is not an algorithm: typed alone it is
+read as the certificate name, as '| limit name <word>'. A second word after the
+name is refused.";
                         ze:help "Which hash to take of the certificate.";
                         leaf algorithm {
                             type enumeration {
@@ -97,7 +98,7 @@ unsupported hash algorithm'. A second word after the algorithm is refused.";
                             }
                             description "The digest is printed as hex bytes separated by colons, beside
                                          the algorithm name. The word is lowered before it is matched,
-                                         and a word outside the three is refused.";
+                                         and a word outside the three is never taken as the algorithm.";
                             ze:help "Hash algorithm. Without one, sha256.";
                         }
                     }

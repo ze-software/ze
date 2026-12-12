@@ -33,6 +33,8 @@ const (
 	keyCatalog = "command-catalog"
 	// cmdHelpCommand is the local command path of `ze help command`.
 	cmdHelpCommand = "help command"
+	// cmdShowCommandCatalog is the daemon path that serves `help command`.
+	cmdShowCommandCatalog = "show command catalog"
 	// keyReference is the envelope key of the `help ai` answer.
 	keyReference = "command-reference"
 	// cmdHelpAI is the local command path of `ze help ai`.
@@ -52,7 +54,7 @@ func init() {
 		Description: "A filter word keeps the commands whose path holds it, and the answer renders as " +
 			"JSON for a program to read.",
 		Mode:       modeOffline,
-		DaemonPath: "show command catalog",
+		DaemonPath: cmdShowCommandCatalog,
 	}, render)
 	command.MustRegisterLocalData(cmdHelpAI, answerAIHelp, registry.Meta{
 		ShortHelp: "Print the agent reference this binary builds from its own registries.",
@@ -63,8 +65,8 @@ func init() {
 	}, render)
 	// The shape belongs to the answer, so it is declared on both paths that
 	// return it: the local root and the daemon path.
-	command.RegisterShape([]string{cmdHelpCommand, "show command catalog"}, command.ShapeMap)
-	command.RegisterColumns([]string{cmdHelpCommand, "show command catalog"}, command.ColumnOrder{
+	command.RegisterShape([]string{cmdHelpCommand, cmdShowCommandCatalog}, command.ShapeMap)
+	command.RegisterColumns([]string{cmdHelpCommand, cmdShowCommandCatalog}, command.ColumnOrder{
 		"path", "short-help", "mode", "usage", "description",
 	})
 	command.RegisterShape([]string{cmdHelpAI, "show command reference"}, command.ShapeDoc)

@@ -163,8 +163,9 @@ type SiblingCommand struct {
 // RegisterSiblingCommand adds a command to the plugin's declarations and
 // dispatch, and registers its proxy. It MUST be called from a package init
 // function. A field left empty and a command another registration already
-// answers are Ze defects and panic.
-func RegisterSiblingCommand(command SiblingCommand) {
+// answers are Ze defects and panic. The registry keeps its own copy of
+// command.
+func RegisterSiblingCommand(command *SiblingCommand) {
 	registeredSiblings.addCommand(command)
 	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
 		WireMethod:    command.WireMethod,
@@ -173,7 +174,7 @@ func RegisterSiblingCommand(command SiblingCommand) {
 	})
 }
 
-func (set *siblingRegistry) addCommand(command SiblingCommand) {
+func (set *siblingRegistry) addCommand(command *SiblingCommand) {
 	name := command.Decl.Name
 	if name == "" {
 		panic("BUG: container sibling command registered with an empty name")
@@ -193,7 +194,7 @@ func (set *siblingRegistry) addCommand(command SiblingCommand) {
 	if _, known := set.commandHandler(name); known {
 		panic("BUG: container sibling command " + name + " registered twice")
 	}
-	set.commands = append(set.commands, command)
+	set.commands = append(set.commands, *command)
 }
 
 // commandHandler answers the handler of the sibling command name.
