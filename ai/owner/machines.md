@@ -37,9 +37,11 @@ here knows, so its figures mean nothing, and the Mac's do. A perf run, and the
 QEMU guest a Linux-only harness is measured in, runs on the Mac. Memory
 allocation figures do not depend on the host and are measured on the server.
 
-Each machine reaches the other through Rex: the Mac reaches the server as Rex
-host `rex-claude.sock`, the server reaches the Mac as Rex host `laptop`. A run
-started through Rex sits in a pane Thomas can watch.
+Each machine reaches the other through Rex, directly over Tailscale: the Mac
+reaches the server as Rex host `claude`, the server reaches the Mac as Rex host
+`laptop`. Both Rex servers serve their API on the tailnet, so neither direction
+needs the VPN or an SSH tunnel. A run started through Rex sits in a pane Thomas
+can watch.
 
 The other machine tests commits only, in a detached worktree. Work that is not
 committed is tested where it is, so work that is to be tested on the other
@@ -90,18 +92,17 @@ it.
 
 ## From the Mac to the server
 
-Use Rex host `rex-claude.sock`: the `rex-claude` helper on the Mac holds an SSH
-tunnel to the server and carries the server's Rex server back as that socket.
-`rex` is not on the Mac's PATH. It lives inside the Rex app:
+Use Rex host `claude`, which reaches the server's Rex over Tailscale. `rex` is
+not on the Mac's PATH. It lives inside the Rex app:
 
 ```sh
 REX=$(find /Applications/Rex*.app -name rex -type f | head -1)
-X() { "$REX" -S rex-claude.sock "$@"; }
-X whoami --json   # fails when the tunnel is down; `rex-claude status` says why
+X() { "$REX" -S claude "$@"; }
+X whoami --json   # fails when the server or Tailscale is down; `"$REX" hosts check` says which
 ```
 
-When the tunnel is down, `rex-claude start` on the Mac brings it up. If the
-tunnel stays down, try SSH host `claude`; if `claude` is unreachable or lacks
+If Rex host `claude` does not answer, try SSH host `claude`, which uses the VPN
+when it answers and Tailscale otherwise; if the server is unreachable or lacks
 capacity/space, run the tests locally on the Mac instead and note that in your
 report.
 
@@ -142,18 +143,16 @@ X kill ze-unit-bgp
 ## From the server to the Mac
 
 A session on the server sends only performance runs to the Mac. Use Rex host
-`laptop`. The server cannot open a connection to the Mac. While the
-Rex app runs on the Mac and its `rex-claude` helper holds the SSH tunnel to the
-server, that tunnel carries the Mac's Rex server back as a socket on the server,
-and `rex -S laptop` reaches it. Check that it answers first:
+`laptop`, which reaches the Mac's Rex over Tailscale while the Rex app runs on
+the Mac and its Rex server is signed in to the tailnet. Check that it answers
+first:
 
 ```sh
-rex -S laptop whoami --json   # exits 4, "no Rex server is running at ...", when the tunnel is down
+rex -S laptop whoami --json   # fails when the Mac is asleep, offline or off the tailnet
 ```
 
-Report a down tunnel to Thomas and don't work around it: only he can bring it
-up, with `rex-claude start` on the Mac. Never run the test on the server
-instead.
+Report a Mac that does not answer to Thomas and don't work around it: only he
+can bring it back. Never run the test on the server instead.
 
 A test runs in a pane of a Rex session on the Mac. Name the session after the
 work, wait for the run, read the pane, then close the session. A pane's shell
