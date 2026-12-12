@@ -23,6 +23,15 @@ type engineSide struct {
 	mux *rpc.MuxConn
 }
 
+// awaitCanceledLoop joins the SDK loop after cancellation. These tests
+// check the callback result, so the loop's exit error is diagnostic only.
+func awaitCanceledLoop(t *testing.T, done <-chan error) {
+	t.Helper()
+	if err := <-done; err != nil {
+		t.Logf("SDK loop returned after cancellation: %v", err)
+	}
+}
+
 // newTestPair creates a connected plugin SDK + engine side using a single net.Pipe.
 // Returns the SDK plugin and the engine-side MuxConn helper.
 func newTestPair(t *testing.T) (*Plugin, *engineSide) {
@@ -1270,7 +1279,8 @@ func TestSDKCloseUnblocksRead(t *testing.T) {
 	// Verify the goroutine is blocked (not completing before Close).
 	require.Never(t, func() bool {
 		select {
-		case _ = <-readDone: // any completion fails the check, whatever its error
+		case err := <-readDone:
+			t.Logf("readCallback returned before Close: %v", err)
 			return true
 		default:
 			return false
@@ -1341,6 +1351,7 @@ func TestSDKCallbackReplyDuringShutdown(t *testing.T) {
 		{"live run loses writer", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			p, engine := newTestPair(t)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -2058,7 +2069,8 @@ func TestDirectBridgeCallbackAfterPanicFailsFast(t *testing.T) {
 	require.Error(t, err)
 
 	select {
-	case _ = <-loopDone: // the exit is the check; the loop error after a panic is not
+	case loopErr := <-loopDone:
+		t.Logf("bridge loop exited after panic: %v", loopErr)
 	case <-time.After(time.Second):
 		t.Fatal("bridge event loop did not exit after callback panic")
 	}
@@ -2823,7 +2835,7 @@ func TestPluginRecordEnvelopeErrorsRefused(t *testing.T) {
 		assert.ErrorContains(t, err, rpc.ErrReservedEnvelopeKey.Error())
 
 		cancel()
-		_ = <-errCh // the canceled loop exit is awaited, its error is not under test
+		awaitCanceledLoop(t, errCh)
 	})
 
 	t.Run("over the direct bridge", func(t *testing.T) {
@@ -3008,7 +3020,7 @@ func TestConfigCompleteDeadlineAndReceipt(t *testing.T) {
 			default:
 			}
 			cancel()
-			_ = <-done // the canceled loop exit is awaited, its error is not under test
+			awaitCanceledLoop(t, done)
 		})
 	}
 }
@@ -3042,7 +3054,7 @@ func TestConfigCompleteRequiresDecision(t *testing.T) {
 			}
 			defer func() {
 				cancel()
-				_ = <-done // the canceled loop exit is awaited, its error is not under test
+				awaitCanceledLoop(t, done)
 			}()
 			for _, decision := range []string{"missing", "null", "false", "true"} {
 				t.Run(decision, func(t *testing.T) {

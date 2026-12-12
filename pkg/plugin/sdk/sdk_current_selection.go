@@ -53,10 +53,7 @@ func newCurrentSelectionQuery(input rpc.CurrentSelectionInput) (currentSelection
 	return currentSelectionQuery{input: input}, nil
 }
 
-type currentSelectionAnswer struct {
-	output *rpc.CurrentSelectionOutput
-	err    error
-}
+type currentSelectionAnswer = readSnapshotAnswer[rpc.CurrentSelectionOutput]
 
 // A job is either raw wire input (decoded by the worker), or an owned validated
 // typed query. reply has capacity one, so caller cancellation never stalls stop.
@@ -115,19 +112,7 @@ func (w *currentSelectionWorker) lookup(ctx context.Context, input rpc.CurrentSe
 		w.admission.Unlock()
 		return nil, errCurrentSelectionFull
 	}
-	select {
-	case answer := <-reply:
-		return answer.output, answer.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-w.done:
-		select {
-		case answer := <-reply:
-			return answer.output, answer.err
-		default:
-			return nil, errCurrentSelectionStopped
-		}
-	}
+	return awaitReadSnapshot(ctx, reply, w.done, errCurrentSelectionStopped)
 }
 
 func (w *currentSelectionWorker) run(ctx context.Context, transportDone <-chan struct{}) {

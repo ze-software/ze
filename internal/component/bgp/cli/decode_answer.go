@@ -443,7 +443,7 @@ func cmdDecode(args []string) int {
 // isHelpWord reports whether word asks for the help page: `-h` or `--help`,
 // the help spellings every command keeps (ai/rules/cli.md).
 func isHelpWord(word string) bool {
-	return word == "-h" || word == "--help"
+	return word == "-h" || word == longHelpFlag
 }
 
 // printDecode prints a decode answer as the root route does: its Diagnostic on

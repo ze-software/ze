@@ -11,7 +11,31 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// Both existing workers keep their concrete jobs, validation and answer paths.
+type readSnapshotAnswer[Output any] struct {
+	output *Output
+	err    error
+}
+
+// awaitReadSnapshot waits on the caller's buffered reply. A worker can
+// publish its last answer and stop before the caller runs, so check the
+// reply once more before reporting a stopped worker.
+func awaitReadSnapshot[Output any](ctx context.Context, reply <-chan readSnapshotAnswer[Output], done <-chan struct{}, stopped error) (*Output, error) {
+	select {
+	case answer := <-reply:
+		return answer.output, answer.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-done:
+		select {
+		case answer := <-reply:
+			return answer.output, answer.err
+		default:
+			return nil, stopped
+		}
+	}
+}
+
+// The workers keep their concrete jobs, validation and answer paths.
 // This interface shares only execution, without storing another worker or queue.
 // Implementations MUST seal admission before draining their fixed queue.
 // Callers MUST supply a constructed non-nil concrete worker; nil has no use.

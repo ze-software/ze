@@ -15,6 +15,8 @@ import (
 // helpSectionOptions titles the flag section of every help page in this package.
 const helpSectionOptions = "Options"
 
+const longHelpFlag = "--help"
+
 // Run executes the bgp subcommand with the given arguments.
 // Returns exit code.
 func Run(args []string) int {
@@ -33,7 +35,7 @@ func Run(args []string) int {
 		return cmdEncode(args[1:])
 	case bgpCmdPlugin:
 		return cmdPlugin(args[1:])
-	case bgpCmdHelp, "-h", "--help":
+	case bgpCmdHelp, "-h", longHelpFlag:
 		usage()
 		return 0
 	}

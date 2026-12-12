@@ -57,7 +57,7 @@ func (h *sourcePolicyHarness) start(t *testing.T, ctx context.Context) {
 	}
 	t.Cleanup(func() {
 		cancel()
-		_ = <-done // the canceled loop exit is awaited, its error is not under test
+		awaitCanceledLoop(t, done)
 	})
 }
 
@@ -699,7 +699,7 @@ func TestSourcePolicyStopReceiptsReachEngine(t *testing.T) {
 	}()
 	time.Sleep(200 * time.Millisecond)
 	stopLoop()
-	_ = <-done // the canceled loop exit is awaited, its error is not under test
+	awaitCanceledLoop(t, done)
 	for range 2 {
 		select {
 		case result := <-results:
@@ -744,7 +744,7 @@ func TestDrainAnswerReachesEngineAfterLoopStop(t *testing.T) {
 	}()
 	<-started
 	stopLoop()
-	_ = <-done // the canceled loop exit is awaited, its error is not under test
+	awaitCanceledLoop(t, done)
 	err := <-answered
 	if err == nil {
 		t.Fatal("drain cut short by the loop stop answered success")

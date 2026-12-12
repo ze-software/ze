@@ -29,7 +29,7 @@ func cmdPlugin(args []string) int {
 	switch args[0] {
 	case "cli":
 		return cmdPluginCLI(args[1:])
-	case bgpCmdHelp, "-h", "--help":
+	case bgpCmdHelp, "-h", longHelpFlag:
 		pluginUsage()
 		return 0
 	default:

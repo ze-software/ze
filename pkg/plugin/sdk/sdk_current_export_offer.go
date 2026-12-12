@@ -52,10 +52,7 @@ func newCurrentExportOfferQuery(input rpc.CurrentExportOfferInput) (currentExpor
 	return currentExportOfferQuery{input: input}, nil
 }
 
-type currentExportOfferAnswer struct {
-	output *rpc.CurrentExportOfferOutput
-	err    error
-}
+type currentExportOfferAnswer = readSnapshotAnswer[rpc.CurrentExportOfferOutput]
 
 type currentExportOfferJob struct {
 	wire  *rpc.Request
@@ -112,19 +109,7 @@ func (w *currentExportOfferWorker) lookup(ctx context.Context, input rpc.Current
 		w.admission.Unlock()
 		return nil, errCurrentExportOfferFull
 	}
-	select {
-	case answer := <-reply:
-		return answer.output, answer.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-w.done:
-		select {
-		case answer := <-reply:
-			return answer.output, answer.err
-		default:
-			return nil, errCurrentExportOfferStopped
-		}
-	}
+	return awaitReadSnapshot(ctx, reply, w.done, errCurrentExportOfferStopped)
 }
 
 func (w *currentExportOfferWorker) run(ctx context.Context, transportDone <-chan struct{}) {
