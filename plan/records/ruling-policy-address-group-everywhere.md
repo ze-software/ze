@@ -90,3 +90,49 @@ This records the recommended option for decision 1. Static policy groups
 carry values without per-entry expiry. A timed firewall entry cannot be
 converted automatically to a permanent entry. Packet-learned membership
 has a separate lifetime decision.
+
+## Decisions 2 through 10a, 2026-12-12
+
+Numbers follow the design presentation, where decision 1 is the eleventh
+ruling above. Each reply below answers the option or question in its row.
+
+| Decision | Thomas's reply | Question or selected option |
+|---|---|---|
+| 2 | “yed happy” | Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group` with `interface`, `mark-group` with `mark` and `mac-group` with `mac` under `policy`. |
+| 3 | “refuse” | A nonempty group with no address of the table’s family is refused even beside usable literals or groups. In an IPv4 table, reject `source-address [ @v6only 10.0.0.0/8 ]`. Mixed-family groups with usable members remain valid. The empty placeholder and explicit `none` rulings stand. |
+| 4 | “B” | The longest matching prefix wins across service `allow-from` and `deny-from`. A host allow overrides a broader deny and a host deny overrides a broader allow. |
+| 4a | “a” | Equal-length matches on both service lists deny access. This applies to literals and expanded groups alike. |
+| 5 | “A” | A management access change that would lock out the committing session requires a confirmed commit with automatic rollback. |
+| 6 | “A” | Protect the entire `policy` root against data-plane pruning at startup. Refuse startup if that pruning would change policy. Keep separate handling for invalid group definitions. |
+| 7 | “yes” | Investigate chained set lookups and XFRM marks before setting any expansion limit on local IPsec bypass or discard policies. Keep the negotiated peer limit separate. Prove equivalent enforcement before adopting a backend. |
+| 8 | “yes in the [] it is or” | An address group has at most one membership source among `cidr`, `dns`, `url`, `country` and `dynamic`. A placeholder has none. Members of a bracketed match list are alternatives (OR). Different match conditions in one block must all hold (AND). |
+| 9 | “allow both no warning” | An address group `url` accepts HTTP and HTTPS without a scheme warning. HTTPS verifies the certificate and hostname. |
+| 10 | “having a generic invert seems good” | Use the group-level `invert yes` modifier for the complement of membership. The default is ordinary membership. |
+| 10a | “sure” | `invert yes` applies to `cidr`, `dns`, `url`, `country` and `dynamic`. Refuse inversion on an empty placeholder or explicit `none`. Empty or unavailable source data must never yield a universal match. |
+
+On the IPsec example Thomas wrote
+
+> use muktiplme kernel nftable subtable so it is two tests - this may be the wrong name but it is possible to jump on test and have two blocks
+
+The follow-up asked whether to investigate chained lookups and XFRM marks
+before imposing a limit. The answer approved the investigation. Eight sites
+and nine branches are the comparison case. No local limit was selected.
+
+On match conditions Thomas wrote
+
+> it should be an AND between the terms in the same block like junos
+
+He then asked
+
+> we should not have multiple cidr/dns/url it makes no sense - do you agree ?
+
+Decision 8 records the clarification. In a match block, either member of
+`source-address [ @offices @partners ]` suffices, and the packet must also
+satisfy `destination-port @web` when present.
+
+Thomas reconfirmed the scope of inversion explicitly
+
+> Should invert yes apply to all five: yes
+
+These answers leave DNSSEC trust policy and the scope and lifetime of
+packet-learned membership open.
