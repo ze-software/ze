@@ -37,9 +37,11 @@ func TestFixtureCommandsMakesEveryDeclaredCommandANode(t *testing.T) {
 	commands := []rpc.CommandDecl{
 		{Name: "show fixture-probe counters"},
 		{Name: "show fixture-probe counters rows"},
-		{Name: "show fixture-probe concealed", Hidden: true},
+		{Name: "show fixture-probe concealed"},
 	}
-	module := FixtureCommands("probe", commands)
+	module := FixtureCommands("probe", commands, map[string]FixtureNode{
+		"show fixture-probe concealed": {Hidden: true},
+	})
 	if module.Name != "ze-fixture-probe-cmd" {
 		t.Fatalf("module name %q, want ze-fixture-probe-cmd", module.Name)
 	}
@@ -83,12 +85,12 @@ func TestFixtureCommandsMakesEveryDeclaredCommandANode(t *testing.T) {
 }
 
 // TestFixtureCommandsWritesTheDeclaredTexts proves each text and flag a
-// declaration states is written on its command's node. Method: join the module
+// fixture supplies is written on its command's node. Method: join the module
 // FixtureCommands writes into ze's schema, as the daemon joins a plugin's
 // module, then read each command node's ze:help and description, and the
 // command tree's hidden flag, where every surface reads them.
 //
-// VALIDATES: a command node's ze:help is the summary its declaration states
+// VALIDATES: a command node's ze:help is the summary its fixture supplies
 // and its description the explanation, each byte for byte through a double
 // quote, a backslash, white space around a line break and the line break
 // itself; a command that states no explanation has no description; the
@@ -106,11 +108,14 @@ func TestFixtureCommandsWritesTheDeclaredTexts(t *testing.T) {
 		explanation      = "A counter resets when the plugin restarts. \n    An indented \"second\" line ends in \\"
 	)
 	commands := []rpc.CommandDecl{
-		{Name: commandExplained, ShortHelp: summary, Description: explanation},
+		{Name: commandExplained},
 		{Name: commandBare},
-		{Name: commandHidden, Hidden: true},
+		{Name: commandHidden},
 	}
-	module := FixtureCommands("texts", commands)
+	module := FixtureCommands("texts", commands, map[string]FixtureNode{
+		commandExplained: {Summary: summary, Explanation: explanation},
+		commandHidden:    {Hidden: true},
+	})
 	declared := pluginserver.DeclaredModules("fixture-texts",
 		[]rpc.SchemaDecl{{Module: module.Name, Namespace: module.Namespace, YANGText: module.Text}})
 	schema, err := config.JoinExternalModules(declared)
@@ -140,7 +145,7 @@ func TestFixtureCommandsWritesTheDeclaredTexts(t *testing.T) {
 		t.Fatalf("no ze:command node %q in the module:\n%s", commandBare, module.Text)
 	}
 	if bare.Explanation != "" {
-		t.Fatalf("description of %q = %q, want none, as its declaration states none:\n%s", commandBare, bare.Explanation, module.Text)
+		t.Fatalf("description of %q = %q, want none, as its fixture supplies none:\n%s", commandBare, bare.Explanation, module.Text)
 	}
 
 	tree := yang.BuildCommandTree(schema)

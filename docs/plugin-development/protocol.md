@@ -314,48 +314,50 @@ Only an Internal runner can use its compiled defaults.
 
 Each `CommandDecl` has these fields:
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl, CommandFailureDecl, CommandTimeoutCeilingSeconds -->
-<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateHelpDecls, validateFailureDecls, validateTimeoutDecls, registerPluginShapes, registerPluginFailures -->
+<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateFailureDecls, validateTimeoutDecls, registerPluginShapes, registerPluginFailures -->
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `name` | `string` | Command path the plugin serves |
-| `short-help` | `string` | The one-line SUMMARY. Every surface that shows the command on one line reads it. One line, at most 256 bytes, no control character |
-| `description` | `string` | The LONG explanation the command's own help page prints. At most 4096 bytes, newlines kept, every other control character refused |
-| `args` | `[]string` | Argument names, for the help and completion of a command no module defines. A command a `-cmd` module defines takes its arguments from the module's leaves ([commands.md](commands.md)) |
 | `completable` | `bool` | Whether the command supports tab completion |
-| `hidden` | `bool` | Whether the command is left out of help and completion |
 | `deprecated-names` | `[]string` | Older spellings that still reach this command |
 | `shape` | `string` | What the answer holds: `doc`, `map`, `tab` or `blob` |
 | `columns` | `[]string` | The answer's keys, in the order a person reads them. Needs a `shape` that has rows. Maximum 64 |
 | `address-fields` | `[]string` | The keys whose value holds an IP address or a prefix. Needs a `shape`. Maximum 16 |
 | `failures` | `[]CommandFailureDecl` | Optional operational failure modes (`omitempty`). Each entry carries required `message`, optional `why` (`omitempty`), and required `fix` (the exact command or action alone, without a leading `fix: ` prefix). Maximum 64 entries per command, 1 to 512 bytes per field, one line with no control character, no duplicates. Pure value emitted in `ZE_PLUGIN_MODE=declare` |
-| `timeout` | `int` | The command's own bound in whole seconds: how long Ze waits for your answer to one run of it. 1 to 3600. Absent or 0 means the default of 30 seconds. A negative value or one above 3600 fails Stage 1 (the `command-timeouts` check) and is never clamped. A long bound is no licence to block: the SDK answers each command on the connection's read loop, so while your handler runs, the plugin answers no other callback (command, config, event). Answer within a few seconds and let longer work go on in a worker your plugin owns, as the container image fetch does: it waits 20 seconds, then answers that the fetch is still running and names the listing that shows its end |
+| `examples` | `[]CommandExampleDecl` | Each example gives a command line without a leading `ze ` and a one-line summary |
+| `timeout` | `int` | The command's own bound in whole seconds: how long Ze waits for your answer to one run of it. 1 to 3600. Absent or 0 means the default of 30 seconds. A negative value or one above 3600 fails Stage 1 (the `command-timeouts` check) and is never clamped. A long bound is no license to block: the SDK answers each command on the connection's read loop, so while your handler runs, the plugin answers no other callback (command, config, event). Answer within a few seconds and let longer work go on in a worker your plugin owns, as the container image fetch does: it waits 20 seconds, then answers that the fetch is still running and names the listing that shows its end |
 | `default-selector` | `string` | What one word typed after the command stands for: a key of the command's `\| limit` operation (`show l2tp session 7` runs as `\| limit id 7`), or `first` for the count of `\| first <n>`. A selector naming neither, or one on a command whose `\| limit` operation declares no keys, fails Stage 1 (the `command-declarations` check) |
+| `default-selector-choices` | `[]SelectorChoiceDecl` | In place of `default-selector`, list two or more typed keys in order. The first key whose type accepts the word takes its value |
 | `retired-spellings` | `[]RetiredSpellingDecl` | Spellings the command no longer accepts, at most 64, each `{pattern, why, replacement}`. A pattern word is a literal, a typed placeholder `<name>` that the replacement places in the value of a `\| limit` key, or `*` for any one word. The daemon matches the words typed after the command against the patterns and refuses the line with the entry's `why` and its filled `replacement` as the fix, so your handler words no refusal. The rules are in `docs/architecture/api/process-protocol.md`, "Default Selector and Retired Spelling Declaration (Stage 1)" |
 
-The last seven (`shape`, `columns`, `address-fields`, `failures`,
-`timeout`, `default-selector` and `retired-spellings`) are optional and additive. A plugin that sends none keeps the behavior it had before
-they existed. A plugin that sends one the engine refuses fails Stage 1 and does
-not start.
+If `| limit` has keys, supply either `default-selector` or
+`default-selector-choices`. Omit both when there are no keys.
+<!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations -->
 
-`short-help` and `description` are two texts and neither is derived from the
-other. The key is `description` and not `help`, because `help` already names the
-SUMMARY in a completion row on this same protocol. A command entry that
-still carries `help`, the summary's spelling before `short-help`, fails Stage
-1 with an error that names `short-help`. A plugin that sends
-`short-help` and no `description` renders with its summary and an empty
-explanation. That is what every plugin written before `description` existed
-sends. An empty `description` NEVER renders as an empty summary.
+Use the command's `-cmd` module for help, visibility and arguments. Stage 1
+refuses any of these keys in a `commands` entry, even with an empty value.
+The error names the plugin, command, key and corresponding YANG statement.
+<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
 
-`validateHelpDecls` reads both texts before any conversion. It refuses a text
-past its bound, and a control character the text's shape does not allow. The
-summary reaches the tab-separated shell-completion format and the one-line
-terminal candidate. A newline, a tab or an ESC in it breaks the format for
-every row that follows. The alias `description` below is held to the same
-one-line rule. `validateFailureDecls` (the `command-failures` Stage 1 check)
-enforces the same one-line control-character ban and byte bounds on every
-`failures` entry (`message`, optional `why`, `fix`), along with the 64-entry
-limit and duplicate rejection, before storage.
+| Remove from the command entry | Put on the command node |
+|-------------------------------|-------------------------|
+| `short-help` or `help` | `ze:help` for the one-line summary |
+| `description` | `description` for the explanation |
+| `hidden` | `ze:hidden true` to hide the command and its descendants |
+| `args` | A leaf for each argument, with its type and constraints |
+<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
+
+The `help-texts` check requires a nonblank summary on each external command
+and each parent container that no compiled-in module defines. Use at most
+256 bytes and no control characters. The explanation can include newlines
+but no other control characters. Its limit is 4096 bytes.
+<!-- source: internal/component/plugin/server/stage1_help.go -- refuseNodeHelp -->
+
+The pipe alias description also fits on one line. The `command-failures`
+check enforces the one-line rule and byte limits for each failure field
+and refuses duplicate entries or more than 64 entries.
+<!-- source: internal/component/plugin/server/startup.go -- validateFailureDecls, validatePipeDecls -->
 
 Each `PipeDecl` has these fields:
 <!-- source: pkg/plugin/rpc/types.go -- PipeDecl -->
@@ -484,7 +486,7 @@ each a `[]string`.
 **Wire example:**
 
 ```
-#1 ze-plugin-engine:declare-registration {"protocol-version":1,"families":[{"name":"ipv4/flow","mode":"both","afi":1,"safi":133}],"schemas":[{"module":"flow-export-cmd","namespace":"urn:example:flow-export:cmd","yang-text":"module flow-export-cmd { namespace \"urn:example:flow-export:cmd\"; prefix fe; import ze-extensions { prefix ze; } container show { config false; container flowspec { config false; container status { config false; ze:command \"flow-export:show-flowspec-status\"; } } } }"}],"commands":[{"name":"show flowspec status","short-help":"Show FlowSpec status"}],"wants-config":["bgp"]}
+#1 ze-plugin-engine:declare-registration {"protocol-version":1,"families":[{"name":"ipv4/flow","mode":"both","afi":1,"safi":133}],"schemas":[{"module":"flow-export-cmd","namespace":"urn:example:flow-export:cmd","yang-text":"module flow-export-cmd { namespace \"urn:example:flow-export:cmd\"; prefix fe; import ze-extensions { prefix ze; } container show { config false; container flowspec { config false; ze:help \"Inspect FlowSpec.\"; description \"Check the FlowSpec service and its rules.\"; container status { config false; ze:command \"flow-export:show-flowspec-status\"; ze:help \"Show FlowSpec status.\"; description \"Check whether the FlowSpec service is running.\"; } } } }"}],"commands":[{"name":"show flowspec status"}],"wants-config":["bgp"]}
 #1 ok {"protocol-version":1,"plugin-name":"flow-export"}
 ```
 
@@ -675,7 +677,7 @@ arguments and returns the exit code:
 func declaration() *sdk.Registration {
     return &sdk.Registration{
         Schemas:  []sdk.SchemaDecl{{Module: "acme-monitor-cmd", Namespace: "urn:acme:monitor:cmd", YANGText: cmdYANG}},
-        Commands: []sdk.CommandDecl{{Name: "show acme-monitor status", ShortHelp: "Show monitor status"}},
+        Commands: []sdk.CommandDecl{{Name: "show acme-monitor status"}},
     }
 }
 

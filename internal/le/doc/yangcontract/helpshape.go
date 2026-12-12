@@ -559,19 +559,10 @@ func offlineLocalCommands(root string) ([]command.LocalCommandEntry, error) {
 // does not carry.
 const lePathPrefix = "le "
 
-// mainPackageLocalCommands reads the local commands cmd/ze registers in its
-// main package, sorted by path.
-//
-// It is the only reader of those registrations in the repository:
-// wikicatalog.Collect mirrors the same four entries, which no package can link,
-// and mainpackage_test.go compares the mirror against this answer so the two
-// cannot drift (ai/rules/principles.md -- one declaration, everything else
-// derived from it).
-//
-// They are read from SOURCE because Go forbids importing a main package, so no
-// gate can link them. Four of them exist today and three reach the catalog, and
-// a gate that skipped what it cannot link would certify the catalog while
-// leaving part of it unread -- the defect this surface was added to close.
+// mainPackageLocalCommands reads any local registrations in cmd/ze's
+// main package, sorted by path. Go forbids importing a main package, so
+// the gate reads source even when the current checkout has moved all
+// registrations to packages the gate can link.
 //
 // A registration whose path is not a literal STOPS the gate and names the file
 // and line. The gate cannot read what that call registers, so every count it

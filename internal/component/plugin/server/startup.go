@@ -1788,29 +1788,6 @@ func registrationFromRPC(input *rpc.DeclareRegistrationInput) *plugin.PluginRegi
 	for i := range input.Commands {
 		cmd := &input.Commands[i]
 		reg.Commands = append(reg.Commands, cmd.Name)
-		if cmd.ShortHelp != "" {
-			if reg.CommandShortHelp == nil {
-				reg.CommandShortHelp = make(map[string]string, len(input.Commands))
-			}
-			reg.CommandShortHelp[cmd.Name] = cmd.ShortHelp
-		}
-		// The two help texts are carried in two maps. Each entry is written
-		// only when the plugin declared that text. A plugin that declares a
-		// summary and no explanation therefore appears in the first map and
-		// not in the second. That is the reading the empty value owes
-		// (plan/journal/field-carries-two-meanings.md).
-		if cmd.Description != "" {
-			if reg.CommandDescription == nil {
-				reg.CommandDescription = make(map[string]string, len(input.Commands))
-			}
-			reg.CommandDescription[cmd.Name] = cmd.Description
-		}
-		if cmd.Hidden {
-			if reg.CommandHidden == nil {
-				reg.CommandHidden = make(map[string]bool, len(input.Commands))
-			}
-			reg.CommandHidden[cmd.Name] = true
-		}
 		if cmd.Completable {
 			if reg.CommandCompletable == nil {
 				reg.CommandCompletable = make(map[string]bool, len(input.Commands))
@@ -2379,39 +2356,6 @@ const (
 	textOneLine   textShape = iota // No control character at all.
 	textParagraph                  // Newlines are kept; every other control character is refused.
 )
-
-// validateHelpDecls bounds the two help texts a Stage 1 command declaration
-// carries, and refuses a control character in either one.
-//
-// It runs where validateShapeDecls runs, before onRegistration converts
-// anything, and for the same reason. A declared string reaches an operator's
-// terminal, an HTML page and a JSON document, so it is refused before it is
-// stored.
-//
-// The summary is ONE LINE. It is written into the tab-separated shell
-// completion format and into the one-line terminal candidate. A newline or a
-// tab in it breaks the format for every row that follows. An ESC in it writes
-// an ANSI sequence to the operator's terminal.
-//
-// The explanation is a PARAGRAPH. Only the command's own help page prints it,
-// so it keeps the newlines its author wrote and refuses every other control
-// character.
-func validateHelpDecls(commands []rpc.CommandDecl) error {
-	for i := range commands {
-		c := &commands[i]
-		if c.RetiredHelp != nil {
-			return fmt.Errorf("command %q declares the retired key %q; the summary is declared under %q",
-				clampDeclared(c.Name), retiredSummaryKey, summaryKey)
-		}
-		if err := validateDeclaredText(c.ShortHelp, maxSummaryLen, textOneLine); err != nil {
-			return fmt.Errorf("command %q declares an invalid description: %w", clampDeclared(c.Name), err)
-		}
-		if err := validateDeclaredText(c.Description, maxDescriptionLen, textParagraph); err != nil {
-			return fmt.Errorf("command %q declares an invalid description: %w", clampDeclared(c.Name), err)
-		}
-	}
-	return nil
-}
 
 // validateTimeoutDecls refuses a command bound the engine cannot honor as
 // declared: a negative one, and one above rpc.CommandTimeoutCeilingSeconds.

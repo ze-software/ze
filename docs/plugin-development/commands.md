@@ -131,7 +131,7 @@ Schema"). In Python, call `plugin.schema()` once for each module.
 
 Ze asks your plugin only for a command its Stage 1 `commands` list names.
 List each command your `-cmd` module defines, by its path, and register a
-handler. The entry needs no help text when the module carries it.
+handler. Put all help text on the YANG node.
 
 Every `ze:command` node your modules bring must be reached by a command your
 Stage 1 `commands` list declares: the declared command is the node's path, or
@@ -524,10 +524,10 @@ needs: the module carries the help and the arguments.
 | Field | Type | Required | Purpose |
 |-------|------|----------|---------|
 | `Name` | string | Yes | Command path (for example, `"show acme-monitor status"`). The first word MUST be one of the canonical verbs (`show`, `request`, `clear`, ...): the engine refuses any other name at registration |
-| `ShortHelp` | string | No | The one-line SUMMARY, shown wherever the command appears on one line. One line, at most 256 bytes |
-| `Description` | string | No | The LONG explanation this command's own help page prints, under the summary. At most 4096 bytes, newlines kept |
-| `Args` | []string | No | Argument names, for the help and completion. Ze checks no value against them: it checks the words typed after the command against the leaves of the command's node |
 | `Completable` | bool | No | Whether the command supports tab completion |
+| `DeprecatedNames` | []string | No | Older spellings that still reach the command |
+| `Failures` | []CommandFailureDecl | No | Operational failures with a message, an optional explanation and a fix |
+| `Timeout` | int | No | Time to wait for the answer in seconds, from 1 to 3600. Omit it or set it to zero for the 30-second default |
 | `Shape` | string | No | What the answer holds: `doc`, `map`, `tab` or `blob` |
 | `Columns` | []string | No | The answer's keys, in the order a person reads them. Needs a `Shape` that has rows |
 | `AddressFields` | []string | No | The keys whose value holds an IP address or a prefix. Needs a `Shape` |
@@ -536,14 +536,13 @@ needs: the module carries the help and the arguments.
 | `DefaultSelectorChoices` | []SelectorChoiceDecl | No | In place of `DefaultSelector`, two or more keys one word may be the value of, each `{Key, Kind}`, tried in order. Wire key `default-selector-choices`. Same section |
 | `RetiredSpellings` | []RetiredSpellingDecl | No | Spellings the command no longer accepts, each `{Pattern, Why, Replacement}`, at most 64. Wire key `retired-spellings`. Same section |
 
-`ShortHelp` and `Description` are two texts, and neither is derived from the
-other. Write the summary as one sentence a reader meets in a list. Write the
-explanation as the paragraphs they read when they ask about that one command.
-Declare no `Description` and the help page prints the summary alone.
-
-The wire keys are `short-help` and `description`. The spelling is `description`
-and not `help`, because `help` already names the summary in a completion row on
-this same protocol.
+If you used an earlier SDK, move `ShortHelp` to `ze:help` and `Description`
+to `description` on the command node. Replace `Hidden: true` with
+`ze:hidden true` and define each argument from `Args` as a typed leaf.
+Remove those fields from the Go declaration. Stage 1 refuses the wire keys
+`short-help`, `help`, `description`, `hidden` and `args` even if their
+values are empty.
+<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
 
 ## Declaring What Your Answer Holds
 
@@ -572,7 +571,6 @@ err := p.Run(ctx, &sdk.Registration{
     },
     Commands: []sdk.CommandDecl{{
         Name:          "show my-plugin peers",
-        ShortHelp:     "Show the sessions",
         Shape:         "tab",
         Columns:       []string{"address", "state", "up"},
         AddressFields: []string{"address"},
@@ -615,10 +613,9 @@ err := p.Run(ctx, &sdk.Registration{
         {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: cmdYANG},
     },
     Commands: []sdk.CommandDecl{{
-        Name:      "show my-plugin peers",
-        ShortHelp: "Show the sessions.",
-        Shape:     "tab",
-        Columns:   []string{"address", "state", "up"},
+        Name:    "show my-plugin peers",
+        Shape:   "tab",
+        Columns: []string{"address", "state", "up"},
         Examples: []sdk.CommandExampleDecl{
             {Command: "show my-plugin peers", Summary: "Show all sessions."},
             {Command: "show my-plugin peers | json", Summary: "Show all sessions as JSON."},
@@ -656,7 +653,7 @@ err := p.Run(ctx, &sdk.Registration{
         {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: cmdYANG},
     },
     Commands: []sdk.CommandDecl{
-        {Name: "show my-plugin status", ShortHelp: "Show current status"},
+        {Name: "show my-plugin status"},
     },
     Pipes: []sdk.PipeDecl{{
         Command:     "show my-plugin status",
@@ -981,18 +978,19 @@ come from the original terminator, rather than from the document's keys.
 
 ## Help Text
 
-Write the help in the `-cmd` module: `ze:help` for the one-line summary and
-`description` for the longer text, on each command container and each
-argument leaf. The usage of a refused line is derived from the leaves: its
-`fix:` line names each argument by what its type accepts, as above. A plugin
-writes no help command of its own. Every command a plugin declares is the path
-of a node in its `-cmd` module (Stage 1 refuses one that is not), and that
-node's `ze:help` and `description` are the command's only help, and its
-`ze:hidden` the only way to hide it. No help text and no hidden flag on the
-Stage 1 entry reaches any surface: every surface shows the module's, the
-session menu and its explanation, `system command help`, and the MCP, REST and gRPC command
-lists. Stage 1 refuses a command node of an external plugin that has no
-`ze:help`, naming the module and the node.
+Write `ze:help` on each command and each container your module adds on
+the path to it. Keep the summary to one line of at most 256 bytes with no
+control characters. Use `description` for the explanation, up to 4096 bytes.
+A newline is the only control character allowed in the explanation.
+Stage 1 names the module and node if a required summary is missing or blank.
+<!-- source: internal/component/plugin/server/stage1_help.go -- refuseNodeHelp -->
+
+Give each argument leaf its own summary and explanation. Ze derives the
+usage line from the leaves and prints it in the `fix:` for an invalid
+invocation. The session menu, `system command help`, MCP, REST and gRPC
+read the command's help from the same node. To hide a command from discovery,
+set `ze:hidden true` on it or on a parent to hide the whole branch.
+<!-- source: internal/component/command/usage.go -- Usage, UsageLine -->
 <!-- source: internal/component/plugin/server/command_registry.go -- Register -->
 <!-- source: internal/component/plugin/server/stage1_commands.go -- refuseNodelessCommands -->
 <!-- source: internal/component/plugin/server/stage1_help.go -- refuseUnsummarizedCommandNodes -->

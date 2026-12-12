@@ -1598,7 +1598,6 @@ startup
 ```go
 Commands: []sdk.CommandDecl{{
 	Name:          "show my-plugin peers", // a ze:command node of the -cmd module in Schemas
-	ShortHelp:     "Show the sessions",
 	Shape:         "tab",
 	Columns:       []string{"address", "state", "up"},
 	AddressFields: []string{"address"},

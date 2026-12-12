@@ -532,8 +532,7 @@ module catalog-hidden-failures-cmd {
 					Name: "request zz-cat-hidden plugin-silent",
 				},
 				{
-					Name:      "show zz-cat-visible with-failure",
-					ShortHelp: "Visible plugin command with failure.",
+					Name: "show zz-cat-visible with-failure",
 					Failures: []rpc.CommandFailureDecl{{
 						Message: "visible plugin error",
 						Fix:     "ze show zz-cat-visible with-failure",

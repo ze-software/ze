@@ -5,7 +5,8 @@
 # same pipe gives on a compiled-in command whose answer has the same shape?
 # Both answers are one document of scalar fields: the plugin answers
 # {"result","args"} (externalYANGCommand), and `system command help` answers
-# {"command","short-help","description","source"} (lookupCommandHelp).
+# a document with command, short-help, description, source and usage
+# (lookupCommandHelp).
 # Why not a unit test: the pipe catalog is unit-tested on strings
 # (internal/component/command). Only a daemon shows the plugin's answer coming
 # back over the process boundary and reaching the same pipe chain a builtin's
@@ -14,7 +15,7 @@
 # What each pipe answers, read from the producing code (ApplyPipes,
 # internal/component/command/pipe.go): `| count` counts rows, and a document
 # has none, so it is refused by name, with `| text | count` as the fix, which
-# counts rendered lines. That is the generic behaviour of `| count` for every
+# counts rendered lines. That is the generic behavior of `| count` for every
 # answer (ai/META-DECISIONS.md, pipe operations), so the plugin's answer is
 # refused as a builtin's is. The builtin declares its answer shape, so it is
 # refused before dispatch (validateDeclaredShape: "count cannot apply here");

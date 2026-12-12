@@ -19,58 +19,48 @@ func TestCommandDefConstruction(t *testing.T) {
 	tests := []struct {
 		name string
 		def  CommandDef
+		node commandNodeFixture
 	}{
 		{
 			name: "basic",
-			def: CommandDef{
-				Name:      "show status",
-				ShortHelp: "Show status",
-				Timeout:   DefaultCommandTimeout,
-			},
+			def:  CommandDef{Name: "show status", Timeout: DefaultCommandTimeout},
+			node: commandNodeFixture{path: "show status", summary: "Show status"},
 		},
 		{
 			name: "with_args",
-			def: CommandDef{
-				Name:      "request check",
-				ShortHelp: "Check component",
-				Args:      "<component>",
-				Timeout:   DefaultCommandTimeout,
-			},
+			def:  CommandDef{Name: "request check", Timeout: DefaultCommandTimeout},
+			node: commandNodeFixture{path: "request check", summary: "Check component", argument: "component"},
 		},
 		{
 			name: "with_completable",
-			def: CommandDef{
-				Name:        "show status",
-				ShortHelp:   "Show status",
-				Args:        "<component>",
-				Completable: true,
-				Timeout:     DefaultCommandTimeout,
-			},
+			def:  CommandDef{Name: "show status", Completable: true, Timeout: DefaultCommandTimeout},
+			node: commandNodeFixture{path: "show status", summary: "Show status", argument: "component"},
 		},
 		{
 			name: "with_custom_timeout",
-			def: CommandDef{
-				Name:      "request dump",
-				ShortHelp: "Dump data",
-				Timeout:   60 * time.Second,
-			},
+			def:  CommandDef{Name: "request dump", Timeout: 60 * time.Second},
+			node: commandNodeFixture{path: "request dump", summary: "Dump data"},
 		},
 		{
 			name: "all_options",
-			def: CommandDef{
-				Name:        "request full",
-				ShortHelp:   "Full command",
-				Args:        "<arg>",
-				Completable: true,
-				Timeout:     120 * time.Second,
-			},
+			def:  CommandDef{Name: "request full", Completable: true, Timeout: 120 * time.Second},
+			node: commandNodeFixture{path: "request full", summary: "Full command", argument: "arg"},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.NotEmpty(t, tt.def.Name)
-			assert.NotEmpty(t, tt.def.ShortHelp)
+			registry := newCommandRegistry()
+			bindCommandNodes(registry, tt.node)
+			proc := process.NewProcess(plugin.PluginConfig{Name: "test-plugin"})
+			results := registry.Register(proc, []CommandDef{tt.def})
+			require.Len(t, results, 1)
+			require.True(t, results[0].OK, results[0].Error)
+			cmd := registry.Lookup(tt.def.Name)
+			require.NotNil(t, cmd)
+			assert.NotEmpty(t, cmd.ShortHelp)
+			assert.Equal(t, tt.node.summary, cmd.ShortHelp)
 			assert.Greater(t, tt.def.Timeout, time.Duration(0))
 		})
 	}
@@ -84,7 +74,7 @@ func TestCommandDefConstruction(t *testing.T) {
 func TestCommandDefRegistration(t *testing.T) {
 	registry := newCommandRegistry()
 	bindCommandNodes(registry,
-		commandNodeFixture{path: "show status", summary: "Show status"},
+		commandNodeFixture{path: "show status", summary: "Show status", argument: "component"},
 		commandNodeFixture{path: "request reload", summary: "Reload config"},
 	)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-plugin"})
@@ -92,7 +82,6 @@ func TestCommandDefRegistration(t *testing.T) {
 	defs := []CommandDef{
 		{
 			Name:        "show status",
-			Args:        "<component>",
 			Completable: true,
 			Timeout:     DefaultCommandTimeout,
 		},
@@ -114,7 +103,7 @@ func TestCommandDefRegistration(t *testing.T) {
 	require.NotNil(t, cmd)
 	assert.Equal(t, "show status", cmd.Name)
 	assert.Equal(t, "Show status", cmd.ShortHelp)
-	assert.Equal(t, "<component>", cmd.Args)
+	assert.Equal(t, "show status <component>", registry.UsageLine(cmd.Name))
 	assert.True(t, cmd.Completable)
 	assert.Equal(t, DefaultCommandTimeout, cmd.Timeout)
 

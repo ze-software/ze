@@ -1,5 +1,5 @@
 # Test: the published catalog carries a command's two help texts as two keys
-# VALIDATES: AC-6 -- ze help command | json answers with `description` and
+# VALIDATES: AC-6 -- ze help command | json answers with `short-help` and
 #            `description` as two distinct lowercase kebab-case keys for a
 #            command that declares both, each rendered whole
 # PREVENTS: one authored string published twice, or a long explanation cut to
@@ -13,7 +13,7 @@ expect=exit:code=0
 
 expect=stdout:contains="path": "show bgp rib rpf"
 
-# The summary, whole, under `description`.
+# The summary, whole, under `short-help`.
 expect=stdout:contains="short-help": "Reverse-path forwarding lookup in the Loc-RIB."
 
 # The long explanation, whole, under `description`. It is a second declaration,

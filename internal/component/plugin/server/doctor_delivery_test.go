@@ -246,7 +246,7 @@ func TestConfigUnappliedRecordedOnCommitFailure(t *testing.T) {
 // PREVENTS: an external plugin's Stage 1 text shown on the API surfaces in
 // place of, or beside, what its own command module declares.
 // Method: a bound tree whose node declares a summary and no explanation, a
-// registration whose Stage 1 maps state both texts, and a second command the
+// registration that supplies the command names, and a second command the
 // tree holds no node for.
 func TestPluginCommandTakesTheHelpItsYANGNodeDeclares(t *testing.T) {
 	registry := newCommandRegistry()
@@ -258,9 +258,7 @@ func TestPluginCommandTakesTheHelpItsYANGNodeDeclares(t *testing.T) {
 		}},
 	}})
 	registerProcessCommands(registry, process.NewProcess(plugin.PluginConfig{Name: "acme"}), &plugin.PluginRegistration{
-		Commands:           []string{"show acme status", "show acme other"},
-		CommandShortHelp:   map[string]string{"show acme status": "stage one summary", "show acme other": "stage one summary"},
-		CommandDescription: map[string]string{"show acme status": "stage one explanation"},
+		Commands: []string{"show acme status", "show acme other"},
 	})
 	status := registry.Lookup("show acme status")
 	if status == nil || status.ShortHelp != "yang summary" {

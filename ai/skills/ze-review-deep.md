@@ -336,7 +336,7 @@ Read the project's .claude/rules/ directory to understand all rules. Then check 
 4. **cli.md**: kebab-case JSON keys, correct envelope format
 5. **go-standards.md**: ze- prefix conventions, correct YANG suffixes
 6. **plugins.md**: Proximity principle, YANG required for RPCs, import rules
-7. **cli.md**: flag.NewFlagSet, exit codes, stderr for errors, tab-completion (YANG command tree or plugin `CommandDecl` without `Hidden: true`)
+7. **cli.md**: flag.NewFlagSet, exit codes, stderr for errors, tab-completion (YANG command tree with no `ze:hidden true` on the command or its ancestors)
 8. **config.md**: Fail on unknown keys, no version numbers
 9. **go-standards.md**: // Design: comment present in every .go file
 10. **go-standards.md**: // Detail: / // Overview: / // Related: cross-references are bidirectional

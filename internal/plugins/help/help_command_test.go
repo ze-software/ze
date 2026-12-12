@@ -400,13 +400,10 @@ func TestHelpCommandDerivesEveryDeclarationFromOneReader(t *testing.T) {
 	require.Greater(t, checked, 10, "too few declaring commands were compared")
 }
 
-// VALIDATES: a plugin's declared argument reaches the published usage line as a
-// PLACEHOLDER an operator fills in, not as a keyword an operator types.
+// VALIDATES: the argument leaves of a plugin command's node reach its
+// published usage line as placeholders an operator fills in.
 // PREVENTS: the catalog publishing `set sysctl key value` (as it once published
 // `show sysctl key key`, a path now retired onto `show sysctl keys | limit key`).
-// help.PluginUsage concatenates the declared tokens verbatim, which is right,
-// so a bare identifier in the declaration is a wrong invocation form on the
-// website and in `show command help`.
 func TestHelpCommandPublishesAPluginArgumentAsAPlaceholder(t *testing.T) {
 	var out bytes.Buffer
 	require.Equal(t, 0, help.RenderHelpCommandJSON(&out, nil))

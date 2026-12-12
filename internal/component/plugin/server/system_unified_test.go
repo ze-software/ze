@@ -39,12 +39,13 @@ func TestUnifiedSystemAndMetaProducers(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "unified-fixture"})
 	require.NoError(t, pm.AddProcess("unified-fixture", proc))
 	// The plugin command's two texts are those of its node (AC-99).
-	bindCommandNodes(d.Registry(), commandNodeFixture{
-		path: pluginCmdPath, summary: "Fixture summary", explanation: "Fixture detail",
-	})
+	bindCommandNodes(d.Registry(),
+		commandNodeFixture{path: pluginCmdPath, summary: "Fixture summary", explanation: "Fixture detail", argument: "target"},
+		commandNodeFixture{path: "show unified visible", summary: "Visible builtin"},
+		commandNodeFixture{path: "show unified hidden", hidden: true, argument: "probe"},
+	)
 	results := d.Registry().Register(proc, []CommandDef{{
 		Name:    pluginCmdPath,
-		Args:    "<target>",
 		Timeout: 7 * time.Second,
 	}})
 	require.Len(t, results, 1)
@@ -63,12 +64,31 @@ func TestUnifiedSystemAndMetaProducers(t *testing.T) {
 		assert.Equal(t, "Fixture summary", data[fieldShortHelp])
 		assert.Equal(t, "Fixture detail", data[fieldDescription])
 		assert.Equal(t, "unified-fixture", data[fieldSource])
-		assert.Equal(t, "<target>", data[fieldArgs])
+		assert.Equal(t, pluginCmdPath+" <target>", data[fieldUsage])
+		assert.NotContains(t, data, fieldArgs)
 		assert.Equal(t, "7s", data[fieldTimeout])
 		assert.Equal(t, "tab", data[fieldAnswerShape])
 		assert.Equal(t, [][]string{{"name", "state"}}, data[fieldColumnOrders])
 		assert.Equal(t, []string{"name"}, data[fieldAddressFields])
 		assert.NotEmpty(t, data[fieldPipeOperations])
+	})
+
+	t.Run("builtin command help renders its node argument", func(t *testing.T) {
+		resp, err := CommandHelpResponse(ctx, systemCommandHelpArgs(t, "show unified hidden"), leafName)
+		require.NoError(t, err)
+		data, ok := resp.Data.(plugin.Map)
+		require.True(t, ok)
+		assert.Equal(t, "show unified hidden <probe>", data[fieldUsage])
+		assert.NotContains(t, data, fieldArgs)
+	})
+
+	t.Run("plugin command help renders its node argument", func(t *testing.T) {
+		resp, err := handlePluginCommandHelp(ctx, systemCommandHelpArgs(t, pluginCmdPath))
+		require.NoError(t, err)
+		data, ok := resp.Data.(plugin.Map)
+		require.True(t, ok)
+		assert.Equal(t, pluginCmdPath+" <target>", data[fieldUsage])
+		assert.NotContains(t, data, fieldArgs)
 	})
 
 	t.Run("HelpResponse lists visible builtin and plugin commands and skips hidden", func(t *testing.T) {

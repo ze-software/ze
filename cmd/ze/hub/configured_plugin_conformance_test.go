@@ -95,8 +95,10 @@ func configuredConformanceConfig(names ...string) string {
 // conforms: commands-are-nodes refuses a command with no node.
 func (f *configuredConformanceFixture) program(t *testing.T, name string) {
 	t.Helper()
-	commands := []rpc.CommandDecl{{Name: "show configured proof", ShortHelp: "Show the configured proof."}}
-	module := externalyang.FixtureCommands(name, commands)
+	commands := []rpc.CommandDecl{{Name: "show configured proof"}}
+	module := externalyang.FixtureCommands(name, commands, map[string]externalyang.FixtureNode{
+		"show configured proof": {Summary: "Show the configured proof."},
+	})
 	var declaration bytes.Buffer
 	require.NoError(t, rpc.WriteDeclaration(&declaration, &rpc.DeclareRegistrationInput{
 		ProtocolVersion: rpc.ProtocolVersion,

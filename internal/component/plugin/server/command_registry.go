@@ -112,15 +112,6 @@ const (
 	CompletionTimeout     = 500 * time.Millisecond
 )
 
-// summaryKey is the JSON key a command's one-line summary is published under,
-// and retiredSummaryKey is the key it was published under until 2026-09-03.
-// Both are spelled here because a refusal has to name them, and the Completion
-// tag below is the declaration they repeat.
-const (
-	summaryKey        = "short-help"
-	retiredSummaryKey = "help"
-)
-
 // Completion represents a single completion suggestion.
 // Used for both command and argument completion.
 type Completion struct {
@@ -143,17 +134,10 @@ type Completion struct {
 // CommandDef describes a command to register.
 // Passed from process to registry during registration.
 //
-// Register does NOT read ShortHelp, Description or Hidden: a command's two
-// help texts and its hidden flag are its node's, read from the bound tree.
-// The three fields go with the Stage 1 fields they were copied from (spec
-// cli-command-rationalization-families AC-97).
+// Register derives help and visibility from the command's node.
 type CommandDef struct {
 	Name        string        // Command name (e.g., "myapp status")
-	ShortHelp   string        // Not read: the node's ze:help is the summary
-	Description string        // Not read: the node's description is the explanation
-	Args        string        // Usage hint (e.g., "<component>")
 	Completable bool          // Process handles arg completion
-	Hidden      bool          // Not read: HiddenAtPath over the node decides
 	Timeout     time.Duration // Per-command timeout (0 = default 30s)
 }
 
@@ -177,8 +161,7 @@ type RegisteredCommand struct {
 	// means the node declares none, and the help page then prints the summary
 	// alone. It is NEVER read as a summary, and no one-line surface reads it.
 	Description string
-	Args        string // Usage hint (e.g., "<component>")
-	Completable bool   // Process handles arg completion
+	Completable bool // Process handles arg completion
 	// Hidden is HiddenAtPath over the bound tree: the command's node or an
 	// ancestor carries ze:hidden. Hidden from completion and help, and still
 	// dispatched when typed in full.
@@ -230,6 +213,21 @@ func (r *CommandRegistry) setCommandTree(tree *command.Node) {
 	r.commandTree = tree
 }
 
+// UsageLine renders the command's path and arguments from the bound schema.
+// Without a modeled invocation the path alone is all the registry knows.
+func (r *CommandRegistry) UsageLine(name string) string {
+	r.mu.RLock()
+	tree := r.commandTree
+	r.mu.RUnlock()
+
+	path := strings.Fields(name)
+	tokens := command.Usage(path, command.FindNode(tree, path))
+	if len(tokens) == 0 {
+		return name
+	}
+	return command.UsageLine(tokens)
+}
+
 // AddBuiltin marks a command name as builtin (cannot be shadowed).
 // Called during dispatcher initialization.
 func (r *CommandRegistry) AddBuiltin(name string) {
@@ -277,10 +275,8 @@ func (r *CommandRegistry) Register(proc *process.Process, defs []CommandDef) []R
 
 		// The node of the command's path is the one declaration of its two
 		// help texts and its hidden flag (spec
-		// cli-command-rationalization-families AC-99, AC-100): the texts and the
-		// flag the plugin's Stage 1 entry still carries are not read. Stage 1
-		// refuses a command that is not a node's path (refuseNodelessCommands),
-		// so a missing node holds no text to show.
+		// cli-command-rationalization-families AC-99, AC-100). Stage 1
+		// refuses a command without a node (refuseNodelessCommands).
 		path := strings.Fields(def.Name)
 		var shortHelp, description string
 		if node := command.FindNode(r.commandTree, path); node != nil {
@@ -292,7 +288,6 @@ func (r *CommandRegistry) Register(proc *process.Process, defs []CommandDef) []R
 			LowerName:    key,
 			ShortHelp:    shortHelp,
 			Description:  description,
-			Args:         def.Args,
 			Completable:  def.Completable,
 			Hidden:       command.HiddenAtPath(r.commandTree, path),
 			Timeout:      timeout,

@@ -1,13 +1,13 @@
 // Design: docs/plugin-development/schema.md -- an external plugin brings its own command YANG
 // Overview: ui_fixture_external_yang_session.go -- the daemon config and the session prompts this reuses
 // Related: ui_fixture_pipe_alias_completion.go -- sessionScreenAfterKeys, the ssh terminal and the screen read
-// Related: plugin_fixture_external_yang.go -- the `commands` variant, its Stage 1 help texts
+// Related: plugin_fixture_external_yang.go -- the `commands` variant, its command module
 // Related: ../externalyang/externalyang.go -- the YANG texts the screen is judged against
 //
 // The fixtures behind external-yang-command-help.ci (AC-30) and
 // external-yang-command-completion.ci (AC-31): a daemon runs the external-yang
-// plugin in its `commands` variant, which brings a -cmd module and states its
-// own, different, help texts at Stage 1, and a plain ssh client under a
+// plugin in its `commands` variant, which brings a -cmd module, and a
+// plain ssh client under a
 // pseudo-terminal types into the session model the daemon hosts.
 
 package fixture
@@ -34,8 +34,7 @@ var externalYANGCommandConfig = strings.Replace(externalYANGSessionConfig,
 	"plugin/external-yang valid", "plugin/external-yang commands", 1)
 
 // externalYANGCommandSession starts the daemon, waits until the plugin serves
-// its command (Stage 5 registered it, so the Stage 1 texts exist in the
-// registry beside the YANG ones), and answers the login and the ssh
+// its command, and answers the login and the ssh
 // credentials. The caller MUST stop the daemon.
 func externalYANGCommandSession(ctx context.Context, args []string) (*fixtureDaemon, login, sshclient.Credentials, error) {
 	daemon, cliEnv, err := startFixtureDaemon(ctx, args, externalYANGCommandConfig)
@@ -61,7 +60,7 @@ func externalYANGCommandSession(ctx context.Context, args []string) (*fixtureDae
 
 // externalYANGCommandHelp proves AC-30: the help a session of the running ze
 // shows for an external plugin's commands is the help its YANG declares, and
-// never the different texts the plugin stated at Stage 1.
+// never the different texts of the parent container.
 //
 // Four facts, each read from what the daemon drew or answered:
 //   - after `show acme-monitor ` and Tab, the row under the menu holds the
@@ -72,7 +71,7 @@ func externalYANGCommandSession(ctx context.Context, args []string) (*fixtureDae
 //   - `system command help`, which the daemon answers from its command
 //     registry, gives the ze:help summary and the description of status.
 //
-// The Stage 1 texts appear on none of the four.
+// The parent texts appear on none of the four.
 func externalYANGCommandHelp(ctx context.Context, args []string) error {
 	daemon, account, creds, err := externalYANGCommandSession(ctx, args)
 	if err != nil {
@@ -86,9 +85,9 @@ func externalYANGCommandHelp(ctx context.Context, args []string) error {
 	steps := []struct {
 		what, keys, want, never string
 	}{
-		{"Tab on 'show acme-monitor '", "\t", externalyang.StatusSummary, externalyang.DeclaredSummary},
-		{"Tab Tab on 'show acme-monitor '", "\t\t", externalyang.TargetSummary, externalyang.DeclaredSummary},
-		{"Tab and ? on 'show acme-monitor '", "\t?", externalyang.StatusExplanation, externalyang.DeclaredExplanation},
+		{"Tab on 'show acme-monitor '", "\t", externalyang.StatusSummary, externalyang.ParentSummary},
+		{"Tab Tab on 'show acme-monitor '", "\t\t", externalyang.TargetSummary, externalyang.ParentSummary},
+		{"Tab and ? on 'show acme-monitor '", "\t?", externalyang.StatusExplanation, externalyang.ParentExplanation},
 	}
 	for _, step := range steps {
 		screen, screenErr := command("show acme-monitor ", "acme-monitor", step.keys)
@@ -99,7 +98,7 @@ func externalYANGCommandHelp(ctx context.Context, args []string) error {
 			return fmt.Errorf("%s did not show the YANG text %q:\n%s", step.what, step.want, screen)
 		}
 		if strings.Contains(screen, step.never) {
-			return fmt.Errorf("%s showed the Stage 1 text %q, where the YANG text wins:\n%s", step.what, step.never, screen)
+			return fmt.Errorf("%s showed the parent text %q instead of the command text:\n%s", step.what, step.never, screen)
 		}
 	}
 
@@ -112,9 +111,9 @@ func externalYANGCommandHelp(ctx context.Context, args []string) error {
 			return fmt.Errorf("system command help of %s lacks the YANG text %q:\n%s", externalyang.CommandStatus, want, answer)
 		}
 	}
-	for _, never := range []string{externalyang.DeclaredSummary, externalyang.DeclaredExplanation} {
+	for _, never := range []string{externalyang.ParentSummary, externalyang.ParentExplanation} {
 		if strings.Contains(answer, never) {
-			return fmt.Errorf("system command help of %s answers the Stage 1 text %q, where the YANG text wins:\n%s",
+			return fmt.Errorf("system command help of %s answers the parent text %q instead of the command text:\n%s",
 				externalyang.CommandStatus, never, answer)
 		}
 	}

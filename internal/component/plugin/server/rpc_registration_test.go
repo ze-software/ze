@@ -161,8 +161,8 @@ func TestRPCRegistrationToRegistry(t *testing.T) {
 			{Name: "ipv6/unicast", Mode: "encode"},
 		},
 		Commands: []rpc.CommandDecl{
-			{Name: "show fixture rib", ShortHelp: "Show fixture RIB"},
-			{Name: "request fixture refresh", ShortHelp: "Refresh fixture"},
+			{Name: "show fixture rib"},
+			{Name: "request fixture refresh"},
 		},
 		WantsConfig: []string{"bgp"},
 		ConfigOperations: []rpc.ConfigOperationDecl{

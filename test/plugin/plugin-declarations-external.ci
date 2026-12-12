@@ -62,7 +62,7 @@
 tmpfs=marker.sh:terminator=EOF_MARKER
 if [ "$ZE_PLUGIN_MODE" = "declare" ]; then
     echo declared > "declared-$1.marker"
-    printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"schemas":[{"module":"ze-ci-plugin-declarations-external-cmd","namespace":"urn:ze:test:ci:plugin-declarations-external:cmd","yang-text":"module ze-ci-plugin-declarations-external-cmd { namespace \"urn:ze:test:ci:plugin-declarations-external:cmd\"; prefix ci; import ze-extensions { prefix ze; } container show { config false; container query { config false; ze:help \"Show the query results.\"; container answer { config false; ze:help \"Show the answer.\"; ze:command \"ze-ci-plugin-declarations-external:show-query-answer\"; } } } }"}],"commands":[{"name":"show query answer","short-help":"Show the answer."}]}'
+    printf '%s\n' '#1 ze-plugin-engine:declare-registration {"protocol-version":1,"schemas":[{"module":"ze-ci-plugin-declarations-external-cmd","namespace":"urn:ze:test:ci:plugin-declarations-external:cmd","yang-text":"module ze-ci-plugin-declarations-external-cmd { namespace \"urn:ze:test:ci:plugin-declarations-external:cmd\"; prefix ci; import ze-extensions { prefix ze; } container show { config false; container query { config false; ze:help \"Show the query results.\"; container answer { config false; ze:help \"Show the answer.\"; ze:command \"ze-ci-plugin-declarations-external:show-query-answer\"; } } } }"}],"commands":[{"name":"show query answer"}]}'
     exit 0
 fi
 echo started > "started-$1.marker"

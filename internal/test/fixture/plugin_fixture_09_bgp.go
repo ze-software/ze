@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/test/externalyang"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -164,10 +165,13 @@ func rpkiOVBoundary09(ctx context.Context, _ []string) error {
 
 func mcpHiddenCommand09(ctx context.Context, _ []string) error {
 	registration := sdk.Registration{Commands: []sdk.CommandDecl{
-		{Name: "show mcpgate visible", ShortHelp: "visible probe command"},
-		{Name: "show mcpgate concealed", ShortHelp: "concealed probe command", Hidden: true},
+		{Name: "show mcpgate visible"},
+		{Name: "show mcpgate concealed"},
 	}}
-	registration.Schemas = fixtureCommandSchemas("mcpgate", registration.Commands)
+	registration.Schemas = fixtureCommandSchemasWithNodes("mcpgate", registration.Commands, map[string]externalyang.FixtureNode{
+		"show mcpgate visible":   {Summary: "visible probe command"},
+		"show mcpgate concealed": {Summary: "concealed probe command", Hidden: true},
+	})
 	return passiveObserve09(ctx, "mcpgate-test", &registration, func(context.Context, *sdk.Plugin) error {
 		fmt.Fprintln(os.Stderr, "OK: declared one visible and one hidden command")
 		return nil

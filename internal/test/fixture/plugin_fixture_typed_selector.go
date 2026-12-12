@@ -49,8 +49,8 @@ func typedSelectorProvider(ctx context.Context, args []string) error {
 		})
 	}
 	registration.Commands = []sdk.CommandDecl{
-		{Name: externalyang.TypedSelectorCommand, ShortHelp: "Exercise typed selection.", Shape: "doc"},
-		{Name: externalyang.TypedSelectorState, ShortHelp: "Exercise typed selection.", Shape: "doc"},
+		{Name: externalyang.TypedSelectorCommand, Shape: "doc"},
+		{Name: externalyang.TypedSelectorState, Shape: "doc"},
 	}
 	var serveErr error
 	code := sdk.RunOrDeclare(registration, func() int {

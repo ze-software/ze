@@ -1768,64 +1768,46 @@ type Response struct {
 
 ## Plugin Commands
 
-External processes can register custom commands that extend the API.
+An external plugin names each command in the `commands` list of
+`ze-plugin-engine:declare-registration` at Stage 1. Each name is the path of
+a `ze:command` node. The node supplies the summary, explanation, visibility
+and argument definitions. The registration can also declare the answer
+shape, completion support and timeout.
 
 ### Registration
 
-```
-#1 register command "myapp status" description "Show status" args "<component>" completable timeout 60s
-```
+For example, the Python monitor in `examples/plugin/python/acme_monitor.py`
+supplies a command module in `schemas`. One entry in its `commands` list is
+`{"name":"show acme-monitor target"}`. The node for that path declares a
+mandatory `name` leaf, so help shows `show acme-monitor target <name>`.
+See [the plugin protocol](../../plugin-development/protocol.md) for a full
+Stage 1 message.
+
+<!-- source: pkg/plugin/rpc/types.go -- DeclareRegistrationInput, CommandDecl -->
+<!-- source: internal/component/plugin/server/command_registry.go -- CommandRegistry, Register, UsageLine -->
 
 ### Execution Flow
 
-```
-CLI/Socket
-    │ "myapp status web"
-    ▼
-Dispatcher.Dispatch()
-    │ No builtin match → check registry
-    ▼
-CommandRegistry.Lookup("myapp status")
-    │ Found → route to process
-    ▼
-routeToProcess()
-    │ Add to PendingRequests
-    │ Send JSON: {"serial":"a","type":"request","command":"myapp status","args":["web"],"peer":"*"}
-    ▼
-Process stdout
-    │ @a done {"status":"running"}
-    ▼
-handlePluginResponse()
-    │ Complete pending request
-    ▼
-Response returned to CLI
-```
+For `show acme-monitor target web`, the dispatcher looks up the registered
+path and checks `web` against the node's argument definition. It sends
+`ze-plugin-callback:execute-command` to the process that registered the
+command. The request carries `"args":["web"]`, the actual argument supplied
+by the operator. Any pipe operations the plugin handles travel separately
+in `pipe`.
 
-### Key Types
-
-```go
-// CommandRegistry manages plugin commands
-type CommandRegistry struct {
-    commands map[string]*RegisteredCommand  // lowercase name → registration
-    builtins map[string]bool                // cannot be shadowed
-}
-
-// PendingRequests tracks in-flight requests
-type PendingRequests struct {
-    requests  map[string]*PendingRequest    // serial → pending
-    byProcess map[*Process]map[string]bool  // for cleanup on death
-}
-```
-<!-- source: internal/component/plugin/server/command_registry.go -- CommandRegistry -->
-<!-- source: internal/component/plugin/server/pending.go -- PendingRequests -->
+<!-- source: internal/component/plugin/server/command.go -- routeToProcessWithEvents, modelJudgedArgs -->
+<!-- source: pkg/plugin/rpc/types.go -- ExecuteCommandInput -->
 
 ### Lifecycle
 
-- **Process death:** `UnregisterAll()` + `CancelAll()` pending
-- **Timeout:** 30s default, configurable per-command
-- **Streaming:** `@serial+` resets timeout, collected into array
+The default timeout is 30 seconds. A command can declare its own timeout
+in seconds. The deadline covers the entire answer, including a stream. When
+the process exits, Ze removes its commands and cancels its pending requests.
 
-See `process-protocol.md` for full protocol details.
+<!-- source: internal/component/plugin/server/dispatch.go -- cleanupProcess -->
+<!-- source: internal/component/plugin/server/command_registry.go -- DefaultCommandTimeout, unregisterAll -->
+
+See [the process protocol](process-protocol.md) for details.
 
 ## Adj-RIB-Out (Plugin Owned)
 

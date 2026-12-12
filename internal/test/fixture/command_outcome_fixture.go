@@ -52,17 +52,21 @@ func commandOutcomeProvider(ctx context.Context, args []string) error {
 	}
 	const outcomeShortHelp = "Show the external command outcome fixture"
 	registration.Commands = []sdk.CommandDecl{
-		{Name: "show answer-outcome healthy short", ShortHelp: outcomeShortHelp},
-		{Name: "show answer-outcome healthy long", ShortHelp: outcomeShortHelp},
-		{Name: "show answer-outcome partial short", ShortHelp: outcomeShortHelp},
-		{Name: "show answer-outcome partial long", ShortHelp: outcomeShortHelp},
-		{Name: "show answer-outcome failed short", ShortHelp: outcomeShortHelp},
-		{Name: "show answer-outcome failed long", ShortHelp: outcomeShortHelp},
-		{Name: "show answer-outcome warning short", ShortHelp: outcomeShortHelp},
-		{Name: "show answer-outcome warning long", ShortHelp: outcomeShortHelp},
+		{Name: "show answer-outcome healthy short"},
+		{Name: "show answer-outcome healthy long"},
+		{Name: "show answer-outcome partial short"},
+		{Name: "show answer-outcome partial long"},
+		{Name: "show answer-outcome failed short"},
+		{Name: "show answer-outcome failed long"},
+		{Name: "show answer-outcome warning short"},
+		{Name: "show answer-outcome warning long"},
+	}
+	nodes := make(map[string]externalyang.FixtureNode, len(registration.Commands))
+	for i := range registration.Commands {
+		nodes[registration.Commands[i].Name] = externalyang.FixtureNode{Summary: outcomeShortHelp}
 	}
 	registration.Schemas = append(registration.Schemas,
-		fixtureCommandSchemas(externalyang.CommandOutcomePlugin, registration.Commands)...)
+		fixtureCommandSchemasWithNodes(externalyang.CommandOutcomePlugin, registration.Commands, nodes)...)
 	if declared, err := answerQuery(registration); declared {
 		return err
 	}

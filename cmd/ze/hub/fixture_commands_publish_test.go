@@ -27,10 +27,10 @@ import (
 // The module set is put back at cleanup. MUST be called before the test builds
 // its plugin server, which keeps the module set it was built with. A test that
 // calls it MUST NOT run in parallel with another test that loads YANG.
-func publishFixtureCommands(t *testing.T, fixture string, commands []rpc.CommandDecl) {
+func publishFixtureCommands(t *testing.T, fixture string, commands []rpc.CommandDecl, nodes map[string]externalyang.FixtureNode) {
 	t.Helper()
 	t.Cleanup(yangloader.ResetPublishedModulesForTest())
-	module := externalyang.FixtureCommands(fixture, commands)
+	module := externalyang.FixtureCommands(fixture, commands, nodes)
 	external := yangloader.ExternalModule{Plugin: fixture, Module: module.Name, Namespace: module.Namespace, Text: module.Text}
 	if err := zeconfig.PublishExternalModules([]yangloader.ExternalModule{external}); err != nil {
 		t.Fatalf("publish the commands of the %s fixture: %v", fixture, err)

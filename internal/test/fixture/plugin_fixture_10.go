@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/test/externalyang"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -23,6 +24,7 @@ const fixture10PollDelay = 100 * time.Millisecond
 type fixture10Driver struct {
 	pluginName     string
 	registration   sdk.Registration
+	nodes          map[string]externalyang.FixtureNode
 	setup          func(*sdk.Plugin)
 	scenario       ObserverScenario
 	replayScenario func(context.Context, *sdk.Plugin, uint64) error
@@ -70,9 +72,13 @@ func init() {
 		"plugin/plugin-command-completion": {
 			pluginName: "completion-test",
 			registration: sdk.Registration{Commands: []sdk.CommandDecl{
-				{Name: cmdShowTestCompletionVisible, ShortHelp: "Visible command"},
-				{Name: cmdShowTestCompletionHidden, ShortHelp: "Hidden command", Hidden: true},
+				{Name: cmdShowTestCompletionVisible},
+				{Name: cmdShowTestCompletionHidden},
 			}},
+			nodes: map[string]externalyang.FixtureNode{
+				cmdShowTestCompletionVisible: {Summary: "Visible command"},
+				cmdShowTestCompletionHidden:  {Summary: "Hidden command", Hidden: true},
+			},
 			setup: fixture10CompletionSetup, scenario: fixture10CommandCompletion,
 		},
 		// One command declares both texts and one declares the summary alone,
@@ -81,9 +87,13 @@ func init() {
 		"plugin/plugin-command-two-texts": {
 			pluginName: "two-texts-test",
 			registration: sdk.Registration{Commands: []sdk.CommandDecl{
-				{Name: cmdShowTestTwoTextsBoth, ShortHelp: twoTextsSummary, Description: twoTextsLong},
-				{Name: cmdShowTestTwoTextsSummary, ShortHelp: twoTextsSummaryOnly},
+				{Name: cmdShowTestTwoTextsBoth},
+				{Name: cmdShowTestTwoTextsSummary},
 			}},
+			nodes: map[string]externalyang.FixtureNode{
+				cmdShowTestTwoTextsBoth:    {Summary: twoTextsSummary, Explanation: twoTextsLong},
+				cmdShowTestTwoTextsSummary: {Summary: twoTextsSummaryOnly},
+			},
 			setup: fixture10TwoTextsSetup, scenario: fixture10CommandTwoTexts,
 		},
 	}
@@ -93,7 +103,7 @@ func init() {
 		// Each command an observer declares is the path of a ze:command node
 		// of the module it brings; an observer that declares none brings none.
 		observer.registration.Schemas = append(observer.registration.Schemas,
-			fixtureCommandSchemas(observer.pluginName, observer.registration.Commands)...)
+			fixtureCommandSchemasWithNodes(observer.pluginName, observer.registration.Commands, observer.nodes)...)
 		Register(name, func(ctx context.Context, _ []string) error {
 			if observer.setup == nil && observer.replayScenario == nil {
 				return Observe(ctx, observer.pluginName, &observer.registration, observer.scenario)
@@ -1154,7 +1164,7 @@ func fixture10TwoTextsSetup(plugin *sdk.Plugin) {
 // fixture10CommandTwoTexts proves a plugin's two help texts each reach the
 // surface that reads them, and that the key retired on 2026-09-03 is gone.
 //
-// VALIDATES: the summary rides under `description` and the explanation under
+// VALIDATES: the summary rides under `short-help` and the explanation under
 // `description`, a command declaring no explanation still carries its summary,
 // and no row carries the retired `help` key.
 // PREVENTS: the crossing MergeCommandPaths used to copy across, where one field
@@ -1183,13 +1193,13 @@ func fixture10CommandTwoTexts(ctx context.Context, plugin *sdk.Plugin) error {
 		// fixture declares: one row carrying it means the daemon and the client
 		// disagree about the wire.
 		if _, retired := command["help"]; retired {
-			return fmt.Errorf("row %v carries the retired key \"help\"; the summary is published under \"description\"", command["value"])
+			return fmt.Errorf("row %v carries the retired key \"help\"; the summary is published under \"short-help\"", command["value"])
 		}
 		switch command["value"] {
 		case cmdShowTestTwoTextsBoth:
 			bothSeen++
 			if got, _ := command["short-help"].(string); got != twoTextsSummary {
-				return fmt.Errorf("description = %q, want the declared summary %q", got, twoTextsSummary)
+				return fmt.Errorf("short-help = %q, want the declared summary %q", got, twoTextsSummary)
 			}
 			if got, _ := command["description"].(string); got != twoTextsLong {
 				return fmt.Errorf("description = %q, want the declared explanation %q", got, twoTextsLong)
@@ -1197,10 +1207,10 @@ func fixture10CommandTwoTexts(ctx context.Context, plugin *sdk.Plugin) error {
 		case cmdShowTestTwoTextsSummary:
 			summarySeen++
 			if got, _ := command["short-help"].(string); got != twoTextsSummaryOnly {
-				return fmt.Errorf("description = %q, want the declared summary %q", got, twoTextsSummaryOnly)
+				return fmt.Errorf("short-help = %q, want the declared summary %q", got, twoTextsSummaryOnly)
 			}
 			// The zero value of the explanation must not be read as an absent
-			// summary: the row keeps its description and simply states none.
+			// summary: the row keeps its short-help and omits the explanation.
 			if got, _ := command["description"].(string); got != "" {
 				return fmt.Errorf("description = %q, want none for a command that declares none", got)
 			}

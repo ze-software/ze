@@ -342,33 +342,10 @@ func collectCommands() ([]commandEntry, error) {
 	return entries, nil
 }
 
-// appendPluginCommands adds every command a plugin declares on its
-// registration that nothing above already named.
-//
-// A plugin's command is dispatched through the plugin, so it reaches neither
-// the YANG command tree nor the local command registry, and the catalog named
-// none of them however much each declared. `show bgp rpki roa` stated a shape,
-// a column order and an address field, and this catalog answered that the
-// command does not exist.
-//
-// A command whose node, or an ancestor, carries ze:hidden is skipped
-// (HiddenAtPath). This catalog is the operator's list, and the daemon already
-// keeps a hidden command out of completion and out of every command list
-// (internal/component/plugin/server/command_registry.go), so publishing one
-// here would be the only surface offering it.
-//
-// The node is the one source of a command's summary and explanation (spec
-// cli-command-rationalization-families AC-99): the texts the declaration still
-// carries are not read. A plugin command can be modeled and still carry no
-// wire method, when its ze:command sits on a child below its path, so it
-// reaches this function with an authored summary, long help and grammar
-// already written.
-//
-// For a command no node models, Usage carries the invocation form the plugin
-// declares and Grammar stays EMPTY. A plugin declares its arguments as text, so
-// a token list built from that text would state kinds nobody declared; the four
-// main-package builtins and every offline local command publish neither field
-// for the same reason.
+// appendPluginCommands adds commands the plugin registry names that the
+// preceding passes did not publish. Both catalogs read help, visibility and
+// usage from the node, and answer metadata from the declarations. The wiki
+// catalog and ze help command must agree field for field.
 func appendPluginCommands(entries []commandEntry, seen map[string]bool, tree *command.Node, wireToPaths map[string][]string, declarations command.Declarations) []commandEntry {
 	for _, registration := range pluginregistry.AllWithoutYANG() {
 		for index := range registration.Commands {
@@ -389,7 +366,7 @@ func appendPluginCommands(entries []commandEntry, seen map[string]bool, tree *co
 			e := commandEntry{
 				Path:  decl.Name,
 				Mode:  mode,
-				Usage: pluginUsage(decl.Name, decl.Args),
+				Usage: decl.Name,
 			}
 			if node := findNode(tree, decl.Name); node != nil {
 				e.ShortHelp = node.ShortHelp
@@ -398,9 +375,6 @@ func appendPluginCommands(entries []commandEntry, seen map[string]bool, tree *co
 				e.Subcommands = command.SubcommandNames(node)
 				e.Backend = node.Backend
 				e.TaskSupport = node.TaskSupport
-				// Usage answers nil for a node carrying no wire method, which
-				// every plugin-dispatched node does, so the declaration's own
-				// form is kept rather than overwritten with an empty line.
 				if grammar := command.Usage(strings.Fields(decl.Name), node); len(grammar) > 0 {
 					e.Grammar = grammar
 					e.Usage = command.UsageLine(grammar)
@@ -417,25 +391,6 @@ func appendPluginCommands(entries []commandEntry, seen map[string]bool, tree *co
 		}
 	}
 	return entries
-}
-
-// pluginUsage answers the invocation form a plugin declares: the command path,
-// then the argument tokens the plugin spells for a reader.
-//
-// The tokens are published as the plugin wrote them. They are a usage STRING in
-// the declaration, which is also how the daemon carries them to `show command
-// help` (internal/component/plugin/server, CommandRegistry), so rewriting them
-// here would give one command two spellings.
-func pluginUsage(path string, args []string) string {
-	if len(args) == 0 {
-		return path
-	}
-	var tb textbuf.Buffer
-	tb.Str(path)
-	for _, arg := range args {
-		tb.Byte(' ').Str(arg)
-	}
-	return tb.String()
 }
 
 // findNode looks up the node for a CLI path in the command tree.

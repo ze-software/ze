@@ -54,6 +54,31 @@ var refusedDeclarations = []refusedDeclaration{
 			rpc.DeclarationSection,
 		},
 	},
+	{
+		name:   "retired command key help",
+		params: `{"protocol-version":1,"commands":[{"name":"show x","help":""}]}`,
+		want:   []string{`retired key "help"`, `command "show x"`, `declare ze:help`, "-cmd module"},
+	},
+	{
+		name:   "retired command key short-help",
+		params: `{"protocol-version":1,"commands":[{"name":"show x","short-help":"Old summary"}]}`,
+		want:   []string{`retired key "short-help"`, `command "show x"`, `declare ze:help`, "-cmd module"},
+	},
+	{
+		name:   "retired command key description",
+		params: `{"protocol-version":1,"commands":[{"name":"show x","description":"Old explanation"}]}`,
+		want:   []string{`retired key "description"`, `command "show x"`, `declare description`, "-cmd module"},
+	},
+	{
+		name:   "retired command key hidden",
+		params: `{"protocol-version":1,"commands":[{"name":"show x","hidden":false}]}`,
+		want:   []string{`retired key "hidden"`, `command "show x"`, `declare ze:hidden`, "-cmd module"},
+	},
+	{
+		name:   "retired command key args",
+		params: `{"protocol-version":1,"commands":[{"name":"show x","args":["target"]}]}`,
+		want:   []string{`retired key "args"`, `command "show x"`, `declare argument leaves`, "-cmd module"},
+	},
 }
 
 // TestStage1HandshakeRefusesUndecodableDeclaration proves the startup

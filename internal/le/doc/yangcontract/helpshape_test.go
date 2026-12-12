@@ -743,23 +743,32 @@ func TestHelpShapeGateWalksTheOfflineLocalRegistry(t *testing.T) {
 		t.Fatalf("the population holds %d commands and not the one the journal row names", len(locals))
 	}
 
-	// The population also holds what the linker cannot reach. cmd/ze registers
-	// local commands in its main package, which no gate can import, so a
-	// population built from the linked registry alone would leave part of the
-	// published catalog unread -- the same hole one layer down.
-	linked := map[string]bool{}
-	for _, entry := range command.ListLocal() {
-		linked[entry.Path] = true
+	// The checkout can move its last main registration into a linked
+	// package. Drive the same population reader with a command that this
+	// binary cannot link, so omitting the source walk still fails.
+	fixture := t.TempDir()
+	dir := filepath.Join(fixture, "cmd", "ze")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	unlinked := 0
-	for _, entry := range locals {
-		if !linked[entry.Path] {
-			unlinked++
-		}
+	source := `package main
+func init() { command.MustRegisterLocal("show unlinked-example", nil) }
+`
+	if err := os.WriteFile(filepath.Join(dir, "example.go"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if unlinked == 0 {
-		t.Fatalf("every one of the %d commands read is one this binary links: the main package went unread",
-			len(locals))
+	withMain, err := offlineLocalCommands(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlinked := func(entry command.LocalCommandEntry) bool {
+		return entry.Path == "show unlinked-example"
+	}
+	if slices.ContainsFunc(command.ListLocal(), unlinked) {
+		t.Fatal("the fixture command was already linked")
+	}
+	if !slices.ContainsFunc(withMain, unlinked) {
+		t.Fatal("the population omitted the command declared only in the main package")
 	}
 
 	loader, err := yang.DefaultLoader()
@@ -1172,9 +1181,8 @@ func TestHelpShapeRefusesALongTextThatRestatesItsSummary(t *testing.T) {
 // VALIDATES: a long text past command.MaxDescriptionBytes is refused, and the
 // refusal states the measured size beside the bound.
 // PREVENTS: two gates disagreeing about what a long explanation may be.
-// `validateHelpDecls` (internal/component/plugin/server/startup.go) holds a
-// plugin's declaration to the same constant, so a text a plugin cannot send is
-// a text a YANG module cannot declare either (D-4).
+// refuseNodeHelp in internal/component/plugin/server/stage1_help.go
+// enforces the same bound on the modules an external plugin sends.
 func TestHelpShapeRefusesALongTextPastItsByteCap(t *testing.T) {
 	long := strings.Repeat("a", command.MaxDescriptionBytes+1)
 	module := strings.Replace(shapeModule, shapeCommandDescription,

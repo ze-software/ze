@@ -45,8 +45,8 @@ module catalog-hidden-projection-cmd {
 		Name: "catalog-hidden-projection", Description: "Catalog visibility fixture",
 		RunEngine: func(_ net.Conn) int { return 0 }, CLIHandler: func(_ []string) int { return 0 },
 		Commands: []rpc.CommandDecl{
-			{Name: "show zz-hidden-projection plugin", ShortHelp: "Schema-hidden plugin"},
-			{Name: "show zz-hidden-projection dynamic", ShortHelp: "Visible plugin"},
+			{Name: "show zz-hidden-projection plugin"},
+			{Name: "show zz-hidden-projection dynamic"},
 		},
 	}))
 	entries, err := help.CollectCommands()

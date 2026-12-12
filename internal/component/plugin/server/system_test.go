@@ -496,8 +496,8 @@ func TestSubsystemListRowCarriesProcessMode(t *testing.T) {
 	intProc.SetStage(plugin.StageRunning)
 	require.NoError(t, pm.AddProcess(intProc.Name(), intProc))
 	for _, res := range d.Registry().Register(intProc, []CommandDef{
-		{Name: "show in-daemon one", ShortHelp: "First command"},
-		{Name: "show in-daemon two", ShortHelp: "Second command"},
+		{Name: "show in-daemon one"},
+		{Name: "show in-daemon two"},
 	}) {
 		require.True(t, res.OK, "register %s: %s", res.Name, res.Error)
 	}
@@ -508,7 +508,7 @@ func TestSubsystemListRowCarriesProcessMode(t *testing.T) {
 	extProc.SetStage(plugin.StageRunning)
 	require.NoError(t, pm.AddProcess(extProc.Name(), extProc))
 	for _, res := range d.Registry().Register(extProc, []CommandDef{
-		{Name: "show forked one", ShortHelp: "Forked command"},
+		{Name: "show forked one"},
 	}) {
 		require.True(t, res.OK, "register %s: %s", res.Name, res.Error)
 	}

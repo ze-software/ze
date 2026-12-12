@@ -39,7 +39,7 @@ and command. It reads no registry.";
     }
 
     rpc command-help {
-        description "The answer carries command, short-help, description, args and
+        description "The answer carries command, short-help, description, usage and
 source. The source names the plugin process that registered the command. An
 unknown name fails with 'unknown plugin command: <name>'.";
         ze:help "Show one plugin command's summary, explanation, arguments, and source plugin.";
@@ -56,7 +56,7 @@ reads the plugin registry alone, so a built-in name is unknown here.";
             leaf help {
                 type string;
                 description "The answer carries the command name, its summary, its explanation,
-its argument names and the process name of the plugin that owns it.";
+its usage line and the process name of the plugin that owns it.";
                 ze:help "Detailed help text";
             }
         }

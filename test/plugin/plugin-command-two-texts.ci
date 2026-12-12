@@ -1,6 +1,6 @@
-# Test: a plugin's two help texts survive the Stage 1 declaration intact
+# Test: a plugin command's two YANG texts reach the shared registry
 #
-# VALIDATES: a CommandDecl carrying short-help and description reaches the
+# VALIDATES: a command node with ze:help and description reaches the
 #            registry a plugin can read with each text under its own key, a
 #            command declaring only a summary keeps it, and no entry carries
 #            the key retired on 2026-09-03.
@@ -16,7 +16,7 @@
 # stage 4. It is NOT the answer commandRows (internal/component/plugin/server/
 # system.go) builds for an operator's client: crossing ShortHelp and Description
 # in either branch of commandRows leaves this test green, while changing the
-# text the plugin DECLARES turns it red. So this test binds the declaration to
+# text on the command node turns it red. So this test binds that node to
 # the plugin-visible registry and nothing further.
 #
 # The operator-facing half of the same claim is covered by

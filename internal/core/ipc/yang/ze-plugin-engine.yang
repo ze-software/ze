@@ -515,9 +515,9 @@ module ze-plugin-engine {
                 key "name";
                 description
                     "Each entry becomes a row in the command registry, and the engine calls the
-                     plugin over execute-command when an operator runs it. The two help texts,
-                     the answer shape, and any failure declarations are validated before any row
-                     is stored.";
+                     plugin over execute-command when an operator runs it. The command's node declares
+                     its help, visibility and arguments. The engine checks the answer shape and
+                     failure declarations before storing any row.";
                 ze:help "Commands this plugin answers.";
                 leaf name {
                     type string;
@@ -526,23 +526,6 @@ module ze-plugin-engine {
                          barrier, so another plugin can dispatch it as soon as startup ends. A name
                          another plugin already registered is a registration conflict.";
                     ze:help "Command name";
-                }
-                leaf description {
-                    type string;
-                    description
-                        "The long explanation the command's own help page prints under its summary.
-                         The engine stores it beside the short help, and it refuses a text that
-                         carries a control character. A plugin that sends none renders with an
-                         empty explanation.";
-                    ze:help "Command description";
-                }
-                leaf-list args {
-                    type string;
-                    description
-                        "The names are shown after the command name in the help listing and in the
-                         command-help answer. The engine reads them for display alone and does not
-                         validate a call against them.";
-                    ze:help "Argument names";
                 }
                 leaf completable {
                     type boolean;

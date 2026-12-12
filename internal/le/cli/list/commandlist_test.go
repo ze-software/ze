@@ -14,7 +14,9 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config/yang"
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -251,7 +253,6 @@ func TestCommandListReportsAPluginDeclaredShape(t *testing.T) {
 	probeColumns := []string{"state", "address", "uptime"}
 	registerDeclarationProbe(t, "zz-list-shape-probe", rpc.CommandDecl{
 		Name:          probePath,
-		ShortHelp:     "Probe command declared only on its plugin registration.",
 		Shape:         "tab",
 		Columns:       probeColumns,
 		AddressFields: []string{"address"},
@@ -380,8 +381,7 @@ func TestRegistrationCarriesTheDeclaredCommands(t *testing.T) {
 	const probePath = "show zz-list-declared probe"
 	const probePlugin = "zz-list-declared-probe"
 	registerDeclarationProbe(t, probePlugin, rpc.CommandDecl{
-		Name:      probePath,
-		ShortHelp: "Probe command declared only on its plugin registration.",
+		Name: probePath,
 	}, func(net.Conn) int {
 		started = append(started, probePlugin)
 		return 1
@@ -461,6 +461,29 @@ func TestCommandListIncludesDeclaredFailures(t *testing.T) {
 		plainPath   = "show zz-list-failure plain"
 	)
 
+	t.Cleanup(yangtest.UseModule(t, "list-failure-cmd.yang", `
+module list-failure-cmd {
+ namespace "urn:test:list-failure"; prefix lf;
+ import ze-extensions { prefix ze; }
+ container request { config false;
+  container zz-list-failure { config false;
+   container hidden {
+    config false;
+    ze:command "lf:hidden";
+    ze:help "Hidden command with failure.";
+    ze:hidden true;
+   }
+  }
+ }
+}`))
+	resolved, err := yang.DefaultLoader()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !command.HiddenAtPath(yang.BuildCommandTree(resolved), strings.Fields(hiddenPath)) {
+		t.Fatalf("fixture command %q is not hidden", hiddenPath)
+	}
+
 	if err := pluginregistry.Register(pluginregistry.Registration{
 		Name:        "zz-list-failure-fixture",
 		Description: "Fixture for cli list failure declarations",
@@ -468,8 +491,7 @@ func TestCommandListIncludesDeclaredFailures(t *testing.T) {
 		CLIHandler:  func([]string) int { return 0 },
 		Commands: []rpc.CommandDecl{
 			{
-				Name:      visiblePath,
-				ShortHelp: "Visible command with failure.",
+				Name: visiblePath,
 				Failures: []rpc.CommandFailureDecl{{
 					Message: "visible backend unavailable",
 					Why:     "The backend is restarting.",
@@ -477,17 +499,14 @@ func TestCommandListIncludesDeclaredFailures(t *testing.T) {
 				}},
 			},
 			{
-				Name:      hiddenPath,
-				ShortHelp: "Hidden command with failure.",
-				Hidden:    true,
+				Name: hiddenPath,
 				Failures: []rpc.CommandFailureDecl{{
 					Message: "hidden replay refused",
 					Fix:     "ze request plugin restart zz-list-failure-fixture",
 				}},
 			},
 			{
-				Name:      plainPath,
-				ShortHelp: "Visible command without failures.",
+				Name: plainPath,
 			},
 		},
 	}); err != nil {

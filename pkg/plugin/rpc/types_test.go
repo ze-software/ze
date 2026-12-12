@@ -367,149 +367,45 @@ func TestConfigDiffSectionMarshal(t *testing.T) {
 	assert.Empty(t, decoded.Changed)
 }
 
-// TestPluginCommandDeclCarriesHelp proves a command declaration carries BOTH
-// help texts across the process boundary, under two distinct wire keys.
-//
-// The method is a round trip in each direction: a value with both fields set
-// marshals to `short-help` and `description`, and a payload carrying both keys
-// unmarshals into the two fields.
-//
-// VALIDATES: AC-7, the declaration side. `description` is the one-line summary
-// and `description` is the explanation the command's own help page prints.
-// PREVENTS: one field renamed to the other's key, which would make every
-// plugin's summary read as its explanation.
-func TestPluginCommandDeclCarriesHelp(t *testing.T) {
+// VALIDATES: AC-97 carries a command's two independent help texts only in
+// its module, including when the author declares no explanation.
+// PREVENTS: an SDK reintroducing a second text, flag or usage on the wire.
+func TestCommandDeclCarriesHelpOnlyInItsModule(t *testing.T) {
 	t.Parallel()
 
-	decl := CommandDecl{
-		Name:        "show widget",
-		ShortHelp:   "Show the widget table.",
-		Description: "Each row is one widget.\nThe count column is the widgets seen since the last clear.",
+	for _, explanation := range []string{"", `description "Each row is one widget.";`} {
+		module := `module widget-cmd {
+ namespace "urn:widget"; prefix w;
+ import ze-extensions { prefix ze; }
+ container show { config false;
+  container widget { ze:command "w:list"; ze:help "Show the widget table."; ` + explanation + ` }
+ }
+}`
+		decl := DeclareRegistrationInput{
+			ProtocolVersion: ProtocolVersion,
+			Commands:        []CommandDecl{{Name: "show widget", Completable: true}},
+			Schemas:         []SchemaDecl{{Module: "widget-cmd", Namespace: "urn:widget", YANGText: module}},
+		}
+		encoded, err := json.Marshal(&decl)
+		require.NoError(t, err)
+		var wire struct {
+			Commands []map[string]json.RawMessage `json:"commands"`
+			Schemas  []map[string]json.RawMessage `json:"schemas"`
+		}
+		require.NoError(t, json.Unmarshal(encoded, &wire))
+		require.Len(t, wire.Commands, 1)
+		require.Len(t, wire.Schemas, 1)
+		assert.JSONEq(t, `"show widget"`, string(wire.Commands[0]["name"]))
+		for _, key := range []string{"short-help", "description", "help", "hidden", "args"} {
+			assert.NotContains(t, wire.Commands[0], key)
+		}
+		var text string
+		require.NoError(t, json.Unmarshal(wire.Schemas[0]["yang-text"], &text))
+		assert.Equal(t, module, text)
+		decoded, err := DecodeDeclaration("widget", encoded)
+		require.NoError(t, err)
+		assert.Equal(t, decl, decoded)
 	}
-
-	data, err := json.Marshal(decl)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-
-	var raw map[string]any
-	if err := json.Unmarshal(data, &raw); err != nil {
-		t.Fatalf("unmarshal to map: %v", err)
-	}
-	if got := raw["short-help"]; got != "Show the widget table." {
-		t.Errorf("description key = %v, want the summary", got)
-	}
-	if got := raw["description"]; got != decl.Description {
-		t.Errorf("description key = %v, want the explanation", got)
-	}
-	if _, present := raw["help"]; present {
-		t.Errorf("declaration carries a %q key; that spelling means the summary on Completion", "help")
-	}
-
-	var decoded CommandDecl
-	if err := json.Unmarshal([]byte(`{"name":"show widget","short-help":"Show the widget table.","description":"Each row is one widget."}`), &decoded); err != nil {
-		t.Fatalf("unmarshal declaration: %v", err)
-	}
-	if decoded.ShortHelp != "Show the widget table." {
-		t.Errorf("Description = %q, want the summary", decoded.ShortHelp)
-	}
-	if decoded.Description != "Each row is one widget." {
-		t.Errorf("Description = %q, want the explanation", decoded.Description)
-	}
-}
-
-// TestPluginCommandDeclWithoutHelpKeepsSummary proves the zero value of the
-// second field is the refusal, not a blank summary.
-//
-// The method is the payload a plugin compiled before `description` existed sends:
-// a name and a description, and no second key. It MUST decode as
-// summary-present and explanation-absent, and it MUST re-encode without the
-// key it never carried.
-//
-// VALIDATES: AC-7. PREVENTS: the failure recorded in
-// plan/journal/field-carries-two-meanings.md, where a second field on a
-// cross-process contract renders the first one blank for every peer that
-// predates it.
-func TestPluginCommandDeclWithoutHelpKeepsSummary(t *testing.T) {
-	t.Parallel()
-
-	var decoded CommandDecl
-	if err := json.Unmarshal([]byte(`{"name":"show widget","short-help":"Show the widget table."}`), &decoded); err != nil {
-		t.Fatalf("unmarshal legacy declaration: %v", err)
-	}
-	if decoded.ShortHelp != "Show the widget table." {
-		t.Errorf("Description = %q, want the summary the legacy plugin sent", decoded.ShortHelp)
-	}
-	if decoded.Description != "" {
-		t.Errorf("Description = %q, want empty: the plugin declared no explanation", decoded.Description)
-	}
-
-	data, err := json.Marshal(decoded)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	var raw map[string]any
-	if err := json.Unmarshal(data, &raw); err != nil {
-		t.Fatalf("unmarshal to map: %v", err)
-	}
-	if _, present := raw["description"]; present {
-		t.Errorf("re-encoded declaration carries description: %s", data)
-	}
-	if got := raw["short-help"]; got != "Show the widget table." {
-		t.Errorf("description key = %v, want the summary preserved", got)
-	}
-}
-
-// TestCommandDeclRoundTripsBothKeys checks the Stage 1 wire spelling of a
-// command's two texts. The summary travels under `description` and the
-// explanation under `description`, and neither is derived from the other, so a
-// plugin that states one and not the other must reach the daemon that way.
-//
-// The key names are the contract with every plugin, in Go or in any other
-// language, so a rename here silently blanks a surface rather than failing a
-// build. Reading the raw JSON rather than only the Go struct is what catches it.
-//
-// VALIDATES: AC-8 -- the summary is published under `description` and the
-// explanation under `description`, and the retired key `help` is absent from what
-// a Go plugin writes.
-// PREVENTS: a renamed key blanking the completion row or the help page of every
-// plugin command, with nothing to say why.
-func TestCommandDeclRoundTripsBothKeys(t *testing.T) {
-	decl := CommandDecl{
-		Name:        "show widget",
-		ShortHelp:   "List every widget the daemon holds.",
-		Description: "Each row names one widget.\nA widget belongs to the plugin that declared it.",
-	}
-
-	encoded, err := json.Marshal(decl)
-	require.NoError(t, err)
-
-	var keys map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(encoded, &keys))
-	assert.Contains(t, keys, "short-help", "the summary must travel under short-help")
-	assert.Contains(t, keys, "description", "the explanation must travel under description")
-	assert.NotContains(t, keys, "help", "a Go plugin must never write the retired key")
-
-	var decoded CommandDecl
-	require.NoError(t, json.Unmarshal(encoded, &decoded))
-	assert.Equal(t, decl.ShortHelp, decoded.ShortHelp)
-	assert.Equal(t, decl.Description, decoded.Description)
-	assert.Nil(t, decoded.RetiredHelp)
-}
-
-// TestCommandDeclOmitsTheExplanationItDoesNotDeclare is the negative half. A
-// plugin that states only a summary must not put an empty `description` on the
-// wire, because an empty explanation and an absent one are the same fact and
-// the reader must not have to tell them apart.
-func TestCommandDeclOmitsTheExplanationItDoesNotDeclare(t *testing.T) {
-	encoded, err := json.Marshal(CommandDecl{Name: "show widget", ShortHelp: "List every widget."})
-	require.NoError(t, err)
-
-	var keys map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(encoded, &keys))
-	assert.Contains(t, keys, "short-help")
-	assert.NotContains(t, keys, "description", "an undeclared explanation stays off the wire")
-	assert.NotContains(t, keys, "help")
 }
 
 // TestDoctorPhaseRuntimeValid verifies the runtime phase is part of the one

@@ -33,12 +33,11 @@ func IsLoopbackAddr(addr string) bool {
 // kebab-case json tag. ReadOnly has no omitempty: false is an answer.
 type CommandMeta struct {
 	Name string `json:"name"` // Dispatch path, e.g. "show bgp rib rpf"
-	// ShortHelp is the one-line summary, from the YANG ze:help extension
-	// or from the plugin's registration. It is the OpenAPI operation `summary`.
+	// ShortHelp is the one-line summary from the node's ze:help extension.
+	// It is the OpenAPI operation `summary`.
 	ShortHelp string `json:"short-help,omitempty"`
 	// Description is the explanation the command declares with the YANG
-	// description statement, or that a
-	// plugin sends as CommandDecl.Description. It is the OpenAPI operation
+	// description statement. It is the OpenAPI operation
 	// `description`, which OpenAPI defines as the long form. Empty means the
 	// command declares no explanation, and the operation then carries no
 	// description key at all.

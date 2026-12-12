@@ -568,7 +568,7 @@ func TestDispatcherPluginMatch(t *testing.T) {
 	// prefix (e.g., "request bgp watchdog announce", not bare "announce").
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-watchdog"})
 	d.Registry().Register(proc, []CommandDef{
-		{Name: "request bgp watchdog announce", ShortHelp: "Announce watchdog group"},
+		{Name: "request bgp watchdog announce"},
 	})
 
 	// Prefixed command matches (process not running → error, but not ErrUnknownCommand)
@@ -776,7 +776,7 @@ func TestForwardToPluginRegistered(t *testing.T) {
 	// Register a plugin command (process not running)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
 	d.Registry().Register(proc, []CommandDef{
-		{Name: "show bgp rib status", ShortHelp: "RIB summary"},
+		{Name: "show bgp rib status"},
 	})
 
 	// ForwardToPlugin should find the command but fail because process isn't running
@@ -805,7 +805,7 @@ func TestForwardToPluginUsesParentContext(t *testing.T) {
 
 	d := NewDispatcher()
 	d.Registry().Register(proc, []CommandDef{
-		{Name: "show bgp rib status", ShortHelp: "RIB summary"},
+		{Name: "show bgp rib status"},
 	})
 
 	pluginConn := ipc.NewPluginConn(pluginSide, pluginSide)
@@ -865,7 +865,7 @@ func TestForwardToPluginBuiltinConflict(t *testing.T) {
 	// Plugin tries to register same name -- should be rejected
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
 	results := d.Registry().Register(proc, []CommandDef{
-		{Name: "show bgp rib rpf", ShortHelp: "RIB reverse-path check"},
+		{Name: "show bgp rib rpf"},
 	})
 	assert.False(t, results[0].OK, "plugin 'rib rpf' should conflict with builtin 'rib rpf'")
 	assert.Contains(t, results[0].Error, "conflicts with builtin")
@@ -1190,7 +1190,7 @@ func TestDispatcherAuthorizationAppliesToPluginCommands(t *testing.T) {
 	const pluginCmd = "show custom-probe"
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
 	results := d.registry.Register(proc, []CommandDef{
-		{Name: pluginCmd, ShortHelp: "Plugin-provided command"},
+		{Name: pluginCmd},
 	})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, "plugin command registration must succeed: %s", results[0].Error)

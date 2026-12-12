@@ -14,6 +14,8 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/test/externalyang"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // TestWebCompletionUsesLiveArgumentProducer asks a real registered builtin
@@ -58,13 +60,15 @@ func TestWebCompletionUsesLiveArgumentProducer(t *testing.T) {
 // that declares a description answers that description, and the node that
 // declares none answers no explanation, since the node is the one source of a
 // command's help (spec cli-command-rationalization-families AC-99, AC-102).
-// MUTATION: have CommandRegistry.Register keep def.Description and restore
-// the help fill AC-102 deleted, so the per-request copy takes the
-// registration's explanation where its node declares none; "show bare" then
-// answers the registration's text.
+// MUTATION: fill a blank explanation from the registry in WithArgCompletion.
+// The registry's separate tree supplies a different description for both paths.
 func TestWebExplanationReadsTheNode(t *testing.T) {
 	const nodeExplanation = "Read the example plugin's state."
 	const registeredExplanation = "An explanation the registration carries and the node does not."
+	publishFixtureCommands(t, "zz-web-explanation-fixture", []rpc.CommandDecl{{Name: "show example"}, {Name: "show bare"}}, map[string]externalyang.FixtureNode{
+		"show example": {Explanation: registeredExplanation},
+		"show bare":    {Explanation: registeredExplanation},
+	})
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	require.NoError(t, err)
 	t.Cleanup(server.Stop)
@@ -76,10 +80,15 @@ func TestWebExplanationReadsTheNode(t *testing.T) {
 	}}
 	fixture := process.NewProcess(plugin.PluginConfig{Name: "zz-web-explanation-fixture"})
 	for _, res := range server.Dispatcher().Registry().Register(fixture, []pluginserver.CommandDef{
-		{Name: "show example", Description: registeredExplanation, Completable: true},
-		{Name: "show bare", Description: registeredExplanation, Completable: true},
+		{Name: "show example", Completable: true},
+		{Name: "show bare", Completable: true},
 	}) {
 		require.True(t, res.OK, "fixture command %q: %s", res.Name, res.Error)
+	}
+	for _, path := range []string{"show example", "show bare"} {
+		registered := server.Dispatcher().Registry().Lookup(path)
+		require.NotNil(t, registered)
+		require.Equal(t, registeredExplanation, registered.Description)
 	}
 	completer := webCompletionSource(tree, server.WithArgCompletion, serverDispatcher(server, "web"))(t.Context(), plugin.CallerIdentity{Username: "operator"})
 	text, found := completer.Explain("show example")

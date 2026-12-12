@@ -229,7 +229,7 @@ The Go SDK (`pkg/plugin/sdk`) provides:
 | `sdk.Plugin` | Main plugin struct, created via `NewFromEnv` or `NewWithConn` |
 | `sdk.Registration` | Stage 1 declaration (= `rpc.DeclareRegistrationInput`), passed to `Run` and `RunOrDeclare` by pointer. `Run` copies it at entry and refuses `nil` |
 | `sdk.FamilyDecl` | Address family declaration (`Name` + `Mode`) |
-| `sdk.CommandDecl` | Command declaration (`Name` + `ShortHelp` + `Description` + `Args`). `ShortHelp` is the one-line summary every listing prints. `Description` is the explanation only the command's own help page prints |
+| `sdk.CommandDecl` | `Name` gives the command path. Optional fields describe the answer, completion, examples, failures and timeout. The command's YANG node defines its help, visibility and arguments |
 | `sdk.SchemaDecl` | One YANG module the plugin brings (`Module` + `Namespace` + `YANGText` + `Handlers`). `Registration.Schemas` holds one entry for each module |
 | `sdk.ConfigSection` | Config section (`Root` + `Data`) |
 | `sdk.ConfigDiffSection` | Config diff (`Root` + `Added` + `Removed` + `Changed`) |
@@ -374,7 +374,7 @@ p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipe
 err = p.Run(context.Background(), &sdk.Registration{
     Families: []sdk.FamilyDecl{{Name: "ipv4/unicast", Mode: "both"}},
     Receives: []sdk.MessageReceiveDecl{{Message: "bgp:update"}},
-    Commands: []sdk.CommandDecl{{Name: "show my-plugin status", ShortHelp: "Show status"}},
+    Commands: []sdk.CommandDecl{{Name: "show my-plugin status"}},
     Schemas: []sdk.SchemaDecl{
         {Module: "my-plugin-conf", Namespace: "urn:example:my-plugin:conf", YANGText: myYANG, Handlers: []string{"my-prefix"}},
         {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: myCmdYANG},
@@ -395,9 +395,13 @@ module my-plugin-cmd {
         config false;
         container my-plugin {
             config false;
+            ze:help "Inspect my-plugin.";
+            description "Check the state of the plugin and its services.";
             container status {
                 config false;
                 ze:command "my-plugin:show-status";
+                ze:help "Show plugin status.";
+                description "Check whether my-plugin is ready to serve requests.";
             }
         }
     }

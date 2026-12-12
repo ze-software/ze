@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/commands.md -- a command's two help texts
-// Related: stage1_help.go -- refuseUnsummarizedCommandNodes, the node half of the help-texts check
+// Related: stage1_help.go -- refuseUnsummarizedCommandNodes, the help-texts check
 
 package server
 
@@ -130,11 +130,9 @@ func TestStage1RefusesACommandNodeWithNoSummary(t *testing.T) {
 }
 
 // TestStage1SummaryRefusalIsNotPrefixed: the help-texts row answers a node
-// refusal as the operator error it is, while a refusal of a declared text
-// keeps the prefix the row always wrote.
+// refusal as the operator error it is.
 //
-// VALIDATES: the row's wrap leaves an operator error, which names the plugin
-// already, unchanged.
+// VALIDATES: the row preserves the operator error that names the plugin.
 // PREVENTS: "invalid help text: acme: plugin "acme" brings ...", a prefix
 // that repeats the plugin the refusal names.
 func TestStage1SummaryRefusalIsNotPrefixed(t *testing.T) {
@@ -145,8 +143,8 @@ func TestStage1SummaryRefusalIsNotPrefixed(t *testing.T) {
 	assert.True(t, strings.HasPrefix(err.Error(), `plugin "acme" brings node`), "got %q", err.Error())
 }
 
-// TestStage1SummaryOfACompiledInPluginIsJudgedWhenZeIsBuilt: the node half
-// of the help-texts row judges no module of a plugin compiled into ze.
+// TestStage1SummaryOfACompiledInPluginIsJudgedWhenZeIsBuilt: the
+// help-texts row judges no module of a plugin compiled into ze.
 //
 // VALIDATES: a compiled-in plugin's modules are judged when ze is built, by
 // `./le doc yang-contract help-shape` (ruleMissingSummary), as

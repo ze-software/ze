@@ -42,6 +42,7 @@ const (
 	fieldSource      = "source"
 	fieldSubsystems  = "subsystems"
 	fieldTimeout     = "timeout"
+	fieldUsage       = "usage"
 	// Answer-shape and pipe-operation payload keys, spelled identically to
 	// `ze help command '|' json` so every command-help caller reads one shape.
 	fieldAnswerShape    = "answer-shape"
@@ -89,7 +90,7 @@ func handlePluginCommandHelp(ctx *CommandContext, validated command.ValidatedArg
 				ShortHelp:   cmd.ShortHelp,
 				Description: cmd.Description,
 				Source:      cmd.Process.Name(),
-				Args:        cmd.Args,
+				Usage:       ctx.Dispatcher().Registry().UsageLine(cmd.Name),
 				Timeout:     cmd.Timeout.String(),
 			}), nil
 		}

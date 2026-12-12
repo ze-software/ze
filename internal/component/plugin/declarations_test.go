@@ -33,6 +33,7 @@ import (
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/test/externalyang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -290,6 +291,18 @@ func withQueryBudget(t *testing.T, budget string) {
 	})
 }
 
+// queryCommandDeclaration gives the answering child a module for the
+// command it declares, so the live Stage 1 checks can admit the answer.
+func queryCommandDeclaration(path string) rpc.DeclareRegistrationInput {
+	commands := []rpc.CommandDecl{{Name: path}}
+	module := externalyang.FixtureCommands("declaration-query", commands, nil)
+	return rpc.DeclareRegistrationInput{
+		ProtocolVersion: rpc.ProtocolVersion,
+		Commands:        commands,
+		Schemas:         []rpc.SchemaDecl{{Module: module.Name, Namespace: module.Namespace, YANGText: module.Text}},
+	}
+}
+
 // queryRunString builds a `run` string whose child writes noise, then the
 // framed declaration line, then exits 0. That is what a plugin supporting query
 // mode does, and the line is produced by the protocol's own writer, so these
@@ -322,7 +335,7 @@ func rowsByName(rows []declarationRow) map[string]declarationRow {
 func TestDeclarationRowsCarryEveryState(t *testing.T) {
 	withQueryBudget(t, "1s")
 
-	declared := rpc.DeclareRegistrationInput{ProtocolVersion: rpc.ProtocolVersion, Commands: []rpc.CommandDecl{{Name: "show query answer"}}}
+	declared := queryCommandDeclaration("show query answer")
 	none := rpc.DeclareRegistrationInput{ProtocolVersion: rpc.ProtocolVersion}
 
 	withConfiguredPluginReader(t, func(string) ([]PluginConfig, error) {
@@ -486,7 +499,7 @@ func TestDeclarationRowsRefuseAnInternalBlockWithNoCodeHere(t *testing.T) {
 func TestDeclarationIgnoresUnframedStdout(t *testing.T) {
 	withQueryBudget(t, "1s")
 
-	declared := rpc.DeclareRegistrationInput{ProtocolVersion: rpc.ProtocolVersion, Commands: []rpc.CommandDecl{{Name: "show banner survivor"}}}
+	declared := queryCommandDeclaration("show banner survivor")
 	noise := "starting the plugin\nrow plugin banner\n#not-an-id\n"
 
 	withConfiguredPluginReader(t, func(string) ([]PluginConfig, error) {
@@ -545,11 +558,7 @@ func stageOneDeclaration() sdk.Registration {
 		Families: []rpc.FamilyDecl{{Name: "ipv4/unicast", Mode: "both", AFI: 1, SAFI: 1}},
 		Commands: []rpc.CommandDecl{{
 			Name:            "show declaration witness",
-			ShortHelp:       "What this plugin declares at Stage 1.",
-			Description:     "The command exists so the declaration carries every field a reader compares.",
-			Args:            []string{"name"},
 			Completable:     true,
-			Hidden:          false,
 			DeprecatedNames: []string{"show witness declaration"},
 			Shape:           "tab",
 			Columns:         []string{"name", "state"},
@@ -855,7 +864,7 @@ func TestDeclarationRowsQueryTheBinaryAnExternalBlockNames(t *testing.T) {
 	declaring := declaringRegistration(t)
 
 	withQueryBudget(t, "1s")
-	vendor := rpc.DeclareRegistrationInput{ProtocolVersion: rpc.ProtocolVersion, Commands: []rpc.CommandDecl{{Name: "show vendor answer"}}}
+	vendor := queryCommandDeclaration("show vendor answer")
 	withConfiguredPluginReader(t, func(string) ([]PluginConfig, error) {
 		return []PluginConfig{{Name: declaring.Name, Run: queryRunString(t, "", &vendor)}}, nil
 	})

@@ -20,7 +20,6 @@ import (
 	_ "github.com/ze-software/ze/internal/component/doctor"
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/textbuf"
 
 	// Offline command packages are the direct registration half of
 	// cmd/ze/ze_core_dispatch.go. The live product and this catalog must compose
@@ -224,9 +223,8 @@ func Collect() ([]Entry, error) {
 	return entries, nil
 }
 
-// mainPackageLocals answers the four local handlers that live in cmd/ze's main
-// package, which an internal package cannot import. The doc-drift producer comparison checks
-// every field against the live registry and rejects any drift here.
+// mainPackageLocals supplies the four offline routes historically registered
+// by cmd/ze. A standalone catalog build need not link their current owners.
 func mainPackageLocals() []Entry {
 	return []Entry{
 		{
@@ -276,26 +274,10 @@ func labelLocalRoute(entries []Entry, path string) {
 	panic("BUG: labelLocalRoute: Collect saw " + path + " but holds no entry for it")
 }
 
-// appendPluginCommands adds every command a plugin declares on its
-// registration that nothing above already named.
-//
-// It is the twin of appendPluginCommands in internal/plugins/help/help_command.go and MUST
-// stay its twin: the two catalogs are compared field for field
-// (internal/le/doc/yangcontract, compareWikiCatalogProducer). A plugin's command is
-// dispatched through the plugin, so it reaches neither the YANG command tree
-// nor the local command registry, and both catalogs named none of them however
-// much each declared.
-//
-// A command whose node, or an ancestor, carries ze:hidden is skipped
-// (HiddenAtPath), because the daemon already keeps one out of completion and
-// out of every command list, and this catalog is what the website and the
-// wiki publish to an operator.
-//
-// The node is the one source of a command's summary and explanation (spec
-// cli-command-rationalization-families AC-99): the texts the declaration
-// still carries are not read. A plugin command can be modeled and still carry
-// no wire method, when its ze:command sits on a child below its path, so it
-// arrives with an authored summary, long help and grammar already written.
+// appendPluginCommands adds commands the plugin registry names that the
+// preceding passes did not publish. Both catalogs read help, visibility and
+// usage from the node, and answer metadata from the declarations. The wiki
+// catalog and ze help command must agree field for field.
 func appendPluginCommands(entries []Entry, seen map[string]bool, tree *command.Node, wireToPaths map[string][]string, declarations command.Declarations) []Entry {
 	for _, registration := range pluginregistry.AllWithoutYANG() {
 		for index := range registration.Commands {
@@ -316,7 +298,7 @@ func appendPluginCommands(entries []Entry, seen map[string]bool, tree *command.N
 			entry := Entry{
 				Path:  decl.Name,
 				Mode:  mode,
-				Usage: pluginUsage(decl.Name, decl.Args),
+				Usage: decl.Name,
 			}
 			if node := findNode(tree, decl.Name); node != nil {
 				entry.ShortHelp = node.ShortHelp
@@ -325,9 +307,6 @@ func appendPluginCommands(entries []Entry, seen map[string]bool, tree *command.N
 				entry.Subcommands = command.SubcommandNames(node)
 				entry.Backend = node.Backend
 				entry.TaskSupport = node.TaskSupport
-				// Usage answers nil for a node carrying no wire method, which
-				// every plugin-dispatched node does, so the declaration's own
-				// form is kept rather than overwritten with an empty line.
 				if grammar := command.Usage(strings.Fields(decl.Name), node); len(grammar) > 0 {
 					entry.Grammar = grammar
 					entry.Usage = command.UsageLine(grammar)
@@ -476,22 +455,6 @@ func appendLocalHiddenFailures(hidden []HiddenFailureEntry, seen map[string]bool
 
 func normalizedCatalogPath(path string) string {
 	return strings.ToLower(strings.Join(strings.Fields(path), " "))
-}
-
-// pluginUsage answers the invocation form a plugin declares: the command path,
-// then the argument tokens the plugin spells for a reader. Grammar stays empty
-// beside it, because a plugin declares its arguments as text and a token list
-// built from that text would state kinds nobody declared.
-func pluginUsage(path string, args []string) string {
-	if len(args) == 0 {
-		return path
-	}
-	var tb textbuf.Buffer
-	tb.Str(path)
-	for _, arg := range args {
-		tb.Byte(' ').Str(arg)
-	}
-	return tb.String()
 }
 
 func findNode(tree *command.Node, path string) *command.Node {

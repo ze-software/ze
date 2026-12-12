@@ -309,7 +309,7 @@ comment is neither, so all three passes were reverted.
 | `missing-short-help` | A config node declaring no `ze:help` at all. An empty row under the completion menu tells an operator the name exists and nothing else |
 | `missing-description` | A declaration carrying a summary and no long text beside it |
 | `description-restates-short-help` | A long text byte-equal to the summary beside it, once each is trimmed |
-| `description-cap` | A long text past `command.MaxDescriptionBytes`, which is the bound `validateHelpDecls` holds a plugin's declaration to |
+| `description-cap` | A long text past `command.MaxDescriptionBytes`, the same limit that `refuseNodeHelp` checks on an external plugin's command node |
 
 Every one of the three is absolute, and so is `missing-short-help`. A declaration
 an operator can reach owes both texts wherever it was written.
@@ -321,6 +321,7 @@ scoped it is gone. There is no file to append a path to, and no scope line in
 the report: a summary with no long text beside it is refused wherever it sits.
 
 <!-- source: internal/le/doc/yangcontract/helpshape.go -- judgePair -->
+<!-- source: internal/component/plugin/server/stage1_help.go -- refuseNodeHelp -->
 
 The third corpus is read two ways, because Go forbids importing a main package.
 The registrations this binary links are read from the registry. The four

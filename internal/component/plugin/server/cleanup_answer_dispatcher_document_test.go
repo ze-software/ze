@@ -109,7 +109,7 @@ func cleanupAnswerInterruptedDocument(t *testing.T, document json.RawMessage) *S
 		defer cancel()
 		drivePluginHandshakeWith(ctx, mux, &rpc.DeclareRegistrationInput{
 			ProtocolVersion: rpc.ProtocolVersion,
-			Commands:        []rpc.CommandDecl{{Name: "show cleanup answer", ShortHelp: "show cleanup answer"}},
+			Commands:        []rpc.CommandDecl{{Name: "show cleanup answer"}},
 		}, &rpc.ReadyInput{})
 		request, err := readMuxRequest(ctx, mux)
 		if err != nil {

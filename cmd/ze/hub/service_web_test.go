@@ -17,6 +17,8 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/test/externalyang"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 func TestServiceRegistry_BuildsWeb(t *testing.T) {
@@ -89,7 +91,21 @@ func TestAdminTreeShowsTheNodeTexts(t *testing.T) {
 			}},
 		}},
 	}}
-	d := pluginserver.NewDispatcher()
+	// Give the registry different node texts to detect any fallback from
+	// the console tree to the registered command.
+	const otherSummary = "A registered summary the node does not carry."
+	const otherExplanation = "A registered explanation the node does not carry."
+	publishFixtureCommands(t, "zz-admin-fixture", []rpc.CommandDecl{{Name: visible}, {Name: hidden}, {Name: described}}, map[string]externalyang.FixtureNode{
+		visible:   {Summary: "A fixture command whose node declares no summary."},
+		hidden:    {Summary: "A hidden fixture command.", Hidden: true},
+		described: {Summary: otherSummary, Explanation: otherExplanation},
+	})
+	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(server.Stop)
+	d := server.Dispatcher()
 	trees := adminCommandTrees(base)
 
 	before := adminNode(trees(), visible)
@@ -101,17 +117,15 @@ func TestAdminTreeShowsTheNodeTexts(t *testing.T) {
 	}
 	fixture := process.NewProcess(plugin.PluginConfig{Name: "zz-admin-fixture"})
 	for _, res := range d.Registry().Register(fixture, []pluginserver.CommandDef{
-		{Name: visible, ShortHelp: "A fixture command whose node declares no summary."},
-		{Name: hidden, ShortHelp: "A hidden fixture command.", Hidden: true},
-		{
-			Name:        described,
-			ShortHelp:   "A registered summary the node does not carry.",
-			Description: "A registered explanation the node does not carry.",
-		},
+		{Name: visible}, {Name: hidden}, {Name: described},
 	}) {
 		if !res.OK {
 			t.Fatalf("fixture command %q: %s", res.Name, res.Error)
 		}
+	}
+
+	if registered := d.Registry().Lookup(described); registered == nil || registered.ShortHelp != otherSummary || registered.Description != otherExplanation {
+		t.Fatalf("registry lacks the competing texts for %q", described)
 	}
 
 	// The node is the one source of a command's help (spec

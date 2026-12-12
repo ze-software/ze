@@ -288,7 +288,7 @@ func runPiper(conn net.Conn) int {
 // One function answers one slice, so the two readings cannot disagree.
 // PREVENTS: the gate refusing the shape its own remedy text asks for. bgp-rib
 // builds its declaration list in a loop over the dispatch table that already
-// holds every summary, which is the one-declaration answer this repository
+// holds every command, which is the one-declaration answer this repository
 // wants and which no syntactic reader can evaluate; before this rule the gate
 // reported it as "cannot be read".
 func TestCheckAcceptsADeclarationFunctionItCannotEvaluate(t *testing.T) {
@@ -301,12 +301,12 @@ func init() {
 	})
 }
 
-var table = map[string]string{"show looper status": "Show the status"}
+var table = map[string]string{"show looper status": "doc"}
 
 func commandDecls() []sdk.CommandDecl {
 	decls := make([]sdk.CommandDecl, 0, len(table))
-	for name, help := range table {
-		decls = append(decls, sdk.CommandDecl{Name: name, Description: help})
+	for name, shape := range table {
+		decls = append(decls, sdk.CommandDecl{Name: name, Shape: shape})
 	}
 	return decls
 }

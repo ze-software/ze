@@ -1132,8 +1132,10 @@ func runScenario(output io.Writer, work string) error {
 	// `cat<file` as cat with its input redirected.
 	// The command is the path of a ze:command node of the module the
 	// declaration brings, or the commands-are-nodes row would fail.
-	commands := []rpc.CommandDecl{{Name: "show pipe-local answer", ShortHelp: "Show the answer."}}
-	module := externalyang.FixtureCommands("pipe-local", commands)
+	commands := []rpc.CommandDecl{{Name: "show pipe-local answer"}}
+	module := externalyang.FixtureCommands("pipe-local", commands, map[string]externalyang.FixtureNode{
+		"show pipe-local answer": {Summary: "Show the answer."},
+	})
 	var declarationLine bytes.Buffer
 	if err := rpc.WriteDeclaration(&declarationLine, &rpc.DeclareRegistrationInput{
 		ProtocolVersion: rpc.ProtocolVersion,

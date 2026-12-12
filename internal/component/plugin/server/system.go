@@ -121,19 +121,14 @@ func HelpResponse(ctx *CommandContext) (*plugin.Response, error) {
 				if cmd.Hidden {
 					continue
 				}
-				commands = append(commands, tb.Reset().Str(cmd.Name).Str(" - ").Str(cmd.ShortHelp).String())
+				commands = append(commands, tb.Reset().Str(d.Registry().UsageLine(cmd.Name)).Str(" - ").Str(cmd.ShortHelp).String())
 			}
 			// Add plugin commands (skip hidden)
 			for _, cmd := range d.Registry().All() {
 				if cmd.Hidden {
 					continue
 				}
-				tb.Reset().Str(cmd.Name)
-				if cmd.Args != "" {
-					tb.Byte(' ').Str(cmd.Args)
-				}
-				tb.Str(" - ").Str(cmd.ShortHelp)
-				commands = append(commands, tb.String())
+				commands = append(commands, tb.Reset().Str(d.Registry().UsageLine(cmd.Name)).Str(" - ").Str(cmd.ShortHelp).String())
 			}
 		}
 	}
@@ -538,7 +533,7 @@ type completionFault struct {
 }
 
 // CommandHelpText is what one command says about itself: its two help texts,
-// who provides it, the arguments it takes, and its plugin timeout when set.
+// who provides it, its full usage line, and its plugin timeout when set.
 //
 // ShortHelp is the one-line SUMMARY and Description is the explanation the
 // command's own help page prints. Neither is derived from the other, and an
@@ -550,7 +545,7 @@ type CommandHelpText struct {
 	ShortHelp   string
 	Description string
 	Source      string
-	Args        string
+	Usage       string
 	Timeout     string
 }
 
@@ -566,8 +561,8 @@ func BuildCommandHelp(cmd CommandHelpText) *plugin.Response {
 		fieldDescription: cmd.Description,
 		fieldSource:      cmd.Source,
 	}
-	if cmd.Args != "" {
-		data[fieldArgs] = cmd.Args
+	if cmd.Usage != "" {
+		data[fieldUsage] = cmd.Usage
 	}
 	if cmd.Timeout != "" {
 		data[fieldTimeout] = cmd.Timeout
@@ -660,6 +655,7 @@ func lookupCommandHelp(ctx *CommandContext, name, kind string) (*plugin.Response
 					ShortHelp:   cmd.ShortHelp,
 					Description: cmd.Description,
 					Source:      sourceBuiltin,
+					Usage:       d.Registry().UsageLine(cmd.Name),
 				}), nil
 			}
 
@@ -669,7 +665,7 @@ func lookupCommandHelp(ctx *CommandContext, name, kind string) (*plugin.Response
 					ShortHelp:   cmd.ShortHelp,
 					Description: cmd.Description,
 					Source:      cmd.Process.Name(),
-					Args:        cmd.Args,
+					Usage:       d.Registry().UsageLine(cmd.Name),
 					Timeout:     cmd.Timeout.String(),
 				}), nil
 			}

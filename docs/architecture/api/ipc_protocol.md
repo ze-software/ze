@@ -1463,13 +1463,18 @@ the 5-stage startup handshake and post-startup concurrent RPCs.
 
 ## Plugin Registration
 
-Plugins can register custom commands:
+At Stage 1 a plugin sends the command paths it serves in the `commands`
+list of `ze-plugin-engine:declare-registration`. A command entry names a
+`ze:command` node. The node's `ze:help`, `description`, `ze:hidden` and
+argument leaves supply the help and usage that Ze publishes. Stage 1 refuses
+`short-help`, `help`, `description`, `hidden` and `args` in a command entry.
+The `args` of an execution request carry the values an operator typed.
 
-| Command | Description |
-|---------|-------------|
-| `register command "<name>" description "<help>" [args "<usage>"] [completable] [timeout <dur>]` | Register command |
-| `unregister command "<name>"` | Unregister command |
-<!-- source: internal/component/plugin/server/command_registry.go -- CommandRegistry -->
+Ze removes the commands when the plugin process exits. See
+[Plugin Commands](architecture.md#plugin-commands) for an example.
+
+<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration, retiredCommandRefusal -->
+<!-- source: internal/component/plugin/server/dispatch.go -- cleanupProcess -->
 
 ---
 

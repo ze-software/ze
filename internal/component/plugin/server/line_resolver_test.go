@@ -76,7 +76,7 @@ func TestDaemonReadersRespellADeprecatedAlias(t *testing.T) {
 	const alias = "show test respell-old"
 	d := NewDispatcher()
 	proc := process.NewProcess(plugin.PluginConfig{Name: "respell-fixture"})
-	results := d.Registry().Register(proc, []CommandDef{{Name: canonical, ShortHelp: "Show the respell fixture"}})
+	results := d.Registry().Register(proc, []CommandDef{{Name: canonical}})
 	require.Len(t, results, 1)
 	require.Empty(t, results[0].Error)
 	require.NoError(t, d.Registry().registerDeprecated(proc, alias, canonical))

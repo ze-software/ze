@@ -13,14 +13,9 @@
 # internal/component/command/local_data.go), and that is the surface an
 # operator's pipe chain arrives on.
 #
-# Every expectation in this file is FILE-level: the runner checks each one
-# against the accumulated stdout AND stderr of every command in the file
-# (checkOutputAssertions, internal/test/runner/runner_output_assert.go). That is
-# no longer true: each assertion is checked against the command above it. The
-# three renderings therefore sit with their own patterns rather than in one
-# block written so that only ONE of them could match, and the `match` selected
-# rather than passed everything through, which used to be asserted in the JSON
-# spelling alone, is now asserted in each rendering's own.
+# Each rendering checks the selected row and excludes the static plugin.
+# AC-97 keeps the help on the command's YANG node. The registration carries
+# only the command name, and the catalog publishes its summary.
 #
 # mrt is the plugin the operator selects because it declares one command with
 # a stable name, the same reason plugin-declarations-external.ci names it.
@@ -31,6 +26,7 @@ cmd=foreground:seq=1:exec=ze cli -c "show plugin declarations | match mrt | json
 expect=stdout:pattern="name": "mrt",
 expect=stdout:pattern="state": "declared"
 expect=stdout:pattern="name": "request mrt dump-rib"
+reject=stdout:pattern="(short-help|description|help|args|hidden)":
 # `match` selected rather than passed everything through, in this rendering's
 # own spelling.
 reject=stdout:pattern="name": "static"
@@ -39,6 +35,7 @@ cmd=foreground:seq=2:exec=ze cli -c "show plugin declarations | match mrt | yaml
 # The YAML rendering is that same payload unquoted.
 expect=stdout:pattern=state: declared
 expect=stdout:pattern=name: request mrt dump-rib
+reject=stdout:pattern=\b(short-help|description|help|args|hidden):
 reject=stdout:pattern=name: static
 
 cmd=foreground:seq=3:exec=ze cli -c "show plugin declarations | match mrt | table":exit=0
@@ -50,5 +47,9 @@ expect=stdout:pattern=\S kind +\S internal +\S
 expect=stdout:pattern=\S state +\S declared +\S
 expect=stdout:pattern=(?m)^commands:$
 expect=stdout:pattern=\S name +\S request mrt dump-rib +\S
-expect=stdout:pattern=\S short-help +\S Write the current RIB
+reject=stdout:pattern=\S (short-help|description|help|args|hidden) +\S
 reject=stdout:pattern=\bstatic\b
+
+cmd=foreground:seq=4:exec=ze help command dump-rib | json:exit=0
+expect=stdout:contains="path": "request mrt dump-rib"
+expect=stdout:contains="short-help": "Write the current RIB to the MRT table dump file."

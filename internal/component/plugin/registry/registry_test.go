@@ -137,7 +137,7 @@ func TestRegister(t *testing.T) {
 	}
 }
 
-// VALIDATES: an exact hidden command identifies its sole selectable compiled
+// VALIDATES: an exact command path identifies its sole selectable compiled
 // provider. An unrelated command or a non-selectable registration cannot claim it.
 func TestUniqueSelectableCommandProvider(t *testing.T) {
 	original := Snapshot()
@@ -148,7 +148,7 @@ func TestUniqueSelectableCommandProvider(t *testing.T) {
 		t.Helper()
 		reg := validReg(name)
 		reg.HideFromSelection = hidden
-		reg.Commands = []rpc.CommandDecl{{Name: path, Hidden: true}}
+		reg.Commands = []rpc.CommandDecl{{Name: path}}
 		if err := Register(reg); err != nil {
 			t.Fatal(err)
 		}
@@ -487,7 +487,7 @@ func TestRegistrationReadsWithoutYANG(t *testing.T) {
 
 	zeta := validReg("zeta")
 	zeta.ConfigRoots = []string{"service"}
-	zeta.Commands = []rpc.CommandDecl{{Name: "show service", Args: []string{"name"}}}
+	zeta.Commands = []rpc.CommandDecl{{Name: "show service", Shape: "tab", Columns: []string{"name"}}}
 	zeta.YANG = &model.Module{Name: "ze-service-conf"}
 	for _, registration := range []Registration{zeta, validReg("alpha")} {
 		if err := Register(registration); err != nil {
@@ -495,7 +495,7 @@ func TestRegistrationReadsWithoutYANG(t *testing.T) {
 		}
 	}
 	zeta.ConfigRoots[0] = "changed input root"
-	zeta.Commands[0].Args[0] = "changed input argument"
+	zeta.Commands[0].Columns[0] = "changed input column"
 
 	check := func(registration *Registration) {
 		t.Helper()
@@ -508,7 +508,7 @@ func TestRegistrationReadsWithoutYANG(t *testing.T) {
 		if !slices.Equal(registration.ConfigRoots, []string{"service"}) {
 			t.Fatalf("metadata roots = %v, want service", registration.ConfigRoots)
 		}
-		wantCommands := []rpc.CommandDecl{{Name: "show service", Args: []string{"name"}}}
+		wantCommands := []rpc.CommandDecl{{Name: "show service", Shape: "tab", Columns: []string{"name"}}}
 		if !reflect.DeepEqual(registration.Commands, wantCommands) {
 			t.Fatalf("metadata commands = %v, want %v", registration.Commands, wantCommands)
 		}
@@ -533,10 +533,10 @@ func TestRegistrationReadsWithoutYANG(t *testing.T) {
 	one := LookupWithoutYANG("zeta")
 	check(one)
 	all[1].ConfigRoots[0] = "changed listed root"
-	all[1].Commands[0].Args[0] = "changed listed argument"
+	all[1].Commands[0].Columns[0] = "changed listed column"
 	check(one)
 	one.ConfigRoots[0] = "changed lookup root"
-	one.Commands[0].Args[0] = "changed lookup argument"
+	one.Commands[0].Columns[0] = "changed lookup column"
 	check(LookupWithoutYANG("zeta"))
 	after := Lookup("zeta")
 	if after.YANG == nil || after.YANG.Name != "ze-service-conf" {

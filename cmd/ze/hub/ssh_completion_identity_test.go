@@ -42,7 +42,7 @@ func (p sshCompletionPolicy) Authorize(username, remote, line string, _ bool) bo
 // its command is the path of a ze:command node of the session's tree, where the
 // argument producer hangs, whether or not the plugin has registered it.
 func TestSSHCompletionBindsCallerContextAndLiveRegistry(t *testing.T) {
-	publishFixtureCommands(t, "ssh-completion", []rpc.CommandDecl{{Name: "show ssh completion"}})
+	publishFixtureCommands(t, "ssh-completion", []rpc.CommandDecl{{Name: "show ssh completion"}}, nil)
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	require.NoError(t, err)
 	t.Cleanup(server.Stop)

@@ -24,7 +24,7 @@
 #     test/plugin/mcp-tools-list-argument-texts.ci asserts it. MCP carries no
 #     length bound for either: a JSON Schema property holds no YANG length.
 #   - the action enum's description carries each command's YANG summary
-#     (commandModelHelp.texts), never the plugin's Stage 1 summary.
+#     from the action's own command node.
 #   - a call writes `name <value>` after the action (dispatchGenerated,
 #     command.WriteInvocation); the plugin answers the arguments it received.
 #   - REST describes the command from the same source (commandMetaSource,
@@ -131,10 +131,10 @@ expect=stdout:contains=probe status=200 code=ok
 expect=stdout:pattern="inputSchema":\{"properties":\{"action":\{[^}]*\},"name":\{"description":"The target name, from 1 to 16 characters\.","title":"Name of the target\.","type":"string"\},"pipe":\{"description":"Pipe operations[^"]*","items":\{"properties":\{"args":\{"description":"[^"]*","items":\{"type":"string"\},"type":"array"\},"name":\{"description":"[^"]*","type":"string"\}\},"required":\["name"\],"type":"object"\},"type":"array"\}\},"required":\["action","name"\],"type":"object"\},"name":"ze_show_acme_monitor"
 # The compiled-in comparison: the CLI leaf of system command help (ze-system-cmd.yang).
 expect=stdout:pattern="name":\{"description":"The full command name, as command list prints it: every word after help, or\\nafter the keyword name, joined by one space\. No word in it is read as a keyword\.\\nA name in neither registry fails with unknown command\.","title":"Command name","type":"string"\}
-# The YANG summaries name the actions, never the Stage 1 one.
+# Each action uses its own summary, even when siblings share a parent.
 expect=stdout:pattern=status: Show whether the acme monitor is polling\.
 expect=stdout:pattern=target: Show one target the acme monitor polls\.
-reject=stdout:contains=Declared at Stage 1, not in the YANG.
+reject=stdout:pattern=(status|target): Inspect the acme monitor\.
 # The good call is the plugin's answer, with the value it received.
 expect=stdout:pattern=\[(name )?probe-b\]
 # The long value is the daemon's refusal of the leaf's length.

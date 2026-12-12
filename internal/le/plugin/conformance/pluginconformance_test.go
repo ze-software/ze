@@ -13,10 +13,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	// Supplies the shared show verb's summary to the fixture.
+	_ "github.com/ze-software/ze/internal/component/cmd/show/yang"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/conformance"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
+	"github.com/ze-software/ze/internal/test/externalyang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -25,10 +28,13 @@ import (
 // quote, so the shell passes it to printf verbatim.
 func conformingRun(t *testing.T) string {
 	t.Helper()
+	commands := []rpc.CommandDecl{{Name: "show query answer"}}
+	module := externalyang.FixtureCommands("query", commands, nil)
 	var line bytes.Buffer
 	require.NoError(t, rpc.WriteDeclaration(&line, &rpc.DeclareRegistrationInput{
 		ProtocolVersion: rpc.ProtocolVersion,
-		Commands:        []rpc.CommandDecl{{Name: "show query answer", ShortHelp: "Show the answer."}},
+		Commands:        commands,
+		Schemas:         []rpc.SchemaDecl{{Module: module.Name, Namespace: module.Namespace, YANGText: module.Text}},
 	}))
 	require.NotContains(t, line.String(), "'")
 	return "printf '%s' '" + line.String() + "'"

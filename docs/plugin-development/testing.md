@@ -442,7 +442,7 @@ func TestCommandHandler(t *testing.T) {
                 {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: cmdYANG},
             },
             Commands: []sdk.CommandDecl{
-                {Name: "show my-plugin status", ShortHelp: "Show health status"},
+                {Name: "show my-plugin status"},
             },
         })
     }()

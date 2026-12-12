@@ -19,20 +19,12 @@ const (
 )
 
 // TestRegistryAnswersHelpAndHiddenFromTheNode registers three plugin commands
-// whose Stage 1 definitions state texts and a hidden flag that differ from
-// their nodes, and asks every reader of the registry what it answers: the
-// entry Lookup finds, Complete and the rows of `system command list`.
+// and checks the summary, explanation and visibility of their nodes in
+// Lookup, Complete and the rows of system command list.
 //
-// VALIDATES: spec cli-command-rationalization-families AC-99 (the registry
-// answers a plugin command's summary, explanation and hidden flag from the
-// node of its path in its bound tree, and holds no text the plugin declared)
-// and AC-100 (HiddenAtPath over the node is the only hidden source: a command
-// declared Hidden whose node lacks ze:hidden is offered, and a node carrying
-// ze:hidden hides a command its declaration does not).
-// PREVENTS: the OR of the Stage 1 Hidden with ze:hidden in Register, which hid
-// a command from MCP, REST, gRPC and `plugin command help` while the SSH, web
-// terminal and web admin trees offered it, and a Stage 1 explanation shown
-// where the node declares none.
+// VALIDATES: AC-99 and AC-100. A visible node without an explanation keeps
+// its summary. A hidden node still dispatches but is absent from completion.
+// PREVENTS: the registry and the attached console offering different commands.
 func TestRegistryAnswersHelpAndHiddenFromTheNode(t *testing.T) {
 	tree := &command.Node{Children: map[string]*command.Node{
 		"show": {Name: "show", Children: map[string]*command.Node{
@@ -43,7 +35,7 @@ func TestRegistryAnswersHelpAndHiddenFromTheNode(t *testing.T) {
 				},
 				"declared-hidden": {
 					Name: "declared-hidden", WireMethod: "ze-node-help:declared-hidden",
-					ShortHelp: "Hidden at Stage 1 only.",
+					ShortHelp: "Visible on every surface.",
 				},
 				"concealed": {
 					Name: "concealed", WireMethod: "ze-node-help:concealed",
@@ -56,9 +48,9 @@ func TestRegistryAnswersHelpAndHiddenFromTheNode(t *testing.T) {
 	dispatcher.Registry().setCommandTree(tree)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "node-help"})
 	for _, result := range dispatcher.Registry().Register(proc, []CommandDef{
-		{Name: nodeHelpExplained, ShortHelp: "Stage 1 summary.", Description: "Stage 1 explanation."},
-		{Name: nodeHelpDeclaredHidden, ShortHelp: "Stage 1 summary.", Hidden: true},
-		{Name: nodeHelpConcealed, ShortHelp: "Stage 1 summary."},
+		{Name: nodeHelpExplained},
+		{Name: nodeHelpDeclaredHidden},
+		{Name: nodeHelpConcealed},
 	}) {
 		require.True(t, result.OK, result.Error)
 	}
@@ -82,7 +74,7 @@ func TestRegistryAnswersHelpAndHiddenFromTheNode(t *testing.T) {
 		}
 		require.Equal(t, map[string]string{
 			nodeHelpExplained:      "Node summary.",
-			nodeHelpDeclaredHidden: "Hidden at Stage 1 only.",
+			nodeHelpDeclaredHidden: "Visible on every surface.",
 		}, offered)
 	})
 	t.Run("command-list-rows", func(t *testing.T) {
@@ -90,7 +82,7 @@ func TestRegistryAnswersHelpAndHiddenFromTheNode(t *testing.T) {
 		// marked hidden: the two visible ones carry their node's texts alone.
 		rows := commandListRows(t, dispatcher)
 		require.Equal(t, Completion{Value: nodeHelpExplained, ShortHelp: "Node summary."}, rows[nodeHelpExplained])
-		require.Equal(t, Completion{Value: nodeHelpDeclaredHidden, ShortHelp: "Hidden at Stage 1 only."},
+		require.Equal(t, Completion{Value: nodeHelpDeclaredHidden, ShortHelp: "Visible on every surface."},
 			rows[nodeHelpDeclaredHidden], "its node carries no ze:hidden")
 		require.True(t, rows[nodeHelpConcealed].Hidden, "its node carries ze:hidden")
 	})

@@ -324,7 +324,7 @@ func TestDriftSubsystemsCrossPluginConflictAndRestart(t *testing.T) {
 	sinkB := &engineStartupSink{s: s, proc: procB, startup: t.Context()}
 	err := sinkB.onRegistration(&rpc.DeclareRegistrationInput{
 		ProtocolVersion: rpc.ProtocolVersion,
-		Commands:        []rpc.CommandDecl{{Name: "show dp-owner-b status", ShortHelp: "test"}},
+		Commands:        []rpc.CommandDecl{{Name: "show dp-owner-b status"}},
 		DriftSubsystems: []string{"only-b", "shared-dp"},
 	})
 	require.Error(t, err)
@@ -355,7 +355,7 @@ func TestDriftSubsystemsCrossPluginConflictAndRestart(t *testing.T) {
 
 	require.NoError(t, sinkB.onRegistration(&rpc.DeclareRegistrationInput{
 		ProtocolVersion: rpc.ProtocolVersion,
-		Commands:        []rpc.CommandDecl{{Name: "show dp-owner-b status", ShortHelp: "test"}},
+		Commands:        []rpc.CommandDecl{{Name: "show dp-owner-b status"}},
 		DriftSubsystems: []string{"only-b", "shared-dp"},
 	}))
 	assert.Equal(t, []string{"only-b", "shared-dp"}, s.listPluginDriftSubsystems())

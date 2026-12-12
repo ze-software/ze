@@ -19,9 +19,8 @@
 // The comparison runs in BOTH directions and over every field an entry states,
 // because the published catalog is now generated FROM the registration. A
 // command the registration carries and the runner never declares is a phantom
-// on the website, and a Shape, a Columns or a Hidden the two spell differently
-// is a catalog describing an answer the daemon does not give. Both are the same
-// disagreement read from the other end.
+// on the website. Differences in Shape, Columns or AddressFields also make
+// the catalog describe an answer the daemon does not give.
 //
 // The scan needs no list of where a plugin may live. Its subject is a package
 // holding BOTH literals, which is what a registered plugin is. A test fixture
@@ -118,9 +117,8 @@ type declaration struct {
 	file string
 	line int
 	// entries maps the identity of every entry the reader could read to every
-	// FIELD that entry sets, rendered. The value is what makes a Shape, a
-	// Columns or a Hidden the two literals spell differently a disagreement,
-	// rather than an agreement about a name.
+	// FIELD that entry sets, rendered. The reader compares Shape, Columns and
+	// AddressFields even when the command names match.
 	entries map[string]string
 	// unresolved holds the source position of every entry whose identity the
 	// reader could not resolve. It is never dropped: an entry the gate cannot

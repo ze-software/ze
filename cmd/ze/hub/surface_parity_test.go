@@ -27,63 +27,38 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/plugins/completion"
+	"github.com/ze-software/ze/internal/test/externalyang"
 	"github.com/ze-software/ze/internal/test/userns"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// The fixture plugin, an external plugin: one visible command, one hidden
-// command and one declared hidden at Stage 1 whose node carries no ze:hidden,
-// each the path of a ze:command node of the module the plugin brings
-// (surfaceFixtureNodes). These are the only command paths this file spells;
-// every other command comes from a registry.
+// A visible command, a hidden sibling and a second visible sibling with
+// different texts. A surface that reads the wrong node fails the text checks.
 const (
-	surfaceFixturePlugin         = "zz-surface-fixture"
-	surfaceFixtureVisible        = "show zz-surface-fixture visible"
-	surfaceFixtureHidden         = "show zz-surface-fixture hidden"
-	surfaceFixtureDeclaredHidden = "show zz-surface-fixture declared-hidden"
+	surfaceFixturePlugin             = "zz-surface-fixture"
+	surfaceFixtureVisible            = "show zz-surface-fixture visible"
+	surfaceFixtureHidden             = "show zz-surface-fixture hidden"
+	surfaceFixtureSibling            = "show zz-surface-fixture declared-hidden"
+	surfaceFixtureNodeSummary        = "Show the state the surface fixture's node declares."
+	surfaceFixtureNodeExplanation    = "The explanation the surface fixture's node declares."
+	surfaceFixtureSiblingSummary     = "Show the state of the sibling command."
+	surfaceFixtureSiblingExplanation = "Read the sibling command's independent state."
 )
 
-// The two texts of the visible fixture command: its node declares the first
-// pair, and its Stage 1 declaration states the second. Every surface that
-// shows a command's texts shows the node's pair (spec
-// cli-command-rationalization-families AC-99); the declared pair differs from
-// it, so a surface that showed a declared text could not pass.
-const (
-	surfaceFixtureNodeSummary         = "Show the state the surface fixture's node declares."
-	surfaceFixtureNodeExplanation     = "The explanation the surface fixture's node declares."
-	surfaceFixtureDeclaredSummary     = "A summary the fixture declares at Stage 1 and its node does not carry."
-	surfaceFixtureDeclaredExplanation = "An explanation the fixture declares at Stage 1 and its node does not carry."
-)
-
-// surfaceFixtureCommands answers the fixture plugin's Stage 1 command
-// declarations. The last one is declared Hidden while its node carries no
-// ze:hidden (surfaceFixtureNodes): HiddenAtPath over the node is the only
-// source of the flag, so every surface offers it (spec
-// cli-command-rationalization-families AC-100).
 func surfaceFixtureCommands() []rpc.CommandDecl {
 	return []rpc.CommandDecl{
-		{Name: surfaceFixtureVisible, ShortHelp: surfaceFixtureDeclaredSummary, Description: surfaceFixtureDeclaredExplanation},
-		{Name: surfaceFixtureHidden, ShortHelp: "A hidden fixture command.", Hidden: true},
-		{Name: surfaceFixtureDeclaredHidden, ShortHelp: "A fixture command hidden at Stage 1 only.", Hidden: true},
+		{Name: surfaceFixtureVisible},
+		{Name: surfaceFixtureHidden},
+		{Name: surfaceFixtureSibling},
 	}
 }
 
-// surfaceFixtureNodes answers the declarations the fixture's module is written
-// from: the visible one's node carries the node texts, not the declared ones,
-// the hidden one's node carries ze:hidden, and the node of the command
-// declared hidden at Stage 1 alone does not.
-func surfaceFixtureNodes() []rpc.CommandDecl {
-	decls := surfaceFixtureCommands()
-	for i := range decls {
-		switch decls[i].Name {
-		case surfaceFixtureVisible:
-			decls[i].ShortHelp = surfaceFixtureNodeSummary
-			decls[i].Description = surfaceFixtureNodeExplanation
-		case surfaceFixtureDeclaredHidden:
-			decls[i].Hidden = false
-		}
+func surfaceFixtureNodes() map[string]externalyang.FixtureNode {
+	return map[string]externalyang.FixtureNode{
+		surfaceFixtureVisible: {Summary: surfaceFixtureNodeSummary, Explanation: surfaceFixtureNodeExplanation},
+		surfaceFixtureHidden:  {Summary: "A hidden fixture command.", Hidden: true},
+		surfaceFixtureSibling: {Summary: surfaceFixtureSiblingSummary, Explanation: surfaceFixtureSiblingExplanation},
 	}
-	return decls
 }
 
 // TestEveryCommandOnEverySurface walks every command every registry declares
@@ -111,15 +86,13 @@ func surfaceFixtureNodes() []rpc.CommandDecl {
 // VALIDATES: AC-1, AC-2, AC-3 and AC-11 of spec-command-surface-parity: every
 // registration is classified from its registry, with no exception list. AC-99
 // and AC-100 of spec cli-command-rationalization-families: every surface that
-// shows texts shows a plugin command's node texts and never the ones its
-// Stage 1 declaration states, and a command's node alone decides whether it
-// is hidden.
-// PREVENTS: a surface that omits a command it can serve, or lists one it
-// cannot, and a surface showing a plugin's declared text in place of its
-// node's.
+// displays help uses the selected node's texts. Visibility comes from the
+// node and its ancestors.
+// PREVENTS: a surface that omits a command it can serve, lists one it cannot,
+// or shows the help of a different command.
 func TestEveryCommandOnEverySurface(t *testing.T) {
 	// The registrations are read from the compiled-in module set: the fixture's
-	// two are added by collectCommandRegistrations whatever the set holds.
+	// three are added by collectCommandRegistrations whatever the set holds.
 	schema, err := yangloader.DefaultLoader()
 	if err != nil {
 		t.Fatalf("YANG schema: %v", err)
@@ -127,7 +100,7 @@ func TestEveryCommandOnEverySurface(t *testing.T) {
 	regs := collectCommandRegistrations(t, schema, cli.RegisteredViews())
 	shellListed := shellListing(t, regs)
 
-	publishFixtureCommands(t, surfaceFixturePlugin, surfaceFixtureNodes())
+	publishFixtureCommands(t, surfaceFixturePlugin, surfaceFixtureCommands(), surfaceFixtureNodes())
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	if err != nil {
 		t.Fatalf("daemon dispatcher: %v", err)
@@ -223,7 +196,7 @@ func surfaceFailures(regs []command.CommandRegistration, arms map[command.Surfac
 // surfaceTextFailures asks every surface whose arm reads texts for the
 // visible fixture command's summary and explanation, and returns one failure
 // line per text that is not the one its node declares, naming the surface,
-// what it shows, and whether that is the text the Stage 1 declaration states.
+// what it shows and whether it came from the sibling.
 func surfaceTextFailures(arms map[command.Surface]surfaceArm) []string {
 	var failures []string
 	for _, s := range command.Surfaces() {
@@ -236,22 +209,22 @@ func surfaceTextFailures(arms map[command.Surface]surfaceArm) []string {
 		}
 		summary, explanation := arm.texts(surfaceFixtureVisible)
 		if summary != surfaceFixtureNodeSummary {
-			failures = append(failures, surfaceTextFailure(s, "summary", summary, surfaceFixtureNodeSummary, surfaceFixtureDeclaredSummary))
+			failures = append(failures, surfaceTextFailure(s, "summary", summary, surfaceFixtureNodeSummary, surfaceFixtureSiblingSummary))
 		}
 		if explanation != surfaceFixtureNodeExplanation {
-			failures = append(failures, surfaceTextFailure(s, "explanation", explanation, surfaceFixtureNodeExplanation, surfaceFixtureDeclaredExplanation))
+			failures = append(failures, surfaceTextFailure(s, "explanation", explanation, surfaceFixtureNodeExplanation, surfaceFixtureSiblingExplanation))
 		}
 	}
 	return failures
 }
 
 // surfaceTextFailure words one text a surface shows in place of its node's.
-func surfaceTextFailure(s command.Surface, field, shown, node, declared string) string {
+func surfaceTextFailure(s command.Surface, field, shown, node, sibling string) string {
 	var tb textbuf.Buffer
 	tb.Byte('"').Str(surfaceFixtureVisible).Str(`" on `).Str(s.String()).Str(": ").Str(field)
 	tb.Str(` "`).Str(shown).Str(`", want the one its node declares, "`).Str(node).Byte('"')
-	if shown == declared {
-		tb.Str("; it shows the text the plugin declared at Stage 1")
+	if shown == sibling {
+		tb.Str("; it shows the sibling node text")
 	}
 	return tb.String()
 }
@@ -600,10 +573,7 @@ func registerStage1Commands(t *testing.T, d *pluginserver.Dispatcher) {
 		}
 		defs := make([]pluginserver.CommandDef, 0, len(r.Commands))
 		for i := range r.Commands {
-			decl := &r.Commands[i]
-			defs = append(defs, pluginserver.CommandDef{
-				Name: decl.Name, ShortHelp: decl.ShortHelp, Description: decl.Description, Hidden: decl.Hidden,
-			})
+			defs = append(defs, pluginserver.CommandDef{Name: r.Commands[i].Name})
 		}
 		d.Registry().Register(process.NewProcess(plugin.PluginConfig{Name: r.Name}), defs)
 	}
@@ -611,9 +581,7 @@ func registerStage1Commands(t *testing.T, d *pluginserver.Dispatcher) {
 	decls := surfaceFixtureCommands()
 	fixtureDefs := make([]pluginserver.CommandDef, 0, len(decls))
 	for i := range decls {
-		fixtureDefs = append(fixtureDefs, pluginserver.CommandDef{
-			Name: decls[i].Name, ShortHelp: decls[i].ShortHelp, Description: decls[i].Description, Hidden: decls[i].Hidden,
-		})
+		fixtureDefs = append(fixtureDefs, pluginserver.CommandDef{Name: decls[i].Name})
 	}
 	for _, res := range d.Registry().Register(fixture, fixtureDefs) {
 		if !res.OK {
@@ -693,13 +661,11 @@ func collectCommandRegistrations(t *testing.T, schema *yangloader.Resolved, view
 	// node (pluginserver TestEveryPluginCommandIsItsNodePath), so its builtin
 	// registration above classifies it. A plugin command is an external
 	// plugin's, whose node is in a module it brings and never in the shipped
-	// schema: the three fixtures stand for one, visible, hidden by its node,
-	// and declared hidden at Stage 1 alone, which its node does not hide, so
-	// every surface offers it (spec cli-command-rationalization-families
-	// AC-100).
+	// schema. The hidden sibling must stay hidden and both visible siblings
+	// must remain discoverable (AC-100).
 	add(command.CommandRegistration{Path: surfaceFixtureVisible, Kind: command.KindPlugin})
 	add(command.CommandRegistration{Path: surfaceFixtureHidden, Kind: command.KindPlugin, Hidden: true})
-	add(command.CommandRegistration{Path: surfaceFixtureDeclaredHidden, Kind: command.KindPlugin})
+	add(command.CommandRegistration{Path: surfaceFixtureSibling, Kind: command.KindPlugin})
 	for _, prefix := range pluginserver.StreamingPrefixes() {
 		if !seen[strings.ToLower(prefix)] {
 			t.Errorf("streaming command %q has no one-shot registration, so no kind answers its surfaces", prefix)

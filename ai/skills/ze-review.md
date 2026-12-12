@@ -86,7 +86,7 @@ phase itself.
     | Struct / type | Same: at least one non-test consumer |
     | HTTP handler / web route | Registered on a mux (`srv.Handle`, `mux.HandleFunc`, etc.) and reachable from `hub/main.go` or `web/server.go` |
     | CLI command | Registered via `command.MustRegisterLocal` or `registry.RegisterRoot` in a `register.go` with a blank import chain to `main.go` |
-    | CLI command (completion) | Command appears in tab-completion (YANG command tree or plugin `CommandDecl` without `Hidden: true`). A command without completion is undiscoverable. See `ai/rules/cli.md` "Command Completion". |
+    | CLI command (completion) | Command appears in tab-completion (YANG command tree with no `ze:hidden true` on the command or its ancestors). A command without completion is undiscoverable. See `ai/rules/cli.md` "Command Completion". |
     | Plugin | Has `register.go` with `registry.Register()`, appears in generated `all.go` (or will after `./le repo update`) |
     | Config option / YANG leaf | YANG module registered, leaf read by runtime code (not just parsed) |
     | Env var | `env.MustRegister()` call exists, `env.Get*()` call exists |

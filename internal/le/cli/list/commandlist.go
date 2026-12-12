@@ -100,7 +100,7 @@ func Collect() (Commands, error) {
 	// streaming prefix, so nothing above names one and the inventory reported
 	// none of them.
 	//
-	// A HIDDEN declaration is included. The inventory answers what ze
+	// A command whose node carries ze:hidden is included. The inventory answers what ze
 	// registers, and a hidden command is registered; it is kept out of
 	// completion, which is a different question.
 	for _, registration := range pluginregistry.All() {

@@ -95,7 +95,7 @@ func TestBatchValidateReachesRegisteredReceiveOwner(t *testing.T) {
 			require.NotNil(t, registered)
 			require.Equal(t, "target-plugin", registered.Process.Name())
 			intruder := process.NewProcess(plugin.PluginConfig{Name: "bgp-adj-rib-in"})
-			duplicate := s.dispatcher.Registry().Register(intruder, []CommandDef{{Name: batchValidationOwnerQuestionCommand, ShortHelp: "duplicate receiver"}})
+			duplicate := s.dispatcher.Registry().Register(intruder, []CommandDef{{Name: batchValidationOwnerQuestionCommand}})
 			require.Len(t, duplicate, 1)
 			require.False(t, duplicate[0].OK)
 			require.Equal(t, "target-plugin", duplicate[0].Owner)

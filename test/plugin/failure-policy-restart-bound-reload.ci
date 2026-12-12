@@ -47,7 +47,7 @@ CMD_YANG = """module ze-ci-failure-policy-restart-bound-reload-cmd {
             container status {
                 config false;
                 ze:command "ze-ci-failure-policy-restart-bound-reload:show-crash-loop-status";
-                ze:help "Run this command of the test plugin.";
+                ze:help "Show crash-loop status.";
             }
         }
     }
@@ -61,7 +61,7 @@ DECL = {
         "namespace": "urn:ze:test:ci:failure-policy-restart-bound-reload:cmd",
         "yang-text": CMD_YANG,
     }],
-    "commands": [{"name": "show crash-loop status", "short-help": "Show crash-loop status."}],
+    "commands": [{"name": "show crash-loop status"}],
 }
 
 if os.environ.get("ZE_PLUGIN_MODE") == "declare":

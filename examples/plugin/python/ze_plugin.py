@@ -312,17 +312,6 @@ def _check_command_name(name):
             )
 
 
-def _check_help(name, text):
-    # internal/component/plugin/server/startup.go validateHelpDecls: the summary
-    # is one line, at most 256 bytes, with no control character.
-    if not isinstance(text, str):
-        raise ValueError("the help of command %r must be a string" % name)
-    if len(text.encode("utf-8")) > 256:
-        raise ValueError("the help of command %r is longer than 256 bytes: shorten it to one sentence" % name)
-    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in text):
-        raise ValueError("the help of command %r holds a control character: write it on one line" % name)
-
-
 def _section_body(root, data):
     # internal/component/config/plugin_verify.go ExtractConfigSubtree: the data
     # is the section wrapped in its full path, `{"<root>": {...}}`. A removed
@@ -465,7 +454,7 @@ class Plugin:
 
         return register
 
-    def command(self, name, help=""):
+    def command(self, name):
         """Function decorator: the function serves the command `name`.
 
         The decorator lists the command in the Stage 1 `commands`, which is
@@ -481,21 +470,17 @@ class Plugin:
         (leaves). Ze checks each value against its leaf's type before it asks
         the plugin, so the function gets only values the type accepts.
 
-        `help` is the one-line `short-help` of the Stage 1 entry, at most 256
-        bytes. It is optional when the module carries the command's help.
-
         The function takes the list of argument values and returns a list of
         dict rows, one dict, a string, or None. Raise CommandError(message,
         fix=...) to answer an error with the command that clears it. Any
         other exception answers an error with its text.
         """
         _check_command_name(name)
-        _check_help(name, help)
         if name in self._commands:
             raise ValueError("command %r is declared twice in plugin %s" % (name, self.name))
 
         def register(function):
-            self._commands[name] = (help, function)
+            self._commands[name] = function
             return function
 
         return register
@@ -504,12 +489,7 @@ class Plugin:
         """The Stage 1 declaration (pkg/plugin/rpc/types.go DeclareRegistrationInput)."""
         declaration = {"protocol-version": PROTOCOL_VERSION}
         if self._commands:
-            commands = []
-            for name, (summary, _) in self._commands.items():
-                # The wire key is `short-help`: the engine refuses a `help` key
-                # (CommandDecl.RetiredHelp).
-                commands.append({"name": name, "short-help": summary} if summary else {"name": name})
-            declaration["commands"] = commands
+            declaration["commands"] = [{"name": name} for name in self._commands]
         if self._configs:
             declaration["wants-config"] = list(self._configs)
         if self._schemas:
@@ -854,7 +834,7 @@ class Plugin:
         if name not in self._commands:
             self._send_error(request_id, "unknown command: " + name)
             return _SENT
-        result = self._commands[name][1](list(params.get("args") or []))
+        result = self._commands[name](list(params.get("args") or []))
         if result is not None and not isinstance(result, (list, dict, str)):
             raise TypeError(
                 "command %r returned a %s: return a list of dict rows, a dict, a string or None"

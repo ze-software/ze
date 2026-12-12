@@ -25,8 +25,8 @@ func validStage1Declaration() *rpc.DeclareRegistrationInput {
 		ProtocolVersion: rpc.ProtocolVersion,
 		Schemas:         []rpc.SchemaDecl{probeCommandsDecl()},
 		Commands: []rpc.CommandDecl{
-			{Name: probeStatus, ShortHelp: "Show the probe status."},
-			{Name: probeTarget, ShortHelp: "Show one probe target."},
+			{Name: probeStatus},
+			{Name: probeTarget},
 		},
 	}
 }
@@ -174,10 +174,11 @@ func stage1Cases() map[string]stage1Case {
 		"help-texts": {
 			failing: &rpc.DeclareRegistrationInput{
 				ProtocolVersion: rpc.ProtocolVersion,
-				Commands:        []rpc.CommandDecl{{Name: "show query answer", ShortHelp: "a tab\tbreaks completion"}},
+				Schemas:         []rpc.SchemaDecl{helpModule(branchSummary, `ze:help "a tab\tbreaks completion";`)},
+				Commands:        declared(helpStatus),
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return "invalid help text: " + stage1Subject + ": " + mustFail(t, validateHelpDecls(in.Commands))
+				return mustFail(t, refuseUnsummarizedCommandNodes(stage1Subject, in, programAlone()))
 			},
 		},
 		"command-failures": {
@@ -263,7 +264,7 @@ func stage1Cases() map[string]stage1Case {
 			// the path of no ze:command node of ze's own modules.
 			failing: &rpc.DeclareRegistrationInput{
 				ProtocolVersion: rpc.ProtocolVersion,
-				Commands:        []rpc.CommandDecl{{Name: "show query answer", ShortHelp: "Show the answer."}},
+				Commands:        []rpc.CommandDecl{{Name: "show query answer"}},
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
 				return mustFail(t, refuseNodelessCommands(stage1Subject, in, programAlone()))
@@ -418,12 +419,13 @@ func TestTheServerFillsTheDeclarationJudgeSeam(t *testing.T) {
 // when two fail.
 // PREVENTS: the table changing what a plugin reads when the daemon refuses it.
 func TestOnRegistrationRefusesWithTheSameText(t *testing.T) {
+	t.Cleanup(config.ResetDeclaredSchemasForTest())
 	cases := stage1Cases()
 	sinkChecks := []string{"drain", "resolver-caches", "doctor-checks", "drift-subsystems", "enrichers", "pipe-aliases", "answer-shapes", "command-declarations", "help-texts", "command-failures", "command-examples", "command-timeouts", "participant-nodes", "bus-sends", "bus-receives"}
 
 	s, _ := newLifecycleStartupServer(t)
 	newSink := func() *engineStartupSink {
-		proc := process.NewProcess(plugin.PluginConfig{Name: stage1Subject, Internal: true})
+		proc := process.NewProcess(plugin.PluginConfig{Name: stage1Subject, Run: "stage1-fixture"})
 		return &engineStartupSink{s: s, proc: proc}
 	}
 
@@ -439,11 +441,8 @@ func TestOnRegistrationRefusesWithTheSameText(t *testing.T) {
 	}
 
 	t.Run("the first failed check answers", func(t *testing.T) {
-		both := &rpc.DeclareRegistrationInput{
-			ProtocolVersion: rpc.ProtocolVersion,
-			DrainBudget:     -1,
-			Commands:        []rpc.CommandDecl{{Name: "show query answer", ShortHelp: "a tab\tbreaks completion"}},
-		}
+		both := cases["help-texts"].failing
+		both.DrainBudget = -1
 		err := newSink().onRegistration(both)
 		require.Error(t, err)
 		assert.Equal(t, mustFail(t, validateDrainDecl(stage1Subject, both.DrainBudget, both.DrainHandler)), err.Error())

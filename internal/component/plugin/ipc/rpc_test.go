@@ -51,7 +51,7 @@ func TestRPCDeclareRegistration(t *testing.T) {
 			{Name: "ipv4/flow", Mode: "decode"},
 		},
 		Commands: []rpc.CommandDecl{
-			{Name: "show-routes", ShortHelp: "Show routes"},
+			{Name: "show-routes"},
 		},
 		WantsConfig: []string{"bgp"},
 		Schemas: []rpc.SchemaDecl{{
@@ -481,7 +481,7 @@ func TestRPCFullStartupCycle(t *testing.T) {
 		if err := pluginConn.sendDeclareRegistration(ctx, &rpc.DeclareRegistrationInput{
 			ProtocolVersion: rpc.ProtocolVersion,
 			Families:        []rpc.FamilyDecl{{Name: "ipv4/unicast", Mode: "both"}},
-			Commands:        []rpc.CommandDecl{{Name: "show-routes", ShortHelp: "Show routes"}},
+			Commands:        []rpc.CommandDecl{{Name: "show-routes"}},
 			WantsConfig:     []string{"bgp"},
 		}); err != nil {
 			errCh <- err

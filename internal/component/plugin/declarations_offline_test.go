@@ -38,10 +38,7 @@ import (
 func markingRunString(t *testing.T, marker string) string {
 	t.Helper()
 
-	declaration := rpc.DeclareRegistrationInput{
-		ProtocolVersion: rpc.ProtocolVersion,
-		Commands:        []rpc.CommandDecl{{Name: "show marking answer"}},
-	}
+	declaration := queryCommandDeclaration("show marking answer")
 	var line bytes.Buffer
 	if err := rpc.WriteDeclaration(&line, &declaration); err != nil {
 		t.Fatalf("cannot build the declaration the marking plugin writes: %v", err)

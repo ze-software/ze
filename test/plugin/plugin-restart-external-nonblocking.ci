@@ -88,7 +88,7 @@ CMD_YANG = """module ze-ci-plugin-restart-external-nonblocking-cmd {
             container status {
                 config false;
                 ze:command "ze-ci-plugin-restart-external-nonblocking:show-sibling-plugin-status";
-                ze:help "Run this command of the test plugin.";
+                ze:help "Show sibling plugin status.";
             }
         }
     }
@@ -101,7 +101,7 @@ DECL = {
         "namespace": "urn:ze:test:ci:plugin-restart-external-nonblocking:cmd",
         "yang-text": CMD_YANG,
     }],
-    "commands": [{"name": "show sibling-plugin status", "short-help": "Show sibling plugin status."}],
+    "commands": [{"name": "show sibling-plugin status"}],
 }
 
 if os.environ.get("ZE_PLUGIN_MODE") == "declare":

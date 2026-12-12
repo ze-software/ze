@@ -47,8 +47,7 @@ func (e *commandOwnedError) Error() string { return e.message }
 // plugin declared, and records each refusal on the plugin's process, naming
 // the owner of a name already held, for the doctor (AC-13). Each command is
 // listed with the help texts and the hidden flag of its node, which Register
-// reads from the registry's bound tree: the texts and the flag the Stage 1
-// entry carries are not read (spec cli-command-rationalization-families AC-99).
+// reads from the registry's bound tree.
 func registerProcessCommands(r *CommandRegistry, proc *process.Process, reg *plugin.PluginRegistration) {
 	if reg == nil {
 		return

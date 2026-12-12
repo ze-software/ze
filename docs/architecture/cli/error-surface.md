@@ -133,11 +133,12 @@ then folds every whitespace run into a single space. No word is lost, and no
 newline survives. A second line would draw a row the view did not count. The
 cursor would then sit one row above the prompt.
 
-`./le doc yang-contract help-shape` refuses a newline in a summary declared in this
-tree. It reads the source. A plugin declares its own summary over the wire, and
-no gate reads that one. The bound is applied where the text is drawn.
+`./le doc yang-contract help-shape` refuses a newline in a summary declared in
+this tree. Stage 1 checks the `ze:help` summaries in command modules an external
+plugin sends. The renderer also keeps the feedback on one row.
 
 <!-- source: internal/component/cli/model_render.go -- messageLines, feedbackLine, warningText, oneRow -->
+<!-- source: internal/component/plugin/server/stage1_help.go -- refuseNodeHelp -->
 
 ## What this rule does not say
 

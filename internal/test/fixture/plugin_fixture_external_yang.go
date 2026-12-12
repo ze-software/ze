@@ -158,8 +158,8 @@ var externalYANGVariants = map[string]externalYANGVariant{
 		wants:  []string{externalYANGRoot},
 		extra:  []externalyang.Module{externalyang.Commands(), externalyang.API()},
 		commands: []sdk.CommandDecl{
-			{Name: externalyang.CommandStatus, ShortHelp: externalyang.DeclaredSummary, Description: externalyang.DeclaredExplanation},
-			{Name: externalyang.CommandTarget, ShortHelp: externalyang.DeclaredSummary, Description: externalyang.DeclaredExplanation},
+			{Name: externalyang.CommandStatus},
+			{Name: externalyang.CommandTarget},
 		},
 	},
 	// The second start brings the command module with the target bound cut to
@@ -172,8 +172,8 @@ var externalYANGVariants = map[string]externalYANGVariant{
 		wants:  []string{externalYANGRoot},
 		extra:  []externalyang.Module{externalyang.Commands(), externalyang.API()},
 		commands: []sdk.CommandDecl{
-			{Name: externalyang.CommandStatus, ShortHelp: externalyang.DeclaredSummary, Description: externalyang.DeclaredExplanation},
-			{Name: externalyang.CommandTarget, ShortHelp: externalyang.DeclaredSummary, Description: externalyang.DeclaredExplanation},
+			{Name: externalyang.CommandStatus},
+			{Name: externalyang.CommandTarget},
 		},
 		redeclaredExtra: []externalyang.Module{externalyang.CommandsNarrowed(), externalyang.API()},
 		revertsAt:       3,
@@ -183,7 +183,7 @@ var externalYANGVariants = map[string]externalYANGVariant{
 		wants:  []string{externalYANGRoot},
 		extra:  []externalyang.Module{externalyang.CommandClash()},
 		commands: []sdk.CommandDecl{
-			{Name: externalyang.CommandClashPath, ShortHelp: externalyang.DeclaredSummary, Description: externalyang.DeclaredExplanation},
+			{Name: externalyang.CommandClashPath},
 		},
 	},
 	// Brings the same command and rpc modules as commands, and declares only the
@@ -196,7 +196,7 @@ var externalYANGVariants = map[string]externalYANGVariant{
 		wants:  []string{externalYANGRoot},
 		extra:  []externalyang.Module{externalyang.Commands(), externalyang.API()},
 		commands: []sdk.CommandDecl{
-			{Name: externalyang.CommandPrefix, ShortHelp: externalyang.DeclaredSummary, Description: externalyang.DeclaredExplanation},
+			{Name: externalyang.CommandPrefix},
 		},
 		stage1Refused: true,
 	},
@@ -278,10 +278,7 @@ func (variant externalYANGVariant) declaration(generation int) *sdk.Registration
 			YANGText:  module.Text,
 		})
 	}
-	// Each command also states its two help texts at Stage 1, worded unlike
-	// the ze:help and description its YANG node declares, so a test can tell
-	// which of the two a surface shows: the YANG one, by the approved decision
-	// of spec plugin-external-yang-at-startup (AC-30).
+	// The command module supplies both texts for each command.
 	declaration.Commands = slices.Clone(variant.commands)
 	if variant.redeclares() {
 		// The first start exits, and only a plugin that declared restart is

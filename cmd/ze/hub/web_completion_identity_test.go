@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zeweb "github.com/ze-software/ze/internal/component/web"
+	"github.com/ze-software/ze/internal/test/externalyang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -65,7 +66,9 @@ func (a completionAuthenticator) Authenticate(request aaa.AuthRequest) (aaa.Auth
 // registration (spec cli-command-rationalization-families AC-99).
 func TestWebPluginCompletionUsesAuthenticatedCaller(t *testing.T) {
 	const explanation = "Read the selected sample."
-	publishFixtureCommands(t, "completion-parity", []rpc.CommandDecl{{Name: "show parity sample", Description: explanation}})
+	publishFixtureCommands(t, "completion-parity", []rpc.CommandDecl{{Name: "show parity sample"}}, map[string]externalyang.FixtureNode{
+		"show parity sample": {Explanation: explanation},
+	})
 	resolved, err := yangloader.DefaultLoader()
 	require.NoError(t, err)
 	commandTree := yangloader.BuildCommandTree(resolved)
@@ -129,7 +132,7 @@ func TestWebPluginCompletionUsesAuthenticatedCaller(t *testing.T) {
 		return w
 	}
 	assert.JSONEq(t, `[]`, request(t.Context(), "operator", "show parity sample ", false).Body.String())
-	registrations := server.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: "show parity sample", Completable: true, Description: explanation}})
+	registrations := server.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: "show parity sample", Completable: true}})
 	require.True(t, registrations[0].OK, registrations[0].Error)
 	allowed := request(t.Context(), "operator", "show parity sample pr", false)
 	require.Equal(t, http.StatusOK, allowed.Code)

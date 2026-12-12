@@ -217,18 +217,15 @@ func TestStage1ValidateExampleDecls(t *testing.T) {
 			err := p.Run(context.Background(), &sdk.Registration{
 				Commands: []sdk.CommandDecl{
 					{
-						Name:      visibleCmd,
-						ShortHelp: "Visible command with declared examples.",
-						Examples:  visibleExamples,
+						Name:     visibleCmd,
+						Examples: visibleExamples,
 					},
 					{
-						Name:      hiddenCmd,
-						ShortHelp: "Hidden command with declared examples.",
-						Examples:  hiddenExamples,
+						Name:     hiddenCmd,
+						Examples: hiddenExamples,
 					},
 					{
-						Name:      undeclaredCmd,
-						ShortHelp: "Visible command without examples.",
+						Name: undeclaredCmd,
 					},
 				},
 			})

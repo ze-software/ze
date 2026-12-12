@@ -81,27 +81,36 @@ func TestDecodeDeclarationRefusesAnUnknownKey(t *testing.T) {
 	}
 }
 
-// TestDecodeDeclarationKeepsTheRetiredHelpKey: a command entry's `help`, the
-// summary's spelling before `short-help`, is a key CommandDecl knows
-// (RetiredHelp), so the decoder reads it and keeps its bytes. Its refusal is
-// later and has its own text naming the replacement: validateHelpDecls, tested
-// by TestValidateHelpDeclsRefusesTheRetiredKey (plugin/server startup_test.go).
-// Method: decode a declaration whose command carries the key, empty and not.
-//
-// VALIDATES: the strict decoder does not refuse `help` with the generic
-// unknown-key text, which would hide the replacement the later check names.
-func TestDecodeDeclarationKeepsTheRetiredHelpKey(t *testing.T) {
-	for _, help := range []string{`"Show acme."`, `""`} {
-		params := `{"protocol-version":1,"commands":[{"name":"show acme","help":` + help + `}]}`
-		declaration, err := DecodeDeclaration("acme", []byte(params))
-		if err != nil {
-			t.Fatalf("the declaration was refused: %v", err)
+// VALIDATES: AC-97 refuses each retired key even on a later command and
+// identifies the exact node statement the plugin author must use instead.
+// PREVENTS: empty values or a second spelling masking a retired key.
+func TestDecodeDeclarationRefusesRetiredCommandKeys(t *testing.T) {
+	for _, tc := range []struct {
+		field, key, replacement string
+	}{
+		{`"short-help":"Show acme."`, "short-help", "ze:help"},
+		{`"description":"One row per widget."`, "description", "description"},
+		{`"hidden":false`, "hidden", "ze:hidden"},
+		{`"args":[]`, "args", "leaves"},
+		{`"help":"Show acme."`, "help", "ze:help"},
+		{`"help":""`, "help", "ze:help"},
+		{`"help":null`, "help", "ze:help"},
+		{`"short-help":"Show acme.","help":""`, "help", "ze:help"},
+	} {
+		params := `{"protocol-version":1,"commands":[{"name":"show first"},{"name":"show acme",` + tc.field + `}]}`
+		refusal := declarationRefusal(t, params)
+		for _, want := range []string{`plugin "acme"`, `"show acme"`, `"` + tc.key + `"`} {
+			if !strings.Contains(refusal.Problem(), want) {
+				t.Errorf("%s: problem %q omits %q", tc.field, refusal.Problem(), want)
+			}
 		}
-		if len(declaration.Commands) != 1 {
-			t.Fatalf("commands = %d, want 1", len(declaration.Commands))
+		if !strings.Contains(refusal.Why(), "ze:command") || !strings.Contains(refusal.Why(), "once") {
+			t.Errorf("%s: missing one-source rule in %q", tc.field, refusal.Why())
 		}
-		if got := string(declaration.Commands[0].RetiredHelp); got != help {
-			t.Fatalf("RetiredHelp = %q, want %q: the later check reads it", got, help)
+		for _, want := range []string{"-cmd", "show acme", tc.replacement} {
+			if !strings.Contains(refusal.Fix(), want) {
+				t.Errorf("%s: fix %q omits %q", tc.field, refusal.Fix(), want)
+			}
 		}
 	}
 }
@@ -118,11 +127,11 @@ func TestDecodeDeclarationKeepsTheRetiredHelpKey(t *testing.T) {
 func TestDecodeDeclarationReadsWhatItKnows(t *testing.T) {
 	declaration, err := DecodeDeclaration("acme",
 		[]byte(`{"protocol-version":1,"schemas":[{"module":"acme-conf","namespace":"urn:acme","yang-text":"module acme-conf {}"}],`+
-			`"commands":[{"name":"show acme","short-help":"Show acme."}]}`))
+			`"commands":[{"name":"show acme","completable":true}]}`))
 	if err != nil {
 		t.Fatalf("a declaration of known keys was refused: %v", err)
 	}
-	if len(declaration.Schemas) != 1 || declaration.Schemas[0].Module != "acme-conf" || len(declaration.Commands) != 1 {
+	if len(declaration.Schemas) != 1 || declaration.Schemas[0].Module != "acme-conf" || len(declaration.Commands) != 1 || !declaration.Commands[0].Completable {
 		t.Fatalf("decoded %+v", declaration)
 	}
 

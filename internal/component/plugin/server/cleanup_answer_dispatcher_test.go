@@ -340,7 +340,7 @@ func cleanupAnswerDispatcher(t *testing.T, tail rpc.AnswerTail, rows iter.Seq[rp
 		defer cancel()
 		drivePluginHandshakeWith(ctx, mux, &rpc.DeclareRegistrationInput{
 			ProtocolVersion: rpc.ProtocolVersion,
-			Commands:        []rpc.CommandDecl{{Name: "show cleanup answer", ShortHelp: "show cleanup answer"}},
+			Commands:        []rpc.CommandDecl{{Name: "show cleanup answer"}},
 		}, &rpc.ReadyInput{})
 		// The one command and the eventual stop are the only two runtime calls.
 		for range 2 {

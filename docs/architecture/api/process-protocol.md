@@ -1769,46 +1769,43 @@ the daemon's alias table to the client, and it is not built.
 
 **Help Text Declaration (Stage 1):**
 
-Each entry of the `commands` list carries the command's two help texts. They are
-two declarations, and neither is derived from the other.
+The `name` in each `commands` entry identifies a `ze:command` node in the
+plugin's `-cmd` module. Stage 1 refuses a retired key in that entry even
+when its value is empty. The refusal names the plugin, command, key and
+the YANG statement to use.
+<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
+<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseNodelessCommands -->
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `commands[].description` | string | The one-line SUMMARY. Every surface that shows the command on one line reads it: a completion candidate, a list row, a table cell. Maximum 256 bytes, no control character |
-| `commands[].description` | string | The LONG explanation the command's own help page prints, under the summary. Maximum 4096 bytes, newlines kept, every other control character refused |
+| Retired key in `commands[]` | Source on the node |
+|-----------------------------|--------------------|
+| `short-help`, `help` | `ze:help` gives the summary for completion and listings |
+| `description` | `description` gives the explanation on the command's help page |
+| `hidden` | `ze:hidden true` hides a node and its descendants from discovery |
+| `args` | The leaves define the arguments and their types |
+<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
 
-The key is `description` and NOT `help`, because `help` already names the summary
-in a `Completion` row on this same boundary. One spelling, one meaning.
+The `help-texts` check requires a nonblank summary on every external command
+node and each container on its path that no compiled-in module defines.
+The summary fits on one line of at most 256 bytes with no control characters.
+The explanation can include newlines but no other control characters. Its
+limit is 4096 bytes. Ze checks the compiled-in modules at build time.
+<!-- source: internal/component/plugin/server/stage1_help.go -- refuseUnsummarizedCommandNodes, refuseNodeHelp -->
 
-No surface shows a text the entry carries. A command's two help texts are the
-`ze:help` and `description` of its `ze:command` node: `CommandRegistry.Register`
-reads them from the node of the command's path in the tree bound to the
-registry into `RegisteredCommand.ShortHelp` and `RegisteredCommand.Description`,
-and its hidden flag from `HiddenAtPath` over the same tree.
-`command.MergeCommandPaths` only grafts a node a client tree lacks (the `ze cli`
-client's, from the daemon's `system command list` rows), carrying the node's
-texts. This package and the command package both spell them `ShortHelp` and
-`Description`.
-
-`validateHelpDecls` reads both texts where `validateShapeDecls` reads the
-shapes, before any conversion. The summary is written into the tab-separated
-shell-completion format and into the one-line terminal candidate, so a newline,
-a tab or an ESC in it breaks the format for every row that follows and writes an
-ANSI sequence to the operator's terminal. The explanation is a paragraph only
-the command's own help page prints, so it keeps its newlines. The alias
-`description` above is held to the same one-line rule.
-
-`command help "<name>"` answers with both, under `short-help` and `description`,
-for a builtin and for a plugin command alike. A builtin's two texts come from
-its YANG node: `PathToDescription` and `PathToHelp` build the two maps
-`loadBuiltinsWithAliases` registers them from.
-
-<!-- source: pkg/plugin/rpc/types.go -- CommandDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- validateHelpDecls, validateDeclaredText, registrationFromRPC -->
+`CommandRegistry.Register` reads the command node in the bound tree and
+stores its texts in `RegisteredCommand.ShortHelp` and
+`RegisteredCommand.Description`. It gets the hidden flag from
+`HiddenAtPath`. When the `ze cli` client lacks a node,
+`command.MergeCommandPaths` adds it with the texts that traveled in the
+daemon's `system command list` rows.
 <!-- source: internal/component/plugin/server/command_registry.go -- Register, RegisteredCommand -->
 <!-- source: internal/component/command/node.go -- MergeCommandPaths -->
-<!-- source: internal/component/config/yang/command.go -- PathToDescription, PathToHelp -->
-<!-- source: internal/plugins/meta/cmd/help.go -- commandHelp, commandHelpText -->
+
+For both builtins and plugin commands, the command help response uses
+`short-help` for the summary and `description` for the explanation.
+Read `usage` for the invocation line, including the command path and its
+arguments. It replaces the `args` key in this response.
+<!-- source: internal/component/plugin/server/system.go -- BuildCommandHelp, lookupCommandHelp -->
+<!-- source: internal/component/command/usage.go -- Usage, UsageLine -->
 
 **Answer Shape Declaration (Stage 1):**
 

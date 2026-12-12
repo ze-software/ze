@@ -12,6 +12,7 @@ import (
 	"io"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // declarationRequestID is the request id a declaration line carries. A live
@@ -111,10 +112,53 @@ func DecodeDeclaration(plugin string, params []byte) (DeclareRegistrationInput, 
 	if carriesTopLevelKey(params, retiredSchemaKey) {
 		return DeclareRegistrationInput{}, retiredSchemaRefusal(plugin)
 	}
+	if err := retiredCommandRefusal(plugin, params, lenient.Commands); err != nil {
+		return DeclareRegistrationInput{}, err
+	}
 	return DeclareRegistrationInput{}, opererr.Wrap(strictErr,
 		"plugin \""+plugin+"\" sent a Stage 1 declaration that carries a key ze does not know",
 		"ze reads every key of a declaration, and a key it skipped would start the plugin without what the key declares",
 		"remove the key, or spell it as "+protocolPage+" lists the keys under \""+DeclarationSection+"\"")
+}
+
+// retiredCommandRefusal runs only after the strict decode refused a key.
+// Inspect the keys themselves so that false, null and empty values count.
+// Check help first when a plugin sends both old spellings of the summary.
+func retiredCommandRefusal(plugin string, params []byte, commands []CommandDecl) error {
+	var raw struct {
+		Commands []map[string]json.RawMessage `json:"commands"`
+	}
+	if err := json.Unmarshal(params, &raw); err != nil {
+		return fmt.Errorf("read Stage 1 command keys: %w", err)
+	}
+	for i, fields := range raw.Commands {
+		for _, retired := range [...]struct{ key, replacement string }{
+			{"help", "ze:help"},
+			{"short-help", "ze:help"},
+			{"description", "description"},
+			{"hidden", "ze:hidden"},
+			{"args", "argument leaves"},
+		} {
+			if _, sent := fields[retired.key]; !sent {
+				continue
+			}
+			// The command name has not yet passed Stage 5. Bound it and
+			// quote control characters before it reaches the daemon log.
+			name := commands[i].Name
+			const maxName = 128
+			if len(name) > maxName {
+				name = name[:maxName] + "..."
+			}
+			var quoted textbuf.Buffer
+			path := quoted.Quoted(name).String()
+			return opererr.New(
+				"plugin \""+plugin+"\" sent retired key \""+retired.key+"\" for command "+path+" at Stage 1",
+				"a command's help, hidden flag and arguments are declared once, on its ze:command node",
+				"remove \""+retired.key+"\" from the command entry and declare "+retired.replacement+
+					" on the node for "+path+" in the plugin's -cmd module")
+		}
+	}
+	return nil
 }
 
 // carriesTopLevelKey reports whether params, a JSON object, holds key at its

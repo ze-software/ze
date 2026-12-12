@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/ze-software/ze/internal/test/externalyang"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -29,8 +30,7 @@ func commandFailuresProvider(ctx context.Context, _ []string) error {
 	registration := sdk.Registration{
 		Commands: []sdk.CommandDecl{
 			{
-				Name:      cmdShowFixtureFailureDeclared,
-				ShortHelp: "Visible command with declared failures.",
+				Name: cmdShowFixtureFailureDeclared,
 				Failures: []sdk.CommandFailureDecl{
 					{
 						Message: "selected output dispatcher failed fatally",
@@ -44,9 +44,7 @@ func commandFailuresProvider(ctx context.Context, _ []string) error {
 				},
 			},
 			{
-				Name:      cmdShowFixtureFailureHidden,
-				ShortHelp: "Hidden command with declared failures.",
-				Hidden:    true,
+				Name: cmdShowFixtureFailureHidden,
 				Failures: []sdk.CommandFailureDecl{
 					{
 						Message: "replay target session is not active",
@@ -56,13 +54,16 @@ func commandFailuresProvider(ctx context.Context, _ []string) error {
 				},
 			},
 			{
-				Name:      cmdShowFixtureFailureChild,
-				ShortHelp: "Visible child command without declared failures.",
-				Failures:  nil,
+				Name:     cmdShowFixtureFailureChild,
+				Failures: nil,
 			},
 		},
 	}
-	registration.Schemas = fixtureCommandSchemas("command-failures-declared", registration.Commands)
+	registration.Schemas = fixtureCommandSchemasWithNodes("command-failures-declared", registration.Commands, map[string]externalyang.FixtureNode{
+		cmdShowFixtureFailureDeclared: {Summary: "Visible command with declared failures."},
+		cmdShowFixtureFailureHidden:   {Summary: "Hidden command with declared failures.", Hidden: true},
+		cmdShowFixtureFailureChild:    {Summary: "Visible child command without declared failures."},
+	})
 
 	if declared, err := answerQuery(&registration); declared {
 		return err

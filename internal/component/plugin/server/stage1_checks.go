@@ -15,14 +15,12 @@
 package server
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/ze-software/ze/internal/component/config"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -317,28 +315,10 @@ var stage1Checks = []stage1Check{
 		refusalLog: "plugin command declaration refused",
 	},
 	{
-		// The two help texts reach an operator's terminal, an HTML page and a
-		// JSON document, so the bound and the control-character refusal happen
-		// before the declaration is stored: the texts the declaration states,
-		// then those of each node the plugin's -cmd modules write, where a
-		// command node, or a container of the plugin's own on the way to one,
-		// with no ze:help summary would show a blank cell in every list
-		// (refuseUnsummarizedCommandNodes, AC-98).
+		// A command's help texts reach terminals, HTML pages and JSON.
+		// Check the nodes the plugin supplies before storing a declaration.
 		name: "help-texts", section: sectionStage1, phase: stage1PhaseSink,
-		isolated: func(plugin string, input *rpc.DeclareRegistrationInput, site stage1Site) error {
-			if err := validateHelpDecls(input.Commands); err != nil {
-				return err
-			}
-			return refuseUnsummarizedCommandNodes(plugin, input, site)
-		},
-		wrap: func(plugin string, err error) error {
-			// A node refusal is an operator error that names the plugin
-			// already, and is answered as it stands.
-			if _, operator := errors.AsType[*opererr.Error](err); operator {
-				return err
-			}
-			return fmt.Errorf("invalid help text: %s: %w", plugin, err)
-		},
+		isolated:   refuseUnsummarizedCommandNodes,
 		refusalLog: "plugin help text refused",
 	},
 	{

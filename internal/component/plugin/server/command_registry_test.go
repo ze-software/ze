@@ -79,7 +79,7 @@ func TestCommandRegistry_BuiltinConflict(t *testing.T) {
 	registry.AddBuiltin("show status")
 
 	results := registry.Register(proc, []CommandDef{
-		{Name: "show status", ShortHelp: "Fake status"},
+		{Name: "show status"},
 	})
 
 	if len(results) != 1 {
@@ -104,7 +104,7 @@ func TestCommandRegistry_ProcessConflict(t *testing.T) {
 
 	// First process registers
 	results := registry.Register(proc1, []CommandDef{
-		{Name: "show status", ShortHelp: "Status from proc1"},
+		{Name: "show status"},
 	})
 	if !results[0].OK {
 		t.Fatalf("first registration should succeed: %s", results[0].Error)
@@ -112,7 +112,7 @@ func TestCommandRegistry_ProcessConflict(t *testing.T) {
 
 	// Second process tries same command
 	results = registry.Register(proc2, []CommandDef{
-		{Name: "show status", ShortHelp: "Status from proc2"},
+		{Name: "show status"},
 	})
 	if results[0].OK {
 		t.Error("second registration should fail")
@@ -135,10 +135,10 @@ func TestCommandRegistry_Unregister(t *testing.T) {
 	proc2 := process.NewProcess(plugin.PluginConfig{Name: "proc2"})
 
 	registry.Register(proc1, []CommandDef{
-		{Name: "show status", ShortHelp: "Status"},
+		{Name: "show status"},
 	})
 	registry.Register(proc2, []CommandDef{
-		{Name: "set timeout", ShortHelp: "Set timeout"},
+		{Name: "set timeout"},
 	})
 
 	// proc2 cannot unregister proc1's command (no-op)
@@ -163,9 +163,9 @@ func TestCommandRegistry_UnregisterAll(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
 
 	registry.Register(proc, []CommandDef{
-		{Name: "show status", ShortHelp: "Status"},
-		{Name: "request reload", ShortHelp: "Reload"},
-		{Name: "request check", ShortHelp: "Check"},
+		{Name: "show status"},
+		{Name: "request reload"},
+		{Name: "request check"},
 	})
 
 	if len(registry.All()) != 3 {
@@ -188,9 +188,9 @@ func TestCommandRegistry_Complete(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
 
 	registry.Register(proc, []CommandDef{
-		{Name: "show status", ShortHelp: "Show status"},
-		{Name: "show statistics", ShortHelp: "Show statistics"},
-		{Name: "set timeout", ShortHelp: "Set timeout"},
+		{Name: "show status"},
+		{Name: "show statistics"},
+		{Name: "set timeout"},
 	})
 
 	completions := registry.Complete("show st")
@@ -324,7 +324,7 @@ func TestCommandRegistry_CaseInsensitive(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
 
 	registry.Register(proc, []CommandDef{
-		{Name: "show status", ShortHelp: "Show status"},
+		{Name: "show status"},
 	})
 
 	// Lookup should be case-insensitive
@@ -344,17 +344,18 @@ func TestCommandRegistry_Completable(t *testing.T) {
 	registry := newCommandRegistry()
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
 
+	bindCommandNodes(registry, commandNodeFixture{path: "show status", summary: "Show status", argument: "component"})
 	registry.Register(proc, []CommandDef{
-		{Name: "show status", ShortHelp: "Show status", Args: "<component>", Completable: true},
-		{Name: "request reload", ShortHelp: "Reload config", Completable: false},
+		{Name: "show status", Completable: true},
+		{Name: "request reload", Completable: false},
 	})
 
 	cmd := registry.Lookup("show status")
 	if !cmd.Completable {
 		t.Error("show status should be completable")
 	}
-	if cmd.Args != "<component>" {
-		t.Errorf("expected args '<component>', got %q", cmd.Args)
+	if got := registry.UsageLine(cmd.Name); got != "show status <component>" {
+		t.Errorf("expected usage 'show status <component>', got %q", got)
 	}
 
 	cmd = registry.Lookup("request reload")
@@ -372,8 +373,8 @@ func TestCommandRegistryFreeze(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
 
 	registry.Register(proc, []CommandDef{
-		{Name: "show status", ShortHelp: "Show status"},
-		{Name: "request reload", ShortHelp: "Reload config"},
+		{Name: "show status"},
+		{Name: "request reload"},
 	})
 
 	registry.Freeze()
@@ -400,7 +401,7 @@ func TestCommandRegistryPreFreezeFallback(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
 
 	registry.Register(proc, []CommandDef{
-		{Name: "show status", ShortHelp: "Show status"},
+		{Name: "show status"},
 	})
 
 	// No Freeze() called -- must still work via RLock path
@@ -418,7 +419,7 @@ func TestCommandRegistryConcurrentLookup(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
 
 	registry.Register(proc, []CommandDef{
-		{Name: "show status", ShortHelp: "Show status"},
+		{Name: "show status"},
 	})
 
 	registry.Freeze()
@@ -501,7 +502,7 @@ func TestDeprecatedCommandWarning(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "fixture"})
 
 	results := registry.Register(proc, []CommandDef{
-		{Name: "show fixture state", ShortHelp: "Show fixture state"},
+		{Name: "show fixture state"},
 	})
 	assert.True(t, results[0].OK)
 
@@ -529,7 +530,7 @@ func TestDeprecatedCommandAfterFreeze(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "fixture"})
 
 	registry.Register(proc, []CommandDef{
-		{Name: "show fixture state", ShortHelp: "Show fixture state"},
+		{Name: "show fixture state"},
 	})
 	assert.NoError(t, registry.registerDeprecated(proc, "show fixture old", "show fixture state"))
 
@@ -554,7 +555,7 @@ func TestDeprecatedPrefixLookup(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "fixture"})
 
 	registry.Register(proc, []CommandDef{
-		{Name: "show fixture state", ShortHelp: "Show fixture state"},
+		{Name: "show fixture state"},
 	})
 	assert.NoError(t, registry.registerDeprecated(proc, "show fixture old", "show fixture state"))
 
@@ -579,7 +580,7 @@ func TestDeprecatedUnregisterAll(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "fixture"})
 
 	registry.Register(proc, []CommandDef{
-		{Name: "show fixture state", ShortHelp: "Show fixture state"},
+		{Name: "show fixture state"},
 	})
 	assert.NoError(t, registry.registerDeprecated(proc, "show fixture old", "show fixture state"))
 
@@ -794,12 +795,17 @@ func TestHiddenCommandPreservedInAll(t *testing.T) {
 	registry := newCommandRegistry()
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
 
+	bindCommandNodes(registry,
+		commandNodeFixture{path: "show status", summary: "Show status"},
+		commandNodeFixture{path: "show internal", summary: "Internal diagnostics", hidden: true},
+	)
 	registry.Register(proc, []CommandDef{
-		{Name: "show status", ShortHelp: "Show status"},
-		{Name: "show internal", ShortHelp: "Internal diagnostics", Hidden: true},
+		{Name: "show status"},
+		{Name: "show internal"},
 	})
 
 	all := registry.All()
+	assert.True(t, registry.Lookup("show internal").Hidden)
 	assert.Equal(t, 2, len(all), "All() should return both visible and hidden commands")
 }
 
@@ -822,11 +828,11 @@ func TestCommandRegistry_CommandCountsByProcess(t *testing.T) {
 	proc2 := process.NewProcess(plugin.PluginConfig{Name: "proc2"})
 
 	registry.Register(proc1, []CommandDef{
-		{Name: "show alpha", ShortHelp: "alpha"},
-		{Name: "show beta", ShortHelp: "beta"},
+		{Name: "show alpha"},
+		{Name: "show beta"},
 	})
 	registry.Register(proc2, []CommandDef{
-		{Name: "show gamma", ShortHelp: "gamma"},
+		{Name: "show gamma"},
 	})
 
 	counts := registry.CommandCountsByProcess()
@@ -837,7 +843,7 @@ func TestCommandRegistry_CommandCountsByProcess(t *testing.T) {
 	// appended only when the result was OK. The count keeps that meaning: what
 	// dispatch can resolve, never what a plugin asked for.
 	results := registry.Register(proc2, []CommandDef{
-		{Name: "show alpha", ShortHelp: "collides with proc1"},
+		{Name: "show alpha"},
 	})
 	if results[0].OK {
 		t.Fatal("the colliding registration was accepted, so it cannot measure a refusal")
@@ -870,10 +876,10 @@ func TestCommandRegistryRegisterAfterFreezeIsVisible(t *testing.T) {
 	first := process.NewProcess(plugin.PluginConfig{Name: "frozen-first"})
 	late := process.NewProcess(plugin.PluginConfig{Name: "frozen-late"})
 
-	registry.Register(first, []CommandDef{{Name: "show first", ShortHelp: "First"}})
+	registry.Register(first, []CommandDef{{Name: "show first"}})
 	registry.Freeze()
 
-	results := registry.Register(late, []CommandDef{{Name: "show late", ShortHelp: "Late"}})
+	results := registry.Register(late, []CommandDef{{Name: "show late"}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, "registration itself must succeed")
 
@@ -898,7 +904,7 @@ func TestCommandRegistryDeprecatedAliasAfterFreezeIsVisible(t *testing.T) {
 
 	registry.Freeze()
 
-	registry.Register(proc, []CommandDef{{Name: "show new", ShortHelp: "New"}})
+	registry.Register(proc, []CommandDef{{Name: "show new"}})
 	require.NoError(t, registry.registerDeprecated(proc, "show old", "show new"))
 
 	cmd := registry.Lookup("show old")

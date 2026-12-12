@@ -37,10 +37,12 @@ func TestRecognizesCommandTracksHiddenPluginsAndSubsystems(t *testing.T) {
 	dispatcher := NewDispatcher()
 	proc := process.NewProcess(plugin.PluginConfig{Name: "recognition-probe"})
 	const path = "delete recognition item"
-	results := dispatcher.Registry().Register(proc, []CommandDef{{Name: path, Hidden: true}})
+	bindCommandNodes(dispatcher.Registry(), commandNodeFixture{path: path, hidden: true})
+	results := dispatcher.Registry().Register(proc, []CommandDef{{Name: path}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, results[0].Error)
 	dispatcher.Registry().Freeze()
+	assert.True(t, dispatcher.Registry().Lookup(path).Hidden)
 	assert.True(t, dispatcher.RecognizesCommand(path+" name alpha"))
 	assert.False(t, dispatcher.RecognizesCommand("delete recognition itemized"))
 	dispatcher.Registry().Unregister(proc, []string{path})

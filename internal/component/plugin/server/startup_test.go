@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/transaction"
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -1048,13 +1049,8 @@ func TestOnRegistrationRefusesConflictingShapeDeclaration(t *testing.T) {
 // TestPluginCommandHelpComesFromItsNodeNotItsDeclaration proves a plugin
 // command's two help texts are those of the node of its path, carried in full
 // to the registry and to the `system command list` row a client grafts onto
-// its tree, and that the two texts the plugin's Stage 1 entry still states
-// reach neither.
-//
-// The method is the whole Stage 1 handshake: a plugin declares a summary and an
-// explanation, the registry's bound tree holds the command's node with another
-// summary and another two-line explanation, and the test reads what the
-// registry holds and what the command list rows carry.
+// its tree. The plugin sends just the command name through the full Stage 1
+// handshake. The bound node supplies both texts.
 //
 // VALIDATES: spec cli-command-rationalization-families AC-99 (the node is the
 // one source of both texts), and AC-7's carrying side under it: both texts of
@@ -1071,17 +1067,11 @@ func TestPluginCommandHelpComesFromItsNodeNotItsDeclaration(t *testing.T) {
 	const commandName = "show lifecycle help"
 	const summary = "Show the lifecycle help fixture."
 	const explanation = "The fixture's node declares two help texts.\nThis is the second line of the explanation."
-	const declaredSummary = "The summary the Stage 1 entry declares."
-	const declaredExplanation = "The explanation the Stage 1 entry declares."
 
 	registerLifecyclePlugin(t, pluginName, nil, func(conn net.Conn) int {
 		p := sdk.NewWithConn(pluginName, conn)
 		err := p.Run(context.Background(), &sdk.Registration{
-			Commands: []sdk.CommandDecl{{
-				Name:        commandName,
-				ShortHelp:   declaredSummary,
-				Description: declaredExplanation,
-			}},
+			Commands: []sdk.CommandDecl{{Name: commandName}},
 		})
 		if err != nil {
 			return 1
@@ -1117,10 +1107,7 @@ func TestPluginCommandHelpComesFromItsNodeNotItsDeclaration(t *testing.T) {
 // TestPluginCommandNodeWithNoExplanationKeepsItsSummary proves the zero value
 // of the explanation is the absence of one all the way through, not a blank
 // summary: a node that declares a summary and no description is listed with
-// that summary and no explanation, whatever the plugin's Stage 1 entry says.
-//
-// The method is a plugin whose entry declares a summary of its own and no
-// explanation, and a node that declares another summary and no description.
+// that summary and no explanation. Stage 1 supplies only its name.
 //
 // VALIDATES: spec cli-command-rationalization-families AC-99, and AC-7's
 // zero-value half under it.
@@ -1135,15 +1122,11 @@ func TestPluginCommandNodeWithNoExplanationKeepsItsSummary(t *testing.T) {
 	const pluginName = "lifecycle-help-absent"
 	const commandName = "show lifecycle silent"
 	const summary = "Show the fixture whose node declares no explanation."
-	const declaredSummary = "The summary the Stage 1 entry declares."
 
 	registerLifecyclePlugin(t, pluginName, nil, func(conn net.Conn) int {
 		p := sdk.NewWithConn(pluginName, conn)
 		err := p.Run(context.Background(), &sdk.Registration{
-			Commands: []sdk.CommandDecl{{
-				Name:      commandName,
-				ShortHelp: declaredSummary,
-			}},
+			Commands: []sdk.CommandDecl{{Name: commandName}},
 		})
 		if err != nil {
 			return 1
@@ -1187,89 +1170,76 @@ func TestPluginCommandNodeWithNoExplanationKeepsItsSummary(t *testing.T) {
 // ANSI escape or a tab written into the one-line completion format.
 func TestValidateHelpDecls(t *testing.T) {
 	cases := []struct {
-		name    string
-		decl    rpc.CommandDecl
-		wantErr string
+		name        string
+		summary     string
+		explanation string
+		wantErr     string
 	}{
-		{name: "both empty", decl: rpc.CommandDecl{Name: "show x"}},
-		{name: "both present", decl: rpc.CommandDecl{Name: "show x", ShortHelp: "Show x.", Description: "One line.\nAnother line."}},
-		{name: "summary at the bound", decl: rpc.CommandDecl{Name: "show x", ShortHelp: strings.Repeat("a", 256)}},
-		{name: "summary past the bound", decl: rpc.CommandDecl{Name: "show x", ShortHelp: strings.Repeat("a", 257)}, wantErr: "257 bytes (max 256)"},
-		{name: "summary with a newline", decl: rpc.CommandDecl{Name: "show x", ShortHelp: "Show x.\nAnd more."}, wantErr: "control character 0x0a at byte 7"},
-		{name: "summary with a tab", decl: rpc.CommandDecl{Name: "show x", ShortHelp: "Show\tx."}, wantErr: "control character 0x09 at byte 4"},
-		{name: "summary with an escape", decl: rpc.CommandDecl{Name: "show x", ShortHelp: "Show \x1b[31mx."}, wantErr: "control character 0x1b at byte 5"},
-		{name: "explanation at the bound", decl: rpc.CommandDecl{Name: "show x", Description: strings.Repeat("a", 4096)}},
-		{name: "explanation past the bound", decl: rpc.CommandDecl{Name: "show x", Description: strings.Repeat("a", 4097)}, wantErr: "4097 bytes (max 4096)"},
-		{name: "explanation with an escape", decl: rpc.CommandDecl{Name: "show x", Description: "Line.\n\x1b[31mLine."}, wantErr: "control character 0x1b at byte 6"},
-		{name: "explanation with a delete", decl: rpc.CommandDecl{Name: "show x", Description: "Line.\x7f"}, wantErr: "control character 0x7f at byte 5"},
+		{name: "both empty on a shared branch"},
+		{name: "both present", summary: "Show x.", explanation: "One line.\nAnother line."},
+		{name: "summary at the bound", summary: strings.Repeat("a", 256)},
+		{name: "summary past the bound", summary: strings.Repeat("a", 257), wantErr: "257 bytes (max 256)"},
+		{name: "summary with a newline", summary: "Show x.\nAnd more.", wantErr: "control character 0x0a at byte 7"},
+		{name: "summary with a tab", summary: "Show\tx.", wantErr: "control character 0x09 at byte 4"},
+		{name: "summary with an escape", summary: "Show \x1b[31mx.", wantErr: "control character 0x1b at byte 5"},
+		{name: "explanation at the bound", summary: "Show x.", explanation: strings.Repeat("a", 4096)},
+		{name: "explanation past the bound", summary: "Show x.", explanation: strings.Repeat("a", 4097), wantErr: "4097 bytes (max 4096)"},
+		{name: "explanation with an escape", summary: "Show x.", explanation: "Line.\n\x1b[31mLine.", wantErr: "control character 0x1b at byte 6"},
+		{name: "explanation with a delete", summary: "Show x.", explanation: "Line.\x7f", wantErr: "control character 0x7f at byte 5"},
 	}
-
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validateHelpDecls([]rpc.CommandDecl{tc.decl})
+			err := refuseNodeHelp(helpSubject, yang.CommandHelpNode{
+				Path: "show x", Module: "acme-help-cmd", Command: tc.summary != "", Shared: tc.summary == "",
+				Summary: tc.summary, Explanation: tc.explanation,
+			})
 			if tc.wantErr == "" {
-				if err != nil {
-					t.Fatalf("validateHelpDecls = %v, want no error", err)
-				}
+				require.NoError(t, err)
 				return
 			}
-			if err == nil {
-				t.Fatalf("validateHelpDecls accepted the declaration, want %q", tc.wantErr)
-			}
-			if !strings.Contains(err.Error(), tc.wantErr) {
-				t.Errorf("validateHelpDecls = %q, want it to name %q", err.Error(), tc.wantErr)
-			}
+			require.ErrorContains(t, err, tc.wantErr)
 		})
 	}
 }
 
-// TestValidateHelpDeclsRefusesTheRetiredKey drives the retired-key guard from
-// the function a plugin registration reaches. `help` named the summary on Ze's
-// own daemon-to-CLI answer until 2026-09-03, so a plugin author who copied that
-// spelling declares a command whose Description decodes EMPTY, which no reader
-// can tell from a command that states no summary.
+// TestValidateHelpDeclsRefusesTheRetiredKey checks the exact Stage 1 decoder
+// the daemon runs before its declaration checks. A retired key is refused
+// even if empty or sent alongside the other spelling of the summary.
 //
-// The empty case is the one that matters: `"help": ""` and an absent key both
-// leave the Go field at its zero value, and only the json.RawMessage shape
-// tells them apart. A guard that missed it would let the wrong spelling through
-// whenever the plugin author sent an empty string.
-//
-// VALIDATES: AC-10 -- a Stage 1 CommandDecl carrying a retired key is refused,
-// and the error names the retired key and its replacement.
-// PREVENTS: every command of that plugin rendering with no summary, silently.
+// VALIDATES: AC-97. The error identifies the command, key and replacement.
+// PREVENTS: a plugin's retired summary disappearing without a refusal.
 func TestValidateHelpDeclsRefusesTheRetiredKey(t *testing.T) {
-	cases := []struct {
-		name    string
-		payload string
-	}{
-		{name: "retired key with a value", payload: `{"name":"show x","help":"Show x."}`},
-		{name: "retired key with an empty value", payload: `{"name":"show x","help":""}`},
-		{name: "retired key beside the current one", payload: `{"name":"show x","short-help":"Show x.","help":"Show x."}`},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			var decl rpc.CommandDecl
-			require.NoError(t, json.Unmarshal([]byte(tc.payload), &decl))
-
-			err := validateHelpDecls([]rpc.CommandDecl{decl})
-			require.Error(t, err, "the retired key was accepted")
-			assert.Contains(t, err.Error(), retiredSummaryKey, "the refusal must name the retired key")
-			assert.Contains(t, err.Error(), summaryKey, "the refusal must name its replacement")
-			assert.Contains(t, err.Error(), "show x", "the refusal must name the command")
-		})
+	for _, payload := range []string{
+		`{"name":"show x","help":"Show x."}`,
+		`{"name":"show x","help":""}`,
+		`{"name":"show x","short-help":"Show x.","help":"Show x."}`,
+	} {
+		_, err := rpc.DecodeDeclaration(helpSubject, []byte(`{"protocol-version":1,"commands":[`+payload+`]}`))
+		require.Error(t, err, "the retired key was accepted")
+		assert.Contains(t, err.Error(), `"help"`, "the refusal must name the retired key")
+		assert.Contains(t, err.Error(), "ze:help", "the refusal must name its replacement")
+		assert.Contains(t, err.Error(), "show x", "the refusal must name the command")
 	}
 }
 
-// TestValidateHelpDeclsAcceptsADeclarationWithNoRetiredKey is the negative half:
-// without it a guard that refused every declaration would pass the test above.
+// TestValidateHelpDeclsAcceptsADeclarationWithNoRetiredKey checks the
+// positive case through the decoder and the node check.
 func TestValidateHelpDeclsAcceptsADeclarationWithNoRetiredKey(t *testing.T) {
-	var decl rpc.CommandDecl
-	require.NoError(t, json.Unmarshal([]byte(`{"name":"show x","short-help":"Show x.","description":"The explanation."}`), &decl))
-
-	require.NoError(t, validateHelpDecls([]rpc.CommandDecl{decl}))
-	assert.Equal(t, "Show x.", decl.ShortHelp)
-	assert.Nil(t, decl.RetiredHelp, "an absent retired key leaves the field nil")
+	t.Cleanup(config.ResetDeclaredSchemasForTest())
+	module := helpModule(branchSummary, `ze:help "Show x."; description "The explanation.";`)
+	payload, err := json.Marshal(rpc.DeclareRegistrationInput{
+		ProtocolVersion: rpc.ProtocolVersion,
+		Schemas:         []rpc.SchemaDecl{module},
+		Commands:        declared(helpStatus),
+	})
+	require.NoError(t, err)
+	declaration, err := rpc.DecodeDeclaration(helpSubject, payload)
+	require.NoError(t, err)
+	require.Len(t, declaration.Commands, 1)
+	assert.Equal(t, helpStatus, declaration.Commands[0].Name)
+	require.Len(t, declaration.Schemas, 1)
+	assert.Equal(t, module.YANGText, declaration.Schemas[0].YANGText)
+	require.NoError(t, verdictNamed(t, JudgeDeclaration(helpSubject, &declaration), "help-texts").Err)
 }
 
 // TestValidatePipeDeclsBoundsTheDescription checks the alias summary is held to
@@ -1748,18 +1718,15 @@ func TestCommandHelpIncludesDeclaredFailures(t *testing.T) {
 		err := p.Run(context.Background(), &sdk.Registration{
 			Commands: []sdk.CommandDecl{
 				{
-					Name:      visibleCmd,
-					ShortHelp: "Visible command with declared failures.",
-					Failures:  visibleFailures,
+					Name:     visibleCmd,
+					Failures: visibleFailures,
 				},
 				{
-					Name:      hiddenCmd,
-					ShortHelp: "Hidden command with declared failures.",
-					Failures:  hiddenFailures,
+					Name:     hiddenCmd,
+					Failures: hiddenFailures,
 				},
 				{
-					Name:      undeclaredCmd,
-					ShortHelp: "Visible command without failures.",
+					Name: undeclaredCmd,
 				},
 			},
 		})

@@ -45,7 +45,7 @@ func TestForwardToUnregisteredPluginNamesThePluginAndTheFix(t *testing.T) {
 	require.NoError(t, registry.Register(registry.Registration{
 		Name:        implementation,
 		Description: "test plugin serving one command it has not registered",
-		Commands:    []rpc.CommandDecl{{Name: command, ShortHelp: "Show the fixture state."}},
+		Commands:    []rpc.CommandDecl{{Name: command}},
 		RunEngine:   func(net.Conn) int { return 0 },
 		CLIHandler:  func([]string) int { return 0 },
 	}))
@@ -129,7 +129,7 @@ func TestPluginRouteAnswersTheRefusalTheCLIRouteGives(t *testing.T) {
 	require.NoError(t, registry.Register(registry.Registration{
 		Name:        implementation,
 		Description: "test plugin serving one command it has not registered",
-		Commands:    []rpc.CommandDecl{{Name: path, ShortHelp: "Show the fixture state."}},
+		Commands:    []rpc.CommandDecl{{Name: path}},
 		RunEngine:   func(net.Conn) int { return 0 },
 		CLIHandler:  func([]string) int { return 0 },
 	}))

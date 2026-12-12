@@ -166,8 +166,8 @@ registered. Each row carries the fields of command-info.";
 
     rpc command-help {
         description "The name is looked up in the built-in commands first, then in the plugin
-registry. A plugin command also answers with its argument form, its source process, and its
-timeout.";
+registry. Both return the usage line from the command's node. A plugin command
+also returns its timeout.";
         ze:help "Show the detailed help for one command.";
         input {
             leaf name {
@@ -182,7 +182,7 @@ neither registry fails with unknown command.";
             leaf help {
                 type string;
                 description "The answer carries the command name, its summary, its
-explanation and its source, which is builtin or the plugin process name.";
+explanation, its usage and its source, which is builtin or the plugin process name.";
                 ze:help "Detailed help text";
             }
         }

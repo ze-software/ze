@@ -221,13 +221,13 @@ func CmdRecordPlugin(_ []string) int {
 			{Message: "cli:" + engineWalkCommand},
 		},
 		Commands: []sdk.CommandDecl{
-			{Name: recordWalkCommand, ShortHelp: "Walk that streams its rows"},
-			{Name: recordFaultCommand, ShortHelp: "Walk with one row no line can carry"},
-			{Name: recordDocumentCommand, ShortHelp: "Walk whose collapsed document no line can carry"},
-			{Name: recordEngineCommand, ShortHelp: "What the plugin read from a streamed engine answer"},
-			{Name: recordTableCommand, ShortHelp: "Walk whose head declares its columns"},
-			{Name: recordObjectCommand, ShortHelp: "The same walk with no column schema"},
-			{Name: recordArgumentCommand, ShortHelp: "The arguments the engine judged and sent"},
+			{Name: recordWalkCommand},
+			{Name: recordFaultCommand},
+			{Name: recordDocumentCommand},
+			{Name: recordEngineCommand},
+			{Name: recordTableCommand},
+			{Name: recordObjectCommand},
+			{Name: recordArgumentCommand},
 		},
 	}
 	// Each command is the path of a ze:command node. recordArgumentCommand is
@@ -237,7 +237,14 @@ func CmdRecordPlugin(_ []string) int {
 	owned := slices.DeleteFunc(slices.Clone(registration.Commands), func(decl sdk.CommandDecl) bool {
 		return decl.Name == recordArgumentCommand
 	})
-	module := externalyang.FixtureCommands(recordPluginName, owned)
+	module := externalyang.FixtureCommands(recordPluginName, owned, map[string]externalyang.FixtureNode{
+		recordWalkCommand:     {Summary: "Walk that streams its rows"},
+		recordFaultCommand:    {Summary: "Walk with one row no line can carry"},
+		recordDocumentCommand: {Summary: "Walk whose collapsed document no line can carry"},
+		recordEngineCommand:   {Summary: "What the plugin read from a streamed engine answer"},
+		recordTableCommand:    {Summary: "Walk whose head declares its columns"},
+		recordObjectCommand:   {Summary: "The same walk with no column schema"},
+	})
 	registration.Schemas = []sdk.SchemaDecl{{Module: module.Name, Namespace: module.Namespace, YANGText: module.Text}}
 	if runErr := p.Run(ctx, &registration); runErr != nil {
 		slog.Error("record-plugin: plugin loop ended", "error", runErr)

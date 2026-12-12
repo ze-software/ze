@@ -11,7 +11,7 @@ import (
 )
 
 // cloneRegistration answers a copy of reg that shares no slice, map or
-// pointer with it, nested ones included (a CommandDecl's Args, a
+// pointer with it, nested ones included (a CommandDecl's Columns, a
 // FilterInsertion's Values, a DoctorCheckDef's Codes), so the holder of one
 // copy cannot change what the holder of the other reads. Register stores a
 // clone and Lookup and All hand one out, so nothing outside this package can

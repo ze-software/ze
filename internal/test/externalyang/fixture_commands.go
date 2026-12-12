@@ -16,6 +16,14 @@ import (
 // writes.
 const fixtureIndent = "    "
 
+// FixtureNode gives a command its YANG texts and visibility. The map passed
+// to FixtureCommands uses each command's full path as the key.
+type FixtureNode struct {
+	Summary     string
+	Explanation string
+	Hidden      bool
+}
+
 // FixtureCommands answers the -cmd module an external test fixture sends at
 // Stage 1 beside the commands it declares, so that each one is the path of a
 // ze:command node of a module the plugin brings, as the Stage 1 check
@@ -31,28 +39,18 @@ const fixtureIndent = "    "
 // config false container, and the container that ends a command carries its
 // ze:command.
 //
-// A command's summary, explanation and hidden flag are read from its node
-// alone, never from its declaration, so each one the declaration states is
-// written on the node as a statement, and a fixture plugin shows on every
-// surface what it declares. Every node below the first word carries a ze:help
-// summary, as the Stage 1 help-texts check requires of each node an external
-// plugin's module writes (refuseUnsummarizedCommandNodes): a command node the
-// summary its declaration states, or a sentence naming its path when it
-// states none, and a container a sentence naming its path. The first word is
-// a verb (show, set, request), a container ze's own modules declare and
-// summarize, so it carries none and no fixture text competes with ze's. A
-// command node carries the explanation its declaration states as its
-// description, and none when it states none. A hidden command's node carries
-// ze:hidden. A node carries no leaf, because no fixture that sends this module
-// reads a word typed after its command.
-func FixtureCommands(fixture string, commands []rpc.CommandDecl) Module {
+// The nodes map supplies the command texts and visibility. A nil map or a
+// missing summary selects a sentence naming the path. Every container below
+// the first word needs a summary. The first word is a verb that ze already
+// summarizes. These fixtures take no arguments.
+func FixtureCommands(fixture string, commands []rpc.CommandDecl, nodes map[string]FixtureNode) Module {
 	// String empties a Buffer, so each name is read out of its buffer once.
 	var nameText, namespaceText textbuf.Buffer
 	name := nameText.Str("ze-fixture-").Str(fixture).Str("-cmd").String()
 	namespace := namespaceText.Str("urn:ze:test:fixture:").Str(fixture).Str(":cmd").String()
 	root := &fixtureCommandWord{}
 	for i := range commands {
-		root.add(&commands[i])
+		root.add(commands[i].Name, nodes[commands[i].Name])
 	}
 	var text textbuf.Buffer
 	text.Str("module ").Str(name).Str(" {\n")
@@ -72,24 +70,15 @@ func FixtureCommands(fixture string, commands []rpc.CommandDecl) Module {
 // a container, and the commands that start with the words above it. command
 // is the declared command that ends at this word, empty when none does.
 type fixtureCommandWord struct {
-	word    string
-	command string
-	hidden  bool
-	// summary is the summary the declaration of command states, empty when
-	// it states none.
-	summary string
-	// explanation is the explanation the declaration of command states,
-	// empty when it states none.
-	explanation string
-	children    []*fixtureCommandWord
+	word     string
+	command  string
+	node     FixtureNode
+	children []*fixtureCommandWord
 }
 
-// add places the command decl declares below w, creating each container it
-// lacks in the order the commands are declared, so the module text is the
-// same on every start, and keeps the summary, explanation and hidden flag decl
-// states for the node that ends it.
-func (w *fixtureCommandWord) add(decl *rpc.CommandDecl) {
-	words := strings.Fields(decl.Name)
+// add inserts a path in declaration order so the module is stable across starts.
+func (w *fixtureCommandWord) add(name string, node FixtureNode) {
+	words := strings.Fields(name)
 	current := w
 	for _, word := range words {
 		current = current.child(word)
@@ -99,9 +88,7 @@ func (w *fixtureCommandWord) add(decl *rpc.CommandDecl) {
 		return
 	}
 	current.command = strings.Join(words, " ")
-	current.hidden = decl.Hidden
-	current.summary = decl.ShortHelp
-	current.explanation = decl.Description
+	current.node = node
 }
 
 // summarized reports whether the container of w, at depth, carries a ze:help
@@ -122,11 +109,11 @@ func summarized(w *fixtureCommandWord, depth int) bool {
 var yangStringEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\t", `\t`)
 
 // helpText answers the ze:help summary of w, whose path is path, in the
-// module of the test fixture named fixture: the summary its declaration
-// states, or a sentence naming the path when it states none.
+// module of the test fixture named fixture: the supplied summary or a sentence
+// naming the path.
 func (w *fixtureCommandWord) helpText(fixture, path string) string {
-	if strings.TrimSpace(w.summary) != "" {
-		return w.summary
+	if strings.TrimSpace(w.node.Summary) != "" {
+		return w.node.Summary
 	}
 	var text textbuf.Buffer
 	if w.command != "" {
@@ -156,7 +143,7 @@ func (w *fixtureCommandWord) write(text *textbuf.Buffer, module, fixture string,
 	words := append(slices.Clone(above), w.word)
 	text.Repeat(fixtureIndent, depth).Str("container ").Str(w.word).Str(" {\n")
 	text.Repeat(fixtureIndent, depth+1).Str("config false;\n")
-	if w.hidden {
+	if w.node.Hidden {
 		text.Repeat(fixtureIndent, depth+1).Str("ze:hidden true;\n")
 	}
 	if w.command != "" {
@@ -167,8 +154,8 @@ func (w *fixtureCommandWord) write(text *textbuf.Buffer, module, fixture string,
 		help := w.helpText(fixture, strings.Join(words, " "))
 		text.Repeat(fixtureIndent, depth+1).Str("ze:help \"").Str(yangStringEscaper.Replace(help)).Str("\";\n")
 	}
-	if w.explanation != "" {
-		text.Repeat(fixtureIndent, depth+1).Str("description \"").Str(yangStringEscaper.Replace(w.explanation)).
+	if w.node.Explanation != "" {
+		text.Repeat(fixtureIndent, depth+1).Str("description \"").Str(yangStringEscaper.Replace(w.node.Explanation)).
 			Str("\";\n")
 	}
 	for _, child := range w.children {

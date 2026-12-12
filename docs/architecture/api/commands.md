@@ -3906,6 +3906,17 @@ no group, binds none.
 <!-- source: internal/component/command/argbind.go -- ValidateCommandArgs, ValidatedArgs.Value -->
 <!-- source: internal/component/bgp/plugins/cmd/policy/handler.go -- handleShowPolicyChain -->
 
+When a command path ends in a leaf's keyword, a value can repeat that word.
+For example, `create container image reference reference` fetches the image
+called `reference`. The binder checks the path even when it receives only
+the words after the command. If those words start with a keyword-only pair
+(`instance web` in `delete container volume name instance web data`), the
+path matcher leaves the pair and the volume name for the binder to read
+together. The volume can come first or last.
+<!-- source: internal/component/command/invocation_match.go -- MatchInvocationPathFields -->
+<!-- source: internal/component/command/argbind.go -- keywordIsValueAt, startsKeywordOnlyPair -->
+<!-- test: internal/plugins/container/image_forward_test.go TestLeafCommandsReachTheStoreThroughTheForward, TestLeafCommandLinesPassTheForwardJudgment -->
+
 A word spelled like one of the command's keywords is that keyword, with the
 word after it as its value, except where it is typed in a value position, when
 it is a spare word for the open leaf that accepts it: the keyword typed twice
@@ -4518,8 +4529,12 @@ holds an external plugin's node texts to are in
 <!-- source: internal/component/command/node.go -- MergeCommandPaths -->
 <!-- source: internal/component/plugin/server/stage1_help.go -- refuseUnsummarizedCommandNodes -->
 
-`command help "<name>"` answers with both, under the `short-help` and
-`description` keys, for a builtin and for a plugin command alike.
+For builtins and plugin commands, `command help "<name>"` returns the
+summary under `short-help` and the explanation under `description`.
+The `usage` string replaces the `args` key. It gives the full invocation
+line, including the command path and the arguments from the node.
+<!-- source: internal/component/plugin/server/system.go -- BuildCommandHelp, lookupCommandHelp -->
+<!-- source: internal/component/command/usage.go -- Usage, UsageLine -->
 
 `system command list` carries both texts on every row too. The `short-help` key
 holds the summary, and `description` holds the explanation. That answer is the only
@@ -5610,12 +5625,13 @@ registries in their own process, because an `internal` package cannot import
 one answer: the four main-package commands `clicatalog.Collect` carries as
 literal entries, and the `le ` paths it drops.
 
-All three readers name a purely plugin-provided command. Each walks
-`registry.All()` after its own registry, because a plugin's command is
-dispatched through the plugin and reaches neither the YANG command tree nor the
-local command registry. Until 2026-09-07 the two published catalogs named none
-of them, even when a plugin command declared a shape, a column order, and an
-address field; both catalogs now include every visible plugin command.
+All three readers also walk the plugin registrations for paths they have
+not yet listed. Each plugin command has a YANG node, even when the plugin
+alone serves it. The registration gives the readers the command's answer
+shape, column order and address fields.
+<!-- source: internal/le/cli/list/commandlist.go -- Collect -->
+<!-- source: internal/le/cli/catalog/catalog.go -- appendPluginCommands -->
+<!-- source: internal/plugins/help/help_command.go -- appendPluginCommands -->
 
 Two rules govern what such an entry carries.
 
@@ -5642,15 +5658,12 @@ Two rules govern what such an entry carries.
   unbracketed as bound Expected non-replay writes preserving `nhop set self`,
   while `refresh-selected` queues a family refresh on the ordinary selected
   dispatcher and answers only after that destination settles.
-- The summary and the long help are the YANG node's alone: the catalogs read
-  no text from the declaration. A plugin command can be modeled and still
-  carry no wire method, so it arrives with an authored summary, long help and
-  grammar already written. For a command
-  no node models, `usage` carries the invocation form the plugin declares and
-  `grammar` stays empty: a plugin declares its arguments as text, and a token
-  list built from that text would state kinds nobody declared. A declared
-  argument is spelled in ANGLE BRACKETS, because both catalogs publish the
-  tokens verbatim and a bare identifier reads as a keyword an operator types.
+- Both catalogs read the summary, explanation and argument definitions
+  from the command's YANG node. The `usage` line shows the command path
+  and how to type its arguments. The `grammar` tokens distinguish literal
+  keywords from values. Stage 1 refuses a plugin command that has no node.
+<!-- source: internal/component/command/usage.go -- Usage, UsageLine -->
+<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseNodelessCommands -->
 
 <!-- source: internal/component/command/declared.go -- DeclaredForCommand -->
 <!-- source: internal/component/plugin/registry/registry.go -- Registration.Commands -->

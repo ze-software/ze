@@ -39,8 +39,8 @@ func leafFixtureContext(t *testing.T) *CommandContext {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "leaf-fixture"})
 	require.NoError(t, pm.AddProcess("leaf-fixture", proc))
 	for _, res := range d.Registry().Register(proc, []CommandDef{
-		{Name: leafFixturePluginPath, ShortHelp: "Fixture plugin command"},
-		{Name: leafFixturePluginOther, ShortHelp: "Other fixture command"},
+		{Name: leafFixturePluginPath},
+		{Name: leafFixturePluginOther},
 	}) {
 		require.True(t, res.OK, "register %s: %s", res.Name, res.Error)
 	}

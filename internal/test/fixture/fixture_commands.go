@@ -13,9 +13,13 @@ import (
 // (externalyang.FixtureCommands), for the fixture named fixture. No command
 // answers no module, so a fixture that owns none brings none.
 func fixtureCommandSchemas(fixture string, commands []sdk.CommandDecl) []sdk.SchemaDecl {
+	return fixtureCommandSchemasWithNodes(fixture, commands, nil)
+}
+
+func fixtureCommandSchemasWithNodes(fixture string, commands []sdk.CommandDecl, nodes map[string]externalyang.FixtureNode) []sdk.SchemaDecl {
 	if len(commands) == 0 {
 		return nil
 	}
-	module := externalyang.FixtureCommands(fixture, commands)
+	module := externalyang.FixtureCommands(fixture, commands, nodes)
 	return []sdk.SchemaDecl{{Module: module.Name, Namespace: module.Namespace, YANGText: module.Text}}
 }

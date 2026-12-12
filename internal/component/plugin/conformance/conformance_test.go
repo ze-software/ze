@@ -140,17 +140,19 @@ func TestRunPassesAConformingProgram(t *testing.T) {
 func TestRunFailsTheRowThatNamesTheViolation(t *testing.T) {
 	good := string(declarationBytes(t, validDeclaration()))
 	textEra := string(declarationBytes(t, &rpc.DeclareRegistrationInput{}))
-	badHelp := string(declarationBytes(t, &rpc.DeclareRegistrationInput{
-		ProtocolVersion: rpc.ProtocolVersion,
-		Commands:        []rpc.CommandDecl{{Name: "show query answer", ShortHelp: "a tab\tbreaks completion"}},
-	}))
+	broken := validDeclaration()
+	for i := range broken.Schemas {
+		module := &broken.Schemas[i]
+		module.YANGText = strings.Replace(module.YANGText, externalyang.StatusSummary, "a tab\tbreaks completion", 1)
+	}
+	badHelp := string(declarationBytes(t, broken))
 	badName := string(declarationBytes(t, &rpc.DeclareRegistrationInput{
 		ProtocolVersion: rpc.ProtocolVersion,
 		Commands:        []rpc.CommandDecl{{Name: "Show Upper Case"}},
 	}))
 	nodeless := string(declarationBytes(t, &rpc.DeclareRegistrationInput{
 		ProtocolVersion: rpc.ProtocolVersion,
-		Commands:        []rpc.CommandDecl{{Name: "show query answer", ShortHelp: "Show the answer."}},
+		Commands:        []rpc.CommandDecl{{Name: "show query answer"}},
 	}))
 
 	cases := []struct {
@@ -171,7 +173,8 @@ func TestRunFailsTheRowThatNamesTheViolation(t *testing.T) {
 		{"no declaration", "exit 0", testBudget, "declaration-decodes", stageDeclare, "no " + rpc.MethodDeclareRegistration},
 		{"wrong method", writes("#1 ze-plugin-engine:ready {}\n"), testBudget, "declaration-decodes", stageDeclare, "no " + rpc.MethodDeclareRegistration},
 		{"stage 1 refusal", writes(textEra), testBudget, "protocol-version", stageOne, "declared no protocol version"},
-		{"stage 1 wrapped refusal", writes(badHelp), testBudget, "help-texts", stageOne, "invalid help text: conformance-subject: "},
+		{"stage 1 invalid summary", writes(badHelp), testBudget, "help-texts", stageOne,
+			`plugin "conformance-subject" brings node "` + externalyang.CommandStatus + `" in module "acme-monitor-cmd" whose ze:help summary is invalid`},
 		{"stage 5 command name", writes(badName), testBudget, "command-names", stageFive, "the daemon keeps the plugin"},
 		{"command with no node", writes(nodeless), testBudget, "commands-are-nodes", stageOne,
 			`plugin "conformance-subject" declares command "show query answer" at Stage 1, and no ze:command node has that path`},

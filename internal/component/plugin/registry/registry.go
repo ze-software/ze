@@ -239,10 +239,10 @@ type Registration struct {
 
 	YANG *model.Module // immutable linked declaration, nil if the plugin has no YANG
 
-	// Commands are the commands this plugin serves, and what each answer
-	// holds: the name, the help texts, the args, and the Shape, Columns and
-	// AddressFields that decide which pipe operators the command supports
-	// (pkg/plugin/rpc/types.go, CommandDecl).
+	// Commands names the commands this plugin serves. Each entry's Shape,
+	// Columns and AddressFields decide which pipe operators it supports
+	// (pkg/plugin/rpc/types.go, CommandDecl). Its node supplies the help,
+	// visibility and arguments.
 	//
 	// It is the SAME slice the plugin's runner sends in its Stage 1
 	// registration message, taken from the same function. The runner's copy

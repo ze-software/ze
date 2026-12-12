@@ -278,10 +278,9 @@ func TestWikiCatalogReportsAPluginDeclaredAlias(t *testing.T) {
 		RunEngine:   func(net.Conn) int { return 0 },
 		CLIHandler:  func([]string) int { return 0 },
 		Commands: []rpc.CommandDecl{{
-			Name:      aliasPath,
-			ShortHelp: "Fixture command with a declared pipe alias.",
-			Shape:     "tab",
-			Columns:   []string{"state"},
+			Name:    aliasPath,
+			Shape:   "tab",
+			Columns: []string{"state"},
 		}},
 		Pipes: []rpc.PipeDecl{{
 			Command:     aliasPath,

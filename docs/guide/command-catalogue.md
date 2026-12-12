@@ -230,14 +230,14 @@ first and started again on the empty layer. The name of a container the
 configuration no longer holds is accepted, and its stored layer is removed.
 
 Mode: daemon | Wire: `ze-container:clear-layer`
-Usage: `clear container layer name <value>`
+Usage: `clear container layer name <name>`
 Answer shape: `doc`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `value` | `string` | yes |  | Name of the container. | The name of a container, configured or not. The word after the name keyword is the value. |
+| `name` | `string` | yes |  | Name of the container. | The name of a container, configured or not. It is typed after the name keyword, which the leaf repeats. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -736,14 +736,14 @@ listing shows the fetch meanwhile. Every container that waited for the image
 then starts.
 
 Mode: daemon | Wire: `ze-container:create-image`
-Usage: `create container image reference <value>`
+Usage: `create container image reference <reference>`
 Answer shape: `doc`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `value` | `string` | yes |  | Image reference. | The image reference: a name, optionally with a registry host first and a tag or a digest last. The word after the reference keyword is the value. |
+| `reference` | `string` | yes |  | Image reference. | The image reference: a name, optionally with a registry host first and a tag or a digest last. It is typed after the reference keyword, which the leaf repeats. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -1057,14 +1057,14 @@ container holds as its current or its previous generation is kept, and the
 refusal names the container and the generation.
 
 Mode: daemon | Wire: `ze-container:delete-image`
-Usage: `delete container image digest <value>`
+Usage: `delete container image digest <digest>`
 Answer shape: `doc`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `value` | `string` | yes |  | Digest of the image. | A digest, or a prefix of at least 12 hexadecimal digits that names one image. The word after the digest keyword is the value. |
+| `digest` | `string` | yes |  | Digest of the image. | A digest, or a prefix of at least 12 hexadecimal digits that names one image, typed after the digest keyword. The leaf repeats the command's last keyword, so the usage line writes delete container image digest \<digest\>. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -1075,15 +1075,15 @@ A volume the configuration still declares is refused, and the refusal names
 the statement to remove.
 
 Mode: daemon | Wire: `ze-container:delete-volume`
-Usage: `delete container volume name <value> <instance>`
+Usage: `delete container volume name <name> instance <instance>`
 Answer shape: `doc`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `value` | `string` | yes |  | Name of the volume. | The name of the volume, as the container's volume entry spelled it. The word after the name keyword is the value. |
-| `instance` | `string` | yes |  | Name of the container. | The container the volume belongs to: two containers may each hold a volume of the same name. |
+| `name` | `string` | yes |  | Name of the volume. | The name of the volume, as the container's volume entry spelled it. It is typed after the name keyword, which the leaf repeats. |
+| `instance` | `string` | yes |  | Name of the container. | The container the volume belongs to: two containers may each hold a volume of the same name. It is typed after the instance keyword and never by position, so a word typed after the volume with no keyword in front of it is refused rather than taken for the container. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -1698,9 +1698,9 @@ Usage: `request bgp adj-rib-in accept-routes <peer> <family> <prefix> <path-id> 
 
 ### `request bgp adj-rib-in batch-validate`
 
-Applies several validation decisions at once. Each decision is nine words: the
-action, the peer, the family, the prefix, the path ID, the state, the message ID, the peer
-owner and the connection ID.
+Applies several validation decisions at once, at most 256 in one call; a
+larger batch is refused. Each decision is nine words: the action, the peer, the family,
+the prefix, the path ID, the state, the message ID, the peer owner and the connection ID.
 
 Mode: daemon | Wire: `ze-bgp:adj-rib-in-batch-validate`
 Usage: `request bgp adj-rib-in batch-validate [decision <decision>]`
@@ -2974,13 +2974,13 @@ stopped or failed state is started. A disabled container and one that waits for
 its image are refused, with the statement or command that lets it run.
 
 Mode: daemon | Wire: `ze-container:request-restart`
-Usage: `request container restart name <value>`
+Usage: `request container restart name <name>`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `value` | `string` | yes |  | Name of the container. | The name of a configured container, as its instance entry spells it. The word after the name keyword is the value. |
+| `name` | `string` | yes |  | Name of the container. | The name of a configured container, as its instance entry spells it. It is typed after the name keyword, which the leaf repeats. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`; with-rows: `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -4161,14 +4161,14 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show bgp` | read-only | BGP peers, sessions, RIB, and protocol tools. |
 | `show bgp decode` | read-only, offline | Decode a hex-encoded BGP message into readable JSON. |
 | `show bgp encode` | read-only, offline | Turn a route announcement into wire-format hex. |
-| `show bgp healthcheck` | read-only | Show healthcheck probe status |
+| `show bgp healthcheck` | read-only | Show healthcheck probe status. |
 | `show bgp irr` | read-only | Show IRR filter status and prefix lists. |
 | `show bgp irr check` | read-only | Check if a prefix is accepted by the IRR filter. |
 | `show bgp reject-asn` | read-only | Show reject-asn lists. |
 | `show bgp reject-asn known transit-free` | read-only | Print the curated transit-free ASNs as a config block. |
 | `show bgp rib` | read-only | Query routes, best paths, status, and Adj-RIB-In views in the BGP RIB. |
 | `show bgp rib rpf` | read-only | Reverse-path forwarding lookup in the Loc-RIB. |
-| `show bgp rpki` | read-only | Show RPKI validation counters, actions, and RTR cache servers |
+| `show bgp rpki` | read-only | Show RPKI validation counters, actions and RTR cache servers. |
 | `show bgp rs` | read-only | Show route server status and peer states. |
 | `show bgp update-delay` | read-only | Show the startup convergence hold and what it waits for. |
 | `show bmp` | read-only | BMP sessions, monitored peers, collectors, and routes. |
@@ -4176,7 +4176,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show capture` | read-only | Show captured control-plane messages. |
 | `show capture interface` | read-only | Capture live packets on an interface (like tcpdump). |
 | `show capture raw` | read-only | Control raw byte capture for protocol debugging. |
-| `show class-of-service` | read-only | Show each class-of-service profile with its ingress and egress marking maps. |
+| `show class-of-service` | read-only | Show each class-of-service profile with its marking maps. |
 | `show command catalog` | read-only | List every command this binary carries with its summary. |
 | `show command complete` | read-only | Get tab-completion candidates for a partial command. |
 | `show command help` | read-only | Show usage and arguments for a specific command. |
@@ -4392,9 +4392,9 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show status` | read-only | Show process status, uptime, and resource usage. |
 | `show storage smart` | read-only | Show disk health via SMART data. |
 | `show subscriber` | read-only | Show subscriber sessions (narrow with \| limit id \<id\>, full detail with \| extensive). |
-| `show sysctl` | read-only | Show all active sysctl keys with source and persistence |
-| `show sysctl keys` | read-only | List all known sysctl keys with descriptions (one key's detail: \| limit key \<key\>) |
-| `show sysctl profiles` | read-only | List all registered sysctl profiles (one profile's detail: \| limit profile \<name\>) |
+| `show sysctl` | read-only | Show all active sysctl keys with source and persistence. |
+| `show sysctl keys` | read-only | List all known sysctl keys with descriptions. |
+| `show sysctl profiles` | read-only | List all registered sysctl profiles. |
 | `show system bad-packets` | read-only | Show recently captured malformed or offending wire packets. |
 | `show system conntrack` | read-only | Show the kernel connection tracking table. |
 | `show system cpu` | read-only | Show CPU utilization context for the daemon. |
@@ -4668,7 +4668,7 @@ Command-specific:
 - `session-facts` -- Project per-session peer inspection facts in deterministic order
 - `statistics` -- Show per-peer update statistics with rates
 
-**Subcommands:** `decode`, `encode`, `irr`, `reject-asn`, `rib`, `rs`, `update-delay`
+**Subcommands:** `decode`, `encode`, `healthcheck`, `irr`, `reject-asn`, `rib`, `rpki`, `rs`, `update-delay`
 
 ### `show bgp decode`
 
@@ -4719,9 +4719,12 @@ Answer shape: `doc`
 
 ### `show bgp healthcheck`
 
-Shows configured healthcheck probes, watchdog groups, FSM state, and probe timing parameters wrapped in a probes array. Narrow by probe name with \| limit name \<name\>, or view \| status or \| summary.
+Shows each configured probe with its watchdog group, its FSM state, its
+command and its timing and metric parameters, wrapped in a probes array. One word typed after the command is the
+probe it narrows to, run as \| limit name \<name\>, or one of its views, \| status or
+\| summary; any other word is refused.
 
-Mode: read-only
+Mode: read-only | Wire: `ze-bgp:show-healthcheck`
 Usage: `show bgp healthcheck`
 Answer shape: `tab`
 Column orders: `name`, `group`, `state`, `command`, `interval`, `rise`, `fall`, `up-metric`, `down-metric`, `disabled-metric`
@@ -4912,9 +4915,13 @@ Column orders: `source`, `family`, `found`, `matched-prefix`, `next-hop`, `dista
 
 ### `show bgp rpki`
 
-Shows RPKI validation counters, effective origin and ASPA actions, RTR cache server sessions, and lazy ROA/ASPA counts. Narrow or materialize branches with \| status, \| summary, \| cache, \| roas, \| aspas, and \| limit.
+Shows the RPKI validation counters, the effective origin and ASPA actions,
+the RTR cache server sessions and the ROA and ASPA counts. One word typed after the
+command is the prefix it narrows to, run as \| limit prefix \<prefix\>, or one of its views
+such as \| status, \| summary, \| cache, \| roas or \| aspas; a retired spelling is refused
+with its pipe form, and any other word is refused.
 
-Mode: read-only
+Mode: read-only | Wire: `ze-bgp:show-rpki`
 Usage: `show bgp rpki`
 Answer shape: `tab`
 Address fields: `address`
@@ -5105,7 +5112,10 @@ Command-specific:
 
 ### `show class-of-service`
 
-Mode: read-only
+Lists each class-of-service profile with its ingress and egress marking maps.
+The command takes no argument: a word typed after it is refused.
+
+Mode: read-only | Wire: `ze-cos:show-class-of-service`
 Usage: `show class-of-service`
 Answer shape: `tab`
 Column orders: `name`, `ingress`, `egress`
@@ -6403,8 +6413,10 @@ Answer shape: `blob`
 Lists every best route the system RIB selected and handed to fib-dummy. Each
 row is held in memory only and written to no forwarding table, so every row carries
 programmed=no. The counters view (\| counters) reads the held-route and label-refusal
-counters. The command takes no argument: a word typed after it is refused, except
-counters, which runs that view.
+counters. Named-table static routes, policy routing, the IPsec tunnel-source guard and
+interface addresses are outside the system RIB, and fib-dummy leaves them untouched. The
+command takes no argument: a word typed after it is refused, except counters, which runs
+that view.
 
 Mode: read-only | Wire: `ze-fib:show-fib-dummy`
 Usage: `show fib dummy`
@@ -6446,7 +6458,11 @@ Column orders: `prefix`, `next-hop`
 
 ### `show fib vpp`
 
-Mode: read-only
+Lists the routes fib-vpp programmed into the VPP forwarding table, each with
+its prefix, next hop, VRF table and MPLS labels. The command takes no argument: a word
+typed after it is refused.
+
+Mode: read-only | Wire: `ze-fib:show-fib-vpp`
 Usage: `show fib vpp`
 Answer shape: `tab`
 Address fields: `prefix`, `next-hop`
@@ -7018,8 +7034,8 @@ Column orders: `as-set`, `server`, `status`, `ipv4-count`, `ipv6-count`, `refres
 
 ### `show isis`
 
-Returns an IS-IS speaker overview (System ID, level, NETs, overload state,
-and counts of circuits, adjacencies, LSPs, routes, and SPF runs). Use \| status
+Returns an IS-IS speaker overview (System ID, level, NETs, metric style,
+overload state, and counts of circuits, adjacencies, LSPs, routes, and SPF runs). Use \| status
 or \| summary for focused views, or the subcommands for neighbors, database,
 routes, interfaces, hostnames, and SPF history.
 
@@ -7044,7 +7060,7 @@ Command-specific:
 ### `show isis database`
 
 Lists each LSP with its LSP ID, sequence number, remaining lifetime, checksum,
-and overload bit, across Level-1 and Level-2. The own field is true on the
+and overload bit, across Level-1 and Level-2, wrapped in an lsps array. The own field is true on the
 LSPs this node originated and false on the LSPs it learned from a neighbor.
 Use \| depth 2 or \| recursive to expand decoded TLVs.
 
@@ -7069,7 +7085,8 @@ Command-specific:
 
 ### `show isis hostname`
 
-Maps each System ID to the hostname it advertises in TLV 137.
+Maps each System ID to the hostname it advertises in TLV 137, wrapped in a
+hostnames array.
 
 Mode: read-only | Wire: `ze-isis:show-hostname`
 Usage: `show isis hostname`
@@ -7089,7 +7106,8 @@ Command-specific:
 ### `show isis interface`
 
 Returns level, circuit type, metric, hello interval, hold multiplier, passive
-flag, DIS state, and the count of Up adjacencies per circuit.
+flag, DIS state, and the count of Up adjacencies per configured circuit, wrapped in an
+interfaces array.
 
 Mode: read-only | Wire: `ze-isis:show-interface`
 Usage: `show isis interface`
@@ -7109,7 +7127,8 @@ Command-specific:
 ### `show isis neighbor`
 
 Returns the neighbor System ID, interface, level, adjacency state, and hold
-time for each IS-IS neighbor.
+time for each IS-IS neighbor across every live circuit, wrapped in a neighbors array. Use
+\| status or \| summary for adjacency rollups.
 
 Mode: read-only | Wire: `ze-isis:show-neighbor`
 Usage: `show isis neighbor`
@@ -7131,8 +7150,9 @@ Command-specific:
 ### `show isis route`
 
 Lists each IPv4 and IPv6 prefix the SPF installed with its family, metric,
-level, up/down bit, and next-hops (address and outgoing interface). Narrow by
-address family with \| limit family ipv4 or \| limit family ipv6.
+level, up/down bit, and next-hops (address and outgoing interface), wrapped in a routes
+array. Narrow by address family with \| limit family ipv4 or \| limit family ipv6; one word
+typed after the command is that family (show isis route ipv6).
 
 Mode: read-only | Wire: `ze-isis:show-route`
 Usage: `show isis route`
@@ -7156,7 +7176,8 @@ Command-specific:
 ### `show isis spf-log`
 
 Returns the most recent SPF runs with their timestamp, level, trigger,
-duration, and node count.
+duration, and node count, newest first, from a bounded history, wrapped in an entries
+array.
 
 Mode: read-only | Wire: `ze-isis:show-spf-log`
 Usage: `show isis spf-log`
@@ -8400,9 +8421,12 @@ Column orders: `prefix`, `next-hop`, `protocol`, `priority`, `family`, `route-ty
 
 ### `show rib candidates`
 
-Lists, per prefix, every path a protocol offered the Loc-RIB, hidden ones
-included, with the import chain that hid each. One word typed after the command is the
-prefix it narrows to, run as \| limit prefix \<prefix\>; any other word is refused.
+Lists, per prefix, every path a protocol offered the Loc-RIB: the selected
+path, the paths standing by and the paths an import chain hid. Each path shows its source, next hop, distance and
+metric, its tag, IS-IS level or OSPF route type when it carries one, and for a hidden path
+the chain that hid it: source (the protocol's own filter import) or central (rib filter
+import). One word typed after the command is the prefix it narrows to, run as \| limit
+prefix \<prefix\>; any other word is refused.
 
 Mode: read-only | Wire: `ze-sysrib:show-rib-candidates`
 Usage: `show rib candidates`
@@ -8533,7 +8557,8 @@ Column orders: `tunnel-endpoint`, `tunnel-id`, `lsp-id`, `sender-address`, `stat
 
 ### `show rsvp-te tunnel`
 
-Returns tunnel name, endpoints, signaling state, and active LSP.
+Returns, for each LSP this router signals as ingress, the tunnel endpoint,
+the tunnel ID, the signaling state, the bandwidth and the explicit route hop count.
 
 Mode: read-only | Wire: `ze-rsvpte:show-rsvp-te-tunnel`
 Usage: `show rsvp-te tunnel`
@@ -8736,16 +8761,26 @@ Command-specific:
 
 ### `show sysctl`
 
-Mode: read-only
+Lists every active sysctl key with its value, the source that set it and
+whether it persists. The command takes no argument: the retired key and profile words are
+refused with their pipe form, and any other word typed after it is refused.
+
+Mode: read-only | Wire: `ze-sysctl:show-sysctl`
 Usage: `show sysctl`
 Answer shape: `tab`
 Column orders: `key`, `value`, `source`, `persistent`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
+**Subcommands:** `keys`, `profiles`
+
 ### `show sysctl keys`
 
-Mode: read-only
+Lists every sysctl key Ze knows, with its type and description. One word
+typed after the command is the key it narrows to, run as \| limit key \<key\>; any other
+word is refused.
+
+Mode: read-only | Wire: `ze-sysctl:show-sysctl-keys`
 Usage: `show sysctl keys`
 Answer shape: `tab`
 Column orders: `key`, `type`, `description`
@@ -8757,7 +8792,11 @@ Command-specific:
 
 ### `show sysctl profiles`
 
-Mode: read-only
+Lists every registered sysctl profile with its keys, whether it is built in
+and its description. One word typed after the command is the profile it narrows to, run as
+\| limit profile \<name\>; any other word is refused.
+
+Mode: read-only | Wire: `ze-sysctl:show-sysctl-profiles`
 Usage: `show sysctl profiles`
 Answer shape: `tab`
 Column orders: `name`, `keys`, `builtin`, `description`
@@ -9413,7 +9452,8 @@ Answer shape: `doc`
 
 Per virtual router: its group name, VRID, address family, state (initialize,
 backup, master), configured and effective priority, virtual addresses, and the
-macvlan device that carries the virtual MAC. Narrow by parent interface with
+macvlan device that carries the virtual MAC. The answer wraps the virtual routers in an
+instances array. Narrow by parent interface with
 '\| limit name \<interface\>', or view counters, health, or compact totals with
 '\| statistics', '\| status', or '\| summary'.
 
@@ -9541,8 +9581,8 @@ Usage: `system command complete <partial>`
 
 ### `system command help`
 
-The answer carries command, short-help, description and source. A command a
-plugin registered also carries args and its timeout. An unknown name fails
+The answer carries command, short-help, description, usage and source.
+A plugin command also carries its timeout. An unknown name fails
 with 'unknown command: \<name\>'.
 
 Mode: read-only | Wire: `ze-plugin:system-command-help`
@@ -9719,14 +9759,14 @@ writable layer, and the image it ran stays as its previous generation. When
 the digest is the same, nothing changes.
 
 Mode: daemon | Wire: `ze-container:update-image`
-Usage: `update container image name <value>`
+Usage: `update container image name <name>`
 Answer shape: `doc`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `value` | `string` | yes |  | Name of the container. | The name of a configured container, as its instance entry spells it. The word after the name keyword is the value. |
+| `name` | `string` | yes |  | Name of the container. | The name of a configured container, as its instance entry spells it. It is typed after the name keyword, which the leaf repeats. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -9737,14 +9777,14 @@ restarts on the image it ran before, with the writes it had. Ze never rolls
 back on its own. A container with no previous generation is refused.
 
 Mode: daemon | Wire: `ze-container:update-image-rollback`
-Usage: `update container image rollback name <value>`
+Usage: `update container image rollback name <name>`
 Answer shape: `doc`
 
 **Arguments:**
 
 | Name | Type | Required | Values | Summary | Description |
 |------|------|----------|--------|---------|-------------|
-| `value` | `string` | yes |  | Name of the container. | The name of a configured container, as its instance entry spells it. The word after the name keyword is the value. |
+| `name` | `string` | yes |  | Name of the container. | The name of a configured container, as its instance entry spells it. It is typed after the name keyword, which the leaf repeats. |
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 

@@ -66,9 +66,6 @@ type PluginRegistration struct {
 	Families               []string                 // Address families (e.g., "ipv4/unicast", "all")
 	DecodeFamilies         []string                 // Families this plugin decodes (claimed via "declare family X decode")
 	Commands               []string                 // Command names to register
-	CommandShortHelp       map[string]string        // Command name -> one-line summary (from CommandDecl.ShortHelp)
-	CommandDescription     map[string]string        // Command name -> long explanation (from CommandDecl.ShortHelp); absent means the plugin declared none
-	CommandHidden          map[string]bool          // Command name -> hidden from completion (from CommandDecl)
 	CommandCompletable     map[string]bool          // Command name -> process handles arg completion (from CommandDecl)
 	CommandTimeout         map[string]time.Duration // Command name -> declared bound (from CommandDecl.Timeout); absent means none declared, so DefaultCommandTimeout applies
 	CommandDeprecatedNames map[string][]string      // Canonical command name -> deprecated aliases

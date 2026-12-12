@@ -306,13 +306,11 @@ const (
 	CommandPrefix = "show acme-monitor"
 )
 
-// DeclaredSummary and DeclaredExplanation are the two help texts the plugin
-// states for each of its commands in its Stage 1 declaration. They differ from
-// every text commandsText declares, so a surface that shows one of them shows
-// the declaration where the YANG should win.
+// The parent of both commands has distinct texts. A surface looking up a
+// command must not show those in place of the command's own help.
 const (
-	DeclaredSummary     = "Declared at Stage 1, not in the YANG."
-	DeclaredExplanation = "The Stage 1 explanation, which the YANG node overrides."
+	ParentSummary     = "Inspect the acme monitor."
+	ParentExplanation = "What the acme monitor polls and whether it is polling."
 )
 
 // The texts commandsText declares, which a surface shows for the plugin's

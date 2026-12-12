@@ -30,7 +30,6 @@ var (
 	FindNode             = findNode
 	SelectSections       = selectSections
 	OperatorsFor         = pipeOperationsFor
-	PluginUsage          = pluginUsage
 	RenderTo             = renderTo
 	DrawCatalog          = drawCatalog
 	DrawReference        = drawReference

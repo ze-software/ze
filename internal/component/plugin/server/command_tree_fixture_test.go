@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -23,6 +24,7 @@ type commandNodeFixture struct {
 	summary     string
 	explanation string
 	hidden      bool
+	argument    string
 }
 
 // bindCommandNodes binds to r a command tree holding a node at the path of
@@ -45,6 +47,12 @@ func bindCommandNodes(r *CommandRegistry, fixtures ...commandNodeFixture) {
 		node.ShortHelp = fixture.summary
 		node.Description = fixture.explanation
 		node.Hidden = fixture.hidden
+		node.WireMethod = "fixture:" + node.Name
+		if fixture.argument != "" {
+			node.ArgDefs = []command.ArgDef{
+				commandtest.Must(command.NewStringArg(fixture.argument, nil, nil, command.ArgOptions{Mandatory: true})),
+			}
+		}
 	}
 	r.setCommandTree(root)
 }

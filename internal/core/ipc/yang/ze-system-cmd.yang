@@ -116,8 +116,8 @@ explanation. Add the word verbose to put the source of each row beside it.";
                 config false;
                 ze:command "ze-plugin:system-command-help";
                 ze:rpc "ze-system-api:command-help";
-                description "The answer carries command, short-help, description and source. A command a
-plugin registered also carries args and its timeout. An unknown name fails
+                description "The answer carries command, short-help, description, usage and source.
+A plugin command also carries its timeout. An unknown name fails
 with 'unknown command: <name>'.";
                 ze:help "Show the detailed help for one command.";
                 // A command name is several words, and one of them can name
