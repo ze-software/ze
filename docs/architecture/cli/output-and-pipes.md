@@ -285,8 +285,10 @@ child, and a certificate named `pem` is `show pki certificate | limit name pem`.
 A peer or an interface whose name is a view's name is reached with the full
 pipe: `show interface | limit name summary`. Two words are refused with the
 `| limit` form as the fix. A command that declares no default selector
-refuses a word that names none of its views (`show l2tp listeners eth0`), and
-the refusal names the pipe form where the command has `| limit` keys. Help
+refuses a word that names none of its views (`show l2tp listeners eth0`): the
+refusal lists the command's views, so `show host bogus` names `cpu`, `kernel`
+and the other sections, and its fix is the `| limit` form where the command
+has `| limit` keys, else its first view in pipe form. Help
 shows both spellings, and the pipe stays the canonical one in help and
 documentation.
 
@@ -294,10 +296,10 @@ These are Thomas's two decisions of 2026-12-09, recorded as rows of the
 `## Design decisions` table in `docs/architecture/api/commands.md`. The
 dispatcher rewrites a lone view word into its pipe stage today, refuses a pipe
 operation typed inside a longer line with the pipe form as its fix, and
-rewrites or refuses the words of a command that declares a default selector
-or retired spellings (`command.CanonicalLine`, `commands.md`, "Every route
-validates"). Until every command declares its default selector, another word
-after a command that declares no argument still reaches the handler unjudged.
+rewrites or refuses every other word left after a command's declared grammar,
+whatever the command declares (`command.CanonicalLine`, `commands.md`, "Every
+route validates"): no word reaches a handler unless a leaf of the command
+takes it.
 <!-- source: internal/component/command/pipe_filter.go -- RegisterPipeFilters -->
 <!-- source: internal/component/command/argbind.go -- ValidateArgs -->
 <!-- source: internal/component/command/tail_judgment.go -- CanonicalLine -->

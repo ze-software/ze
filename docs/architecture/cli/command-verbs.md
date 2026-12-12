@@ -420,11 +420,17 @@ A fix for a missing peer keeps arguments the model already bound. For example,
 `send bgp <selector> withdraw id 1`.
 A line whose values carry no keyword says first why none was taken as the
 selector, and its fix types the keyword form when the two values have one
-reading (`fix: clear bgp rib out * family ipv4/unicast`). In a list of faults
+reading: the first is the selector, and the second follows the keyword of the
+command's one other leaf. A leaf declared `ze:keyword-only` never takes a bare
+value, so a bare value meant for it is left over and the dispatcher's leftover
+refusal answers first: `clear bgp rib out * ipv4/unicast` is refused as a line
+holding a word `clear bgp rib out` does not take, because its `family` is typed
+after its keyword (`clear bgp rib out * family ipv4/unicast`). In a list of faults
 the missing selector keeps one line,
 `request peer teardown requires a selector: request peer <selector> teardown (* for every peer, ...)`.
 <!-- source: internal/component/plugin/server/incomplete.go -- missingSelectorError, writeSelectedPath, selectorAnchorIndex -->
 <!-- source: internal/component/plugin/server/arg_faults.go -- selectorMissing, restateArgumentFaults, writeMissingSelectorHead -->
+<!-- source: internal/component/command/tail_judgment.go -- leftoverWords, leftoverRefusal -->
 
 ### Everything is a selector the operator types
 
@@ -540,10 +546,10 @@ rather than using a `detail` subcommand. RIB attribute filters (`family`,
 **`show bgp rib` owns the unified RIB pipe set.** `show bgp rib` declares the
 scope words (`received`, `advertised`, `sent`, `sent-received`, `candidates`),
 views (`best` with `reason`, `adj-rib-in`, `pre-policy`, `status`, `summary`),
-and all eleven `| limit` keys. Protocol-table queries (`| limit protocol <name>`)
+and all its `| limit` keys. Protocol-table queries (`| limit protocol <name>`)
 hold received routes only, so `show bgp rib | limit protocol bmp | advertised`
 is refused with its valid set. `show bgp rib | best` refuses scopes and
-`| limit covering`/`exact`, and accepts `| reason`. `RegisterChildBoundary`
+`| limit covering`/`longest-match`/`exact`, and accepts `| reason`. `RegisterChildBoundary`
 isolates `show bgp rib rpf` so it never inherits route pipe filters.
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
 
@@ -686,7 +692,7 @@ The read-verb rows are in the section above.
 | T-13 | `set system file-descriptors` | `set` is `RoleMutation`, which `verbs.go` defines as mutating the config YANG tree in engine path form. The one shipped `set` command calls `setrlimit` on the process and touches no config node | `internal/plugins/host-cmd/cmd/set_fd_linux.go` `handleSetSystemFD`, against `verbs.go` `RoleMutation` |
 | T-14 | `docs/guide/command-catalogue.md` | The same rule. Its Naming convention section states "domain-first, verb-second" and reserves a `generate` root verb, and it prints `bgp monitor` | `verbs.go` `Verbs` holds no `generate`, and the live path is `monitor bgp` |
 | T-15 | `request subscribe`, `request config archive`, `request l2tp outgoing-call`, `request bgp rib inject` | `create` answers before the residual is reached. Each one brings something into existence | `subscribe.go` `handleSubscribe` calls `Subscriptions().Add`. `archive.go` `handleArchiveTrigger` writes a named archive entry. `outgoing_call.go` `handleOutgoingCall` calls `PlaceOutgoingCall`. `rib_commands.go` injects into the Adj-RIB-In |
-| T-16 | `request unsubscribe`, `request cache expire`, `request bgp rib withdraw` | `delete` answers first. Each one removes something that existed | `subscribe.go` `handleUnsubscribe` calls `Subscriptions().Remove`. `ze-cli-cache-cmd.yang` `expire` removes a cached message at once. `rib_commands.go` withdraw removes the route. `withdraw` is also RFC 4271's word for the operation, which is the one defense on this row |
+| T-16 | `request unsubscribe`, `request cache expire`, `request bgp rib withdraw peer` | `delete` answers first. Each one removes something that existed | `subscribe.go` `handleUnsubscribe` calls `Subscriptions().Remove`. `ze-cli-cache-cmd.yang` `expire` removes a cached message at once. `rib_commands.go` withdraw removes the route. `withdraw` is also RFC 4271's word for the operation, which is the one defense on this row |
 | T-17 | `request log level`, `request cache retain` | `update` answers first. Each one rewrites a value held for something that exists (`request interface <n> mtu` and `mac` were removed on 2026-12-06 per `plan/records/ruling-no-request-interface-mutations.md`: MTU and MAC are changed by editing configuration and committing) | `handlers.go` `setLevel` calls `slogutil.SetLevel`. `ze-cli-cache-cmd.yang` `retain` sets the no-evict flag. `request cache release` undoes that flag for an API caller and acknowledges a message for a cache consumer, so one command carries both verbs |
 | T-18 | `request as112 healthcheck` | The family's premise is a change to the system, and this command changes nothing. It sends one DNS SOA query and answers `healthy`, so question 1 answers it: `show` | `health.go` `handleAS112Health`. It emits a packet, so L-1 governs the same choice for it |
 | T-19 | `request peer <sel> flush`, `request quiesce` | Neither changes the system nor reports state. Each blocks until queued work drains, and "Choosing the verb" has no question that answers a barrier | `ze-peer-cmd.yang` `flush` waits until every queued update for a peer is sent. `ze-system-cmd.yang` `quiesce` blocks until every subsystem has drained its pending async work |

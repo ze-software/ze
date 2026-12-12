@@ -128,3 +128,72 @@ The reading taken, the main session's and not his words: the warning never refus
 The example of the 2026-12-09 section above, a tunnel named `history` reached with `| limit id history`, does not hold: the `id` key of `show l2tp tunnel` is typed by the `l2tp-id` kind, a decimal number from 1 to 65535, so it refuses `history`. The pages now give `show pki certificate pem`, the child, and a certificate named `pem`, reached with `show pki certificate | limit name pem`.
 
 The decision is the 2026-12-11 row on configured objects named like a child command in the `## Design decisions` table of `docs/architecture/api/commands.md`.
+
+## 2026-12-12: the word after `show bgp rib` is an IP form, and `| limit asn` is a key
+
+Until this day `show bgp rib` declared `prefix`, the RIB's text filter, as its default key, so `show bgp rib member-a` ran as `show bgp rib | limit prefix member-a` and answered no rows. Thomas asked what other vendors do. The main session showed that Cisco, Junos, EOS, FRR and BIRD read the word after the route-table command as an address (a longest-match lookup) or a prefix (an exact lookup), and name the peer through an explicit keyword, and proposed:
+
+| Typed | Runs as |
+|-------|---------|
+| `show bgp rib 10.1.1.1` | `show bgp rib \| limit covering 10.1.1.1` |
+| `show bgp rib 10.0.0.0/8` | `show bgp rib \| limit exact 10.0.0.0/8` |
+| `show bgp rib member-a` | refused, fix `show bgp rib \| limit peer member-a` |
+| `show bgp rib 10.0.` | refused, fix `show bgp rib \| limit prefix 10.0.` |
+
+`show bgp` keeps `peer` as its default, and no peer-name constraint is added. Thomas answered (voice-transcribed):
+
+> use the IP as default and only the IP and if you want the other field you have to be explicit with | limit
+
+He then refined it (voice-transcribed):
+
+> we can be clever for all form of IP 10.0. or /8 but nothing but IP ..
+
+The reading taken, the main session's and not his words: the word is judged as an address (`| limit covering`), then a prefix (`| limit exact`), then the start of an IPv4 or IPv6 prefix as Ze prints it (`| limit prefix`), so `show bgp rib 10.0.` runs rather than being refused as the table above proposed. A start of a prefix is one to four octets from 0 to 255 joined by dots, the last of which may be empty, or hex groups of one to four digits holding at least one colon, with no leading zero in an octet or a group, at most one `::`, and a mask only after a whole address. A word with no colon is judged as IPv4 only, so `fe80` and `2001` are refused: they would begin an IPv6 prefix, but they are also a peer name or an AS number, and read as prefix text they would answer no rows; typed with its colon (`fe80:`) the word is taken. A refused word's fix names the key it most likely meant: a bare number `| limit asn`, a registered family `| limit family`, a community `| limit community`, any other word a peer selector reads `| limit peer`, and a mistyped IP form (`256.`, `10.0.0.1/8`) no key, its fix the address form.
+
+Asked about the AS, Thomas wrote (voice-transcribed):
+
+> can show bgp rib 65000 be show bgp rib | limit asn 65000 ?? not as as shortcut, can the | limit asn be a feature or not ?
+
+The main session proposed that `| limit asn <N>` select the routes learned from the peers whose remote AS is N (the neighbour's AS, not the origin or the path), and he answered:
+
+> ok I want it then
+
+The reading taken: `asn` is a `| limit` key of `show bgp rib`, typed by the AS-number kind, never its default key, and `show bgp rib 65000` is refused with the fix `show bgp rib | limit asn 65000`. It selects the same peers as `| limit peer as65000`, which until this day answered no rows on `show bgp rib` because the RIB matched an `as<N>` selector by address alone.
+
+A question left for Thomas, from the code and not from his words: `| limit covering` and `| limit exact` read received routes only, and on the default scope of `show bgp rib` (sent and received) the RIB refuses them with the fix `show bgp rib | received | limit covering <address>` (`refuseCoveringScope`, `refuseExactScope`). So `show bgp rib 10.1.1.1`, which runs as `show bgp rib | limit covering 10.1.1.1`, answers that refusal today, where the other vendors answer the best and every candidate path of the covering prefix.
+
+That premise was wrong, found at the producer the same day: with no scope typed, `parsePipelineOperations` (`internal/component/bgp/plugins/rib/rib_pipeline.go`) reads a covering or exact lookup on the received scope, and `refuseCoveringScope` and `refuseExactScope` answer only an explicit `| sent`, `| advertised` or `| sent-received` (`TestCoveringRefusedOnSentScope`). The address form answered, but with every prefix containing the address, each peer's most specific first, where the other vendors answer the longest match alone. Thomas answered the question (voice-transcribed):
+
+> longest match
+
+and then (voice-transcribed):
+
+> match other vendors behaviour
+
+The reading taken, the main session's and not his words: one address typed after `show bgp rib` answers the longest match, as `show ip bgp <address>` does on other routers: the received paths of the most specific prefix containing the address, that prefix taken over every selected peer and never per peer, one per address family, each row marked `best` or not, and no row when no route contains the address. It runs as the new key `show bgp rib | limit longest-match <address>`, which replaces `| limit covering` as the first choice of the default selector; `| limit covering` stays the key listing every prefix containing the address. A prefix typed stays an exact match on the received paths, and the start of a prefix stays the text filter. `bgp-adj-rib-in` answers the same key under `| adj-rib-in`. Of the vendor pages read that day, the Cisco IOS XR BGP command reference states that `show bgp <ip-address>` without a mask displays the longest matching prefix (https://www.cisco.com/c/en/us/td/docs/ios_xr_sw/iosxr_r3-7/routing/command/reference/rr37bgp.html, quoted through a search summary because the page was too long to fetch whole); the FRR guide (https://docs.frrouting.org/en/latest/bgp.html) lists `show ip bgp A.B.C.D` without a description and `longer-prefixes` as the separate more-specifics form; the Junos `show route` reference (https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html) says only "Display active entries for the specified address or range of addresses", with `exact` a separate option. The FRR and Junos behaviour is therefore not verified from their documentation.
+
+The decision is the 2026-12-12 row on the word after `show bgp rib` in the `## Design decisions` table of `docs/architecture/api/commands.md`.
+
+## 2026-12-12: a `| limit` after a view is refused, and `| where` filters the view
+
+The main session asked what happens to an operation that narrows a command's data, such as `| limit family ipv4/unicast`, typed after a view that replaces the answer (`| status`, `| summary`, `| count`, or a view of the command's own name). Rows 1 and 2 of the `## Design decisions` table of `docs/architecture/api/commands.md` forbid refusing a declared pipe and make each operation work on the answer before it. Thomas answered (voice-transcribed):
+
+> I am fine to require order limit first status second
+
+He then refined it (voice-transcribed):
+
+> for show bgp rib | status | limit family ipv4/unicast .. the status output would be passed to limit, if there is a way to apply limit on the keys of the json ok, if not it should have been applied in the other order
+
+and then (voice-transcribed):
+
+> that is why I asked you to have the limit declare the keys it can filter so it can be checked when the pipeline is created
+
+A first reading, that each view declares the `| limit` keys its answer still carries and a declared key narrows the view's answer, was dropped the same day. The main session put to him that `| limit` narrows the command's own data before it answers while `| where` filters any answer, so a `| limit` after a view is always refused with the reordered line, and `| where` filters the view's answer. Thomas answered (voice-transcribed):
+
+> correct it is indeed pre vs post processing
+
+and "yes" to that reading.
+
+The reading taken, the main session's and not his words, which he confirmed: `| limit` is pre-processing, narrowing the command's own data in the daemon or the plugin before the command answers; `| where` is post-processing, filtering any answer. A `| limit` typed after a view that replaces the answer (`| status`, `| summary`, `| count`, or a view of the command's own name) is always refused when the pipeline is built, with a problem, a why and the line reordered as the fix: `show bgp rib | status | limit peer edge1` is refused with the fix `show bgp rib | limit peer edge1 | status`, and `show bgp rib | status | where peer == edge1` filters the status answer. Until this day the RIB folded a `| limit` typed after `| status` into the narrowing before the count (`statusPipeline`, `internal/component/bgp/plugins/rib/rib_pipeline_status.go`), which the reading forbids. The design that builds it is the open item "Operations after a view" of `plan/post-release/features/spec-cli-command-rationalization-families.md`.
+
+The decision is the 2026-12-12 row on `| limit` as pre-processing in the `## Design decisions` table of `docs/architecture/api/commands.md`.

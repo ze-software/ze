@@ -397,6 +397,7 @@ most N rows), so a script reads the same shape either way.
 | `send bgp <sel> update hex <hex>` | Hex-format UPDATE |
 | `show bgp rib \| received [\| limit peer <selector>] [\| limit family <family>]` | Show Adj-RIB-In |
 | `show bgp rib \| advertised [\| limit peer <selector>] [\| limit family <family>]` | Show Adj-RIB-Out |
+| `show bgp rib \| limit longest-match <address>` | Show the received paths of the most specific prefix containing the address, over every selected peer, each marked `best` or not: what `show bgp rib <address>` runs (IPv4 and IPv6 prefix families) |
 | `show bgp rib \| received \| limit covering <address>` | Show every received route whose prefix contains the address, most specific first within each peer (IPv4 and IPv6 prefix families) |
 | `show bgp rib \| received \| limit exact <prefix>` | Show the received routes of exactly that prefix, every ADD-PATH path of it, from every selected peer (IPv4 and IPv6 prefix families) |
 | `show bgp rib \| limit path <pattern>` | Show the routes whose AS path matches the pattern: AS numbers joined by commas, with `^` first to tie them to the start of the path and `$` last to tie them to its end |
@@ -405,7 +406,8 @@ most N rows), so a script reads the same shape either way.
 | `clear bgp rib in <selector>` | Clear Adj-RIB-In (`*` for all peers) |
 | `clear bgp rib out <selector> [family <family>]` | Resend Adj-RIB-Out (`*` for all peers) |
 <!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- show/bgp/rib, clear/bgp/rib; internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
-<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, convertCoveringAddress, convertExactPrefix, walkConflictRefusal, refuseCoveringScope, refuseExactScope -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, longestMatchRead, convertCoveringAddress, convertLongestMatchAddress, convertExactPrefix, walkConflictRefusal, longestMatchConflict, refuseCoveringScope, refuseLongestMatchScope, refuseExactScope -->
+<!-- source: internal/component/bgp/plugins/rib/rib_pipeline.go -- parsePipelineOperations (a lookup with no scope typed reads the received routes) -->
 <!-- source: internal/component/bgp/plugin/register_rib_value_kinds.go -- checkExactPrefix, checkRoutePrefixText -->
 
 The scope, the filters and the reducers of a RIB read are pipe operations
@@ -415,23 +417,57 @@ the line to type.
 
 `limit covering` takes one address with no mask:
 `show bgp rib | received | limit covering 192.0.2.1` lists `192.0.2.0/24`, then `192.0.0.0/22`, then `0.0.0.0/0` when a
-peer holds all three. It reads received routes only, so on `sent` or on the
-default scope it is refused with the received form to type.
+peer holds all three. It reads received routes only: with no scope typed it
+reads them, and on `sent`, `advertised` or `sent-received` it is refused with
+the received form to type.
+
+`limit longest-match` takes one address with no mask and answers the longest
+match, as `show ip bgp <address>` does on other routers: of the routes the line
+selects, only the paths of the most specific prefix containing the address,
+one prefix per address family, each row marked `best` or not. The longest
+prefix is taken over every selected peer, so with `192.0.2.0/24` held by one
+peer and `192.0.0.0/22` by another, `show bgp rib | limit longest-match
+192.0.2.1` lists the `/24` paths alone. An address no route contains answers
+no row. Like `limit covering` it reads received routes only, and one command
+takes one of `limit covering`, `limit longest-match` and `limit exact`.
 
 `limit exact` takes one prefix with its mask and answers that prefix alone:
 `show bgp rib | received | limit exact 192.0.0.0/2` lists the routes of `192.0.0.0/2` and not
 `192.0.0.0/24`. A bare address, a zone and a prefix with host bits set are refused before the
 command runs, the bare address with the `limit covering` form to type; a prefix
 with host bits set (`10.0.0.1/8`) is never masked, because Ze would then answer
-a prefix you did not write. It reads received routes only, like `limit covering`, and one command
-takes `limit covering` or `limit exact`, never both.
+a prefix you did not write. It reads received routes only, like `limit covering`.
 
 `limit prefix` stays a text filter on the prefix string, so it can also match longer
 prefixes that share its leading text: `limit prefix 10.0` matches `10.0.0.0/24` and
 not `10.10.0.0/16`, and `limit prefix 192.0.0.0/2` matches `192.0.0.0/24` too. Use
-`limit exact` to ask for one prefix. One word typed after `show bgp rib` is this
-text: `show bgp rib 10.0.` runs as `show bgp rib | limit prefix 10.0.`, and a
-word that begins no prefix answers no routes.
+`limit exact` to ask for one prefix.
+
+One word typed after `show bgp rib` is an IP form, and only an IP form. Ze
+judges it in this order:
+
+| Typed | Runs as |
+|-------|---------|
+| An address: `show bgp rib 10.1.1.1` | `show bgp rib \| limit longest-match 10.1.1.1` |
+| A prefix: `show bgp rib 10.0.0.0/8` | `show bgp rib \| limit exact 10.0.0.0/8` |
+| The start of a prefix: `show bgp rib 10.0.`, `show bgp rib 2001:db8:` | `show bgp rib \| limit prefix 10.0.` |
+
+The start of a prefix is written as Ze prints prefixes: IPv4 octets from 0 to
+255 joined by dots, or IPv6 groups of one to four hex digits with at least one
+colon, with no leading zero and a mask only after a whole address. A word with
+no colon is read as IPv4, so `fe80` is refused and `fe80:` is taken. Any other
+word is refused, and the fix is the explicit `| limit` form of the key it most
+likely meant: `show bgp rib member-a` is fixed by
+`show bgp rib | limit peer member-a`, and `show bgp rib 65000` by
+`show bgp rib | limit asn 65000`. The address and prefix forms read the
+received routes, the scope that marks the best path, so `show bgp rib 10.1.1.1`
+lists the paths of the longest prefix containing `10.1.1.1` with the best one
+marked, and `show bgp rib 10.0.0.0/8` the paths of `10.0.0.0/8` alone.
+
+`limit asn` takes an AS number in plain or dotted form and keeps the routes
+learned from the peers whose remote AS is that number: `limit asn 65001`
+selects the same peers as `limit peer as65001`. A line takes `limit asn` or
+`limit peer`, never both.
 
 `limit path` takes AS numbers joined by commas, each in any spelling of an AS number
 (`65546` or `1.10`). It lists the routes whose AS path holds those numbers in
@@ -473,6 +509,7 @@ after the pipe ([Pipe aliases and command views](#pipe-aliases-and-command-views
 | `adj-rib-in` / `pre-policy` | Select raw Adj-RIB-In routes or pre-import retained routes from `bgp-adj-rib-in` |
 | `status` / `summary` | Show RIB or Adj-RIB-In status (`\| status`) or compact RIB totals (`\| summary`) |
 | `limit peer <selector>` | Narrow to routes for matching peer(s) |
+| `limit asn <asn>` | Narrow to routes learned from the peers whose remote AS is the number |
 | `limit family <afi/safi>` | Narrow by address family |
 | `limit prefix <pattern>` | Narrow by prefix text |
 | `limit covering <address>` / `limit exact <prefix>` | Received routes whose prefix contains the address, or of exactly that prefix. Combine with `\| recursive` (or `\| depth 2`) to attach route provenance, learned-path selection, and advertised peers |
@@ -514,8 +551,8 @@ See [Route Injection guide](route-injection.md) for UPDATE syntax details.
 
 | Command | Description |
 |---------|-------------|
-| `monitor bgp` | Show the live peer dashboard (see [Monitoring guide](monitoring.md)) |
-| `monitor event peer <addr> include <type> direction <dir>` | Stream filtered events |
+| `monitor bgp` | Show the live peer dashboard; with a `\| limit` filter, stream events narrowed by it (see [Monitoring guide](monitoring.md)) |
+| `monitor event \| limit peer <addr> \| limit event <type> \| limit direction <dir>` | Stream filtered events |
 <!-- source: internal/component/bgp/plugins/cmd/monitor/yang/ze-monitor-cmd.yang -- module ze-monitor-cmd; internal/plugins/meta/yang/ze-command-monitor-cmd.yang -- module ze-command-monitor-cmd; internal/component/plugin/server/event_monitor.go -- ParseEventMonitorArgs -->
 
 ## Commit Workflow
@@ -579,7 +616,7 @@ itself.
 | Command | Description |
 |---------|-------------|
 | `request shutdown` | Graceful shutdown |
-| `request peer <selector> refresh <family>` | Send a route refresh request |
+| `request peer <selector> refresh <family>` | Send a route refresh request. A family this router does not know is refused with the families it knows and the fix `request peer <selector> refresh family ipv4/unicast`, or the first family in name order in a build without `ipv4/unicast`; `borr` and `eorr` answer the same way |
 | `help` | List all commands |
 | `system command list` | All commands with descriptions |
 | `show command help <name>` | Detailed help for a command |

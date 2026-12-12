@@ -52,7 +52,7 @@ GR addresses each of them with its own purge and release.
 |------|--------|--------|------|
 | The direct rail keeps a per-peer record of what each process announced on it and replays it at session up and on reactor-answered refreshes. `directOriginTable` holds, per Peer incarnation and per participant, the family, NLRI and build of each route a process wrote or queued on the direct rail. A session end removes nothing from it: an entry leaves on an explicit withdrawal, on its process's exit without `keep`, on the peer's removal and at reactor stop. Its readers are session-up replay (`replayDirectOriginsForSession`), reactor-answered refresh and `clear bgp rib out` for `rib from disable` peers (`ResendDirectAndConfiguredForPeer`), condition-flip direct rebuild (`rebuildDirectOriginsForFamily`), exit cleanup (`endOwner`), peer removal (`removePeer`), reactor stop (`clear`) and the refresh's replay offer (`isContributionCurrent`). `restoreConfigured` reads the peer's configured routes when a withdrawal leaves no displaced RIB route. | internal/component/bgp/reactor/origin_direct.go directOriginTable, internal/component/bgp/reactor/peer_initial_sync.go replayDirectOriginsForSession, internal/component/bgp/reactor/reactor_rib_refresh.go ResendDirectAndConfiguredForPeer, internal/component/bgp/reactor/origin_runtime.go completeOriginPeerRemoval, internal/component/bgp/reactor/peer_static_restore.go restoreConfigured | verified: updated with direct session-up replay, reactor refresh, and direct-slot arbitration | 2026-12-06 |
 | The engine delivers a peer's up state to one process at a time and waits for each result, and tracks per-process peer-up delivery on `sessionPluginReadiness` for every process (`BeginPeerUpDelivery`, `EndPeerUpDelivery`, `AcknowledgeProcessPeerUp`) in addition to the peer-up barrier for `bgp-rs`. `offerOriginBatch` waits on the deciding process's acknowledgement (`waitOwnerPeerUp`) for Established sessions while exempting callers currently inside `BeginPeerUpDelivery` so a plugin announcing from its peer-up handler cannot deadlock. | internal/component/bgp/server/events.go deliverPeerState, internal/component/bgp/reactor/doctor_plugin_readiness.go sessionPluginReadiness, internal/component/bgp/reactor/peer_up_delivery.go BeginPeerUpDelivery EndPeerUpDelivery AcknowledgeProcessPeerUp waitOwnerPeerUp, internal/component/bgp/reactor/origin_intake.go offerOriginBatch | verified: read `deliverPeerState` tracker calls and `sessionPluginReadiness` / `waitOwnerPeerUp` | 2026-12-06 |
-| `selectedStatePeer` projects `ordinary-replay-owned`, `rib-from-disable`, and `rib-to-disable` onto captured UP events (and `selectedRefreshPeer` projects `rib-from-disable` onto received ROUTE-REFRESH events). When `rib-from-disable` is set, `bgp-adj-rib-in` skips automatic peer-up replay (stored routes and FlowSpec) while still signaling session ready and refuses `request bgp adj-rib-in replay` for that peer, and `bgp-rib` skips peer-up replay, ROUTE-REFRESH, and `clear bgp rib out` for it. When `rib-to-disable` is set, `bgp-adj-rib-in` purges pre-UP routes, stores nothing from that peer, ignores validation decisions naming it, and treats it as eligible for live forwarding. | internal/component/bgp/server/selected_state.go selectedStatePeer selectedRefreshPeer, internal/component/bgp/plugins/adj_rib_in/rib.go handleStructuredState handleState, internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go routeEligible, internal/component/bgp/plugins/adj_rib_in/rib_commands.go replayCommand, internal/component/bgp/plugins/rib/rib_structured.go handleRefreshStructured | verified: updated with `rib-from-disable` and `rib-to-disable` projection and plugin handlers | 2026-12-06 |
+| `selectedStatePeer` projects `ordinary-replay-owned`, `rib-from-disable`, and `rib-to-disable` onto captured UP events (and `selectedRefreshPeer` projects `rib-from-disable` onto received ROUTE-REFRESH events). When `rib-from-disable` is set, `bgp-adj-rib-in` skips automatic peer-up replay (stored routes and FlowSpec) while still signaling session ready and refuses `request bgp adj-rib-in replay peer` for that peer, and `bgp-rib` skips peer-up replay, ROUTE-REFRESH, and `clear bgp rib out` for it. When `rib-to-disable` is set, `bgp-adj-rib-in` purges pre-UP routes, stores nothing from that peer, ignores validation decisions naming it, and treats it as eligible for live forwarding. | internal/component/bgp/server/selected_state.go selectedStatePeer selectedRefreshPeer, internal/component/bgp/plugins/adj_rib_in/rib.go handleStructuredState handleState, internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go routeEligible, internal/component/bgp/plugins/adj_rib_in/rib_commands.go replayCommand, internal/component/bgp/plugins/rib/rib_structured.go handleRefreshStructured | verified: updated with `rib-from-disable` and `rib-to-disable` projection and plugin handlers | 2026-12-06 |
 | Stage 2 projects a participant filter from the current delivery graph. After the startup phases settle, the server refreshes the graph, signals reactor startup completion, then reaches the per-process post-startup fan-out. It starts the fan-out there unless the daemon holds it for the engine's subsystems; then it leaves it owed, and the release starts it after the last subsystem started. | internal/component/plugin/server/startup.go deliverConfigRPCWithCoordinator and signalStartupComplete, internal/component/plugin/server/poststartup.go HoldPostStartup / owePostStartup / releasePostStartup, internal/component/bgp/plugin/register.go OnPostStartup | verified: traced the Stage-2 projection and the actual call order through the reactor’s peer rebuild and StartPeers, and the hold through signalStartupComplete and Engine.Start | 2026-12-04 |
 | A graph swap is serialized, but its participant notifications are enqueued after the swap lock is released. The worker considers running processes with a connection. The SDK stores each filter it receives and then invokes the registered handler after releasing its state lock. | internal/component/plugin/server/delivery_graph.go publishDeliveryGraphPostSwap, internal/component/plugin/server/participant_filter_delivery.go enqueueParticipantFilterPush, pkg/plugin/sdk/sdk_dispatch.go handleParticipantFilter | verified: traced graph publication, recipient selection and the SDK handler | 2026-11-30 |
 | Each running connection receives its current participant projection. Startup and live changes share its delivery slot, and both recheck the installed graph after an acknowledgement. | internal/component/plugin/server/participant_filter_delivery.go settleParticipantFilter and enqueueParticipantFilterPush, pkg/plugin/sdk/sdk_dispatch.go handleParticipantFilter | verified: traced the graph publication, delivery and SDK callback paths | 2026-11-30 |
@@ -1712,18 +1712,27 @@ refusal (`command.ViewChildClash`) names the command, the word and the fix.
 
 **Default Selector and Retired Spelling Declaration (Stage 1):**
 
-Each entry of the `commands` list carries two optional members the dispatcher
+Each entry of the `commands` list carries three optional members the dispatcher
 reads to judge the words typed after the command.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `commands[].default-selector` | string | What one word typed after the command stands for: a key of the command's `\| limit` operation, or `first` for the count of `\| first <n>` |
+| `commands[].default-selector-choices` | {key, kind}[] | In place of `default-selector`, the `\| limit` keys one word may be the value of, in order: the word becomes the value of the first choice whose kind accepts it, and a word no choice accepts is refused. `kind` is optional: absent, the key's own kind from `key-values` judges the word; present, a registered value kind narrower than the key's judges it first, and the key's own kind then judges its answer. Example: `[{"key":"covering"},{"key":"exact"}]` runs `10.1.1.1` as `\| limit covering 10.1.1.1` and `10.0.0.0/8` as `\| limit exact 10.0.0.0/8` when `key-values` types `covering` as `ip-address` and `exact` as `ip-prefix`. It is the declaration an in-process owner makes with `command.SelectByFirstAccepting` |
 | `commands[].retired-spellings` | {pattern, why, replacement}[] | Spellings the command no longer accepts, at most 64. A pattern word is a literal, a typed placeholder `<name>` that the replacement places in the value of a `\| limit` key, or `*` for any one word. `why` and `replacement` are one line each, at most 256 bytes |
 
 The `command-declarations` check (`validateCommandDeclarations`, which calls
 `rpc.ValidateCommandDeclarations`) refuses a selector naming neither a key of
 the command's `\| limit` operation nor `first`, a selector on a command whose
-`\| limit` operation declares no keys, a malformed pattern or replacement, a
+`\| limit` operation declares no keys, `default-selector-choices` sent beside
+`default-selector`, on a command whose `\| limit` operation declares no keys,
+or with fewer than two choices (one key is `default-selector`), a choice naming
+a key the `\| limit` operation does not declare, a key named twice, a key with
+no kind in `key-values` (an untyped key would take every word and leave the
+choices after it unjudged), a choice `kind` that is not a lowercase token of 1
+to 64 bytes, and a choice `kind` no package in this build registers (the last
+judged by the engine, `validateCommandDeclarations`; the rest by
+`validateSelectorChoices`), a malformed pattern or replacement, a
 first word `*`, two patterns of one shape, a placeholder the replacement does
 not place in a `\| limit` value, a placeholder bound to a key the command's
 `\| limit` operation does not declare, and a placeholder bound to a key with no
@@ -1735,9 +1744,10 @@ are still accepted while the in-tree plugins type their keys.
 `command.RegisterPluginCommandDeclarations`, which also records the plugin's
 command paths for the view check above. Every path that takes the shapes back
 calls `command.UnregisterPluginCommandDeclarations` beside it.
-<!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations, ParseRetiredSpelling, RetiredSpellingDecl, KeyValueDecl -->
+<!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations, ParseRetiredSpelling, RetiredSpellingDecl, KeyValueDecl, SelectorChoiceDecl, validateSelectorChoices -->
+<!-- source: pkg/plugin/rpc/types.go -- CommandDecl.DefaultSelectorChoices -->
 <!-- source: internal/component/plugin/server/startup.go -- validateCommandDeclarations, registerPluginShapes, pipeKeyKinds -->
-<!-- source: internal/component/command/command_scope.go -- RegisterPluginCommandDeclarations, UnregisterPluginCommandDeclarations -->
+<!-- source: internal/component/command/command_scope.go -- RegisterPluginCommandDeclarations, UnregisterPluginCommandDeclarations, declaredSelector -->
 <!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->
 
 A declared alias resolves over the SSH exec channel and in the daemon-hosted
@@ -4693,7 +4703,7 @@ classes:
 
 - Configured local routes (`reconcileConfiguredRoutes`).
 - Ordinary selected destinations (`OnPeerExportPolicy` to `bgp-rib`).
-- Non-selected RS/RR destinations (`request bgp adj-rib-in replay-routes` plus
+- Non-selected RS/RR destinations (`request bgp adj-rib-in replay routes` plus
   FlowSpec).
 - Non-selected, non-config-static `LocalOrigin` `bgp-rib` `ribOut` entries
   through hidden `request bgp rib reconcile-export-local <destination>
@@ -6050,7 +6060,7 @@ peer selector separately, so runtime values are not split by the command tokeniz
 <!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgs -->
 
 ```
-#4 ze-plugin-engine:dispatch-command-args {"command":"request bgp adj-rib-in replay","args":["peer key with spaces","0"],"peer":"*"}
+#4 ze-plugin-engine:dispatch-command-args {"command":"request bgp adj-rib-in replay peer","args":["peer key with spaces","0"],"peer":"*"}
 ```
 
 Both APIs answer with a head, records, and a terminator. See
@@ -6667,7 +6677,7 @@ IPsec, OSPF and IS-IS producer lifetime and replay mechanisms remain owned by
 redistribution. The shared removal value includes exact source identity;
 native OSPF/IS-IS consumers continue applying their existing prefix removal.
 
-Validation-triggered `request bgp adj-rib-in replay-path` takes destination,
+Validation-triggered `request bgp adj-rib-in replay path` takes destination,
 source address, family, prefix, path ID, original peer owner and original
 connection ID. The last two come from the original `ValidationRoute`; the
 receive store never substitutes a sibling's path when that original is absent.

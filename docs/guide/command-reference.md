@@ -1122,6 +1122,9 @@ with the `ze_container` tag and runs in the daemon, in the `container` plugin.
 ze request container restart name <name>     # <name> is the container's configured name
 ```
 
+A line that names no container is refused by the daemon before the plugin
+runs: the command's schema makes the name mandatory.
+
 There is no start command and no stop command: the `enabled` statement of a
 container says whether it runs.
 
@@ -1132,7 +1135,7 @@ refused. The command answers one of these refusals:
 
 | Refusal | When | Fix the refusal names |
 |---------|------|-----------------------|
-| `request container restart needs the name of a container` | the command reached the plugin with no name. The command's schema makes the name mandatory, so the daemon can refuse the line before the plugin runs | `ze request container restart name NAME` |
+| `request container restart name was not run: it arrived with <n> words, not the values its proxy forwards` | the plugin's process was handed other words than the one name the daemon's proxy forwards: a Ze defect | `ze request container restart name NAME` |
 | `no container named <name> is configured` | the configuration holds no container of that name | `ze show config running` |
 | `container <name> is disabled in the configuration` | its `enabled` statement is false: a restart would start what the configuration keeps stopped | `set container instance <name> enabled true` |
 | `container <name> cannot start: this build of ze holds no image store` | the container is enabled, and the build has no store to take its image from | `set container instance <name> enabled false` |
@@ -1177,7 +1180,7 @@ running: stopped and started again` (the `was-running` field says which).
 | Refusal | When |
 |---------|------|
 | `required argument missing: name` | no name was given. The daemon refuses the line against the command's schema, explains why it needs the name, and gives the full corrected command on its `fix:` line, before the command runs |
-| `request plugin restart needs exactly one plugin name` | more than one name was given |
+| `... holds words request plugin restart does not take` | more than one name was given. The command takes one name, so the daemon refuses the second word before the command runs, and its `fix:` line names the command |
 | `plugin <name> is not a configured plugin` | neither the configuration nor its auto-load started a plugin of that name. The name is refused, never guessed |
 | `plugin <name> cannot restart itself` | the plugin sent the command for its own name. The restart waits until the plugin's calls into ze have ended, and this request is one of them, so it is refused before anything stops; type the command at the CLI |
 | `plugin <name> was not restarted: a config transaction is in flight` | a reload or commit is running, whichever plugins it talks to; run the command again once it has answered |
@@ -3866,6 +3869,10 @@ ze set debug timeout <duration>                  # Auto-disable timer (e.g. 30m,
 
 Each command sets or removes one option. A word after that option is refused with an error naming it (`set debug module m level debug flag x` names `flag`), so run one command per option.
 
+`level` and `flag` are given only after their keyword, so a bare word after the module name is refused naming it (`set debug module bgp debug` names `debug`; type `set debug module bgp level debug`). The module name is typed bare or after `module-name`, and the `scope <kind> <value>` group may come before or after it. A `scope` missing its kind or value is refused with the usage.
+<!-- source: internal/plugins/debug/debug.go -- moduleArgsOf, moduleUsage -->
+<!-- source: internal/plugins/debug/yang/ze-debug-cmd.yang -- set debug module, delete debug module -->
+
 Hierarchical prefixes work: `ze set debug module bgp` covers all bgp.* subsystems.
 Not auto-applied on reboot (safety). Use `ze set debug active name <name>` after restart.
 Each plugin declares valid flags via the debug YANG registry; invalid flags are rejected.
@@ -4674,7 +4681,7 @@ Many commands take a `peer <selector>` argument:
 | Selector | Example | Description |
 |----------|---------|-------------|
 | `*` | `peer *` | All peers |
-| Name | `peer upstream1` | By configured peer name |
+| Name | `peer upstream1` | By configured peer name, compared exactly: the config holds `edge-A` and `edge-a` as two peers, so a name in another case selects the other peer, in every command and view (`show bgp`, `show bgp rib`, `\| adj-rib-in`, `\| pre-policy`). A peer configured without a name is selected by no name, and by every `!<name>` <!-- source: internal/core/selector/selector.go -- MatchesPeerName --> |
 | IP address | `peer 10.0.0.1` | By peer IP |
 | ASN | `peer as65001` | By remote ASN, case-insensitive (matches all peers with that ASN) |
 | Glob | `peer 192.168.*.*` | Pattern match |
@@ -4930,16 +4937,19 @@ unicast; `mp <family> add <prefixes>`, `mp <family> del <prefixes>` and
 
 | Command | Access | Purpose |
 |---------|--------|---------|
-| `show bgp rib \| status` | read-only | RIB status (`peers`, `routes-in`, `routes-out`, `stale-routes`, and row arrays `route-counts[]`, `route-counts-by-owner[]`, `gr-state[]`) |
-| `show bgp rib \| summary` | read-only | Compact RIB totals with no route rows |
+| `show bgp rib \| status` | read-only | RIB status (`peers`, `routes-in`, `routes-out`, `stale-routes`, and row arrays `route-counts[]`, `route-counts-by-owner[]`, `gr-state[]`), counted over the routes the operations before it select. `\| limit family` scopes the table counts, under `\| best` too; any other `\| limit` key, a scope (`\| received`), `\| first`, `\| last` or `\| match` narrows them to the selected routes, so `show bgp rib 10.0.0.0/8 \| status` counts that prefix's routes and the peers holding them, without the table facts (`rib-entries`, `table-version`). An operation after `\| status` works on the counts; a route operation there is refused with the line that runs it first (`show bgp rib \| received \| status`) <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_status.go -- statusPipeline, walkedStatusAnswer, applyAfterView --> |
+| `show bgp rib \| summary` | read-only | Compact RIB totals with no route rows, narrowed as `\| status` is |
 | `show bgp rib` | read-only | Stream Adj-RIB-In and Adj-RIB-Out routes |
-| `show bgp rib \| pre-policy` | read-only | Show the original routes retained by `bgp pre-policy-rib`. Use `\| limit peer`, `\| limit family`, or `\| limit exact` to select routes. `selection-totals` counts the retained destinations and paths for that selection, and `coverage` reports which snapshots are complete. <!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show --> |
+| `show bgp rib \| pre-policy` | read-only | Show the original routes retained by `bgp pre-policy-rib`. Use `\| limit peer`, `\| limit asn`, `\| limit family`, or `\| limit exact` to select routes. `\| limit peer` takes every peer selector form (a name, an address, a comma-separated list, a glob such as `192.0.2.*`, `as<N>`, and their `!` exclusions), and `\| limit asn <N>` selects the sessions whose negotiated remote AS is N, as in the Adj-RIB-In; a line selects its peers once. `selection-totals` counts the retained destinations and paths for that selection, and `coverage` reports which snapshots are complete. <!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_view.go -- show, readPrePolicySelection --> <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- admitsPeer, readPeerLimit --> |
 | `show bgp rib \| received` | read-only | Stream received routes only. Each row carries `age`, the whole seconds since the route's stored attributes last changed: an equal re-announcement keeps it growing, and a daemon restart starts every route again <!-- source: internal/component/bgp/plugins/rib/rib_route_age.go -- writeRouteAge --> |
 | `show bgp rib \| advertised` | read-only | Stream advertised routes only |
 | `show bgp rib \| candidates \| limit family <family>` | read-only | Show accepted paths and locally originated contributions for the family, with `\| limit exact` for one prefix or `\| limit covering` for an address. Local rows identify the destination peer and receipt of the origination. |
 | `show bgp rib \| limit exact <prefix> \| recursive` | read-only | Show available paths and provenance (`advertised-peers`, `learned-best-path`, source metadata) for one prefix. Use `\| limit covering <address> \| recursive` for the longest match per selected family. |
 | `show bgp rib \| limit family <family> \| totals` | read-only | Count distinct destinations and individual matching paths after applying the preceding RIB filters. A destination can have several paths, including paths with different ADD-PATH IDs. <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_totals.go -- countRouteDestinations --> |
 | `show bgp rib \| limit peer <selector>` | read-only | Stream routes for one peer selector |
+| `show bgp rib \| limit asn <asn>` | read-only | Stream the routes learned from the peers whose remote AS is the number (plain or dotted). It selects the same peers as `\| limit peer as<asn>`, and a line takes one of the two <!-- source: internal/component/bgp/plugins/rib/rib_peer_name.go -- selectsPeer, peerSelectorOfASN --> |
+| `show bgp rib <word>` | read-only | One word is an IP form only: an address runs as `\| limit longest-match <address>` (the received paths of the most specific prefix containing it, best marked), a prefix as `\| limit exact <prefix>`, the start of a prefix (`10.0.`, `2001:db8:`) as `\| limit prefix <text>`. Any other word is refused, its fix the explicit `\| limit` form it most likely meant (`\| limit peer member-a`, `\| limit asn 65000`) <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerTailJudgment; internal/component/bgp/plugin/register_rib_value_kinds.go -- checkIPPrefixFragment, ribWordBelongs --> |
+| `show bgp rib \| limit longest-match <address>` | read-only | Stream the received paths of the most specific prefix containing the address, taken over every selected peer, one prefix per family, each row marked `best` or not; no row when no route contains the address. Refused on advertised routes and on `show bgp rib \| best` <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- longestMatchRead, resolveLongestMatch, refuseLongestMatchScope, longestMatchOnBestRefusal --> |
 | `show bgp rib \| received \| limit covering <address>` | read-only | Stream the received routes whose prefix contains the address, most specific first within each peer. Refused on advertised routes and on `show bgp rib \| best` <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, refuseCoveringScope, coveringOnBestRefusal --> |
 | `show bgp rib \| received \| limit exact <prefix>` | read-only | Stream the received routes of exactly that prefix, every ADD-PATH path of it, for example `show bgp rib \| received \| limit exact 10.0.0.0/8`. `limit prefix` is a text filter that also matches longer prefixes sharing its leading text. Refused on advertised routes, on `show bgp rib \| best`, and beside `limit covering` <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- receivedWalk, convertExactPrefix, refuseExactScope, exactOnBestRefusal, walkConflictRefusal --> |
 | `show bgp rib \| limit path <pattern>` | read-only | Stream the routes whose AS path matches the pattern: AS numbers joined by commas, matched as a run anywhere in the path. `^` first ties the run to the start of the path and `$` last ties it to the end, so `limit path 65001$` lists the routes AS 65001 originates and `limit path ^65010,65001$` lists the routes whose path is exactly those two AS numbers. A `$` anywhere but directly after the last AS number is refused. `show bgp rib \| best` takes the same filter <!-- source: internal/core/bgp/aspathmatch/aspathmatch.go -- ParsePattern, Pattern.Matches --> |
@@ -4948,8 +4958,8 @@ unicast; `mp <family> add <prefixes>`, `mp <family> del <prefixes>` and
 | `show bgp rib \| limit community-list <name>` | read-only | Select retained candidates permitted by the named `policy community-match` list, using its ordered standard, extended or large community entries. Use `\| received` for accepted learned paths only. A name no `community-match` list holds is refused, listing the configured ones |
 | `show bgp rib \| limit as-path-list <name>` | read-only | Select retained candidates permitted by the named `policy as-path-list`. Use `\| received` for accepted learned paths only. A name no `as-path-list` holds is refused, listing the configured ones |
 | `show bgp rib \| best` | read-only | Best-path per prefix (combine with `\| reason` for RFC 4271 Section 9.1.2 selection explanation) |
-| `show bgp rib \| adj-rib-in` | read-only | Show raw Adj-RIB-In entries as a flat `routes[]` array holding `address` and `peer`. Each route includes `filtered` (`bool`) and, when import-filtered, `filter-step` naming the denying ingress step <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- queryRoutes --> |
-| `show bgp rib \| adj-rib-in \| status` | read-only | Adj-RIB-In summary with `total-routes`, `filtered-routes`, `validation-decisions-dropped`, and per-peer `peers[]` count rows <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- status --> |
+| `show bgp rib \| adj-rib-in` | read-only | Show raw Adj-RIB-In entries as a flat `routes[]` array holding `address` and `peer`. Each route includes `filtered` (`bool`) and, when import-filtered, `filter-step` naming the denying ingress step. Narrow it with `\| limit peer` (every peer selector form, `as<N>` and `!` exclusions included) or `\| limit asn <N>` (the peers whose observed remote AS is N, as `show bgp rib \| limit asn` selects in the RIB), and `\| limit family`, `prefix`, `exact` or `covering`; a line selects its peers once, so a second `\| limit peer` or `\| limit asn` is refused <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- queryRoutes, parseAdjRIBInQueryPipes, admitsPeer, readPeerLimit --> |
+| `show bgp rib \| adj-rib-in \| status` | read-only | Adj-RIB-In summary with `total-routes`, `filtered-routes`, `validation-decisions-dropped`, and per-peer `peers[]` count rows. The counts cover only the routes every `\| limit peer`, `asn`, `family`, `prefix`, `exact` and `covering` selects, so `show bgp rib 10.0.0.0/8 \| adj-rib-in \| status` counts that prefix's routes; every peer the peer limit admits keeps its row. A route operation (`\| first`, `\| match`, `\| count`) is refused <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- queryStatus, status, adjRIBInStatusLimits --> |
 | `clear bgp rib in <selector>` | write | Clear Adj-RIB-In for the peers the selector matches (`*` for all peers; the bare `clear bgp rib in` is refused) |
 | `clear bgp rib out <selector> [family <family>]` | write | Regenerate and re-advertise Adj-RIB-Out (`*` for all peers; the bare `clear bgp rib out` is refused). Each family is sent between a BoRR and an EoRR to a peer that negotiated Enhanced Route Refresh (RFC 7313). `family` limits the replay to one family, typed after its keyword: `clear bgp rib out * family ipv4/unicast`; a family with no keyword is refused |
 | `clear bgp rib out-excluding-owner owner <id> [family <family>]` | write | Replay to live destinations except one nonzero unsigned 64-bit configured owner. Same-address owners remain separate. Ordinary destinations use selected routes; auxiliary destinations reoffer held output under the captured receipt (original export input for full policy, sent view for opted-only stale policy). On an overtaken held-row receipt (transactional `ReplayPhaseCancelled` or non-transactional `UpdateRouteOutput` warning), auxiliary replay waits 1 s, re-reads the current SENT row under the same session, and retries inside the open BoRR/EoRR bracket (skipping any row withdrawn meanwhile) until every surviving row settles or the 30 s budget ends. A previously policy-withdrawn auxiliary route has no SENT bytes and is included in the captured family only while its source lease and denial token W remain current; full policy can restore it on that session while an unchanged output cut holds (a cut gap refuses the old proof and requires a fresh current-owner offer), continued denial sends no further withdrawal, and source or destination retirement removes it. Completion waits for the captured session's output; continued churn, an overtaken row at budget expiry, an unknown outcome, or a replaced or unresolved destination withholds End (no EoRR) and returns one operator error naming each failed peer, family, and cause with one precedence-selected fix command. Returns refreshed and refused destination counts on completion. <!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- parseOwnerExcludedResend, resend --> |
@@ -4960,7 +4970,7 @@ unicast; `mp <family> add <prefixes>`, `mp <family> del <prefixes>` and
 | `request bgp rib source attach-community owner <id> connection <id> family <afi/safi> community <hex>` | internal write | Decorate the original stale routes; the community is exactly eight hexadecimal digits |
 | `request bgp rib source delete-with-community owner <id> connection <id> family <afi/safi> community <hex>` | internal write | Delete matching original stale routes and join their captured output |
 | `request bgp rib inject <peer> <family> <prefix> [attrs...]` | write | Insert a synthetic forwarding candidate; the supplied address grants no learned-source authority |
-| `request bgp rib withdraw <peer> <family> <prefix>` | write | Remove the matching synthetic candidate while preserving independently owned learned routes |
+| `request bgp rib withdraw peer <peer> <family> <prefix>` | write | Remove the matching synthetic candidate while preserving independently owned learned routes |
 | `show bgp rib rpf family <family> address <source-addr>` | read | RPF lookup: longest-prefix-match against Loc-RIB for CIDR families <!-- source: internal/component/bgp/plugins/cmd/rib/ -- RIB proxy RPCs; internal/component/bgp/plugins/rib/ -- RIB plugin --> |
 | `show rib candidates [prefix <prefix>]` | read-only | Every Loc-RIB path each protocol offered, selected, standing by or hidden by an import chain, with `hidden-by` and `chain` on a hidden path (`docs/guide/route-policy.md`, "Seeing the hidden paths") <!-- source: internal/component/sysrib/route_view_candidates.go -- readCandidates --> |
 
@@ -5087,6 +5097,12 @@ The static route plugin programs routes directly to the kernel (netlink route mu
 | `set sysctl <key> <value>` | write | Set a transient sysctl value (overrides defaults, blocked by config) |
 | `show sysctl profiles` | read-only | List all registered sysctl profiles (built-in and user-defined) with key counts |
 | `show sysctl profiles \| limit profile <name>` | read-only | Show detail for one profile: description, all key/value pairs |
+
+`set sysctl` takes exactly two words, the key and then the value. A word typed
+after the value is refused rather than dropped, so a value of several words is
+quoted: `set sysctl net.ipv4.ip_local_port_range "32768 60999"`.
+<!-- source: internal/component/sysctl/yang/ze-sysctl-cmd.yang -- set sysctl, leaves key and value -->
+<!-- source: internal/component/sysctl/register_commands.go -- forwardSetSysctl -->
 
 The sysctl plugin manages kernel tunables with three-layer precedence: config (persistent, from YANG) wins over transient (CLI `set sysctl`), which wins over defaults (plugin-declared via EventBus). Original values are restored on clean daemon stop.
 
@@ -5221,20 +5237,22 @@ malformed AVPs; stderr carries the reason.
 ### Event Monitoring
 
 ```
-monitor event [include|exclude <types>] [peer <sel>] [direction <dir>]
+monitor event [| limit event [!]<types>] [| limit peer <selector>] [| limit direction received|sent]
+monitor event <types>
 ```
 
-| Filter | Values |
-|--------|--------|
-| `peer` | IP address, `*` |
-| `include` | Comma-separated event types to include: update, open, notification, keepalive, refresh, state, negotiated |
-| `exclude` | Comma-separated event types to exclude: update, open, notification, keepalive, refresh, state, negotiated |
-| `direction` | sent, received |
+| `\| limit` key | Values |
+|----------------|--------|
+| `event` | Comma-separated event types to keep, such as `update,state`; after a leading `!`, the types to leave out, such as `!keepalive`. The `!` applies to the whole list, so `update,!keepalive` is refused; spaces around the `!` and each type are ignored |
+| `peer` | IP address, peer name (at most 255 bytes, as in the config), list, glob, `as<N>`, `*`, or any of them after `!` to exclude it |
+| `direction` | `received` or `sent` |
 
-The `include` and `exclude` filters are mutually exclusive.
+Each key is given at most once. One word after the command is the `event` selection (`monitor event update` streams as `monitor event | limit event update`). The old `include`, `exclude`, `peer` and `direction` words are refused, and the refusal names the pipe form.
 
-Streaming command: use in interactive `ze cli` or via SSH. `monitor bgp` (no `event`) is a separate command: the live peer dashboard, documented in the [Monitoring guide](monitoring.md).
-<!-- source: internal/plugins/meta/yang/ze-command-monitor-cmd.yang -- module ze-command-monitor-cmd; internal/component/bgp/plugins/cmd/monitor/yang/ze-monitor-cmd.yang -- module ze-monitor-cmd; internal/component/plugin/server/event_monitor.go -- ParseEventMonitorArgs -->
+`monitor bgp` takes the same keys, its `event` key holding BGP event types only, and one word after it is the peer (`monitor bgp 192.0.2.1` streams as `monitor bgp | limit peer 192.0.2.1`).
+
+Streaming command: use in interactive `ze cli` or via SSH. In the interactive CLI, `monitor bgp` opens the live peer dashboard, documented in the [Monitoring guide](monitoring.md).
+<!-- source: internal/plugins/meta/yang/ze-command-monitor-cmd.yang -- module ze-command-monitor-cmd; internal/component/bgp/plugins/cmd/monitor/yang/ze-monitor-cmd.yang -- module ze-monitor-cmd; internal/component/bgp/plugins/cmd/monitor/register.go -- registerMonitorLimits; internal/component/plugin/server/event_monitor.go -- ParseMonitorLimits -->
 
 ### Netlink Monitoring
 
@@ -5260,7 +5278,7 @@ Streaming command: use in interactive `ze cli` or via SSH. Press Esc to stop.
 monitor interface rate [| limit name <name>]
 ```
 
-Stream per-second interface rate data as JSON lines (one line per tick, 1s interval). Bare, it streams all interfaces sorted by name. With `| limit name <name>`, it streams only that interface; a name typed as a word after the command is refused.
+Stream per-second interface rate data as JSON lines (one line per tick, 1s interval). Bare, it streams all interfaces sorted by name. With `| limit name <name>`, it streams only that interface; a name typed as one word after the command (`monitor interface rate eth0`) runs as `monitor interface rate | limit name eth0`, and two words are refused with the pipe form as the fix.
 
 Each JSON line contains: `name`, `rx-bps`, `tx-bps`, `rx-pps`, `tx-pps`, and the raw kernel `stats` snapshot (8 counters). Rate values are computed from raw kernel counter deltas; counter wraps produce 0 rather than negative spikes.
 
