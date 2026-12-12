@@ -39,6 +39,7 @@ func pipeOperationProvider(ctx context.Context, _ []string) error {
 			Description: "Count the rows of each length.",
 		}},
 	}
+	registration.Schemas = fixtureCommandSchemas("pipe-operation-declared", registration.Commands)
 	if declared, err := answerQuery(&registration); declared {
 		return err
 	}

@@ -116,6 +116,18 @@ func aliasProvider(which aliasCase) Driver {
 			// again by the malformed replacement; neither may leak afterward.
 			registration.Commands = append(registration.Commands, sdk.CommandDecl{Name: aliasGenerationCommand})
 		}
+		// Each command the provider declares is the path of a ze:command node.
+		// show bgp is one of ze's own, and the join refuses a module that
+		// declares a command ze holds, so the module carries the provider's
+		// other commands. The collision provider then brings the same module
+		// on both starts, so its replacement reaches the pipe-alias refusal it
+		// exists for; the shape provider's replacement brings another one, and
+		// the answer-shapes check, which runs before schema-unchanged, still
+		// refuses it first.
+		owned := slices.DeleteFunc(slices.Clone(registration.Commands), func(decl sdk.CommandDecl) bool {
+			return decl.Name == cmdShowBGP
+		})
+		registration.Schemas = fixtureCommandSchemas(name, owned)
 		if declared, err := answerQuery(&registration); declared {
 			return err
 		}

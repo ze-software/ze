@@ -54,8 +54,8 @@ func init() {
 	Register(notJudged(170, "bye-and-exit", stageShutdown,
 		"the checker sends no bye, so whether the plugin stops and exits when the daemon asks is not seen"))
 	Register(notJudged(180, "schema", stageSchema,
-		"the YANG modules in the declaration's schemas list are joined to ze's own only for the command-nodes-served row, "+
-			"which fails with the join's refusal; no config is parsed against them"))
+		"the YANG modules in the declaration's schemas list are joined to ze's own only for the command-nodes-served "+
+			"and commands-are-nodes rows, which fail with the join's refusal; no config is parsed against them"))
 
 	command.MustRegisterLocalData("show plugin conformance run", dataConformance, cmdregistry.Meta{
 		ShortHelp: "Check that a program behaves as a Ze plugin.",

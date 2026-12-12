@@ -2990,12 +2990,20 @@ A test plugin's commands are judged like any plugin's: the dispatcher reads
 the words after the command against the leaves its YANG declares at that same
 path, and refuses a word the model does not declare before the plugin is asked
 (`docs/architecture/api/commands.md`, "Every route validates", route R9). So
-each test plugin that takes arguments ships a `-cmd` module whose `request` and
-`show` containers mirror its `CommandDecl` names and declare its arguments:
-`fakeredist`, `fakel2tp`, `fakeas112` and `fakefib` do. The plugin is sent the
-words as typed, keywords included. `TestFakeSenderLinesValidateAtThePluginPath`
-(`internal/test/plugins/all`) runs each line shape the fixtures send through
-that judgment.
+each test plugin that declares a command ships a `-cmd` module whose `request`
+and `show` containers mirror its `CommandDecl` names, with `ze:command` at each,
+and declare its arguments: `fakeredist`, `fakel2tp`, `fakeas112`, `fakefib`,
+`fakeowner`, `fakeenrich`, `fakeopenpolicy` and `fakelifecycleignore` do. A
+command with no node is refused at Stage 1 when the plugin runs forked
+(`commands-are-nodes`), and the daemon that judges a forked test plugin is the
+same `zetest` binary, so it holds the module compiled in through
+`internal/test/plugins/all`. `TestEveryTestPluginCommandIsItsNodePath`
+(`internal/test/plugins/all`) fails for a test plugin command with no node, as
+`TestEveryPluginCommandIsItsNodePath` does for a shipped one. The plugin is
+sent the words as typed, keywords included.
+`TestFakeSenderLinesValidateAtThePluginPath` (`internal/test/plugins/all`)
+runs each line shape the fixtures send through that judgment.
+<!-- source: internal/test/plugins/all/command_nodes_test.go -- TestEveryTestPluginCommandIsItsNodePath -->
 
 fakeredist tracks the routes it has emitted (`store.go`) and subscribes to
 `redistevents.ReplayRequest`, re-emitting its current live set tagged with the

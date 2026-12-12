@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/test/externalyang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -33,11 +34,11 @@ func writes(text string) string {
 	return "printf '%s' '" + text + "'"
 }
 
+// validDeclaration is a declaration every judged row passes: the external-yang
+// test plugin's command module, with a command for each of its ze:command
+// nodes, so each command is a node path and each node is served.
 func validDeclaration() *rpc.DeclareRegistrationInput {
-	return &rpc.DeclareRegistrationInput{
-		ProtocolVersion: rpc.ProtocolVersion,
-		Commands:        []rpc.CommandDecl{{Name: "show query answer", ShortHelp: "Show the answer."}},
-	}
+	return commandModulesDeclaration(externalyang.CommandStatus, externalyang.CommandTarget)
 }
 
 func runTarget(t *testing.T, run string, budget time.Duration) Report {
@@ -111,7 +112,10 @@ func TestRunPassesAConformingProgram(t *testing.T) {
 
 	assert.Equal(t, VerdictPass, report.Verdict)
 	assert.Equal(t, ExitConforms, report.ExitCode())
-	for _, check := range []string{"program-starts", "exits-clean", "declaration-line", "declaration-decodes", "protocol-version", "help-texts", "command-names"} {
+	for _, check := range []string{
+		"program-starts", "exits-clean", "declaration-line", "declaration-decodes", "protocol-version", "help-texts",
+		"command-nodes-served", "commands-are-nodes", "command-names",
+	} {
 		row := rowNamed(t, report, check)
 		assert.Equal(t, VerdictPass, row.Verdict, "%s: %s", check, row.Reason)
 	}
@@ -140,6 +144,10 @@ func TestRunFailsTheRowThatNamesTheViolation(t *testing.T) {
 		ProtocolVersion: rpc.ProtocolVersion,
 		Commands:        []rpc.CommandDecl{{Name: "Show Upper Case"}},
 	}))
+	nodeless := string(declarationBytes(t, &rpc.DeclareRegistrationInput{
+		ProtocolVersion: rpc.ProtocolVersion,
+		Commands:        []rpc.CommandDecl{{Name: "show query answer", ShortHelp: "Show the answer."}},
+	}))
 
 	cases := []struct {
 		name   string
@@ -161,6 +169,8 @@ func TestRunFailsTheRowThatNamesTheViolation(t *testing.T) {
 		{"stage 1 refusal", writes(textEra), testBudget, "protocol-version", stageOne, "declared no protocol version"},
 		{"stage 1 wrapped refusal", writes(badHelp), testBudget, "help-texts", stageOne, "invalid help text: conformance-subject: "},
 		{"stage 5 command name", writes(badName), testBudget, "command-names", stageFive, "the daemon keeps the plugin"},
+		{"command with no node", writes(nodeless), testBudget, "commands-are-nodes", stageOne,
+			`plugin "conformance-subject" declares command "show query answer" at Stage 1, and no ze:command node has that path`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

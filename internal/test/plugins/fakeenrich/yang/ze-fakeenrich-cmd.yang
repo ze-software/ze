@@ -1,0 +1,37 @@
+module ze-fakeenrich-cmd {
+    namespace "urn:ze:test:fakeenrich:cmd";
+    prefix fakeenrichcmd;
+    import ze-extensions { prefix ze; }
+    description "Test-only command tree of the fakeenrich plugin
+                 (internal/test/plugins/fakeenrich). Compiled only under the
+                 zetest build tag, so no shipped binary declares it. Unlike
+                 the other test command trees it is not ze:hidden: the web
+                 admin test test/web/admin-plugin-command.wb proves a plugin
+                 command is offered in the admin console's finder, which
+                 lists no hidden node. The show test container is shared
+                 with the fake-open-policy and fake-lifecycle-ignore modules,
+                 which state the same help for it.";
+    revision 2026-12-12 {
+        description "Initial revision: show test enrich, at the path the plugin
+registers, because a declared command must be the path of a ze:command node.";
+    }
+
+    container show {
+        config false;
+
+        container test {
+            config false;
+            description "Commands served by test-only plugins.";
+            ze:help "Test plugin commands.";
+
+            container enrich {
+                config false;
+                ze:command "ze-test-fakeenrich:enrich";
+                description "The answer is an object whose source is fakeenrich-handler, with
+the fields every enricher registered for this command adds. It takes no
+argument.";
+                ze:help "Show the fakeenrich answer with its enrichers applied.";
+            }
+        }
+    }
+}

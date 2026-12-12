@@ -505,21 +505,11 @@ func collectCommandRegistrations(t *testing.T, schema *yangloader.Resolved, view
 			daemonPaths = append(daemonPaths, e)
 		}
 	}
-	// A plugin command on a schema node with no `ze:command` of its own (`show
-	// vrrp interface`) is declared Modeled, read from the same schema shell
-	// completion walks.
-	for _, r := range pluginreg.All() {
-		for i := range r.Commands {
-			decl := &r.Commands[i]
-			if yangPaths[strings.ToLower(decl.Name)] {
-				continue // a YANG node: classified by its builtin registration
-			}
-			add(command.CommandRegistration{
-				Path: decl.Name, Kind: command.KindPlugin, Hidden: decl.Hidden,
-				Modeled: treeHasPath(commandTree, decl.Name),
-			})
-		}
-	}
+	// Every command a compiled-in plugin declares is the path of a `ze:command`
+	// node (pluginserver TestEveryPluginCommandIsItsNodePath), so its builtin
+	// registration above classifies it. A plugin command is an external
+	// plugin's, whose node is in a module it brings and never in the shipped
+	// schema: the two fixtures stand for one, visible and hidden.
 	add(command.CommandRegistration{Path: surfaceFixtureVisible, Kind: command.KindPlugin})
 	add(command.CommandRegistration{Path: surfaceFixtureHidden, Kind: command.KindPlugin, Hidden: true})
 	for _, prefix := range pluginserver.StreamingPrefixes() {

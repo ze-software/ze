@@ -42,10 +42,9 @@ const unservedCommandWhy = "ze sends a command of a plugin's module to the plugi
 // builtin, so its declared command is the handler. Only the time differs,
 // which is the transport: an external plugin's modules arrive at Stage 1.
 //
-// The converse is not refused, because a compiled-in plugin is not held to it:
-// a declared command needs no ze:command node of its own (the kind "Plugin
-// command (Stage 1 declaration)" of docs/architecture/api/commands.md), and
-// its path may be a schema node whose ze:command sits on a child below it.
+// The converse, a declared command that is the path of no ze:command node, is
+// refused by the next entry of the Stage 1 table, commands-are-nodes
+// (refuseNodelessCommands).
 //
 // A plugin compiled into ze, and a plugin that brought no module, are not
 // judged here. A module set the join refuses answers the join's own refusal,
@@ -160,6 +159,111 @@ func unservedCommandRefusal(name string, node yang.ModuleCommand) error {
 	fix.Str("add ").Quoted(node.Path).Str(" to the commands that plugin ").Quoted(name).
 		Str(" declares at Stage 1, or remove its ze:command from module ").Quoted(node.Module).Str(", then restart ze")
 	return opererr.New(problem.String(), unservedCommandWhy, fix.String())
+}
+
+// nodelessCommandWhy says why a declared command that is the path of no
+// ze:command node is refused, and that a compiled-in plugin is held to the
+// same rule.
+const nodelessCommandWhy = "ze judges each word typed after a command against the leaves of the command's ze:command " +
+	"node, so a command with no node has no grammar: every word typed after it is refused, and help, completion and " +
+	"the command catalog have no node to read. A plugin compiled into ze is held to the same rule when ze is built"
+
+// refuseNodelessCommands refuses the Stage 1 declaration of the plugin named
+// name when a command it declares is not the path of a ze:command node: one of
+// a module the plugin brought, or one of a module compiled into ze. A node of
+// a module another external plugin brought is not one, since that plugin
+// serves it. The path is compared in lower case, as the dispatcher compares a
+// typed command; the command-names entry refuses a name that is not.
+//
+// It is the converse of refuseUnservedCommandNodes, and the rule a compiled-in
+// plugin is held to when ze is built: TestEveryPluginCommandIsItsNodePath
+// fails for each command its registration declares that is not the path of a
+// ze:command node. Only the time differs, which is the transport: an external
+// plugin's modules arrive at Stage 1. A compiled-in plugin is not judged here.
+func refuseNodelessCommands(name string, input *rpc.DeclareRegistrationInput, site stage1Site) error {
+	if site.compiledIn {
+		// A compiled-in plugin's commands are judged when ze is built.
+		return nil
+	}
+	if len(input.Commands) == 0 {
+		return nil
+	}
+	nodes, err := commandNodePaths(name, input.Schemas)
+	if err != nil {
+		return err
+	}
+	for i := range input.Commands {
+		if nodes[strings.ToLower(input.Commands[i].Name)] {
+			continue
+		}
+		return nodelessCommandRefusal(name, input.Commands[i].Name)
+	}
+	return nil
+}
+
+// commandNodePaths answers, in lower case, the path of each ze:command node a
+// command of the plugin named name may stand on: every node of the module set
+// the plugin's commands are judged in, except the nodes of modules other
+// external plugins brought. The set is the one commandModules reads: the
+// published set when the process published its external layer, and otherwise
+// the compiled-in set joined to the modules the declaration carries.
+func commandNodePaths(name string, schemas []rpc.SchemaDecl) (map[string]bool, error) {
+	schema, others, err := commandNodeSchema(name, schemas)
+	if err != nil {
+		return nil, err
+	}
+	foreign := make(map[string]bool)
+	for _, node := range yang.ModuleCommands(schema, others) {
+		foreign[node.Path] = true
+	}
+	paths := make(map[string]bool)
+	for _, wirePaths := range yang.WireMethodToPaths(schema) {
+		for _, path := range wirePaths {
+			if foreign[path] {
+				continue
+			}
+			paths[strings.ToLower(path)] = true
+		}
+	}
+	return paths, nil
+}
+
+// commandNodeSchema answers the module set commandNodePaths reads, and the
+// names of the modules in it that other external plugins brought. A checker
+// that runs one program knows no other plugin, so it names none.
+func commandNodeSchema(name string, schemas []rpc.SchemaDecl) (*yang.Resolved, []string, error) {
+	published, fixed := yang.PublishedExternalModules()
+	if !fixed {
+		schema, err := config.JoinExternalModules(DeclaredModules(name, schemas))
+		return schema, nil, err
+	}
+	var others []string
+	for _, module := range published {
+		if module.Plugin != name {
+			others = append(others, module.Module)
+		}
+	}
+	schema, err := yang.DefaultLoader()
+	if err != nil {
+		return nil, nil, opererr.Wrap(err, "ze could not read the YANG modules it published",
+			"ze checks each command plugin "+quotedName(name)+" declares against the command nodes of those modules, "+
+				"and cannot without them",
+			restartDaemonFix)
+	}
+	return schema, others, nil
+}
+
+// nodelessCommandRefusal is the refusal of command, a command the plugin named
+// name declares at Stage 1 that is the path of no ze:command node.
+func nodelessCommandRefusal(name, command string) error {
+	var problem textbuf.Buffer
+	problem.Str("plugin ").Quoted(name).Str(" declares command ").Quoted(command).
+		Str(" at Stage 1, and no ze:command node has that path, in the modules it brings or in ze's own")
+	var fix textbuf.Buffer
+	fix.Str("declare the node ").Quoted(command).Str(" in the command module plugin ").Quoted(name).
+		Str(" sends at Stage 1 (a module whose name ends in -cmd), with ze:command on it and a leaf for each word ").
+		Str("its handler reads, then restart ze")
+	return opererr.New(problem.String(), nodelessCommandWhy, fix.String())
 }
 
 // quotedName answers name in double quotes, as a refusal names a plugin.

@@ -1590,9 +1590,14 @@ Declare them and the CLI publishes the pipe operators your command supports, and
 refuses the others BY NAME before your handler runs. Declare nothing and the CLI
 waits for the answer, then refuses from what it has in hand.
 
+The command is the path of a `ze:command` node in the `-cmd` module the same
+`Registration` sends in `Schemas`; a declared command with no node fails
+startup
+([plugin-development/commands](../plugin-development/commands.md#declaring-and-handling-commands)).
+
 ```go
 Commands: []sdk.CommandDecl{{
-	Name:          "my-plugin peers",
+	Name:          "show my-plugin peers", // a ze:command node of the -cmd module in Schemas
 	ShortHelp:     "Show the sessions",
 	Shape:         "tab",
 	Columns:       []string{"address", "state", "up"},

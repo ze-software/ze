@@ -153,8 +153,19 @@ func init() {
 	Register("plugin/stream-answer-renders-table", plugin15StreamAnswerTable)
 	Register("plugin/subscriber-enricher-wiring-show", plugin15Observe("subscriber-enricher-wiring-show-test", &sdk.Registration{}, plugin15SubscriberEnricher), StopsDaemon)
 	Register("plugin/subscriber-summary-show", plugin15Observe("subscriber-summary-show-test", &sdk.Registration{}, plugin15SubscriberSummary), StopsDaemon)
-	Register("plugin/subsystem-list", plugin15Observe("subsystem-list-test", &sdk.Registration{Commands: []sdk.CommandDecl{{Name: "show subsystem-list-test alpha"}, {Name: "show subsystem-list-test beta"}}}, plugin15SubsystemList), StopsDaemon)
+	Register("plugin/subsystem-list", plugin15Observe("subsystem-list-test", subsystemListRegistration(), plugin15SubsystemList), StopsDaemon)
 	Register("plugin/summary-format", plugin15SummaryFormat)
 	Register("plugin/sysctl-describe-show", plugin15Observe("sysctl-describe-show-test", &sdk.Registration{}, plugin15SysctlDescribe), StopsDaemon)
 	Register("plugin/sysctl-list", plugin15Observe("sysctl-list-test", &sdk.Registration{}, plugin15SysctlList), StopsDaemon)
+}
+
+// subsystemListRegistration declares the two commands the subsystem-list
+// fixture serves, with the module that makes each one a ze:command node.
+func subsystemListRegistration() *sdk.Registration {
+	registration := &sdk.Registration{Commands: []sdk.CommandDecl{
+		{Name: "show subsystem-list-test alpha"},
+		{Name: "show subsystem-list-test beta"},
+	}}
+	registration.Schemas = fixtureCommandSchemas("subsystem-list-test", registration.Commands)
+	return registration
 }

@@ -61,6 +61,8 @@ func commandOutcomeProvider(ctx context.Context, args []string) error {
 		{Name: "show answer-outcome warning short", ShortHelp: outcomeShortHelp},
 		{Name: "show answer-outcome warning long", ShortHelp: outcomeShortHelp},
 	}
+	registration.Schemas = append(registration.Schemas,
+		fixtureCommandSchemas(externalyang.CommandOutcomePlugin, registration.Commands)...)
 	if declared, err := answerQuery(registration); declared {
 		return err
 	}

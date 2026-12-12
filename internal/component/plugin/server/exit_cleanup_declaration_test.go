@@ -8,6 +8,8 @@ import (
 	"net"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -69,19 +71,32 @@ func TestExitCleanupCompiledDeclarationRequiresAgreement(t *testing.T) {
 
 // A forked program owns its declaration even if its configured name matches
 // a compiled row. It must borrow neither that row's promise nor its refusal.
+//
+// The process published, before it built the server, the module the
+// declaration brings (probeCommandsText) as this plugin's, as boot does for
+// each external plugin it starts: the Stage 1 judged here is the one that
+// declares what boot published, so schema-unchanged compares equal sets
+// whatever another test left published, and only the cleanup metadata can
+// refuse it.
 func TestExitCleanupExternalDeclarationNeverBorrowsCompiledName(t *testing.T) {
 	for _, compiled := range []bool{false, true} {
 		for _, declared := range []bool{false, true} {
 			name := fmt.Sprintf("terminal-external-%t-%t", compiled, declared)
-			exitCleanupCompiled(t, name, compiled)
-			s, _ := newLifecycleStartupServer(t)
-			proc := process.NewProcess(plugin.PluginConfig{Name: name, Run: "/external/program"})
-			sink := &engineStartupSink{s: s, proc: proc}
-			input := validStage1Declaration()
-			input.ExitConfirmsCleanup = declared
-			if err := sink.refuseSinkChecks(input); err != nil {
-				t.Fatalf("external declaration borrowed compiled metadata: %v", err)
-			}
+			t.Run(name, func(t *testing.T) {
+				exitCleanupCompiled(t, name, compiled)
+				t.Cleanup(yang.ResetPublishedModulesForTest())
+				if err := config.PublishExternalModules([]yang.ExternalModule{probeCommandsModule(name)}); err != nil {
+					t.Fatalf("publish the module the external plugin declared at boot: %v", err)
+				}
+				s, _ := newLifecycleStartupServer(t)
+				proc := process.NewProcess(plugin.PluginConfig{Name: name, Run: "/external/program"})
+				sink := &engineStartupSink{s: s, proc: proc}
+				input := validStage1Declaration()
+				input.ExitConfirmsCleanup = declared
+				if err := sink.refuseSinkChecks(input); err != nil {
+					t.Fatalf("external declaration borrowed compiled metadata: %v", err)
+				}
+			})
 		}
 	}
 }

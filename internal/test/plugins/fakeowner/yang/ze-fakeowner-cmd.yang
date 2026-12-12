@@ -1,0 +1,38 @@
+module ze-fakeowner-cmd {
+    namespace "urn:ze:test:fakeowner:cmd";
+    prefix fakeownercmd;
+    import ze-extensions { prefix ze; }
+    description "Test-only command tree of the fakeowner plugin
+                 (internal/test/plugins/fakeowner), which owns an interface
+                 bridge, a link and a firewall table through the engine
+                 operations. Compiled only under the zetest build tag, so no
+                 shipped binary declares it. ze:hidden keeps it out of CLI
+                 completion. The plugin runs internal and forked alike: a
+                 forked fakeowner is the same ze binary, so the daemon that
+                 judges its Stage 1 commands holds this module compiled in.";
+    revision 2026-12-12 {
+        description "Initial revision: show fakeowner outcome, at the path the plugin
+registers, because a declared command must be the path of a ze:command node.";
+    }
+
+    container show {
+        config false;
+
+        container fakeowner {
+            ze:hidden true;
+            config false;
+            description "ze:hidden keeps this subtree out of the CLI completion.";
+            ze:help "Fakeowner test state.";
+
+            container outcome {
+                config false;
+                ze:command "ze-test-fakeowner:outcome";
+                description "The answer is an object holding the answer of each engine request
+the plugin made (the bridge, the table, the link) and the pid of the process
+holding the link's network namespace. A .ci waits on it before it reads the
+kernel. It takes no argument.";
+                ze:help "Show the answers the fakeowner plugin recorded.";
+            }
+        }
+    }
+}

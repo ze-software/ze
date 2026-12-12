@@ -132,10 +132,6 @@ handler gets it as `args[0]`.
 - `ze show acme-monitor ...` typed in the shell, with no `cli -c`, is not
   built: send the line to the running Ze with `ze cli -c`, or type it in a
   `ze cli` session.
-- Ze asks a plugin only for the commands its Stage 1 declaration lists. It does
-  not compare that list with the commands the plugin's `-cmd` module defines,
-  so a command the module defines and the declaration leaves out is not routed
-  to the plugin, and nothing says so at start.
 - `ze config validate <file>` checks the `acme-monitor` section only while Ze
   runs with this plugin: it sends the file to the running Ze, which holds the
   plugin's modules. With no Ze running, Ze starts no plugin, so the section is
@@ -168,6 +164,11 @@ Copy `ze_plugin.py` beside your program and start from `acme_monitor.py`.
   the command's `ze:command`. It starts with a verb such as `show`, `request`
   or `clear`, and holds lowercase words. The library refuses another name when
   the program loads.
+- The commands your `-cmd` module defines and the commands you declare with
+  `@plugin.command` must match: Ze refuses the plugin at start for a declared
+  command that is the path of no `ze:command` node, and for a `ze:command`
+  node no declared command reaches, with the command and the module named
+  (`docs/plugin-development/commands.md`).
 - Raise `CommandError(message, fix=...)` when a command cannot answer, with the
   command that clears it.
 - A class that handles a config section must define `apply`. Ze refuses every

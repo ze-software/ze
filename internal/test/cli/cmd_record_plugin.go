@@ -19,10 +19,12 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/test/externalyang"
 	"github.com/ze-software/ze/pkg/plugin"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -228,6 +230,15 @@ func CmdRecordPlugin(_ []string) int {
 			{Name: recordArgumentCommand, ShortHelp: "The arguments the engine judged and sent"},
 		},
 	}
+	// Each command is the path of a ze:command node. recordArgumentCommand is
+	// one of ze's own in the functional test build (ze-record-plugin-cmd, under
+	// the zetest tag), and the join refuses a module that declares a command ze
+	// holds, so the module the plugin brings carries the other commands.
+	owned := slices.DeleteFunc(slices.Clone(registration.Commands), func(decl sdk.CommandDecl) bool {
+		return decl.Name == recordArgumentCommand
+	})
+	module := externalyang.FixtureCommands(recordPluginName, owned)
+	registration.Schemas = []sdk.SchemaDecl{{Module: module.Name, Namespace: module.Namespace, YANGText: module.Text}}
 	if runErr := p.Run(ctx, &registration); runErr != nil {
 		slog.Error("record-plugin: plugin loop ended", "error", runErr)
 		return 1

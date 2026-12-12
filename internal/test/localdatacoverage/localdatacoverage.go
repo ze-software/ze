@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/test/externalyang"
 
 	// The help plugin is hand-wired outside plugin/all (it imports
 	// cli/client, which cycles with plugin/all), so this binary links it here.
@@ -1129,10 +1130,15 @@ func runScenario(output io.Writer, work string) error {
 	// declaration line the protocol's own writer produces. `ze cli -c` splits
 	// a command on white space, so the run string is one word: the shell reads
 	// `cat<file` as cat with its input redirected.
+	// The command is the path of a ze:command node of the module the
+	// declaration brings, or the commands-are-nodes row would fail.
+	commands := []rpc.CommandDecl{{Name: "show pipe-local answer", ShortHelp: "Show the answer."}}
+	module := externalyang.FixtureCommands("pipe-local", commands)
 	var declarationLine bytes.Buffer
 	if err := rpc.WriteDeclaration(&declarationLine, &rpc.DeclareRegistrationInput{
 		ProtocolVersion: rpc.ProtocolVersion,
-		Commands:        []rpc.CommandDecl{{Name: "show pipe-local answer", ShortHelp: "Show the answer."}},
+		Commands:        commands,
+		Schemas:         []rpc.SchemaDecl{{Module: module.Name, Namespace: module.Namespace, YANGText: module.Text}},
 	}); err != nil {
 		return fmt.Errorf("write the conformance declaration: %w", err)
 	}

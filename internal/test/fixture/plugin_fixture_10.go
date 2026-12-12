@@ -90,6 +90,10 @@ func init() {
 	// Each closure keeps its own copy of the driver, so the value is copied
 	// deliberately rather than indexed.
 	for name, observer := range observers { //nolint:gocritic // the registered closure outlives the iteration
+		// Each command an observer declares is the path of a ze:command node
+		// of the module it brings; an observer that declares none brings none.
+		observer.registration.Schemas = append(observer.registration.Schemas,
+			fixtureCommandSchemas(observer.pluginName, observer.registration.Commands)...)
 		Register(name, func(ctx context.Context, _ []string) error {
 			if observer.setup == nil && observer.replayScenario == nil {
 				return Observe(ctx, observer.pluginName, &observer.registration, observer.scenario)

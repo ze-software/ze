@@ -167,6 +167,7 @@ func mcpHiddenCommand09(ctx context.Context, _ []string) error {
 		{Name: "show mcpgate visible", ShortHelp: "visible probe command"},
 		{Name: "show mcpgate concealed", ShortHelp: "concealed probe command", Hidden: true},
 	}}
+	registration.Schemas = fixtureCommandSchemas("mcpgate", registration.Commands)
 	return passiveObserve09(ctx, "mcpgate-test", &registration, func(context.Context, *sdk.Plugin) error {
 		fmt.Fprintln(os.Stderr, "OK: declared one visible and one hidden command")
 		return nil

@@ -765,6 +765,13 @@ type CommandExampleDecl struct {
 
 // CommandDecl declares a command the plugin provides.
 //
+// Name is the path of a ze:command node: one of a -cmd module the plugin
+// sends in its Schemas, or one of ze's own modules. An external plugin that
+// declares a command with no node is refused at Stage 1 (the
+// commands-are-nodes check), because ze judges the words typed after a
+// command against the leaves of its node; a compiled-in plugin is held to the
+// same rule when ze is built (docs/plugin-development/commands.md).
+//
 // Shape, Columns and AddressFields state what the command's ANSWER holds. All
 // three are optional, and absent means the command declares nothing, which is
 // what every plugin written before they existed sends. The engine then derives

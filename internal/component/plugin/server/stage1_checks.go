@@ -447,6 +447,16 @@ var stage1Checks = []stage1Check{
 		refusalLog: "plugin command module refused",
 	},
 	{
+		// The converse: every command the plugin declares is the path of a
+		// ze:command node, of a module it brought or of one compiled into ze,
+		// the rule a compiled-in plugin is held to when ze is built
+		// (refuseNodelessCommands). A command with no node has no grammar, so
+		// every word typed after it would be refused.
+		name: "commands-are-nodes", section: sectionStage1, phase: stage1PhaseSink,
+		isolated:   refuseNodelessCommands,
+		refusalLog: "plugin command with no command node refused",
+	},
+	{
 		name: "dependencies", section: sectionStage1, phase: stage1PhaseInline,
 		daemonState: "it looks each declared dependency up among the plugins the daemon configured or loaded and checks that the declared ordering edges do not close a dependency cycle with the selected plugins",
 	},

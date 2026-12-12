@@ -110,8 +110,8 @@ rows carry stage `1`: `protocol-version`, `replay-fence`, `dissemination`,
 `filter-declarations`, `filter-insertions`, `filter-insertion-paths`, `drain`,
 `resolver-caches`, `doctor-checks`, `drift-subsystems`, `enrichers`,
 `pipe-aliases`, `answer-shapes`, `command-declarations`, `help-texts`, `command-failures`,
-`command-examples`, `command-timeouts`, `participant-nodes`, `bus-sends`, `bus-receives` and
-`command-nodes-served`. The row
+`command-examples`, `command-timeouts`, `participant-nodes`, `bus-sends`, `bus-receives`,
+`command-nodes-served` and `commands-are-nodes`. The row
 `command-names` carries stage `5`. The daemon applies that rule at Stage 5,
 where a bad name refuses the command and keeps the plugin.
 
@@ -123,7 +123,12 @@ refuses at Stage 5. A module the join refuses fails the row with the join's
 own refusal. The daemon also counts the commands other plugins registered
 before this one, because the longest command that reaches a node takes it; the
 checker runs one program, so it judges the declaration alone.
-<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseUnservedCommandNodes, commandModules, commandServed -->
+
+`commands-are-nodes` is the converse: it fails when a command the plugin
+declares is the path of no `ze:command` node, either in the modules of the
+declaration or in ze's own. A command with no node has no grammar, so the
+daemon would refuse every word typed after it.
+<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseUnservedCommandNodes, commandModules, commandServed, refuseNodelessCommands, commandNodePaths -->
 <!-- source: internal/component/plugin/server/command.go -- longestReach, commandReaches -->
 <!-- source: internal/component/plugin/server/command_registry.go -- commandNameRefusal -->
 <!-- source: internal/component/plugin/server/stage1_checks.go -- programAlone -->
@@ -157,7 +162,7 @@ start ze.
 | `config-callbacks` | `runtime` | The checker opens no config transaction, so it calls no verify, apply, rollback or committed callback |
 | `execute-command-framing` | `runtime` | The checker sends no execute-command, so it reads no answer line |
 | `bye-and-exit` | `shutdown` | The checker sends no bye |
-| `schema` | `schema` | The checker joins the YANG modules in the `schemas` list of the declaration only for `command-nodes-served`, which fails with the join's refusal; it parses no config against them |
+| `schema` | `schema` | The checker joins the YANG modules in the `schemas` list of the declaration only for `command-nodes-served` and `commands-are-nodes`, which fail with the join's refusal; it parses no config against them |
 <!-- source: internal/component/plugin/conformance/register.go -- init, the notJudged registrations -->
 <!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks, the entries with daemonState -->
 <!-- source: internal/component/plugin/conformance/checks.go -- daemonStateRows, notJudged -->
@@ -204,6 +209,7 @@ participant-nodes            1          pass
 bus-sends                    1          pass
 bus-receives                 1          pass
 command-nodes-served         1          pass
+commands-are-nodes           1          pass
 command-names                5          pass
 ambiguous-registration       1          not-judged
 terminal-cleanup-agreement   1          not-judged
@@ -405,6 +411,12 @@ The five stages are:
 
 Plugins register command handlers with `OnExecuteCommand`. The handler receives
 a serial, command name, args, and peer address, and returns status, data, and error.
+Each command the plugin declares at Stage 1 is the path of a `ze:command` node
+in the `-cmd` module it sends in `Schemas`
+([commands.md](commands.md#declaring-and-handling-commands)). The test engine
+below answers Stage 1 without judging the declaration, so
+`ze show plugin conformance run "<run string>"` is what proves the daemon
+accepts it.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnExecuteCommand -->
 
 ```go
@@ -412,7 +424,7 @@ func TestCommandHandler(t *testing.T) {
     p, engineMux := newTestPair(t)
 
     p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipe []sdk.PipeOperation) (string, any, error) {
-        if command == "show-status" {
+        if command == "show my-plugin status" {
             return "done", `{"status":"healthy"}`, nil
         }
         return "error", "unknown command", nil
@@ -424,8 +436,13 @@ func TestCommandHandler(t *testing.T) {
     errCh := make(chan error, 1)
     go func() {
         errCh <- p.Run(ctx, &sdk.Registration{
+            // cmdYANG holds the ze:command node "show my-plugin status": a
+            // daemon refuses a declared command that is no node's path.
+            Schemas: []sdk.SchemaDecl{
+                {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: cmdYANG},
+            },
             Commands: []sdk.CommandDecl{
-                {Name: "show-status", ShortHelp: "Show health status"},
+                {Name: "show my-plugin status", ShortHelp: "Show health status"},
             },
         })
     }()
@@ -438,7 +455,7 @@ func TestCommandHandler(t *testing.T) {
         Command string   `json:"command"`
         Args    []string `json:"args,omitempty"`
         Peer    string   `json:"peer,omitempty"`
-    }{Serial: "1", Command: "show-status"}
+    }{Serial: "1", Command: "show my-plugin status"}
 
     out := executeCommand(t, ctx, engineMux, cmdInput)
     assert.Equal(t, "done", out.Status)

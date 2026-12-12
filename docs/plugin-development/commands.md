@@ -135,7 +135,8 @@ handler. The entry needs no help text when the module carries it.
 
 Every `ze:command` node your modules bring must be reached by a command your
 Stage 1 `commands` list declares: the declared command is the node's path, or
-a prefix of it that ends at a word boundary (`show acme-monitor` reaches
+the path of a shallower `ze:command` node it starts with on a word boundary
+(when `show acme-monitor` is itself a command node, it reaches
 `show acme-monitor status`). Ze sends a typed command to the longest
 registered command it starts with, whichever plugin registered it, so a node
 no declared command reaches could never be answered, and the start is refused:
@@ -152,11 +153,33 @@ registered before yours takes the node from your shorter one.
 command reaches in its `command-nodes-served` row, before the plugin is ever
 started ([testing.md](testing.md)).
 
-A declared command with no `ze:command` node of its own is accepted, as it is
-for a plugin compiled into `ze`.
-<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseUnservedCommandNodes, commandServed, unservedCommandRefusal -->
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher.dispatchPlugin, longestReach, ErrUnknownCommand -->
+The converse holds too: every command your Stage 1 `commands` list declares
+must be the path of a `ze:command` node, in a `-cmd` module your plugin sends
+or in `ze`'s own schema. Ze judges each word typed after a command against the
+leaves of its node, so a command with no node would have no grammar: every
+word typed after it would be refused, and help, completion and the command
+catalog would have nothing to read. The start is refused:
+
+```
+plugin "acme-monitor" declares command "show acme-monitor reset" at Stage 1, and no ze:command node has that path, in the modules it brings or in ze's own
+```
+
+The fix is the node: declare it in your `-cmd` module, with `ze:command` on it
+and a leaf for each word your handler reads. A node another external plugin
+brings is that plugin's, so it does not count for yours.
+`ze show plugin conformance run "<run string>"` reports such a command in its
+`commands-are-nodes` row ([testing.md](testing.md)).
+<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseUnservedCommandNodes, commandServed, unservedCommandRefusal, refuseNodelessCommands, commandNodePaths, nodelessCommandRefusal -->
+<!-- source: internal/component/plugin/server/command.go -- Dispatcher.dispatchPlugin, Dispatcher.resolveLine, longestReach, ErrUnknownCommand -->
 <!-- source: internal/component/plugin/server/command_registry.go -- commandNameRefusal -->
+
+A plugin compiled into `ze` is held to the same rule when `ze` is built. Each
+command its registration declares, and each builtin that forwards to one of
+its commands, must be the path of a `ze:command` node in the plugin's `-cmd`
+module, with a leaf for each word its handler reads.
+`TestEveryPluginCommandIsItsNodePath` fails for a compiled-in command with no
+such node.
+<!-- source: internal/component/plugin/server/grammar_audit_test.go -- TestEveryPluginCommandIsItsNodePath -->
 
 In Go:
 
@@ -493,9 +516,9 @@ The engine sends these fields in the `execute-command` RPC:
 
 ## CommandDecl Fields
 
-Each entry of the Stage 1 `commands` list has these fields. For a command
-your `-cmd` module defines, `Name` is all it needs: the module carries the
-help and the arguments.
+Each entry of the Stage 1 `commands` list has these fields. `Name` is the path
+of a `ze:command` node your `-cmd` module defines, and it is all the entry
+needs: the module carries the help and the arguments.
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl -->
 
 | Field | Type | Required | Purpose |
@@ -503,7 +526,7 @@ help and the arguments.
 | `Name` | string | Yes | Command path (for example, `"show acme-monitor status"`). The first word MUST be one of the canonical verbs (`show`, `request`, `clear`, ...): the engine refuses any other name at registration |
 | `ShortHelp` | string | No | The one-line SUMMARY, shown wherever the command appears on one line. One line, at most 256 bytes |
 | `Description` | string | No | The LONG explanation this command's own help page prints, under the summary. At most 4096 bytes, newlines kept |
-| `Args` | []string | No | Argument names, for the help and completion of a command no module defines. Ze checks no value against them |
+| `Args` | []string | No | Argument names, for the help and completion. Ze checks no value against them: it checks the words typed after the command against the leaves of the command's node |
 | `Completable` | bool | No | Whether the command supports tab completion |
 | `Shape` | string | No | What the answer holds: `doc`, `map`, `tab` or `blob` |
 | `Columns` | []string | No | The answer's keys, in the order a person reads them. Needs a `Shape` that has rows |
@@ -536,8 +559,17 @@ CLI waits for the answer, then refuses from what it has in hand.
 | `map` | rows that carry their own keys, such as a map of name to object |
 | `tab` | rows read against the column names you declare |
 
+The command is declared at the path of its `ze:command` node, in the `-cmd`
+module the same registration sends (see "Declaring and Handling Commands"
+above); a command with no node fails startup. The examples below send that
+module too.
+
 ```go
 err := p.Run(ctx, &sdk.Registration{
+    // cmdYANG holds the ze:command node "show my-plugin peers".
+    Schemas: []sdk.SchemaDecl{
+        {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: cmdYANG},
+    },
     Commands: []sdk.CommandDecl{{
         Name:          "show my-plugin peers",
         ShortHelp:     "Show the sessions",
@@ -578,6 +610,10 @@ generated catalogs:
 
 ```go
 err := p.Run(ctx, &sdk.Registration{
+    // cmdYANG holds the ze:command node "show my-plugin peers".
+    Schemas: []sdk.SchemaDecl{
+        {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: cmdYANG},
+    },
     Commands: []sdk.CommandDecl{{
         Name:      "show my-plugin peers",
         ShortHelp: "Show the sessions.",
@@ -615,6 +651,10 @@ for an operator chain they would otherwise type in full. Declare one in the
 
 ```go
 err := p.Run(ctx, &sdk.Registration{
+    // cmdYANG holds the ze:command node "show my-plugin status".
+    Schemas: []sdk.SchemaDecl{
+        {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: cmdYANG},
+    },
     Commands: []sdk.CommandDecl{
         {Name: "show my-plugin status", ShortHelp: "Show current status"},
     },
@@ -753,9 +793,12 @@ judges every word typed after the command and your handler judges none:
 | `DefaultSelectorChoices` | the command's entry of `Commands` | `default-selector-choices` | In place of `DefaultSelector`, the keys one word may stand for, tried in order |
 | `RetiredSpellings` | the command's entry of `Commands` | `retired-spellings` | The spellings the command no longer accepts, and what replaces each |
 
+The command is the path of a `ze:command` node in the `-cmd` module the same
+registration sends in `Schemas`, as every declared command is.
+
 ```go
 Commands: []sdk.CommandDecl{{
-    Name:            "show my-plugin sessions",
+    Name:            "show my-plugin sessions", // a ze:command node of the -cmd module in Schemas
     DefaultSelector: "peer", // `show my-plugin sessions edge1` runs as `| limit peer edge1`
     RetiredSpellings: []rpc.RetiredSpellingDecl{{
         Pattern:     "peer <sel>",
@@ -823,7 +866,7 @@ the same selector an in-process command declares with
 
 ```go
 Commands: []sdk.CommandDecl{{
-    Name: "show my-plugin routes",
+    Name: "show my-plugin routes", // a ze:command node of the -cmd module in Schemas
     // `show my-plugin routes 10.1.1.1` runs as `| limit covering 10.1.1.1`,
     // `show my-plugin routes 10.0.0.0/8` as `| limit exact 10.0.0.0/8`.
     DefaultSelectorChoices: []rpc.SelectorChoiceDecl{{Key: "covering"}, {Key: "exact"}},

@@ -242,13 +242,16 @@ func TestStage1CommandNodesJoinTheDeclaredModulesWithNoPublish(t *testing.T) {
 	assert.NotContains(t, err.Error(), "declares no command at Stage 1", "a join refusal is not an unserved node")
 }
 
-// TestStage1CommandNodesNeedAModuleThePluginBrought: a plugin compiled into
-// ze, an external plugin that brought no module, and a declared command with
-// no node of its own are never refused.
+// TestStage1CommandNodesNeedAModuleThePluginBrought: command-nodes-served
+// judges only the nodes of the modules an external plugin brought: a plugin
+// compiled into ze, an external plugin that brought no module, and a declared
+// command with no node of its own are not refused by it. The last two are
+// refused by commands-are-nodes, the converse.
 //
-// VALIDATES: the negative half of the check: what a compiled-in plugin may do
-// (a Stage 1 command with no ze:command node) an external one may do too.
-// PREVENTS: a check stricter for an external plugin than for a compiled-in one.
+// VALIDATES: the negative half of command-nodes-served, and that the converse
+// is judged by its own entry.
+// PREVENTS: a check that judges a node of no module the plugin brought, and a
+// nodeless command accepted by both entries.
 func TestStage1CommandNodesNeedAModuleThePluginBrought(t *testing.T) {
 	t.Cleanup(yang.ResetPublishedModulesForTest())
 	require.NoError(t, refuseUnservedCommandNodes(schemaSubject, &rpc.DeclareRegistrationInput{}, programAlone()),
@@ -256,12 +259,84 @@ func TestStage1CommandNodesNeedAModuleThePluginBrought(t *testing.T) {
 
 	publishProbeCommands(t)
 	require.NoError(t, refuseUnservedCommandNodes(schemaSubject, declaring(), stage1Site{compiledIn: true}))
-	require.NoError(t, refuseUnservedCommandNodes(schemaSilent,
-		&rpc.DeclareRegistrationInput{Commands: declared("show beta status")}, programAlone()),
-		"a plugin that brought no module declares its commands as before")
-	require.NoError(t, refuseUnservedCommandNodes(schemaSubject,
-		declaring(probeStatus, probeTarget, "request acme-probe reset"), programAlone()),
-		"a declared command with no ze:command node is a Stage 1 command, as a compiled-in plugin may declare")
+	silent := &rpc.DeclareRegistrationInput{Commands: declared("show beta status")}
+	require.NoError(t, refuseUnservedCommandNodes(schemaSilent, silent, programAlone()),
+		"a plugin that brought no module has no node of its own to serve")
+	requireNodeless(t, refuseNodelessCommands(schemaSilent, silent, programAlone()), schemaSilent, "show beta status")
+	extra := declaring(probeStatus, probeTarget, probeReset)
+	require.NoError(t, refuseUnservedCommandNodes(schemaSubject, extra, programAlone()),
+		"every node of the module is served")
+	requireNodeless(t, refuseNodelessCommands(schemaSubject, extra, programAlone()), schemaSubject, probeReset)
+}
+
+// probeReset is a command probeCommandsText holds no node for.
+const probeReset = "request acme-probe reset"
+
+// requireNodeless asserts err is the refusal of command, declared by the
+// plugin named name with no ze:command node: the problem names the plugin and
+// the command, and the fix declares the node in the plugin's command module.
+func requireNodeless(t *testing.T, err error, name, command string) {
+	t.Helper()
+	require.Error(t, err)
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "the refusal is an operator error: %v", err)
+	assert.Equal(t, `plugin "`+name+`" declares command "`+command+`" at Stage 1, and no ze:command node has that path, `+
+		`in the modules it brings or in ze's own`, refusal.Problem())
+	assert.Equal(t, nodelessCommandWhy, refusal.Why())
+	assert.Equal(t, `declare the node "`+command+`" in the command module plugin "`+name+`" sends at Stage 1 `+
+		`(a module whose name ends in -cmd), with ze:command on it and a leaf for each word its handler reads, `+
+		`then restart ze`, refusal.Fix())
+}
+
+// TestStage1RefusesADeclaredCommandWithNoNode: an external plugin whose Stage
+// 1 command is the path of no ze:command node is refused, naming the plugin,
+// the command and the fix, whether the daemon published its modules or a
+// checker joins them; a command that is the path of a node of a module the
+// plugin brought, or of a module compiled into ze, is accepted. A schema node
+// whose ze:command sits on a child below it is not a command node, and a node
+// another external plugin brought is that plugin's.
+//
+// VALIDATES: the Stage 1 check commands-are-nodes holds an external plugin to
+// the rule TestEveryPluginCommandIsItsNodePath holds a compiled-in one to.
+// PREVENTS: an external plugin command with no grammar, after which the
+// dispatcher refuses every word typed.
+// MUTATION: dropping the foreign exclusion in commandNodePaths makes the
+// other-plugin case pass, and this test red; returning nil for a nodeless
+// command makes every refusal case red.
+func TestStage1RefusesADeclaredCommandWithNoNode(t *testing.T) {
+	// A checker: no publish, the declared modules joined to the compiled-in set.
+	t.Cleanup(yang.ResetPublishedModulesForTest())
+	require.NoError(t, refuseNodelessCommands(schemaSubject, declaring(probeStatus, probeTarget), programAlone()))
+	requireNodeless(t, refuseNodelessCommands(schemaSubject, declaring(probeStatus, probeReset), programAlone()),
+		schemaSubject, probeReset)
+
+	compiled, err := yang.DefaultLoader()
+	require.NoError(t, err)
+	var shipped string
+	for _, paths := range yang.WireMethodToPaths(compiled) {
+		for _, path := range paths {
+			if shipped == "" || path < shipped {
+				shipped = path
+			}
+		}
+	}
+	require.NotEmpty(t, shipped, "the compiled-in schema holds no ze:command node to declare")
+	require.NoError(t, refuseNodelessCommands(schemaSilent, &rpc.DeclareRegistrationInput{Commands: declared(shipped)},
+		programAlone()), "a ze:command node compiled into ze is a node path")
+
+	// The daemon: the published set holds the plugin's module.
+	publishProbeCommands(t)
+	require.NoError(t, refuseNodelessCommands(schemaSubject, declaring(probeStatus, probeTarget), programAlone()))
+	requireNodeless(t, refuseNodelessCommands(schemaSubject, declaring("show acme-probe"), programAlone()),
+		schemaSubject, "show acme-probe")
+	requireNodeless(t, refuseNodelessCommands(schemaSubject, declaring(probeStatus, probeReset), programAlone()),
+		schemaSubject, probeReset)
+	requireNodeless(t, refuseNodelessCommands(schemaSilent,
+		&rpc.DeclareRegistrationInput{Commands: declared(probeStatus)}, programAlone()), schemaSilent, probeStatus)
+
+	require.NoError(t, refuseNodelessCommands(schemaSilent,
+		&rpc.DeclareRegistrationInput{Commands: declared("show beta status")}, stage1Site{compiledIn: true}),
+		"a compiled-in plugin's commands are judged when ze is built")
 }
 
 // TestSchemalessRefusalNamesTheCommandModules: for a plugin whose published

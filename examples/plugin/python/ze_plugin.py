@@ -472,16 +472,17 @@ class Plugin:
         what makes Ze ask this plugin for it, and serves it when Ze asks.
 
         The name starts with a verb (show, request, clear, ...) and holds
-        lowercase words. When a -cmd module of this plugin defines the
-        command, the name is the path of the container that holds its
-        ze:command, and the module carries its help (ze:help) and its
-        arguments (leaves). Ze checks each value against its leaf's type
-        before it asks the plugin, so the function gets only values the type
-        accepts.
+        lowercase words. It is the path of the container that holds the
+        command's ze:command in a -cmd module this plugin sends with
+        plugin.schema(): Ze refuses the plugin at Stage 1 for a command that
+        is the path of no ze:command node, and for a ze:command node no
+        declared command reaches (docs/plugin-development/commands.md). The
+        module carries the command's help (ze:help) and its arguments
+        (leaves). Ze checks each value against its leaf's type before it asks
+        the plugin, so the function gets only values the type accepts.
 
         `help` is the one-line `short-help` of the Stage 1 entry, at most 256
-        bytes. It is optional, and is the only help of a command that no
-        module of this plugin defines.
+        bytes. It is optional when the module carries the command's help.
 
         The function takes the list of argument values and returns a list of
         dict rows, one dict, a string, or None. Raise CommandError(message,

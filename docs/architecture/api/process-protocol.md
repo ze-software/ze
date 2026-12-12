@@ -6417,16 +6417,27 @@ RUNTIME: (waits for bye)
 The RIB plugin tracks routes and replays them on peer reconnect.
 Requires event subscription for runtime events.
 
+Each command it declares is the path of a `ze:command` node of the
+`acme-rib-cmd` module it sends in `schemas`: Stage 1 refuses a declared command
+that is the path of no node (`commands-are-nodes`), and a node of the module
+that no declared command reaches (`command-nodes-served`). A plugin compiled
+into ze declares the node paths of ze's own modules and sends none.
+<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseNodelessCommands, refuseUnservedCommandNodes -->
+
 ```
 Ze Engine                              RIB Plugin
 ----------                             ----------
 
 STAGE 1: REGISTRATION
                        <--- #1 ze-plugin-engine:declare-registration
-                            {"protocol-version":1,"commands":[
-                              {"name":"rib adjacent status"},
-                              {"name":"rib adjacent inbound show"},
-                              {"name":"rib adjacent outbound resend"}
+                            {"protocol-version":1,
+                             "schemas":[{"module":"acme-rib-cmd",
+                                         "namespace":"urn:acme:rib:cmd",
+                                         "yang-text":"module acme-rib-cmd {...}"}],
+                             "commands":[
+                              {"name":"show acme-rib status"},
+                              {"name":"show acme-rib inbound"},
+                              {"name":"request acme-rib outbound resend"}
                             ]}
 #1 ok {"protocol-version":1}  --->
 

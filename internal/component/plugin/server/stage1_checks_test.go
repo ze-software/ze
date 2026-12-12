@@ -16,11 +16,18 @@ import (
 // stage1Subject is the plugin name every case below is judged under.
 const stage1Subject = "stage1-table-subject"
 
-// validStage1Declaration is a declaration every isolated check accepts.
+// validStage1Declaration is a declaration every isolated check accepts: it
+// brings the -cmd module probeCommandsText and declares a command for each of
+// its two ze:command nodes, so each command is a node path (commands-are-nodes)
+// and each node is served (command-nodes-served).
 func validStage1Declaration() *rpc.DeclareRegistrationInput {
 	return &rpc.DeclareRegistrationInput{
 		ProtocolVersion: rpc.ProtocolVersion,
-		Commands:        []rpc.CommandDecl{{Name: "show query answer", ShortHelp: "Show the answer."}},
+		Schemas:         []rpc.SchemaDecl{probeCommandsDecl()},
+		Commands: []rpc.CommandDecl{
+			{Name: probeStatus, ShortHelp: "Show the probe status."},
+			{Name: probeTarget, ShortHelp: "Show one probe target."},
+		},
 	}
 }
 
@@ -249,6 +256,17 @@ func stage1Cases() map[string]stage1Case {
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
 				return mustFail(t, refuseUnservedCommandNodes(stage1Subject, in, programAlone()))
+			},
+		},
+		"commands-are-nodes": {
+			// The declaration brings no module and declares a command that is
+			// the path of no ze:command node of ze's own modules.
+			failing: &rpc.DeclareRegistrationInput{
+				ProtocolVersion: rpc.ProtocolVersion,
+				Commands:        []rpc.CommandDecl{{Name: "show query answer", ShortHelp: "Show the answer."}},
+			},
+			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
+				return mustFail(t, refuseNodelessCommands(stage1Subject, in, programAlone()))
 			},
 		},
 		"command-names": {

@@ -484,9 +484,13 @@ each a `[]string`.
 **Wire example:**
 
 ```
-#1 ze-plugin-engine:declare-registration {"protocol-version":1,"families":[{"name":"ipv4/flow","mode":"both","afi":1,"safi":133}],"commands":[{"name":"flowspec status","short-help":"Show FlowSpec status"}],"wants-config":["bgp"]}
+#1 ze-plugin-engine:declare-registration {"protocol-version":1,"families":[{"name":"ipv4/flow","mode":"both","afi":1,"safi":133}],"schemas":[{"module":"flow-export-cmd","namespace":"urn:example:flow-export:cmd","yang-text":"module flow-export-cmd { namespace \"urn:example:flow-export:cmd\"; prefix fe; import ze-extensions { prefix ze; } container show { config false; container flowspec { config false; container status { config false; ze:command \"flow-export:show-flowspec-status\"; } } } }"}],"commands":[{"name":"show flowspec status","short-help":"Show FlowSpec status"}],"wants-config":["bgp"]}
 #1 ok {"protocol-version":1,"plugin-name":"flow-export"}
 ```
+
+The `schemas` entry is the plugin's `-cmd` module, whose `ze:command` node is
+the path of the command it declares: Stage 1 refuses a declared command that
+is the path of no `ze:command` node ([commands.md](commands.md)).
 
 **The protocol version.** The engine answers Stage 1 with the version both
 sides speak from then on: the lower of the plugin's `protocol-version` and its
@@ -665,9 +669,12 @@ arguments and returns the exit code:
 
 ```go
 // declaration is what this plugin provides. It is a pure value: no file, no
-// socket, no goroutine.
+// socket, no goroutine. cmdYANG is a -cmd module whose one ze:command node is
+// the path of the declared command, `show acme-monitor status`: Stage 1
+// refuses a command with no node, and a node no declared command reaches.
 func declaration() *sdk.Registration {
     return &sdk.Registration{
+        Schemas:  []sdk.SchemaDecl{{Module: "acme-monitor-cmd", Namespace: "urn:acme:monitor:cmd", YANGText: cmdYANG}},
         Commands: []sdk.CommandDecl{{Name: "show acme-monitor status", ShortHelp: "Show monitor status"}},
     }
 }

@@ -127,6 +127,7 @@ func drainShow(ctx context.Context, args []string) error {
 		DrainBudget:  drain.Budget,
 		Commands:     []sdk.CommandDecl{{Name: drainShowCommand}},
 	}
+	registration.Schemas = fixtureCommandSchemas("drain-show", registration.Commands)
 	if declared, err := answerQuery(mergeObserverSends(registration)); declared {
 		return err
 	}

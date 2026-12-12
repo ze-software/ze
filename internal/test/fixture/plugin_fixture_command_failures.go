@@ -62,6 +62,7 @@ func commandFailuresProvider(ctx context.Context, _ []string) error {
 			},
 		},
 	}
+	registration.Schemas = fixtureCommandSchemas("command-failures-declared", registration.Commands)
 
 	if declared, err := answerQuery(&registration); declared {
 		return err

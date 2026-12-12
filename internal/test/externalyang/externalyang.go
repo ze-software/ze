@@ -296,9 +296,10 @@ func API() Module {
 }
 
 // CommandStatus and CommandTarget are the commands Commands declares, as the
-// plugin declares them at Stage 1. CommandPrefix is the words both start with,
-// which a plugin may declare at Stage 1 in their place: the daemon serves each
-// ze:command node under the longest declared command it starts with.
+// plugin declares them at Stage 1. CommandPrefix is the words both start with:
+// a container with no ze:command of its own, so a plugin that declares it at
+// Stage 1 in their place is refused (commands-are-nodes), as a command with
+// no node has no grammar.
 const (
 	CommandStatus = "show acme-monitor status"
 	CommandTarget = "show acme-monitor target"

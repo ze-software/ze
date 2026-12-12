@@ -75,6 +75,7 @@ func stopFenceExits(ctx context.Context, _ []string) error {
 		Receives:      bgpReceiveDecls([]string{eventSignal}, nil),
 		Commands:      []sdk.CommandDecl{{Name: stopFenceProbeCmd}},
 	}
+	declaration.Schemas = fixtureCommandSchemas(stopFenceExitsName, declaration.Commands)
 	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
 		return err
 	}

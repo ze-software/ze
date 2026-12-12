@@ -94,6 +94,7 @@ func restartGenerationDriver(ctx context.Context, args []string) error {
 	registration := &sdk.Registration{
 		Commands: []sdk.CommandDecl{{Name: restartGenerationCommand}},
 	}
+	registration.Schemas = fixtureCommandSchemas("restart-generation", registration.Commands)
 	if declared, err := answerQuery(registration); declared {
 		return err
 	}

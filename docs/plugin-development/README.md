@@ -369,12 +369,39 @@ p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipe
 })
 
 // Run the plugin (Stage 1 Receives declares which bus messages to receive).
+// Each declared command is the path of a ze:command node of the plugin's -cmd
+// module (myCmdYANG here holds `show my-plugin status`), or Stage 1 refuses it.
 err = p.Run(context.Background(), &sdk.Registration{
     Families: []sdk.FamilyDecl{{Name: "ipv4/unicast", Mode: "both"}},
     Receives: []sdk.MessageReceiveDecl{{Message: "bgp:update"}},
     Commands: []sdk.CommandDecl{{Name: "show my-plugin status", ShortHelp: "Show status"}},
-    Schemas:  []sdk.SchemaDecl{{Module: "my-plugin-conf", Namespace: "urn:example:my-plugin:conf", YANGText: myYANG, Handlers: []string{"my-prefix"}}},
+    Schemas: []sdk.SchemaDecl{
+        {Module: "my-plugin-conf", Namespace: "urn:example:my-plugin:conf", YANGText: myYANG, Handlers: []string{"my-prefix"}},
+        {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: myCmdYANG},
+    },
 })
+```
+
+The command module ([commands.md](commands.md)) is the node of the command
+the example declares:
+
+```yang
+module my-plugin-cmd {
+    namespace "urn:example:my-plugin:cmd";
+    prefix mycmd;
+    import ze-extensions { prefix ze; }
+
+    container show {
+        config false;
+        container my-plugin {
+            config false;
+            container status {
+                config false;
+                ze:command "my-plugin:show-status";
+            }
+        }
+    }
+}
 ```
 <!-- source: pkg/plugin/sdk/sdk.go -- Run -->
 <!-- source: pkg/plugin/sdk/sdk_types.go -- Registration, FamilyDecl, CommandDecl, SchemaDecl -->

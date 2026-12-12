@@ -261,6 +261,7 @@ func registrationObserver(ctx context.Context, _ []string) error {
 		Families: []sdk.FamilyDecl{{Name: familyIPv4Unicast, Mode: modeBoth, AFI: 1, SAFI: 1}},
 		Commands: []sdk.CommandDecl{{Name: "show test-plugin registration"}},
 	}
+	reg.Schemas = fixtureCommandSchemas("test-plugin", reg.Commands)
 	return Observe(ctx, "test-plugin", &reg, func(ctx context.Context, p *sdk.Plugin) error {
 		status, data, err := dispatchMap11(ctx, p, "system command list")
 		if err != nil || status != statusDone {

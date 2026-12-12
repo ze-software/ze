@@ -25,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/conformance"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/test/externalyang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -89,12 +90,18 @@ func configuredConformanceConfig(names ...string) string {
 
 // program records the selected identity in the daemon-resolved work directory,
 // then emits an actual declaration using the protocol writer's exact bytes.
+// The declaration brings the -cmd module whose ze:command node is the path of
+// the command it declares (externalyang.FixtureCommands), so the program
+// conforms: commands-are-nodes refuses a command with no node.
 func (f *configuredConformanceFixture) program(t *testing.T, name string) {
 	t.Helper()
+	commands := []rpc.CommandDecl{{Name: "show configured proof", ShortHelp: "Show the configured proof."}}
+	module := externalyang.FixtureCommands(name, commands)
 	var declaration bytes.Buffer
 	require.NoError(t, rpc.WriteDeclaration(&declaration, &rpc.DeclareRegistrationInput{
 		ProtocolVersion: rpc.ProtocolVersion,
-		Commands:        []rpc.CommandDecl{{Name: "show configured proof", ShortHelp: "Show the configured proof."}},
+		Schemas:         []rpc.SchemaDecl{{Module: module.Name, Namespace: module.Namespace, YANGText: module.Text}},
+		Commands:        commands,
 	}))
 	require.NotContains(t, declaration.String(), "'")
 	script := "#!/bin/sh\nprintf '%s\\n' '" + name + "' >> starts\nprintf '%s' '" + declaration.String() + "'\n"

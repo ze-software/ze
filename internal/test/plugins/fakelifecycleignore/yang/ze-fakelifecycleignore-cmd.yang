@@ -1,0 +1,67 @@
+module ze-fakelifecycleignore-cmd {
+    namespace "urn:ze:test:fakelifecycleignore:cmd";
+    prefix fakelifecycleignorecmd;
+    import ze-extensions { prefix ze; }
+    description "Test-only command tree of the fake-lifecycle-ignore plugin
+                 (internal/test/plugins/fakelifecycleignore). Compiled only
+                 under the zetest build tag, so no shipped binary declares it.
+                 ze:hidden keeps it out of CLI completion. The show test and
+                 request test containers are shared with other test modules,
+                 which state the same help for them.";
+    revision 2026-12-12 {
+        description "Initial revision: show test lifecycle-ignore status and request test
+lifecycle-ignore exit, at the paths the plugin registers, because a declared
+command must be the path of a ze:command node.";
+    }
+
+    container show {
+        config false;
+
+        container test {
+            config false;
+            description "Commands served by test-only plugins.";
+            ze:help "Test plugin commands.";
+
+            container lifecycle-ignore {
+                ze:hidden true;
+                config false;
+                description "ze:hidden keeps this subtree out of the CLI completion.";
+                ze:help "Fake-lifecycle-ignore test state.";
+
+                container status {
+                    config false;
+                    ze:command "ze-test-fakelifecycleignore:status";
+                    description "The answer names the plugin generation that is running, so a
+test can tell a restarted plugin from the one it retired. It takes no
+argument.";
+                    ze:help "Show the running fake-lifecycle-ignore generation.";
+                }
+            }
+        }
+    }
+
+    container request {
+        config false;
+
+        container test {
+            ze:hidden true;
+            config false;
+            description "Actions served by test-only plugins.";
+            ze:help "Test plugin actions.";
+
+            container lifecycle-ignore {
+                config false;
+                description "Actions on the fake-lifecycle-ignore test plugin.";
+                ze:help "Fake-lifecycle-ignore test actions.";
+
+                container exit {
+                    config false;
+                    ze:command "ze-test-fakelifecycleignore:exit";
+                    description "The plugin answers, then ends its current generation, so a test
+can retire it deterministically. It takes no argument.";
+                    ze:help "End the running fake-lifecycle-ignore generation.";
+                }
+            }
+        }
+    }
+}
