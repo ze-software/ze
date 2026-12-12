@@ -660,6 +660,29 @@ func (r *CommandRegistry) warnDeprecated(oldName, newName string) {
 	}
 }
 
+// providerAt answers only for a command's own path. Lookup also resolves
+// deprecated aliases, which must never take ownership of a builtin's help.
+func (r *CommandRegistry) providerAt(lowerName string) *RegisteredCommand {
+	if snap := r.frozen.Load(); snap != nil {
+		return snap.commands[lowerName]
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.commands[lowerName]
+}
+
+// registeredPaths gives discovery one view for matching proxies and listing
+// providers. A registration during the walk must not duplicate or hide a path.
+// The caller MUST treat the map as read-only, as Freeze shares its snapshot.
+func (r *CommandRegistry) registeredPaths() map[string]*RegisteredCommand {
+	if snap := r.frozen.Load(); snap != nil {
+		return snap.commands
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return maps.Clone(r.commands)
+}
+
 // All returns all registered commands.
 func (r *CommandRegistry) All() []*RegisteredCommand {
 	r.mu.RLock()

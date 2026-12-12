@@ -8,6 +8,10 @@ module ze-system-api {
     // The RPCs answer version queries, shutdown, and command introspection.
     description "System-level API operations for Ze.";
 
+    revision 2026-12-12 {
+        description "Describe the verbose command list, structured help and completion candidates.";
+    }
+
     revision 2026-12-11 {
         description "The dispatch rpc takes its command line as the one leaf command, as the
 system dispatch command declares it, in place of the leaf-list args.";
@@ -154,10 +158,18 @@ did not finish in time. The list is absent when every drain succeeded.";
 it through first or match pays for the rows they keep. Built-in commands come first, then
 the commands each plugin registered.";
         ze:help "List every command the daemon knows.";
+        input {
+            leaf verbose {
+                type empty;
+                description "Each row includes the plugin instance registered on that path or
+builtin when no plugin is registered there.";
+                ze:help "Include each command's source.";
+            }
+        }
         output {
-            list command {
-                description "Built-in rows come first, then one row for each command every plugin
-registered. Each row carries the fields of command-info.";
+            list commands {
+                description "Each path appears once. A built-in proxy and the plugin that serves
+its path share a row. Each row carries the fields of command-info.";
                 ze:help "One row per command the daemon knows.";
                 uses zt:command-info;
             }
@@ -179,11 +191,138 @@ neither registry fails with unknown command.";
             }
         }
         output {
-            leaf help {
+            leaf command {
                 type string;
-                description "The answer carries the command name, its summary, its
-explanation, its usage and its source, which is builtin or the plugin process name.";
-                ze:help "Detailed help text";
+                description "The canonical path of the command the caller asked about.";
+                ze:help "Command name";
+            }
+            leaf short-help {
+                type string;
+                description "The summary shown beside this command in completion.";
+                ze:help "One-line summary";
+            }
+            leaf description {
+                type string;
+                description "The full explanation from the command node, empty when absent.";
+                ze:help "Detailed explanation";
+            }
+            leaf source {
+                type string;
+                description "The instance registered on this exact path, or builtin if none is registered.";
+                ze:help "Command provider";
+            }
+            leaf usage {
+                type string;
+                description "The path and argument syntax derived from the command node.";
+                ze:help "Usage line";
+            }
+            leaf timeout {
+                type string;
+                description "The registered plugin's command timeout as a duration such as 30s.";
+                ze:help "Plugin timeout";
+            }
+            leaf answer-shape {
+                type string;
+                description "The declared shape of the command's answer, when available.";
+                ze:help "Answer shape";
+            }
+            anyxml column-orders {
+                description "An array of arrays of column names, one ordered array per row shape.";
+                ze:help "Column order for each row shape";
+            }
+            leaf-list address-fields {
+                type string;
+                description "The fields the address operators may resolve in the answer.";
+                ze:help "IP address fields";
+            }
+            list pipe-operations {
+                description "The operations that can follow the command in a pipe chain.";
+                ze:help "Available pipe operations";
+                leaf name {
+                    type string;
+                    description "The keyword to type after the pipe.";
+                    ze:help "Operation name";
+                }
+                leaf source {
+                    type string;
+                    description "Whether this is a generic, override, command operation or alias.";
+                    ze:help "Operation source";
+                }
+                leaf argument {
+                    type string;
+                    description "The argument kind the operation accepts.";
+                    ze:help "Argument kind";
+                }
+                leaf-list keys {
+                    type string;
+                    description "The first argument of a keyed operation must name one of these keys.";
+                    ze:help "Accepted keys";
+                }
+                leaf available {
+                    type string;
+                    description "Whether the operation applies always, with rows or when streaming.";
+                    ze:help "Availability";
+                }
+                leaf class {
+                    type string;
+                    description "The catalog class of a generic operation or override.";
+                    ze:help "Operation class";
+                }
+                leaf overridable {
+                    type boolean;
+                    description "Present when the command may override the generic operation.";
+                    ze:help "Can be overridden";
+                }
+                leaf local-only {
+                    type boolean;
+                    description "Present when the caller must expand this operation locally.";
+                    ze:help "Requires local expansion";
+                }
+                leaf description {
+                    type string;
+                    description "The explanation shown for this operation during completion.";
+                    ze:help "Operation help";
+                }
+                leaf expansion {
+                    type string;
+                    description "The pipe chain represented by an alias.";
+                    ze:help "Alias expansion";
+                }
+            }
+            list failures {
+                max-elements 64;
+                description "Operational failures declared for this exact command.";
+                ze:help "Known failures";
+                leaf message {
+                    type string { length "1..512"; }
+                    description "The problem an operator sees when the command fails.";
+                    ze:help "Failure message";
+                }
+                leaf why {
+                    type string { length "1..512"; }
+                    description "The explanation of this failure, when supplied.";
+                    ze:help "Reason";
+                }
+                leaf fix {
+                    type string { length "1..512"; }
+                    description "The command or action that resolves the failure.";
+                    ze:help "Recovery action";
+                }
+            }
+            list examples {
+                max-elements 16;
+                description "Example invocations declared for this exact command.";
+                ze:help "Command examples";
+                leaf command {
+                    type string { length "1..512"; }
+                    description "A complete invocation without the leading ze program name.";
+                    ze:help "Example invocation";
+                }
+                leaf summary {
+                    type string { length "1..512"; }
+                    description "What the example shows or changes.";
+                    ze:help "Example summary";
+                }
             }
         }
     }
@@ -209,11 +348,24 @@ engine forwards it to the plugin that owns the command.";
             }
         }
         output {
-            leaf-list completions {
-                type string;
-                description "Each entry is one candidate with its summary. An empty list means
-nothing matched, and it is still a successful answer.";
+            list completions {
+                description "One entry per candidate. A successful query can have no matches.";
                 ze:help "Completion candidates";
+                leaf value {
+                    type string;
+                    description "The matching command path or argument value to insert.";
+                    ze:help "Candidate text";
+                }
+                leaf short-help {
+                    type string;
+                    description "The optional one-line explanation shown beside the candidate.";
+                    ze:help "Candidate summary";
+                }
+                leaf source {
+                    type string;
+                    description "The plugin instance serving this path, omitted for a builtin alone.";
+                    ze:help "Plugin provider";
+                }
             }
         }
     }

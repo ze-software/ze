@@ -117,18 +117,11 @@ func HelpResponse(ctx *CommandContext) (*plugin.Response, error) {
 	if ctx != nil {
 		if d := ctx.Dispatcher(); d != nil {
 			var tb textbuf.Buffer
-			for _, cmd := range d.Commands() {
-				if cmd.Hidden {
+			for row := range d.discoveredCommands() {
+				if row.Hidden {
 					continue
 				}
-				commands = append(commands, tb.Reset().Str(d.Registry().UsageLine(cmd.Name)).Str(" - ").Str(cmd.ShortHelp).String())
-			}
-			// Add plugin commands (skip hidden)
-			for _, cmd := range d.Registry().All() {
-				if cmd.Hidden {
-					continue
-				}
-				commands = append(commands, tb.Reset().Str(d.Registry().UsageLine(cmd.Name)).Str(" - ").Str(cmd.ShortHelp).String())
+				commands = append(commands, tb.Reset().Str(d.Registry().UsageLine(row.Value)).Str(" - ").Str(row.ShortHelp).String())
 			}
 		}
 	}
@@ -445,8 +438,7 @@ func handleSystemCommandList(ctx *CommandContext, validated command.ValidatedArg
 // wants the whole list still receives the document it always received
 // (rpc.CollapseRecords, pkg/plugin/rpc/collapse.go).
 func commandListResponse(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	verbose := len(args) > 0 && args[0] == argVerbose
+	verbose := validated.Flag(argVerbose)
 	var dispatcher *Dispatcher
 	if ctx != nil {
 		dispatcher = ctx.Dispatcher()
@@ -461,13 +453,42 @@ func commandListResponse(ctx *CommandContext, validated command.ValidatedArgs) (
 	}, nil
 }
 
-// commandRows yields one row for each command the daemon can dispatch: the
-// builtins first, then the commands the plugins registered.
-//
-// The dispatcher is read when the walk runs rather than when the handler
-// returns, so the rows describe the registry at the moment the answer is
-// written. Both getters copy under their own lock, so a plugin registering a
-// command mid-walk changes the next answer and not this one.
+// discoveredCommands offers each path once to list and completion. A builtin
+// proxy supplies the argument completer even while a plugin serves its path.
+// Only the plugin supplies a process name, as in plugin command completion.
+func (d *Dispatcher) discoveredCommands() iter.Seq[Completion] {
+	return func(yield func(Completion) bool) {
+		providers := d.Registry().registeredPaths()
+		for key, cmd := range d.commands {
+			row := Completion{
+				Value: cmd.Name, ShortHelp: cmd.ShortHelp, Hidden: cmd.Hidden,
+				Description: cmd.Description, Completable: cmd.Complete != nil,
+			}
+			if provider := providers[key]; provider != nil {
+				row.Source = provider.Process.Name()
+				row.Completable = row.Completable || provider.Completable
+			}
+			if !yield(row) {
+				return
+			}
+		}
+		for key, cmd := range providers {
+			if d.commands[key] != nil {
+				continue
+			}
+			row := Completion{
+				Value: cmd.Name, ShortHelp: cmd.ShortHelp, Hidden: cmd.Hidden,
+				Description: cmd.Description, Completable: cmd.Completable, Source: cmd.Process.Name(),
+			}
+			if !yield(row) {
+				return
+			}
+		}
+	}
+}
+
+// commandRows reads the registry when the walk runs so the answer describes
+// the providers registered at the time it is written.
 func commandRows(dispatcher *Dispatcher, verbose bool) iter.Seq[rpc.RowRecord] {
 	return func(yield func(rpc.RowRecord) bool) {
 		if dispatcher == nil {
@@ -479,19 +500,13 @@ func commandRows(dispatcher *Dispatcher, verbose bool) iter.Seq[rpc.RowRecord] {
 		// its own.
 		var encoded rpc.RawRow
 
-		for _, cmd := range dispatcher.Commands() {
-			row := Completion{Value: cmd.Name, ShortHelp: cmd.ShortHelp, Hidden: cmd.Hidden, Description: cmd.Description, Completable: cmd.Complete != nil}
+		for row := range dispatcher.discoveredCommands() {
 			if verbose {
-				row.Source = sourceBuiltin
-			}
-			if !yieldCompletion(yield, &encoded, row) {
-				return
-			}
-		}
-		for _, cmd := range dispatcher.Registry().All() {
-			row := Completion{Value: cmd.Name, ShortHelp: cmd.ShortHelp, Hidden: cmd.Hidden, Description: cmd.Description}
-			if verbose {
-				row.Source = cmd.Process.Name()
+				if row.Source == "" {
+					row.Source = sourceBuiltin
+				}
+			} else {
+				row.Source = ""
 			}
 			if !yieldCompletion(yield, &encoded, row) {
 				return
@@ -639,7 +654,8 @@ func boundLeaf(ctx *CommandContext, validated command.ValidatedArgs, leaf string
 // accepts. It is the fix line of the refusal for a name no registry holds.
 const cmdSystemCommandList = "system command list"
 
-// lookupCommandHelp looks up a command by name in builtins then plugins.
+// lookupCommandHelp names the registered provider of a proxied command.
+// The builtin still supplies help when the plugin has no registration.
 // The kind parameter is used in error messages (e.g., "command", "bgp rib command").
 //
 // A name neither registry holds answers an operator error. Its first line stays
@@ -650,13 +666,18 @@ func lookupCommandHelp(ctx *CommandContext, name, kind string) (*plugin.Response
 	if ctx != nil {
 		if d := ctx.Dispatcher(); d != nil {
 			if cmd := d.Lookup(name); cmd != nil {
-				return BuildCommandHelp(CommandHelpText{
+				help := CommandHelpText{
 					Name:        cmd.Name,
 					ShortHelp:   cmd.ShortHelp,
 					Description: cmd.Description,
 					Source:      sourceBuiltin,
 					Usage:       d.Registry().UsageLine(cmd.Name),
-				}), nil
+				}
+				if provider := d.Registry().providerAt(strings.ToLower(name)); provider != nil {
+					help.Source = provider.Process.Name()
+					help.Timeout = provider.Timeout.String()
+				}
+				return BuildCommandHelp(help), nil
 			}
 
 			if cmd := d.Registry().Lookup(name); cmd != nil {
@@ -743,23 +764,20 @@ func CommandCompleteResponse(ctx *CommandContext, validated command.ValidatedArg
 
 	var completions []Completion
 
-	if ctx.Dispatcher() != nil {
-		// Complete builtins
+	if d := ctx.Dispatcher(); d != nil {
 		lowerPartial := strings.ToLower(partial)
-		for _, cmd := range ctx.Dispatcher().Commands() {
-			if cmd.Hidden {
+		for row := range d.discoveredCommands() {
+			if row.Hidden {
 				continue
 			}
-			if strings.HasPrefix(strings.ToLower(cmd.Name), lowerPartial) {
+			if strings.HasPrefix(strings.ToLower(row.Value), lowerPartial) {
 				completions = append(completions, Completion{
-					Value:     cmd.Name,
-					ShortHelp: cmd.ShortHelp,
+					Value:     row.Value,
+					ShortHelp: row.ShortHelp,
+					Source:    row.Source,
 				})
 			}
 		}
-
-		// Complete plugin commands
-		completions = append(completions, ctx.Dispatcher().Registry().Complete(partial)...)
 	}
 
 	return &plugin.Response{
@@ -813,9 +831,19 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 		}, nil
 	}
 
-	// Check if it's a plugin command with completable flag
-	cmd := ctx.Dispatcher().Registry().Lookup(cmdName)
-	if cmd == nil || !cmd.Completable {
+	// Authorization above was for the builtin's own path. Only a plugin
+	// registered on that exact path may supply its argument values.
+	reg := ctx.Dispatcher().Registry()
+	var cmd *RegisteredCommand
+	if builtin != nil {
+		cmd = reg.providerAt(strings.ToLower(cmdName))
+	} else {
+		cmd = reg.Lookup(cmdName)
+	}
+	if cmd == nil {
+		return emptyResult, nil
+	}
+	if !cmd.Completable {
 		return emptyResult, nil
 	}
 

@@ -106,7 +106,7 @@ func TestUnifiedSystemAndMetaProducers(t *testing.T) {
 	})
 
 	t.Run("commandListResponse streams builtins and plugin commands", func(t *testing.T) {
-		resp, err := commandListResponse(ctx, commandtest.Args("verbose"))
+		resp, err := commandListResponse(ctx, bindModel(t, cmdSystemCommandList, argVerbose))
 		require.NoError(t, err)
 		records, ok := resp.Data.(plugin.Records)
 		require.True(t, ok)

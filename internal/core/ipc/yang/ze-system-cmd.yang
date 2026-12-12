@@ -8,6 +8,10 @@ module ze-system-cmd {
         "System operational command tree for Ze CLI.
          Covers system introspection and daemon lifecycle commands.";
 
+    revision 2026-12-12 {
+        description "Declare the verbose keyword of system command list.";
+    }
+
     revision 2026-03-16 {
         description "Initial revision";
     }
@@ -110,6 +114,12 @@ dispatcher, so a command missing from one is missing from the other two.";
 registered. Each row carries the command name, its summary and its long
 explanation. Add the word verbose to put the source of each row beside it.";
                 ze:help "List every command the daemon knows.";
+                leaf verbose {
+                    type empty;
+                    description "The source names the plugin instance registered on the command path.
+If no plugin is registered there, the source is builtin.";
+                    ze:help "Include each command's source.";
+                }
             }
 
             container help {

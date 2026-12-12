@@ -197,9 +197,9 @@ aggregate would hide the cleanup failure.
 The daemon serves the LONGEST registered key that prefixes the input and hands the
 rest to that handler as arguments. A parent registered at a short path would
 therefore own the whole subtree below it, children another owner registered
-included. `show bgp` is a builtin key; `show bgp rpki` is a PLUGIN name that
-`Dispatch` reaches only after the builtin match fails, so an unguarded match sends
-the rpki subtree to the parent overview handler.
+included. Both `show bgp` and `show bgp rpki` are builtin keys. The latter
+forwards to the RPKI plugin. An external plugin can also register a longer
+path under a builtin, and the shorter match must leave that path to the plugin.
 
 `matchBuiltinTokens` refuses its match when a LONGER prefix of the input is itself a
 registered command. It asks all three registries the dispatcher resolves from: the
@@ -451,6 +451,10 @@ any helper it calls. A handler that cannot answer returns a nil payload and
 its operator error in the diagnostic (`command.LocalRefusal`): what went wrong,
 why it prevented an answer, and the recovery action. A check that cannot run
 still takes that refusal path, rather than reporting a negative verdict.
+The handler passes a non-nil `*opererr.Error` to `command.LocalRefusal`.
+It adds the `error: ` prefix and final newline once. A help request or a
+syntax diagnostic uses `command.LocalUsage`, which keeps the usage text
+and exit code exactly as the parser supplies them.
 Diagnostics are whole lines that each end in a newline.
 A diagnostic beside a payload is a warning about the answer, such
 as the parse warnings `show config dump` reports for a config it still
@@ -462,7 +466,7 @@ route is the daemon's, and the caller got an empty failure. The one local
 result stdout never sees is a pipe error, which is a diagnostic about the
 operator's own chain rather than an answer to their question.
 <!-- source: internal/component/cli/client/main.go -- emitLocalResult -->
-<!-- source: internal/component/command/local_data.go -- LocalDataHandler, LocalAnswer, LocalRefusal, LocalErrorLine, writeLocalDiagnostic, plainLocalData, ServeLocal, RegisterLocalData, LookupLocalData -->
+<!-- source: internal/component/command/local_data.go -- LocalDataHandler, LocalAnswer, LocalRefusal, LocalUsage, LocalErrorLine, writeLocalDiagnostic, plainLocalData, ServeLocal, RegisterLocalData, LookupLocalData -->
 <!-- source: internal/le/le/root/leroot.go -- toolHandler, Run -->
 
 Before the handler runs, `ServeLocal` judges the arguments against the leaves
@@ -3362,8 +3366,10 @@ commands. The web formatters read with it too: the hub hands the web's editor
 manager the dispatcher's resolver (`web.EditorManager.SetLineResolver`), and
 the web CLI terminal, the supplied inspection, the tool pages, the
 related-tool overlay and each web CLI view's model read their formatter's
-line with it. The standalone SSH server, started with no BGP block, is handed
-the same resolver (`sshStandaloneInputs.LineResolver`). A reader that holds no
+line with it. The standalone SSH server, started with no BGP block, gets the
+same API server (`sshStandaloneInputs.APIServer`). Its dispatcher supplies
+the resolver and admits SSH streams and interactive live views under the
+session's identity and authorization policy. A reader that holds no
 dispatcher (`command.ReadDispatchLine`, `command.CanonicalLine`,
 `command.ReadStreamLine`, and a formatter given no `RenderOptions.Resolve`,
 for a client process or the offline editor) resolves the command from the
@@ -4962,9 +4968,10 @@ compiled into the daemon declares the ten builtin and shim-backed paths
 plugin processes, and in-core shims declare for them. Scope is therefore the
 registration site rather than the process boundary.
 
-Plugin processes declare the other three visible BGP paths in their Stage 1
-messages: `show bgp rpki`, `show bgp rs`, and `show bgp healthcheck`. See
-"A plugin declares its own answer shape" below.
+The plugins for `show bgp rpki`, `show bgp rs` and `show bgp healthcheck`
+register their shapes at initialization with `command.RegisterDeclaredShapes`.
+Stage 1 repeats the same declarations. The shapes remain available while the
+plugins are stopped. See "A plugin declares its own answer shape" below.
 
 A SELECTOR spelling on an action path declares nothing of its own. Display
 commands (`show bgp`, `show bgp rib`, `show bgp rs`, `show bgp irr`) carry no
@@ -5514,6 +5521,40 @@ chain").
 
 #### Discovery: what each catalog reader can see
 
+When a builtin forwards to a plugin registered on the same path,
+`show command help` and `system command help` report the plugin instance as
+`source` and include its `timeout`. For example, when the endpoint named
+`rpki` runs `bgp-rpki`, help for `show bgp rpki` reports `source` as `rpki`.
+The command list, help overview and completion each offer the path once. The verbose list
+and the completion name the same instance. The list retains the proxy's
+argument completer. Once the plugin unregisters, the proxy still supplies
+help with `source` set to `builtin` and no plugin timeout.
+The proxy's own argument completer takes precedence. If it has none, only
+a plugin registered on that exact path may provide suggestions. A deprecated
+alias of another command cannot supply its arguments under the proxy's
+authorization. A path without a builtin still resolves deprecated aliases.
+<!-- source: internal/component/plugin/server/system.go -- lookupCommandHelp, discoveredCommands, commandRows, CommandCompleteResponse, HelpResponse -->
+
+`system command list` streams a `commands` collection. Each row names the path
+in `value`, with the summary in `short-help` and the explanation in
+`description` when present. Only `verbose` adds `source`. A true `hidden`
+keeps the path out of completion. A true `completable` tells the client it can
+ask the daemon for argument suggestions. Both flags are omitted when false.
+For the argument grammar, ask `system command help` for the path's `usage`.
+<!-- source: internal/component/plugin/server/command_registry.go -- Completion -->
+<!-- source: internal/core/ipc/yang/ze-system-api.yang -- command-list -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping command-info -->
+
+The `ze-system-api` RPC `command-help` describes the help document directly.
+Its `pipe-operations`, `failures` and `examples` are lists of records. Each
+entry of `column-orders` is itself an ordered array of column names, one
+array per row shape. The schema uses `anyxml` for this field because the
+wire format has no object or key around each inner array. The
+`command-complete` RPC returns `completions` as a list of objects with a
+`value`, an optional `short-help` and the plugin `source` when present.
+<!-- source: internal/core/ipc/yang/ze-system-api.yang -- command-help, command-complete -->
+<!-- source: internal/component/plugin/server/system.go -- handleArgComplete, BuildCommandHelp, CommandCompleteResponse -->
+
 A declaration a plugin makes travels TWO channels, and both carry the same
 slice. The Stage 1 registration message reaches a running daemon. The plugin's
 `registry.Registration` reaches anything that links the composition root, which
@@ -5568,10 +5609,9 @@ three rows call it. So the three catalogs agree by derivation, not because a
 check reconciles them.
 
 It weighs the two channels by PATH LENGTH together, and not one after the other.
-Inside a daemon there is only one channel: `registerPluginShapes`
-(`internal/component/plugin/server/startup.go`) writes each Stage 1 declaration
-into the three registries at the plugin's own command path, and every later read
-resolves to the longest declared path that is a prefix of the command. A reader
+In the daemon, `registerPluginShapes` writes each Stage 1 shape declaration
+into the same registries as `RegisterDeclaredShapes`. Each lookup resolves
+to the longest declared path that is a prefix of the command. A reader
 that asked the registries first and the plugin second gave an ancestor's
 declaration to a child command that declared its own. That mismatch published a
 parent's route columns and offered `| resolve` on a child answer holding no

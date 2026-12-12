@@ -5,6 +5,10 @@ module ze-types {
 
     description "Common types for ZeBGP configuration";
 
+    revision 2026-12-12 {
+        description "Match command-info to the rows of system command list.";
+    }
+
     revision 2026-12-03 {
         description "Declare BGP session state, peer lifecycle, and structured reason fields.";
     }
@@ -523,34 +527,38 @@ module ze-types {
 
     grouping command-info {
         description "Command descriptor for introspection";
-        leaf name {
+        leaf value {
             type string;
-            description "The full command name, as an operator types it. The dispatcher fills it
-                         from its builtin table.";
+            description "The full command path that an operator can pass to system command help.";
             ze:help "Command name";
+        }
+        leaf short-help {
+            type string;
+            description "The completion row displays this summary beside the command name.";
+            ze:help "One-line summary";
         }
         leaf description {
             type string;
-            description "The one-line summary of the command. It is the text the completion row
-                         shows beside the name.";
-            ze:help "Command help text";
-        }
-        leaf args {
-            type string;
-            description "The arguments the command accepts, as one usage string. It is empty when
-                         the command takes none.";
-            ze:help "Argument specification";
+            description "The command's full explanation. The field is absent when the node
+                         declares only a summary.";
+            ze:help "Detailed command explanation";
         }
         leaf source {
             type string;
-            description "Where the command is registered. It is builtin for the dispatcher table,
-                         and the plugin name for a command a plugin registered.";
+            description "With verbose, the plugin instance registered on this path or builtin
+                         when no plugin is registered there. Otherwise the field is absent.";
             ze:help "Source (builtin or plugin name)";
+        }
+        leaf hidden {
+            type boolean;
+            description "Present and true for a command the client must omit from completion.
+                         The operator can still type the full path.";
+            ze:help "Hidden from completion";
         }
         leaf completable {
             type boolean;
-            description "True when the CLI can offer the arguments of the command on tab, and
-                         false when the operator types them with no help.";
+            description "Present and true when the daemon offers live argument suggestions
+                         through system command complete args.";
             ze:help "Supports tab completion";
         }
     }

@@ -1,17 +1,190 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+func discoveryOutput(t *testing.T, name string) *model.Node {
+	t.Helper()
+	loader, err := yang.DefaultLoader()
+	require.NoError(t, err)
+	api, found := loader.Module("ze-system-api")
+	require.True(t, found)
+	for _, op := range api.RPCs {
+		if op.Name == name {
+			out := op.Child("output")
+			require.NotNil(t, out)
+			return out
+		}
+	}
+	t.Fatalf("ze-system-api omits %s", name)
+	return nil
+}
+
+func checkDiscoveryFields(t *testing.T, schema *model.Node, answer any) {
+	t.Helper()
+	require.NotNil(t, schema)
+	encoded, err := json.Marshal(answer)
+	require.NoError(t, err)
+	var row map[string]any
+	require.NoError(t, json.Unmarshal(encoded, &row))
+	var fields []string
+	for _, child := range schema.Children {
+		fields = append(fields, child.Name)
+	}
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(row)), fields, "fields of %s", schema.Name)
+}
+
+// VALIDATES: a command name completion is an object with a value, summary and
+// optional provider. PREVENTS: advertising bare strings to API clients.
+func TestCommandCompleteSchemaMatchesCandidates(t *testing.T) {
+	const path = "show candidate"
+	ctx := leafFixtureContext(t)
+	d := ctx.Dispatcher()
+	bindCommandNodes(d.Registry(), commandNodeFixture{path: path, summary: "Show candidate"})
+	proc := d.Registry().Lookup(leafFixturePluginPath).Process
+	results := d.Registry().Register(proc, []CommandDef{{Name: path}})
+	require.Len(t, results, 1)
+	require.True(t, results[0].OK, "registration: %s", results[0].Error)
+	resp, err := CommandCompleteResponse(ctx, bindModel(t, "system command complete", path))
+	require.NoError(t, err)
+	data, ok := resp.Data.(plugin.Map)
+	require.True(t, ok)
+	candidates, ok := data[fieldCompletions].([]Completion)
+	require.True(t, ok)
+	require.Len(t, candidates, 1)
+	out := discoveryOutput(t, "command-complete")
+	checkDiscoveryFields(t, out, data)
+	list := out.Child(fieldCompletions)
+	require.NotNil(t, list)
+	require.Equal(t, model.NodeList, list.Kind)
+	checkDiscoveryFields(t, list, candidates[0])
+}
+
+// VALIDATES: the command-help schema exposes every field of the help document
+// and its nested records. PREVENTS: describing the entire answer as a string.
+func TestCommandHelpSchemaMatchesDocument(t *testing.T) {
+	const path = "show schema-probe"
+	const owner = "help-schema-probe"
+	require.NoError(t, command.RegisterPluginShapes(owner, []command.PluginShape{{
+		Command: path, Shape: command.ShapeTab,
+		Columns: command.ColumnOrder{"address", "state"}, AddressFields: []string{"address"},
+	}}))
+	t.Cleanup(func() { command.UnregisterPluginShapes(owner) })
+	failure := command.CommandFailure{Message: "Probe unavailable", Why: "The probe stopped", Fix: "show doctor"}
+	require.NoError(t, command.RegisterPluginFailures(owner, []command.PluginFailures{{
+		Command: path, Failures: []command.CommandFailure{failure},
+	}}))
+	t.Cleanup(func() { command.UnregisterPluginFailures(owner) })
+	example := command.CommandExample{Command: path, Summary: "Show probe state"}
+	require.NoError(t, command.RegisterPluginExamples(owner, []command.PluginExamples{{
+		Command: path, Examples: []command.CommandExample{example},
+	}}))
+	t.Cleanup(func() { command.UnregisterPluginExamples(owner) })
+	resp := BuildCommandHelp(CommandHelpText{
+		Name: path, ShortHelp: "Show probe", Description: "List probe addresses.",
+		Source: "probe", Usage: path, Timeout: "7s",
+	})
+	out := discoveryOutput(t, "command-help")
+	checkDiscoveryFields(t, out, resp.Data)
+	require.NotNil(t, out.Child(fieldColumnOrders))
+	assert.Equal(t, model.NodeAnyXML, out.Child(fieldColumnOrders).Kind)
+	require.NotNil(t, out.Child(fieldAddressFields))
+	assert.Equal(t, model.NodeLeafList, out.Child(fieldAddressFields).Kind)
+	for _, name := range []string{fieldFailures, fieldExamples, fieldPipeOperations} {
+		require.NotNil(t, out.Child(name))
+		assert.Equal(t, model.NodeList, out.Child(name).Kind, "node %s", name)
+	}
+	checkDiscoveryFields(t, out.Child(fieldFailures), failure)
+	checkDiscoveryFields(t, out.Child(fieldExamples), example)
+	// Populate every optional JSON field, even those different operation
+	// kinds contribute, so an omitted leaf in any one kind is caught.
+	checkDiscoveryFields(t, out.Child(fieldPipeOperations), command.PipeOperationEntry{
+		Name: "probe", Source: "command", Argument: "keyed", Keys: []string{"address"},
+		Available: "always", Class: "data", Overridable: true, LocalOnly: true,
+		Description: "Select a probe", Expansion: "get probes",
+	})
+}
+
+// VALIDATES: the command-list RPC declares the collection key and every
+// field an attached console can receive, including the optional fields.
+// PREVENTS: schema readers expecting name and args while the daemon streams
+// value, short-help and the visibility of each path.
+func TestCommandListSchemaMatchesStream(t *testing.T) {
+	loader, err := yang.DefaultLoader()
+	require.NoError(t, err)
+	api, found := loader.Module("ze-system-api")
+	require.True(t, found)
+	resp, err := commandListResponse(nil, bindModel(t, cmdSystemCommandList))
+	require.NoError(t, err)
+	records, ok := resp.Data.(plugin.Records)
+	require.True(t, ok)
+	encoded, err := json.Marshal(Completion{
+		Value: cmdSystemCommandList, ShortHelp: "List commands", Description: "List the commands.",
+		Source: sourceBuiltin, Hidden: true, Completable: true,
+	})
+	require.NoError(t, err)
+	var row map[string]any
+	require.NoError(t, json.Unmarshal(encoded, &row))
+	for _, op := range api.RPCs {
+		if op.Name != "command-list" {
+			continue
+		}
+		output := op.Child("output")
+		require.NotNil(t, output)
+		require.Len(t, output.Children, 1)
+		list := output.Children[0]
+		assert.Equal(t, records.Key, list.Name)
+		var fields []string
+		for _, leaf := range list.Children {
+			fields = append(fields, leaf.Name)
+		}
+		assert.ElementsMatch(t, slices.Collect(maps.Keys(row)), fields)
+		return
+	}
+	t.Fatal("ze-system-api omits command-list")
+}
+
+// VALIDATES: the deployed grammar admits the verbose keyword documented for
+// system command list and delivers the source field to a real caller.
+// PREVENTS: the dispatcher refusing verbose before the list handler sees it.
+func TestCommandListVerboseThroughDispatcher(t *testing.T) {
+	loader, err := yang.DefaultLoader()
+	require.NoError(t, err)
+	d := NewDispatcher()
+	require.NoError(t, loadBuiltinsWithAliases(d, AllBuiltinRPCs(), yang.WireMethodToPaths(loader),
+		yang.PathToDescription(loader), yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)))
+	ctx := &CommandContext{Server: &Server{dispatcher: d}}
+	resp, err := d.Dispatch(ctx, "system command list verbose")
+	require.NoError(t, err)
+	records, ok := resp.Data.(plugin.Records)
+	require.True(t, ok)
+	for record := range rpc.HeldRecords(records.Rows) {
+		require.Nil(t, record.Fault)
+		var row Completion
+		require.NoError(t, json.Unmarshal(record.Item, &row))
+		if row.Value == cmdSystemCommandList {
+			assert.Equal(t, sourceBuiltin, row.Source)
+			return
+		}
+	}
+	t.Fatal("the command list omits itself")
+}
 
 // TestCommandHelpAndCompleteDeclareTheirArgument verifies that the four
 // command-introspection builtins declare the value an operator types after

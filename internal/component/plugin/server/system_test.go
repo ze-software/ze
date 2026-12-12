@@ -408,6 +408,149 @@ func TestDaemonTerminationSocketResponsePrecedesWait(t *testing.T) {
 	}
 }
 
+// VALIDATES: help and the verbose command list name the same provider before,
+// during and after a plugin registers the path of its builtin proxy.
+// PREVENTS: the proxy hiding the process and its timeout in help, or appearing
+// as a second command beside its provider in the attached console.
+func TestCommandDiscoveryTracksProxyProvider(t *testing.T) {
+	const path = "show proxy-provider"
+	const summary = "Show provider state"
+	d := NewDispatcher()
+	ctx := &CommandContext{Server: &Server{dispatcher: d}}
+	bindCommandNodes(d.Registry(), commandNodeFixture{path: path, summary: summary})
+	require.NoError(t, d.RegisterWithOptions(path, noopHandler, summary, RegisterOptions{
+		PluginProxy: true,
+		Complete:    func(*Server, []string) []Completion { return nil },
+	}))
+	check := func(source, timeout string) {
+		t.Helper()
+		resp, err := lookupCommandHelp(ctx, path, fieldCommand)
+		require.NoError(t, err)
+		data, ok := resp.Data.(plugin.Map)
+		require.True(t, ok)
+		assert.Equal(t, source, data[fieldSource])
+		if timeout == "" {
+			assert.NotContains(t, data, fieldTimeout)
+		} else {
+			assert.Equal(t, timeout, data[fieldTimeout])
+		}
+		var rows []Completion
+		for record := range rpc.HeldRecords(commandRows(d, true)) {
+			require.Nil(t, record.Fault)
+			var row Completion
+			require.NoError(t, json.Unmarshal(record.Item, &row))
+			if row.Value == path {
+				rows = append(rows, row)
+			}
+		}
+		require.Len(t, rows, 1)
+		assert.Equal(t, source, rows[0].Source)
+		assert.True(t, rows[0].Completable, "the proxy still completes arguments")
+	}
+	check(sourceBuiltin, "")
+	proc := process.NewProcess(plugin.PluginConfig{Name: "provider-instance"})
+	results := d.Registry().Register(proc, []CommandDef{{Name: path, Timeout: 13 * time.Second}})
+	require.Len(t, results, 1)
+	require.True(t, results[0].OK, "registration: %s", results[0].Error)
+	check(proc.Name(), "13s")
+	d.Registry().Unregister(proc, []string{path})
+	check(sourceBuiltin, "")
+}
+
+// VALIDATES: only an exact registration owns a proxy in a frozen dispatcher.
+// PREVENTS: a different command's deprecated alias supplying argument values
+// under the proxy's authorization, even when the operator changes case.
+func TestFrozenProxyIgnoresOtherCommandAlias(t *testing.T) {
+	const path = "show proxy-target"
+	const mixed = "ShOw PrOxY-TaRgEt"
+	const other = "show alternate-target"
+	const alias = "show old-target"
+	d := NewDispatcher()
+	ctx := &CommandContext{Server: &Server{dispatcher: d}, RequestContext: t.Context()}
+	require.NoError(t, d.RegisterWithOptions(path, noopHandler, "Show target", RegisterOptions{PluginProxy: true}))
+	reg := d.Registry()
+	proc := process.NewProcess(plugin.PluginConfig{Name: "alternate-provider"})
+	results := reg.Register(proc, []CommandDef{{Name: other, Completable: true, Timeout: 13 * time.Second}})
+	require.Len(t, results, 1)
+	require.True(t, results[0].OK, "registration: %s", results[0].Error)
+	require.NoError(t, reg.registerDeprecated(proc, path, other))
+	require.NoError(t, reg.registerDeprecated(proc, alias, other))
+	reg.Freeze()
+
+	help, err := lookupCommandHelp(ctx, mixed, fieldCommand)
+	require.NoError(t, err)
+	data, ok := help.Data.(plugin.Map)
+	require.True(t, ok)
+	assert.Equal(t, path, data[fieldCommand])
+	assert.Equal(t, sourceBuiltin, data[fieldSource])
+	assert.NotContains(t, data, fieldTimeout)
+	var matches []Completion
+	for record := range rpc.HeldRecords(commandRows(d, true)) {
+		require.Nil(t, record.Fault)
+		var row Completion
+		require.NoError(t, json.Unmarshal(record.Item, &row))
+		if row.Value == path {
+			matches = append(matches, row)
+		}
+	}
+	require.Len(t, matches, 1)
+	assert.Equal(t, sourceBuiltin, matches[0].Source)
+	assert.False(t, matches[0].Completable)
+
+	// The stopped plugin makes a forwarded query observable. An alias with
+	// no builtin on its path must still reach that provider.
+	_, err = handleArgComplete(ctx, alias, nil, "")
+	require.ErrorContains(t, err, "plugin is stopped: "+proc.Name())
+	reply, err := handleArgComplete(ctx, mixed, nil, "")
+	require.NoError(t, err)
+	assert.Empty(t, completionValues(t, reply))
+}
+
+// VALIDATES: a proxied path completes once with its live provider's name.
+// PREVENTS: offering the proxy and its plugin as two identical choices.
+func TestCommandCompleteOffersProxyOnce(t *testing.T) {
+	const path = "show proxy-choice"
+	const summary = "Show a choice"
+	d := NewDispatcher()
+	ctx := &CommandContext{Server: &Server{dispatcher: d}}
+	bindCommandNodes(d.Registry(), commandNodeFixture{path: path, summary: summary})
+	require.NoError(t, d.RegisterWithOptions(path, noopHandler, summary, RegisterOptions{PluginProxy: true}))
+	proc := process.NewProcess(plugin.PluginConfig{Name: "choice-provider"})
+	results := d.Registry().Register(proc, []CommandDef{{Name: path}})
+	require.Len(t, results, 1)
+	require.True(t, results[0].OK, "registration: %s", results[0].Error)
+	args, err := command.ValidateModelArgs("system command complete", []string{"show proxy"}, nil)
+	require.NoError(t, err)
+	resp, err := CommandCompleteResponse(ctx, args)
+	require.NoError(t, err)
+	data, ok := resp.Data.(plugin.Map)
+	require.True(t, ok)
+	assert.Equal(t, []Completion{{Value: path, ShortHelp: summary, Source: proc.Name()}}, data[fieldCompletions])
+}
+
+// VALIDATES: the overview lists a proxied command once and hides a second
+// proxy whose node declares it hidden.
+// PREVENTS: publishing a second copy from the plugin registry.
+func TestSystemHelpListsVisibleProxyOnce(t *testing.T) {
+	const visible = "show proxy-overview"
+	const hidden = "show proxy-private"
+	const summary = "Show the overview"
+	d := NewDispatcher()
+	bindCommandNodes(d.Registry(), commandNodeFixture{path: visible, summary: summary},
+		commandNodeFixture{path: hidden, summary: summary, hidden: true})
+	require.NoError(t, d.RegisterWithOptions(visible, noopHandler, summary, RegisterOptions{PluginProxy: true}))
+	require.NoError(t, d.RegisterWithOptions(hidden, noopHandler, summary, RegisterOptions{PluginProxy: true, Hidden: true}))
+	proc := process.NewProcess(plugin.PluginConfig{Name: "overview-provider"})
+	for _, result := range d.Registry().Register(proc, []CommandDef{{Name: visible}, {Name: hidden}}) {
+		require.True(t, result.OK, "registration: %s", result.Error)
+	}
+	resp, err := HelpResponse(&CommandContext{Server: &Server{dispatcher: d}})
+	require.NoError(t, err)
+	data, ok := resp.Data.(plugin.Map)
+	require.True(t, ok)
+	assert.Equal(t, []string{visible + " - " + summary}, data[fieldCommands])
+}
+
 // TestCommandRowsCarryDescription: `system command list` is the only answer the
 // attached console of `ze start --cli` builds its command tree from. The long
 // explanation therefore travels on it, beside the summary. A command that

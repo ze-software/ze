@@ -5339,7 +5339,7 @@ active after enabling debug or applying a profile.
 | Command | Access | Purpose |
 |---------|--------|---------|
 | `help` | read-only | List available subcommands |
-| `system command list` | read-only | List all commands with descriptions |
+| `system command list [verbose]` | read-only | List each command once with its help. Add `verbose` to see the registered plugin instance or `builtin`. |
 | `show command help <name>` | read-only | Detailed help for a command |
 | `show command catalog [filter <text>]` | read-only | Every command this binary carries, with its grammar and summary: the daemon form of `ze help command` |
 | `show command reference [cli] [api] [mcp] [dispatch] [all]` | read-only | The agent reference built from this binary's registries: the daemon form of `ze help ai` <!-- source: internal/plugins/help/yang/ze-help-cmd.yang -- module ze-help-cmd --> |
