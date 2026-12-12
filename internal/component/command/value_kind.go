@@ -58,7 +58,9 @@ type ValueKind struct {
 	Example string
 	// Form is the sentence a refusal's why gives for a kind with no
 	// enumeration, stating the form a value takes. Required when Enumerate is
-	// nil.
+	// nil. A kind with an enumeration may declare it too: a value its check
+	// answers malformed is then refused with the Form as its why, and an
+	// unknown one with the enumeration.
 	Form string
 	// Enumerate answers every value the kind accepts, read from the registry
 	// or the run-time state its check reads, for a kind whose values are a
@@ -66,6 +68,17 @@ type ValueKind struct {
 	// the interfaces present). Nil for a kind judged by form. It MUST be safe
 	// for concurrent use.
 	Enumerate func() []string
+	// Belongs answers, for a value Check refused, the other key of the same
+	// operation the value is a value of, and the sentence the refusal's why
+	// gives (a direction typed as an event selection belongs to the
+	// `direction` key). It answers "" for the key with a sentence for a value
+	// that is a value of no key but whose refusal the sentence explains better
+	// than the kind's own why (`both` typed as an event selection: no
+	// `| limit direction` already carries both directions); the fix is then
+	// the command alone. It answers "" for both when the value belongs to no
+	// other key and needs no other sentence. Nil for a kind none of whose
+	// values belongs elsewhere. It MUST be bounded and safe for concurrent use.
+	Belongs func(value string) (key, why string)
 }
 
 // valueKinds holds every registered kind by name. Safe for concurrent use.
@@ -195,7 +208,52 @@ func JudgeKeyValue(command, fixHead, operation, key, value string) (string, KeyV
 	if verdict == ValueAccepted {
 		return canonical, KeyValueAccepted, nil
 	}
-	return "", KeyValueRefused, kindRefusal(kind, verdict, fixHead, filter.Name, key, value)
+	refusal := kindRefusal(kind, verdict, fixHead, filter.Name, key, value)
+	if moved := misplacedRefusal(kind, &filter, fixHead, key, value, refusal); moved != nil {
+		return "", KeyValueRefused, moved
+	}
+	return "", KeyValueRefused, refusal
+}
+
+// misplacedRefusal answers the refusal of a value typed for key that is a
+// value of another key of the same operation (kind.Belongs): the problem of
+// refusal, the kind's sentence as the why, and a fix that types the value for
+// the key it belongs to, as that key's kind spells it. A value kind.Belongs
+// gives a sentence for and no key keeps the problem of refusal, takes the
+// sentence as the why, and is fixed by fixHead alone, since no key takes the
+// value. It answers nil when kind.Belongs gives no sentence, when the key it
+// names is key itself, when the operation declares no such key, and when that
+// key's kind does not accept the value, so a fix never names a key the command
+// does not take or a value that key refuses.
+func misplacedRefusal(kind ValueKind, filter *PipeFilter, fixHead, key, value string, refusal *opererr.Error) *opererr.Error {
+	if kind.Belongs == nil {
+		return nil
+	}
+	other, why := kind.Belongs(value)
+	if why == "" {
+		return nil
+	}
+	if other == "" {
+		return opererr.New(refusal.Problem(), why, redact.Command(fixHead))
+	}
+	if other == key {
+		return nil
+	}
+	if !slices.Contains(filter.Keys, other) {
+		return nil
+	}
+	otherKind, registered := LookupValueKind(filter.KeyKinds[other])
+	// refuse-by-default: guards JudgeKeyValue -- nil is no redirection, so the value keeps its own kind's refusal; a fix naming a key whose kind is not registered could not be judged.
+	if !registered {
+		return nil
+	}
+	canonical, verdict := otherKind.Check(value)
+	if verdict != ValueAccepted {
+		return nil
+	}
+	var fix textbuf.Buffer
+	fix.Str(fixHead).Str(" | ").Str(filter.Name).Str(" ").Str(other).Str(" ").Str(canonical)
+	return opererr.New(refusal.Problem(), why, redact.Command(fix.String()))
 }
 
 // missingKindRefusal refuses a value whose key names a kind no package in this
@@ -232,7 +290,23 @@ func kindRefusal(kind ValueKind, verdict ValueVerdict, fixHead, operation, key, 
 	}
 	var fix textbuf.Buffer
 	fix.Str(fixHead).Str(" | ").Str(operation).Str(" ").Str(key).Str(" ").Str(KindExample(kind))
-	return opererr.New(problem.String(), KindWhy(kind), redact.Command(fix.String()))
+	return opererr.New(problem.String(), kindRefusalWhy(kind, verdict), redact.Command(fix.String()))
+}
+
+// kindRefusalWhy answers the why of a refusal kindRefusal words. A malformed
+// value of a kind that declares its Form beside an enumeration (an event
+// selection: a list of registered types after an optional !) is wrong in its
+// form, so its why is the Form: the enumeration would list the values while
+// the operator's mistake is the shape around them. Any other refusal's why is
+// KindWhy.
+func kindRefusalWhy(kind ValueKind, verdict ValueVerdict) string {
+	if verdict != ValueMalformed {
+		return KindWhy(kind)
+	}
+	if strings.TrimSpace(kind.Form) == "" {
+		return KindWhy(kind)
+	}
+	return kind.Form
 }
 
 // KindExample answers the value a refusal's fix carries for kind, so the fix
@@ -288,18 +362,18 @@ func KindWhy(kind ValueKind) string {
 // registered and accepts it. The retired-spelling matcher reads it: a
 // placeholder whose key names no kind, or a kind no package registered,
 // matches no word, so no word is copied into a fix unchecked.
-func judgeByKind(keyKinds map[string]string, key, value string) (canonical, kindName string, accepted bool) {
-	kindName = keyKinds[key]
+func judgeByKind(keyKinds map[string]string, key, value string) (canonical string, accepted bool) {
+	kindName := keyKinds[key]
 	if kindName == "" {
-		return "", "", false
+		return "", false
 	}
 	kind, registered := LookupValueKind(kindName)
 	if !registered {
-		return "", kindName, false
+		return "", false
 	}
 	canonical, verdict := kind.Check(value)
 	if verdict != ValueAccepted {
-		return "", kindName, false
+		return "", false
 	}
-	return canonical, kindName, true
+	return canonical, true
 }

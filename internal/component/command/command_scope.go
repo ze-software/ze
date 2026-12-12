@@ -23,14 +23,29 @@ const (
 	selectorUnspecified selectorKind = iota
 	selectorKey
 	selectorFirst
+	selectorChoices
 )
 
 // DefaultSelector is what one word typed after a command stands for: the value
-// of one of its `| limit` keys, or the count of `| first <n>`. Build it with
-// SelectByKey or SelectFirst; the zero value declares nothing.
+// of one of its `| limit` keys, the value of the first of several keys whose
+// type accepts it, or the count of `| first <n>`. Build it with SelectByKey,
+// SelectByFirstAccepting or SelectFirst; the zero value declares nothing.
 type DefaultSelector struct {
-	kind selectorKind
-	key  string
+	kind    selectorKind
+	key     string
+	choices []SelectorChoice
+}
+
+// SelectorChoice is one `| limit` key a word typed after a command may be the
+// value of, and the value kind that judges whether the word is meant for it.
+// Kind empty judges the word by the key's own type. A Kind of its own is
+// narrower than the key's type: `show bgp rib` takes as its prefix-text key
+// only a word that can begin an IP prefix (`10.0.`), while `| limit prefix`
+// typed in full takes any text. An external plugin declares the same choice as
+// rpc.SelectorChoiceDecl (declaredSelector converts it).
+type SelectorChoice struct {
+	Key  string
+	Kind string
 }
 
 // SelectByKey is the default selector that makes the word the value of the
@@ -39,19 +54,62 @@ func SelectByKey(key string) DefaultSelector {
 	return DefaultSelector{kind: selectorKey, key: strings.ToLower(key)}
 }
 
+// SelectByFirstAccepting is the default selector that makes the word the value
+// of the first choice, in the order given, whose kind accepts it: `show bgp
+// rib 10.1.1.1` runs as `| limit longest-match 10.1.1.1` and `show bgp rib
+// 10.0.0.0/8` as `| limit exact 10.0.0.0/8`. A word no choice accepts is
+// refused, and the refusal's fix types the word for the key the first choice
+// kind's Belongs names for it, when the command's `| limit` declares that key
+// and the key's type accepts the word (writeChoiceFix, tail_judgment.go).
+func SelectByFirstAccepting(choices ...SelectorChoice) DefaultSelector {
+	held := make([]SelectorChoice, 0, len(choices))
+	for _, choice := range choices {
+		held = append(held, SelectorChoice{Key: strings.ToLower(choice.Key), Kind: choice.Kind})
+	}
+	return DefaultSelector{kind: selectorChoices, choices: held}
+}
+
 // SelectFirst is the default selector that makes the word the count of
 // `| first <n>` (`show log recent 50`).
 func SelectFirst() DefaultSelector {
 	return DefaultSelector{kind: selectorFirst}
 }
 
-// Key answers the `| limit` key the selector names, and false for `| first`
-// and for the zero value.
+// Key answers the `| limit` key the selector names, and false for `| first`,
+// for a selector of several choices (Choices) and for the zero value.
 func (s DefaultSelector) Key() (string, bool) {
 	if s.kind != selectorKey {
 		return "", false
 	}
 	return s.key, true
+}
+
+// Choices answers the choices of a SelectByFirstAccepting selector, in their
+// order, and nil for any other selector.
+func (s DefaultSelector) Choices() []SelectorChoice {
+	if s.kind != selectorChoices {
+		return nil
+	}
+	return slices.Clone(s.choices)
+}
+
+// Keys answers every `| limit` key the selector may rewrite a word to: the one
+// key of SelectByKey, the keys of SelectByFirstAccepting in order, and nil for
+// `| first` and the zero value.
+func (s DefaultSelector) Keys() []string {
+	switch s.kind {
+	case selectorKey:
+		return []string{s.key}
+	case selectorChoices:
+		keys := make([]string, 0, len(s.choices))
+		for _, choice := range s.choices {
+			keys = append(keys, choice.Key)
+		}
+		return keys
+	case selectorFirst, selectorUnspecified:
+		return nil
+	}
+	return nil
 }
 
 // IsFirst reports whether the selector is the `| first <n>` count.
@@ -62,6 +120,8 @@ func (s DefaultSelector) String() string {
 	switch s.kind {
 	case selectorKey:
 		return "| limit " + s.key
+	case selectorChoices:
+		return "| limit " + textbuf.Join(s.Keys(), " or ")
 	case selectorFirst:
 		return "| first"
 	case selectorUnspecified:
@@ -96,12 +156,42 @@ func selectorRefusal(selector DefaultSelector) string {
 			return "default selector key " + selector.key + " is not a lowercase token"
 		}
 		return ""
+	case selectorChoices:
+		return choicesRefusal(selector.choices)
 	case selectorFirst:
 		return ""
 	case selectorUnspecified:
-		return "a default selector is SelectByKey or SelectFirst, never the zero value"
+		return "a default selector is SelectByKey, SelectByFirstAccepting or SelectFirst, never the zero value"
 	}
-	return "a default selector is SelectByKey or SelectFirst"
+	return "a default selector is SelectByKey, SelectByFirstAccepting or SelectFirst"
+}
+
+// choicesRefusal answers why the choices of a SelectByFirstAccepting selector
+// cannot be declared, or "": two or more choices are owed, each key a lowercase
+// token named once, each own kind empty or a lowercase token. Whether a key is
+// one of the command's `| limit` keys and a kind is registered is judged by the
+// registry walk test, because init() order is not controlled.
+func choicesRefusal(choices []SelectorChoice) string {
+	if len(choices) < 2 {
+		return "a default selector of choices names two or more keys; one key is SelectByKey"
+	}
+	seen := make(map[string]bool, len(choices))
+	for _, choice := range choices {
+		if !validPipeFilterKey(choice.Key) {
+			return "default selector key " + choice.Key + " is not a lowercase token"
+		}
+		if seen[choice.Key] {
+			return "default selector key " + choice.Key + " is named twice"
+		}
+		seen[choice.Key] = true
+		if choice.Kind == "" {
+			continue
+		}
+		if !validPipeFilterKey(choice.Kind) {
+			return "default selector kind " + choice.Kind + " of key " + choice.Key + " is not a lowercase token"
+		}
+	}
+	return ""
 }
 
 // DefaultSelectorForCommand answers the default selector declared on exactly
@@ -207,20 +297,37 @@ func PluginCommandDeclarationsFromDecls(commands []rpc.CommandDecl) []PluginComm
 	declared := make([]PluginCommandDeclaration, 0, len(commands))
 	for i := range commands {
 		c := &commands[i]
-		declaration := PluginCommandDeclaration{Command: c.Name}
-		switch selector := strings.ToLower(strings.TrimSpace(c.DefaultSelector)); selector {
-		case "":
-		case rpc.DefaultSelectorFirst:
-			declaration.DefaultSelector = SelectFirst()
-		default:
-			declaration.DefaultSelector = SelectByKey(selector)
-		}
+		declaration := PluginCommandDeclaration{Command: c.Name, DefaultSelector: declaredSelector(c)}
 		for _, spelling := range c.RetiredSpellings {
 			declaration.RetiredSpellings = append(declaration.RetiredSpellings, RetiredSpelling(spelling))
 		}
 		declared = append(declared, declaration)
 	}
 	return declared
+}
+
+// declaredSelector converts the default selector one Stage 1 command entry
+// declares into the selector an in-process owner registers for the same
+// meaning: SelectByFirstAccepting for its choices, in their order, SelectFirst
+// for first, and SelectByKey for one key. The zero DefaultSelector it answers
+// for an entry that declares none is what the selector registry holds as no
+// declaration (defaultSelectorRegistry), never a selector of its own.
+func declaredSelector(c *rpc.CommandDecl) DefaultSelector {
+	if len(c.DefaultSelectorChoices) > 0 {
+		choices := make([]SelectorChoice, 0, len(c.DefaultSelectorChoices))
+		for _, choice := range c.DefaultSelectorChoices {
+			choices = append(choices, SelectorChoice(choice))
+		}
+		return SelectByFirstAccepting(choices...)
+	}
+	switch selector := strings.ToLower(strings.TrimSpace(c.DefaultSelector)); selector {
+	case "":
+		return DefaultSelector{}
+	case rpc.DefaultSelectorFirst:
+		return SelectFirst()
+	default:
+		return SelectByKey(selector)
+	}
 }
 
 // RegisterPluginCommandDeclarations records the commands of a caller outside
@@ -278,8 +385,10 @@ type RetiredOutcome struct {
 	// with the canonical values their kinds answered.
 	Fix string
 	// RefusedKinds names the value kinds that refused a word of a pattern
-	// whose literal words matched, sorted, so a leftover-word refusal can say
-	// what the type expected (KindWhy).
+	// whose literal words matched, sorted, so a refusal can say what the type
+	// expected (KindWhy): the leftover-word refusal when no pattern matched,
+	// and RetiredRefusal when one did, which then names only the kinds of
+	// patterns more specific than the one that answered.
 	RefusedKinds []string
 }
 
@@ -314,7 +423,7 @@ func MatchRetiredSpelling(command string, tail []string) RetiredOutcome {
 	}
 	keyKinds := limitKeyKinds(command)
 	judge := func(key, value string) (string, bool) {
-		canonical, _, accepted := judgeByKind(keyKinds, key, value)
+		canonical, accepted := judgeByKind(keyKinds, key, value)
 		return canonical, accepted
 	}
 	type candidate struct {
@@ -323,7 +432,7 @@ func MatchRetiredSpelling(command string, tail []string) RetiredOutcome {
 		fix  string
 	}
 	var candidates []candidate
-	var refused []string
+	var refused []refusedPattern
 	for i := range set.entries {
 		entry := &set.entries[i]
 		if !entry.form.LiteralsMatch(tail) {
@@ -331,14 +440,13 @@ func MatchRetiredSpelling(command string, tail []string) RetiredOutcome {
 		}
 		fix, refusedKey, ok := entry.form.Fill(tail, judge)
 		if !ok {
-			if kind := keyKinds[refusedKey]; kind != "" && !slices.Contains(refused, kind) {
-				refused = append(refused, kind)
+			if kind := keyKinds[refusedKey]; kind != "" {
+				refused = append(refused, refusedPattern{rank: patternRank(entry.form), kind: kind})
 			}
 			continue
 		}
 		candidates = append(candidates, candidate{rank: patternRank(entry.form), why: entry.spelling.Why, fix: fix})
 	}
-	slices.Sort(refused)
 	slices.SortStableFunc(candidates, func(a, b candidate) int { return slices.Compare(b.rank, a.rank) })
 	for i := 0; i < len(candidates); {
 		j := i + 1
@@ -346,11 +454,46 @@ func MatchRetiredSpelling(command string, tail []string) RetiredOutcome {
 			j++
 		}
 		if j-i == 1 {
-			return RetiredOutcome{Matched: true, Why: candidates[i].why, Fix: candidates[i].fix, RefusedKinds: refused}
+			return RetiredOutcome{
+				Matched: true, Why: candidates[i].why, Fix: candidates[i].fix,
+				RefusedKinds: refusedKindsAbove(refused, candidates[i].rank),
+			}
 		}
 		i = j
 	}
-	return RetiredOutcome{RefusedKinds: refused}
+	return RetiredOutcome{RefusedKinds: refusedKindsAbove(refused, nil)}
+}
+
+// refusedPattern is a pattern whose literal words matched a tail and whose
+// typed placeholder's kind refused its word.
+type refusedPattern struct {
+	rank []int
+	kind string
+}
+
+// refusedKindsAbove answers, sorted and each once, the kinds of the refused
+// patterns more specific than the pattern that answered (rank answered). Only
+// such a refusal explains why the answer is not a more specific spelling: a
+// kind refused at the answering pattern's own specificity, such as `roa
+// <prefix>` refusing the 64500 that `roa <asn>` accepted, says nothing about
+// the line. A nil answered means no pattern answered, and every refused kind
+// is named. The ranks compared all have the tail's length, since a pattern
+// matches only the whole tail.
+func refusedKindsAbove(refused []refusedPattern, answered []int) []string {
+	var kinds []string
+	for i := range refused {
+		if answered != nil {
+			if slices.Compare(refused[i].rank, answered) <= 0 {
+				continue
+			}
+		}
+		if slices.Contains(kinds, refused[i].kind) {
+			continue
+		}
+		kinds = append(kinds, refused[i].kind)
+	}
+	slices.Sort(kinds)
+	return kinds
 }
 
 // patternRank is the specificity of each word of a pattern, left to right.
@@ -373,8 +516,11 @@ func limitKeyKinds(command string) map[string]string {
 }
 
 // RetiredRefusal is the operator error of a matched retired spelling: the
-// command and the whole tail, each word bounded, the declared why, and the
-// filled replacement as the fix.
+// command and the whole tail, each word bounded, the declared why followed by
+// what each value kind that refused a word expected (as the leftover-word
+// refusal says it), and the filled replacement as the fix. `show bgp rpki roa
+// foo` is answered by `roa *`, whose fix carries usage text, so the why says
+// what a prefix is, the form `roa <prefix>` refused.
 func RetiredRefusal(command string, tail []string, outcome RetiredOutcome) *opererr.Error {
 	var typed textbuf.Buffer
 	typed.Str(command)
@@ -383,5 +529,12 @@ func RetiredRefusal(command string, tail []string, outcome RetiredOutcome) *oper
 	}
 	var problem textbuf.Buffer
 	problem.Quoted(redact.Command(typed.String())).Str(" is a retired spelling")
-	return opererr.New(problem.String(), outcome.Why, redact.Command(outcome.Fix))
+	var why textbuf.Buffer
+	why.Str(outcome.Why)
+	for _, name := range outcome.RefusedKinds {
+		if kind, registered := LookupValueKind(name); registered {
+			why.Str("; ").Str(KindWhy(kind))
+		}
+	}
+	return opererr.New(problem.String(), why.String(), redact.Command(outcome.Fix))
 }

@@ -28,20 +28,26 @@ type StreamRendering uint8
 const (
 	StreamRenderingUnspecified StreamRendering = iota
 	// StreamRenderingEngine: the daemon applies the whole residual chain, in
-	// the configured default format when the chain names none. A line with no
-	// chain passes the handler's events unchanged. The web terminal, the REST
-	// and gRPC streams and the daemon-hosted model state it.
+	// the configured default format when the chain names none. A line whose
+	// residual chain is empty passes the handler's events unchanged: a line
+	// with no chain, and a line whose chain holds only operations the command
+	// declares (its `| limit` keys, a default-selector word rewritten into
+	// one), which the handler consumes, so a filter never changes the format
+	// of the stream. The web terminal and the REST and gRPC streams state it.
 	StreamRenderingEngine
-	// StreamRenderingTerminal: as StreamRenderingEngine, and a line with no
-	// chain is rendered in the configured default format too, because the
-	// caller writes the events to a terminal. SSH exec states it.
+	// StreamRenderingTerminal: as StreamRenderingEngine, and a line whose
+	// residual chain is empty is rendered in the configured default format
+	// too, because the caller writes the events to a terminal. SSH exec
+	// without the rendering key states it.
 	StreamRenderingTerminal
 	// StreamRenderingClientPresentation: a client in another process said it
 	// presents the events (the SSH session key sshclient.EnvCLIRender). The
 	// daemon still applies every operation before the presentation suffix,
 	// a selecting or reducing one included, and answers data; the client
 	// applies the suffix alone (PresentStreamSuffix). The key hands over
-	// presentation, never selection.
+	// presentation, never selection. The line-mode monitor of an interactive
+	// SSH session states it too, because it presents the suffix itself as the
+	// `ze cli` monitor does.
 	StreamRenderingClientPresentation
 )
 
@@ -113,6 +119,10 @@ func ReadStreamLineWith(input string, rendering StreamRendering, resolve Command
 
 // streamAppliedOperations answers the operations the daemon runs over each
 // event of a stream typed with the chain typed, for the rendering stated.
+// Whether the engine appends the default format is decided on the residual
+// chain, never on the chain typed: the operations the command declares are
+// consumed by its handler and present nothing, so a line whose chain holds
+// only those streams exactly as the bare command does.
 func streamAppliedOperations(part pipePartition, typed [][]string, rendering StreamRendering) ([]pipeOp, error) {
 	residual := part.residual
 	switch rendering {
@@ -142,7 +152,7 @@ func streamAppliedOperations(part pipePartition, typed [][]string, rendering Str
 		// The client formats: it applies the suffix's format, or its default.
 		return applied, nil
 	case StreamRenderingEngine:
-		if len(typed) == 0 {
+		if len(residual) == 0 {
 			return nil, nil
 		}
 	case StreamRenderingTerminal:

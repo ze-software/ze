@@ -52,8 +52,14 @@ type ValidatedArgs struct {
 	// answer; reading a nil map answers not-found. A rest-of-line leaf is
 	// always in it, however it started.
 	keyed map[string]string
-	// flags holds every flag leaf whose keyword was typed. It is nil when
-	// none was, so the zero value answers no flag.
+	// grouped holds the value each leaf of one of the command's modifier
+	// groups took (ModifierClaims.bindGroups): a choice group's word, or the
+	// word a group's keyword gave its leaf. It is nil when no group bound a
+	// value, and always nil from ValidateArgs, which holds no group.
+	grouped map[string]string
+	// flags holds every flag leaf whose keyword was typed, a modifier group's
+	// flag leaf included. It is nil when none was, so the zero value answers
+	// no flag.
 	flags map[string]bool
 	// positional holds, in the order typed, every token no keyword consumed
 	// and no rest-of-line leaf took.
@@ -148,15 +154,23 @@ func (v ValidatedArgs) PositionalTokens() []string {
 }
 
 // Value answers the value leaf took, however the operator spelled it: after
-// the leaf's own keyword (`peer name site-b`) or position. For legacy commands
-// accepting unnamed spare tokens, Positional answers only a lone token.
-// found is also false for a flag leaf: a flag is its keyword alone and carries
-// no value, so whether it was typed is not something Value answers.
+// the leaf's own keyword (`peer name site-b`) or position, or, for a leaf of
+// one of the command's modifier groups, the choice word typed (`show policy
+// chain export` answers direction export) or the word after the group's
+// keyword (`filter f1` answers name f1). For legacy commands accepting unnamed
+// spare tokens, Positional answers only a lone token. A command's own leaf
+// answers before a group's leaf of the same name. found is also false for a
+// flag leaf: a flag is its keyword alone and carries no value, so whether it
+// was typed is not something Value answers.
 func (v ValidatedArgs) Value(leaf string) (value string, found bool) {
 	if value, found = v.keyed[leaf]; found {
 		return value, true
 	}
-	return v.Positional(leaf)
+	if value, found = v.Positional(leaf); found {
+		return value, true
+	}
+	value, found = v.grouped[leaf]
+	return value, found
 }
 
 // MissingArgumentError is ValidateArgs's refusal of a call that left a
@@ -258,7 +272,9 @@ func (e *MissingArgumentError) UnplacedTokens() []string {
 // against YANG-declared ArgDefs.
 //
 // Phase 1 (keyword extraction): scan args for tokens matching ArgDef leaf names;
-// when found, the next token is validated as that leaf's typed value.
+// when found, the next token is validated as that leaf's typed value. A token
+// spelled like a keyword but typed in a value position (keywordIsValueAt) is
+// left to phase 2 as a value.
 // Phase 2 (positional matching): remaining args are offered to the unmatched
 // ArgDefs, except a keyword-only one (ze:keyword-only), which phase 1 alone
 // binds. Unmatched args pass through to the handler.
@@ -305,7 +321,33 @@ func (e *MissingArgumentError) UnplacedTokens() []string {
 // A definition no constructor built, the zero ArgDef among them, is refused
 // before any token is read (ErrArgDef): it is a Ze defect, and accepting it as
 // an unrestricted string would fail open.
+//
+// ValidateArgs holds no modifier group, so it binds no group's leaf; a route
+// that knows the command's path calls ValidateCommandArgs, which does.
 func ValidateArgs(args []string, defs []ArgDef, preMatched map[string]string) (ValidatedArgs, error) {
+	return validateArgs(args, defs, ModifierClaims{}, preMatched)
+}
+
+// ValidateCommandArgs is ValidateArgs for the command at path, whose modifier
+// groups the model declares: the words a group claims are bound to its leaves
+// as well (ModifierClaims.bindGroups), so the handler reads a group's leaf with
+// ValidatedArgs.Value, and a choice group or a group declared once that the
+// line gives a second time is refused with the line without it as the fix.
+// The model route binds them the same way (ValidateModelArgs), so every route
+// that knows the command's path hands its handler the same value. An error
+// reading the model's groups is answered as such.
+func ValidateCommandArgs(path string, args []string, defs []ArgDef, preMatched map[string]string) (ValidatedArgs, error) {
+	groups, err := tailModifierClaims(path)
+	if err != nil {
+		return ValidatedArgs{}, err
+	}
+	return validateArgs(args, defs, groups, preMatched)
+}
+
+// validateArgs is ValidateArgs binding the words groups claims too. A command
+// whose leaves are typed in a fixed order (bindOrderedArgs) refuses every word
+// past them, so groups bind nothing there.
+func validateArgs(args []string, defs []ArgDef, groups ModifierClaims, preMatched map[string]string) (ValidatedArgs, error) {
 	var rest *ArgDef
 	var ordered bool
 	for i := range defs {
@@ -337,7 +379,18 @@ func ValidateArgs(args []string, defs []ArgDef, preMatched map[string]string) (V
 		if len(tokens) == 0 {
 			positional = []string{}
 		}
-		return ValidatedArgs{tokens: tokens, keyed: keyed, positional: positional}, nil
+		// A command whose only grammar is its modifier groups (`show policy
+		// chain [import|export]`) still binds them: no keyword consumed a word.
+		var grouped map[string]string
+		var flags map[string]bool
+		if !groups.IsEmpty() {
+			var faults faultList
+			grouped, flags = groups.bindGroups(tokens, make([]bool, len(tokens)), &faults)
+			if err := faults.verdict(); err != nil {
+				return ValidatedArgs{}, err
+			}
+		}
+		return ValidatedArgs{tokens: tokens, keyed: keyed, grouped: grouped, flags: flags, positional: positional}, nil
 	}
 	matched := make(map[string]bool, len(preMatched))
 	defByName := make(map[string]*ArgDef, len(defs))
@@ -399,10 +452,16 @@ func ValidateArgs(args []string, defs []ArgDef, preMatched map[string]string) (V
 	consumed := make([]bool, len(args))
 	var flags map[string]bool
 
-	// Phase 1: keyword-value extraction.
+	// Phase 1: keyword-value extraction. A word spelled like a keyword is a
+	// value where it is typed in a value position (keywordIsValueAt): it stays
+	// a spare word for phase 2, which the tail judgment's keywordClaims reads
+	// the same way.
 	for i := 0; i < len(args); i++ {
 		def, ok := defByName[keywordOf(args[i])]
 		if !ok {
+			continue
+		}
+		if keywordIsValueAt(args, i, def, defs, matched) {
 			continue
 		}
 		consumed[i] = true
@@ -437,6 +496,19 @@ func ValidateArgs(args []string, defs []ArgDef, preMatched map[string]string) (V
 			continue
 		}
 		keyed = keyedWith(keyed, def.name, args[i])
+	}
+
+	// The words of the command's modifier groups are bound to their leaves
+	// from the words no keyword consumed, before any is offered to an open
+	// leaf, as the tail judgment claims a group's word before an open leaf
+	// takes it. They stay spare words for the phases below and in
+	// PositionalTokens, which the handlers that parse their groups read.
+	grouped, groupFlags := groups.bindGroups(args, consumed, &faults)
+	for name := range groupFlags {
+		if flags == nil {
+			flags = make(map[string]bool, len(groupFlags))
+		}
+		flags[name] = true
 	}
 
 	spare := 0
@@ -572,7 +644,8 @@ func ValidateArgs(args []string, defs []ArgDef, preMatched map[string]string) (V
 	} else {
 		tokens = slices.Clone(all)
 	}
-	return ValidatedArgs{tokens: tokens, bound: bound, boundValue: boundValue, keyed: keyed, flags: flags, positional: positional}, nil
+	return ValidatedArgs{tokens: tokens, bound: bound, boundValue: boundValue, keyed: keyed, grouped: grouped,
+		flags: flags, positional: positional}, nil
 }
 
 func isOrderedPositionalDef(def *ArgDef) bool {
@@ -879,6 +952,69 @@ func awaitsPositional(def *ArgDef) bool {
 		return false
 	}
 	return !def.keywordOnly
+}
+
+// keywordIsValueAt reports whether args[at], a word spelled like the keyword of
+// def, is typed where it is a value rather than that keyword. bound names the
+// leaves a keyword already bound (ValidateArgs' matched, keywordClaims' typed).
+// Either reading leaves the line complete, so without this the binder would
+// swap two values with no refusal: `delete container volume name instance
+// instance web` gave the volume `web` to the container `instance`.
+//
+// Two positions hold a value spelled like a keyword, each only when a leaf
+// other than def that a spare word may fill (awaitsPositional) is still open
+// and accepts the word:
+//   - the keyword typed twice in a row with a word after the second (`instance
+//     instance web`): the first is in the value position the leaf trailing the
+//     command's words reads, as the usage line writes it (`name <volume>
+//     instance <container>`), and the second is the keyword with its value;
+//   - the keyword of a leaf already bound, typed last with no word after it
+//     (`instance web instance`): it cannot be a keyword, which needs a value,
+//     so it is the open leaf's value rather than a duplicate keyword.
+//
+// A flag's keyword is never a value: a bare `force` never fills a value leaf
+// beside it. A keyword typed twice with a value after each stays the duplicate
+// keyword ValidateArgs refuses.
+func keywordIsValueAt(args []string, at int, def *ArgDef, defs []ArgDef, bound map[string]bool) bool {
+	if def.kind == ArgFlag {
+		return false
+	}
+	if def.rest {
+		return false
+	}
+	if bound[def.name] {
+		if at+1 < len(args) {
+			return false
+		}
+		return openLeafAccepts(args[at], defs, bound, def.name)
+	}
+	if at+2 >= len(args) {
+		return false
+	}
+	if keywordOf(args[at+1]) != def.name {
+		return false
+	}
+	return openLeafAccepts(args[at], defs, bound, def.name)
+}
+
+// openLeafAccepts reports whether a leaf other than except, not yet bound,
+// that a spare word may fill (awaitsPositional), accepts word as its value.
+func openLeafAccepts(word string, defs []ArgDef, bound map[string]bool, except string) bool {
+	for i := range defs {
+		if defs[i].name == except {
+			continue
+		}
+		if bound[defs[i].name] {
+			continue
+		}
+		if !awaitsPositional(&defs[i]) {
+			continue
+		}
+		if ValidateArgString(word, &defs[i]) == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // positionalError builds an error for a token no OPEN definition accepts. Its

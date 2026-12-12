@@ -64,6 +64,33 @@ type KeyValueDecl struct {
 	Kind string `json:"kind"`
 }
 
+// SelectorChoiceDecl is one choice of a default selector of several keys
+// (CommandDecl.DefaultSelectorChoices): a key of the command's `| limit`
+// operation that one word typed after the command may be the value of, and the
+// value kind that judges whether the word is meant for it. Kind empty judges
+// the word by the key's own kind (key-values). A Kind of its own is narrower
+// than the key's: `show bgp rib` takes as its prefix-text key only a word that
+// can begin an IP prefix (`10.0.`), while `| limit prefix` typed in full takes
+// any text. The kind's answer is then judged by the key's own kind, so the
+// rewritten line passes the judgment the pipe form typed in full passes.
+//
+// JSON: {"key":"prefix","kind":"ip-prefix-fragment"}.
+type SelectorChoiceDecl struct {
+	Key  string `json:"key"`
+	Kind string `json:"kind,omitempty"`
+}
+
+// DeclaresDefaultSelector reports whether c declares a default selector of
+// either form: one key or `first` (DefaultSelector), or several choices
+// (DefaultSelectorChoices). A command that declares one reads no positional
+// word: the dispatcher rewrites or refuses every word typed after it.
+func (c *CommandDecl) DeclaresDefaultSelector() bool {
+	if strings.TrimSpace(c.DefaultSelector) != "" {
+		return true
+	}
+	return len(c.DefaultSelectorChoices) > 0
+}
+
 // PatternWordKind is what one word of a retired-spelling pattern matches.
 type PatternWordKind uint8
 
@@ -491,8 +518,12 @@ func validateKeyValues(p *PipeDecl) error {
 	return nil
 }
 
-// validateDefaultSelector judges the default-selector member of one command.
+// validateDefaultSelector judges the default-selector and
+// default-selector-choices members of one command.
 func validateDefaultSelector(c *CommandDecl, limit commandLimit) error {
+	if len(c.DefaultSelectorChoices) > 0 {
+		return validateSelectorChoices(c, limit)
+	}
 	selector := strings.ToLower(strings.TrimSpace(c.DefaultSelector))
 	if selector == "" {
 		return nil
@@ -507,6 +538,53 @@ func validateDefaultSelector(c *CommandDecl, limit commandLimit) error {
 	}
 	if !limit.keys[selector] {
 		return errors.New(tb.Str(" names neither a key of the command's | limit operation nor first").String())
+	}
+	return nil
+}
+
+// validateSelectorChoices judges the default-selector-choices member of one
+// command: never beside default-selector, two or more choices, each a key of
+// the command's `| limit` operation named once and typed in key-values, each
+// own kind empty or a lowercase token. Whether an own kind is registered is the
+// engine's to answer (internal/component/plugin/server
+// validateCommandDeclarations). The loop ends at the first refusal, so it runs
+// at most once per declared key, plus one, whatever the plugin sent.
+func validateSelectorChoices(c *CommandDecl, limit commandLimit) error {
+	var head textbuf.Buffer
+	head.Str("command ").Quoted(declaredEcho(c.Name)).Str(" default-selector-choices")
+	if strings.TrimSpace(c.DefaultSelector) != "" {
+		return errors.New(head.Str(" beside default-selector ").Quoted(declaredEcho(c.DefaultSelector)).
+			Str(": a command declares one default selector, a key, first, or two or more choices").String())
+	}
+	if len(limit.keys) == 0 {
+		return errors.New(head.Str(": the command's | limit operation declares no keys, so it has no default selector").String())
+	}
+	if len(c.DefaultSelectorChoices) < 2 {
+		return errors.New(head.Str(" names one key; a selector of one key is default-selector").String())
+	}
+	named := make(map[string]bool, len(limit.keys))
+	for i := range c.DefaultSelectorChoices {
+		choice := &c.DefaultSelectorChoices[i]
+		key := strings.ToLower(choice.Key)
+		if !limit.keys[key] {
+			return errors.New(head.Str(" names key ").Quoted(declaredEcho(choice.Key)).
+				Str(", which the command's | limit operation does not declare").String())
+		}
+		if named[key] {
+			return errors.New(head.Str(" names key ").Quoted(declaredEcho(choice.Key)).Str(" twice").String())
+		}
+		named[key] = true
+		if limit.kinds[key] == "" {
+			return errors.New(head.Str(" names key ").Str(key).
+				Str(", which declares no value kind in key-values; an untyped key would take every word and leave the choices after it unjudged").String())
+		}
+		if choice.Kind == "" {
+			continue
+		}
+		if !validDeclaredToken(choice.Kind, valueKindNameLenMax) {
+			return errors.New(head.Str(" gives key ").Str(key).Str(" the kind ").Quoted(declaredEcho(choice.Kind)).
+				Str(", which is not a lowercase token [a-z][a-z0-9-]* of 1 to 64 bytes").String())
+		}
 	}
 	return nil
 }

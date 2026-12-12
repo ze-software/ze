@@ -141,7 +141,10 @@ func TestServeLocalHandsDeclaredOperations(t *testing.T) {
 		t.Fatalf("register local data handler: %v", err)
 	}
 	RegisterPipeFilters([]string{path}, PipeFilter{Name: "only", Description: "Keep the rows of one state", Argument: ArgText})
-	withArgDefSource(t, func(string) ([]ArgDef, error) { return nil, nil })
+	// The command declares the leaf its argument fills: a word no leaf takes
+	// is refused before the handler runs (AC-10).
+	name := mustArgDef(NewStringArg("name", nil, nil, ArgOptions{}))
+	withArgDefSource(t, func(string) ([]ArgDef, error) { return []ArgDef{name}, nil })
 
 	answer, code, served := ServeLocal(path+" alpha | only up", "")
 	if !served {

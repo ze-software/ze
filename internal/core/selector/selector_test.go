@@ -92,6 +92,9 @@ func TestParseEdgeCases(t *testing.T) {
 	}{
 		{"!*", true},             // Cannot exclude all
 		{"!", true},              // Empty exclude
+		{"!!10.0.0.1", true},     // Double exclusion, which excluded no peer
+		{"!!", true},             // Double exclusion of nothing
+		{"! !edge1", true},       // Double exclusion with a space between
 		{"!invalid", false},      // Exclude peer name
 		{"", true},               // Empty
 		{"  ", true},             // Whitespace only
@@ -849,4 +852,101 @@ func must(sel *Selector, err error) *Selector {
 		panic(err)
 	}
 	return sel
+}
+
+// TestGlobMatchesFieldByField verifies the glob walk compares four
+// dot-separated fields in place, as splitting the texts on dots did, and
+// allocates nothing.
+//
+// VALIDATES: a field of "*" matches any field, any other field only the same
+// octets, a text with another number of fields matches nothing, and a pattern
+// with no dot compares the whole text.
+// PREVENTS: a prefix taken for a field ("1.2.3.4" matching "1.2.3.45"), a
+// short pattern matching a longer address, and a per-event allocation when a
+// monitor stream matches every event's peer against a glob.
+func TestGlobMatchesFieldByField(t *testing.T) {
+	tests := []struct {
+		pattern string
+		addr    string
+		want    bool
+	}{
+		{"1.2.3.4", "1.2.3.4", true},
+		{"1.2.3.4", "1.2.3.45", false},
+		{"1.2.3.45", "1.2.3.4", false},
+		{"10.*.*", "10.0.0.1", false},
+		{"10.*.*.*.*", "10.0.0.1", false},
+		{"*.*.*.1", "192.0.2.1", true},
+		{"*.*.*.1", "192.0.2.10", false},
+		{"2001:db8::*", "2001:db8::1", false},
+	}
+	for _, tt := range tests {
+		sel := Glob(tt.pattern)
+		addr := netip.MustParseAddr(tt.addr)
+		if got := sel.Matches(addr); got != tt.want {
+			t.Errorf("Glob(%q).Matches(%s) = %v, want %v", tt.pattern, tt.addr, got, tt.want)
+		}
+		if got := sel.MatchesPeerKey(tt.addr); got != tt.want {
+			t.Errorf("Glob(%q).MatchesPeerKey(%q) = %v, want %v", tt.pattern, tt.addr, got, tt.want)
+		}
+		allocs := testing.AllocsPerRun(100, func() { sel.Matches(addr) })
+		if allocs != 0 {
+			t.Errorf("Glob(%q).Matches(%s) allocates %v times", tt.pattern, tt.addr, allocs)
+		}
+	}
+}
+
+// TestMatchesPeerName proves the one name comparison every view that selects a
+// peer by its name shares (the RIB and the Adj-RIB-In) compares the name
+// exactly, case included, and that a peer with no name is named by no
+// selector.
+//
+// VALIDATES: MatchesPeerName over a name selector and its `!` exclusion, for a
+// peer named the same, named in another case, named otherwise and unnamed;
+// MatchesPeerKey answers a name key alike.
+// PREVENTS: one `| limit peer edge-A` selecting `edge-a` in one view and not
+// in another, when the config holds `edge-A` and `edge-a` as two peers.
+func TestMatchesPeerName(t *testing.T) {
+	named := must(Parse("edge-A"))
+	excluded := must(Parse("!edge-A"))
+	tests := []struct {
+		label        string
+		name         string
+		known        bool
+		wantNamed    bool
+		wantExcluded bool
+	}{
+		{"same name", "edge-A", true, true, false},
+		{"another case", "edge-a", true, false, true},
+		{"another name", "edge-b", true, false, true},
+		{"no name", "", false, false, true},
+	}
+	for _, tt := range tests {
+		if got := named.MatchesPeerName(tt.name, tt.known); got != tt.wantNamed {
+			t.Errorf("%s: edge-A selects %q (known %v) = %v, want %v", tt.label, tt.name, tt.known, got, tt.wantNamed)
+		}
+		if got := excluded.MatchesPeerName(tt.name, tt.known); got != tt.wantExcluded {
+			t.Errorf("%s: !edge-A selects %q (known %v) = %v, want %v", tt.label, tt.name, tt.known, got, tt.wantExcluded)
+		}
+		if !tt.known {
+			continue
+		}
+		if got := named.MatchesPeerKey(tt.name); got != tt.wantNamed {
+			t.Errorf("%s: edge-A MatchesPeerKey(%q) = %v, want %v", tt.label, tt.name, got, tt.wantNamed)
+		}
+	}
+}
+
+// TestMatchesPeerNameRefusesAnotherKind proves MatchesPeerName is reached only
+// through a dispatch on the name kind: a caller that hands it an address
+// selector is a Ze defect, and it panics rather than answer.
+//
+// VALIDATES: the BUG panic of MatchesPeerName on a non-name selector.
+// PREVENTS: an address selector answered as a name, selecting no peer.
+func TestMatchesPeerNameRefusesAnotherKind(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("MatchesPeerName on an address selector did not panic")
+		}
+	}()
+	Addr(netip.MustParseAddr("192.0.2.1")).MatchesPeerName("edge-A", true)
 }

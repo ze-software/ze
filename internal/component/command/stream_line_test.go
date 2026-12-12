@@ -292,6 +292,93 @@ func TestStreamLineWithoutChain(t *testing.T) {
 	}
 }
 
+// TestStreamLineDeclaredOperationsKeepTheBareFormat asks whether a stream
+// line whose chain holds only operations the command declares renders as the
+// bare command does, under every rendering: the `| limit` key typed on the
+// pipe, and the default-selector word the dispatcher rewrites into it. The
+// command consumes those operations, so they are no presentation chain. A
+// format, or an operation the engine applies, typed after them still applies.
+//
+// VALIDATES: `monitor bgp | limit peer X` and `monitor bgp X` stream on the
+// engine route (the web terminal, REST, gRPC) in the format `monitor bgp`
+// streams in (docs/architecture/api/commands.md, the StreamRendering table).
+// PREVENTS: a filter changing the output format of the same stream, because
+// the engine decided on the chain typed instead of the residual chain it
+// applies.
+//
+// MUTATION: decide the default format on the typed chain in
+// streamAppliedOperations (`len(typed) == 0`); the narrowed lines get the
+// default format appended on the engine route and render as text.
+func TestStreamLineDeclaredOperationsKeepTheBareFormat(t *testing.T) {
+	tailFixture(t)
+	const path = "monitor tailformat"
+	if err := RegisterCommandPath(path); err != nil {
+		t.Fatalf("record %s: %v", path, err)
+	}
+	RegisterPipeFilters([]string{path}, PipeFilter{
+		Name: "limit", Description: "narrow", Argument: ArgText, Keys: []string{"peer"},
+	})
+	RegisterDefaultSelector([]string{path}, SelectByKey("peer"))
+
+	const event = `{"peer":"Blue","state":"up"}`
+	stream := func(input string, rendering StreamRendering) (applied []pipeOp, output string) {
+		t.Helper()
+		line, err := ReadStreamLine(input, rendering)
+		if err != nil {
+			t.Fatalf("%q, rendering %d: %v", input, rendering, err)
+		}
+		var buffer bytes.Buffer
+		if err := line.Run(&buffer, func(w io.Writer) error {
+			_, writeErr := io.WriteString(w, event+"\n")
+			return writeErr
+		}); err != nil {
+			t.Fatalf("%q, rendering %d: the stream failed: %v", input, rendering, err)
+		}
+		return line.applied, buffer.String()
+	}
+
+	if _, bare := stream(path, StreamRenderingEngine); bare != event+"\n" {
+		t.Fatalf("the engine renders the bare command as %q, want the event unchanged", bare)
+	}
+	renderings := []StreamRendering{StreamRenderingEngine, StreamRenderingTerminal, StreamRenderingClientPresentation}
+	for _, rendering := range renderings {
+		bareApplied, bare := stream(path, rendering)
+		for _, narrowed := range []string{path + " | limit peer Blue", path + " Blue"} {
+			applied, output := stream(narrowed, rendering)
+			if output != bare {
+				t.Errorf("rendering %d: %q streams %q, want %q as the bare command streams", rendering, narrowed, output, bare)
+			}
+			if got, want := streamOpNames(t, applied), streamOpNames(t, bareApplied); !slices.Equal(got, want) {
+				t.Errorf("rendering %d: %q applies %q, want %q as the bare command", rendering, narrowed, got, want)
+			}
+		}
+	}
+
+	// A format after the declared operations is a presentation chain: the
+	// engine applies it.
+	applied, output := stream(path+" | limit peer Blue | json", StreamRenderingEngine)
+	if got := streamOpNames(t, applied); !slices.Equal(got, []string{"json"}) {
+		t.Errorf("| limit peer Blue | json applies %q, want json", got)
+	}
+	if !strings.Contains(output, `"peer": "Blue"`) {
+		t.Errorf("| limit peer Blue | json streams %q, want the event in the json format", output)
+	}
+	applied, output = stream(path+" | limit peer Blue | table", StreamRenderingEngine)
+	if got := streamOpNames(t, applied); !slices.Equal(got, []string{"table"}) {
+		t.Errorf("| limit peer Blue | table applies %q, want table", got)
+	}
+	if output == event+"\n" {
+		t.Errorf("| limit peer Blue | table streams the event unchanged, want it as a table")
+	}
+
+	// An operation the engine applies, with no format, is rendered in the
+	// default format, as the StreamRendering table says.
+	applied, _ = stream(path+" | limit peer Blue | match up", StreamRenderingEngine)
+	if len(applied) != 2 || streamOpNames(t, applied[:1])[0] != "match" || !hasFormatOp(applied[1:]) {
+		t.Errorf("| limit peer Blue | match up applies %q, want match then the default format", streamOpNames(t, applied))
+	}
+}
+
 // TestStreamLineHoldsOverrideEventsToShape asks whether the stream route
 // holds each event of a command's override to the shape of the generic it
 // overrides, as Dispatch and ServeLocal hold the one answer (AC-17): a

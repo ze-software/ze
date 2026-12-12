@@ -89,6 +89,10 @@ const argumentFaultsFix = "correct each fault listed above, then type the comman
 // whole command: the value to type in place of the refused one.
 func oneValueFix(fault *ValueArgumentError) string {
 	var tb textbuf.Buffer
+	if fault.dropped {
+		tb.Str("type the command again without ").Str(strconv.Quote(fault.Value()))
+		return tb.String()
+	}
 	tb.Str("type the command again with ")
 	fault.writeCorrection(&tb)
 	tb.Str(" in place of ").Str(strconv.Quote(fault.Value()))
@@ -208,7 +212,8 @@ func (e *ArgumentFaults) Restated(restate func(fault error) error, fix string) *
 // When every fault is a missing argument or a value fault typed in args, and
 // the list omitted none, the fix is the whole command to type: head, then each
 // token of args but the first one equal to placedToken, each refused value
-// replaced by its fault's Correction, then each missing argument by its
+// replaced by its fault's Correction (or left out, for the words of a modifier
+// group given a second time, secondGroupFault), then each missing argument by its
 // keyword (MissingArgumentError.Usage) but placedLeaf's, which head already
 // writes. Every other token typed was valid, so the line is the operator's own
 // line corrected and completed, except that a value typed after a credential
@@ -305,12 +310,16 @@ func (e *ArgumentFaults) wholeCommand(head string, args []string, placedToken, p
 			e.writeMissing(&tb, placedLeaf)
 			written = true
 		}
-		tb.Byte(' ')
 		if value := e.correctionAt(i); value != nil {
-			value.writeCorrection(&tb)
 			covered = i + max(value.span, 1)
+			if value.dropped {
+				continue
+			}
+			tb.Byte(' ')
+			value.writeCorrection(&tb)
 			continue
 		}
+		tb.Byte(' ')
 		// A valid value typed after a credential keyword is written as the
 		// placeholder, as redact.Command records it: the fix line reaches the
 		// terminal and the web notice, and the operator retypes the value.

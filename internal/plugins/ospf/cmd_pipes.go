@@ -269,7 +269,7 @@ var ospfDefaultSelectorCommands = defaultSelectorCommands(commandDecls())
 func defaultSelectorCommands(decls []sdk.CommandDecl) map[string]bool {
 	out := make(map[string]bool, len(decls))
 	for i := range decls {
-		if decls[i].DefaultSelector != "" {
+		if decls[i].DeclaresDefaultSelector() {
 			out[decls[i].Name] = true
 		}
 	}

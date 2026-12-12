@@ -19,12 +19,14 @@ const (
 	ViewPipeAlias     = "pipe alias"
 )
 
-// commandPaths holds every command path the daemon serves that a registration
-// told this package about: the compiled-in commands the dispatcher registers
-// (owner "") and each plugin's declared commands (owner its name). It exists
-// for one question: is a word typed after a command one of its child commands,
-// so that a view of the command named like it would answer only through the
-// pipe.
+// commandPaths holds every command path this process serves that a
+// registration told this package about: the compiled-in commands the
+// dispatcher registers and the children an offline tool declares under its
+// local route (owner ""), and each plugin's declared commands (owner its
+// name). It answers one question: is a word typed after a command one of its
+// child commands, so that the line's reading takes it as part of the command
+// (dispatchedCommand) and a view of the command named like it would answer
+// only through the pipe.
 //
 // Safe for concurrent use.
 var commandPaths = struct {
@@ -33,13 +35,16 @@ var commandPaths = struct {
 	byOwner map[string][]string
 }{byPath: make(map[string]string), byOwner: make(map[string][]string)}
 
-// RegisterCommandPath records a compiled-in command the daemon serves, refusing
-// it when its parent command registers a view (a pipe operation or a pipe
-// alias) named like its last word: the dispatcher judges that word as the
+// RegisterCommandPath records a compiled-in command this process serves,
+// refusing it when its parent command registers a view (a pipe operation or a
+// pipe alias) named like its last word: the dispatcher judges that word as the
 // child first, so the parent's view would answer only through the pipe.
 //
 // The dispatcher calls it for every command it registers, after every init()
-// declared its views. Recording one path twice is no change, so a test that
+// declared its views, and an offline tool that answers its own children under
+// one local route records each child it declares, so the line's reading takes
+// the child as part of the command rather than refusing it as a word typed
+// after the route. Recording one path twice is no change, so a test that
 // builds several dispatchers registers each path as often as it likes.
 //
 // Safe for concurrent use.

@@ -2,7 +2,12 @@
 
 package configtext
 
-import "github.com/ze-software/ze/internal/core/textbuf"
+import (
+	"strings"
+	"unicode"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
+)
 
 // Pipe is the bare command pipe operator; a quoted pipe is a literal value.
 const Pipe = "|"
@@ -57,6 +62,12 @@ func QuoteToken(text string) string {
 	if bareWord(text) {
 		return text
 	}
+	return quoted(text)
+}
+
+// quoted writes text between double quotes, escaping the quote, the backslash
+// and the line controls, so the reader decodes every byte back.
+func quoted(text string) string {
 	var b textbuf.Buffer
 	b.Byte('"')
 	for i := range len(text) {
@@ -80,10 +91,27 @@ func QuoteToken(text string) string {
 	return b.String()
 }
 
-// QuoteCommandWord additionally protects a literal pipe from command grammar.
+// QuoteCommandWord writes text as one word of a command line, quoted where the
+// command line reader would otherwise cut it or refuse it. Beyond the config
+// word boundaries (QuoteToken), that reader ends the command part at an
+// unquoted pipe anywhere in a word (`a|b` is `a`, then the chain `b`), splits a
+// pipe chain word at any Unicode space, and refuses a backslash outside quotes
+// (internal/component/command/invocation_scan.go scanInvocation, scanChain).
 func QuoteCommandWord(text string) string {
-	if text == Pipe {
-		return `"|"`
+	if bareWord(text) && !strings.ContainsFunc(text, splitsCommandWord) {
+		return text
 	}
-	return QuoteToken(text)
+	return quoted(text)
+}
+
+// splitsCommandWord reports whether the command line reader ends a bare word
+// at r, or refuses it there: the pipe, the backslash, and every Unicode space.
+func splitsCommandWord(r rune) bool {
+	if r == '|' {
+		return true
+	}
+	if r == '\\' {
+		return true
+	}
+	return unicode.IsSpace(r)
 }

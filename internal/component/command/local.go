@@ -270,12 +270,24 @@ func InvokeLocal(path string, handler LocalHandler, args []string) int {
 
 // judgeLocalArgs judges args against the leaves the model declares for path.
 // judged is false when the model refused them: the refusal is then already on
-// stderr, and the caller exits 1 without running a handler. A pipe chain typed
-// after the command (localChainAt) is read with the line (judgeLocalLine).
+// stderr, and the caller exits 1 without running a handler. A flag the path
+// does not declare, among the words before any pipe chain, is refused by name
+// first (RefuseUndeclaredFlags), with the fix starting at the path as every
+// judgment's fix does. A pipe chain typed after the command (localChainAt) is
+// read with the line (judgeLocalLine).
 func judgeLocalArgs(path string, args []string) (validated ValidatedArgs, judged bool) {
 	invocation := "ze " + path
-	if at := localChainAt(args); at >= 0 {
-		return judgeLocalLine(invocation, path, args[:at], args[at:])
+	at := localChainAt(args)
+	words := args
+	if at >= 0 {
+		words = args[:at]
+	}
+	if refusal := RefuseUndeclaredFlags(path, words); refusal != nil {
+		writeLocalRefusal(invocation, refusal)
+		return ValidatedArgs{}, false
+	}
+	if at >= 0 {
+		return judgeLocalLine(invocation, path, words, args[at:])
 	}
 	validated, err := validateModelArgsAs(invocation, path, args, nil)
 	if err != nil {
@@ -450,7 +462,11 @@ func ServeOfflineDataWithOptions(input, sessionFormat string, opts RenderOptions
 		if handler, _ := longestOfflineFallback(strings.Fields(cmdPart)); handler == nil {
 			return "", 0, false
 		}
-		return pipeError(canonicalErr.Error()), 1, true
+		// The line's own refusal is the one the daemon answers for the same
+		// line, written as every local refusal is (ServeLocalWithOptions):
+		// the "error:" line on stderr, never a pipe error over no answer.
+		writeLocalRefusal(cmdPart, canonicalErr)
+		return "", 1, true
 	}
 	input = canonical
 	words, _, scanErr := ScanExecution(input)
@@ -472,6 +488,14 @@ func ServeOfflineDataWithOptions(input, sessionFormat string, opts RenderOptions
 
 	path := textbuf.Join(words[:matchedLen], " ")
 	args := append([]string(nil), words[matchedLen:]...)
+
+	// A flag the path does not declare is refused by name before anything
+	// else is judged, as on the other local routes (RefuseUndeclaredFlags),
+	// by the writer the argument refusal below uses.
+	if refusal := RefuseUndeclaredFlags(path, args); refusal != nil {
+		writeLocalRefusal(path, refusal)
+		return "", 1, true
+	}
 
 	plan, problem := prepareCanonicalDocumentPipes(input, sessionFormat, true, opts)
 	if problem != "" {

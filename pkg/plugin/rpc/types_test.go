@@ -252,6 +252,39 @@ func TestDeclareRegistrationInputCommandShapes(t *testing.T) {
 	assert.Equal(t, []string{"address"}, decoded.Commands[0].AddressFields)
 }
 
+// TestDeclareRegistrationInputDefaultSelectorChoices verifies the ordered
+// choices of a default selector survive the Stage 1 message, each key with its
+// own kind, under the kebab-case wire key, and that a choice with no own kind
+// sends no kind member.
+//
+// VALIDATES: default-selector-choices round-trips through DeclareRegistrationInput in order.
+// PREVENTS: An external plugin's choices reaching the engine reordered, with a
+// kind dropped, or under another key, so the word would go to another key.
+func TestDeclareRegistrationInputDefaultSelectorChoices(t *testing.T) {
+	t.Parallel()
+
+	choices := []SelectorChoiceDecl{
+		{Key: "covering"},
+		{Key: "exact"},
+		{Key: "prefix", Kind: "ip-prefix-fragment"},
+	}
+	input := DeclareRegistrationInput{
+		Commands: []CommandDecl{{Name: "show widget", DefaultSelectorChoices: choices}},
+	}
+
+	data, err := json.Marshal(input)
+	require.NoError(t, err)
+	assert.Contains(t, string(data),
+		`"default-selector-choices":[{"key":"covering"},{"key":"exact"},{"key":"prefix","kind":"ip-prefix-fragment"}]`)
+	assert.NotContains(t, string(data), `"default-selector":`)
+
+	var decoded DeclareRegistrationInput
+	require.NoError(t, json.Unmarshal(data, &decoded))
+	require.Len(t, decoded.Commands, 1)
+	assert.Equal(t, choices, decoded.Commands[0].DefaultSelectorChoices)
+	assert.Empty(t, decoded.Commands[0].DefaultSelector)
+}
+
 // TestDeclareRegistrationInputNoCommandShapes verifies backward compat: a
 // command that declares none of the three unmarshals to the zero values, and
 // marshals back to the message a plugin built before the fields existed sends.

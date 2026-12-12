@@ -460,12 +460,20 @@ func ServeLocalWithOptions(input, sessionFormat string, opts RenderOptions) (ans
 	// a default-selector value typed after the command is its pipe stage here
 	// too, so the handler and the residual chain see what the daemon would.
 	canonical, canonicalErr := CanonicalLine(input)
+	// refuse-by-default: guards writeLocalRefusal -- the line's refusal is written to stderr and exit code 1 reports failure
 	if canonicalErr != nil {
 		path, _ := ReadCommandPart(input)
 		if handler, _ := LookupLocalData(strings.Fields(path)); handler == nil {
 			return "", 0, false
 		}
-		return pipeError(canonicalErr.Error()), 1, true
+		// The line's own refusal (a word the command's grammar does not take,
+		// a view word inside a longer line) is the refusal the daemon
+		// dispatcher answers for the same line, so it reaches the operator in
+		// the same words and on the channel every local refusal uses: the
+		// "error:" line on stderr. A pipe error marks a chain that failed over
+		// an answer, and no answer exists here.
+		writeLocalRefusal(path, canonicalErr)
+		return "", 1, true
 	}
 	input = canonical
 	words, _, scanErr := ScanExecution(input)
@@ -483,6 +491,14 @@ func ServeLocalWithOptions(input, sessionFormat string, opts RenderOptions) (ans
 	handler, args := LookupLocalData(words)
 	if handler == nil {
 		return "", 0, false
+	}
+	path := strings.Join(words[:len(words)-len(args)], " ")
+	// A flag the path does not declare is refused by name before anything
+	// else is judged or run (RefuseUndeclaredFlags), so no handler refuses
+	// one itself: the retired `--json` gets `<path> | json` as its fix.
+	if refusal := RefuseUndeclaredFlags(path, args); refusal != nil {
+		writeLocalRefusal(path, refusal)
+		return "", 1, true
 	}
 	// The chain is validated against the command's DECLARED shape before source
 	// work starts, so a command that says it holds one document refuses a row
@@ -509,7 +525,7 @@ func ServeLocalWithOptions(input, sessionFormat string, opts RenderOptions) (ans
 	// operator on one channel and no refusal text is written below the route.
 	validated, argErr := validateLocalArgs(words, args)
 	if argErr != nil {
-		refusal := LocalRefusal(1, localRefusal(strings.Join(words[:len(words)-len(args)], " "), argErr))
+		refusal := LocalRefusal(1, localRefusal(path, argErr))
 		writeLocalDiagnostic(refusal.Diagnostic)
 		return "", refusal.Code, true
 	}
@@ -525,7 +541,7 @@ func ServeLocalWithOptions(input, sessionFormat string, opts RenderOptions) (ans
 	if result.Payload == nil {
 		return "", result.Code, true
 	}
-	rendered, code := renderLocalPayload(strings.Join(words[:len(words)-len(args)], " "), plan, result)
+	rendered, code := renderLocalPayload(path, plan, result)
 	return rendered, code, true
 }
 
@@ -597,6 +613,16 @@ func ReplaceArgDefSourceForTest(source ArgDefSource) ArgDefSource {
 	return replaced
 }
 
+// ReplaceDeclaredCommandSourceForTest installs source and answers the source
+// it replaced, which the test MUST reinstall the same way when it ends. It lets
+// a test of another package declare a command node the model does not hold.
+// Not safe for concurrent use with any route.
+func ReplaceDeclaredCommandSourceForTest(source DeclaredCommandSource) DeclaredCommandSource {
+	replaced := declaredCommandSource
+	declaredCommandSource = source
+	return replaced
+}
+
 // validateLocalArgs judges the arguments of a local-data command.
 //
 // words is the command as typed and args the tail LookupLocalData left after
@@ -605,14 +631,16 @@ func validateLocalArgs(words, args []string) (ValidatedArgs, error) {
 	return ValidateModelArgs(strings.Join(words[:len(words)-len(args)], " "), args, nil)
 }
 
-// ValidateModelArgs judges args against the leaves the model declares for the
-// command path, through ValidateArgs, and is how every route that holds no
-// definitions of its own validates: the local routes, SSH streaming, the
-// RPC wrapper and plugin forwarding. preMatched is ValidateArgs's: the values
-// a route already bound by keyword or selector, or nil.
+// ValidateModelArgs judges args against the leaves and the modifier groups the
+// model declares for the command path, as ValidateCommandArgs does, and is how
+// every route that holds no definitions of its own validates: the local
+// routes, SSH streaming, the RPC wrapper and plugin forwarding. preMatched is
+// ValidateArgs's: the values a route already bound by keyword or selector, or
+// nil.
 //
-// A path the model declares nothing for is validated against no definitions,
-// which passes its tokens through. A process with no source registered refuses
+// A path the model declares nothing for is validated against no definitions:
+// a word after it that names no view of it is refused as a leftover word
+// (judgeTail), never passed through. A process with no source registered refuses
 // rather than skipping the check, because a skipped check and a passed one
 // look the same to the operator.
 //
@@ -644,8 +672,8 @@ func validateModelArgsAs(invocation, path string, args []string, preMatched map[
 	// the judgment every line reader runs (judgeTail): a lone view word becomes
 	// the operation the handler receives in its declared list, a pipe
 	// operation inside a longer line is refused with the pipe form as its fix,
-	// and a command that declares a default selector or retired spellings has
-	// its leftover words rewritten or refused. The fix starts at the path: a
+	// and the words left over after the command's grammar are rewritten into
+	// its default selector's stage or refused. The fix starts at the path: a
 	// route here binds any selector out of band (preMatched), so no value sits
 	// inside it, and the `ze <verb>` prefix of invocation would put the pipe in
 	// the operator's shell. The words of the command's modifier groups are
@@ -655,7 +683,7 @@ func validateModelArgsAs(invocation, path string, args []string, preMatched map[
 	if err != nil {
 		return ValidatedArgs{}, err
 	}
-	judged, err := judgeTail(path, strings.Fields(path), args, defs, groups)
+	judged, err := judgeTail(path, strings.Fields(path), args, defs, groups, tailLeaves{})
 	if err != nil {
 		return ValidatedArgs{}, err
 	}
@@ -663,7 +691,10 @@ func validateModelArgsAs(invocation, path string, args []string, preMatched map[
 	if err != nil {
 		return ValidatedArgs{}, err
 	}
-	validated, err := ValidateArgs(judged.kept, defs, preMatched)
+	// The same claims bind the words of each group to its leaves, so the
+	// handler reads a group's leaf with ValidatedArgs.Value, as on the
+	// dispatcher's route (ValidateCommandArgs).
+	validated, err := validateArgs(judged.kept, defs, groups, preMatched)
 	faults, listed := errors.AsType[*ArgumentFaults](err)
 	if !listed {
 		if err == nil && len(operations) > 0 {

@@ -114,9 +114,15 @@ func ResetColumnsForTest() {
 // MUST be bounded, safe for concurrent use and MUST NOT call these registries:
 // lookup calls it with the registry's read lock held.
 //
+// A first word that one of the parent's `ze:modifier` groups claims (a group's
+// keyword or a choice group's word, read from the model through
+// modifierClaimSource) is no child branch either: it opens the parent's own
+// grammar, so the whole line keeps the parent's metadata
+// (claimedByParentGroup). A group is never declared on as a command of its own.
+//
 // This declares an inheritance rule, not command availability: dispatch still
-// requires a registered command. No child inventory or schema load is needed,
-// so commands registered later and withdrawn plugin values follow the same rule.
+// requires a registered command. No child inventory is needed, so commands
+// registered later and withdrawn plugin values follow the same rule.
 // Safe for concurrent use.
 func RegisterChildBoundary(parent string, acceptedArgument func(string) bool) {
 	shapeRegistry.registerChildBoundary(parent, acceptedArgument)
@@ -242,8 +248,9 @@ func (r *commandRegistry[T]) lookupWords(words []string) (T, bool) {
 // inherited from a grandparent are both a hit here, and only the path tells
 // them apart (declared.go, DeclaredForCommand).
 // A child boundary supplies a virtual empty declaration at the first keyword
-// below its parent, except for one accepted parent argument. An equal or longer
-// explicit declaration wins over it.
+// below its parent, except for one accepted parent argument and a word one of
+// the parent's modifier groups claims. An equal or longer explicit declaration
+// wins over it.
 func (r *commandRegistry[T]) lookupPath(command string) (T, string, bool) {
 	words, _, err := ScanExecution(command)
 	if err != nil {
@@ -299,6 +306,11 @@ func (r *commandRegistry[T]) lookupPathWords(words []string) (T, string, bool) {
 				}
 			}
 		}
+		// A word one of the parent's modifier groups claims is the parent's
+		// own grammar, never a child branch: the parent's declarations stay.
+		if claimedByParentGroup(parent, tailFirst) {
+			continue
+		}
 		// The first decoded token is the child floor. Preserve quoting when
 		// that token contains spaces, so its provenance remains one word.
 		var floorPath textbuf.Buffer
@@ -315,6 +327,28 @@ func (r *commandRegistry[T]) lookupPathWords(words []string) (T, string, bool) {
 		}
 	}
 	return best, bestPath, found
+}
+
+// claimedByParentGroup reports whether word, the first word typed below the
+// child boundary of parent, is claimed by one of the `ze:modifier` groups the
+// model declares for parent (ModifierClaims.claimsWord): a group's keyword or
+// a choice group's word. Such a word, and the group's words after it, belong to
+// the parent's own invocation, so the boundary derives no floor from it.
+//
+// The source is called with the caller's registry lock held, so it MUST NOT
+// call the declaration registries; the YANG source reads its own map, built
+// once when the model loads.
+func claimedByParentGroup(parent, word string) bool {
+	// refuse-by-default: guards commandRegistry.lookupPathWords -- a process with no model source declares no modifier group, so every word below the boundary meets the child floor
+	if modifierClaimSource == nil {
+		return false
+	}
+	claims, err := modifierClaimSource(modelPath(parent))
+	// refuse-by-default: guards commandRegistry.lookupPathWords -- a model that cannot answer claims no word, so the child floor stays
+	if err != nil {
+		return false
+	}
+	return claims.claimsWord(word)
 }
 
 // each calls visit once for every registered command path, in map order. The

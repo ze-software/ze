@@ -409,18 +409,81 @@ func TestCanonicalLineKeywordOnlyLeafTakesNoBareWord(t *testing.T) {
 	}
 }
 
-// TestCanonicalLineUndeclaredCommandKeepsItsWords asks whether a command that
-// declares neither a default selector nor retired spellings keeps a word that
-// names no view as its argument, until every command declares its selector.
+// TestCanonicalLineUndeclaredCommandRefusesItsWords asks whether a command
+// that declares no leaf, no default selector and no retired spelling refuses
+// a word that names none of its views, alone or beside another word, on the
+// line reader and on the model route alike, while its view word still runs.
 //
-// VALIDATES: the transition rule of phase A2: only the view rewrite and the
-// operation-word refusal apply to such a command.
-func TestCanonicalLineUndeclaredCommandKeepsItsWords(t *testing.T) {
+// VALIDATES: AC-10, every word left over after a command's declared grammar
+// is refused with a problem, a why and a fix, whatever the command declares.
+// PREVENTS: a word after a command that declares neither a default selector
+// nor retired spellings passing through to its handler unjudged (the escape
+// judgeTailWords and judgeResolvedTail held before AC-10 was switched on).
+func TestCanonicalLineUndeclaredCommandRefusesItsWords(t *testing.T) {
 	tailFixture(t)
-	for _, input := range []string{"show tailplain eth0", "show tailplain a b | json"} {
-		if got := canonicalOf(t, input); got != input {
-			t.Errorf("CanonicalLine(%q) = %q, want it unchanged", input, got)
+	for _, tc := range []struct{ input, typed string }{
+		{"show tailplain eth0", "show tailplain eth0"},
+		{"show tailplain a b | json", "show tailplain a b"},
+	} {
+		_, err := CanonicalLine(tc.input)
+		refusal := operatorError(t, err)
+		if !strings.Contains(refusal.Problem(), tc.typed) {
+			t.Errorf("CanonicalLine(%q) problem = %q, want it to quote %q", tc.input, refusal.Problem(), tc.typed)
 		}
+		if !strings.Contains(refusal.Problem(), "does not take") {
+			t.Errorf("CanonicalLine(%q) problem = %q, want the leftover-word refusal", tc.input, refusal.Problem())
+		}
+		if refusal.Fix() != "show tailplain | peers" {
+			t.Errorf("CanonicalLine(%q) fix = %q, want the command's view in pipe form", tc.input, refusal.Fix())
+		}
+	}
+
+	_, err := ValidateModelArgs(tailPlainCommand, []string{"eth0"}, nil)
+	if refusal := operatorError(t, err); !strings.Contains(refusal.Problem(), "does not take") {
+		t.Errorf("model route problem = %q, want the leftover-word refusal", refusal.Problem())
+	}
+
+	if got := canonicalOf(t, "show tailplain peers"); got != "show tailplain | peers" {
+		t.Errorf("view line = %q, want the view still run", got)
+	}
+}
+
+// TestLeftoverRefusalNamesTheViews asks whether the refusal of a word after a
+// command with no default selector names the command's views, read from its
+// own registrations: its pipe operations that take no argument and its pipe
+// aliases, sorted, the first of them its fix. An operation that takes an
+// argument runs no view alone, so it is not named.
+//
+// VALIDATES: item (e) of the Phase C audit: `show host bogus` names the
+// sections `show host` offers (cpu, kernel, ...) as the retired
+// RefuseShowHostPositionalArgs did, from the registry rather than a hand list.
+// PREVENTS: a refusal that tells the operator a word is wrong without naming
+// the words that are right; a views list kept beside the registrations.
+func TestLeftoverRefusalNamesTheViews(t *testing.T) {
+	tailFixture(t)
+	const viewed = "show tailviews"
+	if err := RegisterCommandPath(viewed); err != nil {
+		t.Fatalf("record %s: %v", viewed, err)
+	}
+	RegisterPipeFilters([]string{viewed},
+		PipeFilter{Name: "status", Description: "health", Argument: ArgNone},
+		PipeFilter{Name: "get", Description: "one section", Argument: ArgText},
+	)
+	RegisterAliases([]string{viewed},
+		Alias{Name: "kernel", Expansion: "get kernel"},
+		Alias{Name: "cpu", Expansion: "get cpu"},
+	)
+
+	_, err := CanonicalLine(viewed + " bogus")
+	refusal := operatorError(t, err)
+	if !strings.Contains(refusal.Why(), "its views, typed after a pipe, are cpu, kernel, status") {
+		t.Errorf("why = %q, want the views sorted", refusal.Why())
+	}
+	if strings.Contains(refusal.Why(), "get") {
+		t.Errorf("why = %q names get, an operation that takes an argument", refusal.Why())
+	}
+	if refusal.Fix() != viewed+" | cpu" {
+		t.Errorf("fix = %q, want the first view in pipe form", refusal.Fix())
 	}
 }
 

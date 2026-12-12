@@ -108,10 +108,10 @@ func CanonicalLineWith(input string, resolve CommandResolver) (string, error) {
 // the stages the rest became, then the chain typed after pipeAt (-1 when
 // none), byte for byte.
 //
-// A line naming no known command, with no word after its command, or whose
-// command declares nothing the judgment reads (tailJudgedFor) is answered
-// unrewritten before any word of its tail is read, so a long line of a
-// command that declares nothing costs no allocation here.
+// A line naming no known command, or with no word after its command, is
+// answered unrewritten before any model lookup. Every other line has its tail
+// judged, whatever its command declares: a word no declaration takes is
+// refused (leftoverRefusal), never passed to the handler.
 //
 // A line whose words name the command under another spelling (a plugin's
 // deprecated alias, CommandResolution.Respelled) is always answered
@@ -138,7 +138,7 @@ func judgeCommandTail(input string, words []string, pipeAt int, resolve CommandR
 	if resolved.Respelled {
 		head = strings.Fields(resolved.Path)
 	}
-	judged, err := judgeResolvedTail(resolved.Path, head, tail)
+	judged, err := judgeResolvedTail(&resolved, head, tail)
 	if err != nil {
 		return tailVerdict{}, err
 	}
@@ -163,52 +163,28 @@ func judgeCommandTail(input string, words []string, pipeAt int, resolve CommandR
 
 // judgeResolvedTail judges tail, the words typed after the command path names
 // as head (judgeTail). Its stages are nil when nothing was rewritten: no word
-// after the command, or a command that declares nothing the judgment reads
-// (tailJudgedFor).
-func judgeResolvedTail(path string, head, tail []string) (tailJudgment, error) {
+// after the command, or a tail the command's declared leaves and groups take
+// whole. The leaves are the ones the resolver answered when it holds them
+// (CommandResolution.HoldsArgDefs), so the daemon judges a builtin's words
+// against the leaves its ValidateArgs reads; else the model's (tailArgDefs).
+func judgeResolvedTail(resolved *CommandResolution, head, tail []string) (tailJudgment, error) {
 	if len(tail) == 0 {
 		return tailJudgment{}, nil
 	}
-	if !tailJudgedFor(path, head) {
-		return tailJudgment{}, nil
-	}
-	defs, err := tailArgDefs(path)
-	if err != nil {
-		return tailJudgment{}, err
+	path := resolved.Path
+	defs := resolved.ArgDefs
+	if !resolved.HoldsArgDefs {
+		modelDefs, err := tailArgDefs(path)
+		if err != nil {
+			return tailJudgment{}, err
+		}
+		defs = modelDefs
 	}
 	groups, err := tailModifierClaims(path)
 	if err != nil {
 		return tailJudgment{}, err
 	}
-	return judgeTail(path, head, tail, defs, groups)
-}
-
-// tailJudgedFor reports whether path, typed as head, declares anything
-// judgeTail reads: a pipe operation or a pipe alias reaching it, a default
-// selector or retired spellings at it. A command that declares none of them
-// keeps every word after it as its argument. The lookups read the words
-// already scanned and the normalized path, so they build no string.
-func tailJudgedFor(path string, head []string) bool {
-	if _, found := lookupPipeFiltersWords(head); found {
-		return true
-	}
-	if _, found := aliasRegistry.lookupWords(head); found {
-		return true
-	}
-	if pathHeld(&defaultSelectorRegistry.commandRegistry, path) {
-		return true
-	}
-	return pathHeld(&retiredSpellingRegistry.commandRegistry, path)
-}
-
-// pathHeld reports whether r holds a declaration at exactly path, which MUST
-// already be normalized (lowercase words joined by one space), so no string
-// is built. An empty declaration counts: the caller then judges it in full.
-func pathHeld[T any](r *commandRegistry[T], path string) bool {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	_, held := r.byCommand[path]
-	return held
+	return judgeTail(path, head, tail, defs, groups, tailLeaves{bound: resolved.HeadBound, guarded: resolved.GuardedLeaf})
 }
 
 // judgeDeclaredLimits judges the value of each `| limit <key> <value>` the
@@ -405,8 +381,46 @@ func dispatchedCommand(words []string) (CommandResolution, error) {
 		}
 		return CommandResolution{}, nil
 	}
-	joined := string(key[:ends[count-1]])
-	for candidateWords := count; candidateWords > n; candidateWords-- {
+	longer, err := longestDeclared(key, ends[:count], n)
+	if err != nil {
+		return CommandResolution{}, err
+	}
+	if longer.Known {
+		return longer, nil
+	}
+	if n > 0 {
+		return CommandResolution{Path: string(key[:ends[n-1]]), Consumed: n, Known: true}, nil
+	}
+	return CommandResolution{}, nil
+}
+
+// LongestDeclaredCommand answers the longest leading run of words, longer than
+// floor words and at most commandPathWordsMax, that is a command node the model
+// declares (DeclaredCommandSource): its path and how many words name it, Known
+// true. Known is false when no such run is declared, or when the process holds
+// no model source. A route that matched a command a registry records at floor
+// words asks it for a deeper `ze:command` node the model declares below that
+// one (`show acme-monitor target` below a plugin's `show acme-monitor`), so the
+// words naming that node are judged as the command they name, never as its
+// parent's arguments. err is the model's failure to answer.
+func LongestDeclaredCommand(words []string, floor int) (CommandResolution, error) {
+	var keyBytes [commandKeyBytesInline]byte
+	var ends [commandPathWordsMax]int
+	key, count := commandPathKey(keyBytes[:0], &ends, words)
+	return longestDeclared(key, ends[:count], floor)
+}
+
+// longestDeclared is LongestDeclaredCommand over a key commandPathKey wrote.
+func longestDeclared(key []byte, ends []int, floor int) (CommandResolution, error) {
+	// refuse-by-default: guards LongestDeclaredCommand -- a process with no model source declares no command node, so no deeper command is named.
+	if declaredCommandSource == nil {
+		return CommandResolution{}, nil
+	}
+	if len(ends) <= floor {
+		return CommandResolution{}, nil
+	}
+	joined := string(key[:ends[len(ends)-1]])
+	for candidateWords := len(ends); candidateWords > floor; candidateWords-- {
 		candidate := joined[:ends[candidateWords-1]]
 		declared, sourceErr := declaredCommandSource(candidate)
 		if sourceErr != nil {
@@ -416,9 +430,6 @@ func dispatchedCommand(words []string) (CommandResolution, error) {
 		if declared {
 			return CommandResolution{Path: candidate, Consumed: candidateWords, Known: true}, nil
 		}
-	}
-	if n > 0 {
-		return CommandResolution{Path: joined[:ends[n-1]], Consumed: n, Known: true}, nil
 	}
 	return CommandResolution{}, nil
 }
@@ -512,7 +523,7 @@ func localPathWords(key []byte, ends []int) int {
 
 // tailArgDefs answers the leaves the model declares for path.
 func tailArgDefs(path string) ([]ArgDef, error) {
-	// refuse-by-default: guards CanonicalLine -- a process with no model source declares no leaf, so no word is claimed by a keyword and the view and pipe-operation rules alone apply.
+	// refuse-by-default: guards CanonicalLine -- a process with no model source declares no leaf, so no word is claimed by a keyword: a word no view or default selector takes is refused.
 	if argDefSource == nil {
 		return nil, nil
 	}
@@ -553,12 +564,14 @@ func tailModifierClaims(path string) (ModifierClaims, error) {
 // pipe form as its fix. A child command is judged before any of these by the
 // line's CommandResolver, which takes the longest known path.
 //
-// A command that declares a default selector or retired spellings then has
-// its leftover words judged: one word is the value of its default selector
-// when the selector's kind accepts it, and any other leftover is refused. A
-// command that declares neither keeps its words as arguments, judged by
-// ValidateArgs and its handler as before, until every command declares its
-// selector.
+// The leftover words of every command are then judged. A leftover beside a
+// bare word the route's own guard answers for (leaves.guarded, guardAnswers)
+// keeps the line as typed for that guard, which refuses it without taking any
+// word as that leaf's value. Else one word is the value of its default
+// selector when it declares one and the selector's kind accepts it, and any
+// other leftover is refused (leftoverRefusal), whatever the command declares.
+// Only the words its leaves and modifier groups take reach ValidateArgs and
+// its handler.
 //
 // The client's invocation flags typed in tail (tailArguments) are no words of
 // the command's grammar: they are left out of the judgment and kept, each
@@ -574,9 +587,12 @@ func tailModifierClaims(path string) (ModifierClaims, error) {
 // typed (`show route --limit 50` as "show route 50"). The line is kept as
 // typed instead, and the undeclared flag is answered by name where it is
 // read: the daemon's flag refusal, or the local handler that reads it.
-func judgeTail(path string, head, tail []string, defs []ArgDef, groups ModifierClaims) (tailJudgment, error) {
+//
+// leaves carries what the route knows of the command's leaves before its tail
+// is read (tailLeaves).
+func judgeTail(path string, head, tail []string, defs []ArgDef, groups ModifierClaims, leaves tailLeaves) (tailJudgment, error) {
 	args, flag := tailArguments(path, tail)
-	judged, err := judgeTailWords(path, head, args, defs, groups)
+	judged, err := judgeTailWords(path, head, args, defs, groups, leaves)
 	if err != nil {
 		if holdsUndeclaredFlag(path, tail) {
 			if _, refused := errors.AsType[*opererr.Error](err); refused {
@@ -650,8 +666,19 @@ func restoreFlags(tail []string, flag []bool, kept []string) []string {
 	return restored
 }
 
+// tailLeaves is what the route that runs a command knows of its leaves before
+// the words after it are judged (CommandResolution): bound names the leaves a
+// value typed in the command's head already fills (HeadBound), which take no
+// word of the tail, and guarded the leaf the route's own guard answers for
+// when no bare word is that leaf's alone (GuardedLeaf, guardAnswers), "" when
+// the route has no such guard.
+type tailLeaves struct {
+	bound   []string
+	guarded string
+}
+
 // judgeTailWords is judgeTail over tail with no invocation flag in it.
-func judgeTailWords(path string, head, tail []string, defs []ArgDef, groups ModifierClaims) (tailJudgment, error) {
+func judgeTailWords(path string, head, tail []string, defs []ArgDef, groups ModifierClaims, leaves tailLeaves) (tailJudgment, error) {
 	if len(tail) == 0 {
 		return tailJudgment{kept: tail}, nil
 	}
@@ -663,42 +690,130 @@ func judgeTailWords(path string, head, tail []string, defs []ArgDef, groups Modi
 	// leftover tail, so it is matched before the generic refusal of a pipe
 	// operation typed inside the tail: `show bgp rib best status` holds the
 	// view `best`, and its declared why and fix answer it.
-	retired := hasRetiredSpellings(path)
-	var kept, leftover []string
+	kept, leftover := leftoverWords(tail, defs, claimed, typed, leaves.bound)
 	var outcome RetiredOutcome
-	if retired {
-		kept, leftover = leftoverWords(tail, defs, claimed, typed)
-		if len(leftover) > 0 {
+	if len(leftover) > 0 {
+		if hasRetiredSpellings(path) {
 			outcome = MatchRetiredSpelling(path, leftover)
 		}
-		if outcome.Matched {
-			return tailJudgment{}, RetiredRefusal(path, leftover, outcome)
-		}
+	}
+	if outcome.Matched {
+		return tailJudgment{}, RetiredRefusal(path, leftover, outcome)
 	}
 	if refusal := operationWordRefusal(path, head, tail, claimed); refusal != nil {
 		return tailJudgment{}, refusal
 	}
 	selector, hasSelector := DefaultSelectorForCommand(path)
-	if !hasSelector && !retired {
+	if len(leftover) == 0 {
 		return tailJudgment{kept: tail}, nil
 	}
-	if !retired {
-		kept, leftover = leftoverWords(tail, defs, claimed, typed)
+	line := leftoverLine{
+		head: head, tail: tail, kept: kept, leftover: leftover,
+		defs: defs, typed: typed, claimed: claimed, bound: leaves.bound,
+		guarded: openGuardedLeaf(defs, typed, leaves),
 	}
-	if len(leftover) == 0 {
+	// No refusal here may guess which bare word is the guarded leaf's value:
+	// its fix would run the command on a word the operator did not give it
+	// (`announce unicast` for `announce unicast 10.0.0.0/24`). The line is
+	// kept as typed, and the route's guard refuses it.
+	if guardAnswers(line, hasSelector) {
 		return tailJudgment{kept: tail}, nil
 	}
 	refusedKinds := outcome.RefusedKinds
 	if hasSelector && len(leftover) == 1 {
-		stage, refusedKind, accepted := selectorStage(path, selector, leftover[0])
+		stage, refusedByKinds, accepted := selectorStage(path, selector, leftover[0])
 		if accepted {
 			return tailJudgment{kept: kept, stages: [][]string{stage}}, nil
 		}
-		if refusedKind != "" && !slices.Contains(refusedKinds, refusedKind) {
-			refusedKinds = append(refusedKinds, refusedKind)
+		for _, refusedKind := range refusedByKinds {
+			if refusedKind != "" && !slices.Contains(refusedKinds, refusedKind) {
+				refusedKinds = append(refusedKinds, refusedKind)
+			}
 		}
 	}
-	return tailJudgment{}, leftoverRefusal(path, leftover, selector, hasSelector, refusedKinds)
+	return tailJudgment{}, leftoverRefusal(path, line, selector, hasSelector, refusedKinds)
+}
+
+// leftoverLine is the line a leftover refusal answers: the command as typed
+// (head), every word typed after it (tail), and how the judgment split those
+// words into the ones the command's grammar took (kept) and the ones left over.
+// defs are the command's own leaves and typed names each one whose keyword the
+// line holds (keywordClaims), so the refusal can name the keyword a leftover
+// value was typed without (loneKeywordValue). claimed marks the words of tail
+// a keyword claimed, bound the leaves a value typed in the head fills
+// (tailLeaves.bound), and guarded is the leaf the route's own guard answers
+// for while a bare word is offered to it (openGuardedLeaf), nil otherwise.
+type leftoverLine struct {
+	head, tail     []string
+	kept, leftover []string
+	defs           []ArgDef
+	typed          map[string]bool
+	claimed        []bool
+	bound          []string
+	guarded        *ArgDef
+}
+
+// guardAnswers reports whether line's words are left for the route's own
+// guard (line.guarded, CommandResolution.GuardedLeaf) rather than refused
+// here: words are left over, so the line holds more bare words than the
+// command's open leaves take, and the guarded leaf is one of those open
+// leaves. It takes no bare word by position, so nothing says which word is
+// its value.
+//
+// The one exception is a line whose words have one reading in which a bare
+// word is the value of a keyword-only leaf typed without its keyword, on a
+// command with no default selector (loneKeywordValue): every bare word then
+// has one place, and the leftover refusal names that reading (`clear bgp rib
+// out * ipv4/unicast` and `clear bgp rib out ipv4/unicast *` both get `clear
+// bgp rib out * family ipv4/unicast`). Words with two readings (`clear bgp rib
+// out ipv4/unicast ipv6/unicast`, either of which may be the selector) or
+// none stay the guard's.
+func guardAnswers(line leftoverLine, hasSelector bool) bool {
+	if line.guarded == nil {
+		return false
+	}
+	if len(line.leftover) == 0 {
+		return false
+	}
+	if hasSelector {
+		return true
+	}
+	_, oneReading := loneKeywordValue(line)
+	return !oneReading
+}
+
+// openGuardedLeaf answers the leaf the route's own guard answers for
+// (leaves.guarded) while it is open to a bare word (openToBareWord): no
+// keyword and no value typed in the head filled it, and a value given out of
+// band leaves the route no guard, so leaves.guarded is then empty. It answers
+// nil when the route has no such guard or the leaf is filled.
+func openGuardedLeaf(defs []ArgDef, typed map[string]bool, leaves tailLeaves) *ArgDef {
+	if leaves.guarded == "" {
+		return nil
+	}
+	def := argDefNamed(defs, leaves.guarded)
+	// refuse-by-default: guards judgeTailWords -- a command that declares no guarded leaf has no bare word the route's guard answers for, so its leftover is refused here.
+	if def == nil {
+		return nil
+	}
+	if !openToBareWord(def, typed, leaves.bound) {
+		return nil
+	}
+	return def
+}
+
+// openToBareWord reports whether def is a leaf a bare word of the tail may
+// fill: one a spare word may have been typed for (awaitsPositional), whose
+// keyword the line does not hold (typed) and which no value typed in the
+// command's head fills (bound).
+func openToBareWord(def *ArgDef, typed map[string]bool, bound []string) bool {
+	if !awaitsPositional(def) {
+		return false
+	}
+	if typed[def.name] {
+		return false
+	}
+	return !slices.Contains(bound, def.name)
 }
 
 // keywordClaims marks the words of tail a keyword of the model claims: the
@@ -710,6 +825,10 @@ func judgeTailWords(path string, head, tail []string, defs []ArgDef, groups Modi
 // typed names each of the command's own leaves whose keyword was typed; a
 // group's leaf is never counted there, so it opens or closes no positional
 // leaf of the command.
+//
+// A word spelled like a leaf's keyword is claimed as that keyword unless it is
+// typed where it is a value (keywordIsValueAt), as ValidateArgs binds it, so
+// the judgment and the binder agree on which word is which leaf's value.
 func keywordClaims(tail []string, defs []ArgDef, groups ModifierClaims) (claimed []bool, typed map[string]bool) {
 	claimed = make([]bool, len(tail))
 	if len(defs) == 0 && groups.IsEmpty() {
@@ -724,6 +843,9 @@ func keywordClaims(tail []string, defs []ArgDef, groups ModifierClaims) (claimed
 			if last, matched := groups.claimAt(tail, i, claimed); matched {
 				i = last
 			}
+			continue
+		}
+		if keywordIsValueAt(tail, i, def, defs, typed) {
 			continue
 		}
 		claimed[i] = true
@@ -887,20 +1009,18 @@ func hasRetiredSpellings(path string) bool {
 // offer it a spare word (awaitsPositional): a flag never takes one, and a
 // keyword-only leaf (ze:keyword-only) takes its value after its keyword alone,
 // so a bare word is never its value (`show l2tp session 7` leaves `7` to the
-// default selector, not to the `tunnel-id` qualifier).
-func leftoverWords(tail []string, defs []ArgDef, claimed []bool, typed map[string]bool) (kept, leftover []string) {
+// default selector, not to the `tunnel-id` qualifier). A leaf a value typed
+// in the command's head fills (bound, CommandResolution.HeadBound) is given as
+// a typed one is, so `request peer edge1 pause extra` leaves `extra` over.
+func leftoverWords(tail []string, defs []ArgDef, claimed []bool, typed map[string]bool, bound []string) (kept, leftover []string) {
 	open := 0
 	for i := range defs {
 		if defs[i].rest {
 			return tail, nil
 		}
-		if !awaitsPositional(&defs[i]) {
-			continue
+		if openToBareWord(&defs[i], typed, bound) {
+			open++
 		}
-		if typed[defs[i].name] {
-			continue
-		}
-		open++
 	}
 	kept = make([]string, 0, len(tail))
 	for i, word := range tail {
@@ -919,57 +1039,150 @@ func leftoverWords(tail []string, defs []ArgDef, claimed []bool, typed map[strin
 }
 
 // selectorStage judges word as the value of path's default selector and
-// answers the pipe stage it becomes. refusedKind names the value kind that
-// refused it, for the refusal's why; it is empty when no kind judged it.
-func selectorStage(path string, selector DefaultSelector, word string) (stage []string, refusedKind string, accepted bool) {
+// answers the pipe stage it becomes. refusedKinds names the value kinds that
+// refused it, in the order they judged it, for the refusal's why; it is empty
+// when no kind judged it.
+func selectorStage(path string, selector DefaultSelector, word string) (stage, refusedKinds []string, accepted bool) {
 	if selector.IsFirst() {
 		count, err := strconv.Atoi(word)
 		if err != nil {
-			return nil, "", false
+			return nil, nil, false
 		}
 		if count <= 0 {
-			return nil, "", false
+			return nil, nil, false
 		}
-		return []string{pipeNameFirst, strconv.Itoa(count)}, "", true
+		return []string{pipeNameFirst, strconv.Itoa(count)}, nil, true
+	}
+	if choices := selector.Choices(); len(choices) > 0 {
+		return choiceStage(path, choices, word)
 	}
 	key, keyed := selector.Key()
 	if !keyed {
-		return nil, "", false
+		return nil, nil, false
 	}
 	canonical, verdict, _ := JudgeKeyValue(path, path, pipeNameLimit, key, word)
 	switch verdict {
 	case KeyValueAccepted:
-		return []string{pipeNameLimit, key, canonical}, "", true
+		return []string{pipeNameLimit, key, canonical}, nil, true
 	case KeyValueUntyped:
 		// An untyped key takes the word as typed, as `| limit` does, until
 		// the registry walk test refuses every untyped key.
-		return []string{pipeNameLimit, key, word}, "", true
+		return []string{pipeNameLimit, key, word}, nil, true
 	case KeyValueRefused:
-		return nil, limitKeyKinds(path)[key], false
+		return nil, []string{limitKeyKinds(path)[key]}, false
 	case KeyValueUndeclared, KeyValueUnspecified:
 		// The selector names a key the command's `| limit` does not declare
 		// (the registry walk test refuses that declaration), so no word is
 		// its value.
-		return nil, "", false
+		return nil, nil, false
 	}
-	return nil, "", false
+	return nil, nil, false
 }
 
-// leftoverRefusal refuses the words left over after path's grammar. The why
-// says what each value kind that refused a word expected; the fix is the
-// command in pipe form with usage text, never a refused word.
-func leftoverRefusal(path string, leftover []string, selector DefaultSelector, hasSelector bool, refusedKinds []string) *opererr.Error {
+// choiceStage judges word against the choices of a SelectByFirstAccepting
+// selector, in their order, and answers the `| limit` stage of the first one
+// that takes it. A choice takes the word when its own kind, if it names one,
+// accepts the word, and the key's own type then accepts what that kind
+// answered, so the rewritten line passes the same judgment as the pipe form
+// typed in full. refusedKinds names each kind that refused the word.
+func choiceStage(path string, choices []SelectorChoice, word string) (stage, refusedKinds []string, accepted bool) {
+	for _, choice := range choices {
+		value := word
+		if choice.Kind != "" {
+			kind, registered := LookupValueKind(choice.Kind)
+			// refuse-by-default: guards choiceStage -- a choice whose kind no package in this build registered cannot judge the word, so it takes none, and the registry walk test refuses the declaration.
+			if !registered {
+				continue
+			}
+			canonical, verdict := kind.Check(word)
+			if verdict != ValueAccepted {
+				refusedKinds = append(refusedKinds, choice.Kind)
+				continue
+			}
+			value = canonical
+		}
+		canonical, verdict, _ := JudgeKeyValue(path, path, pipeNameLimit, choice.Key, value)
+		switch verdict {
+		case KeyValueAccepted:
+			return []string{pipeNameLimit, choice.Key, canonical}, nil, true
+		case KeyValueRefused:
+			refusedKinds = append(refusedKinds, limitKeyKinds(path)[choice.Key])
+		case KeyValueUntyped, KeyValueUndeclared, KeyValueUnspecified:
+			// An untyped key would take every word and leave the choices after
+			// it unjudged, and an undeclared one takes none; the registry walk
+			// test refuses both declarations, so the choice takes no word.
+		}
+	}
+	return nil, refusedKinds, false
+}
+
+// choiceRedirect answers the `| limit` key a word no choice took was most
+// likely meant for: the key the first choice kind's Belongs names for the word
+// (the choice's own kind, or the key's type when it names none), when the
+// command's `| limit` declares that key and the key's type accepts the word.
+// It answers the canonical value and Belongs' sentence with it, and false when
+// no choice kind names such a key.
+func choiceRedirect(path string, choices []SelectorChoice, word string) (key, canonical, why string, found bool) {
+	keyKinds := limitKeyKinds(path)
+	keys := limitKeys(path)
+	for _, choice := range choices {
+		kindName := choice.Kind
+		if kindName == "" {
+			kindName = keyKinds[choice.Key]
+		}
+		kind, registered := LookupValueKind(kindName)
+		if !registered {
+			continue
+		}
+		if kind.Belongs == nil {
+			continue
+		}
+		other, sentence := kind.Belongs(word)
+		if other == "" {
+			continue
+		}
+		if !slices.Contains(keys, other) {
+			continue
+		}
+		value, accepted := judgeByKind(keyKinds, other, word)
+		if !accepted {
+			continue
+		}
+		return other, value, sentence, true
+	}
+	return "", "", "", false
+}
+
+// leftoverRefusal refuses the words left over after path's grammar. The
+// problem quotes the line as the operator typed it, every word of it: the
+// words an open leaf took stay in the quote, so it never names a line nobody
+// typed (`clear bgp rib in * extra`, never `clear bgp rib in extra`). The why
+// says what each value kind that refused a word expected and, for a command
+// with no default selector, names its views (commandViews), so the operator
+// who typed a section as a word learns the ones that exist; the fix is the
+// command as typed (head, as pipeOperationRefusal writes it, so a selector
+// value typed inside the path stays where the operator put it: `request peer
+// edge1 pause`) with the words its grammar took, in pipe form with usage text or
+// its first view, never a refused word. The exceptions are a lone leftover
+// word that one keyword-only leaf takes (keywordOnlyTaker): it is the value of
+// a keyword the operator left out, so the fix types it after that keyword; and
+// a lone word a SelectByFirstAccepting selector refused, which the fix types
+// for the key a choice kind says it belongs to, after that key's type accepted
+// it (writeChoiceFix).
+func leftoverRefusal(path string, line leftoverLine, selector DefaultSelector, hasSelector bool, refusedKinds []string) *opererr.Error {
 	var typed textbuf.Buffer
-	typed.Str(path)
-	for _, word := range leftover {
-		typed.Byte(' ').Str(echoValue(word))
+	for _, word := range slices.Concat(line.head, line.tail) {
+		if typed.Len() > 0 {
+			typed.Byte(' ')
+		}
+		typed.Str(echoValue(word))
 	}
 	var problem textbuf.Buffer
 	problem.Quoted(redact.Command(typed.String())).Str(" holds words ").Str(path).Str(" does not take")
 
 	var why textbuf.Buffer
 	why.Str(path).Str(" declares no argument, view or retired spelling that takes them")
-	if hasSelector && len(leftover) > 1 {
+	if hasSelector && len(line.leftover) > 1 {
 		why.Str("; one word after it is the value of its default selector, never two or more")
 	}
 	for _, name := range refusedKinds {
@@ -977,20 +1190,209 @@ func leftoverRefusal(path string, leftover []string, selector DefaultSelector, h
 			why.Str("; ").Str(KindWhy(kind))
 		}
 	}
+	var views []string
+	if !hasSelector {
+		views = commandViews(path)
+	}
+	if len(views) > 0 {
+		why.Str("; its views, typed after a pipe, are ").Str(strings.Join(views, ", "))
+	}
 
 	var fix textbuf.Buffer
-	fix.Str(path)
+	writeLineWords(&fix, line.head)
+	// A line with one reading in which a bare word is the value of a
+	// keyword-only leaf, whose keyword the line does not hold, holds that value
+	// typed without its keyword (`clear bgp rib out * ipv4/unicast`, or `clear
+	// bgp rib out ipv4/unicast *` when the selector is guarded): the fix keeps
+	// every other word where it was typed and types the value after the
+	// keyword, so it runs what the operator meant, and names no pipe form. A
+	// command with a default selector reads one word as the selector's value,
+	// so a word its kind refused was typed for the selector, and the `| limit`
+	// fix stays.
+	if reading, found := loneKeywordValue(line); found && !hasSelector {
+		value := line.tail[reading.at]
+		why.Str("; ").Str(echoValue(value)).Str(" is a value of ").Str(reading.leaf.name).Str(", typed after its keyword")
+		for at, word := range line.tail {
+			if at == reading.at {
+				continue
+			}
+			fix.Byte(' ')
+			WriteInvocationValue(&fix, word)
+		}
+		fix.Byte(' ').Str(reading.leaf.name).Byte(' ')
+		WriteInvocationValue(&fix, value)
+		return opererr.New(problem.String(), why.String(), redact.Command(fix.String()))
+	}
+	for _, word := range line.kept {
+		fix.Byte(' ')
+		WriteInvocationValue(&fix, word)
+	}
+	keys := limitKeys(path)
 	switch key, keyed := selector.Key(); {
 	case hasSelector && selector.IsFirst():
 		fix.Str(" | ").Str(pipeNameFirst).Str(" <n>")
 	case hasSelector && keyed:
 		writeLimitUsage(&fix, path, key)
-	default:
-		if keys := limitKeys(path); len(keys) > 0 {
-			writeLimitUsage(&fix, path, keys[0])
+	case hasSelector && len(selector.Choices()) > 0:
+		writeChoiceFix(&fix, &why, path, selector.Choices(), line.leftover)
+	case len(keys) > 0:
+		writeLimitUsage(&fix, path, keys[0])
+	case len(views) > 0:
+		fix.Str(" | ").Str(views[0])
+	}
+	// The fix repeats the words the grammar took, so a secret among them is
+	// masked as every echo of a line is (redact.Command).
+	return opererr.New(problem.String(), why.String(), redact.Command(fix.String()))
+}
+
+// keywordValue is a reading of a line in which the bare word tail[at] is the
+// value of leaf, a keyword-only leaf typed without its keyword.
+type keywordValue struct {
+	leaf *ArgDef
+	at   int
+}
+
+// loneKeywordValue answers the one reading of line, which left one word over,
+// in which a bare word is the value of a keyword-only leaf typed without its
+// keyword (keywordOnlyTaker). It answers false when the line left more than
+// one word over, or when no reading or two or more readings hold, because the
+// refusal then cannot say which value the operator typed without its keyword.
+//
+// Position decides which word that is unless the guard answers for one of the
+// line's leaves (line.guarded): the open leaves took the first bare words, so
+// the value is the word left over. The guarded leaf takes no word by position,
+// so any bare word may be the value: a reading holds when one keyword-only
+// leaf takes that word and the open leaves (openToBareWord) accept every other
+// bare word, in the order typed. `clear bgp rib out ipv4/unicast *` has one
+// reading, whose `*` is the selector, and `clear bgp rib out ipv4/unicast
+// ipv6/unicast` two, since either word may be the selector. A word typed
+// twice reads the same either way, so it counts once.
+func loneKeywordValue(line leftoverLine) (keywordValue, bool) {
+	if len(line.leftover) != 1 {
+		return keywordValue{}, false
+	}
+	var reading keywordValue
+	readings := 0
+	for at, word := range slices.Backward(line.tail) {
+		if line.claimed[at] {
+			continue
+		}
+		leaf, found := keywordOnlyTaker(line, word)
+		// With no guarded leaf, position decides: the open leaves took the
+		// bare words before the last one (leftoverWords), so the last bare
+		// word, the one left over, is the only candidate.
+		if line.guarded == nil {
+			if !found {
+				return keywordValue{}, false
+			}
+			return keywordValue{leaf: leaf, at: at}, true
+		}
+		if !found {
+			continue
+		}
+		if !openLeavesTakeTheRest(line, at) {
+			continue
+		}
+		if readings > 0 && reading.leaf == leaf && line.tail[reading.at] == word {
+			continue
+		}
+		readings++
+		reading = keywordValue{leaf: leaf, at: at}
+	}
+	if readings != 1 {
+		return keywordValue{}, false
+	}
+	return reading, true
+}
+
+// openLeavesTakeTheRest reports whether the bare words of line other than
+// tail[skip] fill its open leaves (openToBareWord), each accepted by the leaf
+// that takes it: the words in the order typed, the leaves in the order the
+// command declares them, as ValidateArgs binds them.
+func openLeavesTakeTheRest(line leftoverLine, skip int) bool {
+	next := 0
+	for at, word := range line.tail {
+		if at == skip {
+			continue
+		}
+		if line.claimed[at] {
+			continue
+		}
+		leaf := nextOpenLeaf(line, next)
+		if leaf < 0 {
+			return false
+		}
+		if ValidateArgString(word, &line.defs[leaf]) != nil {
+			return false
+		}
+		next = leaf + 1
+	}
+	return true
+}
+
+// nextOpenLeaf answers the index of the first of line's leaves, from index
+// from, that a bare word may fill (openToBareWord), or -1 when none is left.
+func nextOpenLeaf(line leftoverLine, from int) int {
+	for i := from; i < len(line.defs); i++ {
+		if openToBareWord(&line.defs[i], line.typed, line.bound) {
+			return i
 		}
 	}
-	return opererr.New(problem.String(), why.String(), fix.String())
+	return -1
+}
+
+// keywordOnlyTaker answers the one leaf of line's command that takes word
+// after a keyword: a keyword-only leaf (ze:keyword-only) whose keyword the
+// line does not hold, that is no flag, and whose value check accepts the word.
+// It answers false when no leaf or two or more leaves take the word, because
+// the refusal then cannot say which keyword the operator left out.
+func keywordOnlyTaker(line leftoverLine, word string) (*ArgDef, bool) {
+	var taker *ArgDef
+	for i := range line.defs {
+		def := &line.defs[i]
+		if !def.keywordOnly {
+			continue
+		}
+		if def.kind == ArgFlag {
+			continue
+		}
+		if line.typed[def.name] {
+			continue
+		}
+		if ValidateArgString(word, def) != nil {
+			continue
+		}
+		if taker != nil {
+			return nil, false
+		}
+		taker = def
+	}
+	return taker, taker != nil
+}
+
+// commandViews answers, sorted, the views of path a word typed alone after it
+// runs (isViewOf): the pipe operations path declares that take no argument,
+// and the pipe aliases registered for it. A global alias belongs to no
+// command, so it is no view. Both come from the registrations the owner made
+// (RegisterPipeFilters, RegisterAliases), never from a list kept here.
+func commandViews(path string) []string {
+	var views []string
+	if declared, found := lookupPipeFilters(path); found {
+		for _, filter := range declared.filters {
+			if filter.Argument == ArgNone {
+				views = append(views, filter.Name)
+			}
+		}
+	}
+	if set, held := aliasRegistry.lookup(path); held {
+		for name := range set.byName {
+			if !slices.Contains(views, name) {
+				views = append(views, name)
+			}
+		}
+	}
+	slices.Sort(views)
+	return views
 }
 
 // LimitFix answers `<path> | limit <key> <value>`, the pipe form a refusal
@@ -1017,6 +1419,25 @@ func writeLimitUsage(fix *textbuf.Buffer, path, key string) {
 		return
 	}
 	fix.Byte('<').Str(key).Byte('>')
+}
+
+// writeChoiceFix writes the fix of a word no choice of a SelectByFirstAccepting
+// selector took: the word typed for the key it was most likely meant for
+// (choiceRedirect), with that key's sentence added to why, so `show bgp rib
+// edge1` is fixed by `show bgp rib | limit peer edge1`; else, and for two or
+// more words, the usage form of the first choice's key.
+func writeChoiceFix(fix, why *textbuf.Buffer, path string, choices []SelectorChoice, leftover []string) {
+	if len(leftover) == 1 {
+		if key, value, sentence, found := choiceRedirect(path, choices, leftover[0]); found {
+			if sentence != "" {
+				why.Str("; ").Str(sentence)
+			}
+			fix.Str(" | ").Str(pipeNameLimit).Byte(' ').Str(key).Byte(' ')
+			WriteInvocationValue(fix, value)
+			return
+		}
+	}
+	writeLimitUsage(fix, path, choices[0].Key)
 }
 
 // limitKeys answers the keys of path's `| limit` operation, or nil.

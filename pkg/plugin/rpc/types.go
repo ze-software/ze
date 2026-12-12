@@ -831,11 +831,24 @@ type CommandDecl struct {
 
 	// DefaultSelector names what one word typed after the command stands for:
 	// one key of the command's `| limit` operation (`show l2tp session 7` runs
-	// as `| limit id 7`), or "first" for the count of `| first <n>`. Absent
-	// declares none, which is right only for a command whose `| limit`
-	// operation declares no keys. ValidateCommandDeclarations refuses a value
+	// as `| limit id 7`), or "first" for the count of `| first <n>`. Absent,
+	// with no DefaultSelectorChoices, declares none, which is right only for a
+	// command whose `| limit` operation declares no keys. ValidateCommandDeclarations refuses a value
 	// naming neither.
 	DefaultSelector string `json:"default-selector,omitempty"`
+
+	// DefaultSelectorChoices names, in order, the `| limit` keys one word typed
+	// after the command may be the value of, in place of DefaultSelector: the
+	// word becomes the value of the first choice whose kind accepts it (`show
+	// bgp rib 10.1.1.1` runs as `| limit longest-match 10.1.1.1`, `show bgp rib
+	// 10.0.0.0/8` as `| limit exact 10.0.0.0/8`), and a word no choice accepts
+	// is refused, its fix naming the key a choice's kind says the word belongs
+	// to, or else the first choice's pipe form. It is the declaration an
+	// in-process owner makes with command.SelectByFirstAccepting.
+	// ValidateCommandDeclarations refuses it beside DefaultSelector, with fewer
+	// than two choices, and with a key that is undeclared, named twice or
+	// untyped in key-values.
+	DefaultSelectorChoices []SelectorChoiceDecl `json:"default-selector-choices,omitempty"`
 
 	// RetiredSpellings lists the spellings the command no longer accepts, each
 	// with the sentence its refusal gives and the line that replaces it. The

@@ -474,7 +474,8 @@ func TestHasFormatPipeReadsThePartition(t *testing.T) {
 // Method: a command declares received, count and peer; the model route is
 // handed the argument form with a definition still open and with its
 // definition filled, then the lone word with none declared. A word that is no
-// operation passes.
+// operation, typed after a command that declares no leaf, is refused as a
+// word left over (AC-10).
 func TestValidateArgsRefusesPipeOperationWord(t *testing.T) {
 	ResetPipeFiltersForTest()
 	t.Cleanup(ResetPipeFiltersForTest)
@@ -525,14 +526,23 @@ func TestValidateArgsRefusesPipeOperationWord(t *testing.T) {
 			t.Errorf("pipe operations = %+v, want %+v", got, want)
 		}
 	})
-	t.Run("a word that is no operation is judged as today", func(t *testing.T) {
+	// A command that declares no leaf and no default selector takes no word,
+	// so a word that is no operation is left over and refused (AC-10), never
+	// passed through to a handler that would ignore it or read it itself. Its
+	// fix names a view, the pipe form of the command, never the refused word.
+	t.Run("a word that is no operation is refused as left over", func(t *testing.T) {
 		withArgDefSource(t, func(string) ([]ArgDef, error) { return nil, nil })
-		validated, err := ValidateModelArgs(path, []string{"alpha"}, nil)
-		if err != nil {
-			t.Fatalf("a plain word was refused: %v", err)
+		_, err := ValidateModelArgs(path, []string{"alpha"}, nil)
+		if err == nil {
+			t.Fatal("a word the command does not take was accepted")
 		}
-		if !slices.Equal(validated.Tokens(), []string{"alpha"}) {
-			t.Errorf("tokens = %q, want [alpha]", validated.Tokens())
+		const problem = `"` + path + ` alpha" holds words ` + path + ` does not take`
+		if !strings.Contains(err.Error(), problem) {
+			t.Errorf("refusal %q, want the problem %q", err, problem)
+		}
+		lines := strings.Split(err.Error(), "\n")
+		if fix, want := lines[len(lines)-1], "fix: "+path+" | count"; fix != want {
+			t.Errorf("refusal ends %q, want %q: the fix is the pipe form, without the refused word", fix, want)
 		}
 	})
 }

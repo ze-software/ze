@@ -125,18 +125,21 @@ func TestCanonicalLineClaimsModifierGroupWords(t *testing.T) {
 		}
 	})
 
+	// The fix keeps every word the groups claimed, in the order typed, and
+	// drops each refused word, then names the `| limit` usage (leftoverRefusal).
 	t.Run("a word outside the groups is refused", func(t *testing.T) {
-		for _, line := range []string{
-			"show tailtest update 0xab bogus edge1",
-			"show tailtest update 0xab trace verbose bogus edge1",
+		for _, tc := range []struct{ input, fix string }{
+			{"show tailtest update 0xab bogus edge1", "show tailtest update 0xab | limit name <name>"},
+			{"show tailtest update 0xab trace verbose bogus edge1", "show tailtest update 0xab trace verbose | limit name <name>"},
 			// The one-of wrapper and the choice group are never typed by name,
-			// so their names are two leftover words beside the claimed ones.
-			"show tailtest action proto rate 500 tcp",
+			// so their names are two leftover words beside the claimed ones,
+			// and the fix keeps only the claimed `rate 500 tcp`.
+			{"show tailtest action proto rate 500 tcp", "show tailtest rate 500 tcp | limit name <name>"},
 		} {
-			_, err := CanonicalLine(line)
+			_, err := CanonicalLine(tc.input)
 			refusal := operatorError(t, err)
-			if refusal.Fix() != "show tailtest | limit name <name>" {
-				t.Errorf("%q: fix = %q, want the | limit usage", line, refusal.Fix())
+			if refusal.Fix() != tc.fix {
+				t.Errorf("%q: fix = %q, want %q", tc.input, refusal.Fix(), tc.fix)
 			}
 		}
 	})
@@ -146,8 +149,8 @@ func TestCanonicalLineClaimsModifierGroupWords(t *testing.T) {
 			t.Errorf("child line = %q, want it unchanged", got)
 		}
 		_, err := CanonicalLine("show tailtest update 0xab since yesterday")
-		if refusal := operatorError(t, err); refusal.Fix() != "show tailtest | limit name <name>" {
-			t.Errorf("fix = %q, want the | limit usage: since is history's leaf, no group's", refusal.Fix())
+		if refusal := operatorError(t, err); refusal.Fix() != "show tailtest update 0xab | limit name <name>" {
+			t.Errorf("fix = %q, want the group's words and the | limit usage: since is history's leaf, no group's", refusal.Fix())
 		}
 	})
 
@@ -157,8 +160,8 @@ func TestCanonicalLineClaimsModifierGroupWords(t *testing.T) {
 			t.Errorf("model route refused the groups' words: %v", err)
 		}
 		_, err := ValidateModelArgs(tailCommand, []string{"update", "0xab", "bogus", "edge1"}, nil)
-		if refusal := operatorError(t, err); refusal.Fix() != "show tailtest | limit name <name>" {
-			t.Errorf("model route fix = %q, want the | limit usage the dispatcher route gives", refusal.Fix())
+		if refusal := operatorError(t, err); refusal.Fix() != "show tailtest update 0xab | limit name <name>" {
+			t.Errorf("model route fix = %q, want the fix the dispatcher route gives", refusal.Fix())
 		}
 	})
 }
@@ -239,7 +242,7 @@ func TestModifierClaimsOfReadsTheModel(t *testing.T) {
 		}
 	}
 	for _, word := range []string{"tcp", "udp"} {
-		if !claims.words[word] {
+		if _, held := claims.words[word]; !held {
 			t.Errorf("choice word %q not claimed", word)
 		}
 	}

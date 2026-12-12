@@ -123,6 +123,30 @@ func TestKindWhyEmptyEnumeration(t *testing.T) {
 	}
 }
 
+// VALIDATES: a kind that declares both an enumeration and a Form refuses a
+// malformed value with its Form as the why and an unknown value with its
+// enumeration; an enumerated kind with no Form refuses a malformed value with
+// its enumeration.
+// PREVENTS: a value wrong in its shape (an event selection with a ! inside
+// the list) refused with the list of registered values, which names no
+// mistake the operator made, while the Form that names it is never shown.
+func TestKindRefusalWhyMalformedGivesTheForm(t *testing.T) {
+	both := testColorKind()
+	both.Form = "A color selection is a comma-separated list of colors"
+	malformed := kindRefusal(both, ValueMalformed, "show widget", "limit", "color", "red,,green")
+	if malformed.Why() != both.Form {
+		t.Errorf("malformed why %q, want the form", malformed.Why())
+	}
+	unknown := kindRefusal(both, ValueUnknown, "show widget", "limit", "color", "blue")
+	if unknown.Why() != "Registered colors are green, red" {
+		t.Errorf("unknown why %q, want the enumeration", unknown.Why())
+	}
+	enumerated := kindRefusal(testColorKind(), ValueMalformed, "show widget", "limit", "color", "red,,green")
+	if enumerated.Why() != "Registered colors are green, red" {
+		t.Errorf("malformed why with no form %q, want the enumeration", enumerated.Why())
+	}
+}
+
 // VALIDATES: a value of the wrong form is refused with "invalid <noun> in |
 // <op> <key>", the form sentence as the why, and the value not echoed (AC-11).
 // PREVENTS: a malformed word copied back to the operator as if it named

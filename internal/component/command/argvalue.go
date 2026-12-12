@@ -24,8 +24,9 @@ import (
 // ValueArgumentError is the fault of one typed value its argument refuses. It
 // is a fault, not a refusal: it holds the problem and the why, and the
 // *ArgumentFaults that holds it writes the one fix line, the whole command with
-// Correction in place of the value when a route restates it
-// (ArgumentFaults.RestatedForLine). A line whose one fault is a value fault is
+// Correction in place of the value, or without the value when the fix drops it
+// (dropped), when a route restates it (ArgumentFaults.RestatedForLine). A line
+// whose one fault is a value fault is
 // an *ArgumentFaults of one, so every route restates it.
 //
 // Built by the validators of argvalidate.go; the zero value names nothing.
@@ -50,6 +51,10 @@ type ValueArgumentError struct {
 	// literalCorrection distinguishes an accepted enum value from correction
 	// syntax. Even an accepted value that looks like <a|b> is literal data.
 	literalCorrection bool
+	// dropped is true for words the fix removes rather than replaces: a
+	// modifier group given a second time (secondGroupFault), whose first
+	// occurrence already holds the value. correction is empty then.
+	dropped bool
 	// at is the index in the refused line of the first token the value was
 	// typed as, and span how many tokens it took (a rest-of-line value takes
 	// several). at is -1 for a value the line does not hold, one a route bound
@@ -78,7 +83,7 @@ func (e *ValueArgumentError) Why() string {
 
 // Correction answers what replaces the value in a fix line: the close accepted
 // value, the only accepted value, or the kind's placeholder ("<hex|b64>",
-// "<1..4094>", "<value>").
+// "<1..4094>", "<value>"), or nothing for words the fix drops.
 func (e *ValueArgumentError) Correction() string {
 	return e.correction
 }

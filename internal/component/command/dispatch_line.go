@@ -50,11 +50,37 @@ type DispatchLine struct {
 // their place, so the line is read, judged, partitioned, accounted and
 // authorized as the command that runs, whose declarations the alias does not
 // carry. A selector value typed inside a command is no other spelling.
+//
+// HoldsArgDefs is true when the resolver answers ArgDefs, the leaves the route
+// that runs the command validates its arguments against (the daemon
+// dispatcher's Command.ArgDefs for a builtin): the tail is then judged against
+// those leaves, so the judgment and ValidateArgs read one declaration, and nil
+// ArgDefs means the command declares no leaf. When it is false the judgment
+// reads the leaves the model declares for Path (RegisterArgDefSource).
+//
+// HeadBound names the leaves a value typed inside the Consumed words already
+// fills (`request peer edge1 pause` binds selector to edge1 in the head): the
+// judgment counts each as typed, so no word of the tail is offered to it, and
+// a word after the command it would have taken is left over and refused.
+//
+// GuardedLeaf names a leaf the route that runs the command answers for itself
+// when no bare word is that leaf's alone: the daemon dispatcher's selector
+// guard, for a command that requires a selector given neither inside its path
+// nor out of band. When the tail holds more bare words than the command's open
+// leaves take and that leaf is one of them, the judgment takes no word as its
+// value by position (the first bare word of `announce unicast 10.0.0.0/24` is
+// no more the selector than the second), keeps the words as typed, and the
+// route's guard refuses the line, saying why none was taken (guardAnswers).
+// Empty when the route has no such guard.
 type CommandResolution struct {
-	Path      string
-	Consumed  int
-	Known     bool
-	Respelled bool
+	Path         string
+	Consumed     int
+	Known        bool
+	Respelled    bool
+	HoldsArgDefs bool
+	ArgDefs      []ArgDef
+	HeadBound    []string
+	GuardedLeaf  string
 }
 
 // CommandResolver answers the command a line's words name, as the route that
@@ -190,17 +216,17 @@ func TypedLineTokens(input string) ([]string, error) {
 // Text answers the line as read (CanonicalLine): the line as typed, or its
 // pipe form when a word after the command was rewritten. Accounting,
 // authorization and every refusal name this line.
-func (l DispatchLine) Text() string {
+func (l *DispatchLine) Text() string {
 	return l.text
 }
 
 // Command answers the command part of the line as read, trimmed.
-func (l DispatchLine) Command() string {
+func (l *DispatchLine) Command() string {
 	return l.part.command
 }
 
 // Words answers a copy of the command part's decoded words.
-func (l DispatchLine) Words() []string {
+func (l *DispatchLine) Words() []string {
 	return append([]string(nil), l.words...)
 }
 
@@ -210,7 +236,7 @@ func (l DispatchLine) Words() []string {
 // chain stays a literal character (`| match a\b`). They are for accounting and
 // authorization only, which judge the line that runs; no handler receives a
 // chain token.
-func (l DispatchLine) TypedTokens() []string {
+func (l *DispatchLine) TypedTokens() []string {
 	return typedTokens(l.words, l.chain)
 }
 
@@ -233,7 +259,7 @@ func typedTokens(words []string, chain [][]string) []string {
 
 // DeclaredOperations answers a copy of the operations the command declares,
 // in chain order, which its handler receives.
-func (l DispatchLine) DeclaredOperations() []PipeOperation {
+func (l *DispatchLine) DeclaredOperations() []PipeOperation {
 	return append([]PipeOperation(nil), l.part.declared...)
 }
 
@@ -245,7 +271,7 @@ func (l DispatchLine) DeclaredOperations() []PipeOperation {
 // operations in the handler and answers data, and the sender MUST apply the
 // residual chain itself. A command that declares nothing answers its command
 // part alone.
-func (l DispatchLine) DeclaredLine() string {
+func (l *DispatchLine) DeclaredLine() string {
 	var tb textbuf.Buffer
 	tb.Str(l.part.command)
 	for _, operation := range l.part.declared {
@@ -263,7 +289,7 @@ func (l DispatchLine) DeclaredLine() string {
 // run, or the metadata of an operation that shaped the answer (a declared one
 // included) to inject. A line with no chain has neither, so its answer is the
 // handler's, unchanged.
-func (l DispatchLine) HasAnswerStep() bool {
+func (l *DispatchLine) HasAnswerStep() bool {
 	return len(l.part.residual) > 0 || len(l.part.meta) > 0
 }
 
@@ -272,7 +298,7 @@ func (l DispatchLine) HasAnswerStep() bool {
 // chain asks: a surface that renders the chain itself validates it on its own
 // surface. `| save` is refused here, because the daemon never writes a
 // caller's file, and so is every fault the partition carried.
-func (l DispatchLine) ResidualRefusal() error {
+func (l *DispatchLine) ResidualRefusal() error {
 	msg := validatePipesForSurfaceAfterGet(l.part.command, l.part.residual, pipeSurfaceOneShot, false, l.part.didGet)
 	if msg == "" {
 		return nil
@@ -289,7 +315,7 @@ func (l DispatchLine) ResidualRefusal() error {
 // failure is the chain's refusal of this answer, or empty.
 //
 // It MUST be called only after ResidualRefusal answered nil.
-func (l DispatchLine) ApplyAnswerStep(document string) (rendered string, text bool, failure string) {
+func (l *DispatchLine) ApplyAnswerStep(document string) (rendered string, text bool, failure string) {
 	if len(l.part.residual) == 0 {
 		rendered, failure = injectPipeMeta(document, l.part.meta)
 		return rendered, false, failure

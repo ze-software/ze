@@ -115,6 +115,49 @@ func TestValidateCommandDeclarationsRefusals(t *testing.T) {
 				{Pattern: "roa", Why: "retired", Replacement: "show x\n| roas"}}}},
 			want: "replacement holds a control character",
 		},
+		{
+			name: "default-selector-choices beside default-selector",
+			commands: []CommandDecl{{Name: "show x", DefaultSelector: "prefix",
+				DefaultSelectorChoices: []SelectorChoiceDecl{{Key: "prefix"}, {Key: "asn"}}}},
+			pipes: []PipeDecl{limitPipe()},
+			want:  `default-selector-choices beside default-selector "prefix"`,
+		},
+		{
+			name:     "default-selector-choices on a command with no limit keys",
+			commands: []CommandDecl{{Name: "show y", DefaultSelectorChoices: []SelectorChoiceDecl{{Key: "prefix"}, {Key: "asn"}}}},
+			want:     "declares no keys",
+		},
+		{
+			name:     "default-selector-choices of one key",
+			commands: []CommandDecl{{Name: "show x", DefaultSelectorChoices: []SelectorChoiceDecl{{Key: "prefix"}}}},
+			pipes:    []PipeDecl{limitPipe()},
+			want:     "names one key; a selector of one key is default-selector",
+		},
+		{
+			name:     "default-selector-choices naming an undeclared key",
+			commands: []CommandDecl{{Name: "show x", DefaultSelectorChoices: []SelectorChoiceDecl{{Key: "prefix"}, {Key: "peer"}}}},
+			pipes:    []PipeDecl{limitPipe()},
+			want:     `names key "peer", which the command's | limit operation does not declare`,
+		},
+		{
+			name:     "default-selector-choices naming a key twice",
+			commands: []CommandDecl{{Name: "show x", DefaultSelectorChoices: []SelectorChoiceDecl{{Key: "prefix"}, {Key: "PREFIX"}}}},
+			pipes:    []PipeDecl{limitPipe()},
+			want:     `names key "PREFIX" twice`,
+		},
+		{
+			name:     "default-selector-choices naming an untyped key",
+			commands: []CommandDecl{{Name: "show x", DefaultSelectorChoices: []SelectorChoiceDecl{{Key: "prefix"}, {Key: "asn"}}}},
+			pipes:    []PipeDecl{{Command: "show x", Name: "limit", Argument: "text", Keys: []string{"prefix", "asn"}}},
+			want:     "which declares no value kind in key-values",
+		},
+		{
+			name: "default-selector-choices with a malformed kind",
+			commands: []CommandDecl{{Name: "show x", DefaultSelectorChoices: []SelectorChoiceDecl{
+				{Key: "prefix", Kind: "IP Fragment"}, {Key: "asn"}}}},
+			pipes: []PipeDecl{limitPipe()},
+			want:  `gives key prefix the kind "IP Fragment", which is not a lowercase token`,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -152,6 +195,32 @@ func TestValidateCommandDeclarationsAccepts(t *testing.T) {
 	commands[0].DefaultSelector = DefaultSelectorFirst
 	if err := ValidateCommandDeclarations(commands, pipes); err != nil {
 		t.Fatalf("refused default-selector first: %v", err)
+	}
+	commands[0].DefaultSelector = ""
+	commands[0].DefaultSelectorChoices = []SelectorChoiceDecl{{Key: "asn"}, {Key: "prefix", Kind: "ip-prefix-fragment"}}
+	if err := ValidateCommandDeclarations(commands, pipes); err != nil {
+		t.Fatalf("refused default-selector-choices: %v", err)
+	}
+}
+
+// VALIDATES: DeclaresDefaultSelector answers true for each form a default
+// selector takes, a key, first and choices, and false for none.
+// PREVENTS: a plugin that reads its own positional words for a command whose
+// selector is declared as choices, because its predicate read one member.
+func TestCommandDeclDeclaresDefaultSelector(t *testing.T) {
+	cases := []struct {
+		decl CommandDecl
+		want bool
+	}{
+		{CommandDecl{Name: "show x"}, false},
+		{CommandDecl{Name: "show x", DefaultSelector: "prefix"}, true},
+		{CommandDecl{Name: "show x", DefaultSelector: DefaultSelectorFirst}, true},
+		{CommandDecl{Name: "show x", DefaultSelectorChoices: []SelectorChoiceDecl{{Key: "prefix"}, {Key: "asn"}}}, true},
+	}
+	for _, tc := range cases {
+		if got := tc.decl.DeclaresDefaultSelector(); got != tc.want {
+			t.Errorf("%+v: DeclaresDefaultSelector = %v, want %v", tc.decl, got, tc.want)
+		}
 	}
 }
 

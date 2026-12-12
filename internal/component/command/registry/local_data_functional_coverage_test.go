@@ -373,6 +373,48 @@ func TestProductionLocalDataCommandsSkipTestdataAndLERootAdapter(t *testing.T) {
 	}
 }
 
+// TestProductionLocalDataCommandsResolvePackageConstants proves a
+// registration that names its path by a package constant declared in a
+// sibling file, directly or through a second constant, is derived as that
+// path, and that an expression the source does not settle is not resolved.
+//
+// VALIDATES: constantPath, as the help and explain plugins register
+// (`MustRegisterLocalData(cmdHelpAI, ...)`).
+// PREVENTS: a registration by constant escaping the coverage census, or the
+// census refusing a path the source states plainly.
+func TestProductionLocalDataCommandsResolvePackageConstants(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "internal", "plugins", "probe")
+	// productionLocalDataCommands walks every source root of the repository
+	// and refuses one that is missing, so the fixture holds all three.
+	for _, fixtureDir := range []string{filepath.Join(root, "cmd"), dir, filepath.Join(root, "pkg")} {
+		if err := os.MkdirAll(fixtureDir, 0o755); err != nil {
+			t.Fatalf("create fixture directory %s: %v", fixtureDir, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "names.go"), []byte("package probe\nconst (\n"+
+		"cmdProbe = \"show probe\"\ncmdAlias = cmdOther\ncmdOther = \"show other\"\n)\n"), 0o600); err != nil {
+		t.Fatalf("write constants fixture: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "register.go"), []byte("package probe\nfunc register() {\n"+
+		"command.MustRegisterLocalData(cmdProbe)\ncommand.MustRegisterLocalData(cmdAlias)\n}\n"), 0o600); err != nil {
+		t.Fatalf("write registration fixture: %v", err)
+	}
+	commands := productionLocalDataCommands(t, root)
+	want := filepath.Join("internal", "plugins", "probe", "register.go")
+	if len(commands) != 2 || commands["show probe"] != want || commands["show other"] != want {
+		t.Fatalf("production registrations = %v, want show probe and show other from %s", commands, want)
+	}
+	for _, expr := range []ast.Expr{
+		&ast.Ident{Name: "undeclared"},
+		&ast.CallExpr{Fun: &ast.Ident{Name: "path"}},
+	} {
+		if path, resolved, err := constantPath(dir, expr); resolved || err != nil {
+			t.Errorf("constantPath(%T) = %q, %v, %v; want unresolved", expr, path, resolved, err)
+		}
+	}
+}
+
 func TestLERootLocalDataAdapterExclusionIsExact(t *testing.T) {
 	commandPath := func(argumentCount int) ast.Expr {
 		arguments := make([]ast.Expr, argumentCount)
@@ -495,17 +537,16 @@ func collectLocalDataRegistrations(t *testing.T, root, path string, commands map
 		if relErr != nil {
 			t.Fatalf("make %s relative: %v", path, relErr)
 		}
-		literal, ok := call.Args[0].(*ast.BasicLit)
-		if !ok || literal.Kind != token.STRING {
-			if isLERootLocalDataAdapter(relative, call.Args[0]) {
-				return true
-			}
-			t.Errorf("%s has a non-literal MustRegisterLocalData path", path)
+		if isLERootLocalDataAdapter(relative, call.Args[0]) {
 			return true
 		}
-		command, unquoteErr := strconv.Unquote(literal.Value)
-		if unquoteErr != nil {
-			t.Errorf("%s has invalid path: %v", path, unquoteErr)
+		command, resolved, resolveErr := constantPath(filepath.Dir(path), call.Args[0])
+		if resolveErr != nil {
+			t.Errorf("%s has invalid path: %v", path, resolveErr)
+			return true
+		}
+		if !resolved {
+			t.Errorf("%s has a MustRegisterLocalData path that is no string literal or package string constant", path)
 			return true
 		}
 		if previous, exists := commands[command]; exists {
@@ -515,6 +556,82 @@ func collectLocalDataRegistrations(t *testing.T, root, path string, commands map
 		commands[command] = relative
 		return true
 	})
+}
+
+// constantPathDepthMax bounds how many constant names one path resolution
+// follows (`const a = b` naming `const b = "..."`); Go refuses a cycle, so the
+// bound only stops a malformed tree from looping.
+const constantPathDepthMax = 8
+
+// constantPath answers the command path argument holds when the source alone
+// says it: a string literal, or a package-level constant of the package in
+// dir whose value is one, so a registration that names its path by a
+// constant (`MustRegisterLocalData(cmdHelpAI, ...)`) is still derived. resolved
+// is false for any other expression, which the caller refuses, because a path
+// read at run time is a registration this test cannot see.
+func constantPath(dir string, argument ast.Expr) (path string, resolved bool, err error) {
+	for range constantPathDepthMax {
+		switch expr := argument.(type) {
+		case *ast.BasicLit:
+			if expr.Kind != token.STRING {
+				return "", false, nil
+			}
+			path, err = strconv.Unquote(expr.Value)
+			if err != nil {
+				return "", false, err
+			}
+			return path, true, nil
+		case *ast.Ident:
+			value, found, lookupErr := packageConstant(dir, expr.Name)
+			if lookupErr != nil {
+				return "", false, lookupErr
+			}
+			if !found {
+				return "", false, nil
+			}
+			argument = value
+		default:
+			return "", false, nil
+		}
+	}
+	return "", false, fmt.Errorf("constant chain longer than %d names", constantPathDepthMax)
+}
+
+// packageConstant answers the value expression of the package-level constant
+// name declared in a non-test Go file of dir, or false when none declares it.
+func packageConstant(dir, name string) (ast.Expr, bool, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, entry := range entries {
+		file := entry.Name()
+		if entry.IsDir() || filepath.Ext(file) != ".go" || strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		parsed, parseErr := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, file), nil, parser.SkipObjectResolution)
+		if parseErr != nil {
+			return nil, false, parseErr
+		}
+		for _, decl := range parsed.Decls {
+			general, ok := decl.(*ast.GenDecl)
+			if !ok || general.Tok != token.CONST {
+				continue
+			}
+			for _, spec := range general.Specs {
+				value, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				for i, ident := range value.Names {
+					if ident.Name == name && i < len(value.Values) {
+						return value.Values[i], true, nil
+					}
+				}
+			}
+		}
+	}
+	return nil, false, nil
 }
 
 func isLERootLocalDataAdapter(relative string, argument ast.Expr) bool {
