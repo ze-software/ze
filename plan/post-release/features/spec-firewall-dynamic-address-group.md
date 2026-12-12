@@ -5,34 +5,237 @@
 | Status | design |
 | Priority | P3 |
 | Subsystem | forwarding |
-| Release reason | Packet-triggered set population is an extension; existing ignored set flags have a separate release repair owner. |
-| Depends | - |
+| Release reason | Packet-triggered set population is an extension; the existing set flag repair has already landed. |
+| Scope | config |
+| Depends | `plan/post-release/features/spec-address-group-consumers-1-forwarding.md` |
 | Phase | - |
-| Updated | 2026-07-04 |
-
-Anchor refresh (2026-07-22 plan review, design unchanged; the dead-knob claim
-re-verified -- `applySet` sets only `Interval`, misleading comment at
-`backend_linux.go`): citations below updated in-body -- `applySet`
-`backend_linux.go+`; `list set` `ze-firewall-conf.yang`,
-`flags-dynamic` `:663`. `lowerAction` (`lower_linux.go`) still exact.
+| Updated | 2026-12-12 |
 
 ## Task
 
-**Revision owed (2026-12-12).** This spec owes a revision against the high-level draft "Revision owed: rulings of 2026-12-11 and 2026-12-12" at the start of `## Task` in `plan/post-release/features/spec-policy-address-group.md`. Under the eighth ruling of `plan/records/ruling-policy-address-group-everywhere.md` ("All types move"), every named definition lives under `policy`. The firewall's `table <t> set <name>` list, with its `flags-dynamic` and `flags-timeout` containers, is removed, and the firewall builds the kernel set itself, choosing its flags from what the group holds. This spec planned an add-to-set action whose target is such a firewall named set. It must now decide where a set that packets fill lives, and how a policy group declares it, before its design stands. The spec owes `agrees` rows for the 2026-12-12 row of `docs/architecture/config/yang-config-design.md` that begins "Every named definition a config references by `@name` lives under `policy`". The text below predates that ruling.
+A firewall term can learn a packet address for later matches. Define
+`policy { address-group recent { dynamic { family ipv4; timeout 60; size 4096; } } }`.
+Use `then { add-to-group { group @recent; field source; } accept; }`
+and `when { source-address @recent; }` in another term. The definition
+belongs to policy. Neither term declares a firewall set.
 
-Implement packet-triggered source and destination insertion into named nftables sets, retaining the original dynamic-action ACs. Existing set-level dynamic/timeout/constant lowering is a release repair owned separately. AC-3 here proves expiry of entries inserted by the new action, not ownership of the shared lowering fix.
+The firewall registers the dynamic source with the foundation. A definition
+selects one family, an expiry in seconds and an entry limit. All three
+are required. The proposed ranges are 1 through 86400 seconds and 1 through
+65536 entries per table. The source is exclusive with every other source,
+including `cidr [ none ]`. A group with no source is a placeholder, never
+an insertion target. A dynamic source with zero learned entries is valid.
+It matches nobody until the first insertion.
+
+Only firewall address matches and the insertion action can use the dynamic
+source. Declare support on those leaves through the source capability
+check in the reference walk. A reader of stored feeds alone is insufficient.
+A service or route-policy reference fails with the leaf, name and fix to
+use a literal group. Keep the action target a typed policy group reference
+that requires a name. Reject a literal, a different group kind, an unknown
+name, a family mismatch and a non-dynamic target before applying anything.
+
+### Runtime scope proposed for review
+
+Each referring table creates its own bounded kernel set. Definitions are
+global. A packet seen by one table updates only that table. No process
+copies packet addresses across tables. Require an insertion term in each
+table matching a dynamic group so a second table cannot silently match
+nothing. The same table can both populate and read the group. Learned
+addresses are transient. They expire after insertion and are lost when a
+table is rebuilt or the daemon restarts. Show both the table and group in
+diagnostics. These lifetime and visibility choices need Thomas's decision.
+
+## Current Behavior
+
+`internal/component/firewall/config.go` `parseThenBlock` emits modifiers
+before the terminal decision. `internal/component/firewall/validate.go`
+`validateAction` checks actions in their table and chain. The backend
+already lowers the dynamic, constant and timeout flags in `lowerSet`.
+The 2026-12-12 reload experiment in the firewall ownership page confirms
+that a table rebuild reinstalls configured entries. There is no insertion
+action today. The historical claim that the flags are ignored is obsolete.
+
+## Existing Mechanisms
+
+| Mechanism | Where | Current behavior | Extension |
+|---|---|---|---|
+| Policy definitions | Foundation and forwarding specs | Typed lookup, one set per table and family | Register the packet-fed source. Resolve the insertion target with the same registry as a match. |
+| Action ordering | `internal/component/firewall/config.go` `parseThenBlock`, `validate.go` `validateAction` | Modifiers precede terminal verdicts | Validate the target and family and add one modifier. |
+| Kernel programming | `internal/plugins/firewall/nft/lower_linux.go` `lowerSet`, `lowerAction` and `backend_linux.go` `applySet` | Creates typed sets and lowers rule actions | Pass the table's resolved set handle to the new action. Preserve existing flag lowering. |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "is Ze's one named list of addresses and prefixes" | agrees | Uses the shared address-group type and reference walk for dynamic. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "Refuse the commit: a deny, drop or reject rule that names an empty address group" | agrees | A list of only empty definitions is still refused. A configured source is a definition even before it yields an address. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "One keyword, `none`, may stand alone in any address list and means nobody" | agrees | The keyword remains a standalone literal. Source failure never synthesizes it. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "whose own address list is the literal `[ none ]` is accepted and blocks nobody" | agrees | Literal nobody on a blocking rule is still valid. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "a deny, drop or reject rule that names an address group holding `none` is accepted and blocks nobody" | agrees | A group with explicit nobody is valid on a blocking rule and contributes no addresses. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "Every named definition a config references by `@name` lives under `policy`" | agrees | The definition belongs to policy. The firewall builds a set per referring table and family. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "An address group names each source of its members by the form of its entries" | agrees | The dynamic source is distinct from literal cidr entries and DNS names. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "A list may name a defined empty group alongside other members" | agrees | An empty placeholder alongside an address remains valid. An unknown name still fails. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | The firewall retains its existing backend selection. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "by one verdict that is the same at each" | agrees | Configuration checks agree at validate, commit, reload and start. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "The VPP firewall verifier, not a YANG annotation, decides" | agrees | The firewall verifier decides backend support. No YANG backend annotation is added. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Every data-plane selector names the plane it programs" | agrees | No new data plane selector. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | No BGP export step changes. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Egress export chains configure next-hop rewriting through one underlying" | agrees | No change to export policy compilation. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "are BGP engine steps compiled into" | agrees | No change to automatic BGP filters. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "use standard last-write-wins folding" | agrees | No next-hop assignment. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Explicit next-hop addresses in" | agrees | No change to next-hop rewriting. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | No change to forwarded routes. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Every automatic filter-chain member Ze inserts" | agrees | No new export step. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Ze always starts. The configuration of one service never makes" | agrees | This action belongs to the essential firewall. It cannot be omitted as an optional listener. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "is superseded for the start: ze starts, that feature stays off" | agrees | No optional service acquires a kernel-only configuration. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "The essential services, which are the interfaces, the firewall, the FIB" | agrees | Invalid firewall rules fail the start. No rule is pruned. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "ze keeps only the management plane running" | agrees | No plugin mandatory default changes. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "reaches the peers without the reactor lock" | agrees | No change to peer iteration. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "An incomplete BGP peer definition, an undecodable peer family" | agrees | No peer definition is changed. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "An accepted configuration commit retries every BGP neighbour" | agrees | No BGP retry behavior changes. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "This was chosen over comma text such as the port leaves use" | agrees | Group references remain members of the shared leaf-list. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Table-0 MPLS ingress pushes flow through" | agrees | No MPLS changes. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "may name them with no definition" | agrees | The owner registers its source. No source-specific lookup is added to the config engine. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "A BGP prefix-list entry may name an address group" | agrees | No change to prefix bounds. A prefix-list cannot follow this live source. |
+| `docs/architecture/firewall/firewall-domain-group.md` | Design decisions | shared policy and firewall contracts | "Replace `firewall domain-group` with an address group" | agrees | The DNS source belongs to the policy group owner. No table-local DNS definition is introduced. |
+
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "The pipe wins: a command path names the subject and stops" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "Every pipe operation has a generic implementation that works on any answer" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "reserve storage for its restart marker before it is needed" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "a record holding scalar keys beside a nested list renders its scalar key-value block above" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "continues to confine" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "are declarative through configuration editing and" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "they change the machine's state directly, in place of the Unix commands" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "Each operational subject owns one rich, logically nested data tree" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "are standard pipe commands across subjects" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "fits the terminal horizontally" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "Identity-keyed maps no longer exist" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "Carry both fields with distinct meanings on all five commands" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "Uniform route payload shape and pipe lookup" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "declares one default selector" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "names a view that command registers" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "is refused by the dispatcher with a problem, a why and a fix" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "the type of the key's value, and has its default key" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "is a registered BGP address-family name only" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "A retired spelling whose word stands for the value of one of the command's" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "A command may not register a view" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/firewall` | "Every engine operation names the message it carries or" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/firewall` | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/firewall` | "a plugin that only an optional dependency edge loads" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/firewall` | "Narrow exception to the 2026-11-23 bus-filter profile rule" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "A configured object whose name is the word of a child command" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "is an IP form and only an IP form" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "is pre-processing: it narrows the command's own data" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+
+## Data Flow
+
+1. Resolve `@recent` from the delivered policy section. The same validation
+   runs at commit, reload, start and offline. The existing backend verifier
+   rejects an unsupported plane. The firewall holds boot on invalid rules.
+2. Allocate the kernel set before emitting rules. Derive dynamic and timeout
+   flags, size and timeout from the definition. Keys are individual hosts.
+   Select only the configured packet family in an inet table. A destination
+   selector reads the destination address, never the source.
+3. Emit the insertion using the kernel dynamic-set operation. An existing
+   key keeps its original expiry. A packet that does not match never inserts.
+   Enforce the terminal action even on a full set or duplicate insertion.
+   Use a separate insertion rule followed by the original verdict rule
+   if the kernel stops evaluation on insertion failure. Evaluate logging
+   and counters only once. Prove the verdict with a full set before choosing
+   the single-rule form.
+4. Subsequent matches read the same table's set. A failed transaction
+   leaves the previous rules and membership in place. Reject unsupported
+   backend operations with the group, table and required capability.
+
+### Changed-Wire Census
+
+**Search evidence:** Searched internal, pkg, cmd, test and docs for `add-to-group`, `flags-dynamic`, `lowerAction`. Positive control `internal/plugins/firewall/nft/lower_linux.go` `lowerAction`. The new fields have no existing carriers.
+
+| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
+|---|---|---|---|---|
+| `dynamic` and `add-to-group` | writer | operator, config clients, `firewall-dynamic-group.ci` | AC-1 through AC-7 | New optional nodes, existing terminal decisions preserved. |
+| `dynamic` and `add-to-group` | reader | policy registration and `parseThenBlock` | AC-1 through AC-7 | New optional nodes, existing terminal decisions preserved. |
+| Kernel set insertion | writer | nft backend `lowerAction` and `applySet` | AC-1 to AC-3 | New expression, existing table ownership. |
+| Kernel set insertion | reader | Linux nftables, `nft list ruleset` in the test fixture | AC-1 to AC-3 | New expression, existing table ownership. |
+
+## Risks & Assumptions
+
+Verify insert, duplicate, expiry, family guard and full-set behavior on
+Linux before enabling the action. Confirm the backend can encode the
+set identifier, size and key width. The acceptance tests must fail if
+a packet bypasses its intended terminal decision. An operator who needs
+durability must use a configured group instead.
+
+## Wiring Test
+
+| Entry Point | → | Feature Code | Test |
+|---|---|---|---|
+| Matching packet on a term naming `@recent` | → | `parseThenBlock`, `lowerAction`, kernel set | `test/firewall/firewall-dynamic-group.ci` |
 
 ## Acceptance Criteria
 
-| AC ID | Input / Condition | Expected Behavior |
-|-------|-------------------|-------------------|
-| AC-1 | rule matches, action adds source to group | matched src appears in the named set |
-| AC-2 | later rule matches `@group` | subsequent traffic from that src is actioned |
-| AC-3 | set has `flags-timeout` + timeout | runtime entry expires after the timeout |
-| AC-4 | action targets an unknown set | commit rejected with a clear error |
-| AC-5 | action targets a non-dynamic set | commit rejected with a clear error |
-| AC-6 | ipv4 action targeting ipv6 set | commit rejected (family mismatch) |
-| AC-7 | destination selector variant | matched dst inserted instead of src |
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|---|---|---|---|
+| AC-1 | Source insertion on a matching packet | The packet source appears in the named kernel set and the configured verdict is observed | A packet missing the match keeps its ordinary verdict. |
+| AC-2 | Later packet from that source | The term matching `@recent` applies its verdict | Other senders keep their treatment. |
+| AC-3 | A second insertion before the original timeout | The entry expires at its initial deadline and the next packet takes the fallback rule | Newer keys survive until their own deadlines. |
+| AC-4 | Unknown target | Commit names the missing group and suggests defining it under policy | Valid references in the running rules stay active. |
+| AC-5 | Literal, static, placeholder or remote target | Commit identifies the target and suggests a dynamic group | Static matches still work. |
+| AC-6 | IPv4-only action targeting IPv6 | Verification names both families and suggests a matching definition | Compatible IPv6 rules remain usable. |
+| AC-7 | Destination selector | Only the destination appears and matches later packets | The source is unaffected because it was not selected. |
+| AC-8 | Full set or duplicate key, accept and drop cases | Packet counters and actual verdict agree with the original action, and the set remains bounded | Prior live entries stay until expiry. |
+| AC-9 | Two tables, same group, then a successful rebuild and a rejected reload | Each table learns independently. Rebuild clears learned keys. Failed reload retains them. | A table outside the rebuild keeps its keys. |
+
+## TDD Test Plan
+
+- `TestDynamicGroupValidation` exercises all refusals, zero, one, maximum
+  and maximum plus one for both bounds, and the missing insertion term.
+- `TestLowerActionDynset` checks both field offsets, family guards, set
+  handle, size, expiry, and terminal action ordering.
+- `test/firewall/firewall-dynamic-group.ci` drives AC-1 through AC-3 and
+  AC-7 through AC-9 with packet probes, counters and kernel readback.
+- `test/parse/firewall-dynamic-group.ci` proves AC-4 through AC-6 offline
+  and through a refused transaction. Removing the insertion must break AC-1.
+
+## Subsystems changed
+- `internal/component/firewall` - register the source, parse and validate actions, explain transient matches.
+- `internal/plugins/firewall/nft` - lower the set and insertion.
+- `test/firewall` - packet and kernel proofs.
+
+## Design presentation
+
+### What changes
+
+An operator can ask the firewall to remember a packet address for a limited time.
+
+### Before and after
+
+1. Today a configured set does not learn from packets. Define `policy address-group recent { dynamic { family ipv4; timeout 60; size 4096; } }`. The first matching packet adds its source with `then { add-to-group { group @recent; field source; } accept; }`.
+2. A later `source-address @recent` match sees the address for one minute. The proposed scope is the table that learned it.
+
+### Alternatives set aside
+
+A table-local definition contradicts the policy ruling. Copying every new
+kernel entry across tables requires a synchronization protocol and a
+decision about packets that arrive before propagation.
+
+### Documents departed from
+
+none
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|---|---|---|
+| C-1 | Where learned addresses apply | One shared definition with independent membership per table (recommended), or synchronized membership across tables | open |
+| C-2 | How long a learned entry lasts | Expire from first insertion and clear on rebuild (recommended), or refresh on hits and preserve remaining lifetime across rebuilds | open |
+
+## Implementation Steps
+
+1. Wire registration, completion and validation with the packet test.
+2. Add bounded insertion, both field selectors and kernel readback.
+3. Exercise reload, saturation, expiry and independent tables. Document limits and loss on rebuild in `docs/guide/firewall.md`.
 
 ## Work Not Done and Split Ownership
 
@@ -44,13 +247,6 @@ The 2026-10-22 portfolio split changes planning ownership only. Status, existing
 | Existing dynamic/timeout/constant flag parsing-to-apply fidelity, including `Dynamic`, `HasTimeout` and `Constant` lowering | `spec-firewall-dynamic-set-config-fidelity` (closed) |
 
 Work assigned to `spec-firewall-dynamic-set-config-fidelity` is already closed and is not performed or closed by this spec. Implementation uses the original design constraints and evidence below only for this spec's owned behavior.
-
-## Existing Mechanisms
-
-| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
-|-----------|------------------------------------------|--------------------|------------------------------------------------------------------|
-| Firewall rule action model and nftables lowering | `internal/component/firewall/model.go`, `internal/plugins/firewall/nft/lower_linux.go` (`lowerAction`) | Models rule actions and lowers each `firewall.Action` case into nftables rule expressions | Extends: adds a new add-to-group `Action` case in `lowerAction` that emits `expr.Dynset` for source or destination addresses |
-| Firewall named-set schema and kernel apply | `internal/component/firewall/yang/ze-firewall-conf.yang` (`list set`), `internal/plugins/firewall/nft/backend_linux.go` (`applySet`) | Declares named sets with `flags-dynamic`/`flags-timeout` containers and applies kernel `nftables.Set` definitions | Extends: validates dynamic/family compatibility against existing named sets (shared flag lowering fidelity was closed by `spec-firewall-dynamic-set-config-fidelity`) |
 
 ## Historical Combined Specification
 
