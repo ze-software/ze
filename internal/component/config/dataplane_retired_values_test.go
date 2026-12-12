@@ -4,11 +4,13 @@
 package config
 
 import (
+	"errors"
 	"net"
 	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 const (
@@ -98,5 +100,71 @@ traffic { control { `+retiredTrafficStatement+` } }
 	}
 	if !strings.Contains(netlinkRefusal.Error(), "fix: set interface backend kernel") {
 		t.Errorf("netlinkTree refusal missing schema-derived fix:\n%s", netlinkRefusal)
+	}
+}
+
+// TestUnknownBackendFixNamesOnlyARegisteredBackend proves the fix line of the
+// unknown-backend refusal never suggests the value it refuses. The schema
+// default of interface backend is kernel, and each build below omits it, so
+// the config that never writes the selector is refused for the default
+// itself.
+//
+// VALIDATES: unknownBackendFix suggests the first registered backend in name
+// order when the schema default is not registered, and names
+// `ze show plugin list` with no `set` when no backend is registered at all.
+// PREVENTS: the circular `interface backend "kernel" names no backend this
+// build registers ... fix: set interface backend kernel` in any build that
+// omits the default backend.
+func TestUnknownBackendFixNamesOnlyARegisteredBackend(t *testing.T) {
+	const refused = `interface backend "kernel" names no backend this build registers`
+	cases := []struct {
+		name     string
+		backends []string
+		why      string
+		fix      string
+	}{
+		{
+			name: "no backend registered",
+			why:  "no backend is registered for interface backend in this build",
+			fix:  "ze show plugin list",
+		},
+		{
+			name:     "only vpp registered",
+			backends: []string{"vpp"},
+			why:      "the backends are vpp",
+			fix:      "set interface backend vpp",
+		},
+		{
+			name:     "first registered backend in name order",
+			backends: []string{"vpp", "dpdk"},
+			why:      "the backends are dpdk, vpp",
+			fix:      "set interface backend dpdk",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateRegistry(t)
+			registerTestSelectors(t, tc.backends, nil, nil)
+			schema := buildVerdictTestSchema("kernel", "kernel", "kernel")
+
+			refusal := refuseDataPlaneMismatches(NewTree(), schema, nil)
+			if refusal == nil {
+				t.Fatal("refuseDataPlaneMismatches = nil, want the unknown-backend refusal for the kernel default")
+			}
+			want := refused + "\n" + tc.why + "\nfix: " + tc.fix
+			if !strings.Contains(refusal.Error(), want) {
+				t.Errorf("refusal block:\nwant:\n%s\ngot:\n%s", want, refusal)
+			}
+			opErr, isOperErr := errors.AsType[*opererr.Error](refusal)
+			if !isOperErr {
+				t.Fatalf("refusal type = %T, want *opererr.Error", refusal)
+			}
+			if opErr.Fix() != tc.fix {
+				t.Errorf("Fix() = %q, want %q", opErr.Fix(), tc.fix)
+			}
+			if strings.Contains(opErr.Fix(), "kernel") {
+				t.Errorf("Fix() = %q suggests the refused value kernel", opErr.Fix())
+			}
+		})
 	}
 }

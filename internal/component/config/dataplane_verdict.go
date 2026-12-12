@@ -33,6 +33,9 @@ const (
 	fixPrefixSet       = "set "
 	fixAltPrefix       = " (or "
 	fixValidateCmd     = "ze config validate"
+	// fixShowPluginListCmd lists the plugins this build links, which is where
+	// a selector's backends come from.
+	fixShowPluginListCmd = "ze show plugin list"
 )
 
 // dataPlaneFinding is one data-plane compatibility mismatch produced by
@@ -597,18 +600,28 @@ func unknownBackendFinding(entry *registeredSelector) dataPlaneFinding {
 		why.Str("no backend is registered for ").Str(entry.display).Str(" in this build")
 	}
 
-	fix := fixValidateCmd
-	if entry.defaultVal != "" {
-		fix = fixPrefixSet + entry.display + " " + entry.defaultVal
-	} else if len(entry.backends) > 0 {
-		fix = fixPrefixSet + entry.display + " " + entry.backends[0]
-	}
-
 	return dataPlaneFinding{
 		problem: problem.String(),
 		why:     why.String(),
-		fix:     fix,
+		fix:     unknownBackendFix(entry),
 	}
+}
+
+// unknownBackendFix answers the fix line of unknownBackendFinding. It suggests
+// a value only when this build registers it: the schema default first, then
+// the first registered backend in name order (entry.backends is sorted). A
+// build that omits the default backend would otherwise be told to set the
+// very value it refuses. A build that registers no backend for the selector
+// has no value a set could name, so the fix is the command that lists the
+// plugins this build links.
+func unknownBackendFix(entry *registeredSelector) string {
+	if slices.Contains(entry.backends, entry.defaultVal) {
+		return fixPrefixSet + entry.display + " " + entry.defaultVal
+	}
+	if len(entry.backends) > 0 {
+		return fixPrefixSet + entry.display + " " + entry.backends[0]
+	}
+	return fixShowPluginListCmd
 }
 
 // evaluateSecondarySelectors compares every active, valid secondary selector

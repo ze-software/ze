@@ -22,9 +22,12 @@ Each component with pluggable forwarding backends declares a selector leaf and
 the configuration roots it governs. When a secondary selector is active (set
 explicitly, governing a present config root, or followed by an active table
 producer), its value must match the primary data plane (`interface backend`).
-An unused secondary selector at its default refuses nothing. Setting any
-selector leaf to a value that no backend in this build registers is refused
-with the schema default as the fix.
+An unused secondary selector at its default refuses nothing. A selector leaf
+whose value no backend in this build registers is refused, whether the value
+is written or is the schema default. The fix sets the schema default when this
+build registers it, and otherwise the first registered backend in name order.
+A build that registers no backend for the selector has no value to set, so the
+fix is `ze show plugin list`, which lists the plugins the build carries.
 
 | Selector | Role | Governed roots | Schema default | Registered backends |
 |----------|------|----------------|----------------|---------------------|

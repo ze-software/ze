@@ -410,9 +410,12 @@ func writeSelectorsSection(tb *textbuf.Buffer, selectors []declaredSelectorRow) 
 		Str("the configuration roots it governs. When a secondary selector is active (set\n").
 		Str("explicitly, governing a present config root, or followed by an active table\n").
 		Str("producer), its value must match the primary data plane (`interface backend`).\n").
-		Str("An unused secondary selector at its default refuses nothing. Setting any\n").
-		Str("selector leaf to a value that no backend in this build registers is refused\n").
-		Str("with the schema default as the fix.\n\n").
+		Str("An unused secondary selector at its default refuses nothing. A selector leaf\n").
+		Str("whose value no backend in this build registers is refused, whether the value\n").
+		Str("is written or is the schema default. The fix sets the schema default when this\n").
+		Str("build registers it, and otherwise the first registered backend in name order.\n").
+		Str("A build that registers no backend for the selector has no value to set, so the\n").
+		Str("fix is `ze show plugin list`, which lists the plugins the build carries.\n\n").
 		Str("| Selector | Role | Governed roots | Schema default | Registered backends |\n").
 		Str("|----------|------|----------------|----------------|---------------------|\n")
 	for _, sel := range selectors {
