@@ -11,6 +11,12 @@ VPP.
 <!-- source: internal/component/ike/engine/child.go -- createFirstChildSA, installChildSA, removeChildSA -->
 <!-- source: internal/component/ike/engine/established.go -- maintainSA, cleanupChild -->
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| In strongSwan 6.1.0 tunnel mode, charon proposes the configured selector list on each side. For an incoming list it intersects every configured selector with every supplied selector and removes duplicates. Two disjoint matching subnets can therefore survive on the same side of one Child SA. | test/interop-ipsec/Dockerfile.strongswan, https://github.com/strongswan/strongswan 6.1.0 src/libcharon/sa/ikev2/tasks/child_create.c narrow_and_check_ts, https://github.com/strongswan/strongswan 6.1.0 src/libcharon/config/child_cfg.c child_cfg_select_ts, https://github.com/strongswan/strongswan 6.1.0 src/libstrongswan/selectors/traffic_selector_list.c select_, https://github.com/strongswan/strongswan 6.1.0 src/libcharon/encoding/payloads/ts_payload.c ts_payload_create_from_traffic_selectors | verified: read the lab version and traced both roles through selector selection and payload construction at b43f6bfeed34b4afc8a7eb0c0de38e6e70177847 | 2026-12-12 |
+
 ## Redistribution source identity
 
 The IPsec producer publishes each Child SA's remote prefix set with its own
