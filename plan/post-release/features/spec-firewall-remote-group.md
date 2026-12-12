@@ -21,15 +21,6 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-**Revision owed (2026-12-12).** This spec owes a revision against the high-level draft "Revision owed: rulings of 2026-12-11 and 2026-12-12" at the start of `## Task` in `plan/post-release/features/spec-policy-address-group.md` (the sixth to ninth rulings of `plan/records/ruling-policy-address-group-everywhere.md`). What changes here:
-
-- Under the ninth ruling, the DNS-fed member source is written `dns [ ... ]`, never `domain-names [ ... ]` (the leaf-list name `firewall domain-group` uses today, in `ze-firewall-domain-group.yang`). A group's literal members are written `cidr [ ... ]`.
-- Under the eighth ruling, every named definition lives under `policy`, and a firewall table holds no set of its own, so no URL or DNS source attaches to a firewall set.
-- Under the sixth and seventh rulings, a blocking rule naming a group that holds `none` is accepted.
-- The spec owes `agrees` rows for the two 2026-12-12 rows of `docs/architecture/config/yang-config-design.md`, and for the two 2026-12-11 rows on `none` in a blocking rule.
-
-The text below predates these rulings.
-
 Operators publish blocklists, bogon lists and threat feeds as plain address or
 prefix lists over HTTPS. Ze can use one today only by regenerating config out
 of band.
@@ -42,7 +33,7 @@ prefixes, and no feature adds a named address list of its own kind beside it.
 A downloaded list is therefore an address group whose members come from a
 URL, and a list whose members are what DNS names resolve to is one whose
 members come from those names. Both are member sources of
-`policy address-group`, beside the foundation's written `address` members
+`policy address-group`, beside the foundation's written `cidr` members
 (`plan/post-release/features/spec-policy-address-group.md`).
 
 Goal:
@@ -50,7 +41,7 @@ Goal:
 | # | Outcome |
 |---|---------|
 | G-1 | A group may take its members from a URL: `policy { address-group drop-list { url https://lists.example.net/drop.txt; } }`. Ze downloads the list, keeps the last good copy across restarts, asks again on the group's own `refresh-interval` or the `system address-group` default, and asks with the validators the server sent so an unchanged list costs a 304 |
-| G-2 | A group may take its members from DNS names (`domain-names`), with every behavior the `firewall domain-group` feature has today; `firewall domain-group` and the `source-domain-group`/`destination-domain-group` leaves are removed |
+| G-2 | A group may take its members from DNS names (`dns`), with every behavior the `firewall domain-group` feature has today; `firewall domain-group` and the `source-domain-group`/`destination-domain-group` leaves are removed |
 | G-3 | A consumer that names a sourced group follows each refresh with no commit, in process and forked alike. The firewall is that consumer here: a term naming `@drop-list` matches the members of the last good copy, and its sets change when the copy does |
 | G-4 | A consumer whose leaf does not read sourced groups refuses one at commit and in `ze config validate`, naming the group, the leaf, why and the fix |
 | G-5 | A failed download keeps serving the last good copy and is retried sooner than the full interval. A list over the per-family bound is a failed download, never truncated |
@@ -82,14 +73,22 @@ layering. The cache, the last-good rule, the schedule, the change log, the
 restore and the show, update and clear commands are the same machinery for
 both. And the URL source needs every one of them.
 
-Removing `firewall domain-group` removes a shipped configuration surface. That
-follows from the ruling and the 2026-09-02 directive as this design reads
-them; it is not his words, so the reading is put to Thomas once as C-3.
+Thomas chose to replace `firewall domain-group` in the fifth ruling.
+The ninth ruling names its replacement `dns`. The forwarding spec removes
+table-local definitions. This spec converts the DNS definitions and term
+references together, including commands, tests and operator examples.
+
+A source definition and its current results are separate. A group with
+no source can stand beside a prefix as a placeholder. A group with a URL
+but no stored result cannot do so. A missing download must never weaken a
+rule. A literal `none` or a reference to a group with `cidr [ none ]`
+is valid on a blocking term. Neither starts a worker. An empty download
+does not mean `none`.
 
 ### Not in scope
 
 - `plan/post-release/features/spec-firewall-dynamic-address-group.md`: packet-triggered set population through nftables `dynset`, and the inert `flags-dynamic` and `flags-timeout` lowering.
-- GeoIP (`plan/post-release/features/spec-firewall-geoip-set.md`, skeleton) is a candidate third member source; that spec designs it against the member-source registry and the seam built here.
+- GeoIP (`plan/post-release/features/spec-firewall-geoip-set.md`) is a candidate third member source; that spec designs it against the foundation’s member-source registry and the stored dataset reader built here.
 - IRR references (`source-as-set` and the rest) stay the IRR owner's: an AS-SET is a registry object resolved by `irr`, not a list the operator names under `policy`.
 - Consumers other than the firewall terms (policy routes, WireGuard `allowed-ips`, service `allow-from`, BGP prefix-list entries) refuse a sourced group (G-4) until their own spec makes them readers.
 
@@ -98,11 +97,11 @@ them; it is not his words, so the reading is put to Thomas once as C-3.
 ### Architecture Docs
 - [ ] `ai/doors/system.md` - process boundary, registration
   → Constraint: "Code that only works internal is broken." The seam reaches the firewall through the daemon's store and a declared notice, never through a Go call into the firewall from the owner
-  → Constraint: a member source registers itself; the policy component and the config engine name neither `url` nor `domain-names`
+  → Constraint: a member source registers itself; the policy component and the config engine name neither `url` nor `dns`
 - [ ] `ai/doors/forwarding.md` - Boundaries
   → Constraint: "The firewall table registry is process-local." Only the firewall, which owns the registry, programs the group's sets; the owner programs nothing
 - [ ] `ai/doors/core.md` - core leaf, state store, events
-  → Constraint: `internal/core/addressgroup` imports the standard library and core only; the dataset codec, the bound, the notice and the reader live there because the owner, the firewall and the IRR store all import it
+  → Constraint: `internal/core/policygroup` imports the standard library and core only; the dataset codec, the bound, the notice and the reader live there because the owner, the firewall and the IRR store all import it
   → Constraint: a plugin's state goes through the SDK state RPCs with grants registered by its own package (`statestore.RegisterPluginKeys`); a read-only grant lets a consumer read the owner's keys while the owner is stopped
 - [ ] `ai/doors/config-yang.md` - reference walk, delivery, `ze config validate`
   → Constraint: `ze config validate` never calls a live `OnConfigVerify`; the G-4 refusal lives in the reference walk, the one-source rule in an `InProcessConfigVerifier` as well as `OnConfigVerify`
@@ -155,7 +154,7 @@ them; it is not his words, so the reading is put to Thomas once as C-3.
 - The firewall's own tables, copp, policy routes and contributed tables are untouched by a sourced group they do not name
 
 **Behavior to change:**
-- `policy address-group` gains the `url` and `domain-names` member sources and `system address-group` defaults
+- `policy address-group` gains the `url` and `dns` member sources and `system address-group` defaults
 - The owner stores each sourced group as a dataset, pointer and generation, and announces each change
 - The firewall reads those, lowers a term naming a sourced group from them, and follows each notice
 - `firewall domain-group`, its leaves, its commands, its key and its plugin are removed
@@ -168,11 +167,11 @@ Searched in the doors, `docs/architecture/` (irr-owner, firewall-irr, firewall-d
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|------------------------------------------------------------------|
 | IRR owner and its stored read view | `docs/architecture/irr-owner.md` "Stored keys and notices", "What a consumer reads"; `internal/plugins/irr`; `internal/component/resolve/irr/store` (`consumer.go`, `notice.go`) | One owner fetches, schedules and stores datasets, pointers and a generation; consumers read them through read-only grants and pull on `irr/dataset-stored` | Extends its design to groups: the same key roles, write order, notice, generation-gap recovery and consumer contract, under the group's own keys and event. No interest key: the owner fetches every sourced group the config defines |
-| IRR dataset codec and bound | `resolve/irr/store/dataset.go` `NewDataset`, `WriteTo`, `DecodeDataset`, `DatasetFamilyMax`; `pkg/zefs/keys.go` `IRRDatasetValueMax` | Binary prefix dataset with a SHA-256 digest, refused whole over 500,000 prefixes per family | Extends: the group codec in `internal/core/addressgroup` takes the same layout with a group name and a source in place of AS-SET and server; the family bound moves to the core leaf and `DatasetFamilyMax` takes its value from it; the value bound is declared once in `pkg/zefs` for both keys |
+| IRR dataset codec and bound | `resolve/irr/store/dataset.go` `NewDataset`, `WriteTo`, `DecodeDataset`, `DatasetFamilyMax`; `pkg/zefs/keys.go` `IRRDatasetValueMax` | Binary prefix dataset with a SHA-256 digest, refused whole over 500,000 prefixes per family | Extends: the group codec in `internal/core/policygroup` takes the same layout with a group name and a source in place of AS-SET and server; the family bound moves to the core leaf and `DatasetFamilyMax` takes its value from it; the value bound is declared once in `pkg/zefs` for both keys |
 | Firewall domain-group plugin | `internal/component/firewall/plugins/domain` | DNS source, cache, schedule, change log, restore, doctor, enricher, commands, and a direct `RegisterTables`/`ApplyAll` path | Replaced: its DNS machinery moves into the owner plugin under `policy address-group`; its direct firewall path is deleted, and the firewall reads the stored dataset instead |
 | Provided sets and held-back tables | `firewall/registry.go` `dropTablesMissingAProvidedSet`; `firewall/config.go` `domainSetMatch`, `providedV6Twin`, `expandProvidedTermV6`; `provided_sets.go` | A rule naming a set another owner fills is held back until it arrives; the domain arm builds the IPv6 twin | Domain arm replaced: the firewall declares a sourced group's sets in its own parsed table (consumers-1's static-group lowering); a table naming a sourced group with nothing stored is held back by the firewall itself with the same WARN, report-bus issue and doctor code. The IRR arm is unchanged |
 | Static group lowering in firewall terms | `plan/post-release/features/spec-address-group-consumers-1-forwarding.md` Data Flow step 3 | A term naming `@group` lowers to one named interval set per table and family | Extends: for a sourced group the elements come from the stored dataset instead of config, and are recomputed at each notice |
-| `policy-address-group` reference source and the shared member type | `plan/post-release/features/spec-policy-address-group.md` (Delivery, reference source, `internal/core/addressgroup` resolution) | `@name` completion and commit checks; per-family resolution, an error for an unknown name | Extends: resolution of a sourced group takes its prefixes from a stored dataset and answers an error when none is stored; the source refuses a sourced group for a leaf that does not declare it reads them |
+| `policy-address-group` reference source and the shared member type | `plan/post-release/features/spec-policy-address-group.md` (Delivery, reference source, `internal/core/policygroup` resolution) | `@name` completion and commit checks; per-family resolution, an error for an unknown name | Extends: resolution of a sourced group takes its prefixes from a stored dataset and answers an error when none is stored; the source refuses a sourced group for a leaf that does not declare it reads them |
 | Hub DNS resolver over RPC | `docs/architecture/firewall/firewall-domain-group.md` "One resolver, reached over an RPC" | The domain plugin resolves through `resolve-dns` | Extends unchanged: the owner sends `resolve:dns` |
 | Show enricher registry | `firewall-domain-group.md` "The name beside the address" | The plugin attaches the DNS name to each address of `show firewall ruleset` | Extends: the owner declares the enricher under its own key, for DNS and URL sources |
 | Config restore of filter inputs | `docs/architecture/storage-backends.md` Design decisions; IRR owner `live_restore.go`; domain `live_restore.go` | Restore stages saved filter inputs; the firewall switches complete rules and sets | Extends: the owner's datasets are filter inputs; restore follows the IRR owner's fence and rebase |
@@ -216,7 +215,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/policy` | "may name them with no definition" | agrees | Same shape: whether a group is sourced reaches the policy source through the member-source registry its owner fills, never through names the engine or the policy component holds |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/policy` | "A BGP prefix-list entry may name an address group" | agrees | Unchanged for written groups. A prefix-list entry does not read sourced groups, so one naming a sourced group is refused with the fix (AC-19) until its consumer spec makes it a reader |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "The pipe wins: a command path names the subject and stops" | agrees | `show policy address-group` is one subject; one group is `\| limit name <group>`, its members `\| get members` |
-| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "A pipe operation works on the answer of the command before it" | agrees | No pipe operation is replaced |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "Every pipe operation has a generic implementation that works on any answer" | agrees | No pipe operation is replaced |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "reserve storage for its restart marker before it is needed" | agrees | Different subject |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "a record holding scalar keys beside a nested list renders its scalar key-value block above" | agrees | A group's row (scalars beside its member lists) renders by that rule |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "continues to confine" | agrees | Different subject |
@@ -247,7 +246,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "we should use/store the hash of the yang we pre-compiled" | agrees | The new YANG goes through the same generation |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "A fresh download generates the built-in YANG cache on its first build" | agrees | Different subject |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "The interactive CLI and config editor follow shell key conventions" | agrees | Different subject |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "The client module MUST NOT define X's settings itself" | agrees | `url`, `domain-names`, the intervals and `system address-group` are the owner's settings, defined by the owner's module and augmented onto `policy address-group` and `system`; a build without the owner has none of them. The consumer extension is the consumer's own declaration about its own leaf |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "The client module MUST NOT define X's settings itself" | agrees | `url`, `dns`, the intervals and `system address-group` are the owner's settings, defined by the owner's module and augmented onto `policy address-group` and `system`; a build without the owner has none of them. The consumer extension is the consumer's own declaration about its own leaf |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "Move them together with BGP BFD into BFD's compound-gated augment" | agrees | Different subject |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "Standardize all BFD clients on the BGP form" | agrees | Different subject |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "A session editor (SSH, attached console) offers adoption when it opens" | agrees | Different subject |
@@ -259,7 +258,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "wireguard should allow this rule and merge it with the firewall if the firewall is compiled, if the firewall is not present, then it should not be provided" | agrees | The WireGuard lists stay their spec's; their leaves do not carry the reader extension here, so a sourced group there is refused with the fix |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "is Ze's one named list of addresses and prefixes" | agrees | A downloaded list and a DNS-fed list are member sources of `policy address-group`, referenced as `@name`; `firewall domain-group`, the named list of its own kind that existed beside it, is removed |
 | `docs/architecture/cli/command-completion.md` | Design decisions | `internal/component/config/yang` | "completes its value from that declaration" | agrees | The `name` key of `show policy address-group` and the `name` leaf of `update`/`clear` complete from the owner's configured sourced groups, the registry the key's check reads |
-| `docs/architecture/plugin/plugin-system.md` | Design decisions | `internal/component/config/yang` | "starts each declared external program in query mode, never its run loop" | agrees | Offline, the G-4 refusal and the one-source rule run in the reference walk and the owner's in-process verifier; the stored-copy refusal (AC-12) needs the daemon's store and is live only, as the IRR one is |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | `internal/component/config/yang` | "starts each declared external program in query mode, never its run loop" | agrees | Offline, the G-4 refusal and the one-source rule run in the reference walk and the scoped group validator; the stored-copy refusal (AC-12) needs the daemon's store and is live only, as the IRR one is |
 | `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config/yang` | "it keeps the line intact and places an inline" | agrees | Different subject |
 | `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config/yang` | "Everything on the bus is a participant named by its configuration path" | agrees | The owner registers the notice it sends and the firewall the notice it receives; with nothing written, that registration is what runs |
 | `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config/yang` | "replaces the destinations its messages have by registration" | agrees | An operator `send > to` list on the owner replaces the notice's destinations as for any message |
@@ -278,6 +277,17 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/fleet-config.md` | Design decisions | `pkg/zefs` | "installs it on the running listener at that reload" | agrees | Different subject |
 | `docs/architecture/fleet-config.md` | Design decisions | `pkg/zefs` | "Allow first provisioning and later edits" | agrees | Different subject |
 | `docs/architecture/fleet-alarms.md` | Design decisions | `pkg/zefs` | "After the configured offline grace period from declaration" | agrees | Different subject |
+| `docs/architecture/firewall/firewall-domain-group.md` | Design decisions | `internal/component/firewall` | "Replace `firewall domain-group` with an address group" | agrees | AC-10 and AC-11 move the DNS behavior into the policy group and remove both old term leaves. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "A configured object whose name is the word of a child command" | agrees | The group name is selected through the pipe. No child command overrides a configured name. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "is an IP form and only an IP form" | agrees | No change to the BGP RIB command. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "is pre-processing: it narrows the command's own data" | agrees | The standard pipe processes the group selection before the view. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "Refuse the commit: a deny, drop or reject rule that names an empty address group" | agrees | A list containing only empty definitions fails. A feed without stored data also fails verification even beside a prefix. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "One keyword, `none`, may stand alone in any address list and means nobody" | agrees | A static group can explicitly match nobody. A failed download cannot replace it or a valid dataset. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "whose own address list is the literal `[ none ]` is accepted and blocks nobody" | agrees | A blocking term with literal `none` remains valid. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "a deny, drop or reject rule that names an address group holding `none` is accepted and blocks nobody" | agrees | A blocking term may name a group containing `cidr [ none ]`. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "Every named definition a config references by `@name` lives under `policy`" | agrees | The policy registry supplies every named group. The firewall builds the kernel sets in each referring table. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "An address group names each source of its members by the form of its entries" | agrees | The owner registers `dns` and `url` alongside the foundation’s literal `cidr` source. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/yang` | "A list may name a defined empty group alongside other members" | agrees | A placeholder beside a prefix contributes no members. Missing stored data for a configured source is a separate error. |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -285,7 +295,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 
 | Entry | Format at entry |
 |-------|-----------------|
-| Config | `policy { address-group <name> { url <https-url>; refresh-interval <s>; retry-interval <s>; } }`, `policy { address-group <name> { domain-names [ ... ]; ttl-floor <s>; } }`, `system { address-group { refresh-interval <s>; retry-interval <s>; } }`; a firewall term naming `@<name>` |
+| Config | `policy { address-group <name> { url <https-url>; refresh-interval <s>; retry-interval <s>; } }`, `policy { address-group <name> { dns [ ... ]; ttl-floor <s>; } }`, `system { address-group { refresh-interval <s>; retry-interval <s>; } }`; a firewall term naming `@<name>` |
 | Timer | The owner's one schedule worker: a URL group at its refresh time or retry time, a DNS name and family at its TTL |
 | Operator command | `update policy address-group <name>`, `clear policy address-group <name>`, `show policy address-group` |
 | Notice | `address-group/dataset-stored`, received by the firewall |
@@ -294,27 +304,27 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 
 Owner (`internal/plugins/addressgroup`, plugin `address-group`):
 
-1. Load. The owner registers `ConfigRoots` `policy/address-group` and `system/address-group` (nested roots, as the firewall's `system/conntrack`), so a written group loads it. It registers its member sources, `url` and `domain-names`, in the core leaf's member-source registry from `init()`.
-2. Verify (`OnConfigVerify` and an `InProcessConfigVerifier`, so `ze config validate` agrees). A group holds at most one member source among `address`, `url` and `domain-names` (C-1). The YANG refuses a URL that is not `https://` (C-2), and intervals out of range.
+1. Load. The owner registers `ConfigRoots` `policy/address-group` and `system/address-group` (nested roots, as the firewall's `system/conntrack`), so a written group loads it. It registers its member sources, `url` and `dns`, in the core leaf's member-source registry from `init()`.
+2. Validate the definition. Extend the foundation's scoped group validator to count the literal source and each registered source present. Refuse more than one, including `cidr [ none ]` with `dns` or `url` (C-1). Zero sources is a placeholder. The reference walk checks its uses. Run the same check at commit, reload, start and in `ze config validate`. At start exclude an invalid definition and propagate its cause to every dependent block under the foundation's start rules. The YANG refuses a URL that is not `https://` (C-2), and intervals out of range.
 3. Start. `OnStarted` binds the state RPCs, reads every stored pointer and the DNS answers, and arms the schedule: a URL group at its stored next refresh, due now when nothing is stored; a DNS name and family at its stored expiry (the domain plugin's `schedule.reset`, moved). No fetch runs before the stored copies were read.
 4. Fetch (URL). One GET built with the worker's cancelable context and a client timeout of 30 seconds, carrying the stored entity tag in `If-None-Match` and the stored `Last-Modified` in `If-Modified-Since`, whichever exist (RFC9111-4.3.1-1, -4.3.1-2). The body is read through a cap of 64 MiB; the body is closed on every path.
 5. Classify. 304 whose strong validator equals the stored one, or that carries no strong validator: nothing is parsed or stored, the header fields the 304 carries refresh the stored ones (RFC9111-4.3.4-2), and `validated-at` moves. 304 carrying a strong validator that matches none stored: nothing stored is updated (RFC9111-4.3.4-1); the owner drops the stored validators and fetches again at once with no precondition, outcome `revalidate-mismatch`. 2xx: parse. A transport error, a timeout, any other status, or a body that reaches the cap is a failed fetch.
 6. Parse. Line by line: blank lines and lines starting with `#` are skipped; the first field, up to whitespace or `;`, is the member; it passes the foundation's member rule (a prefix with no host bits, or a bare host as its /32 or /128). A line whose first field fails is skipped and counted. The members are split by family, deduplicated and sorted.
 7. Bound. A family over the core leaf's family bound (500,000) fails the fetch, naming both counts and the bound. Zero usable members fails the fetch. Nothing is ever shortened.
 8. Resolve (DNS). Moved unchanged from the domain plugin: `resolve:dns` to the hub per name and family, the TTL floor, 64 addresses per name and family, NXDOMAIN empties that name only, a failure keeps the name's last answer; the group's members are the union of its names' addresses.
-9. Store. When the members changed: write the dataset (`meta/address-group/data/{group}/{digest}`), then the pointer (`meta/address-group/set/{group}`, carrying the dataset's digest and the source identity: the source kind and, for `url`, the URL), raise the generation (`meta/address-group/generation`), emit `address-group/dataset-stored` (group, generation, digest, removed), then delete the replaced dataset. The order is the IRR owner's, so a reader never follows a pointer to nothing. Unchanged members write the pointer's times only, raise nothing and emit nothing.
+9. Store. When the members or source identity change, discard results from superseded workers and write the dataset (`meta/address-group/data/{group}/{digest}`), then the pointer (`meta/address-group/set/{group}`, carrying the dataset's digest and the source identity: the source kind plus the exact URL or the sorted unique configured DNS names), raise the generation (`meta/address-group/generation`), emit `address-group/dataset-stored` (group, generation, digest, removed), then delete the replaced dataset. A reader that loses a dataset between reads rechecks the pointer and retries on a newer generation. A missing dataset behind an unchanged pointer is a read failure. Unchanged members from the same source update the pointer's times only, raise nothing and emit nothing.
 10. Schedule. Success: next refresh at the group's `refresh-interval`, else `system address-group refresh-interval`, else 3600 seconds. Failure: the last good copy stays stored and enforced; the next attempt is at `retry-interval` (group, else system, else 60 seconds), doubling with up to 20% jitter on each consecutive failure and never later than the refresh interval.
 
 Consumer (`internal/component/firewall`):
 
 11. Parse. A term leaf naming `@g` where the delivered `policy` section gives `g` a registered member source is a sourced group. The firewall lowers it as consumers-1 lowers a written group (one named interval set per table and family, an IPv6 twin in an `inet` table) with the elements read from `g`'s stored dataset through the shared reader.
-12. Verify. For each sourced group a term names, the shared reader compares the pointer's source identity with the one the candidate config gives the group (the core leaf derives it from the group's node); a mismatch reads as nothing stored, so a changed URL or a group switched to another source never enforces the old source's members. `ErrNotStored` refuses the commit (`address group drop-list has no stored members yet; run 'update policy address-group drop-list', or commit the group alone first and let its first fetch finish`); any other read error refuses it naming the doctor code and the fix (`clear` then `update`). No network I/O.
+12. Verify. For each sourced group a term names, the shared reader compares the pointer's source identity with the one the candidate config gives the group (the core leaf derives it from the group's node); a mismatch reads as nothing stored, so a changed URL, a changed set of DNS names or a group switched to another source never enforces the old source's members. `ErrNotStored` refuses the commit (`address group drop-list has no stored members yet; run 'update policy address-group drop-list', or commit the group alone first and let its first fetch finish`); any other read error refuses it naming the doctor code and the fix (`clear` then `update`). No network I/O.
 13. Start and apply. `OnStarted` reads the generation, then every pointer a term needs, lowers and applies. A table naming a sourced group with nothing stored is held back by the firewall with the WARN `dropTablesMissingAProvidedSet` gives today, raised on the report bus and named by `ze doctor`, and programmed when the data arrives.
 14. Follow. On a notice: a generation more than one past the last applied means a lost notice, so every pointer is read again; otherwise the named pointer is read. A pointer whose digest equals the enforced one needs no dataset read. A changed dataset re-lowers every table naming the group and applies them through `ApplyAll` in one reconcile. A read that fails with anything but `ErrNotStored` keeps what is enforced and reports it. No read runs under a lock the packet path or a commit holds.
 
 Config engine (`internal/component/config/yang`, `internal/component/policy`):
 
-15. Reference walk. A leaf of the shared member type naming `@g`: the walk hands the source whether the leaf carries the reader extension. The `policy-address-group` source answers a sourced `g` (a group whose node holds a registered member source) on a leaf without it with a refusal naming the group, the leaf, why (its members change without a commit, and this leaf reads only the commit) and the fix (name a group with `address` members, or remove the reference). The firewall term leaves carry the extension.
+15. Reference walk. A leaf of the shared member type naming `@g`: the walk hands the source whether the leaf carries the reader extension. The `policy-address-group` source answers a sourced `g` (a group whose node holds a registered member source) on a leaf without it with a refusal naming the group, the leaf, why (its members change without a commit, and this leaf reads only the commit) and the fix (name a group with `cidr` members, or remove the reference). The firewall term leaves carry the extension.
 
 ### Boundaries Crossed
 
@@ -335,9 +345,9 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
-| Config node `policy address-group <name> url` and `domain-names` | writer | the operator; new `test/parse/address-group-source-*.ci`; converted domain-group `.ci` configs | this design | New |
-| Config node `policy address-group <name> url` and `domain-names` | reader | the owner's config parse; the policy reference source through the member-source registry; the firewall's parse through the delivered `policy` section | this design | New |
-| Config node `firewall domain-group` and the `source-domain-group`/`destination-domain-group` leaves | writer | the operator; the domain-group `.ci` files, fixtures and guide examples in the search above | grep | Removed; every repository user converted to `policy address-group ... domain-names` and `source-address @<name>` |
+| Config node `policy address-group <name> url` and `dns` | writer | the operator; new `test/parse/address-group-source-*.ci`; converted domain-group `.ci` configs | this design | New |
+| Config node `policy address-group <name> url` and `dns` | reader | the owner's config parse; the policy reference source through the member-source registry; the firewall's parse through the delivered `policy` section | this design | New |
+| Config node `firewall domain-group` and the `source-domain-group`/`destination-domain-group` leaves | writer | the operator; the domain-group `.ci` files, fixtures and guide examples in the search above | grep | Removed; every repository user converted to `policy address-group ... dns` and `source-address @<name>` |
 | Config node `firewall domain-group` and the `source-domain-group`/`destination-domain-group` leaves | reader | `firewall/plugins/domain/config.go`; `firewall/config.go` `domainSetMatch`; `firewall/provided_sets.go`; `firewall/validate.go`; `policyroute/sets.go` through `ProvidedSetOwner` | read and grep | Removed with the plugin; `provided_sets.go` keeps its IRR rows; `policyroute` refuses a sourced group through the reference walk instead |
 | State keys `meta/address-group/data/{group}/{digest}`, `meta/address-group/set/{group}`, `meta/address-group/generation` | writer | the owner | this design | New |
 | State keys `meta/address-group/data/{group}/{digest}`, `meta/address-group/set/{group}`, `meta/address-group/generation` | reader | the firewall through the shared reader; the owner; the owner's doctor check; config restore | this design | New |
@@ -359,7 +369,7 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 | Enricher key `domain-group` on `show firewall ruleset` | reader | the firewall's `show firewall ruleset` through `show.Enrich`; `test/firewall/firewall-cli-domain-group-show.ci` | `firewall-domain-group.md` "The name beside the address" | Renamed with the writer; the `.ci` converted |
 
 ### Integration Points
-- `internal/core/addressgroup`: the codec, the bound, the reader, the notice type, the member-source registry
+- `internal/core/policygroup`: the codec, the bound, the reader, the notice type, adapters to the foundation’s member-source registry
 - `statestore.RegisterPluginKeys` (owner, write) and the read-only grant (firewall)
 - `firewall.ApplyAll` from the firewall's own follow path
 - The reference walk and the `policy-address-group` source (foundation)
@@ -370,7 +380,7 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 | Check | Holds? | Evidence |
 |-------|--------|----------|
 | No bypassed layers | Yes | The firewall alone programs; the owner only stores and announces |
-| No unintended coupling | Yes | Owner and firewall share only `internal/core/addressgroup`; the policy component names no source |
+| No unintended coupling | Yes | Owner and firewall share only `internal/core/policygroup`; the policy component names no source |
 | No duplicated functionality | Yes | The seam reuses the IRR owner's design; the bound and the value bound are declared once |
 | Zero-copy preserved where applicable | Yes | The dataset is encoded once with `WriteTo` and decoded once per change; the packet path is the kernel set |
 | Registration over hardcoding | Yes | Member sources register into the core leaf; the reader extension is declared on the consumer's leaf; commands, enricher, doctor and keys register from the owner's `init()` |
@@ -382,7 +392,7 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | A plugin may own nested `ConfigRoots` (`policy/address-group`, `system/address-group`) under roots another component owns | The firewall owns `system/conntrack` under `system` (session state, verified 2026-12-11) | The owner loads from a `Dependencies` edge of the firewall instead, and loads whenever the firewall does | read `registry.PluginsForConfigPaths` and a test that a written URL group loads the owner with no firewall block | unvalidated |
 | A-2 | The firewall's runner can take a read-only grant on another plugin's keys and read them with `StateGet` | `firewall-irr` does exactly this for the IRR owner's keys (`irr-owner.md` "Who may touch which key") | The firewall reads through a sub-plugin of its own, as `firewall-irr` is | a unit test reading a stored dataset under the grant | unvalidated |
-| A-3 | The reference walk can hand the source an extension of the leaf | `ze:reference` is read from the leaf (`spec-policy-address-group.md` Key insights); consumers-1 already hands the source the leaf's position | The extension is read by the source from the leaf's schema node it is given | a unit test over a fixture module, `TestReaderExtensionReachesSource` | unvalidated |
+| A-3 | The reference walk can hand the source an extension of the leaf | `ze:reference` is read from the leaf (`spec-policy-address-group.md` Key insights); the foundation supplies the effective extensions of the accepting type and leaf, including for external schemas | The extension is read by the source from the leaf's schema node it is given | a unit test over a fixture module, `TestReaderExtensionReachesSource` | unvalidated |
 | A-4 | The DNS source's behavior is independent of the firewall | `domain.go` reaches the firewall only in `applyTables`, `sets.go` and the enricher | Part of the domain code needs the firewall model and stays a firewall consumer concern | the move itself: the owner imports no firewall package (`./le arch tier check`) | unvalidated |
 | A-5 | A publisher serves a validator a conditional request can use | Facts row on `firewall-domain-group.md`, verified 2026-12-11: Spamhaus DROP sends `Last-Modified`, the FireHOL list `ETag` | A publisher with neither costs a full download each interval, which is still correct | the Facts row; the interop scenario against nginx | validated (Facts row) |
 | A-6 | 500,000 prefixes per family encode within the value bound | `IRRDatasetValueMax` comment: 11,000,000 bytes for both families at that bound, inside the 16 MiB RPC message | A full list cannot be stored | `TestDatasetAtBoundFitsValueMax` | unvalidated |
@@ -395,7 +405,7 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 |----|------|--------------|----------------------|
 | R-1 | A list over the bound under-filters if shortened | `failed-oversize` outcome count | Refused whole, last good kept, both counts in the error (AC-4) |
 | R-2 | The bound drifts between IRR and groups | two numbers in two packages | One declaration in the core leaf; `DatasetFamilyMax` reads it; AC-16 asserts the IRR value and refusal unchanged |
-| R-3 | A group with two sources gives one group two freshness states | a commit accepted with `url` and `address` | Refused by the owner's verifier (C-1 (a)), offline too |
+| R-3 | A group with two sources gives one group two freshness states | a commit accepted with `url` and `cidr` | Refused by the scoped group validator (C-1 (a)), offline too |
 | R-4 | A URL is attacker-influenced input deciding what a firewall permits or drops | none at run time | HTTPS only (C-2), body cap, entry bound, every member through the member rule, a panic recovered per fetch (R-6); the guide says a permit rule sourced from a URL trusts whoever serves it |
 | R-5 | Retrying too eagerly hammers the publisher; too slowly leaves the list stale | outcome counters, `next-attempt` in `show` | Retry interval doubling with jitter, capped at the refresh interval (AC-6) |
 | R-6 | A panic parsing an untrusted list kills the owner | owner restarts | Recover in the worker so one fetch fails (`panic` outcome); `FailureRestart` as the domain plugin declares |
@@ -404,7 +414,7 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 | R-9 | Removing `firewall domain-group` breaks operator configs | parse refusal of `domain-group` | Pre-release: no stable config exists; every repository user converted in the same work; the guide's migration note shows the new form |
 | R-10 | A lost notice leaves the firewall on an old copy | generation gap | Generation-gap recovery (AC-22); a pass at `OnStarted` |
 | R-11 | Live restore publishes a configuration without its datasets | restore refusal | The owner's restore inputs and fence follow the IRR owner's (AC-23) |
-| R-12 | Sibling specs assume the domain plugin stays | their text | `spec-firewall-dnssec-membership-validation.md` (blocked) moves its target to the owner's DNS source; `spec-firewall-geoip-set.md` (skeleton) designs against the member-source registry; consumers-1 lands first (Depends); the release fix `spec-config-restore-filter-inputs.md` lands first and its restore inputs move with the code |
+| R-12 | Sibling specs assume the domain plugin stays | their text | `spec-firewall-dnssec-membership-validation.md` (blocked) moves its target to the owner's DNS source; `spec-firewall-geoip-set.md` designs against the member-source registry; consumers-1 lands first (Depends); the release fix `spec-config-restore-filter-inputs.md` lands first and its restore inputs move with the code |
 
 ## Blast Radius
 
@@ -425,7 +435,7 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 | A daemon restart with stored datasets and the publisher down | → | firewall `OnStarted` read before any fetch | `test/plugin/address-group-restart-keeps-members.ci` |
 | A commit naming a sourced group with nothing stored | → | firewall verify | `test/plugin/address-group-unfetched-refused.ci` |
 | A policy-route leaf naming a sourced group, `ze config validate` | → | reference walk without the reader extension | `test/parse/address-group-source-not-a-reader.ci` |
-| A group with `url` and `address` | → | owner in-process verifier | `test/parse/address-group-two-sources.ci` |
+| A group with `url` and `cidr` | → | scoped group validator | `test/parse/address-group-two-sources.ci` |
 | A DNS-fed group named by a term | → | moved DNS source, store, firewall | `test/plugin/address-group-dns-update.ci` |
 | `clear policy address-group drop-list` | → | owner clear, notice, firewall hold-back | `test/plugin/address-group-clear.ci` |
 | Tab at `update policy address-group ` | → | owner name completion | `test/ui/address-group-source-completion.ci` |
@@ -445,8 +455,8 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 | AC-7 | A stored copy with `ETag` "a"; the server answers 304 with `ETag` "a" and a new `Last-Modified`; later it answers 304 with `ETag` "b" | First: nothing is parsed; no dataset, pointer or generation write and no notice; the stored `Last-Modified` becomes the new one; `validated-at` moves; outcome `unchanged`. Second: nothing stored is updated, the stored validators are dropped, and an unconditional GET follows at once; outcome `revalidate-mismatch` | The stored members, which stay enforced through both |
 | AC-8 | A 200 with `ETag` only; another group's 200 with `Last-Modified` only; a third with both | The next request of the first carries `If-None-Match` with the tag byte for byte; of the second `If-Modified-Since` with the date byte for byte; of the third both | A request with no stored validator carries neither header |
 | AC-9 | A group with its own `refresh-interval 600`; one without, under `system address-group refresh-interval 86400`; one with neither | Refreshes at 600 s, 86400 s and 3600 s | None |
-| AC-10 | `policy address-group partners domain-names [ api.partner.example ]` named by a term; the DNS answer changes at its TTL | The owner resolves through the hub, stores the union of addresses, and the term's set follows the change without a commit; every behavior listed for `firewall-domain-group.md` holds under the new names (per-name and family schedule, `ttl-floor`, 64 addresses per name and family, NXDOMAIN empties only that name, a failure keeps the last answer, a start asks only for expired answers) | The other names' addresses, which are untouched by one name's change |
-| AC-11 | A config holding `firewall domain-group` or `source-domain-group` | Refused as unknown nodes with the fix naming `policy address-group <name> domain-names` and `source-address @<name>`; every repository config and test converted commits and enforces the same addresses as before | None: the surface is removed |
+| AC-10 | `policy address-group partners dns [ api.partner.example ]` named by a term; the DNS answer changes at its TTL | The owner resolves through the hub, stores the union of addresses, and the term's set follows the change without a commit; every behavior listed for `firewall-domain-group.md` holds under the new names (per-name and family schedule, `ttl-floor`, 64 addresses per name and family, NXDOMAIN empties only that name, a failure keeps the last answer, a start asks only for expired answers) | The other names' addresses, which are untouched by one name's change |
+| AC-11 | A config holding `firewall domain-group` or `source-domain-group` | Refused as unknown nodes with the fix naming `policy address-group <name> dns` and `source-address @<name>`; every repository config and test converted commits and enforces the same addresses as before | None: the surface is removed |
 | AC-12 | A commit naming `@feed`, a sourced group with nothing stored | Refused at commit naming `feed` and `update policy address-group feed`; no table is held back by that commit | A sourced group that no leaf names commits, and its first fetch starts at once |
 | AC-13 | A restart with stored datasets, the publisher unreachable; separately, a start with the owner plugin stopped (as in management-plane-only mode) | Every table naming a sourced group is programmed from the stored copy before any fetch; with the owner stopped the firewall still programs the stored members | None: no member of a stored copy is dropped at start |
 | AC-14 | A list with blank lines, `#` comments, `192.0.2.0/24 ; SBL1`, `10.0.0.1/8` and `not-an-address` | Blank and comment lines skipped silently; `192.0.2.0/24` taken; the two others skipped and counted; `show` gives `unparsed-lines 2` and the first offending line; a WARN names the count | The valid members |
@@ -454,15 +464,15 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 | AC-16 | The IRR plugins after the bound moved | `DatasetFamilyMax` is 500,000, read from the core bound; `oversizedEntryError`'s words and every existing IRR test are unchanged | Every IRR behavior |
 | AC-17 | `clear policy address-group drop-list` with members stored; a restart with the source down | The dataset, pointer and validators are removed, a notice is emitted, the firewall holds back the tables naming the group with the WARN naming `update policy address-group drop-list`; after the restart the members do not return; a commit naming it is refused until `update` repopulates it; unrelated groups are unchanged; a store or apply failure is reported, never answered as success | Unrelated groups and tables |
 | AC-18 | Tab after `update policy address-group `, `clear policy address-group ` and `show policy address-group \| limit name `, after adding, renaming and removing sourced groups | The offered names are the running config's sourced groups, through the owner's registered completion; removed names disappear; no list is wired into core CLI code | Written-only groups are not offered: `update` and `clear` have nothing to fetch for them |
-| AC-19 | A leaf that does not carry the reader extension (`policy route ... source-address`, a service `allow-from`, a prefix-list entry) names `@drop-list`; a firewall term names it | The first is refused at commit and by `ze config validate`, naming the group, the leaf, why (its members change without a commit and this leaf reads only the commit) and the fix (name a group with `address` members, or remove the reference); the firewall term is accepted and follows each refresh | Firewall term leaves, which carry the extension; written groups on every leaf |
-| AC-20 | A group with `url` and `address`; one with `url` and `domain-names` | Refused at commit and by `ze config validate`, naming the group and both nodes, with the fix: split into two groups and name both in the leaf | A group with one source |
+| AC-19 | A leaf that does not carry the reader extension (`policy route ... source-address`, both service lists (`allow-from` and `deny-from`, for DNS and URL sources with and without stored data), a prefix-list entry) names `@drop-list`; a firewall term names it | The first is refused at commit and by `ze config validate`, naming the group, the leaf, why (its members change without a commit and this leaf reads only the commit) and the fix (name a group with `cidr` members, or remove the reference); the firewall term is accepted and follows each refresh | Firewall term leaves, which carry the extension; written groups on every leaf |
+| AC-20 | Each pair of `cidr`, `url`, `dns`, including `cidr [ none ]` beside either source | Refused at commit and by `ze config validate`, naming the group and both nodes, with the fix: split into two groups and name both in the leaf | A group with one source |
 | AC-21 | `url http://lists.example.net/drop.txt` | Refused by the leaf's pattern with the fix to use `https://` | `https://` URLs |
 | AC-22 | The firewall misses the notice of generation 7 and receives generation 8 | It reads every pointer again and enforces both groups' latest copies | None |
 | AC-23 | A live restore of a backup holding a URL group and its dataset; another whose dataset is missing | The first stages the dataset with the configuration, and the firewall switches rules and sets once; the second is refused before publication naming the group | Groups the restore does not touch |
 | AC-24 | `show policy address-group`; `show policy address-group drop-list`; `show policy address-group nosuch` | One tree: a row per sourced group with `name`, `source`, `members-ipv4`, `members-ipv6`, `fetched-at`, `validated-at`, `last-outcome`, `next-attempt`, `stale-since`, `unparsed-lines`; the second equals `\| limit name drop-list`; the third is refused with the fix listing the configured groups | Every sourced group in the first answer |
 | AC-25 | `show firewall ruleset` with a DNS-fed group | Each address of the group's set carries the DNS name that supplied it, as today's domain enricher does; the owner finds the set by the group-to-set-name rule declared once in the core leaf, which the firewall's lowering calls too | Sets of other owners render unchanged |
 | AC-26 | A first boot from a config file whose term names `@feed`, a sourced group never fetched (no verify runs at start, and `ze config validate` cannot see the store) | Ze starts; every table not naming `feed` is programmed; the table naming it is held back with the WARN, a report-bus issue and a `ze doctor` finding naming `update policy address-group feed`; when the owner's first fetch lands, the table is programmed with no commit and the finding clears | Every other table, programmed from the start |
-| AC-27 | A commit that changes the `url` of `drop-list`, or switches it to `domain-names`, while a term names it; separately, a start whose config changed the `url` offline | The commit is refused: the new source has nothing stored; the fix names adding a group with the new source, running `update` on it, then moving the references (a source change is a new group, as a rename is); at the start, the table naming it is held back as in AC-26, never programmed with the old source's members | The same commit with no term naming the group, which is accepted and fetched at once |
+| AC-27 | A commit that changes the `url` of `drop-list`, switches it to `dns`, or replaces a DNS name while a term names it; separately, a start whose config changed the `url` offline | The commit is refused: the new source has nothing stored; the fix names adding a group with the new source, running `update` on it, then moving the references (a source change is a new group, as a rename is); at the start, the table naming it is held back as in AC-26, never programmed with the old source's members | The same commit with no term naming the group, which is accepted and fetched at once |
 
 ## End-to-End User Stories
 
@@ -472,7 +482,7 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 | 2 | Leaves it running while the publisher changes the list | schedule → fetch → store → notice → firewall re-lower → kernel | `test/plugin/address-group-url-refresh-followed.ci` |
 | 3 | Keeps filtering while the publisher is down | fetch fails → retry → stored copy enforced | `TestFetchFailureArmsRetry` |
 | 4 | Reboots with the network down | restart → firewall reads stored copies → kernel | `test/plugin/address-group-restart-keeps-members.ci` |
-| 5 | Moves a domain group to `policy` | commit `domain-names` group → owner resolves → firewall | `test/plugin/address-group-dns-update.ci` |
+| 5 | Moves a domain group to `policy` | commit `dns` group → owner resolves → firewall | `test/plugin/address-group-dns-update.ci` |
 | 6 | Names a feed from a policy route by mistake | reference walk → refusal with the fix | `test/parse/address-group-source-not-a-reader.ci` |
 | 7 | Clears a feed it stopped trusting | clear → notice → table held back with the fix | `test/plugin/address-group-clear.ci` |
 | 8 | Checks how fresh each feed is | `show policy address-group` | `test/plugin/address-group-show.ci` |
@@ -482,13 +492,13 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestDatasetRoundTrip`, `TestDatasetRefusesOverFamilyBound`, `TestDatasetAtBoundFitsValueMax` | `internal/core/addressgroup` | codec, AC-4, A-6 | |
-| `TestReaderNotStoredVersusUnusable`, `TestReaderFollowsMovedPointer` | `internal/core/addressgroup` | the consumer contract | |
-| `TestResolveSourcedGroupFromDataset`, `TestResolveSourcedGroupNothingStoredIsError` | `internal/core/addressgroup` | resolution of a sourced group | |
+| `TestDatasetRoundTrip`, `TestDatasetRefusesOverFamilyBound`, `TestDatasetAtBoundFitsValueMax` | `internal/core/policygroup` | codec, AC-4, A-6 | |
+| `TestReaderNotStoredVersusUnusable`, `TestReaderFollowsMovedPointer` | `internal/core/policygroup` | the consumer contract | |
+| `TestResolveSourcedGroupFromDataset`, `TestResolveSourcedGroupNothingStoredIsError` | `internal/core/policygroup` | resolution of a sourced group | |
 | `TestDatasetFamilyMaxReadsCoreBound` | `internal/component/resolve/irr/store` | AC-16 | |
 | `TestParseListSkipsAndCounts`, `TestParseListFirstFieldOnly`, `TestParseListEmptyFails` | `internal/plugins/addressgroup` | AC-14, AC-15 | |
 | `TestFetchSendsStoredValidators`, `TestNotModifiedRefreshesMatchingOnly`, `TestNotModifiedMismatchFetchesUnconditionally`, `TestBodyAtCapFails` | `internal/plugins/addressgroup` | AC-5, AC-7, AC-8 | |
-| `TestReaderSourceMismatchIsNotStored`, `TestSetNamesDeclaredOnce` | `internal/core/addressgroup` | AC-27, AC-25 | |
+| `TestReaderSourceMismatchIsNotStored`, `TestSetNamesDeclaredOnce` | `internal/core/policygroup` | AC-27, AC-25 | |
 | `TestFirewallFirstBootHoldsBackThenPrograms` | `internal/component/firewall` | AC-26 | |
 | `TestFetchFailureArmsRetry`, `TestRetryBackoffJitterCapped`, `TestIntervalPrecedence` | `internal/plugins/addressgroup` | AC-3, AC-6, AC-9 | |
 | `TestStoreWriteOrder`, `TestUnchangedMembersEmitNoNotice` | `internal/plugins/addressgroup` | step 9 | |
@@ -527,11 +537,11 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 | `address-group-url-nginx` | `test/interop/scenarios/address-group-url-nginx/` | nginx serving a static list (it sends `ETag` and `Last-Modified` by default) | The conditional GET earns a 304 from another HTTP implementation, and a changed file a 200 that the firewall follows | |
 
 ## Subsystems changed
-- `internal/plugins/addressgroup` - new owner plugin `address-group`: the `url` and `domain-names` member sources of `policy address-group` and the `system address-group` defaults (YANG augments), the fetch, the DNS schedule moved from the domain plugin, the per-group refresh and retry, the stored datasets, pointers and generation it writes, the `address-group/dataset-stored` notice, change log, live restore, doctor checks, metrics, and the `show`/`update`/`clear policy address-group` commands with name completion
+- `internal/plugins/addressgroup` - new owner plugin `address-group`: the `url` and `dns` member sources of `policy address-group` and the `system address-group` defaults (YANG augments), the fetch, the DNS schedule moved from the domain plugin, the per-group refresh and retry, the stored datasets, pointers and generation it writes, the `address-group/dataset-stored` notice, change log, live restore, doctor checks, metrics, and the `show`/`update`/`clear policy address-group` commands with name completion
 - `internal/component/firewall/plugins/domain` - deleted: its DNS source moves into the owner plugin, and its `firewall domain-group` list and `source-domain-group`/`destination-domain-group` leaves are removed
 - `internal/component/firewall` - the firewall is a consumer of sourced groups: it reads the stored dataset of each sourced group a term names, lowers the term's sets from it, refuses at verify a sourced group with nothing stored, and re-reads and applies on each notice; the domain-group match path (`domainSetMatch`, `DomainGroupSetNames`, the domain arm of `providedV6Twin`) is removed
-- `internal/core/addressgroup` - the shared names of the seam: the dataset codec and its per-family bound, the pointer and generation, the notice event type, the shared consumer reader, and the registry of member sources a group can name
-- `internal/component/resolve/irr/store` - `DatasetFamilyMax` takes its value from the bound now declared in `internal/core/addressgroup`, so one number bounds every stored prefix list
+- `internal/core/policygroup` - the shared names of the seam: the dataset codec and its per-family bound, the pointer and generation, the notice event type, the shared consumer reader, and the adapters for the member-source registry built by the foundation
+- `internal/component/resolve/irr/store` - `DatasetFamilyMax` takes its value from the bound now declared in `internal/core/policygroup`, so one number bounds every stored prefix list
 - `internal/component/policy` - the `policy-address-group` reference source refuses a sourced group named by a leaf whose consumer does not read sourced groups
 - `internal/component/config/yang` - the extension a consumer leaf carries to declare that its consumer reads sourced groups, handed by the reference walk to the source
 - `pkg/zefs` - the owner's key patterns (dataset, pointer, generation, DNS answers) replace `meta/firewall/domain-group/...`
@@ -539,9 +549,9 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | Yes | the owner's config augment (`url`, `domain-names`, `ttl-floor`, `refresh-interval`, `retry-interval`, `system address-group`) and its command module |
-| YANG validation constraints | Yes | `url` pattern `https://...` and length 1..2048; interval ranges above; `domain-names` pattern moved unchanged |
-| YANG custom validators | Yes | the one-source rule, in the owner's in-process verifier |
+| YANG schema (new RPCs/config) | Yes | the owner's config augment (`url`, `dns`, `ttl-floor`, `refresh-interval`, `retry-interval`, `system address-group`) and its command module |
+| YANG validation constraints | Yes | `url` pattern `https://...` and length 1..2048; interval ranges above; `dns` pattern moved unchanged |
+| YANG custom validators | Yes | the one-source rule, in the scoped group validator |
 | CLI commands/flags | Yes | `show`, `update`, `clear policy address-group`, owned by the owner plugin |
 | CLI grammar (keyword before value) | Yes | `name` leaf after the subject; `\| limit name` with its type |
 | Editor autocomplete | Yes | registered completion of sourced group names |
@@ -592,7 +602,7 @@ becomes a DNS-fed `policy address-group`.
 ### Before and after
 
 1. Before: a published blocklist reaches the firewall only by regenerating config. After: `policy { address-group drop-list { url https://lists.example.net/drop.txt; } }` and a term `source-address @drop-list` with `drop`; `show policy address-group drop-list` shows the members, when they were fetched and when they were last confirmed.
-2. Before: `firewall { domain-group partners { domain-names [ api.partner.example ]; } }` and `source-domain-group partners`. After: `policy { address-group partners { domain-names [ api.partner.example ]; } }` and `source-address @partners`; the old form is refused with that fix.
+2. Before: `firewall { domain-group partners { domain-names [ api.partner.example ]; } }` and `source-domain-group partners`. After: `policy { address-group partners { dns [ api.partner.example ]; } }` and `source-address @partners`; the old form is refused with that fix.
 3. After: `policy route web rule 1 from source-address @drop-list` is refused: "address group drop-list takes its members from a URL and they change without a commit, and a policy route reads members only from the commit. Fix: name a group with address members, or remove @drop-list".
 4. After: the publisher is down for a day: the firewall keeps dropping the last good members; `show policy address-group` gives `last-outcome failed-transport`, `stale-since` and the next attempt.
 
@@ -614,15 +624,14 @@ none
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | Whether one group may hold more than one member source (`address`, `url`, `domain-names`) | (a) no: one source per group, refused at commit naming both, the fix being two groups named together in the leaf (recommended: a group then has one freshness, one failure state and one `update`/`clear`, and a leaf already takes several groups); (b) yes: the group's members are the union, each source refreshed on its own | open |
+| C-1 | Whether one group may hold more than one member source (`cidr`, `url`, `dns`) | (a) no: one source per group, refused at commit naming both, the fix being two groups named together in the leaf (recommended: a group then has one freshness, one failure state and one `update`/`clear`, and a leaf already takes several groups); (b) yes: the group's members are the union, each source refreshed on its own | open |
 | C-2 | Whether `url` accepts `http://` | (a) `https://` only (recommended: the list decides what the firewall permits or drops, and plain HTTP lets anyone on the path rewrite it); (b) both, with a warning on `http://` | open |
-| C-3 | Confirming the reading that `firewall domain-group` and its two term leaves are removed, its DNS source living on as `policy address-group ... domain-names` (G-2, AC-11) | (a) yes, removed in this spec (recommended: the 2026-12-11 row forbids a named address list beside `policy address-group`, the 2026-09-02 directive put both sources in one plugin, and keeping the old path beside the seam is layering; pre-release, no operator config needs converting); (b) no, keep `firewall domain-group` as it is, which leaves a second named list the ruling forbids | open |
 
 ## Implementation Steps
 
-1. **Phase: Wiring (MANDATORY FIRST)** - the core leaf (codec, bound, reader, notice, member-source registry), the keys, the owner's registration with an empty worker, the firewall's read-only grant and notice subscription, the reader extension on the firewall term leaves; wiring tests red
+1. **Phase: Wiring (MANDATORY FIRST)** - the core leaf (codec, bound, reader, notice, registrations in the foundation’s member-source registry), the keys, the owner's registration with an empty worker, the firewall's read-only grant and notice subscription, the reader extension on the firewall term leaves; wiring tests red
 2. **Phase: URL source** - fetch, classify, parse, bound, store, schedule (AC-1 to AC-9, AC-14, AC-15)
-3. **Phase: firewall consumer** - lowering from the dataset, verify, start, follow, generation gap (AC-1, AC-2, AC-12, AC-13, AC-22)
+3. **Phase: firewall consumer** - lowering from the dataset, verify, start, follow, generation gap (AC-1, AC-2, AC-12, AC-13, AC-22, AC-26, AC-27)
 4. **Phase: reference refusal and one-source rule** - AC-19, AC-20, AC-21
 5. **Phase: DNS source moved** - the domain machinery into the owner, keys and change log renamed, the domain plugin, its YANG, its firewall arm and its commands deleted, every repository user converted (AC-10, AC-11, AC-25)
 6. **Phase: commands, completion, restore, doctor, metrics** - AC-17, AC-18, AC-23, AC-24
