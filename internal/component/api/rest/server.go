@@ -14,7 +14,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,6 +26,8 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -445,7 +449,7 @@ func (s *RESTServer) handleDescribeCommand(w http.ResponseWriter, r *http.Reques
 	}
 	cmd, err := s.engine.DescribeCommand(fromRESTDescribeCommandRequest(path))
 	if errors.Is(err, api.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "command not found: "+path)
+		writeError(w, http.StatusNotFound, s.commandNotFound(path).Error())
 		return
 	}
 	if err != nil {
@@ -453,6 +457,19 @@ func (s *RESTServer) handleDescribeCommand(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, cmd)
+}
+
+// commandNotFound is the 404 of GET /api/v1/commands/{path} for a path no
+// registered command has, built by api.APIEngine.CommandNotFound in REST
+// terms. path is the command as asked, its words joined by spaces. The fix
+// lists the commands that start with the first word asked when there are
+// any, and every command otherwise.
+func (s *RESTServer) commandNotFound(path string) *opererr.Error {
+	const listAll = "GET /api/v1/commands"
+	return s.engine.CommandNotFound(path,
+		"GET /api/v1/commands/{path} describes one command this router registers, its words separated by slashes",
+		listAll,
+		func(word string) string { return listAll + "?prefix=" + url.QueryEscape(word) })
 }
 
 func (s *RESTServer) handleExecute(w http.ResponseWriter, r *http.Request) {
@@ -536,8 +553,14 @@ func (s *RESTServer) handlePeerAction(action string) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		// The name is written as the dispatcher's tokenizer reads a value, so a
+		// pipe or a quote in it stays part of the selector and opens no
+		// operation after the command.
 		var tb textbuf.Buffer
-		result, execErr := s.engine.Execute(r.Context(), &api.ExecuteRequest{Caller: s.callerIdentity(r), Command: tb.Str("request peer ").Str(name).Byte(' ').Str(action).String()})
+		tb.Str("request peer ")
+		command.WriteInvocationValue(&tb, name)
+		tb.Byte(' ').Str(action)
+		result, execErr := s.engine.Execute(r.Context(), &api.ExecuteRequest{Caller: s.callerIdentity(r), Command: tb.String()})
 		if errors.Is(execErr, api.ErrUnauthorized) {
 			writeError(w, http.StatusForbidden, result.Error)
 			return
@@ -546,24 +569,152 @@ func (s *RESTServer) handlePeerAction(action string) http.HandlerFunc {
 	}
 }
 
+// handlePeerRefresh serves POST /api/v1/peers/{name}/refresh/{family} and
+// sends `request peer <name> refresh family <family>`.
+//
+// The family is part of the route because a ROUTE-REFRESH carries exactly one
+// AFI/SAFI (RFC 2918 Section 3, RFC 7313 Section 3), and the refresh command
+// declares its family leaf mandatory. A family, such as ipv4/unicast, holds a
+// slash, so it is the whole rest of the path after `refresh/`, and the peer
+// name is the one segment before it. Any other path under POST
+// /api/v1/peers/, the family-less /api/v1/peers/{name}/refresh included, is
+// not a route: it answers 404 with peerRouteNotFound, whose fix is the
+// refresh route for the peer asked. A peer segment that is empty or holds
+// whitespace answers 400 with refreshPeerError, and an unregistered family
+// answers 400 with refreshFamilyError, both before any command is sent.
 func (s *RESTServer) handlePeerRefresh(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/peers/")
-	name, hasRefresh := strings.CutSuffix(path, "/refresh")
-	if name == "" || !hasRefresh {
-		writeError(w, http.StatusNotFound, "not found")
+	name, rest, hasSegments := strings.Cut(path, "/")
+	if !hasSegments {
+		writeError(w, http.StatusNotFound, peerRouteNotFound(r.URL.Path, name).Error())
 		return
 	}
-	if err := validatePathSegment("peer", name); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	familyName, isRefresh := strings.CutPrefix(rest, "refresh/")
+	if !isRefresh {
+		writeError(w, http.StatusNotFound, peerRouteNotFound(r.URL.Path, name).Error())
+		return
+	}
+	if name == "" {
+		writeError(w, http.StatusBadRequest, refreshPeerError("the refresh route names no peer", familyName).Error())
+		return
+	}
+	if strings.ContainsAny(name, pathSegmentWhitespace) {
+		problem := strconv.Quote(name) + " is not a peer name: it holds whitespace"
+		writeError(w, http.StatusBadRequest, refreshPeerError(problem, familyName).Error())
+		return
+	}
+	// The registry the refresh handler looks the family up in judges it here
+	// first, so an unknown family is refused before any command is sent.
+	if _, registered := family.LookupFamily(familyName); !registered {
+		writeError(w, http.StatusBadRequest, refreshFamilyError(name, familyName).Error())
 		return
 	}
 	var tb textbuf.Buffer
-	result, execErr := s.engine.Execute(r.Context(), &api.ExecuteRequest{Caller: s.callerIdentity(r), Command: tb.Str("request peer ").Str(name).Str(" refresh").String()})
+	tb.Str("request peer ")
+	command.WriteInvocationValue(&tb, name)
+	tb.Str(" refresh family ")
+	command.WriteInvocationValue(&tb, familyName)
+	result, execErr := s.engine.Execute(r.Context(), &api.ExecuteRequest{Caller: s.callerIdentity(r), Command: tb.String()})
 	if errors.Is(execErr, api.ErrUnauthorized) {
 		writeError(w, http.StatusForbidden, result.Error)
 		return
 	}
 	writeExecResult(w, result)
+}
+
+// refreshPeerError is the refusal of a refresh route whose peer segment names
+// no peer: empty, as in /api/v1/peers/%2Frefresh/{family}, or holding
+// whitespace, which no peer name holds. problem says which of the two the
+// caller met; whether a peer of a well-formed name is configured is the
+// refresh command's to judge. The why names the route that lists the
+// configured peer names, and the fix is the refresh route with the {name}
+// placeholder and the family asked, or the family family.SuggestedFamilyName
+// offers when the one asked is not registered.
+func refreshPeerError(problem, familyName string) *opererr.Error {
+	why := "a ROUTE-REFRESH is sent to one peer, named by the segment after /api/v1/peers/, and a peer name holds no whitespace; GET /api/v1/peers lists the configured peer names"
+	if _, registered := family.LookupFamily(familyName); registered {
+		return opererr.New(problem, why, refreshRoute("", familyName))
+	}
+	suggested, ok := family.SuggestedFamilyName(family.RegisteredFamilyNames())
+	if !ok {
+		return opererr.New(problem, why+"; this build registers no address family", fixNoBGP)
+	}
+	return opererr.New(problem, why, refreshRoute("", suggested))
+}
+
+// refreshFamilyError is the refusal of a refresh route whose last segment
+// names no registered address family: empty, or a name the family registry
+// does not hold. The why lists the registered families, and the fix is the
+// same route with the family family.SuggestedFamilyName offers.
+func refreshFamilyError(peer, familyName string) *opererr.Error {
+	problem := `"` + familyName + `" is not an address family this router knows`
+	if familyName == "" {
+		problem = "the refresh route names no address family"
+	}
+	families := family.RegisteredFamilyNames()
+	suggested, ok := family.SuggestedFamilyName(families)
+	if !ok {
+		return opererr.New(problem,
+			"a ROUTE-REFRESH asks the peer to re-send one address family, and this build registers none, so it has no BGP session to refresh",
+			fixNoBGP)
+	}
+	slices.Sort(families)
+	return opererr.New(problem,
+		"a ROUTE-REFRESH asks the peer to re-send one address family, named after /refresh/; the families this router knows are "+strings.Join(families, ", "),
+		refreshRoute(peer, suggested))
+}
+
+// fixNoBGP is the fix of a refresh refusal in a build that registers no
+// address family: no route of this build can send a ROUTE-REFRESH.
+const fixNoBGP = "install a Ze build that includes BGP"
+
+// refreshRoute is the refresh route for one peer and one family, as an
+// operator sends it. An empty peer, from a path that named none, is written
+// as the {name} placeholder of the published route.
+func refreshRoute(peer, familyName string) string {
+	peerSegment := "{name}"
+	if peer != "" {
+		peerSegment = url.PathEscape(peer)
+	}
+	return "POST /api/v1/peers/" + peerSegment + "/refresh/" + familyName
+}
+
+// peerRouteNotFound is the 404 of a POST under /api/v1/peers/ that is not the
+// refresh route: the peer name with nothing after it, a word after the name
+// other than refresh/, or the family-less /refresh. requestPath is the path
+// asked, and peer the segment after /api/v1/peers/. The why names the one
+// route served under that prefix, and the fix is that route for the peer
+// asked, with the family family.SuggestedFamilyName offers.
+func peerRouteNotFound(requestPath, peer string) *opererr.Error {
+	problem := "POST " + requestPath + " is not a route"
+	why := "under POST /api/v1/peers/ this server serves only /api/v1/peers/{name}/refresh/{family}, which sends a ROUTE-REFRESH for one address family"
+	suggested, ok := family.SuggestedFamilyName(family.RegisteredFamilyNames())
+	if !ok {
+		return opererr.New(problem, why+", and this build registers no address family", fixNoBGP)
+	}
+	return opererr.New(problem, why, refreshRoute(peer, suggested))
+}
+
+// configSessionsPrefix is the path every per-session config route starts
+// with; the session id is the segment after it.
+const configSessionsPrefix = "/api/v1/config/sessions/"
+
+// configSessionRouteNotFound is the 404 of a GET or a POST under
+// /api/v1/config/sessions/ whose path does not end in the one action that
+// method serves there: /diff for GET, /commit for POST. purpose says what
+// that action does. The fix is the served route for the session id the path
+// names first, or the {id} placeholder of the published route when that
+// segment is no session id (empty, or holding whitespace).
+func configSessionRouteNotFound(method, requestPath, action, purpose string) *opererr.Error {
+	id, _, _ := strings.Cut(strings.TrimPrefix(requestPath, configSessionsPrefix), "/")
+	idSegment := "{id}"
+	if validateSessionID(id) == nil {
+		idSegment = url.PathEscape(id)
+	}
+	return opererr.New(
+		method+" "+requestPath+" is not a route",
+		"under "+method+" "+configSessionsPrefix+" this server serves only "+configSessionsPrefix+"{id}/"+action+", which "+purpose,
+		method+" "+configSessionsPrefix+idSegment+"/"+action)
 }
 
 func (s *RESTServer) handleRIB(w http.ResponseWriter, r *http.Request) {
@@ -629,7 +780,7 @@ func (s *RESTServer) handleConfigSet(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "config sessions not available")
 		return
 	}
-	id := strings.TrimPrefix(r.URL.Path, "/api/v1/config/sessions/")
+	id := strings.TrimPrefix(r.URL.Path, configSessionsPrefix)
 	if err := validateSessionID(id); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -659,7 +810,7 @@ func (s *RESTServer) handleConfigDeleteOrDiscard(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusServiceUnavailable, "config sessions not available")
 		return
 	}
-	path := strings.TrimPrefix(r.URL.Path, "/api/v1/config/sessions/")
+	path := strings.TrimPrefix(r.URL.Path, configSessionsPrefix)
 	parts := strings.SplitN(path, "/", 2) //nolint:mnd // id/path split
 	id := parts[0]
 	if err := validateSessionID(id); err != nil {
@@ -706,10 +857,11 @@ func (s *RESTServer) handleConfigDiff(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "config sessions not available")
 		return
 	}
-	path := strings.TrimPrefix(r.URL.Path, "/api/v1/config/sessions/")
+	path := strings.TrimPrefix(r.URL.Path, configSessionsPrefix)
 	id, hasDiff := strings.CutSuffix(path, "/diff")
 	if id == "" || !hasDiff {
-		writeError(w, http.StatusNotFound, "not found")
+		writeError(w, http.StatusNotFound, configSessionRouteNotFound(http.MethodGet, r.URL.Path, "diff",
+			"shows the changes a config session holds that are not committed yet").Error())
 		return
 	}
 	if err := validateSessionID(id); err != nil {
@@ -729,10 +881,11 @@ func (s *RESTServer) handleConfigCommit(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusServiceUnavailable, "config sessions not available")
 		return
 	}
-	path := strings.TrimPrefix(r.URL.Path, "/api/v1/config/sessions/")
+	path := strings.TrimPrefix(r.URL.Path, configSessionsPrefix)
 	id, hasCommit := strings.CutSuffix(path, "/commit")
 	if id == "" || !hasCommit {
-		writeError(w, http.StatusNotFound, "not found")
+		writeError(w, http.StatusNotFound, configSessionRouteNotFound(http.MethodPost, r.URL.Path, "commit",
+			"applies the changes a config session holds").Error())
 		return
 	}
 	if err := validateSessionID(id); err != nil {
@@ -778,12 +931,21 @@ func (s *RESTServer) recordAuthFailure(r *http.Request, actor string) {
 	})
 }
 
+// attemptedBearerUser answers the username a failed request offered in its
+// `Bearer <username>:<secret>` Authorization header, for the actor of the
+// auth-fail audit row. It answers "" when the header offers no username (no
+// Bearer scheme, or no `:` separator, as in the shared-token form): the empty
+// actor, omitted from the row's JSON, records that no user was named. It
+// cannot be mistaken for an account, because the API authenticator
+// (buildAPIAuthentication in cmd/ze/hub) refuses an empty username.
 func attemptedBearerUser(header string) string {
 	raw, ok := strings.CutPrefix(header, "Bearer ")
+	// refuse-by-default: guards RESTServer.recordAuthFailure -- an empty actor is the audit row's "no username offered", omitted from its JSON
 	if !ok {
 		return ""
 	}
 	username, _, ok := strings.Cut(raw, ":")
+	// refuse-by-default: guards RESTServer.recordAuthFailure -- an empty actor is the audit row's "no username offered", omitted from its JSON
 	if !ok {
 		return ""
 	}
@@ -955,8 +1117,12 @@ func validateSessionID(id string) error {
 // URL path segments that become dispatcher command tokens must not contain
 // spaces -- the dispatcher tokenizes by whitespace, so embedded spaces would
 // split a single value into multiple tokens and corrupt the command.
+// pathSegmentWhitespace is the whitespace no path segment naming a peer or a
+// family may hold.
+const pathSegmentWhitespace = " \t\n\r"
+
 func validatePathSegment(field, value string) error {
-	if strings.ContainsAny(value, " \t\n\r") {
+	if strings.ContainsAny(value, pathSegmentWhitespace) {
 		return fmt.Errorf("%s must not contain whitespace: %q", field, value)
 	}
 	return nil

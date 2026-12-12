@@ -652,6 +652,75 @@ func TestGRPCUnknownCommand(t *testing.T) {
 	assert.Equal(t, codes.NotFound, status.Code(err))
 }
 
+// TestGRPCDescribeUnknownCommandNamesTheFix checks that DescribeCommand
+// answers a path no command has with an operator error in gRPC terms.
+//
+// Method: a fix holding a prefix is followed: its JSON request is decoded and
+// sent to ListCommands, which must list commands starting with that word.
+//
+// VALIDATES: the NotFound message is problem, why and fix: the problem quotes
+// the path asked, the why names the DescribeCommand method, and the fix is
+// the ListCommands call filtered on the first word when a command starts with
+// it, the unfiltered call when none does or the path holds no word.
+// PREVENTS: the bare "command not found: <path>" answer, which named neither
+// why nor the call that lists the commands.
+func TestGRPCDescribeUnknownCommandNamesTheFix(t *testing.T) {
+	ze, _ := startTestServer(t, "")
+	cases := []struct {
+		name    string
+		path    string
+		problem string
+		why     string
+		fix     string
+	}{
+		{
+			name: "no command under the first word", path: "nonexistent cmd",
+			problem: `no command is registered at "nonexistent cmd"`,
+			why:     `no command starts with "nonexistent"`,
+			fix:     "ze.api.v1.ZeService/ListCommands {}",
+		},
+		{
+			name: "known first word", path: "bgp nothing",
+			problem: `no command is registered at "bgp nothing"`,
+			why:     `the commands that start with "bgp" are listed by the fix`,
+			fix:     `ze.api.v1.ZeService/ListCommands {"prefix":"bgp"}`,
+		},
+		{
+			name: "no word", path: "",
+			problem: `no command is registered at ""`,
+			why:     "ze.api.v1.ZeService/DescribeCommand describes one command",
+			fix:     "ze.api.v1.ZeService/ListCommands {}",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := ze.DescribeCommand(t.Context(), &zepb.DescribeCommandRequest{Path: c.path})
+			require.Error(t, err)
+			assert.Equal(t, codes.NotFound, status.Code(err))
+
+			lines := strings.Split(status.Convert(err).Message(), "\n")
+			require.Len(t, lines, 3, "an operator error is problem, why and fix: %q", lines)
+			assert.Equal(t, c.problem, lines[0])
+			assert.Contains(t, lines[1], "ze.api.v1.ZeService/DescribeCommand describes one command")
+			assert.Contains(t, lines[1], c.why)
+			assert.Equal(t, "fix: "+c.fix, lines[2])
+
+			request, filtered := strings.CutPrefix(c.fix, "ze.api.v1.ZeService/ListCommands ")
+			require.True(t, filtered, "the fix is the ListCommands call: %q", c.fix)
+			var listReq struct {
+				Prefix string `json:"prefix"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(request), &listReq))
+			listed, listErr := ze.ListCommands(t.Context(), &zepb.ListCommandsRequest{Prefix: listReq.Prefix})
+			require.NoError(t, listErr, "the fix call is served")
+			require.NotEmpty(t, listed.GetCommands(), "the fix call lists commands")
+			for _, cmd := range listed.GetCommands() {
+				assert.True(t, strings.HasPrefix(cmd.GetName(), listReq.Prefix), "%q starts with %q", cmd.GetName(), listReq.Prefix)
+			}
+		})
+	}
+}
+
 // VALIDATES: Empty command returns InvalidArgument.
 // PREVENTS: empty command accepted.
 func TestGRPCExecuteEmptyCommand(t *testing.T) {

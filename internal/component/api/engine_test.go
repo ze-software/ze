@@ -115,6 +115,66 @@ func TestEngineDescribeCommandNotFound(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNotFound)
 }
 
+// TestEngineCommandNotFound checks the operator error REST and gRPC share
+// for a describe path no command has.
+//
+// VALIDATES: the problem quotes the path; the why is the transport's own,
+// extended with what the first word found; the fix is the transport's
+// prefix call when a command starts with the first word, and its full-list
+// call when none does, when the path holds no word, and when the command
+// list cannot be read.
+// PREVENTS: a transport answering a bare "command not found", or a fix
+// filtered on a word no command starts with.
+func TestEngineCommandNotFound(t *testing.T) {
+	const why = "describe answers one command"
+	const listAll = "LIST"
+	listByPrefix := func(word string) string { return "LIST " + word }
+	broken := func() ([]CommandMeta, error) { return nil, errors.New("metadata unavailable") }
+	cases := []struct {
+		name     string
+		commands CommandSource
+		path     string
+		problem  string
+		why      string
+		fix      string
+	}{
+		{
+			name: "known first word", commands: fakeCommands(), path: "show nothing",
+			problem: `no command is registered at "show nothing"`,
+			why:     why + `; the commands that start with "show" are listed by the fix`,
+			fix:     "LIST show",
+		},
+		{
+			name: "unknown first word", commands: fakeCommands(), path: "nonexistent cmd",
+			problem: `no command is registered at "nonexistent cmd"`,
+			why:     why + `, and no command starts with "nonexistent"`,
+			fix:     listAll,
+		},
+		{
+			name: "no word", commands: fakeCommands(), path: "  ",
+			problem: `no command is registered at "  "`,
+			why:     why,
+			fix:     listAll,
+		},
+		{
+			name: "list unreadable", commands: broken, path: "show nothing",
+			problem: `no command is registered at "show nothing"`,
+			why:     why,
+			fix:     listAll,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			eng := NewAPIEngine(fakeExecutor(), c.commands, allowAllAuth(), nil)
+			refusal := eng.CommandNotFound(c.path, why, listAll, listByPrefix)
+			require.NotNil(t, refusal)
+			assert.Equal(t, c.problem, refusal.Problem())
+			assert.Equal(t, c.why, refusal.Why())
+			assert.Equal(t, c.fix, refusal.Fix())
+		})
+	}
+}
+
 // VALIDATES: AC-2 -- Engine.Execute returns same output as dispatcher.
 // PREVENTS: data loss in command execution path.
 func TestEngineExecuteDispatch(t *testing.T) {

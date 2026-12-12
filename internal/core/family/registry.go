@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -314,6 +315,27 @@ func RegisteredFamilyNames() []string {
 		names = append(names, name)
 	}
 	return names
+}
+
+// SuggestedFamilyName names the family a fix line offers when the operator
+// must name one family and any registered family would do, as a ROUTE-REFRESH
+// does: ipv4/unicast when names holds it, because every BGP speaker carries
+// it, else the first of names in name order. names is a list of registered
+// family names as RegisteredFamilyNames returns it, taken by the caller so its
+// message can list the same snapshot. ok is false when names is empty: the
+// build registers no family, and the caller says that instead of a fix.
+func SuggestedFamilyName(names []string) (name string, ok bool) {
+	if len(names) == 0 {
+		return "", false
+	}
+	// The name ipv4/unicast registered under; empty when the registry no
+	// longer holds it, as after ResetRegistry in a test.
+	if ipv4Unicast := lookupFamilyString(IPv4Unicast); ipv4Unicast != "" {
+		if slices.Contains(names, ipv4Unicast) {
+			return ipv4Unicast, true
+		}
+	}
+	return slices.Min(names), true
 }
 
 // LookupFamily looks up a canonical family name and returns the Family value.

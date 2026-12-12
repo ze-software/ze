@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/family"
 )
 
 func testAuthentication(token string, authenticate func(string) (string, bool), authorizer aaa.Authorizer) api.AuthenticationProvider {
@@ -99,6 +100,35 @@ func testServer(t *testing.T) *RESTServer {
 	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}}, engine, sessions, func() []byte { return openAPI })
 	require.NoError(t, err)
 	return srv
+}
+
+// writerToken is the shared API token testWriterServer accepts.
+const writerToken = "secret"
+
+// testWriterServer creates a RESTServer like testServer whose callers
+// authenticate with writerToken. A caller with no authentication is read-only
+// (withAuth), so a route that sends a write command, such as a peer refresh
+// or teardown, needs an authenticated caller to reach the engine.
+func testWriterServer(t *testing.T) *RESTServer {
+	t.Helper()
+	engine := testEngine()
+	openAPI, err := api.OpenAPISchema(listCommandsForTest(t, engine))
+	require.NoError(t, err)
+
+	sessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) {
+		return &fakeEditor{values: make(map[string]string)}, nil
+	})
+
+	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}, Authentication: testAuthentication(writerToken, nil, nil)}, engine, sessions, func() []byte { return openAPI })
+	require.NoError(t, err)
+	return srv
+}
+
+// doWriter sends a request with no body to a testWriterServer as the
+// authenticated caller.
+func doWriter(t *testing.T, srv *RESTServer, method, path string) doResult {
+	t.Helper()
+	return doWithHeader(t, srv, method, path, "", map[string]string{"Authorization": "Bearer " + writerToken})
 }
 
 // doResult holds the result of an HTTP request.
@@ -977,6 +1007,365 @@ func TestRESTRIBRouteSendsThePipeForm(t *testing.T) {
 			require.Equal(t, http.StatusOK, r.Status, r.Body)
 			assert.Contains(t, r.Body, c.want)
 		})
+	}
+}
+
+// TestRESTPeerRefreshSendsTheFamily checks the line the refresh route hands
+// the engine.
+//
+// Method: the test engine's executor answers an unknown command with the line
+// it received as its message, so the body shows what the route sent. The
+// family is the rest of the path after /refresh/, typed with its slash raw or
+// escaped.
+//
+// VALIDATES: POST /api/v1/peers/<name>/refresh/<family> sends
+// `request peer <name> refresh family <family>`.
+// PREVENTS: a refresh with no family, which the refresh command refuses
+// because a ROUTE-REFRESH carries exactly one AFI/SAFI (RFC 2918 Section 3).
+func TestRESTPeerRefreshSendsTheFamily(t *testing.T) {
+	family.RegisterTestFamilies()
+	cases := []struct {
+		url  string
+		want string
+	}{
+		{url: "/api/v1/peers/edge1/refresh/ipv4/unicast", want: `"message":"request peer edge1 refresh family ipv4/unicast"`},
+		{url: "/api/v1/peers/edge1/refresh/ipv6%2Funicast", want: `"message":"request peer edge1 refresh family ipv6/unicast"`},
+	}
+	for _, c := range cases {
+		t.Run(c.url, func(t *testing.T) {
+			srv := testWriterServer(t)
+			r := doWriter(t, srv, "POST", c.url)
+			require.Equal(t, http.StatusOK, r.Status, r.Body)
+			assert.Contains(t, r.Body, c.want)
+		})
+	}
+}
+
+// TestRESTPeerRefreshRefusesAnUnknownFamily checks that a family the registry
+// does not hold, or none at all, is refused before any command is sent.
+//
+// Method: the test engine echoes every command it runs as its message, so a
+// body holding no "request peer" proves nothing was dispatched.
+//
+// VALIDATES: an unregistered or empty family answers 400 with the problem
+// naming what was typed, the families this router knows, and a fix line
+// holding the route for ipv4/unicast, which is served.
+// PREVENTS: a refresh request reaching the daemon with a family it cannot
+// send, or a refusal that does not say how to fix it.
+func TestRESTPeerRefreshRefusesAnUnknownFamily(t *testing.T) {
+	family.RegisterTestFamilies()
+	cases := []struct {
+		url     string
+		problem string
+	}{
+		{url: "/api/v1/peers/edge1/refresh/ipv9/bogus", problem: `\"ipv9/bogus\" is not an address family this router knows`},
+		{url: "/api/v1/peers/edge1/refresh/", problem: "the refresh route names no address family"},
+	}
+	for _, c := range cases {
+		t.Run(c.url, func(t *testing.T) {
+			srv := testWriterServer(t)
+			r := doWriter(t, srv, "POST", c.url)
+			assert.Equal(t, http.StatusBadRequest, r.Status, r.Body)
+			assert.NotContains(t, r.Body, "request peer", "a refused family must not reach the engine")
+
+			var answer api.ExecResult
+			require.NoError(t, json.Unmarshal([]byte(r.Body), &answer))
+			lines := strings.Split(answer.Error, "\n")
+			require.Len(t, lines, 3, "an operator error is problem, why and fix: %q", answer.Error)
+			assert.Contains(t, r.Body, c.problem)
+			assert.Contains(t, lines[1], "ipv4/unicast", "the why lists the registered families")
+			fixRoute, hasFix := strings.CutPrefix(lines[2], "fix: POST ")
+			require.True(t, hasFix, "the fix is a route: %q", lines[2])
+			assert.Equal(t, "/api/v1/peers/edge1/refresh/ipv4/unicast", fixRoute,
+				"the fix offers ipv4/unicast, not the first registered family in name order")
+			fixed := doWriter(t, srv, "POST", fixRoute)
+			assert.Equal(t, http.StatusOK, fixed.Status, "the fix route %q is served: %s", fixRoute, fixed.Body)
+		})
+	}
+}
+
+// TestRESTPeerRefreshRefusesAPathWithNoPeerName checks that a refresh route
+// whose peer segment is empty or holds whitespace is refused before any
+// command is sent.
+//
+// Method: an escaped slash (%2F) opens the peer segment, so the path reaches
+// the handler with an empty peer name; a literal // is redirected by the HTTP
+// mux and never reaches it. The test engine echoes every command it runs, so a
+// body holding no "request peer" proves nothing was dispatched. The fix holds
+// the {name} placeholder and is checked as text, and the peer list the why
+// names is followed and must be served.
+//
+// VALIDATES: an empty or whitespace peer segment answers 400 with an operator
+// error whose problem names what was typed, whose why names GET /api/v1/peers,
+// and whose fix is the refresh route with {name} and the family asked, or
+// ipv4/unicast when the family asked is not registered.
+// PREVENTS: the bare "peer name required" and "peer must not contain
+// whitespace" answers, which named no fix.
+func TestRESTPeerRefreshRefusesAPathWithNoPeerName(t *testing.T) {
+	family.RegisterTestFamilies()
+	const peerList = "GET /api/v1/peers"
+	cases := []struct {
+		name    string
+		url     string
+		problem string
+		fix     string
+	}{
+		{
+			name: "empty peer", url: "/api/v1/peers/%2Frefresh/ipv6/unicast",
+			problem: "the refresh route names no peer",
+			fix:     "POST /api/v1/peers/{name}/refresh/ipv6/unicast",
+		},
+		{
+			name: "peer with whitespace", url: "/api/v1/peers/edge%201/refresh/ipv6/unicast",
+			problem: `"edge 1" is not a peer name: it holds whitespace`,
+			fix:     "POST /api/v1/peers/{name}/refresh/ipv6/unicast",
+		},
+		{
+			name: "peer with whitespace and an unknown family", url: "/api/v1/peers/edge%091/refresh/ipv9/bogus",
+			problem: `"edge\t1" is not a peer name: it holds whitespace`,
+			fix:     "POST /api/v1/peers/{name}/refresh/ipv4/unicast",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			srv := testWriterServer(t)
+			r := doWriter(t, srv, "POST", c.url)
+			assert.Equal(t, http.StatusBadRequest, r.Status, r.Body)
+			assert.NotContains(t, r.Body, "request peer", "a refused peer name must not reach the engine")
+
+			problem, why, fix := operatorErrorParts(t, r.Body)
+			assert.Equal(t, c.problem, problem)
+			assert.Contains(t, why, peerList, "the why names the route that lists the peer names")
+			assert.Equal(t, c.fix, fix)
+
+			listed := doWriter(t, srv, "GET", strings.TrimPrefix(peerList, "GET "))
+			assert.Equal(t, http.StatusOK, listed.Status, "the peer list the why names is served: %s", listed.Body)
+		})
+	}
+}
+
+// TestRESTPeerRefreshWithoutFamilyIsNotServed checks that the family-less
+// refresh route is gone rather than kept beside the family route.
+//
+// VALIDATES: POST /api/v1/peers/<name>/refresh answers the REST layer's 404
+// and dispatches nothing.
+// PREVENTS: the old route coming back and sending a refresh with no family,
+// which never worked.
+func TestRESTPeerRefreshWithoutFamilyIsNotServed(t *testing.T) {
+	family.RegisterTestFamilies()
+	srv := testServer(t)
+	r := do(t, srv, "POST", "/api/v1/peers/edge1/refresh", "")
+	assert.Equal(t, http.StatusNotFound, r.Status, r.Body)
+	assert.NotContains(t, r.Body, "request peer")
+}
+
+// TestRESTPeerNameIsQuotedInTheCommand checks that a peer name holding a pipe
+// or a quote reaches the engine as one quoted value.
+//
+// Method: the test engine echoes the command line it received; the JSON body
+// escapes the quotes the route wrote around the name.
+//
+// VALIDATES: the refresh and teardown routes write the peer name the way the
+// dispatcher's tokenizer reads a value.
+// PREVENTS: a name such as `edge1|count` cutting the command line at the pipe
+// and running `request peer edge1` with a pipe operation after it.
+func TestRESTPeerNameIsQuotedInTheCommand(t *testing.T) {
+	family.RegisterTestFamilies()
+	cases := []struct {
+		method string
+		url    string
+		want   string
+	}{
+		{method: "POST", url: "/api/v1/peers/edge1%7Ccount/refresh/ipv4/unicast", want: `"message":"request peer \"edge1|count\" refresh family ipv4/unicast"`},
+		{method: "DELETE", url: "/api/v1/peers/edge1%7Ccount", want: `"message":"request peer \"edge1|count\" teardown"`},
+		{method: "DELETE", url: "/api/v1/peers/edge%221", want: `"message":"request peer \"edge\\\"1\" teardown"`},
+	}
+	for _, c := range cases {
+		t.Run(c.method+" "+c.url, func(t *testing.T) {
+			srv := testWriterServer(t)
+			r := doWriter(t, srv, c.method, c.url)
+			require.Equal(t, http.StatusOK, r.Status, r.Body)
+			assert.Contains(t, r.Body, c.want)
+		})
+	}
+}
+
+// operatorErrorParts decodes the error of a REST answer and splits it into
+// the three lines of an operator error: problem, why and fix.
+func operatorErrorParts(t *testing.T, body string) (problem, why, fix string) {
+	t.Helper()
+	var answer api.ExecResult
+	require.NoError(t, json.Unmarshal([]byte(body), &answer), body)
+	lines := strings.Split(answer.Error, "\n")
+	require.Len(t, lines, 3, "an operator error is problem, why and fix: %q", answer.Error)
+	fix, hasFix := strings.CutPrefix(lines[2], "fix: ")
+	require.True(t, hasFix, "the last line is the fix: %q", lines[2])
+	return lines[0], lines[1], fix
+}
+
+// TestRESTNotFoundNamesTheRouteServed checks that every 404 the REST handlers
+// answer under a prefix they serve says what path was not found, what the
+// server serves under that prefix, and the served route closest to what was
+// asked.
+//
+// Method: each path is one the handler behind its prefix does not serve. The
+// fix is followed where it names a concrete route, and must be served; a fix
+// holding a placeholder ({name}, {id}) is checked as text only.
+//
+// VALIDATES: the peer refresh 404s (no family, no action, another action, no
+// peer), the describe-command 404 (no command under the first word, and a
+// known first word), and the config session diff and commit 404s each answer
+// 404 with a problem naming the method and path, a why naming the served
+// route, and a fix naming it for what was asked.
+// PREVENTS: the bare "not found" or "command not found: <path>" answer, which
+// named neither why nor the route to use instead.
+func TestRESTNotFoundNamesTheRouteServed(t *testing.T) {
+	family.RegisterTestFamilies()
+	families := family.RegisteredFamilyNames()
+	require.NotEmpty(t, families)
+	slices.Sort(families)
+	// The fix offers ipv4/unicast though another family sorts first, which a
+	// ROUTE-REFRESH fix would be odd to suggest.
+	require.Less(t, families[0], "ipv4/unicast", "a family sorts before the one the fix offers")
+	const suggestedFamily = "ipv4/unicast"
+	const refreshWhy = "under POST /api/v1/peers/ this server serves only /api/v1/peers/{name}/refresh/{family}"
+	cases := []struct {
+		name    string
+		method  string
+		url     string
+		problem string
+		why     string
+		fix     string
+		// fixAnswer is a text the answer of the followed fix holds; empty
+		// when the fix holds a placeholder and is not followed.
+		fixAnswer string
+	}{
+		{
+			name: "refresh without family", method: "POST", url: "/api/v1/peers/edge1/refresh",
+			problem: "POST /api/v1/peers/edge1/refresh is not a route", why: refreshWhy,
+			fix: "POST /api/v1/peers/edge1/refresh/" + suggestedFamily, fixAnswer: "request peer edge1 refresh family " + suggestedFamily,
+		},
+		{
+			name: "peer with no action", method: "POST", url: "/api/v1/peers/edge1",
+			problem: "POST /api/v1/peers/edge1 is not a route", why: refreshWhy,
+			fix: "POST /api/v1/peers/edge1/refresh/" + suggestedFamily, fixAnswer: "request peer edge1 refresh family " + suggestedFamily,
+		},
+		{
+			name: "peer action not served", method: "POST", url: "/api/v1/peers/edge1/teardown",
+			problem: "POST /api/v1/peers/edge1/teardown is not a route", why: refreshWhy,
+			fix: "POST /api/v1/peers/edge1/refresh/" + suggestedFamily, fixAnswer: "request peer edge1 refresh family " + suggestedFamily,
+		},
+		{
+			name: "no peer", method: "POST", url: "/api/v1/peers/",
+			problem: "POST /api/v1/peers/ is not a route", why: refreshWhy,
+			fix: "POST /api/v1/peers/{name}/refresh/" + suggestedFamily,
+		},
+		{
+			name: "unknown command", method: "GET", url: "/api/v1/commands/nonexistent/cmd",
+			problem: `no command is registered at "nonexistent cmd"`, why: `no command starts with "nonexistent"`,
+			fix: "GET /api/v1/commands", fixAnswer: `"show bgp"`,
+		},
+		{
+			name: "unknown command under a known word", method: "GET", url: "/api/v1/commands/show/nothing",
+			problem: `no command is registered at "show nothing"`, why: `the commands that start with "show" are listed by the fix`,
+			fix: "GET /api/v1/commands?prefix=show", fixAnswer: `"show status"`,
+		},
+		{
+			name: "diff with no session", method: "GET", url: "/api/v1/config/sessions/",
+			problem: "GET /api/v1/config/sessions/ is not a route", why: "serves only /api/v1/config/sessions/{id}/diff",
+			fix: "GET /api/v1/config/sessions/{id}/diff",
+		},
+		{
+			name: "diff misspelled", method: "GET", url: "/api/v1/config/sessions/abc/dif",
+			problem: "GET /api/v1/config/sessions/abc/dif is not a route", why: "serves only /api/v1/config/sessions/{id}/diff",
+			fix: "GET /api/v1/config/sessions/abc/diff",
+		},
+		{
+			name: "commit with no session", method: "POST", url: "/api/v1/config/sessions/",
+			problem: "POST /api/v1/config/sessions/ is not a route", why: "serves only /api/v1/config/sessions/{id}/commit",
+			fix: "POST /api/v1/config/sessions/{id}/commit",
+		},
+		{
+			name: "commit misspelled", method: "POST", url: "/api/v1/config/sessions/abc/comit",
+			problem: "POST /api/v1/config/sessions/abc/comit is not a route", why: "serves only /api/v1/config/sessions/{id}/commit",
+			fix: "POST /api/v1/config/sessions/abc/commit",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			srv := testWriterServer(t)
+			r := doWriter(t, srv, c.method, c.url)
+			require.Equal(t, http.StatusNotFound, r.Status, r.Body)
+			assert.NotContains(t, r.Body, "request peer", "a path that is not a route must not reach the engine")
+
+			problem, why, fix := operatorErrorParts(t, r.Body)
+			assert.Equal(t, c.problem, problem)
+			assert.Contains(t, why, c.why)
+			assert.Equal(t, c.fix, fix)
+			if c.fixAnswer == "" {
+				return
+			}
+			fixMethod, fixRoute, hasRoute := strings.Cut(fix, " ")
+			require.True(t, hasRoute, "the fix is a method and a route: %q", fix)
+			followed := doWriter(t, srv, fixMethod, fixRoute)
+			assert.Equal(t, http.StatusOK, followed.Status, "the fix %q is served: %s", fix, followed.Body)
+			assert.Contains(t, followed.Body, c.fixAnswer)
+		})
+	}
+}
+
+// TestRESTConfigSessionNotFoundFixIsServed checks that the fix of a config
+// session 404 names the session the path asked for, and that the route it
+// names serves that session.
+//
+// VALIDATES: GET <session>/dif and POST <session>/comit answer 404 whose fix
+// is GET <session>/diff and POST <session>/commit, and both fixes answer 200.
+// PREVENTS: a fix that drops the session id the operator typed, or names a
+// route the server does not serve.
+func TestRESTConfigSessionNotFoundFixIsServed(t *testing.T) {
+	engine := testEngine()
+	openAPI, err := api.OpenAPISchema(listCommandsForTest(t, engine))
+	require.NoError(t, err)
+	sessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) {
+		return &fakeEditor{values: make(map[string]string)}, nil
+	})
+	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}, Authentication: testAuthentication("secret", nil, nil)}, engine, sessions, func() []byte { return openAPI })
+	require.NoError(t, err)
+	headers := map[string]string{"Authorization": "Bearer secret", "Content-Type": "application/json"}
+
+	r := doWithHeader(t, srv, "POST", "/api/v1/config/sessions", "", headers)
+	require.Equal(t, http.StatusCreated, r.Status, r.Body)
+	var created map[string]string
+	require.NoError(t, json.Unmarshal([]byte(r.Body), &created))
+	id := created["session-id"]
+	require.NotEmpty(t, id)
+	r = doWithHeader(t, srv, "PUT", "/api/v1/config/sessions/"+id,
+		`{"path":"bgp.router-id","value":"10.0.0.1"}`, headers)
+	require.Equal(t, http.StatusOK, r.Status, r.Body)
+
+	// The diff case runs before the commit case, so the diff it follows still
+	// reads the session's uncommitted change.
+	cases := []struct {
+		method string
+		url    string
+		fix    string
+		served string
+	}{
+		{method: "GET", url: "/api/v1/config/sessions/" + id + "/dif", fix: "GET /api/v1/config/sessions/" + id + "/diff", served: "diff"},
+		{method: "POST", url: "/api/v1/config/sessions/" + id + "/comit", fix: "POST /api/v1/config/sessions/" + id + "/commit", served: "committed"},
+	}
+	for _, c := range cases {
+		r := doWithHeader(t, srv, c.method, c.url, "", headers)
+		require.Equal(t, http.StatusNotFound, r.Status, r.Body)
+		problem, _, fix := operatorErrorParts(t, r.Body)
+		assert.Equal(t, c.method+" "+c.url+" is not a route", problem)
+		require.Equal(t, c.fix, fix)
+
+		fixMethod, fixRoute, hasRoute := strings.Cut(fix, " ")
+		require.True(t, hasRoute, "the fix is a method and a route: %q", fix)
+		followed := doWithHeader(t, srv, fixMethod, fixRoute, "", headers)
+		assert.Equal(t, http.StatusOK, followed.Status, "the fix %q is served: %s", fix, followed.Body)
+		assert.Contains(t, followed.Body, c.served)
 	}
 }
 

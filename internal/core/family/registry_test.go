@@ -3,6 +3,7 @@ package family
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -381,6 +382,44 @@ func TestMustRegisterPanicsOnBadInput(t *testing.T) {
 			MustRegister(AFIIPv4, SAFIUnicast, "", "unicast")
 		})
 	})
+}
+
+// TestSuggestedFamilyName verifies the family a fix line offers when any
+// registered family would do.
+//
+// VALIDATES: ipv4/unicast is suggested whenever the names hold it, though
+// bgp-ls/bgp-ls sorts before it; without it, the first name in name order is,
+// both for a list that leaves it out and for a registry that does not hold it;
+// an empty list answers ok false and no name.
+// PREVENTS: a ROUTE-REFRESH fix line suggesting bgp-ls/bgp-ls, the first
+// registered family in name order in a full build.
+func TestSuggestedFamilyName(t *testing.T) {
+	RegisterTestFamilies()
+	names := RegisteredFamilyNames()
+	require.Contains(t, names, "bgp-ls/bgp-ls", "a family that sorts before ipv4/unicast is registered")
+
+	name, ok := SuggestedFamilyName(names)
+	require.True(t, ok)
+	assert.Equal(t, "ipv4/unicast", name)
+
+	withoutIPv4Unicast := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == "ipv4/unicast" })
+	name, ok = SuggestedFamilyName(withoutIPv4Unicast)
+	require.True(t, ok)
+	assert.Equal(t, "bgp-ls/bgp-ls", name, "a list without ipv4/unicast offers its first name in name order")
+
+	withCleanRegistry(t, func() {
+		_, err := RegisterFamily(AFIL2VPN, SAFIEVPN, "l2vpn", "evpn")
+		require.NoError(t, err)
+		_, err = RegisterFamily(AFIIPv6, SAFIUnicast, "ipv6", "unicast")
+		require.NoError(t, err)
+		suggested, held := SuggestedFamilyName(RegisteredFamilyNames())
+		require.True(t, held)
+		assert.Equal(t, "ipv6/unicast", suggested, "a registry without ipv4/unicast offers its first name in name order")
+	})
+
+	name, ok = SuggestedFamilyName(nil)
+	assert.False(t, ok, "no registered family leaves nothing to suggest")
+	assert.Empty(t, name)
 }
 
 // BenchmarkFamilyString verifies the read path is zero-allocation for registered families.

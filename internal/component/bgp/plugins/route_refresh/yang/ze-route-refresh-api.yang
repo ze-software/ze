@@ -12,7 +12,8 @@ module ze-route-refresh-api {
 
     rpc peer-refresh {
         description "Give the family as one word, for example ipv4/unicast. An
-unknown word fails with 'invalid family'. RFC 2918 Section 4 permits the
+unknown word is refused with the families this router knows and the command
+with one of them. RFC 2918 Section 4 permits the
 message only where the peer sent the Route Refresh capability. The answer
 carries the peer selector and the family.";
         ze:help "Send ROUTE-REFRESH to peer for specified family.";

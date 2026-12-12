@@ -198,7 +198,7 @@ runtime request, see the gotcha below.
 ## Key files
 | File | Role |
 |------|------|
-| `engine.go` | `APIEngine`: `Execute`/`Stream`/`ListCommands`/`DescribeCommand`, auth + read-only gating |
+| `engine.go` | `APIEngine`: `Execute`/`Stream`/`ListCommands`/`DescribeCommand`, auth + read-only gating; `CommandNotFound`, the describe refusal REST and gRPC both answer in their own terms |
 | `types.go` | `CommandMeta`, `ParamMeta`, `ExecResult` (alias of `plugin.Response`), `CallerIdentity` (alias of `plugin.CallerIdentity`), status/auth-command constants |
 | `requests.go` | Domain request structs retaining `Params`, `ValidateParams` (the parameters are written by `invocation.go` `buildInvocation`, before the first pipe) |
 | `invocation.go` | One metadata generation for shared matching, flag normalization, invocation construction and read-only classification |

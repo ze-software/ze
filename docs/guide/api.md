@@ -189,15 +189,16 @@ Response:
 
 ### Convenience routes
 
-Most convenience routes map to the generic Execute endpoint internally. The
-refresh row gives the required generic Execute command instead.
+Each convenience route maps to the generic Execute endpoint internally. A
+peer name that holds a pipe or a quote is sent quoted, so it stays one
+selector value.
 
 | Method | Path | Maps to |
 |--------|------|---------|
 | `GET` | `/api/v1/peers` | `show bgp` |
-| `GET` | `/api/v1/peers/{name}` | `show bgp \| limit peer {name} \| recursive` |
+| `GET` | `/api/v1/peers/{name}` | `show bgp \| limit peer {name} \| extensive` |
 | `DELETE` | `/api/v1/peers/{name}` | `request peer {name} teardown` |
-| `POST` | `/api/v1/peers/{name}/refresh` | Use `/api/v1/execute` with `request peer {name} refresh {family}` |
+| `POST` | `/api/v1/peers/{name}/refresh/{family}` | `request peer {name} refresh family {family}` |
 | `GET` | `/api/v1/rib/{family}` | `show bgp rib \| limit family {family}` |
 | `GET` | `/api/v1/rib/{family}/best` | `show bgp rib \| best \| limit family {family}` |
 | `GET` | `/api/v1/system/version` | `show version` |
@@ -205,6 +206,25 @@ refresh row gives the required generic Execute command instead.
 | `POST` | `/api/v1/system/reload` | `request reload` |
 <!-- source: internal/component/api/rest/server.go -- RESTServer.handlePeerRefresh -->
 <!-- source: internal/component/bgp/plugins/route_refresh/yang/ze-refresh-cmd.yang -- module ze-refresh-cmd; internal/component/bgp/plugins/route_refresh/handler/refresh.go -- handleRefreshMarker -->
+
+A ROUTE-REFRESH asks the peer to re-send exactly one address family, so the
+refresh route ends with it: `POST /api/v1/peers/edge1/refresh/ipv4/unicast`.
+The slash of the family may also be sent escaped (`ipv4%2Funicast`). A family
+this router does not know is refused with `400` before anything is sent, and
+the refusal lists the families it knows. Its fix offers `ipv4/unicast`, or the
+first family in name order in a build without it. A peer segment that is
+empty (`/api/v1/peers/%2Frefresh/ipv4/unicast`) or holds whitespace is
+refused with `400` before anything is sent: the refusal names
+`GET /api/v1/peers`, which lists the configured peer names, and its fix is
+`POST /api/v1/peers/{name}/refresh/<family>` with the family asked, or with
+the family the unknown-family refusal offers when the family asked is not one
+this router knows.
+`POST /api/v1/peers/{name}/refresh`
+with no family is not a route and answers `404`, whose fix is the refresh
+route for the same peer with a family ([A path that is not a
+route](#a-path-that-is-not-a-route)).
+<!-- source: internal/component/api/rest/server.go -- RESTServer.handlePeerRefresh, refreshFamilyError, refreshPeerError -->
+<!-- source: internal/core/family/registry.go -- SuggestedFamilyName -->
 
 ### Config editing
 
@@ -251,6 +271,27 @@ that refuses a value leaves the running configuration unchanged; the refusal
 follows [Value refusals](../architecture/config/yang-config-design.md#value-refusals).
 <!-- source: internal/component/cli/editor_commands.go -- SetValue -->
 <!-- source: internal/component/api/config_session.go -- Set, SetSegments -->
+
+### A path that is not a route
+
+A path under `/api/v1/commands/`, under `POST /api/v1/peers/`, or under
+`GET` or `POST /api/v1/config/sessions/` that no route serves answers `404`
+with an operator error: the first line names the method and the path asked,
+the second names the route served under that prefix, and the last line is the
+served route closest to what was asked.
+
+| Asked | Fix line |
+|-------|----------|
+| `POST /api/v1/peers/edge1/refresh` | `fix: POST /api/v1/peers/edge1/refresh/ipv4/unicast` |
+| `GET /api/v1/commands/show/nothing` | `fix: GET /api/v1/commands?prefix=show` |
+| `GET /api/v1/commands/nonexistent/cmd` | `fix: GET /api/v1/commands` |
+| `GET /api/v1/config/sessions/abc/dif` | `fix: GET /api/v1/config/sessions/abc/diff` |
+| `POST /api/v1/config/sessions/abc/comit` | `fix: POST /api/v1/config/sessions/abc/commit` |
+
+A fix keeps the peer name and the session id that were asked, and writes the
+published placeholder (`{name}`, `{id}`) when the path named none. A path
+outside these prefixes gets the HTTP server's own `404 page not found`.
+<!-- source: internal/component/api/rest/server.go -- commandNotFound, peerRouteNotFound, configSessionRouteNotFound -->
 
 ### Documentation
 
@@ -320,6 +361,23 @@ Generic command execution and discovery.
 | `Complete` | unary | Tab completion (future) |
 
 `CommandResponse.data` is JSON-encoded bytes for identical content with REST.
+
+`DescribeCommand` answers a path that no command has with `NOT_FOUND`. Its
+message is an operator error, as REST's `404` for the same path: the path
+asked, why, and the `ListCommands` call that lists the commands, filtered on
+the first word asked when a command starts with it.
+
+```
+no command is registered at "bgp nothing"
+ze.api.v1.ZeService/DescribeCommand describes one command this router registers, its path being the command's words separated by spaces; the commands that start with "bgp" are listed by the fix
+fix: ze.api.v1.ZeService/ListCommands {"prefix":"bgp"}
+```
+
+The fix is the method and the JSON request as `grpcurl` takes them:
+`grpcurl -d '{"prefix":"bgp"}' localhost:50051 ze.api.v1.ZeService/ListCommands`.
+When no command starts with the first word, or the path holds no word, the
+fix is the unfiltered `ze.api.v1.ZeService/ListCommands {}`.
+<!-- source: internal/component/api/grpc/server.go -- zeServiceImpl.commandNotFound; internal/component/api/engine.go -- APIEngine.CommandNotFound -->
 
 ### ZeConfigService
 

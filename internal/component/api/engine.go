@@ -106,6 +106,39 @@ func (e *APIEngine) DescribeCommand(req *DescribeCommandRequest) (CommandMeta, e
 	return CommandMeta{}, ErrNotFound
 }
 
+// CommandNotFound is the operator error of a describe call whose path no
+// registered command has: the one answer REST and gRPC give, each in its own
+// terms. path is the command as asked, its words joined by spaces. why says
+// what the transport's describe call does. listAll is the transport's call
+// that lists every command, and listByPrefix writes its call that lists the
+// commands starting with one word. The fix is listByPrefix of the first word
+// asked when a registered command starts with it, and listAll otherwise: when
+// path holds no word, when no command starts with it, and when the command
+// list cannot be read.
+func (e *APIEngine) CommandNotFound(path, why, listAll string, listByPrefix func(word string) string) *opererr.Error {
+	var problem textbuf.Buffer
+	problem.Str("no command is registered at ").Quoted(path)
+	first, _, _ := strings.Cut(strings.TrimSpace(path), " ")
+	if first == "" {
+		return opererr.New(problem.String(), why, listAll)
+	}
+	commands, err := e.ListCommands(&ListCommandsRequest{Prefix: first})
+	if err != nil {
+		// The full list answers the metadata failure itself, so the fix sends
+		// the operator there rather than to a filtered list that could not be
+		// read.
+		return opererr.New(problem.String(), why, listAll)
+	}
+	var reason textbuf.Buffer
+	reason.Str(why)
+	if len(commands) == 0 {
+		reason.Str(", and no command starts with ").Quoted(first)
+		return opererr.New(problem.String(), reason.String(), listAll)
+	}
+	reason.Str("; the commands that start with ").Quoted(first).Str(" are listed by the fix")
+	return opererr.New(problem.String(), reason.String(), listByPrefix(first))
+}
+
 // unauthorizedError builds the operator-facing text for a command this engine
 // refused. It quotes the command because REST/gRPC callers send arbitrary
 // strings, and an unquoted empty or whitespace command reads as a truncated

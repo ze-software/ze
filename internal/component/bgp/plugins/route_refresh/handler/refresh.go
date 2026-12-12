@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 
@@ -17,9 +19,12 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-var errMissingFamily = errors.New("missing family")
+// leafFamily is the leaf ze-refresh-cmd.yang declares on refresh, borr and
+// eorr: the address family the message is sent for.
+const leafFamily = "family"
 
 func init() {
 	pluginserver.RegisterRPCs(
@@ -33,7 +38,7 @@ func init() {
 // RFC 2918 Section 3: "A BGP speaker may send a ROUTE-REFRESH message to
 // its peer only if it has received the Route Refresh Capability from its peer.".
 func handleRefresh(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	familyName, _ := validated.Value(leafFamily)
 	r, errResp, err := requireBGPReactor(ctx)
 	if err != nil {
 		return errResp, err
@@ -46,59 +51,58 @@ func handleRefresh(ctx *pluginserver.CommandContext, validated command.Validated
 				"This BGP reactor does not provide captured destination completion, so the request cannot safely send a refresh.",
 				"ze request restart")
 		}
-		return handleRefreshMarker(ctx, args, "refresh", func(sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) error {
+		return handleRefreshMarker(ctx, familyName, "refresh", func(sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) error {
 			return bound.SendRefreshBound(ctx.OriginContext(), sel, afi, safi, sender)
 		})
 	}
-	return handleRefreshMarker(ctx, args, "refresh", r.SendRefresh)
+	return handleRefreshMarker(ctx, familyName, "refresh", r.SendRefresh)
 }
 
 // handleBoRR sends a Beginning of Route Refresh marker.
 // RFC 7313 Section 4: "Before the speaker starts a route refresh...
 // the speaker MUST send a BoRR message.".
 func handleBoRR(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	familyName, _ := validated.Value(leafFamily)
 	r, errResp, err := requireBGPReactor(ctx)
 	if err != nil {
 		return errResp, err
 	}
-	return handleRefreshMarker(ctx, args, "borr", r.SendBoRR)
+	return handleRefreshMarker(ctx, familyName, "borr", r.SendBoRR)
 }
 
 // handleEoRR sends an End of Route Refresh marker.
 // RFC 7313 Section 4: "After the speaker completes the re-advertisement
 // of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message.".
 func handleEoRR(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
+	familyName, _ := validated.Value(leafFamily)
 	r, errResp, err := requireBGPReactor(ctx)
 	if err != nil {
 		return errResp, err
 	}
-	return handleRefreshMarker(ctx, args, "eorr", r.SendEoRR)
+	return handleRefreshMarker(ctx, familyName, "eorr", r.SendEoRR)
 }
 
-// handleRefreshMarker implements the shared logic for borr/eorr commands.
-// Usage: bgp peer <selector> {borr|eorr} <family>.
+// handleRefreshMarker implements the shared logic of refresh, borr and eorr.
+// Usage: request peer <selector> {refresh|borr|eorr} <family>. familyName is
+// the value the dispatcher bound to the family leaf, typed bare or after its
+// keyword; empty means the route that called skipped the leaf's mandatory
+// check, and the call is refused.
 func handleRefreshMarker(
 	ctx *pluginserver.CommandContext,
-	args []string,
+	familyName string,
 	cmd string,
 	send func(*selector.Selector, uint16, uint8, plugin.Sender) error,
 ) (*plugin.Response, error) {
-	if len(args) < 1 {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "usage: bgp peer <selector> " + cmd + " <family>",
-		}, errMissingFamily
+	if familyName == "" {
+		refusal := familyRefusal(ctx.PeerSelector(), cmd, "the "+cmd+" command names no address family")
+		return plugin.OperatorErrorResponse(refusal), refusal
 	}
 
 	// Parse family (e.g., "ipv4/unicast")
-	fam, ok := family.LookupFamily(args[0])
+	fam, ok := family.LookupFamily(familyName)
 	if !ok {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "invalid family: " + args[0],
-		}, fmt.Errorf("invalid family: %s", args[0])
+		refusal := familyRefusal(ctx.PeerSelector(), cmd, `"`+familyName+`" is not an address family this router knows`)
+		return plugin.OperatorErrorResponse(refusal), refusal
 	}
 
 	sel := selector.ParseDefault(ctx.PeerSelector())
@@ -137,4 +141,31 @@ func handleRefreshMarker(
 			"family":   fam.String(),
 		},
 	}, nil
+}
+
+// familyRefusal is the refusal of refresh, borr or eorr whose family is
+// missing or is not one the family registry holds; problem says which.
+// peerSelector and verb are the selector and the command the operator typed,
+// so the fix is that command again with the family family.SuggestedFamilyName
+// offers, typed after its keyword.
+func familyRefusal(peerSelector, verb, problem string) *opererr.Error {
+	// RFC 2918 Section 3: "Message Format: One <AFI, SAFI> encoded as". BoRR
+	// and EoRR are ROUTE-REFRESH messages with a subtype (RFC 7313), so each
+	// carries one family too.
+	const whyOne = "a ROUTE-REFRESH, BoRR and EoRR included, carries exactly one AFI/SAFI"
+	families := family.RegisteredFamilyNames()
+	suggested, ok := family.SuggestedFamilyName(families)
+	if !ok {
+		return opererr.New(problem,
+			whyOne+", and this build registers no address family, so it has no BGP session to refresh",
+			"install a Ze build that includes BGP")
+	}
+	slices.Sort(families)
+	var fix textbuf.Buffer
+	fix.Str("request peer ")
+	command.WriteInvocationValue(&fix, peerSelector)
+	fix.Byte(' ').Str(verb).Str(" family ").Str(suggested)
+	return opererr.New(problem,
+		whyOne+", so the family names one address family this router knows: "+strings.Join(families, ", "),
+		fix.String())
 }

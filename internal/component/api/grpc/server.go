@@ -577,12 +577,22 @@ func (s *GRPCServer) recordAuthFailure(ctx context.Context, actor string) {
 	}
 }
 
+// attemptedBearerUser answers the username a failed call offered in its
+// `Bearer <username>:<secret>` authorization metadata, for the actor of the
+// auth-fail audit row. It answers "" when the token offers no username (no
+// Bearer scheme, or no `:` separator, as in the shared-token form): the empty
+// actor, omitted from the row's JSON, records that no user was named, as for
+// a call with no metadata at all. It cannot be mistaken for an account,
+// because the API authenticator (buildAPIAuthentication in cmd/ze/hub)
+// refuses an empty username.
 func attemptedBearerUser(header string) string {
 	raw, ok := strings.CutPrefix(header, "Bearer ")
+	// refuse-by-default: guards GRPCServer.recordAuthFailure -- an empty actor is the audit row's "no username offered", omitted from its JSON
 	if !ok {
 		return ""
 	}
 	username, _, ok := strings.Cut(raw, ":")
+	// refuse-by-default: guards GRPCServer.recordAuthFailure -- an empty actor is the audit row's "no username offered", omitted from its JSON
 	if !ok {
 		return ""
 	}
@@ -666,12 +676,45 @@ func (s *zeServiceImpl) ListCommands(_ context.Context, req *zepb.ListCommandsRe
 func (s *zeServiceImpl) DescribeCommand(_ context.Context, req *zepb.DescribeCommandRequest) (*zepb.CommandDescription, error) {
 	cmd, err := s.engine.DescribeCommand(fromProtoDescribeCommandRequest(req))
 	if errors.Is(err, api.ErrNotFound) {
-		return nil, status.Error(codes.NotFound, "command not found: "+req.GetPath())
+		return nil, status.Error(codes.NotFound, s.commandNotFound(req.GetPath()).Error())
 	}
 	if err != nil {
 		return nil, status.Error(codes.Internal, "command metadata unavailable: "+err.Error())
 	}
 	return &zepb.CommandDescription{Info: commandMetaToProto(cmd)}, nil
+}
+
+// The ZeService calls a describe refusal names, as grpcurl takes them: the
+// full method name without its leading slash.
+var (
+	describeCommandMethod = strings.TrimPrefix(zepb.ZeService_DescribeCommand_FullMethodName, "/")
+	listCommandsMethod    = strings.TrimPrefix(zepb.ZeService_ListCommands_FullMethodName, "/")
+)
+
+// commandNotFound is the NotFound answer of DescribeCommand for a path no
+// registered command has, built by api.APIEngine.CommandNotFound in gRPC
+// terms. The fix is the ListCommands call with its JSON request: filtered on
+// the first word asked when a command starts with it, the full list
+// otherwise.
+func (s *zeServiceImpl) commandNotFound(path string) *opererr.Error {
+	return s.engine.CommandNotFound(path,
+		describeCommandMethod+" describes one command this router registers, its path being the command's words separated by spaces",
+		listCommandsMethod+" {}",
+		listCommandsByPrefix)
+}
+
+// listCommandsByPrefix is the ListCommands call, with its JSON request, that
+// lists the commands starting with word.
+func listCommandsByPrefix(word string) string {
+	request, err := json.Marshal(struct {
+		Prefix string `json:"prefix"`
+	}{Prefix: word})
+	if err != nil {
+		// Unreachable, as a struct of one string always encodes; the full
+		// list is still a call that answers.
+		return listCommandsMethod + " {}"
+	}
+	return listCommandsMethod + " " + string(request)
 }
 
 func (s *zeServiceImpl) Complete(_ context.Context, _ *zepb.CompleteRequest) (*zepb.CompleteResponse, error) {
