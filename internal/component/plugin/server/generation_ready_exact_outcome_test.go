@@ -1,10 +1,13 @@
 // Design: docs/architecture/api/process-protocol.md -- exact replacement restoration outcome.
-// Related: failure_policy.go -- an asynchronous supervisor clears historical stop records.
+// Related: restart.go -- restartHandshake clears the old stop before runtime restoration.
+// Related: failure_policy.go -- the supervisor also clears historical stop records.
 package server
 
 import (
 	"context"
+	"errors"
 	"net"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,10 +23,10 @@ import (
 )
 
 // TestGenerationReadyRestartIgnoresPreviousStopRecord recovers a genuinely
-// stopped configured plugin on both transports. The real supervisor is held
-// before ClearStopped, so a useful fast restoration cannot borrow an older
-// diagnostic row as its result. The same replacement serves a reverse call
-// after the supervisor is released.
+// stopped configured plugin on both transports. The handshake clears the
+// stop synchronously. Replay the same diagnostic during restoration and hold
+// the supervisor before its second clear so the command must judge the exact
+// replacement. The same replacement serves a reverse call after release.
 func TestGenerationReadyRestartIgnoresPreviousStopRecord(t *testing.T) {
 	for _, typed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "framed", true: "typed"}[typed], func(t *testing.T) {
@@ -100,12 +103,34 @@ func TestGenerationReadyRestartIgnoresPreviousStopRecord(t *testing.T) {
 			require.Nil(t, pm.GetProcess(name))
 			require.False(t, original.Running())
 			pm.RecordStopped(name, process.PluginStop{Cause: process.StopRestartFailed, Detail: "the previous generation stopped"})
-			_, recorded := pm.Stopped(name)
+			previousStop, recorded := pm.Stopped(name)
 			require.True(t, recorded)
 
+			// This hook joins the restart between the handshake and
+			// pluginRestartCompletion. A post-startup callback would race
+			// the command's decision.
+			engineOperationMu.Lock()
+			previousHooks := processGenerationReady
+			processGenerationReady = append(slices.Clone(previousHooks), func(_ context.Context, s *Server, proc *process.Process) error {
+				if s != server || proc.Name() != name {
+					return nil
+				}
+				if _, stopped := pm.Stopped(name); stopped {
+					return errors.New("restart handshake left the previous stop record in place")
+				}
+				pm.RecordStopped(name, previousStop)
+				return nil
+			})
+			engineOperationMu.Unlock()
+			t.Cleanup(func() {
+				engineOperationMu.Lock()
+				processGenerationReady = previousHooks
+				engineOperationMu.Unlock()
+			})
+
 			// A replacement with DrainBudget must register its actual caller
-			// before superviseProcess reaches ClearStopped. Holding that existing
-			// leaf lock keeps the old diagnostic present without blocking the
+			// before superviseProcess reaches ClearStoppedForRunning. Holding
+			// that lock keeps the replayed diagnostic present without blocking the
 			// handshake, no-op readiness, or SDK post-startup response reader.
 			server.drainMu.Lock()
 			locked := true
@@ -122,8 +147,9 @@ func TestGenerationReadyRestartIgnoresPreviousStopRecord(t *testing.T) {
 			require.NotSame(t, original, replacement)
 			require.True(t, replacement.Running())
 			require.NoError(t, replacement.RequirePeerDeclarations())
-			_, recorded = pm.Stopped(name)
+			currentStop, recorded := pm.Stopped(name)
 			require.True(t, recorded, "the earlier name-level record must remain present at the command's decision")
+			require.Equal(t, previousStop, currentStop)
 			select {
 			case generation := <-posts:
 				require.Equal(t, uint64(2), generation, "the useful replacement already completed its post-startup")

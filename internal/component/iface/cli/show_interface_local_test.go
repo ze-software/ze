@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"io"
 	"os"
 	"testing"
 
@@ -68,22 +67,24 @@ func judgedShowInterface(t *testing.T, args ...string) command.ValidatedArgs {
 	return judged
 }
 
-// captureStreams runs fn with stdout and stderr captured.
+// captureStreams uses files because a host's full interface list can fill a
+// pipe before fn returns and the test gets a chance to read it.
 func captureStreams(t *testing.T, fn func() int) (code int, stdout, stderr string) {
 	t.Helper()
-	outReader, outWriter, err := os.Pipe()
+	dir := t.TempDir()
+	outWriter, err := os.CreateTemp(dir, "stdout")
 	require.NoError(t, err)
-	errReader, errWriter, err := os.Pipe()
+	t.Cleanup(func() { require.NoError(t, outWriter.Close()) })
+	errWriter, err := os.CreateTemp(dir, "stderr")
 	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, errWriter.Close()) })
 	savedOut, savedErr := os.Stdout, os.Stderr
+	defer func() { os.Stdout, os.Stderr = savedOut, savedErr }()
 	os.Stdout, os.Stderr = outWriter, errWriter
 	code = fn()
-	os.Stdout, os.Stderr = savedOut, savedErr
-	require.NoError(t, outWriter.Close())
-	require.NoError(t, errWriter.Close())
-	out, err := io.ReadAll(outReader)
+	out, err := os.ReadFile(outWriter.Name())
 	require.NoError(t, err)
-	errOut, err := io.ReadAll(errReader)
+	errOut, err := os.ReadFile(errWriter.Name())
 	require.NoError(t, err)
 	return code, string(out), string(errOut)
 }
@@ -214,7 +215,7 @@ func TestShowInterfaceLocalUnknownFlagRefused(t *testing.T) {
 //
 // Method: a backend holding interfaces no host has is loaded; the local line
 // is judged as InvokeLocal judges it, answered by the local route's answer
-// step with --json, and compared with the daemon RPC's payload for the pipe
+// step, and compared with the daemon RPC's payload for the pipe
 // operations of the pipe form. A route that listed every interface for a
 // view word or a name, or projected a view itself, would differ.
 //

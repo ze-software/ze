@@ -43,6 +43,21 @@ func decodeInterfaceRows(t *testing.T, raw string) []map[string]any {
 	return envelope.Interfaces
 }
 
+// VALIDATES: AC-14's replacement for `ze interface show --json` lists the
+// interfaces as a JSON array when no selector contributes pipe metadata.
+// PREVENTS: the advertised fix printing plain text or an empty list.
+func TestShowInterfaceLocalAllJSON(t *testing.T) {
+	noArgDefs(t)
+	restoreKernelBackend(t)
+	code, stdout, stderr := invokeShowInterface(t, "|", "json")
+	require.Equal(t, 0, code, "stderr: %s", stderr)
+	var rows []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(stdout), &rows), "answer %s", stdout)
+	assert.True(t, slices.ContainsFunc(rows, func(row map[string]any) bool {
+		return row["name"] == "lo"
+	}), "loopback missing from %s", stdout)
+}
+
 // TestShowInterfaceLocalLoopbackShorthand asks whether `ze show interface lo
 // | json` answers the loopback alone, as `show interface | limit name lo`
 // does, and not every interface of the host.
@@ -55,7 +70,7 @@ func TestShowInterfaceLocalLoopbackShorthand(t *testing.T) {
 	restoreKernelBackend(t)
 	code, stdout, stderr := invokeShowInterface(t, "lo", "|", "json")
 	require.Equal(t, 0, code, "stderr: %s", stderr)
-	rows := decodeRenderedRows(t, stdout)
+	rows := decodeRenderedRows(t, stdout, map[string]string{"op": "limit", "arg": "name lo"})
 	require.Len(t, rows, 1, "answer %s", stdout)
 	assert.Equal(t, "lo", rows[0]["name"])
 }
@@ -77,7 +92,7 @@ func TestShowInterfaceLocalErrorsViewWord(t *testing.T) {
 	restoreKernelBackend(t)
 	code, stdout, stderr := invokeShowInterface(t, "errors", "|", "json")
 	require.Equal(t, 0, code, "stderr: %s", stderr)
-	localRows := decodeRenderedRows(t, stdout)
+	localRows := decodeRenderedRows(t, stdout, map[string]string{"op": "errors"})
 	errorsFields := []string{"name", "rx-dropped", "rx-errors", "tx-dropped", "tx-errors"}
 	localNames := make([]string, 0, len(localRows))
 	for _, row := range localRows {
@@ -108,13 +123,15 @@ func TestShowInterfaceLocalErrorsViewWord(t *testing.T) {
 	assert.Equal(t, daemonNames, localNames)
 }
 
-// decodeRenderedRows answers the rows `| json` prints for a `{"interfaces":
-// [...]}` answer. The JSON format unwraps a single-key wrapper holding a list
-// on every route (applyJSON, unwrapSingleKeyArray), so the rows arrive as a
-// bare array, as `ze cli -c "show interface | json"` prints them.
-func decodeRenderedRows(t *testing.T, raw string) []map[string]any {
+// A selector adds pipe metadata, so the interfaces list keeps its envelope.
+func decodeRenderedRows(t *testing.T, raw string, wantStep map[string]string) []map[string]any {
 	t.Helper()
-	var rows []map[string]any
-	require.NoError(t, json.Unmarshal([]byte(raw), &rows), "answer %s", raw)
-	return rows
+	var envelope struct {
+		Interfaces []map[string]any    `json:"interfaces"`
+		Pipe       []map[string]string `json:"pipe"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(raw), &envelope), "answer %s", raw)
+	require.NotNil(t, envelope.Interfaces, "answer %s", raw)
+	assert.Equal(t, []map[string]string{wantStep}, envelope.Pipe)
+	return envelope.Interfaces
 }

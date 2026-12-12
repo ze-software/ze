@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -641,6 +642,10 @@ func TestMalformedForwardDestinationsAreBounded(t *testing.T) {
 func TestAdHocSessionEndClearsItsReports(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
+	synctest.Test(t, testAdHocSessionEndClearsItsReports)
+}
+
+func testAdHocSessionEndClearsItsReports(t *testing.T) {
 	pluginSide, engineSide := net.Pipe()
 	s := &Server{
 		subscriptions: newSubscriptionManager(),
@@ -657,6 +662,7 @@ func TestAdHocSessionEndClearsItsReports(t *testing.T) {
 	p := sdk.NewWithConn("adhoc-reporter", pluginSide)
 	var source string
 	var raiseErr error
+	reported := make(chan struct{})
 	p.OnStarted(func(ctx context.Context) error {
 		raiseErr = p.RaiseIssue(ctx, sdk.Issue{Severity: rpc.ReportWarning, Code: diagnostic.CodeDoctorInternalDefect,
 			Subject: "adhoc", Message: "raised by an ad-hoc session"})
@@ -666,9 +672,21 @@ func TestAdHocSessionEndClearsItsReports(t *testing.T) {
 				source = warnings[i].Source
 			}
 		}
-		return p.Close()
+		close(reported)
+		return nil
 	})
-	_ = p.Run(context.Background(), &sdk.Registration{}) // closed from OnStarted: Run's error carries nothing
+	runDone := make(chan error, 1)
+	go func() { runDone <- p.Run(s.ctx, &sdk.Registration{}) }()
+	select {
+	case <-reported:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the initializer did not finish reporting")
+	}
+	// The SDK answers runtime-ready only after OnStarted returns. Let the
+	// engine receive that answer before disconnecting the running session.
+	synctest.Wait()
+	require.NoError(t, p.Close())
+	require.NoError(t, <-runDone)
 
 	select {
 	case err := <-sessionDone:

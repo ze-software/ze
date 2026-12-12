@@ -3,6 +3,8 @@ package cli
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	zeIface "github.com/ze-software/ze/internal/component/iface"
 	_ "github.com/ze-software/ze/internal/plugins/iface/netlink"
 	"github.com/ze-software/ze/internal/test/testcond"
@@ -61,6 +63,18 @@ func TestCmdShow(t *testing.T) {
 	}
 }
 
+// VALIDATES: AC-14 sends both retired JSON forms to the rendering pipe.
+// PREVENTS: a flag treated as a name, or a refusal without a usable fix.
+func TestCmdShowRefusesJSONFlag(t *testing.T) {
+	for _, args := range [][]string{{"--json", "lo"}, {"--json"}} {
+		code, stdout, stderr := captureStreams(t, func() int { return cmdShow(args) })
+		assert.Equal(t, 1, code, "cmdShow(%q)", args)
+		assert.Empty(t, stdout, "cmdShow(%q)", args)
+		assert.Contains(t, stderr, `unexpected flag "--json"`, "cmdShow(%q)", args)
+		assert.Contains(t, stderr, "fix: show interface | json", "cmdShow(%q)", args)
+	}
+}
+
 func TestCmdShowSuccess(t *testing.T) {
 	// VALIDATES: cmdShow success path lists all interfaces and shows a
 	// single interface by name. Both are read-only netlink operations
@@ -84,20 +98,6 @@ func TestCmdShowSuccess(t *testing.T) {
 		// The loopback interface "lo" exists on every Linux system.
 		if got := cmdShow([]string{"lo"}); got != 0 {
 			t.Errorf("cmdShow([lo]) = %d, want 0", got)
-		}
-	})
-
-	t.Run("show loopback json", func(t *testing.T) {
-		t.Parallel()
-		if got := cmdShow([]string{"--json", "lo"}); got != 0 {
-			t.Errorf("cmdShow([--json lo]) = %d, want 0", got)
-		}
-	})
-
-	t.Run("list all json", func(t *testing.T) {
-		t.Parallel()
-		if got := cmdShow([]string{"--json"}); got != 0 {
-			t.Errorf("cmdShow([--json]) = %d, want 0", got)
 		}
 	})
 
