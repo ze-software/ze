@@ -90,6 +90,34 @@ func assertContainsDiagnostic(t *testing.T, diagnostics []string, substrings ...
 	t.Errorf("diagnostics %q contain no entry matching all of %q", diagnostics, substrings)
 }
 
+// VALIDATES: optional addresses require a populated answer from the same command.
+// PREVENTS: an empty collection, malformed variant or missing mandatory field
+// being accepted because a different answer supplied the missing keys.
+func TestCheckCommandPayloadVariants(t *testing.T) {
+	const cmd = "show commandtest-variants"
+	registerPluginShapeForTest(t, "ct-variants", command.PluginShape{
+		Command:       cmd,
+		Shape:         command.ShapeTab,
+		Columns:       command.ColumnOrder{"name"},
+		AddressFields: []string{"address", "backup"},
+	})
+	optional := []string{"backup"}
+	full := []byte(`{"routes":[{"name":"edge","address":"192.0.2.1","repair":{"backup":"192.0.2.2"}}]}`)
+	bare := []byte(`{"routes":[{"name":"edge","address":"192.0.2.1"}]}`)
+	empty := []byte(`{"routes":[]}`)
+	if problems := CheckCommandPayloadVariants(cmd, optional, full, empty, bare); len(problems) > 0 {
+		t.Fatalf("valid variants: %v", problems)
+	}
+	assertContainsDiagnostic(t, CheckCommandPayloadContract(cmd, bare), "address-fields", "backup")
+	assertContainsDiagnostic(t, CheckCommandPayloadVariants(cmd, optional, nil, bare), "empty payload")
+	assertContainsDiagnostic(t, CheckCommandPayloadVariants(cmd, optional, empty, full), "address-fields", "backup")
+	assertContainsDiagnostic(t, CheckCommandPayloadVariants(cmd, optional, bare, full), "address-fields", "backup")
+	assertContainsDiagnostic(t, CheckCommandPayloadVariants(cmd, optional, full, bare, []byte(`{`)), "not valid JSON")
+	assertContainsDiagnostic(t, CheckCommandPayloadVariants(cmd, optional, full, []byte(`{"routes":[{"name":"edge"}]}`)), "address-fields", "address")
+	assertContainsDiagnostic(t, CheckCommandPayloadVariants(cmd, optional, full, []byte(`{"routes":[{"address":"192.0.2.1"}]}`)), "column-orders", "name")
+	assertContainsDiagnostic(t, CheckCommandPayloadVariants(cmd, []string{"typo"}, full, bare), "not declared", "typo")
+}
+
 // VALIDATES: spec-cli-catalog-and-pipe-gates AC-8 -- CheckCommandPayloadContract
 // accepts compliant tab, map, doc, and blob payloads registered through both
 // plugin and in-tree registrars, renders them through ApplyPipes, and rejects
@@ -451,7 +479,7 @@ func TestCheckCommandPayloadContractValidatesShippedRenderers(t *testing.T) {
 		CheckCommandPayloadContract(brokenCmd, brokenPayload),
 		`pipe renderer "| text"`, "synthetic text renderer failure",
 	)
-	if diags := CheckCommandPayloadContract(brokenCmd, brokenPayload, PayloadContractOptions{SkipPipeRender: true}); len(diags) > 0 {
+	if diags := CheckCommandPayloadContract(brokenCmd, brokenPayload, payloadContractOptions{SkipPipeRender: true}); len(diags) > 0 {
 		t.Errorf("SkipPipeRender: true returned unexpected diagnostics: %v", diags)
 	}
 

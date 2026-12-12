@@ -108,6 +108,8 @@ policy roots rather than maintaining another list.
 
 `Packages` in `internal/le/arch/testonly/testonly.go` names the helper
 packages reserved for tests and development tooling.
+`internal/component/command/commandtest` builds validated test arguments
+and checks command payloads and declared answer shapes.
 `internal/le/interoplab/labtest` runs container labs;
 `internal/test/ext4fixture` prepares filesystem images on the host and attaches
 them in guest tests. These helpers may import `testing` and manage test
@@ -123,6 +125,14 @@ export of a test-only package needs no production caller: the tier check
 confines its importers to tests and development tooling. The list is a leaf
 package, so both checks import it and neither keeps a copy.
 <!-- source: internal/le/doc/wiring/wiring.go -- checkWiring -->
+
+`./le repo check` still requires a caller in another package for a
+reserved helper's export. Under `internal/test/` the check looks for a test
+that imports the helper and names the export, including methods on returned
+values. For reserved helpers elsewhere the test must select the export
+through the helper's import name or its alias. A comment or a selector on
+a local variable that shadows the import cannot supply that evidence.
+<!-- source: internal/le/repo/wiring.go -- hasCrossPackageRef, selectsTestHelper -->
 
 ### The docker route
 

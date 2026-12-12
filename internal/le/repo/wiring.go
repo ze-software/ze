@@ -1,4 +1,5 @@
 // Design: docs/architecture/core-design.md -- the cross-package wiring check
+// Design: docs/architecture/module-tiers.md -- Test-only helpers
 //
 // Overview: repository.go -- the gate these findings belong to
 //
@@ -31,6 +32,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/le/arch/testonly"
 )
 
 // The declaration patterns preserve the prior gate's source contract.
@@ -207,11 +209,9 @@ func hasWord(text, word string) bool {
 // other than the one that declares it.
 //
 // Test files do not count, so a symbol called only by tests looks unwired.
-// Helper packages under internal/test/ reverse that rule. Their purpose is
-// cross-package use from _test.go files, so a TEST caller is their wiring. The
-// exemption depends on where the symbol is DEFINED. The calling test must also
-// IMPORT the helper. A bare test-file word matched Colors.Red in a comment and
-// runner.TestSet in an unrelated test function.
+// A test can wire a helper under internal/test/ when it imports the helper.
+// Outside that tree, only a helper the import tier reserves for tests can
+// count a test caller, and the test must select the symbol on that import.
 func (s *scanner) hasCrossPackageRef(sym, pkgDir string) (bool, error) {
 	var tb textbuf.Buffer
 	key := tb.Str(sym).Byte(0).Str(pkgDir).String()
@@ -219,7 +219,8 @@ func (s *scanner) hasCrossPackageRef(sym, pkgDir string) (bool, error) {
 		return answer, nil
 	}
 
-	definedInTestHelper := strings.HasPrefix(pkgDir, "internal/test/")
+	_, reserved := testonly.Owner(pkgDir)
+	inTestTree := strings.HasPrefix(pkgDir, "internal/test/")
 	answer := false
 	for _, rel := range s.files {
 		if path.Dir(rel) == pkgDir {
@@ -236,10 +237,23 @@ func (s *scanner) hasCrossPackageRef(sym, pkgDir string) (bool, error) {
 			answer = true
 			break
 		}
-		if !definedInTestHelper {
+		if !inTestTree && !reserved {
 			continue
 		}
-		if s.importsPackage(text, pkgDir) {
+		if !importsPackage(text, pkgDir) {
+			continue
+		}
+		// The internal/test/ rule also covers calls on returned receivers,
+		// such as an ext4fixture disk's methods.
+		if inTestTree {
+			answer = true
+			break
+		}
+		used, parseErr := selectsTestHelper(rel, text, pkgDir, sym)
+		if parseErr != nil {
+			return false, parseErr
+		}
+		if used {
 			answer = true
 			break
 		}
@@ -248,9 +262,50 @@ func (s *scanner) hasCrossPackageRef(sym, pkgDir string) (bool, error) {
 	return answer, nil
 }
 
+// selectsTestHelper checks a candidate test file for a selector on the
+// reserved helper's import name. A comment, a string, or a reference to
+// another package's same-named export cannot wire the helper.
+func selectsTestHelper(rel, text, pkgDir, sym string) (bool, error) {
+	// Resolve local declarations. The parser leaves import names unresolved
+	// but binds a qualifier that shadows an import to its local declaration.
+	file, err := parser.ParseFile(token.NewFileSet(), rel, text, 0)
+	if err != nil {
+		return false, err
+	}
+	for _, spec := range file.Imports {
+		if !importsPackage(spec.Path.Value, pkgDir) {
+			continue
+		}
+		name := path.Base(pkgDir)
+		if spec.Name != nil {
+			name = spec.Name.Name
+		}
+		for node := range ast.Preorder(file) {
+			selector, ok := node.(*ast.SelectorExpr)
+			if !ok {
+				continue
+			}
+			if selector.Sel.Name != sym {
+				continue
+			}
+			qualifier, named := selector.X.(*ast.Ident)
+			if !named {
+				continue
+			}
+			if qualifier.Name != name {
+				continue
+			}
+			if qualifier.Obj == nil {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 // importsPackage reports whether a file's source carries an import path ending
 // in pkgDir.
-func (s *scanner) importsPackage(text, pkgDir string) bool {
+func importsPackage(text, pkgDir string) bool {
 	var tb textbuf.Buffer
 	return strings.Contains(text, tb.Byte('/').Str(pkgDir).Byte('"').String())
 }

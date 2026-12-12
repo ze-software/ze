@@ -28,8 +28,8 @@ const (
 // Gate 4.
 var shippedRenderers = []string{pipeFormatText, "table", pipeFormatJSON, "yaml", pipeFormatTranspose}
 
-// PayloadContractOptions configures optional behavior for CheckCommandPayloadContract.
-type PayloadContractOptions struct {
+// payloadContractOptions configures optional behavior for CheckCommandPayloadContract.
+type payloadContractOptions struct {
 	// SkipPipeRender skips running command.ApplyPipes when a test inspects
 	// payload structure alone.
 	SkipPipeRender bool
@@ -51,7 +51,7 @@ type jsonVisit struct {
 
 // AssertCommandPayloadContract fails t for each diagnostic returned by
 // CheckCommandPayloadContract on commandPath and rawJSON.
-func AssertCommandPayloadContract(t testing.TB, commandPath string, rawJSON []byte, opts ...PayloadContractOptions) {
+func AssertCommandPayloadContract(t testing.TB, commandPath string, rawJSON []byte, opts ...payloadContractOptions) {
 	t.Helper()
 	for _, diagnostic := range CheckCommandPayloadContract(commandPath, rawJSON, opts...) {
 		t.Errorf("command %q payload contract violation: %s", commandPath, diagnostic)
@@ -64,8 +64,35 @@ func AssertCommandPayloadContract(t testing.TB, commandPath string, rawJSON []by
 // projections, and shipped pipe renderers (| text, | table, | json, | yaml,
 // | transpose).
 // It returns one diagnostic string per violated contract, or nil when valid.
-func CheckCommandPayloadContract(commandPath string, rawJSON []byte, opts ...PayloadContractOptions) []string {
-	resolvedOpts := mergePayloadContractOptions(opts)
+func CheckCommandPayloadContract(commandPath string, rawJSON []byte, opts ...payloadContractOptions) []string {
+	return checkPayload(commandPath, rawJSON, mergePayloadContractOptions(opts), addressRequirements{})
+}
+
+type addressRequirements struct {
+	populated bool
+	optional  []string
+}
+
+// CheckCommandPayloadVariants checks variants whose nested addresses only
+// appear with particular data or a detail operation. The caller MUST supply
+// a populated answer of the same command that emits every declared address.
+// Only the named optional addresses may be absent from the other answers.
+func CheckCommandPayloadVariants(commandPath string, optional []string, populated []byte, variants ...[]byte) []string {
+	diagnostics := checkPayload(commandPath, populated, payloadContractOptions{}, addressRequirements{populated: true})
+	fields := command.DeclaredForCommand(commandPath).AddressFields
+	for _, key := range optional {
+		if !slices.Contains(fields, key) {
+			var tb textbuf.Buffer
+			diagnostics = append(diagnostics, tb.Str("optional address field ").Quoted(key).Str(" is not declared").String())
+		}
+	}
+	for _, raw := range variants {
+		diagnostics = append(diagnostics, checkPayload(commandPath, raw, payloadContractOptions{}, addressRequirements{optional: optional})...)
+	}
+	return diagnostics
+}
+
+func checkPayload(commandPath string, rawJSON []byte, resolvedOpts payloadContractOptions, addresses addressRequirements) []string {
 	trimmedPath := strings.TrimSpace(commandPath)
 	if trimmedPath == "" {
 		return []string{"command path must not be empty"}
@@ -107,9 +134,14 @@ func CheckCommandPayloadContract(commandPath string, rawJSON []byte, opts ...Pay
 		diagnostics = append(diagnostics, checkShapeAndEnvelope(declared.Shape, info)...)
 	}
 
-	if shouldInspectKeys(declared.ShapeDeclared, declared.Shape, info) {
+	inspectKeys := shouldInspectKeys(declared.ShapeDeclared, declared.Shape, info)
+	if inspectKeys {
 		diagnostics = append(diagnostics, checkColumnOrders(declared.Columns, info)...)
-		diagnostics = append(diagnostics, checkAddressFields(declared.AddressFields, info)...)
+	}
+	if inspectKeys || addresses.populated {
+		diagnostics = append(diagnostics, checkAddressFields(declared.AddressFields, info, addresses.optional)...)
+	}
+	if inspectKeys {
 		diagnostics = append(diagnostics, checkPipeAliases(declared.Aliases, info)...)
 	}
 
@@ -121,8 +153,8 @@ func CheckCommandPayloadContract(commandPath string, rawJSON []byte, opts ...Pay
 	return diagnostics
 }
 
-func mergePayloadContractOptions(opts []PayloadContractOptions) PayloadContractOptions {
-	var merged PayloadContractOptions
+func mergePayloadContractOptions(opts []payloadContractOptions) payloadContractOptions {
+	var merged payloadContractOptions
 	for _, opt := range opts {
 		if opt.SkipPipeRender {
 			merged.SkipPipeRender = true
@@ -347,12 +379,15 @@ func checkColumnOrders(orders []command.ColumnOrder, info inspectedPayload) []st
 	return diagnostics
 }
 
-func checkAddressFields(fields []string, info inspectedPayload) []string {
+func checkAddressFields(fields []string, info inspectedPayload, optional []string) []string {
 	var diagnostics []string
 	checked := make(map[string]struct{}, len(fields))
 	for _, field := range fields {
 		key := strings.ToLower(strings.TrimSpace(field))
 		if key == "" {
+			continue
+		}
+		if slices.Contains(optional, key) {
 			continue
 		}
 		if _, seen := checked[key]; seen {

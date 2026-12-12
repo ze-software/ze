@@ -290,11 +290,19 @@ The helper verifies that the command declares an `answer-shape` and wraps `tab`
 and `map` rows in a named JSON list envelope. It rejects bare JSON arrays and
 identity-keyed row maps. It checks lowercase kebab-case JSON keys recursively
 and confirms declared `column-orders`, `address-fields`, and pipe-alias fields
-appear when rows are present. By default it verifies `| text`, `| table`,
-`| json`, and `| yaml` rendering. Pass
-`commandtest.PayloadContractOptions{SkipPipeRender: true}` to check structure
-alone.
+appear when rows are present. Handler tests also check `| text`, `| table`,
+`| json`, `| yaml`, and `| transpose` rendering. Only the helper's own
+tests can set `SkipPipeRender` to isolate the structural checks.
 <!-- source: internal/component/command/commandtest/payload_contract.go -- AssertCommandPayloadContract, CheckCommandPayloadContract -->
+
+Some nested address fields appear only when a collection has entries or
+the operator expands it. Use `commandtest.CheckCommandPayloadVariants` for
+these commands. Name the optional address fields and supply a populated
+answer from the same command followed by its bare, empty or filtered
+answers. The populated answer must emit **every** declared address field.
+The helper checks each answer independently and permits only the named
+addresses to be absent where it would normally check field presence.
+<!-- source: internal/component/command/commandtest/payload_contract.go -- CheckCommandPayloadVariants -->
 
 ### Functional tests (`.ci` files)
 

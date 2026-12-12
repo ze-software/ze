@@ -1,6 +1,7 @@
 // Design: docs/architecture/module-tiers.md -- test-only helper packages
 // Related: ../tier/testonly.go -- the import gate that refuses a shipped importer
 // Related: ../../doc/wiring/wiring.go -- the wiring check that exempts their exports
+// Related: ../../repo/wiring.go -- the check for cross-package callers
 //
 // Package testonly declares the helper packages only tests may import. It is
 // a leaf, so every check that honors the declaration reads this one list.
@@ -11,6 +12,7 @@ package testonly
 // A _test.go file imports them, and so may tooling under internal/le; a
 // shipped file elsewhere never does.
 var Packages = [...]string{
+	"internal/component/command/commandtest",
 	"internal/le/interoplab/labtest",
 	"internal/test/ext4fixture",
 }
