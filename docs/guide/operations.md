@@ -798,7 +798,7 @@ Symptom: peer stays in Connect/Active state
    monitor event | limit event state
    monitor bgp
    ```
-   <!-- source: internal/component/plugin/server/event_monitor.go -- StreamEventMonitor, ParseEventMonitorArgs -->
+   <!-- source: internal/component/plugin/server/event_monitor.go -- StreamEventMonitor, ParseMonitorLimits -->
 
 4. **Common causes:**
    - Firewall blocking TCP 179
@@ -878,7 +878,7 @@ Symptom: session establishes briefly then NOTIFICATION received
    ```
    monitor event | limit peer transit-a | limit event update | limit direction received
    ```
-   <!-- source: internal/component/plugin/server/event_monitor.go -- StreamEventMonitor, ParseEventMonitorArgs -->
+   <!-- source: internal/component/plugin/server/event_monitor.go -- StreamEventMonitor, ParseMonitorLimits -->
 
 3. **Check RPKI validation:** If bgp-rpki is loaded, routes may be pending validation. Check:
    ```bash

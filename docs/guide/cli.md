@@ -553,7 +553,7 @@ See [Route Injection guide](route-injection.md) for UPDATE syntax details.
 |---------|-------------|
 | `monitor bgp` | Show the live peer dashboard; with a `\| limit` filter, stream events narrowed by it (see [Monitoring guide](monitoring.md)) |
 | `monitor event \| limit peer <addr> \| limit event <type> \| limit direction <dir>` | Stream filtered events |
-<!-- source: internal/component/bgp/plugins/cmd/monitor/yang/ze-monitor-cmd.yang -- module ze-monitor-cmd; internal/plugins/meta/yang/ze-command-monitor-cmd.yang -- module ze-command-monitor-cmd; internal/component/plugin/server/event_monitor.go -- ParseEventMonitorArgs -->
+<!-- source: internal/component/bgp/plugins/cmd/monitor/yang/ze-monitor-cmd.yang -- module ze-monitor-cmd; internal/plugins/meta/yang/ze-command-monitor-cmd.yang -- module ze-command-monitor-cmd; internal/component/plugin/server/event_monitor.go -- ParseMonitorLimits -->
 
 ## Commit Workflow
 

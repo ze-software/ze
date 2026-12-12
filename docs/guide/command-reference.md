@@ -1838,7 +1838,7 @@ with the pipe operation to type, and the retired `show interface brief` is
 refused with the fix `show interface | summary`.
 <!-- source: internal/component/command/tail_judgment.go -- judgeTailWords, isViewOf, operationWordRefusal -->
 <!-- source: internal/component/iface/cmd/show_interface.go -- init, RegisterRetiredSpellings (brief) -->
-<!-- source: internal/component/iface/cli/show_interface_local.go -- showInterfaceLocal, showInterfaceFlags -->
+<!-- source: internal/component/iface/cli/show_interface_local.go -- showInterfaceLocal, refuseShowInterfaceTokens -->
 
 **`show interface | limit type <type>`** is case-insensitive; unknown types reject
 with the sorted list of types actually present on the system. Empty-Type

@@ -117,12 +117,14 @@ safety label such as `format-only`, `section-local`, `behavior-preserving` or
 A doctor diagnostic can also carry `fix`: the command or config statement the
 operator runs to clear the problem, held alone with no label of its own. It is
 not a repair ID and carries no safety label. The `ze doctor` text report draws
-it on a line of its own under the finding, opened by `fix:`, and JSON carries
-it under `fix` when the check names one. An entry of `show errors` and
-`show warnings` carries the same `fix` key when its producer named the
-command, and `show doctor`'s row for that event shows it as the fix line.
+it on a line of its own under the finding, opened by `fix:`, and
+`ze doctor | json` carries it under `fix` when the check names one. An entry
+of `show errors` and `show warnings` carries the same `fix` key when its
+producer named the command, and `show doctor`'s row for that event shows it
+as the fix line.
 <!-- source: internal/core/diagnostic/types.go -- Diagnostic -->
-<!-- source: internal/component/doctor/doctor.go -- outputText, outputJSON -->
+<!-- source: internal/component/doctor/doctor.go -- outputText -->
+<!-- source: internal/component/doctor/answer.go -- readinessPayload, renderDoctor -->
 <!-- source: internal/core/report/report.go -- Issue -->
 
 A transient code a component raises on the report bus (a plugin process that
@@ -154,7 +156,9 @@ One word after the command is the skill's name (`show skill ze` runs as
 answers JSON with `| json`, which prints `show skills` as a bare array of
 skill rows. The retired flag `--json` is refused by name on both commands,
 with the `| json` line as its fix.
-<!-- source: internal/plugins/skills/main.go -- showSkill, refuseSkillFlag, refuseSkillTokens, leafFull -->
+<!-- source: internal/plugins/skills/main.go -- showSkill, refuseSkillTokens, leafFull -->
+<!-- source: internal/plugins/skills/register.go -- init -->
+<!-- source: internal/component/command/invocation_flags.go -- undeclaredFlagRefusal, renderingFlagFormats -->
 <!-- source: internal/component/command/pipe.go -- applyJSON, unwrapSingleKeyArray -->
 
 ### Setting an agent up
