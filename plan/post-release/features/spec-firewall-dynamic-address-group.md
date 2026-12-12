@@ -7,7 +7,7 @@
 | Subsystem | forwarding |
 | Release reason | Packet-triggered set population is an extension; the existing set flag repair has already landed. |
 | Scope | config |
-| Depends | `plan/post-release/features/spec-address-group-consumers-1-forwarding.md` |
+| Depends | `plan/post-release/features/spec-address-group-consumers-1-forwarding.md`, `plan/post-release/features/spec-firewall-remote-group.md` |
 | Phase | - |
 | Updated | 2026-12-12 |
 
@@ -26,6 +26,15 @@ are required. The proposed ranges are 1 through 86400 seconds and 1 through
 including `cidr [ none ]`. A group with no source is a placeholder, never
 an insertion target. A dynamic source with zero learned entries is valid.
 It matches nobody until the first insertion.
+
+The firewall module augments the policy group with the `dynamic` container
+and owns its source registration. Extend remote-group's schema capability
+with a distinct packet-set capability for matches and a target-only mode
+for insertion. A stored-feed reader gets neither implicitly. Extend the
+shared lookup with a typed result for capable readers containing the
+ordinary prefix union, stored dependencies and deduplicated packet-set
+descriptors (name, family, size, timeout). The prefixes-only API refuses
+packet sets. Never serialize a kernel handle into plugin configuration.
 
 Only firewall address matches and the insertion action can use the dynamic
 source. Declare support on those leaves through the source capability
@@ -128,6 +137,9 @@ action today. The historical claim that the flags are ignored is obsolete.
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "is an IP form and only an IP form" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "is pre-processing: it narrows the command's own data" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/plugins/firewall/nft` | "On the Linux test server, a full dynamic set stops evaluation of the rule that tries to add a new key. A drop in that rule is skipped. A separate drop rule after the insertion in a dedicated chain still runs. Adding an existing key does not renew its timeout." | agrees | AC-8 checks both packet delivery and counters after exhausting the set. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/plugins/firewall/nft` | "On the Linux test server, a full dynamic set stops evaluation of the rule that tries to add a new key. A drop in that rule is skipped. A separate drop rule after the insertion in a dedicated chain still runs. Adding an existing key does not renew its timeout." | agrees | Known batch rejection preserves the previous table. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/plugins/firewall/nft` | "Ze's nftables backend submits the desired table changes in one netlink batch. nftables commits that batch as one ruleset change." | agrees | Recreating a table loses its learned keys. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/plugins/firewall/nft` | "Because each apply adds a set's elements again, a configured element timeout counts from the last firewall apply rather than from the commit that wrote it, and an element the kernel expired is programmed again at the next apply." | agrees | Retain flag lowering and add a separate insertion expression. |
 
 ## Data Flow
 
@@ -138,21 +150,44 @@ action today. The historical claim that the flags are ignored is obsolete.
    flags, size and timeout from the definition. Keys are individual hosts.
    Select only the configured packet family in an inet table. A destination
    selector reads the destination address, never the source.
+   Resolve descriptors to handles only in their table. For a mixed leaf
+   such as `[ @recent @standby 10.0.0.0/8 ]`, retain the ordinary union
+   (including any stored feeds under remote-group limits) alongside
+   every applicable live handle. A placeholder adds no alternative.
+   Per family jump once from the term to a source chain. Each matching
+   source alternative uses goto to the destination chain. Each matching
+   destination alternative uses goto to the common action chain. An
+   absent side transfers unconditionally. A present side with no match
+   returns to the next term. Use goto within this sequence so overlapping
+   alternatives cannot retry the action. Test other predicates once,
+   counters only after both sides succeed. Keep the original terminal
+   semantics and reject an unrepresentable control transfer at verify.
+   A stored feed refresh rebuilding the table clears learned keys too.
+   The container check reports packet-dependent destinations as
+   indeterminate, since learned keys change between packets.
 3. Emit the insertion using the kernel dynamic-set operation. An existing
    key keeps its original expiry. A packet that does not match never inserts.
    Enforce the terminal action even on a full set or duplicate insertion.
-   Match once and jump to a dedicated regular chain in the same table.
+   Use the common action chain above, or jump directly to it for a term without live match alternatives.
    Its first rule performs only the insertion. Its next rule executes the
    original modifiers and verdict once, without testing the match again.
-   This prevents saturation from skipping a drop and avoids repeating a
+   Reject `limit-rate` with insertion at every gate and suggest moving
+   the rate decision to a preceding chain. Never learn a packet that
+   failed a rate condition. For a read-only dynamic match evaluate
+   rate and other modifiers once in the common action chain.
+   Separating insertion and verdict prevents saturation from skipping a drop and avoids repeating a
    stateful match. Generate a collision-checked chain name per term and
    family and include it in the same transaction. Allow accept, drop and
    reject. Refuse a control transfer whose return point would change, with
    the fix to split the term. Test the generated chain at the jump depth
    limit before publication.
-4. Subsequent matches read the same table's set. A failed transaction
+4. Subsequent matches read the same table's set. A pre-apply refusal or confirmed batch rejection
    leaves the previous rules and membership in place. Reject unsupported
    backend operations with the group, table and required capability.
+   A later rollback rebuilds tables and cannot restore transient keys.
+   After an ambiguous receive overflow, report unknown membership,
+   reconcile by rebuilding and report the loss. Do not promise that
+   rejecting a reload restores keys after a successful kernel apply.
 
 ### Changed-Wire Census
 
@@ -191,7 +226,9 @@ durability must use a configured group instead.
 | AC-6 | IPv4-only action targeting IPv6 | Verification names both families and suggests a matching definition | Compatible IPv6 rules remain usable. |
 | AC-7 | Destination selector | Only the destination appears and matches later packets | The source is unaffected because it was not selected. |
 | AC-8 | Full set or duplicate key, accept and drop cases | Packet counters and actual verdict agree with the original action, and the set remains bounded | Prior live entries stay until expiry. |
-| AC-9 | Two tables, same group, then a successful rebuild and a rejected reload | Each table learns independently. Rebuild clears learned keys. Failed reload retains them. | A rejected candidate changes no keys. Every table actually rebuilt loses its learned entries. |
+| AC-9 | Two tables, same group, then a successful rebuild and a rejected reload | Each table learns independently. Rebuild clears learned keys. Only pre-apply refusal or confirmed batch rejection guarantees retention. Test post-apply rollback and ambiguous receive overflow separately. | A rejected candidate changes no keys. Every table actually rebuilt loses its learned entries. |
+| AC-10 | Overlapping literals, placeholders, stored feeds and multiple live groups on both sides | Either alternative per side suffices. Require both sides, one counter increment and one action. A miss continues. | Verify both families and a source-only hit. |
+| AC-11 | Insertion with `limit-rate` | Refuse before apply with the preceding-chain fix. | Rate limits on matches without insertion still run once. |
 
 ## TDD Test Plan
 
@@ -199,12 +236,14 @@ durability must use a configured group instead.
   and maximum plus one for both bounds, and the missing insertion term.
 - `TestLowerActionDynset` checks both field offsets, family guards, set
   handle, size, expiry, and terminal action ordering.
+- `TestDynamicMixedMatches`, `TestDynamicRateGuard` and `TestDynamicApplyOutcome` cover AC-9 through AC-11 including injected backend failures. Run the overlapping packet cases in the kernel fixture too.
 - `test/firewall/firewall-dynamic-group.ci` drives AC-1 through AC-3 and
   AC-7 through AC-9 with packet probes, counters and kernel readback.
 - `test/parse/firewall-dynamic-group.ci` proves AC-4 through AC-6 offline
   and through a refused transaction. Removing the insertion must break AC-1.
 
 ## Subsystems changed
+- `internal/core/policygroup` - typed live descriptors and capability check.
 - `internal/component/firewall` - register the source, parse and validate actions, explain transient matches.
 - `internal/plugins/firewall/nft` - lower the set and insertion.
 - `test/firewall` - packet and kernel proofs.
