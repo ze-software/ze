@@ -1192,6 +1192,18 @@ looks for it at the root and fails. Put the `le` call in a `tmpfs=` script and r
 the script: it runs in the test's directory, and its `le` is the one the shim
 directory holds.
 <!-- source: internal/test/runner/runner.go -- repositoryAnchoredBinary, childWorkingDirectory -->
+
+An `option=env` directory keeps its meaning on such a step. A `.ci` that sets
+`ZE_CONFIG_DIR`, `ze.data.dir`, `ze.crash.dir`, `ze.scratch.dir`, `HOME`,
+`XDG_CONFIG_HOME` or `XDG_DATA_HOME` to a relative path (`value=.`) means its
+own directory, so a step anchored at the repository root gets that value joined
+to the test's directory, and every other step gets it as written. Until
+2026-12-12 the anchored step got it as written: `le dns query` in
+`test/plugin/dns-resolver-show.ci` resolved `ZE_CONFIG_DIR=.` at the root, and
+its crash log wrote `crash/.pending/run-*.log` into the checkout. Any other
+variable, a relative path among them, reaches every step as written.
+<!-- source: internal/test/runner/record_dut_store.go -- dutEnv, workDirRelativeKeys, anchorRelativeDirectory -->
+<!-- test: internal/test/runner/work_dir_test.go TestAnchoredStepKeepsTheTestsRelativePaths -->
 <!-- source: internal/test/runner/runner_exec.go -- binNameLE head resolution -->
 <!-- source: internal/test/runner/harness_exec.go -- ownExecutable, droppedFromChild -->
 

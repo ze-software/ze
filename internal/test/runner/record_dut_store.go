@@ -6,6 +6,7 @@ package runner
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/env"
@@ -88,15 +89,60 @@ const dutConfigRootKey = "ze.config.dir"
 // with dots won. Seed (`ze init`, DefaultConfigDir) and start then resolved a
 // different root for one declaration, and a non-Go reader of ZE_CONFIG_DIR
 // saw the operator's store.
-func (r *Record) dutEnv(environ []string, root string) []string {
+//
+// dir is the directory the child runs in (childWorkingDirectory). A .ci
+// writes a relative directory such as `option=env:var=ZE_CONFIG_DIR:value=.`
+// to mean its own work directory, which is true only for a child that runs
+// there. A child anchored at the repository root would resolve it in the
+// checkout, so for that child each such value is joined to WorkDir.
+func (r *Record) dutEnv(environ []string, root, dir string) []string {
 	environ = withEntry(environ, dutConfigRootKey+"="+root)
 	if storeEnv := r.DUTStore.env(); storeEnv != "" {
 		environ = withEntry(environ, storeEnv)
 	}
 	for _, kv := range r.EnvVars {
-		environ = withEntry(environ, ExpandPorts(kv, r.Port))
+		entry := ExpandPorts(kv, r.Port)
+		if dir != r.WorkDir {
+			entry = r.anchorRelativeDirectory(entry)
+		}
+		environ = withEntry(environ, entry)
 	}
 	return environ
+}
+
+// workDirRelativeKeys are the variables whose value is a directory a child
+// creates or writes in, normalized as env.Normalize reads them. A relative
+// value of one of them names a place in the test's work directory.
+//
+// The set is named here because nothing else records it: the env registry
+// types a directory as TypeString like any other text, and HOME and the XDG
+// directories are not ze keys at all. The ze keys are the roots a child writes
+// its runtime state under (internal/core/paths, internal/core/crashlog); the
+// others are the ones .ci files set to a relative directory.
+var workDirRelativeKeys = map[string]struct{}{
+	env.Normalize(dutConfigRootKey):  {},
+	env.Normalize("ze.data.dir"):     {},
+	env.Normalize("ze.crash.dir"):    {},
+	env.Normalize("ze.scratch.dir"):  {},
+	env.Normalize("HOME"):            {},
+	env.Normalize("XDG_CONFIG_HOME"): {},
+	env.Normalize("XDG_DATA_HOME"):   {},
+}
+
+// anchorRelativeDirectory answers entry with a relative directory value
+// joined to WorkDir, and any other entry unchanged.
+func (r *Record) anchorRelativeDirectory(entry string) string {
+	name, value, _ := strings.Cut(entry, "=")
+	if _, ok := workDirRelativeKeys[env.Normalize(name)]; !ok {
+		return entry
+	}
+	if value == "" {
+		return entry
+	}
+	if filepath.IsAbs(value) {
+		return entry
+	}
+	return name + "=" + filepath.Join(r.WorkDir, value)
 }
 
 // withEntry answers environ with entry as the only spelling of its key.

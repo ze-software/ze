@@ -339,7 +339,7 @@ func (r *Runner) runTest(ctx context.Context, rec *Record, opts *RunOptions) (pa
 	// none (memory unless the .ci asks for the disk, option=storage), then the
 	// .ci's own option=env entries, so an explicit option=env still decides
 	// (record_dut_store.go, dutEnv).
-	clientEnv = rec.dutEnv(clientEnv, rec.WorkDir)
+	clientEnv = rec.dutEnv(clientEnv, rec.WorkDir, rec.WorkDir)
 
 	// Add syslog destination if syslog server is running.
 	// These use the ze.log.backend / ze.log.destination convention from
@@ -980,8 +980,12 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 		// .ci's own option=env entries, as runTest sets them: for every child,
 		// so a fixture that launches ze passes them on. The port placeholders
 		// expand like exec strings so per-test ports work in env knobs too (e.g.
-		// ze.test.ike.port shared by a two-daemon IKE pair).
-		proc.Env = rec.dutEnv(proc.Env, configDir)
+		// ze.test.ike.port shared by a two-daemon IKE pair). A child anchored at
+		// the repository root gets each relative directory the .ci set joined
+		// to the test's own directory, so `le dns query` under ZE_CONFIG_DIR=.
+		// keeps its crash/ tree out of the checkout.
+		childDir := r.childWorkingDirectory(binName, args, rec)
+		proc.Env = rec.dutEnv(proc.Env, configDir, childDir)
 		// Tell ze daemons to write a readiness file after signal handlers are
 		// registered. The test runner waits for this file before writing
 		// daemon.pid, eliminating a startup race condition. Armed for both
@@ -1005,8 +1009,8 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 
 		// Run the child in this test's own directory, so its tmpfs files resolve
 		// by bare name and its runtime files land beside the test rather than in
-		// the repository root.
-		proc.Dir = r.childWorkingDirectory(binName, args, rec)
+		// the repository root, unless it is anchored there (childWorkingDirectory).
+		proc.Dir = childDir
 
 		// Pipe the block, unless an arm above consumed it into a file.
 		if stdinPiped {

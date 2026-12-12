@@ -502,7 +502,12 @@ the root, the store selector and each `option=env` entry. A root inherited from
 the developer's shell never reaches any test child (`droppedFromChild`). A `.ci` that declares
 `option=env:var=ZE_CONFIG_DIR:value=.` decides as surely as one that spells it
 `ze.config.dir`. `ze init` (seed) and `ze start` then resolve the same root.
-<!-- source: internal/test/runner/record_dut_store.go -- dutEnv, withEntry -->
+A step the runner anchors at the repository root (`go`, or an `le` action that
+is no harness command) gets a relative root joined to the test's directory, so
+`value=.` names the test's directory on every step
+(`docs/architecture/testing/ci-format.md`, "A non-harness `le` step runs at the
+repository root").
+<!-- source: internal/test/runner/record_dut_store.go -- dutEnv, withEntry, anchorRelativeDirectory -->
 <!-- source: internal/test/runner/harness_exec.go -- droppedFromChild -->
 <!-- source: internal/test/runner/record_dut_store_root_test.go -- TestDUTRootIsOneAcrossSpellings -->
 

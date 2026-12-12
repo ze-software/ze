@@ -58,6 +58,44 @@ func TestMockServerRunsBesideItsObserver(t *testing.T) {
 	require.Equal(t, "/repo", r.childWorkingDirectory("le", []string{"mock"}, rec))
 }
 
+// TestAnchoredStepKeepsTheTestsRelativePaths: a relative directory a .ci hands
+// its children through option=env names a place in the test's own directory,
+// and a step anchored at the repository root keeps that meaning.
+// PREVENTS: `le dns query` in test/plugin/dns-resolver-show.ci, which sets
+// ZE_CONFIG_DIR=., resolving its crash directory against the repository root
+// it runs in, so every run left crash/.pending/run-*.log in the checkout.
+// Method: build the child environment through childWorkingDirectory and
+// dutEnv, the pair runOrchestrated calls, once for an anchored `le dns query`
+// step and once for a `ze` step of the same record.
+//
+// MUTATION: (record_dut_store.go, `if dir != r.WorkDir {`, `if false {`): the anchored step keeps ZE_CONFIG_DIR=. and resolves it at the repository root.
+// MUTATION: (record_dut_store.go, `if dir != r.WorkDir {`, `if true {`): the step in the test's directory gets the value rewritten.
+func TestAnchoredStepKeepsTheTestsRelativePaths(t *testing.T) {
+	work := t.TempDir()
+	r := &Runner{baseDir: "/repo"}
+	rec, err := parseCILines(t,
+		"option=env:var=ZE_CONFIG_DIR:value=.",
+		"option=env:var=XDG_CONFIG_HOME:value=.config",
+		"option=env:var=ze.ssh.host:value=127.0.0.1",
+		"cmd=foreground:seq=1:exec=true", "expect=exit:code=0")
+	require.NoError(t, err)
+	rec.WorkDir = work
+
+	anchored := r.childWorkingDirectory(binNameLE, []string{"dns", "query", "--server", "127.0.0.1:53"}, rec)
+	require.Equal(t, "/repo", anchored, "le dns query is anchored at the repository root")
+	child := rec.dutEnv([]string{"PATH=/usr/bin"}, work, anchored)
+	require.Contains(t, child, "ZE_CONFIG_DIR="+work,
+		"the anchored step's config root is the test's directory, not the checkout")
+	require.Contains(t, child, "XDG_CONFIG_HOME="+filepath.Join(work, ".config"))
+	require.Contains(t, child, "ze.ssh.host=127.0.0.1", "a value that is no directory stays as written")
+
+	own := r.childWorkingDirectory(binNameZe, nil, rec)
+	require.Equal(t, work, own)
+	child = rec.dutEnv([]string{"PATH=/usr/bin"}, work, own)
+	require.Contains(t, child, "ZE_CONFIG_DIR=.", "a step in the test's directory keeps the value as written")
+	require.Contains(t, child, "XDG_CONFIG_HOME=.config")
+}
+
 // TestRecordWithoutTmpfsStillRunsOutsideTheCheckout is the discriminating half.
 // It runs a record that declares NO tmpfs block, which is the population the
 // defect lived in, and asks the child where it is. Restore the old

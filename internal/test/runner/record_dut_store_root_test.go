@@ -38,7 +38,7 @@ func TestDUTRootIsOneAcrossSpellings(t *testing.T) {
 			rec, err := parseCILines(t, "cmd=foreground:seq=1:exec=true", "expect=exit:code=0")
 			require.NoError(t, err)
 
-			child := rec.dutEnv([]string{spelling + "=" + operator, "PATH=/usr/bin"}, work)
+			child := rec.dutEnv([]string{spelling + "=" + operator, "PATH=/usr/bin"}, work, rec.WorkDir)
 
 			requireOneDUTRoot(t, child, work)
 		})
@@ -50,7 +50,7 @@ func TestDUTRootIsOneAcrossSpellings(t *testing.T) {
 				"cmd=foreground:seq=1:exec=true", "expect=exit:code=0")
 			require.NoError(t, err)
 
-			child := rec.dutEnv([]string{"PATH=/usr/bin"}, work)
+			child := rec.dutEnv([]string{"PATH=/usr/bin"}, work, rec.WorkDir)
 
 			requireOneDUTRoot(t, child, declared)
 		})
