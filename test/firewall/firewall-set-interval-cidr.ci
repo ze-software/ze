@@ -36,11 +36,11 @@ firewall {
 			priority 0;
 			policy accept;
 			term block-v4 {
-				from { source-address "@nets_v4"; }
+				when { source-address "@nets_v4"; }
 				then { drop; }
 			}
 			term block-v6 {
-				from { source-address "@nets_v6"; }
+				when { source-address "@nets_v6"; }
 				then { drop; }
 			}
 		}

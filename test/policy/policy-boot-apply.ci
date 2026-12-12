@@ -34,7 +34,7 @@ policy {
 	route surfprotect {
 		interface "l2tp*";
 		rule bypass-dst {
-			from {
+			when {
 				destination-port 80,443;
 				protocol tcp;
 			}
@@ -44,7 +44,7 @@ policy {
 		}
 		rule block-quic {
 			order 10;
-			from {
+			when {
 				destination-port 80,443;
 				protocol udp;
 			}

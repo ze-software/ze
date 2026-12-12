@@ -129,8 +129,8 @@ func useDaemonStore(t *testing.T) func(key string, value []byte) {
 // The firewall-irr leaves the editor completes in these tests.
 const (
 	interfaceASSetInput  = "set firewall irr interface eth1 source-as-set "
-	termSourceASSetInput = "set firewall table T chain C term X from source-as-set "
-	termTargetASSetInput = "set firewall table T chain C term X from destination-as-set "
+	termSourceASSetInput = "set firewall table T chain C term X when source-as-set "
+	termTargetASSetInput = "set firewall table T chain C term X when destination-as-set "
 )
 
 // TestEditorOffersStoredASSets proves an operator typing an AS-SET leaf in the

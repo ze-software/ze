@@ -242,7 +242,7 @@ func TestHandshakeConfigureAppliesNothing(t *testing.T) {
 
 	sections := []sdk.ConfigSection{{
 		Root: "firewall",
-		Data: `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"t":{"from":{"source-as-set":"AS-TEST"},"then":{"drop":""}}}}}}}}}`,
+		Data: `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"t":{"when":{"source-as-set":"AS-TEST"},"then":{"drop":""}}}}}}}}}`,
 	}}
 	if err := plug.handshakeConfigure(sections); err != nil {
 		t.Fatalf("handshakeConfigure: %v", err)
@@ -559,7 +559,7 @@ func TestVerifyRefusesAnUnstoredTableTerm(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			sections := []sdk.ConfigSection{{
 				Root: "firewall",
-				Data: `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"t":{"from":{"` +
+				Data: `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"t":{"when":{"` +
 					tt.leaf + `":"` + tt.value + `"},"then":{"drop":""}}}}}}}}}`,
 			}}
 			refs := parseIRRConfig(sections).allRefs()

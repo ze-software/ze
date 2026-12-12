@@ -37,7 +37,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term allow-doc {
-				from {
+				when {
 					source-address [ 192.0.2.0/24 ];
 				}
 				then {

@@ -1,5 +1,5 @@
 // Design: docs/guide/firewall.md -- ifname set matching and IPv6 hop-limit match
-// Related: config.go -- parseInterfaceMatch, parseFromBlock
+// Related: config.go -- parseInterfaceMatch, parseWhenBlock
 // Related: validate.go -- validateMatch, validateSetFieldMatch
 // Related: explain.go -- evalIfnameSetMatch
 
@@ -46,7 +46,7 @@ func TestIfnameSetMatchConfigValidateAndExplain(t *testing.T) {
             priority 0;
             policy drop;
             term lan-to-wan {
-                from {
+                when {
                     input-interface @lan-ifs;
                     output-interface @wan-ifs;
                 }
@@ -167,7 +167,7 @@ func TestIfnameSetMatchConfigValidateAndExplain(t *testing.T) {
 // YANG and ParseFirewallConfig, accepting ip6/inet families, and refusing
 // ip/arp/bridge/netdev families and out-of-range values.
 //
-// VALIDATES: ze-firewall-conf.yang hop-limit leaf, parseFromBlock, validateMatch.
+// VALIDATES: ze-firewall-conf.yang hop-limit leaf, parseWhenBlock, validateMatch.
 // PREVENTS: hop-limit accepted in non-IPv6 tables or unparsed from config.
 func TestHopLimitMatchConfigAndValidate(t *testing.T) {
 	schema, err := config.YANGSchema()
@@ -185,7 +185,7 @@ func TestHopLimitMatchConfigAndValidate(t *testing.T) {
             priority 0;
             policy drop;
             term nd-hop-255 {
-                from {
+                when {
                     protocol icmpv6;
                     icmpv6-type nd-neighbor-solicit;
                     hop-limit 255;
@@ -261,13 +261,13 @@ func TestHopLimitMatchConfigAndValidate(t *testing.T) {
 	}
 
 	// Out-of-range value (>255) rejected by parser.
-	if _, err := parseFromBlock(map[string]any{"hop-limit": "256"}); err == nil {
-		t.Error("parseFromBlock accepted hop-limit 256, want error")
+	if _, err := parseWhenBlock(map[string]any{"hop-limit": "256"}); err == nil {
+		t.Error("parseWhenBlock accepted hop-limit 256, want error")
 	}
 	// Boundary value 0 accepted.
-	zeroMatches, err := parseFromBlock(map[string]any{"hop-limit": "0"})
+	zeroMatches, err := parseWhenBlock(map[string]any{"hop-limit": "0"})
 	if err != nil {
-		t.Fatalf("parseFromBlock(hop-limit 0) failed: %v", err)
+		t.Fatalf("parseWhenBlock(hop-limit 0) failed: %v", err)
 	}
 	if len(zeroMatches) != 1 || zeroMatches[0] != (MatchHopLimit{Value: 0}) {
 		t.Errorf("hop-limit 0 matches = %+v, want [MatchHopLimit{0}]", zeroMatches)

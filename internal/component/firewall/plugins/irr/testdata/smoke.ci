@@ -41,7 +41,7 @@ firewall {
 			priority 1;
 			policy accept;
 			term allow-smoke-irr {
-				from {
+				when {
 					source-as-set AS-TEST;
 				}
 				then {

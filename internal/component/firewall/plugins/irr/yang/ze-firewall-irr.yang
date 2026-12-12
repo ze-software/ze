@@ -9,7 +9,7 @@ module ze-firewall-irr {
     description "IRR-based source/destination address filtering for the firewall.
                  Reads the prefix lists the irr plugin stored for ASN or AS-SET
                  references and populates nftables interval sets. Augments the
-                 firewall from-block with source-asn, source-as-set, destination-asn,
+                 firewall when-block with source-asn, source-as-set, destination-asn,
                  and destination-as-set leaves, and adds a firewall irr container
                  for interface bindings. The IRR server, the PeeringDB URL and
                  the refresh period are system irr and system peeringdb config.";
@@ -67,7 +67,7 @@ module ze-firewall-irr {
         }
     }
 
-    augment "/fw:firewall/fw:table/fw:chain/fw:term/fw:from" {
+    augment "/fw:firewall/fw:table/fw:chain/fw:term/fw:when" {
         leaf source-asn {
             type zt:asn {
                 range "1..4294967294";

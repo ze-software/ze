@@ -906,7 +906,7 @@ func TestESPFormOwnedTableAccept(t *testing.T) {
 				"accepts ESP only where no earlier term of the chain drops it",
 			},
 			lacks: []string{"sudo nft", rewritten},
-			fix: "set firewall table wan chain input term accept-esp from protocol esp\n" +
+			fix: "set firewall table wan chain input term accept-esp when protocol esp\n" +
 				"set firewall table wan chain input term accept-esp then accept\n" +
 				"commit now",
 		},
@@ -971,7 +971,7 @@ func TestESPFormOwnedTableAccept(t *testing.T) {
 			table: "ze_wan", chain: strings.Repeat("c", 255),
 			has:   []string{"Table ze_wan is the table wan of Ze's firewall configuration"},
 			lacks: []string{"sudo nft", rewritten},
-			fix: "set firewall table wan chain " + strings.Repeat("c", 255) + " term accept-esp from protocol esp\n" +
+			fix: "set firewall table wan chain " + strings.Repeat("c", 255) + " term accept-esp when protocol esp\n" +
 				"set firewall table wan chain " + strings.Repeat("c", 255) + " term accept-esp then accept\n" +
 				"commit now",
 		},

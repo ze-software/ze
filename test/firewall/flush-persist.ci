@@ -23,7 +23,7 @@ firewall {
 			priority 0;
 			policy drop;
 			term allow-ssh {
-				from { destination-port 22; }
+				when { destination-port 22; }
 				then { accept; }
 			}
 		}

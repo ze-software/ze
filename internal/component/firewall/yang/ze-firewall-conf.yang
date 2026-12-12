@@ -164,8 +164,8 @@ module ze-firewall-conf {
         description "NAT target: address with optional port (1.2.3.4:80 or 1.2.3.4:1024-2048)";
     }
 
-    grouping from-block {
-        description "Match criteria (from block in a term)";
+    grouping when-block {
+        description "Match criteria (when block in a term)";
 
         leaf-list source-address {
             type ip-prefix;
@@ -222,7 +222,7 @@ module ze-firewall-conf {
             type port-spec;
             description "The value takes the same four forms the source-port leaf takes. The match reads the
                 transport header at a fixed offset and carries no protocol guard of its own. Name the
-                protocol leaf in the same from block, or the term reads those two bytes out of any
+                protocol leaf in the same when block, or the term reads those two bytes out of any
                 protocol the chain sees.";
             ze:help "Destination port, range, or list";
         }
@@ -871,7 +871,7 @@ module ze-firewall-conf {
                     description "The list is ordered-by user, and the backend writes one kernel rule for each
                         term in that order. A term MUST carry at least one action, and verify refuses
                         one that carries none.";
-                    ze:help "Named rule (from/then structure)";
+                    ze:help "Named rule (when/then structure)";
 
                     leaf name {
                         type string {
@@ -885,10 +885,10 @@ module ze-firewall-conf {
                         ze:help "Term name, which labels the counters of this rule.";
                     }
 
-                    container from {
-                        uses from-block;
+                    container when {
+                        uses when-block;
                         description "Every match in this container MUST hold at the same time for the term to
-                            act, because they lower into one kernel rule. A from block that declares no
+                            act, because they lower into one kernel rule. A when block that declares no
                             match matches every packet the chain sees.";
                         ze:help "Match criteria";
                     }

@@ -23,7 +23,7 @@ firewall {
 			priority 100;
 			policy accept;
 			term pool-snat {
-				from { source-address 192.168.0.0/24; }
+				when { source-address 192.168.0.0/24; }
 				then {
 					snat { to "10.0.0.1-10.0.0.10"; }
 				}

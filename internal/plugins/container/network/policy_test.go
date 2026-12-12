@@ -23,8 +23,8 @@ var webContainer = portInstances(webInstance)
 
 // The accepting terms the cases write, as the term list of a chain.
 const (
-	termToBridge  = `,"term":[{"name":"to-lan","from":{"output-interface":"zcn-lan"},"then":{"accept":{}}}]`
-	termToAddress = `,"term":[{"name":"to-web","from":{"destination-address":"10.88.0.2/32"},"then":{"accept":{}}}]`
+	termToBridge  = `,"term":[{"name":"to-lan","when":{"output-interface":"zcn-lan"},"then":{"accept":{}}}]`
+	termToAddress = `,"term":[{"name":"to-web","when":{"destination-address":"10.88.0.2/32"},"then":{"accept":{}}}]`
 )
 
 // forwardPolicy is a firewall body with one inet table, wan, holding one
@@ -86,16 +86,16 @@ func TestPortBlockedFindings(t *testing.T) {
 		{"policy drop and no accepting term", webContainer, forwardPolicy(policyDrop, ""), []string{webPortNamed}},
 		{"accepting term by output interface the bridge", webContainer, forwardPolicy(policyDrop, termToBridge), nil},
 		{"accepting term by output interface prefix", webContainer,
-			forwardPolicy(policyDrop, `,"term":[{"name":"to-any","from":{"output-interface":"zcn-*"},"then":{"accept":{}}}]`), nil},
+			forwardPolicy(policyDrop, `,"term":[{"name":"to-any","when":{"output-interface":"zcn-*"},"then":{"accept":{}}}]`), nil},
 		{"accepting term by destination the instance address", webContainer, forwardPolicy(policyDrop, termToAddress), nil},
 		{"accepting term by destination the network prefix", webContainer,
-			forwardPolicy(policyDrop, `,"term":[{"name":"to-lan","from":{"destination-address":"10.88.0.0/24"},"then":{"accept":{}}}]`), nil},
+			forwardPolicy(policyDrop, `,"term":[{"name":"to-lan","when":{"destination-address":"10.88.0.0/24"},"then":{"accept":{}}}]`), nil},
 		// destination-address is a leaf-list: several members arrive as a
 		// JSON array, and the member that holds the address is not the first.
 		{"accepting term by a later destination member", webContainer,
-			forwardPolicy(policyDrop, `,"term":[{"name":"to-lan","from":{"destination-address":["192.0.2.0/24","10.88.0.0/24"]},"then":{"accept":{}}}]`), nil},
+			forwardPolicy(policyDrop, `,"term":[{"name":"to-lan","when":{"destination-address":["192.0.2.0/24","10.88.0.0/24"]},"then":{"accept":{}}}]`), nil},
 		{"destination members none of which holds the address", webContainer,
-			forwardPolicy(policyDrop, `,"term":[{"name":"to-other","from":{"destination-address":["192.0.2.0/24","198.51.100.0/24"]},"then":{"accept":{}}}]`),
+			forwardPolicy(policyDrop, `,"term":[{"name":"to-other","when":{"destination-address":["192.0.2.0/24","198.51.100.0/24"]},"then":{"accept":{}}}]`),
 			[]string{webPortNamed}},
 		{"forward chain with policy accept", webContainer, forwardPolicy(chainPolicyAccept, ""), nil},
 		{"no forward base chain", webContainer,
@@ -105,13 +105,13 @@ func TestPortBlockedFindings(t *testing.T) {
 		{"a disabled instance", portInstances(strings.Replace(webInstance, `"web":{`, `"web":{"enabled":"false",`, 1)),
 			forwardPolicy(policyDrop, ""), nil},
 		{"a term that names another bridge", webContainer,
-			forwardPolicy(policyDrop, `,"term":[{"name":"to-wan","from":{"output-interface":"zcn-wan"},"then":{"accept":{}}}]`),
+			forwardPolicy(policyDrop, `,"term":[{"name":"to-wan","when":{"output-interface":"zcn-wan"},"then":{"accept":{}}}]`),
 			[]string{webPortNamed}},
 		{"a term that names the bridge and drops", webContainer,
-			forwardPolicy(policyDrop, `,"term":[{"name":"no-lan","from":{"output-interface":"zcn-lan"},"then":{"drop":{}}}]`),
+			forwardPolicy(policyDrop, `,"term":[{"name":"no-lan","when":{"output-interface":"zcn-lan"},"then":{"drop":{}}}]`),
 			[]string{webPortNamed}},
 		{"a destination that names a set is not judged", webContainer,
-			forwardPolicy(policyDrop, `,"term":[{"name":"to-set","from":{"destination-address":"@servers"},"then":{"accept":{}}}]`),
+			forwardPolicy(policyDrop, `,"term":[{"name":"to-set","when":{"destination-address":"@servers"},"then":{"accept":{}}}]`),
 			[]string{webPortNamed}},
 		{"a dropping chain of the other family", webContainer,
 			`{"table":{"wan6":{"family":"ip6","chain":{"forward":{"type":"filter","hook":"forward","priority":"0","policy":"drop"}}}}}`, nil},
@@ -136,9 +136,9 @@ func TestPortBlockedFindings(t *testing.T) {
 
 // webFixLines are the lines the finding of webContainer under a dropping
 // chain forward of table wan gives as its fix, before the commit.
-const webFixLines = "set firewall table wan chain forward term container_web_http from protocol tcp\n" +
-	"set firewall table wan chain forward term container_web_http from destination-port 80\n" +
-	"set firewall table wan chain forward term container_web_http from output-interface zcn-lan\n" +
+const webFixLines = "set firewall table wan chain forward term container_web_http when protocol tcp\n" +
+	"set firewall table wan chain forward term container_web_http when destination-port 80\n" +
+	"set firewall table wan chain forward term container_web_http when output-interface zcn-lan\n" +
 	"set firewall table wan chain forward term container_web_http then accept\n"
 
 // TestPortBlockedFindingNamesTheTermToAdd: the finding is a warning that
@@ -192,7 +192,7 @@ func TestPortBlockedFixLinesParse(t *testing.T) {
 	if _, err := config.ParseSetFormat(schema, chain+webFixLines, config.FormatSet); err != nil {
 		t.Fatalf("the fix lines do not parse: %v\n%s", err, webFixLines)
 	}
-	misspelled := strings.Replace(webFixLines, " from output-interface ", " from output-device ", 1)
+	misspelled := strings.Replace(webFixLines, " when output-interface ", " when output-device ", 1)
 	if misspelled == webFixLines {
 		t.Fatal("the control did not change the fix lines")
 	}
@@ -221,11 +221,11 @@ func TestPortBlockedJudgesEachFamily(t *testing.T) {
 	if strings.Contains(findings[0].Message, "fd00:88::") {
 		t.Fatalf("the message %q names the IPv6 address a table of family ip does not carry", findings[0].Message)
 	}
-	want := "set firewall table wan4 chain forward term container_web_media from destination-port 5300-5310\n"
+	want := "set firewall table wan4 chain forward term container_web_media when destination-port 5300-5310\n"
 	if !strings.Contains(findings[0].Fix, want) {
 		t.Fatalf("the fix\n%s\ndoes not hold %q", findings[0].Fix, want)
 	}
-	if !strings.Contains(findings[0].Fix, " from protocol udp\n") {
+	if !strings.Contains(findings[0].Fix, " when protocol udp\n") {
 		t.Fatalf("the fix\n%s\ndoes not name the port's protocol", findings[0].Fix)
 	}
 }

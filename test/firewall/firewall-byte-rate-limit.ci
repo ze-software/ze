@@ -24,7 +24,7 @@ firewall {
 			priority 0;
 			policy drop;
 			term rate-limit {
-				from { destination-port 80; }
+				when { destination-port 80; }
 				then {
 					limit-rate {
 						rate "1mbytes/second";

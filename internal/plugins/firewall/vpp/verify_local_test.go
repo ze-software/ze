@@ -44,7 +44,7 @@ func TestVPPVerifierRefusesLocalDestination(t *testing.T) {
 	// names a Go type.
 	const natConfig = `{"firewall":{"table":{"nat":{"family":"ip","chain":{"prerouting":{` +
 		`"type":"nat","hook":"prerouting","priority":"-100","policy":"accept",` +
-		`"term":{"published":{"from":{"protocol":"tcp","destination-port":"6379","destination-local":""},` +
+		`"term":{"published":{"when":{"protocol":"tcp","destination-port":"6379","destination-local":""},` +
 		`"then":{"dnat":{"to":"192.0.2.10:6379"}}}}}}}}}}`
 	nat, err := firewall.ParseFirewallConfig(natConfig)
 	if err != nil {

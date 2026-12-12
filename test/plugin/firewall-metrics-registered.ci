@@ -34,7 +34,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term allow-ssh {
-				from {
+				when {
 					destination-port 22;
 				}
 				then {

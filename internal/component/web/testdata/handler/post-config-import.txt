@@ -54,7 +54,7 @@ header: X-Ze-Version: <VERSION>
   			priority 0
   			policy accept
   			term block-known {
-  				from source-address @blocked
+  				when source-address @blocked
   				then {
   					drop
   				}

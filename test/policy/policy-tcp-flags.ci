@@ -1,5 +1,5 @@
 # Test: tcp-flags syn match lowered to nftables payload expression.
-# VALIDATES: spec-policy-routing AC-6 -- tcp-flags syn in from-block
+# VALIDATES: spec-policy-routing AC-6 -- tcp-flags syn in when-block
 #            produces nftables payload match on TCP header byte 13.
 # PREVENTS: tcp-flags parsed but not lowered to nftables expressions.
 #
@@ -15,7 +15,7 @@ policy {
 	route test-flags {
 		interface eth0;
 		rule syn-only {
-			from {
+			when {
 				destination-port 80,443;
 				protocol tcp;
 				tcp-flags syn;

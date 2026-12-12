@@ -34,7 +34,7 @@ func TestFirewallBareHostNormalizedToPrefix(t *testing.T) {
             priority 0;
             policy drop;
             term allow-host {
-                from {
+                when {
                     source-address 2001:db8::1;
                     destination-address 10.44.0.15;
                 }
@@ -43,7 +43,7 @@ func TestFirewallBareHostNormalizedToPrefix(t *testing.T) {
                 }
             }
             term allow-set {
-                from {
+                when {
                     source-address @TRUSTED;
                     destination-address 192.0.2.0/24;
                 }
@@ -78,8 +78,8 @@ func TestFirewallBareHostNormalizedToPrefix(t *testing.T) {
 
 	renderedSet := config.SerializeSet(tree, schema)
 	for _, want := range []string{
-		"set firewall table edge chain input term allow-host from source-address 2001:db8::1/128",
-		"set firewall table edge chain input term allow-host from destination-address 10.44.0.15/32",
+		"set firewall table edge chain input term allow-host when source-address 2001:db8::1/128",
+		"set firewall table edge chain input term allow-host when destination-address 10.44.0.15/32",
 	} {
 		if !strings.Contains(renderedSet, want) {
 			t.Errorf("serialized set config missing %q:\n%s", want, renderedSet)
@@ -91,8 +91,8 @@ set firewall table edge chain input type filter
 set firewall table edge chain input hook input
 set firewall table edge chain input priority 0
 set firewall table edge chain input policy drop
-set firewall table edge chain input term allow-host from source-address 2001:db8::1
-set firewall table edge chain input term allow-host from destination-address 10.44.0.15
+set firewall table edge chain input term allow-host when source-address 2001:db8::1
+set firewall table edge chain input term allow-host when destination-address 10.44.0.15
 set firewall table edge chain input term allow-host then accept
 `
 	setTree, err := config.NewSetParser(schema).Parse(setInput)
@@ -109,7 +109,7 @@ func assertFirewallTermAddr(t *testing.T, tree *config.Tree, term, leaf, want st
 		GetList("table")["edge"].
 		GetList("chain")["input"].
 		GetList("term")[term].
-		GetContainer("from")
+		GetContainer("when")
 	got, ok := from.Get(leaf)
 	if !ok {
 		t.Fatalf("term %q missing leaf %q", term, leaf)
@@ -144,7 +144,7 @@ func TestFirewallAddressListNormalizedToPrefix(t *testing.T) {
             priority 0;
             policy drop;
             term trusted {
-                from {
+                when {
                     source-address [ 82.219.212.0/24 192.168.1.0/24 10.0.0.1 ];
                     destination-address [ 2001:db8::1 2001:db8:1::/48 ];
                 }
@@ -183,8 +183,8 @@ set firewall table edge chain input type filter
 set firewall table edge chain input hook input
 set firewall table edge chain input priority 0
 set firewall table edge chain input policy drop
-set firewall table edge chain input term trusted from source-address 82.219.212.0/24
-set firewall table edge chain input term trusted from source-address 10.0.0.1
+set firewall table edge chain input term trusted when source-address 82.219.212.0/24
+set firewall table edge chain input term trusted when source-address 10.0.0.1
 set firewall table edge chain input term trusted then accept
 `
 	setTree, err := config.NewSetParser(schema).Parse(setInput)
@@ -203,7 +203,7 @@ func assertTrustedTermMembers(t *testing.T, tree *config.Tree, leaf string, want
 		GetList("table")["edge"].
 		GetList("chain")["input"].
 		GetList("term")["trusted"].
-		GetContainer("from")
+		GetContainer("when")
 	if got := from.GetSlice(leaf); !slices.Equal(got, want) {
 		t.Errorf("term trusted %s members = %q, want %q", leaf, got, want)
 	}

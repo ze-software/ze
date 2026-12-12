@@ -106,14 +106,35 @@ func init() {
 	Register("traffic/traffic-vpp-not-connected", sleepFixture(6*time.Second))
 }
 
-func netfilterCommandOutput(ctx context.Context, name string, args ...string) (string, error) {
+// The guest's file-capable le loses its ambient set on exec. Pass only
+// NET_ADMIN to the network tools it starts in a per-test namespace, as
+// importCommandRun does for its route updates.
+func netfilterCommand(ctx context.Context, name string, args ...string) (*exec.Cmd, error) {
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // the fixture chooses the program and its arguments
+	if (name == "nft" || name == "ip") && os.Getenv("ZE_TEST_NETNS") != "" {
+		attributes, err := importCommandAttributes()
+		if err != nil {
+			return nil, err
+		}
+		cmd.SysProcAttr = attributes
+	}
+	return cmd, nil
+}
+
+func netfilterCommandOutput(ctx context.Context, name string, args ...string) (string, error) {
+	cmd, err := netfilterCommand(ctx, name, args...)
+	if err != nil {
+		return "", err
+	}
 	out, err := cmd.Output()
 	return string(out), err
 }
 
 func commandIgnore(ctx context.Context, name string, args ...string) {
-	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // the fixture chooses the program and its arguments
+	cmd, err := netfilterCommand(ctx, name, args...)
+	if err != nil {
+		return
+	}
 	cmd.Stdout = nil
 	cmd.Stderr = nil
 	_ = cmd.Run()

@@ -529,7 +529,7 @@ firewall {
             priority 0;
             policy accept;
             term r1 {
-                from {
+                when {
                     connection-mark 1;
                 }
                 then {
@@ -544,7 +544,7 @@ firewall {
 		if err == nil {
 			t.Fatal("vpp firewall must refuse kernel-only connection-mark")
 		}
-		for _, want := range []string{"/firewall/table/t1/chain/input/term/r1/from/connection-mark", `"vpp"`, "supported: kernel", "set firewall backend kernel"} {
+		for _, want := range []string{"/firewall/table/t1/chain/input/term/r1/when/connection-mark", `"vpp"`, "supported: kernel", "set firewall backend kernel"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("refusal missing %q:\n%s", want, err)
 			}

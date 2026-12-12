@@ -168,7 +168,7 @@ func TestDoctorCheckOverlappingIntervalSets(t *testing.T) {
             priority 0;
             policy drop;
             term first {
-                from { source-address @rfc1918; }
+                when { source-address @rfc1918; }
                 then { accept; }
             }
             term second {

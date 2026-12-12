@@ -85,7 +85,7 @@ func TestConfigFmtKeepsUserOrderedEntries(t *testing.T) {
 				}
 			}
 			term allow-ssh {
-				from {
+				when {
 					destination-port 22
 				}
 				then {

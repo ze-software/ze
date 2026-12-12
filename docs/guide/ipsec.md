@@ -2375,7 +2375,7 @@ site's table, and its fix depends on that:
   paste into `ze config edit`, here for table `wan` and chain `input`:
 
   ```
-  set firewall table wan chain input term accept-esp from protocol esp
+  set firewall table wan chain input term accept-esp when protocol esp
   set firewall table wan chain input term accept-esp then accept
   commit now
   ```

@@ -91,7 +91,7 @@ firewall {
 			priority 0
 			policy drop
 			term replies {
-				from {
+				when {
 					connection-state established,related
 				}
 				then {
@@ -147,7 +147,7 @@ firewall {
 			priority 0
 			policy drop
 			term replies {
-				from {
+				when {
 					connection-state established,related
 				}
 				then {
@@ -155,7 +155,7 @@ firewall {
 				}
 			}
 			term container_serving_web {
-				from {
+				when {
 					protocol tcp
 					destination-port 7070
 					output-interface zcn-lan
@@ -202,7 +202,7 @@ expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
 reject=stdout:contains=probe: FAIL
 
 # The port is translated: the plugin's table holds its term.
-cmd=foreground:seq=10:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show firewall ruleset | limit name container | json":exit=0
 expect=stdout:contains=port_serving_web
 
 # The policy blocks it: the client beyond the router gets no answer.
@@ -221,9 +221,9 @@ cmd=foreground:seq=13:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="code": "doctor-container-port-blocked"
 expect=stdout:contains=container serving port web is published and the firewall policy blocks it: chain forward of firewall table wan is at the forward hook with policy drop
 expect=stdout:contains=output-interface zcn-lan or destination-address 10.88.0.2,
-expect=stdout:contains=set firewall table wan chain forward term container_serving_web from protocol tcp
-expect=stdout:contains=set firewall table wan chain forward term container_serving_web from destination-port 7070
-expect=stdout:contains=set firewall table wan chain forward term container_serving_web from output-interface zcn-lan
+expect=stdout:contains=set firewall table wan chain forward term container_serving_web when protocol tcp
+expect=stdout:contains=set firewall table wan chain forward term container_serving_web when destination-port 7070
+expect=stdout:contains=set firewall table wan chain forward term container_serving_web when output-interface zcn-lan
 expect=stdout:contains=set firewall table wan chain forward term container_serving_web then accept
 
 # The operator adds the term and commits it.

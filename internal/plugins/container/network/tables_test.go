@@ -59,7 +59,7 @@ func TestTablesForOutboundTranslation(t *testing.T) {
 		if len(base.Term) != 1 {
 			t.Fatalf("table %s has %d postrouting terms, want 1 (routed has masquerade false)", table, len(base.Term))
 		}
-		from := object(t, base.Term[0]["from"])
+		from := object(t, base.Term[0]["when"])
 		then := object(t, base.Term[0]["then"])
 		if from["source-address"] != want.source || then["jump"] != "outbound-lan" {
 			t.Fatalf("table %s term %v", table, base.Term[0])
@@ -71,7 +71,7 @@ func TestTablesForOutboundTranslation(t *testing.T) {
 		if len(outbound.Term) != 2 {
 			t.Fatalf("the outbound chain holds %v", outbound.Term)
 		}
-		if object(t, outbound.Term[0]["from"])["output-interface"] != "zcn-lan" {
+		if object(t, outbound.Term[0]["when"])["output-interface"] != "zcn-lan" {
 			t.Fatalf("the first outbound term does not match the bridge: %v", outbound.Term[0])
 		}
 		if _, returns := object(t, outbound.Term[0]["then"])["return"]; !returns {
@@ -171,7 +171,7 @@ func checkPortTerm(t *testing.T, where string, term map[string]any, name, protoc
 	if term["name"] != name {
 		t.Fatalf("%s: term %v, want the name %s", where, term, name)
 	}
-	from := object(t, term["from"])
+	from := object(t, term["when"])
 	if from["protocol"] != protocol {
 		t.Fatalf("%s %s: protocol %v, want %s", where, name, from["protocol"], protocol)
 	}

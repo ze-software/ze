@@ -38,7 +38,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term allow-ssh {
-				from {
+				when {
 					protocol tcp;
 					destination-port 22;
 				}
@@ -73,7 +73,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term allow-ssh {
-				from {
+				when {
 					protocol tcp;
 					destination-port 22;
 				}
@@ -113,7 +113,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term allow-ssh {
-				from {
+				when {
 					protocol tcp;
 					destination-port 22;
 				}

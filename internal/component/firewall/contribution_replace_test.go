@@ -101,6 +101,49 @@ func contributionProcess() *process.Process {
 
 func inetTable(name string) Table { return Table{Name: name, Family: FamilyInet} }
 
+// A contribution skips the native parser. Losing a condition here would
+// replace a selective rule with an unconditional accept.
+func TestContributionRejectsInvalidPacketConditions(t *testing.T) {
+	lab := openContributionLab(t)
+	proc := contributionProcess()
+	replace := func(condition string) error {
+		t.Helper()
+		section := json.RawMessage(`{"firewall":{"table":{"` + strings.TrimPrefix(replaceTestTable, "ze_") +
+			`":{"family":"inet","chain":{"input":{"term":{"allow":{` + condition + `,"then":{"accept":""}}}}}}}}}`)
+		params, err := json.Marshal(rpc.FirewallTablesReplaceInput{Section: section})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = tablesReplaceHandler(nil, t.Context(), proc, params)
+		return err
+	}
+	if err := replace(`"when":{"protocol":"tcp"}`); err != nil {
+		t.Fatal(err)
+	}
+	checkTCP := func() {
+		t.Helper()
+		if len(lab.applied) != 1 || len(lab.applied[0].Chains) != 1 || len(lab.applied[0].Chains[0].Terms) != 1 {
+			t.Fatalf("expected one installed term, got %+v", lab.applied)
+		}
+		matches := lab.applied[0].Chains[0].Terms[0].Matches
+		if len(matches) != 1 || matches[0] != (MatchProtocol{Protocol: "tcp"}) {
+			t.Fatalf("expected TCP condition, got %+v", matches)
+		}
+	}
+	checkTCP()
+	for _, condition := range []string{
+		`"from":{"protocol":"udp"}`,
+		`"from":null,"when":{"protocol":"udp"}`,
+		`"when":null`,
+		`"when":[]`,
+	} {
+		if err := replace(condition); err == nil || !strings.Contains(err.Error(), "when") {
+			t.Fatalf("expected a when diagnostic for %s, got %v", condition, err)
+		}
+		checkTCP()
+	}
+}
+
 // TestContributionReplacesOwnersCompleteSet proves a contribution takes the
 // configured tables' path and keeps to its own set: the contributed table
 // reaches the backend beside an operator table, a later config apply keeps it,

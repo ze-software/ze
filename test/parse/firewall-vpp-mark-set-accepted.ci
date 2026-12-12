@@ -23,7 +23,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term mark-http {
-				from {
+				when {
 					protocol tcp;
 					destination-port 80;
 				}

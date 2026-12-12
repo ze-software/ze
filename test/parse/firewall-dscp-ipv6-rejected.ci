@@ -6,7 +6,7 @@
 #            the IPv4 TOS byte only; in ip6 it would read the low
 #            nibble of traffic-class + high nibble of flow-label and
 #            silently misfire.
-# PREVENTS: an operator writing `from { dscp ef; }` in an `ip6` table
+# PREVENTS: an operator writing `when { dscp ef; }` in an `ip6` table
 #           and wondering why matching traffic is never classified.
 stdin=config:terminator=EOF_CONF
 firewall {
@@ -19,7 +19,7 @@ firewall {
 			priority 0;
 			policy drop;
 			term mark-ef {
-				from {
+				when {
 					dscp ef;
 				}
 				then {

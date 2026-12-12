@@ -38,7 +38,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term from-as-test {
-				from { source-as-set AS-TEST; }
+				when { source-as-set AS-TEST; }
 				then { accept; }
 			}
 		}

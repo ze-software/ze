@@ -70,11 +70,11 @@ expect=element:not-id=cli-input
 action=click:text=CLI
 expect=element:id=terminal-input
 
-action=fill:id=terminal-input:value=set firewall table filter chain input term allow-bgp from protocol tcp
+action=fill:id=terminal-input:value=set firewall table filter chain input term allow-bgp when protocol tcp
 action=press:id=terminal-input:key=Enter
 action=wait
 
-action=fill:id=terminal-input:value=set firewall table filter chain input term allow-bgp from destination-port 179
+action=fill:id=terminal-input:value=set firewall table filter chain input term allow-bgp when destination-port 179
 action=press:id=terminal-input:key=Enter
 action=wait
 

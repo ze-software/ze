@@ -81,7 +81,7 @@ func TestConfigShowFirewallThenAccept(t *testing.T) {
 			priority 0
 			policy drop
 			term allow {
-				from protocol tcp
+				when protocol tcp
 				<ACTION>
 			}
 		}
@@ -101,7 +101,7 @@ func TestConfigShowFirewallThenAccept(t *testing.T) {
 			if rc != exitOK {
 				t.Fatalf("exit code = %d, want %d", rc, exitOK)
 			}
-			const want = "from protocol tcp\nthen accept\n"
+			const want = "when protocol tcp\nthen accept\n"
 			if got := buf.String(); got != want {
 				t.Fatalf("term allow = %q, want %q", got, want)
 			}

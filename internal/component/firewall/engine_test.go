@@ -76,7 +76,7 @@ func TestConfigureAcceptsIRRTableTerm(t *testing.T) {
 		resetTables()
 	})
 
-	data := `{"firewall":{"backend":"kernel","table":{"wan":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"drop","term":{"from-cloudflare":{"from":{"source-asn":"13335"},"then":{"accept":""}}}}}}}}}`
+	data := `{"firewall":{"backend":"kernel","table":{"wan":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"drop","term":{"from-cloudflare":{"when":{"source-asn":"13335"},"then":{"accept":""}}}}}}}}}`
 	sections := []sdk.ConfigSection{{Root: ConfigRoot, Data: data}}
 
 	cfg, err := parseAndVerifyFirewallSections(sections, nil)
@@ -144,7 +144,7 @@ func TestConfigureAcceptsIRRTableTermWithOneFamily(t *testing.T) {
 		resetTables()
 	})
 
-	data := `{"firewall":{"backend":"kernel","table":{"wan":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"drop","term":{"from-cloudflare":{"from":{"source-asn":"13335"},"then":{"accept":""}}}}}}}}}`
+	data := `{"firewall":{"backend":"kernel","table":{"wan":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"drop","term":{"from-cloudflare":{"when":{"source-asn":"13335"},"then":{"accept":""}}}}}}}}}`
 	sections := []sdk.ConfigSection{{Root: ConfigRoot, Data: data}}
 
 	cfg, err := parseAndVerifyFirewallSections(sections, nil)
@@ -220,7 +220,7 @@ func TestConfigureAtStartRefusesInvalidFirewallConfig(t *testing.T) {
 	}))
 
 	// Invalid set: element carries timeout without flags-timeout on the set.
-	data := `{"firewall":{"backend":"kernel","table":{"wan":{"family":"inet","set":{"blocked":{"type":"ipv4","element":{"10.0.0.1":{"timeout":"3600"}}}},"chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":{"block":{"from":{"source-address":"@blocked"},"then":{"drop":""}}}}}}}}}`
+	data := `{"firewall":{"backend":"kernel","table":{"wan":{"family":"inet","set":{"blocked":{"type":"ipv4","element":{"10.0.0.1":{"timeout":"3600"}}}},"chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":{"block":{"when":{"source-address":"@blocked"},"then":{"drop":""}}}}}}}}}`
 	sections := []sdk.ConfigSection{{Root: ConfigRoot, Data: data}}
 
 	var activeCfg atomic.Pointer[firewallConfig]
@@ -251,7 +251,7 @@ func TestConfigureAtStartRefusesInvalidFirewallConfig(t *testing.T) {
 
 	// The corrected config (flags-timeout added) verifies cleanly, so the fix
 	// the refusal names is the one that clears it.
-	validData := `{"firewall":{"backend":"kernel","table":{"wan":{"family":"inet","set":{"blocked":{"type":"ipv4","flags-timeout":"","element":{"10.0.0.1":{"timeout":"3600"}}}},"chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":{"block":{"from":{"source-address":"@blocked"},"then":{"drop":""}}}}}}}}}`
+	validData := `{"firewall":{"backend":"kernel","table":{"wan":{"family":"inet","set":{"blocked":{"type":"ipv4","flags-timeout":"","element":{"10.0.0.1":{"timeout":"3600"}}}},"chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":{"block":{"when":{"source-address":"@blocked"},"then":{"drop":""}}}}}}}}}`
 	validCfg, validErr := parseAndVerifyFirewallSections([]sdk.ConfigSection{{Root: ConfigRoot, Data: validData}}, nil)
 	require.NoError(t, validErr, "the corrected config must verify cleanly")
 	assert.True(t, validCfg.Configured)
@@ -259,7 +259,7 @@ func TestConfigureAtStartRefusesInvalidFirewallConfig(t *testing.T) {
 
 	// A parseConfigSections failure at `ze start` (non-canonical source-address
 	// prefix with host bits set) refuses the start the same way.
-	parseFailData := `{"firewall":{"backend":"kernel","table":{"wan":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":{"bad":{"from":{"source-address":"192.0.2.5/24"},"then":{"drop":""}}}}}}}}}`
+	parseFailData := `{"firewall":{"backend":"kernel","table":{"wan":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":{"bad":{"when":{"source-address":"192.0.2.5/24"},"then":{"drop":""}}}}}}}}}`
 	var parseActive atomic.Pointer[firewallConfig]
 	err = configureAtStart([]sdk.ConfigSection{{Root: ConfigRoot, Data: parseFailData}}, &parseActive, nil, log)
 	require.Error(t, err, "configureAtStart must refuse a firewall config that does not parse")

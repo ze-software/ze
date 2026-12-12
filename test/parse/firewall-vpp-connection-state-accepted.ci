@@ -24,7 +24,7 @@ firewall {
 			priority 0;
 			policy drop;
 			term allow-return {
-				from {
+				when {
 					connection-state established,related;
 				}
 				then {

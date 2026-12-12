@@ -28,7 +28,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term match-cm {
-				from {
+				when {
 					connection-mark 0x1;
 				}
 				then {
@@ -68,7 +68,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term match-cm {
-				from {
+				when {
 					connection-mark 0x1;
 				}
 				then {

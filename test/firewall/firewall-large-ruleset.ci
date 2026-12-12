@@ -9,7 +9,7 @@ awk -v terms="$1" 'BEGIN {
     print "firewall { table scale { family inet; chain input {"
     print "type filter; hook input; priority 0; policy accept;"
     for (i = 1; i <= terms; i++) {
-        printf "term t%d { from { protocol tcp; destination-port %d; } then { accept; } }\n", i, 1000 + i
+        printf "term t%d { when { protocol tcp; destination-port %d; } then { accept; } }\n", i, 1000 + i
     }
     print "} } }"
 }' > "scale-$1.conf"

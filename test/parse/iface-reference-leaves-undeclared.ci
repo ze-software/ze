@@ -138,7 +138,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term sessions {
-				from {
+				when {
 					input-interface "ppp*";
 				}
 				then {

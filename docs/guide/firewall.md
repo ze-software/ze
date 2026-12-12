@@ -1,11 +1,16 @@
 # Firewall
 
 Ze manages nftables packet filter and NAT rules from a single `firewall { }` YANG
-section. The abstract data model describes matches (from) and actions (then);
+section. The abstract data model describes matches (when) and actions (then);
 the kernel firewall backend lowers them to nftables kernel expressions.
 
+Before upgrading, rename the match block in each firewall term from
+`from` to `when` in saved configurations and automation, including `set`
+commands. Keep the conditions and the `then` block intact. Ze rejects the old
+keyword. Removing the conditions would create a catch-all within the same scope.
+
 <!-- source: internal/component/firewall/model.go -- Match and Action type definitions -->
-<!-- source: internal/component/firewall/config.go -- parseFromBlock, parseThenBlock -->
+<!-- source: internal/component/firewall/config.go -- parseWhenBlock, parseThenBlock -->
 <!-- source: internal/component/firewall/engine.go -- runEngine, OnConfigure, OnConfigApply -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- nftables expression lowering -->
 
@@ -164,7 +169,7 @@ firewall {
             priority 0;
             policy drop;
             term allow-ssh {
-                from {
+                when {
                     destination-port 22;
                     protocol tcp;
                 }
@@ -271,7 +276,7 @@ Rule 2.
 
 `input`, `output`, `forward`, `prerouting`, `postrouting`, `ingress`, `egress`.
 
-## Match Types (from block)
+## Match Types (when block)
 
 | Config key | Match | Example |
 |------------|-------|---------|
@@ -293,7 +298,7 @@ Rule 2.
 | `source-address @set` | Named set lookup | `source-address @blocked;` |
 | `destination-local` | The destination is an address this router holds (no value) | `destination-local;` |
 
-<!-- source: internal/component/firewall/config.go -- parseFromBlock -->
+<!-- source: internal/component/firewall/config.go -- parseWhenBlock -->
 
 `destination-local` matches a packet addressed to the router itself: its
 destination is an address the kernel holds on one of the router's interfaces
@@ -313,7 +318,7 @@ firewall {
             priority -100;
             policy accept;
             term publish-web {
-                from {
+                when {
                     protocol tcp;
                     destination-port 8080;
                     destination-local;
@@ -333,7 +338,7 @@ family `ip` or `ip6`, and verify refuses it in `inet`, `arp`, `bridge` and
 with the `ip` and `ip6` ones, so a dual-stack port is published by one term in
 an `ip` table and one in an `ip6` table. The `vpp` backend refuses it at commit, because a VPP ACL has no
 lookup of the router's own addresses.
-<!-- source: internal/component/firewall/config.go -- parseFromBlock -->
+<!-- source: internal/component/firewall/config.go -- parseWhenBlock -->
 <!-- source: internal/component/firewall/validate.go -- validateMatch -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerDestinationLocalMatch -->
 <!-- source: internal/plugins/firewall/vpp/verify.go -- verifyMatch -->
@@ -355,14 +360,14 @@ A packet matches when its address falls in any member:
 
 ```
 term trusted {
-    from { source-address [ 82.219.212.0/24 192.168.1.0/24 10.0.0.1/32 ]; }
+    when { source-address [ 82.219.212.0/24 192.168.1.0/24 10.0.0.1/32 ]; }
     then { accept; }
 }
 ```
 
 One member is written without brackets, `source-address 10.0.0.0/8;`, as
-before. In the config editor, `set ... from source-address 10.9.0.0/16` adds
-one member, `delete ... from source-address 10.9.0.0/16` removes one, and
+before. In the config editor, `set ... when source-address 10.9.0.0/16` adds
+one member, `delete ... when source-address 10.9.0.0/16` removes one, and
 `insert` places one before or after another. Each member follows the rules
 above, and verify refuses the list, with the editor commands that repair it,
 when it holds more than 128 members, IPv4 and IPv6 members together (the fix
@@ -374,7 +379,7 @@ The kernel backend programs several members as one anonymous interval set. A
 named set remains the better choice for a long list, or for one that several
 terms share.
 <!-- source: internal/component/firewall/address_list.go -- ParseAddressList, maxAddressPrefixes, splitTermFix -->
-<!-- source: internal/component/firewall/config.go -- parseFromBlock, parseAddressMatch -->
+<!-- source: internal/component/firewall/config.go -- parseWhenBlock, parseAddressMatch -->
 <!-- source: internal/component/config/setparser.go -- NormalizeLeafListMember -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerAddrListMatch, addrListSetElements -->
 
@@ -473,7 +478,7 @@ backend, Ze lowers `tcp-flags` to TCP ACL flag masks. The
 leaf is valid in `ip`, `ip6`, and `inet` tables, and verify refuses it in
 `arp` tables.
 <!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- typedef tcp-flags, leaf tcp-flags -->
-<!-- source: internal/component/firewall/config.go -- ParseTCPFlags, parseFromBlock -->
+<!-- source: internal/component/firewall/config.go -- ParseTCPFlags, parseWhenBlock -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerTCPFlagsMatch -->
 <!-- source: internal/plugins/firewall/vpp/translate.go -- applyMatch -->
 
@@ -562,7 +567,7 @@ firewall {
             priority 0;
             policy accept;
             term clamp {
-                from {
+                when {
                     output-interface "pppoe*";
                     protocol tcp;
                 }
@@ -616,7 +621,7 @@ firewall {
             priority -100;
             policy accept;
             term skip-local {
-                from {
+                when {
                     destination-address 10.0.0.0/8;
                 }
                 then {
@@ -624,7 +629,7 @@ firewall {
                 }
             }
             term dnat-web {
-                from {
+                when {
                     destination-port 80;
                 }
                 then {
@@ -673,7 +678,7 @@ firewall {
             priority 0;
             policy drop;
             term allow-trusted {
-                from {
+                when {
                     source-address @trusted-nets;
                 }
                 then {
@@ -681,7 +686,7 @@ firewall {
                 }
             }
             term block-list {
-                from {
+                when {
                     source-address @blocked;
                 }
                 then {
@@ -836,7 +841,7 @@ without asking the IRR server again.
 
 1. Fetch prefix data: `update irr asn 13335`
 2. Inspect what is stored: `show irr`, and what the firewall enforces: `show firewall irr`
-3. Commit a term whose from-block names the ASN:
+3. Commit a term whose when-block names the ASN:
 
 ```
 firewall {
@@ -849,7 +854,7 @@ firewall {
             priority 0;
             policy drop;
             term from-cloudflare {
-                from {
+                when {
                     source-asn 13335;
                 }
                 then {
@@ -1021,7 +1026,7 @@ of its own: it sets the EDNS0 DO bit and trusts an upstream validating resolver.
 
 1. Resolve the group: `update firewall domain-group cdn`
 2. Inspect what it holds: `show firewall domain-group | limit name cdn`
-3. Commit a term whose from-block names the group:
+3. Commit a term whose when-block names the group:
 
 ```
 firewall {
@@ -1038,7 +1043,7 @@ firewall {
             priority 0;
             policy drop;
             term from-cdn {
-                from {
+                when {
                     source-domain-group cdn;
                 }
                 then {

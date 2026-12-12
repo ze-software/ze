@@ -15,7 +15,7 @@ policy {
 	route test-reload {
 		interface eth0;
 		rule r1 {
-			from {
+			when {
 				protocol tcp;
 				destination-port 80;
 			}
@@ -35,7 +35,7 @@ policy {
 	route test-reload {
 		interface eth0;
 		rule r1 {
-			from {
+			when {
 				protocol tcp;
 				destination-port 80;
 			}

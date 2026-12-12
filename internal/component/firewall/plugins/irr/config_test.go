@@ -21,7 +21,7 @@ func TestParseFirewallIRRConfig(t *testing.T) {
 						"input": {
 							"term": {
 								"allow-cloudflare": {
-									"from": {
+									"when": {
 										"source-asn": "13335"
 									},
 									"then": {
@@ -65,7 +65,7 @@ func TestExtractRefsDestinationASN(t *testing.T) {
 						"forward": {
 							"term": {
 								"block-bad": {
-									"from": {
+									"when": {
 										"destination-asn": "64496"
 									},
 									"then": {
@@ -108,7 +108,7 @@ func TestExtractRefsCrossTable(t *testing.T) {
 						"input": {
 							"term": {
 								"t1": {
-									"from": { "source-asn": "13335" }
+									"when": { "source-asn": "13335" }
 								}
 							}
 						}
@@ -120,7 +120,7 @@ func TestExtractRefsCrossTable(t *testing.T) {
 						"input": {
 							"term": {
 								"t1": {
-									"from": { "source-asn": "13335" }
+									"when": { "source-asn": "13335" }
 								}
 							}
 						}
@@ -156,7 +156,7 @@ func TestExtractRefsASSet(t *testing.T) {
 						"input": {
 							"term": {
 								"allow-set": {
-									"from": {
+									"when": {
 										"source-as-set": "AS-CLOUDFLARE"
 									},
 									"then": {

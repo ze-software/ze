@@ -12,35 +12,35 @@ firewall {
         family inet;
         chain input {
             term network-v4 {
-                from { source-address 10.10.10.0/30; }
+                when { source-address 10.10.10.0/30; }
                 then { accept; }
             }
             term network-v6 {
-                from { destination-address 2001:db8:10:10::/126; }
+                when { destination-address 2001:db8:10:10::/126; }
                 then { accept; }
             }
             term default-v4 {
-                from { destination-address 0.0.0.0/0; }
+                when { destination-address 0.0.0.0/0; }
                 then { accept; }
             }
             term default-v6 {
-                from { source-address ::/0; }
+                when { source-address ::/0; }
                 then { accept; }
             }
             term host-v4 {
-                from { source-address 192.0.2.1/32; }
+                when { source-address 192.0.2.1/32; }
                 then { accept; }
             }
             term host-v6 {
-                from { destination-address 2001:db8::1/128; }
+                when { destination-address 2001:db8::1/128; }
                 then { accept; }
             }
             term set-v4 {
-                from { source-address @trusted-v4; }
+                when { source-address @trusted-v4; }
                 then { accept; }
             }
             term set-v6 {
-                from { destination-address @trusted-v6; }
+                when { destination-address @trusted-v6; }
                 then { accept; }
             }
         }

@@ -125,7 +125,7 @@ firewall {
 			# it, this whole table is held back rather than programmed, which is
 			# what the fixture's silent read-back in step 4 waits for the end of.
 			term allow-web {
-				from { source-domain-group web; }
+				when { source-domain-group web; }
 				then { accept; }
 			}
 		}

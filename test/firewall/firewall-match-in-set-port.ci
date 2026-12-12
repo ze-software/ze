@@ -29,7 +29,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term voip-match {
-				from { source-port "@voip-ports"; }
+				when { source-port "@voip-ports"; }
 				then { accept; }
 			}
 		}

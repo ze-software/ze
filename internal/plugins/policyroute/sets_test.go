@@ -19,7 +19,7 @@ func policyWithAddress(value string) sdk.ConfigSection {
 	return sdk.ConfigSection{
 		Root: configRoot,
 		Data: `{"policy":{"route":{"steer":{"interface":"eth0","rule":{"bypass":{` +
-			`"from":{"destination-address":"` + value + `"},"then":{"accept":{}}}}}}}}`,
+			`"when":{"destination-address":"` + value + `"},"then":{"accept":{}}}}}}}}`,
 	}
 }
 
@@ -256,7 +256,7 @@ func policyWithLeaves(from string) sdk.ConfigSection {
 	return sdk.ConfigSection{
 		Root: configRoot,
 		Data: `{"policy":{"route":{"steer":{"interface":"eth0","rule":{"bypass":{` +
-			`"from":{` + from + `},"then":{"accept":{}}}}}}}}`,
+			`"when":{` + from + `},"then":{"accept":{}}}}}}}}`,
 	}
 }
 

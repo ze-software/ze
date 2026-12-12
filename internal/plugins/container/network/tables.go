@@ -25,7 +25,7 @@ const (
 	chainPrerouting    = "prerouting"
 	chainOutput        = "output"
 	chainOutbound      = "outbound-"
-	leafFrom           = "from"
+	leafWhen           = "when"
 	leafThen           = "then"
 	termNetworkPrefix  = "network-"
 	termPortPrefix     = "port_"
@@ -129,13 +129,13 @@ func outboundTerms(cfg Config, ipv4 bool, chains map[string]any) []any {
 		outbound := chainOutbound + network.Name
 		postrouting = append(postrouting, map[string]any{
 			leafName: termNetworkPrefix + network.Name,
-			leafFrom: map[string]any{"source-address": prefix.String()},
+			leafWhen: map[string]any{"source-address": prefix.String()},
 			leafThen: map[string]any{"jump": outbound},
 		})
 		chains[outbound] = map[string]any{listTerm: []any{
 			map[string]any{
 				leafName: termBridge,
-				leafFrom: map[string]any{leafOutputInterface: network.Bridge},
+				leafWhen: map[string]any{leafOutputInterface: network.Bridge},
 				leafThen: map[string]any{"return": map[string]any{}},
 			},
 			map[string]any{
@@ -195,7 +195,7 @@ func portTerms(instance string, port Port, ipv4 bool, target netip.Addr) []any {
 	return terms
 }
 
-// portMatch is the from block every term of a port holds.
+// portMatch is the when block every term of a port holds.
 func portMatch(port Port) map[string]any {
 	return map[string]any{
 		leafProtocol:        port.Protocol,
@@ -207,7 +207,7 @@ func portMatch(port Port) map[string]any {
 func portTerm(name string, port Port, match map[string]any, target netip.Addr) map[string]any {
 	return map[string]any{
 		leafName: name,
-		leafFrom: match,
+		leafWhen: match,
 		leafThen: map[string]any{"dnat": map[string]any{"to": translationTarget(port, target)}},
 	}
 }

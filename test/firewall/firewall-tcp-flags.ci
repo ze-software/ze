@@ -1,4 +1,4 @@
-# Test: Does `from { tcp-flags ...; }` in a firewall term validate through
+# Test: Does `when { tcp-flags ...; }` in a firewall term validate through
 # ze-firewall-conf.yang and program a TCP-guarded `tcp flags` match in kernel
 # nftables?
 # QUESTION: does the full YANG schema -> parseFromBlock -> ValidateTables ->
@@ -8,7 +8,7 @@
 # separately; only a daemon run against real nftables proves end-to-end wiring
 # and kernel expression acceptance.
 # VALIDATES: spec-firewall-dynamic-set-config-fidelity AC-4.
-# PREVENTS: `tcp-flags` missing from `grouping from-block` in YANG or missing
+# PREVENTS: `tcp-flags` missing from `grouping when-block` in YANG or missing
 # the `meta l4proto tcp` guard in kernel lowering.
 #
 # Requires CAP_NET_ADMIN.
@@ -26,7 +26,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term syn-only {
-				from {
+				when {
 					tcp-flags syn;
 				}
 				then {
@@ -34,7 +34,7 @@ firewall {
 				}
 			}
 			term syn-ack {
-				from {
+				when {
 					protocol tcp;
 					tcp-flags syn,ack;
 				}

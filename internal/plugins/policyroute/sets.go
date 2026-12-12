@@ -68,7 +68,7 @@ type declaredSet struct {
 	set   firewall.Set
 }
 
-// setLeaf is one leaf of a policy rule's from block that can name a set: what
+// setLeaf is one leaf of a policy rule's when block that can name a set: what
 // the operator wrote, where the resolved set goes, and whether the leaf reads
 // ports or addresses, which decides the set type it accepts.
 type setLeaf struct {

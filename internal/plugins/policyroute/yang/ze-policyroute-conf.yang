@@ -99,9 +99,9 @@ module ze-policyroute-conf {
                         "Evaluation order of this rule, lower values first.";
                 }
 
-                container from {
+                container when {
                     description "Ze puts every leaf of this block into one nftables rule,
-                                 so a packet MUST match all of them. An empty from block
+                                 so a packet MUST match all of them. An empty when block
                                  matches every packet on the interfaces of the policy.
                                  Write the protocol leaf beside a port leaf. Ze reads a
                                  port from the transport header at a fixed offset and

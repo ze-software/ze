@@ -32,7 +32,7 @@ policy {
 		interface "lo";
 		rule allow-smoke {
 			order 10;
-			from {
+			when {
 				destination-port 80;
 				protocol tcp;
 			}

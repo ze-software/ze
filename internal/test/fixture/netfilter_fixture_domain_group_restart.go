@@ -86,11 +86,11 @@ firewall {
 			priority 0;
 			policy accept;
 			term allow-long {
-				from { source-domain-group ` + domainGroupRestartLong + `; }
+				when { source-domain-group ` + domainGroupRestartLong + `; }
 				then { accept; }
 			}
 			term allow-short {
-				from { source-domain-group ` + domainGroupRestartShort + `; }
+				when { source-domain-group ` + domainGroupRestartShort + `; }
 				then { accept; }
 			}
 		}

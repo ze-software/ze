@@ -133,7 +133,7 @@ func TestTCPMSSOnlyPolicyTranslation(t *testing.T) {
 				"mss": {
 					"rule": {
 						"clamp": {
-							"from": { "protocol": "tcp" },
+							"when": { "protocol": "tcp" },
 							"then": { "tcp-mss": "1436" }
 						}
 					}
@@ -436,12 +436,12 @@ func TestPolicyInterfaceListKeepsRuleOrder(t *testing.T) {
 					"rule": {
 						"late": {
 							"order": "10",
-							"from": { "protocol": "udp" },
+							"when": { "protocol": "udp" },
 							"then": { "drop": "" }
 						},
 						"early": {
 							"order": "0",
-							"from": { "protocol": "tcp" },
+							"when": { "protocol": "tcp" },
 							"then": { "accept": "" }
 						}
 					}

@@ -23,7 +23,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term allow-irr {
-				from {
+				when {
 					source-as-set AS-TEST;
 				}
 				then {

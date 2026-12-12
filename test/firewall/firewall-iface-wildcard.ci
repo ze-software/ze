@@ -19,7 +19,7 @@ firewall {
 			priority 0;
 			policy drop;
 			term allow-l2tp {
-				from {
+				when {
 					input-interface "l2tp*";
 				}
 				then {

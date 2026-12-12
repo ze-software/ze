@@ -78,10 +78,10 @@ func TestSessionActivationRefusesRemovedCommittedAncestor(t *testing.T) {
 			originalFirewall := setFlagFirewall
 			foreignFirewall := setFlagFirewall
 			if lost == "parent" {
-				originalFirewall = strings.Replace(setFlagFirewall, "term allow { from { protocol tcp; destination-port 179; } }", "term allow { from { protocol tcp; destination-port 179; } then { accept; } }", 1)
+				originalFirewall = strings.Replace(setFlagFirewall, "term allow { when { protocol tcp; destination-port 179; } }", "term allow { when { protocol tcp; destination-port 179; } then { accept; } }", 1)
 				require.NotEqual(t, setFlagFirewall, originalFirewall)
 			} else {
-				foreignFirewall = strings.Replace(setFlagFirewall, "term allow { from { protocol tcp; destination-port 179; } }", "", 1)
+				foreignFirewall = strings.Replace(setFlagFirewall, "term allow { when { protocol tcp; destination-port 179; } }", "", 1)
 				require.NotEqual(t, setFlagFirewall, foreignFirewall)
 			}
 			seed := validBGPConfig + "\n" + originalFirewall

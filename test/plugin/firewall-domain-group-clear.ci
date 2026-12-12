@@ -121,7 +121,7 @@ firewall {
 			# register a set at all (buildTables, sets.go), and it is what
 			# leaves the kernel with the set when the clear empties the cache.
 			term allow-web {
-				from { source-domain-group web; }
+				when { source-domain-group web; }
 				then { accept; }
 			}
 		}

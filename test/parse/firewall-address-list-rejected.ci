@@ -16,7 +16,7 @@ firewall {
         family inet;
         chain input {
             term trusted {
-                from { source-address [ 10.0.0.0/8 192.0.2.1/24 ]; }
+                when { source-address [ 10.0.0.0/8 192.0.2.1/24 ]; }
                 then { accept; }
             }
         }
@@ -31,7 +31,7 @@ firewall {
         family inet;
         chain input {
             term trusted {
-                from { destination-address [ 10.0.0.0/8 2001:db8::/32 ]; }
+                when { destination-address [ 10.0.0.0/8 2001:db8::/32 ]; }
                 then { accept; }
             }
         }
@@ -46,7 +46,7 @@ firewall {
         family inet;
         chain input {
             term trusted {
-                from { source-address [ 10.0.0.0/8 @trusted ]; }
+                when { source-address [ 10.0.0.0/8 @trusted ]; }
                 then { accept; }
             }
         }

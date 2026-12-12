@@ -18,7 +18,7 @@ firewall {
 			priority 100;
 			policy accept;
 			term masq-random {
-				from { output-interface "eth0"; }
+				when { output-interface "eth0"; }
 				then {
 					masquerade { random; }
 				}

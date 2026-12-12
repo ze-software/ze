@@ -19,7 +19,7 @@ firewall {
 			priority 0;
 			policy drop;
 			term allow-ping {
-				from {
+				when {
 					protocol icmp;
 					icmp-type echo-request;
 				}
@@ -28,7 +28,7 @@ firewall {
 				}
 			}
 			term allow-ping6 {
-				from {
+				when {
 					protocol icmpv6;
 					icmpv6-type echo-request;
 				}

@@ -19,7 +19,7 @@ firewall {
             priority 0;
             policy accept;
             term original {
-                from { source-address 192.0.2.0/24; }
+                when { source-address 192.0.2.0/24; }
                 then { accept; }
             }
         }
@@ -45,7 +45,7 @@ firewall {
             priority 0;
             policy accept;
             term candidate-invalid {
-                from { source-address 198.51.100.1/24; }
+                when { source-address 198.51.100.1/24; }
                 then { accept; }
             }
         }
@@ -71,7 +71,7 @@ firewall {
             priority 0;
             policy accept;
             term corrected {
-                from { source-address 198.51.100.0/24; }
+                when { source-address 198.51.100.0/24; }
                 then { accept; }
             }
         }

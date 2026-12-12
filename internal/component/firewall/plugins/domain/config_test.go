@@ -119,10 +119,10 @@ func TestExtractRefsFindsRulesNamingAGroup(t *testing.T) {
 						"input": map[string]any{
 							"term": map[string]any{
 								"permit-cdn": map[string]any{
-									"from": map[string]any{"source-domain-group": "cdn"},
+									"when": map[string]any{"source-domain-group": "cdn"},
 								},
 								"deny-bad": map[string]any{
-									"from": map[string]any{"destination-domain-group": "bad"},
+									"when": map[string]any{"destination-domain-group": "bad"},
 								},
 							},
 						},
@@ -149,8 +149,8 @@ func TestExtractRefsDeduplicatesWithinATable(t *testing.T) {
 					"chain": map[string]any{
 						"input": map[string]any{
 							"term": map[string]any{
-								"a": map[string]any{"from": map[string]any{"source-domain-group": "cdn"}},
-								"b": map[string]any{"from": map[string]any{"source-domain-group": "cdn"}},
+								"a": map[string]any{"when": map[string]any{"source-domain-group": "cdn"}},
+								"b": map[string]any{"when": map[string]any{"source-domain-group": "cdn"}},
 							},
 						},
 					},

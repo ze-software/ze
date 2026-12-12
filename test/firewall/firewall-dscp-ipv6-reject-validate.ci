@@ -21,7 +21,7 @@ firewall {
 			priority 0;
 			policy drop;
 			term reclassify {
-				from { dscp ef; }
+				when { dscp ef; }
 				then { accept; }
 			}
 		}

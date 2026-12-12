@@ -17,7 +17,7 @@ overlapping intervals, or `flags-constant` combined with `flags-dynamic` or
 `flags-timeout`) slipped past `ze config validate` and either dropped timeouts,
 truncated prefixes, or failed later at kernel apply; an invalid firewall
 configuration at `ze start` also exited the daemon instead of keeping the rest
-of the router running. In addition, firewall terms using `from { tcp-flags ...; }`
+of the router running. In addition, firewall terms using `when { tcp-flags ...; }`
 were rejected by YANG schema validation even though the firewall parser, kernel
 and VPP backends, and user guide already supported them, and kernel lowering of
 `tcp-flags` did not emit a `meta l4proto tcp` guard when `protocol tcp;` was
@@ -38,7 +38,7 @@ with clear remediation steps; when a startup configuration file contains an
 invalid firewall set, `ze start` leaves the firewall unstarted, logs an error
 under `config-plugin-verify` with the fix, and keeps the daemon and its other
 services running while `ze doctor` reports the same code and fix. Firewall terms
-now accept `from { tcp-flags ...; }` (`fin`, `syn`, `rst`, `psh`, `ack`, `urg`)
+now accept `when { tcp-flags ...; }` (`fin`, `syn`, `rst`, `psh`, `ack`, `urg`)
 through the YANG schema on both `kernel` and `vpp` data planes, and the kernel
 backend prepends `meta l4proto tcp` so terms omitting `protocol tcp;` inspect
 only TCP headers.

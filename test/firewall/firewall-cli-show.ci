@@ -15,7 +15,7 @@
 #
 # // this rewrite replaces the previous no-SSH-setup version (which
 # never authenticated and used a non-existent `show firewall <table>` command)
-# with the full ze cli->SSH path and the real `show firewall ruleset <name>`
+# with the full ze cli->SSH path and the real `show firewall ruleset | limit name <name> | json`
 # command. Behavioural assertions (fw10_004, allow-https, exit 0) are unchanged
 # in intent; this is not test weakening.
 
@@ -38,11 +38,11 @@ firewall {
 			# SYN but the chain then drops the return SYN-ACK (ephemeral dport),
 			# so the connection silently times out. Accepting lo covers both.
 			term allow-loopback {
-				from { input-interface lo; }
+				when { input-interface lo; }
 				then { accept; }
 			}
 			term allow-https {
-				from { destination-port 443; }
+				when { destination-port 443; }
 				then { accept; }
 			}
 		}

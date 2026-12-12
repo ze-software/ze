@@ -97,11 +97,11 @@ annotation are not restricted by this walk.
 | YANG path | Selector | Supported backends |
 |-----------|----------|--------------------|
 | `/container/network` | `interface backend` | `kernel` |
-| `/firewall/table/chain/term/from/connection-mark` | `firewall backend` | `kernel` |
-| `/firewall/table/chain/term/from/hop-limit` | `firewall backend` | `kernel` |
 | `/firewall/table/chain/term/then/connection-mark-set` | `firewall backend` | `kernel` |
 | `/firewall/table/chain/term/then/notrack` | `firewall backend` | `kernel` |
 | `/firewall/table/chain/term/then/tcp-mss-clamp-to-pmtu` | `firewall backend` | `kernel` |
+| `/firewall/table/chain/term/when/connection-mark` | `firewall backend` | `kernel` |
+| `/firewall/table/chain/term/when/hop-limit` | `firewall backend` | `kernel` |
 | `/firewall/table/flowtable` | `firewall backend` | `kernel` |
 | `/interface/bridge` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv4/dhcp` | `interface backend` | `kernel` |

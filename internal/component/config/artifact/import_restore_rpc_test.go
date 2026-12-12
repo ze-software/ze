@@ -224,7 +224,7 @@ func TestArtifactRestoreCarriesFilterInputs(t *testing.T) {
             priority 0;
             policy accept;
             term from-cdn {
-                from { source-domain-group cdn; }
+                when { source-domain-group cdn; }
                 then { accept; }
             }
         }

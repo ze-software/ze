@@ -191,7 +191,7 @@ func firewallPrefixReadState(ctx context.Context, plugin *sdk.Plugin) (snapshot 
 // fixed path bounds the walk; config spelling and comments cannot affect it.
 func firewallPrefixLeaf(firewall map[string]any, term string) (string, error) {
 	current := firewall
-	for _, step := range []string{"table", "prefix_guard", "chain", firewallPrefixInputChain, firewallPrefixTermKey, term, "from"} {
+	for _, step := range []string{"table", "prefix_guard", "chain", firewallPrefixInputChain, firewallPrefixTermKey, term, "when"} {
 		next, ok := current[step].(map[string]any)
 		if !ok {
 			return "", fmt.Errorf("firewall config has no %q map", step)

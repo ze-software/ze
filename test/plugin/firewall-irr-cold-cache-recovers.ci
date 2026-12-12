@@ -65,7 +65,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term from-as-test {
-				from {
+				when {
 					source-as-set AS-TEST;
 				}
 				then {
@@ -82,7 +82,7 @@ firewall {
 			priority 1;
 			policy accept;
 			term from-lan {
-				from {
+				when {
 					source-address 192.0.2.0/24;
 				}
 				then {

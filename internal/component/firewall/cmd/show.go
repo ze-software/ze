@@ -86,7 +86,7 @@ func formatChain(b *textbuf.Buffer, c *firewall.Chain) {
 func formatTerm(b *textbuf.Buffer, t *firewall.Term) {
 	b.Str("    term ").Str(t.Name).Str(" {\n")
 	if len(t.Matches) > 0 {
-		b.Str("      from {\n")
+		b.Str("      when {\n")
 		for _, m := range t.Matches {
 			b.Str("        ").Str(formatMatch(m)).Str(";\n")
 		}

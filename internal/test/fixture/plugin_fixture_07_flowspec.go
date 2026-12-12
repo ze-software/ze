@@ -106,8 +106,7 @@ func flowSpecLegacySeed07(ctx context.Context, _ []string) error {
 }
 
 func nftRuleset07(ctx context.Context) (string, error) {
-	output, err := exec.CommandContext(ctx, "nft", "list", "ruleset").Output()
-	return string(output), err
+	return netfilterCommandOutput(ctx, "nft", "list", "ruleset")
 }
 
 func tableBlock07(ruleset, header string) string {
@@ -213,12 +212,14 @@ func flowSpecUntranslatable07(ctx context.Context, args []string) error {
 		return err
 	}
 	defer func() { _ = terminate07(pid) }()
-	var ruleset, metrics string
+	var ruleset, metrics, pending string
 	settled := Poll(ctx, 200, 100*time.Millisecond, func() bool {
+		pending = "read nftables ruleset"
 		ruleset, err = nftRuleset07(ctx)
 		if err != nil {
 			return false
 		}
+		pending = "fetch refusal counters"
 		metrics, err = fetch07(ctx, args[0])
 		if err != nil {
 			return false
@@ -226,16 +227,22 @@ func flowSpecUntranslatable07(ctx context.Context, args []string) error {
 		for _, reason := range []string{"unknown-protocol", "unsupported-component"} {
 			count, exists := counter07(metrics, `ze_flowspec_rules_refused_total{reason="`+reason+`"}`)
 			if !exists || count < 1 {
+				pending = "missing or zero refusal counter for " + reason
 				return false
 			}
 		}
 		table := tableBlock07(ruleset, "table inet ze_flowspec {")
-		if strings.Contains(table, "10.2.0.0/24") || strings.Contains(table, "10.3.0.0/24") {
-			return false
+		pending = "exclude refused prefixes"
+		for _, prefix := range []string{"10.2.0.0/24", "10.3.0.0/24", "10.4.0.0/24"} {
+			if strings.Contains(table, prefix) {
+				return false
+			}
 		}
+		pending = "retain local firewall table"
 		if !strings.Contains(ruleset, "table inet ze_fslocal {") {
 			return false
 		}
+		pending = "install SCTP in both hooks"
 		return flowSpecBothHooks07(ruleset, "10.1.0.0/24") && (strings.Contains(table, "l4proto 132") || strings.Contains(table, "l4proto sctp"))
 	})
 	fmt.Fprint(os.Stdout, ruleset) //nolint:errcheck // progress output
@@ -245,7 +252,10 @@ func flowSpecUntranslatable07(ctx context.Context, args []string) error {
 		}
 	}
 	if !settled {
-		return errors.New("refusal isolation did not preserve both hooks and the other owner with both refusals counted")
+		if err != nil {
+			return fmt.Errorf("FlowSpec refusal isolation: %s: %w", pending, err)
+		}
+		return fmt.Errorf("FlowSpec refusal isolation: %s", pending)
 	}
 	return nil
 }

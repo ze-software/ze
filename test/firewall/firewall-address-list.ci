@@ -32,11 +32,11 @@ firewall {
 			priority 0;
 			policy accept;
 			term trusted-v4 {
-				from { source-address [ 82.219.212.0/24 192.168.1.0/24 10.0.0.1 10.0.1.0/24 10.0.2.0/24 ]; }
+				when { source-address [ 82.219.212.0/24 192.168.1.0/24 10.0.0.1 10.0.1.0/24 10.0.2.0/24 ]; }
 				then { accept; }
 			}
 			term trusted-v6 {
-				from { destination-address [ 2001:db8:1::/48 2001:db8::1 ]; }
+				when { destination-address [ 2001:db8:1::/48 2001:db8::1 ]; }
 				then { accept; }
 			}
 		}

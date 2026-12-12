@@ -676,7 +676,7 @@ func nftIntegrationJumpTarget(t *testing.T, tableName, chainName string) string 
 // test is the one `tcp-mss-set 1400;` produces, not a hand-built action.
 const tcpMSSClampConfig = `{"firewall":{"table":{"mss":{"family":"inet","chain":{"forward":{` +
 	`"type":"filter","hook":"forward","priority":"0","policy":"accept",` +
-	`"term":{"clamp":{"from":{"protocol":"tcp","tcp-flags":"syn"},"then":{"tcp-mss-set":"1400"}}}}}}}}}`
+	`"term":{"clamp":{"when":{"protocol":"tcp","tcp-flags":"syn"},"then":{"tcp-mss-set":"1400"}}}}}}}}}`
 
 // VALIDATES: spec-home-cpe-21 AC-1..AC-3 -- a SYN forwarded through the rule
 // Ze installs for `tcp-mss-set 1400` leaves with MSS 1400 when it arrived with
@@ -774,7 +774,7 @@ func TestTCPMSSSetClampsNeverRaises(t *testing.T) {
 // `tcp-mss-clamp-to-pmtu;` produces.
 const tcpMSSClampToPMTUConfig = `{"firewall":{"table":{"mss":{"family":"inet","chain":{"forward":{` +
 	`"type":"filter","hook":"forward","priority":"0","policy":"accept",` +
-	`"term":{"clamp":{"from":{"protocol":"tcp","tcp-flags":"syn"},"then":{"tcp-mss-clamp-to-pmtu":""}}}}}}}}}`
+	`"term":{"clamp":{"when":{"protocol":"tcp","tcp-flags":"syn"},"then":{"tcp-mss-clamp-to-pmtu":""}}}}}}}}}`
 
 // VALIDATES: spec-home-cpe-9 AC-1..AC-3 and A-2. A SYN forwarded through the
 // rule Ze installs for `tcp-mss-clamp-to-pmtu` leaves with the route MSS:

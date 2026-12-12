@@ -24,7 +24,7 @@ func asnConfig(spelling string) string {
 						"input": {
 							"term": {
 								"allow-peer": {
-									"from": {"source-asn": "` + spelling + `"},
+									"when": {"source-asn": "` + spelling + `"},
 									"then": {"accept": {}}
 								}
 							}

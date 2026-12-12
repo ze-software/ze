@@ -42,7 +42,7 @@ const (
 func localDNATConfig(from string) string {
 	return `{"firewall":{"table":{"localdnat":{"family":"ip","chain":{"prerouting":{` +
 		`"type":"nat","hook":"prerouting","priority":"-100","policy":"accept",` +
-		`"term":{"published":{"from":{"protocol":"tcp","destination-port":"` + localDNATPort + `"` + from + `},` +
+		`"term":{"published":{"when":{"protocol":"tcp","destination-port":"` + localDNATPort + `"` + from + `},` +
 		`"then":{"dnat":{"to":"` + localDNATRouter + `:` + localDNATService + `"}}}}}}}}}}`
 }
 

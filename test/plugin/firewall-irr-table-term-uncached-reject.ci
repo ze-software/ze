@@ -53,7 +53,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term from-as-missing {
-				from {
+				when {
 					source-as-set AS-MISSING;
 				}
 				then {

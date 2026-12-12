@@ -160,17 +160,17 @@ func TestScenario_FirewallChainAndMatchLeaves(t *testing.T) {
 	code = addEntry("firewall/table/filter/chain/input/term/", url.Values{"name": {"allow-bgp"}})
 	assert.Equal(t, http.StatusOK, code, "add bgp term")
 
-	setLeaf("firewall/table/filter/chain/input/term/allow-bgp/from/", "protocol", "tcp")
-	setLeaf("firewall/table/filter/chain/input/term/allow-bgp/from/", "destination-port", "179")
+	setLeaf("firewall/table/filter/chain/input/term/allow-bgp/when/", "protocol", "tcp")
+	setLeaf("firewall/table/filter/chain/input/term/allow-bgp/when/", "destination-port", "179")
 	// A term carries at least one action, or the commit validation refuses it.
 	require.NoError(t, mgr.SetValue("alice", []string{"firewall", "table", "filter", "chain", "input", "term", "allow-bgp", "then"}, "accept", "true"))
 
 	code = addEntry("firewall/table/filter/chain/input/term/", url.Values{"name": {"allow-ssh"}})
 	assert.Equal(t, http.StatusOK, code, "add ssh term")
 
-	setLeaf("firewall/table/filter/chain/input/term/allow-ssh/from/", "source-address", "10.0.0.0/8")
-	setLeaf("firewall/table/filter/chain/input/term/allow-ssh/from/", "protocol", "tcp")
-	setLeaf("firewall/table/filter/chain/input/term/allow-ssh/from/", "destination-port", "22")
+	setLeaf("firewall/table/filter/chain/input/term/allow-ssh/when/", "source-address", "10.0.0.0/8")
+	setLeaf("firewall/table/filter/chain/input/term/allow-ssh/when/", "protocol", "tcp")
+	setLeaf("firewall/table/filter/chain/input/term/allow-ssh/when/", "destination-port", "22")
 
 	setLeaf("firewall/table/filter/chain/input/term/allow-ssh/then/log/", "prefix", "SSH-ACCESS")
 
@@ -230,7 +230,7 @@ func TestScenario_NATChainWithSourceLeaf(t *testing.T) {
 	code = addEntry("firewall/table/nat/chain/postrouting/term/", url.Values{"name": {"snat-customer"}})
 	assert.Equal(t, http.StatusOK, code, "add snat term")
 
-	setLeaf("firewall/table/nat/chain/postrouting/term/snat-customer/from/", "source-address", "172.16.0.0/12")
+	setLeaf("firewall/table/nat/chain/postrouting/term/snat-customer/when/", "source-address", "172.16.0.0/12")
 	setLeaf("firewall/table/nat/chain/postrouting/term/snat-customer/then/snat/", "to", "198.51.100.2")
 
 	// The commit runs the SSH editor's validation, which refuses a config
@@ -308,8 +308,8 @@ func TestScenario_FullRouterSetup(t *testing.T) {
 	set("firewall/table/filter/chain/input/", "policy", "drop")
 
 	add("firewall/table/filter/chain/input/term/", url.Values{"name": {"allow-bgp"}})
-	set("firewall/table/filter/chain/input/term/allow-bgp/from/", "protocol", "tcp")
-	set("firewall/table/filter/chain/input/term/allow-bgp/from/", "destination-port", "179")
+	set("firewall/table/filter/chain/input/term/allow-bgp/when/", "protocol", "tcp")
+	set("firewall/table/filter/chain/input/term/allow-bgp/when/", "destination-port", "179")
 	require.NoError(t, mgr.SetValue("alice", []string{"firewall", "table", "filter", "chain", "input", "term", "allow-bgp", "then"}, "accept", "true"))
 
 	count := mgr.ChangeCount("alice")

@@ -153,10 +153,14 @@ func parsePolicyRule(name string, m map[string]any) (PolicyRule, error) {
 		rule.Order = uint32(order)
 	}
 
-	if fromMap, ok := m["from"].(map[string]any); ok {
-		match, err := parsePolicyMatch(fromMap)
+	when, hasWhen, err := firewall.PacketMatchBlock(m)
+	if err != nil {
+		return PolicyRule{}, err
+	}
+	if hasWhen {
+		match, err := parsePolicyMatch(when)
 		if err != nil {
-			return PolicyRule{}, fmt.Errorf("from: %w", err)
+			return PolicyRule{}, fmt.Errorf("when: %w", err)
 		}
 		rule.Match = match
 	}
@@ -172,7 +176,7 @@ func parsePolicyRule(name string, m map[string]any) (PolicyRule, error) {
 	return rule, nil
 }
 
-// parsePolicyMatch reads the "from" block. It refuses a protocol the firewall
+// parsePolicyMatch reads the "when" block. It refuses a protocol the firewall
 // backends cannot lower, so the operator learns at commit rather than at the
 // next reconcile -- where the failure is not local to this rule, because the
 // kernel firewall backend returns a lowering error before its single Flush and leaves

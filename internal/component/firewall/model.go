@@ -288,7 +288,7 @@ const (
 
 // --- Match and Action interfaces ---
 
-// Match marks a type as a firewall match expression (from block).
+// Match marks a type as a firewall match expression (when block).
 type Match interface {
 	matchMarker()
 }
@@ -968,7 +968,7 @@ func (c Chain) Validate() error {
 	return nil
 }
 
-// Term is a named rule within a chain (Junos-style from/then split).
+// Term is a named rule in a chain. Its conditions and actions come from "when" and "then".
 type Term struct {
 	Name    string
 	Matches []Match

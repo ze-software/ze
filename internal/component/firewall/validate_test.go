@@ -419,7 +419,7 @@ func TestValidateUnknownSetField(t *testing.T) {
 // the traffic-class byte plus the high nibble of flow-label. In arp/
 // bridge/netdev the payload is not even IP. Before this guard, the
 // rule was accepted and silently misfired.
-// PREVENTS: an operator writing `from { dscp ef; }` in an `ip6` table
+// PREVENTS: an operator writing `when { dscp ef; }` in an `ip6` table
 // and wondering why matching traffic is never classified.
 func TestValidateDSCPMatchFamily(t *testing.T) {
 	tests := []struct {
@@ -590,7 +590,7 @@ func TestValidateTablesStillRefusesUnknownSet(t *testing.T) {
 		t.Fatalf("an undeclared set must be refused, got %v", err)
 	}
 
-	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"t":{"from":{"source-address":"@irr_v4_AS13335"},"then":{"drop":""}}}}}}}}}`
+	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"t":{"when":{"source-address":"@irr_v4_AS13335"},"then":{"drop":""}}}}}}}}}`
 	tables, perr := ParseFirewallConfig(data)
 	if perr != nil {
 		t.Fatalf("ParseFirewallConfig: %v", perr)

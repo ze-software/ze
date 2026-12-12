@@ -738,7 +738,7 @@ func espFormOwnedTableAccept(_, table, chain string) (how, fix string) {
 	}
 	var lines textbuf.Buffer
 	lines.Str("set firewall table ").Str(name).Str(" chain ").Str(chain).Str(" term ").Str(espFormAcceptTerm).
-		Str(" from protocol esp\n")
+		Str(" when protocol esp\n")
 	lines.Str("set firewall table ").Str(name).Str(" chain ").Str(chain).Str(" term ").Str(espFormAcceptTerm).
 		Str(" then accept\n")
 	lines.Str("commit now")

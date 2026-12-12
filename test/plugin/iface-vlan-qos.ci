@@ -39,7 +39,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term voice {
-				from {
+				when {
 					dscp ef;
 				}
 				then {

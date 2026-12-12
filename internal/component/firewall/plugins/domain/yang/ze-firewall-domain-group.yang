@@ -9,7 +9,7 @@ module ze-firewall-domain-group {
                  A domain group holds one or more DNS names. Ze resolves each name,
                  puts the addresses it answers with into an nftables set, and resolves
                  the name again when its own answer expires. Augments the firewall
-                 from-block with source-domain-group and destination-domain-group
+                 when-block with source-domain-group and destination-domain-group
                  leaves, and adds a domain-group list under firewall.";
 
     revision 2026-09-05 {
@@ -69,7 +69,7 @@ module ze-firewall-domain-group {
         }
     }
 
-    augment "/fw:firewall/fw:table/fw:chain/fw:term/fw:from" {
+    augment "/fw:firewall/fw:table/fw:chain/fw:term/fw:when" {
         leaf source-domain-group {
             type string {
                 length "1..64";

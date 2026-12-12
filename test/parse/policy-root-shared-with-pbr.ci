@@ -9,7 +9,7 @@ policy {
 	route R {
 		interface "eth*";
 		rule block-quic {
-			from {
+			when {
 				destination-port 443;
 				protocol udp;
 			}
@@ -63,7 +63,7 @@ policy {
 	route R {
 		interface "eth*";
 		rule block-quic {
-			from {
+			when {
 				destination-port 443;
 				protocol udp;
 			}

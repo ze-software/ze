@@ -4,7 +4,7 @@
 `ip rule` table selection.
 
 Config shape: `policy { route <name> { interface; rule { from; then; } } }`. The
-`from` block carries source and destination address, ports, protocol, TCP flags
+`when` block carries source and destination address, ports, protocol, TCP flags
 and `@set` references. The `then` block carries at most one terminal action:
 accept, drop, `table N` or a next-hop IP. `tcp-mss N` may accompany a terminal
 action or stand alone; alone it adjusts MSS without adding a terminal action.

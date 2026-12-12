@@ -1,5 +1,5 @@
 // Design: docs/guide/firewall.md -- the destination-local match
-// Related: config.go -- parseFromBlock, the leaf under test
+// Related: config.go -- parseWhenBlock, the leaf under test
 // Related: validate.go -- validateMatch, the family check under test
 
 package firewall
@@ -14,7 +14,7 @@ import (
 func localMatchConfig(family, from string) string {
 	return `{"firewall":{"table":{"local":{"family":"` + family + `","chain":{"prerouting":{` +
 		`"type":"nat","hook":"prerouting","priority":"-100","policy":"accept",` +
-		`"term":{"published":{"from":{` + from + `},"then":{"dnat":{"to":"192.0.2.10:6379"}}}}}}}}}}`
+		`"term":{"published":{"when":{` + from + `},"then":{"dnat":{"to":"192.0.2.10:6379"}}}}}}}}}}`
 }
 
 // TestParseLocalDestinationMatch proves the destination-local leaf parses to
@@ -72,7 +72,7 @@ func TestParseLocalDestinationMatch(t *testing.T) {
 	// A filter chain, so nothing but the match family check can refuse it.
 	const bridgeConfig = `{"firewall":{"table":{"local":{"family":"bridge","chain":{"forward":{` +
 		`"type":"filter","hook":"forward","priority":"0","policy":"accept",` +
-		`"term":{"local":{"from":{"destination-local":""},"then":{"accept":""}}}}}}}}}`
+		`"term":{"local":{"when":{"destination-local":""},"then":{"accept":""}}}}}}}}}`
 	bridge, err := ParseFirewallConfig(bridgeConfig)
 	if err != nil {
 		t.Fatalf("bridge: parse: %v", err)

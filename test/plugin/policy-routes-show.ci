@@ -34,7 +34,7 @@ policy {
     route test-pbr {
         interface "lo";
         rule allow-http {
-            from {
+            when {
                 destination-port 80;
                 protocol tcp;
             }

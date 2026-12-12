@@ -192,7 +192,7 @@ func parseTTLFloor(v any) uint32 {
 }
 
 // extractRefsFromConfig finds every rule naming a domain group, with the table
-// the rule sits in. It walks the same firewall/table/chain/term/from shape the
+// the rule sits in. It walks the same firewall/table/chain/term/when shape the
 // firewall's own parser walks, because the plugin receives the config tree
 // rather than the parsed tables.
 func extractRefsFromConfig(root map[string]any) []termRef {
@@ -231,12 +231,12 @@ func extractRefsFromConfig(root map[string]any) []termRef {
 				if !ok {
 					continue
 				}
-				from, ok := termData["from"].(map[string]any)
+				when, ok := termData["when"].(map[string]any)
 				if !ok {
 					continue
 				}
 				for _, leaf := range [2]string{"source-domain-group", "destination-domain-group"} {
-					name, ok := from[leaf].(string)
+					name, ok := when[leaf].(string)
 					if !ok || name == "" {
 						continue
 					}

@@ -126,18 +126,18 @@ func extractRefsFromConfig(root map[string]any) []irrRef {
 				if !ok {
 					continue
 				}
-				from, ok := termData["from"].(map[string]any)
+				when, ok := termData["when"].(map[string]any)
 				if !ok {
 					continue
 				}
-				extractFromBlock(from, seen, &refs, fullName)
+				extractWhenBlock(when, seen, &refs, fullName)
 			}
 		}
 	}
 	return refs
 }
 
-func extractFromBlock(from map[string]any, seen map[refKey]bool, refs *[]irrRef, tableName string) {
+func extractWhenBlock(when map[string]any, seen map[refKey]bool, refs *[]irrRef, tableName string) {
 	addRef := func(name string, isASSet, isSrc bool) {
 		k := refKey{name: name, table: tableName}
 		if seen[k] {
@@ -146,16 +146,16 @@ func extractFromBlock(from map[string]any, seen map[refKey]bool, refs *[]irrRef,
 		seen[k] = true
 		*refs = append(*refs, irrRef{Name: name, IsASSet: isASSet, IsSrc: isSrc, TableName: tableName})
 	}
-	if v, ok := from["source-asn"].(string); ok {
+	if v, ok := when["source-asn"].(string); ok {
 		addRef(firewall.IRRASNName(v), false, true)
 	}
-	if v, ok := from["source-as-set"].(string); ok {
+	if v, ok := when["source-as-set"].(string); ok {
 		addRef(v, true, true)
 	}
-	if v, ok := from["destination-asn"].(string); ok {
+	if v, ok := when["destination-asn"].(string); ok {
 		addRef(firewall.IRRASNName(v), false, false)
 	}
-	if v, ok := from["destination-as-set"].(string); ok {
+	if v, ok := when["destination-as-set"].(string); ok {
 		addRef(v, true, false)
 	}
 }

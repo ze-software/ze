@@ -19,7 +19,7 @@ firewall {
 			priority 0
 			policy drop
 			term ssh {
-				from {
+				when {
 					destination-port 22
 				}
 				then {

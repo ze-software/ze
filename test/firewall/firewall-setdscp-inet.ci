@@ -23,7 +23,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term voip {
-				from { destination-port 5060; }
+				when { destination-port 5060; }
 				then { dscp-set ef; }
 			}
 		}

@@ -24,8 +24,8 @@ import (
 // working tree, in its serialized text read back, and in the committed file
 // reopened.
 
-// addressTermFrom is the from block of the one term every seed carries.
-var addressTermFrom = []string{"firewall", "table", "wan", "chain", "input", "term", "match", "from"}
+// addressTermWhen is the when block of the one term every seed carries.
+var addressTermWhen = []string{"firewall", "table", "wan", "chain", "input", "term", "match", "when"}
 
 // addressLeaves are the two leaf-lists under test.
 var addressLeaves = []string{"source-address", "destination-address"}
@@ -82,7 +82,7 @@ firewall {
     backend kernel;
     table wan { family inet; chain input {
         type filter; hook input; priority 0; policy drop;
-        term match { from { ` + statement + `; } then { accept; } }
+        term match { when { ` + statement + `; } then { accept; } }
     } }
 }
 `
@@ -96,18 +96,18 @@ func newAddressEditor(t *testing.T, leaf string, members, seeded []string) (*Edi
 	t.Helper()
 	ed, _, configPath := newLoadSessionEditor(t, addressSeed(leaf, members))
 	require.True(t, ed.treeValid, "the test seed must parse before any command")
-	node := ed.schema.LookupTokenPath(slices.Concat(addressTermFrom, []string{leaf}))
+	node := ed.schema.LookupTokenPath(slices.Concat(addressTermWhen, []string{leaf}))
 	_, isLeafList := node.(*config.ValueOrArrayNode)
 	require.True(t, isLeafList, "%s must be a plain leaf-list, which set edits member by member", leaf)
 	require.Equal(t, seeded, addressMembers(t, ed.tree, ed.schema, leaf), "the seed members, as stored")
 	return ed, configPath
 }
 
-// typeAddressCommand runs one editor line `<verb> <term from> <leaf> <words>`,
+// typeAddressCommand runs one editor line `<verb> <term when> <leaf> <words>`,
 // as the operator types it.
 func typeAddressCommand(t *testing.T, ed *Editor, verb, leaf string, words ...string) {
 	t.Helper()
-	line := strings.Join(slices.Concat([]string{verb}, addressTermFrom, []string{leaf}, words), " ")
+	line := strings.Join(slices.Concat([]string{verb}, addressTermWhen, []string{leaf}, words), " ")
 	_, err := ed.ExecuteConfigCommand(contract.ConfigCommandRequest{Line: line})
 	require.NoError(t, err, line)
 }
@@ -115,8 +115,8 @@ func typeAddressCommand(t *testing.T, ed *Editor, verb, leaf string, words ...st
 // addressMembers answers the ordered members of leaf in tree's term.
 func addressMembers(t *testing.T, tree *config.Tree, schema *config.Schema, leaf string) []string {
 	t.Helper()
-	from := walkPath(tree, schema, addressTermFrom)
-	require.NotNil(t, from, "the term's from block must exist")
+	from := walkPath(tree, schema, addressTermWhen)
+	require.NotNil(t, from, "the term's when block must exist")
 	return from.GetSlice(leaf)
 }
 
@@ -159,7 +159,7 @@ func assertCommittedAddress(t *testing.T, ed *Editor, configPath, leaf string, w
 // TestFirewallAddressSetAddsMember: a set on a term that already matches one
 // address adds a second member, after the first.
 //
-// VALIDATES: `set <term> from source-address 192.168.1.0/24` on a term
+// VALIDATES: `set <term> when source-address 192.168.1.0/24` on a term
 // holding 82.219.212.0/24 holds both, printed in brackets in that order,
 // through serialize, re-parse and commit; the same for destination-address
 // and for IPv6.
@@ -283,13 +283,13 @@ func TestFirewallAddressDeactivateBareHost(t *testing.T) {
 		inactive := []config.MemberState{
 			{Value: family.seed}, {Value: family.added}, {Value: family.stored, Inactive: true},
 		}
-		from := walkPath(ed.tree, ed.schema, addressTermFrom)
+		from := walkPath(ed.tree, ed.schema, addressTermWhen)
 		require.NotNil(t, from)
 		assert.Equal(t, inactive, from.GetMultiValuesState(leaf), "the stored host member, deactivated in place")
 		result, err := ed.CommitSession()
 		require.NoError(t, err)
 		require.Empty(t, result.Conflicts)
-		committed := walkPath(committedLoadTree(t, ed, configPath), ed.schema, addressTermFrom)
+		committed := walkPath(committedLoadTree(t, ed, configPath), ed.schema, addressTermWhen)
 		require.NotNil(t, committed)
 		assert.Equal(t, inactive, committed.GetMultiValuesState(leaf), "the deactivation survives commit")
 

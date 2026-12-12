@@ -311,7 +311,7 @@ A daemon START reads its config through `OnConfigure` alone, so no verify runs.
 ## A rule reaches the set through a leaf, not through `@name`
 
 `source-domain-group` and `destination-domain-group` are leaves under the
-firewall's `from` block, and `domainSetMatch`
+firewall's `when` block, and `domainSetMatch`
 (`internal/component/firewall/config.go`) turns each into a `MatchInSet`
 carrying `ProvidedType`.
 

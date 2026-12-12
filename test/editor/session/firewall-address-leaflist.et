@@ -28,11 +28,11 @@ firewall {
       priority 0
       policy drop
       term v4 {
-        from { source-address 82.219.212.0/24; }
+        when { source-address 82.219.212.0/24; }
         then { accept; }
       }
       term v6 {
-        from { destination-address 2001:db8:1::/48; }
+        when { destination-address 2001:db8:1::/48; }
         then { accept; }
       }
     }
@@ -45,18 +45,18 @@ option=timeout:value=30s
 option=session:user=thomas:origin=ssh
 
 # set adds a member after the one the term matched; a bare host is stored /32.
-input=type:text=set firewall table wan chain input term v4 from source-address 192.168.1.0/24
+input=type:text=set firewall table wan chain input term v4 when source-address 192.168.1.0/24
 input=enter
 expect=error:none
-input=type:text=set firewall table wan chain input term v4 from source-address 10.0.0.1
+input=type:text=set firewall table wan chain input term v4 when source-address 10.0.0.1
 input=enter
 expect=error:none
 
 # insert places a member first, and before the host named as typed.
-input=type:text=insert firewall table wan chain input term v4 from source-address 10.9.0.0/16 first
+input=type:text=insert firewall table wan chain input term v4 when source-address 10.9.0.0/16 first
 input=enter
 expect=error:none
-input=type:text=insert firewall table wan chain input term v4 from source-address 172.16.0.0/12 before 10.0.0.1
+input=type:text=insert firewall table wan chain input term v4 when source-address 172.16.0.0/12 before 10.0.0.1
 input=enter
 expect=error:none
 
@@ -69,16 +69,16 @@ expect=key:path=file/active/test.conf:not-contains=source-address [ 10.9.0.0/16 
 
 # delete by the bare host removes the stored /32; deleting down to one member
 # leaves it printed bare.
-input=type:text=delete firewall table wan chain input term v4 from source-address 10.0.0.1
+input=type:text=delete firewall table wan chain input term v4 when source-address 10.0.0.1
 input=enter
 expect=error:none
-input=type:text=delete firewall table wan chain input term v4 from source-address 192.168.1.0/24
+input=type:text=delete firewall table wan chain input term v4 when source-address 192.168.1.0/24
 input=enter
 expect=error:none
-input=type:text=delete firewall table wan chain input term v4 from source-address 10.9.0.0/16
+input=type:text=delete firewall table wan chain input term v4 when source-address 10.9.0.0/16
 input=enter
 expect=error:none
-input=type:text=delete firewall table wan chain input term v4 from source-address 172.16.0.0/12
+input=type:text=delete firewall table wan chain input term v4 when source-address 172.16.0.0/12
 input=enter
 expect=error:none
 
@@ -95,7 +95,7 @@ expect=key:path=file/active/test.conf:not-contains=/32
 # A key expectation splits its fields on every colon, so an IPv6 member is
 # matched by a pattern that spells each colon \x3a, and its absence by the
 # only /128 the file can hold.
-input=type:text=set firewall table wan chain input term v6 from destination-address 2001:db8:3::1
+input=type:text=set firewall table wan chain input term v6 when destination-address 2001:db8:3::1
 input=enter
 expect=error:none
 
@@ -105,7 +105,7 @@ expect=error:none
 expect=dirty:false
 expect=key:path=file/active/test.conf:pattern=destination-address \[ 2001\x3adb8\x3a1\x3a\x3a/48 2001\x3adb8\x3a3\x3a\x3a1/128 \]
 
-input=type:text=delete firewall table wan chain input term v6 from destination-address 2001:db8:3::1
+input=type:text=delete firewall table wan chain input term v6 when destination-address 2001:db8:3::1
 input=enter
 expect=error:none
 

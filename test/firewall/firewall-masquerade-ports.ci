@@ -18,7 +18,7 @@ firewall {
 			priority 100;
 			policy accept;
 			term masq-ports {
-				from { output-interface "eth0"; }
+				when { output-interface "eth0"; }
 				then {
 					masquerade { port-range "1024-65535"; }
 				}

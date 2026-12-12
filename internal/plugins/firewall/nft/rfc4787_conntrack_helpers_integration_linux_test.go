@@ -81,13 +81,13 @@ const (
 // an entry that never existed.
 const conntrackTrackingConfig = `{"firewall":{"table":{"track":{"family":"inet","chain":{"output":{` +
 	`"type":"filter","hook":"output","priority":"0","policy":"accept",` +
-	`"term":{"seen":{"from":{"connection-state":"new,established,related"},"then":{"accept":""}}}}}}}}}`
+	`"term":{"seen":{"when":{"connection-state":"new,established,related"},"then":{"accept":""}}}}}}}}}`
 
 // conntrackMasqueradeConfig masquerades what the router sends toward the
 // server, as a CPE masquerades its WAN.
 const conntrackMasqueradeConfig = `{"firewall":{"table":{"nat":{"family":"inet","chain":{"postrouting":{` +
 	`"type":"nat","hook":"postrouting","priority":"100","policy":"accept",` +
-	`"term":{"masq":{"from":{"output-interface":"zfts"},"then":{"masquerade":""}}}}}}}}}`
+	`"term":{"masq":{"when":{"output-interface":"zfts"},"then":{"masquerade":""}}}}}}}}}`
 
 // VALIDATES: spec-home-cpe-3 AC-2, AC-3, AC-4, AC-11, AC-12. Every helper the
 // model accepts is listed, its tables are installed through the kernel firewall backend,

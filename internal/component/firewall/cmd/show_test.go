@@ -41,6 +41,9 @@ func TestFormatTablesWithChain(t *testing.T) {
 	if !strings.Contains(got, "chain input") {
 		t.Errorf("missing chain in output:\n%s", got)
 	}
+	if !strings.Contains(got, "when {") || !strings.Contains(got, "then {") {
+		t.Errorf("missing when/then blocks in output:\n%s", got)
+	}
 	if !strings.Contains(got, "destination port 22") {
 		t.Errorf("missing match in output:\n%s", got)
 	}

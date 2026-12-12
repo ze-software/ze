@@ -6,6 +6,7 @@ import (
 	"net"
 	"sync"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -23,6 +24,8 @@ import (
 const configRoot = "policy/route"
 
 func init() {
+	config.MustRegisterMisplacedBlock([]string{"policy", "route", "rule"}, "from", "when")
+
 	reg := registry.Registration{
 		Name:        "policy-routes",
 		Description: "Policy-based routing: nftables packet marking and ip rule table selection",

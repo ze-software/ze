@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- Firewall YANG schema parity tests
-// Related: ze-firewall-conf.yang -- typedef tcp-flags and grouping from-block
+// Related: ze-firewall-conf.yang -- typedef tcp-flags and grouping when-block
 // Related: rate_unit_test.go -- sibling YANG pattern parity test
 
 package yang_test
@@ -18,10 +18,10 @@ import (
 //
 // VALIDATES: typedef tcp-flags in ze-firewall-conf.yang accepts exactly the
 // flag names firewall.TCPFlagNames returns in both the first and repeated
-// pattern alternations, and grouping from-block declares leaf tcp-flags without
+// pattern alternations, and grouping when-block declares leaf tcp-flags without
 // a ze:backend restriction so both kernel and vpp accept it.
 // PREVENTS: a TCP flag name drifting between the YANG pattern and
-// ParseTCPFlags, or leaf tcp-flags disappearing from grouping from-block.
+// ParseTCPFlags, or leaf tcp-flags disappearing from grouping when-block.
 func TestTCPFlagsYANGPatternMatchesGo(t *testing.T) {
 	body, ok := typedefBody(fwyang.ZeFirewallConf.SourceText(), "tcp-flags")
 	if !ok {
@@ -41,13 +41,13 @@ func TestTCPFlagsYANGPatternMatchesGo(t *testing.T) {
 		t.Errorf("typedef tcp-flags repeated alternation accepts %v, and firewall accepts %v", repeated, declared)
 	}
 
-	fromBlock, ok := blockBody(fwyang.ZeFirewallConf.SourceText(), "grouping from-block")
+	whenBlock, ok := blockBody(fwyang.ZeFirewallConf.SourceText(), "grouping when-block")
 	if !ok {
-		t.Fatal("ze-firewall-conf.yang no longer declares grouping from-block")
+		t.Fatal("ze-firewall-conf.yang no longer declares grouping when-block")
 	}
-	leafBody, ok := blockBody(fromBlock, "leaf tcp-flags")
+	leafBody, ok := blockBody(whenBlock, "leaf tcp-flags")
 	if !ok {
-		t.Fatal("grouping from-block no longer declares leaf tcp-flags")
+		t.Fatal("grouping when-block no longer declares leaf tcp-flags")
 	}
 	if !strings.Contains(leafBody, "type tcp-flags;") {
 		t.Errorf("leaf tcp-flags does not reference typedef tcp-flags: %s", leafBody)

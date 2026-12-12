@@ -1,7 +1,9 @@
-# Test: ze doctor --json reports Linux procfs and netlink socket readiness failures
+# Test: ze doctor | json reports Linux procfs and netlink socket readiness failures
 # VALIDATES: AC-11, AC-15, AC-16, and policy route netlink socket diagnostics are emitted.
 
 option=skip-os:value=aix,android,darwin,dragonfly,freebsd,illumos,ios,js,netbsd,openbsd,plan9,solaris,wasip1,windows
+# Isolate Linux readiness warnings from the guest's read-only gokrazy /perm.
+option=env:var=ze.test.doctor.platform:value=plain-linux
 option=env:var=ze.test.doctor.procfs-root:value=proc-missing
 option=env:var=ze.test.doctor.netlink-fail:value=true
 
@@ -28,7 +30,7 @@ system {
 policy {
     route pbr {
         rule r1 {
-            from {
+            when {
                 source-address 192.0.2.0/24
             }
             then {
@@ -46,7 +48,7 @@ environment {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config procfs-netlink.conf
+cmd=foreground:seq=1:exec=ze doctor config procfs-netlink.conf | json
 expect=exit:code=0
 expect=stdout:contains=doctor-telemetry-procfs
 expect=stdout:contains=doctor-sysctl-procfs

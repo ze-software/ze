@@ -31,7 +31,7 @@ policy {
 	route redirect-alt {
 		interface eth1;
 		rule web-to-alt {
-			from {
+			when {
 				destination-port 80,443;
 				protocol tcp;
 			}

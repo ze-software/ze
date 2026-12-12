@@ -15,7 +15,7 @@ awk -v terms="$1" -v base="$2" 'BEGIN {
     print "firewall { table scale_reload { family inet; chain input {"
     print "type filter; hook input; priority 0; policy accept;"
     for (i = 1; i <= terms; i++) {
-        printf "term t%d { from { protocol tcp; destination-port %d; } then { accept; } }\n", i, base + i
+        printf "term t%d { when { protocol tcp; destination-port %d; } then { accept; } }\n", i, base + i
     }
     print "} } }"
 }' > "$3"

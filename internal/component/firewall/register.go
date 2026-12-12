@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config"
 	firewallyang "github.com/ze-software/ze/internal/component/firewall/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -56,6 +57,8 @@ const (
 )
 
 func init() { //nolint:gochecknoinits // plugin registration
+	config.MustRegisterMisplacedBlock([]string{ConfigRoot, "table", "chain", "term"}, "from", "when")
+
 	// The helper tables are this engine's own, registered under
 	// conntrackHelperOwner; an operator table of the same name would merge
 	// into them (reservation.go).
@@ -112,7 +115,7 @@ func init() { //nolint:gochecknoinits // plugin registration
 	const cmdShowFirewallTrace = "show firewall trace"
 	command.RegisterShape([]string{cmdShowFirewallTrace}, command.ShapeDoc)
 	command.RegisterColumns([]string{cmdShowFirewallTrace},
-		command.ColumnOrder{"table", "family", "chain", "verdict", "matched-chain", "matched-term", "default-policy", "incomplete", "steps"},
+		command.ColumnOrder{traceLeafTable, "family", traceLeafChain, "verdict", "matched-chain", "matched-term", "default-policy", "incomplete", "steps"},
 	)
 	command.RegisterAddressFields([]string{cmdShowFirewallTrace})
 	pluginserver.RegisterRPCs(

@@ -30,14 +30,14 @@ firewall {
             priority 0;
             policy drop;
             term allow-host-v4 {
-                from {
+                when {
                     input-interface @wan_ifaces;
                     source-address 10.44.0.15;
                 }
                 then { accept; }
             }
             term allow-host-v6 {
-                from {
+                when {
                     output-interface @wan_ifaces;
                     destination-address 2001:db8::1;
                     hop-limit 255;
@@ -45,7 +45,7 @@ firewall {
                 then { accept; }
             }
             term allow-nets {
-                from {
+                when {
                     source-address @nets;
                 }
                 then { accept; }

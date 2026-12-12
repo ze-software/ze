@@ -119,14 +119,14 @@ firewall {
 			# A drop-policy chain would lock out the `ze cli` -> SSH connection
 			# this test is driven over, so the policy is accept.
 			term allow-loopback {
-				from { input-interface lo; }
+				when { input-interface lo; }
 				then { accept; }
 			}
 			# The rule the enrichment is read from. It is what makes the plugin
 			# register a set at all (buildTables, sets.go), and until the group
 			# resolves it is what holds this whole table back.
 			term allow-web {
-				from { source-domain-group web; }
+				when { source-domain-group web; }
 				then { accept; }
 			}
 		}

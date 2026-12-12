@@ -51,7 +51,7 @@ policy {
 		interface "l2tp*";
 		rule webmark {
 			order 10;
-			from {
+			when {
 				destination-port 80,443;
 				protocol tcp;
 			}
@@ -61,7 +61,7 @@ policy {
 		}
 		rule dnsmark {
 			order 0;
-			from {
+			when {
 				destination-port 53;
 				protocol udp;
 			}

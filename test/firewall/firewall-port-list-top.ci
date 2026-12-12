@@ -25,7 +25,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term high-ports {
-				from {
+				when {
 					protocol tcp;
 					destination-port 22,60000-65535;
 				}

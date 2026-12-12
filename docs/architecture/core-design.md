@@ -2967,7 +2967,7 @@ references keep their existing behavior.
 
 Both leaves are `ordered-by user` leaf-lists of up to 128 members, so the
 editor adds, removes and places one member at a time, and a single member is
-still written bare. `parseFromBlock` reads the members with
+still written bare. `parseWhenBlock` reads the members with
 `configvalue.LeafList`, which takes the bare string one member arrives as and
 the slice several arrive as, and `MatchSourceAddress` and
 `MatchDestinationAddress` carry them as `Prefixes` in the operator's order.

@@ -30,7 +30,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term offload-established {
-				from {
+				when {
 					connection-state established;
 				}
 				then {

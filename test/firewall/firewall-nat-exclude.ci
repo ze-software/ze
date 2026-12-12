@@ -19,7 +19,7 @@ firewall {
 			priority -100;
 			policy accept;
 			term skip-local {
-				from {
+				when {
 					destination-address 10.0.0.0/8;
 				}
 				then {
@@ -27,7 +27,7 @@ firewall {
 				}
 			}
 			term dnat-web {
-				from {
+				when {
 					destination-port 80;
 				}
 				then {

@@ -7,8 +7,69 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/firewall"
 )
+
+// Both packet rule owners are linked here. A list key named "from" must
+// survive while the old condition at the next position gets a correction.
+func TestPacketRuleConditionPaths(t *testing.T) {
+	schema, err := config.YANGSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path string
+		file string
+	}{
+		{"firewall table wan chain input term from", "firewall { table wan { chain input { term from { from { protocol tcp; } } } } }"},
+		{"policy route edge rule from", "policy { route edge { rule from { from { protocol tcp; } } } }"},
+	} {
+		line := "set " + tc.path + " from protocol tcp\n"
+		_, fileErr := config.NewParser(schema).Parse(tc.file)
+		_, setErr := config.NewSetParser(schema).Parse(line)
+		_, _, metaErr := config.NewSetParser(schema).ParseWithMeta("#alice " + line)
+		for form, refusal := range map[string]error{"file": fileErr, "set": setErr, "metadata": metaErr} {
+			if refusal == nil || !strings.Contains(refusal.Error(), "write when instead") {
+				t.Errorf("%s %s: expected a correction to when, got %v", tc.path, form, refusal)
+			}
+		}
+		current := "set " + tc.path + " when protocol tcp\n"
+		tree, err := config.NewSetParser(schema).Parse(current)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reloaded, err := config.NewParser(schema).Parse(config.Serialize(tree, schema))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := config.SerializeSet(reloaded, schema); !strings.Contains(got, strings.TrimSpace(current)) {
+			t.Errorf("missing %q after hierarchical round trip in %q", current, got)
+		}
+		draft, meta, err := config.NewSetParser(schema).ParseWithMeta("#alice " + current)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := config.SerializeSetWithMeta(draft, meta, schema); !strings.Contains(got, "#alice") || !strings.Contains(got, strings.TrimSpace(current)) {
+			t.Errorf("lost owner or path in %q", got)
+		}
+	}
+}
+
+func TestPolicyRuleConditions(t *testing.T) {
+	for _, fields := range []map[string]any{{}, {"when": map[string]any{}}} {
+		rule, err := parsePolicyRule("all", fields)
+		if err != nil || rule.Match.Protocol != "" || rule.Match.DestinationPort != "" {
+			t.Errorf("expected unrestricted rule for %v, got %+v, %v", fields, rule, err)
+		}
+	}
+	for _, raw := range []string{`"from":{}`, `"from":null,"when":{}`, `"when":"tcp"`, `"when":null`} {
+		input := `{"policy":{"route":{"edge":{"rule":{"web":{` + raw + `,"then":{"accept":""}}}}}}}`
+		if _, err := parsePolicyConfig(input); err == nil || !strings.Contains(err.Error(), "when") {
+			t.Errorf("expected a when diagnostic for %s, got %v", raw, err)
+		}
+	}
+}
 
 func TestParsePolicyConfig(t *testing.T) {
 	input := `{
@@ -18,7 +79,7 @@ func TestParsePolicyConfig(t *testing.T) {
 					"interface": "l2tp*",
 					"rule": {
 						"bypass-dst": {
-							"from": {
+							"when": {
 								"destination-port": "80,443",
 								"protocol": "tcp"
 							},
@@ -60,7 +121,7 @@ func TestParsePolicyConfigTable(t *testing.T) {
 					"interface": "eth0",
 					"rule": {
 						"r1": {
-							"from": { "protocol": "tcp" },
+							"when": { "protocol": "tcp" },
 							"then": { "table": "100" }
 						}
 					}
@@ -90,7 +151,7 @@ func TestParsePolicyConfigTCPMSS(t *testing.T) {
 					"interface": "eth0",
 					"rule": {
 						"r1": {
-							"from": { "protocol": "tcp" },
+							"when": { "protocol": "tcp" },
 							"then": { "table": "100", "tcp-mss": "1436" }
 						}
 					}
@@ -117,7 +178,7 @@ func TestParsePolicyConfigNextHop(t *testing.T) {
 					"interface": "eth0",
 					"rule": {
 						"r1": {
-							"from": { "protocol": "tcp" },
+							"when": { "protocol": "tcp" },
 							"then": { "next-hop": "10.0.0.1" }
 						}
 					}
@@ -149,7 +210,7 @@ func TestParsePolicyConfigRejectReservedTable(t *testing.T) {
 						"interface": "eth0",
 						"rule": {
 							"r1": {
-								"from": { "protocol": "tcp" },
+								"when": { "protocol": "tcp" },
 								"then": { "table": "` + tbl + `" }
 							}
 						}
@@ -174,7 +235,7 @@ func TestParsePolicyConfigRejectKernelTable(t *testing.T) {
 						"interface": "eth0",
 						"rule": {
 							"r1": {
-								"from": { "protocol": "tcp" },
+								"when": { "protocol": "tcp" },
 								"then": { "table": "` + tbl + `" }
 							}
 						}
@@ -210,7 +271,7 @@ func TestParsePolicyConfigConflictingActions(t *testing.T) {
 							"interface": "eth0",
 							"rule": {
 								"r1": {
-									"from": { "protocol": "tcp" },
+									"when": { "protocol": "tcp" },
 									"then": { ` + tt.then + ` }
 								}
 							}
@@ -239,17 +300,17 @@ func TestParsePolicyConfigRuleOrder(t *testing.T) {
 					"rule": {
 						"last": {
 							"order": "30",
-							"from": { "protocol": "udp" },
+							"when": { "protocol": "udp" },
 							"then": { "drop": "" }
 						},
 						"first": {
 							"order": "10",
-							"from": { "protocol": "tcp" },
+							"when": { "protocol": "tcp" },
 							"then": { "accept": "" }
 						},
 						"middle": {
 							"order": "20",
-							"from": { "protocol": "icmp" },
+							"when": { "protocol": "icmp" },
 							"then": { "drop": "" }
 						}
 					}
@@ -279,11 +340,11 @@ func TestParsePolicyConfigRuleOrderTiebreakByName(t *testing.T) {
 					"interface": "eth0",
 					"rule": {
 						"bravo": {
-							"from": { "protocol": "tcp" },
+							"when": { "protocol": "tcp" },
 							"then": { "accept": "" }
 						},
 						"alpha": {
-							"from": { "protocol": "udp" },
+							"when": { "protocol": "udp" },
 							"then": { "drop": "" }
 						}
 					}
@@ -360,7 +421,7 @@ func TestParsePolicyConfigTableBoundMatchesBuild(t *testing.T) {
 						"interface": "eth0",
 						"rule": {
 							"r1": {
-								"from": { "protocol": "tcp" },
+								"when": { "protocol": "tcp" },
 								"then": { "table": "` + strconv.FormatUint(tbl, 10) + `" }
 							}
 						}
@@ -386,7 +447,7 @@ func TestParsePolicyConfigAllowNonReservedTable(t *testing.T) {
 						"interface": "eth0",
 						"rule": {
 							"r1": {
-								"from": { "protocol": "tcp" },
+								"when": { "protocol": "tcp" },
 								"then": { "table": "` + tbl + `" }
 							}
 						}
@@ -410,7 +471,7 @@ func policyConfigWithProtocol(proto string) string {
 					"interface": "eth0",
 					"rule": {
 						"r1": {
-							"from": { "protocol": "` + proto + `" },
+							"when": { "protocol": "` + proto + `" },
 							"then": { "table": "100" }
 						}
 					}
@@ -473,7 +534,7 @@ func TestPolicyRouteEmptyProtocolStaysOptional(t *testing.T) {
 					"interface": "eth0",
 					"rule": {
 						"r1": {
-							"from": { "destination-port": "80" },
+							"when": { "destination-port": "80" },
 							"then": { "table": "100" }
 						}
 					}

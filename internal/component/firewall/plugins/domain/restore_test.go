@@ -70,7 +70,7 @@ func registerRestoredDomainFilter(t *testing.T) {
 	const baseOwner = "restore-domain-test-rules"
 	tables, err := firewall.ParseFirewallConfig(`{"firewall":{"table":{"filter":{"family":"inet","chain":{"input":{
 		"type":"filter","hook":"input","priority":"0","policy":"drop",
-		"term":{"from-cdn":{"from":{"source-domain-group":"cdn"},"then":{"accept":""}}}
+		"term":{"from-cdn":{"when":{"source-domain-group":"cdn"},"then":{"accept":""}}}
 	}}}}}}`)
 	require.NoError(t, err)
 	require.NoError(t, firewall.RegisterTables(baseOwner, tables))

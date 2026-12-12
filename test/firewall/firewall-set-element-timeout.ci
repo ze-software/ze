@@ -44,7 +44,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term block {
-				from { source-address "@transient"; }
+				when { source-address "@transient"; }
 				then { drop; }
 			}
 		}

@@ -128,7 +128,7 @@ firewall {
 			priority 0
 			policy drop
 			term rule-10 {
-				from {
+				when {
 					connection-state established,related
 				}
 				then {
@@ -136,7 +136,7 @@ firewall {
 				}
 			}
 			term rule-20-a {
-				from {
+				when {
 					protocol tcp
 					source-address 192.0.2.0/24
 					destination-port 22,9273
@@ -146,7 +146,7 @@ firewall {
 				}
 			}
 			term rule-20-b {
-				from {
+				when {
 					protocol tcp
 					source-address 198.51.100.0/24
 					destination-port 22,9273
@@ -156,7 +156,7 @@ firewall {
 				}
 			}
 			term rule-30 {
-				from {
+				when {
 					protocol udp
 					destination-port 51820
 				}
@@ -165,7 +165,7 @@ firewall {
 				}
 			}
 			term rule-40 {
-				from {
+				when {
 					protocol icmp
 				}
 				then {
@@ -173,7 +173,7 @@ firewall {
 				}
 			}
 			term rule-50 {
-				from {
+				when {
 					source-address @ADMIN
 				}
 				then {
@@ -199,7 +199,7 @@ firewall {
 			priority 0
 			policy drop
 			term rule-10 {
-				from {
+				when {
 					connection-state established,related
 				}
 				then {
@@ -207,7 +207,7 @@ firewall {
 				}
 			}
 			term rule-20 {
-				from {
+				when {
 					protocol icmpv6
 				}
 				then {
@@ -229,7 +229,7 @@ firewall {
 			priority -300
 			policy accept
 			term pppoe0-clamp {
-				from {
+				when {
 					output-interface pppoe0
 					protocol tcp
 				}
@@ -247,7 +247,7 @@ firewall {
 			priority 100
 			policy accept
 			term rule-100 {
-				from {
+				when {
 					output-interface pppoe0
 					source-address 192.0.2.0/24
 				}

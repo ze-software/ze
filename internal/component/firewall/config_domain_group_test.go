@@ -17,7 +17,7 @@ import (
 // ApplyAll. Without ProvidedType every domain-group rule would be refused at
 // verify with "match references unknown set".
 func TestDomainGroupLeafProducesAProvidedSetMatch(t *testing.T) {
-	matches, err := parseFromBlock(map[string]any{"source-domain-group": "cdn"})
+	matches, err := parseWhenBlock(map[string]any{"source-domain-group": "cdn"})
 	require.NoError(t, err)
 	require.Len(t, matches, 1)
 
@@ -35,7 +35,7 @@ func TestDomainGroupLeafProducesAProvidedSetMatch(t *testing.T) {
 // directions produce different match fields. A destination leaf that matched
 // the source address would filter the wrong half of every packet.
 func TestDomainGroupDestinationLeafMatchesTheDestinationField(t *testing.T) {
-	matches, err := parseFromBlock(map[string]any{"destination-domain-group": "cdn"})
+	matches, err := parseWhenBlock(map[string]any{"destination-domain-group": "cdn"})
 	require.NoError(t, err)
 	require.Len(t, matches, 1)
 	inSet, ok := matches[0].(MatchInSet)
@@ -51,7 +51,7 @@ func TestDomainGroupDestinationLeafMatchesTheDestinationField(t *testing.T) {
 // groups would leave every domain-group rule IPv4-only, and the IPv6 traffic
 // the operator meant to filter would pass.
 func TestExpandProvidedTermV6TwinsADomainGroupTerm(t *testing.T) {
-	matches, err := parseFromBlock(map[string]any{"source-domain-group": "cdn"})
+	matches, err := parseWhenBlock(map[string]any{"source-domain-group": "cdn"})
 	require.NoError(t, err)
 
 	twin := expandProvidedTermV6(Term{Name: "permit-cdn", Matches: matches, Actions: []Action{Accept{}}})
@@ -69,7 +69,7 @@ func TestExpandProvidedTermV6TwinsADomainGroupTerm(t *testing.T) {
 // TestExpandProvidedTermV6StillTwinsAnIRRTerm proves generalizing the twin
 // expansion did not drop the owner it was written for.
 func TestExpandProvidedTermV6StillTwinsAnIRRTerm(t *testing.T) {
-	matches, err := parseFromBlock(map[string]any{"source-asn": "65001"})
+	matches, err := parseWhenBlock(map[string]any{"source-asn": "65001"})
 	require.NoError(t, err)
 
 	twin := expandProvidedTermV6(Term{Name: "permit-asn", Matches: matches, Actions: []Action{Accept{}}})
@@ -89,7 +89,7 @@ func TestExpandProvidedTermV6StillTwinsAnIRRTerm(t *testing.T) {
 // declares, which validateMatch would then have to accept on the term's own
 // say-so.
 func TestExpandProvidedTermV6LeavesAHandWrittenSetAlone(t *testing.T) {
-	matches, err := parseFromBlock(map[string]any{"source-address": "@domain_v4_cdn"})
+	matches, err := parseWhenBlock(map[string]any{"source-address": "@domain_v4_cdn"})
 	require.NoError(t, err)
 	require.Len(t, matches, 1)
 	inSet, ok := matches[0].(MatchInSet)

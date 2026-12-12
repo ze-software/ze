@@ -271,7 +271,7 @@ This Junos config uses exact route filters and imports only the four AS112 cover
 policy-options {
     policy-statement AS112-V4-IN {
         term exact-as112 {
-            from {
+            when {
                 route-filter 192.175.48.0/24 exact;
                 route-filter 192.31.196.0/24 exact;
             }
@@ -281,7 +281,7 @@ policy-options {
     }
     policy-statement AS112-V6-IN {
         term exact-as112 {
-            from {
+            when {
                 route-filter 2620:4f:8000::/48 exact;
                 route-filter 2001:4:112::/48 exact;
             }

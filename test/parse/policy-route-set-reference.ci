@@ -25,7 +25,7 @@ policy {
 	route steer {
 		interface eth0;
 		rule bypass {
-			from {
+			when {
 				destination-address @bypass;
 			}
 			then {
@@ -51,7 +51,7 @@ policy {
 	route steer {
 		interface eth0;
 		rule bypass {
-			from {
+			when {
 				destination-address @bypass;
 			}
 			then {
@@ -84,7 +84,7 @@ policy {
 	route steer {
 		interface eth0;
 		rule bypass {
-			from {
+			when {
 				destination-address @bypass;
 			}
 			then {
@@ -110,7 +110,7 @@ policy {
 	route steer {
 		interface eth0;
 		rule bypass {
-			from {
+			when {
 				source-address @bypass;
 			}
 			then {
@@ -137,7 +137,7 @@ policy {
 	route steer {
 		interface eth0;
 		rule web {
-			from {
+			when {
 				protocol tcp;
 				destination-port @web;
 			}

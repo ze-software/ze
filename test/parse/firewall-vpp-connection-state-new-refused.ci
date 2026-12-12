@@ -24,7 +24,7 @@ firewall {
 			priority 0;
 			policy drop;
 			term allow-new {
-				from {
+				when {
 					connection-state new;
 				}
 				then {

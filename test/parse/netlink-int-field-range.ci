@@ -26,7 +26,7 @@ policy {
     route wan-steer {
         interface eth0;
         rule bulk {
-            from {
+            when {
                 protocol tcp;
             }
             then {

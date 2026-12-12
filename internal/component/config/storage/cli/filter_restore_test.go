@@ -52,15 +52,15 @@ const filterRestoreConfig = `firewall {
 			priority 0;
 			policy accept;
 			term from-dns {
-				from { source-domain-group restore; }
+				when { source-domain-group restore; }
 				then { accept; }
 			}
 			term from-set {
-				from { source-as-set AS-EXPLICIT; }
+				when { source-as-set AS-EXPLICIT; }
 				then { accept; }
 			}
 			term from-asn {
-				from { source-asn 65001; }
+				when { source-asn 65001; }
 				then { accept; }
 			}
 		}

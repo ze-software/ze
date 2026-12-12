@@ -30,7 +30,7 @@ policy {
 	route steer {
 		interface eth0;
 		rule bypass {
-			from {
+			when {
 				destination-address @bypass;
 				protocol tcp;
 			}
@@ -57,7 +57,7 @@ policy {
 	route steer {
 		interface eth0;
 		rule bypass {
-			from {
+			when {
 				destination-address @bypass;
 				protocol tcp;
 			}

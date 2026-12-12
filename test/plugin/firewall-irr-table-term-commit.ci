@@ -1,7 +1,7 @@
 # Test: a firewall TABLE TERM matching by AS-SET commits and reaches the kernel.
 # VALIDATES: spec-fixit-firewall-irr-term-fails-validation AC-1, AC-2, AC-7 --
 #            the operator workflow the firewall guide documents, end to end:
-#            fetch the prefixes, commit a term whose from-block names the AS-SET,
+#            fetch the prefixes, commit a term whose when-block names the AS-SET,
 #            and find the rule in the kernel ruleset. Two AS-SETs are committed:
 #            AS-TEST announces both families, AS-V4ONLY announces IPv4 alone.
 # PREVENTS:  the table form staying dead. ValidateTables refused every IRR term
@@ -65,7 +65,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term from-as-test {
-				from {
+				when {
 					source-as-set AS-TEST;
 				}
 				then {
@@ -73,7 +73,7 @@ firewall {
 				}
 			}
 			term from-v4only {
-				from {
+				when {
 					source-as-set AS-V4ONLY;
 				}
 				then {

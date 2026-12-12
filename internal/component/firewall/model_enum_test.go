@@ -43,7 +43,7 @@ func TestParsedNamesMatchTheModel(t *testing.T) {
 		{"chain type", "firewall/table/chain/type", nameSet(chainTypeByName)},
 		{"set type", "firewall/table/set/type", nameSet(setTypeFromString)},
 		{"source validation", "firewall/global-options/source-validation", nameSet(sourceValidationValues)},
-		{"term protocol", "firewall/table/chain/term/from/protocol", ProtocolNames()},
+		{"term protocol", "firewall/table/chain/term/when/protocol", ProtocolNames()},
 	}
 
 	for _, c := range cases {

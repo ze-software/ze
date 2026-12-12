@@ -630,7 +630,7 @@ func (s restoreFilterScenario) config() string {
 		publisher = "\n\tendpoint " + restoreIRREndpoint + " { internal irr; process separate; }"
 		irrTerm = `
 			term allow-restored-irr {
-				from { source-as-set AS-TEST; }
+				when { source-as-set AS-TEST; }
 				then { accept; }
 			}`
 	}
@@ -677,7 +677,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term allow-restored-dns {
-				from { source-domain-group `).Str(restoreFilterGroup).Str(`; }
+				when { source-domain-group `).Str(restoreFilterGroup).Str(`; }
 				then { accept; }
 			}`).Str(irrTerm).Str(`
 		}

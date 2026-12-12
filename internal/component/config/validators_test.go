@@ -90,11 +90,11 @@ func TestPortSpecValidator(t *testing.T) {
 	v := PortSpecValidator()
 
 	for _, valid := range []string{"1", "65535", "80-90", "22,80,443", "5060-5061,16384-32767", "@web_ports"} {
-		assert.NoError(t, v.ValidateFn("policy route term from source-port", valid), valid)
+		assert.NoError(t, v.ValidateFn("policy route rule when source-port", valid), valid)
 	}
 
 	for _, invalid := range []any{"", "0", "65536", "90-80", "22,,443", "22, 443", "@", "@bad.name", 42} {
-		assert.Error(t, v.ValidateFn("policy route term from source-port", invalid), invalid)
+		assert.Error(t, v.ValidateFn("policy route rule when source-port", invalid), invalid)
 	}
 }
 

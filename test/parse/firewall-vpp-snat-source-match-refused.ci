@@ -1,6 +1,6 @@
 # Test: snat and masquerade terms with a source-address match are refused under firewall backend vpp.
 # Question: does `ze config validate` refuse `snat` and `masquerade` terms that
-#           carry `from { source-address ... }` under `firewall backend vpp`,
+#           carry `when { source-address ... }` under `firewall backend vpp`,
 #           naming table, chain, term and VPP NAT44 whole-interface behavior,
 #           while accepting the same `snat` without `source-address` on `vpp`
 #           and with `source-address` on `kernel`?
@@ -25,7 +25,7 @@ firewall {
 			priority 100;
 			policy accept;
 			term lan-snat {
-				from {
+				when {
 					source-address 10.0.0.0/24;
 				}
 				then {
@@ -53,7 +53,7 @@ firewall {
 			priority 100;
 			policy accept;
 			term lan-masq {
-				from {
+				when {
 					source-address 10.0.0.0/24;
 				}
 				then {
@@ -104,7 +104,7 @@ firewall {
 			priority 100;
 			policy accept;
 			term lan-snat {
-				from {
+				when {
 					source-address 10.0.0.0/24;
 				}
 				then {

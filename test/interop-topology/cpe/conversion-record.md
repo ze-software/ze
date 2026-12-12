@@ -30,37 +30,37 @@ form or dropped reason. Every value is invented.
 | 19 | `set protocols static route 0.0.0.0/0 interface pppoe0 distance '10'` | `static table default route 0.0.0.0/0 distance 10 next interface pppoe0` | equivalent | |
 | 20 | `set firewall global-options all-ping 'enable'` | `firewall global-options all-ping enable` | equivalent | |
 | 21 | `set firewall global-options syn-cookies 'enable'` | `firewall global-options syn-cookies enable` | equivalent | |
-| 22 | `set firewall group network-group LAN network '192.168.50.0/24'` | `firewall table v4-input chain input term rule-20-a from source-address 192.168.50.0/24`; `firewall table nat-source chain postrouting term rule-100-a from source-address 192.168.50.0/24` | conditional | one term per prefix, not a set |
-| 23 | `set firewall group network-group LAN network '10.99.0.0/24'` | `firewall table v4-input chain input term rule-20-b from source-address 10.99.0.0/24`; `firewall table nat-source chain postrouting term rule-100-b from source-address 10.99.0.0/24` | conditional | one term per prefix, not a set |
+| 22 | `set firewall group network-group LAN network '192.168.50.0/24'` | `firewall table v4-input chain input term rule-20-a when source-address 192.168.50.0/24`; `firewall table nat-source chain postrouting term rule-100-a when source-address 192.168.50.0/24` | conditional | one term per prefix, not a set |
+| 23 | `set firewall group network-group LAN network '10.99.0.0/24'` | `firewall table v4-input chain input term rule-20-b when source-address 10.99.0.0/24`; `firewall table nat-source chain postrouting term rule-100-b when source-address 10.99.0.0/24` | conditional | one term per prefix, not a set |
 | 24 | `set firewall ipv4 input filter default-action 'drop'` | `firewall table v4-input chain input policy drop`; `term default-action then drop` | equivalent | |
 | 25 | `set firewall ipv4 input filter default-log` | `firewall table v4-input chain input term default-action then counter log prefix "[ipv4-input-default-D]"` | equivalent | |
 | 26 | `set firewall ipv4 input filter rule 10 action 'accept'` | `firewall table v4-input chain input term rule-10 then accept` | equivalent | |
-| 27 | `set firewall ipv4 input filter rule 10 state 'established'` | `firewall table v4-input chain input term rule-10 from connection-state established,related` | equivalent | |
+| 27 | `set firewall ipv4 input filter rule 10 state 'established'` | `firewall table v4-input chain input term rule-10 when connection-state established,related` | equivalent | |
 | 28 | `set firewall ipv4 input filter rule 10 state 'related'` | the same match as line 27 | equivalent | |
 | 29 | `set firewall ipv4 input filter rule 20 action 'accept'` | `term rule-20-a then accept`; `term rule-20-b then accept` | equivalent | |
-| 30 | `set firewall ipv4 input filter rule 20 destination port '22'` | `term rule-20-a from destination-port 22`; `term rule-20-b from destination-port 22` | equivalent | |
-| 31 | `set firewall ipv4 input filter rule 20 protocol 'tcp'` | `term rule-20-a from protocol tcp`; `term rule-20-b from protocol tcp` | equivalent | |
+| 30 | `set firewall ipv4 input filter rule 20 destination port '22'` | `term rule-20-a when destination-port 22`; `term rule-20-b when destination-port 22` | equivalent | |
+| 31 | `set firewall ipv4 input filter rule 20 protocol 'tcp'` | `term rule-20-a when protocol tcp`; `term rule-20-b when protocol tcp` | equivalent | |
 | 32 | `set firewall ipv4 input filter rule 20 source group network-group 'LAN'` | the source matches of lines 22 and 23 | conditional | |
 | 33 | `set firewall ipv4 input filter rule 30 action 'accept'` | `firewall table v4-input chain input term rule-30 then accept` | equivalent | |
-| 34 | `set firewall ipv4 input filter rule 30 destination port '51820'` | `term rule-30 from destination-port 51820` | equivalent | |
-| 35 | `set firewall ipv4 input filter rule 30 protocol 'udp'` | `term rule-30 from protocol udp` | equivalent | |
+| 34 | `set firewall ipv4 input filter rule 30 destination port '51820'` | `term rule-30 when destination-port 51820` | equivalent | |
+| 35 | `set firewall ipv4 input filter rule 30 protocol 'udp'` | `term rule-30 when protocol udp` | equivalent | |
 | 36 | `set firewall ipv4 input filter rule 40 action 'accept'` | `firewall table v4-input chain input term rule-40 then accept` | equivalent | |
-| 37 | `set firewall ipv4 input filter rule 40 protocol 'icmp'` | `term rule-40 from protocol icmp` | equivalent | |
+| 37 | `set firewall ipv4 input filter rule 40 protocol 'icmp'` | `term rule-40 when protocol icmp` | equivalent | |
 | 38 | `set firewall ipv4 input filter rule 50 action 'accept'` | `firewall table v4-input chain input term rule-50 then accept` | equivalent | |
-| 39 | `set firewall ipv4 input filter rule 50 destination port '67'` | `term rule-50 from destination-port 67` | equivalent | |
-| 40 | `set firewall ipv4 input filter rule 50 inbound-interface name 'br0'` | `term rule-50 from input-interface br0` | equivalent | |
-| 41 | `set firewall ipv4 input filter rule 50 protocol 'udp'` | `term rule-50 from protocol udp` | equivalent | |
+| 39 | `set firewall ipv4 input filter rule 50 destination port '67'` | `term rule-50 when destination-port 67` | equivalent | |
+| 40 | `set firewall ipv4 input filter rule 50 inbound-interface name 'br0'` | `term rule-50 when input-interface br0` | equivalent | |
+| 41 | `set firewall ipv4 input filter rule 50 protocol 'udp'` | `term rule-50 when protocol udp` | equivalent | |
 | 42 | `set firewall ipv6 input filter default-action 'drop'` | `firewall table v6-input chain input policy drop`; `term default-action then drop` | equivalent | |
 | 43 | `set firewall ipv6 input filter rule 10 action 'accept'` | `firewall table v6-input chain input term rule-10 then accept` | equivalent | |
-| 44 | `set firewall ipv6 input filter rule 10 state 'established'` | `firewall table v6-input chain input term rule-10 from connection-state established,related` | equivalent | |
+| 44 | `set firewall ipv6 input filter rule 10 state 'established'` | `firewall table v6-input chain input term rule-10 when connection-state established,related` | equivalent | |
 | 45 | `set firewall ipv6 input filter rule 10 state 'related'` | the same match as line 44 | equivalent | |
 | 46 | `set firewall ipv6 input filter rule 20 action 'accept'` | `firewall table v6-input chain input term rule-20 then accept` | equivalent | |
-| 47 | `set firewall ipv6 input filter rule 20 protocol 'ipv6-icmp'` | `term rule-20 from protocol icmpv6` | equivalent | `icmpv6` for `ipv6-icmp` |
-| 48 | `set nat source rule 100 outbound-interface name 'pppoe0'` | `firewall table nat-source chain postrouting term rule-100-a from output-interface pppoe0`; `term rule-100-b from output-interface pppoe0` | equivalent | |
+| 47 | `set firewall ipv6 input filter rule 20 protocol 'ipv6-icmp'` | `term rule-20 when protocol icmpv6` | equivalent | `icmpv6` for `ipv6-icmp` |
+| 48 | `set nat source rule 100 outbound-interface name 'pppoe0'` | `firewall table nat-source chain postrouting term rule-100-a when output-interface pppoe0`; `term rule-100-b when output-interface pppoe0` | equivalent | |
 | 49 | `set nat source rule 100 source group network-group 'LAN'` | the source matches of lines 22 and 23 | conditional | |
 | 50 | `set nat source rule 100 translation address 'masquerade'` | `term rule-100-a then masquerade`; `term rule-100-b then masquerade` | equivalent | |
-| 51 | `set nat source rule 110 outbound-interface name 'pppoe0'` | `firewall table nat-source chain postrouting term rule-110 from output-interface pppoe0` | equivalent | |
-| 52 | `set nat source rule 110 source address '10.88.0.0/24'` | `term rule-110 from source-address 10.88.0.0/24` | equivalent | |
+| 51 | `set nat source rule 110 outbound-interface name 'pppoe0'` | `firewall table nat-source chain postrouting term rule-110 when output-interface pppoe0` | equivalent | |
+| 52 | `set nat source rule 110 source address '10.88.0.0/24'` | `term rule-110 when source-address 10.88.0.0/24` | equivalent | |
 | 53 | `set nat source rule 110 translation address 'masquerade'` | `term rule-110 then masquerade` | equivalent | |
 | 54 | `set service dhcp-server listen-interface 'br0'` | `service dhcp-server enabled true`; `listen-interface br0` | equivalent | |
 | 55 | `set service dhcp-server shared-network-name LAN subnet 192.168.50.0/24 lease '86400'` | `service dhcp-server shared-network LAN subnet 192.168.50.0/24 lease-time 86400` | equivalent | |

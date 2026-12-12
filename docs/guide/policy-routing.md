@@ -5,6 +5,11 @@ routing tables or next-hops based on L3/L4 match criteria. This is used
 for content filtering (Surfprotect), split tunneling, and traffic
 engineering scenarios where destination-based routing is insufficient.
 
+Before upgrading, rename the match block in each policy routing rule from
+`from` to `when` in saved configurations and automation, including `set`
+commands. Keep the conditions and the `then` block intact. Ze rejects the old
+keyword. Removing the conditions would create a catch-all within the same scope.
+
 Under the hood, ze uses nftables packet marking with kernel ip rules.
 Each matching packet gets an fwmark; a kernel ip rule maps that mark to
 the target routing table.
@@ -81,7 +86,7 @@ policy {
         interface "ppp*";
 
         rule bypass-dst {
-            from {
+            when {
                 destination-address @bypass;
                 destination-port 80,443;
                 protocol tcp;
@@ -91,7 +96,7 @@ policy {
             }
         }
         rule bypass-src {
-            from {
+            when {
                 destination-port 80,443;
                 protocol tcp;
                 source-address 198.51.100.80/29;
@@ -102,7 +107,7 @@ policy {
         }
         rule block-quic {
             order 20;
-            from {
+            when {
                 destination-address 0.0.0.0/0;
                 destination-port 80,443;
                 protocol udp;
@@ -113,7 +118,7 @@ policy {
         }
         rule surfprotect-syn {
             order 30;
-            from {
+            when {
                 destination-address 0.0.0.0/0;
                 destination-port 80,443;
                 protocol tcp;
@@ -126,7 +131,7 @@ policy {
         }
         rule surfprotect-tcp {
             order 40;
-            from {
+            when {
                 destination-address 0.0.0.0/0;
                 destination-port 80,443;
                 protocol tcp;
@@ -211,7 +216,7 @@ The `order` leaf still decides which rule runs first. The nftables rules
 of one policy rule stay together, in the order the interfaces are
 listed.
 
-## Match criteria (from block)
+## Match criteria (when block)
 
 | Keyword | Description | Example |
 |---------|-------------|---------|

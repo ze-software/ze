@@ -55,7 +55,7 @@ policy {
 	route mss-clamp {
 		interface zemssin;
 		rule clamp {
-			from {
+			when {
 				protocol tcp;
 				tcp-flags syn;
 			}

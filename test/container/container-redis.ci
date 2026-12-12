@@ -156,7 +156,7 @@ firewall {
 			priority 0
 			policy drop
 			term replies {
-				from {
+				when {
 					connection-state established,related
 				}
 				then {
@@ -164,7 +164,7 @@ firewall {
 				}
 			}
 			term container_redis_redis {
-				from {
+				when {
 					protocol tcp
 					destination-port 6379
 					output-interface zcn-lan
@@ -229,7 +229,7 @@ firewall {
 			priority 0
 			policy drop
 			term replies {
-				from {
+				when {
 					connection-state established,related
 				}
 				then {
@@ -315,7 +315,7 @@ expect=stdout:pattern=probe: container redis is listed running after .* with dig
 reject=stdout:contains=probe: FAIL
 
 # The port is translated: the plugin's table holds its term.
-cmd=foreground:seq=16:exec=ze cli -c "show firewall ruleset | limit name container":exit=0
+cmd=foreground:seq=16:exec=ze cli -c "show firewall ruleset | limit name container | json":exit=0
 expect=stdout:contains=port_redis_redis
 
 # X-1 step 4: the policy allows the port, so doctor has no finding for it.
@@ -387,9 +387,9 @@ cmd=foreground:seq=27:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="code": "doctor-container-port-blocked"
 expect=stdout:contains=container redis port redis is published and the firewall policy blocks it: chain forward of firewall table wan is at the forward hook with policy drop
 expect=stdout:contains=output-interface zcn-lan or destination-address 10.88.0.2,
-expect=stdout:contains=set firewall table wan chain forward term container_redis_redis from protocol tcp
-expect=stdout:contains=set firewall table wan chain forward term container_redis_redis from destination-port 6379
-expect=stdout:contains=set firewall table wan chain forward term container_redis_redis from output-interface zcn-lan
+expect=stdout:contains=set firewall table wan chain forward term container_redis_redis when protocol tcp
+expect=stdout:contains=set firewall table wan chain forward term container_redis_redis when destination-port 6379
+expect=stdout:contains=set firewall table wan chain forward term container_redis_redis when output-interface zcn-lan
 expect=stdout:contains=set firewall table wan chain forward term container_redis_redis then accept
 
 # The daemon stops in order and the container ends; the store and the

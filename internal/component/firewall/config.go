@@ -29,6 +29,8 @@ var (
 	errPortMustBe165535Got  = errors.New("port must be 1-65535, got 0")
 	errEmptyNatTarget       = errors.New("empty NAT target")
 	errEmptyTcpFlags        = errors.New("empty TCP flags")
+	errRetiredFrom          = errors.New("from is retired: write when instead")
+	errInvalidWhen          = errors.New("when must be an object containing packet match criteria")
 )
 
 // thenBlockKeys lists container-type keywords in the then block.
@@ -210,10 +212,14 @@ func parseTerm(name string, m map[string]any) (Term, error) {
 
 	term := Term{Name: name}
 
-	if fromMap, ok := m["from"].(map[string]any); ok {
-		matches, err := parseFromBlock(fromMap)
+	when, hasWhen, err := PacketMatchBlock(m)
+	if err != nil {
+		return Term{}, err
+	}
+	if hasWhen {
+		matches, err := parseWhenBlock(when)
 		if err != nil {
-			return Term{}, fmt.Errorf("from: %w", err)
+			return Term{}, fmt.Errorf("when: %w", err)
 		}
 		term.Matches = matches
 	}
@@ -229,7 +235,26 @@ func parseTerm(name string, m map[string]any) (Term, error) {
 	return term, nil
 }
 
-func parseFromBlock(m map[string]any) ([]Match, error) {
+// PacketMatchBlock reads the optional conditions of a firewall term or policy
+// route rule. Contributed tables arrive as JSON without passing through the
+// config parser. Ignoring an obsolete or malformed block would match all packets.
+func PacketMatchBlock(rule map[string]any) (map[string]any, bool, error) {
+	if _, retired := rule["from"]; retired {
+		return nil, false, errRetiredFrom
+	}
+	value, present := rule["when"]
+	// refuse-by-default: guards parseTerm -- omitted conditions match every packet, as in parsePolicyRule.
+	if !present {
+		return nil, false, nil
+	}
+	when, ok := value.(map[string]any)
+	if !ok {
+		return nil, false, errInvalidWhen
+	}
+	return when, true, nil
+}
+
+func parseWhenBlock(m map[string]any) ([]Match, error) {
 	var matches []Match
 
 	// The address leaves are leaf-lists, which arrive as a bare string at one

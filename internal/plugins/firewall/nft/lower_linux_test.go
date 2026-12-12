@@ -1263,7 +1263,7 @@ func nfprotoGuardRest(t *testing.T, exprs []expr.Any, want byte) []expr.Any {
 // Payload(Network, 12, 4) + Lookup against the set. Before this, the
 // lowerMatch switch had no case for MatchInSet and the rule silently
 // fell through to "unsupported match type".
-// PREVENTS: an operator writing `from { source-address "@blocked"; }`
+// PREVENTS: an operator writing `when { source-address "@blocked"; }`
 // and discovering at Apply that ze rejects the configured rule.
 func TestLowerMatchInSet_SourceAddr_IPv4(t *testing.T) {
 	set := &nftables.Set{Name: "blocked", ID: 1, KeyType: nftables.TypeIPAddr}
@@ -1565,7 +1565,7 @@ func TestLowerTermSingleFamilyTableOmitsNFProtoGuard(t *testing.T) {
 // VALIDATES: a named-set address match carries the same guard as a literal
 // prefix match. matchInSetPayloadLayout reads the same raw network-header
 // offsets, so it owes the same guard.
-// PREVENTS: `from { source-address "@blocked"; }` matching IPv6 traffic in
+// PREVENTS: `when { source-address "@blocked"; }` matching IPv6 traffic in
 // an inet table while the literal form is guarded.
 func TestLowerMatchInSetInetAddrGuardsOnNFProto(t *testing.T) {
 	tests := []struct {
@@ -2726,7 +2726,7 @@ func TestEncodeSetElementKeyRejectsCIDRAndWrongFamily(t *testing.T) {
 // VALIDATES: spec-firewall-dynamic-set-config-fidelity AC-4 -- lowerTCPFlagsMatch
 // prepends a `meta l4proto tcp` dependency ahead of the transport-header byte-13
 // masked comparison so a term omitting `protocol tcp` only inspects TCP headers.
-// PREVENTS: a `from { tcp-flags syn; }` term reading byte 13 of UDP or ICMP
+// PREVENTS: a `when { tcp-flags syn; }` term reading byte 13 of UDP or ICMP
 // payloads as TCP flags.
 func TestLowerTCPFlagsMatchEmitsL4ProtoGuard(t *testing.T) {
 	cases := []struct {

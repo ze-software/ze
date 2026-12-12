@@ -179,11 +179,11 @@ func forwardAccepts(chain map[string]any) ([]ForwardAccept, error) {
 		if _, accepting := then[chainPolicyAccept]; !accepting {
 			continue
 		}
-		from, hasFrom := term.Map[leafFrom].(map[string]any)
-		if !hasFrom {
+		when, hasWhen := term.Map[leafWhen].(map[string]any)
+		if !hasWhen {
 			continue
 		}
-		accept, named := acceptOf(from)
+		accept, named := acceptOf(when)
 		if named {
 			accepts = append(accepts, accept)
 		}
@@ -191,20 +191,20 @@ func forwardAccepts(chain map[string]any) ([]ForwardAccept, error) {
 	return accepts, nil
 }
 
-// acceptOf reads the two matches of a from block, and answers whether it
+// acceptOf reads the two matches of a when block, and answers whether it
 // holds one the check can judge. A destination that names a set (@NAME) is
 // not judged: the check reads no set.
-func acceptOf(from map[string]any) (ForwardAccept, bool) {
+func acceptOf(when map[string]any) (ForwardAccept, bool) {
 	var accept ForwardAccept
 	named := false
-	if device, isWord := from[leafOutputInterface].(string); isWord && device != "" {
+	if device, isWord := when[leafOutputInterface].(string); isWord && device != "" {
 		accept.OutputInterface = device
 		named = true
 	}
 	// destination-address is a leaf-list: a bare string at one member, a
 	// slice at several (configvalue.LeafList). A @set member parses as no
 	// prefix and is skipped, since the check reads no set.
-	for _, written := range configvalue.LeafList(from[leafDestinationAddress]) {
+	for _, written := range configvalue.LeafList(when[leafDestinationAddress]) {
 		if prefix, err := netip.ParsePrefix(written); err == nil {
 			accept.Destinations = append(accept.Destinations, prefix)
 			named = true
@@ -400,9 +400,9 @@ func blockedMessage(port publishedPort, chain ForwardChain) string {
 func acceptingTerm(port publishedPort, chain ForwardChain) string {
 	term := "set " + firewallRoot + " " + sectionTableKey + " " + chain.Table + " " + listChain + " " + chain.Chain +
 		" " + listTerm + " " + fixTermPrefix + port.instance + termSeparator + port.port + " "
-	return term + leafFrom + " " + leafProtocol + " " + port.protocol + "\n" +
-		term + leafFrom + " " + leafDestinationPort + " " + port.containerPorts.String() + "\n" +
-		term + leafFrom + " " + leafOutputInterface + " " + port.bridge + "\n" +
+	return term + leafWhen + " " + leafProtocol + " " + port.protocol + "\n" +
+		term + leafWhen + " " + leafDestinationPort + " " + port.containerPorts.String() + "\n" +
+		term + leafWhen + " " + leafOutputInterface + " " + port.bridge + "\n" +
 		term + leafThen + " " + chainPolicyAccept + "\n" +
 		"commit now"
 }

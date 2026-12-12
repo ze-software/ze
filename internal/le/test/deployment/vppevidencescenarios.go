@@ -239,7 +239,7 @@ func vppFirewallConfig(withRules bool) string {
             priority 0;
             policy drop;
             term allow-ssh {
-                from {
+                when {
                     protocol tcp;
                     destination-port 22;
                 }

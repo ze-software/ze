@@ -28,7 +28,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term allow-ssh {
-				from {
+				when {
 					protocol tcp;
 					destination-port 22;
 				}
@@ -118,7 +118,7 @@ policy {
 	route R {
 		interface "eth*";
 		rule block-quic {
-			from {
+			when {
 				destination-port 443;
 				protocol udp;
 			}

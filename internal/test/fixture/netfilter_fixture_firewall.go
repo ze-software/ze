@@ -303,7 +303,7 @@ func firewallCLIShow(ctx context.Context, _ []string) error {
 	var last string
 	for attempt := range 10 {
 		attemptCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		cmd := exec.CommandContext(attemptCtx, "ze", "cli", "--user", "operator", "-c", "show firewall ruleset | limit name fw10_004")
+		cmd := exec.CommandContext(attemptCtx, "ze", "cli", "--user", "operator", "-c", "show firewall ruleset | limit name fw10_004 | json")
 		cmd.Env = env
 		out, runErr := cmd.CombinedOutput()
 		cancel()

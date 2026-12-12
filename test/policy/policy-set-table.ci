@@ -23,7 +23,7 @@ policy {
 	route test-table {
 		interface eth0;
 		rule redirect {
-			from {
+			when {
 				destination-port 80,443;
 				protocol tcp;
 			}

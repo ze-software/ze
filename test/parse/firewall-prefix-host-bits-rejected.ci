@@ -12,7 +12,7 @@ firewall {
         family inet;
         chain input {
             term allow-service {
-                from { source-address 10.10.10.1/30; }
+                when { source-address 10.10.10.1/30; }
                 then { accept; }
             }
         }
@@ -27,7 +27,7 @@ firewall {
         family inet;
         chain input {
             term allow-service {
-                from { destination-address 10.10.10.1/30; }
+                when { destination-address 10.10.10.1/30; }
                 then { accept; }
             }
         }
@@ -42,7 +42,7 @@ firewall {
         family inet;
         chain input {
             term allow-service {
-                from { source-address 2001:db8:10:10::1/126; }
+                when { source-address 2001:db8:10:10::1/126; }
                 then { accept; }
             }
         }
@@ -57,7 +57,7 @@ firewall {
         family inet;
         chain input {
             term allow-service {
-                from { destination-address 2001:db8:10:10::1/126; }
+                when { destination-address 2001:db8:10:10::1/126; }
                 then { accept; }
             }
         }
