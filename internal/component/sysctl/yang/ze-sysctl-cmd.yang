@@ -1,0 +1,52 @@
+module ze-sysctl-cmd {
+    namespace "urn:ze:sysctl:cmd";
+    prefix sysctlcmd;
+
+    import ze-extensions { prefix ze; }
+
+    // Owned by the sysctl component, so removing it removes this command node
+    // with the handler that forwards it (register_commands.go).
+    description "The set sysctl command of the sysctl component.";
+
+    revision 2026-12-11 {
+        description "Initial revision: set sysctl, declared in YANG so the dispatcher judges its
+key and value and refuses a word typed after them.";
+    }
+
+    container set {
+        config false;
+
+        container sysctl {
+            config false;
+            ze:command "ze-sysctl:set-sysctl";
+            description "The value is written to the kernel at once and held as a transient value: it
+overrides a default a component declared, and it is refused for a key the
+configuration sets. Nothing is written to the configuration, so a restart
+returns the key to what the configuration and the defaults state. A word typed
+after the value is refused, so a value of several words is quoted.";
+            ze:help "Set a transient sysctl value.";
+
+            leaf key {
+                type string {
+                    length "1..255";
+                }
+                mandatory true;
+                ze:positional-only;
+                description "The kernel-native name of the tunable, for example
+net.ipv4.conf.all.forwarding. A key Ze knows is checked against its type and
+range; the kernel refuses a value it cannot take for any other.";
+                ze:help "Sysctl key.";
+            }
+
+            leaf value {
+                type string {
+                    length "1..255";
+                }
+                mandatory true;
+                ze:positional-only;
+                description "The value written to the key.";
+                ze:help "Value to write.";
+            }
+        }
+    }
+}

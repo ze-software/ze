@@ -48,7 +48,7 @@ func TestRPKISummaryOverrideOmitsCacheServers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 
-	_, directSummary, err := rp.summaryCommand()
+	_, directSummary, err := rp.summaryCommand(rpkiLimitFilter{})
 	require.NoError(t, err)
 
 	overrideRaw, ok := overrideData.(json.RawMessage)

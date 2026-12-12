@@ -1,0 +1,70 @@
+module ze-l2tp-shaper-cmd {
+    namespace "urn:ze:l2tp:shaper:cmd";
+    prefix l2tpshapercmd;
+
+    import ze-extensions { prefix ze; }
+
+    // Owned by the l2tp-shaper plugin, so removing it removes these command
+    // nodes with the handlers that forward them (cmd_proxy.go).
+    description "The show l2tp shaper and request l2tp shaper rate commands of the l2tp-shaper plugin.";
+
+    revision 2026-12-11 {
+        description "Initial revision: show l2tp shaper and request l2tp shaper rate, declared in YANG so
+every RPC has a node and the dispatcher judges the words typed after each against its leaves,
+on a typed line and on a plugin's dispatch-command-args alike.";
+    }
+
+    container show {
+        config false;
+
+        container l2tp {
+            config false;
+
+            container shaper {
+                config false;
+                ze:command "ze-l2tp:shaper-show";
+                description "Lists each shaped subscriber session with its download and upload rate. The
+command takes no argument: a word typed after it is refused.";
+                ze:help "Show each shaped subscriber session and its rates.";
+            }
+        }
+    }
+
+    container request {
+        config false;
+
+        container l2tp {
+            config false;
+
+            container shaper {
+                config false;
+                ze:hidden true;
+                description "Its one command, rate, is hidden: the RADIUS dynamic-authorization handler
+(l2tp-auth-radius) drives it, not an operator, so this node is hidden with it.";
+                ze:help "Subscriber rate transactions of the l2tp-shaper plugin.";
+
+                container rate {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-l2tp:shaper-rate";
+                    ze:task-support forbidden;
+                    description "Prepares, applies, commits or rolls back one subscriber rate change, as the
+RADIUS dynamic-authorization handler (l2tp-auth-radius) asks it to. The transaction is one
+JSON word after the keyword transaction, and the source peer of the request owns it.";
+                    ze:help "Run one subscriber rate transaction.";
+
+                    leaf transaction {
+                        type string {
+                            length "1..8192";
+                        }
+                        mandatory true;
+                        ze:keyword-only;
+                        description "The JSON rate transaction, as one word: its operation, and the
+subscriber and rates of a prepare or the token of a later operation.";
+                        ze:help "Rate transaction JSON";
+                    }
+                }
+            }
+        }
+    }
+}

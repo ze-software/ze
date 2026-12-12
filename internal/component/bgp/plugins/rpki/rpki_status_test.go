@@ -185,7 +185,7 @@ func TestStatusReportsSyncSeparatelyFromConfiguration(t *testing.T) {
 
 	status := func() string {
 		t.Helper()
-		_, payload, err := rp.statusCommand()
+		_, payload, err := rp.statusCommand(rpkiLimitFilter{})
 		require.NoError(t, err)
 		raw, ok := payload.(json.RawMessage)
 		require.True(t, ok, "statusCommand answers with a JSON payload")
@@ -209,7 +209,7 @@ func TestStatusReportsSyncSeparatelyFromConfiguration(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, done)
 
-	_, payload, err := rp.statusCommand()
+	_, payload, err := rp.statusCommand(rpkiLimitFilter{})
 	require.NoError(t, err)
 	raw, ok := payload.(json.RawMessage)
 	require.True(t, ok, "statusCommand answers with a JSON payload")

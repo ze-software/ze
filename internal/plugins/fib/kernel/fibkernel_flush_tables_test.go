@@ -32,9 +32,11 @@ func (backend *deleteLogBackend) delRichRoute(prefix netip.Prefix, tableID uint3
 
 func sweepIssues() []report.Issue {
 	var issues []report.Issue
-	for _, issue := range report.Errors(0) {
+	errs := report.Errors(0)
+	for i := range errs {
+		issue := &errs[i]
 		if issue.Code == reportCodeFIBSweepIncomplete && issue.Subject == "sweep" {
-			issues = append(issues, issue)
+			issues = append(issues, *issue)
 		}
 	}
 	return issues

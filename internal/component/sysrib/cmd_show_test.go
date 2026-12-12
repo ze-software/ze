@@ -1,0 +1,97 @@
+package sysrib
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/command"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/core/opererr"
+)
+
+// VALIDATES: every command the system RIB declares at Stage 1 (show rib, show
+// rib candidates, show nexthop-table, show ecmp-groups) has its node in the
+// registered YANG command tree (ze-sysrib-cmd.yang), under the wire method of
+// the proxy that forwards it, the proxy's plugin command is the node's path,
+// and no node declares a leaf.
+// PREVENTS: a system RIB command living only in the plugin's Stage 1
+// declaration, an RPC with no YANG node, which since the leftover-word refusal
+// refuses every word typed after it, or a proxy whose plugin command is not
+// its node path.
+func TestSysribShowCommandsAreInRegisteredYANG(t *testing.T) {
+	resolved, err := configyang.DefaultLoader()
+	require.NoError(t, err)
+	tree := configyang.BuildCommandTree(resolved)
+
+	proxied := make([]string, 0, len(showCommandRPCs()))
+	for _, rpc := range showCommandRPCs() {
+		node := command.FindNode(tree, strings.Fields(rpc.PluginCommand))
+		require.NotNil(t, node, "the registered command schema has no %s node", rpc.PluginCommand)
+		assert.Equal(t, rpc.WireMethod, node.WireMethod, "the proxy of %s serves its node's wire method", rpc.PluginCommand)
+		assert.Empty(t, node.ArgDefs, "%s takes no argument", rpc.PluginCommand)
+		proxied = append(proxied, rpc.PluginCommand)
+	}
+
+	declared := make([]string, 0, len(commandDecls()))
+	for _, decl := range commandDecls() {
+		declared = append(declared, decl.Name)
+	}
+	slices.Sort(proxied)
+	slices.Sort(declared)
+	assert.Equal(t, declared, proxied, "every command the system RIB serves has a proxy and a node, and no other")
+}
+
+// VALIDATES: the model judgment every plugin command meets before its process
+// is asked (command.ValidateModelArgs, which ForwardToPlugin runs) accepts each
+// system RIB show command alone and refuses any word typed after show rib,
+// show nexthop-table or show ecmp-groups, which declare no default selector,
+// with an operator error whose problem quotes the line and whose fix carries
+// no refused word.
+// PREVENTS: a stray word after one of those commands reaching a handler that
+// reads none.
+func TestSysribShowCommandsRefuseAStrayWord(t *testing.T) {
+	for _, path := range []string{cmdShowRIB, cmdShowRIBCandidates, cmdShowNexthopTable, cmdShowECMPGroups} {
+		validated, err := command.ValidateModelArgs(path, nil, nil)
+		require.NoError(t, err, "%s alone", path)
+		assert.Empty(t, validated.Tokens(), "%s alone is accepted", path)
+	}
+
+	for _, path := range []string{cmdShowRIB, cmdShowNexthopTable, cmdShowECMPGroups} {
+		for _, words := range [][]string{{"bogus"}, {"bogus", "extra"}} {
+			_, err := command.ValidateModelArgs(path, words, nil)
+			refusal, isRefusal := errors.AsType[*opererr.Error](err)
+			require.True(t, isRefusal, "%s %q: want an operator refusal, got %v", path, words, err)
+			typed := path + " " + strings.Join(words, " ")
+			assert.Equal(t, `"`+typed+`" holds words `+path+` does not take`, refusal.Problem(), "problem of %s %q", path, words)
+			assert.NotContains(t, refusal.Fix(), words[0], "fix of %s %q copies no refused word", path, words)
+		}
+	}
+}
+
+// VALIDATES: AC-9 on the typed route for `show rib candidates`, whose node
+// declares no leaf: with the system RIB's Stage 1 declarations recorded, one
+// prefix typed after the command is rewritten by the dispatcher into the
+// command's default selector, `| limit prefix`, and a second word is refused
+// with an operator error naming the pipe form.
+// PREVENTS: the YANG node of `show rib candidates` taking the prefix as an
+// argument, or the leftover-word refusal refusing the one word the command's
+// default selector takes.
+func TestShowRIBCandidatesPrefixWordRewritten(t *testing.T) {
+	registerCandidatesDeclarations(t)
+
+	line, err := command.CanonicalLine(cmdShowRIBCandidates + " 10.0.0.0/24")
+	require.NoError(t, err)
+	assert.Equal(t, cmdShowRIBCandidates+" | limit prefix 10.0.0.0/24", line)
+
+	input := cmdShowRIBCandidates + " 10.0.0.0/24 extra"
+	_, err = command.CanonicalLine(input)
+	refusal, isRefusal := errors.AsType[*opererr.Error](err)
+	require.True(t, isRefusal, "%q: want an operator refusal, got %v", input, err)
+	assert.Contains(t, refusal.Fix(), "| limit prefix", "the fix of %q names the pipe form", input)
+	assert.NotContains(t, refusal.Fix(), "extra", "the fix of %q copies no refused word", input)
+}

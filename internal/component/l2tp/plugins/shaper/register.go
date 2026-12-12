@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/plugins/shaper/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -54,6 +55,10 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: " + Name + ": registration failed: " + err.Error())
 	}
+	// show l2tp shaper and request l2tp shaper rate are declared in
+	// ze-l2tp-shaper-cmd.yang, so the dispatcher judges the words typed after
+	// each against its node, on every route (cmd_proxy.go).
+	pluginserver.RegisterRPCs(commandRPCs()...)
 }
 
 func verifyShaperConfig(sections []sdk.ConfigSection) error {
@@ -130,7 +135,7 @@ func runPlugin(conn net.Conn) int {
 			}
 			return "done", data, nil
 		}
-		if command == "show l2tp shaper" {
+		if command == cmdShowShaper {
 			return "done", shaperInstance.showSessions(), nil
 		}
 		return "error", "", fmt.Errorf("unknown command: %s", command)
@@ -167,7 +172,7 @@ func commandDecls() []sdk.CommandDecl {
 			Hidden:    true,
 		},
 		{
-			Name:      "show l2tp shaper",
+			Name:      cmdShowShaper,
 			ShortHelp: "Show each shaped subscriber session with its download and upload rate.",
 			Shape:     rpc.AnswerTypeTable,
 			Columns: []string{

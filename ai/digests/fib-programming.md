@@ -253,7 +253,7 @@ Route wins in a protocol, then gets programmed in the kernel:
 | `fib/kernel/mplsstale.go` | `mplsListBackend`, `AF_MPLS` startup listing/reconcile, saved-source reclaim, sweep, post-sweep replay, and stop flush |
 | `fib/kernel/monitor.go`, `monitor_linux.go` | External route-change detection (routewatch) and re-assertion |
 | `fib/kernel/register.go` | Plugin registration, `Dependencies: [rib, sysctl]`, startup sweep sequencing |
-| `fib/dummy/register.go`, `fibdummy.go`, `labels.go`, `show.go`, `doctor.go` | No-plane FIB backend (`ProgramsFIB` + `NoDataPlaneChoice`, empty `DataPlane`): holds selected routes in memory, refuses addressed MPLS label batches, serves `show fib dummy` / `show fib dummy counters`, `doctor-fib-dummy-holds-routes` |
+| `fib/dummy/register.go`, `fibdummy.go`, `labels.go`, `show.go`, `cmd_show.go`, `doctor.go` | No-plane FIB backend (`ProgramsFIB` + `NoDataPlaneChoice`, empty `DataPlane`): holds selected routes in memory, refuses addressed MPLS label batches, serves `show fib dummy` and its `\| counters` view (the YANG node in `yang/ze-fib-dummy-cmd.yang`, served by the builtin proxy `forwardShowFIBDummy`), `doctor-fib-dummy-holds-routes` |
 | `plugins/isis/spf/install.go`, `plugins/ospf/spf/install.go` | Per-protocol Loc-RIB installers: one `Path` per equal-cost next-hop, `RouteSink` when forked |
 | `plugins/static/locrib.go`, `inject.go`, `backend_linux.go` | Main-table routes into Loc-RIB; named-table routes on static's OWN direct-to-kernel path |
 | `plugins/connected/locrib.go`, `connected.go` | Connected prefixes into Loc-RIB (OS-installed) and the redistevents emitter; no kernel install |

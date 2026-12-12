@@ -143,7 +143,7 @@ func TestPeerUpReplaysExistingFlowSpecBeforeEOR(t *testing.T) {
 					t.Errorf("unexpected replay command %q", command)
 				}
 				if !optionalStore {
-					return nil, errors.New("unknown command: request bgp adj-rib-in replay")
+					return nil, errors.New("unknown command: request bgp adj-rib-in replay routes")
 				}
 				return &rpc.DispatchCommandOutput{Status: statusDone, Data: json.RawMessage(`{"last-index":0,"replayed":0,"ingested-msg-id":42}`)}, nil
 			})
@@ -249,7 +249,7 @@ func TestPeerUpReplaysFlowSpecJudgedBeforeTheTargetWasUp(t *testing.T) {
 	}
 	done := make(chan struct{}, 1)
 	bridge.SetDispatchCommandArgs(func(context.Context, string, []string, string) (*rpc.DispatchCommandOutput, error) {
-		return nil, errors.New("unknown command: request bgp adj-rib-in replay")
+		return nil, errors.New("unknown command: request bgp adj-rib-in replay routes")
 	})
 	bridge.SetRelayStoredRoute(func(_ context.Context, input rpc.RelayStoredRouteInput) (*rpc.CachedWriteOutput, error) {
 		destination, routes := input.Destination, input.Routes

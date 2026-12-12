@@ -373,6 +373,30 @@ func (c *ROACache) EntriesByASN(targetASN uint32, limit int) (entries []DiagEntr
 	return result, total
 }
 
+// CountByASN answers how many VRPs name targetASN as their origin AS, by
+// family, with no cap: the VRP counters `show bgp rpki | limit asn` answers.
+//
+// Safe for concurrent use: it holds c.mu for reading.
+func (c *ROACache) CountByASN(targetASN uint32) (v4, v6 int) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return countFamilyByASN(c.ipv4, targetASN), countFamilyByASN(c.ipv6, targetASN)
+}
+
+// countFamilyByASN counts the VRPs of one family table whose origin is
+// targetASN. The caller MUST hold c.mu.
+func countFamilyByASN(table map[string][]vrpEntry, targetASN uint32) int {
+	count := 0
+	for _, entries := range table {
+		for _, e := range entries {
+			if e.ASN == targetASN {
+				count++
+			}
+		}
+	}
+	return count
+}
+
 func appendFamilyEntriesByASN(result []DiagEntry, table map[string][]vrpEntry, targetASN uint32, limit, total int) ([]DiagEntry, int) {
 	for _, prefix := range sortedPrefixKeys(table) {
 		entries := table[prefix]

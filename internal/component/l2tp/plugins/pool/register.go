@@ -20,6 +20,7 @@ import (
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/dnssource"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -130,6 +131,9 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: " + Name + ": registration failed: " + err.Error())
 	}
+	// The command is declared in YANG, so the dispatcher judges the words typed
+	// after it against its node (cmd_show.go).
+	pluginserver.RegisterRPCs(showPoolRPC())
 }
 
 func verifyPoolConfig(sections []sdk.ConfigSection) error {
@@ -434,7 +438,7 @@ func runPlugin(conn net.Conn) int {
 	})
 
 	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
-		if command == "show l2tp pool" {
+		if command == cmdShowPool {
 			return "done", poolInstance.showPool(), nil
 		}
 		return "error", "", fmt.Errorf("unknown command: %s", command)
@@ -624,7 +628,7 @@ const (
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      "show l2tp pool",
+			Name:      cmdShowPool,
 			ShortHelp: "Show the IPv4 and IPv6 subscriber address pools and what each has allocated.",
 			Shape:     rpc.AnswerTypeDocument,
 			Columns: []string{

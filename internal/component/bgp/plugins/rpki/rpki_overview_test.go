@@ -99,7 +99,7 @@ func TestOverviewAggregatesMatchSummaryCommand(t *testing.T) {
 
 	_, overview, err := rp.overviewCommand(false, rpkiLimitFilter{})
 	require.NoError(t, err)
-	_, summary, err := rp.summaryCommand()
+	_, summary, err := rp.summaryCommand(rpkiLimitFilter{})
 	require.NoError(t, err)
 
 	whole := parseJSON(t, overview)
@@ -134,7 +134,7 @@ func TestSummaryAliasExpansionNamesEverySummaryField(t *testing.T) {
 	assert.Equal(t, "none", summaryDecl.Argument)
 	assert.Empty(t, summaryDecl.Expansion)
 
-	_, summary, err := rp.summaryCommand()
+	_, summary, err := rp.summaryCommand(rpkiLimitFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, summaryFieldNames, orderedKeys(t, summary))
 }
@@ -145,7 +145,7 @@ func TestSummaryAliasExpansionNamesEverySummaryField(t *testing.T) {
 func TestSummaryFieldNamesMatchTheWrittenPayload(t *testing.T) {
 	rp := twoServerPlugin()
 
-	_, summary, err := rp.summaryCommand()
+	_, summary, err := rp.summaryCommand(rpkiLimitFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, summaryFieldNames, orderedKeys(t, summary))
 }

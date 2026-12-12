@@ -88,7 +88,7 @@ func TestReplayProgressCoversCut(t *testing.T) {
 // TestDeltaReplayDistinguishesAbsentFromZero is the wire half of the same
 // invariant: decoding the store's page must not turn an omitted ingest position
 // into a present zero, and a page this plugin relays advances the cursor.
-// Method: answer one replay-routes call through dispatchCommandHook and read the
+// Method: answer one replay routes call through dispatchCommandHook and read the
 // progress deltaReplay folds from it.
 //
 // VALIDATES: `ingested-msg-id` round-trips as presence + value; an empty page

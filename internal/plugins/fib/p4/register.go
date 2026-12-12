@@ -7,6 +7,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	fibp4yang "github.com/ze-software/ze/internal/plugins/fib/p4/yang"
@@ -57,6 +58,9 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: fib-p4: registration failed: " + err.Error())
 	}
+	// The command is declared in YANG, so the dispatcher judges the words typed
+	// after it against its node (cmd_show.go).
+	pluginserver.RegisterRPCs(showP4RPC())
 }
 
 func runFIBP4Plugin(conn net.Conn) int {
@@ -100,7 +104,7 @@ func runFIBP4Plugin(conn net.Conn) int {
 	})
 
 	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
-		if command == "show fib p4" {
+		if command == cmdShowP4 {
 			data := f.showInstalled()
 			return "done", data, nil
 		}
@@ -138,7 +142,7 @@ func runFIBP4Plugin(conn net.Conn) int {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:          "show fib p4",
+			Name:          cmdShowP4,
 			ShortHelp:     "Show the routes this backend programmed into the P4 forwarding pipeline.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{"prefix", "next-hop"},

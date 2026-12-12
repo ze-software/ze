@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/configvalue"
@@ -267,6 +268,9 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: fib-kernel: registration failed: " + err.Error())
 	}
+	// The command is declared in YANG, so the dispatcher judges the words typed
+	// after it against its node (cmd_show.go).
+	pluginserver.RegisterRPCs(showKernelRPC())
 }
 
 func verifyFIBConfig(sections []sdk.ConfigSection) error {
@@ -390,7 +394,7 @@ func runFIBKernelPlugin(conn net.Conn) int {
 	})
 
 	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
-		if command == "show fib kernel" {
+		if command == cmdShowKernel {
 			f := fibPtr.Load()
 			if f == nil {
 				return "done", []any{}, nil
@@ -440,7 +444,7 @@ func runFIBKernelPlugin(conn net.Conn) int {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:          "show fib kernel",
+			Name:          cmdShowKernel,
 			ShortHelp:     "Show the routes this backend programmed into the Linux forwarding table.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{"prefix", "next-hop"},

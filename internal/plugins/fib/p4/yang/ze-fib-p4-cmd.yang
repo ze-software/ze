@@ -1,0 +1,31 @@
+module ze-fib-p4-cmd {
+    namespace "urn:ze:fib:p4:cmd";
+    prefix fibp4cmd;
+
+    import ze-extensions { prefix ze; }
+
+    // Owned by the fib-p4 plugin, so removing it removes this command node
+    // with the handler that forwards it (cmd_show.go).
+    description "The show fib p4 command of the fib-p4 plugin.";
+
+    revision 2026-12-11 {
+        description "Initial revision: show fib p4, declared in YANG so every RPC has a node and the
+dispatcher judges the words typed after it against a node that declares no leaf.";
+    }
+
+    container show {
+        config false;
+
+        container fib {
+            config false;
+
+            container p4 {
+                config false;
+                ze:command "ze-fib:show-fib-p4";
+                description "Lists the routes fib-p4 installed, each with its prefix and next hop. The
+command takes no argument: a word typed after it is refused.";
+                ze:help "Show the routes the P4 backend installed.";
+            }
+        }
+    }
+}

@@ -1397,7 +1397,7 @@ func TestRSSoftDepSkipsReplay(t *testing.T) {
 		dispatchCount.Add(1)
 		// Matches the engine's ErrUnknownCommand string propagated across the
 		// plugin IPC boundary when adj-rib-in is not registered.
-		return statusError, nil, fmt.Errorf("unknown command: adj-rib-in replay")
+		return statusError, nil, fmt.Errorf("unknown command: request bgp adj-rib-in replay routes")
 	}
 
 	var mu sync.Mutex
@@ -2247,7 +2247,7 @@ func TestParseWorkerQueueSize(t *testing.T) {
 	}
 }
 
-// testReplayPage builds the answer bgp-adj-rib-in gives a replay-routes call
+// testReplayPage builds the answer bgp-adj-rib-in gives a replay routes call
 // (ribevents.ReplayPage): n stub routes ending at sequence lastIndex, with no
 // further page.
 func testReplayPage(lastIndex uint64, n int, source ...rpc.StoredRoute) json.RawMessage {

@@ -6,6 +6,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/busparticipant"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -18,8 +19,8 @@ import (
 func rsBusSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: events.NamespaceCLI + ":request bgp adj-rib-in claim-replay"},
-		{Message: events.NamespaceCLI + ":request bgp adj-rib-in replay-routes"},
-		{Message: events.NamespaceCLI + ":request bgp adj-rib-in replay-path"},
+		{Message: events.NamespaceCLI + ":request bgp adj-rib-in replay routes"},
+		{Message: events.NamespaceCLI + ":request bgp adj-rib-in replay path"},
 		{Message: events.NamespaceCLI + ":request bgp adj-rib-in eligibility"},
 		{Message: events.NamespaceCLI + ":request bgp rib flowspec-gate"},
 		{Message: events.NamespaceCLI + ":request peer"},
@@ -156,4 +157,7 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: rs: registration failed: " + err.Error())
 	}
+	// show bgp rs is declared in YANG (ze-rs-cmd.yang), so the dispatcher
+	// judges the words typed after it against its node (cmd_show.go).
+	pluginserver.RegisterRPCs(showBGPRSRPC())
 }

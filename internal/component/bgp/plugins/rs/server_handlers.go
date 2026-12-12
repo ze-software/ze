@@ -100,7 +100,7 @@ func (rs *routeServer) sleep(d time.Duration) {
 // from the engine's ErrUnknownCommand -- i.e. no plugin handled the command.
 // Used as the soft-dep "adj-rib-in is not loaded" signal by claimReplayOwnership
 // and replayForPeer. Every command rs dispatches is a bgp-adj-rib-in command
-// (claim-replay, replay-routes, replay-path), so an unknown command means that
+// (claim-replay, replay routes, replay path), so an unknown command means that
 // plugin is absent; this helper does not re-verify the command text.
 func isDispatchUnknownCommand(err error) bool {
 	if err == nil {
@@ -522,7 +522,7 @@ func buildDepartureCommands(entries map[withdrawalKey]withdrawalEntry) []departu
 
 // buildDepartureCommandsFromPeer groups, sorts, and formats a compact
 // peerWithdrawals bucket into batched departure commands without materializing
-// withdrawalKey or withdrawalEntry structs for CIDR routes.
+// a withdrawalEntry for CIDR routes.
 func buildDepartureCommandsFromPeer(p *peerWithdrawals) []departureCommand {
 	if p.Empty() {
 		return nil
@@ -530,55 +530,51 @@ func buildDepartureCommandsFromPeer(p *peerWithdrawals) []departureCommand {
 	byGroup := make(map[withdrawalGroup][]withdrawalItem, len(p.families))
 	singleMeta := len(p.metaIndex) <= 1 && p.zeroMetaRefs == 0
 	for of, f := range p.families {
-		for k4, ce := range f.v4 {
-			meta := p.metaOf(ce.metaID)
-			if ce.flags&rsFlagHasWire != 0 {
-				g := withdrawalGroup{fam: of.fam, wireForm: true, addPath: meta.addPath,
-					owner: meta.owner, generation: meta.generation}
-				byGroup[g] = append(byGroup[g], withdrawalItem{raw: f.wire4[k4]})
-				continue
-			}
-			prefix := netip.PrefixFrom(netip.AddrFrom4(k4.addr), int(k4.prefixLen))
-			if k4.addPath {
-				g := withdrawalGroup{fam: of.fam, wireForm: true, addPath: true,
-					owner: meta.owner, generation: meta.generation}
-				byGroup[g] = append(byGroup[g], withdrawalItem{raw: addPathUnicastHex(k4.pathID, prefix)})
-				continue
-			}
-			g := withdrawalGroup{fam: of.fam, owner: meta.owner, generation: meta.generation}
-			items := byGroup[g]
-			if items == nil && singleMeta && len(f.wire4) == 0 {
-				items = make([]withdrawalItem, 0, len(f.v4))
-			}
-			byGroup[g] = append(items, withdrawalItem{prefix: prefix, isPrefix: true})
-		}
-		for k6, ce := range f.v6 {
-			meta := p.metaOf(ce.metaID)
-			if ce.flags&rsFlagHasWire != 0 {
-				g := withdrawalGroup{fam: of.fam, wireForm: true, addPath: meta.addPath,
-					owner: meta.owner, generation: meta.generation}
-				byGroup[g] = append(byGroup[g], withdrawalItem{raw: f.wire6[k6]})
-				continue
-			}
-			prefix := netip.PrefixFrom(netip.AddrFrom16(k6.addr), int(k6.prefixLen))
-			if k6.addPath {
-				g := withdrawalGroup{fam: of.fam, wireForm: true, addPath: true,
-					owner: meta.owner, generation: meta.generation}
-				byGroup[g] = append(byGroup[g], withdrawalItem{raw: addPathUnicastHex(k6.pathID, prefix)})
-				continue
-			}
-			g := withdrawalGroup{fam: of.fam, owner: meta.owner, generation: meta.generation}
-			items := byGroup[g]
-			if items == nil && singleMeta && len(f.wire6) == 0 {
-				items = make([]withdrawalItem, 0, len(f.v6))
-			}
-			byGroup[g] = append(items, withdrawalItem{prefix: prefix, isPrefix: true})
-		}
+		appendCIDRDepartures(byGroup, p, of, f.v4, f.wire4, singleMeta)
+		appendCIDRDepartures(byGroup, p, of, f.v6, f.wire6, singleMeta)
 		for wk, entry := range f.opaque {
 			appendWithdrawalItem(byGroup, wk, entry)
 		}
 	}
 	return formatDepartureGroups(byGroup)
+}
+
+// rsCIDRKey is the compact map key of one IP version's CIDR withdrawal
+// entries: rsCIDR4Key or rsCIDR6Key.
+type rsCIDRKey interface {
+	comparable
+	withdrawalKey(of rsOwnerFamily) withdrawalKey
+}
+
+// appendCIDRDepartures groups the compact CIDR entries of one IP version of
+// one owner family into byGroup. A route that kept its announcement's hex, or
+// that carries an ADD-PATH identifier, departs in wire form; any other departs
+// as its prefix. wire holds the kept hex of the entries flagged rsFlagHasWire.
+func appendCIDRDepartures[K rsCIDRKey](byGroup map[withdrawalGroup][]withdrawalItem, p *peerWithdrawals,
+	of rsOwnerFamily, entries map[K]rsCompactEntry, wire map[K]string, singleMeta bool,
+) {
+	for key, ce := range entries {
+		meta := p.metaOf(ce.metaID)
+		if ce.flags&rsFlagHasWire != 0 {
+			g := withdrawalGroup{fam: of.fam, wireForm: true, addPath: meta.addPath,
+				owner: meta.owner, generation: meta.generation}
+			byGroup[g] = append(byGroup[g], withdrawalItem{raw: wire[key]})
+			continue
+		}
+		route := key.withdrawalKey(of)
+		if route.addPath {
+			g := withdrawalGroup{fam: of.fam, wireForm: true, addPath: true,
+				owner: meta.owner, generation: meta.generation}
+			byGroup[g] = append(byGroup[g], withdrawalItem{raw: addPathUnicastHex(route.pathID, route.prefix)})
+			continue
+		}
+		g := withdrawalGroup{fam: of.fam, owner: meta.owner, generation: meta.generation}
+		items := byGroup[g]
+		if items == nil && singleMeta && len(wire) == 0 {
+			items = make([]withdrawalItem, 0, len(entries))
+		}
+		byGroup[g] = append(items, withdrawalItem{prefix: route.prefix, isPrefix: true})
+	}
 }
 
 func appendWithdrawalItem(byGroup map[withdrawalGroup][]withdrawalItem, wk withdrawalKey, entry withdrawalEntry) {

@@ -1,0 +1,33 @@
+module ze-mrt-cmd {
+    namespace "urn:ze:mrt:cmd";
+    prefix mrtcmd;
+
+    import ze-extensions { prefix ze; }
+
+    // Owned by the mrt plugin, so removing it removes this command node with
+    // the handler that forwards it (cmd_dump.go).
+    description "The request mrt dump-rib command of the mrt plugin.";
+
+    revision 2026-12-11 {
+        description "Initial revision: request mrt dump-rib, declared in YANG so every RPC has a node
+and the dispatcher judges the words typed after it against a node that declares no leaf.";
+    }
+
+    container request {
+        config false;
+
+        container mrt {
+            config false;
+            description "Groups the actions of the mrt plugin.";
+            ze:help "MRT dump actions.";
+
+            container dump-rib {
+                config false;
+                ze:command "ze-mrt:dump-rib";
+                description "Writes the current RIB to the MRT table dump file the mrt configuration names.
+The command takes no argument: a word typed after it is refused.";
+                ze:help "Write the current RIB to the MRT table dump file.";
+            }
+        }
+    }
+}

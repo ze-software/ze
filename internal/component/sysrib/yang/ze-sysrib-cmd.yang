@@ -1,0 +1,55 @@
+module ze-sysrib-cmd {
+    namespace "urn:ze:sysrib:cmd";
+    prefix sysribcmd;
+
+    import ze-extensions { prefix ze; }
+
+    // Owned by the system RIB plugin, so removing it removes these command
+    // nodes with the handlers that forward them (cmd_show.go).
+    description "The show commands of the system RIB plugin.";
+
+    revision 2026-12-11 {
+        description "Initial revision: show rib, show rib candidates, show nexthop-table and show
+ecmp-groups, declared in YANG so every RPC has a node and the dispatcher judges the words
+typed after each against a node that declares no leaf. The one word show rib candidates
+takes is the value of its default selector, | limit prefix, which the dispatcher rewrites
+before the command runs.";
+    }
+
+    container show {
+        config false;
+
+        container rib {
+            config false;
+            ze:command "ze-sysrib:show-rib";
+            description "Lists each route the system RIB holds, with its family, next hop, protocol and
+equal-cost paths. The command takes no argument: a word typed after it is refused.";
+            ze:help "Show each route the system RIB holds.";
+
+            container candidates {
+                config false;
+                ze:command "ze-sysrib:show-rib-candidates";
+                description "Lists, per prefix, every path a protocol offered the Loc-RIB, hidden ones
+included, with the import chain that hid each. One word typed after the command is the
+prefix it narrows to, run as | limit prefix <prefix>; any other word is refused.";
+                ze:help "Show every path each protocol offered the Loc-RIB.";
+            }
+        }
+
+        container nexthop-table {
+            config false;
+            ze:command "ze-sysrib:show-nexthop-table";
+            description "Lists each next hop the resolver tracks and the direct next hop it resolves to.
+The command takes no argument: a word typed after it is refused.";
+            ze:help "Show each tracked next hop and how it resolves.";
+        }
+
+        container ecmp-groups {
+            config false;
+            ze:command "ze-sysrib:show-ecmp-groups";
+            description "Lists each prefix the system RIB holds equal-cost paths for, whether or not Ze
+programs them. The command takes no argument: a word typed after it is refused.";
+            ze:help "Show each prefix with equal-cost paths.";
+        }
+    }
+}

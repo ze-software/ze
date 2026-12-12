@@ -258,12 +258,12 @@ func sortedRowKeys(row map[string]any) string {
 func TestDocCommandsHoldNoSingleRowSet(t *testing.T) {
 	rp := populatedPlugin()
 
-	_, status, err := rp.statusCommand()
+	_, status, err := rp.statusCommand(rpkiLimitFilter{})
 	require.NoError(t, err)
 	assert.Greater(t, len(candidateRowSets(parseJSON(t, status))), 1,
 		"`show bgp rpki | status` holds more than one candidate row set")
 
-	_, summary, err := rp.summaryCommand()
+	_, summary, err := rp.summaryCommand(rpkiLimitFilter{})
 	require.NoError(t, err)
 	assert.Empty(t, candidateRowSets(parseJSON(t, summary)),
 		"`show bgp rpki | summary` holds no row set")

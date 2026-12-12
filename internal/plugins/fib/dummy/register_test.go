@@ -8,6 +8,7 @@
 package fibdummy
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -16,10 +17,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -82,7 +86,7 @@ func TestCommandDeclsOneSource(t *testing.T) {
 		assert.Contains(t, lower, "programs nowhere", "command %q ShortHelp must say it programs nowhere", d.Name)
 	}
 	assert.True(t, slices.Contains(names, cmdShowRoutes))
-	assert.False(t, slices.Contains(names, retiredCmdCounters))
+	assert.False(t, slices.Contains(names, "show fib dummy counters"))
 
 	pipes := pipeDecls()
 	assert.Equal(t, pipes, reg.Pipes, "registry.Registration.Pipes must come from pipeDecls()")
@@ -96,27 +100,124 @@ func TestCommandDeclsOneSource(t *testing.T) {
 func TestHandleFIBDummyCommandPipeAndRefusals(t *testing.T) {
 	f := newDummyFIB(time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC))
 
-	status, data, err := handleFIBDummyCommand(f, cmdShowRoutes, nil, nil)
+	status, data, err := handleFIBDummyCommand(f, cmdShowRoutes, nil)
 	require.NoError(t, err)
 	assert.Equal(t, rpc.StatusDone, status)
 	assert.IsType(t, []routeRow{}, data)
 
-	status, data, err = handleFIBDummyCommand(f, cmdShowRoutes, nil, []sdk.PipeOperation{{Name: pipeOpCounters}})
+	status, data, err = handleFIBDummyCommand(f, cmdShowRoutes, []sdk.PipeOperation{{Name: pipeOpCounters}})
 	require.NoError(t, err)
 	assert.Equal(t, rpc.StatusDone, status)
 	snap, ok := data.(countersSnapshot)
 	require.True(t, ok)
 	assert.Equal(t, forwardingNone, snap.Forwarding)
 
-	status, _, err = handleFIBDummyCommand(f, cmdShowRoutes, []string{pipeOpCounters}, nil)
+	// The retired command name is no command fib-dummy serves.
+	status, _, err = handleFIBDummyCommand(f, "show fib dummy counters", nil)
 	require.Error(t, err)
 	assert.Equal(t, rpc.StatusError, status)
-	assert.Contains(t, err.Error(), fixShowCounters)
+	assert.Contains(t, err.Error(), "Unknown fib-dummy command")
+}
 
-	status, _, err = handleFIBDummyCommand(f, retiredCmdCounters, nil, nil)
-	require.Error(t, err)
-	assert.Equal(t, rpc.StatusError, status)
-	assert.Contains(t, err.Error(), fixShowCounters)
+// registerFIBDummyDeclarationsForTest records the Stage 1 declarations of
+// fib-dummy (its command and its `| counters` operation) as a running daemon
+// records them, so command.CanonicalLine judges the words typed after
+// `show fib dummy` as the dispatcher does.
+func registerFIBDummyDeclarationsForTest(t *testing.T) {
+	t.Helper()
+	const owner = "test-fib-dummy"
+	decls := commandDecls()
+	require.NoError(t, rpc.ValidateCommandDeclarations(decls, pipeDecls()))
+	cmds := make([]string, 0, len(decls))
+	for i := range decls {
+		cmds = append(cmds, decls[i].Name)
+	}
+	filters := make([]command.PluginPipeFilter, 0, len(pipeDecls()))
+	for _, decl := range pipeDecls() {
+		kind, known := command.PipeArgKindNamed(decl.Argument)
+		require.True(t, known, "pipe argument kind %q of %q", decl.Argument, decl.Name)
+		filters = append(filters, command.PluginPipeFilter{
+			Command: decl.Command,
+			Filter:  command.PipeFilter{Name: decl.Name, Description: decl.Description, Argument: kind},
+		})
+	}
+	require.NoError(t, command.RegisterPluginPipeFilters(owner, cmds, filters))
+	t.Cleanup(func() { command.UnregisterPluginPipeFilters(owner) })
+	require.NoError(t, command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(decls)))
+	t.Cleanup(func() { command.UnregisterPluginCommandDeclarations(owner) })
+}
+
+// VALIDATES: AC-9 and AC-10 for `show fib dummy`, which declares no argument
+// (its node in ze-fib-dummy-cmd.yang holds no leaf): the lone word `counters`, its view, runs
+// as `| counters`, and any other word is refused by the dispatcher, before
+// handleFIBDummyCommand runs, with a problem echoing the line, a why, and the
+// fix `show fib dummy | counters`, which carries no refused word.
+// PREVENTS: a stray word after `show fib dummy` reaching the handler, which no
+// longer reads or refuses one, or the one-word `counters` refused as retired
+// instead of running its view.
+func TestShowFIBDummyWordsJudgedByDispatcher(t *testing.T) {
+	registerFIBDummyDeclarationsForTest(t)
+
+	line, err := command.CanonicalLine("show fib dummy counters")
+	require.NoError(t, err)
+	assert.Equal(t, "show fib dummy | counters", line)
+
+	for _, typed := range []string{"bogus", "counters extra", "10.0.0.0/8"} {
+		input := cmdShowRoutes + " " + typed
+		_, err := command.CanonicalLine(input)
+		refusal, isRefusal := errors.AsType[*opererr.Error](err)
+		require.True(t, isRefusal, "%q: want an operator refusal, got %v", input, err)
+		assert.Equal(t, `"`+input+`" holds words `+cmdShowRoutes+` does not take`, refusal.Problem(), "problem of %q", input)
+		assert.NotEmpty(t, refusal.Why(), "why of %q", input)
+		assert.Equal(t, cmdShowRoutes+" | "+pipeOpCounters, refusal.Fix(), "fix of %q", input)
+	}
+}
+
+// VALIDATES: the pipe chain of `show fib dummy` is judged by the daemon's
+// partition before fib-dummy is asked: `| counters` is handed to the plugin
+// as its one declared operation with no argument, a generic operation stays
+// in the chain the daemon runs over the answer, and `| counters` with an
+// argument or an operation the command does not declare is refused, with no
+// operation handed to the plugin.
+// PREVENTS: handleFIBDummyCommand meeting `| counters <word>` or an
+// undeclared operation, which it no longer refuses itself (the refusals moved
+// here when they were proved unreachable).
+func TestShowFIBDummyPipeChainJudgedByDispatcher(t *testing.T) {
+	registerFIBDummyDeclarationsForTest(t)
+
+	line, err := command.ReadDispatchLine(cmdShowRoutes + " | " + pipeOpCounters)
+	require.NoError(t, err)
+	require.NoError(t, line.ResidualRefusal())
+	assert.Equal(t, []command.PipeOperation{{Name: pipeOpCounters}}, line.DeclaredOperations())
+
+	line, err = command.ReadDispatchLine(cmdShowRoutes + " | json")
+	require.NoError(t, err)
+	require.NoError(t, line.ResidualRefusal())
+	assert.Empty(t, line.DeclaredOperations(), "a generic operation is the daemon's, never the plugin's")
+
+	for _, typed := range []string{pipeOpCounters + " extra", "bogus"} {
+		input := cmdShowRoutes + " | " + typed
+		line, err := command.ReadDispatchLine(input)
+		require.NoError(t, err, "%q: a fault of the chain is carried to ResidualRefusal", input)
+		assert.Error(t, line.ResidualRefusal(), "%q must be refused before fib-dummy is asked", input)
+		assert.Empty(t, line.DeclaredOperations(), "%q must hand fib-dummy no operation", input)
+	}
+}
+
+// VALIDATES: `show fib dummy` has its node in the registered YANG command
+// tree (ze-fib-dummy-cmd.yang), under the wire method its proxy serves, with
+// no leaf, so every route judges the words typed after it against the model.
+// PREVENTS: the command living only in the plugin's Stage 1 declaration, an
+// RPC with no YANG node.
+func TestShowFIBDummyCommandIsInRegisteredYANG(t *testing.T) {
+	resolved, err := configyang.DefaultLoader()
+	require.NoError(t, err)
+	node := command.FindNode(configyang.BuildCommandTree(resolved), strings.Fields(cmdShowRoutes))
+	require.NotNil(t, node, "the registered command schema has no show fib dummy node")
+	assert.Equal(t, wireShowRoutes, node.WireMethod)
+	assert.Equal(t, wireShowRoutes, showRoutesRPC().WireMethod, "the proxy serves the node's wire method")
+	assert.Equal(t, cmdShowRoutes, showRoutesRPC().PluginCommand, "the proxy forwards to the plugin's command")
+	assert.Empty(t, node.ArgDefs, "show fib dummy takes no argument")
 }
 
 func TestForwardingStateNotPreservedWithDummy(t *testing.T) {

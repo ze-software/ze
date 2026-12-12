@@ -1,0 +1,42 @@
+module ze-healthcheck-cmd {
+    namespace "urn:ze:healthcheck:cmd";
+    prefix hccmd;
+
+    import ze-extensions { prefix ze; }
+
+    // Owned by the bgp-healthcheck plugin, so removing it removes this command
+    // node with the handler that forwards it (clear_command.go).
+    description "The clear bgp healthcheck command of the bgp-healthcheck plugin.";
+
+    revision 2026-12-11 {
+        description "Initial revision: clear bgp healthcheck, declared in YANG so the dispatcher binds
+the probe name its handler reads and refuses a word typed after it.";
+    }
+
+    container clear {
+        config false;
+
+        container bgp {
+            config false;
+
+            container healthcheck {
+                config false;
+                ze:command "ze-bgp:clear-healthcheck";
+                description "The probe's route is withdrawn and its state machine restarts at INIT. It checks
+again once the old probe's exit has finished, so the reply can return before the withdraw
+has run. A disabled probe is refused. A word typed after the probe name is refused.";
+                ze:help "Reset a healthcheck probe to INIT.";
+
+                leaf name {
+                    type string {
+                        length "1..255";
+                    }
+                    mandatory true;
+                    ze:positional-only;
+                    description "The name of a configured probe, as show bgp healthcheck lists it.";
+                    ze:help "Probe name.";
+                }
+            }
+        }
+    }
+}

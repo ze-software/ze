@@ -16,13 +16,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"strings"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -38,13 +39,12 @@ import (
 )
 
 const (
-	pluginName         = "fib-dummy"
-	configRoot         = "fib/dummy"
-	cmdShowRoutes      = "show fib dummy"
-	retiredCmdCounters = "show fib dummy counters"
-	pipeOpCounters     = "counters"
-	pipeArgNone        = "none"
-	fixShowCounters    = "ze show fib dummy | counters"
+	pluginName      = "fib-dummy"
+	configRoot      = "fib/dummy"
+	cmdShowRoutes   = "show fib dummy"
+	pipeOpCounters  = "counters"
+	pipeArgNone     = "none"
+	fixShowCounters = "ze show fib dummy | counters"
 )
 
 // fibDummyMetrics holds the Prometheus metrics exported by fib-dummy.
@@ -107,6 +107,9 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: fib-dummy: registration failed: " + err.Error())
 	}
+	// show fib dummy is declared in ze-fib-dummy-cmd.yang, so the dispatcher
+	// judges the words typed after it against that node (cmd_show.go).
+	pluginserver.RegisterRPCs(showRoutesRPC())
 }
 
 func logger() *slog.Logger { return loggerPtr.Load() }
@@ -350,8 +353,8 @@ func runFIBDummyPlugin(conn net.Conn) int {
 		return nil
 	})
 
-	p.OnExecuteCommand(func(_, command string, args []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
-		return handleFIBDummyCommand(f, command, args, pipe)
+	p.OnExecuteCommand(func(_, command string, _ []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
+		return handleFIBDummyCommand(f, command, pipe)
 	})
 
 	if err := p.Run(ctx, engineRegistration()); err != nil {
@@ -362,52 +365,23 @@ func runFIBDummyPlugin(conn net.Conn) int {
 	return 0
 }
 
-func handleFIBDummyCommand(f *dummyFIB, cmdName string, args []string, pipe []sdk.PipeOperation) (string, any, error) {
+// handleFIBDummyCommand answers the one command fib-dummy serves. It is handed
+// no word typed after the command: `show fib dummy` declares no leaf
+// (ze-fib-dummy-cmd.yang), so the daemon rewrites a lone `counters` into
+// `| counters` and refuses every other word before it asks this process, on
+// the dispatcher's route and on ForwardToPlugin's alike
+// (command.ValidateModelArgs). It is handed no pipe operation but the one it
+// declares either: the daemon's partition (partitionPipeChain) hands a plugin
+// only the operations its command declares, each judged by its declared
+// argument kind, so `| counters` arrives with no argument, a generic operation
+// runs over the answer in the daemon, and an unknown one is refused there.
+func handleFIBDummyCommand(f *dummyFIB, cmdName string, pipe []sdk.PipeOperation) (string, any, error) {
 	switch cmdName {
 	case cmdShowRoutes:
-		if len(args) > 0 {
-			if strings.EqualFold(args[0], pipeOpCounters) {
-				return rpc.StatusError, "", opererr.New(
-					"fib-dummy: show fib dummy counters is retired",
-					"read fib-dummy route and label counters through the counters pipe operation",
-					fixShowCounters,
-				)
-			}
-			return rpc.StatusError, "", opererr.New(
-				"fib-dummy: unexpected positional argument on show fib dummy",
-				"show fib dummy takes no positional arguments; read counters with | counters",
-				fixShowCounters,
-			)
-		}
-		wantCounters := false
-		for _, op := range pipe {
-			if strings.EqualFold(op.Name, pipeOpCounters) {
-				if len(op.Args) > 0 {
-					return rpc.StatusError, "", opererr.New(
-						"fib-dummy: counters takes no arguments",
-						"use | counters without extra arguments",
-						fixShowCounters,
-					)
-				}
-				wantCounters = true
-				continue
-			}
-			return rpc.StatusError, "", opererr.New(
-				"fib-dummy: unsupported pipe operation "+op.Name,
-				"only | counters is supported on show fib dummy",
-				fixShowCounters,
-			)
-		}
-		if wantCounters {
+		if slices.ContainsFunc(pipe, isCountersOperation) {
 			return rpc.StatusDone, f.counters(), nil
 		}
 		return rpc.StatusDone, f.routeRows(), nil
-	case retiredCmdCounters:
-		return rpc.StatusError, "", opererr.New(
-			"fib-dummy: show fib dummy counters is retired",
-			"read fib-dummy route and label counters through the counters pipe operation",
-			fixShowCounters,
-		)
 	default:
 		return rpc.StatusError, "", opererr.New(
 			"Unknown fib-dummy command: "+cmdName,
@@ -415,4 +389,11 @@ func handleFIBDummyCommand(f *dummyFIB, cmdName string, args []string, pipe []sd
 			"ze show fib dummy",
 		)
 	}
+}
+
+// isCountersOperation reports whether op is the `| counters` operation, the
+// one pipe operation fib-dummy declares (pipeDecls). The partition hands it
+// under its declared name.
+func isCountersOperation(op sdk.PipeOperation) bool {
+	return op.Name == pipeOpCounters
 }

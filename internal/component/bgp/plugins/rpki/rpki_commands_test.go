@@ -52,7 +52,7 @@ func jsonObject(t *testing.T, v any) map[string]any {
 
 func TestStatusCommandEmpty(t *testing.T) {
 	rp := newTestPlugin()
-	status, data, err := rp.statusCommand()
+	status, data, err := rp.statusCommand(rpkiLimitFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 
@@ -69,7 +69,7 @@ func TestStatusCommandWithSessions(t *testing.T) {
 	sess := newRTRSession("192.0.2.1", 323, 100, "", rp.cache, rp.aspaCache, rp.stopCh)
 	rp.sessions = append(rp.sessions, sess)
 
-	status, data, err := rp.statusCommand()
+	status, data, err := rp.statusCommand(rpkiLimitFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 
@@ -206,7 +206,7 @@ func TestSummaryCommand(t *testing.T) {
 	sess := newRTRSession("192.0.2.1", 323, 100, "", rp.cache, rp.aspaCache, rp.stopCh)
 	rp.sessions = append(rp.sessions, sess)
 
-	status, data, err := rp.summaryCommand()
+	status, data, err := rp.summaryCommand(rpkiLimitFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 

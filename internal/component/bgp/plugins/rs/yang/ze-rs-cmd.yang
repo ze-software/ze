@@ -1,0 +1,35 @@
+module ze-rs-cmd {
+    namespace "urn:ze:rs:cmd";
+    prefix rscmd;
+
+    import ze-extensions { prefix ze; }
+
+    // Owned by the bgp-rs plugin, so removing it removes this command node
+    // with the handler that forwards it (cmd_show.go).
+    description "The show bgp rs command of the bgp-rs plugin.";
+
+    revision 2026-12-11 {
+        description "Initial revision: show bgp rs, declared in YANG so every RPC has a node and the
+dispatcher judges the words typed after it against a node that declares no leaf. The one
+word the command takes is the value of its default selector, | limit peer, or the name of
+one of its views, which the dispatcher rewrites before the command runs.";
+    }
+
+    container show {
+        config false;
+
+        container bgp {
+            config false;
+
+            container rs {
+                config false;
+                ze:command "ze-bgp:show-rs";
+                description "Shows the route server's running state, its lifecycle diagnostics and each
+tracked peer, with the peer's configured name and address. One word typed after the command
+is the peer it narrows to, run as | limit peer <peer>, or one of its views, | status or
+| summary; any other word is refused.";
+                ze:help "Show route server status and peer states.";
+            }
+        }
+    }
+}

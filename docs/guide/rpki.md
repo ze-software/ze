@@ -485,6 +485,26 @@ Query RPKI status through the ze CLI:
 <!-- source: internal/component/bgp/plugins/rpki/rpki.go -- handleCommandWithPipes, statusCommand, cacheCommand, summaryCommand, validateCommand -->
 <!-- source: internal/component/bgp/plugins/rpki/rpki_command.go -- showRPKICommand, overviewCommand, roasViewCommand, aspasViewCommand -->
 
+A `| limit` narrows every VRP and ASPA counter of the answer, because
+`| limit` narrows the data before the command answers: the counters of
+`show bgp rpki | limit asn 65001` count the same VRPs and ASPA records as the
+`roas` and `aspas` rows beside them, and a `| limit` typed before `| status`
+or `| summary` narrows what the view counts.
+`show bgp rpki | limit prefix 192.0.2.0/24 | status` counts the VRPs covering
+192.0.2.0/24 (the ROAs `| roas | limit prefix 192.0.2.0/24` lists) and no ASPA
+record, since ASPA records are indexed by customer AS. `show bgp rpki | limit
+asn 65001 | status` counts the VRPs whose origin is AS65001 and the ASPA record
+of customer AS65001. The session, sync and action fields are not narrowed.
+<!-- source: internal/component/bgp/plugins/rpki/rpki_command.go -- countsOf, overviewCommand -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- statusCommand, summaryCommand, appendSummaryFields -->
+
+`request bgp rpki validate` takes exactly two words: a prefix in CIDR notation,
+then the origin AS in plain decimal or asdot. A word typed after the origin AS
+is refused rather than ignored, and so is a prefix or an AS number that does
+not parse, before the plugin is asked.
+<!-- source: internal/component/bgp/plugins/rpki/yang/ze-rpki-cmd.yang -- request bgp rpki validate -->
+<!-- source: internal/component/bgp/plugins/rpki/register_commands.go -- forwardRequestRPKIValidate -->
+
 `show bgp rpki | aspas | limit asn <customer-asn>` answers its one result under
 `entries`, in the same row shape as bare `show bgp rpki | aspas`, so `| count`
 and `| select` act on either. `found` stays beside the rows: it separates a

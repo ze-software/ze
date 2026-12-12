@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	mrtfmt "github.com/ze-software/ze/internal/mrt"
 	mrtyang "github.com/ze-software/ze/internal/plugins/mrt/yang"
@@ -119,6 +120,9 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: mrt: registration failed: " + err.Error())
 	}
+	// The command is declared in YANG, so the dispatcher judges the words typed
+	// after it against its node (cmd_dump.go).
+	pluginserver.RegisterRPCs(dumpRIBRPC())
 
 	// Self-register the reactor bridges into the leaf registry seam. The BGP
 	// reactor factory (bgp/config) reads them via registry.GetMRTMessageCallback /
@@ -196,7 +200,7 @@ func runEngine(conn net.Conn) int {
 
 	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
 		switch command {
-		case "request mrt dump-rib":
+		case cmdDumpRIB:
 			comp := activeComp.Load()
 			if comp == nil {
 				return "mrt not configured", nil, nil
@@ -455,7 +459,7 @@ func parseOptInt(raw any) (int, error) {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:      "request mrt dump-rib",
+			Name:      cmdDumpRIB,
 			ShortHelp: "Write the current RIB to the MRT table dump file.",
 		},
 	}

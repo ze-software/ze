@@ -14,9 +14,11 @@ import (
 
 // backupWarning returns the active backup-not-programmed warning, if any.
 func backupWarning() (report.Issue, bool) {
-	for _, w := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		w := &warnings[i]
 		if w.Source == reportSourceFIB && w.Code == reportCodeFIBBackupNotProgrammed {
-			return w, true
+			return *w, true
 		}
 	}
 	return report.Issue{}, false

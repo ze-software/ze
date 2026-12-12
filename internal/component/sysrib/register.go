@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/policy"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	sysribyang "github.com/ze-software/ze/internal/component/sysrib/yang"
@@ -117,6 +118,9 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: sysrib: registration failed: " + err.Error())
 	}
+	// The show commands are declared in YANG, so the dispatcher judges the words
+	// typed after each against its node (cmd_show.go).
+	pluginserver.RegisterRPCs(showCommandRPCs()...)
 }
 
 // publishDistances installs the resolved table on the shared seam
@@ -221,7 +225,7 @@ func routeViewCommandHandler(ctx context.Context, s *sysRIB, client *routeViewCl
 	const cmdError = "error"
 	return func(_, command string, args []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
 		switch command {
-		case "show rib":
+		case cmdShowRIB:
 			data, err := s.showRIB()
 			if err != nil {
 				return cmdError, "", err
@@ -233,13 +237,13 @@ func routeViewCommandHandler(ctx context.Context, s *sysRIB, client *routeViewCl
 				return cmdError, "", err
 			}
 			return cmdDone, data, nil
-		case "show nexthop-table":
+		case cmdShowNexthopTable:
 			data, err := s.showNHTable()
 			if err != nil {
 				return cmdError, "", err
 			}
 			return cmdDone, data, nil
-		case "show ecmp-groups":
+		case cmdShowECMPGroups:
 			data, err := s.showECMPGroups()
 			if err != nil {
 				return cmdError, "", err
@@ -263,7 +267,7 @@ func routeViewCommandHandler(ctx context.Context, s *sysRIB, client *routeViewCl
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:          "show rib",
+			Name:          cmdShowRIB,
 			ShortHelp:     "Show each route the system RIB holds, with its family, next hop, protocol and equal-cost paths.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{columnPrefix, columnNextHop, "protocol", "priority", columnFamily, "route-type", "ecmp-paths"},
@@ -286,14 +290,14 @@ func commandDecls() []sdk.CommandDecl {
 			RetiredSpellings: candidatesRetiredSpellings(),
 		},
 		{
-			Name:          "show nexthop-table",
+			Name:          cmdShowNexthopTable,
 			ShortHelp:     "Show each next hop the resolver tracks and the direct next hop it resolves to.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{columnNextHop, "resolved", "direct-nh", "igp-metric", "dependents"},
 			AddressFields: []string{columnNextHop, "direct-nh", "dependents"},
 		},
 		{
-			Name:          "show ecmp-groups",
+			Name:          cmdShowECMPGroups,
 			ShortHelp:     "Show each prefix the system RIB holds equal-cost paths for, whether or not Ze programs them.",
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{columnPrefix, columnFamily, "paths"},

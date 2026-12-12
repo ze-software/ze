@@ -4,6 +4,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/plugins/healthcheck/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -53,6 +54,9 @@ func pluginSetup() {
 		cfg.RunEngine = runHealthcheckPlugin
 		return cli.RunPlugin(cfg, args)
 	}
+	// clear bgp healthcheck is declared in ze-healthcheck-cmd.yang, so the
+	// dispatcher binds the probe name to its leaf and refuses a word after it.
+	pluginserver.RegisterRPCs(clearCommandRPC())
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: bgp-healthcheck: registration failed: " + err.Error())
 	}

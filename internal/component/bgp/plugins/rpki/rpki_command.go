@@ -46,8 +46,63 @@ const (
 type rpkiLimitFilter struct {
 	prefix    string
 	hasPrefix bool
-	asn       uint32
-	hasASN    bool
+	// prefixIPv4 is the family of prefix, read as ROACache.Lookup reads it
+	// (a 32-bit mask), so the VRPs covering it are counted in that family.
+	prefixIPv4 bool
+	asn        uint32
+	hasASN     bool
+}
+
+// rpkiCounts is what the `| status` and `| summary` views count: the VRPs by
+// family and the ASPA records.
+type rpkiCounts struct {
+	vrpIPv4     int
+	vrpIPv6     int
+	aspaRecords int
+}
+
+// countsOf answers the counts of the data a `| limit` typed before the view
+// selects: `| limit` narrows the command's data before the command answers
+// (docs/architecture/api/commands.md, Design decisions, the row on `| limit`
+// as pre-processing). With no `| limit` it answers the whole cache.
+//
+// A prefix selects the VRPs covering it, the ROAs `| roas | limit prefix`
+// lists, kept to one origin AS when `| limit asn` is typed too, and no ASPA
+// record: ASPA records are indexed by customer AS and `| aspas` refuses a
+// prefix. An AS alone selects the VRPs of that origin AS and the ASPA record
+// of that customer AS, as `| roas` and `| aspas` narrowed by `| limit asn` do.
+func (rp *rPKIPlugin) countsOf(filter rpkiLimitFilter) rpkiCounts {
+	if filter.hasPrefix {
+		selected := 0
+		for _, e := range rp.cache.Lookup(filter.prefix) {
+			if selectsOrigin(filter, e.ASN) {
+				selected++
+			}
+		}
+		if filter.prefixIPv4 {
+			return rpkiCounts{vrpIPv4: selected}
+		}
+		return rpkiCounts{vrpIPv6: selected}
+	}
+	if filter.hasASN {
+		v4, v6 := rp.cache.CountByASN(filter.asn)
+		records := 0
+		if rp.aspaCache.lookupCustomer(filter.asn) != nil {
+			records = 1
+		}
+		return rpkiCounts{vrpIPv4: v4, vrpIPv6: v6, aspaRecords: records}
+	}
+	v4, v6 := rp.cache.Count()
+	return rpkiCounts{vrpIPv4: v4, vrpIPv6: v6, aspaRecords: rp.aspaCache.count()}
+}
+
+// selectsOrigin reports whether a VRP of origin AS origin is inside the
+// `| limit asn` of filter; every origin is when no AS is typed.
+func selectsOrigin(filter rpkiLimitFilter, origin uint32) bool {
+	if !filter.hasASN {
+		return true
+	}
+	return origin == filter.asn
 }
 
 // showRPKICommand serves the unified lazy `show bgp rpki` command tree.
@@ -74,11 +129,12 @@ func (rp *rPKIPlugin) showRPKICommand(pipes []sdk.PipeOperation) (string, any, e
 			"show bgp rpki | status",
 		)
 	}
+	// A `| limit` typed before the view narrows what it counts.
 	if wantStatus {
-		return rp.statusCommand()
+		return rp.statusCommand(filter)
 	}
 	if wantSummary {
-		return rp.summaryCommand()
+		return rp.summaryCommand(filter)
 	}
 
 	getPaths := rpkiGetPaths(pipes)
@@ -179,6 +235,8 @@ func parseRPKILimits(pipes []sdk.PipeOperation) (rpkiLimitFilter, error) {
 			}
 			filter.prefix = ipnet.String()
 			filter.hasPrefix = true
+			_, bits := ipnet.Mask.Size()
+			filter.prefixIPv4 = bits == 32
 		case limitKeyASN:
 			parsed, err := asn.Parse(val)
 			if err != nil {
@@ -291,21 +349,21 @@ func appendFullCacheServers(b *textbuf.Buffer, snaps []SessionSnapshot) {
 
 // overviewCommand answers `show bgp rpki`. When recursive is false and no ASN
 // filter is active, `roas` and `aspas` emit lazy count summaries only and never
-// serialize the full VRP/ASPA tables (R-7).
+// serialize the full VRP/ASPA tables (R-7). Every VRP and ASPA counter counts
+// what the `| limit` selected (countsOf), so a counter never totals the whole
+// cache beside rows the `| limit` narrowed.
 func (rp *rPKIPlugin) overviewCommand(recursive bool, filter rpkiLimitFilter) (string, any, error) {
 	snaps := rp.snapshots()
-	v4, v6 := rp.cache.Count()
-	totalVRPs := v4 + v6
-	aspaTotal := rp.aspaCache.count()
+	counts := rp.countsOf(filter)
 	synced := syncedSessions(snaps)
 
 	b := textbuf.Get()
 	defer b.Release()
 	b.Str(`{"running":`).Bool(rp.active.Load())
 	b.Byte(',')
-	rp.appendSummaryFields(b, snaps)
-	b.Str(`,"vrp-count-ipv4":`).Int(int64(v4))
-	b.Str(`,"vrp-count-ipv6":`).Int(int64(v6))
+	rp.appendSummaryFields(b, snaps, counts)
+	b.Str(`,"vrp-count-ipv4":`).Int(int64(counts.vrpIPv4))
+	b.Str(`,"vrp-count-ipv6":`).Int(int64(counts.vrpIPv6))
 	b.Str(`,"synced":`).Bool(synced > 0)
 	rp.appendGlobalActions(b)
 	rp.appendPeerActions(b)
@@ -318,10 +376,10 @@ func (rp *rPKIPlugin) overviewCommand(recursive bool, filter rpkiLimitFilter) (s
 		b.Str(`,"aspas":`)
 		rp.appendASPAEntriesArray(b, filter)
 	} else {
-		b.Str(`,"roas":{"total-vrps":`).Int(int64(totalVRPs))
-		b.Str(`,"ipv4-vrps":`).Int(int64(v4))
-		b.Str(`,"ipv6-vrps":`).Int(int64(v6)).Byte('}')
-		b.Str(`,"aspas":{"total-records":`).Int(int64(aspaTotal))
+		b.Str(`,"roas":{"total-vrps":`).Int(int64(counts.vrpIPv4 + counts.vrpIPv6))
+		b.Str(`,"ipv4-vrps":`).Int(int64(counts.vrpIPv4))
+		b.Str(`,"ipv6-vrps":`).Int(int64(counts.vrpIPv6)).Byte('}')
+		b.Str(`,"aspas":{"total-records":`).Int(int64(counts.aspaRecords))
 		b.Str(`,"enabled":`).Bool(rp.aspaEnabled.Load()).Byte('}')
 	}
 

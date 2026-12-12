@@ -1,0 +1,57 @@
+module ze-rpki-cmd {
+    namespace "urn:ze:rpki:cmd";
+    prefix rpkicmd;
+
+    import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
+
+    // Owned by the bgp-rpki plugin, so removing the plugin removes this command
+    // node with the handler that forwards it (register_commands.go).
+    description "The request bgp rpki validate command of the bgp-rpki plugin.";
+
+    revision 2026-12-11 {
+        description "Initial revision: request bgp rpki validate, declared in YANG so the
+dispatcher judges its prefix and origin AS and refuses a word typed after them.";
+    }
+
+    container request {
+        config false;
+
+        container bgp {
+            config false;
+
+            container rpki {
+                config false;
+                description "The actions ask the bgp-rpki plugin about the ROAs the RTR caches sent. Nothing
+here changes a route or the configuration.";
+                ze:help "Request RPKI origin validation actions.";
+
+                container validate {
+                    config false;
+                    ze:command "ze-bgp:rpki-validate";
+                    description "The prefix and the origin AS are validated against the ROAs the RTR caches
+sent (RFC 6811 Section 2), and the answer names the state and the covering
+VRPs. Nothing is announced or changed. A not-found answer while no cache has
+synchronized is no verdict about the prefix, which the synced field says.";
+                    ze:help "Validate a prefix and its origin AS against the ROA cache.";
+
+                    leaf prefix {
+                        type zt:ip-prefix;
+                        mandatory true;
+                        ze:positional-only;
+                        description "The IPv4 or IPv6 prefix in CIDR notation.";
+                        ze:help "Prefix to validate.";
+                    }
+
+                    leaf origin-asn {
+                        type zt:asn-notated;
+                        mandatory true;
+                        ze:positional-only;
+                        description "The origin AS number in plain decimal or in asdot notation.";
+                        ze:help "Origin AS number.";
+                    }
+                }
+            }
+        }
+    }
+}

@@ -59,8 +59,8 @@ func TestRFC6396NoTableDumpV1Emitted(t *testing.T) {
 //
 // RFC requirement: RFC6396-B.1-1 positive -- on the default configuration (no
 // extended timestamp) a one-route RIB snapshot, one BGP4MP state change and one
-// BGP4MP KEEPALIVE are each written with Type >= 11 (TypeOSPFv2), never a
-// deprecated informational type 0..4.
+// BGP4MP KEEPALIVE are each written with Type >= 11 (TypeOSPFv2), never a deprecated
+// informational type 0..4.
 func TestRFC6396NoDeprecatedInformationalTypesEmitted(t *testing.T) {
 	t.Parallel()
 
@@ -118,9 +118,11 @@ func buildBGPUpdateMessage(attrs, nlri []byte) []byte {
 	total := 19 + bodyLen
 	msg := make([]byte, 0, total)
 	msg = append(msg, bytes.Repeat([]byte{0xff}, 16)...)
-	msg = append(msg, byte(total>>8), byte(total), 2) // length, type=UPDATE
-	msg = append(msg, 0, 0)                           // withdrawn len = 0
-	msg = append(msg, byte(len(attrs)>>8), byte(len(attrs)))
+	msg = append(msg,
+		byte(total>>8), byte(total), 2, // length, type=UPDATE
+		0, 0, // withdrawn len = 0
+		byte(len(attrs)>>8), byte(len(attrs)), // total path attribute length
+	)
 	msg = append(msg, attrs...)
 	msg = append(msg, nlri...)
 	return msg

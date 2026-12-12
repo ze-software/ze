@@ -357,88 +357,61 @@ func (p *peerWithdrawals) familyForWrite(of rsOwnerFamily) *rsFamilyWithdrawals 
 
 func (p *peerWithdrawals) putCIDR4(of rsOwnerFamily, key rsCIDR4Key, entry withdrawalEntry, cache *rsMetaCache) (withdrawalEntry, bool) {
 	f := p.familyForWrite(of)
-	if f.v4 == nil {
-		f.v4 = make(map[rsCIDR4Key]rsCompactEntry)
-	}
-	newMeta := rsMetaFromEntry(&entry)
-	newHasWire := entry.wire != ""
-	oldCE, existed := f.v4[key]
-	var oldEntry withdrawalEntry
-	var metaID uint32
-	if existed {
-		oldHasWire := oldCE.flags&rsFlagHasWire != 0
-		var oldWire string
-		if oldHasWire {
-			oldWire = f.wire4[key]
-		}
-		oldEntry = p.decodeCIDR(oldCE, oldWire)
-		metaID = p.replaceMeta(oldCE.metaID, newMeta, cache)
-		if !newHasWire && oldHasWire {
-			delete(f.wire4, key)
-			if len(f.wire4) == 0 {
-				f.wire4 = nil
-			}
-		}
-	} else {
-		metaID = p.internMetaCached(newMeta, cache)
-	}
-	if newHasWire {
-		if f.wire4 == nil {
-			f.wire4 = make(map[rsCIDR4Key]string, 1)
-		}
-		f.wire4[key] = entry.wire
-	}
-	f.v4[key] = rsCompactEntry{
-		msgID:  entry.msgID,
-		metaID: metaID,
-		flags:  rsFlagsFromEntry(&entry, newHasWire),
-	}
-	if len(f.v4) > f.peakV4 {
-		f.peakV4 = len(f.v4)
-	}
-	return oldEntry, existed
+	return putCIDR(p, &f.v4, &f.wire4, &f.peakV4, key, entry, cache)
 }
 
 func (p *peerWithdrawals) putCIDR6(of rsOwnerFamily, key rsCIDR6Key, entry withdrawalEntry, cache *rsMetaCache) (withdrawalEntry, bool) {
 	f := p.familyForWrite(of)
-	if f.v6 == nil {
-		f.v6 = make(map[rsCIDR6Key]rsCompactEntry)
+	return putCIDR(p, &f.v6, &f.wire6, &f.peakV6, key, entry, cache)
+}
+
+// putCIDR stores entry under key in one IP version's compact maps of an owner
+// family: entries, the announcement hex kept beside them in wire, and the peak
+// size the reclaim threshold reads. It is the one body putCIDR4 and putCIDR6
+// share: the two differ only in key type (rsCIDRKey). It answers the entry it
+// replaced, and whether there was one.
+func putCIDR[K rsCIDRKey](p *peerWithdrawals, entries *map[K]rsCompactEntry, wire *map[K]string, peak *int, //nolint:gocritic // ptrToRefParam: putCIDR makes the owner family's nil entries and wire maps and nils an emptied wire map, which only a pointer reaches
+	key K, entry withdrawalEntry, cache *rsMetaCache,
+) (withdrawalEntry, bool) {
+	if *entries == nil {
+		*entries = make(map[K]rsCompactEntry)
 	}
+	table := *entries
 	newMeta := rsMetaFromEntry(&entry)
 	newHasWire := entry.wire != ""
-	oldCE, existed := f.v6[key]
+	oldCE, existed := table[key]
 	var oldEntry withdrawalEntry
 	var metaID uint32
 	if existed {
 		oldHasWire := oldCE.flags&rsFlagHasWire != 0
 		var oldWire string
 		if oldHasWire {
-			oldWire = f.wire6[key]
+			oldWire = (*wire)[key]
 		}
 		oldEntry = p.decodeCIDR(oldCE, oldWire)
 		metaID = p.replaceMeta(oldCE.metaID, newMeta, cache)
 		if !newHasWire && oldHasWire {
-			delete(f.wire6, key)
-			if len(f.wire6) == 0 {
-				f.wire6 = nil
+			delete(*wire, key)
+			if len(*wire) == 0 {
+				*wire = nil
 			}
 		}
 	} else {
 		metaID = p.internMetaCached(newMeta, cache)
 	}
 	if newHasWire {
-		if f.wire6 == nil {
-			f.wire6 = make(map[rsCIDR6Key]string, 1)
+		if *wire == nil {
+			*wire = make(map[K]string, 1)
 		}
-		f.wire6[key] = entry.wire
+		(*wire)[key] = entry.wire
 	}
-	f.v6[key] = rsCompactEntry{
+	table[key] = rsCompactEntry{
 		msgID:  entry.msgID,
 		metaID: metaID,
 		flags:  rsFlagsFromEntry(&entry, newHasWire),
 	}
-	if len(f.v6) > f.peakV6 {
-		f.peakV6 = len(f.v6)
+	if len(table) > *peak {
+		*peak = len(table)
 	}
 	return oldEntry, existed
 }
@@ -657,74 +630,8 @@ func (p *peerWithdrawals) Update(fn func(key withdrawalKey, entry *withdrawalEnt
 		return
 	}
 	for of, f := range p.families {
-		for k4, ce := range f.v4 {
-			hasWire := ce.flags&rsFlagHasWire != 0
-			var wire string
-			if hasWire {
-				wire = f.wire4[k4]
-			}
-			entry := p.decodeCIDR(ce, wire)
-			updated, remove := fn(k4.withdrawalKey(of), &entry)
-			if remove {
-				delete(f.v4, k4)
-				if hasWire {
-					delete(f.wire4, k4)
-				}
-				p.releaseMeta(ce.metaID)
-				continue
-			}
-			if updated {
-				newHasWire := entry.wire != ""
-				metaID := p.replaceMeta(ce.metaID, rsMetaFromEntry(&entry), nil)
-				if newHasWire {
-					if f.wire4 == nil {
-						f.wire4 = make(map[rsCIDR4Key]string, 1)
-					}
-					f.wire4[k4] = entry.wire
-				} else if hasWire {
-					delete(f.wire4, k4)
-				}
-				f.v4[k4] = rsCompactEntry{
-					msgID:  entry.msgID,
-					metaID: metaID,
-					flags:  rsFlagsFromEntry(&entry, newHasWire),
-				}
-			}
-		}
-		for k6, ce := range f.v6 {
-			hasWire := ce.flags&rsFlagHasWire != 0
-			var wire string
-			if hasWire {
-				wire = f.wire6[k6]
-			}
-			entry := p.decodeCIDR(ce, wire)
-			updated, remove := fn(k6.withdrawalKey(of), &entry)
-			if remove {
-				delete(f.v6, k6)
-				if hasWire {
-					delete(f.wire6, k6)
-				}
-				p.releaseMeta(ce.metaID)
-				continue
-			}
-			if updated {
-				newHasWire := entry.wire != ""
-				metaID := p.replaceMeta(ce.metaID, rsMetaFromEntry(&entry), nil)
-				if newHasWire {
-					if f.wire6 == nil {
-						f.wire6 = make(map[rsCIDR6Key]string, 1)
-					}
-					f.wire6[k6] = entry.wire
-				} else if hasWire {
-					delete(f.wire6, k6)
-				}
-				f.v6[k6] = rsCompactEntry{
-					msgID:  entry.msgID,
-					metaID: metaID,
-					flags:  rsFlagsFromEntry(&entry, newHasWire),
-				}
-			}
-		}
+		updateCIDREntries(p, of, f.v4, &f.wire4, fn)
+		updateCIDREntries(p, of, f.v6, &f.wire6, fn)
 		for k, entry := range f.opaque {
 			updated, remove := fn(k, &entry)
 			if remove {
@@ -738,6 +645,49 @@ func (p *peerWithdrawals) Update(fn func(key withdrawalKey, entry *withdrawalEnt
 		f.reclaimEmptyMaps()
 		if f.len() == 0 {
 			delete(p.families, of)
+		}
+	}
+}
+
+// updateCIDREntries runs fn over one IP version's compact entries of the owner
+// family of (Update): an entry fn removes leaves entries and wire and releases
+// its metadata, and an entry fn updates is stored again, its announcement hex
+// kept or dropped beside it.
+func updateCIDREntries[K rsCIDRKey](p *peerWithdrawals, of rsOwnerFamily, entries map[K]rsCompactEntry, wire *map[K]string, //nolint:gocritic // ptrToRefParam: an updated entry that gains announcement hex makes the owner family's nil wire map, which only a pointer reaches
+	fn func(key withdrawalKey, entry *withdrawalEntry) (updated, remove bool),
+) {
+	for k, ce := range entries {
+		hasWire := ce.flags&rsFlagHasWire != 0
+		var kept string
+		if hasWire {
+			kept = (*wire)[k]
+		}
+		entry := p.decodeCIDR(ce, kept)
+		updated, remove := fn(k.withdrawalKey(of), &entry)
+		if remove {
+			delete(entries, k)
+			if hasWire {
+				delete(*wire, k)
+			}
+			p.releaseMeta(ce.metaID)
+			continue
+		}
+		if updated {
+			newHasWire := entry.wire != ""
+			metaID := p.replaceMeta(ce.metaID, rsMetaFromEntry(&entry), nil)
+			if newHasWire {
+				if *wire == nil {
+					*wire = make(map[K]string, 1)
+				}
+				(*wire)[k] = entry.wire
+			} else if hasWire {
+				delete(*wire, k)
+			}
+			entries[k] = rsCompactEntry{
+				msgID:  entry.msgID,
+				metaID: metaID,
+				flags:  rsFlagsFromEntry(&entry, newHasWire),
+			}
 		}
 	}
 }

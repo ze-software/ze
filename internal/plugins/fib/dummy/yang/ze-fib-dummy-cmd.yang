@@ -1,0 +1,37 @@
+module ze-fib-dummy-cmd {
+    namespace "urn:ze:fib:dummy:cmd";
+    prefix fibdummycmd;
+
+    import ze-extensions { prefix ze; }
+
+    // Owned by the fib-dummy plugin, so removing it removes this command node
+    // with the handler that forwards it (cmd_show.go).
+    description "The show fib dummy command of the fib-dummy plugin.";
+
+    revision 2026-12-11 {
+        description "Initial revision: show fib dummy, declared in YANG so every RPC has a node and
+the dispatcher judges the words typed after it against a node that declares no leaf.";
+    }
+
+    container show {
+        config false;
+
+        container fib {
+            config false;
+            description "Groups the show commands of the FIB plugins. Each FIB plugin declares the
+command that lists its own table below this node.";
+            ze:help "Show the routes a FIB plugin holds.";
+
+            container dummy {
+                config false;
+                ze:command "ze-fib:show-fib-dummy";
+                description "Lists every best route the system RIB selected and handed to fib-dummy. Each
+row is held in memory only and written to no forwarding table, so every row carries
+programmed=no. The counters view (| counters) reads the held-route and label-refusal
+counters. The command takes no argument: a word typed after it is refused, except
+counters, which runs that view.";
+                ze:help "Show the routes fib-dummy holds and programs nowhere.";
+            }
+        }
+    }
+}

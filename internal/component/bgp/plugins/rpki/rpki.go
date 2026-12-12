@@ -1681,11 +1681,12 @@ func syncedSessions(snaps []SessionSnapshot) int {
 	return synced
 }
 
-func (rp *rPKIPlugin) statusCommand() (string, any, error) {
+// statusCommand answers `show bgp rpki | status`. Its VRP and ASPA counts are
+// of the data the `| limit` typed before the view selects (countsOf).
+func (rp *rPKIPlugin) statusCommand(filter rpkiLimitFilter) (string, any, error) {
 	snaps := rp.snapshots()
 
-	v4, v6 := rp.cache.Count()
-	aspaCount := rp.aspaCache.count()
+	counts := rp.countsOf(filter)
 	aspaEnabled := rp.aspaEnabled.Load()
 	synced := syncedSessions(snaps)
 
@@ -1697,15 +1698,15 @@ func (rp *rPKIPlugin) statusCommand() (string, any, error) {
 	// until 2026-09-20, which answered "the plugin is loaded", a thing the operator knows
 	// because they typed the command.
 	b.Str(`{"running":`).Bool(rp.active.Load())
-	b.Str(`,"vrp-count-ipv4":`).Int(int64(v4))
-	b.Str(`,"vrp-count-ipv6":`).Int(int64(v6))
+	b.Str(`,"vrp-count-ipv4":`).Int(int64(counts.vrpIPv4))
+	b.Str(`,"vrp-count-ipv6":`).Int(int64(counts.vrpIPv6))
 	b.Str(`,"sessions":`).Int(int64(len(snaps)))
 	b.Str(`,"sessions-synced":`).Int(int64(synced))
 	// Configured sessions can all be unsynced while a previous generation's
 	// data remains usable until its original expiration deadline.
 	b.Str(`,"synced":`).Bool(synced > 0)
 	b.Str(`,"aspa-enabled":`).Bool(aspaEnabled)
-	b.Str(`,"aspa-records":`).Int(int64(aspaCount))
+	b.Str(`,"aspa-records":`).Int(int64(counts.aspaRecords))
 
 	if len(snaps) > 0 {
 		b.Byte(',')
@@ -1763,10 +1764,10 @@ var summaryFieldNames = []string{
 // It writes no leading or trailing brace and no leading comma, so a caller
 // places it. Both bare `show bgp rpki` and `show bgp rpki | summary` write it,
 // and `show bgp rpki | summary` routes directly to summaryCommand so cache
-// server rows are never serialized for the summary view.
-func (rp *rPKIPlugin) appendSummaryFields(b *textbuf.Buffer, snaps []SessionSnapshot) {
-	v4, v6 := rp.cache.Count()
-
+// server rows are never serialized for the summary view. counts holds the VRP
+// and ASPA counts of what the `| limit` selected (countsOf), the whole cache
+// when none is typed.
+func (rp *rPKIPlugin) appendSummaryFields(b *textbuf.Buffer, snaps []SessionSnapshot, counts rpkiCounts) {
 	established := 0
 	for _, snap := range snaps {
 		if snap.State == sessionEstablish {
@@ -1774,13 +1775,13 @@ func (rp *rPKIPlugin) appendSummaryFields(b *textbuf.Buffer, snaps []SessionSnap
 		}
 	}
 
-	b.Str(`"vrp-count":`).Int(int64(v4 + v6))
+	b.Str(`"vrp-count":`).Int(int64(counts.vrpIPv4 + counts.vrpIPv6))
 	b.Str(`,"validation-enabled":`).Bool(rp.validationEnabled())
 	b.Str(`,"sessions-total":`).Int(int64(len(snaps)))
 	b.Str(`,"sessions-established":`).Int(int64(established))
 	b.Str(`,"sessions-synced":`).Int(int64(syncedSessions(snaps)))
 	b.Str(`,"aspa-enabled":`).Bool(rp.aspaEnabled.Load())
-	b.Str(`,"aspa-records":`).Int(int64(rp.aspaCache.count()))
+	b.Str(`,"aspa-records":`).Int(int64(counts.aspaRecords))
 }
 
 // appendCacheServers writes one row for each configured cache server with the
@@ -1801,11 +1802,13 @@ func appendCacheServers(b *textbuf.Buffer, snaps []SessionSnapshot) {
 	b.Byte(']')
 }
 
-func (rp *rPKIPlugin) summaryCommand() (string, any, error) {
+// summaryCommand answers `show bgp rpki | summary`. Its VRP and ASPA counts
+// are of the data the `| limit` typed before the view selects (countsOf).
+func (rp *rPKIPlugin) summaryCommand(filter rpkiLimitFilter) (string, any, error) {
 	b := textbuf.Get()
 	defer b.Release()
 	b.Byte('{')
-	rp.appendSummaryFields(b, rp.snapshots())
+	rp.appendSummaryFields(b, rp.snapshots(), rp.countsOf(filter))
 	b.Byte('}')
 	return statusDone, json.RawMessage(b.String()), nil
 }
