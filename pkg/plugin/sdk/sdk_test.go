@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -1325,6 +1326,63 @@ func TestSDKConnectionCloseCleanShutdown(t *testing.T) {
 		require.NoError(t, err)
 	case <-time.After(2 * time.Second):
 		t.Fatal("plugin did not exit after connection close")
+	}
+}
+
+// TestSDKCallbackReplyDuringShutdown interrupts the reply after the SDK
+// accepts a callback. Only cancellation of Run makes that write a clean stop.
+func TestSDKCallbackReplyDuringShutdown(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		cancelRun bool
+	}{
+		{"owner cancels Run", true},
+		{"live run loses writer", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, engine := newTestPair(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			runCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			called := make(chan string, 1)
+			p.OnDriftCheck(func(subsystem string) (rpc.DriftCheckOutput, error) {
+				called <- subsystem
+				if tc.cancelRun {
+					stop()
+				} else {
+					_ = engine.mux.Close() // Interrupt the reply while Run is live.
+				}
+				return rpc.DriftCheckOutput{Status: "clean"}, nil
+			})
+			done := make(chan error, 1)
+			go func() {
+				err := p.Run(runCtx, &Registration{DriftSubsystems: []string{"probe"}})
+				_ = p.Close() // Release the engine waiting for the unsent answer.
+				done <- err
+			}()
+			completeStartup(t, ctx, engine)
+			_, err := engine.mux.CallRPC(ctx, callbackDriftCheck, rpc.DriftCheckInput{Subsystem: "probe"})
+			require.Error(t, err)
+			require.NoError(t, ctx.Err())
+			select {
+			case subsystem := <-called:
+				require.Equal(t, "probe", subsystem)
+			case <-ctx.Done():
+				t.Fatal("engine call did not reach the registered drift callback")
+			}
+			select {
+			case runErr := <-done:
+				if tc.cancelRun {
+					require.NoError(t, runErr)
+				} else {
+					require.ErrorIs(t, runErr, io.ErrClosedPipe)
+				}
+			case <-ctx.Done():
+				t.Fatal("SDK did not exit after the failed callback reply")
+			}
+		})
 	}
 }
 

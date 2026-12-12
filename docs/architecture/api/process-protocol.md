@@ -2299,6 +2299,14 @@ auto-load rollback and orphan cleanup use this order too. A callback or ordering
 error stops the sequence, and the caller receives that error.
 <!-- source: internal/component/plugin/server/startup_autoload.go -- stopCollectedProcesses -->
 
+The socket SDK treats a closed connection while waiting for a callback as
+shutdown. When the owner cancels `Run` during a synchronous callback, the
+resulting cancellation of its reply also ends the loop cleanly. A worker
+failure still reaches the owner. A write failure on a live run, including a
+disconnect during the callback, also reaches the owner.
+<!-- source: pkg/plugin/sdk/sdk_dispatch.go -- eventLoop, callbackWriteFailure -->
+<!-- test: pkg/plugin/sdk/sdk_test.go TestSDKCallbackReplyDuringShutdown -->
+
 Whole-daemon shutdown closes plugin connections without `bye`. The server
 selects the reverse of the existing selected startup dependency graph. The process
 manager stops and joins each tier under one 3-second cleanup deadline.

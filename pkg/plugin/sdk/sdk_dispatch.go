@@ -271,6 +271,18 @@ func (p *Plugin) bridgeEventLoop(ctx context.Context) error {
 	}
 }
 
+// callbackWriteFailure keeps a failed reply visible on a live connection.
+// If Run's owner canceled the write, stop as on a canceled read, preserving
+// any failure a callback worker has already reported.
+func (workers asyncCallbackWorkers) callbackWriteFailure(ctx context.Context, err error) error {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		if errors.Is(err, context.Canceled) {
+			return workers.failure()
+		}
+	}
+	return err
+}
+
 // eventLoop handles runtime RPCs from the engine (external/pipe plugins).
 // Reads from engineMux.Requests() for inbound requests.
 func (p *Plugin) eventLoop(ctx context.Context) error {
@@ -302,7 +314,7 @@ func (p *Plugin) eventLoop(ctx context.Context) error {
 				p.answerAsyncCallback(ctx, id, deadline, receipt, err)
 			}); err != nil {
 				if sendErr := p.sendCallbackError(ctx, id, err.Error()); sendErr != nil {
-					return sendErr
+					return workers.callbackWriteFailure(ctx, sendErr)
 				}
 			}
 			continue
@@ -311,7 +323,7 @@ func (p *Plugin) eventLoop(ctx context.Context) error {
 		handler := p.getCallback(req.Method)
 		if handler == nil {
 			if sendErr := p.sendCallbackError(ctx, req.ID, "unknown method: "+req.Method); sendErr != nil {
-				return sendErr
+				return workers.callbackWriteFailure(ctx, sendErr)
 			}
 			continue
 		}
@@ -324,7 +336,7 @@ func (p *Plugin) eventLoop(ctx context.Context) error {
 		// sdk_callbacks.go), and both reach one implementation.
 		if req.Method == callbackExecuteCommand {
 			if sendErr := p.answerExecuteCommand(ctx, req); sendErr != nil {
-				return sendErr
+				return workers.callbackWriteFailure(ctx, sendErr)
 			}
 			continue
 		}
@@ -336,17 +348,17 @@ func (p *Plugin) eventLoop(ctx context.Context) error {
 		result, err := handler(req.Params)
 		if err != nil {
 			if sendErr := p.sendCallbackError(ctx, req.ID, err.Error()); sendErr != nil {
-				return sendErr
+				return workers.callbackWriteFailure(ctx, sendErr)
 			}
 			continue
 		}
 		if result != nil {
 			if sendErr := p.sendCallbackResult(ctx, req.ID, result); sendErr != nil {
-				return sendErr
+				return workers.callbackWriteFailure(ctx, sendErr)
 			}
 		} else {
 			if sendErr := p.sendCallbackOK(ctx, req.ID); sendErr != nil {
-				return sendErr
+				return workers.callbackWriteFailure(ctx, sendErr)
 			}
 		}
 		// Removal is acknowledged only after cleanup succeeds. A failed callback

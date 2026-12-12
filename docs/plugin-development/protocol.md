@@ -1602,8 +1602,11 @@ an error from `Run()` with context like `"stage 1 (declare-registration): ..."`.
 Unknown methods are rejected with `"unknown method: <method>"`.
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- eventLoop, bridgeEventLoop -->
 
-**Connection errors:** EOF or closed connection during the event loop is treated as
-clean shutdown (engine closes socket to signal exit).
+**Connection errors:** When the SDK is waiting for a callback, the engine
+closes the socket to signal a clean shutdown. Canceling `Run` also stops the
+loop cleanly when that cancellation interrupts a synchronous callback reply.
+A reply that fails to write while `Run` is still active returns an error,
+including when the peer disconnects during the callback.
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- eventLoop, isConnectionClosed -->
 
 **Config reload errors:** `config-verify` and `config-apply` return structured results
