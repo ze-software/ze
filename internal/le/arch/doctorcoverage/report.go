@@ -3,8 +3,9 @@
 // Overview: doctorcoverage.go -- the site kinds and statuses, and the scan
 //
 // report.go holds what `le arch doctor-coverage` ANSWERS, apart from what
-// produced it: the check's refusal, the tree report grouped by door area and
-// owner package, and the commit seam's judgement of the sites a commit adds.
+// produced it: the check's refusal, the tree report grouped by subsystem
+// directory and owner package, and the commit seam's judgement of the sites a
+// commit adds.
 
 package archdoctorcoverage
 
@@ -16,11 +17,9 @@ import (
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/commit/changecheck"
+	docindex "github.com/ze-software/ze/internal/le/doc/index"
 	repochanged "github.com/ze-software/ze/internal/le/repo/changed"
 )
-
-// noDoor is the group of a file no door covers.
-const noDoor = "(no door)"
 
 // CheckReport is the answer of one check: the scope it judged, how many
 // problem sites sit on that scope's lines, and the refused ones.
@@ -110,7 +109,8 @@ func statusReason(site Site) string {
 }
 
 // TreeReport is the answer of `report`: the counts over the whole tree, and
-// every site that is not covered, grouped by door area and owner package.
+// every site that is not covered, grouped by subsystem directory and owner
+// package.
 type TreeReport struct {
 	Sites      int `json:"sites"`
 	Covered    int `json:"covered"`
@@ -121,14 +121,14 @@ type TreeReport struct {
 	Findings      int `json:"findings"`
 	FindingsFixed int `json:"findings-fixed"`
 	// Codes is how many doctor codes the tree's doctor checks declared.
-	Codes int         `json:"codes"`
-	Doors []DoorGroup `json:"doors"`
+	Codes      int              `json:"codes"`
+	Subsystems []SubsystemGroup `json:"subsystems"`
 }
 
-// DoorGroup is the uncovered sites under one door area.
-type DoorGroup struct {
-	// Door names the covering door pages, joined when several tie.
-	Door       string         `json:"door"`
+// SubsystemGroup is the uncovered sites under one subsystem directory.
+type SubsystemGroup struct {
+	// Subsystem names the enclosing subsystem directory.
+	Subsystem  string         `json:"subsystem"`
 	Uncovered  int            `json:"uncovered"`
 	HealthRows int            `json:"health-rows"`
 	Packages   []PackageGroup `json:"packages"`
@@ -142,11 +142,11 @@ type PackageGroup struct {
 	Sites      []Site `json:"sites"`
 }
 
-// treeReport groups an inventory's sites that are not covered by door and
+// treeReport groups an inventory's sites that are not covered by subsystem and
 // package, both sorted by name, and counts every site.
 func treeReport(inventory Inventory) TreeReport {
-	report := TreeReport{Sites: len(inventory.Sites), Codes: inventory.Codes, Doors: []DoorGroup{}}
-	doors := make(map[string]map[string][]Site)
+	report := TreeReport{Sites: len(inventory.Sites), Codes: inventory.Codes, Subsystems: []SubsystemGroup{}}
+	subsystems := make(map[string]map[string][]Site)
 	for i := range inventory.Sites {
 		site := &inventory.Sites[i]
 		if site.Kind == KindDoctorFinding {
@@ -159,16 +159,16 @@ func treeReport(inventory Inventory) TreeReport {
 			report.Covered++
 			continue
 		}
-		door := doorKey(site.Doors)
-		if doors[door] == nil {
-			doors[door] = make(map[string][]Site)
+		subsystem := subsystemKey(site.Subsystem)
+		if subsystems[subsystem] == nil {
+			subsystems[subsystem] = make(map[string][]Site)
 		}
-		doors[door][site.Package] = append(doors[door][site.Package], *site)
+		subsystems[subsystem][site.Package] = append(subsystems[subsystem][site.Package], *site)
 	}
-	for _, door := range sortedKeys(doors) {
-		group := DoorGroup{Door: door, Packages: []PackageGroup{}}
-		for _, pkg := range sortedKeys(doors[door]) {
-			owner := PackageGroup{Package: pkg, Sites: doors[door][pkg]}
+	for _, subsystem := range sortedKeys(subsystems) {
+		group := SubsystemGroup{Subsystem: subsystem, Packages: []PackageGroup{}}
+		for _, pkg := range sortedKeys(subsystems[subsystem]) {
+			owner := PackageGroup{Package: pkg, Sites: subsystems[subsystem][pkg]}
 			for i := range owner.Sites {
 				if owner.Sites[i].Status == StatusHealthRow {
 					owner.HealthRows++
@@ -182,17 +182,17 @@ func treeReport(inventory Inventory) TreeReport {
 		}
 		report.Uncovered += group.Uncovered
 		report.HealthRows += group.HealthRows
-		report.Doors = append(report.Doors, group)
+		report.Subsystems = append(report.Subsystems, group)
 	}
 	return report
 }
 
-// doorKey names a site's door group.
-func doorKey(doors []string) string {
-	if len(doors) == 0 {
-		return noDoor
+// subsystemKey names a site's subsystem group.
+func subsystemKey(subsystem string) string {
+	if subsystem == "" {
+		return docindex.NoSubsystem
 	}
-	return strings.Join(doors, ", ")
+	return subsystem
 }
 
 // sortedKeys answers a map's keys, sorted.
@@ -205,7 +205,7 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-// Text renders the counts, then each door group, its packages and their
+// Text renders the counts, then each subsystem group, its packages and their
 // sites, one per line.
 func (r TreeReport) Text() string {
 	var tb textbuf.Buffer
@@ -216,8 +216,8 @@ func (r TreeReport) Text() string {
 		Int(int64(r.Findings)).Str(" doctor finding(s), ").
 		Int(int64(r.FindingsFixed)).Str(" with a Fix; ").
 		Int(int64(r.Codes)).Str(" doctor code(s) declared\n")
-	for _, group := range r.Doors {
-		countLine(&tb, "", group.Door, group.Uncovered, group.HealthRows)
+	for _, group := range r.Subsystems {
+		countLine(&tb, "", group.Subsystem, group.Uncovered, group.HealthRows)
 		for _, owner := range group.Packages {
 			countLine(&tb, "  ", owner.Package, owner.Uncovered, owner.HealthRows)
 			for i := range owner.Sites {
@@ -307,14 +307,14 @@ func judgeChangeAt(change changecheck.Change, codesFloor, floor int) (string, er
 	if err != nil {
 		return "", err
 	}
-	afterInventory, err := scan(change.Root, after, codesFloor, noDoors)
+	afterInventory, err := scan(change.Root, after, codesFloor, noSubsystem)
 	if err != nil {
 		return "", err
 	}
 	if err := checkSitesFloor(afterInventory, floor); err != nil {
 		return "", err
 	}
-	beforeInventory, err := scan(change.Root, before, codesFloor, noDoors)
+	beforeInventory, err := scan(change.Root, before, codesFloor, noSubsystem)
 	if err != nil {
 		return "", err
 	}
@@ -325,9 +325,9 @@ func judgeChangeAt(change changecheck.Change, codesFloor, floor int) (string, er
 	return report.Text(), nil
 }
 
-// noDoors answers no door for any file: the commit refusal names no door, so
-// the seam does not read the door pages.
-func noDoors(string) []string { return nil }
+// noSubsystem answers no subsystem for any file: the commit refusal names no
+// subsystem, so the seam does not walk subsystem roots.
+func noSubsystem(string) string { return "" }
 
 // ScanSide is Scan over tree with each carried path read from one side of a
 // commit (changecheck.Change.Before or After) instead of the working tree. A
@@ -335,12 +335,12 @@ func noDoors(string) []string { return nil }
 // the error inventory's commit judge reads, so it never refuses a writer call
 // that shares its line with a log line, report raise, health row or doctor
 // finding this package judges.
-func ScanSide(tree string, carried []string, side changecheck.Side, codesFloor int, doorsOf func(file string) []string) (Inventory, error) {
+func ScanSide(tree string, carried []string, side changecheck.Side, codesFloor int, subsystemOf func(file string) string) (Inventory, error) {
 	overlay, err := sideOverlay(carried, side)
 	if err != nil {
 		return Inventory{}, err
 	}
-	return scan(tree, overlay, codesFloor, doorsOf)
+	return scan(tree, overlay, codesFloor, subsystemOf)
 }
 
 // sideOverlay reads each carried path from one side of the commit.

@@ -10,6 +10,8 @@ package archdoctorcoverage
 import (
 	"strings"
 	"testing"
+
+	docindex "github.com/ze-software/ze/internal/le/doc/index"
 )
 
 // fixtureTree holds one call of every site shape, a test file and a tooling
@@ -26,22 +28,18 @@ const (
 // fixture declares a handful of codes, not the tree's 20.
 const fixtureCodesFloor = 1
 
-// fixtureDoors maps the fixture's two owner trees to two door pages.
-func fixtureDoors(file string) []string {
-	if strings.HasPrefix(file, "internal/plugins/") {
-		return []string{"ai/doors/system-plugins.md"}
+// subsystemIn maps each file under tree to its enclosing subsystem directory.
+func subsystemIn(tree string) func(string) string {
+	return func(file string) string {
+		return docindex.SubsystemOf(tree, file)
 	}
-	if strings.HasPrefix(file, "internal/component/") {
-		return []string{"ai/doors/fixture-component.md"}
-	}
-	return nil
 }
 
 // scanFixture scans the fixture tree, whose own doctor check declarations
 // give the covered set.
 func scanFixture(t *testing.T) Inventory {
 	t.Helper()
-	inventory, err := Scan(fixtureTree, fixtureCodesFloor, fixtureDoors)
+	inventory, err := Scan(fixtureTree, fixtureCodesFloor, subsystemIn(fixtureTree))
 	if err != nil {
 		t.Fatalf("Scan: %v", err)
 	}
@@ -127,8 +125,8 @@ func TestDoctorCoverageResolvesStaticCodes(t *testing.T) {
 	if strings.Join(covered.Checks, ",") != "fixture-check" {
 		t.Errorf("covered site names checks %v, want [fixture-check]", covered.Checks)
 	}
-	if strings.Join(covered.Doors, ",") != "ai/doors/system-plugins.md" {
-		t.Errorf("covered site doors %v, want the plugins door", covered.Doors)
+	if covered.Subsystem != "internal/plugins/fixture" {
+		t.Errorf("covered site subsystem %q, want internal/plugins/fixture", covered.Subsystem)
 	}
 }
 
@@ -152,7 +150,7 @@ const (
 // The zero value is no site, and the report counts the covered findings as
 // covered and lists the others.
 func TestDoctorCoverageListsDiagnosticLiterals(t *testing.T) {
-	inventory, err := Scan(findingsTree, 0, fixtureDoors)
+	inventory, err := Scan(findingsTree, 0, subsystemIn(findingsTree))
 	if err != nil {
 		t.Fatalf("Scan: %v", err)
 	}
@@ -229,7 +227,7 @@ func TestDoctorCoverageListsDiagnosticLiterals(t *testing.T) {
 func TestDoctorCoverageRefusesUnparsableFile(t *testing.T) {
 	tree := t.TempDir()
 	writeTreeFile(t, tree, "internal/plugins/broken/broken.go", "package broken\n\nfunc {\n")
-	if _, err := Scan(tree, 0, fixtureDoors); err == nil {
+	if _, err := Scan(tree, 0, subsystemIn(tree)); err == nil {
 		t.Fatal("Scan of an unparsable file answered no error")
 	}
 }

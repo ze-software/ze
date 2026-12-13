@@ -3,8 +3,9 @@
 // Related: codetodocs.go -- doc source-anchor reverse index (AnchoredDocumentsByPath)
 // Related: covering_pages.go -- per-path coverage resolution and baseline reader
 //
-// subsystem_readme.go owns the shared subsystem README.md discovery and parser
-// consumed by doc/coverage, doc/wiring, hookruntime, and spec/design.
+// subsystem_readme.go owns the shared subsystem README.md discovery, parser,
+// and path-to-subsystem lookup consumed by doc/coverage, doc/wiring,
+// hookruntime, spec/design, arch/doctorcoverage, and arch/errorinventory.
 package docindex
 
 import (
@@ -46,7 +47,16 @@ const (
 	// subsystem directory lacks a valid README.md or dedicated primary doc.
 	CoverageClassMissingReadme = "missing-readme"
 
+	// NoSubsystem is returned by SubsystemOf when a path is invalid, leaves
+	// the repository root, or sits at the repository root outside any
+	// directory.
+	NoSubsystem = "(no subsystem)"
+
 	docsArchitecturePrefix = "docs/architecture/"
+	dirInternal            = "internal"
+	dirComponent           = "component"
+	dirPlugins             = "plugins"
+	dirCore                = "core"
 	subsystemReadmeName    = "README.md"
 	headingPrimaryDesign   = "## Primary design document (read first)"
 	headingReadBeforeEdit  = "## What to read before editing"
@@ -71,9 +81,27 @@ var (
 		"internal/component",
 		"internal/plugins",
 		"internal/component/bgp/plugins",
+		"cmd",
+		"pkg",
+	}
+	// internalParentExclusions lists immediate children of internal/ that act
+	// as parent containers or have dedicated handling (internal/core) rather
+	// than being discovered as generic top-level internal/* code trees.
+	internalParentExclusions = map[string]bool{
+		dirComponent: true,
+		dirPlugins:   true,
+		dirCore:      true,
+	}
+	// standaloneRequiredDirs lists fixed code, test, deployment, and example
+	// roots that owe a local README.md whenever present on disk.
+	standaloneRequiredDirs = [...]string{
+		"internal/core",
+		"deploy",
+		"test",
+		"examples/plugin",
 	}
 	repoPathPrefixes = [...]string{
-		"docs/", "ai/", "standards/", "features/", "plan/", "internal/", "cmd/", "pkg/", "test/",
+		"docs/", "ai/", "standards/", "features/", "plan/", "internal/", "cmd/", "pkg/", "test/", "deploy/", "examples/",
 	}
 	readmeLinkRe = regexp.MustCompile(`\]\(([^)]+)\)`)
 	tableSepRe   = regexp.MustCompile(`^:?-+:?$`)
@@ -109,10 +137,13 @@ func (r SubsystemReadme) Valid() bool {
 	return r.PrimaryDesignDoc != ""
 }
 
-// RequiredSubsystemDirs derives every subsystem directory under root that owes
+// RequiredSubsystemDirs derives every code-tree directory under root that owes
 // a local README.md: immediate child directories under internal/component/,
-// internal/plugins/, and internal/component/bgp/plugins/, plus internal/core
-// and each existing major subsystem under internal/core/.
+// internal/plugins/, internal/component/bgp/plugins/, cmd/, and pkg/; every
+// other immediate child directory under internal/ (excluding component,
+// plugins, core, and skipped directories); internal/core and each existing
+// major subsystem under internal/core/; and the operational/test/example trees
+// deploy, test, and examples/plugin when present on disk.
 func RequiredSubsystemDirs(root string) ([]string, error) {
 	seen := make(map[string]bool)
 	for _, parent := range subsystemParentRoots {
@@ -136,22 +167,48 @@ func RequiredSubsystemDirs(root string) ([]string, error) {
 		}
 	}
 
-	coreBase := filepath.Join(root, "internal", "core")
-	if info, err := os.Stat(coreBase); err == nil {
-		if info.IsDir() {
-			seen["internal/core"] = true
+	internalEntries, err := os.ReadDir(filepath.Join(root, dirInternal))
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("reading subsystem parent %s: %w", dirInternal, err)
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("inspecting internal/core: %w", err)
 	}
-	for _, major := range MajorCoreSubsystems {
-		rel := "internal/core/" + major
-		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
+	for _, entry := range internalEntries {
+		if !entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if internalParentExclusions[name] {
+			continue
+		}
+		rel := dirInternal + "/" + name
+		if SkipsDir(rel) {
+			continue
+		}
+		seen[rel] = true
+	}
+
+	for _, rel := range standaloneRequiredDirs {
+		info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
+		if statErr != nil {
+			if errors.Is(statErr, os.ErrNotExist) {
 				continue
 			}
-			return nil, fmt.Errorf("inspecting %s: %w", rel, err)
+			return nil, fmt.Errorf("inspecting %s: %w", rel, statErr)
+		}
+		if info.IsDir() {
+			seen[rel] = true
+		}
+	}
+
+	for _, major := range MajorCoreSubsystems {
+		rel := "internal/core/" + major
+		info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
+		if statErr != nil {
+			if errors.Is(statErr, os.ErrNotExist) {
+				continue
+			}
+			return nil, fmt.Errorf("inspecting %s: %w", rel, statErr)
 		}
 		if info.IsDir() {
 			seen[rel] = true
@@ -182,8 +239,12 @@ func FindSubsystemReadme(root, relPath string) (readmePath, subsystemDir string,
 		if !info.IsDir() {
 			cur = path.Dir(rel)
 		}
-	} else if !isRequiredSubsystemDir(rel) {
-		cur = path.Dir(rel)
+	} else {
+		if !isRequiredSubsystemDir(rel) {
+			cur = path.Dir(rel)
+		} else if path.Ext(path.Base(rel)) != "" {
+			cur = path.Dir(rel)
+		}
 	}
 
 	for cur != "." && cur != "/" {
@@ -200,38 +261,78 @@ func FindSubsystemReadme(root, relPath string) (readmePath, subsystemDir string,
 	return "", "", false
 }
 
-// isRequiredSubsystemDir reports whether dir is one of the required subsystem
-// root directories declared by D-8.
-func isRequiredSubsystemDir(dir string) bool {
-	if dir == "internal/core" {
-		return true
+// SubsystemOf resolves relPath under root to its enclosing required subsystem
+// directory. When relPath sits outside every required subsystem directory, it
+// falls back to the top-level directory segment of relPath, or NoSubsystem for
+// root-level files and invalid or root-escaping paths.
+func SubsystemOf(root, relPath string) string {
+	rel, ok := cleanRepoRel(relPath)
+	if !ok {
+		return NoSubsystem
 	}
+	if _, subDir, _ := FindSubsystemReadme(root, rel); subDir != "" {
+		return subDir
+	}
+	dir := path.Dir(rel)
+	if dir == "." {
+		return NoSubsystem
+	}
+	if dir == "/" {
+		return NoSubsystem
+	}
+	top, _, _ := strings.Cut(rel, "/")
+	if top == "" {
+		return NoSubsystem
+	}
+	return top
+}
+
+// isRequiredSubsystemDir reports whether dir is one of the required code-tree
+// directories that owes a local README.md. It stays in exact sync with
+// RequiredSubsystemDirs across 1-part (deploy, test), 2-part (cmd/*, pkg/*,
+// non-parent internal/*, internal/core, examples/plugin), 3-part
+// (internal/component/*, internal/plugins/*, internal/core/<major>), and
+// 5-part (internal/component/bgp/plugins/*) paths.
+func isRequiredSubsystemDir(dir string) bool {
 	if SkipsDir(dir) {
 		return false
 	}
+	if slices.Contains(standaloneRequiredDirs[:], dir) {
+		return true
+	}
 	parts := strings.Split(dir, "/")
 	switch len(parts) {
+	case 2:
+		if parts[1] == "" {
+			return false
+		}
+		switch parts[0] {
+		case "cmd", "pkg":
+			return true
+		case dirInternal:
+			return !internalParentExclusions[parts[1]]
+		}
 	case 3:
-		if parts[0] != "internal" {
+		if parts[0] != dirInternal {
 			return false
 		}
 		switch parts[1] {
-		case "component", "plugins":
+		case dirComponent, dirPlugins:
 			return parts[2] != ""
-		case "core":
+		case dirCore:
 			return slices.Contains(MajorCoreSubsystems, parts[2])
 		}
 	case 5:
-		if parts[0] != "internal" {
+		if parts[0] != dirInternal {
 			return false
 		}
-		if parts[1] != "component" {
+		if parts[1] != dirComponent {
 			return false
 		}
 		if parts[2] != "bgp" {
 			return false
 		}
-		if parts[3] != "plugins" {
+		if parts[3] != dirPlugins {
 			return false
 		}
 		return parts[4] != ""

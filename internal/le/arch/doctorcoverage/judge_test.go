@@ -354,7 +354,7 @@ func TestGateSeesWrapperAndNonLiteralWarn(t *testing.T) {
 		t.Errorf("refusal names %d sites of %s, want %d:\n%s", got, wrapperFile, len(refused), text)
 	}
 
-	inventory, err := scan(fixtureTree, map[string]overlayFile{wrapperFile: {text: wrapperSource, present: true}}, fixtureCodesFloor, fixtureDoors)
+	inventory, err := scan(fixtureTree, map[string]overlayFile{wrapperFile: {text: wrapperSource, present: true}}, fixtureCodesFloor, subsystemIn(fixtureTree))
 	if err != nil {
 		t.Fatalf("scan: %v", err)
 	}
@@ -523,7 +523,7 @@ func TestGateJudgesEscapingWrapperAtItsForward(t *testing.T) {
 	}
 	refusesExactly(t, text, escapeFile, escapeSource, refused, admitted)
 
-	inventory, err := scan(fixtureTree, map[string]overlayFile{escapeFile: {text: escapeSource, present: true}}, fixtureCodesFloor, fixtureDoors)
+	inventory, err := scan(fixtureTree, map[string]overlayFile{escapeFile: {text: escapeSource, present: true}}, fixtureCodesFloor, subsystemIn(fixtureTree))
 	if err != nil {
 		t.Fatalf("scan: %v", err)
 	}

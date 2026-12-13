@@ -1,9 +1,9 @@
 // Design: docs/contributing/navigating-the-code.md -- subsystem README.md hierarchy check
 // Overview: hierarchy.go -- documentation hierarchy gate orchestrator
 //
-// hierarchy_subsystem.go validates local subsystem README.md files under
-// internal/component/, internal/plugins/, internal/component/bgp/plugins/,
-// and internal/core/ for `le doc check hierarchy`.
+// hierarchy_subsystem.go validates local README.md indexes across every
+// required code tree (internal/, cmd/, pkg/, deploy/, test/, and
+// examples/plugin/) for `le doc check hierarchy`.
 package docwiring
 
 import (
@@ -16,8 +16,8 @@ import (
 	docindex "github.com/ze-software/ze/internal/le/doc/index"
 )
 
-// checkSubsystemReadmes verifies every required subsystem code directory
-// carries a valid README.md naming its dedicated primary design doc under
+// checkSubsystemReadmes verifies every required code-tree directory carries a
+// valid README.md naming its dedicated primary design doc under
 // docs/architecture/ (never catch-all core-design.md). An existing README.md
 // is always validated unconditionally; a missing README.md is reported unless
 // ai/doc-coverage-baseline.txt explicitly lists that directory.

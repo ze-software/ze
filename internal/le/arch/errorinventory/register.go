@@ -14,7 +14,7 @@ import (
 
 func init() {
 	leroot.Register(area, leroot.GroupGate, Answer, registry.Meta{
-		Description: "Every place a message reaches a user, with its surface, owner, door area, status against ai/rules/user-facing-errors.md and a pre-rank, derived from the code; and a check that refuses an added plain message at a surface writer no other gate judges.",
+		Description: "Every place a message reaches a user, with its surface, owner, subsystem directory, status against ai/rules/user-facing-errors.md and a pre-rank, derived from the code; and a check that refuses an added plain message at a surface writer no other gate judges.",
 		ShortHelp:   "list user-visible message sites and their fix status",
 		Mode:        "offline",
 		// SectionTest is where ze files a tool rather than a product command;

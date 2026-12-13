@@ -26,7 +26,7 @@ func warn(code string) {
 `
 	inventory, err := scan(fixtureTree, map[string]overlayFile{
 		file: {text: source, present: true},
-	}, fixtureCodesFloor, fixtureDoors)
+	}, fixtureCodesFloor, subsystemIn(fixtureTree))
 	if err != nil {
 		t.Fatal(err)
 	}

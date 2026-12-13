@@ -216,8 +216,9 @@ type Site struct {
 	Checks []string `json:"checks"`
 	// Package is the owner package: the directory holding File.
 	Package string `json:"package"`
-	// Doors are the door pages covering File (ai/doors/README.md).
-	Doors []string `json:"doors"`
+	// Subsystem is the enclosing subsystem directory of File
+	// (docindex.SubsystemOf).
+	Subsystem string `json:"subsystem"`
 }
 
 // Inventory is a scan's whole answer.
@@ -231,13 +232,13 @@ type Inventory struct {
 // set from the doctor check declarations among them, finds the call sites
 // under the site roots and the doctor findings under every parse root, and
 // judges each call site's code against that set and each finding's Fix. A
-// covered set below codesFloor codes is an error (checkCodesFloor). doorsOf
-// names the door pages covering a file.
+// covered set below codesFloor codes is an error (checkCodesFloor).
+// subsystemOf names the enclosing subsystem directory of a file.
 //
 // A file that does not parse is an error rather than a file with no site: a
 // gate that skips what it cannot read reports a clean tree for it.
-func Scan(tree string, codesFloor int, doorsOf func(file string) []string) (Inventory, error) {
-	return scan(tree, nil, codesFloor, doorsOf)
+func Scan(tree string, codesFloor int, subsystemOf func(file string) string) (Inventory, error) {
+	return scan(tree, nil, codesFloor, subsystemOf)
 }
 
 // scan is Scan with an overlay: each overlaid file is read from the overlay
@@ -245,7 +246,7 @@ func Scan(tree string, codesFloor int, doorsOf func(file string) []string) (Inve
 // commit leaves it and as its parent holds it (report.go, judgeChange). The
 // covered set comes from the same overlaid tree, so each side is judged by the
 // checks that side declares.
-func scan(tree string, overlay map[string]overlayFile, codesFloor int, doorsOf func(file string) []string) (Inventory, error) {
+func scan(tree string, overlay map[string]overlayFile, codesFloor int, subsystemOf func(file string) string) (Inventory, error) {
 	index, err := indexTree(tree, overlay)
 	if err != nil {
 		return Inventory{}, err
@@ -261,7 +262,7 @@ func scan(tree string, overlay map[string]overlayFile, codesFloor int, doorsOf f
 			site := &sites[i]
 			judge(site, covered)
 			site.Package = file.dir
-			site.Doors = doorsOf(file.path)
+			site.Subsystem = subsystemOf(file.path)
 			inventory.Sites = append(inventory.Sites, *site)
 		}
 	}

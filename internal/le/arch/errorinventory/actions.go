@@ -51,7 +51,7 @@ var actions = leaction.New(area,
 	leaction.Action{
 		Verb:    "report",
 		Summary: "list every user-visible message site, by pre-rank",
-		Why:     "every place a message reaches a user, once, with its surface, location, owner package, door area, status and pre-rank, and one count line per surface, as the worklist for messages that do not name their fix",
+		Why:     "every place a message reaches a user, once, with its surface, location, owner package, subsystem directory, status and pre-rank, and one count line per surface, as the worklist for messages that do not name their fix",
 		Answer:  runReport,
 	},
 )

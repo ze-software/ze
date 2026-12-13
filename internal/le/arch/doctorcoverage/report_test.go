@@ -1,7 +1,8 @@
 // VALIDATES: AC-5, the report form of le arch doctor-coverage: every
-// uncovered site in the tree, grouped by door area and owner package, with
-// counts, and the health rows the audit maps by hand counted apart; and that
-// the real checkout scans above the site floor with a door for every file.
+// uncovered site in the tree, grouped by subsystem directory and owner
+// package, with counts, and the health rows the audit maps by hand counted
+// apart; and that the real checkout scans above the site floor with a
+// subsystem for every file.
 // It also validates spec-doctor-coverage-12-plugin-infra AC-46's report form:
 // a plugin's rpc.DoctorCheckDiagnostic findings are listed under their owner.
 // PREVENTS: an inventory the audit cannot split by area, and a scan of the
@@ -9,17 +10,18 @@
 package archdoctorcoverage
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/le/hookruntime"
+	docindex "github.com/ze-software/ze/internal/le/doc/index"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
 // TestDoctorCoverageReportGroupsByOwner is AC-5: the fixture's uncovered
-// sites land under their door and owner package with the right counts, the
-// covered ones are counted and not listed, and the text names each group.
+// sites land under their subsystem and owner package with the right counts,
+// the covered ones are counted and not listed, and the text names each group.
 func TestDoctorCoverageReportGroupsByOwner(t *testing.T) {
 	report := treeReport(scanFixture(t))
 	if report.Sites != 18 {
@@ -34,27 +36,27 @@ func TestDoctorCoverageReportGroupsByOwner(t *testing.T) {
 	if report.HealthRows != 1 {
 		t.Errorf("health rows %d, want 1", report.HealthRows)
 	}
-	if len(report.Doors) != 2 {
-		t.Fatalf("door groups %d, want 2: %+v", len(report.Doors), report.Doors)
+	if len(report.Subsystems) != 2 {
+		t.Fatalf("subsystem groups %d, want 2: %+v", len(report.Subsystems), report.Subsystems)
 	}
 	want := []struct {
-		door, pkg       string
+		subsystem, pkg  string
 		uncovered, rows int
 	}{
-		{"ai/doors/fixture-component.md", "internal/component/other", 1, 0},
-		{"ai/doors/system-plugins.md", "internal/plugins/fixture", 8, 1},
+		{"internal/component/other", "internal/component/other", 1, 0},
+		{"internal/plugins/fixture", "internal/plugins/fixture", 8, 1},
 	}
-	for i, group := range report.Doors {
-		if group.Door != want[i].door {
-			t.Errorf("door group %d is %s, want %s", i, group.Door, want[i].door)
+	for i, group := range report.Subsystems {
+		if group.Subsystem != want[i].subsystem {
+			t.Errorf("subsystem group %d is %s, want %s", i, group.Subsystem, want[i].subsystem)
 			continue
 		}
 		if len(group.Packages) != 1 {
-			t.Fatalf("%s: packages %d, want 1", group.Door, len(group.Packages))
+			t.Fatalf("%s: packages %d, want 1", group.Subsystem, len(group.Packages))
 		}
 		owner := group.Packages[0]
 		if owner.Package != want[i].pkg {
-			t.Errorf("%s: package %s, want %s", group.Door, owner.Package, want[i].pkg)
+			t.Errorf("%s: package %s, want %s", group.Subsystem, owner.Package, want[i].pkg)
 		}
 		if owner.Uncovered != want[i].uncovered {
 			t.Errorf("%s: uncovered %d, want %d", owner.Package, owner.Uncovered, want[i].uncovered)
@@ -63,7 +65,7 @@ func TestDoctorCoverageReportGroupsByOwner(t *testing.T) {
 			t.Errorf("%s: health rows %d, want %d", owner.Package, owner.HealthRows, want[i].rows)
 		}
 		if group.Uncovered != want[i].uncovered {
-			t.Errorf("%s: door uncovered %d, want %d", group.Door, group.Uncovered, want[i].uncovered)
+			t.Errorf("%s: subsystem uncovered %d, want %d", group.Subsystem, group.Uncovered, want[i].uncovered)
 		}
 		for _, site := range owner.Sites {
 			if site.Status == StatusCovered {
@@ -73,14 +75,132 @@ func TestDoctorCoverageReportGroupsByOwner(t *testing.T) {
 	}
 	text := report.Text()
 	for _, line := range []string{
-		"ai/doors/system-plugins.md: 8 uncovered, 1 health row(s)",
 		"internal/plugins/fixture: 8 uncovered, 1 health row(s)",
-		"ai/doors/fixture-component.md: 1 uncovered",
+		"  internal/plugins/fixture: 8 uncovered, 1 health row(s)",
 		"internal/component/other: 1 uncovered",
+		"  internal/component/other: 1 uncovered",
 	} {
 		if !strings.Contains(text, line) {
 			t.Errorf("report text has no line %q:\n%s", line, text)
 		}
+	}
+}
+
+// TestDoctorCoverageReportGroupsBySubsystem validates AC-3: sites in nested
+// sub-packages roll up to their enclosing subsystem directory in both text and
+// JSON (`subsystems` / `subsystem`), never collapsing into a single coarse door
+// bucket, and an empty subsystem falls back to docindex.NoSubsystem.
+func TestDoctorCoverageReportGroupsBySubsystem(t *testing.T) {
+	tree := t.TempDir()
+	writeTreeFile(t, tree, "internal/component/api/grpc/server.go", "package grpc\n\nimport \"log/slog\"\n\nfunc serve(log *slog.Logger) {\n\tlog.Warn(\"grpc: uncovered\")\n}\n")
+	writeTreeFile(t, tree, "internal/component/api/rest/server.go", "package rest\n\nimport \"log/slog\"\n\nfunc serve(log *slog.Logger) {\n\tlog.Error(\"rest: uncovered\")\n}\n")
+	writeTreeFile(t, tree, "internal/plugins/alpha/worker.go", "package alpha\n\nimport \"log/slog\"\n\nfunc work(log *slog.Logger) {\n\tlog.Warn(\"alpha: uncovered\")\n}\n")
+	writeTreeFile(t, tree, "cmd/ze/main.go", "package main\n\nimport \"log/slog\"\n\nfunc run(log *slog.Logger) {\n\tlog.Warn(\"cli: uncovered\")\n}\n")
+	writeTreeFile(t, tree, "internal/core/diagnostic/check.go", "package diagnostic\n\ntype Diagnostic struct{ Message, Fix string }\n\nfunc check() Diagnostic {\n\treturn Diagnostic{Message: \"core: no fix\"}\n}\n")
+
+	inventory, err := Scan(tree, 0, subsystemIn(tree))
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+	report := treeReport(inventory)
+	if len(report.Subsystems) != 4 {
+		t.Fatalf("subsystem groups %d, want 4: %+v", len(report.Subsystems), report.Subsystems)
+	}
+
+	wantGroups := []struct {
+		subsystem string
+		packages  []string
+		uncovered int
+	}{
+		{"cmd/ze", []string{"cmd/ze"}, 1},
+		{"internal/component/api", []string{"internal/component/api/grpc", "internal/component/api/rest"}, 2},
+		{"internal/core", []string{"internal/core/diagnostic"}, 1},
+		{"internal/plugins/alpha", []string{"internal/plugins/alpha"}, 1},
+	}
+	for i, want := range wantGroups {
+		got := report.Subsystems[i]
+		if got.Subsystem != want.subsystem {
+			t.Errorf("group %d subsystem = %q, want %q", i, got.Subsystem, want.subsystem)
+			continue
+		}
+		if got.Uncovered != want.uncovered {
+			t.Errorf("%s uncovered = %d, want %d", got.Subsystem, got.Uncovered, want.uncovered)
+		}
+		gotPkgs := make([]string, 0, len(got.Packages))
+		for _, pkg := range got.Packages {
+			gotPkgs = append(gotPkgs, pkg.Package)
+		}
+		if !slices.Equal(gotPkgs, want.packages) {
+			t.Errorf("%s packages = %v, want %v", got.Subsystem, gotPkgs, want.packages)
+		}
+	}
+
+	text := report.Text()
+	for _, line := range []string{
+		"cmd/ze: 1 uncovered",
+		"internal/component/api: 2 uncovered",
+		"  internal/component/api/grpc: 1 uncovered",
+		"  internal/component/api/rest: 1 uncovered",
+		"internal/core: 1 uncovered",
+		"  internal/core/diagnostic: 1 uncovered",
+		"internal/plugins/alpha: 1 uncovered",
+	} {
+		if !strings.Contains(text, line) {
+			t.Errorf("report text missing %q:\n%s", line, text)
+		}
+	}
+
+	raw, err := json.Marshal(report)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	var decoded struct {
+		Subsystems []struct {
+			Subsystem string `json:"subsystem"`
+			Uncovered int    `json:"uncovered"`
+			Packages  []struct {
+				Package string `json:"package"`
+				Sites   []struct {
+					File      string `json:"file"`
+					Subsystem string `json:"subsystem"`
+				} `json:"sites"`
+			} `json:"packages"`
+		} `json:"subsystems"`
+	}
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal: %v\n%s", err, raw)
+	}
+	if len(decoded.Subsystems) != 4 {
+		t.Fatalf("JSON subsystems = %d, want 4:\n%s", len(decoded.Subsystems), raw)
+	}
+	if decoded.Subsystems[1].Subsystem != "internal/component/api" {
+		t.Errorf("JSON group 1 subsystem = %q, want internal/component/api", decoded.Subsystems[1].Subsystem)
+	}
+	for _, pkg := range decoded.Subsystems[1].Packages {
+		for _, site := range pkg.Sites {
+			if site.Subsystem != "internal/component/api" {
+				t.Errorf("JSON site %s subsystem = %q, want internal/component/api", site.File, site.Subsystem)
+			}
+		}
+	}
+	if strings.Contains(string(raw), `"doors"`) {
+		t.Errorf("JSON unexpectedly contains doors key:\n%s", raw)
+	}
+
+	fallback := treeReport(Inventory{Sites: []Site{{
+		File:    "root.go",
+		Line:    1,
+		Kind:    KindLogWarn,
+		Call:    "log.Warn",
+		Message: "root: uncovered",
+		Status:  StatusNoCode,
+		Package: ".",
+	}}})
+	if len(fallback.Subsystems) != 1 || fallback.Subsystems[0].Subsystem != docindex.NoSubsystem {
+		t.Errorf("empty subsystem fallback = %+v, want %q", fallback.Subsystems, docindex.NoSubsystem)
+	}
+	if !strings.Contains(fallback.Text(), docindex.NoSubsystem+": 1 uncovered") {
+		t.Errorf("fallback text missing %q:\n%s", docindex.NoSubsystem, fallback.Text())
 	}
 }
 
@@ -91,7 +211,8 @@ func TestDoctorCoverageReportGroupsByOwner(t *testing.T) {
 // with no Fix under their owner package. Method: scan pluginFindingTree
 // (judge_test.go) and read the inventory and the report.
 func TestDoctorCoverageReportListsPluginFindings(t *testing.T) {
-	inventory, err := Scan(pluginFindingTree(t), 0, fixtureDoors)
+	tree := pluginFindingTree(t)
+	inventory, err := Scan(tree, 0, subsystemIn(tree))
 	if err != nil {
 		t.Fatalf("Scan: %v", err)
 	}
@@ -134,14 +255,14 @@ func TestDoctorCoverageReportListsPluginFindings(t *testing.T) {
 		t.Errorf("report findings with a Fix %d, want 2", report.FindingsFixed)
 	}
 	owners := map[string]int{}
-	for _, group := range report.Doors {
+	for _, group := range report.Subsystems {
 		for _, owner := range group.Packages {
 			owners[owner.Package] = owner.Uncovered
 		}
 	}
 	for pkg, want := range map[string]int{"internal/plugins/copp": 1, "internal/plugins/static": 2} {
 		if owners[pkg] != want {
-			t.Errorf("owner %s lists %d uncovered finding(s), want %d: %+v", pkg, owners[pkg], want, report.Doors)
+			t.Errorf("owner %s lists %d uncovered finding(s), want %d: %+v", pkg, owners[pkg], want, report.Subsystems)
 		}
 	}
 	text := report.Text()
@@ -163,18 +284,14 @@ func TestDoctorCoverageReportListsPluginFindings(t *testing.T) {
 }
 
 // TestDoctorCoverageScansTheCheckout scans the real checkout with the real
-// covered set and doors: the scan clears its floors, every file maps to a
-// door, and the report's counts add up.
+// covered set and subsystem directories: the scan clears its floors, every file
+// maps to a subsystem, and the report's counts add up.
 func TestDoctorCoverageScansTheCheckout(t *testing.T) {
 	root, err := lepath.Root()
 	if err != nil {
 		t.Fatalf("checkout root: %v", err)
 	}
-	doorsOf, err := hookruntime.DoorsCovering(root)
-	if err != nil {
-		t.Fatalf("doors: %v", err)
-	}
-	inventory, err := Scan(root, coveredCodesFloor, doorsOf)
+	inventory, err := Scan(root, coveredCodesFloor, subsystemIn(root))
 	if err != nil {
 		t.Fatalf("Scan: %v", err)
 	}
@@ -182,8 +299,11 @@ func TestDoctorCoverageScansTheCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, site := range inventory.Sites {
-		if len(site.Doors) == 0 {
-			t.Errorf("%s:%d has no door", site.File, site.Line)
+		if site.Subsystem == "" {
+			t.Errorf("%s:%d has no subsystem", site.File, site.Line)
+		}
+		if site.Subsystem == docindex.NoSubsystem {
+			t.Errorf("%s:%d fell back to %s", site.File, site.Line, docindex.NoSubsystem)
 		}
 	}
 	report := treeReport(inventory)
@@ -191,8 +311,11 @@ func TestDoctorCoverageScansTheCheckout(t *testing.T) {
 		t.Errorf("covered %d + uncovered %d + health rows %d != sites %d",
 			report.Covered, report.Uncovered, report.HealthRows, report.Sites)
 	}
-	t.Logf("checkout: %d sites, %d covered, %d uncovered, %d health rows, %d door groups",
-		report.Sites, report.Covered, report.Uncovered, report.HealthRows, len(report.Doors))
+	if len(report.Subsystems) < 2 {
+		t.Fatalf("checkout subsystem groups = %d, want multiple subsystem groups", len(report.Subsystems))
+	}
+	t.Logf("checkout: %d sites, %d covered, %d uncovered, %d health rows, %d subsystem groups",
+		report.Sites, report.Covered, report.Uncovered, report.HealthRows, len(report.Subsystems))
 }
 
 // notProblemPackages are the plugin infrastructure packages whose every problem
@@ -231,11 +354,7 @@ func TestNotProblemLinesCarryCodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("checkout root: %v", err)
 	}
-	doorsOf, err := hookruntime.DoorsCovering(root)
-	if err != nil {
-		t.Fatalf("doors: %v", err)
-	}
-	inventory, err := Scan(root, coveredCodesFloor, doorsOf)
+	inventory, err := Scan(root, coveredCodesFloor, subsystemIn(root))
 	if err != nil {
 		t.Fatalf("Scan: %v", err)
 	}
@@ -244,6 +363,9 @@ func TestNotProblemLinesCarryCodes(t *testing.T) {
 		site := &inventory.Sites[i]
 		if !slices.Contains(notProblemPackages, site.Package) {
 			continue
+		}
+		if site.Subsystem != "internal/component/plugin" {
+			t.Fatalf("%s:%d: subsystem = %q, want internal/component/plugin", site.File, site.Line, site.Subsystem)
 		}
 		judged++
 		if site.Kind == KindHealthRow {

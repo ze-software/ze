@@ -21,7 +21,7 @@ import (
 
 func cleanHierarchyFiles() map[string]string {
 	return map[string]string{
-		"internal/app/app.go":  "package app\n",
+		"internal/.keep":       "",
 		"ai/doors/README.md":   "# Doors\n\n- `system.md`\n",
 		"ai/doors/system.md":   "# System\n\n<!-- door-base: internal -->\n",
 		"docs/README.md":       "# Docs\n\n- [Overview](overview.md)\n- `guide/`\n",
@@ -471,6 +471,115 @@ func TestHierarchyChecksSubsystemReadme(t *testing.T) {
 		}
 		if len(report.Findings) != 0 {
 			t.Fatalf("valid subsystem README drew findings:\n%s", report.Text())
+		}
+	})
+}
+
+// VALIDATES: CheckHierarchy passes with ai/doors/system.md as the sole door
+// under ai/doors/ and enforces valid local README.md indexes (with dedicated
+// docs/architecture/ primary design docs) across cmd/*, pkg/*, top-level
+// internal/*, deploy, test, and examples/plugin.
+// PREVENTS: retiring coarse group doors from breaking door-target checks or
+// leaving non-subsystem code trees unchecked by `le doc check hierarchy`.
+func TestCheckHierarchyCoversNonSubsystemTreesAndSingleSystemDoor(t *testing.T) {
+	makeReadme := func(title, dir, doc, pkgs string) string {
+		return "# " + title + " (" + dir + ")\n\n" +
+			"Owns " + title + ".\n\n" +
+			"## Primary design document (read first)\n\n" +
+			"- `" + doc + "`\n\n" +
+			"## What to read before editing\n\n" +
+			"| Document | Why |\n|----------|-----|\n" +
+			"| `ai/doors/system.md` | Platform boundaries |\n\n" +
+			"## Packages here\n\n" +
+			pkgs + "\n"
+	}
+
+	base := func() map[string]string {
+		return map[string]string{
+			"ai/doors/README.md":                  "# Doors\n\n- [system.md](system.md)\n",
+			"ai/doors/system.md":                  "# System\n\n<!-- door-base: pkg cmd internal -->\n",
+			"docs/README.md":                      "# Docs\n\n- [Architecture](architecture/README.md)\n",
+			"docs/architecture/README.md":         "# Architecture\n\n- [Core](core-design.md)\n- [le](le-tooling.md)\n- [ze](ze-bin.md)\n- [SDK](plugin-sdk.md)\n- [Deploy](deploy.md)\n- [Test](testing.md)\n- [Example](plugin-example.md)\n",
+			"docs/architecture/core-design.md":    "# Core Design\n",
+			"docs/architecture/le-tooling.md":     "# le Tooling\n",
+			"docs/architecture/ze-bin.md":         "# ze Binary\n",
+			"docs/architecture/plugin-sdk.md":     "# Plugin SDK\n",
+			"docs/architecture/deploy.md":         "# Deploy\n",
+			"docs/architecture/testing.md":        "# Testing\n",
+			"docs/architecture/plugin-example.md": "# Plugin Example\n",
+			"ai/INDEX.md":                         "# Index\n\n- `docs/architecture/le-tooling.md`\n",
+			"cmd/ze/main.go":                      "package main\n",
+			"cmd/ze/README.md":                    makeReadme("ze", "cmd/ze", "docs/architecture/ze-bin.md", "- `.` -- ze entry point"),
+			"pkg/plugin/sdk/sdk.go":               "package sdk\n",
+			"pkg/plugin/README.md":                makeReadme("Plugin SDK", "pkg/plugin", "docs/architecture/plugin-sdk.md", "- `sdk` -- plugin SDK"),
+			"internal/le/tool.go":                 "package le\n",
+			"internal/le/README.md":               makeReadme("le", "internal/le", "docs/architecture/le-tooling.md", "- `.` -- le tooling"),
+			"deploy/docker/Dockerfile":            "FROM scratch\n",
+			"deploy/README.md":                    makeReadme("Deploy", "deploy", "docs/architecture/deploy.md", "- `docker/` -- container images"),
+			"test/functional/smoke.ci":            "# smoke\n",
+			"test/README.md":                      makeReadme("Test", "test", "docs/architecture/testing.md", "- `functional/` -- functional tests"),
+			"examples/plugin/go/main.go":          "package main\n",
+			"examples/plugin/README.md":           makeReadme("Plugin Example", "examples/plugin", "docs/architecture/plugin-example.md", "- `go` -- Go example plugin"),
+		}
+	}
+
+	t.Run("passes with single system door and valid non-subsystem readmes", func(t *testing.T) {
+		root := tree(t, base())
+		report, err := CheckHierarchy(root)
+		if err != nil {
+			t.Fatalf("CheckHierarchy: %v", err)
+		}
+		if len(report.Findings) != 0 {
+			t.Fatalf("clean single-door tree drew findings:\n%s", report.Text())
+		}
+	})
+
+	t.Run("reports missing readmes on non-subsystem trees", func(t *testing.T) {
+		files := base()
+		missingDirs := []string{"cmd/ze", "pkg/plugin", "internal/le", "deploy", "test", "examples/plugin"}
+		for _, dir := range missingDirs {
+			delete(files, dir+"/README.md")
+		}
+		root := tree(t, files)
+
+		report, err := CheckHierarchy(root)
+		if err != nil {
+			t.Fatalf("CheckHierarchy: %v", err)
+		}
+		seen := make(map[string]bool)
+		for _, f := range report.Findings {
+			if f.Check == hierarchyCheckSubsystemReadme {
+				seen[f.Path] = true
+			}
+		}
+		for _, dir := range missingDirs {
+			if !seen[dir] {
+				t.Errorf("missing subsystem-readme finding for %s in:\n%s", dir, report.Text())
+			}
+		}
+	})
+
+	t.Run("rejects catch-all core-design.md primary on internal/le", func(t *testing.T) {
+		files := base()
+		files["internal/le/README.md"] = makeReadme("le", "internal/le", "docs/architecture/core-design.md", "- `.` -- le tooling")
+		root := tree(t, files)
+
+		report, err := CheckHierarchy(root)
+		if err != nil {
+			t.Fatalf("CheckHierarchy: %v", err)
+		}
+		if len(report.Findings) != 1 {
+			t.Fatalf("got %d findings, want 1:\n%s", len(report.Findings), report.Text())
+		}
+		got := report.Findings[0]
+		if got.Check != hierarchyCheckSubsystemReadme {
+			t.Errorf("finding check = %q, want %q", got.Check, hierarchyCheckSubsystemReadme)
+		}
+		if !strings.HasPrefix(got.Path, "internal/le/README.md:") {
+			t.Errorf("finding path = %q, want prefix internal/le/README.md:", got.Path)
+		}
+		if !strings.Contains(got.Message, "docs/architecture/core-design.md") {
+			t.Errorf("finding message = %q, want core-design.md mention", got.Message)
 		}
 	})
 }

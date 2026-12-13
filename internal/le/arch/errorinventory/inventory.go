@@ -24,7 +24,7 @@ import (
 	archdoctorcoverage "github.com/ze-software/ze/internal/le/arch/doctorcoverage"
 	archoperatorerror "github.com/ze-software/ze/internal/le/arch/operatorerror"
 	"github.com/ze-software/ze/internal/le/commit/changecheck"
-	"github.com/ze-software/ze/internal/le/hookruntime"
+	docindex "github.com/ze-software/ze/internal/le/doc/index"
 )
 
 // The names String answers for a value no constant declares.
@@ -240,11 +240,12 @@ type Row struct {
 	EndLine int    `json:"end-line"`
 	// Package is the owner package's directory, relative to the root.
 	Package string `json:"package"`
-	// Doors names the door pages whose base covers the file.
-	Doors   []string `json:"doors"`
-	Status  Status   `json:"status"`
-	PreRank PreRank  `json:"pre-rank"`
-	Source  Source   `json:"source"`
+	// Subsystem names the enclosing subsystem directory of File
+	// (docindex.SubsystemOf).
+	Subsystem string  `json:"subsystem"`
+	Status    Status  `json:"status"`
+	PreRank   PreRank `json:"pre-rank"`
+	Source    Source  `json:"source"`
 	// Writer is the call that hands the message to the user, as written.
 	Writer string `json:"writer"`
 	// Message is the message's literal text where the source holds one.
@@ -329,7 +330,7 @@ var errNotATree = errors.New("the error-inventory root is not a directory")
 // handler refusals, archdoctorcoverage's log lines, report raises, health
 // rows and doctor findings, and this package's own writer rows (writerRows),
 // merged so each file and line is one row (mergeRows), each row carrying the
-// door pages that cover its file (hookruntime.DoorsCovering, the lookup
+// enclosing subsystem directory of its file (docindex.SubsystemOf, the lookup
 // doctor-coverage reads too). A source that answers fewer sites than its
 // floor is an error (checkFloor), and so is a root that is not a directory:
 // a scan that could not look is never an empty inventory.
@@ -341,11 +342,8 @@ func Scan(root string, floors Floors) (Inventory, error) {
 	if !info.IsDir() {
 		return Inventory{}, errNotATree
 	}
-	doorsOf, err := hookruntime.DoorsCovering(root)
-	if err != nil {
-		return Inventory{}, err
-	}
-	owned, err := ownedRows(root, nil, nil, floors, doorsOf)
+	subsystemOf := func(file string) string { return docindex.SubsystemOf(root, file) }
+	owned, err := ownedRows(root, nil, nil, floors, subsystemOf)
 	if err != nil {
 		return Inventory{}, err
 	}
@@ -358,7 +356,7 @@ func Scan(root string, floors Floors) (Inventory, error) {
 	}
 	rows := mergeRows(slices.Concat(owned, written))
 	for i := range rows {
-		rows[i].Doors = append([]string{}, doorsOf(rows[i].File)...)
+		rows[i].Subsystem = subsystemOf(rows[i].File)
 	}
 	return Inventory{Rows: rows}, nil
 }
@@ -369,7 +367,7 @@ func Scan(root string, floors Floors) (Inventory, error) {
 // to its floor. Each carried path is read from side, one side of a commit;
 // with no carried path (nil) both scans read the working tree and side is
 // never called. Neither scan is repeated here: each is its own package's.
-func ownedRows(root string, carried []string, side changecheck.Side, floors Floors, doorsOf func(file string) []string) ([]Row, error) {
+func ownedRows(root string, carried []string, side changecheck.Side, floors Floors, subsystemOf func(file string) string) ([]Row, error) {
 	operatorSites, err := archoperatorerror.SitesOnSide(root, carried, side)
 	if err != nil {
 		return nil, err
@@ -377,7 +375,7 @@ func ownedRows(root string, carried []string, side changecheck.Side, floors Floo
 	if err := checkFloor(SourceOperatorError, len(operatorSites), floors.OperatorErrorSites); err != nil {
 		return nil, err
 	}
-	doctor, err := archdoctorcoverage.ScanSide(root, carried, side, floors.DoctorCodes, doorsOf)
+	doctor, err := archdoctorcoverage.ScanSide(root, carried, side, floors.DoctorCodes, subsystemOf)
 	if err != nil {
 		return nil, err
 	}

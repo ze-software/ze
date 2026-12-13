@@ -16,11 +16,9 @@ import (
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/commit/changecheck"
+	docindex "github.com/ze-software/ze/internal/le/doc/index"
 	repochanged "github.com/ze-software/ze/internal/le/repo/changed"
 )
-
-// noDoor is the door column of a file no door covers.
-const noDoor = "(no door)"
 
 // CheckReport is the answer of one check: the scope it judged, how many sites
 // sit on that scope's lines, and the refused ones.
@@ -157,7 +155,7 @@ func judgeChange(change changecheck.Change) (string, error) {
 	if len(report.Findings) == 0 {
 		return "", nil
 	}
-	owned, err := ownedRows(change.Root, carried, change.After, checkoutFloors, noDoors)
+	owned, err := ownedRows(change.Root, carried, change.After, checkoutFloors, noSubsystem)
 	if err != nil {
 		return "", err
 	}
@@ -185,9 +183,9 @@ func unowned(rows, owned []Row) []Row {
 	return kept
 }
 
-// noDoors answers no door for any file: the commit refusal names no door, so
-// the judge does not read the door pages.
-func noDoors(string) []string { return nil }
+// noSubsystem answers no subsystem for any file: the commit refusal names no
+// subsystem, so the judge does not walk subsystem roots.
+func noSubsystem(string) string { return "" }
 
 // sideOverlay reads each carried path from one side of the commit.
 func sideOverlay(paths []string, side changecheck.Side) (map[string]overlayFile, error) {
@@ -311,16 +309,16 @@ func (r TreeReport) Text() string {
 	tb.Str("error-inventory report: ").Int(int64(r.Sites)).Str(" message site(s)\n")
 	for i := range r.Rows {
 		row := &r.Rows[i]
-		door := noDoor
-		if len(row.Doors) > 0 {
-			door = strings.Join(row.Doors, ",")
+		subsystem := row.Subsystem
+		if subsystem == "" {
+			subsystem = docindex.NoSubsystem
 		}
 		tb.Str("  ").Str(row.File).Byte(':').Int(int64(row.Line)).
 			Str(" surface=").Str(row.Surface.String()).
 			Str(" status=").Str(row.Status.String()).
 			Str(" pre-rank=").Int(int64(row.PreRank)).
 			Str(" package=").Str(row.Package).
-			Str(" door=").Str(door).
+			Str(" subsystem=").Str(subsystem).
 			Byte(' ').Str(row.Writer).Byte(' ').Str(strconv.Quote(row.Message)).Byte('\n')
 	}
 	for _, count := range r.Surfaces {

@@ -177,7 +177,7 @@ func TestDoctorCoverageCheckRefusesAddedFindingWithoutFix(t *testing.T) {
 		t.Errorf("a commit adding a finding with its Fix was refused:\n%s", text)
 	}
 
-	inventory, err := Scan(findingsTree, 0, fixtureDoors)
+	inventory, err := Scan(findingsTree, 0, subsystemIn(findingsTree))
 	if err != nil {
 		t.Fatalf("Scan: %v", err)
 	}
@@ -370,7 +370,7 @@ func TestDoctorCoverageThinCoveredSetRefused(t *testing.T) {
 	if err := checkCodesFloor(covered, len(covered)+1); err == nil {
 		t.Fatalf("a covered set of %d codes passed a floor of %d", len(covered), len(covered)+1)
 	}
-	_, err := Scan(fixtureTree, len(covered)+1, fixtureDoors)
+	_, err := Scan(fixtureTree, len(covered)+1, subsystemIn(fixtureTree))
 	if err == nil {
 		t.Fatal("a scan whose tree declares fewer codes than the floor answered no error")
 	}
@@ -387,7 +387,7 @@ func TestBGPEngineSitesCovered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inventory, err := Scan(root, coveredCodesFloor, noDoors)
+	inventory, err := Scan(root, coveredCodesFloor, noSubsystem)
 	if err != nil {
 		t.Fatal(err)
 	}

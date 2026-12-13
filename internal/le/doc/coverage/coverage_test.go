@@ -102,9 +102,9 @@ func TestCoverageSeesCLIAndPluginRegistries(t *testing.T) {
 		"internal/plugins/clionly/register.go": "package clionly\nimport \"github.com/ze-software/ze/internal/component/command/registry\"\n" +
 			"func init() { registry.RegisterRoot(\"clionly\", registry.Meta{}) }\n",
 		"internal/plugins/clionly/run.go": "package clionly\n",
-		"internal/extra/register.go": "package extra\nimport \"github.com/ze-software/ze/internal/component/command/registry\"\n" +
+		"internal/register.go": "package extra\nimport \"github.com/ze-software/ze/internal/component/command/registry\"\n" +
 			"func init() { registry.RegisterRoot(\"extra-cli\", registry.Meta{}) }\n",
-		"internal/extra/extra.go": "package extra\n",
+		"internal/extra.go": "package extra\n",
 	})
 
 	report, err := BuildReport(root)
@@ -598,5 +598,114 @@ func init() {
 	}
 	if !slices.Equal(entries, []string{"internal/plugins/anomaly"}) {
 		t.Errorf("UncoveredEntries = %v, want [internal/plugins/anomaly]", entries)
+	}
+}
+
+// VALIDATES: BuildReport counts cmd/*, pkg/*, top-level internal/*, deploy,
+// test, and examples/plugin as coverage units, classifies files under units
+// lacking README.md as missing-readme, and CheckBaseline refuses uncovered
+// non-subsystem code trees.
+// PREVENTS: cmd/, pkg/, or top-level internal/ trees (such as internal/le)
+// silently bypassing documentation coverage reporting and baseline gating.
+func TestCoverageIncludesCmdPkgAndTopLevelInternalTrees(t *testing.T) {
+	root := writeFixtureTree(t, map[string]string{
+		"ai/doors/system.md":                  "# System\n",
+		"docs/architecture/ze-bin.md":         "# ze Binary\n",
+		"docs/architecture/plugin-sdk.md":     "# Plugin SDK\n",
+		"docs/architecture/le-tooling.md":     "# le Tooling\n",
+		"docs/architecture/deploy.md":         "# Deploy\n",
+		"docs/architecture/testing.md":        "# Testing\n",
+		"docs/architecture/plugin-example.md": "# Plugin Example\n",
+		"cmd/ze/README.md":                    makeValidSubsystemReadme("ze", "cmd/ze", "docs/architecture/ze-bin.md"),
+		"cmd/ze/main.go":                      "// Design: docs/architecture/ze-bin.md -- ze entrypoint\npackage main\n",
+		"cmd/ze-installer/main.go":            "// Design: docs/architecture/ze-bin.md -- installer\npackage main\n",
+		"pkg/plugin/sdk.go":                   "// Design: docs/architecture/plugin-sdk.md -- sdk\npackage plugin\n",
+		"internal/le/tool.go":                 "// Design: docs/architecture/le-tooling.md -- tool\npackage le\n",
+		"deploy/README.md":                    makeValidSubsystemReadme("Deploy", "deploy", "docs/architecture/deploy.md"),
+		"deploy/docker/Dockerfile":            "FROM scratch\n",
+		"test/README.md":                      makeValidSubsystemReadme("Test", "test", "docs/architecture/testing.md"),
+		"test/functional/smoke.ci":            "# smoke\n",
+		"examples/plugin/README.md":           makeValidSubsystemReadme("Example Plugin", "examples/plugin", "docs/architecture/plugin-example.md"),
+		"examples/plugin/go/main.go":          "package main\n",
+	})
+
+	report, err := BuildReport(root)
+	if err != nil {
+		t.Fatalf("BuildReport: %v", err)
+	}
+	if report.Subsystems != 7 {
+		t.Fatalf("Subsystems = %d, want 7 (units=%+v)", report.Subsystems, report.Units)
+	}
+	if report.CoveredSubsystems != 4 {
+		t.Errorf("CoveredSubsystems = %d, want 4", report.CoveredSubsystems)
+	}
+	if report.UncoveredSubsystems != 3 {
+		t.Errorf("UncoveredSubsystems = %d, want 3", report.UncoveredSubsystems)
+	}
+	if report.MissingReadme != 3 {
+		t.Errorf("MissingReadme = %d, want 3", report.MissingReadme)
+	}
+	if report.CoveredFiles != 1 {
+		t.Errorf("CoveredFiles = %d, want 1", report.CoveredFiles)
+	}
+	if report.MissingReadmeFiles != 3 {
+		t.Errorf("MissingReadmeFiles = %d, want 3", report.MissingReadmeFiles)
+	}
+
+	byDir := make(map[string]SubsystemReport, len(report.Units))
+	for i := range report.Units {
+		unit := report.Units[i]
+		byDir[unit.Dir] = unit
+	}
+	for _, wantCovered := range []string{"cmd/ze", "deploy", "examples/plugin", "test"} {
+		unit, ok := byDir[wantCovered]
+		if !ok {
+			t.Errorf("missing expected covered unit %q", wantCovered)
+			continue
+		}
+		if !unit.Covered || unit.Class != docindex.CoverageClassCovered {
+			t.Errorf("unit %q = (covered=%v, class=%q, problems=%+v), want covered",
+				wantCovered, unit.Covered, unit.Class, unit.ReadmeProblems)
+		}
+	}
+	for _, wantMissing := range []string{"cmd/ze-installer", "internal/le", "pkg/plugin"} {
+		unit, ok := byDir[wantMissing]
+		if !ok {
+			t.Errorf("missing expected uncovered unit %q", wantMissing)
+			continue
+		}
+		if unit.Covered || unit.HasReadme || unit.Class != docindex.CoverageClassMissingReadme {
+			t.Errorf("unit %q = (covered=%v, hasReadme=%v, class=%q), want missing-readme",
+				wantMissing, unit.Covered, unit.HasReadme, unit.Class)
+		}
+		if unit.MissingReadmeFiles != 1 {
+			t.Errorf("unit %q MissingReadmeFiles = %d, want 1", wantMissing, unit.MissingReadmeFiles)
+		}
+	}
+
+	entries, subCount, fileCount, regCount := UncoveredEntries(report)
+	wantEntries := []string{"cmd/ze-installer", "internal/le", "pkg/plugin"}
+	if !slices.Equal(entries, wantEntries) {
+		t.Errorf("UncoveredEntries = %v, want %v", entries, wantEntries)
+	}
+	if subCount != 3 || fileCount != 0 || regCount != 0 {
+		t.Errorf("UncoveredEntries counts = (sub=%d, file=%d, reg=%d), want (3, 0, 0)", subCount, fileCount, regCount)
+	}
+
+	checked, err := CheckBaseline(root)
+	if err != nil {
+		t.Fatalf("CheckBaseline: %v", err)
+	}
+	seenViol := make(map[string]bool)
+	for _, v := range checked.Violations {
+		if v.Kind == violationNewUncovered {
+			seenViol[v.Path] = true
+		}
+	}
+	for _, wantMissing := range wantEntries {
+		if !seenViol[wantMissing] {
+			t.Errorf("CheckBaseline did not report %s violation for %q:\n%s",
+				violationNewUncovered, wantMissing, checked.Text())
+		}
 	}
 }

@@ -2,7 +2,7 @@
 // AC-6): the registered report action, run the way the binary runs it
 // (leroot.Run), lists the fixture tree's one site per surface, among them
 // the plain web refusal as a row with its surface, file and line, owner
-// package, door, status and pre-rank, and one count line per surface, and
+// package, subsystem, status and pre-rank, and one count line per surface, and
 // `| json` answers the same rows through the shared renderer; and the
 // change-set judge refuses a change adding a plain
 // http.Error in a web package, naming its file and line, its status and the
@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/le/commit/changecheck"
+	docindex "github.com/ze-software/ze/internal/le/doc/index"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
 )
 
@@ -93,7 +94,7 @@ var fixtureCounts = []string{
 // TestErrorInventoryReportThroughAction is AC-1 and AC-6 through the
 // registered action: over the fixture tree, which holds one site per
 // surface from all three sources, `report` prints the web refusal as a row
-// with its file and line, surface, status, pre-rank, owner package, door,
+// with its file and line, surface, status, pre-rank, owner package, subsystem,
 // writer and message, and the exact count line of every surface in order;
 // and `report | json` answers the same rows as JSON, one per surface.
 func TestErrorInventoryReportThroughAction(t *testing.T) {
@@ -109,7 +110,7 @@ func TestErrorInventoryReportThroughAction(t *testing.T) {
 		"status=plain",
 		"pre-rank=1",
 		"package=internal/component/web",
-		"door=ai/doors/api-surfaces.md",
+		"subsystem=internal/component/web",
 		"http.Error",
 		`"unauthorized"`,
 	} {
@@ -128,13 +129,13 @@ func TestErrorInventoryReportThroughAction(t *testing.T) {
 	}
 	var decoded struct {
 		Rows []struct {
-			Surface string   `json:"surface"`
-			File    string   `json:"file"`
-			Line    int      `json:"line"`
-			Package string   `json:"package"`
-			Doors   []string `json:"doors"`
-			Status  string   `json:"status"`
-			PreRank int      `json:"pre-rank"`
+			Surface   string `json:"surface"`
+			File      string `json:"file"`
+			Line      int    `json:"line"`
+			Package   string `json:"package"`
+			Subsystem string `json:"subsystem"`
+			Status    string `json:"status"`
+			PreRank   int    `json:"pre-rank"`
 		} `json:"rows"`
 		Surfaces []struct {
 			Surface string `json:"surface"`
@@ -162,8 +163,8 @@ func TestErrorInventoryReportThroughAction(t *testing.T) {
 		if row.Package != "internal/component/web" {
 			t.Errorf("web row package %s, want internal/component/web", row.Package)
 		}
-		if len(row.Doors) != 1 || row.Doors[0] != "ai/doors/api-surfaces.md" {
-			t.Errorf("web row doors %v, want [ai/doors/api-surfaces.md]", row.Doors)
+		if row.Subsystem != "internal/component/web" {
+			t.Errorf("web row subsystem %q, want internal/component/web", row.Subsystem)
 		}
 	}
 	if webRows != 1 {
@@ -177,6 +178,86 @@ func TestErrorInventoryReportThroughAction(t *testing.T) {
 		if !strings.HasPrefix(fixtureCounts[i], want) {
 			t.Errorf("report | json count %d is %s sites=%d, want %s", i, count.Surface, count.Sites, fixtureCounts[i])
 		}
+	}
+}
+
+// TestErrorInventoryReportGroupsBySubsystem validates AC-4: `report` emits
+// `subsystem=<dir>` in text and `"subsystem": "<dir>"` in JSON resolved via
+// docindex.SubsystemOf (rolling sub-packages such as api/grpc and api/rest up
+// to internal/component/api, cli/client to internal/component/cli, and
+// internal/le/tool to internal/le), with no door= or "doors" wire field, and
+// falls back to docindex.NoSubsystem when a row has an empty Subsystem.
+func TestErrorInventoryReportGroupsBySubsystem(t *testing.T) {
+	useFixtureTree(t)
+
+	text, code := runRegistered(t, "report")
+	if code != 0 {
+		t.Fatalf("report exited %d:\n%s", code, text)
+	}
+	for _, want := range []string{
+		"package=internal/component/api/grpc subsystem=internal/component/api",
+		"package=internal/component/api/rest subsystem=internal/component/api",
+		"package=internal/component/cli/client subsystem=internal/component/cli",
+		"package=internal/component/web subsystem=internal/component/web",
+		"package=internal/plugins/fixture subsystem=internal/plugins/fixture",
+		"package=internal/le/tool subsystem=internal/le",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("report text missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "door=") {
+		t.Errorf("report text unexpectedly contains door=:\n%s", text)
+	}
+
+	raw, code := runRegistered(t, "report", "|", "json")
+	if code != 0 {
+		t.Fatalf("report | json exited %d:\n%s", code, raw)
+	}
+	if strings.Contains(raw, `"doors"`) {
+		t.Errorf("report | json unexpectedly contains doors key:\n%s", raw)
+	}
+	var decoded struct {
+		Rows []struct {
+			File      string `json:"file"`
+			Subsystem string `json:"subsystem"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
+		t.Fatalf("json.Unmarshal: %v\n%s", err, raw)
+	}
+	wantByFile := map[string]string{
+		"internal/component/api/grpc/server.go": "internal/component/api",
+		"internal/component/api/rest/server.go": "internal/component/api",
+		"internal/component/cli/client/main.go": "internal/component/cli",
+		"internal/component/web/refuse.go":      "internal/component/web",
+		"internal/plugins/fixture/handlers.go":  "internal/plugins/fixture",
+		"internal/le/tool/tool.go":              "internal/le",
+	}
+	seen := make(map[string]bool, len(wantByFile))
+	for _, row := range decoded.Rows {
+		want, tracked := wantByFile[row.File]
+		if !tracked {
+			continue
+		}
+		seen[row.File] = true
+		if row.Subsystem != want {
+			t.Errorf("%s: JSON subsystem = %q, want %q", row.File, row.Subsystem, want)
+		}
+	}
+	for file := range wantByFile {
+		if !seen[file] {
+			t.Errorf("report | json missing row for %s", file)
+		}
+	}
+
+	fallback := treeReport(Inventory{Rows: []Row{{
+		Surface: SurfaceWeb, File: "root.go", Line: 1, Package: ".", Status: StatusPlain,
+		PreRank: PreRankOperatorError, Source: SourceWriter, Writer: "http.Error",
+		Message: "root refusal",
+	}}})
+	if !strings.Contains(fallback.Text(), "subsystem="+docindex.NoSubsystem) {
+		t.Errorf("fallback report missing subsystem=%s:\n%s", docindex.NoSubsystem, fallback.Text())
 	}
 }
 

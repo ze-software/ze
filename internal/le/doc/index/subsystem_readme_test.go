@@ -48,7 +48,7 @@ func TestSubsystemReadmeWalksUpToRoot(t *testing.T) {
 		"internal/core/rib/sub/table.go":                  "package sub\n",
 		"internal/core/clock/sub/clock.go":                "package sub\n",
 		"internal/plugins/static/apply.go":                "package static\n",
-		"internal/le/doc/index/sample.go":                 "package index\n",
+		"examples/quickstart/ze.conf":                     "system {}\n",
 		"docs/architecture/firewall/overview.md":          "# Firewall\n",
 		"ai/doors/system.md":                              "# System\n",
 	})
@@ -97,7 +97,7 @@ func TestSubsystemReadmeWalksUpToRoot(t *testing.T) {
 		},
 		{
 			name:       "outside required subsystem trees",
-			rel:        "internal/le/doc/index/sample.go",
+			rel:        "examples/quickstart/ze.conf",
 			wantReadme: "",
 			wantSubDir: "",
 			wantFound:  false,
@@ -701,6 +701,230 @@ func TestSubsystemReadmeValidatesPackagesHereSubpackages(t *testing.T) {
 	}
 	if !bgpParsed.Valid() {
 		t.Errorf("nested required subsystem dir plugins/rib should not fail parent README validation: %+v", bgpParsed.Problems)
+	}
+}
+
+// VALIDATES: RequiredSubsystemDirs discovers cmd/*, pkg/*, non-parent
+// internal/*, deploy, test, and examples/plugin dynamically in exact sync with
+// isRequiredSubsystemDir, while skipping ignored directories, parent roots,
+// absent standalone roots, and non-required examples siblings; also confirms
+// ParseSubsystemReadme keeps the strict docs/architecture/ primary-doc rule
+// and handles trees with zero or nested Go subpackages.
+// PREVENTS: new top-level cmd/, pkg/, internal/, deploy/, test/, or
+// examples/plugin/ code trees escaping local README.md coverage or drifting
+// between RequiredSubsystemDirs and isRequiredSubsystemDir.
+func TestRequiredSubsystemDirsIncludesNonSubsystemTrees(t *testing.T) {
+	makeReadme := func(title, dir, primary, pkgs string) string {
+		return "# " + title + " (" + dir + ")\n\n" +
+			"Owns " + title + ".\n\n" +
+			"## Primary design document (read first)\n\n" +
+			"- `" + primary + "`\n\n" +
+			"## What to read before editing\n\n" +
+			"| Document | Why |\n|----------|-----|\n" +
+			"| `ai/doors/system.md` | Platform boundaries |\n\n" +
+			"## Packages here\n\n" +
+			pkgs + "\n"
+	}
+
+	root := tree(t, map[string]string{
+		"ai/doors/system.md":                        "# System\n",
+		"docs/architecture/core-design.md":          "# Core Design\n",
+		"docs/architecture/le-tooling.md":           "# le Tooling\n",
+		"docs/architecture/deploy.md":               "# Deploy\n",
+		"docs/architecture/example-plugin.md":       "# Example Plugin\n",
+		"docs/contributing/running-commands.md":     "# Running Commands\n",
+		"internal/component/bgp/bgp.go":             "package bgp\n",
+		"internal/component/bgp/plugins/rib/rib.go": "package rib\n",
+		"internal/plugins/static/static.go":         "package static\n",
+		"internal/core/clock/clock.go":              "package clock\n",
+		"internal/core/rib/rib.go":                  "package rib\n",
+		"internal/le/doc/index/index.go":            "package index\n",
+		"internal/le/README.md":                     makeReadme("le", "internal/le", "docs/architecture/le-tooling.md", "- `.` -- all le packages"),
+		"internal/appliance/img.go":                 "package appliance\n",
+		"internal/customarea/area.go":               "package customarea\n",
+		"internal/topfile.go":                       "package internal\n",
+		"internal/testdata/skip.go":                 "package skip\n",
+		"internal/.hidden/skip.go":                  "package skip\n",
+		"cmd/ze/main.go":                            "package main\n",
+		"cmd/custom-bin/main.go":                    "package main\n",
+		"cmd/testdata/skip.go":                      "package skip\n",
+		"cmd/.hidden/skip.go":                       "package skip\n",
+		"pkg/plugin/sdk/plugin.go":                  "package sdk\n",
+		"pkg/customlib/lib.go":                      "package customlib\n",
+		"pkg/vendor/skip.go":                        "package skip\n",
+		"deploy/docker/Dockerfile":                  "FROM scratch\n",
+		"deploy/README.md":                          makeReadme("Deploy", "deploy", "docs/architecture/deploy.md", "- `docker/` -- container definitions"),
+		"test/functional/smoke.ci":                  "# smoke\n",
+		"examples/plugin/go/main.go":                "package main\n",
+		"examples/plugin/README.md":                 makeReadme("Plugin Example", "examples/plugin", "docs/architecture/example-plugin.md", "- `go` -- example Go plugin"),
+		"examples/quickstart/ze.conf":               "system {}\n",
+	})
+
+	got, err := RequiredSubsystemDirs(root)
+	if err != nil {
+		t.Fatalf("RequiredSubsystemDirs: %v", err)
+	}
+	want := []string{
+		"cmd/custom-bin",
+		"cmd/ze",
+		"deploy",
+		"examples/plugin",
+		"internal/appliance",
+		"internal/component/bgp",
+		"internal/component/bgp/plugins/rib",
+		"internal/core",
+		"internal/core/rib",
+		"internal/customarea",
+		"internal/le",
+		"internal/plugins/static",
+		"pkg/customlib",
+		"pkg/plugin",
+		"test",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("RequiredSubsystemDirs = %v, want %v", got, want)
+	}
+
+	for _, dir := range want {
+		if !isRequiredSubsystemDir(dir) {
+			t.Errorf("isRequiredSubsystemDir(%q) = false, want true", dir)
+		}
+	}
+	for _, excluded := range []string{
+		"",
+		"cmd",
+		"pkg",
+		"internal",
+		"internal/component",
+		"internal/plugins",
+		"internal/component/bgp/plugins",
+		"internal/core/clock",
+		"internal/testdata",
+		"internal/.hidden",
+		"cmd/testdata",
+		"cmd/.hidden",
+		"pkg/vendor",
+		"examples",
+		"examples/quickstart",
+		"docs",
+		"deploy/docker",
+		"test/functional",
+	} {
+		if isRequiredSubsystemDir(excluded) {
+			t.Errorf("isRequiredSubsystemDir(%q) = true, want false", excluded)
+		}
+	}
+
+	// Standalone dirs deploy, test, and examples/plugin are only returned when
+	// present on disk.
+	minimalRoot := tree(t, map[string]string{
+		"cmd/ze/main.go": "package main\n",
+	})
+	minDirs, err := RequiredSubsystemDirs(minimalRoot)
+	if err != nil {
+		t.Fatalf("RequiredSubsystemDirs(minimal): %v", err)
+	}
+	if !slices.Equal(minDirs, []string{"cmd/ze"}) {
+		t.Errorf("RequiredSubsystemDirs(minimal) = %v, want [cmd/ze]", minDirs)
+	}
+
+	// ParseSubsystemReadme handles a zero-Go-subpackage operational tree
+	// (deploy) and a Go-subpackage example tree (examples/plugin).
+	for _, readmeRel := range []string{"deploy/README.md", "examples/plugin/README.md", "internal/le/README.md"} {
+		parsed, parseErr := ParseSubsystemReadme(root, readmeRel)
+		if parseErr != nil {
+			t.Fatalf("ParseSubsystemReadme(%s): %v", readmeRel, parseErr)
+		}
+		if !parsed.Valid() {
+			t.Errorf("ParseSubsystemReadme(%s) invalid: %+v", readmeRel, parsed.Problems)
+		}
+	}
+
+	// ParseSubsystemReadme keeps the strict docs/architecture/ primary-doc
+	// invariant on newly required trees too.
+	badRoot := tree(t, map[string]string{
+		"ai/doors/system.md":                    "# System\n",
+		"docs/architecture/core-design.md":      "# Core Design\n",
+		"docs/contributing/running-commands.md": "# Running Commands\n",
+		"internal/le/README.md":                 makeReadme("le", "internal/le", "docs/contributing/running-commands.md", "- `.` -- le"),
+		"cmd/ze/README.md":                      makeReadme("ze", "cmd/ze", "docs/architecture/core-design.md", "- `.` -- ze"),
+	})
+	badContrib, err := ParseSubsystemReadme(badRoot, "internal/le/README.md")
+	if err != nil {
+		t.Fatalf("ParseSubsystemReadme(badContrib): %v", err)
+	}
+	if badContrib.Valid() {
+		t.Errorf("expected docs/contributing primary doc on internal/le/README.md to fail validation")
+	}
+	badCatchAll, err := ParseSubsystemReadme(badRoot, "cmd/ze/README.md")
+	if err != nil {
+		t.Fatalf("ParseSubsystemReadme(badCatchAll): %v", err)
+	}
+	if badCatchAll.Valid() || !badCatchAll.PrimaryIsCatchAll {
+		t.Errorf("expected catch-all core-design.md on cmd/ze/README.md to be rejected, got %+v", badCatchAll)
+	}
+}
+
+// VALIDATES: SubsystemOf resolves files under all required code trees to their
+// nearest enclosing subsystem directory, falls back to the top-level directory
+// segment outside required trees, and returns NoSubsystem for root-level files
+// and invalid or root-escaping paths.
+// PREVENTS: architecture reports collapsing sites into a single bucket,
+// treating non-existent top-level files under internal/ as subsystem roots, or
+// leaking empty strings for root-level or invalid paths.
+func TestSubsystemOfResolvesNearestSubsystemAndFallback(t *testing.T) {
+	root := tree(t, map[string]string{
+		"internal/component/bgp/reactor/peer.go":      "package reactor\n",
+		"internal/component/bgp/plugins/rib/store.go": "package rib\n",
+		"internal/plugins/static/apply.go":            "package static\n",
+		"internal/core/rib/table.go":                  "package rib\n",
+		"internal/core/clock/clock.go":                "package clock\n",
+		"internal/le/doc/index/subsystem_readme.go":   "package index\n",
+		"internal/rootfile.go":                        "package internal\n",
+		"cmd/ze/main.go":                              "package main\n",
+		"pkg/plugin/sdk/plugin.go":                    "package sdk\n",
+		"deploy/docker/Dockerfile":                    "FROM scratch\n",
+		"test/functional/smoke.ci":                    "# smoke\n",
+		"examples/plugin/go/main.go":                  "package main\n",
+		"examples/quickstart/ze.conf":                 "system {}\n",
+		"docs/guide/intro.md":                         "# Intro\n",
+		"go.mod":                                      "module github.com/ze-software/ze\n",
+	})
+
+	cases := []struct {
+		name string
+		rel  string
+		want string
+	}{
+		{name: "component nested file", rel: "internal/component/bgp/reactor/peer.go", want: "internal/component/bgp"},
+		{name: "bgp plugin wins over bgp", rel: "internal/component/bgp/plugins/rib/store.go", want: "internal/component/bgp/plugins/rib"},
+		{name: "system plugin", rel: "internal/plugins/static/apply.go", want: "internal/plugins/static"},
+		{name: "major core subsystem", rel: "internal/core/rib/table.go", want: "internal/core/rib"},
+		{name: "leaf core helper", rel: "internal/core/clock/clock.go", want: "internal/core"},
+		{name: "top-level internal tree", rel: "internal/le/doc/index/subsystem_readme.go", want: "internal/le"},
+		{name: "non-existent nested file under internal/le", rel: "internal/le/newpkg/file.go", want: "internal/le"},
+		{name: "cmd binary tree", rel: "cmd/ze/main.go", want: "cmd/ze"},
+		{name: "pkg library tree", rel: "pkg/plugin/sdk/plugin.go", want: "pkg/plugin"},
+		{name: "deploy tree", rel: "deploy/docker/Dockerfile", want: "deploy"},
+		{name: "test tree", rel: "test/functional/smoke.ci", want: "test"},
+		{name: "examples/plugin tree", rel: "examples/plugin/go/main.go", want: "examples/plugin"},
+		{name: "examples sibling falls back to top-level dir", rel: "examples/quickstart/ze.conf", want: "examples"},
+		{name: "docs file falls back to top-level dir", rel: "docs/guide/intro.md", want: "docs"},
+		{name: "existing file directly under internal falls back to internal", rel: "internal/rootfile.go", want: "internal"},
+		{name: "non-existent file directly under internal falls back to internal", rel: "internal/missing.go", want: "internal"},
+		{name: "root-level file returns NoSubsystem", rel: "go.mod", want: NoSubsystem},
+		{name: "empty path returns NoSubsystem", rel: "", want: NoSubsystem},
+		{name: "dot path returns NoSubsystem", rel: ".", want: NoSubsystem},
+		{name: "parent traversal returns NoSubsystem", rel: "../outside.go", want: NoSubsystem},
+		{name: "absolute path returns NoSubsystem", rel: "/etc/passwd", want: NoSubsystem},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := SubsystemOf(root, tc.rel); got != tc.want {
+				t.Errorf("SubsystemOf(%q) = %q, want %q", tc.rel, got, tc.want)
+			}
+		})
 	}
 }
 

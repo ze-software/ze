@@ -5,13 +5,13 @@
 // The three codes stay apart: 0 for a scope whose problem sites all name a
 // doctor code (a doctor finding, its Fix), 1 for one that adds a site that
 // does not, and 2 for a run the gate could not make (a change set git cannot
-// answer, a file that does not parse, a door page with no header, a scan or
-// covered set too thin to judge).
+// answer, a file that does not parse, a scan or covered set too thin to
+// judge).
 
 package archdoctorcoverage
 
 import (
-	"github.com/ze-software/ze/internal/le/hookruntime"
+	docindex "github.com/ze-software/ze/internal/le/doc/index"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	repochanged "github.com/ze-software/ze/internal/le/repo/changed"
@@ -40,8 +40,8 @@ var actions = leaction.New(area,
 	},
 	leaction.Action{
 		Verb:    "report",
-		Summary: "list sites with no doctor code or no fix, by door",
-		Why:     "every problem site the tree holds that no doctor check covers, and every diagnostic.Diagnostic finding with no Fix, grouped by door area and owner package with counts, for the doctor coverage audit",
+		Summary: "list sites with no doctor code or no fix, by subsystem",
+		Why:     "every problem site the tree holds that no doctor check covers, and every diagnostic.Diagnostic finding with no Fix, grouped by subsystem directory and owner package with counts, for the doctor coverage audit",
 		Answer:  runReport,
 	},
 )
@@ -100,16 +100,12 @@ func runReport() (any, int) {
 	return treeReport(inventory), 0
 }
 
-// scanCheckout reads the doors, scans the checkout with the covered set its
-// own doctor check declarations list, and refuses a thin covered set or a
-// thin scan.
+// scanCheckout scans the checkout with the covered set its own doctor check
+// declarations list, grouping each site by its enclosing subsystem directory,
+// and refuses a thin covered set or a thin scan.
 func scanCheckout(tree string) (Inventory, int) {
-	doorsOf, err := hookruntime.DoorsCovering(tree)
-	if err != nil {
-		leaction.ReportError(err)
-		return Inventory{}, 2
-	}
-	inventory, err := Scan(tree, coveredCodesFloor, doorsOf)
+	subsystemOf := func(file string) string { return docindex.SubsystemOf(tree, file) }
+	inventory, err := Scan(tree, coveredCodesFloor, subsystemOf)
 	if err != nil {
 		leaction.ReportError(err)
 		return Inventory{}, 2

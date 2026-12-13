@@ -14,8 +14,8 @@ package's own writers ("The check and the commit gate").
 | `report` | Every message site the three sources below find in the tree, one row each, then one count line per surface: `surface=<name> sites=<n> typed=<n> plain-names-command=<n> plain=<n>` |
 | `check` | Refuses a change that adds a plain message at a surface writer no other gate judges |
 
-A row carries the surface, the file and line, the owner package, the door
-area, the status and the pre-rank. The status is one of three:
+A row carries the surface, the file and line, the owner package, the
+subsystem directory, the status and the pre-rank. The status is one of three:
 
 | Status | Meaning |
 |--------|---------|
@@ -63,9 +63,10 @@ the level its call names. A health row and a doctor finding carry no level
 in the site list, and both are a problem the operator is shown as one, so
 they rank as errors, never below the warnings.
 
-Every row carries its owner package, the directory of its file, and the
-door pages whose `door-base` covers the file, read by
-`hookruntime.DoorsCovering`, the same lookup doctor-coverage uses.
+Every row carries its owner package, the directory of its file, and its
+enclosing subsystem directory, read by `docindex.SubsystemOf` (rendered as
+`subsystem=<dir>` in text and `"subsystem"` in JSON), the same lookup
+doctor-coverage uses.
 
 A source that answers fewer sites than the checkout is known to hold is
 refused with exit 2, never reported as a cleaner tree: a scan that matched no

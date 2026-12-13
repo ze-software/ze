@@ -23,6 +23,7 @@ Architecture documents describe how the current implementation is wired. Prefer 
 | Web and UI | [web-interface.md](web-interface.md), [web-components.md](web-components.md), [web-workbench-pages.md](web-workbench-pages.md), [chaos-web-dashboard.md](chaos-web-dashboard.md) | `internal/component/web/` |
 | Fleet management | [fleet-interface.md](fleet-interface.md), [fleet-interface-history.md](fleet-interface-history.md), [fleet-config.md](fleet-config.md), [fleet-alarms.md](fleet-alarms.md) | `internal/component/web/fleetui/`, `internal/component/managed/` |
 | Testing architecture | [testing/](testing/README.md) | `internal/test/cli/*.go`, `internal/test/`, `test/` |
+| Development tooling | [le-tooling.md](le-tooling.md) | `internal/le/` |
 | Session and signal behavior | [behavior/](behavior/README.md) | `internal/component/bgp/fsm/`, `internal/plugins/signal/` |
 | BGP plugin behavior | [bgp/](bgp/README.md), [irr-owner.md](irr-owner.md), [mrt.md](mrt.md) | `internal/component/bgp/plugins/`, `internal/component/bgp/reactor/` |
 | Local RIB internals | [rib/](rib/README.md) | `internal/core/rib/locrib/`, `internal/core/bgp/nlri/nlrisplit/` |
