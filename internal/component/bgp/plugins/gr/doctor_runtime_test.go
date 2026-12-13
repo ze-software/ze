@@ -370,38 +370,44 @@ func TestDoctorGRRIBCommandFailed(t *testing.T) {
 			}
 		})
 
+		// Each DOWN raises two asynchronous reports with the same code.
+		// Match both subjects before switching the simulated failure.
+		checkFailures := func(peer, cause string) {
+			t.Helper()
+			for _, command := range []string{"request bgp rib source retain-routes", "request bgp rib source mark-stale"} {
+				subject := peer + "/" + command
+				ev := waitForReportedIssue(t, func() []rpc.ReportIssueInput {
+					mu.Lock()
+					defer mu.Unlock()
+					return slices.DeleteFunc(slices.Clone(reported), func(item rpc.ReportIssueInput) bool {
+						return item.Subject != subject
+					})
+				}, codeDoctorBGPGRRIBCommandFailed)
+				assert.Equal(t, rpc.ReportError, ev.Severity)
+				assert.Equal(t, fixShowDoctor, ev.Fix)
+				assert.Contains(t, ev.Message, peer)
+				assert.Contains(t, ev.Message, command)
+				assert.Contains(t, ev.Message, cause)
+			}
+		}
+
 		// First DOWN triggers retain-routes + mark-stale with transport error.
 		require.NoError(t, engine.Deliver(ctx, grJSONSentOpenEnvelope(t, "192.0.2.48", 4801, 1)))
 		require.NoError(t, engine.Deliver(ctx, grJSONOpenEnvelope(t, "192.0.2.48", 4801, 1, "007800010100")))
 		require.NoError(t, engine.Deliver(ctx, grJSONStateEnvelope(t, "192.0.2.48", 4801, 1, "down", rpc.ReasonTCPFailure)))
 
-		ev := waitForReportedIssue(t, func() []rpc.ReportIssueInput {
-			mu.Lock()
-			defer mu.Unlock()
-			return slices.Clone(reported)
-		}, codeDoctorBGPGRRIBCommandFailed)
-		assert.Equal(t, rpc.ReportError, ev.Severity)
-		assert.Equal(t, fixShowDoctor, ev.Fix)
-		assert.Contains(t, ev.Message, "192.0.2.48")
+		checkFailures("192.0.2.48", "rib dispatch failed")
 
-		// Second peer triggers status != "done" refusal on mark-stale.
+		// The SDK returns the explicit command refusal as an error.
 		mu.Lock()
 		refuseWithStatus = true
-		reported = nil
 		mu.Unlock()
 
 		require.NoError(t, engine.Deliver(ctx, grJSONSentOpenEnvelope(t, "192.0.2.49", 4901, 1)))
 		require.NoError(t, engine.Deliver(ctx, grJSONOpenEnvelope(t, "192.0.2.49", 4901, 1, "007800010100")))
 		require.NoError(t, engine.Deliver(ctx, grJSONStateEnvelope(t, "192.0.2.49", 4901, 1, "down", rpc.ReasonTCPFailure)))
 
-		evRefused := waitForReportedIssue(t, func() []rpc.ReportIssueInput {
-			mu.Lock()
-			defer mu.Unlock()
-			return slices.Clone(reported)
-		}, codeDoctorBGPGRRIBCommandFailed)
-		assert.Equal(t, rpc.ReportError, evRefused.Severity)
-		assert.Contains(t, evRefused.Message, "192.0.2.49")
-		assert.Contains(t, evRefused.Message, "refused")
+		checkFailures("192.0.2.49", "rib refused")
 
 		assert.Contains(t, logs.String(), "code="+codeDoctorBGPGRRIBCommandFailed)
 	})
