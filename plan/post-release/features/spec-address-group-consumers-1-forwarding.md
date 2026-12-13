@@ -11,7 +11,7 @@
 | Depends | `plan/post-release/features/spec-policy-address-group.md` |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-12 |
+| Updated | 2026-12-13 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -179,6 +179,14 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Start interfaces first, then configured SSH independently of BGP" | agrees | Management access starts before routing even when a routing reader uses a policy group. |
+| `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Start eligible routing protocols in ascending order" | agrees | Resolving a group adds no priority override to routing startup. |
+| `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Start configured SSH without waiting for VPP firewall programming" | agrees | Group validation does not put a VPP readiness check in the SSH path. |
+| `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Stagger eligible routing protocol starts by one second" | agrees | The group reader does not serialize independent protocol startups. |
+| `docs/architecture/vpp-host-tuning.md` | Design decisions | shared policy and firewall contracts | "When Ze does not believe the host has enough resources" | agrees | The VPP fixture tests forwarding. Group validation adds no host memory threshold. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | Forwarding rules resolve configured names independently of whether BGP starts. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "All firewall tables referencing a dynamic policy group" | agrees | The forwarding backend lowers static addresses. Packet learning belongs to the dynamic source. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "Refresh the shared expiry of a learned address" | agrees | This consumer does not insert learned addresses. Looking up a group never refreshes a learned deadline. |
 | `docs/architecture/core-design.md` | Design decisions | derived | "A commit fails when it configures a feature that programs" | agrees | The existing plane checks run after resolution. A kernel-only policy route stays kernel-only, and the VPP verifier must reject unsupported matches before apply. |
 | `docs/architecture/core-design.md` | Design decisions | derived | "A configuration that holds such a mismatch is refused at" | agrees | The existing plane checks run after resolution. A kernel-only policy route stays kernel-only, and the VPP verifier must reject unsupported matches before apply. |
 | `docs/architecture/core-design.md` | Design decisions | derived | "The VPP firewall verifier, not a YANG annotation, decides whether" | agrees | The existing plane checks run after resolution. A kernel-only policy route stays kernel-only, and the VPP verifier must reject unsupported matches before apply. |
@@ -219,7 +227,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/api/commands.md` | Design decisions | derived | "A word left over after a command's declared grammar, and" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
 | `docs/architecture/api/commands.md` | Design decisions | derived | "Every command declares, for each of its `\| limit` keys," | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
 | `docs/architecture/api/commands.md` | Design decisions | derived | "On `show bgp` and `show bgp rib`, whose" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "A retired spelling whose word stands for the value of" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "Before the first release Ze owes no backward compatibility to its own earlier command spellings" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
 | `docs/architecture/api/commands.md` | Design decisions | derived | "A command may not register a view (a pipe operation" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
 | `docs/architecture/api/commands.md` | Design decisions | derived | "A configured object whose name is the word of a" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
 | `docs/architecture/api/commands.md` | Design decisions | derived | "The one word typed after `show bgp rib` is an" | agrees | Only the set names and members in existing answers change. Command paths, selectors, views, rendering and dispatch stay the same. |
@@ -644,7 +652,7 @@ A firewall term, a policy route and a WireGuard peer can name groups beside lite
 | Keep `firewall table set` beside groups | Forbidden by the 2026-12-12 decision row (no named definition inside a consumer block) |
 | A config conversion that rewrites old `set` blocks | Pre-release: the infrastructure for format conversion stays, but the per-change conversion code is written only after a stable release; the repository's configs are converted instead |
 | Expand every group into the literal anonymous set | Keeps the 128-member and one-family limits the group exists to lift, and loses the shared named set `show firewall` lists |
-| One named set per term leaf even for mixed lists | Generated names from table, chain, term and leaf can exceed the kernel limit; an anonymous set needs no name |
+| One named set per term leaf even for mixed lists | Generated names from table, chain, term and leaf can exceed the 255 limit in `internal/component/firewall/model.go` `ValidateName`. An anonymous set needs no name |
 | Policy routes keep reading the firewall section | Nothing left there to read once the set list goes |
 
 ### Documents departed from
