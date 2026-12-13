@@ -1,14 +1,12 @@
 # Deactivating configuration
 
-Ze supports a Junos-style `deactivate` mechanism: you can mark any
-configuration node inactive without removing it. The node stays in the
-file and round-trips through save/load, but is treated as absent at
-apply time. Use it when you want to park a block of config (a peer, a
-policy, a single leaf) without losing the values.
+Use `deactivate` to mark a configuration node inactive without removing
+it. Ze keeps the node and its values when you save and reload the file,
+but treats it as absent when applying the configuration.
 
 ## What can be deactivated
 
-Every YANG node is deactivatable. No schema annotation is required.
+Deactivation requires no extra schema annotation.
 
 | Node kind | Example syntax in file | Effect at apply |
 |-----------|------------------------|-----------------|
@@ -22,11 +20,15 @@ An active import or export policy still requires `final accept;` or
 direction container to remove that policy.
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter-policy -->
 
-The one exception: positional list entries with all-leaf children
-(`nlri`, `nexthop`, `add-path`) are not individually deactivatable.
-Deactivate the parent container instead. `ze config deactivate`, the SSH
-editor and the web terminal refuse them with the same error, because all
-three resolve the path through one dispatch.
+You can deactivate one list entry if its schema defines a child container
+or list, or if its first key uses the shared address type. An address key
+works even when every child is a leaf. For example, `192.0.2.7` and
+`192.0.2.7/32` select the same entry for both `deactivate` and `activate`.
+
+For positional entries such as `nlri` and `capability nexthop`, deactivate
+the parent container instead. `ze config deactivate`, the SSH editor and
+the web terminal apply the same rule.
+<!-- source: internal/component/config/yang_schema.go -- SupportsEntryActivation -->
 <!-- source: internal/component/cli/editor_activation.go -- applyNodeActivation -->
 
 ## CLI
