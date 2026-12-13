@@ -2,10 +2,10 @@
 
 <!-- door-base: internal/component/api internal/component/web internal/component/lg internal/component/gnmi internal/component/mcp internal/component/telemetry -->
 
-Read `system.md` first. This door covers the interfaces that programs and
+Read `ai/doors/system.md` first. This door covers the interfaces that programs and
 browsers outside Ze talk to. They are REST and gRPC (`internal/component/api`), the web UI
 (`web`), the looking glass (`lg`), gNMI (`gnmi`), MCP (`mcp`) and the Prometheus
-exporter (`telemetry`). Their wiring lives in `cmd/ze/hub` (`hub-engine.md`).
+exporter (`telemetry`). Their wiring lives in `cmd/ze/hub` (`ai/doors/hub-engine.md`).
 
 ## Where it sits
 
@@ -39,13 +39,13 @@ exporter (`telemetry`). Their wiring lives in `cmd/ze/hub` (`hub-engine.md`).
 
 | Outside party | Contract | Breaks when |
 |---------------|----------|-------------|
-| Alice-LG and other birdwatcher clients | `docs/architecture/api/birdwatcher-compat.md`, which is normative: endpoints, envelope, snake_case keys (the one JSON exception, `web-interface.md`), and five listed divergences from upstream | A field, a count or an endpoint direction changes. Upstream publishes no schema, so that page is the only reference |
+| Alice-LG and other birdwatcher clients | `docs/architecture/api/birdwatcher-compat.md`, which is normative: endpoints, envelope, snake_case keys (the one JSON exception, `docs/architecture/web-interface.md`), and five listed divergences from upstream | A field, a count or an endpoint direction changes. Upstream publishes no schema, so that page is the only reference |
 | gNMI collectors and tools (gnmic, Ansible, controllers) | gNMI Capabilities, Get, Set and Subscribe over the Ze YANG models, port 9339 by default (`docs/architecture/api/architecture.md`, "gNMI Transport") | A YANG path or a key changes, because the client addresses config by path |
 | REST clients | `/api/v1/...` routes, the generated OpenAPI at `/api/v1/openapi.json` (`internal/component/api/rest/server.go`), `docs/guide/api.md` | A route, a parameter or the response JSON changes |
 | gRPC clients | `api/proto/ze.proto` (`ZeService`, `ZeConfigService`) | A message or a field number changes |
 | MCP clients | The `2026-07-28` Streamable HTTP profile, the only one accepted (`docs/architecture/mcp/overview.md`), and tools derived from commands | A command's name, parameters or answer shape changes, because the tool changes with it |
 | Prometheus, and dashboards built for Netdata | Metric names and labels (`docs/guide/monitoring.md`, `docs/plugin-development/metrics.md`). The OS metrics copy Netdata's naming, and no test compares them with a running Netdata | A metric or a label is renamed |
-| Browser users | The web UI and its URL scheme (`web-interface.md`, "URL Scheme") | A page, a form or a route changes |
+| Browser users | The web UI and its URL scheme (`docs/architecture/web-interface.md`, "URL Scheme") | A page, a form or a route changes |
 
 Each surface carries its own authentication and TLS. A listener that serves
 without it is a security defect, not a default (`plan/journal/enabled-gate-discards-settings.md`).
@@ -64,13 +64,13 @@ inherited HTTP on a non-loopback credential-mode listener is refused with
 ## Boundaries
 
 - **Never add a command in an adapter.** Register it with its owner
-  (`commands-cli.md`). The adapter reaches it through the dispatcher.
+  (`ai/doors/commands-cli.md`). The adapter reaches it through the dispatcher.
 - **Never import a protocol package to read state.** Ask the dispatcher. The LG
   and the web UI hold no RIB or peer import (`ai/digests/web.md`).
 - **Never copy a fact the YANG model or the registry already holds**: a field
   description, a parameter list, a command name (`ai/rules/principles.md`).
 - **Markup is `.templ`, with no inline script or style** (`ai/rules/architecture.md`).
-- **Always-on code never imports a gated surface** (`feature-gates.md`, "The one
+- **Always-on code never imports a gated surface** (`docs/architecture/plugin/feature-gates.md`, "The one
   invariant"). `cmd/ze/hub` reaches each one through a registration seam such as
   `gnmi_infra.go`.
 
@@ -80,7 +80,7 @@ inherited HTTP on a non-loopback credential-mode listener is refused with
 |------|-----------|
 | `docs/architecture/api/architecture.md` | REST and gRPC auth flow, identity per transport, the gNMI transport |
 | `docs/architecture/api/birdwatcher-compat.md` | The LG JSON contract and its tests |
-| `docs/architecture/web-interface.md`, `web-components.md`, `web-workbench-pages.md` | Web routes, auth, editor, workbench, LG wiring |
+| `docs/architecture/web-interface.md`, `docs/architecture/web-components.md`, `docs/architecture/web-workbench-pages.md` | Web routes, auth, editor, workbench, LG wiring |
 | `docs/architecture/mcp/overview.md` | The MCP profile, auth and tool derivation |
 | `docs/guide/monitoring.md`, `docs/plugin-development/metrics.md` | The exporter and the metric naming rules |
 | `ai/digests/api-ipc.md`, `ai/digests/web.md`, `ai/digests/mcp.md`, `ai/digests/observation-telemetry.md` | The traced request flow of each surface |
@@ -101,14 +101,14 @@ inherited HTTP on a non-loopback credential-mode listener is refused with
 - **A fixture that is not the engine's shape.** The LG test fake answered with
   strings where the producer writes numbers, and tests stayed green
   (`plan/journal/fixture-encodes-an-impossible-state.md`,
-  and `birdwatcher-compat.md`, "9. Testing").
+  and `docs/architecture/api/birdwatcher-compat.md`, "9. Testing").
 - **MCP builds arguments in a form the dispatcher refuses.** An anchored peer
   selector went out in keyword form
   (`plan/journal/guard-demands-what-the-model-cannot-supply.md`, 2026-09-15), and
   one arm of `groupCommands` dropped `takesSelector`
   (`plan/journal/helper-bypassed-by-an-open-coded-copy.md`, 2026-08-31).
 - **Help text written twice.** `page_l2tp.go` hand-wrote field descriptions
-  beside the YANG leaves (`helper-bypassed-by-an-open-coded-copy.md`, 2026-08-31).
+  beside the YANG leaves (`plan/journal/helper-bypassed-by-an-open-coded-copy.md`, 2026-08-31).
 - **A golden captured from a binary built without the feature tags**
   (`plan/journal/feature-test-missing-build-tag.md`, 2026-09-13).
 - **A hand-written published number.** The guide stated a fixed Netdata metric

@@ -116,6 +116,9 @@ func Load(tree string) ([]Declaration, []error, error) {
 		if !strings.HasSuffix(entry.Name(), ".md") {
 			continue
 		}
+		if entry.Name() == "README.md" {
+			continue
+		}
 		rel := filepath.ToSlash(filepath.Join(declarationDir, entry.Name()))
 		text, readErr := os.ReadFile(filepath.Join(tree, rel)) //nolint:gosec // rel is an entry of features/, listed above
 		if readErr != nil {

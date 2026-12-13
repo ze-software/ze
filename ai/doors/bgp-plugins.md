@@ -55,7 +55,7 @@ talks to the engine is in `ai/digests/plugin-transport.md`.
   `registry.Registration` is read by anything that links the composition root.
   The `sdk.Registration` passed to `p.Run` is what a running daemon receives at
   Stage 1. `./le plugin declarations check` compares the two `Commands` and
-  `Pipes` lists in both directions (`plugin-system.md`, "The process boundary").
+  `Pipes` lists in both directions (`docs/architecture/plugin/plugin-system.md`, "The process boundary").
 - **A doctor check takes one route, never both.** A check over the config tree
   or the host is a `registry.DoctorCheckDef` at a config phase, and runs in
   whichever process answers. A check over the plugin's live state is declared
@@ -81,15 +81,15 @@ talks to the engine is in `ai/digests/plugin-transport.md`.
   on the peers whose config or session facts meet the condition; no engine or
   config code names the feature. A compiled-in
   plugin's condition names config its own YANG module adds
-  (`config.CheckFilterInsertionPaths`, `process-protocol.md`, "Filter
+  (`config.CheckFilterInsertionPaths`, `docs/architecture/api/process-protocol.md`, "Filter
   Insertion").
 - **A barrier or a report is about timing, never about permission.** The
   peer-up barrier holds the End-of-RIB at most 2 s. The session-ready report
-  never holds it (owner ruling, 2026-09-18). Both are in `plugin-system.md`,
+  never holds it (owner ruling, 2026-09-18). Both are in `docs/architecture/plugin/plugin-system.md`,
   "Peer-up barrier" and "Session-ready reports".
 - **A family or a capability is declared, never enumerated:**
   `family.MustRegister`, `Registration.Families` and `CapabilityCodes`
-  (`plugin-system.md`, "Address family registration", and `ai/patterns/bgp-family.md`).
+  (`docs/architecture/plugin/plugin-system.md`, "Address family registration", and `ai/patterns/bgp-family.md`).
 
 ## Read before code
 

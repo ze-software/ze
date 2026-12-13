@@ -362,7 +362,7 @@ the kernel unit's disconnect/EOF drain still fences reconnection.
   fields are empty), so PPPoE sessions always run full LCP.
 - **The subscriber and PPPoE packages sit one level deeper than their names suggest.**
   They are `internal/component/l2tp/subscriber/` and `internal/component/l2tp/pppoe/`,
-  not `internal/component/subscriber/` or `internal/component/pppoe/` (confirmed against
+  not `internal/component/subscriber/` or `internal/component/pppoe/` (confirmed against <!-- doc-links: ignore (naming absent directories explicitly contrasted with actual package locations) -->
   `ai/PACKAGE-MAP.md` and the directory listing).
 
 ## See also

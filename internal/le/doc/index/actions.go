@@ -3,8 +3,7 @@
 // actions.go is the command surface of the two generated indexes. The area
 // generates two files, ai/DOCS-TO-CODE.md and ai/CODE-TO-DOCS.md, and like
 // every other generated file it answers two verbs: `check` judges both files
-// and the anchors, and `write` regenerates both files (D-5 of
-// spec-le-subject-first-command-tree).
+// and the anchors, and `update` regenerates both files.
 //
 // The dispatch, the listing, the help line and the two refusals live in
 // internal/le/le/action. What stays here is the TABLE.
@@ -29,12 +28,12 @@ var actions = leaction.New(area,
 		Verb:    "check",
 		Summary: "check the doc-to-code indexes and source anchors",
 		Why: "ai/DOCS-TO-CODE.md and ai/CODE-TO-DOCS.md match the tree, and every " +
-			"`<!-- source: -->` anchor in docs/ resolves to a real file and symbol",
+			"`<!-- source: -->` anchor in docs/, ai/patterns/, features/, and ai/doors/ resolves to a real file and symbol",
 		Answer: check,
 	},
 	leaction.Action{Verb: "update", Summary: "regenerate DOCS-TO-CODE.md and CODE-TO-DOCS.md", Why: "regenerate ai/DOCS-TO-CODE.md and ai/CODE-TO-DOCS.md",
 		Writes: true,
-		Answer: write},
+		Answer: update},
 )
 
 // IndexReport is the whole answer of one `le doc index` run: the design-doc
@@ -55,7 +54,7 @@ func (r IndexReport) Text() string {
 //
 // A stale anchor or an unproven claim answers 1: a pointer nobody can follow
 // is a defect in a page, and no generator repairs it. A file that differs from
-// its rendering answers StaleExit (3), so a caller can tell drift that `write`
+// its rendering answers StaleExit (3), so a caller can tell drift that `update`
 // repairs from a defect it does not. A tree without ai/ answers 1, the
 // generator failure code. An unreadable tree answers 2.
 func check() (any, int) {
@@ -69,7 +68,7 @@ func check() (any, int) {
 	if err != nil {
 		return nil, generatorFailure(err)
 	}
-	code, err := checkCodeIndexFile(tree)
+	code, err := CheckCodeIndexFile(tree)
 	if err != nil {
 		return nil, generatorFailure(err)
 	}
@@ -84,8 +83,8 @@ func check() (any, int) {
 	return report, 0
 }
 
-// write regenerates both files from the tree.
-func write() (any, int) {
+// update regenerates both files from the tree.
+func update() (any, int) {
 	tree, err := lepath.Root()
 	if err != nil {
 		leaction.ReportError(err)

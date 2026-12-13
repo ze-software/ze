@@ -81,7 +81,8 @@ var docVerifyStages = [...]docVerifyStage{
 	{"Rules gate map (no hook check names a point that does not exist)...", rulesCoverageStage},
 	{"Rule format (every ai/rules/*.md has the When/Severity block)...", rulesLintStage},
 	{"Rules digest (ai/rules/TRIGGERS.md + CORE.md fresh)...", rulesDigestStage},
-	{"Discovery index (ai/DOCS-TO-CODE.md fresh)...", discoveryIndexesStage},
+	{"Discovery indexes (ai/DOCS-TO-CODE.md + ai/CODE-TO-DOCS.md fresh)...", discoveryIndexesStage},
+	{"Documentation hierarchy (doors, README coverage, reachability, ai/INDEX.md)...", docHierarchyStage},
 	{"Problem journal (classes with 2+ rows)...", journalStage},
 	{"Digest anchors (ai/digests/*.md file:line references resolve)...", digestStage},
 }
@@ -275,6 +276,15 @@ func discoveryIndexesStage(root string) (any, int) {
 		failed = failed || docsToCode.Stale
 	}
 
+	codeToDocs, err := docindex.CheckCodeIndexFile(root)
+	if err != nil {
+		out.Str(prose(errorPage(err)))
+		failed = true
+	} else {
+		out.Str(prose(codeToDocs))
+		failed = failed || codeToDocs.FileStale
+	}
+
 	if failed {
 		return docVerifyPage{text: out.String()}, 1
 	}
@@ -297,4 +307,8 @@ func digestStage(root string) (any, int) {
 		return docVerifyPage{text: report.Diagnosis()}, 1
 	}
 	return report, 0
+}
+
+func docHierarchyStage(root string) (any, int) {
+	return Hierarchy(root)
 }

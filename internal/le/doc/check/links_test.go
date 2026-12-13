@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/le/doc/citation"
+	docwiring "github.com/ze-software/ze/internal/le/doc/wiring"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 )
 
@@ -20,6 +22,7 @@ func TestDocumentActionsCoverNativeOperations(t *testing.T) {
 		{Verb: "templ-output", Why: actions[2].Why},
 		{Verb: "retired-commands", Why: actions[3].Why},
 		{Verb: "retired-selector-values", Why: actions[4].Why},
+		{Verb: "hierarchy", Why: actions[5].Why},
 	}
 	got := Actions().Actions
 	if len(got) != len(want) {
@@ -304,5 +307,57 @@ func TestRecordTreesAreExcludedFromCitationPolicing(t *testing.T) {
 				t.Fatalf("citation.Excluded(%q) = %v, want %v: %s", tc.path, got, tc.excluded, tc.why)
 			}
 		})
+	}
+}
+
+// VALIDATES: the `le doc check hierarchy` entry point dispatches through
+// Answer([]string{"hierarchy"}) to docwiring.Hierarchy, exiting 0 on a clean
+// fixture and 1 on a broken fixture.
+// PREVENTS: broken wiring between doccheck's action table and docwiring.Hierarchy.
+func TestHierarchyActionViaAnswer(t *testing.T) {
+	cleanFiles := map[string]string{
+		"go.mod":               "module fixture\n",
+		"feature-gates.txt":    "",
+		"internal/app/app.go":  "package app\n",
+		"ai/doors/README.md":   "# Doors\n\n- `system.md`\n",
+		"ai/doors/system.md":   "# System\n\n<!-- door-base: internal -->\n",
+		"docs/README.md":       "# Docs\n\n- [Overview](overview.md)\n- `guide/`\n",
+		"docs/overview.md":     "# Overview\n",
+		"docs/guide/README.md": "# Guide\n\n- [Intro](intro.md)\n",
+		"docs/guide/intro.md":  "# Intro\n",
+		"ai/INDEX.md":          "# Index\n\n- `docs/overview.md`\n",
+	}
+
+	root := t.TempDir()
+	for rel, body := range cleanFiles {
+		writeFixture(t, root, rel, body)
+	}
+	t.Setenv("ZE_REPO_ROOT", root)
+	env.ResetCache()
+	t.Cleanup(env.ResetCache)
+
+	payload, code := Answer([]string{"hierarchy"})
+	if code != 0 {
+		t.Fatalf("clean hierarchy Answer exited %d, want 0: %#v", code, payload)
+	}
+	report, ok := payload.(docwiring.HierarchyReport)
+	if !ok {
+		t.Fatalf("clean hierarchy Answer returned %T, want docwiring.HierarchyReport", payload)
+	}
+	if len(report.Findings) != 0 {
+		t.Fatalf("clean hierarchy Answer had findings:\n%s", report.Text())
+	}
+
+	writeFixture(t, root, "docs/guide/orphan.md", "# Orphan\n")
+	payload, code = Answer([]string{"hierarchy"})
+	if code != 1 {
+		t.Fatalf("broken hierarchy Answer exited %d, want 1: %#v", code, payload)
+	}
+	report, ok = payload.(docwiring.HierarchyReport)
+	if !ok {
+		t.Fatalf("broken hierarchy Answer returned %T, want docwiring.HierarchyReport", payload)
+	}
+	if !strings.Contains(report.Text(), "docs/guide/orphan.md:1") {
+		t.Errorf("broken hierarchy Answer missing orphan finding:\n%s", report.Text())
 	}
 }

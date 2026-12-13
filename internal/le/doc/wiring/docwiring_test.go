@@ -873,3 +873,78 @@ func TestTheGateFailsClosedWithNoBase(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: isDocSource recognizes every anchor directory (docs/, ai/patterns/,
+// features/, ai/doors/) and failing actionDocIndexCheck emits the live rerun
+// command `./le doc index check` instead of the retired spelling.
+// PREVENTS: edits to features/ or ai/doors/ skipping doc checks, or failure
+// groups advising a retired doc-index command spelling.
+func TestAnchorTreesSelectDocIndexCheckWithLiveRerunCommand(t *testing.T) {
+	root := pushedTree(t, map[string]string{
+		"features/demo.md":    "# Demo\n<!-- source: internal/x/x.go -- X -->\n",
+		"ai/doors/demo.md":    "# Door\n<!-- source: internal/x/x.go -- X -->\n",
+		"ai/patterns/demo.md": "# Pattern\n<!-- source: internal/x/x.go -- X -->\n",
+	})
+
+	for _, rel := range []string{"features/demo.md", "ai/doors/demo.md", "ai/patterns/demo.md"} {
+		actions, err := selectedActions(root, "HEAD", []string{rel})
+		if err != nil {
+			t.Fatalf("selectedActions(%s): %v", rel, err)
+		}
+		if !slices.Contains(actions, actionDocCheckVerify) || !slices.Contains(actions, actionDocIndexCheck) {
+			t.Errorf("selectedActions(%s) = %v, want %q and %q", rel, actions, actionDocCheckVerify, actionDocIndexCheck)
+		}
+	}
+
+	g := &checker{root: root}
+	res := g.runGoAction(actionDocIndexCheck, call{answer: func(string) (any, int) {
+		return docVerifyPage{text: "stale\n"}, 1
+	}})
+	if !res.Failed || len(g.report.Groups) != 1 {
+		t.Fatalf("runGoAction failed unexpectedly: res=%+v groups=%+v", res, g.report.Groups)
+	}
+	if got := g.report.Groups[0].Rerun; got != "./le doc index check" {
+		t.Errorf("rerun command = %q, want %q", got, "./le doc index check")
+	}
+}
+
+// VALIDATES: unanchored documentation files under docs/, ai/doors/,
+// ai/patterns/, ai/digests/, features/, standards/, ai/INDEX.md, and the
+// hierarchy/index checkers themselves all select actionDocCheckVerify.
+// PREVENTS: an unanchored orphan doc, README edit, ai/INDEX.md edit, or door
+// edit bypassing the documentation hierarchy gate in doc check/all.
+func TestUnanchoredDocsAndHierarchySourcesSelectDocCheckVerify(t *testing.T) {
+	root := pushedTree(t, map[string]string{
+		"docs/guide/orphan.md":                "# Orphan without source anchor\n",
+		"docs/guide/README.md":                "# Guide\n",
+		"ai/INDEX.md":                         "# Index\n",
+		"ai/doors/core.md":                    "# Core door\n<!-- door-base: internal/core -->\n",
+		"ai/patterns/new.md":                  "# Pattern\n",
+		"ai/digests/new.md":                   "# Digest\n",
+		"features/new.md":                     "# Feature\n",
+		"standards/README.md":                 "# Standards\n",
+		"internal/le/doc/wiring/hierarchy.go": "package docwiring\n",
+		"internal/le/doc/index/docstocode.go": "package docindex\n",
+	})
+
+	for _, rel := range []string{
+		"docs/guide/orphan.md",
+		"docs/guide/README.md",
+		"ai/INDEX.md",
+		"ai/doors/core.md",
+		"ai/patterns/new.md",
+		"ai/digests/new.md",
+		"features/new.md",
+		"standards/README.md",
+		"internal/le/doc/wiring/hierarchy.go",
+		"internal/le/doc/index/docstocode.go",
+	} {
+		actions, err := selectedActions(root, "HEAD", []string{rel})
+		if err != nil {
+			t.Fatalf("selectedActions(%s): %v", rel, err)
+		}
+		if !slices.Contains(actions, actionDocCheckVerify) {
+			t.Errorf("selectedActions(%s) = %v, want %q", rel, actions, actionDocCheckVerify)
+		}
+	}
+}

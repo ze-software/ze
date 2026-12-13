@@ -338,3 +338,62 @@ func TestDesignPageGateRefusesADanglingHeader(t *testing.T) {
 		t.Fatalf("a spec naming a file with a dangling header was refused for it: %q", message)
 	}
 }
+
+// TestDesignPageGateOwesAnchoredArchitectureDecisions pins that editing a Go
+// file anchored via `<!-- source: -->` by a docs/architecture/ page with
+// `## Design decisions` enforces reading those decisions even when the Go file
+// omits that page from its `// Design:` header, while a docs/guide/ anchor
+// does not.
+func TestDesignPageGateOwesAnchoredArchitectureDecisions(t *testing.T) {
+	root := t.TempDir()
+	writeDoors(t, root)
+	readDoor(t, root, decisionsSession, doorSystem, nil)
+
+	const (
+		anchoredFile = "internal/component/widget/anchored.go"
+		archPage     = "docs/architecture/anchored.md"
+		guideFile    = "internal/component/widget/guided.go"
+		guidePage    = "docs/guide/anchored.md"
+	)
+	writeFixtureFile(t, root, anchoredFile, "package widget\n")
+	writeFixtureFile(t, root, archPage, "<!-- source: "+anchoredFile+" -- Widget -->\n\n"+decisionsPageText)
+	writeFixtureFile(t, root, guideFile, "package widget\n")
+	writeFixtureFile(t, root, guidePage, "<!-- source: "+guideFile+" -- Widget -->\n\n"+decisionsPageText)
+	writeFixtureFile(t, root, "plan/records/widget.md", "# Widget record\n")
+
+	code, message := editMessage(t, root, decisionsEditPayload("", anchoredFile))
+	if code != 2 {
+		t.Fatalf("an edit of %s anchored by %s exited %d, want 2: %q", anchoredFile, archPage, code, message)
+	}
+	for _, want := range []string{anchoredFile, archPage, decisionsHeading} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("refusal missing %q: %q", want, message)
+		}
+	}
+
+	readWholePage(t, root, "", archPage, "<!-- source: "+anchoredFile+" -- Widget -->\n\n"+decisionsPageText)
+	code, message = editMessage(t, root, decisionsEditPayload("", anchoredFile))
+	if strings.Contains(message, decisionsHeading) {
+		t.Fatalf("anchored section was read and is still owed (code %d): %q", code, message)
+	}
+
+	code, message = editMessage(t, root, decisionsEditPayload("", guideFile))
+	if strings.Contains(message, decisionsHeading) || strings.Contains(message, guidePage) {
+		t.Fatalf("a docs/guide/ anchor was treated as an architecture design page (code %d): %q", code, message)
+	}
+}
+
+// TestSpecDesignPagesRefusalUsesSpecKeyword pins that the derivation-failure
+// fix command in specDesignPages uses the required `spec` keyword.
+func TestSpecDesignPagesRefusalUsesSpecKeyword(t *testing.T) {
+	root := t.TempDir()
+	// Missing ai/doors forces specdesign.DerivedPages to fail.
+	_, refusal := specDesignPages(documentCheckout{root: root}, specFixturePath, "## Subsystems changed\n- `internal/x` - change\n")
+	if refusal == nil {
+		t.Fatal("specDesignPages returned nil refusal when doors were missing")
+	}
+	want := "./le spec design documents spec " + specFixturePath
+	if !strings.Contains(refusal.message, want) {
+		t.Fatalf("refusal does not include %q:\n%s", want, refusal.message)
+	}
+}

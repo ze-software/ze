@@ -19,7 +19,10 @@ import (
 var CorpusGlobs = [...]string{
 	"ai/INSTRUCTIONS.md",
 	"ai/INDEX.md",
-	"ai/NAVIGATION.md",
+	"ai/doors/*.md",
+	"ai/digests/*.md",
+	"ai/META-DECISIONS.md",
+	"ai/META-DECISIONS-SITUATIONAL.md",
 	"ai/rules/*.md",
 	"ai/rationale/*.md",
 	"ai/patterns/*.md",

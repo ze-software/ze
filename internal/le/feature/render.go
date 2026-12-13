@@ -223,6 +223,9 @@ func feedsPage(_, path string) bool {
 	if strings.Contains(rest, "/") {
 		return false
 	}
+	if rest == "README.md" {
+		return false
+	}
 	return strings.HasSuffix(rest, ".md")
 }
 

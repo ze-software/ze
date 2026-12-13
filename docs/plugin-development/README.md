@@ -1,5 +1,7 @@
 # Ze Plugin Development Guide
 
+Parent: [Ze Documentation](../README.md)
+
 This guide explains how to create plugins for ze. Plugins extend ze's functionality by handling BGP events, providing commands, managing address families, and injecting custom capabilities.
 
 ## Quick Start (5 minutes)
@@ -206,6 +208,7 @@ For internal plugins (running as goroutines inside the engine), startup uses a `
 | [schema.md](schema.md) | YANG schema authoring |
 | [handlers.md](handlers.md) | Config verify/apply handlers |
 | [commands.md](commands.md) | Adding commands |
+| [metrics.md](metrics.md) | Registering Prometheus metrics in plugins |
 | [testing.md](testing.md) | Testing your plugin |
 
 ## Example Plugins

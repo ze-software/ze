@@ -18,7 +18,7 @@ stage:
 | 9 | RFC compliance | `standards/rfc/short/rfcNNNN.md` | New RFC implementation |
 | 10 | Test infrastructure | `docs/functional-tests.md`, `docs/architecture/testing/` | New test tools or patterns |
 | 11 | Comparison | `docs/comparison.md` | Feature parity with other daemons |
-| 12 | Architecture | `docs/architecture/core-design.md` or the subsystem doc | Structural design changes |
+| 12 | Architecture | `docs/architecture/core-design.md`, the subsystem doc, and directory `README.md` indexes | Structural design changes, new pages, or moved pages |
 | 13 | Route metadata | `docs/architecture/meta/README.md` and `docs/architecture/meta/<plugin>.md` | A plugin sets or reads route metadata keys |
 | 14 | Prometheus counters | `docs/plugin-development/metrics.md` or the subsystem telemetry doc | Counters or gauges added or changed |
-| 15 | Agent discovery | `ai/rules/repo-maintenance.md`, `ai/INDEX.md` | New features, tools, self-checks, verification gates, test infrastructure, or agent workflows |
+| 15 | Agent discovery | `ai/rules/repo-maintenance.md`, `ai/INDEX.md`, `ai/doors/*.md`, `ai/digests/*.md`, `ai/patterns/*.md` | New features, tools, self-checks, verification gates, subsystem boundaries, flow digests, pattern cookbooks, or agent workflows |

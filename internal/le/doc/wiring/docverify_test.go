@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	docindex "github.com/ze-software/ze/internal/le/doc/index"
 	"github.com/ze-software/ze/internal/le/rfc"
 )
 
@@ -116,5 +117,79 @@ func TestJournalStageRedOnACaptureThatDoesNotResolve(t *testing.T) {
 	}
 	if text := pageText(t, page); !strings.Contains(text, "CAPTURE UNRESOLVED: plan/journal/unresolved.md:1: internal/guard.Absent") {
 		t.Fatalf("journal stage text = %q, want the unresolved capture named", text)
+	}
+}
+
+// VALIDATES: discoveryIndexesStage checks freshness of BOTH ai/DOCS-TO-CODE.md
+// and ai/CODE-TO-DOCS.md, failing when either is stale and passing when both
+// match the tree.
+// PREVENTS: a stale ai/CODE-TO-DOCS.md silently passing `./le doc check all`.
+func TestDiscoveryIndexesStageChecksBothIndexes(t *testing.T) {
+	root := tree(t, map[string]string{
+		"ai/.keep":        "",
+		"internal/a/a.go": "// Design: docs/design.md -- a\npackage a\n\nfunc Run() {}\n",
+		"docs/design.md":  "# Design\n<!-- source: internal/a/a.go -- Run -->\n",
+	})
+	if _, err := docindex.Update(root); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if _, err := docindex.UpdateCodeIndex(root); err != nil {
+		t.Fatalf("UpdateCodeIndex: %v", err)
+	}
+
+	if page, code := discoveryIndexesStage(root); code != 0 {
+		t.Fatalf("fresh indexes failed with code %d:\n%s", code, pageText(t, page))
+	}
+
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(docindex.CodeOutputRel)), []byte("stale\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	page, code := discoveryIndexesStage(root)
+	if code == 0 {
+		t.Fatalf("stale %s passed:\n%s", docindex.CodeOutputRel, pageText(t, page))
+	}
+	if text := pageText(t, page); !strings.Contains(text, docindex.CodeOutputRel+" is stale") {
+		t.Errorf("stale %s not reported:\n%s", docindex.CodeOutputRel, text)
+	}
+
+	if _, err := docindex.UpdateCodeIndex(root); err != nil {
+		t.Fatalf("restore %s: %v", docindex.CodeOutputRel, err)
+	}
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(docindex.OutputRel)), []byte("stale\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	page, code = discoveryIndexesStage(root)
+	if code == 0 {
+		t.Fatalf("stale %s passed:\n%s", docindex.OutputRel, pageText(t, page))
+	}
+	if text := pageText(t, page); !strings.Contains(text, docindex.OutputRel+" is stale") {
+		t.Errorf("stale %s not reported:\n%s", docindex.OutputRel, text)
+	}
+}
+
+// VALIDATES: docHierarchyStage calls Hierarchy directly (with no mutable
+// registration global), passing on a clean hierarchy tree and failing with exit
+// 1 on a broken hierarchy tree.
+// PREVENTS: docHierarchyStage breaking when doccheck's init() has not run, or
+// silently passing hierarchy defects in `doc check all`.
+func TestDocHierarchyStagePassAndFail(t *testing.T) {
+	cleanRoot := tree(t, cleanHierarchyFiles())
+	payload, code := docHierarchyStage(cleanRoot)
+	if code != 0 {
+		t.Fatalf("clean docHierarchyStage exited %d:\n%s", code, prose(payload))
+	}
+	if !strings.Contains(prose(payload), "documentation hierarchy is complete") {
+		t.Errorf("clean docHierarchyStage text = %q", prose(payload))
+	}
+
+	brokenFiles := cleanHierarchyFiles()
+	brokenFiles["docs/guide/orphan.md"] = "# Orphan\n"
+	brokenRoot := tree(t, brokenFiles)
+	payload, code = docHierarchyStage(brokenRoot)
+	if code != 1 {
+		t.Fatalf("broken docHierarchyStage exited %d, want 1:\n%s", code, prose(payload))
+	}
+	if !strings.Contains(prose(payload), "docs/guide/orphan.md:1") {
+		t.Errorf("broken docHierarchyStage text = %q, want orphan finding", prose(payload))
 	}
 }

@@ -100,3 +100,34 @@ func TestDesignDocumentsReadTheWholeHeader(t *testing.T) {
 	}
 	requireContains(t, "the derivation", answerText(t, answer), widgetPage, widgetDecision, "the // Design: page of "+widgetCode)
 }
+
+// VALIDATES: derive reads AnchoredDocumentsByPath (only real `<!-- source: -->`
+// anchors) for "anchored to <file>" provenance, never labeling a `// Design:`-only
+// architecture page as anchored.
+// PREVENTS: unified DocumentsByPath causing every `// Design:` page under
+// docs/architecture/ to be falsely labeled "anchored to <file>".
+func TestDesignDocumentsDoesNotLabelDesignOnlyPageAsAnchored(t *testing.T) {
+	const anchoredPage = "docs/architecture/anchored.md"
+	root := widgetRoot(t)
+	writeTree(t, root, map[string]string{
+		anchoredPage: "# Anchored\n\n<!-- source: " + widgetCode + " -- widget -->\n",
+	})
+
+	answer, code := specdesign.Answer([]string{"documents", "spec", widgetSpec})
+	if code != 0 {
+		t.Fatalf("documents answered (%#v, %d), want exit 0", answer, code)
+	}
+	person, ok := answer.(interface{ Text() string })
+	if !ok {
+		t.Fatalf("documents answered %T with no Text()", answer)
+	}
+	text := person.Text()
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.Contains(line, widgetPage) && strings.Contains(line, "anchored to "+widgetCode) {
+			t.Errorf("design-only page %s was falsely labeled anchored:\n%s", widgetPage, line)
+		}
+	}
+	requireContains(t, "the derivation's text", text,
+		widgetPage+"  (the // Design: page of "+widgetCode+")",
+		anchoredPage+"  (anchored to "+widgetCode+")")
+}

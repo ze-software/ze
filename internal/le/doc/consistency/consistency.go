@@ -210,9 +210,10 @@ func (c *checker) checkDesignRefs() []string {
 }
 
 // designHeader reads path once: the pages its header's `// Design:` lines
-// name (DesignHeader), and whether any line of the file carries `// Design:`
-// at all, which is what the missing-header warning asks. A file it cannot read
-// is reported unreadable and answers no link.
+// name (DesignHeader), and whether its leading comment header carries any
+// `// Design:` line (including an explicit `// Design: (none...)` exemption),
+// which is what the missing-header warning asks. A file it cannot read is
+// reported unreadable and answers no link.
 func (c *checker) designHeader(path string) (links []DesignLink, hasDesign bool) {
 	content, err := os.ReadFile(c.path(path))
 	if err != nil {
@@ -220,7 +221,32 @@ func (c *checker) designHeader(path string) (links []DesignLink, hasDesign bool)
 		return nil, false
 	}
 	text := string(content)
-	return DesignHeader(text), strings.Contains(text, designHeaderPrefix)
+	return DesignHeader(text), hasDesignHeaderLine(text)
+}
+
+// hasDesignHeaderLine reports whether text's leading run of comment and blank
+// lines satisfies the `// Design:` header requirement: either DesignHeader
+// parses at least one markdown page from it, or it carries an explicit
+// `// Design: (none...)` exemption before the first non-header line. A bare
+// `// Design:` line does not satisfy it.
+func hasDesignHeaderLine(text string) bool {
+	if len(DesignHeader(text)) > 0 {
+		return true
+	}
+	for line := range strings.Lines(text) {
+		line = strings.TrimRight(line, "\r\n")
+		if !headerLine(line) {
+			break
+		}
+		rest, ok := strings.CutPrefix(line, designHeaderPrefix)
+		if !ok {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(rest), "(none") {
+			return true
+		}
+	}
+	return false
 }
 
 // --- Cross-Reference Bidirectionality ---
@@ -439,9 +465,6 @@ func (c *checker) walkGoFiles(fn func(path string)) {
 		if info.IsDir() {
 			base := filepath.Base(path)
 			if base == "vendor" || base == "node_modules" || base == "research" || base == "modcache" || base == "tmp" {
-				return filepath.SkipDir
-			}
-			if base == "gokrazy" {
 				return filepath.SkipDir
 			}
 			if strings.HasPrefix(base, ".") && path != c.root {

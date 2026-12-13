@@ -22,7 +22,7 @@ kinds of outside party depend on it, and none of them can be fixed by editing
 | A protocol peer | Another router | The RFC, then ExaBGP API compatibility, then ExaBGP's behavior, in that order (`ai/rules/rfc-compliance.md`) |
 
 **`pkg/` is the public API.** `pkg/plugin/sdk`, `pkg/plugin/rpc`, `pkg/ze`,
-`pkg/zefs` and `pkg/fleet` are imported by code outside this repository. The
+`pkg/zefs`, `pkg/fleet` and `pkg/updatesig` are imported by code outside this repository. The
 engine interfaces (`ze.Engine`, `ze.ConfigProvider`, `ze.PluginManager`,
 `ze.Subsystem`, `ze.EventBus`) live there rather than in `internal/` because
 external plugins depend on them (`docs/architecture/plugin/component-boundaries.md`).
@@ -42,14 +42,14 @@ which. Code that only works internal is broken.
 - **A plain Go call into another component's package is the classic defect.** It
   works internal because memory is shared. Run external, it mutates the
   subprocess's own disconnected copy, with no error and no log line, so the
-  feature silently never works (`plugin-system.md`, "The process boundary").
+  feature silently never works (`docs/architecture/plugin/plugin-system.md`, "The process boundary").
   `./le plugin boundary check` catches the known calls. It is a heuristic, not
   a proof.
 - **Reach another unit through the boundary that survives a process split:**
   - the EventBus for one-to-many notification with no answer
   - DirectBridge for a typed request and response
   - the text command dispatcher for the slow path an external caller uses
-    (`plugin-system.md`, "Communication patterns")
+    (`docs/architecture/plugin/plugin-system.md`, "Communication patterns")
 
   DirectBridge is an in-process optimization of the same protocol, not a second
   protocol: an external plugin gets the same behavior over RPC.
@@ -58,7 +58,7 @@ which. Code that only works internal is broken.
   message when the plugin runs forked.
 - **What crosses a boundary is a self-contained value.** No pointer into data
   another plugin or component allocated, even when its package is shared core
-  (`plugin-system.md`, "Cross-boundary value types").
+  (`docs/architecture/plugin/plugin-system.md`, "Cross-boundary value types").
 - **A declaration is a pure value.** A plugin queried in declare mode
   (`ze.plugin.mode=declare`, spelled `ZE_PLUGIN_MODE` in the environment)
   starts nothing (`ai/rules/plugins.md`).
@@ -70,7 +70,7 @@ which. Code that only works internal is broken.
   `bgp-gr` and the rest under `internal/component/bgp/plugins`) extend it, and
   each one can be removed. The whole subsystem and its plugins compile out
   with `ze_bgp`. A subsystem is not a plugin, and a plugin is not a subsystem
-  (`component-boundaries.md`). The mechanism today: the BGP reactor attaches to
+  (`docs/architecture/plugin/component-boundaries.md`). The mechanism today: the BGP reactor attaches to
   the coordinator from `internal/component/bgp/plugin/register.go`, and only
   L2TP and PPPoE go through `Engine.RegisterSubsystem`
   (`ai/doors/hub-engine.md`).
@@ -90,9 +90,9 @@ which. Code that only works internal is broken.
     (`docs/architecture/module-tiers.md`, "Compile-out").
   - An untagged test does not link a gated package. Run it with its tag.
 - `internal/component/plugin/` imports nothing from `internal/component/bgp/`
-  (`component-boundaries.md`), apart from the blank imports in the generated
+  (`docs/architecture/plugin/component-boundaries.md`), apart from the blank imports in the generated
   composition root `plugin/all`. `plugin/server` does import `iface` for
-  autoload, which section 19 of `core-design.md` does not allow: a known gap,
+  autoload, which section 19 of `docs/architecture/core-design.md` does not allow: a known gap,
   not a precedent.
 - **A feature registers from `init()` in its own `register.go` and is
   discovered.** It never needs an edit to a switch, a factory, a field list, a
@@ -137,12 +137,12 @@ which. Code that only works internal is broken.
   A local-data command (`command.MustRegisterLocalData`) is answered in the
   caller's own process, from a registry that `init()` filled, and the daemon
   dispatcher serves the same handler under its YANG path for every other
-  interface (`commands.md`, "Served by the daemon too"). A plain local
+  interface (`docs/architecture/api/commands.md`, "Served by the daemon too"). A plain local
   command (`command.MustRegisterLocal`) answers `ze <verb>` alone; where a
   remote caller needs the same answer, its owner registers a builtin RPC on
-  the same path that calls the same producer (`commands.md`, "Local commands
+  the same path that calls the same producer (`docs/architecture/api/commands.md`, "Local commands
   already served by the daemon under the same path"). Which surfaces offer
-  each kind is one predicate, `command.AnswerSurface` (`commands.md`, "Which
+  each kind is one predicate, `command.AnswerSurface` (`docs/architecture/api/commands.md`, "Which
   surfaces offer a command"). gNMI and the metrics exporters serve the config
   tree and the metrics registry, not commands.
 - **Every message a user sees names the problem, why, and the exact fix**, on
@@ -152,13 +152,13 @@ which. Code that only works internal is broken.
 
 | Need | Use | Page |
 |------|-----|------|
-| Persist runtime state | In the daemon, `statestore` under a key in `pkg/zefs/keys.go`, never `os.WriteFile`. In a plugin, the SDK's `StateGet`/`StatePut`/`StateIncrement`: an external process has no store, and `statestore.Put` there answers `false, nil` and saves nothing | `ai/rules/architecture.md`, `docs/architecture/zefs-format.md`, `process-protocol.md` "Persistent runtime state" |
+| Persist runtime state | In the daemon, `statestore` under a key in `pkg/zefs/keys.go`, never `os.WriteFile`. In a plugin, the SDK's `StateGet`/`StatePut`/`StateIncrement`: an external process has no store, and `statestore.Put` there answers `false, nil` and saves nothing | `ai/rules/architecture.md`, `docs/architecture/zefs-format.md`, `docs/architecture/api/process-protocol.md` "Persistent runtime state" |
 | Authorize a planned BGP restart on this router | Use the live database owner's restart-marker operations. Its private record stays beside `database.lock` when configuration or backups are copied | `docs/architecture/storage-backends.md`, "BGP graceful-restart permission" |
-| An address family | `family.MustRegister` in `internal/core/family` | `plugin-system.md`, "Address family registration" |
+| An address family | `family.MustRegister` in `internal/core/family` | `docs/architecture/plugin/plugin-system.md`, "Address family registration" |
 | An env var or a log key | `env.MustRegister`, `slogutil.Logger` | `ai/rules/config.md`, `ai/rules/go-standards.md` |
 | Encode bytes | `WriteTo(buf, off) int` into a pooled buffer, no `make` where a pool exists | `ai/rules/performance.md`, `docs/architecture/buffer-architecture.md` |
 | A goroutine | A long-lived worker on a channel, never one per event | `ai/rules/goroutine-lifecycle.md` |
-| A readiness check | A doctor check registered by the package that owns the dependency | `plugin-system.md`, "Proximity" |
+| A readiness check | A doctor check registered by the package that owns the dependency | `docs/architecture/plugin/plugin-system.md`, "Proximity" |
 | Markup | A `.templ` file, no inline script or style | `ai/rules/architecture.md` |
 
 ## Before you write code in a subsystem

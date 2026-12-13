@@ -2,7 +2,7 @@
 title: Documentation First
 when: before you spawn an agent or open a search to learn how a surface works, and whenever an edit changes behavior a page describes
 severity: blocking
-related: completion, evidence, context-economy, repo-maintenance, writing
+related: architecture, completion, evidence, context-economy, repo-maintenance, writing
 ---
 directives ## Directives
   read-the-doc-before-you-search-or-delegate

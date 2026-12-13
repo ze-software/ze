@@ -30,27 +30,26 @@ func init() {
 	// the references, so the row operators act on them.
 	leroot.RegisterShape(area, command.ShapeMap)
 
-	// The census counts each gate as ported from here, in the same init()
-	// that registers the command. A claim whose command never registered is
-	// red, so the count cannot fall for a tool nothing can reach.
-
-	// Both indexes are DERIVED and untracked since c03dbe18a8. Until the
-	// registry existed, the session-start hook named them in two hardcoded
-	// os.Stat blocks and rebuilt each only when it was ABSENT, so an index that
-	// existed and no longer matched the tree was never rebuilt.
-	// Both indexes are built at session start, for the reason
-	// derived.SessionStartPolicy states: an unnamed grep is how a reader
-	// reaches them, and the two render in about a second between them.
+	// Both indexes are derived and untracked. Each renders the same unified
+	// bidirectional edge graph (Go `// Design:` headers union doc
+	// `<!-- source: -->` anchors), so an edit matching IsIndexSource invalidates
+	// both files and derived.Ensure rebuilds them on demand.
 	derived.Register(derived.Artifact{
 		Path:         OutputRel,
-		Feeds:        func(_, path string) bool { return IsDesignSource(path) },
+		Feeds:        func(_, path string) bool { return IsIndexSource(path) },
 		Rebuild:      func(root string) error { _, err := Update(root); return err },
 		SessionStart: derived.SessionStartBuild,
 	})
 	derived.Register(derived.Artifact{
 		Path:         CodeOutputRel,
-		Feeds:        func(_, path string) bool { return IsAnchorSource(path) },
+		Feeds:        func(_, path string) bool { return IsIndexSource(path) },
 		Rebuild:      func(root string) error { _, err := UpdateCodeIndex(root); return err },
 		SessionStart: derived.SessionStartBuild,
 	})
+}
+
+// IsIndexSource reports whether writing path can change either generated doc
+// index (ai/DOCS-TO-CODE.md or ai/CODE-TO-DOCS.md).
+func IsIndexSource(path string) bool {
+	return IsDesignSource(path) || IsAnchorSource(path)
 }

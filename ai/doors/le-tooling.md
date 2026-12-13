@@ -1,9 +1,12 @@
 # Door: development tooling and tests
 
-<!-- door-base: internal/le internal/test cmd/ze/ze_le_register.go test -->
+<!-- door-base: internal/le internal/test internal/analyze internal/chaos internal/mrt internal/perf cmd/ze/ze_le_register.go test -->
 
-Read `ai/doors/system.md` first. This page covers `le`, the development
-launcher, and the test trees it runs. Here "outside" does not mean a customer. It means:
+Read `ai/doors/system.md` first. This page covers `le` (`internal/le`,
+`cmd/ze/ze_le_register.go`), the functional and interop test trees (`test/`,
+`internal/test`), and the development analysis, chaos, MRT, and performance
+tooling (`internal/analyze`, `internal/chaos`, `internal/mrt`,
+`internal/perf`). Here "outside" does not mean a customer. It means:
 
 - every other agent session that works in this checkout at the same time
 - the owner's Linux and macOS machines
@@ -42,7 +45,7 @@ launcher, and the test trees it runs. Here "outside" does not mean a customer. I
 | Every concurrent agent session | The hooks run on each Bash, Write and Edit call | A hook that panics or refuses wrongly blocks every session at once (`plan/learned/HOOK-FRICTION.md`) |
 | Every session, through `./le` and its installed copy `bin/le` | The dispatcher runs the newest build in `bin/builds/<UTC commit time>-<sha>/le`, built from a `git archive` export of HEAD, keyed by the git tree hash of le's inputs, smoke-tested in a dot-prefixed staging directory and renamed into place, so no session's uncommitted edit reaches the shared le and a running le keeps its inode. A build that does not start is moved aside to `bin/builds/.failed-<name>` (`./le rollback` does the same by hand) | A build that writes in place, or a build from the working tree, breaks the le another session runs (`docs/contributing/running-commands.md`, "Launcher builds do not overwrite running binaries") |
 | Every session, through the shared index | `./le commit create` stages only the named files | A loose `git add` carries another session's work (`ai/rules/git-safety.md`) |
-| Sessions sharing one machine | `./le job run` admission, `./le scratch`, the shared Docker daemon | Oversubscription, lost scratch, removed containers (`running-commands.md`, `ai/META-DECISIONS.md`) |
+| Sessions sharing one machine | `./le job run` admission, `./le scratch`, the shared Docker daemon | Oversubscription, lost scratch, removed containers (`docs/contributing/running-commands.md`, `ai/META-DECISIONS.md`) |
 | The owner's macOS and Linux machines, and a QEMU guest mounting the checkout | A machine whose platform differs from the newest build's header builds and runs `bin/builds/<time>-<sha>-<GOOS>-<GOARCH>/le`. The shipped tree type-checks on darwin | A gate whose verdict depends on the host (`plan/journal/gate-verdict-depends-on-the-machine.md`, one of the largest journal classes) |
 | CI (`.github/workflows/`) | `./le test qemu`, `./le test integration`, `./le build host-driver`, `./le setup docker kernel` | A renamed action breaks a workflow nobody runs locally |
 | A Go version bump | le activates the patched GOROOT before dispatch, and a refusal leaves hooks and the commit flow working | All sessions lose their hooks if dispatch stops (`docs/contributing/patching-the-standard-library.md`) |
@@ -67,7 +70,7 @@ launcher, and the test trees it runs. Here "outside" does not mean a customer. I
   from the toolchain. A run it does not express (`-v`, `-count`, a tag the
   feature set lacks) stays on `./le job run label unit-pkg quiet command go
   test -race -tags "$tags" ...` with the tags written out
-  (`running-commands.md`, "A bare `go test` is not `./le test unit`" and
+  (`docs/contributing/running-commands.md`, "A bare `go test` is not `./le test unit`" and
   "Testing one package while you develop it").
 - **A `.ci` that needs a Linux kernel feature carries `option=needs-linux`** and
   runs in the QEMU VM (`ai/rules/platform-linux.md`).
@@ -81,7 +84,7 @@ launcher, and the test trees it runs. Here "outside" does not mean a customer. I
 | `docs/architecture/core-design.md`, "Command engine and composition roots" | How le and ze share one codebase, and how a tool registers |
 | `docs/contributing/running-commands.md` | Launcher, tags, job admission, scratch, session identity, full disk |
 | `docs/contributing/testing.md`, `docs/functional-tests.md` | Which suite runs what, and how to run one |
-| `docs/architecture/testing/ci-format.md`, `runner-architecture.md`, `smoke-run.md` | The `.ci` format, the runner that reads it, and the plugin smoke harness |
+| `docs/architecture/testing/ci-format.md`, `docs/architecture/testing/runner-architecture.md`, `docs/architecture/testing/smoke-run.md` | The `.ci` format, the runner that reads it, and the plugin smoke harness |
 | `docs/architecture/testing/interop.md` | Scenario discovery, the peer per protocol, vacuity traps |
 | `docs/guide/chaos-testing.md`, `docs/performance.md` | `./le chaos run` and `./le perf` |
 | `plan/learned/HOOK-FRICTION.md` | Known false positives of each hook, before you change one |

@@ -7,6 +7,7 @@
 package docwiring
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -15,24 +16,28 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	specpath "github.com/ze-software/ze/internal/le/spec/path"
 )
 
 const (
-	designHeadBytes  = 4096
-	designRefTimeout = 10 * time.Minute
+	designRefTimeout   = 10 * time.Minute
+	designHeaderPrefix = "// Design:"
 )
-
-var designLineRe = regexp.MustCompile(`^// Design:\s*(.+)$`)
 
 type brokenDesignRef struct {
 	where  string
+	target string
+}
+
+type designTarget struct {
+	line   int
 	target string
 }
 
@@ -49,7 +54,7 @@ func designReferenceFindings(root string) ([]string, error) {
 	var tb textbuf.Buffer
 	for _, rel := range files {
 		path := filepath.Join(root, filepath.FromSlash(rel))
-		head, err := readDesignHead(path)
+		targets, err := readDesignTargets(path)
 		if err != nil {
 			if os.IsNotExist(err) {
 				_, stateErr := os.Lstat(path) //nolint:gosec // tracked path under the named checkout
@@ -62,24 +67,15 @@ func designReferenceFindings(root string) ([]string, error) {
 			}
 			return nil, fmt.Errorf("reading %s: %w", rel, err)
 		}
-		first, _, _ := strings.Cut(head, "\n")
-		if strings.Contains(first, "Code generated") {
-			continue
-		}
-		for lineIndex, line := range strings.Split(head, "\n") {
-			match := designLineRe.FindStringSubmatch(line)
-			if match == nil {
+		for _, item := range targets {
+			where := tb.Reset().Str(rel).Byte(':').Int(int64(item.line)).String()
+			if item.target == "" {
+				broken = append(broken, brokenDesignRef{
+					where: tb.Reset().Str(where).Str(": empty Design reference").String(),
+				})
 				continue
 			}
-			target := strings.TrimSpace(match[1])
-			if strings.HasPrefix(target, "(") {
-				break
-			}
-			fields := strings.Fields(target)
-			if len(fields) == 0 {
-				return nil, fmt.Errorf("%s:%d: empty Design reference", rel, lineIndex+1)
-			}
-			target = strings.TrimRight(fields[0], ".,;:")
+			target := item.target
 			resolved := target
 			if !strings.Contains(target, "/") {
 				exists, err := designPathResolves(root, target)
@@ -91,15 +87,14 @@ func designReferenceFindings(root string) ([]string, error) {
 				}
 			}
 
-			where := tb.Reset().Str(rel).Byte(':').Int(int64(lineIndex + 1)).String()
-			if strings.HasSuffix(rel, "_test.go") && specpath.IsSpec(resolved) {
+			if isTestSpecTarget(rel, resolved) {
 				broken = append(broken, brokenDesignRef{
 					where: tb.Reset().Str(where).
 						Str(": a test must cite a durable document, never a spec deleted at closure ").
 						Str("(ai/rules/planning.md)").String(),
 					target: resolved,
 				})
-				break
+				continue
 			}
 			exists, err := designPathResolves(root, resolved)
 			if err != nil {
@@ -111,7 +106,6 @@ func designReferenceFindings(root string) ([]string, error) {
 					target: resolved,
 				})
 			}
-			break
 		}
 	}
 
@@ -121,12 +115,32 @@ func designReferenceFindings(root string) ([]string, error) {
 	}
 	findings := make([]string, 0, len(broken))
 	for _, one := range broken {
-		if ignored[strings.TrimSuffix(one.target, "/")] || ignored[one.target] {
+		if one.target == "" {
+			findings = append(findings, one.where)
+			continue
+		}
+		if ignored[strings.TrimSuffix(one.target, "/")] {
+			continue
+		}
+		if ignored[one.target] {
 			continue
 		}
 		findings = append(findings, tb.Reset().Str(one.where).Str(": ").Str(one.target).String())
 	}
 	return findings, nil
+}
+
+func isTestSpecTarget(rel, resolved string) bool {
+	if !strings.HasSuffix(rel, "_test.go") {
+		return false
+	}
+	if specpath.IsSpec(resolved) {
+		return true
+	}
+	if strings.HasSuffix(resolved, ".md") {
+		return false
+	}
+	return specpath.IsSpec(resolved + ".md")
 }
 
 // trackedGoFiles asks Git for the same source population as the producer. Git
@@ -148,7 +162,10 @@ func trackedGoFiles(root string) ([]string, error) {
 
 	files := make([]string, 0, bytes.Count(out, []byte{0}))
 	for token := range bytes.SplitSeq(out, []byte{0}) {
-		if len(token) == 0 || !bytes.HasSuffix(token, []byte(".go")) {
+		if len(token) == 0 {
+			continue
+		}
+		if !bytes.HasSuffix(token, []byte(".go")) {
 			continue
 		}
 		files = append(files, filepath.ToSlash(string(token)))
@@ -157,20 +174,134 @@ func trackedGoFiles(root string) ([]string, error) {
 	return files, nil
 }
 
-func readDesignHead(path string) (string, error) {
+// readDesignTargets reads every `// Design:` line in the leading comment block
+// before `package` (or the first non-comment, non-blank line), skipping
+// generated files whose first line carries "Code generated".
+func readDesignTargets(path string) ([]designTarget, error) {
 	file, err := os.Open(path) //nolint:gosec // tracked path under the named checkout
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	body, readErr := io.ReadAll(io.LimitReader(file, designHeadBytes))
-	closeErr := file.Close()
-	if readErr != nil {
-		return "", readErr
+	defer file.Close() //nolint:errcheck // read-only; header read below reports any read failure
+
+	buffered := bufio.NewReader(file)
+	var out []designTarget
+	lineNo := 0
+	for {
+		line, readErr := buffered.ReadString('\n')
+		if line != "" {
+			lineNo++
+			if lineNo == 1 && strings.Contains(line, "Code generated") {
+				return nil, nil
+			}
+			stripped := strings.TrimRight(line, "\r\n")
+			if !isLeadingHeaderLine(stripped) {
+				break
+			}
+			if rest, ok := strings.CutPrefix(stripped, designHeaderPrefix); ok {
+				out = append(out, parseDesignLineTargets(lineNo, rest)...)
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return nil, readErr
+		}
 	}
-	if closeErr != nil {
-		return "", closeErr
+	return out, nil
+}
+
+func isLeadingHeaderLine(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return true
 	}
-	return string(body), nil
+	return strings.HasPrefix(trimmed, "//")
+}
+
+// parseDesignLineTargets extracts every target named on one `// Design:` line.
+// Explicit `(none...)` exemptions yield no targets; bare/empty lines yield one
+// empty-target entry so the caller reports `<rel>:<line>: empty Design reference`.
+func parseDesignLineTargets(lineNo int, rest string) []designTarget {
+	trimmed := strings.TrimSpace(rest)
+	if trimmed == "" {
+		return []designTarget{{line: lineNo}}
+	}
+	if strings.HasPrefix(trimmed, "(") {
+		return nil
+	}
+	head := cutBeforeDesignSeparator(trimmed)
+	if head == "" {
+		return []designTarget{{line: lineNo}}
+	}
+	var out []designTarget
+	idx := 0
+	for segment := range strings.SplitSeq(head, ",") {
+		fields := strings.Fields(strings.TrimSpace(segment))
+		if len(fields) == 0 {
+			idx++
+			continue
+		}
+		token := strings.Trim(fields[0], "`(),.;:")
+		if idx == 0 {
+			if token != "" {
+				out = append(out, designTarget{line: lineNo, target: token})
+			}
+			idx++
+			continue
+		}
+		if isCommaDesignTarget(fields, token) {
+			out = append(out, designTarget{line: lineNo, target: token})
+		}
+		idx++
+	}
+	if len(out) == 0 {
+		return []designTarget{{line: lineNo}}
+	}
+	return out
+}
+
+// cutBeforeDesignSeparator returns the substring of text preceding the first
+// standalone separator word (`--`, `—`, or `-`).
+func cutBeforeDesignSeparator(text string) string {
+	i := 0
+	for i < len(text) {
+		for i < len(text) {
+			r, size := utf8.DecodeRuneInString(text[i:])
+			if !unicode.IsSpace(r) {
+				break
+			}
+			i += size
+		}
+		start := i
+		for i < len(text) {
+			r, size := utf8.DecodeRuneInString(text[i:])
+			if unicode.IsSpace(r) {
+				break
+			}
+			i += size
+		}
+		word := text[start:i]
+		switch word {
+		case "--", "—", "-":
+			return strings.TrimSpace(text[:start])
+		}
+	}
+	return strings.TrimSpace(text)
+}
+
+func isCommaDesignTarget(fields []string, token string) bool {
+	if token == "" {
+		return false
+	}
+	if len(fields) == 1 {
+		return true
+	}
+	if strings.HasSuffix(token, ".md") {
+		return true
+	}
+	return strings.Contains(token, "/")
 }
 
 func designPathResolves(root, rel string) (bool, error) {
@@ -200,7 +331,13 @@ func ignoredDesignTargets(root string, broken []brokenDesignRef) (map[string]boo
 
 	var input textbuf.Buffer
 	for _, one := range broken {
+		if one.target == "" {
+			continue
+		}
 		input.Str(one.target).Byte('\n')
+	}
+	if input.Len() == 0 {
+		return ignored, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()

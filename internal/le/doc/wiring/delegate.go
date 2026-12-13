@@ -37,7 +37,7 @@ var goActions = map[string]call{
 	actionDocvalidCommandContract: registered(docyangcontract.Answer, []string{"command-contract"}),
 	"command ownership":           registered(cliownership.Answer, nil),
 	actionDocCheckVerify:          {answer: answerDocVerify},
-	actionDocsToCodeIndexCheck:    {answer: answerDocIndex},
+	actionDocIndexCheck:           {answer: answerDocIndex},
 	actionDigest:                  registered(aidigest.Answer, nil),
 	actionInventory:               registered(repoinventory.Answer, nil),
 	actionCommandList:             registered(clilist.Answer, nil),

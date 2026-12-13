@@ -410,3 +410,89 @@ func TestADriftedIndexIsRewrittenRatherThanJudged(t *testing.T) {
 		t.Errorf("the drifted index was not replaced by a map of the tree:\n%s", body)
 	}
 }
+
+// TestRenderGroupsByAreaWithoutDuplicateHeadings pins that sibling paths whose
+// hyphenated names sort between an area root and its subpackages (such as
+// cmd/ze, cmd/ze-docker-host, cmd/ze/hub) emit each area heading once.
+func TestRenderGroupsByAreaWithoutDuplicateHeadings(t *testing.T) {
+	rendered := Render([]Package{
+		{Path: "cmd/ze", Responsibility: "main binary"},
+		{Path: "cmd/ze-docker-host", Responsibility: "docker host"},
+		{Path: "cmd/ze/hub", Responsibility: "hub subcommand"},
+	})
+	const heading = "## `cmd/ze/`"
+	if got := strings.Count(rendered, heading); got != 1 {
+		t.Fatalf("rendered %q %d times, want 1:\n%s", heading, got, rendered)
+	}
+	zeIdx := strings.Index(rendered, "| `cmd/ze` |")
+	hubIdx := strings.Index(rendered, "| `cmd/ze/hub` |")
+	dockerIdx := strings.Index(rendered, "## `cmd/ze-docker-host/`")
+	if zeIdx < 0 || hubIdx < 0 || dockerIdx < 0 {
+		t.Fatalf("missing expected entries:\n%s", rendered)
+	}
+	if zeIdx >= hubIdx || hubIdx >= dockerIdx {
+		t.Errorf("cmd/ze and cmd/ze/hub were not grouped together before cmd/ze-docker-host:\n%s", rendered)
+	}
+}
+
+// TestRegistrationSkipsDashPrefixedFlagNames pins that CLI flag literals such
+// as `--arch`, `--name`, or `--force` in register.go are never captured as
+// registered plugin names, while a real non-flag Name later in the file still is.
+func TestRegistrationSkipsDashPrefixedFlagNames(t *testing.T) {
+	root := tree(t, map[string]string{
+		"cmd/ze/flags_only/a.go":        "// Package flags_only declares CLI flags.\npackage flags_only\n",
+		"cmd/ze/flags_only/register.go": "package flags_only\n\nvar flags = []Flag{{Name: \"--arch\"}, {Name: \"--force\"}}\n",
+		"cmd/ze/flags_and_plugin/a.go":  "// Package flags_and_plugin declares flags then a plugin.\npackage flags_and_plugin\n",
+		"cmd/ze/flags_and_plugin/register.go": "package flags_and_plugin\n\n" +
+			"var flags = []Flag{{Name: \"--name\"}}\n" +
+			"var reg = Registration{Name: \"real-plugin\", Description: \"real\"}\n",
+	})
+
+	packages, err := Build(root)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	byPath := make(map[string]Package, len(packages))
+	for _, pkg := range packages {
+		byPath[pkg.Path] = pkg
+	}
+	if got := byPath["cmd/ze/flags_only"].Registered; got != "" {
+		t.Errorf("flags_only Registered = %q, want empty", got)
+	}
+	if got := byPath["cmd/ze/flags_and_plugin"].Registered; got != "real-plugin" {
+		t.Errorf("flags_and_plugin Registered = %q, want real-plugin", got)
+	}
+}
+
+// VALIDATES: registration skips empty Name: "" string literals in register.go
+// (matching nameConstRe) so a later real Name literal or constant is captured.
+// PREVENTS: an empty Name: "" literal earlier in register.go returning "" and
+// hiding the package's real registered plugin name.
+func TestRegistrationSkipsEmptyNameLiteral(t *testing.T) {
+	root := tree(t, map[string]string{
+		"internal/plugins/empty_then_lit/a.go": "// Package empty_then_lit tests empty literal.\npackage empty_then_lit\n",
+		"internal/plugins/empty_then_lit/register.go": "package empty_then_lit\n\n" +
+			"var placeholder = Entry{Name: \"\"}\n" +
+			"var reg = Registration{Name: \"after-empty\", Description: \"desc\"}\n",
+		"internal/plugins/empty_then_const/a.go": "// Package empty_then_const tests empty literal before const.\npackage empty_then_const\n",
+		"internal/plugins/empty_then_const/register.go": "package empty_then_const\n\n" +
+			"const pluginName = \"from-const\"\n" +
+			"var placeholder = Entry{Name: \"\"}\n" +
+			"var reg = Registration{Name: pluginName, Description: \"desc\"}\n",
+	})
+
+	packages, err := Build(root)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	byPath := make(map[string]Package, len(packages))
+	for _, pkg := range packages {
+		byPath[pkg.Path] = pkg
+	}
+	if got := byPath["internal/plugins/empty_then_lit"].Registered; got != "after-empty" {
+		t.Errorf("empty_then_lit Registered = %q, want after-empty", got)
+	}
+	if got := byPath["internal/plugins/empty_then_const"].Registered; got != "from-const" {
+		t.Errorf("empty_then_const Registered = %q, want from-const", got)
+	}
+}

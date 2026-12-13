@@ -4,6 +4,7 @@ when: spawning an agent, looking up a Go symbol, or deciding how much of a file 
 severity: blocking
 ---
 directives ## Directives
+  use-the-hierarchical-discovery-order
   go-symbols-resolve-through-gopls
   agent-startup-floor-is-set-by-the-tools-field
   an-agent-carries-no-repository-rules-unless-its-prompt-does

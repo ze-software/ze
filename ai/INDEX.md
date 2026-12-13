@@ -11,9 +11,10 @@ command that names one, or names a directory holding one, rebuilds it before
 that command runs, so a grep reads the current code. A write that reaches the
 file another way (`sed -i`, a heredoc, `git rebase`, `./le repo update`)
 moves an input with no hook in the path and leaves the index PRESENT and stale.
-Nothing rebuilds one that is present: a session start builds only what the tree
-does not hold, and so does the read hook. It stays stale until the next `Write`
-or `Edit` to one of its inputs removes it, or until you run the generator
+Nothing rebuilds one that is present, and session startup does not render derived
+artifacts even when absent: only a Bash command that names an index or its
+directory materializes it on demand. A stale index stays stale until the next
+`Write` or `Edit` to one of its inputs removes it, or until you run the generator
 yourself. The `Read` and the `Grep` TOOL reach no hook and meet an absent index.
 Ask the question from Bash instead
 (`docs/contributing/navigating-the-code.md`).
@@ -22,8 +23,8 @@ Ask the question from Bash instead
 |----------|------|
 | Am I allowed to grep or spawn an agent for this yet? | `ai/rules/documentation.md` — not until the page below is read. The page answers most questions, and an investigation names the sentence that is silent or wrong |
 | What does package X do? (one line each, all ~1,060 packages) | `ai/PACKAGE-MAP.md` |
-| Which `.go` files implement design doc Y? | `ai/DOCS-TO-CODE.md` (inverse of the per-file `// Design:` headers) |
-| Which docs describe code path Z? | `ai/CODE-TO-DOCS.md` (inverse of doc `<!-- source: -->` anchors) |
+| Which `.go` files implement design doc Y? | `ai/DOCS-TO-CODE.md` (doc-to-code projection of `// Design:` headers and `<!-- source: -->` anchors) |
+| Which docs describe code path Z? | `ai/CODE-TO-DOCS.md` (code-to-doc projection of `// Design:` headers and `<!-- source: -->` anchors) |
 | What symbols does Go file F declare, and at which positions? | `./le go symbols list path <file>`, read from the file alone with no package loaded; the positions feed `gopls definition` and `gopls references` (`docs/contributing/navigating-the-code.md`) |
 | Why is the code shaped this way? | `plan/learned/DESIGN-HISTORY.md` |
 | Which problems recur? | `plan/journal/` (one file per class; `./le spec journal report` prints classes with 2+ rows, their open rows and capture; a class is due when its rows counted since its capture reach the threshold the report prints, and due classes come first) |
@@ -274,11 +275,11 @@ Reach for one of these before inventing a new mechanism.
 | A verbless action: an area whose name is the whole command, such as `./le rollback` | "Verb vocabulary" in `docs/contributing/running-commands.md` |
 | What a retired le spelling is called now | Run it: le refuses it and names the successor. The rename map is `internal/le/le/retired/retired.go`; `./le doc check retired-commands` finds every tracked line still naming one |
 | Documentation drift and YANG command contracts | `./le doc check all` |
-| Source-to-document reverse index | `./le doc index update`; read `ai/CODE-TO-DOCS.md` |
+| Unified bidirectional code/doc indexes | `./le doc index update`; grep `ai/CODE-TO-DOCS.md` or `ai/DOCS-TO-CODE.md` |
 | Which tests enforce an RFC MUST, and what the backlog is | `./le rfc update`. Read `standards/rfc/requirements/<stem>.md` for one RFC, `ai/RFC-REQUIREMENTS.md` for the rollup over all of them. Coverage is gated by `./le rfc check`, freshness by `./le doc check all`. Which of those tests is PROVEN to discriminate its claim is `./le rfc discriminate stem <stem>` |
 | Which RFC gap to close next, and what a release profile still owes | `./le rfc next` judges every release profile (`Release: yes` in `standards/rfc/profiles/<name>.md`) at once, `./le rfc next profile <name>` one profile; `./le rfc tree profile <name>` prints that profile's closure roots to leaves with both figures and its rollup. How the closure and the order are derived: `docs/contributing/rfc-conformance-gates.md` ("The priority tree") |
 | What each package does | grep `ai/PACKAGE-MAP.md`, which is derived and rebuilt when a Bash command names it. `./le repo package-map update` writes it on demand |
-| Which `.go` files implement a design doc | read `ai/DOCS-TO-CODE.md`, the inverse of `// Design:` |
+| Which `.go` files implement a design doc | grep `ai/DOCS-TO-CODE.md` (doc-to-code projection of `// Design:` headers and `<!-- source: -->` anchors) |
 | Which problems recur | `./le spec journal report`; read `plan/journal/`, one file per class, where the recurrence is the rows dated after the class's `Captured:` line, every row when it has none |
 | Whether every path a tracked file names still resolves | `./le doc check links`. It is its own stage of Thomas's release check, `./le verify current`, and `sweepTracked` in `internal/le/doc/check/links.go` sweeps every tracked file, not only the instruction corpus. Repair the reference, or mark its line with a `doc-links: ignore` marker that states why the path cannot resolve. The record trees are excluded, because their paths are facts about a past moment rather than claims about the tree today: `citation.Excluded` in `internal/le/doc/citation/policed.go` names them, and `citation.Policed` gives the whole answer, keeping a `citation.CorpusGlobs` file under a record tree policed |
 | Whether every symbol a `docs/` source anchor names is declared where the anchor points | `./le doc check all` (`checkAnchors` in `internal/le/doc/index/codetodocs.go`) |
@@ -455,6 +456,7 @@ Mechanical recipes for creating common artifacts. Read before coding.
 | Web Endpoint | `ai/patterns/web-endpoint.md` | Handler sequence, templates, HTMX OOB, route registration |
 | Plugin | `ai/patterns/plugin.md` | register.go, logger, SDK protocol, filters, codecs |
 | Config Option | `ai/patterns/config-option.md` | YANG leaf, env var, validator, naming across layers |
+| Debug Registration | `ai/patterns/debug-registration.md` | Per-plugin debug flags, `register_debug.go` in `yang/` |
 | Functional Test | `ai/patterns/functional-test.md` | .ci format, test directories, templates, expectations |
 
 ## Learned Summaries (Curated)
@@ -577,31 +579,31 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | container, OCI image, container runtime, libcontainer, runc patch series, container init role, early role, cgroup, namespace, seccomp filter seam, ze_container, container doctor codes, container-cpu-limit, CONFIG_CFS_BANDWIDTH | `docs/architecture/container/runtime.md`, `internal/plugins/container/` (plugin), `internal/core/earlyrole/`, `ze-container-conf.yang`, `features/containers.md` |
 | repository size history, codebase growth, lines per section per day, repo-history.json, ./le site history, section table, gained and lost lines | `docs/architecture/site-facts.md` (Size history), `internal/le/site/history/` |
 | crash capture, kernel panic, pstore, ramoops, reserve_mem, kdump, crash-dump, show crashes, configured versus armed, harvest a crash record, execve past the stderr flush, crashlog.Exec | `docs/architecture/diagnostics/crash-capture.md`, `docs/guide/appliance.md`, `docs/guide/configuration.md` |
-| buffer, iterator, parse, wire | `core-design.md`, `buffer-architecture.md`, `ai/rules/performance.md` |
-| encode, Pack, WriteTo, alloc | `ai/rules/performance.md`, `buffer-architecture.md` |
+| buffer, iterator, parse, wire | `docs/architecture/core-design.md`, `docs/architecture/buffer-architecture.md`, `ai/rules/performance.md` |
+| encode, Pack, WriteTo, alloc | `ai/rules/performance.md`, `docs/architecture/buffer-architecture.md` |
 | string building, textbuf, Sprintf, concatenation | `docs/architecture/textbuf-string-building.md`, `ai/rules/performance.md` |
 | counted wire parser, positional parser, Adopt, AdoptString, FromBytes, FromString, Word4, ReadUintSpace, ReadCountedBytes, ReadCountedString, PeekCountedHeader, CountedBytes, CountedStr | `docs/architecture/textbuf-string-building.md`, `internal/core/textbuf/parse.go`, `internal/core/textbuf/textbuf.go` |
-| pool, BufHandle, BufMux, peerPool, copy-on-modify | `buffer-architecture.md`, `pool-architecture.md`, `forward-congestion-pool.md` |
-| tier, placement, core vs component vs plugin, compile-out | `module-tiers.md`, `ai/rules/architecture.md` |
-| UPDATE, message, build, route | `core-design.md`, `update-building.md`, `encoding-context.md` |
-| attribute, AS_PATH, NEXT_HOP, MED | `core-design.md`, `wire/attributes.md`, `update-building.md` |
-| community, ext community, large community | `wire/attributes.md` |
-| NLRI, prefix, MP_REACH, MP_UNREACH | `core-design.md`, `wire/nlri.md` |
-| multiprotocol, AFI, SAFI, new family, new SAFI | `ai/patterns/bgp-family.md`, `wire/nlri.md`, `wire/capabilities.md` |
-| capability, OPEN, negotiate | `wire/capabilities.md` |
-| pool, memory, dedup, zero-copy, lifecycle | `ai/rules/performance.md`, `core-design.md`, `pool-architecture.md`, `encoding-context.md` |
+| pool, BufHandle, BufMux, peerPool, copy-on-modify | `docs/architecture/buffer-architecture.md`, `docs/architecture/pool-architecture.md`, `docs/architecture/forward-congestion-pool.md` |
+| tier, placement, core vs component vs plugin, compile-out | `docs/architecture/module-tiers.md`, `ai/rules/architecture.md` |
+| UPDATE, message, build, route | `docs/architecture/core-design.md`, `docs/architecture/update-building.md`, `docs/architecture/encoding-context.md` |
+| attribute, AS_PATH, NEXT_HOP, MED | `docs/architecture/core-design.md`, `docs/architecture/wire/attributes.md`, `docs/architecture/update-building.md` |
+| community, ext community, large community | `docs/architecture/wire/attributes.md` |
+| NLRI, prefix, MP_REACH, MP_UNREACH | `docs/architecture/core-design.md`, `docs/architecture/wire/nlri.md` |
+| multiprotocol, AFI, SAFI, new family, new SAFI | `ai/patterns/bgp-family.md`, `docs/architecture/wire/nlri.md`, `docs/architecture/wire/capabilities.md` |
+| capability, OPEN, negotiate | `docs/architecture/wire/capabilities.md` |
+| pool, memory, dedup, zero-copy, lifecycle | `ai/rules/performance.md`, `docs/architecture/core-design.md`, `docs/architecture/pool-architecture.md`, `docs/architecture/encoding-context.md` |
 | textbuf, string building, AppendTo, alloc-free | `docs/architecture/textbuf-string-building.md`, `ai/rules/performance.md`, `internal/core/textbuf/` |
 | error message, actionable error, corrective action, remediation, fail closed | `ai/rules/cli.md`, `ai/rules/protocol.md`, `ai/rules/evidence.md` |
 | guard, fail open, fail closed, silent no-op, zero value, valid-looking zero, bare map read, permissive default, inert constraint, dead guard | `ai/rules/evidence.md`, `ai/digests/aaa-auth.md` (the authorizer chokepoint and its fail-open bootstrap window) |
-| sync.Pool, buffer pool, ring buffer, peerPool | `ai/rules/performance.md`, `forward-congestion-pool.md` |
-| forward, reflect, wire cache | `core-design.md`, `encoding-context.md`, `update-building.md` |
-| route, rib, storage | `core-design.md`, `route-types.md`, `rib-transition.md`, `plugin/rib-storage-design.md` |
-| route selection, best path | `route-selection.md` |
+| sync.Pool, buffer pool, ring buffer, peerPool | `ai/rules/performance.md`, `docs/architecture/forward-congestion-pool.md` |
+| forward, reflect, wire cache | `docs/architecture/core-design.md`, `docs/architecture/encoding-context.md`, `docs/architecture/update-building.md` |
+| route, rib, storage | `docs/architecture/core-design.md`, `docs/architecture/route-types.md`, `docs/architecture/rib-transition.md`, `docs/architecture/plugin/rib-storage-design.md` |
+| route selection, best path | `docs/architecture/route-selection.md` |
 | route policy, source import, central import, hidden candidates | `docs/guide/route-policy.md`, `internal/core/rib/locrib/policy.go` (`admit`), `features/route-policy.md` |
 | external system RIB, routing view, selected projection, route-view-open, routing-view reset | `docs/architecture/rib/unified-locrib.md` (Authoritative selected views), `docs/architecture/api/process-protocol.md` (System routing views), `pkg/plugin/rpc/route_view.go`, `internal/component/sysrib/register_route_view.go` |
 | rib-routing-view, doctor-rib-routing-view-unavailable, ze_rib_view_ready | `docs/architecture/doctor-and-health-checks.md` (The runtime phase), `docs/plugin-development/metrics.md`, `internal/component/sysrib/doctor_route_view.go` (`findings`, `newRouteViewHealth`) |
-| FSM, state, session, peer | `behavior/fsm.md` |
-| signal, SIGHUP, SIGUSR | `behavior/signals.md` |
+| FSM, state, session, peer | `docs/architecture/behavior/fsm.md` |
+| signal, SIGHUP, SIGUSR | `docs/architecture/behavior/signals.md` |
 | reload fence, reload generation, show reload-status, wait for reload, reject/no-op observability | `docs/architecture/api/commands.md` ("show reload-status"), `internal/component/plugin/server/reload_generation.go`, `cmd/ze/hub/main_reload.go` |
 | API, command, announce, withdraw | `docs/architecture/api/architecture.md`, `docs/architecture/api/capability-contract.md`, `docs/architecture/api/commands.md` |
 | command grammar, usage line, `ze:modifier`, `one-of`, trailing argument group, send bgp flowspec action | `docs/architecture/config/yang-config-design.md` (extension table), `docs/architecture/bgp/on-demand-origination.md`, `internal/component/command/usage.go` |
@@ -614,41 +616,41 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | IPC, wire format, muxconn | `docs/architecture/api/ipc_protocol.md`, `docs/architecture/api/wire-format.md`, `docs/architecture/api/process-protocol.md` |
 | dissemination, selected-output owner, explicit attachment provenance | `docs/architecture/api/architecture.md` (Attaching a Process to a Peer), `docs/architecture/plugin/plugin-system.md` (Exclusive role claims), `internal/component/plugin/server/dissemination.go`, `internal/component/plugin/registry/dissemination.go` |
 | JSON, event format | `docs/architecture/api/json-format.md` |
-| config, load | `config/syntax.md`, `config/tokenizer.md` |
-| environment, env vars | `config/environment.md`, `config/environment-block.md` |
-| web, dashboard, UI | `web-interface.md`, `web-components.md`, `chaos-web-dashboard.md` |
+| config, load | `docs/architecture/config/syntax.md`, `docs/architecture/config/tokenizer.md` |
+| environment, env vars | `docs/architecture/config/environment.md`, `docs/architecture/config/environment-block.md` |
+| web, dashboard, UI | `docs/architecture/web-interface.md`, `docs/architecture/web-components.md`, `docs/architecture/chaos-web-dashboard.md` |
 | graphical configuration actions, confirmed commit, browser CLI format, set cli format | `docs/guide/config-editor.md`, `internal/component/web/graphical_actions.go`, `internal/component/web/cli_format.go`, `internal/component/cli/session_format.go`, `test/web/cli-session-format.wb` |
 | templ, `.templ`, generated markup, view-model type safety | `./le doc check templ-output` (Dev Tools above), `tools.go`, `internal/component/web/templ_typesafety_test.go` |
 | per-page asset imports, `page_assets.go`, `pageAssets`, `//ze:page`, htmx extension per page | `./le web assets check` (Dev Tools above), `internal/le/web/assets.Write`, `internal/test/markupcheck/head.go` |
 | golden fixture, candidate capture, golden-output, rendered markup, template bytes, byte-for-byte HTML | `docs/architecture/web-components.md` (Markup guards), `internal/test/golden` |
 | rendering-engine port, pre-port bytes, normalized HTML comparison | `go test -run 'Test(Web|LG)TemplPortFidelity' ./internal/component/web ./internal/component/lg -port-ref=<sha>`, `internal/test/golden/portcheck.go`, `internal/test/golden/normalize.go` |
 | HTML in a Go string, inline script, inline style, `onclick`, `hx-on`, CSP `'self'`, asset 404, `map[string]any` in a component | `internal/test/markupcheck`, `internal/test/templcheck` (Dev Tools above), `ai/rules/architecture.md` ("Server-Rendered Markup") |
-| subsystem, wiring, plugin manager | `subsystem-wiring.md`, `plugin-manager-wiring.md` |
-| bridge, direct call, request/response, sync handler | `core-design.md` (section 9), `ai/rules/plugins.md` (DirectBridge), `plan/learned/DESIGN-HISTORY.md` "Plugin system: architecture" |
-| forward pool, congestion | `forward-congestion-pool.md`, `congestion-industry.md` |
-| hub, API commands | `hub-architecture.md`, `hub-api-commands.md` |
-| cache, update cache | `update-cache.md`, `update-density-analysis.md` |
-| metadata, route meta | `meta/README.md` |
-| interop, test infra, raw injector, inject.msg sidecar, python speaker, speaker-args, independent bgp peer | `testing/interop.md`, `testing/ci-format.md` |
+| subsystem, wiring, plugin manager | `docs/architecture/subsystem-wiring.md`, `docs/architecture/plugin-manager-wiring.md` |
+| bridge, direct call, request/response, sync handler | `docs/architecture/core-design.md` (section 9), `ai/rules/plugins.md` (DirectBridge), `plan/learned/DESIGN-HISTORY.md` "Plugin system: architecture" |
+| forward pool, congestion | `docs/architecture/forward-congestion-pool.md`, `docs/architecture/congestion-industry.md` |
+| hub, API commands | `docs/architecture/hub-architecture.md`, `docs/architecture/hub-api-commands.md` |
+| cache, update cache | `docs/architecture/update-cache.md`, `docs/architecture/update-density-analysis.md` |
+| metadata, route meta | `docs/architecture/meta/README.md` |
+| interop, test infra, raw injector, inject.msg sidecar, python speaker, speaker-args, independent bgp peer | `docs/architecture/testing/interop.md`, `docs/architecture/testing/ci-format.md` |
 | GoBGP export reload, SIGHUP unchanged best, secondary route withdrawal, applied GoBGP patch, gobgp-patch-sha256 | `docs/architecture/testing/interop.md` (GoBGP export-reload successor proof), `internal/le/interoplab/bgp/check_gobgp_reload_patch.go`, `test/interop/gobgp-v4.11.0-export-reload.patch` |
-| zefs, blob, netcapstring, storage | `storage-backends.md`, `zefs-format.md`, `fleet-config.md` |
-| config history, object/<sha256>, content-addressed version, dangling entry, orphan object, dangling pointer | `storage-backends.md`, `internal/component/config/storage/history.go`, `internal/component/config/storage/history_check.go` |
-| ze init, bootstrap the store, import a blob, --from, --force, --seed, --managed | `storage-backends.md`, `guide/quickstart.md`, `internal/plugins/init/main.go` |
-| fleet, managed, server, backup, bootstrap | `fleet-config.md` |
+| zefs, blob, netcapstring, storage | `docs/architecture/storage-backends.md`, `docs/architecture/zefs-format.md`, `docs/architecture/fleet-config.md` |
+| config history, object/<sha256>, content-addressed version, dangling entry, orphan object, dangling pointer | `docs/architecture/storage-backends.md`, `internal/component/config/storage/history.go`, `internal/component/config/storage/history_check.go` |
+| ze init, bootstrap the store, import a blob, --from, --force, --seed, --managed | `docs/architecture/storage-backends.md`, `docs/guide/quickstart.md`, `internal/plugins/init/main.go` |
+| fleet, managed, server, backup, bootstrap | `docs/architecture/fleet-config.md` |
 | fleet drift, hash chain, SHA-1 chain, diff resync, FoldFull, FoldDiff, ComputeDiff, ApplyDiff, config-resync-failed, doctor-managed-chain-drift, doctor-managed-chain-unreadable | `docs/architecture/fleet-config.md` (Configuration hash chain and diff-based resync), `docs/architecture/fleet-alarms.md`, `pkg/fleet/chain.go`, `pkg/fleet/diff.go`, `internal/component/managed/chain.go`, `internal/component/plugin/server/managed_chain.go` |
 | fleet alarms, show fleet alarm, show fleet alarm history, ManagedAlarmStore, AlarmKindRegistry, bus hub alarms | `docs/architecture/fleet-alarms.md`, `internal/component/plugin/server/managed_alarms.go`, `internal/component/managed/cmd_alarms.go` |
 | fleet audit, show fleet audit, ManagedAuditStore, bus hub audit, fleet-audit-receipts, doctor-managed-audit-write-failed, doctor-managed-audit-dropped, doctor-managed-audit-corrupt, doctor-managed-audit-receipt-gap | `docs/architecture/fleet-config.md`, `docs/guide/audit.md`, `docs/architecture/zefs-format.md`, `internal/component/plugin/server/audit.go`, `internal/component/managed/cmd_audit.go`, `internal/component/managed/audit_receipts.go` |
-| fleet interface, /fleet/, fleetui, estate page, sample estate, ze_fleet_ui, ze_fleet_ui_sample, review build, zem, zem-demo, fleet manager build, launcher-lib | `fleet-interface.md`, `internal/component/web/fleetui/`, `zem`, `zem-demo`, `launcher-lib` |
-| FlowSpec | `wire/nlri.md`, `wire/nlri-flowspec.md` |
-| VPN, L3VPN, MPLS-VPN, 6PE | `wire/nlri.md` |
-| EVPN, MAC-IP | `wire/nlri.md`, `wire/nlri-evpn.md` |
-| BGP-LS, link-state | `wire/nlri-bgpls.md`, `wire/bgpls-attribute-naming.md` |
-| ExaBGP, migrate, exabgp.yang | `exabgp/exabgp-code-map.md`, `exabgp/exabgp-differences.md`, `ai/patterns/bgp-family.md` (Section 5b) |
-| VyOS, migrate, home CPE conversion | `guide/migrating-from-vyos.md` |
-| ASN4, AS4 | `edge-cases/as4.md` |
-| ADD-PATH | `edge-cases/addpath.md` |
-| extended message | `edge-cases/extended-message.md` |
-| test, functional, .ci, verify failures | `docs/functional-tests.md` (top-level, not architecture/), `testing/ci-format.md` |
+| fleet interface, /fleet/, fleetui, estate page, sample estate, ze_fleet_ui, ze_fleet_ui_sample, review build, zem, zem-demo, fleet manager build, launcher-lib | `docs/architecture/fleet-interface.md`, `internal/component/web/fleetui/`, `zem`, `zem-demo`, `launcher-lib` |
+| FlowSpec | `docs/architecture/wire/nlri.md`, `docs/architecture/wire/nlri-flowspec.md` |
+| VPN, L3VPN, MPLS-VPN, 6PE | `docs/architecture/wire/nlri.md` |
+| EVPN, MAC-IP | `docs/architecture/wire/nlri.md`, `docs/architecture/wire/nlri-evpn.md` |
+| BGP-LS, link-state | `docs/architecture/wire/nlri-bgpls.md`, `docs/architecture/wire/bgpls-attribute-naming.md` |
+| ExaBGP, migrate, exabgp.yang | `docs/exabgp/exabgp-code-map.md`, `docs/exabgp/exabgp-differences.md`, `ai/patterns/bgp-family.md` (Section 5b) |
+| VyOS, migrate, home CPE conversion | `docs/guide/migrating-from-vyos.md` |
+| ASN4, AS4 | `docs/architecture/edge-cases/as4.md` |
+| ADD-PATH | `docs/architecture/edge-cases/addpath.md` |
+| extended message | `docs/architecture/edge-cases/extended-message.md` |
+| test, functional, .ci, verify failures | `docs/functional-tests.md`, `docs/architecture/testing/ci-format.md` |
 | smoke, le test smoke, smoke.ci, fakecrash, crashsig, smoke-opt-out, smoke-hold, smoke-no-combine | `docs/architecture/testing/smoke-run.md`, `internal/le/test/smoke/`, `internal/le/test/crashsig/`, `internal/test/plugins/fakecrash/` |
 | RFC requirement coverage, RFC MUST tests, rfc-requirements, RFC requirement tag, ./le rfc check, ./le rfc update | `./le rfc check`, `standards/rfc/requirements/<stem>.md` (one RFC's rows), `ai/RFC-REQUIREMENTS.md` (the index), `ai/skills/ze-rfc.md`, `docs/contributing/rfc-implementation-guide.md`, `docs/functional-tests.md` (RFC Requirement Tags) |
 | RFC partial proof, clause-scoped evidence, tested/gap selectors, zero whole credit | `docs/contributing/rfc-conformance-gates.md` (Clause-scoped evidence), `ai/skills/ze-rfc-audit.md`; existing records retain identities, scope edits invalidate audit binding |
@@ -763,7 +765,7 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | test health, testing dashboard, proof density, assert-nothing, tests that cannot fail, tag-orphan, test KPI, is our testing correct | `docs/features/test-health.md`, `docs/architecture/testing/test-health.md` (architecture), `test/health/README.md`, `internal/le/test/health.Answer`, `internal/le/test/sensitivity.Answer`, `ai/rules/testing.md` (Test Sensitivity Ratchets) |
 | find bugs, hunt bugs, bug classes, latent bugs, recurring traps, taxonomy sweep, silent fall-through, unwired feature | `ai/skills/ze-hunt.md`, `plan/learned/RECURRING-PATTERNS.md` |
 
-All architecture docs in `docs/architecture/` unless noted.
+All document paths above are repository-relative.
 
 ## Keyword → RFC
 

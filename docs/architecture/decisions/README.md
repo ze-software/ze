@@ -1,5 +1,7 @@
 # Architecture Decisions
 
+Parent: [Architecture Documentation](../README.md)
+
 This directory holds durable architecture decisions for Ze. Use it for choices that future work must respect: accepted designs, rejected alternatives, and deferred decisions with clear revisit triggers.
 
 <!-- source: ai/rules/planning.md - Plan File Location, Writing Learned Summaries -->

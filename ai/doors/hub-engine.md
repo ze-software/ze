@@ -1,12 +1,13 @@
 # The hub and engine door: daemon startup and orchestration
 
-<!-- door-base: cmd/ze internal/component/engine internal/component/hub internal/component/managed pkg/fleet pkg/ze -->
+<!-- door-base: cmd/ze internal/component/engine internal/component/hub internal/component/managed internal/component/doctor internal/component/debug internal/component/support internal/component/host internal/component/storage internal/component/kernelcap internal/component/resolve internal/component/aihelp pkg/fleet pkg/ze -->
 
 Read `ai/doors/system.md` first. This door covers:
 
-- how the `ze` daemon boots, wires its parts, reloads and stops
+- how the `ze` daemon boots, wires its parts, reloads and stops (`cmd/ze`, `internal/component/engine`, `internal/component/hub`)
 - how a build flavor is chosen
-- the managed (fleet) client and server
+- the managed (fleet) client and server (`internal/component/managed`, `pkg/fleet`)
+- daemon diagnostics and host support components (`doctor`, `debug`, `support`, `host`, `storage`, `kernelcap`, `resolve`, `aihelp`) and the shared `pkg/ze` interfaces
 
 The step-by-step flow is in `ai/digests/hub-engine.md`. This page does not
 repeat it.

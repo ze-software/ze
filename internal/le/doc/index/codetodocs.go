@@ -1,15 +1,16 @@
-// Design: docs/architecture/core-design.md -- the source-anchor reverse index
-// Overview: docstocode.go -- the mirror index, from `// Design:` headers
+// Design: docs/architecture/core-design.md -- the code-to-docs reverse index
+// Overview: docstocode.go -- the mirror index, from the same unified edge graph
 // Detail: codetodocs_report.go -- what this answers
 //
-// codetodocs.go builds the MIRROR of the package's other index. That index maps
-// `// Design:` headers to documents. This index maps `<!-- source: -->` anchors
-// in docs/ to files.
+// codetodocs.go builds the mirror of ai/DOCS-TO-CODE.md. It scans
+// `<!-- source: -->` anchors across anchorDirs (docs/, ai/patterns/, features/,
+// and ai/doors/) and merges Go `// Design:` edges from Build so both indexes
+// expose the exact same bidirectional edge graph.
 //
-// The index also reports two forms of claims that nobody can check. A stale
-// path names a pointer that nobody can follow. A description that names an
-// undeclared symbol makes a claim that nobody can verify. Both use the same
-// report terms.
+// Anchor validation checks only real `<!-- source: -->` anchors and reports two
+// forms of claims that nobody can verify: a stale path that no longer exists,
+// and a description naming an undeclared symbol. Both use the same report
+// terms.
 //
 // The scan is TEXT rather than a type check: it has no build context, so a
 // declaration behind `//go:build linux` is found on any host. It reads
@@ -42,7 +43,7 @@ const CodeOutputRel = "ai/CODE-TO-DOCS.md"
 // whose markdown files carry validated `<!-- source: -->` anchors.
 const docsDir = "docs"
 
-var anchorDirs = [...]string{docsDir, "ai/patterns"}
+var anchorDirs = [...]string{docsDir, "ai/patterns", "features", "ai/doors"}
 
 // namedRefs limits the documents named for a stale path before the report
 // counts the rest. namedInline limits the package files listed as bullets
@@ -559,8 +560,8 @@ type Ref struct {
 	Line int
 }
 
-// buildCodeIndex reads every markdown file under docs/ and inverts the source
-// anchors it finds.
+// buildCodeIndex reads every markdown file under anchorDirs and inverts the
+// source anchors it finds.
 func buildCodeIndex(root string) (codeIndex, error) {
 	index := codeIndex{Refs: map[string][]Ref{}}
 
@@ -601,36 +602,103 @@ func buildCodeIndex(root string) (codeIndex, error) {
 	return index, nil
 }
 
-// DocumentsByPath answers every code path the documentation anchors, with the
-// documents that name it, sorted and without repetition.
+// mergeDesignEdges merges every Go `// Design:` edge from Build(root) into
+// index.Refs, deduplicated per (clean file, doc) using Line: 0. Callers that
+// validate `<!-- source: -->` anchors MUST call judgeAnchors before
+// mergeDesignEdges so Line: 0 design-header edges are never misreported as
+// stale anchors.
+func mergeDesignEdges(root string, index *codeIndex) error {
+	refs, err := Build(root)
+	if err != nil {
+		return err
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	if index.Refs == nil {
+		index.Refs = map[string][]Ref{}
+	}
+
+	existing := make(map[string]map[string]bool, len(index.Refs))
+	for path, list := range index.Refs {
+		clean := lineSuffixRe.ReplaceAllString(path, "")
+		if existing[clean] == nil {
+			existing[clean] = make(map[string]bool, len(list))
+		}
+		for _, r := range list {
+			existing[clean][r.Doc] = true
+		}
+	}
+
+	touched := make(map[string]bool)
+	for _, ref := range refs {
+		if existing[ref.File][ref.Doc] {
+			continue
+		}
+		if existing[ref.File] == nil {
+			existing[ref.File] = map[string]bool{}
+		}
+		existing[ref.File][ref.Doc] = true
+		index.Refs[ref.File] = append(index.Refs[ref.File], Ref{Doc: ref.Doc, Line: 0})
+		touched[ref.File] = true
+	}
+	for path := range touched {
+		sortRefs(index.Refs[path])
+	}
+	return nil
+}
+
+// DocumentsByPath answers every code path linked to documentation (by either a
+// `<!-- source: -->` anchor or a Go `// Design:` header), with the documents
+// that name it, sorted and without repetition. Trailing `:line` suffixes on
+// anchored paths are stripped so keys match ClaimsByPath and checkout-relative
+// file paths.
 //
-// The reverse index as a MODEL. ai/CODE-TO-DOCS.md is a RENDERING of this map
-// for a person to read and to grep, so a reader that needs the map calls this
-// rather than parsing that rendering back into one (ai/rules/principles.md,
-// declare once). The rendering drops information the parse then has to guess
-// at: it groups by package and prints a basename in its table shape, and a
-// basename is not a path.
+// This is the reverse index as a MODEL. ai/CODE-TO-DOCS.md is a RENDERING of
+// this map for a person to read and to grep, so a reader that needs the map
+// calls this rather than parsing that rendering back into one
+// (ai/rules/principles.md, declare once).
 func DocumentsByPath(root string) (map[string][]string, error) {
 	index, err := buildCodeIndex(root)
 	if err != nil {
 		return nil, err
 	}
-
-	out := make(map[string][]string, len(index.Refs))
-	for path, refs := range index.Refs {
-		seen := make(map[string]bool, len(refs))
-		documents := make([]string, 0, len(refs))
-		for _, ref := range refs {
-			if seen[ref.Doc] {
-				continue
-			}
-			seen[ref.Doc] = true
-			documents = append(documents, ref.Doc)
-		}
-		slices.Sort(documents)
-		out[path] = documents
+	if err := mergeDesignEdges(root, &index); err != nil {
+		return nil, err
 	}
-	return out, nil
+	return documentsByPath(index), nil
+}
+
+// AnchoredDocumentsByPath answers every code path anchored by a doc
+// `<!-- source: -->` comment without walking Go sources. Callers that already
+// read the target file's own `// Design:` header (such as the per-edit hook)
+// use this to add anchored design pages without scanning every Go file in the
+// checkout on each edit.
+func AnchoredDocumentsByPath(root string) (map[string][]string, error) {
+	index, err := buildCodeIndex(root)
+	if err != nil {
+		return nil, err
+	}
+	return documentsByPath(index), nil
+}
+
+func documentsByPath(index codeIndex) map[string][]string {
+	sets := make(map[string]map[string]bool, len(index.Refs))
+	for path, refs := range index.Refs {
+		clean := lineSuffixRe.ReplaceAllString(path, "")
+		if sets[clean] == nil {
+			sets[clean] = make(map[string]bool, len(refs))
+		}
+		for _, ref := range refs {
+			sets[clean][ref.Doc] = true
+		}
+	}
+
+	out := make(map[string][]string, len(sets))
+	for path, seen := range sets {
+		out[path] = sortedKeys(seen)
+	}
+	return out
 }
 
 // sortRefs orders one path's references by document then line, which is the
@@ -644,8 +712,8 @@ func sortRefs(refs []Ref) {
 	})
 }
 
-// markdownFiles answers every .md file under anchorDirs (docs/ and ai/patterns/),
-// sorted by its path.
+// markdownFiles answers every .md file under anchorDirs (docs/, ai/patterns/,
+// features/, and ai/doors/), sorted by its path.
 //
 // A whole-path sort replaces a per-directory sort. The anchors and the findings
 // use this same order.
@@ -682,11 +750,12 @@ func markdownFiles(root string) ([]string, error) {
 	return found, nil
 }
 
-// IsAnchorSource reports whether writing path can change ai/CODE-TO-DOCS.md.
-// path is relative to the checkout root, in slash form.
+// IsAnchorSource reports whether writing path can change the `<!-- source: -->`
+// edges of the generated doc indexes. path is relative to the checkout root, in
+// slash form.
 //
-// The reverse index inverts the `<!-- source: -->` anchors of every markdown
-// file markdownFiles answers (docs/ and ai/patterns/).
+// The anchor scan reads every markdown file markdownFiles answers (docs/,
+// ai/patterns/, features/, and ai/doors/).
 //
 // A gitignored page is dropped by the generator and accepted here, because
 // filterGitignored costs one git child process and this predicate is asked on

@@ -10,7 +10,8 @@ differs from standard Go. When this page and a file in `ai/rules/` disagree,
 the rule file wins.
 
 Ze has three design goals, in order: safety, performance, developer experience.
-The question each goal asks: [go-style/goals.md](go-style/goals.md).
+The question each goal asks: [go-style/goals.md](go-style/goals.md). The full
+sibling topic index lives in [go-style/README.md](go-style/README.md).
 
 ## Ze Go cheat sheet (write this on the first draft)
 

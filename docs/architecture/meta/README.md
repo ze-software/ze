@@ -1,5 +1,7 @@
 # Route Metadata Keys
 
+Parent: [Architecture Documentation](../README.md)
+
 Route metadata (`map[string]any`) travels with UPDATEs through the forwarding
 pipeline. Ingress filters set metadata; egress filters read it.
 
@@ -54,6 +56,11 @@ type-assert and treat wrong-type as absent (not panic). The map is
 (bool) would silently bypass readers.
 
 ## Per-Plugin Documentation
+
+| Document | Plugin |
+|----------|--------|
+| [filter-community.md](filter-community.md) | Community filter plugin metadata usage |
+| [role.md](role.md) | Role plugin metadata keys and OTC fallback behavior |
 
 Each plugin that sets or reads metadata keys should have a file
 `docs/architecture/meta/<plugin>.md` with these sections:

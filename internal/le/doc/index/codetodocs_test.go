@@ -228,6 +228,35 @@ func TestTheStaleReportNamesThreeDocumentsAndCountsTheRest(t *testing.T) {
 	}
 }
 
+// VALIDATES: CodeReport.Text prints BOTH stale path errors AND undeclared
+// symbol claims when both occur, and prints "all references valid" only when
+// both lists are empty.
+// PREVENTS: a switch hiding bad symbol claims behind stale path errors.
+func TestCodeReportTextPrintsBothStalePathsAndBadClaims(t *testing.T) {
+	both := CodeReport{
+		File:     CodeOutputRel,
+		Paths:    2,
+		Packages: 1,
+		Stale:    []StaleRef{{Path: "internal/gone/gone.go", Doc: "docs/one.md", Line: 3}},
+		Claims:   []string{"docs/two.md:7: source anchor internal/a/a.go names 'MissingSym', which is not declared there"},
+	}
+	text := both.Text()
+	if !strings.Contains(text, "1 stale references") || !strings.Contains(text, "MISSING: internal/gone/gone.go") {
+		t.Errorf("missing stale path block:\n%s", text)
+	}
+	if !strings.Contains(text, "1 anchor symbol(s) not declared where named") || !strings.Contains(text, "CLAIM: docs/two.md:7:") {
+		t.Errorf("bad symbol claim hidden behind stale path:\n%s", text)
+	}
+	if strings.Contains(text, "all references valid") {
+		t.Errorf("invalid report printed valid summary:\n%s", text)
+	}
+
+	clean := CodeReport{File: CodeOutputRel, Paths: 1, Packages: 1}
+	if got := clean.Text(); !strings.Contains(got, "all references valid\n") {
+		t.Errorf("clean report omitted valid summary:\n%s", got)
+	}
+}
+
 // TestTheRenderingSwitchesToATableAtFourFiles is the other bound: a table of
 // two rows costs more to read than it saves.
 func TestTheRenderingSwitchesToATableAtFourFiles(t *testing.T) {

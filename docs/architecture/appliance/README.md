@@ -1,27 +1,29 @@
 # Appliance architecture
 
+Parent: [Architecture Documentation](../README.md)
+
 How a Ze appliance image is built, installed, and updated. Code lives in
 `internal/appliance/`, `internal/install/disk/`, and `cmd/ze-installer/`.
 
 | Document | Subject |
 |----------|---------|
-| `builder.md` | `ze appliance` build-host tooling, secrets at rest, the passphrase agent |
-| `command-provider.md` | how the whole surface registers and stays removable |
-| `build-artifacts.md` | installer kernel and initrd resolution, cache, doctor checks |
-| `kernel-profiles.md` | the open kernel-profile registry, the verified guarantee, and the driver modules `ze start` loads on the device |
-| `installer-initrd.md` | the busybox-free PID 1, and the host-versus-target binary rule |
-| `on-device-installer.md` | `ze install disk`, build-side verification, the un-brick path, and the decisions that bind every Ze installer: the A/B layout, an update that keeps the persistent partition, no reformat the operator was not told of |
-| `iso-installer.md` | the bootable ISO transport |
-| `onie-installer.md` | the ONIE installer for whitebox switches (planned): its decisions and what was observed of ONIE and of the two switches |
-| `hardware-models.md` | the hardware-model input of the builder (planned): its decisions and what was observed of the N100 fixture and of the captured board's unit |
-| `release-build.md` | the release build and packaging (planned): upstream packaging, build, archive, signing, and platform facts |
-| `gokrazy-build-pins.md` | why a derived parent instance must carry the builddir |
-| `docker-host.md` | the docker-host image: the second gokrazy instance, the Lima guest boot, the systemctl shim |
-| `ota-push.md` | pushing an image to a running device |
-| `self-update.md` | a device pulling its own binary |
-| `remote-operations.md` | fleet push, config preview, parallel operations |
-| `disaster-recovery.md` | encrypted export and import of a bastion |
-| `device-config.md` | Canonical configuration source and legacy boot inbox |
+| [builder.md](builder.md) | `ze appliance` build-host tooling, secrets at rest, the passphrase agent |
+| [command-provider.md](command-provider.md) | how the whole surface registers and stays removable |
+| [build-artifacts.md](build-artifacts.md) | installer kernel and initrd resolution, cache, doctor checks |
+| [kernel-profiles.md](kernel-profiles.md) | the open kernel-profile registry, the verified guarantee, and the driver modules `ze start` loads on the device |
+| [installer-initrd.md](installer-initrd.md) | the busybox-free PID 1, and the host-versus-target binary rule |
+| [on-device-installer.md](on-device-installer.md) | `ze install disk`, build-side verification, the un-brick path, and the decisions that bind every Ze installer: the A/B layout, an update that keeps the persistent partition, no reformat the operator was not told of |
+| [iso-installer.md](iso-installer.md) | the bootable ISO transport |
+| [onie-installer.md](onie-installer.md) | the ONIE installer for whitebox switches (planned): its decisions and what was observed of ONIE and of the two switches |
+| [hardware-models.md](hardware-models.md) | the hardware-model input of the builder (planned): its decisions and what was observed of the N100 fixture and of the captured board's unit |
+| [release-build.md](release-build.md) | the release build and packaging (planned): upstream packaging, build, archive, signing, and platform facts |
+| [gokrazy-build-pins.md](gokrazy-build-pins.md) | why a derived parent instance must carry the builddir |
+| [docker-host.md](docker-host.md) | the docker-host image: the second gokrazy instance, the Lima guest boot, the systemctl shim |
+| [ota-push.md](ota-push.md) | pushing an image to a running device |
+| [self-update.md](self-update.md) | a device pulling its own binary |
+| [remote-operations.md](remote-operations.md) | fleet push, config preview, parallel operations |
+| [disaster-recovery.md](disaster-recovery.md) | encrypted export and import of a bastion |
+| [device-config.md](device-config.md) | Canonical configuration source and legacy boot inbox |
 
-Start with `builder.md` for the build host and `installer-initrd.md` for the
+Start with [builder.md](builder.md) for the build host and [installer-initrd.md](installer-initrd.md) for the
 install path.

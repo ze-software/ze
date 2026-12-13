@@ -79,3 +79,23 @@ func TestStatusLabelRendersPartial(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// VALIDATES: Load skips features/README.md so the directory index page is not
+// parsed as a feature declaration or reported as a malformed declaration.
+// PREVENTS: adding or editing features/README.md breaking `./le feature check`.
+func TestLoadSkipsFeaturesReadme(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "features/README.md", "# Feature Declarations\n\nDirectory index, not a feature.\n")
+	writeFile(t, root, "features/widget.md", passingDeclaration)
+
+	declarations, problems, err := Load(root)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(problems) != 0 {
+		t.Fatalf("Load reported problems for features/README.md: %v", problems)
+	}
+	if len(declarations) != 1 || declarations[0].ID != "widget" {
+		t.Fatalf("Load returned %+v, want single widget declaration", declarations)
+	}
+}

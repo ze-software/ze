@@ -1,10 +1,14 @@
 # The forwarding door: interfaces, the system RIB, FIB writers and data planes
 
-<!-- door-base: internal/component/iface internal/component/sysrib internal/component/vpp internal/component/firewall internal/component/traffic internal/component/trafficfeature internal/component/sysctl internal/component/mtu internal/plugins/iface internal/plugins/fib internal/plugins/firewall internal/plugins/traffic internal/plugins/policyroute -->
+<!-- door-base: internal/component/iface internal/component/sysrib internal/component/vpp internal/component/firewall internal/component/traffic internal/component/trafficfeature internal/component/trafficstat internal/component/sysctl internal/component/mtu internal/component/gtsm internal/component/ping internal/component/traceroute internal/component/policy internal/plugins/iface internal/plugins/fib internal/plugins/firewall internal/plugins/traffic internal/plugins/policyroute -->
 
-Read `ai/doors/system.md` first. This page covers the code that turns config and
-selected routes into state in the kernel or in VPP. That state is shared with
-programs Ze does not control, so most mistakes here are about ownership.
+Read `ai/doors/system.md` first. This page covers interfaces, the system RIB,
+FIB writers, VPP, firewall, traffic control and observation (`traffic`,
+`trafficfeature`, `trafficstat`), policy and policy routing, `sysctl`, and
+dataplane diagnostics (`mtu`, `gtsm`, `ping`, `traceroute`)—the code that turns
+config and selected routes into state in the kernel or in VPP. That state is
+shared with programs Ze does not control, so most mistakes here are about
+ownership.
 
 ## Where it sits
 
@@ -42,7 +46,7 @@ programs Ze does not control, so most mistakes here are about ownership.
 
 | Outside party | What they hold | The contract |
 |---------------|----------------|--------------|
-| The operator | `interface`, `firewall`, `traffic-control`, `fib`, `rib` and `sysctl` config | The YANG schema. A node a backend cannot implement carries `ze:backend`, and the commit refuses it with the YANG path (`core-design.md`, section 14a) |
+| The operator | `interface`, `firewall`, `traffic-control`, `fib`, `rib` and `sysctl` config | The YANG schema. A node a backend cannot implement carries `ze:backend`, and the commit refuses it with the YANG path (`docs/architecture/core-design.md`, section 14a) |
 | The Linux kernel | Links, addresses, routes, nft tables, qdiscs, AF_MPLS entries | Ze owns only what it marked. It owns routes by `rtm_protocol` (`internal/core/rtproto`, `FIBKernel` 250, `Static` 251) and nft tables by the `ze_` name prefix (`docs/architecture/firewall/table-ownership-and-shutdown-flush.md`, Rule 2). It also owns the tc qdisc it replaced, and restores it from a persisted snapshot (`docs/architecture/traffic/tc-original-qdisc-restore.md`) |
 | Other routing daemons and the kernel itself | Routes, DHCP leases, SLAAC and link-local addresses on the same box | `fib-kernel` watches for external changes on a prefix Ze manages and reasserts only what it owns (`internal/plugins/fib/kernel/monitor.go`, `handleExternalChange`). A reconciler that reads "not in config" as "mine to delete" breaks them (Traps) |
 | VPP | Its own FIB, interfaces, ACLs and policers | GoVPP binary API, stats and CLI sockets (`ai/digests/vpp-dataplane.md`). VPP semantics differ from Linux, so a backend that cannot match the config exactly refuses it (`ai/rules/architecture.md`, `ai/rationale/exact-or-reject.md`) |
@@ -84,16 +88,16 @@ programs Ze does not control, so most mistakes here are about ownership.
   (`fib-kernel`, `fib-vpp`) to clear reload-window refusals.
 - **Exact or refuse, at verify.** Feature support is declared with `ze:backend`
   in YANG and judged by one whole-tree walk the config component runs at its
-  two doors (`LoadConfig` and `verifyTree`) and in `ze doctor` (`core-design.md`,
+  two doors (`LoadConfig` and `verifyTree`) and in `ze doctor` (`docs/architecture/core-design.md`,
   section 14a). A semantic limit the annotation cannot express goes in a backend
   verifier (`internal/component/traffic/backend.go`, `RegisterVerifier`). A
   runtime `errNotSupported` is defence in depth, not the gate.
 - **Interface names go through the shared resolver**, never straight to the
   kernel (`docs/architecture/iface/logical-name-resolution.md`). Interface
   events reach consumers on the EventBus. BGP and `iface` do not import each
-  other (`core-design.md`, section 14).
+  other (`docs/architecture/core-design.md`, section 14).
 - **The firewall table registry is process-local.** Every nft table producer
-  runs in process (`table-ownership-and-shutdown-flush.md`). A producer that
+  runs in process (`docs/architecture/firewall/table-ownership-and-shutdown-flush.md`). A producer that
   can run forked needs an RPC, not a call to `RegisterTables`.
 - **The report bus is process-local too.** A plugin raises or clears issues
   through SDK `RaiseIssue` or `ClearIssue`, whose `report-issue` RPC reaches
@@ -115,7 +119,7 @@ programs Ze does not control, so most mistakes here are about ownership.
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Which nft tables Ze is allowed to reconcile and delete |
 | `docs/architecture/traffic/fw-7-traffic-vpp.md`, "Exact or reject" | What a VPP approximation looks like and why it is refused |
 | `docs/guide/vpp.md`, `docs/guide/firewall.md`, `docs/guide/traffic-control.md` | What the operator writes |
-| `ai/digests/iface.md`, `fib-programming.md`, `vpp-dataplane.md`, `firewall.md` | The current code flow. `fib-programming.md` still says static routes bypass sysrib. `static-routes.md` is correct |
+| `ai/digests/iface.md`, `ai/digests/fib-programming.md`, `ai/digests/vpp-dataplane.md`, `ai/digests/firewall.md` | The current code flow. `ai/digests/fib-programming.md` still says static routes bypass sysrib. `docs/architecture/static-routes.md` is correct |
 | `ai/patterns/plugin.md`, `ai/patterns/config-option.md` | The shape of a new backend plugin or YANG leaf |
 | `ai/rules/platform-linux.md` | QEMU integration tests, `option=needs-linux`, `caps=` markers |
 | `ai/rules/config.md` | YANG, env vars and config reads |

@@ -17,3 +17,4 @@ directives ## Directives
   use-typed-numeric-identity-on-hot-paths
   ze-code-must-not-fork-a-system-tool
   ze-is-unreleased-so-write-no-compat-code
+  carry-a-leading-design-header-and-sibling-cross-references

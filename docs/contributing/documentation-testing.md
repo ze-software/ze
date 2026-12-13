@@ -28,16 +28,22 @@ checks needed for the current diff and is a stage of Thomas's release check, `./
 | `./le doc yang-contract command-contract` | Every YANG `ze:command` and every published `-api` rpc has a registered handler, every handler has a node, and every handler's method carries the prefix its registering package owns, as does every node no builtin handler serves, judged by the package that registered its module |
 | `./le doc yang-contract usage-contract` | The model states every command's argument grammar, and no description spells one in prose |
 | `./le doc yang-contract help-shape` | Every command node, every RPC, every offline local command and every config node declares a one-line summary a row renders whole, with a long text beside it, and the report states how much of each corpus is written |
-| `./le doc index check` | Documentation source paths and claimed symbols resolve |
+| `./le doc index check` | Documentation source paths and claimed symbols resolve across `docs/`, `ai/patterns/`, `features/`, and `ai/doors/` |
 | `./le doc check links` | Tracked path citations resolve |
+| `./le doc check hierarchy` | `door-targets`, `readme-coverage`, `readme-links`, `root-reachability`, and `index-paths` across `ai/doors/`, `docs/`, `ai/INDEX.md`, and the non-`docs/` index READMEs (`ai/patterns/`, `ai/doors/`, `ai/digests/`, `standards/`) |
 | `./le ai digest` | Every `file:line` anchor in `ai/digests/*.md` resolves |
 | `./le doc consistency` | Design references, cross-references, JSON tags, and package citations agree; every `.md` page a `// Design:` header names exists, and its `## Design decisions` section keeps the page format (`docs/architecture/README.md`, "Page format") |
 | `./le doc wiring` | Changed files trigger their documentation and inventory checks |
 | `./le doc ste check` | No ASD-STE100 habit grew against `HEAD` |
 
-`./le doc check all` combines documentation drift, command validation, the two
-command help gates, and source-anchor validation. `./le doc wiring` is the changed-file-aware
-pre-commit gate.
+`./le doc check all` runs 14 stages in order: documentation drift, the
+YANG/handler command contract, the command usage contract, command help shape,
+source-anchor validation, the five rule checks (render, round-trip, gate map,
+format, and digest), both discovery indexes (`ai/DOCS-TO-CODE.md` and
+`ai/CODE-TO-DOCS.md`), the documentation hierarchy check (`./le doc check
+hierarchy`), the problem journal report, and digest anchor validation.
+`./le doc wiring` is the changed-file-aware pre-commit gate.
+<!-- source: internal/le/doc/wiring/docverify.go -- docVerifyStages -->
 
 Among its checks, the added-symbol wiring check judges exported symbols the
 change adds under `internal/` or `cmd/`. It refuses a symbol when no non-test Go
@@ -76,7 +82,6 @@ reason beside it.
 <!-- source: internal/le/doc/wiring/docwiring.go -- checkEmitWiring -->
 
 <!-- source: internal/le/doc/yangcontract/actions.go -- Answer -->
-<!-- source: internal/le/doc/yangcontract/actions.go -- Answer -->
 <!-- source: internal/le/doc/index/actions.go -- Answer -->
 <!-- source: internal/le/doc/check/actions.go -- Answer -->
 <!-- source: internal/le/doc/consistency/consistency.go -- Answer -->
@@ -107,7 +112,8 @@ a failed stage; this is not a claim that one interrupt cancels that whole sequen
 | Situation | Recommended target |
 |-----------|--------------------|
 | After you write any prose, in any file | `./le doc ste review-changed` |
-| After editing any file under `docs/` | `./le doc check all` |
+| After editing any file under `docs/`, `ai/patterns/`, `features/`, `ai/doors/`, `standards/README.md`, or `ai/INDEX.md` | `./le doc check all` (includes `./le doc check hierarchy`) |
+| After adding, moving, or removing a Markdown page under `docs/`, `ai/patterns/`, `ai/doors/`, `ai/digests/`, or `standards/` | `./le doc check hierarchy` |
 | After adding or removing a plugin | `./le doc check all` |
 | After writing a path reference in ANY tracked file | `./le doc check links` (`./le doc check all` does not cover it) |
 | After adding or renaming a YANG `ze:command` | `./le doc yang-contract command-contract` |
@@ -434,11 +440,13 @@ schema/handler packages, loads the YANG modules, and walks the schema tree
 looking for `ze:command` extensions. For each extension it checks
 `registry.CollectRPCHandlers()` for a matching method name.
 
-`./le doc index check` scans every Markdown source anchor under `docs/` and
-refuses a missing source path or symbol. `./le doc index update` regenerates
-the two documentation indexes.
+`./le doc index check` scans every Markdown source anchor across `anchorDirs`
+(`docs/`, `ai/patterns/`, `features/`, and `ai/doors/`) and refuses a missing
+source path or undeclared symbol. `./le doc index update` regenerates the two
+unified bidirectional indexes (`ai/CODE-TO-DOCS.md` and `ai/DOCS-TO-CODE.md`)
+from the union of `// Design:` headers and `<!-- source: -->` anchors.
 
-One walk of `docs/` feeds the path and symbol checks. An anchor is
+One walk of `anchorDirs` feeds the path and symbol checks. An anchor is
 `<!-- source: <path> -- Sym1, Sym2 -->`. `internal/le/doc/index.CheckCodeIndex`
 keeps an identifier or dotted method chain from the claim and compares it with
 the declarations in the anchored Go file. The scan is independent of build
@@ -499,13 +507,16 @@ the defect this check exists to find.
 
 `internal/le/doc/check.Answer` walks the instruction corpus for paths,
 `// Design:` targets and hook names. Its last two checks do not use that
-corpus. `sweep_tracked` reads every file `git ls-files` names, one time, and
-`check_ignore_reasons` and `check_tracked_citations` share that one walk.
+corpus. `sweepTracked` in `internal/le/doc/check/links.go` reads every file
+`git ls-files` names, one time, and checks both `doc-links: ignore` marker
+reasons (`ignoreMarkers` and `markerReason`) and dead path citations
+(`citation.Paths` and `pathResolves`) in that single walk.
 Check 4 reports a `doc-links: ignore` marker that states no reason, because a
 marker outside the walked corpus suppresses nothing and nobody audits it.
 Check 5 reports a path reference that does not resolve, in any tracked file.
 Two moves remove a finding: repair the reference, or mark its line with a
 marker that states why the path cannot resolve.
+<!-- source: internal/le/doc/check/links.go -- checkLinks, sweepTracked -->
 
 The references that predate check 5 are grandfathered in
 `internal/le/doc/check/testdata/doc_citation_baseline.txt`, one
@@ -520,9 +531,29 @@ when a baseline pair is no longer needed. The command does not rewrite the
 shared baseline, so one session cannot absorb another session's unfinished
 edits.
 
-The three roots outside the tracked citation scan are `vendor/`,
-`third_party/`, and `plan/handover/`: the first two hold another repository's
-files, while the last records an earlier tree.
+`citation.Excluded` in `internal/le/doc/citation/policed.go` keeps external,
+record, and frozen trees out of the tracked citation scan: `vendor/`,
+`third_party/`, the `plan/` record trees (`plan/handover/`, `plan/journal/`,
+`plan/known-failures/`, `plan/learned/`, `plan/audits/`, `plan/records/`, and
+`spec-*` files across every spec bucket), frozen site fixtures
+(`internal/le/site/testdata/`), and the pinned benchmark input
+(`test/perf/filter-a6/textera_bench_test.go.txt`). `citation.Policed` keeps live
+instruction files matching `citation.CorpusGlobs` (`plan/README.md`, the two
+spec templates, and the learned indexes) policed even where they sit inside an
+excluded tree.
+<!-- source: internal/le/doc/citation/policed.go -- Excluded, Policed, CorpusGlobs -->
+
+`./le doc check hierarchy` enforces five invariants across the documentation
+hierarchy: `door-targets` verifies every `<!-- door-base: -->` path in
+`ai/doors/*.md` resolves on disk; `readme-coverage` verifies every directory
+under `docs/` with non-gitignored Markdown carries a `README.md` linking its
+direct pages and child directories, and checks the same direct coverage for the
+non-`docs/` index READMEs (`ai/patterns/`, `ai/doors/`, `ai/digests/`, and
+`standards/`); `readme-links` verifies every local link in those index READMEs
+resolves on disk; `root-reachability` walks links from `docs/README.md` to every
+non-gitignored page under `docs/`; and `index-paths` verifies every backticked
+Markdown path in `ai/INDEX.md` resolves from the repository root.
+<!-- source: internal/le/doc/wiring/hierarchy.go -- CheckHierarchy -->
 
 `internal/le/doc/consistency` parses `// Design:`, `// Detail:`, `// Overview:`, and
 `// Related:` comments, checks their symmetry, and reports references to
@@ -565,8 +596,7 @@ belong in that package's `testdata/` directory.
 
 - `ai/rules/writing.md` -- canonical documentation rules,
   including the BLOCKING Documentation Update Checklist for specs
-- `ai/rules/repo-maintenance.md` -- required discovery updates when new
+- `ai/rules/repo-maintenance.md` -- required discovery updates and native gates when new
   checks, tools, or verification gates are added
-- `ai/rules/repo-maintenance.md` -- which native gates enforce which rules
 - `internal/le/doc/check` and `internal/le/doc/wiring` -- documentation checks,
   command validation, and changed-file wiring

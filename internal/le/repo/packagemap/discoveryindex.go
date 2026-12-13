@@ -352,11 +352,22 @@ func registration(path string) (string, string, error) {
 	if m := descRe.FindStringSubmatch(text); m != nil {
 		desc = m[1]
 	}
-	if m := nameRe.FindStringSubmatch(text); m != nil {
-		return m[1], desc, nil
+	for _, m := range nameRe.FindAllStringSubmatch(text, -1) {
+		if m[1] == "" {
+			continue
+		}
+		if !strings.HasPrefix(m[1], "-") {
+			return m[1], desc, nil
+		}
 	}
-	if m := nameConstRe.FindStringSubmatch(text); m != nil {
-		return constValue(text, m[1]), desc, nil
+	for _, m := range nameConstRe.FindAllStringSubmatch(text, -1) {
+		val := constValue(text, m[1])
+		if val == "" {
+			continue
+		}
+		if !strings.HasPrefix(val, "-") {
+			return val, desc, nil
+		}
 	}
 	return "", desc, nil
 }
@@ -452,19 +463,27 @@ func Render(packages []Package) string {
 	tb.Str("comment). `Registered` is the name the package registers under, where it\n")
 	tb.Str("has a register.go. Design docs per file: `ai/DOCS-TO-CODE.md`.\n")
 
-	current := ""
-	first := true
+	byArea := make(map[string][]Package)
 	for _, pkg := range packages {
 		area := areaOf(pkg.Path)
-		if first || area != current {
-			current = area
-			first = false
-			tb.Str("\n## `").Str(area).Str("/`\n\n")
-			tb.Str("| Package | Responsibility | Registered |\n")
-			tb.Str("|---------|----------------|------------|\n")
+		byArea[area] = append(byArea[area], pkg)
+	}
+	areas := make([]string, 0, len(byArea))
+	for area := range byArea {
+		areas = append(areas, area)
+	}
+	slices.Sort(areas)
+
+	for _, area := range areas {
+		group := byArea[area]
+		sort.Slice(group, func(i, j int) bool { return group[i].Path < group[j].Path })
+		tb.Str("\n## `").Str(area).Str("/`\n\n")
+		tb.Str("| Package | Responsibility | Registered |\n")
+		tb.Str("|---------|----------------|------------|\n")
+		for _, pkg := range group {
+			tb.Str("| `").Str(pkg.Path).Str("` | ").Str(escapePipes(pkg.Responsibility)).
+				Str(" | ").Str(pkg.Registered).Str(" |\n")
 		}
-		tb.Str("| `").Str(pkg.Path).Str("` | ").Str(escapePipes(pkg.Responsibility)).
-			Str(" | ").Str(pkg.Registered).Str(" |\n")
 	}
 	return tb.String()
 }

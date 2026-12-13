@@ -152,6 +152,7 @@ func TestTheDerivedFeaturePageFollowsTheDeclarations(t *testing.T) {
 
 	for path, feeds := range map[string]bool{
 		"features/zebra.md":        true,
+		"features/README.md":       false,
 		"features/runs/zebra.json": false,
 		"features/runs/zebra.md":   false,
 		"docs/features.md":         false,

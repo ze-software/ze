@@ -5,7 +5,7 @@
 
 ## Directives
 
-**A change that adds or changes a surface future agents use, verify, document or avoid MUST update its discovery path in the same work: `ai/INDEX.md` for a keyword or a project fact, `ai/CODE-TO-DOCS.md` and `ai/DOCS-TO-CODE.md` for a file or a page, the owning `docs/architecture/` page for a contract, and a registered `ze doctor` check for a new runtime dependency.** A private change owes none of that only when it changes no user or agent behavior, breaks no documented contract or invariant, makes no page stale, and sets no pattern later work follows.
+**A change that adds or changes a surface future agents use, verify, document, or avoid MUST update its canonical discovery sources in the same work: `// Design:` headers on Go files, `<!-- source: -->` anchors on docs, directory `README.md` indexes, `ai/doors/*.md`, `ai/digests/*.md`, `ai/INDEX.md`, the owning `docs/architecture/` page for a contract, and a registered `ze doctor` check for a new runtime dependency.** Do not edit the untracked derived indexes (`ai/CODE-TO-DOCS.md`, `ai/DOCS-TO-CODE.md`, `ai/PACKAGE-MAP.md`) directly, because they regenerate from those canonical sources. A private change owes none of that only when it changes no user or agent behavior, breaks no documented contract or invariant, makes no page stale, and sets no pattern later work uses.
 
 **A new verification gate MUST be registered in `StagesForMode` (`internal/le/verify/engine/stages.go`), and a gate that runs in some modes only MUST be added to each one it belongs in: `fullStages`, `staticcheckStages` and `fastStages` are separate lists.** A gate absent from every list is code that compiles, passes its own unit test, and judges nothing, which is the fail-open shape `ai/rules/evidence.md` bans. Read the three functions and say which lists the gate joins, rather than adding it to the first one you find.
 
@@ -26,6 +26,10 @@
 | `ai/skills/*.md` | the per-tool `SKILL.md` stubs, holding each skill's name, description and a pointer to its source | `./le ai sync update` |
 | `ai/rules/points/<rule>/` | `ai/rules/<rule>.md` | `./le ai rules update render` |
 | A rule's points or manifest | `TRIGGERS.md`, `CORE.md` | `./le ai rules update render`, then `update condensed` |
+| `// Design:` headers and `<!-- source: -->` anchors | `ai/DOCS-TO-CODE.md`, `ai/CODE-TO-DOCS.md` (untracked, materialized on demand) | `./le doc index update` |
+| Go package doc comments | `ai/PACKAGE-MAP.md` (untracked, materialized on demand) | `./le repo package-map update` |
+| `features/*.md` | `docs/features.md` (untracked, derived on demand by the Bash hook) | none (`docs/features.md` has no `./le feature update` verb; validate declarations with `./le feature check`) |
+| `standards/rfc/short/*.md` | `docs/features/rfc-status.md`, `ai/RFC-REQUIREMENTS.md`, `standards/rfc/enrolled.txt`, `standards/rfc/not-enrolled.txt`, `standards/rfc/requirements/<stem>.md`, `standards/rfc/graph.tsv` (untracked, materialized on demand) | `./le rfc update` |
 
 **Before editing any file listed in the "Generates" column above, stop. You MUST find its canonical source in the left column and edit that instead.**
 

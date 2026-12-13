@@ -2,21 +2,22 @@
 
 <!-- door-base: internal/plugins internal/exabgp -->
 
-Read `system.md` first. This door covers `internal/plugins/*` except the routing
-protocols (`ospf`, `isis`, `ldp`, `rsvpte`, which are `routing-protocols.md`):
+Read `ai/doors/system.md` first. This door covers `internal/plugins/*` except the
+routing protocols (`ospf`, `isis`, `ldp`, `rsvpte`, which are in
+`ai/doors/routing-protocols.md`) and the forwarding backends (`iface`, `fib`,
+`firewall`, `traffic`, `policyroute`, which are in `ai/doors/forwarding.md`):
 
 - DHCP
 - NTP
 - static routes
 - the `*-cmd` command providers
-- the firewall backends
 - the TFTP and image servers
 - `init`
 - `systemd`
 - the ExaBGP wrapper (`ze exabgp plugin`) with its translator and migration under `internal/exabgp/`
 
 Sysctl is not here: it is
-`internal/component/sysctl`, in `forwarding.md`.
+`internal/component/sysctl`, in `ai/doors/forwarding.md`.
 
 ## Where it sits
 
@@ -32,12 +33,8 @@ Sysctl is not here: it is
   Directories, Three Roles").
 - **Most of them can be compiled out.** `feature-gates.txt` gates `ntp`,
   `dhcpserver`, `tftpserver` and `imageserver` (`ze_pxe`), `exabgp`, and the vpp
-  backends of `firewall` and `static`. `static`, `firewall/nft` and most `*-cmd`
-  plugins are always linked. Read the file, it is the only list.
-- **Firewall lowering is a backend, not an engine.** `firewall/nft` and
-  `firewall/vpp` call `firewall.RegisterBackend` (`internal/component/firewall`
-  `RegisterBackend`). The component owns the model, and the plugin turns it into
-  kernel or VPP state (`ai/digests/firewall.md`).
+  backend of `static`. `static` and most `*-cmd` plugins are always linked. Read
+  the file, it is the only list.
 
 ## Who depends on it from outside
 
@@ -61,7 +58,7 @@ Sysctl is not here: it is
   (`docs/architecture/plugin/plugin-system.md`, "The process boundary").
 - **A plugin owns its whole surface.** Its commands, YANG, doctor checks and help
   live in its folder. A central verb package such as `internal/component/cmd/show`
-  must not register them or spell them (`command-ownership.md`, "What the Removal
+  must not register them or spell them (`docs/architecture/command-ownership.md`, "What the Removal
   Test Forbids").
 - **Always-on code never imports a gated plugin.** Extract a shared helper to an
   `internal/core/` leaf first (`docs/architecture/plugin/feature-gates.md`, "The

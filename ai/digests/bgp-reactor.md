@@ -89,4 +89,4 @@ The reactor owns every BGP peer: it opens/accepts TCP connections, drives the pe
 - `docs/architecture/behavior/fsm.md`, FSM states/events/transitions and RFC 4271 §8 mapping
 - `docs/architecture/behavior/peer-lifecycle.md`, peer connect/accept/collision/reconnect lifecycle
 - `ai/rules/architecture.md`, one-page component map and boundaries
-- `.claude/rules/design-principles.md`, zero-copy / copy-on-modify buffer contract (referenced by `received_update.go`)
+- `ai/rules/performance.md` and `docs/architecture/buffer-architecture.md`, zero-copy / copy-on-modify buffer contract (referenced by `received_update.go`)

@@ -46,7 +46,7 @@ holds no confirmed state for it.
 <!-- source: internal/component/l2tp/pppoe/backend_gate.go -- ConfiguredSessionBackendName -->
 <!-- source: feature-gates.txt -- ze_vpp -->
 <!-- source: internal/le/test/deployment/vpppppoe/register.go -- the product and product-framed actions -->
-<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- handleSubscriberSessionUp, applyTC -->
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, applyTC -->
 <!-- source: internal/plugins/traffic/vpp/backend_linux.go -- applyInterface -->
 <!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- prepareRate -->
 
@@ -78,4 +78,4 @@ feature carries the L2TP half and the `show l2tp session` keys.
 <!-- source: internal/component/l2tp/pppoe/server.go -- CaptureProxyLCP: realmRelayConfigured -->
 <!-- source: internal/component/l2tp/pppoe/drain.go -- startPPPoEAuthDrain -->
 <!-- source: internal/component/l2tp/pppoe/realm_relay.go -- realmFromUsername, proxyAuthFrom, decide -->
-<!-- source: internal/component/l2tp/config.go -- LookupRealmRelay -->
+<!-- source: internal/component/l2tp/config.go -- lookupRealmRelay -->

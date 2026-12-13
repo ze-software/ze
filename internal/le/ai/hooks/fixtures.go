@@ -785,11 +785,17 @@ var (
 	// (ownerrecord.go, ownerrecordtext.go, new ownerrecordbrace.go), which
 	// passed four rounds of independent security review, and its prealloc
 	// lint fix in braceSpanAlternatives.
+	// Re-sealed after unifying doc/index (bidirectional CODE-TO-DOCS/DOCS-TO-CODE,
+	// AnchoredDocumentsByPath, features/ and ai/doors/ anchorDirs), tightening
+	// doc/consistency (leading-header design check, gokrazy component walk),
+	// wiring AnchoredDocumentsByPath into hookruntime/sectionread.go,
+	// spec/design, and spec/citation, and adding doc/doorindex to
+	// hookSourcePackages.
 	hookSourcesDigest = [sha256.Size]byte{
-		0xf7, 0xde, 0x55, 0x2f, 0x0d, 0x4e, 0xce, 0x53,
-		0x97, 0xbf, 0x1c, 0x83, 0x14, 0x55, 0xbe, 0xe5,
-		0x3c, 0x2b, 0x6f, 0xa0, 0xff, 0x6e, 0x42, 0x27,
-		0xbc, 0x69, 0xa3, 0x23, 0x38, 0x7f, 0xf2, 0x96,
+		0xf5, 0xf9, 0xc3, 0x8f, 0xa2, 0xec, 0x90, 0x0a,
+		0xe2, 0xf9, 0x52, 0x73, 0xc8, 0xa9, 0x4f, 0x3c,
+		0x11, 0x25, 0x64, 0x3c, 0xec, 0x0b, 0x92, 0xae,
+		0xcd, 0x91, 0x73, 0xb3, 0x2e, 0x30, 0xb2, 0x9f,
 	}
 )
 
@@ -911,6 +917,9 @@ var hookSourcePackages = [...]string{
 	// The test-first category asks the commit gate's test-coverage refusal.
 	"internal/le/commit",
 	"internal/le/doc/consistency",
+	// The door-base header parser and longest-prefix matcher that
+	// writeDesignDoorsRead and writeSpecDoorsRead decide edit refusals from.
+	"internal/le/doc/doorindex",
 	"internal/le/doc/index",
 	// The section read record and the whole-read marker name: the Read hook
 	// writes them and the door and Design decisions gate reads them.

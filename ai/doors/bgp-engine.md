@@ -13,7 +13,7 @@ Read `ai/doors/system.md` first. This door covers the BGP engine:
 - the filter pipeline
 
 The BGP plugins
-under `internal/component/bgp/plugins/` have their own door, `bgp-plugins.md`.
+under `internal/component/bgp/plugins/` have their own door, `ai/doors/bgp-plugins.md`.
 How a session and an UPDATE flow is in `ai/digests/bgp-reactor.md` and
 `ai/digests/wire-and-pools.md`. This page does not repeat it.
 

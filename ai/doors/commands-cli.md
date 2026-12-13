@@ -2,7 +2,7 @@
 
 <!-- door-base: internal/component/command internal/component/cmd internal/component/cli internal/component/ssh -->
 
-Read `system.md` first. This door covers:
+Read `ai/doors/system.md` first. This door covers:
 
 - the command model and its registries (`internal/component/command`,
   `command/registry`, `command/grammar`)
@@ -11,7 +11,7 @@ Read `system.md` first. This door covers:
 - the SSH server (`internal/component/ssh`)
 
 The daemon dispatcher they feed is
-`internal/component/plugin/server` `Dispatcher`, which `plugin-infra.md` owns.
+`internal/component/plugin/server` `Dispatcher`, which `ai/doors/plugin-infra.md` owns.
 
 ## Where it sits
 
@@ -37,7 +37,7 @@ The daemon dispatcher they feed is
   plain `ze <verb>` handler, and for REST, gRPC, MCP, SSH and the web by the
   dispatcher (`plugin/server` `loadLocalData`). The handler reads
   `ValidatedArgs.Route()` to refuse what only the caller's own process holds,
-  and `command.CallerPath` to confine a file its caller names (`commands.md`,
+  and `command.CallerPath` to confine a file its caller names (`docs/architecture/api/commands.md`,
   "Served by the daemon too"). An answer about the daemon's host stays plain
   local plus a builtin, because `ze cli -c` answers a local-data command in
   its own process before it asks the daemon (the two `command.ServeLocal`
@@ -49,7 +49,7 @@ The daemon dispatcher they feed is
   and a plain local command reaches only its owner's builtin.
 - **Which surfaces offer a command is one predicate**, `command.AnswerSurface`
   (`internal/component/command/surface.go`), read by every surface producer
-  and judged by `TestEveryCommandOnEverySurface` (`commands.md`, "Which
+  and judged by `TestEveryCommandOnEverySurface` (`docs/architecture/api/commands.md`, "Which
   surfaces offer a command"). A surface never keeps its own list.
 - **SSH can be compiled out** (`ze_ssh` in `feature-gates.txt`). The command
   model and the editor cannot.
@@ -62,13 +62,13 @@ The daemon dispatcher they feed is
 
 | Outside party | Contract | Breaks when |
 |---------------|----------|-------------|
-| An operator, and every script that runs `ze cli -c` | The command grammar R1 to R9 (`ai/rules/cli.md`, `docs/architecture/cli/root-namespace-grammar.md`), the verbs (`cli/command-verbs.md`), the error text | A path, a keyword or a verb changes. Ze is unreleased, so a grammar is replaced, but on purpose and with its page |
-| A plugin, internal or external, that sends a command by its bare path, and the ExaBGP bridge | The dispatch key is the YANG path, not the wire method | A `ze:command` container moves. That renames the command, and every sender breaks (`commands.md`, "Dispatch keys are YANG paths") |
-| A third-party plugin that declares commands, pipe aliases or an answer shape at Stage 1 | `pkg/plugin/sdk` declarations, bounded and control-character free (`ai/rules/plugins.md`), and the declared answer shape (`commands.md`, "A plugin declares its own answer shape") | The declaration format or its checks change |
+| An operator, and every script that runs `ze cli -c` | The command grammar R1 to R9 (`ai/rules/cli.md`, `docs/architecture/cli/root-namespace-grammar.md`), the verbs (`docs/architecture/cli/command-verbs.md`), the error text | A path, a keyword or a verb changes. Ze is unreleased, so a grammar is replaced, but on purpose and with its page |
+| A plugin, internal or external, that sends a command by its bare path, and the ExaBGP bridge | The dispatch key is the YANG path, not the wire method | A `ze:command` container moves. That renames the command, and every sender breaks (`docs/architecture/api/commands.md`, "Dispatch keys are YANG paths") |
+| A third-party plugin that declares commands, pipe aliases or an answer shape at Stage 1 | `pkg/plugin/sdk` declarations, bounded and control-character free (`ai/rules/plugins.md`), and the declared answer shape (`docs/architecture/api/commands.md`, "A plugin declares its own answer shape") | The declaration format or its checks change |
 | A script that reads `\| json`, `\| yaml` or `\| table` | Kebab-case keys from YANG, the `{"status":...}` envelopes (`docs/architecture/api/json-format.md`), the pipe operators (`internal/component/command` `pipe_catalog.go`) | A handler answers finished text, or a key changes spelling |
 | A shell with Ze completion | The tab-separated completion format (`ai/rules/plugins.md`) | A one-line help text carries a tab or a newline |
 | An SSH client | Public-key and password login (`internal/component/ssh` `pubkey.go`, `passwordauth.go`) | An auth option changes |
-| REST, gRPC, MCP, web and LG clients | Each one reads this registry's commands, YANG parameters and typed answers (`api-surfaces.md`) | Anything above changes, on every surface at once |
+| REST, gRPC, MCP, web and LG clients | Each one reads this registry's commands, YANG parameters and typed answers (`ai/doors/api-surfaces.md`) | Anything above changes, on every surface at once |
 
 ## Boundaries
 
@@ -81,7 +81,7 @@ The daemon dispatcher they feed is
   registration, never a `case` (`ai/rules/plugins.md`, "Registration-Based Dispatch").
 - **A command lives with its owner.** A central verb package must not register
   or spell a plugin's command, and `cmd/ze/internal/cmdutil` must not special-case
-  one (`command-ownership.md`, "What the Removal Test Forbids").
+  one (`docs/architecture/command-ownership.md`, "What the Removal Test Forbids").
 - **`--flag` is offline tooling only.** It never reaches the YANG layer or the
   daemon (`ai/rules/cli.md`, and `docs/architecture/cli/command-namespacing.md`).
 - **Help, usage and completion are derived** from the owner's registration and
@@ -93,10 +93,10 @@ The daemon dispatcher they feed is
 |------|-----------|
 | `docs/architecture/api/commands.md` | Where a command is served, dispatch keys, answer shapes, pipes, pipe aliases, the two help texts |
 | `docs/architecture/command-ownership.md` | Which package owns a command, and the self-containment guards |
-| `docs/architecture/cli/command-namespacing.md`, `command-verbs.md`, `root-namespace-grammar.md` | Which root, which verb, which token order |
+| `docs/architecture/cli/command-namespacing.md`, `docs/architecture/cli/command-verbs.md`, `docs/architecture/cli/root-namespace-grammar.md` | Which root, which verb, which token order |
 | `docs/architecture/cli/output-and-pipes.md` | Why one rich data tree per subject, default bare output, depth summaries, screen-width auto-transpose, and the simpler Nushell-inspired pipe model (`\| select`, `\| get`, `\| where`, `\| status`, `\| summary`, `\| limit`, `\| depth`, `\| recursive`, `\| transpose`) |
 | `docs/architecture/cli/error-surface.md` | Where a fault appears on every surface, and how it reads |
-| `docs/architecture/cli/command-completion.md`, `plugin-modes.md` | Completion and the plugin CLI modes |
+| `docs/architecture/cli/command-completion.md`, `docs/architecture/cli/plugin-modes.md` | Completion and the plugin CLI modes |
 | `docs/architecture/api/json-format.md` | The JSON keys and envelopes |
 | `ai/digests/cli-editor.md` | The traced flow: SSH session, model, keystroke, dispatch, commit |
 | `ai/patterns/cli-command.md` | The files a new command needs |

@@ -1,12 +1,15 @@
 # Design Document References Map
 
-Authoritative mapping from source directory to the `// Design:` annotation
-that files in that directory should carry. Enforced by
-`ai/rules/go-standards.md` (BLOCKING for all `.go` source files
-that are not test, generated, register, embed, or doc files).
+Reference mapping from source directory to the `// Design:` annotation
+that files in that directory carry. Enforced by
+`ai/rules/go-standards.md` (blocking for all `.go` source files
+that are not test, generated, register, embed, `all.go`, or doc files).
 
-This file is the source of truth for the directory-to-document mapping consumed
-by `internal/le/doc/wiring.Answer`.
+This page is a reference guide for authors. `docconsistency.DesignHeader` reads
+each Go file's leading `// Design:` header directly, and `./le doc consistency`
+validates missing headers and broken targets without reading this table.
+<!-- source: internal/le/doc/consistency/decisions.go -- DesignHeader -->
+<!-- source: internal/le/doc/consistency/consistency.go -- checkDesignRefs, isExemptFilename -->
 
 Multi-line entries (Design + RFC) appear when a plugin implements a specific
 RFC. Both lines belong at the top of every non-exempt file in the directory.
@@ -14,8 +17,10 @@ RFC. Both lines belong at the top of every non-exempt file in the directory.
 ## How to use
 
 When adding a `.go` file in any of these directories, copy the matching
-annotation block to the top of the file (after the package clause and before
-the imports), then write the file's specific topic in the annotation.
+annotation block into the leading comment run at the top of the file (before
+the `package` clause), then write the file's specific topic in the annotation.
+`DesignHeader` stops at the `package` clause, so a `// Design:` line placed
+after `package` is ignored by `./le doc consistency` and `./le doc index`.
 
 When adding a new directory of source files, add an entry here first, then
 add the annotation to the new files.
@@ -26,23 +31,15 @@ add the annotation to the new files.
 
 | Directory | Annotation |
 |-----------|------------|
-| `cmd/ze` | `// Design: docs/architecture/system-architecture.md - ze main entry point` |
-| `cmd/ze-installer` | `// Design: docs/architecture/appliance/installer-initrd.md - installer initrd PID 1` |
-| `cmd/ze-serial-shell` | `// Design: docs/architecture/appliance-serial-login.md - appliance serial console` |
-| `cmd/ze/bgp` | `// Design: docs/architecture/core-design.md - BGP CLI commands` |
-| `cmd/ze/cli` | `// Design: docs/architecture/core-design.md - interactive CLI` |
-| `cmd/ze/config` | `// Design: docs/architecture/config/syntax.md - config CLI commands` |
-| `cmd/ze/doctor` | `// Design: docs/architecture/system-architecture.md - readiness checks` |
-| `cmd/ze/exabgp` | `// Design: docs/architecture/core-design.md - external format bridge CLI` |
-| `cmd/ze/hub` | `// Design: docs/architecture/hub-architecture.md - hub startup wiring` |
-| `cmd/ze/install` | `// Design: docs/architecture/system-architecture.md - installation and appliance tooling` |
-| `cmd/ze/plugin` | `// Design: docs/architecture/api/process-protocol.md - plugin CLI dispatch` |
-| `cmd/ze/schema` | `// Design: docs/architecture/config/yang-config-design.md - schema CLI` |
-| `cmd/ze/service` | `// Design: docs/architecture/system-architecture.md - service management` |
-| `cmd/ze/signal` | `// Design: docs/architecture/behavior/signals.md - signal handling CLI` |
-| `cmd/ze/support` | `// Design: docs/architecture/system-architecture.md - support bundle generation` |
-| `cmd/ze/ze_chaos_*.go` | `// Design: docs/architecture/chaos-web-dashboard.md - chaos test orchestrator` |
-| `internal/test/cli/*.go` | `// Design: docs/architecture/testing/ci-format.md - test runner CLI` |
+| `cmd/ze` | `// Design: docs/architecture/system-architecture.md -- ze main entry point` |
+| `cmd/ze-docker-host` | `// Design: docs/architecture/appliance/docker-host.md -- docker-host guest program` |
+| `cmd/ze-installer` | `// Design: docs/architecture/appliance/installer-initrd.md -- installer initrd PID 1` |
+| `cmd/ze-serial-shell` | `// Design: docs/architecture/appliance-serial-login.md -- appliance serial console` |
+| `cmd/ze/hub` | `// Design: docs/architecture/hub-architecture.md -- hub startup wiring` |
+| `cmd/ze/install` | `// Design: docs/architecture/system-architecture.md -- installation and appliance tooling` |
+| `cmd/ze/startprep` | `// Design: docs/architecture/appliance/kernel-profiles.md -- start preparation steps` |
+| `cmd/ze/uninstall` | `// Design: docs/architecture/cli/plugin-modes.md -- uninstall command dispatch` |
+| `internal/test/cli/*.go` | `// Design: docs/architecture/testing/ci-format.md -- test runner CLI` |
 
 ### `internal/component/`
 
@@ -194,11 +191,10 @@ add the annotation to the new files.
 | `pkg/plugin/sdk` | `// Design: docs/architecture/api/process-protocol.md - plugin SDK` |
 | `pkg/ze` | `// Design: docs/architecture/plugin/component-boundaries.md - component interfaces` |
 | `pkg/zefs` | `// Design: docs/architecture/zefs-format.md - ZeFS storage` |
-| `scripts` | `// Design: (none - build tool)` |
 
 ## Notes
 
 - The mapping uses longest-prefix match: a file under `internal/component/bgp/plugins/rib/` picks the BGP plugin entry, not the parent BGP subsystem entry.
-- Exempt files (per `ai/rules/go-standards.md`): `*_test.go`, `*_gen.go`, `register.go`, `embed.go`, `doc.go`.
+- Exempt files (per `ai/rules/go-standards.md` and `isExemptFilename`): `*_test.go`, `*_gen.go`, `register.go`, `embed.go`, `doc.go`, `all.go`.
 - When a directory is added to the source tree, add it here in the same commit, then add the annotation to the new files in the same commit.
-- The `// Design: (none - ...)` form is used for directories where no architecture document applies; the parenthesised reason is required.
+- The `// Design: (none - ...)` form is used for directories where no architecture document applies. The parenthesized reason is required.

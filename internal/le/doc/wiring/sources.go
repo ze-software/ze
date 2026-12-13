@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+	docindex "github.com/ze-software/ze/internal/le/doc/index"
 	specpath "github.com/ze-software/ze/internal/le/spec/path"
 )
 
@@ -43,7 +44,7 @@ var actionOrder = [...]string{
 	actionDocvalidCommandContract,
 	"command ownership",
 	actionDocCheckVerify,
-	actionDocsToCodeIndexCheck,
+	actionDocIndexCheck,
 	actionDigest,
 	actionInventory,
 	actionCommandList,
@@ -70,13 +71,16 @@ func selectedActions(root, base string, changed []string) ([]string, error) {
 		if isCommandOwnershipSource(path) {
 			selected["command ownership"] = true
 		}
+		if isDocVerifySource(path) {
+			selected[actionDocCheckVerify] = true
+		}
 
 		for _, rule := range []struct {
 			match   func(string, string, string) (bool, error)
 			targets []string
 		}{
 			{isCommandSource, []string{actionDocvalidCommandContract}},
-			{isDocSource, []string{actionDocCheckVerify, actionDocsToCodeIndexCheck}},
+			{isDocSource, []string{actionDocCheckVerify, actionDocIndexCheck}},
 			{isDigestSource, []string{actionDigest}},
 			{isInventorySource, []string{actionInventory, actionCommandList, actionPluginImportsCheck}},
 		} {
@@ -185,14 +189,52 @@ func isCommandSource(root, base, path string) (bool, error) {
 	return fileOrBaseContainsAny(root, base, path, commandMarkers[:])
 }
 
+// docVerifyDirs are the documentation and index trees whose markdown changes
+// must re-run the complete documentation gate (including hierarchy and README
+// coverage checks) even when the edited file carries no `<!-- source: -->`.
+var docVerifyDirs = [...]string{
+	"docs/",
+	"ai/doors/",
+	"ai/patterns/",
+	"ai/digests/",
+	"features/",
+	"standards/",
+}
+
+// isDocVerifySource reports a change that can alter the documentation gate's
+// verdict (including hierarchy, README coverage, door targets, ai/INDEX.md,
+// and unified index generation) regardless of `<!-- source: -->` presence.
+func isDocVerifySource(path string) bool {
+	switch path {
+	case "ai/INDEX.md",
+		"internal/le/doc/wiring/hierarchy.go",
+		"internal/le/doc/index/docstocode.go",
+		"internal/le/doc/index/codetodocs.go":
+		return true
+	}
+	if !strings.HasSuffix(path, ".md") {
+		return false
+	}
+	for _, prefix := range docVerifyDirs {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // isDocSource reports a change that must re-run the documentation gates.
 func isDocSource(root, base, path string) (bool, error) {
 	switch path {
 	case "internal/le/doc/yangcontract/actions.go",
+		"internal/le/doc/index/docstocode.go",
 		"internal/le/doc/index/codetodocs.go", "ai/CODE-TO-DOCS.md":
 		return true, nil
 	}
-	if (strings.HasPrefix(path, "docs/") || path == "README.md") && strings.HasSuffix(path, ".md") {
+	if docindex.IsAnchorSource(path) {
+		return fileOrBaseContains(root, base, path, "<!-- source:")
+	}
+	if path == "README.md" {
 		return fileOrBaseContains(root, base, path, "<!-- source:")
 	}
 	return false, nil
@@ -372,7 +414,7 @@ const (
 	actionInventory               = "inventory"
 	actionCommandList             = "command list"
 	actionDocCheckVerify          = "doc check/all"
-	actionDocsToCodeIndexCheck    = "docs-to-code/index-check"
+	actionDocIndexCheck           = "doc index/check"
 	actionDocvalidCommandContract = "docvalid/command-contract"
 	actionPluginImportsCheck      = "plugin imports/check"
 )

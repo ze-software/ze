@@ -210,7 +210,7 @@ Route wins in a protocol, then gets programmed in the kernel:
     single writer. A named-table route bypasses sysrib and Loc-RIB: `backend.applyRoute`/
     `removeRoute` write netlink route `RouteReplace`/`RouteDel` tagged `RTPROT_STATIC=251`
     (`internal/plugins/static/backend_linux.go`), the table resolved to a kernel table ID
-    via `internal/core/routingtable.Registry.Resolve`
+    via `Registry.Resolve` in `internal/core/routingtable/`
     (`internal/core/routingtable/registry.go`, called from
     `internal/plugins/static/config.go`). Static ALSO emits `redistevents.RouteChange`
     (`inject.go`) so `plugins/redistribute` etc. can advertise the route.

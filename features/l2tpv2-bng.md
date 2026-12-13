@@ -97,7 +97,7 @@ on the LAC adds `relay-realm`, `relay-remote`, `proxy-lcp-sent`,
 `proxy-auth-reason`. The `access-wholesale` topology scenario proves the relay
 with a Ze LNS; the accel-ppp and xl2tpd LNS scenarios are written and not yet
 run.
-<!-- source: internal/component/l2tp/config.go -- validateRelayRealms, LookupRealmRelay -->
+<!-- source: internal/component/l2tp/config.go -- validateRelayRealms, lookupRealmRelay -->
 <!-- source: internal/component/l2tp/relay_sink.go -- RelayRealm -->
 <!-- source: internal/component/l2tp/iccn_proxy.go -- newICCNProxy -->
 <!-- source: internal/component/l2tp/pppoe/realm_relay.go -- realmFromUsername, decide -->

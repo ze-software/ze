@@ -3,9 +3,9 @@
 // Detail: register.go -- root registration and answer shape.
 //
 // Package doccheck owns the documentation actions that the verifier runs
-// directly. The links action owns its scan. All and templ-output call the Go
-// packages that already own those compositions. The dispatch, the listing, the
-// help page and the refusals live in internal/le/le/action.
+// directly. The links action owns its scan. All, hierarchy, and templ-output
+// call the Go packages that already own those compositions. The dispatch, the
+// listing, the help page and the refusals live in internal/le/le/action.
 
 package doccheck
 
@@ -59,6 +59,14 @@ var actions = []leaction.Action{
 		Why: "no tracked file names a retired data-plane selector value " +
 			"outside the declared class and line exceptions",
 		Answer: atRoot(runRetiredSelectorCheck),
+	},
+	{
+		Verb:    "hierarchy",
+		Does:    doesCheck,
+		Summary: "check door targets, docs READMEs, and ai/INDEX.md paths",
+		Why: "every ai/doors door-base target resolves on disk, every docs/ directory with markdown has a README " +
+			"linking its files and child directories, docs/README.md reaches every doc, and every ai/INDEX.md markdown path resolves from root",
+		Answer: atRoot(docwiring.Hierarchy),
 	},
 }
 

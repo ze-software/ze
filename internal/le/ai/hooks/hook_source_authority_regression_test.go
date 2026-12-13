@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/le/ai/tokens/contextsize"
 	archtier "github.com/ze-software/ze/internal/le/arch/tier"
 	docconsistency "github.com/ze-software/ze/internal/le/doc/consistency"
+	"github.com/ze-software/ze/internal/le/doc/doorindex"
 	docindex "github.com/ze-software/ze/internal/le/doc/index"
 	"github.com/ze-software/ze/internal/le/doc/readrecord"
 	docste "github.com/ze-software/ze/internal/le/doc/ste"
@@ -49,6 +50,9 @@ func hookAuthorityPackages(t *testing.T, checkout string) []string {
 		speccitation.AuditAnchors,
 		docindex.DocumentsByPath,
 		docconsistency.Check,
+		// writeDesignDoorsRead and writeSpecDoorsRead load doors and resolve
+		// covering door prefixes through this package.
+		doorindex.Load,
 		lepath.SessionCommitSession,
 		// specproof consumes this package's DisableableNonProdPrefixes.
 		archtier.Check,

@@ -59,6 +59,61 @@ func TestNativeDesignReferenceFixturePreservesProducerOutputAndCode(t *testing.T
 	}
 }
 
+// VALIDATES: checkDesignRefs reads the full leading comment header before
+// `package` and validates every // Design: line and comma-separated target,
+// including empty // Design: lines, non-.md typos, 2nd // Design: lines,
+// 2nd comma-separated pages, and _test.go spec citations without .md.
+// PREVENTS: silent passes on empty Design lines, missing extensions/directories,
+// 2nd Design lines, or 2nd comma-separated pages.
+func TestNativeDesignReferenceCatchesEmptyNonMDSecondLineAndCommaSeparated(t *testing.T) {
+	deepComment := strings.Repeat("// Leading package comment line with padding text.\n", 120)
+	root := nativeGitTree(t, map[string]string{
+		"go.mod":         "module fixture\n\ngo 1.25\n",
+		"docs/good.md":   "# Good\n",
+		"docs/café-à.md": "# UTF-8 path with 0xA0 continuation byte\n",
+		"internal/x/utf8.go": "// Design: docs/café-à.md -- note with UTF-8 path\n" +
+			"package x\n",
+		"internal/x/multiline.go": "// Design: docs/good.md -- first line\n" +
+			"// Design: docs/missing-second-line.md -- second line\n" +
+			"package x\n",
+		"internal/x/comma.go": "// Design: docs/good.md, docs/missing-second-page.md -- both\n" +
+			"package x\n",
+		"internal/x/empty.go": "// Design:   \npackage x\n",
+		"internal/x/typo.go":  "// Design: docs/architecture/core-design -- typo without extension\n// Design: docs/deleted-dir/\npackage x\n",
+		"internal/x/deep.go":  deepComment + "// Design: docs/past-4kb.md -- beyond 4096 bytes\npackage x\n",
+		"internal/x/exempt.go": "// Design: (none -- generated fixture)\n" +
+			"// Design: docs/good.md, prose description without path\npackage x\n",
+		"internal/x/spec_no_ext_test.go": "// Design: plan/post-release/engineering/spec-closing -- missing ext\npackage x\n",
+	})
+
+	result := (&checker{root: root}).checkDesignRefs()
+	if !result.Failed {
+		t.Fatalf("broken Design references passed: %+v", result)
+	}
+	for _, want := range []string{
+		"internal/x/multiline.go:2: broken Design reference: docs/missing-second-line.md",
+		"internal/x/comma.go:1: broken Design reference: docs/missing-second-page.md",
+		"internal/x/empty.go:1: empty Design reference",
+		"internal/x/typo.go:1: broken Design reference: docs/architecture/core-design",
+		"internal/x/typo.go:2: broken Design reference: docs/deleted-dir/",
+		"internal/x/deep.go:121: broken Design reference: docs/past-4kb.md",
+		"internal/x/spec_no_ext_test.go:1: a test must cite a durable document, never a spec deleted at closure (ai/rules/planning.md): plan/post-release/engineering/spec-closing",
+	} {
+		if !strings.Contains(result.Output, want) {
+			t.Errorf("missing expected finding %q in:\n%s", want, result.Output)
+		}
+	}
+	if strings.Contains(result.Output, "docs/good.md") {
+		t.Errorf("valid reference was reported broken:\n%s", result.Output)
+	}
+	if strings.Contains(result.Output, "internal/x/exempt.go") {
+		t.Errorf("valid exempt/prose file was reported broken:\n%s", result.Output)
+	}
+	if strings.Contains(result.Output, "internal/x/utf8.go") {
+		t.Errorf("valid UTF-8 Design path was reported broken:\n%s", result.Output)
+	}
+}
+
 func TestNativeDesignReferenceScanFailsClosedWhenGitCannotListThePopulation(t *testing.T) {
 	root := tree(t, map[string]string{"go.mod": "module fixture\n"})
 	result := (&checker{root: root}).checkDesignRefs()

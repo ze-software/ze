@@ -161,7 +161,7 @@ func derive(root string, spec specFile) (derivation, error) {
 	// An empty index is an answer here, not a failure: the anchored pages
 	// add to the header pages, which are derived without it, and a checkout
 	// whose docs/ carries no anchor links no page by anchor.
-	index, err := docindex.DocumentsByPath(root)
+	index, err := docindex.AnchoredDocumentsByPath(root)
 	if err != nil {
 		return derivation{}, fmt.Errorf("derive the document index: %w", err)
 	}

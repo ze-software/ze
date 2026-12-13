@@ -96,20 +96,20 @@ subsystem: "Read `ai/doors/system.md` and `ai/doors/<door>.md` before you act."
 | Door | Subsystem | Covers |
 |------|-----------|--------|
 | `system.md` | Every change | The design all subsystems share |
-| `core.md` | Core libraries and runtime state | `internal/core/`, `pkg/zefs`, statestore, families, env, events |
-| `config-yang.md` | Config and YANG | `internal/component/config`, YANG modules, transactions, env vars |
-| `plugin-infra.md` | Plugin infrastructure and public SDK | `internal/component/plugin`, `pkg/plugin`, `pkg/ze`, process protocol |
-| `hub-engine.md` | Daemon startup and orchestration | `internal/component/engine`, `internal/component/hub`, `cmd/ze`, managed/fleet |
+| `core.md` | Core libraries and runtime state | `internal/core/`, `internal/graph`, `internal/iter`, `internal/thirdparty`, `pkg/zefs`, statestore, families, env, events |
+| `config-yang.md` | Config and YANG | `internal/component/config` (including `config/system`), YANG modules, transactions, env vars |
+| `plugin-infra.md` | Plugin infrastructure and public SDK | `internal/component/plugin`, `pkg/plugin`, `pkg/ze`, `examples/plugin`, process protocol |
+| `hub-engine.md` | Daemon startup and orchestration | `internal/component/engine`, `hub`, `managed`, `doctor`, `debug`, `support`, `host`, `storage`, `kernelcap`, `resolve`, `aihelp`, `cmd/ze` |
 | `bgp-engine.md` | BGP engine | reactor, FSM, wire, messages, attributes, capabilities, NLRI, pools, filter API |
 | `bgp-plugins.md` | BGP plugins | `internal/component/bgp/plugins/*` |
-| `system-plugins.md` | System plugins | `internal/plugins/*` outside the routing protocols, ExaBGP bridge |
+| `system-plugins.md` | System plugins | `internal/plugins/*` outside routing protocols and forwarding backends, ExaBGP bridge |
 | `commands-cli.md` | Command registry, CLI and SSH | `internal/component/command`, `cmd`, `cli`, `ssh` |
 | `api-surfaces.md` | External interfaces | `api`, `web`, `lg`, `gnmi`, `mcp`, `telemetry` |
-| `forwarding.md` | Interfaces and forwarding | `iface`, `sysrib`, FIB, `vpp`, `firewall`, `traffic`, `sysctl`, `mtu` |
+| `forwarding.md` | Interfaces and forwarding | `iface`, `sysrib`, FIB, `vpp`, `firewall`, `traffic`, `trafficstat`, `sysctl`, `mtu`, `gtsm`, `ping`, `traceroute`, `policy` |
 | `routing-protocols.md` | IGP and label protocols | OSPF, IS-IS, LDP, RSVP-TE, MPLS, BFD |
 | `access-security.md` | Access and security | `aaa`, `authz`, `tacacs`, `radius`, `pki`, `ike`, `l2tp`, PPPoE/PPP |
-| `appliance.md` | Appliance | `internal/appliance`, `gokrazy`, installer, updater |
-| `le-tooling.md` | Development tooling and tests | `internal/le`, `test/`, the functional and interop harnesses |
+| `appliance.md` | Appliance | `internal/appliance`, `gokrazy`, installer, `ze-docker-host`, `pkg/updatesig`, `deploy/docker`, `deploy/netlab`, updater |
+| `le-tooling.md` | Development tooling and tests | `internal/le`, `internal/test`, `internal/analyze`, `internal/chaos`, `internal/mrt`, `internal/perf`, `test/`, the functional and interop harnesses |
 
 ## The shape of a door
 

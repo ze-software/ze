@@ -1,15 +1,17 @@
-// Design: docs/architecture/core-design.md -- the generated docs-to-code index
+// Design: docs/architecture/core-design.md -- the generated doc-to-code index
 // Detail: report.go -- what the command answers, and the rendering of the file
-// Detail: codetodocs.go -- the MIRROR index, from the anchors inside docs/
+// Detail: codetodocs.go -- the mirror index, from the same unified edge graph
 //
-// Package docindex generates ai/DOCS-TO-CODE.md, the reverse index from the
-// `// Design:` headers that live in Go files.
+// Package docindex generates ai/DOCS-TO-CODE.md and its mirror
+// ai/CODE-TO-DOCS.md from one bidirectional edge graph: the union of Go
+// `// Design:` file headers and doc `<!-- source: -->` anchors.
 //
-// Every non-test, non-generated Go file has a
-// `// Design: <doc> -- topic` header (ai/rules/go-standards.md, hook-enforced).
-// The code-to-docs index inverts `<!-- source: -->` anchors from docs/. This
-// index maps each `// Design:` edge in the opposite direction. A reader can
-// therefore find all files that implement a design document with no tree search.
+// Every non-test, non-generated Go file carries a
+// `// Design: <doc> -- topic` header (ai/rules/go-standards.md, hook-enforced),
+// and documentation pages under docs/, ai/patterns/, features/, and ai/doors/
+// carry `<!-- source: -->` anchors. Building both indexes from the union lets a
+// reader find every linked file from a document or every linked document from a
+// file with no tree search.
 package docindex
 
 import (
@@ -23,6 +25,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	docconsistency "github.com/ze-software/ze/internal/le/doc/consistency"
 )
 
@@ -30,10 +33,10 @@ const (
 	// OutputRel is the index this tool writes, relative to the checkout.
 	OutputRel = "ai/DOCS-TO-CODE.md"
 
-	// StaleExit means that the committed output no longer matches its sources.
-	// It differs from 1, which means that the generator failed. The commit gate
-	// BLOCKS on drift but stays warn-only when the generator fails. The exit
-	// code is the contract, and the warning text CAN change.
+	// StaleExit means that a generated index on disk no longer matches the
+	// tree. It differs from 1 (invalid anchor or missing ai/) and 2 (unreadable
+	// tree), so callers can distinguish drift that `update` repairs from a
+	// defect it does not.
 	StaleExit = 3
 
 	// InlineRefs is the largest reference list rendered as bullets. Above it
@@ -103,16 +106,90 @@ func Build(root string) ([]Reference, error) {
 	for ref := range seen {
 		out = append(out, ref)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Doc != out[j].Doc {
-			return out[i].Doc < out[j].Doc
-		}
-		if out[i].File != out[j].File {
-			return out[i].File < out[j].File
-		}
-		return out[i].Topic < out[j].Topic
-	})
+	sortReferences(out)
 	return out, nil
+}
+
+// edgeKey identifies one (doc, file) edge regardless of topic or line number.
+type edgeKey struct {
+	doc  string
+	file string
+}
+
+// BuildAll reads the tree and answers the unified bidirectional edge graph:
+// every Go `// Design:` edge from Build(root) unioned with every doc
+// `<!-- source: -->` anchor edge from buildCodeIndex(root), with `:line`
+// suffixes stripped from code paths.
+//
+// Edges are deduplicated by (Doc, File): if a (Doc, File) pair already exists
+// from a `// Design:` header, that entry and its topic are kept; if it exists
+// only from `<!-- source: -->` anchors, one entry is added with topic
+// `"anchored: " + descrip` (or `"anchored"` when the description is empty).
+// The result is sorted deterministically by Doc, File, Topic.
+func BuildAll(root string) ([]Reference, error) {
+	refs, err := Build(root)
+	if err != nil {
+		return nil, err
+	}
+	codeIdx, err := buildCodeIndex(root)
+	if err != nil {
+		return nil, err
+	}
+
+	hasDesign := make(map[edgeKey]bool, len(refs))
+	for _, ref := range refs {
+		hasDesign[edgeKey{doc: ref.Doc, file: ref.File}] = true
+	}
+
+	const anchoredDefault = "anchored"
+	anchored := make(map[edgeKey]string)
+	for _, anchor := range codeIdx.Anchors {
+		topic := anchorTopic(anchor.Descrip)
+		for _, rawPath := range anchor.Paths {
+			cleanPath := lineSuffixRe.ReplaceAllString(rawPath, "")
+			key := edgeKey{doc: anchor.Doc, file: cleanPath}
+			if hasDesign[key] {
+				continue
+			}
+			prev, seen := anchored[key]
+			if !seen || (prev == anchoredDefault && topic != anchoredDefault) {
+				anchored[key] = topic
+			}
+		}
+	}
+
+	out := make([]Reference, 0, len(refs)+len(anchored))
+	out = append(out, refs...)
+	for key, topic := range anchored {
+		out = append(out, Reference{Doc: key.doc, File: key.file, Topic: topic})
+	}
+	sortReferences(out)
+	return out, nil
+}
+
+// anchorTopic formats a single-line topic for an edge that comes only from a
+// `<!-- source: -->` anchor.
+func anchorTopic(descrip string) string {
+	const anchoredDefault = "anchored"
+	clean := strings.TrimSpace(strings.ReplaceAll(descrip, "\r", ""))
+	if clean == "" {
+		return anchoredDefault
+	}
+	var tb textbuf.Buffer
+	return tb.Str("anchored: ").Str(clean).String()
+}
+
+// sortReferences orders references deterministically by Doc, File, then Topic.
+func sortReferences(refs []Reference) {
+	sort.Slice(refs, func(i, j int) bool {
+		if refs[i].Doc != refs[j].Doc {
+			return refs[i].Doc < refs[j].Doc
+		}
+		if refs[i].File != refs[j].File {
+			return refs[i].File < refs[j].File
+		}
+		return refs[i].Topic < refs[j].Topic
+	})
 }
 
 // walkGo visits every `.go` file under dir, in name order, and hands each one
@@ -217,8 +294,9 @@ func SkipsDir(rel string) bool {
 	return strings.HasPrefix(name, ".")
 }
 
-// IsDesignSource reports whether writing source can change ai/DOCS-TO-CODE.md.
-// source is relative to the checkout root, in slash form.
+// IsDesignSource reports whether writing source can change the `// Design:`
+// edges of the generated doc indexes. source is relative to the checkout root,
+// in slash form.
 //
 // The index is built from the `// Design:` header of every `.go` file walkGo
 // visits, so its inputs are exactly that walk: a `.go` file under a directory

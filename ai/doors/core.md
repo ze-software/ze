@@ -1,10 +1,10 @@
 # The core door: shared libraries and runtime state
 
-<!-- door-base: internal/core pkg/zefs -->
+<!-- door-base: internal/core internal/graph internal/iter internal/thirdparty pkg/zefs -->
 
 Read `ai/doors/system.md` first. This door covers:
 
-- `internal/core/`
+- `internal/core/` and the shared leaf libraries (`internal/graph`, `internal/iter`, `internal/thirdparty`)
 - the `pkg/zefs` store format
 - `internal/core/statestore`
 - the registries that every tier reads: families, env vars, event namespaces,
@@ -23,7 +23,7 @@ Read `ai/doors/system.md` first. This door covers:
   core. `pkg/plugin/sdk` and `pkg/plugin/rpc` import `internal/core/selector`,
   `internal/core/env` and `internal/core/textbuf`.
 - **It cannot be compiled out.** A feature that a build can drop is not core: it
-  is a gated component or plugin (`feature-gates.txt`, `module-tiers.md`, "Compile-out").
+  is a gated component or plugin (`feature-gates.txt`, `docs/architecture/module-tiers.md`, "Compile-out").
 - **`pkg/zefs` is public.** It defines the on-disk ZeFS format and the key
   registry (`docs/architecture/zefs-format.md`).
 
@@ -33,8 +33,8 @@ Read `ai/doors/system.md` first. This door covers:
 |---------------|----------------|-------------------|
 | A Go plugin built outside this repository | Calls on `pkg/plugin/sdk` | A core type in an SDK signature is part of the SDK: `sdk.Plugin.UpdateRouteSel` takes a `*selector.Selector`. Go does not let another module import `internal/`, so that plugin reaches the type only through what `pkg/` exposes |
 | A plugin in any language | A Stage 1 declaration and JSON events | Family names `<afi>/<safi>` with their AFI and SAFI numbers, which the engine forwards to `family.RegisterFamily` (`docs/architecture/plugin/plugin-system.md`, "Address family registration"). Event namespace and type names it subscribes to (`docs/architecture/api/process-protocol.md`, "Subscription Namespace", `docs/architecture/api/json-format.md`) |
-| A plugin that persists state | `StateGet`, `StatePut` and the other state RPCs | Key bounds, status values and key ownership (`process-protocol.md`, "Persistent runtime state") |
-| An operator | Env vars, `database.zefs` on disk | Env var names and their precedence (`docs/architecture/config/environment.md`). Key patterns that `ze data registered` lists (`zefs-format.md`, "Key Registry") |
+| A plugin that persists state | `StateGet`, `StatePut` and the other state RPCs | Key bounds, status values and key ownership (`docs/architecture/api/process-protocol.md`, "Persistent runtime state") |
+| An operator | Env vars, `database.zefs` on disk | Env var names and their precedence (`docs/architecture/config/environment.md`). Key patterns that `ze data registered` lists (`docs/architecture/zefs-format.md`, "Key Registry") |
 
 A rename of a family, an event type, an env key or a zefs key changes each of
 these contracts. It is not a refactor.
@@ -53,14 +53,14 @@ these contracts. It is not a refactor.
   `statestore` with a key registered in `pkg/zefs/keys.go`
   (`ai/rules/architecture.md`). A plugin uses the SDK state RPCs, and its owning
   package grants its key patterns with `statestore.RegisterPluginKeys`
-  (`process-protocol.md`, "Persistent runtime state"). `./le arch fs-persistence check`
+  (`docs/architecture/api/process-protocol.md`, "Persistent runtime state"). `./le arch fs-persistence check`
   refuses a raw file write under the config or state directory. BGP requests
   graceful-restart permission through the live storage owner. That owner keeps
   the record beside `database.lock` so copying a database cannot authorize a
   different router's restart (`docs/architecture/storage-backends.md`,
   "BGP graceful-restart permission").
 - **A registry holds value types and is the only list.** Cross-boundary values
-  carry no pointer into producer data (`plugin-system.md`, "Cross-boundary value
+  carry no pointer into producer data (`docs/architecture/plugin/plugin-system.md`, "Cross-boundary value
   types"). Code that copies what a registry holds into a literal or a switch is
   refused by `./le arch enumeration check`.
 - **Events register their payload type once.** Typed handles come from
@@ -105,7 +105,7 @@ these contracts. It is not a refactor.
   acknowledgement uses `Write`, `Read`, `Delete` or `Increment`, or the SDK
   state RPCs in a plugin.
 - **ZeFS excludes only within one process.** The blob mutex does not stop a
-  second process (`zefs-format.md`, "Single-process ownership").
+  second process (`docs/architecture/zefs-format.md`, "Single-process ownership").
   Source: `plan/journal/store-serializes-in-process-only.md`.
 - **Tests can share the developer's real store.** Unless `ze.config.dir` is set,
   `DefaultConfigDir` resolves from the binary path, so a test can read and
@@ -113,7 +113,7 @@ these contracts. It is not a refactor.
   Source: `plan/journal/suite-shares-one-persistent-store.md`.
 - **A test that mutates a package-level registry poisons the next test.** Take a
   snapshot before the first mutation and restore it in `t.Cleanup`.
-  Source: `RECURRING-PATTERNS.md`, "Package-level registry contamination across
+  Source: `plan/learned/RECURRING-PATTERNS.md`, "Package-level registry contamination across
   tests", and `plan/journal/registry-contamination.md`.
 - **A one-slot registry is owned by link order.** Two plugins claimed the PPP
   auth handler slot from `init()`, and the last one linked won.

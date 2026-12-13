@@ -46,3 +46,22 @@ func TestCorpusGlobsAreWellFormed(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: live ai/ doors, digests, and meta-decisions files are in the
+// instruction corpus, and the removed ai/NAVIGATION.md is not.
+func TestCorpusCoversLiveAIDocuments(t *testing.T) {
+	for _, rel := range []string{
+		"ai/doors/system.md",
+		"ai/doors/le-tooling.md",
+		"ai/digests/bgp-reactor.md",
+		"ai/META-DECISIONS.md",
+		"ai/META-DECISIONS-SITUATIONAL.md",
+	} {
+		if !InCorpus(rel) {
+			t.Errorf("InCorpus(%q) = false, want true", rel)
+		}
+	}
+	if InCorpus("ai/NAVIGATION.md") {
+		t.Error("InCorpus(\"ai/NAVIGATION.md\") = true, want false")
+	}
+}

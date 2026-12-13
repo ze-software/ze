@@ -1,6 +1,6 @@
 # Door: appliance
 
-<!-- door-base: internal/appliance internal/component/gokrazy internal/install cmd/ze-installer cmd/ze-serial-shell internal/component/config/system deploy/appliance deploy/kernel -->
+<!-- door-base: internal/appliance internal/component/gokrazy internal/install cmd/ze-installer cmd/ze-serial-shell cmd/ze-docker-host pkg/updatesig internal/component/config/system deploy/appliance deploy/kernel deploy/docker deploy/netlab -->
 
 Read `ai/doors/system.md` first. This page names what is particular to the
 gokrazy appliance:
@@ -61,10 +61,10 @@ work against the device that runs the previous image.
   `/proc` and `/sys` and never adds an `exec.Command` of a tool
   (`ai/rules/platform-linux.md`). It must not import the `iface` component. It
   resolves interfaces directly, under an allowlist entry
-  (`installer-initrd.md`, "Traps").
+  (`docs/architecture/appliance/installer-initrd.md`, "Traps").
 - **ze-setup links no `internal/le` package**, so `ze appliance build` cannot
   select the patched GOROOT itself. `SetGokGoEnv` (`internal/appliance/cmd_build.go`)
-  refuses unless the environment already does (`builder.md`).
+  refuses unless the environment already does (`docs/architecture/appliance/builder.md`).
 - **The `./ze` launcher binary has no `ze_setup`**, so `./ze appliance ...`
   answers "unknown command". Name the host driver in any instruction you print:
   `kernelbuilder.HostDriver` (`internal/appliance/kernelbuilder/driver.go`) in
@@ -107,12 +107,12 @@ work against the device that runs the previous image.
   `kernelargs.go`** (`plan/journal/concurrent-session-corruption.md`,
   2026-09-06). Check the hunks against HEAD before you commit them.
 - **The initrd cache key ignores build tags**, so a fault build can be served a
-  cached normal initrd (`installer-initrd.md`, "Traps", and `internal/appliance/cache.go`
+  cached normal initrd (`docs/architecture/appliance/installer-initrd.md`, "Traps", and `internal/appliance/cache.go`
   `initrdCacheVariant`).
 - **A push mock must speak the whole protocol**, the features probe included,
-  or it passes while the probe is broken (`ota-push.md`, "Trap").
+  or it passes while the probe is broken (`docs/architecture/appliance/ota-push.md`, "Trap").
 - **A move between directory depths breaks every relative path**, in tests and
-  in argv lists a grep for the literal misses (`command-provider.md`, "Trap").
+  in argv lists a grep for the literal misses (`docs/architecture/appliance/command-provider.md`, "Trap").
 - **A containerized kernel build leaves root-owned files** under `tmp/`
   (`plan/journal/container-build-leaves-root-owned-scratch.md`).
 

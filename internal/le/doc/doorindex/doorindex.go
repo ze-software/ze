@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -89,27 +90,38 @@ func Load(root string) (Index, error) {
 	return index, nil
 }
 
-// doorBases reads the first door-base header line of a page. It answers why
-// the page has no usable header, or "" with the paths the header names.
+// doorBases reads the single door-base header line of a page. It answers why
+// the page has no usable header (including a second door-base line, which
+// would otherwise be silently ignored), or "" with the paths the header names.
 func doorBases(body string) (bases []string, reason string) {
+	found := false
 	for line := range strings.Lines(body) {
 		rest, opened := strings.CutPrefix(strings.TrimSpace(line), baseOpener)
 		if !opened {
 			continue
+		}
+		if found {
+			return nil, "it carries more than one " + baseOpener + " header; combine all paths onto a single line"
 		}
 		rest, closed := strings.CutSuffix(rest, baseCloser)
 		if !closed {
 			return nil, "its door-base header does not close with " + baseCloser
 		}
 		for base := range strings.FieldsSeq(rest) {
+			if strings.TrimRight(base, "/") == "" {
+				return nil, "its door-base header names root or an empty path"
+			}
 			bases = append(bases, strings.TrimSuffix(base, "/"))
 		}
 		if len(bases) == 0 {
 			return nil, "its door-base header names no path"
 		}
-		return bases, ""
+		found = true
 	}
-	return nil, "it carries no line starting " + baseOpener
+	if !found {
+		return nil, "it carries no line starting " + baseOpener
+	}
+	return bases, ""
 }
 
 // Covering answers the doors covering file, a checkout-relative slash path:
@@ -150,6 +162,57 @@ func (index Index) Holds(page string) bool {
 		}
 	}
 	return false
+}
+
+// ValidateTargets verifies that every path in every door's door-base header
+// is in canonical repository-relative form and resolves to an existing file or
+// directory under root. Load itself does not check target existence so
+// synthetic fixtures without full source trees keep working; hierarchy and
+// documentation gates call ValidateTargets explicitly.
+func (index Index) ValidateTargets(root string) []HeaderError {
+	var problems []HeaderError
+	for _, candidate := range index.doors {
+		for _, base := range candidate.bases {
+			if reason := invalidBaseReason(base); reason != "" {
+				problems = append(problems, HeaderError{
+					Page:   candidate.page,
+					Reason: reason,
+				})
+				continue
+			}
+			target := filepath.Join(root, filepath.FromSlash(base))
+			if _, err := os.Stat(target); err != nil {
+				problems = append(problems, HeaderError{
+					Page:   candidate.page,
+					Reason: "door-base target " + base + " does not exist (" + err.Error() + "); fix: update the door-base header in " + candidate.page + " to name existing repository paths",
+				})
+			}
+		}
+	}
+	return problems
+}
+
+func invalidBaseReason(base string) string {
+	if base == "" {
+		return "door-base target is empty; fix: name a canonical repository-relative path"
+	}
+	if path.IsAbs(base) {
+		return "door-base target " + base + " is an absolute path; fix: name a path relative to the repository root"
+	}
+	cleaned := path.Clean(base)
+	if cleaned == ".." {
+		return "door-base target " + base + " leaves the repository root; fix: name a path under the repository root"
+	}
+	if strings.HasPrefix(cleaned, "../") {
+		return "door-base target " + base + " leaves the repository root; fix: name a path under the repository root"
+	}
+	if base == "." {
+		return "door-base target . names the repository root; fix: name explicit top-level directories instead of ."
+	}
+	if cleaned != base {
+		return "door-base target " + base + " is not in canonical relative form; fix: write " + cleaned
+	}
+	return ""
 }
 
 // underBase reports whether file is base itself or sits below it, so

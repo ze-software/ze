@@ -404,3 +404,55 @@ func TestAnswerVerdictFollowsTheReport(t *testing.T) {
 		})
 	}
 }
+
+// TestCheckDesignRefsOnlyAcceptsLeadingHeader pins that `// Design:` in a file
+// body after the package clause and a bare empty `// Design:   ` line in the
+// header do not satisfy the missing-header check, while an explicit
+// `// Design: (none...)` or valid markdown page in the leading header does.
+func TestCheckDesignRefsOnlyAcceptsLeadingHeader(t *testing.T) {
+	dir := t.TempDir()
+	writeFixture(t, dir, "docs/architecture/core-design.md", "# Core\n")
+	writeFixture(t, dir, "internal/thing/body_only.go", "package thing\n\n// Design: docs/architecture/core-design.md -- too late\nvar c = 1\n")
+	writeFixture(t, dir, "internal/thing/empty_header.go", "// Design:   \npackage thing\n\nvar e = 3\n")
+	writeFixture(t, dir, "internal/thing/exempt.go", "// Design: (none -- generated fixture)\npackage thing\n\nvar d = 2\n")
+	writeFixture(t, dir, "internal/thing/valid.go", "// Design: docs/architecture/core-design.md -- core\npackage thing\n\nvar f = 4\n")
+
+	found := findingsFor(Check(dir), "design-refs")
+	if len(found) != 2 {
+		t.Fatalf("design-refs produced %d findings, want 2: %+v", len(found), found)
+	}
+	gotFiles := map[string]string{}
+	for _, f := range found {
+		gotFiles[f.File] = f.Message
+	}
+	for _, wantFile := range []string{"internal/thing/body_only.go", "internal/thing/empty_header.go"} {
+		if gotFiles[wantFile] != "missing // Design: comment" {
+			t.Errorf("finding for %q = %q, want missing // Design: comment", wantFile, gotFiles[wantFile])
+		}
+	}
+}
+
+// TestCheckWalksInternalGokrazyAndSkipsModcache pins that first-party packages
+// named gokrazy (such as internal/component/gokrazy) are checked while
+// third_party/gokrazy/modcache remains skipped.
+func TestCheckWalksInternalGokrazyAndSkipsModcache(t *testing.T) {
+	dir := t.TempDir()
+	writeFixture(t, dir, "internal/component/gokrazy/image.go", "package gokrazy\n\ntype T struct {\n\tA string `json:\"bad_tag\"`\n}\n")
+	writeFixture(t, dir, "third_party/gokrazy/modcache/dep/dep.go", "package dep\n\ntype T struct {\n\tA string `json:\"bad_tag\"`\n}\n")
+
+	report := Check(dir)
+	jsonFindings := findingsFor(report, "json-kebab-case")
+	if len(jsonFindings) != 1 {
+		t.Fatalf("json-kebab-case produced %d findings, want 1: %+v", len(jsonFindings), jsonFindings)
+	}
+	if jsonFindings[0].File != "internal/component/gokrazy/image.go" {
+		t.Errorf("finding names %q, want internal/component/gokrazy/image.go", jsonFindings[0].File)
+	}
+	designFindings := findingsFor(report, "design-refs")
+	if len(designFindings) != 1 {
+		t.Fatalf("design-refs produced %d findings, want 1: %+v", len(designFindings), designFindings)
+	}
+	if designFindings[0].File != "internal/component/gokrazy/image.go" {
+		t.Errorf("design finding names %q, want internal/component/gokrazy/image.go", designFindings[0].File)
+	}
+}

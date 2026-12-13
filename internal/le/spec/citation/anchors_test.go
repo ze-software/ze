@@ -313,3 +313,23 @@ func TestTheAnchorGuardSeesAFileInASmallPackage(t *testing.T) {
 		t.Errorf("Mentions = %#v, want %#v", report.Mentions, wantMentions)
 	}
 }
+
+// VALIDATES: AuditAnchors fails closed when docs/ carries zero `<!-- source: -->`
+// anchors, even when Go source files carry `// Design:` headers.
+// PREVENTS: unified DocumentsByPath masking an unanchored docs/ tree and letting
+// AuditAnchors pass with zero anchor-derived mentions checked.
+func TestAnchorAuditFailsClosedWhenDocsHasNoSourceAnchorsDespiteDesignHeaders(t *testing.T) {
+	root := citationTree(t, map[string]string{
+		"docs/architecture/design.md":             "# Design\n\nNo source anchor here.\n",
+		"internal/x/x.go":                         "// Design: docs/architecture/design.md -- design\npackage x\n",
+		"plan/post-release/engineering/spec-a.md": "## Files to Modify\n- `internal/x/x.go` - x\n", // <!-- doc-links: ignore (synthetic fixture path in temporary tree) -->
+	})
+
+	_, err := AuditAnchors(root, "plan/post-release/engineering/spec-a.md")
+	if err == nil {
+		t.Fatal("AuditAnchors succeeded over a docs/ tree with zero source anchors")
+	}
+	if !strings.Contains(err.Error(), "no documentation under docs/ carries a source anchor") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}

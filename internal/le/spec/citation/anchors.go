@@ -318,7 +318,7 @@ func SpecSourceFiles(text string) []string { return specSourceFiles(text) }
 // audit. A reader that reconstructs what a renderer dropped is a second
 // declaration of the fact, and it disagreed with the first (ai/rules/principles.md).
 func loadDocumentIndex(root string) (map[string][]string, error) {
-	index, err := docindex.DocumentsByPath(root)
+	index, err := docindex.AnchoredDocumentsByPath(root)
 	if err != nil {
 		return nil, fmt.Errorf("derive the document index for %s: %w", root, err)
 	}

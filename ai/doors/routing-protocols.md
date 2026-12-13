@@ -30,7 +30,7 @@ work, not the tests in this repository alone.
 | Outside party | What they hold | The contract |
 |---------------|----------------|--------------|
 | A protocol peer: FRR, BIRD, freeRouter, a vendor router | Adjacencies, sessions, LSAs, LSPs, label bindings, PATH and RESV state | The RFC text in `standards/rfc/full/`, never the summary (`ai/rules/rfc-conformance.md`). Interop scenarios prove it against a real peer (`docs/architecture/testing/interop.md`) |
-| The operator | `ospf`, `isis`, `ldp`, `rsvp-te`, `bfd` config and the `show` commands | The YANG schema and the guides: `docs/guide/ospf.md`, `isis.md`, `mpls.md`, `rsvp-te.md`, `bfd.md` |
+| The operator | `ospf`, `isis`, `ldp`, `rsvp-te`, `bfd` config and the `show` commands | The YANG schema and the guides: `docs/guide/ospf.md`, `docs/guide/isis.md`, `docs/guide/mpls.md`, `docs/guide/rsvp-te.md`, `docs/guide/bfd.md` |
 | The forwarding plane | The kernel or VPP FIB, shared with other writers | Routes reach it only through the Loc-RIB and sysrib. Labels reach it only through `(mpls-fib, entry)` events (Boundaries) |
 | Other protocols on the box | BGP, static, redistribution consumers | Administrative distance in the Loc-RIB (`rib { distance }`), and the redistribution bus `redistevents`, which never installs a route (`internal/plugins/isis/spf/install.go`, package comment) |
 | The public conformance ledger | Each tagged test's claim | `RFC requirement:` tags and their discrimination records, judged by `./le rfc check` (`docs/contributing/rfc-conformance-gates.md`) |
@@ -84,14 +84,14 @@ work, not the tests in this repository alone.
 
 | Read | Question it answers |
 |------|---------------------|
-| `docs/architecture/ospf/README.md`, `ospf-8-spf-rib.md` | The OSPF page set, and how SPF results reach the Loc-RIB |
-| `docs/architecture/isis/isis-9-spf-rib.md`, `isis-4-component-config.md` | IS-IS route install and config |
+| `docs/architecture/ospf/README.md`, `docs/architecture/ospf/ospf-8-spf-rib.md` | The OSPF page set, and how SPF results reach the Loc-RIB |
+| `docs/architecture/isis/isis-9-spf-rib.md`, `docs/architecture/isis/isis-4-component-config.md` | IS-IS route install and config |
 | `docs/architecture/ldp/mpls-ldp.md`, `docs/architecture/rsvpte/mpls-rsvp-te.md` | Label distribution and LSP setup |
 | `docs/architecture/mpls/mpls-kernel.md` | How labels reach the kernel, and its two test traps |
 | `docs/architecture/bfd.md`, `docs/architecture/ospf/bfd-client.md` | The BFD service and how a protocol subscribes |
 | `docs/architecture/forked-route-install.md` | Route install from a subprocess |
 | `docs/architecture/testing/interop.md` | Suites, scenario layout, the discrimination walk |
-| `ai/digests/ospf.md`, `isis.md`, `mpls-signaling.md`, `fib-programming.md` | The current code flow |
+| `ai/digests/ospf.md`, `ai/digests/isis.md`, `ai/digests/mpls-signaling.md`, `ai/digests/fib-programming.md` | The current code flow |
 | `ai/patterns/plugin.md` | Registration, the five-stage protocol, events |
 | `ai/rules/rfc-compliance.md`, `ai/rules/interop-and-goal-validation.md`, `ai/rules/protocol.md` | What a protocol change owes |
 

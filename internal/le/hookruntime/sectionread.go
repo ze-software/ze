@@ -20,11 +20,17 @@ import (
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	docconsistency "github.com/ze-software/ze/internal/le/doc/consistency"
+	docindex "github.com/ze-software/ze/internal/le/doc/index"
 	"github.com/ze-software/ze/internal/le/doc/readrecord"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	speccitation "github.com/ze-software/ze/internal/le/spec/citation"
 	specdesign "github.com/ze-software/ze/internal/le/spec/design"
 )
+
+// architecturePages is the tree whose anchored pages are design
+// documentation; the guides and feature pages the index also anchors are not.
+// Matches spec/design/documents.go.
+const architecturePages = "docs/architecture/"
 
 // decisionsSectionName is the Design decisions heading as readrecord names a
 // section: its text without the #s.
@@ -137,13 +143,15 @@ func recordSectionRead(ctx context) int {
 	return 0
 }
 
-// editedFilePages answers the pages the header of file (checkout-relative), the
-// code file an edit writes, names: from the file on disk and from the text the
-// edit proposes, every `// Design:` line of each (AC-2). A page the proposed
-// header names that does not exist refuses the edit (AC-7), so a header
-// cannot be written to link no page; a page only the disk copy names that does
-// not exist is owed nothing, so the edit that corrects such a header passes. A
-// header or a page that cannot be read refuses: the gate is fail-closed.
+// editedFilePages answers the pages bound to file (checkout-relative), the
+// code file an edit writes: every `// Design:` line from the file on disk and
+// from the text the edit proposes (AC-2), plus every docs/architecture/ page
+// anchoring file via `<!-- source: -->` (docindex.AnchoredDocumentsByPath). A page the
+// proposed header names that does not exist refuses the edit (AC-7), so a
+// header cannot be written to link no page; a page only the disk copy names
+// that does not exist is owed nothing, so the edit that corrects such a header
+// passes. A header, index, or page that cannot be read refuses: the gate is
+// fail-closed.
 func editedFilePages(ctx context, checkout documentCheckout, file string) ([]designPage, *verdict) {
 	disk, err := speccitation.DeclaredDesignDocuments(checkout.root, file)
 	if err != nil {
@@ -152,6 +160,17 @@ func editedFilePages(ctx context, checkout documentCheckout, file string) ([]des
 	var pages []designPage
 	for _, page := range disk {
 		pages = appendDesignPage(pages, designPage{page: page, via: file})
+	}
+	anchored, err := docindex.AnchoredDocumentsByPath(checkout.root)
+	if err != nil {
+		return nil, &verdict{2, "❌ BLOCKED: the document index for " + checkout.name(file) + " cannot be derived: " + err.Error() +
+			".\n  Why: the edit gate reads source anchors under docs/architecture/ to find design decisions that bind this file, and is fail-closed.\n" +
+			"  Fix: repair what the error names, then retry.\n  ai/rules/architecture.md"}
+	}
+	for _, page := range anchored[file] {
+		if strings.HasPrefix(page, architecturePages) {
+			pages = appendDesignPage(pages, designPage{page: page, via: file})
+		}
 	}
 	current, err := os.ReadFile(absolutePath(ctx)) //nolint:gosec // the path the edit itself names
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -198,7 +217,7 @@ func specDesignPages(checkout documentCheckout, file, text string) ([]designPage
 			".\n  Why: a spec edit owes the Design decisions section of each page `./le spec design documents` derives for the spec,\n" +
 			"  and a gate that cannot derive them would let the edit through with those decisions unread.\n" +
 			"  Fix: repair what the error names, then check the derivation and retry:\n" +
-			"  ./le spec design documents " + checkout.name(file) + "\n  ai/rules/architecture.md"}
+			"  ./le spec design documents spec " + checkout.name(file) + "\n  ai/rules/architecture.md"}
 	}
 	var pages []designPage
 	for _, page := range derived {

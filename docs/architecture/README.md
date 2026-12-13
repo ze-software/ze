@@ -1,55 +1,58 @@
 # Architecture Documentation
 
+Parent: [Ze Documentation](../README.md)
+
 Architecture documents describe how the current implementation is wired. Prefer source-anchored documents here over historical research notes when checking behavior.
 
 ## Core Map
 
 | Topic | Document | Code anchor |
 |-------|----------|-------------|
-| One-page overview | `../architecture.md` | `internal/component/engine/`, `cmd/ze/hub/` |
-| Core design | `core-design.md` | BGP, plugin, config, and engine packages |
-| System architecture | `system-architecture.md` | Hub startup and subsystem wiring |
-| Plugin manager wiring | `plugin-manager-wiring.md` | `internal/component/plugin/` |
-| Subsystem wiring | `subsystem-wiring.md` | Registered components and plugin server wiring |
-| Config design | `config/` | `internal/component/config/` and YANG modules |
-| API and IPC | `api/` | `pkg/plugin/rpc/`, `pkg/plugin/sdk/`, command schemas |
-| BGP wire format | `wire/` | `internal/core/bgp/attribute/`, `message/`, `wireu/` |
-| Route and RIB behavior | `route-selection.md`, `route-types.md`, `rib-transition.md` | `internal/core/rib/`, `internal/component/bgp/plugins/rib/` |
-| Pools and buffers | `pool-architecture.md`, `buffer-architecture.md` | `internal/component/bgp/attrpool/`, `internal/core/bufpool/` |
-| Module tiers and placement | `module-tiers.md` | `internal/le/arch/tier/`, `internal/core/`, `internal/component/`, `internal/plugins/` |
-| Web and UI | `web-interface.md`, `web-components.md` | `internal/component/web/` |
-| Fleet interface | `fleet-interface.md` | `internal/component/web/fleetui/` |
-| Testing architecture | `testing/` | `internal/test/cli/*.go`, `internal/test/`, `test/` |
-| Session and signal behavior | `behavior/` | `internal/component/bgp/fsm/`, `internal/plugins/signal/` |
-| BGP plugin behavior | `bgp/` | `internal/component/bgp/plugins/`, `internal/component/bgp/reactor/` |
-| Local RIB internals | `rib/` | `internal/core/rib/locrib/`, `internal/core/bgp/nlri/nlrisplit/` |
-| Protocol edge cases | `edge-cases/` | `internal/component/bgp/` |
-| Route metadata keys | `meta/` | `internal/component/bgp/plugins/role/` |
-| IGP routing protocols | `isis/`, `ospf/` | `internal/plugins/isis/`, `internal/plugins/ospf/` |
-| MPLS label switching | `mpls/`, `ldp/`, `rsvpte/`, `fib/` | `internal/component/mpls/`, `internal/plugins/ldp/`, `internal/plugins/rsvpte/`, `internal/plugins/fib/` |
-| First-hop redundancy | `vrrp/` | `internal/plugins/vrrp/` |
-| IKE and IPsec | `ike/` | `internal/component/ike/` |
-| Subscriber access | `l2tp/` | `internal/component/l2tp/` |
-| Interfaces | `iface/` | `internal/component/iface/` |
-| Firewall | `firewall/` | `internal/component/firewall/`, `internal/plugins/firewall/` |
-| Policy routing | `policyroute/` | `internal/plugins/policyroute/` |
-| Traffic control and accounting | `traffic/` | `internal/plugins/traffic/`, `internal/plugins/trafficusage/`, `internal/core/stats/` |
-| Flow export | `flowexport/` | `internal/plugins/flowexport/` |
-| Anomaly and DDoS response | `anomaly/`, `ddos/` | `internal/plugins/anomaly/`, `internal/plugins/ddos/` |
-| DNS services | `dns/` | `internal/core/dnsserver/`, `internal/plugins/as112/`, `internal/plugins/geodns/` |
-| Diagnostics and crash capture | `diagnostics/` | `internal/core/crashlog/`, `internal/core/procfs/`, `internal/plugins/diag/` |
-| Host hardware | `host/` | `internal/component/host/`, `internal/plugins/host/` |
-| Storage health | `storage/` | `internal/component/storage/`, `internal/core/smart/` |
-| Appliance, install, and update | `appliance/` | `internal/appliance/`, `internal/install/disk/`, `cmd/ze-installer/` |
-| Provisioning services | `provisioning/` | `internal/plugins/dhcpserver/`, `internal/plugins/tftpserver/`, `internal/plugins/imageserver/` |
-| Certificate store | `pki/` | `internal/component/pki/` |
-| Credential masking | `ssh/` | `internal/component/ssh/`, `internal/core/redact/` |
-| MCP server | `mcp/` | `internal/component/mcp/` |
-| Plugin boundaries and RIB storage | `plugin/` | `internal/component/plugin/`, `pkg/ze/` |
-| Plugin test tools | `debugging/` | `internal/component/plugin/cli/`, `internal/test/plugins/` |
-| CLI surface | `cli/` | `cmd/ze/`, `internal/component/command/` |
-| Memory lifetime contracts | `memory/` | `internal/core/memguard/` |
-| Decisions | `decisions/` | Decision records tied to current implementation |
+| One-page overview | [../architecture.md](../architecture.md), [overview.md](overview.md) | `internal/component/engine/`, `cmd/ze/hub/` |
+| Core design | [core-design.md](core-design.md) | BGP, plugin, config, and engine packages |
+| System architecture | [system-architecture.md](system-architecture.md), [hub-architecture.md](hub-architecture.md), [hub-api-commands.md](hub-api-commands.md) | Hub startup and subsystem wiring |
+| Plugin manager wiring | [plugin-manager-wiring.md](plugin-manager-wiring.md), [command-ownership.md](command-ownership.md) | `internal/component/plugin/` |
+| Subsystem wiring | [subsystem-wiring.md](subsystem-wiring.md), [protocol-skeleton.md](protocol-skeleton.md) | Registered components and plugin server wiring |
+| Config design | [config/](config/README.md), [storage-backends.md](storage-backends.md), [zefs-format.md](zefs-format.md) | `internal/component/config/` and YANG modules |
+| API and IPC | [api/](api/README.md), [exabgp-bridge.md](exabgp-bridge.md) | `pkg/plugin/rpc/`, `pkg/plugin/sdk/`, command schemas |
+| BGP wire format | [wire/](wire/README.md), [encoding-context.md](encoding-context.md), [update-building.md](update-building.md), [update-cache.md](update-cache.md) | `internal/core/bgp/attribute/`, `message/`, `wireu/` |
+| Route and RIB behavior | [route-selection.md](route-selection.md), [route-types.md](route-types.md), [rib-transition.md](rib-transition.md), [forked-route-install.md](forked-route-install.md), [static-routes.md](static-routes.md) | `internal/core/rib/`, `internal/component/bgp/plugins/rib/` |
+| Pools, buffers, and congestion | [pool-architecture.md](pool-architecture.md), [pool-architecture-review.md](pool-architecture-review.md), [buffer-architecture.md](buffer-architecture.md), [message-buffer-design.md](message-buffer-design.md), [forward-congestion-pool.md](forward-congestion-pool.md), [congestion-industry.md](congestion-industry.md), [textbuf-string-building.md](textbuf-string-building.md) | `internal/component/bgp/attrpool/`, `internal/core/bufpool/`, `internal/core/textbuf/` |
+| Performance and density | [perf-round-3.md](perf-round-3.md), [update-density-analysis.md](update-density-analysis.md), [vpp-host-tuning.md](vpp-host-tuning.md) | Hot-path benchmarks and host tuning |
+| Module tiers and references | [module-tiers.md](module-tiers.md), [design-refs-map.md](design-refs-map.md), [linux-limitations.md](linux-limitations.md), [rfc-may-decisions.md](rfc-may-decisions.md), [site-facts.md](site-facts.md), [third-party-credits.md](third-party-credits.md) | `internal/le/arch/tier/`, `internal/core/`, `internal/component/`, `internal/plugins/` |
+| Web and UI | [web-interface.md](web-interface.md), [web-components.md](web-components.md), [web-workbench-pages.md](web-workbench-pages.md), [chaos-web-dashboard.md](chaos-web-dashboard.md) | `internal/component/web/` |
+| Fleet management | [fleet-interface.md](fleet-interface.md), [fleet-interface-history.md](fleet-interface-history.md), [fleet-config.md](fleet-config.md), [fleet-alarms.md](fleet-alarms.md) | `internal/component/web/fleetui/`, `internal/component/managed/` |
+| Testing architecture | [testing/](testing/README.md) | `internal/test/cli/*.go`, `internal/test/`, `test/` |
+| Session and signal behavior | [behavior/](behavior/README.md) | `internal/component/bgp/fsm/`, `internal/plugins/signal/` |
+| BGP plugin behavior | [bgp/](bgp/README.md), [irr-owner.md](irr-owner.md), [mrt.md](mrt.md) | `internal/component/bgp/plugins/`, `internal/component/bgp/reactor/` |
+| Local RIB internals | [rib/](rib/README.md) | `internal/core/rib/locrib/`, `internal/core/bgp/nlri/nlrisplit/` |
+| Protocol edge cases | [edge-cases/](edge-cases/README.md) | `internal/component/bgp/` |
+| Route metadata keys | [meta/](meta/README.md) | `internal/component/bgp/plugins/role/` |
+| IGP routing protocols | [isis/](isis/README.md), [ospf/](ospf/README.md), [bfd.md](bfd.md) | `internal/plugins/isis/`, `internal/plugins/ospf/`, `internal/component/bfd/` |
+| MPLS label switching | [mpls/](mpls/README.md), [ldp/](ldp/README.md), [rsvpte/](rsvpte/README.md), [fib/](fib/README.md) | `internal/component/mpls/`, `internal/plugins/ldp/`, `internal/plugins/rsvpte/`, `internal/plugins/fib/` |
+| First-hop redundancy | [vrrp/](vrrp/README.md) | `internal/plugins/vrrp/` |
+| IKE and IPsec | [ike/](ike/README.md) | `internal/component/ike/` |
+| Subscriber access | [l2tp/](l2tp/README.md) | `internal/component/l2tp/` |
+| Interfaces | [iface/](iface/README.md) | `internal/component/iface/` |
+| Firewall | [firewall/](firewall/README.md) | `internal/component/firewall/`, `internal/plugins/firewall/` |
+| Policy routing | [policyroute/](policyroute/README.md) | `internal/plugins/policyroute/` |
+| Traffic control and accounting | [traffic/](traffic/README.md), [observation-feed.md](observation-feed.md) | `internal/plugins/traffic/`, `internal/plugins/trafficusage/`, `internal/core/stats/` |
+| Flow export | [flowexport/](flowexport/README.md) | `internal/plugins/flowexport/` |
+| Anomaly and DDoS response | [anomaly/](anomaly/README.md), [ddos/](ddos/README.md) | `internal/plugins/anomaly/`, `internal/plugins/ddos/` |
+| Containers | [container/](container/README.md) | `internal/plugins/container/` |
+| DNS and external resolution | [dns/](dns/README.md), [resolve.md](resolve.md) | `internal/core/dnsserver/`, `internal/plugins/as112/`, `internal/plugins/geodns/`, `internal/component/resolve/` |
+| Diagnostics and health | [diagnostics/](diagnostics/README.md), [doctor-and-health-checks.md](doctor-and-health-checks.md), [show-enricher.md](show-enricher.md) | `internal/core/crashlog/`, `internal/core/procfs/`, `internal/plugins/diag/` |
+| Host hardware | [host/](host/README.md) | `internal/component/host/`, `internal/plugins/host/` |
+| Storage health | [storage/](storage/README.md) | `internal/component/storage/`, `internal/core/smart/` |
+| Appliance, install, and update | [appliance/](appliance/README.md), [appliance-serial-login.md](appliance-serial-login.md) | `internal/appliance/`, `internal/install/disk/`, `cmd/ze-installer/` |
+| Provisioning services | [provisioning/](provisioning/README.md) | `internal/plugins/dhcpserver/`, `internal/plugins/tftpserver/`, `internal/plugins/imageserver/` |
+| AAA, PKI, and SSH | [aaa-tacacs.md](aaa-tacacs.md), [pki/](pki/README.md), [ssh/](ssh/README.md) | `internal/component/aaa/`, `internal/component/pki/`, `internal/component/ssh/` |
+| MCP server | [mcp/](mcp/README.md) | `internal/component/mcp/` |
+| Plugin boundaries and RIB storage | [plugin/](plugin/README.md) | `internal/component/plugin/`, `pkg/ze/` |
+| Plugin test tools | [debugging/](debugging/README.md) | `internal/component/plugin/cli/`, `internal/test/plugins/` |
+| CLI surface | [cli/](cli/README.md) | `cmd/ze/`, `internal/component/command/` |
+| Memory lifetime contracts | [memory/](memory/README.md) | `internal/core/memguard/` |
+| Decisions | [decisions/](decisions/README.md) | Decision records tied to current implementation |
 
 ## Page format
 
@@ -137,7 +140,7 @@ removing a well-formed row needs nobody.
 
 ## Reading Order
 
-1. Start with `../architecture.md` for the current component map.
-2. Read `core-design.md` for the detailed implementation model.
+1. Start with [../architecture.md](../architecture.md) for the current component map.
+2. Read [core-design.md](core-design.md) for the detailed implementation model.
 3. Move into the topic directory that matches the package you are changing.
 4. Use source anchors in the document to verify claims against code.

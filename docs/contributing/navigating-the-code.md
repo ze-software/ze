@@ -95,20 +95,26 @@ line above.
 
 ## Which index answers which question
 
-The symbol routes answer what code IS. These answer what it is FOR. Grep an
-index; do not read one. `ai/CODE-TO-DOCS.md` and `ai/DOCS-TO-CODE.md` are each
-several hundred kilobytes, so reading either whole costs more than the source
-it was meant to save.
+The symbol routes answer what code IS. The documentation hierarchy and derived
+indexes answer what it is FOR. Start at the top of the hierarchy (`ai/doors/`
+for subsystem boundaries, `docs/README.md` and directory `README.md` indexes for
+topic navigation, and `ai/INDEX.md` for keyword lookup), then move to the
+derived indexes. Grep an index, never read one whole: `ai/CODE-TO-DOCS.md` and
+`ai/DOCS-TO-CODE.md` are each several hundred kilobytes, so reading either whole
+costs more than the source it was meant to save.
 
 | Question | Where the answer is | What comes back |
 |----------|---------------------|-----------------|
+| Which subsystem boundaries apply before I edit? | `ai/doors/system.md` and `ai/doors/<subsystem>.md` | External contracts, boundaries, traps, and gates |
+| Which doc tree covers topic T? | `docs/README.md`, the directory `README.md`, or `ai/INDEX.md` | Hierarchical directory navigation and keyword-to-doc entries |
 | What is this file for, and which doc governs it? | the file's own `// Design:` header | the design doc, plus the sibling files that own each detail |
-| Which docs cover this code? | `grep` the path in `ai/CODE-TO-DOCS.md` | every doc citing it. Both render shapes carry the full path from the checkout root, so `grep internal/component/bgp/reactor/peer.go` answers that file alone |
-| Which `.go` files implement this design doc? | `grep` the doc path in `ai/DOCS-TO-CODE.md` | every file whose `// Design:` header cites that doc, one line each |
+| Which docs cover this code? | `grep` the path in `ai/CODE-TO-DOCS.md` | every doc linked to that code path from the union of `// Design:` headers and `<!-- source: -->` anchors. Both render shapes carry the full path from the checkout root, so `grep internal/component/bgp/reactor/peer.go` answers that file alone |
+| Which `.go` files implement or relate to this doc? | `grep -n` the doc path in `ai/DOCS-TO-CODE.md`, then read that section | `ai/DOCS-TO-CODE.md` puts the doc path on its `## \`<doc>\`` heading line, followed by every code path linked to that doc from the union of `// Design:` headers and `<!-- source: -->` anchors |
 | What does this package do? | `grep` the package path in `ai/PACKAGE-MAP.md` | one line, taken from the package doc comment |
 | How does this subsystem flow, entry to exit? | `ai/digests/<subsystem>.md` | the flow with `file:line`, the load-bearing files, and the invariants |
 
 <!-- source: internal/le/doc/index/codetodocs_report.go -- renderCodeIndex -->
+<!-- source: internal/le/doc/index/report.go -- Render, renderDoc -->
 
 The three indexes are DERIVED, and git tracks none of them. A `Write` or an
 `Edit` to a file that feeds one REMOVES it. A Bash command that names its path
@@ -157,11 +163,10 @@ that always reads a current index.
 `Write` and `Edit` TOOLS. A write that reaches the file some other way moves an
 input with no hook in the path: `sed -i`, a shell heredoc, `git rebase`, `git
 stash pop`, `git checkout`, and `./le repo update`. Each of those leaves
-the index PRESENT and stale, and neither the read hook nor a session start
+the index PRESENT and stale, and neither the read hook nor session startup
 rebuilds one that is present, so it stays stale until the next `Write` or `Edit`
-to one of its inputs. Run the writer yourself after a bulk rewrite:
-`./le repo package-map update`, `./le doc index update`,
-`./le doc index update`.
+to one of its inputs. Run the writers yourself after a bulk rewrite:
+`./le repo package-map update` and `./le doc index update`.
 <!-- source: internal/le/hookruntime/runtime.go -- nativeHookActions -->
 <!-- source: internal/le/hookruntime/bash.go -- preMaterializeDerived -->
 
@@ -216,16 +221,16 @@ them opens an index the last edit removed, and reports a missing file.
 
 Ask the question from Bash, or write the index yourself. The writers are
 `./le repo package-map update` for `ai/PACKAGE-MAP.md`, and
-`./le doc index update` and `./le doc index update` for the other
-two.
+`./le doc index update` for both `ai/CODE-TO-DOCS.md` and `ai/DOCS-TO-CODE.md`.
 <!-- source: internal/le/hookruntime/bash.go -- preMaterializeDerived -->
 
 Every non-test `.go` file carries its own answer in a `// Design: <doc> -- topic`
 header. The header is the file's leading run of comment and blank lines, so a
 `// Design:` line counts wherever it sits in that run and not after the
 `package` clause. `DesignHeader` (`internal/le/doc/consistency/decisions.go`)
-is the one reader of it: `ai/DOCS-TO-CODE.md`, `./le doc consistency`, the spec
-citation audit and the edit gate all read a header through it.
+is the one reader of it: `ai/DOCS-TO-CODE.md`, `ai/CODE-TO-DOCS.md`,
+`./le doc consistency`, the spec citation audit and the edit gate all read a
+header through it.
 <!-- source: internal/le/doc/consistency/decisions.go -- DesignHeader, designTargets -->
 <!-- source: internal/le/doc/index/docstocode.go -- designRefs -->
 
