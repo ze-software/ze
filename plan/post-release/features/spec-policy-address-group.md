@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | in-progress |
+| Status | blocked |
 | Scope | config |
 | Priority | P3 |
 | Subsystem | config-cli |
@@ -11,9 +11,27 @@
 | Depends | spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot |
 | Phase | 5/6 |
 | Handoff | - |
-| Updated | 2026-12-12 |
+| Updated | 2026-12-13 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
+
+## Blocker
+
+AC-26 still needs the startup decision for an external plugin that shares a
+configuration root with another owner. In `internal/component/plugin/server/startup_optional.go`,
+`Server.optionalOnlyStartups` skips external programs. In
+`internal/component/config/service_blocks.go`, `groupScopedFailures` groups
+failures by service path. Dropping a shared subtree would also remove the
+healthy plugin's configuration.
+
+Resume phase 5 after the mandatory declaration and boot designs
+(`spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration` and
+`spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot`)
+are approved and implemented. Use the declaring endpoint to isolate failures.
+Exercise both unknown and excluded groups under a shared root. Prove optional
+owner isolation, management-only startup, failure of a required management
+plugin, and the doctor's correction and restart instructions. Recheck the
+first consumer in phase 6 before independent closure review.
 
 ## Task
 
