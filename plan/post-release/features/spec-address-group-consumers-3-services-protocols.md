@@ -11,7 +11,7 @@
 | Depends | `plan/post-release/features/spec-policy-address-group.md` |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-12 |
+| Updated | 2026-12-13 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -145,6 +145,9 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "All firewall tables referencing a dynamic policy group" | agrees | Service and protocol readers require configured prefixes. They do not acquire the firewall packet-set capability. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "Refresh the shared expiry of a learned address" | agrees | This consumer does not insert learned addresses. Looking up a group never refreshes a learned deadline. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | Each service validates the groups it uses even when unrelated plugins are optional. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/anomaly` | "Static policy groups hold values without per-entry expiry." | agrees | Protocol consumers use the same static membership as the firewall. No timer is attached to a selector. |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/ike/engine` | "Ze always starts. The configuration of one service never" | agrees | A group refusal at start in DDoS, GeoDNS, anomaly, RSVP-TE or IPsec leaves that service off with its doctor code, through the scoped blocks below. Commit and reload refuse |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/ike/engine` | "The two rows of 2026-11-26 above hold for the" | agrees | None of these consumers is an essential service |
@@ -239,7 +242,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/api/commands.md` | Design decisions | `internal/plugins/rsvpte` | "is refused by the dispatcher with a problem, a why and a fix" | agrees | No command, selector grammar or output shape changes |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/plugins/rsvpte` | "the type of the key's value, and has its default key" | agrees | No command, selector grammar or output shape changes |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/plugins/rsvpte` | "is a registered BGP address-family name only" | agrees | No command, selector grammar or output shape changes |
-| `docs/architecture/api/commands.md` | Design decisions | `internal/plugins/rsvpte` | "A retired spelling whose word stands for the value of one of the command's" | agrees | No command, selector grammar or output shape changes |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/plugins/rsvpte` | "Before the first release Ze owes no backward compatibility to its own earlier command spellings" | agrees | No command, selector grammar or output shape changes |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/plugins/rsvpte` | "A command may not register a view" | agrees | No command, selector grammar or output shape changes |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/plugins/rsvpte` | "A configured object whose name is the word of a child command" | agrees | No command, selector grammar or output shape changes |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/plugins/rsvpte` | "is an IP form and only an IP form" | agrees | No command, selector grammar or output shape changes |
