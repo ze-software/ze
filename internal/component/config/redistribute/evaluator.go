@@ -1,3 +1,4 @@
+// Design: docs/architecture/config/yang-config-design.md -- redistribution evaluator
 // Design: docs/architecture/core-design.md -- redistribution evaluator
 // Related: route.go -- RedistRoute, ImportRule, evaluate
 // Related: registry.go -- source registry for protocol lookup

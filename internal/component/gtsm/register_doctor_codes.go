@@ -1,3 +1,4 @@
+// Design: docs/architecture/gtsm.md -- GTSM doctor diagnostic codes
 // Design: docs/architecture/doctor-and-health-checks.md -- doctor diagnostic codes owned by internal/component/gtsm.
 
 package gtsm

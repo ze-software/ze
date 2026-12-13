@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- RFC 7705 Internal BGP AS Migration
+// Design: docs/architecture/bgp/README.md -- RFC 7705 Internal BGP AS Migration
 // Overview: filterapi.go -- PeerFilterInfo.IsIBGP, the verdict this rule fills
 // RFC: standards/rfc/short/rfc7705.md -- AS migration mechanisms
 

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — BGP event dispatch to plugins
+// Design: docs/architecture/bgp/README.md — BGP event dispatch to plugins
 // Detail: events.go — event delivery functions (onMessageReceived, onPeerStateChange, etc.)
 // Detail: validate.go — OPEN validation via plugins (broadcastStampedValidateOpen)
 // Detail: codec.go — codec RPC handlers (CodecRPCHandlers)

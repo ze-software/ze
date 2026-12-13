@@ -1,3 +1,5 @@
+// Design: docs/architecture/firewall/README.md -- nftables backend registration
+
 package firewallnft
 
 import "github.com/ze-software/ze/internal/component/firewall"

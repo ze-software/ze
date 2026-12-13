@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Firewall CLI entry point
+// Design: docs/architecture/firewall/README.md -- Firewall CLI entry point
 
 // Package firewall provides the ze firewall subcommand for viewing
 // nftables firewall state (tables, chains, rules, counters).

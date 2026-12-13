@@ -1,3 +1,7 @@
+// Design: docs/architecture/wire/nlri-evpn.md -- EVPN route identity key
+// Design: docs/architecture/wire/nlri.md -- family-specific route identity
+// Related: prefix_key.go -- PrefixKey dispatch calling keyEVPN
+
 package nlrisplit
 
 // keyEVPN preserves route type and RD while excluding route attributes from

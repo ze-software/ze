@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Policy Filter Chain, effective origin AS for RPKI validation
+// Design: docs/architecture/bgp/README.md -- Policy Filter Chain, effective origin AS for RPKI validation
 // RFC: standards/rfc/short/rfc8893.md -- Sections 1 and 3: effective origin AS after egress configuration and policy
 // RFC: standards/rfc/short/rfc6811.md -- Section 2: Route Origin ASN derivation
 // Related: readers.go -- readOriginAS, reconstructedPath

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- The in-process BGP chain, failed-member atomicity.
+// Design: docs/architecture/bgp/README.md -- The in-process BGP chain, failed-member atomicity.
 // Related: chain.go -- Chain.run keeps a member tentative until its sets fold.
 // Related: ../policyview/overlay.go -- the journal of replaced view answers.
 

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — BGP CLI commands
+// Design: docs/architecture/bgp/README.md — BGP CLI flag parsing
 
 package cli
 

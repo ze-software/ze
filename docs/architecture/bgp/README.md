@@ -2,7 +2,59 @@
 
 Parent: [Architecture Documentation](../README.md)
 
-Design notes for BGP forwarding, filters, origination, event capture, and plugin coordination.
+Primary design document for the BGP engine subsystem (`internal/component/bgp`), plus topic-specific design notes for BGP forwarding, filters, origination, event capture, and plugin coordination.
+
+## Subsystem Scope and Boundaries
+
+`internal/component/bgp` owns the BGP protocol engine: TCP transport, RFC 4271 Finite State Machine, peer session lifecycle, lazy zero-copy UPDATE parsing and forwarding, policy filter chain evaluation, sharded attribute deduplication pools, YANG configuration and CLI tools, and event dispatch to plugins.
+
+- **No policy or RIB state in the engine:** Adj-RIB-In, Loc-RIB, best-path selection, route server, route reflector, Graceful Restart state, RPKI, and BMP live in removable plugins under `internal/component/bgp/plugins/`.
+- **Compile-out feature gate:** `internal/component/bgp` compiles under build tag `ze_bgp` through the generated `internal/component/plugin/all/all_ze_bgp.go`. Always-on code never imports it.
+- **Core wire leaves stay separate:** Pure wire codecs, registries, and encoding contexts with no config lifecycle live in `internal/core/bgp/` (documented in [../wire/README.md](../wire/README.md)).
+
+## Architecture Overview
+
+### Reactor, Peer Lifecycle, and FSM
+
+`Reactor` manages BGP peer sessions, listener and outbound dialing, the session read/write loops, the recent-UPDATE cache (`msg-id`), and callbacks into the plugin event dispatcher. Peers start only after all plugin phases finish. Each peer runs an RFC 4271 Section 8 `FSM` tracking state transitions, hold/keepalive/connect-retry timers, passive mode, graceful drain, and BFD strict gating. See [../behavior/fsm.md](../behavior/fsm.md) and `ai/digests/bgp-reactor.md`.
+
+<!-- source: internal/component/bgp/reactor/reactor.go -- Reactor, New, Reactor.Start -->
+<!-- source: internal/component/bgp/fsm/fsm.go -- FSM, New, StateCallback -->
+
+### Zero-Copy Wire Path (`wireu`, `EncodingContext`, `message`)
+
+Received UPDATE payloads are wrapped in `wireu.WireUpdate`, which lazily locates section boundaries (withdrawn routes, path attributes, NLRI) without copying or materializing attributes. Received slices are borrowed from the session read buffer (`RawMessage.IsAsyncSafe()` is false) and must be copied before crossing goroutine boundaries.
+
+Forwarding compares the source and destination `EncodingContext` values via their interned `ContextID` after validating the destination's maximum message size. Equal contexts forward unchanged wire bytes; mismatched contexts transcode or split through `wireu` (`SplitWireUpdate`), while originated routes build directly into caller-owned buffers via `message.UpdateBuilder` (`WriteTo(buf, off) int`). See [../encoding-context.md](../encoding-context.md), [../buffer-architecture.md](../buffer-architecture.md), [../update-building.md](../update-building.md), [structural-forwarding.md](structural-forwarding.md), and [egress-attribute-rules.md](egress-attribute-rules.md).
+
+<!-- source: internal/component/bgp/wireu/wire_update.go -- WireUpdate, NewWireUpdate, NewOwnedWireUpdate -->
+<!-- source: internal/component/bgp/message/update_build.go -- UpdateBuilder, NewUpdateBuilder, GetUpdateBuilder -->
+
+### Attribute Deduplication Pools (`attrpool`)
+
+`internal/component/bgp/attrpool` provides sharded, double-buffered, reference-counted byte pools (`Pool`, 32-bit `Handle`, and incremental compaction `Scheduler`) consumed by RIB plugins to deduplicate repeated BGP attributes and NLRIs without stop-the-world pauses. See [../pool-architecture.md](../pool-architecture.md).
+
+<!-- source: internal/component/bgp/attrpool/pool.go -- Pool, NewWithShards, Pool.Intern -->
+<!-- source: internal/component/bgp/attrpool/handle.go -- Handle, InvalidHandle, NewHandle -->
+<!-- source: internal/component/bgp/attrpool/scheduler.go -- Scheduler, SchedulerConfig -->
+
+### Policy Filter Chain and Lazy Route View (`filterapi`, `policyview`, `policychain`, `reactor/loopdetect`)
+
+- `filterapi` holds the near-leaf policy, implied-filter, and attribute-modification types shared by the reactor, `policychain`, and filter plugins without import cycles.
+- `policyview` exposes a lazy, read-after-set view over a `WireUpdate` with a tentative overlay journal so failed chain members roll back atomically.
+- `policychain` compiles and evaluates import/export chains: built-in engine steps (`loop-detection` via `reactor/loopdetect`, and egress `next-hop:auto`, `next-hop:self`, `next-hop:unchanged`) run in-process with zero RPC, while plugin filters evaluate over the batched `filter-update` RPC on both internal and external transports.
+
+<!-- source: internal/component/bgp/policychain/chain.go -- Decision, Evaluator, MustRegisterEvaluator -->
+<!-- source: internal/component/bgp/policyview/view.go -- Session, ErrMalformed, ErrNoUpdate -->
+
+### Plugin Boundary, Registries, and Event Dispatch (`plugin`, `server`, `config`, `cli`)
+
+`internal/component/bgp/plugin/register.go` registers the BGP component, its YANG configuration/API modules, and coordinator lifecycle hooks. `server.EventDispatcher` fans peer state changes and wire messages out to plugins over EventBus and DirectBridge, and invokes registered plugin codecs (in-process `InProcess*` hooks or external RPC). New families, capabilities, attributes, and filters register from their own `init()` rather than editing central switches. See [../api/architecture.md](../api/architecture.md) and [../api/process-protocol.md](../api/process-protocol.md).
+
+<!-- source: internal/component/bgp/plugin/register.go -- init, runBGPEngine, parseBGPSection -->
+<!-- source: internal/component/bgp/server/event_dispatcher.go -- EventDispatcher, NewEventDispatcher -->
+
+## Topic Documents
 
 | Document | Summary |
 |----------|---------|

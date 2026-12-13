@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — the in-process BGP chain, read-after-set
+// Design: docs/architecture/bgp/README.md — the in-process BGP chain, read-after-set
 // Related: chain.go — Chain.Run calls overlayPrefix after a passing member
 // Related: intents.go — Sets.DropNLRI, the drops this overlay answers
 // RFC: standards/rfc/short/rfc4760.md — MP_REACH_NLRI value layout

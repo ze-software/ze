@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- nftables backend Linux implementation
+// Design: docs/architecture/firewall/README.md -- nftables backend Linux implementation
 // Related: backend_linux.go -- newBackend, which installs this deadline on every dial
 // Upstream: https://github.com/google/nftables v0.3.0 and https://github.com/mdlayher/netlink v1.11.2.
 

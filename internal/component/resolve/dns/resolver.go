@@ -1,4 +1,4 @@
-// Design: (none -- new component, predates documentation)
+// Design: docs/architecture/resolve.md -- DNS resolver
 // Related: cache.go -- in-memory cache for DNS query results
 // RFC: standards/rfc/short/rfc4035.md -- DNSSEC stub-resolver handling (EDNS0 DO bit, the
 // upstream AD bit, and SERVFAIL on a broken chain)

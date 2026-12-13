@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- nftables expression lowering
+// Design: docs/architecture/firewall/README.md -- nftables expression lowering
 // Related: readback_linux.go -- inverse direction (kernel -> ze model)
 //
 // Register allocation. nftables packet evaluation holds a 16-register

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Policy Filter Chain, "The BGP route view"
+// Design: docs/architecture/bgp/README.md -- Policy Filter Chain, "The BGP route view"
 // Related: metadata.go -- the other field kind an owner registers from its own init
 // Related: readers.go -- fixed4, the reader every attribute number shares
 

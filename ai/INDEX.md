@@ -701,6 +701,7 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | EventBus, event, pub/sub, subscribe, emit | `pkg/ze/eventbus.go`, `ai/rules/plugins.md` (EventBus Typed Payloads), `internal/core/events/typed.go` |
 | DirectBridge, bridge, direct call, typed handler | `pkg/plugin/rpc/bridge.go`, `ai/rules/plugins.md` (DirectBridge), `plan/learned/DESIGN-HISTORY.md` "Plugin system: architecture" |
 | BFD, bidirectional forwarding | `docs/architecture/bfd.md` |
+| GTSM, TTL security, RFC 5082, ze_gtsm, RTAX_HOPLIMIT | `docs/architecture/gtsm.md`, `standards/rfc/short/rfc5082.md`, `internal/component/gtsm/` |
 | resolve, origin, pipe, pipe operator, ASN to registry, RIR delegation, delegation source, mirror the registry files | `docs/architecture/resolve.md`, `ai/rules/cli.md`, `internal/component/config/system/yang/ze-system-conf.yang` (`system/rir/delegation-source`) |
 | MCP, model context protocol | `docs/architecture/mcp/`, `internal/component/mcp/` |
 | MCP real clients, Claude Code, Codex, catalog token cost, client verification lane | `docs/contributing/mcp-client-verification.md` (owner-run only); bytes side: `le test mcp` verb `tools-size` |

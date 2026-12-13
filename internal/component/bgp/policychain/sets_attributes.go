@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- The in-process BGP chain, set fields with an action
+// Design: docs/architecture/bgp/README.md -- The in-process BGP chain, set fields with an action
 // Related: sets.go -- the Sets type these fields extend
 // Related: chain_overlay_attributes.go -- the read-after-set overlays of these fields
 //

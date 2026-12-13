@@ -1,3 +1,4 @@
+// Design: docs/architecture/config/yang-config-design.md -- ze_bfd partition of the analysis-tree blank imports
 // Design: ai/rules/plugins.md -- ze_bfd partition of the analysis-tree blank imports
 //
 //go:build ze_bfd

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- the in-process BGP chain
+// Design: docs/architecture/bgp/README.md -- the in-process BGP chain
 // Related: chain.go -- Compile, Run
 // Related: sets.go -- Sets.ApplyTo
 

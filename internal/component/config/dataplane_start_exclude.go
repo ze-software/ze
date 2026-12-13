@@ -1,3 +1,4 @@
+// Design: docs/architecture/config/yang-config-design.md -- start-time data-plane exclusion during config loading
 // Design: docs/architecture/core-design.md -- a data-plane-mismatched feature stays off at daemon start and is reported under doctor-dataplane-mismatch
 // Related: dataplane_verdict.go -- evaluateDataPlaneEntries shared with strict commit/reload/validate refusal
 // Related: loader.go -- LoadConfigForStart calling excludeDataPlaneMismatches

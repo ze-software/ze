@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — firewall table registry
+// Design: docs/architecture/firewall/README.md -- firewall table registry
 // Related: metrics.go -- observeApply, the reconcile latency and timeout report
 
 package firewall

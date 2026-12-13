@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Firewall config parsing
+// Design: docs/architecture/firewall/README.md -- Firewall config parsing
 // Related: model.go -- Data model types produced by parser
 // Related: backend.go -- Backend.Apply consumes parser output
 

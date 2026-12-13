@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — Plugin filters join the chain
+// Design: docs/architecture/bgp/README.md — Plugin filters join the chain
 // Related: external.go — judgeExternal, which hands this view to the caller
 
 package policychain

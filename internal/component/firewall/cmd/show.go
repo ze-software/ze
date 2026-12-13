@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Firewall CLI show formatting
+// Design: docs/architecture/firewall/README.md -- Firewall CLI show formatting
 
 // Package cmd provides formatting functions for firewall CLI output.
 package cmd

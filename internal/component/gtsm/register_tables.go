@@ -1,3 +1,4 @@
+// Design: docs/architecture/gtsm.md -- ze_gtsm table reservation
 // Design: docs/architecture/firewall/table-ownership-and-shutdown-flush.md -- Rule 2b, a producer's table name is reserved
 // Related: gtsm.go -- filterOwner, filterTableName
 

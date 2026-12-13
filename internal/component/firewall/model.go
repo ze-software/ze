@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Firewall data model types
+// Design: docs/architecture/firewall/README.md -- Firewall data model types
 // Related: backend.go -- Backend interface consuming these types
 
 // Package firewall defines the abstract data model for ze-managed nftables

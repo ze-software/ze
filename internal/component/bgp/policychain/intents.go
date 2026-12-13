@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- the in-process BGP chain
+// Design: docs/architecture/bgp/README.md -- the in-process BGP chain
 // Related: sets.go -- Sets, which carries the intents beside the set fields
 // RFC: standards/rfc/short/rfc4271.md -- AS_PATH prepend (Section 5.1.2)
 // RFC: standards/rfc/short/rfc6996.md -- private-use ASN removal (Section 4)

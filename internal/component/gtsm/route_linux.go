@@ -1,5 +1,6 @@
 //go:build linux
 
+// Design: docs/architecture/gtsm.md -- per-peer RTAX_HOPLIMIT host routes
 // Design: standards/rfc/short/rfc5082.md -- the transmit half of the related-message rule
 // Overview: gtsm.go -- SetPeers, which calls into this file first
 //

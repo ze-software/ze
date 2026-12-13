@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- BGP implied-filter provider seam for `| implied`
+// Design: docs/architecture/bgp/README.md -- BGP implied-filter provider seam for `| implied`
 // Related: register.go -- registers collectBGPImpliedFilters via config.RegisterImpliedFilterProvider
 // Related: filter_insertion.go -- plugin-declared FilterInsertions provenance
 // Related: peers.go -- prependDefaultFilters and appendDefaultExportFilters

@@ -132,8 +132,9 @@ on it at startup rather than registering an attribute whose flags nothing judges
 | 24 | 0x18 | TRAFFIC_ENGINEERING | 0x80 (O-NT) | RFC 5543 | receive validation |
 | 25 | 0x19 | IPV6_EXT_COMMUNITY | 0xC0 (O-T) | RFC 5701 | implemented |
 | 26 | 0x1A | AIGP | 0x80 (O-NT) | RFC 7311 | implemented |
-| 29 | 0x1D | BGP_LS | 0x80 (O-NT) | RFC 7752 | not implemented |
+| 29 | 0x1D | BGP_LS | 0x80 (O-NT) | RFC 9552 (RFC 7752) | implemented (plugin `bgp-nlri-ls`) |
 | 32 | 0x20 | LARGE_COMMUNITY | 0xC0 (O-T) | RFC 8092 | implemented |
+| 35 | 0x23 | OTC | 0xC0 (O-T) | RFC 9234 | implemented (plugin `bgp-role`) |
 | 40 | 0x28 | BGP_PREFIX_SID | 0xC0 (O-T) | RFC 8669, RFC 9252 | parsed (TLVs kept whole, decoded for JSON) |
 | 128 | 0x80 | ATTR_SET | 0xC0 (O-T) | RFC 6368 | receive validation |
 | 252 | 0xFC | ATTR_TOMBSTONE | 0x80/0xC0 (O, T mirrors discarded attr) | draft-mangin-idr-attr-tombstone-00 | marker implemented, Section 5.3 egress clear not implemented (provisional code point) |

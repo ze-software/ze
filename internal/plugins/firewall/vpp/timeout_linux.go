@@ -1,4 +1,5 @@
-// Design: docs/architecture/core-design.md -- Firewall reconcile concurrency
+// Design: docs/architecture/firewall/README.md -- Firewall reconcile concurrency
+// Design: docs/architecture/firewall/fw-6-firewall-vpp.md -- VPP reply timeout
 // Related: backend_linux.go -- Apply, which binds the deadline and tags the error
 
 //go:build linux

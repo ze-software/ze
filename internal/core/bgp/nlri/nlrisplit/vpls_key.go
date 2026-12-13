@@ -1,3 +1,7 @@
+// Design: docs/architecture/wire/nlri.md -- family-specific route identity
+// Related: prefix_key.go -- PrefixKey dispatch calling keyVPLS
+// Related: vpls.go -- SplitVPLS framing for VPLS NLRI
+
 package nlrisplit
 
 import "encoding/binary"

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — the in-process BGP chain, NLRI drops
+// Design: docs/architecture/wire/nlri.md — the in-process BGP chain, NLRI drops
 // Related: mpwire.go — MP_REACH_NLRI value whose NLRI the walk frames
 // RFC: standards/rfc/short/rfc4760.md — MP_REACH_NLRI / MP_UNREACH_NLRI NLRI encoding
 // RFC: standards/rfc/short/rfc7911.md — ADD-PATH path identifier

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Policy Filter Chain, external filter definition change
+// Design: docs/architecture/bgp/README.md -- Policy Filter Chain, external filter definition change
 // Related: ../definition_notice.go -- filterapi.DefinitionNotifier, the call this double answers
 
 // Package filterapitest holds the test double of filterapi.DefinitionNotifier,

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — BGP CLI commands
+// Design: docs/architecture/wire/attributes.md — community attribute wire decoding for BGP CLI
 // Overview: the four community attributes rendered for `ze bgp decode`
 // Related: decode_update.go — renderAttributeZe files each one under its JSON key
 // RFC: standards/rfc/short/rfc1997.md — COMMUNITIES, four octets per community (code 8)

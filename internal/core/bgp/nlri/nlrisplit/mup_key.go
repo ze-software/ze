@@ -1,3 +1,7 @@
+// Design: docs/architecture/wire/nlri.md -- family-specific route identity
+// Related: prefix_key.go -- PrefixKey dispatch calling keyMUP
+// Related: mup.go -- SplitMUP framing for MUP NLRI
+
 package nlrisplit
 
 // keyMUP retains the architecture/type discriminator but not the native length

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- default firewall backend on non-Linux
+// Design: docs/architecture/firewall/README.md -- default firewall backend on non-Linux
 
 //go:build !linux
 

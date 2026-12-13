@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- The in-process BGP chain, failed-member atomicity.
+// Design: docs/architecture/bgp/README.md -- The in-process BGP chain, failed-member atomicity.
 // Related: view.go -- the cached slots and shared NLRI state overlays replace.
 
 package policyview

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- in-process BGP inline prefix condition
+// Design: docs/architecture/bgp/README.md -- in-process BGP inline prefix condition
 // Related: statement.go -- registers compileBGPPrefixCondition on MatchConditions
 // Related: match.go -- MatchRoute and per-prefix NLRI walk
 

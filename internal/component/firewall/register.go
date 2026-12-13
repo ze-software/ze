@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Firewall plugin registration
+// Design: docs/architecture/firewall/README.md -- Firewall plugin registration
 // Related: engine.go -- runEngine entry point driven by this registration
 
 package firewall

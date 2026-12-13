@@ -35,6 +35,7 @@ Architecture documents describe how the current implementation is wired. Prefer 
 | Subscriber access | [l2tp/](l2tp/README.md) | `internal/component/l2tp/` |
 | Interfaces | [iface/](iface/README.md) | `internal/component/iface/` |
 | Firewall | [firewall/](firewall/README.md) | `internal/component/firewall/`, `internal/plugins/firewall/` |
+| GTSM (RFC 5082) | [gtsm.md](gtsm.md) | `internal/component/gtsm/` |
 | Policy routing | [policyroute/](policyroute/README.md) | `internal/plugins/policyroute/` |
 | Traffic control and accounting | [traffic/](traffic/README.md), [observation-feed.md](observation-feed.md) | `internal/plugins/traffic/`, `internal/plugins/trafficusage/`, `internal/core/stats/` |
 | Flow export | [flowexport/](flowexport/README.md) | `internal/plugins/flowexport/` |

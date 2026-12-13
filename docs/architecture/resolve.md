@@ -14,9 +14,12 @@ and is constructed explicitly at hub startup.
 | `resolve/cache/` | Generic TTL cache (map + mutex + expiry) | Shared by Cymru, PeeringDB, IRR |
 | `resolve/dns/` | DNS resolver (miekg/dns wire protocol) | Own TTL-from-response LRU cache |
 | `resolve/cymru/` | Team Cymru ASN name resolution via TXT DNS | 1h via shared cache |
-| `resolve/peeringdb/` | PeeringDB HTTP client for prefix counts | 1h via shared cache + 1s rate limit |
-| `resolve/irr/` | IRR whois client for AS-SET expansion | 1h via shared cache |
+| `resolve/peeringdb/` | PeeringDB HTTP client for prefix counts and AS-SETs | 1h via shared cache |
+| `resolve/irr/` | IRR whois client for AS-SET expansion and RIR delegation table | 1h via shared cache |
 | `resolve/irr/store/` | IRR prefix resolution (`PrefixStore`), and the stored dataset, pointer, binding and interest values with their reader | In-memory map; the `irr` plugin's keys under `meta/irr-*` |
+| `resolve/cli/` | Offline `ze resolve` subcommand | Per-invocation |
+| `resolve/cmd/` | Daemon dispatcher RPC handlers, cache clearing, and RIR doctor checks | Uses hub resolvers |
+| `resolve/yang/` | Resolver API YANG module | N/A |
 
 <!-- source: internal/component/resolve/dns/resolver.go -- DNS resolver -->
 <!-- source: internal/component/resolve/cymru/cymru.go -- Cymru resolver -->
@@ -32,10 +35,9 @@ and `newResolvers` keeps it equal to that selection on each lease change and
 reload by watching `system.ProcessResolvers` (`docs/features/dns-resolver.md`,
 "Where the router's servers come from").
 Cymru receives a TXT resolver function wired to the DNS resolver. PeeringDB
-takes the URL `system/peeringdb/url` declares. The IRR client takes an empty
-server and falls back to `whois.radb.net`: no config leaf reaches the hub's IRR
-resolver, and `policy/irr` configures the filter plugin's own client rather
-than this one.
+takes the URL `system/peeringdb/url` declares. The IRR client takes an empty server and falls back to `whois.radb.net`: no
+config leaf reaches the hub's IRR resolver, and `system/irr` configures the
+`irr` plugin's own client rather than this one.
 
 <!-- source: cmd/ze/hub/main_system.go -- newResolvers -->
 <!-- source: internal/component/resolve/irr/client.go -- NewIRR -->
@@ -44,8 +46,9 @@ than this one.
 
 | Consumer | Resolver | Entry Point |
 |----------|----------|-------------|
-| Web UI ASN decoration | Cymru | `decorator_asn.go` via `NewASNNameDecoratorFromCymru` |
+| Web UI ASN decoration | Cymru | `internal/component/web/decorator_asn.go` via `NewASNNameDecoratorFromCymru` |
 | Looking glass AS names (peer tables, peer detail, graphs) | Cymru | the `resolve cymru asn-name` command through the dispatcher (`internal/component/lg/as_names.go`); the looking glass holds no resolver |
+| Prefix update command | PeeringDB | `internal/component/bgp/plugins/cmd/peer/prefix_update.go` imports `resolve/peeringdb` |
 
 `CymruResolver.LookupASNName` has three answers, and each caller branches on
 all three: a name; `""` with no error when Team Cymru publishes no record for
@@ -59,7 +62,6 @@ bound the query. `resolve cymru asn-name` answers `{"name": "(unknown)"}` for
 the second answer and an error for the third.
 <!-- source: internal/component/resolve/cymru/cymru.go -- LookupASNName -->
 <!-- source: internal/component/resolve/dns/resolver.go -- ResolveTXTWithin -->
-| Prefix update command | PeeringDB | `prefix_update.go` imports `resolve/peeringdb` |
 
 ## Dependencies
 
@@ -79,8 +81,9 @@ a subpackage of `irr` precisely so it can import `peeringdb` without a cycle:
 
 <!-- source: internal/component/resolve/peeringdb/client.go -- PeeringDB HTTP client -->
 
-`ze bgp peer * prefix update` fills each peer's prefix maximum from PeeringDB
-and applies a margin, default 10%.
+`update bgp peer <selector> prefix` fills each peer's prefix maximum from
+PeeringDB and applies a margin, default 10% (with a 1s inter-request rate limit
+in `internal/component/bgp/plugins/cmd/peer/prefix_update.go`).
 
 - **Query PeeringDB at runtime.** The first design built a data pipeline:
   embedded routing data, a ZeFS store, build scripts and a source-url config
@@ -88,19 +91,20 @@ and applies a margin, default 10%.
 - **The settings live in `system { peeringdb { } }`, not under `bgp`.**
   PeeringDB is an external service, not a BGP concept, and another subsystem
   can use it later.
-- **One hidden `updated` leaf per peer, not one per family.** The update
-  command refreshes every family of a peer in one call, so a per-family
-  timestamp would record the same instant several times.
+- **One hidden `updated` leaf per family under `prefix`.** Each family keeps its
+  own refresh date (`PeerSettings.PrefixUpdated`, keyed by family), and
+  peer-level reporting uses the oldest date (`Peer.oldestPrefixUpdated`).
 - **Staleness is fixed at 180 days.** Six months is a defensible interval for
   every operator, and a configurable threshold is one more knob to explain.
 
-`ze bgp peer X detail` reports `prefix-updated` and `prefix-stale`, the
-`ze_bgp_prefix_ratio` and `ze_bgp_prefix_stale` gauges follow the same data,
-and startup logs a warning per peer with stale data.
+`show bgp | limit peer <selector> | extensive` reports `prefix-updated` and
+`prefix-stale`, the `ze_bgp_prefix_ratio` and `ze_bgp_prefix_stale` gauges
+follow the same data, and startup logs a warning per peer with stale data.
 
-`PeerInfo.PrefixUpdated` is populated from `PeerSettings.PrefixUpdated` in the
-reactor API adapter. The peer detail handler computes staleness inline, because
-it cannot import the reactor package.
+`PeerInfo.PrefixUpdated` is populated from `Peer.oldestPrefixUpdated()` (reading
+`PeerSettings.PrefixUpdated`) in `internal/component/bgp/reactor/reactor_api.go`.
+The peer detail handler computes staleness inline, because it cannot import the
+reactor package.
 
 ## IRR Prefix Store
 
@@ -441,7 +445,8 @@ network, until that entry expires or the DNS cache is cleared too.
 ## DNS Config
 
 DNS resolver configuration comes from YANG (`ze-system-conf.yang`):
-`system/name-server` (leaf-list of IP addresses) and `system/dns` with
-leaves: `resolv-conf-path`, `timeout`, `cache-size`, `cache-ttl`.
+`system/name-server` (leaf-list of IP addresses), `system/dns-source` (resolver
+source precedence), and `system/dns` with leaves: `resolv-conf-path`,
+`timeout`, `cache-size`, `cache-ttl`, and `dnssec-validation`.
 
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system DNS config -->

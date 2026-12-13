@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — BGP CLI commands
+// Design: docs/architecture/bgp/README.md — BGP CLI human-readable decode formatting
 // Overview: decode.go — top-level decode dispatch calls human formatters
 // Related: decode_mp.go — decodeNLRIOnly calls formatNLRIHuman
 

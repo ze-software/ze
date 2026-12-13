@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- BGP redistribute source registration
+// Design: docs/architecture/bgp/README.md -- BGP redistribute source registration
 
 package redistribute
 

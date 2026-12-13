@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Firewall verify-time validation
+// Design: docs/architecture/firewall/README.md -- Firewall verify-time validation
 // Related: model.go -- Types validated here
 // Related: engine.go -- OnConfigVerify call site
 

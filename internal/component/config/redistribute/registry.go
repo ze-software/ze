@@ -1,3 +1,4 @@
+// Design: docs/architecture/config/yang-config-design.md -- redistribute source registry
 // Design: docs/architecture/core-design.md -- redistribute source registry
 
 package redistribute

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Policy Filter Chain, "The BGP route view"
+// Design: docs/architecture/bgp/README.md -- Policy Filter Chain, "The BGP route view"
 // Related: register.go -- preserve-opaque-attributes, the treatment the BGP forward path applies
 // Related: metadata.go -- the route metadata fields, which an import filter sets
 

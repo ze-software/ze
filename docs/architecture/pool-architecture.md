@@ -11,7 +11,7 @@
 |---------|-------------|
 | **Purpose** | Deduplicate attributes/NLRIs in API programs |
 | **Location** | API program (Go: `internal/component/bgp/attrpool/`, Python/Rust: implement equivalent) |
-| **Key Pattern** | Double-buffer with hybrid handles: `Handle = bufferBit(1) \| poolIdx(5) \| flags(2) \| slot(24)` |
+| **Key Pattern** | Double-buffer with hybrid handles: `Handle = bufferBit(1) \| poolIdx(5) \| slot(26)` (where `slot = shardID(4) \| shardSlot(22)`) |
 | **Core Types** | `Handle`, `Pool`, `Scheduler` |
 | **Key Functions** | `Pool.Intern(data) (Handle, error)`, `Pool.Get()`, `Pool.Release()`, `Pool.MigrateBatch()` |
 | **Input** | Base64-decoded wire bytes from engine events |

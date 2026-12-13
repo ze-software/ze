@@ -10,7 +10,7 @@ The Ze engine does NOT implement this - it belongs in API programs like `ze plug
 
 **See also:**
 - `docs/architecture/rib-transition.md` - Architecture overview
-- `plan/spec-plugin-rs.md` - Route Server plugin spec
+- `docs/architecture/rib/unified-locrib.md` - Unified cross-protocol Loc-RIB design
 - `docs/architecture/pool-architecture.md` - Pool system design
 
 ---
@@ -3746,9 +3746,9 @@ func (p *Pool) ReleaseBySlot(slotIdx uint32) error
 - Compaction preserves data integrity
 - Fuzz tests for handle encoding
 
-### Phase 2: Global Pool
+### Phase 2: Per-Attribute Pools
 
-**File:** `internal/component/bgp/attrpool/global.go`
+**File:** `internal/component/bgp/plugins/rib/pool/attributes.go` (implemented per-attribute pools; the original single global pool sketch below was superseded by Level 3 per-attribute deduplication)
 
 ```go
 // Global pool shared across all peers
@@ -3809,7 +3809,7 @@ type PooledUpdate struct {
 
 ### Phase 4: RIB Storage Model
 
-**File:** `internal/component/bgp/rib/rib.go`
+**File:** `internal/component/bgp/plugins/rib/storage/familyrib.go` (historical sketch below; implemented in `internal/component/bgp/plugins/rib/` and `internal/component/bgp/plugins/rib/storage/`)
 
 ```go
 // NLRISet interface with two implementations
@@ -4040,10 +4040,8 @@ For route reflectors forwarding same UPDATE to many peers → significant saving
 - [x] Tests for deduplication
 - [x] Tests for concurrent access
 
-### Phase 2: Global Pool
-- [ ] Create `internal/component/bgp/attrpool/global.go` with single global pool
-- [ ] Add `Attrs` and `NLRIs` aliases pointing to same pool
-- [ ] Remove old separate pools if they exist
+### Phase 2: Per-Attribute Pools ✅
+- [x] Implemented per-attribute pools in `internal/component/bgp/plugins/rib/pool/attributes.go` (superseded single global pool sketch)
 
 ### Phase 3: Update Types
 - [ ] Define `Attributes` interface
@@ -4087,8 +4085,7 @@ For route reflectors forwarding same UPDATE to many peers → significant saving
 
 ## Dependencies
 
-- `POOL_ARCHITECTURE.md` - Design specification
-- `spec-attributes-wire.md` - AttributesWire current design
+- `docs/architecture/pool-architecture.md` - Pool system design specification
 
 ## Risks
 
@@ -4106,10 +4103,10 @@ For route reflectors forwarding same UPDATE to many peers → significant saving
 | Level | What's Deduplicated | Storage/Route | Dedup Ratio | Status |
 |-------|---------------------|---------------|-------------|--------|
 | **1. UPDATE blob** | Entire UPDATE message | 8 bytes | Low (exact match only) | ❌ Not used |
-| **2. Attribute blob** | All attrs as one blob | handle + NLRI | Medium (same attr set shared) | ✅ **Current** |
-| **3. Per-attribute** | Each attr type separately | ~10 handles | High (partial sharing) | 📋 Planned |
+| **2. Attribute blob** | All attrs as one blob | handle + NLRI | Medium (same attr set shared) | Superseded |
+| **3. Per-attribute** | Each attr type separately | `BundlePool` + `ASPath` handle | High (partial sharing) | ✅ **Current** |
 
-### Current Implementation (Level 2)
+### Superseded Implementation (Level 2)
 
 ```
 Route A: ORIGIN=IGP, AS_PATH=[65001], LP=100, MED=0
@@ -4120,7 +4117,7 @@ pool.Attributes.Intern(attrBytes)  → TWO different blobs (MED differs)
 
 **Limitation:** Routes sharing ORIGIN, AS_PATH, LOCAL_PREF but differing in MED get NO sharing.
 
-### Target Implementation (Level 3 - Phase 6)
+### Current Implementation (Level 3)
 
 ```
 Route A: ORIGIN=IGP, AS_PATH=[65001], LP=100, MED=0
@@ -4148,7 +4145,7 @@ when their received Partial facts differ.
 refcounting; when a bundle's refcount reaches zero, all 12 inner attribute
 handles are cascade-released.
 
-<!-- source: internal/component/bgp/plugins/rib/storage/bundle.go — Bundle, BundlePool -->
+<!-- source: internal/component/bgp/plugins/rib/storage/bundle.go -- Bundle, BundlePool -->
 
 **Benefit:** 1M routes with same ORIGIN/LP but different MED → ~3 ORIGIN refs + ~100 LP refs vs 1M blobs.
 
@@ -4160,28 +4157,26 @@ handles are cascade-released.
 | 1M routes, same except MED | 1M × ~50B = 50MB | ~1MB (shared + MED pool) |
 | Route reflector (identical attrs) | Excellent | Same |
 
-### Phase 6 Implementation Plan
+### Phase 6 Implementation
 
-See `plan/spec-plugin-rib-pool-storage.md` § "Phase 6: Per-Attribute Deduplication" for:
-- Per-attribute pools (Origin, ASPath, LocalPref, MED, etc.)
-- RouteEntry struct with per-attr handles
-- Attribute parser using existing `AttrIterator`
-- Wire reconstruction for route resend
+Per-attribute deduplication is implemented across:
+- `internal/component/bgp/plugins/rib/pool/attributes.go` - Per-attribute pools (`Origin`, `ASPath`, `LocalPref`, `MED`, `NextHop`, communities, `OtherAttrs`, etc.)
+- `internal/component/bgp/plugins/rib/storage/routeentry.go` and `internal/component/bgp/plugins/rib/storage/bundle.go` - `RouteEntry` and `BundlePool`
+- `internal/component/bgp/plugins/rib/storage/attrparse.go` - Attribute parser using `AttrIterator`
+- `internal/component/bgp/plugins/rib/storage/familyrib.go` - Wire reconstruction (`RouteEntry.ToWireBytes`)
 
 **Dependencies:**
-- `internal/core/bgp/attribute/iterator.go` - `AttrIterator` (exists, reuse)
-- `internal/component/bgp/attrpool/pool.go` - Pool infrastructure (exists, extend)
-<!-- source: internal/core/bgp/attribute/ -- AttrIterator -->
+- `internal/core/bgp/attribute/iterator.go` - `AttrIterator`
+- `internal/component/bgp/attrpool/pool.go` - Pool infrastructure
+<!-- source: internal/component/bgp/plugins/rib/pool/attributes.go -- AllNamedPools, AllPools -->
+<!-- source: internal/core/bgp/attribute/iterator.go -- AttrIterator -->
 <!-- source: internal/component/bgp/attrpool/pool.go -- Pool with Intern/Get/Release -->
 
 ---
 
 ## Current Decision
 
-**Level 2 (blob dedup)** is implemented. Good dedup when attribute sets are identical.
-
-**Level 3 (per-attr dedup)** planned for Phase 6. Better dedup when routes share
-most attributes but differ in one (e.g., MED varies, rest identical).
+**Level 3 (per-attribute dedup)** is implemented via `internal/component/bgp/plugins/rib/pool/` and `storage.BundlePool`, superseding Level 2 blob dedup. Routes sharing most attributes while differing in one (for example MED) share the unchanged attribute pool entries.
 
 ---
 

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Policy Filter Chain, "The BGP route view"
+// Design: docs/architecture/bgp/README.md -- Policy Filter Chain, "The BGP route view"
 // Related: sets.go -- the Sets the treatments ride in
 // Related: external.go -- applyExternalSets, which reaches them
 

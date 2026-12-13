@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — firewall table registry
+// Design: docs/architecture/firewall/README.md -- firewall table registry
 // Related: config.go -- irrV4Prefix, domainV4Prefix, providedV6Twin: the names another owner fills
 
 package firewall

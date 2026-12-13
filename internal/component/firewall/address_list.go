@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Firewall literal-prefix input contract
+// Design: docs/architecture/firewall/README.md -- Firewall literal-prefix input contract
 // Related: config.go -- parseAddressMatch, the caller
 // Related: model.go -- MatchSourceAddress and MatchDestinationAddress carry the result
 

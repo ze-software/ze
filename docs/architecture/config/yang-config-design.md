@@ -124,6 +124,7 @@ standard YANG tools ignore but ze interprets at runtime.
 | `ze:ensure-exists` | Marks a command container as a resource checkpoint. Each descendant command ensures the resource exists | WireMethod of the rollback handler |
 | `ze:ephemeral` | Node is validated and completed but never written to the config file | (none) |
 | `ze:filter` | Marks a list under the top-level `policy` root as a named filter type. `policy.BuildRegistry` discovers the filter types from this marker, so a list without it (policy routing's `route`) is never taken for one | (none) |
+| `ze:first-pass` | Marks a configuration subtree parsed during the first pass before external plugins start. External modules may augment siblings of a nested first-pass subtree | (none) |
 | `ze:flatten` | Serializes a container's children with the container name as a leading keyword | (none) |
 | `ze:help` | Declares the one-line SUMMARY of a command node, an rpc, a config node, or an enum value. The `description` statement beside it declares the long explanation | one sentence, one line |
 | `ze:hidden` | Hides a node from the annotated and blame views and from the web editor. On a command or grouping, hides that path and its descendants from help and completion while full-path dispatch remains available. The file form (`Serialize`, written by `ze config fmt` and `ze config migrate`) and the set form still print a configured hidden node, so writing a config never deletes it | `true` or `false` |
@@ -134,9 +135,11 @@ standard YANG tools ignore but ze interprets at runtime.
 | `ze:modifier` | Marks a `config false` container as a trailing argument group of its parent command. `one-of` declares no leaf: it wraps sibling groups, the operator types exactly one of them, and the usage line renders them as a required alternation `(a <value>\|b <value>)`. The wrapper's own name is never typed, completed or listed | `once`, `repeat`, `required`, `choice`, `one-of` |
 | `ze:ordered` | The node is an ordered sequence, not a set. On a leaf-list, duplicates are meaningful (AS_PATH prepends, MPLS label stacks). On a list or a `ze:syntax "flex"` container, an entry written under a key the node already holds is another entry: the list does not refuse it as a duplicate key, and each nameless block of the flex container is an entry of its own (`docs/architecture/config/syntax.md`, "Entries written under one key") | (none) |
 | `ze:os` | Restricts a node to one operating system. The schema drops the node elsewhere, and records its name on the parent, so the parser refuses it as a node of that OS (`NodeOfAnotherOSError`, reported by `ze config validate` under the host-verdict code `config-node-other-os`) rather than as an unknown field. The build still converts the pruned node and keeps it on the parent, so `Schema.LookupDeclared` answers what the module declares about it, such as its defaults, on every host; `Lookup` and the parsers never reach it | GOOS value |
+| `ze:positional-only` | Marks a required command leaf as one value in a fixed sequence after the command path, in declaration order; leaf names identify fields in structured requests while the CLI consumes only their values | (none) |
 | `ze:rest-of-line` | Marks a command's string leaf as taking every word left on the line, with no word in it read as a keyword. At most one leaf per command, declared last. Every command whose handler takes free text, or a line in a grammar of its own, declares it, because the dispatcher refuses a word left past the declared grammar; the handler reads the leaf, never the raw tokens. Where the command names an rpc (`ze:rpc`) whose input declares the same argument, as the help and complete commands of `system command`, `plugin command` and `show command` do, that input leaf carries the rest-of-line leaf's name, so the command parameters REST and MCP publish (`buildParamMeta`, from the command's leaves) and the rpc documentation `ze help ai` and `ze yang doc` print (from the rpc's input) name one parameter (`docs/architecture/api/commands.md`, "Every route validates") | (none) |
 | `ze:related` | workbench: declares an operator tool descriptor on a config node | descriptor string |
 | `ze:reference` | Leaf or leaf-list names a configured entry that no leafref path can express. The argument names a source a component registers with `yang.RegisterReferenceSource`; the source answers, as a `yang.ReferenceAnswer`, the names offered at the leaf's position and, optionally, a `Check` that judges a value. Editor completion offers those names beside the choices of other union branches (`Validator.ReferenceInstances`). Commit (`Validator.ValidateReferences`) refuses a value the `Check` refuses, with its message, or, with no `Check`, any value not among the names, naming the leaf, the value and the configured choices. A `Check` MUST accept every name offered; it exists for an owner that accepts spellings it does not offer, such as a qualified `prefix-list:NAME` or an external plugin's `<plugin>:<filter>` (the `policy-filter` source, `internal/component/policy/reference_source.go`). A source no component registered refuses every value, so `ze start` refuses a module that names one ("Joining a module that no `init()` registered", below). The owner of the names learns which of them the configuration names from `Validator.ReferenceSourceValues`, which answers each value that selects the source, whichever module declares it, so the owner never lists the modules that refer to it (the `authz-profile` source, `internal/component/authz/profile_reference.go`, whose names include the built-in profiles no configuration defines, and `extractAuthzConfig` in `internal/component/config/infra/authz.go`). Use a standard `leafref` wherever a path fits, and `ze:reference` where the names include entries the configuration does not hold | source name |
+| `ze:replace-whole` | Marks a container, list, or leaf-list whose value replaces the inherited value wholesale during config inheritance instead of deep-merging key by key | (none) |
 | `ze:required` | Field must hold a value after config inheritance resolves | path |
 | `ze:route-attributes` | Node accepts standard BGP route attributes | (none) |
 | `ze:sensitive` | Leaf holds sensitive data. Display obfuscates it with JunOS-compatible `$9$` encoding, which `ze secret decode` reverses offline (`docs/guide/command-reference.md`, "ze secret"). Every parser (hierarchical, set, set-meta, inline list entries) decodes a `$9$` value and keeps the text it read (`decodeSecretLeaf`, `Tree.SetStoredSecret`). Every printer (`Serialize`, `SerializeSet`, `SerializeSetWithMeta`, so `ze config fmt`, `ze config migrate` and the editor) prints that text back while it decodes to the value held, and encodes a key given in clear once, keeping that encoding as the stored text (`EncodeSecrets` in `config/secret_text.go`). `SerializeSetWithMeta` also writes every session entry of such a leaf in the `$9$` form, the `^previous` key included and a value one session set that another deleted (`encodeSecretMeta`), and the set-meta parser decodes both fields back. gNMI Get, Subscribe and the Set echo answer it in the `$9$` form too (`EncodeSecrets`, `SecretValueAtPath`), and `Editor.SetValue` decodes a `$9$` value a client sends and keeps its text. A mask placeholder prints as itself | (none) |
@@ -338,7 +341,7 @@ refuses it.
 |--------|---------|----------|
 | `ze-bgp-api` | BGP peer/route/cache RPCs | `component/bgp/yang/` |
 | `ze-rib-api` | RIB query RPCs | `component/bgp/plugins/rib/yang/` |
-| `ze-*-cmd` | CLI command tree nodes | Various `schema/` directories |
+| `ze-*-cmd` | CLI command tree nodes | Component and plugin `yang/` directories |
 
 ---
 
@@ -1383,10 +1386,10 @@ they answer the same when the owner runs forked (`docs/architecture/irr-owner.md
 
 ### Registered Validators
 
-Twenty-five validators are registered. The table below is a SAMPLE that shows
-the two kinds, and it is not the list: `reg.Register` in
-`validators_register.go` is the only place that holds all of them, and a reader
-who needs the set reads that file rather than this page.
+The table below is a SAMPLE that shows the two kinds of registered validators,
+and it is not the complete list: `reg.Register` in `validators_register.go` is
+the single source of truth that holds all of them, and a reader who needs the
+full set reads that file rather than this page.
 
 | Name | Validates | Provides Completion |
 |------|-----------|-------------------|
@@ -1701,8 +1704,8 @@ selected. Both inventories are read live, so neither can drift from a list.
 
 A subtree that a component reads straight from the config tree, rather than
 through the plugin RPC, is recorded in `allowlist.json` with a reason and the
-consuming symbol. The entries are `plugin`, `pppoe`, `storage`, `system`,
-`telemetry`, and each `environment` subtree that no plugin claims. The hub reads the listener blocks (`web`, `ssh`, `mcp`, and the
+consuming symbol. The entries are `bus`, `storage`, `system`, `telemetry`,
+and each `environment` subtree that no plugin claims. The hub reads the listener blocks (`web`, `ssh`, `mcp`, and the
 rest) through their own extractors, and the config loader pushes the other
 blocks into the env layer through `ExtractEnvironment`. An entry without a
 reason and an owner is a failure, and so is an entry whose path is now claimed.
@@ -1977,7 +1980,7 @@ each one answers a different question.
 | `description` | the LONG explanation of that one command | the help page for that command, and the box that Tab opens in the interactive CLI |
 <!-- source: internal/component/cli/model_render.go -- warningText, renderExplanationBox -->
 
-`mergeYANGEntry` (`internal/component/config/yang/command.go`) writes them to
+`Resolved.mergeYANGEntry` (`internal/component/config/yang/command.go`) writes them to
 `command.Node.ShortHelp` and `command.Node.Description`. Neither field is derived
 from the other, and no reader shortens either one. A summary is authored short
 because it is a summary.
@@ -2114,10 +2117,14 @@ internal/component/cmd/<name>/yang/
 
 ```
 internal/component/config/yang/
-    loader.go               # Module loading (embedded + registered)
+    default.go              # DefaultLoader, LinkRegisteredModules
+    link.go                 # Linked schema resolution
     register.go             # Module registration (init() pattern)
     validator.go            # ValidateTree (recursive schema validation)
     validator_registry.go   # CustomValidator, ValidatorRegistry
+
+internal/component/config/yang/compiler/
+    loader.go               # YANG source parsing and validation (goyang)
 
 internal/component/config/
     validators.go           # Validator implementations

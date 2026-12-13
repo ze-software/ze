@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Firewall backend abstraction
+// Design: docs/architecture/firewall/README.md -- Firewall backend abstraction
 // Related: model.go -- Data model types consumed by Backend
 
 package firewall

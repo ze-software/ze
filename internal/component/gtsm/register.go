@@ -1,3 +1,4 @@
+// Design: docs/architecture/gtsm.md -- doctor check and kernel data-plane feature registration
 // Design: ai/patterns/registration.md -- Doctor Check Registry
 // Overview: doctor.go -- the check this file installs, and the seam the reactor fills
 //

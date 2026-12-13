@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- 2026-12-01 BGP peer failure ruling and commit retry
+// Design: docs/architecture/bgp/README.md -- 2026-12-01 BGP peer failure ruling and commit retry
 // Overview: resolve.go -- peerGroupNameCollisions, the walk this doctor check shares with startup and commit
 // Related: doctor_checks.go -- bgpDoctorChecks and doctorTree
 

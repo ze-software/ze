@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- nftables firewall backend plugin
+// Design: docs/architecture/firewall/README.md -- nftables firewall backend plugin
 
 // Package firewallnft implements the firewall backend using google/nftables.
 // It translates ze's abstract expression types to nftables register operations,

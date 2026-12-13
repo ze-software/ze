@@ -1,3 +1,4 @@
+// Design: docs/architecture/config/yang-config-design.md -- redistribution consumer registry
 // Design: docs/architecture/core-design.md -- redistribution consumer registry
 
 package redistribute

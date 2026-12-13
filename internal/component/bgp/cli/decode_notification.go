@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- BGP CLI commands
+// Design: docs/architecture/wire/messages.md -- BGP NOTIFICATION and KEEPALIVE wire decoding
 // Overview: decode.go -- top-level decode dispatch calls notification/keepalive decoders
 
 package cli

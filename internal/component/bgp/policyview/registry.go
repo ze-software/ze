@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Policy Filter Chain, "The BGP route view"
+// Design: docs/architecture/bgp/README.md -- Policy Filter Chain, "The BGP route view"
 // Related: view.go -- the view the readers fill
 // Related: register.go -- the registrations
 

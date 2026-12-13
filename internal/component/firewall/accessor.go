@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Applied firewall state snapshot
+// Design: docs/architecture/firewall/README.md -- Applied firewall state snapshot
 // Related: backend.go -- Backend interface and registry (what runs Apply)
 
 package firewall

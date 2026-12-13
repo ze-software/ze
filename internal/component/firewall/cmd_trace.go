@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- show firewall trace RPC handler
+// Design: docs/architecture/firewall/README.md -- show firewall trace RPC handler
 // Related: explain.go -- read-only firewall packet evaluator
 // Related: yang/ze-firewall-cmd.yang -- YANG declaration for ze-firewall:show-trace
 

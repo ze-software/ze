@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- registered stage ownership of policy references.
+// Design: docs/architecture/bgp/README.md -- registered stage ownership of policy references.
 // Related: loop.go -- the loop step a bound chain member runs.
 // Related: ../filter/register.go -- the loop-detection filter type and the loop registration.
 

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- nftables read-back of ze_* tables
+// Design: docs/architecture/firewall/README.md -- nftables read-back of ze_* tables
 // Related: backend_linux.go -- ListTables entry point that drives this file
 // Related: lower_linux.go -- forward path; raise* helpers are the inverses here
 

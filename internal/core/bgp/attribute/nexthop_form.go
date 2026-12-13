@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — address forms permitted in the MP_REACH next-hop field
+// Design: docs/architecture/wire/attributes.md — address forms permitted in the MP_REACH next-hop field
 // RFC: standards/rfc/short/rfc2545.md
 // RFC: standards/rfc/short/draft-ietf-idr-linklocal-capability.md — the 16-octet Link-Local-only form
 // Overview: mpnlri.go — MP_REACH_NLRI encode, decode and next-hop length rules

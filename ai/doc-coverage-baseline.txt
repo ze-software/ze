@@ -12,7 +12,6 @@ internal/component/aihelp
 internal/component/api
 internal/component/authz
 internal/component/bfd
-internal/component/bgp
 internal/component/bgp/plugins/adj_rib_in
 internal/component/bgp/plugins/aigp
 internal/component/bgp/plugins/bmp
@@ -34,7 +33,6 @@ internal/component/bgp/plugins/hostname
 internal/component/bgp/plugins/llnh
 internal/component/bgp/plugins/ls_export
 internal/component/bgp/plugins/nlri
-internal/component/bgp/plugins/rib
 internal/component/bgp/plugins/role
 internal/component/bgp/plugins/route_refresh
 internal/component/bgp/plugins/rpki
@@ -48,14 +46,11 @@ internal/component/bgp/plugins/watchdog
 internal/component/cli
 internal/component/cmd
 internal/component/command
-internal/component/config
 internal/component/debug
 internal/component/doctor
 internal/component/engine
-internal/component/firewall
 internal/component/gnmi
 internal/component/gokrazy
-internal/component/gtsm
 internal/component/host
 internal/component/host/platform_linux.go
 internal/component/host/platform_other.go
@@ -74,7 +69,6 @@ internal/component/pki
 internal/component/plugin
 internal/component/policy
 internal/component/radius
-internal/component/resolve
 internal/component/ssh
 internal/component/storage
 internal/component/support
@@ -89,13 +83,8 @@ internal/component/trafficstat
 internal/component/vpp
 internal/component/web
 internal/core
-internal/core/bgp
-internal/core/bgp/nlri/nlrisplit/evpn_key.go
-internal/core/bgp/nlri/nlrisplit/mup_key.go
-internal/core/bgp/nlri/nlrisplit/vpls_key.go
 internal/core/dnsserver
 internal/core/reboot/reboot_other.go
-internal/core/rib
 internal/core/seqmap/seqmap.go
 internal/core/smart
 internal/core/statestore
@@ -159,10 +148,8 @@ internal/plugins/dhcpserver
 internal/plugins/diag
 internal/plugins/dnsresolver
 internal/plugins/env
-internal/plugins/exabgp
 internal/plugins/explain
 internal/plugins/fib
-internal/plugins/firewall
 internal/plugins/flowexport
 internal/plugins/flowexport-cmd
 internal/plugins/flowspec-firewall

@@ -1,4 +1,4 @@
-// Design: (none -- predates documentation)
+// Design: docs/architecture/resolve.md -- IRR RPSL whois client
 //
 // Package irr provides a client for querying IRR (Internet Routing Registry)
 // databases via the RPSL whois protocol (RFC 2622). Used to generate prefix

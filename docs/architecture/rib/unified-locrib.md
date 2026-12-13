@@ -325,6 +325,7 @@ recursive BGP paths contribute received AIGP, never MED. Missing AIGP and
 unreachable next hops are distinct results. Accumulated cost saturates at the
 64-bit limit. Selected-path and ECMP changes advance the Loc-RIB revision, which
 lets a forked BGP RIB invalidate its metric cache without another BGP UPDATE.
+<!-- source: internal/core/rib/igpcost/igpcost.go -- Distance, Lookup, Add, Resolve -->
 
 **A refused kernel install grants no ownership.** An Update after a refused Add
 still uses an exclusive add. Before replacing an existing IP route, the Linux

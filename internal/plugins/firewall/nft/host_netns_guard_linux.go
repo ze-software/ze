@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- nftables host-safety gate (R-2)
+// Design: docs/architecture/firewall/README.md -- nftables host-safety gate (R-2)
 // Overview: backend_linux.go -- Apply calls refuseHostNetnsFirewall before any kernel op
 
 //go:build linux

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- nftables backend Linux implementation
+// Design: docs/architecture/firewall/README.md -- nftables backend Linux implementation
 // Related: readback_linux.go -- ListTables' kernel read-back path
 // Related: lower_linux.go -- forward lowering helpers
 // Upstream: https://github.com/google/nftables v0.3.0 and https://github.com/mdlayher/netlink v1.11.2.

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — loop-filter Prometheus metrics
+// Design: docs/architecture/bgp/README.md — loop-filter Prometheus metrics
 
 package loopdetect
 

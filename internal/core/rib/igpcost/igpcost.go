@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- IGP next-hop cost seam
+// Design: docs/architecture/rib/unified-locrib.md -- IGP next-hop cost seam
 // RFC: standards/rfc/short/rfc7311.md -- Sections 3.4.3 and 4.2
 
 // Package igpcost carries resolved next-hop distances from the unified RIB to

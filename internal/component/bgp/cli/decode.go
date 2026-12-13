@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — BGP CLI commands
+// Design: docs/architecture/bgp/README.md — BGP CLI decode commands
 // Detail: decode_open.go — OPEN message decoding
 // Detail: decode_update.go — UPDATE message decoding
 // Detail: decode_mp.go — MP_REACH/MP_UNREACH NLRI decoding

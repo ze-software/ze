@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Firewall reconcile concurrency
+// Design: docs/architecture/firewall/README.md -- Firewall reconcile concurrency
 // Related: registry.go -- ApplyAll, the one reconcile these observe
 
 package firewall

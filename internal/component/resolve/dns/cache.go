@@ -1,4 +1,4 @@
-// Design: (none -- new component, predates documentation)
+// Design: docs/architecture/resolve.md -- DNS resolver LRU cache
 // Related: resolver.go -- DNS resolver uses cache for query results
 
 // Package dns provides a DNS resolver component for Ze.

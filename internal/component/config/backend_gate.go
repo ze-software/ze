@@ -1,4 +1,5 @@
-// Design: docs/architecture/core-design.md — ze:backend commit-time feature gate
+// Design: docs/architecture/config/yang-config-design.md -- ze:backend commit-time feature gate
+// Design: docs/architecture/core-design.md -- data-plane compatibility decisions
 // Related: dataplane_verdict.go — evaluateDataPlaneVerdict invokes the whole-tree walk at both config doors and ze doctor
 // Related: schema.go — Backend field on LeafNode/ContainerNode/ListNode
 // Related: yang_schema.go — getBackendExtension reader and schema population

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Firewall plugin engine (SDK 5-stage)
+// Design: docs/architecture/firewall/README.md -- Firewall plugin engine (SDK 5-stage)
 // Related: register.go -- plugin registration that invokes runEngine
 // Related: backend.go -- Backend interface + Load/Get/Close
 // Related: accessor.go -- LastApplied/ActiveBackendName consumed by show handlers

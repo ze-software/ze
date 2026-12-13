@@ -1,3 +1,4 @@
+// Design: docs/architecture/gtsm.md -- GTSM kernel state and ze_gtsm nftables rules
 // Design: standards/rfc/short/rfc5082.md -- GTSM, the TTL 255 rule for related ICMP messages
 // Overview: route_linux.go -- the RTAX_HOPLIMIT host route this package installs
 // Related: internal/core/network/ttl_linux.go -- the socket options that carry GTSM for the main protocol packets

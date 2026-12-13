@@ -1,3 +1,4 @@
+// Design: docs/architecture/config/yang-config-design.md -- redistribution route types and loop prevention
 // Design: docs/architecture/core-design.md -- redistribution route types and loop prevention
 // Related: registry.go -- source registry used for protocol lookup
 

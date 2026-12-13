@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- administrative distance seam
+// Design: docs/architecture/rib/unified-locrib.md -- administrative distance seam
 // Related: internal/component/sysrib/sysrib.go -- parseAdminDistanceConfig, the producer
 // Related: internal/core/rib/locrib/distance.go -- resolvedDistance, the one consumer
 

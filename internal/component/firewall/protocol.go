@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Firewall data model types
+// Design: docs/architecture/firewall/README.md -- Firewall data model types
 // Related: model.go -- MatchProtocol carries the protocol name this resolves
 
 package firewall

@@ -1,3 +1,4 @@
+// Design: docs/architecture/gtsm.md -- GTSM kernel-state doctor check
 // Design: docs/architecture/doctor-and-health-checks.md -- the readiness check this component owns
 // Overview: register.go -- the init() that installs the registration below
 // Related: route_linux.go, route_other.go -- hopLimitRouteInstalled and peerRouteResolvable, per platform

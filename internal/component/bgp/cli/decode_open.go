@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — BGP CLI commands
+// Design: docs/architecture/wire/messages.md — BGP OPEN message and capability decoding
 // Overview: decode.go — top-level decode dispatch
 // Related: decode_plugin.go — plugin invocation for capability decoding
 

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- the BGP route view
+// Design: docs/architecture/bgp/README.md -- the BGP route view
 // Related: readers.go -- nlriSections, the announced half
 //
 // The withdrawn half of an UPDATE's NLRI: the withdrawn field a plugin filter

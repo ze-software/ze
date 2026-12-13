@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- read-only firewall packet decision trace
+// Design: docs/architecture/firewall/README.md -- read-only firewall packet decision trace
 // Related: model.go -- firewall Table, Chain, Term, Match, and Action types
 // Related: cmd_trace.go -- show firewall trace RPC handler
 

@@ -1,3 +1,4 @@
+// Design: docs/architecture/config/yang-config-design.md -- redistribution config extraction
 // Design: docs/architecture/core-design.md -- redistribution config extraction
 // Overview: loader.go -- config file loading
 

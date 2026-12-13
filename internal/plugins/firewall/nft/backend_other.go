@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- nftables backend stub for non-Linux
+// Design: docs/architecture/firewall/README.md -- nftables backend stub for non-Linux
 
 //go:build !linux
 
