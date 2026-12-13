@@ -19,7 +19,7 @@ const serviceBlockWildcardSuffix = "[*]"
 // ExcludedBlock records one block LoadConfigForStart dropped from memory.
 // A service that names an excluded definition retains the original refusal.
 type ExcludedBlock struct {
-	Path       string         // concrete tree path removed, e.g. "environment/web" or "bus/hub/server[main]"
+	Path       string         // concrete block path, or the shared container for a set of children
 	Service    string         // human name, including the key for a list entry
 	Cause      error          // the validation refusal that excluded the block
 	Definition bool           // this block defines a name for other blocks
@@ -33,6 +33,7 @@ type serviceBlock struct {
 	wildcard   bool
 	service    string
 	definition bool
+	children   []string
 }
 
 var serviceBlocks struct {
@@ -49,14 +50,44 @@ var serviceBlocks struct {
 // stripped before storing. service is the human-readable service name reported
 // in ExcludedBlock.Service. Safe for concurrent use.
 func RegisterServiceBlock(path, service string) error {
-	return registerBlock(path, service, false)
+	return registerBlock(path, service, false, nil)
+}
+
+// RegisterServiceChildren declares one service under a shared container.
+// A startup refusal under a named child removes every named child present
+// and reports the container path. Register during init. Safe for concurrent use.
+func RegisterServiceChildren(path, service string, children ...string) error {
+	if len(children) == 0 {
+		return fmt.Errorf("service block %q requires at least one child", path)
+	}
+	for segment := range strings.SplitSeq(strings.TrimLeft(path, PathSep), PathSep) {
+		if !blockChildName(segment) {
+			return fmt.Errorf("service block %q requires a fixed container path", path)
+		}
+	}
+	for i, name := range children {
+		if !blockChildName(name) {
+			return fmt.Errorf("service block %q requires an immediate child name, got %q", path, name)
+		}
+		if slices.Contains(children[:i], name) {
+			return fmt.Errorf("service block %q repeats child %q", path, name)
+		}
+	}
+	return registerBlock(path, service, false, slices.Clone(children))
+}
+
+func blockChildName(name string) bool {
+	if name == "" {
+		return false
+	}
+	return !strings.ContainsAny(name, "/[]* \t\r\n")
 }
 
 // RegisterDefinitionBlock declares a list entry that other blocks can name.
 // Callers MUST register during init with a list path ending in "[*]".
 // Safe for concurrent use.
 func RegisterDefinitionBlock(path, service string) error {
-	return registerBlock(path, service, true)
+	return registerBlock(path, service, true, nil)
 }
 
 func entryBlockPrefix(path string) (string, error) {
@@ -83,7 +114,7 @@ func entryBlockList(tree *Tree, prefix string) (*Tree, string) {
 	return tree.GetContainerPath(parent), name
 }
 
-func registerBlock(path, service string, definition bool) error {
+func registerBlock(path, service string, definition bool, children []string) error {
 	normalized := strings.TrimLeft(path, PathSep)
 	if normalized == "" {
 		return errors.New("service block registration requires a non-empty path")
@@ -115,6 +146,7 @@ func registerBlock(path, service string, definition bool) error {
 		wildcard:   wildcard,
 		service:    service,
 		definition: definition,
+		children:   children,
 	})
 	return nil
 }
@@ -123,43 +155,61 @@ func registerBlock(path, service string, definition bool) error {
 // returns the longest matching concrete tree path and service name.
 //
 // A fixed registration matches errPath exactly or at a "/" or "[" boundary.
+// A children block matches its container and descendants of named children.
 // A wildcard registration "prefix[*]" matches "prefix[key]" or
 // "prefix[key]/..." and returns concretePath "prefix[key]" with service
 // "<reg.service> <key>".
 func MatchServiceBlock(errPath string) (concretePath, service string, matched bool) {
+	block, ok := matchServiceBlock(errPath)
+	return block.path, block.service, ok
+}
+
+func matchServiceBlock(errPath string) (serviceBlock, bool) {
 	normalized := strings.TrimLeft(errPath, PathSep)
 	if normalized == "" {
-		return "", "", false
+		return serviceBlock{}, false
 	}
 
 	serviceBlocks.RLock()
 	defer serviceBlocks.RUnlock()
 
-	bestLen := -1
-	bestWildcard := false
+	var best serviceBlock
 	for _, reg := range serviceBlocks.entries {
 		candPath, candService, ok := matchOneServiceBlock(normalized, reg)
 		if !ok {
 			continue
 		}
-		if len(candPath) > bestLen {
-			bestLen = len(candPath)
-			bestWildcard = reg.wildcard
-			concretePath = candPath
-			service = candService
-			matched = true
+		if len(candPath) < len(best.path) {
 			continue
 		}
-		if len(candPath) == bestLen {
-			if !reg.wildcard && bestWildcard {
-				bestWildcard = false
-				concretePath = candPath
-				service = candService
-				matched = true
+		if len(candPath) == len(best.path) {
+			if !best.wildcard {
+				continue
+			}
+			if reg.wildcard {
+				continue
 			}
 		}
+		best = reg
+		best.path = candPath
+		best.service = candService
 	}
-	return concretePath, service, matched
+	return best, best.path != ""
+}
+
+// Both matching and merging failures must respect the same child boundary.
+func coversChild(children []string, suffix string) bool {
+	if len(children) == 0 {
+		return true
+	}
+	rest, ok := strings.CutPrefix(suffix, PathSep)
+	if !ok {
+		return false
+	}
+	if end := strings.IndexAny(rest, "/["); end >= 0 {
+		rest = rest[:end]
+	}
+	return slices.Contains(children, rest)
 }
 
 func matchOneServiceBlock(errPath string, reg serviceBlock) (concretePath, service string, matched bool) {
@@ -170,6 +220,9 @@ func matchOneServiceBlock(errPath string, reg serviceBlock) (concretePath, servi
 		return reg.path, reg.service, true
 	}
 	if !strings.HasPrefix(errPath, reg.path) {
+		return "", "", false
+	}
+	if !coversChild(reg.children, errPath[len(reg.path):]) {
 		return "", "", false
 	}
 	next := errPath[len(reg.path)]
@@ -227,9 +280,21 @@ func snapshotServiceBlocks() func() {
 const maxPrunePasses = 16
 
 type pendingExclusion struct {
-	path    string
-	service string
-	causes  []error
+	serviceBlock
+	causes []error
+}
+
+func (p *pendingExclusion) remove(tree *Tree, block *ExcludedBlock, definitions excludedDefinitions) bool {
+	if len(p.children) == 0 {
+		return definitions.remove(tree, block)
+	}
+	removed := false
+	for _, child := range p.children {
+		if tree.RemovePath(AppendPath(p.path, child)) {
+			removed = true
+		}
+	}
+	return removed
 }
 
 // Keep the identity beside the error. Two definitions can have the same
@@ -362,7 +427,7 @@ func excludeInvalidServiceBlocks(tree *Tree) ([]ExcludedBlock, error) {
 			if cause, ok := errors.AsType[*leftOutDefinition](block.Cause); ok {
 				block.LeftOut = cause.block
 			}
-			if !definitions.remove(tree, &block) {
+			if !entry.remove(tree, &block, definitions) {
 				return nil, originalErr
 			}
 			excluded = append(excluded, block)
@@ -380,15 +445,14 @@ func strictValidationError(treeFailures []treeValidatorFailure, sectionFailures 
 
 func groupScopedFailures(treeFailures []treeValidatorFailure, sectionFailures []SectionValidationError) ([]*pendingExclusion, bool) {
 	byPath := make(map[string]*pendingExclusion)
-	add := func(blockPath, service string, cause error) {
-		if existing, ok := byPath[blockPath]; ok {
+	add := func(block serviceBlock, cause error) {
+		if existing, ok := byPath[block.path]; ok {
 			existing.causes = append(existing.causes, cause)
 			return
 		}
-		byPath[blockPath] = &pendingExclusion{
-			path:    blockPath,
-			service: service,
-			causes:  []error{cause},
+		byPath[block.path] = &pendingExclusion{
+			serviceBlock: block,
+			causes:       []error{cause},
 		}
 	}
 
@@ -396,21 +460,26 @@ func groupScopedFailures(treeFailures []treeValidatorFailure, sectionFailures []
 		if f.blockPath == "" {
 			return nil, false
 		}
-		service := f.name
-		if _, matchedService, matched := MatchServiceBlock(f.blockPath); matched {
-			service = matchedService
+		block, matched := matchServiceBlock(f.blockPath)
+		if !matched {
+			block.service = f.name
 		}
-		add(f.blockPath, service, f.err)
+		// An ordinary scoped validator names the exact subtree to remove.
+		// Named children instead share a single exclusion and report.
+		if len(block.children) == 0 {
+			block.path = f.blockPath
+		}
+		add(block, f.err)
 	}
 
 	for _, ve := range sectionFailures {
-		concretePath, service, matched := MatchServiceBlock(ve.Err.Path)
+		block, matched := matchServiceBlock(ve.Err.Path)
 		if !matched {
 			return nil, false
 		}
 		// A sensitive error can contain the raw value even when its message
 		// has been redacted. Never retain the original cause in that case.
-		add(concretePath, service, exclusionCause(concretePath, ve))
+		add(block, exclusionCause(block.path, ve))
 	}
 
 	paths := make([]string, 0, len(byPath))
@@ -454,7 +523,9 @@ func excludedAncestor(path string, pending map[string]*pendingExclusion) *pendin
 			continue
 		}
 		if parent := pending[path[:i]]; parent != nil {
-			return parent
+			if coversChild(parent.children, path[i:]) {
+				return parent
+			}
 		}
 		if ch == '[' {
 			if _, ok := definitionBlock(path[:i]); ok {

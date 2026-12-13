@@ -1517,6 +1517,26 @@ decide for it. The reference walk asks the same predicate.
 <!-- source: internal/component/config/yang/cursor.go -- Cursor.DataChild -->
 <!-- source: internal/component/config/yang/validator.go -- walkTree -->
 
+#### Service blocks in shared containers
+
+When two services share a container, the owner can call
+`RegisterServiceChildren` with the container path, the service name and
+the names of its immediate children. Include the listener alongside the
+access lists that guard it. A refusal under any named child removes all
+the named children present in memory. Startup records one `ExcludedBlock`
+at the container path and keeps the container and its other children.
+<!-- source: internal/component/config/service_blocks.go -- RegisterServiceChildren, excludeInvalidServiceBlocks -->
+<!-- source: internal/component/config/service_children_test.go -- TestChildrenBlockRemovesItsChildrenOnly -->
+
+The most specific registration still wins. For example, a block covering
+`server`, `allow-from` and `deny-from` under `bus/hub` can coexist with
+`bus/hub/server[*]`. A bad certificate in one server entry removes just
+that entry. If an access list also fails, the listener block absorbs the
+server refusal and removes every configured server. A failure in
+`bus/hub/client[*]` keeps its own report.
+<!-- source: internal/component/config/service_blocks.go -- MatchServiceBlock, groupScopedFailures, excludedAncestor -->
+<!-- source: internal/component/config/service_children_test.go -- TestChildrenBlockEntryPrecedence -->
+
 ### Layer 3: Plugin config verifiers
 
 A plugin declares `InProcessConfigVerifier` on its registration and receives its
