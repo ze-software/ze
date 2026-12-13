@@ -104,14 +104,13 @@ func (c *Checker) groupMessages(expected []string) ([][]string, []int, error) {
 	return result, connIDs, nil
 }
 
-// parseExpectRule parses new format expect rules.
-// Returns conn, seq, and normalized content.
-// Only handles: expect=bgp:conn=N:seq=N:hex=... and action=notification:conn=N:seq=N:text=...
-// Returns error for invalid or incomplete rules.
+// parseExpectRule assigns a peer expectation or action to its connection and sequence.
 func parseExpectRule(rule string) (conn, seq int, content string, err error) {
-	// expect=bgp:conn=N:seq=N:hex=...
 	if after, ok := strings.CutPrefix(rule, "expect=bgp:"); ok {
-		kv, kvErr := parseKV(after)
+		// ParseKVPairs takes everything after "hex=" as one value, even
+		// inside "either-hex=". Separate this final field at its boundary.
+		fields, pair, either := strings.Cut(after, ":either-hex=")
+		kv, kvErr := parsePayloadKV(fields)
 		if kvErr != nil {
 			return 0, 0, "", fmt.Errorf("%q: %w", rule, kvErr)
 		}
@@ -134,6 +133,18 @@ func parseExpectRule(rule string) (conn, seq int, content string, err error) {
 			return 0, 0, "", fmt.Errorf("expect=bgp invalid seq=%q (must be >= 1): %q", seqStr, rule)
 		}
 
+		if either {
+			// ParseKVPairs skips empty segments. Count separators in the
+			// original fields so nothing can precede or split conn and seq.
+			if strings.Count(fields, ":") != 1 {
+				return 0, 0, "", fmt.Errorf("expect=bgp either-hex takes only conn and seq: %q", rule)
+			}
+			content, err = parseEitherHex(pair)
+			if err != nil {
+				return 0, 0, "", fmt.Errorf("expect=bgp conn=%d seq=%d either-hex: %w", conn, seq, err)
+			}
+			return conn, seq, content, nil
+		}
 		if attribute, present := kv["attribute"]; present {
 			if _, _, err := parseUpdateAttributeRule(attribute); err != nil {
 				return 0, 0, "", fmt.Errorf("expect=bgp attribute: %w", err)
@@ -186,12 +197,12 @@ func parseExpectRule(rule string) (conn, seq int, content string, err error) {
 			content = tb.Str("ordered:").Str(strings.ToUpper(strings.ReplaceAll(orderedVal, ":", ""))).String()
 			return conn, seq, content, nil
 		}
-		return 0, 0, "", fmt.Errorf("expect=bgp missing hex, prefix, contains, announced, withdrawn, or ordered: %q", rule)
+		return 0, 0, "", fmt.Errorf("expect=bgp missing hex, either-hex, prefix, contains, announced, withdrawn, or ordered: %q", rule)
 	}
 
 	// action=notification:conn=N:seq=N:text=...
 	if after, ok := strings.CutPrefix(rule, "action=notification:"); ok {
-		kv, kvErr := parseKV(after)
+		kv, kvErr := parsePayloadKV(after)
 		if kvErr != nil {
 			return 0, 0, "", fmt.Errorf("%q: %w", rule, kvErr)
 		}
@@ -225,7 +236,7 @@ func parseExpectRule(rule string) (conn, seq int, content string, err error) {
 
 	// action=send:conn=N:seq=N:hex=...
 	if after, ok := strings.CutPrefix(rule, "action=send:"); ok {
-		kv, kvErr := parseKV(after)
+		kv, kvErr := parsePayloadKV(after)
 		if kvErr != nil {
 			return 0, 0, "", fmt.Errorf("%q: %w", rule, kvErr)
 		}
@@ -385,6 +396,20 @@ func parseExpectRule(rule string) (conn, seq int, content string, err error) {
 	return 0, 0, "", fmt.Errorf("unknown expect format: %q", rule)
 }
 
+// parsePayloadKV recognizes a missing payload after conn and seq. A final
+// colon there separates fields. Once a payload exists, its colons are data.
+func parsePayloadKV(s string) (map[string]string, error) {
+	kv, err := parseKV(s)
+	if err != nil {
+		return nil, err
+	}
+	if len(kv) == 2 && kv["conn"] != "" && kv["seq"] != "" {
+		kv["conn"] = strings.TrimSuffix(kv["conn"], ":")
+		kv["seq"] = strings.TrimSuffix(kv["seq"], ":")
+	}
+	return kv, nil
+}
+
 // parseKV parses key=value pairs from a colon-separated string.
 // Handles values that may contain colons (like hex=...). A malformed segment is
 // an error (ci.ParseKVPairs), so a rule ze-peer cannot read is refused whole.
@@ -419,7 +444,7 @@ func (c *Checker) Init() bool {
 // consumeMatches removes every pending check the received message satisfies.
 // Caller must hold c.mu. Returns true when at least one check was consumed.
 //
-// Plain checks (hex, prefix, contains) keep their set semantics: at most one
+// Plain checks (hex, either-hex, prefix, contains) keep their set semantics: at most one
 // is consumed per message, whichever matches first. Ordered checks
 // ("ordered:" prefix) form a strict FIFO subqueue: the front needle must be
 // found in the message; one packed message may consume several consecutive
@@ -729,14 +754,15 @@ func (c *Checker) lastMismatch() (expected, received string) {
 // mismatchDiff renders the report for a received message that met no
 // expectation, against expected, the first expectation still owed.
 //
-// A whole-message expectation (`hex=`) is held as bare hex, which the parser
-// strips of every colon, so it is decoded beside the received message
-// (decode.Diff). Every other form is held as `<key>:<needle>` (`contains:`,
-// `prefix:`, `announced:`, `withdrawn:`, `ordered:`): the needle is a part of a
-// message, so it is reported as the part the test asked for (decode.DiffPart).
-// Decoding it whole read a correct `contains=` line as invalid hex.
+// Decode bare hex as one message. Show both exact alternatives verbatim
+// for either-hex. The remaining keyed checks name parts of a message.
 func mismatchDiff(expected, received string) string {
 	if key, needle, ok := strings.Cut(expected, ":"); ok {
+		if key == "either-hex" {
+			var b textbuf.Buffer
+			return b.Str("\n--- Expected vs Received ---\nExpected: either-hex=").Str(needle).
+				Str("\nReceived: ").Str(received).Byte('\n').String()
+		}
 		return decode.DiffPart(key, needle, received)
 	}
 	return decode.Diff(expected, received)
@@ -944,9 +970,14 @@ func (c *Checker) nextSigtermAction() bool {
 // matchRule checks if received matches the check rule.
 // Rules starting with "prefix:" match if received starts with the suffix.
 // Rules starting with "contains:" match if received contains the suffix.
+// An either-hex rule matches one of two whole frames, marker included.
 // Scoped rules match only their UPDATE NLRI fields.
 // All other rules use exact case-insensitive comparison.
 func matchRule(check, received string) bool {
+	if pair, either := strings.CutPrefix(check, "either-hex:"); either {
+		first, second, ok := strings.Cut(pair, ",")
+		return ok && (strings.EqualFold(received, first) || strings.EqualFold(received, second))
+	}
 	if field, needle, ok := scopedUpdateRule(check); ok {
 		// RFC 4271 Section 4.3; RFC 4760 Sections 3 and 4.
 		matched, valid := matchUpdateField(received, needle, field)

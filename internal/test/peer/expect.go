@@ -203,6 +203,10 @@ func ParseExpect(r io.Reader) ([]string, *Config, error) {
 
 	lineNum := 0
 	scanner := bufio.NewScanner(r)
+	// Two extended frames at two hex digits per byte, plus room for the
+	// directive, connection and sequence numbers, separators and CRLF.
+	const peerLineMax = 4*bgpExtMsgLen + 128
+	scanner.Buffer(nil, peerLineMax)
 	for scanner.Scan() {
 		lineNum++
 		line := strings.TrimSpace(scanner.Text())
@@ -238,7 +242,7 @@ func ParseExpect(r io.Reader) ([]string, *Config, error) {
 
 		case actionExpect, actionAction, actionReject:
 			// Pass through the ze-peer-consumed directives only:
-			//   expect=bgp:conn=N:seq=N:hex=...
+			//   expect=bgp:conn=N:seq=N:<matcher>=...
 			//   reject=bgp:conn=N:pattern=...
 			//   action=notification|send|rewrite|close|sighup|sigterm:conn=N:seq=N:...
 			// expect=json/stderr/syslog and reject=stderr/syslog/stdout are

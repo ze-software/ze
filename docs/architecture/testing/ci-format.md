@@ -1696,6 +1696,7 @@ expect=<type>:key=value[:key=value...]
 
 ```
 expect=bgp:conn=<N>:seq=<N>:hex=<hex-bytes>
+expect=bgp:conn=<N>:seq=<N>:either-hex=<frame-a>,<frame-b>
 expect=bgp:conn=<N>:seq=<N>:prefix=<hex-bytes>
 expect=bgp:conn=<N>:seq=<N>:contains=<hex-bytes>
 expect=bgp:conn=<N>:seq=<N>:announced=<hex-bytes>
@@ -1705,8 +1706,23 @@ expect=bgp:conn=<N>:seq=<N>:ordered=<hex-bytes>
 
 Validates the BGP wire message received: `hex=` matches the exact message,
 `prefix=` the message start, `contains=` a substring anywhere in one message.
-Within one `seq` group, `hex`/`prefix`/`contains` checks match in any order and
-each consumes exactly one received message.
+Within one `seq` group, `hex`, `either-hex`, `prefix` and `contains` checks
+match in any order and each consumes exactly one received message.
+
+Use `either-hex` in a peer block when exactly two complete frames are valid.
+For example, when a source leaves, a single UPDATE can withdraw two VPN
+routes in either order. Write both UPDATEs in full to check the flags,
+address family and exact route list in each order. The first match satisfies
+the expectation. A second frame needs its own expectation.
+
+Write `either-hex` last, after `conn` and `seq`, with no other matcher.
+Separate the two distinct frames with one comma. Each frame uses continuous
+hex digits, starts with the 16-byte BGP marker and has a length field equal to
+its size in bytes. The peer compares every byte, including the marker.
+The input line can hold two full 65,535-byte extended messages.
+<!-- source: internal/test/peer/expect.go -- ParseExpect -->
+<!-- source: internal/test/peer/checker_either.go -- parseEitherHex -->
+<!-- source: internal/test/peer/checker.go -- matchRule, groupMatches -->
 
 `ordered=` checks in a `seq` group form a strict FIFO subqueue for asserting
 in-order delivery across message boundaries: the front needle must appear in
@@ -1730,7 +1746,8 @@ waits for before its next step) keep their own groups.
 A received message that meets no expectation fails the test with `message
 mismatch`, reported against the first expectation still owed. A `hex=`
 expectation is a whole message, so both messages are decoded and their
-attributes compared. Every other form holds part of a message, so the report
+attributes compared. For `either-hex`, the report shows both full alternatives
+and the received frame in hex. Every other form holds part of a message, so the report
 names the line's key and its needle, decodes the message that arrived, and ends
 with `Missing: the received message does not match contains=<hex>, so the
 expected message has not arrived`. A needle is never decoded as a message.
@@ -1755,8 +1772,8 @@ A stale community on another route does not satisfy that assertion. The
 attribute's compact or extended length encoding does not affect the match.
 The value is a byte-aligned substring within the named attribute, not a
 whole-attribute equality check. This qualifier requires `announced` or
-`withdrawn` and cannot be combined with `hex`, `prefix`, `contains`, or
-`ordered`; malformed qualifiers fail parsing rather than dropping a condition.
+`withdrawn` and cannot be combined with `hex`, `either-hex`, `prefix`,
+`contains` or `ordered`. Malformed qualifiers fail parsing.
 
 These are raw NLRI byte patterns, not decoded prefix selectors. ADD-PATH
 identifiers remain present: include the four identifier octets when asserting
@@ -1855,6 +1872,13 @@ colon that begins a new `key=` token separates fields. For example,
 it permits `ze-system-dns:`. Extracting a complex field removes its preceding
 separator alone; a literal colon immediately before that separator stays in
 the preceding value.
+
+In a peer block, `expect=bgp:conn=1:seq=1:` lacks a matcher. The peer
+reports the missing field after the sequence number. The same rule applies
+to missing `text` on `action=notification` and missing `hex` on `action=send`.
+For `action=notification:conn=1:seq=1:text=reason:`, the final colon belongs
+to the text.
+<!-- source: internal/test/peer/checker.go -- parsePayloadKV -->
 
 ```
 line 3: option=asn: a segment has no key: "65000" has no "="; write each field as key=value (accepts value)
