@@ -83,3 +83,17 @@ Asked whether SSH waits for firewall programming, Thomas answered
 
 See [hub startup](../../docs/architecture/hub-architecture.md#management-before-routing)
 and [VPP firewall readiness](../post-release/features/spec-firewall-vpp-apply-before-connect.md#owner-decisions-2026-11-24).
+
+## Stagger routing starts, 2026-12-13
+
+Thomas asked for a slight stagger of one second per protocol. The aim is
+to give the preferred protocol a chance to install its routes in the RIB
+before another protocol offers competing routes, reducing replacements.
+
+16. Start the first eligible protocol immediately after management startup.
+    Leave one second between subsequent launches in the order of requirement
+    14. Independent protocols may initialize concurrently. Do not wait for a
+    route, a peer, convergence or the previous protocol's readiness.
+
+See [hub startup](../../docs/architecture/hub-architecture.md#management-before-routing)
+and [the boot spec](../post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing).

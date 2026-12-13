@@ -252,7 +252,7 @@ tracked in the [boot spec](../../plan/post-release/features/spec-doctor-reports-
 |-------|-------------|---------------------|
 | 1 | Interfaces | Configure the management interface and its address, including DHCP when configured. |
 | 2 | SSH | The hub prepares authentication, authorization and accounting, applies the configured access restrictions and starts the configured listener. Start without waiting for VPP firewall programming. Skip a disabled or blocked SSH service. |
-| 3 | Routing protocols | Start configured protocols in routing priority order, respecting their prerequisites. A protocol need not converge or establish a peer session before the next one starts. |
+| 3 | Routing protocols | Start configured protocols in routing priority order, respecting their prerequisites. Start the first immediately and stagger subsequent starts by one second. |
 
 <!-- source: plan/records/ruling-essential-services-hold-boot.md -- Startup order, 2026-12-13 -->
 
@@ -293,6 +293,14 @@ rib {
 
 <!-- source: internal/component/sysrib/sysrib.go -- parseAdminDistanceConfig -->
 <!-- source: internal/component/sysrib/yang/ze-rib-conf.yang -- container distance -->
+
+[Leave one second between routing starts](../../plan/records/ruling-essential-services-hold-boot.md#stagger-routing-starts-2026-12-13).
+In the example above, IS-IS starts immediately after management startup.
+OSPF starts one second later if its prerequisites are ready, even if IS-IS
+is still initializing and has installed no routes. This gives preferred
+routes a chance to reach the RIB first and can avoid replacing routes.
+It does not guarantee arrival order. Keep the existing startup timeouts.
+<!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirement 16 -->
 
 ### Current implementation
 
@@ -1728,6 +1736,7 @@ Phase 1: Hub Foundation ──────► Phase 2: Config Parsing
 | Start interfaces first, then configured SSH independently of BGP, then routing protocols in routing priority order. | Waiting for a BGP reactor or a routing session before serving SSH. Starting routing before configured management access. Giving BGP ownership of SSH startup or teardown. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
 | Start eligible routing protocols in ascending order of configured `rib distance`. | Ignoring configured distances or maintaining a separate startup priority list. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
 | Start configured SSH without waiting for VPP firewall programming. Enforce service access rules from the first connection. | Blocking SSH on VPP readiness or bypassing a blocked SSH service. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
+| Stagger eligible routing protocol starts by one second, starting the first immediately. | Waiting for an independent protocol to finish startup or install routes before launching the next. Treating the gap as a timeout. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
 
 ## Related Documents
 
