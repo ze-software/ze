@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | Umbrella of the set, split on 2026-11-30 by ruling requirement into five children (`## Children`), each at design status with its own `## Subsystems changed` and `## Design documents`. This file changes no code, so it names no subsystem and its derivation owes only `ai/doors/system.md`. Its acceptance criteria, tests, findings and choices are those of the design of commit 7114ff7df0, routed by id to the children; its `## Design documents` rows for the former wide subsystems stay as history until that routing is rewritten into this file |
 | Handoff | - |
-| Updated | 2026-11-30 |
+| Updated | 2026-12-13 |
 
 ## Task
 
@@ -78,7 +78,7 @@ criteria, tests, findings and choices below are those of the design of commit
 - [ ] `plan/records/ruling-optional-plugin-boot-failure.md` - the 2026-11-28 boot exception
   → Constraint: its requirement 1 (a plugin only an optional dependency loads is dropped at boot) and requirement 3 (a `fatal` policy stops ze) are both replaced by the value; see Design documents.
 - [ ] `plan/records/ruling-ze-always-starts.md` - the 2026-11-26 ruling
-  → Constraint: its cases are a service left down while its plugin starts (a web certificate, one looking-glass entry, a kernel-only feature on VPP). None is a plugin failing its start, so they are untouched; choice C-5 confirms it.
+  → Constraint: its cases are a service left down while its plugin starts (a web certificate, one looking-glass entry, a kernel-only feature on VPP). None is a plugin failing its start, so they are untouched; see C-5.
 - [ ] `ai/doors/system.md`, `ai/doors/plugin-infra.md`, `ai/doors/config-yang.md`, `ai/doors/core.md`, `ai/doors/bgp-plugins.md`, `ai/doors/bgp-engine.md`, `ai/doors/forwarding.md`, `ai/doors/routing-protocols.md`, `ai/doors/system-plugins.md`, `ai/doors/appliance.md`
   → Constraint: a compiled-in and an external plugin differ only in how they reach the bus, so the default and the warned-about declaration travel in the Stage 1 declaration as well as in `registry.Registration`.
   → Constraint: the engine never enumerates plugins; the section's names come from the registry and from the written endpoints, never from a list.
@@ -602,13 +602,17 @@ crashes while running stays with its declared failure policy.
 
 ### Choices for Thomas
 
+[Plugin failure decisions](../../../docs/architecture/core-design.md#plugin-failure-decisions)
+links the rulings to the code and tests. The decision cells distinguish
+existing behavior from design choices that follow from the rulings.
+
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
 | C-1 | The 2026-11-28 exception. A BGP config on Linux loads `connected` (and `interface`) through an optional dependency, with nothing written. Under requirement 8 a failure of `connected` at boot now stops ze, which that ruling was made to prevent | (a) recommended, the ruling as worded: every plugin is `yes`, ze does not start, and the operator writes `connected no;` to get the earlier behaviour; (b) `connected` declares `no` as its own default, which the ruling allows ("a plugin could say no") and which keeps the 2026-11-28 outcome with nothing written | |
 | C-2 | A reload that starts a `no` plugin which fails. Requirement 8 refuses a reload for `yes`; the ruling does not say what `no` does on a reload | (a) recommended: the reload is accepted without the plugin, so a plugin left out at boot never blocks a later unrelated reload; (b) every reload stays refused when a plugin it starts fails | |
-| C-3 | A plugin that declares the `fatal` failure policy (`adj_rib_in` today) and is set to `no`, crashing while it runs | (a) recommended: unchanged, its declared policy stops ze: the ruling speaks of a failure at start; (b) `no` also covers the crash: ze keeps running without it | |
+| C-3 | A plugin that declares the `fatal` failure policy (`adj_rib_in` today) and is set to `no`, crashing while it runs | (a) recommended: unchanged, its declared policy stops ze: the ruling speaks of a failure at start; (b) `no` also covers the crash: ze keeps running without it | (a) A running plugin still owns its [failure policy](../../../docs/architecture/api/process-protocol.md#5-stage-startup-protocol). A fatal exit stops ze even when startup was optional. See [requirement 3](../../records/ruling-optional-plugin-boot-failure.md). |
 | C-4 | Which entries `\| implied` shows | (a) recommended: the plugins this config starts, each with what loads it; (b) every plugin compiled into ze (over a hundred lines on any config) | |
-| C-5 | The ruling of 2026-11-26: a web server whose certificate does not resolve, one looking-glass entry that cannot be served, a kernel-only feature on VPP | (a) recommended: unchanged, the service or entry stays down and ze starts: its plugin did start, so the value is not asked; (b) they follow the value of their plugin, so with the default `yes` ze does not start | |
+| C-5 | The ruling of 2026-11-26: a web server whose certificate does not resolve, one looking-glass entry that cannot be served, a kernel-only feature on VPP | (a) recommended: unchanged, the service or entry stays down and ze starts: its plugin did start, so the value is not asked; (b) they follow the value of their plugin, so with the default `yes` ze does not start | (a) The [service ruling](../../records/ruling-ze-always-starts.md) keeps only the invalid additional service or entry down when its plugin starts. See [service isolation](../../../docs/architecture/core-design.md#plugin-failure-decisions). |
 | C-6 | Which borderline plugins declare an essential service, and so are warned about when set to `no` | (a) recommended: `interface`, `firewall`, the FIB writers `fib-kernel` and `fib-vpp`, `sysrib`, `bgp`, `bgp-rib`, `ospf`, `isis`, `static` and every `filter_*` plugin; not `bgp-adj-rib-in`, `connected`, the DHCP client and RA plugins of the interfaces, `firewall-domain`, `firewall-irr`, `flowspec-firewall`, `redistribute`, `fib-dummy`, `fib-p4`; (b) those too | |
 
 ## Implementation Steps
@@ -690,7 +694,7 @@ crashes while running stays with its declared failure policy.
 
 ## Known Limitations
 
-- The value does not decide what a crash of a running plugin does; choice C-3 can widen it.
+- For a running plugin, the declared failure policy governs a crash (C-3).
 - One entry covers every endpoint that runs the same compiled plugin.
 
 ## Checklist
