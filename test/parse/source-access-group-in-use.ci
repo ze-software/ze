@@ -1,0 +1,35 @@
+# Test: Can an operator delete only an unused address group?
+# VALIDATES: spec-service-source-access-lists AC-7 at candidate validation.
+# PREVENTS: leaving a dangling reference after deleting a group.
+
+stdin=used-deleted:refused=config-yang-reference:terminator=EOF_USED
+policy { address-group spare { cidr 192.0.2.1; } }
+service {
+	dns-resolver {
+		enabled true
+		listener lan { ip 127.0.0.1; port 5300; }
+		allow-from [ @lan ]
+		forward { server 127.0.0.1 { port 5353; } }
+	}
+}
+EOF_USED
+
+stdin=unused-deleted:terminator=EOF_UNUSED
+policy { address-group lan { cidr 127.0.0.1; } }
+service {
+	dns-resolver {
+		enabled true
+		listener lan { ip 127.0.0.1; port 5300; }
+		allow-from [ @lan ]
+		forward { server 127.0.0.1 { port 5353; } }
+	}
+}
+EOF_UNUSED
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=used-deleted:exit=1
+expect=stdout:contains=service dns-resolver allow-from names @lan
+expect=stdout:contains=no address group lan is defined
+expect=stdout:contains=fix: set policy address-group lan cidr <prefix>, or delete service dns-resolver allow-from @lan
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=unused-deleted:exit=0
+expect=stdout:contains=configuration valid

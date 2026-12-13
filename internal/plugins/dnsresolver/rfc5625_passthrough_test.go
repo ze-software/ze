@@ -82,7 +82,7 @@ func listeningResolver(t *testing.T, up netip.AddrPort) string {
 	t.Helper()
 	cfg := defaultConfig()
 	cfg.Enabled = true
-	cfg.AllowFrom = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+	cfg.Access = testAccess("127.0.0.0/8")
 	cfg.Forward = []upstream{{IP: up.Addr(), Port: up.Port()}}
 	cfg.Timeout = 2 * time.Second
 	listen := listenerEndpoint{Name: "lan", IP: netip.MustParseAddr("127.0.0.1"), Port: freeLoopbackPort(t)}

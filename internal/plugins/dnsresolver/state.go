@@ -14,11 +14,8 @@ import (
 
 	"github.com/ze-software/ze/internal/core/dnsserver"
 	"github.com/ze-software/ze/internal/core/dnssource"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
-
-// allowLabel is the one label every allow-from prefix carries: the matcher
-// answers only whether a source is inside some prefix.
-const allowLabel = "allow"
 
 // sweepInterval is how often the sweeper frees expired cache entries and
 // stale rate windows. A lookup checks expiry itself, so the interval bounds
@@ -29,7 +26,7 @@ const sweepInterval = 10 * time.Second
 // built once per apply, published through resolver.policy, and never
 // mutated after, so the query path reads it with one atomic load.
 type policy struct {
-	allow       *dnsserver.Matcher
+	access      *sourceaccess.Policy
 	forward     []upstream
 	timeout     time.Duration
 	outstanding uint32
@@ -41,12 +38,8 @@ type policy struct {
 // newPolicy converts one parsed config into the query path's policy, with
 // forward the upstreams its dns-source list selected (forwardUpstreams).
 func newPolicy(cfg *resolverConfig, forward []upstream) *policy {
-	entries := make([]dnsserver.Entry, len(cfg.AllowFrom))
-	for i, p := range cfg.AllowFrom {
-		entries[i] = dnsserver.Entry{Prefix: p, Label: allowLabel}
-	}
 	return &policy{
-		allow:       dnsserver.BuildMatcher(entries),
+		access:      cfg.Access.policy,
 		forward:     forward,
 		timeout:     cfg.Timeout,
 		outstanding: cfg.LimitOutstanding,
@@ -135,6 +128,7 @@ type resolver struct {
 // query is answered SERVFAIL, and no listener is bound before that apply.
 func newResolver(now func() time.Time) *resolver {
 	return &resolver{
+		stats:     resolverStats{access: sourceaccess.Counters{Report: countSourceRefusal}},
 		answers:   newLRU(defaultCacheSize),
 		negatives: newLRU(defaultCacheSize),
 		flights:   flightTable{flights: make(map[cacheKey]*flight)},
@@ -200,7 +194,7 @@ type runningState struct {
 }
 
 // narrow publishes, for the window a reload rebinds its listeners in, the
-// running policy whose allow-from is narrowed to the sources both it and
+// running policy narrowed to the sources both it and
 // next admit, and answers the running state for restore. With no running
 // policy nothing is published: every query is answered SERVFAIL until the
 // candidate is applied. The shown config stays the running one.
@@ -213,7 +207,7 @@ func (r *resolver) narrow(next *resolverConfig) runningState {
 		return running
 	}
 	window := *running.shown
-	window.AllowFrom = intersectPrefixes(running.shown.AllowFrom, next.AllowFrom)
+	window.Access.policy = sourceaccess.Compose(running.shown.Access.policy, next.Access.policy)
 	r.window = &window
 	r.policy.Store(r.forwardPolicy(&window))
 	return running
@@ -233,27 +227,6 @@ func (r *resolver) restore(running runningState) {
 	// A learned change inside the window moved the upstreams, so the running
 	// policy is rebuilt over today's records rather than put back stale.
 	r.policy.Store(r.forwardPolicy(running.shown))
-}
-
-// intersectPrefixes is the prefix list that holds exactly the addresses
-// some prefix of a and some prefix of b hold. Two prefixes that overlap
-// share the longer one, since one holds the other. Bounded by
-// len(a)*len(b), at config time only.
-func intersectPrefixes(a, b []netip.Prefix) []netip.Prefix {
-	var out []netip.Prefix
-	for _, pa := range a {
-		for _, pb := range b {
-			if !pa.Overlaps(pb) {
-				continue
-			}
-			if pa.Bits() >= pb.Bits() {
-				out = append(out, pa)
-				continue
-			}
-			out = append(out, pb)
-		}
-	}
-	return out
 }
 
 // addrPort is the upstream's transport address.

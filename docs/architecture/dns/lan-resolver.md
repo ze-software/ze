@@ -19,11 +19,19 @@ guide is [the DNS resolver guide](../../guide/dns-resolver.md).
 
 ## Runtime state
 
+With `process separate`, the engine starts `ze plugin dnsresolver`. The
+resolver's CLI handler calls `cli.RunPlugin` to connect back over TLS and
+attach the metrics publisher. Both process modes then enter
+`runResolverPlugin` and use the same configuration transaction.
+
+<!-- source: internal/plugins/dnsresolver/register.go -- init, runResolverPlugin -->
+<!-- source: internal/component/plugin/cli/cli.go -- BaseConfig, RunPlugin, runPlugin, withForkedMetrics -->
+
 One `resolver` lives for the whole plugin run. It holds the published policy,
 the answer cache, the negative cache, the in-flight table, the limits and the
 counters. A config apply replaces only the policy and the cache bound, so a
 reload keeps the cache. The policy is an immutable snapshot of the applied
-config (the allow-from matcher, the forward list, the timeout and the limits),
+config (the source access policy, the forward list, the timeout and the limits),
 and the query path reads it with one atomic load. Until the first apply no
 policy exists, and a query is answered SERVFAIL; no listener is bound before
 that apply.
@@ -38,7 +46,7 @@ the query ends it.
 | Step | Check | Result when it decides |
 |------|-------|------------------------|
 | 1 | A policy is published | SERVFAIL |
-| 2 | The source address is inside an `allow-from` prefix | REFUSED, counted as reason `acl` |
+| 2 | The source passes the longest match across `allow-from` and `deny-from`. A tie denies access | REFUSED, counted as reason `acl` |
 | 3 | The source is under `limit per-client-rate` | dropped, no reply |
 | 4 | The query holds exactly one question | FORMERR, whatever its RD bit |
 | 5 | RD is set | REFUSED, counted as reason `rd-clear`, whether or not the name is cached, so the cache cannot be snooped |
@@ -383,17 +391,18 @@ answered. The goroutine starts with the plugin and stops when it stops.
 
 ## Reload
 
-The config transaction parses the `service` section with the same `parseConfig`
-the offline verifier runs, so `ze config validate` and a commit refuse the same
-configs. While a reload reconciles the listeners, the resolver answers under the
-running policy with its `allow-from` narrowed to the sources both the running
-and the candidate list admit (`resolver.narrow`). A listener the reload binds
+The resolver declares `policy` in `ConfigReads`. Both the embedded and forked
+resolver build their [source access lists](../../guide/source-access-lists.md)
+from `service` and the address groups in the delivered `policy` section.
+A commit that changes only a referenced group updates the resolver. While a reload reconciles the listeners, the resolver answers under the
+running policy narrowed to the sources both the running and candidate
+policies admit (`resolver.narrow`). A listener the reload binds
 then never answers a source the running config refuses, a listener it keeps
 never answers a source the candidate refuses, and a refused reload never
 serves under the candidate's forward list or limits. The candidate's policy,
 cache bound and shown config are published only once every listener it names
 is bound. An unchanged listener set does not rebind: a reload that changes
-only `allow-from`, `forward`, the cache or the limits keeps every socket, and a
+only the source lists, their groups, `forward`, the cache or the limits keeps every socket, and a
 TCP connection open across the reload carries on under the new policy.
 
 The learned servers reach the plugin as the `system-dns` snapshot, in the
@@ -420,12 +429,15 @@ At boot a listener that cannot bind is logged and the others serve. On a reload
 a bind failure fails the commit, the harness binds the previous listeners
 again, and the running policy and shown config are published again
 (`resolver.restore`), so the running config keeps serving and `show
-dns-resolver` reports it. When even those listeners cannot bind again, the
+dns resolver` reports it. When even those listeners cannot bind again, the
 error carries `sdk.ErrRunningConfigLost`, so the transaction installs the
 running config again or restarts the plugin.
 
 <!-- source: internal/plugins/dnsresolver/config_tx.go -- resolverInstaller.install, configureAtBoot -->
-<!-- source: internal/plugins/dnsresolver/state.go -- resolver.narrow, resolver.restore, intersectPrefixes -->
+<!-- source: internal/plugins/dnsresolver/state.go -- resolver.narrow, resolver.restore -->
+<!-- source: internal/core/sourceaccess/policy.go -- Compose -->
+<!-- source: internal/plugins/dnsresolver/source_access.go -- validateResolverAccess, buildResolverAccess -->
+<!-- source: internal/plugins/dnsresolver/config_tx.go -- parseResolverSections -->
 <!-- test: internal/plugins/dnsresolver/config_tx_test.go -- TestRefusedReloadKeepsRunningPolicy -->
 <!-- test: internal/plugins/dnsresolver/state_test.go -- TestNarrowedReloadWindow -->
 <!-- test: internal/plugins/dnsresolver/resolve_test.go -- TestIntersectPrefixes -->
@@ -440,7 +452,10 @@ running config again or restarts the plugin.
 ## Show and clear
 
 `show dns resolver` reads the published policy, the applied config and the
-counters, which are the state the query path reads. Each listener also
+counters, which are the state the query path reads. It counts configured
+members in each source list. A reference counts once, independent of
+the size of the group. The `refused-acl` total includes `refused-denied`
+and `refused-not-allowed`. Each listener also
 carries its `state`, one entry per transport (`udp`, `tcp`): `up` or `down` from
 the harness's `OnListenerChange` edges, a crash included, keyed by address and
 port, and `unknown` before the first edge. A listener a reload removes is
@@ -494,6 +509,7 @@ any reply counts, whatever its RCODE.
 | Metric | Type | Labels | Counts |
 |--------|------|--------|--------|
 | `ze_dns_resolver_queries_total` | CounterVec | transport, rcode | queries answered, by transport (`udp`, `tcp`) and RCODE name |
+| `ze_dns_resolver_source_refused_total` | CounterVec | reason | Source refusals by `denied` or `not-allowed` |
 | `ze_dns_resolver_refused_total` | CounterVec | reason | REFUSED answers: `acl` or `rd-clear` |
 | `ze_dns_resolver_rate_limited_total` | Counter | | queries dropped by `limit per-client-rate` |
 | `ze_dns_resolver_dropped_total` | Counter | | queries dropped because every `limit outstanding` slot was taken, for a resolution or for a query waiting on one |

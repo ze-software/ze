@@ -102,7 +102,7 @@ Three filter categories:
 | traffic | Traffic control lifecycle and backend dispatch. |
 | vpp | VPP lifecycle and telemetry. |
 | cos | 802.1p class-of-service profile definitions. Named QoS maps, dynamic per-subscriber CoS via RADIUS. |
-| dnsresolver | LAN DNS resolver (`service dns-resolver`): a caching forwarder that answers recursive queries from `allow-from` prefixes on the configured listeners. No recursion from the root, no DNSSEC validation. [Guide](../guide/dns-resolver.md) |
+| dnsresolver | LAN DNS resolver (`service dns-resolver`): a caching forwarder that checks `allow-from` and `deny-from` before answering recursive queries on the configured listeners. No recursion from the root, no DNSSEC validation. [Guide](../guide/dns-resolver.md) |
 | crashes | Crash capture: recovers the kernel crash record the previous boot left, once at daemon start, and serves `show crashes`. Its engine is a no-op that nothing auto-loads. |
 | bgp-nlri-srpolicy | SR-Policy NLRI (SAFI 73) with Tunnel Encapsulation attribute. |
 

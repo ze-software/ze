@@ -1,0 +1,38 @@
+# Test: Does a denied host inside an allowed network get REFUSED on both transports?
+# VALIDATES: spec-service-source-access-lists AC-12 through UDP and TCP.
+# PREVENTS: admitting a denied source or forwarding its question upstream.
+
+option=timeout:value=45s
+
+stdin=resolver:terminator=EOF_CONF
+service {
+	dns-resolver {
+		enabled true
+		listener lan { ip 127.0.0.1; port $PORT; }
+		allow-from [ 127.0.0.0/8 ]
+		deny-from [ 127.0.0.2 ]
+		forward { server 127.0.0.1 { port $PORT2; } }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock dns --port $PORT2 --log-queries
+expect=stderr:pattern=mock dns. query v4only\.example\.test\. A
+reject=stderr:pattern=mock dns. query web\.example\.test\.
+cmd=background:seq=2:exec=ze -:stdin=resolver
+
+cmd=foreground:seq=3:exec=le dns query --server 127.0.0.1:$PORT --source 127.0.0.2 --name web.example.test --type A --rd --wait 25s
+expect=stdout:contains=rcode REFUSED
+reject=stdout:pattern=flags.* aa
+
+cmd=foreground:seq=4:exec=le dns query --server 127.0.0.1:$PORT --source 127.0.0.2 --name web.example.test --type A --rd --tcp
+expect=stdout:contains=rcode REFUSED
+reject=stdout:pattern=flags.* aa
+
+cmd=foreground:seq=5:exec=le dns query --server 127.0.0.1:$PORT --source 127.0.0.1 --name v4only.example.test --type A --rd
+expect=stdout:contains=rcode NOERROR
+expect=stdout:contains=198.51.100.10
+
+cmd=foreground:seq=6:exec=le dns query --server 127.0.0.1:$PORT --source 127.0.0.1 --name v4only.example.test --type A --rd --tcp
+expect=stdout:contains=rcode NOERROR
+expect=stdout:contains=198.51.100.10

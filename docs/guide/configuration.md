@@ -4804,8 +4804,8 @@ See the [Self-Update Guide](self-update.md) for server setup and fleet deploymen
 `service { dns-resolver { } }` runs a caching DNS resolver for the hosts behind
 Ze. It is separate from `system { name-server }` above, which only Ze's own
 lookups use. It answers recursive queries on the `listener` addresses, from
-the `allow-from` prefixes only, by forwarding to the `forward server` entries
-in the order written. It does not recurse from the root and does not validate
+clients the [source access lists](source-access-lists.md) admit. It forwards
+queries to the upstream servers that `forward dns-source` selects. It does not recurse from the root and does not validate
 DNSSEC.
 
 ```
@@ -4826,9 +4826,10 @@ service {
 
 | Leaf | Default | Description |
 |------|---------|-------------|
-| `enabled` | `false` | true needs a `listener`, an `allow-from` prefix and a `forward server` |
+| `enabled` | `false` | true needs a listener, at least one allowed address and configured or learned upstreams |
 | `listener <name> ip`, `port` | port `53` | UDP and TCP endpoint; a wildcard address is refused |
-| `allow-from` | (none) | client source prefixes; any other source gets REFUSED |
+| `allow-from` | (none) | client hosts, prefixes and `@group` references |
+| `deny-from` | (none) | refused sources. The longest match wins and a tie denies access |
 | `mode` | `forward` | the only mode |
 | `forward server <ip>`, `port` | port `53` | upstream resolvers, at most 8, tried in order |
 | `cache size`, `max-ttl`, `max-negative-ttl` | `100000`, `86400`, `3600` | entries per cache, and TTL caps in seconds |

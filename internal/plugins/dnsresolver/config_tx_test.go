@@ -89,7 +89,7 @@ func TestReloadKeepsListeners(t *testing.T) {
 	}
 
 	next := cfg
-	next.AllowFrom = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+	next.Access = testAccess("192.0.2.0/24")
 	next.Forward = append(next.Forward[:0:0], aUpstream(t, 0).upstream(), up.upstream())
 	next.LimitPerClientRate = cfg.LimitPerClientRate + 1
 	next.LimitOutstanding = cfg.LimitOutstanding + 1
@@ -131,7 +131,7 @@ func TestRefusedReloadKeepsRunningPolicy(t *testing.T) {
 	next := cfg
 	next.Listeners = append(next.Listeners[:0:0], cfg.Listeners[0],
 		listenerEndpoint{Name: "taken", IP: netip.MustParseAddr("127.0.0.1"), Port: heldPort})
-	next.AllowFrom = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+	next.Access = testAccess("192.0.2.0/24")
 	next.Forward = append(next.Forward[:0:0], aUpstream(t, 0).upstream())
 	next.LimitOutstanding = cfg.LimitOutstanding + 1
 	next.CacheSize = cfg.CacheSize + 1

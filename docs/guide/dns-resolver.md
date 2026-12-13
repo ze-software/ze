@@ -65,10 +65,11 @@ All leaves are under `service { dns-resolver { ... } }`.
 
 | Leaf | Type | Default | Description |
 |------|------|---------|-------------|
-| `enabled` | boolean | false | Binds the listeners and answers queries. true needs at least one `listener`, one `allow-from` prefix, and either a `forward server` or a `forward dns-source` that can take learned servers (the default can). |
+| `enabled` | boolean | false | Binds the listeners and answers queries. true needs at least one `listener`, an `allow-from` list containing at least one address before `deny-from` applies, and either a `forward server` or a `forward dns-source` that can take learned servers (the default can). |
 | `listener <name> ip` | IP address | (none) | A LAN or loopback address to answer on. A wildcard (0.0.0.0, ::, or its IPv4-mapped form ::ffff:0:0) is refused, because the resolver would also answer on the WAN side. |
 | `listener <name> port` | port | 53 | The port to answer on, UDP and TCP. 0 is refused. 853 is refused, because the resolver answers cleartext DNS and RFC 7858 Section 3.1 reserves 853 for DNS over TLS. <!-- source: internal/plugins/dnsresolver/config.go -- parseListener --> |
-| `allow-from` | leaf-list of prefixes | (none) | Source prefixes the resolver answers. Any other source gets REFUSED. |
+| `allow-from` | address list | (none) | Clients that can query the resolver. See [Service source access lists](source-access-lists.md). |
+| `deny-from` | address list | (none) | Clients to refuse. The longest match across both lists wins. A tie denies access. |
 | `mode` | enumeration | `forward` | `forward` is the only value. |
 | `forward server <ip>` | IP address | (none) | One upstream resolver, at most 8. They are tried in the order you write them. |
 | `forward server <ip> port` | port | 53 | The upstream's port. 0 is refused. 853 is refused, because Ze forwards cleartext DNS and RFC 7858 Section 3.1 forbids sending it to the DNS over TLS port. <!-- source: internal/plugins/dnsresolver/config.go -- parseUpstream --> |
@@ -92,7 +93,7 @@ safely, and names the fix:
 |---------|-----|
 | a wildcard listener address | the resolver would answer on every address of the host, the WAN side included |
 | `enabled true` with no listener | it would answer on no address |
-| `enabled true` with no `allow-from` | it would refuse every client; answering every source would make Ze an open resolver |
+| `enabled true` with no `allow-from` or with an allow list that matches nobody | it would refuse every client; answering every source would make Ze an open resolver |
 | `enabled true` with no `forward server` and a `forward dns-source` that names no `received` | it would have nowhere to resolve |
 | `forward dns-source` naming two sources with no `mode` | Ze cannot tell whether the second is a backup or an addition |
 | `forward dns-source source self` or `radius` | the resolver would forward to itself, or to a subscriber's servers |
@@ -113,7 +114,7 @@ service already uses is refused by the config's cross-service listener check.
 
 | Query | Answer |
 |-------|--------|
-| from a source outside `allow-from` | REFUSED, unless a check named below the table decides it first |
+| from a source the access lists refuse | REFUSED, unless a check named below the table decides it first |
 | from a source over `limit per-client-rate` | no reply |
 | with more or less than one question | FORMERR, whatever RD is |
 | with RD clear | REFUSED, also for a cached name |
@@ -127,7 +128,7 @@ service already uses is refused by the config's cross-service listener check.
 <!-- source: internal/plugins/dnsresolver/server.go -- resolver.answer -->
 <!-- source: internal/core/dnsserver/recursive.go -- Recursive -->
 
-Three checks run before `allow-from` and the client rate limit: more than one
+Three checks run before the source check and the client rate limit: more than one
 OPT RR, an EDNS version other than 0, and an opcode other than QUERY. A query
 that fails one of them gets FORMERR, BADVERS or Not Implemented from any
 source. That reply is never larger than the query, and the query is never
@@ -154,7 +155,7 @@ are in [the LAN resolver design](../architecture/dns/lan-resolver.md).
 <!-- source: internal/plugins/dnsresolver/resolve.go -- resolver.forward -->
 <!-- source: internal/plugins/dnsresolver/forward.go -- exchange, replyMatches -->
 
-A reload that changes only `allow-from`, `forward`, `cache`, `timeout` or
+A reload that changes only the source lists, their address groups, `forward`, `cache`, `timeout` or
 `limit` keeps the listeners bound and keeps the cache. The next query uses the
 new values.
 
@@ -169,12 +170,18 @@ ze clear dns resolver cache all        # Empty the answer and the negative cache
 
 `show dns resolver` reports `enabled`, `mode`, `listeners` (each with its
 `state`: `udp` and `tcp`, each `up`, `down`, or `unknown` until the listener
-has been bound once), the `allow-from`
-prefix count, `upstreams`, `timeout-seconds`, the limits, `outstanding`, the
+has been bound once), the member counts of `allow-from` and `deny-from`, `upstreams`, `timeout-seconds`, the limits, `outstanding`, the
 cache bounds and entry counts, `cache-hits`, `cache-misses`,
 `cache-hit-rate`, `queries`, `coalesced`, `refused-acl`, `refused-rd-clear`,
 `rate-limited`, `dropped`, and `upstream-queries` by result. With the plugin
 not running it reports `running false`.
+
+Each group counts as one list member. The `refused-acl` total includes
+`refused-denied` for a winning deny prefix and `refused-not-allowed` for a
+source without an allow match.
+
+<!-- source: internal/plugins/dnsresolver/show.go -- resolver.show -->
+<!-- source: internal/plugins/dnsresolver/source_access.go -- buildResolverAccess -->
 
 `clear dns resolver cache all` reports how many entries it removed from each
 cache and keeps the counters. `clear dns resolver cache` alone does nothing:

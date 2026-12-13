@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/dnssource"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // upstreamResult labels one upstream exchange's outcome. Zero is
@@ -76,6 +77,7 @@ type resolverStats struct {
 	hits        atomic.Uint64
 	misses      atomic.Uint64
 	coalesced   atomic.Uint64
+	access      sourceaccess.Counters
 	refusedACL  atomic.Uint64
 	refusedRD   atomic.Uint64
 	rateLimited atomic.Uint64
@@ -89,6 +91,7 @@ type resolverStats struct {
 type resolverMetrics struct {
 	queries       metrics.CounterVec // transport, rcode
 	refused       metrics.CounterVec // reason
+	sourceRefused metrics.CounterVec // reason
 	rateLimited   metrics.Counter
 	dropped       metrics.Counter
 	outstanding   metrics.Gauge
@@ -106,7 +109,8 @@ var metricsPtr atomic.Pointer[resolverMetrics]
 func buildMetrics(reg metrics.Registry) *resolverMetrics {
 	return &resolverMetrics{
 		queries:         reg.CounterVec("ze_dns_resolver_queries_total", "Queries answered, by transport and response code; a dropped query is counted by ze_dns_resolver_rate_limited_total or ze_dns_resolver_dropped_total.", []string{"transport", "rcode"}),
-		refused:         reg.CounterVec("ze_dns_resolver_refused_total", "Queries refused, by reason: acl (source outside allow-from) or rd-clear (recursion not desired).", []string{"reason"}),
+		refused:         reg.CounterVec("ze_dns_resolver_refused_total", "Queries refused, by reason: acl (source refused by allow-from or deny-from) or rd-clear (recursion not desired).", []string{"reason"}),
+		sourceRefused:   reg.CounterVec("ze_dns_resolver_source_refused_total", "Source access refusals by winning deny prefix or missing allow match.", []string{"reason"}),
 		rateLimited:     reg.Counter("ze_dns_resolver_rate_limited_total", "Queries dropped because their source exceeded limit per-client-rate."),
 		dropped:         reg.Counter("ze_dns_resolver_dropped_total", "Queries dropped because limit outstanding resolutions, or limit outstanding queries waiting on one, were in progress."),
 		outstanding:     reg.Gauge("ze_dns_resolver_outstanding", "Resolutions in progress."),
@@ -153,6 +157,10 @@ func rcodeName(rcode int) string {
 		return "BADVERS"
 	}
 	return dns.RcodeToString[rcode]
+}
+
+func countSourceRefusal(reason string) {
+	rmetrics().sourceRefused.With(reason).Inc()
 }
 
 func (r *resolver) countRefused(reason refuseReason) {

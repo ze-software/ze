@@ -74,7 +74,8 @@ func (r *resolver) show() plugin.Map {
 	data["enabled"] = cfg.Enabled
 	data["mode"] = cfg.Mode.label()
 	data["listeners"] = listeners
-	data["allow-from"] = len(cfg.AllowFrom)
+	data["allow-from"] = cfg.Access.allowCount
+	data["deny-from"] = cfg.Access.denyCount
 	data["upstreams"] = upstreams
 	data["timeout-seconds"] = int(pol.timeout.Seconds())
 	data["limit-outstanding"] = pol.outstanding
@@ -90,6 +91,8 @@ func (r *resolver) show() plugin.Map {
 	data["queries"] = r.stats.queries.Load()
 	data["coalesced"] = r.stats.coalesced.Load()
 	data["refused-acl"] = r.stats.refusedACL.Load()
+	data["refused-denied"] = r.stats.access.Denied()
+	data["refused-not-allowed"] = r.stats.access.NotAllowed()
 	data["refused-rd-clear"] = r.stats.refusedRD.Load()
 	data["rate-limited"] = r.stats.rateLimited.Load()
 	data["dropped"] = r.stats.dropped.Load()

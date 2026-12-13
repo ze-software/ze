@@ -11,7 +11,7 @@ module ze-policy-conf {
          augment and marks it ze:filter; policy routing adds its route list.";
 
     revision 2026-12-12 {
-        description "Add address groups and the address-member type for references to them.";
+        description "Add address groups, the address-member type and service source access lists.";
     }
 
     revision 2026-12-04 {
@@ -40,6 +40,24 @@ module ze-policy-conf {
         ze:reference "policy-address-group";
         description "An address, prefix, @group reference or the single value none.
                      A group's own cidr list cannot reference another group.";
+    }
+
+    grouping source-access {
+        description "Source address policy shared by all endpoints of one service.";
+
+        leaf-list allow-from {
+            type address-member;
+            description "Allow these hosts, prefixes or @groups. Write none alone to admit nobody.
+                         Without this list, a source is allowed unless it matches a deny rule.
+                         The longest prefix wins. A tie denies access.";
+            ze:help "Source addresses, prefixes or @groups to allow";
+        }
+        leaf-list deny-from {
+            type address-member;
+            description "Deny these hosts, prefixes or @groups. Write none alone to deny nobody.
+                         A more specific allow prefix wins. A tie denies access.";
+            ze:help "Source addresses, prefixes or @groups to deny";
+        }
     }
 
     grouping rib-import-chain {

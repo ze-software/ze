@@ -2156,6 +2156,15 @@ that may be a name. The two field names encode that difference on purpose.
 | `list` + `ze:listener` + `uses zt:listener` | Named multi-instance listeners, such as the plugin hub server |
 | `container` + `ze:listener` + a manual ip/port pair | Only when the ip type differs from the standard one. BGP peer-local is the documented exception: a union with an `auto` enum |
 
+The LAN DNS resolver uses the `source-access` grouping in its service
+container. Its `allow-from` and `deny-from` leaf-lists inherit the reference
+check from `address-member`. The resolver checks each query against both
+lists. Its own validation also requires an enabled resolver to admit at
+least one address. See [Service source access lists](../../guide/source-access-lists.md).
+
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- source-access, address-member -->
+<!-- source: internal/plugins/dnsresolver/yang/ze-dns-resolver-conf.yang -- dns-resolver -->
+
 ## 12. Structure, Toggles, Defaults and Layout
 
 | Pattern | Use |

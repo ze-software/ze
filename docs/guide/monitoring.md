@@ -516,6 +516,16 @@ hidden path is and which chain hid it: `show rib candidates | limit prefix <pref
 | `ze_rib_policy_rejected_total` | counter | `source`, `chain` (`source` or `central`) | Rejections. Every route a protocol offers that a chain rejects counts once; a reload counts a stored path again only when its verdict changes |
 <!-- source: internal/core/rib/locrib/policy_metrics.go -- SetPolicyMetricsRegistry, accountStored, accountRemoved -->
 
+### LAN DNS resolver source refusals
+
+`ze_dns_resolver_source_refused_total` counts each source refusal once.
+The `reason` label is `denied` when a deny prefix wins, or `not-allowed`
+when no allow prefix matches or the client address is unreadable.
+`ze_dns_resolver_refused_total{reason="acl"}` counts both cases together.
+
+<!-- source: internal/plugins/dnsresolver/metrics.go -- buildMetrics, countSourceRefusal -->
+<!-- source: internal/core/sourceaccess/policy.go -- Counters.Admit -->
+
 ### AAA Login-Service and Management Login Refusal Metrics
 
 Ze counts every login attempt refused by `system authorization login-service` as well as per-surface credential and rate-limit refusals on gNMI and the looking glass, so operators can spot misconfigured sets, blocked automation, or online credential-guessing directly.

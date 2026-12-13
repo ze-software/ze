@@ -1,7 +1,6 @@
 package dnsresolver
 
 import (
-	"net/netip"
 	"testing"
 
 	"github.com/miekg/dns"
@@ -20,9 +19,9 @@ func TestNarrowedReloadWindow(t *testing.T) {
 		return answerWith(q, "n.test. 300 IN A 192.0.2.1")
 	})
 	running := testConfig(up)
-	running.AllowFrom = []netip.Prefix{netip.MustParsePrefix("127.0.1.0/24"), netip.MustParsePrefix("127.0.2.0/24")}
+	running.Access = testAccess("127.0.1.0/24", "127.0.2.0/24")
 	next := testConfig(up)
-	next.AllowFrom = []netip.Prefix{netip.MustParsePrefix("127.0.2.0/24"), netip.MustParsePrefix("127.0.3.0/24")}
+	next.Access = testAccess("127.0.2.0/24", "127.0.3.0/24")
 	r := newTestResolver(t, running, newTestClock())
 
 	rcode := func(source string) int {

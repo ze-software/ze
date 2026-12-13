@@ -30,14 +30,14 @@ func TestReloadWindowThroughInstall(t *testing.T) {
 	up := aUpstream(t, 0)
 	cfg := testConfig(up)
 	cfg.Listeners = []listenerEndpoint{{Name: "lan", IP: netip.MustParseAddr("127.0.0.1"), Port: freeLoopbackPort(t)}}
-	cfg.AllowFrom = []netip.Prefix{netip.MustParsePrefix("127.0.1.0/24"), netip.MustParsePrefix("127.0.2.0/24")}
+	cfg.Access = testAccess("127.0.1.0/24", "127.0.2.0/24")
 	res := newTestResolver(t, cfg, newTestClock())
 	log := slogutil.DiscardLogger()
 
 	next := cfg
 	added := listenerEndpoint{Name: "pool", IP: netip.MustParseAddr("127.0.0.1"), Port: freeLoopbackPort(t)}
 	next.Listeners = []listenerEndpoint{cfg.Listeners[0], added}
-	next.AllowFrom = []netip.Prefix{netip.MustParsePrefix("127.0.2.0/24"), netip.MustParsePrefix("127.0.3.0/24")}
+	next.Access = testAccess("127.0.2.0/24", "127.0.3.0/24")
 	addedAt := netip.AddrPortFrom(added.IP, added.Port)
 
 	sources := []string{"127.0.1.9", "127.0.3.9", "127.0.2.9"}

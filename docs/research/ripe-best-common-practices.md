@@ -61,7 +61,9 @@ RIPE-823 baselines by default: disabled until enabled (`enabled false`),
 wildcard listeners (`0.0.0.0`, `::`) refused, `allow-from` required (preventing
 accidental open resolvers), UDP+TCP served together, and `cache max-ttl` capped
 at 86400 s (1 day).
-<!-- source: internal/plugins/dnsresolver/yang/ze-dns-resolver-conf.yang -- container dns-resolver, list listener, leaf-list allow-from, container cache -->
+<!-- source: internal/plugins/dnsresolver/yang/ze-dns-resolver-conf.yang -- container dns-resolver, list listener, uses policy:source-access, container cache -->
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- grouping source-access, leaf-list allow-from -->
+<!-- source: internal/plugins/dnsresolver/source_access.go -- requireAddress -->
 
 | ID | Source | Candidate default behavior | Current Ze behavior and default | Trade-off / owning spec |
 |----|--------|----------------------------|---------------------------------|-------------------------|

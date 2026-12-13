@@ -16,10 +16,13 @@ import (
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/dnsserver"
 	"github.com/ze-software/ze/internal/core/dnssource"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 const (
 	configRootService = "service"
+	configRootPolicy  = "policy"
+	resolverBlock     = "service/dns-resolver"
 
 	defaultPort               = 53
 	defaultCacheSize          = 100000
@@ -60,7 +63,7 @@ type upstream struct {
 type resolverConfig struct {
 	Enabled   bool
 	Listeners []listenerEndpoint
-	AllowFrom []netip.Prefix
+	Access    resolverAccess
 	Mode      resolveMode
 	Forward   []upstream
 	// Sources is the forward dns-source list: the written one, or
@@ -89,16 +92,18 @@ func defaultConfig() resolverConfig {
 	}
 }
 
-// parseConfig reads the JSON of the service root and validates it. It is the
-// one parse both the offline verifier and the reload's verify run, so the two
-// cannot disagree.
+// parseConfig reads the doctor's complete snapshot. A plugin receives
+// the same two roots as separate sections in parseResolverSections.
 func parseConfig(data string) (resolverConfig, error) {
-	cfg := defaultConfig()
-
 	var root map[string]any
 	if err := json.Unmarshal([]byte(data), &root); err != nil {
-		return cfg, fmt.Errorf("config: unmarshal: %w", err)
+		return resolverConfig{}, fmt.Errorf("config: unmarshal: %w", err)
 	}
+	return parseResolver(root, policygroup.FromSection(configvalue.Section(configRootPolicy, root)))
+}
+
+func parseResolver(root map[string]any, groups policygroup.Lookup) (resolverConfig, error) {
+	cfg := defaultConfig()
 	svc, ok := asMap(root, configRootService)
 	if !ok {
 		return cfg, nil
@@ -116,11 +121,10 @@ func parseConfig(data string) (resolverConfig, error) {
 		return cfg, err
 	}
 	cfg.Listeners = listeners
-	allow, err := parseAllowFrom(r)
+	cfg.Access, err = buildResolverAccess(r, groups)
 	if err != nil {
 		return cfg, err
 	}
-	cfg.AllowFrom = allow
 	if v, ok := asString(r, "mode"); ok {
 		if v != "forward" {
 			return cfg, fmt.Errorf("mode %q is not a resolution mode Ze has; set `mode forward`", v)
@@ -197,19 +201,6 @@ func parseListener(name string, em map[string]any) (listenerEndpoint, error) {
 		return listenerEndpoint{}, err
 	}
 	return listenerEndpoint{Name: name, IP: ip, Port: port}, nil
-}
-
-func parseAllowFrom(r map[string]any) ([]netip.Prefix, error) {
-	var out []netip.Prefix
-	for _, text := range configvalue.LeafList(r["allow-from"]) {
-		p, err := netip.ParsePrefix(text)
-		if err != nil {
-			return nil, fmt.Errorf("allow-from %q is not an IP prefix; write an address and a length, "+
-				"for example `allow-from 192.0.2.0/24` or `allow-from 2001:db8::/32`", text)
-		}
-		out = append(out, p.Masked())
-	}
-	return out, nil
 }
 
 // parseForward reads the forward server list in the order the operator wrote
@@ -334,9 +325,8 @@ func checkEnabled(cfg resolverConfig) error {
 		return errors.New("enabled with no listener, so it would answer on no address; " +
 			"add `listener <name> ip <LAN or loopback address>`")
 	}
-	if len(cfg.AllowFrom) == 0 {
-		return errors.New("enabled with no allow-from prefix, so the resolver would refuse every client; " +
-			"add `allow-from <LAN or subscriber prefix>`")
+	if err := cfg.Access.requireAddress(); err != nil {
+		return err
 	}
 	if cfg.Mode != modeForward {
 		return nil

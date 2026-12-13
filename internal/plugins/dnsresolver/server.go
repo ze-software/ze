@@ -94,7 +94,7 @@ func (r *resolver) admit(msg *dns.Msg, p dnsserver.Peer) (pol *policy, decided, 
 	}
 
 	source := dnsserver.RemoteAddr(p)
-	if _, ok := pol.allow.Lookup(source); !ok {
+	if !r.stats.access.Admit(pol.access, source) {
 		// RFC 1035 Section 4.1.1: "Refused - The name server refuses to
 		// perform the specified operation for policy reasons."
 		msg.Rcode = dns.RcodeRefused

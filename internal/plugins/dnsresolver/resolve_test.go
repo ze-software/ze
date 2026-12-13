@@ -227,17 +227,48 @@ func TestLeaderPanicReleasesFlight(t *testing.T) {
 // TestIntersectPrefixes proves the reload window's allow-from holds exactly
 // the addresses both lists admit.
 func TestIntersectPrefixes(t *testing.T) {
-	p := netip.MustParsePrefix
-	got := intersectPrefixes(
-		[]netip.Prefix{p("10.0.0.0/8"), p("192.0.2.0/24")},
-		[]netip.Prefix{p("10.1.0.0/16"), p("192.0.0.0/16"), p("198.51.100.0/24")})
-	want := []netip.Prefix{p("10.1.0.0/16"), p("192.0.2.0/24")}
-	if len(got) != len(want) {
-		t.Fatalf("intersection %v, want %v", got, want)
+	running := testConfig()
+	running.Access = testAccess("10.0.0.0/8", "192.0.2.0/24")
+	next := testConfig()
+	next.Access = testAccess("10.1.0.0/16", "192.0.0.0/16", "198.51.100.0/24")
+	r := newTestResolver(t, running, newTestClock())
+	saved := r.narrow(&next)
+	defer r.restore(saved)
+	access := r.policy.Load().access
+	// Each trie decision is constant between consecutive input prefix
+	// boundaries. Check both ends of every such interval, including the
+	// gaps. IPv4-mapped clients must get the same verdict after unmapping.
+	for _, region := range []struct {
+		first string
+		last  string
+		allow bool
+	}{
+		{"0.0.0.0", "9.255.255.255", false},
+		{"10.0.0.0", "10.0.255.255", false},
+		{"10.1.0.0", "10.1.255.255", true},
+		{"10.2.0.0", "10.255.255.255", false},
+		{"11.0.0.0", "191.255.255.255", false},
+		{"192.0.0.0", "192.0.1.255", false},
+		{"192.0.2.0", "192.0.2.255", true},
+		{"192.0.3.0", "192.0.255.255", false},
+		{"192.1.0.0", "198.51.99.255", false},
+		{"198.51.100.0", "198.51.100.255", false},
+		{"198.51.101.0", "255.255.255.255", false},
+	} {
+		for _, host := range []string{region.first, region.last} {
+			addr := netip.MustParseAddr(host)
+			for _, src := range []netip.Addr{addr, netip.AddrFrom16(addr.As16())} {
+				if got := access.Allows(src); got != region.allow {
+					t.Fatalf("intersection admits %s = %t, want %t", src, got, region.allow)
+				}
+			}
+		}
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("intersection %v, want %v", got, want)
+	// Neither policy contains a native IPv6 prefix. Check both intervals
+	// outside the mapped range, and the candidate-only host from the /24.
+	for _, host := range []string{"::", "::fffe:ffff:ffff", "::1:0:0:0", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "198.51.100.1"} {
+		if access.Allows(netip.MustParseAddr(host)) {
+			t.Fatalf("intersection included %s", host)
 		}
 	}
 }

@@ -1,7 +1,6 @@
 package dnsresolver
 
 import (
-	"net/netip"
 	"sync"
 	"testing"
 	"time"
@@ -265,7 +264,7 @@ func TestAllowFromReload(t *testing.T) {
 	if reply := ask(r, query("a.test", dns.TypeA), "127.0.0.1", false); reply == nil || reply.Rcode != dns.RcodeSuccess {
 		t.Fatalf("before reload: %v", reply)
 	}
-	cfg.AllowFrom = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+	cfg.Access = testAccess("192.0.2.0/24")
 	r.apply(&cfg)
 	if reply := ask(r, query("a.test", dns.TypeA), "127.0.0.1", false); reply == nil || reply.Rcode != dns.RcodeRefused {
 		t.Fatalf("after reload: %v, want REFUSED", reply)

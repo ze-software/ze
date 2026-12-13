@@ -9,6 +9,10 @@ module ze-dns-resolver-cmd {
          dnsresolver plugin because both handlers read or reset the resolver's
          live state. See ai/rules/plugin-self-containment.md.";
 
+    revision 2026-12-12 {
+        description "Report both source access lists and refusal counts by reason.";
+    }
+
     revision 2026-10-29 {
         description "Nest under the dns namespace: show dns resolver and clear dns
          resolver cache all (were show dns resolver and clear dns resolver cache all).";
@@ -27,7 +31,7 @@ module ze-dns-resolver-cmd {
             container resolver {
                 config false;
                 ze:command "ze-dnsresolver:show-dns-resolver";
-                description "Enabled, mode, listeners, allow-from count, upstreams, limits, the
+                description "Enabled, mode, listeners, allow-from and deny-from counts, upstreams, limits, the
 answer and negative cache entry counts, cache hits, misses and hit rate, the queries
 refused (by reason), rate-limited and dropped, and the upstream exchanges by result.";
                 ze:help "LAN DNS resolver status, cache and counters.";

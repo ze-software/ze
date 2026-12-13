@@ -2,6 +2,7 @@ module ze-dns-resolver-conf {
     namespace "urn:ze:dns-resolver:conf";
     prefix dnsresolver;
 
+    import ze-policy-conf { prefix policy; }
     import ze-service-conf { prefix svc; }
     import ze-types { prefix zt; }
     import ze-extensions { prefix ze; }
@@ -11,6 +12,10 @@ module ze-dns-resolver-conf {
          recursive queries from the LAN and subscriber prefixes the operator
          names, by forwarding to the upstream resolvers the operator names.";
 
+    revision 2026-12-12 {
+        description "Use the shared source access lists for all resolver listeners.";
+    }
+
     revision 2026-10-27 {
         description "Initial revision";
     }
@@ -19,7 +24,7 @@ module ze-dns-resolver-conf {
         container dns-resolver {
             description "The LAN DNS resolver answers recursive queries (RD set) from the hosts behind Ze, which learn
                 its address from DHCPv4 option 6, the router advertisement RDNSS option or IPCP. It answers only on
-                the `listener` addresses and only to sources inside an `allow-from` prefix, and it resolves by
+                the `listener` addresses and only to sources the access lists admit, and it resolves by
                 forwarding to the `forward server` entries in order. It does not validate DNSSEC.";
             ze:help "LAN DNS resolver: caching, forwarding";
 
@@ -27,8 +32,8 @@ module ze-dns-resolver-conf {
                 type boolean;
                 default false;
                 description "The default is false, so the resolver binds no listener and answers no query. A true
-                    value binds each `listener` entry for UDP and TCP, and needs at least one `listener`, one
-                    `allow-from` prefix, and either one `forward server` or a `forward dns-source` that names
+                    value binds each `listener` entry for UDP and TCP, and needs at least one `listener`, an
+                    `allow-from` list with at least one address, and either one `forward server` or a `forward dns-source` that names
                     received (the default list does).";
                 ze:help "Enable the LAN DNS resolver";
             }
@@ -59,12 +64,12 @@ module ze-dns-resolver-conf {
                 }
             }
 
-            leaf-list allow-from {
-                type zt:ip-prefix;
-                description "Source prefixes the resolver answers. A query from any other source is refused. An
-                    enabled resolver needs at least one entry: an empty list would refuse every client, and
-                    answering every source would make Ze an open resolver.";
-                ze:help "Client prefixes the resolver answers";
+            uses policy:source-access {
+                refine allow-from {
+                    description "Sources the resolver answers. An enabled resolver needs at least one address
+                                 in this list. The longest prefix across both lists wins. A tie denies access.
+                                 Other clients receive REFUSED.";
+                }
             }
 
             leaf mode {

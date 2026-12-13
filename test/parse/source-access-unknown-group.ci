@@ -1,0 +1,53 @@
+# Test: is a mistyped group refused even beside an allowed host?
+# The resolver's installed schema must pass its actual allow-from leaf to the walk.
+# VALIDATES: spec-policy-address-group AC-4 and spec-service-source-access-lists AC-6.
+# PREVENTS: silently dropping an unknown name when a literal is also present.
+
+stdin=defined:terminator=EOF_DEFINED
+policy { address-group noc { cidr [ 127.0.0.1 ]; } }
+service {
+	dns-resolver {
+		enabled true;
+		listener lan { ip 127.0.0.1; port 5300; }
+		allow-from [ @noc ];
+		forward { server 127.0.0.1 { port 5353; } }
+	}
+}
+EOF_DEFINED
+
+stdin=unknown:refused=config-yang-reference:terminator=EOF_UNKNOWN
+policy { address-group noc { cidr [ 127.0.0.1 ]; } }
+service {
+	dns-resolver {
+		enabled true;
+		listener lan { ip 127.0.0.1; port 5300; }
+		allow-from [ @nco ];
+		forward { server 127.0.0.1 { port 5353; } }
+	}
+}
+EOF_UNKNOWN
+
+stdin=beside:refused=config-yang-reference:terminator=EOF_BESIDE
+policy { address-group noc { cidr [ 127.0.0.1 ]; } }
+service {
+	dns-resolver {
+		enabled true;
+		listener lan { ip 127.0.0.1; port 5300; }
+		allow-from [ @nco 127.0.0.1 ];
+		forward { server 127.0.0.1 { port 5353; } }
+	}
+}
+EOF_BESIDE
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=defined:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=unknown:exit=1
+expect=stdout:pattern=service dns-resolver allow-from.*nco
+expect=stdout:pattern=(?i)no address group.*defined
+expect=stdout:contains=fix: set policy address-group nco cidr <prefix>, or delete service dns-resolver allow-from @nco
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=beside:exit=1
+expect=stdout:pattern=service dns-resolver allow-from.*nco
+expect=stdout:pattern=(?i)no address group.*defined
+expect=stdout:contains=fix: set policy address-group nco cidr <prefix>, or delete service dns-resolver allow-from @nco

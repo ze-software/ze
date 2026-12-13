@@ -11,6 +11,7 @@ import (
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
+	policyyang "github.com/ze-software/ze/internal/component/policy/yang"
 	"github.com/ze-software/ze/internal/plugins/dnsresolver/yang"
 )
 
@@ -19,7 +20,7 @@ import (
 func parseResolverTree(t *testing.T, text string) *config.Tree {
 	t.Helper()
 	linked, err := configyang.Link([]*model.Module{
-		coreyang.ZeExtensions, coreyang.ZeTypes, serviceyang.ZeServiceConf, yang.ZeDNSResolverConf,
+		coreyang.ZeExtensions, coreyang.ZeTypes, serviceyang.ZeServiceConf, policyyang.ZePolicyConf, yang.ZeDNSResolverConf,
 	})
 	if err != nil {
 		t.Fatalf("link resolver schema: %v", err)
@@ -165,8 +166,8 @@ func TestParseConfigRefusals(t *testing.T) {
 		// has nowhere to resolve.
 		{"empty forward list, configured only", listener + "," + allow + `,"forward":{"dns-source":{"source":["configured"]}}`,
 			[]string{"nowhere to resolve", "forward server <"}},
-		{"allow-from not a prefix", listener + `,"allow-from":["10.0.0.0"],` + forward,
-			[]string{`allow-from "10.0.0.0"`, "not an IP prefix", "allow-from 192.0.2.0/24"}},
+		{"allow-from invalid member", listener + `,"allow-from":["10.0.0.999"],` + forward,
+			[]string{`allow-from member "10.0.0.999"`, "not an IPv4 or IPv6 address or prefix", "delete service dns-resolver allow-from 10.0.0.999"}},
 		{"listener port 0", `"listener":{"lan":{"ip":"127.0.0.1","port":"0"}},` + allow + "," + forward,
 			[]string{`listener "lan"`, "port 0"}},
 		{"nine forward servers", listener + "," + allow + "," + nine,

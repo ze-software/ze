@@ -1,0 +1,82 @@
+# Test: Does a group-only commit change who can query the forked resolver?
+# VALIDATES: spec-service-source-access-lists AC-7 and AC-8 via a live editor.
+# PREVENTS: deleting a referenced group or retaining stale access after a commit.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+tmpfs=resolver.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+bus { endpoint dnsresolver { internal dnsresolver; process separate; } }
+policy {
+	address-group standby { }
+	address-group spare { cidr 192.0.2.1; }
+}
+service {
+	dns-resolver {
+		enabled true
+		listener lan { ip 127.0.0.1; port $PORT; }
+		allow-from [ 127.0.0.0/8 ]
+		deny-from [ @standby 127.0.0.2 ]
+		forward { server 127.0.0.1 { port $PORT2; } }
+	}
+}
+EOF_CONF
+
+tmpfs=change.script:terminator=EOF_SCRIPT
+send delete policy address-group spare
+send set policy address-group standby cidr 127.0.0.3
+send commit now
+wait Session committed:
+send delete policy address-group standby
+send commit now
+wait service dns-resolver deny-from names @standby
+wait no address group standby is defined
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=le mock dns --port $PORT2
+cmd=background:seq=3:exec=ze start resolver.conf:name=daemon:ready=Ze running.
+
+cmd=foreground:seq=4:exec=le dns query --server 127.0.0.1:$PORT --source 127.0.0.1 --name web.example.test --type A --rd --wait 20s
+expect=stdout:contains=rcode NOERROR
+expect=stdout:contains=203.0.113.10
+cmd=foreground:seq=5:exec=le dns query --server 127.0.0.1:$PORT --source 127.0.0.2 --name web.example.test --type A --rd
+expect=stdout:contains=rcode REFUSED
+cmd=foreground:seq=6:exec=le dns query --server 127.0.0.1:$PORT --source 127.0.0.3 --name web.example.test --type A --rd
+expect=stdout:contains=rcode NOERROR
+expect=stdout:contains=203.0.113.10
+
+cmd=foreground:seq=7:exec=le test fixture plugin/session-editor $PORT3 resolver.conf change.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=foreground:seq=8:exec=le dns query --server 127.0.0.1:$PORT --source 127.0.0.3 --name web.example.test --type A --rd
+expect=stdout:contains=rcode REFUSED
+cmd=foreground:seq=9:exec=le dns query --server 127.0.0.1:$PORT --source 127.0.0.2 --name web.example.test --type A --rd
+expect=stdout:contains=rcode REFUSED
+cmd=foreground:seq=10:exec=le dns query --server 127.0.0.1:$PORT --source 127.0.0.1 --name web.example.test --type A --rd
+expect=stdout:contains=rcode NOERROR
+expect=stdout:contains=203.0.113.10
+cmd=stop:seq=11:name=daemon:signal=term

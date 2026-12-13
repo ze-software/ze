@@ -12,6 +12,7 @@ import (
 	"github.com/miekg/dns"
 
 	"github.com/ze-software/ze/internal/core/dnsserver"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -195,12 +196,20 @@ func newTestClock() *testClock {
 func (c *testClock) now() time.Time          { return time.Unix(0, c.ns.Load()) }
 func (c *testClock) advance(d time.Duration) { c.ns.Add(int64(d)) }
 
+func testAccess(prefixes ...string) resolverAccess {
+	access, err := buildResolverAccess(map[string]any{"allow-from": prefixes}, policygroup.Lookup{})
+	if err != nil {
+		panic("BUG: invalid test access policy: " + err.Error())
+	}
+	return access
+}
+
 // testConfig is a valid enabled config forwarding to ups, allowing
 // 127.0.0.0/8, with a short timeout.
 func testConfig(ups ...*fakeUpstream) resolverConfig {
 	cfg := defaultConfig()
 	cfg.Enabled = true
-	cfg.AllowFrom = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+	cfg.Access = testAccess("127.0.0.0/8")
 	for _, u := range ups {
 		cfg.Forward = append(cfg.Forward, u.upstream())
 	}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/dnsserver"
@@ -62,13 +63,21 @@ func init() {
 		Features:                "yang",
 		YANG:                    resolveryang.ZeDNSResolverConf,
 		ConfigRoots:             []string{configRootService},
+		ConfigReads:             []string{configRootPolicy},
 		InProcessConfigVerifier: verifyResolverConfig,
 		Sends:                   dnsResolverSends(),
 		Receives:                dnsResolverReceives(),
 		RunEngine:               runResolverPlugin,
 	}
 	reg.DoctorChecks = doctorChecks()
-	reg.CLIHandler = func(_ []string) int { return 1 }
+	reg.CLIHandler = func(args []string) int {
+		cfg := cli.BaseConfig(&reg)
+		cfg.GetYANG = reg.YANG.SourceText
+		cfg.ConfigLogger = func(level string) {
+			loggerPtr.Store(slogutil.PluginLogger(reg.Name, level))
+		}
+		return cli.RunPlugin(cfg, args)
+	}
 	reg.ConfigureEngineLogger = func(loggerName string) {
 		if l := slogutil.Logger(loggerName); l != nil {
 			loggerPtr.Store(l)
@@ -80,6 +89,13 @@ func init() {
 		// registry.
 		dnsserver.SetMetricsRegistry(r)
 		setMetricsRegistry(r)
+	}
+
+	if err := config.RegisterServiceBlock(resolverBlock, "DNS resolver"); err != nil {
+		panic("BUG: dnsresolver: service block registration: " + err.Error())
+	}
+	if err := config.RegisterScopedTreeValidator("dns-resolver-source-access", resolverBlock, validateResolverAccess); err != nil {
+		panic("BUG: dnsresolver: source access registration: " + err.Error())
 	}
 
 	// dnsserver.Manager binds UDP and TCP on every endpoint, while the

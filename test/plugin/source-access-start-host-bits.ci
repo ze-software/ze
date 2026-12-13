@@ -1,0 +1,69 @@
+# Test: Does a resolver that names 127.0.0.5/8 stay down while SSH serves the doctor?
+# VALIDATES: spec-service-source-access-lists AC-32 on a file loaded at startup.
+# PREVENTS: starting without the configured access check or stopping the whole daemon.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+tmpfs=resolver.conf:refused=config-yang-reference:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+service {
+	dns-resolver {
+		enabled true
+		listener lan { ip 127.0.0.1; port $PORT; }
+		allow-from [ 127.0.0.5/8 ]
+		forward { server 127.0.0.1 { port $PORT2; } }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start resolver.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=code=doctor-service-not-started
+expect=stderr:contains=service dns-resolver
+expect=stderr:contains=has host bits set
+expect=stderr:contains=set service dns-resolver allow-from 127.0.0.0/8
+expect=stderr:contains=ze never starts a service on an approximation of its configuration
+expect=stderr:pattern=ze config validate .*resolver\.conf.*then restart ze
+reject=stderr:pattern=(?s)(code=doctor-service-not-started.*){2}
+
+cmd=foreground:seq=3:exec=ze doctor:exit=1
+expect=stdout:contains=[doctor-service-not-started]
+expect=stdout:contains=service dns-resolver
+expect=stdout:contains=has host bits set
+expect=stdout:contains=set service dns-resolver allow-from 127.0.0.0/8
+expect=stdout:pattern=ze config validate .*resolver\.conf.*then restart ze
+reject=stdout:pattern=(?s)(\[doctor-service-not-started\].*){2}
+reject=stdout:contains=doctor-runtime-not-checked
+
+cmd=foreground:seq=4:exec=le dns query --server 127.0.0.1:$PORT --name web.example.test --type A --rd:exit=1
+expect=stderr:contains=no reply from
+cmd=foreground:seq=5:exec=le dns query --server 127.0.0.1:$PORT --name web.example.test --type A --rd --tcp:exit=1
+expect=stderr:contains=connection refused
+cmd=stop:seq=6:name=daemon:signal=term
+
+# Exclusion must leave the file intact.
+cmd=foreground:seq=7:exec=ze config validate resolver.conf:exit=1
+expect=stdout:contains=has host bits set
+expect=stdout:contains=set service dns-resolver allow-from 127.0.0.0/8

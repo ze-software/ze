@@ -4,28 +4,51 @@
 package dnsresolver
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/dnsserver"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// parseResolverSections reads the service section of one delivery. present
+// parseResolverSections reads service and policy in either order. present
 // is false when the delivery carries no service section. It changes no state.
 func parseResolverSections(sections []sdk.ConfigSection) (resolverConfig, bool, error) {
+	var service map[string]any
+	var groups policygroup.Lookup
+	var present bool
 	for _, s := range sections {
-		if s.Root != configRootService {
+		if requested := s.Root == configRootService || s.Root == configRootPolicy; !requested {
 			continue
 		}
-		cfg, err := parseConfig(s.Data)
-		if err != nil {
-			return resolverConfig{}, true, fmt.Errorf("dns-resolver: %w", err)
+		var root map[string]any
+		if err := json.Unmarshal([]byte(s.Data), &root); err != nil {
+			return resolverConfig{}, true, fmt.Errorf("dns-resolver: decode %s: %w", s.Root, err)
 		}
-		return cfg, true, nil
+		if s.Root == configRootService {
+			service = root
+			present = true
+			continue
+		}
+		section := configvalue.Section(configRootPolicy, root)
+		if section == nil {
+			// The engine delivers {} when the last policy was removed.
+			section = map[string]any{}
+		}
+		groups = policygroup.FromSection(section)
 	}
-	return resolverConfig{}, false, nil
+	if !present {
+		return resolverConfig{}, false, nil
+	}
+	cfg, err := parseResolver(service, groups)
+	if err != nil {
+		return resolverConfig{}, true, fmt.Errorf("dns-resolver: %w", err)
+	}
+	return cfg, true, nil
 }
 
 // registerResolverConfigTx binds tx to the plugin's configure, verify, apply
@@ -69,7 +92,7 @@ func (in *resolverInstaller) configureAtBoot(tx *sdk.ConfigTx[resolverConfig], s
 // plugin. At boot such a failure is logged, and what bound serves.
 //
 // While a reload changes the listeners, the resolver answers under the
-// running policy narrowed to the sources both allow-from lists admit
+// running policy narrowed to the sources both access policies admit
 // (resolver.narrow). A listener the reload binds then never answers a
 // source the running config refuses, a listener it keeps never answers a
 // source the candidate refuses, and a refused reload never serves under the
@@ -108,5 +131,5 @@ func (in *resolverInstaller) install(cfg resolverConfig) error {
 // applied logs that cfg is the running config.
 func (in *resolverInstaller) applied(cfg resolverConfig) {
 	in.log.Info("dns-resolver: config applied", "enabled", cfg.Enabled,
-		"listeners", len(cfg.Listeners), "allow-from", len(cfg.AllowFrom), "forward", len(cfg.Forward))
+		"listeners", len(cfg.Listeners), "allow-from", cfg.Access.allowCount, "deny-from", cfg.Access.denyCount, "forward", len(cfg.Forward))
 }
