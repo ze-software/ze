@@ -136,3 +136,15 @@ Thomas reconfirmed the scope of inversion explicitly
 
 These answers leave DNSSEC trust policy and the scope and lifetime of
 packet-learned membership open.
+
+## Shared learned membership, 2026-12-13
+
+Asked whether an address learned by one firewall table becomes visible
+to every table referencing the dynamic group, Thomas chose A.
+
+11. A dynamic address group has one membership shared by all referring
+    firewall tables. A table may read the group without an insertion rule.
+    The separate lifetime question remains open.
+
+See [firewall ownership](../../docs/architecture/firewall/table-ownership-and-shutdown-flush.md#shared-learned-membership)
+and the [dynamic group spec](../post-release/features/spec-firewall-dynamic-address-group.md#shared-learned-membership).

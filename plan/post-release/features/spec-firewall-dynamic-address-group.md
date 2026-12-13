@@ -9,7 +9,7 @@
 | Scope | config |
 | Depends | `plan/post-release/features/spec-address-group-consumers-1-forwarding.md`, `plan/post-release/features/spec-firewall-remote-group.md` |
 | Phase | - |
-| Updated | 2026-12-12 |
+| Updated | 2026-12-13 |
 
 ## Task
 
@@ -22,7 +22,7 @@ belongs to policy. Neither term declares a firewall set.
 The firewall registers the dynamic source with the foundation. A definition
 selects one family, an expiry in seconds and an entry limit. All three
 are required. The proposed ranges are 1 through 86400 seconds and 1 through
-65536 entries per table. The source is exclusive with every other source,
+65536 entries per group. The source is exclusive with every other source,
 including `cidr [ none ]`. A group with no source is a placeholder, never
 an insertion target. A dynamic source with zero learned entries is valid.
 It matches nobody until the first insertion, including with `invert yes`.
@@ -60,16 +60,26 @@ use a literal group. Keep the action target a typed policy group reference
 that requires a name. Reject a literal, a different group kind, an unknown
 name, a family mismatch and a non-dynamic target before applying anything.
 
-### Runtime scope proposed for review
+### Shared learned membership
 
-Each referring table creates its own bounded kernel set. Definitions are
-global. A packet seen by one table updates only that table. No process
-copies packet addresses across tables. Require an insertion term in each
-table matching a dynamic group so a second table cannot silently match
-nothing. The same table can both populate and read the group. Learned
-addresses are transient. They expire after insertion and are lost when a
-table is rebuilt or the daemon restarts. Show both the table and group in
-diagnostics. These lifetime and visibility choices need Thomas's decision.
+[Decision 11](../../records/ruling-policy-address-group-everywhere.md#shared-learned-membership-2026-12-13)
+applies to every firewall table referencing the group. A successful
+insertion from any writer is visible to the next lookup in every reader.
+Require a writer somewhere in the configuration for a referenced group.
+A reader need not insert. Deduplicate equal addresses from different
+writers and enforce one capacity and one expiry per key for the group.
+An expired key disappears from all readers. Report the group and its
+participating tables together. The proposed lifetime below awaits C-2.
+
+The [firewall ownership design](../../../docs/architecture/firewall/table-ownership-and-shutdown-flush.md#shared-learned-membership)
+distinguishes logical membership from kernel table handles. A table-local
+handle cannot implement this contract alone. Before enabling the feature,
+demonstrate one authoritative live set accessible to every participating
+rule, including across logical tables. Verify the whole group before
+publication. If the backend cannot provide shared visibility, reject the
+configuration with the group, tables and missing capability. Independent
+sets and delayed replication both fail AC-9. The backend mechanism still
+needs a kernel proof.
 
 ## Current Behavior
 
@@ -87,12 +97,13 @@ action today. The historical claim that the flags are ignored is obsolete.
 |---|---|---|---|
 | Policy definitions | Foundation and forwarding specs | Typed lookup, one set per table and family | Register the packet-fed source. Resolve the insertion target with the same registry as a match. |
 | Action ordering | `internal/component/firewall/config.go` `parseThenBlock`, `validate.go` `validateAction` | Modifiers precede terminal verdicts | Validate the target and family and add one modifier. |
-| Kernel programming | `internal/plugins/firewall/nft/lower_linux.go` `lowerSet`, `lowerAction` and `backend_linux.go` `applySet` | Creates typed sets and lowers rule actions | Pass the table's resolved set handle to the new action. Preserve existing flag lowering. |
+| Kernel programming | `internal/plugins/firewall/nft/lower_linux.go` `lowerSet`, `lowerAction` and `backend_linux.go` `applySet` | Creates typed sets and lowers rule actions | Resolve every writer and reader to the shared membership. Preserve existing flag lowering. |
 
 ## Design documents
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/firewall/nft` | "All firewall tables referencing a dynamic policy group share its learned addresses" | agrees | AC-9 proves cross-table learning and read-only access. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/firewall/nft` | "Static policy groups hold values without per-entry expiry." | agrees | The timeout applies only to learned packet keys. Static alternatives in the same match retain their configured lifetime. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "is Ze's one named list of addresses and prefixes" | agrees | Uses the shared address-group type and reference walk for dynamic. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group` with `interface`, `mark-group` with `mark` and `mac-group` with `mac` under `policy`" | agrees | The shared address type and forwarding group types retain the selected names. |
@@ -113,6 +124,20 @@ action today. The historical claim that the flags are ignored is obsolete.
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "Every named definition a config references by `@name` lives under `policy`" | agrees | The definition belongs to policy. The firewall builds a set per referring table and family. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "An address group names each source of its members by the form of its entries" | agrees | The dynamic source is distinct from literal cidr entries and DNS names. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "A list may name a defined empty group alongside other members" | agrees | An empty placeholder alongside an address remains valid. An unknown name still fails. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | The effective mandatory value governs startup. It does not authorize adding learned members or reinterpreting an empty set. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "we should use/store the hash of the yang we pre-compiled" | agrees | The membership source uses normal YANG registration and cache generation. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "A fresh download generates the built-in YANG cache on its" | agrees | The membership source uses normal YANG registration and cache generation. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "The interactive CLI and config editor follow shell key conventions" | agrees | Learning an address has no effect on interactive key bindings. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "The settings a client gives feature X (the BFD timers" | agrees | Learned members add no BFD client or timer configuration. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "BGP BFD leaves (`strict`, `hold-down`, `hold-time`): Move them together with" | agrees | Learned members add no BFD client or timer configuration. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "BFD client grammar across BGP, OSPFv2/OSPFv3, and static routes: Standardize" | agrees | Learned members add no BFD client or timer configuration. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "A session editor (SSH, attached console) offers adoption when it" | agrees | Learning changes runtime membership only. Editor ownership, permissions and session verbs are unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "The adoption offer is by identity (account and origin). It" | agrees | Learning changes runtime membership only. Editor ownership, permissions and session verbs are unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Adopting requires the `config set` permission, the one typing the" | agrees | Learning changes runtime membership only. Editor ownership, permissions and session verbs are unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Only the sessions of the same user and the same" | agrees | Learning changes runtime membership only. Editor ownership, permissions and session verbs are unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "The config editor's session verbs are verb first: `show sessions`" | agrees | Learning changes runtime membership only. Editor ownership, permissions and session verbs are unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "The allow and deny source lists of a service are" | agrees | Runtime learning does not replace the service check or the WireGuard firewall enforcement path. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "WireGuard, whose socket the kernel holds, offers the same allow" | agrees | Runtime learning does not replace the service check or the WireGuard firewall enforcement path. |
 | `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | The firewall retains its existing backend selection. |
 | `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "by one verdict that is the same at each" | agrees | Configuration checks agree at validate, commit, reload and start. |
 | `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "The VPP firewall verifier, not a YANG annotation, decides" | agrees | The firewall verifier decides backend support. No YANG backend annotation is added. |
@@ -155,7 +180,7 @@ action today. The historical claim that the flags are ignored is obsolete.
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "is refused by the dispatcher with a problem, a why and a fix" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "the type of the key's value, and has its default key" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "is a registered BGP address-family name only" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
-| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "A retired spelling whose word stands for the value of one of the command's" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "Before the first release Ze owes no backward compatibility to its own earlier command spellings" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "A command may not register a view" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/firewall` | "Every engine operation names the message it carries or" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/firewall` | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
@@ -179,7 +204,7 @@ action today. The historical claim that the flags are ignored is obsolete.
    flags, size and timeout from the definition. Keys are individual hosts.
    Select only the configured packet family in an inet table. A destination
    selector reads the destination address, never the source.
-   Resolve descriptors to handles only in their table. For a mixed leaf
+   Resolve each dynamic descriptor against the shared group. For a mixed leaf
    such as `[ @recent @standby 10.0.0.0/8 ]`, retain the ordinary union
    (including any stored feeds under remote-group limits) alongside
    every applicable live handle. A placeholder adds no alternative.
@@ -191,7 +216,7 @@ action today. The historical claim that the flags are ignored is obsolete.
    alternatives cannot retry the action. Test other predicates once,
    counters only after both sides succeed. Keep the original terminal
    semantics and reject an unrepresentable control transfer at verify.
-   A stored feed refresh rebuilding the table clears learned keys too.
+   Under the C-2 proposal, rebuilding shared state clears keys for all readers together.
    The container check reports packet-dependent destinations as
    indeterminate, since learned keys change between packets.
 3. Emit the insertion using the kernel dynamic-set operation. An existing
@@ -210,7 +235,7 @@ action today. The historical claim that the flags are ignored is obsolete.
    reject. Refuse a control transfer whose return point would change, with
    the fix to split the term. Test the generated chain at the jump depth
    limit before publication.
-4. Subsequent matches read the same table's set. A pre-apply refusal or confirmed batch rejection
+4. Subsequent matches in all tables read the shared membership. A pre-apply refusal or confirmed batch rejection
    leaves the previous rules and membership in place. Reject unsupported
    backend operations with the group, table and required capability.
    A later rollback rebuilds tables and cannot restore transient keys.
@@ -255,7 +280,7 @@ durability must use a configured group instead.
 | AC-6 | IPv4-only action targeting IPv6 | Verification names both families and suggests a matching definition | Compatible IPv6 rules remain usable. |
 | AC-7 | Destination selector | Only the destination appears and matches later packets | The source is unaffected because it was not selected. |
 | AC-8 | Full set or duplicate key, accept and drop cases | Packet counters and actual verdict agree with the original action, and the set remains bounded | Prior live entries stay until expiry. |
-| AC-9 | Two tables, same group, then a successful rebuild and a rejected reload | Each table learns independently. Rebuild clears learned keys. Only pre-apply refusal or confirmed batch rejection guarantees retention. Test post-apply rollback and ambiguous receive overflow separately. | A pre-apply refusal changes no keys. Every table actually rebuilt loses its learned entries. |
+| AC-9 | Table A learns a source, B only reads, C also writes. Exercise expiry, rebuild and rejected reload. | The next packet in B matches without a local insertion. A duplicate in C occupies one slot. A new address in C matches in A and B. Expiry and rebuild outcomes agree everywhere. A pre-apply refusal or confirmed batch rejection preserves shared keys. Test post-apply rollback and ambiguous overflow. | Unrelated groups retain their own membership. A backend unable to share must refuse before apply. |
 | AC-10 | Overlapping literals, placeholders, stored feeds and multiple live groups on both sides | Either alternative per side suffices. Require both sides, one counter increment and one action. A miss continues. | Verify both families and a source-only hit. |
 | AC-11 | Insertion with `limit-rate` | Refuse before apply with the preceding-chain fix. | Rate limits on matches without insertion still run once. |
 | AC-12 | Inverted learned group alone and beside a literal, before learning, after insertion and after last expiry | Require an empty group to match nobody, the learned host to miss and another host to match only during the live interval. Reject an incapable backend at verification. | The independent literal still matches. |
@@ -264,7 +289,7 @@ durability must use a configured group instead.
 
 - `TestDynamicInversion` and the kernel fixture check AC-12, including expiry racing a packet, an inversion-only reload, rejected verify, successful rebuild and rollback to the previous polarity. Relearn a key after rebuilding and verify packet behavior in both directions.
 - `TestDynamicGroupValidation` exercises all refusals, zero, one, maximum
-  and maximum plus one for both bounds, and the missing insertion term.
+  and maximum plus one for both bounds, and the absence of a writer anywhere. Accept a read-only table when another table writes.
 - `TestLowerActionDynset` checks both field offsets, family guards, set
   handle, size, expiry, and terminal action ordering.
 - `TestDynamicMixedMatches`, `TestDynamicRateGuard` and `TestDynamicApplyOutcome` cover AC-9 through AC-11 including injected backend failures. Run the overlapping packet cases in the kernel fixture too.
@@ -288,13 +313,11 @@ An operator can ask the firewall to remember a packet address for a limited time
 ### Before and after
 
 1. Today a configured set does not learn from packets. Define `policy address-group recent { dynamic { family ipv4; timeout 60; size 4096; } }`. The first matching packet adds its source with `then { add-to-group { group @recent; field source; } accept; }`.
-2. A later `source-address @recent` match sees the address for one minute. The proposed scope is the table that learned it.
+2. A later `source-address @recent` match sees the address for one minute. A different table can match it without an insertion rule of its own.
 
 ### Alternatives set aside
 
-A table-local definition contradicts the policy ruling. Copying every new
-kernel entry across tables requires a synchronization protocol and a
-decision about packets that arrive before propagation.
+Independent membership would make the same name mean different things in different tables. Asynchronous copying could miss the next packet.
 
 ### Documents departed from
 
@@ -304,14 +327,14 @@ none
 
 | # | Choice | Options | Decision |
 |---|---|---|---|
-| C-1 | Where learned addresses apply | One shared definition with independent membership per table (recommended), or synchronized membership across tables | open |
+| C-1 | Where learned addresses apply | Shared by all referring tables or independent per table | Shared, decision 11 of 2026-12-13 |
 | C-2 | How long a learned entry lasts | Expire from first insertion and clear on rebuild (recommended), or refresh on hits and preserve remaining lifetime across rebuilds | open |
 
 ## Implementation Steps
 
 1. Wire registration, completion and validation with the packet test.
 2. Add bounded insertion, both field selectors and kernel readback.
-3. Exercise reload, saturation, expiry and independent tables. Document limits and loss on rebuild in `docs/guide/firewall.md`.
+3. Exercise reload, saturation, expiry and shared membership across tables. Document limits and loss on rebuild in `docs/guide/firewall.md`.
 
 ## Work Not Done and Split Ownership
 

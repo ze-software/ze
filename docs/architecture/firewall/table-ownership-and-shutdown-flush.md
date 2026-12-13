@@ -18,6 +18,18 @@ that clears what a build before Rule 2 was enforced left in the kernel.
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | Static policy groups hold values without per-entry expiry. This applies when policy groups replace firewall table sets. | Adding a firewall-only timeout to a static member or silently converting a timed entry to permanent membership | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-12 |
+| All firewall tables referencing a dynamic policy group share its learned addresses. | Learning a separate membership in each table or requiring a local insertion rule in a reader. | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-13 |
+
+## Shared learned membership
+
+Under the [owner ruling](../../../plan/records/ruling-policy-address-group-everywhere.md#shared-learned-membership-2026-12-13),
+a packet that adds its source to `@recent` in table A makes that address
+available to a subsequent lookup in table B. Table B can be read-only.
+The [dynamic group design](../../../plan/post-release/features/spec-firewall-dynamic-address-group.md#shared-learned-membership)
+requires a backend to demonstrate that behavior. Today `lowerSet` assigns
+a set to a specific table. Giving separate sets the same name does not
+implement sharing.
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet -->
 
 ## Facts
 
