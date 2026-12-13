@@ -44,18 +44,35 @@ func runYangWrite(t *testing.T, content string) (int, string) {
 }
 
 // runYangWriteAt names the module path, which decides whether a leaf renders.
-// The writing session has read every design door first, so the door gate
-// (doorgate_test.go) stays out of the verdict these YANG cases judge.
+// The writing session has read every design door and the BGP subsystem index
+// and primary design doc first, so the door and doc-read gates stay out of the
+// verdict these YANG cases judge.
 func runYangWriteAt(t *testing.T, path, content string) (int, string) {
 	t.Helper()
 	root := t.TempDir()
 	readEveryDoor(t, root, "sess-yang")
+	seedBGPSubsystemDocsAndRead(t, root, "sess-yang")
 	code, _, message := runHook(t, root, "pretool-writeedit", map[string]any{
 		"session_id": "sess-yang",
 		"tool_name":  "Write",
 		"tool_input": map[string]any{"file_path": path, "content": content},
 	})
 	return code, message
+}
+
+func seedBGPSubsystemDocsAndRead(t *testing.T, root, session string) {
+	t.Helper()
+	const (
+		readmeRel  = "internal/component/bgp/README.md"
+		primaryRel = "docs/architecture/bgp/README.md"
+	)
+	writeFixtureFile(t, root, primaryRel, "<!-- source: internal/component/bgp/ -->\n# BGP\n\nBGP subsystem design.\n")
+	writeFixtureFile(t, root, readmeRel,
+		"# BGP (`internal/component/bgp`)\n\nOwns the BGP engine.\n\n"+
+			"## Primary design document (read first)\n\n- `"+primaryRel+"`\n\n"+
+			"## What to read before editing\n\n| Document | Why |\n|---|---|\n| `"+primaryRel+"` | Core design |\n\n"+
+			"## Packages here\n\n- `internal/component/bgp` -- BGP engine\n")
+	markDocsRead(t, root, session, "", readmeRel, primaryRel)
 }
 
 func TestWriteEditWarnsOnAYangShortHelpPastTheCharCap(t *testing.T) {
@@ -184,6 +201,7 @@ func TestWriteEditSaysWhenAYangEditNamesNoOwningStatement(t *testing.T) {
 	long := strings.Repeat("abcdefghij ", 8) + "abcdefgh."
 	root := t.TempDir()
 	readEveryDoor(t, root, "sess-yang")
+	seedBGPSubsystemDocsAndRead(t, root, "sess-yang")
 	code, _, message := runHook(t, root, "pretool-writeedit", map[string]any{
 		"session_id": "sess-yang",
 		"tool_name":  "Edit",

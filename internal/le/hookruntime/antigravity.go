@@ -284,21 +284,48 @@ func translateAntigravityPayload(ag *antigravityPayload, root string) Payload {
 			"content":         content,
 		}
 	case "edit_file":
-		payload.ToolName = toolEdit
-		payload.ToolInput = map[string]any{
-			toolInputFilePath: resolveAntigravityPath(stringInput(args, "Path"), root, ag.Cwd),
-			"old_string":      stringInput(args, "Target"),
-			"new_string":      stringInput(args, "Replacement"),
-			"replace_all":     true,
-		}
+		translateAntigravityEdit(&payload, args, root, ag.Cwd)
 	case "read_file":
 		translateAntigravityRead(&payload, ag, args, root)
 	case "invoke_subagent":
-		payload.ToolName = "Agent"
+		payload.ToolName = toolAgent
+		payload.ToolInput = map[string]any{
+			"prompt": stringInput(args, "Prompt"),
+		}
 	default:
 		payload.ToolName = ag.ToolCall.Name
 	}
 	return payload
+}
+
+// translateAntigravityEdit maps Antigravity's edit_file arguments onto either
+// Edit (single Target/Replacement) or MultiEdit (non-empty Edits array).
+func translateAntigravityEdit(payload *Payload, args map[string]any, root, cwd string) {
+	resolved := resolveAntigravityPath(stringInput(args, "Path"), root, cwd)
+	if rawEdits, ok := args["Edits"].([]any); ok && len(rawEdits) > 0 {
+		edits := make([]any, 0, len(rawEdits))
+		for _, raw := range rawEdits {
+			item, _ := raw.(map[string]any)
+			edits = append(edits, map[string]any{
+				"old_string":  stringInput(item, "Target"),
+				"new_string":  stringInput(item, "Replacement"),
+				"replace_all": true,
+			})
+		}
+		payload.ToolName = toolMultiEdit
+		payload.ToolInput = map[string]any{
+			toolInputFilePath: resolved,
+			"edits":           edits,
+		}
+		return
+	}
+	payload.ToolName = toolEdit
+	payload.ToolInput = map[string]any{
+		toolInputFilePath: resolved,
+		"old_string":      stringInput(args, "Target"),
+		"new_string":      stringInput(args, "Replacement"),
+		"replace_all":     true,
+	}
 }
 
 // translateAntigravityRead maps Antigravity's read_file arguments onto Read's
@@ -497,7 +524,7 @@ func resolveAntigravityEvent(kind string, ag *antigravityPayload) antigravityEve
 		return antigravityEventStop
 	}
 	switch kind {
-	case "pretool-bash", "pretool-writeedit":
+	case "pretool-bash", "pretool-writeedit", hookPretoolAgent:
 		return antigravityEventPreToolUse
 	case "session-start":
 		return antigravityEventSessionStart
@@ -533,7 +560,7 @@ func runAntigravityEnvelope(kind string, ag *antigravityPayload, out, errOut io.
 func runAntigravity(kind string, ag *antigravityPayload, ctx context, out, errOut io.Writer) int {
 	switch resolveAntigravityEvent(kind, ag) {
 	case antigravityEventPreToolUse:
-		runAntigravityPreToolUse(kind, ctx, out)
+		runAntigravityPreToolUse(kind, ctx, out, errOut)
 	case antigravityEventPostToolUse:
 		runAntigravityPostToolUse(kind, ag, ctx, out, errOut)
 	case antigravityEventSessionStart:
@@ -546,7 +573,7 @@ func runAntigravity(kind string, ag *antigravityPayload, ctx context, out, errOu
 	return 0
 }
 
-func runAntigravityPreToolUse(kind string, ctx context, out io.Writer) {
+func runAntigravityPreToolUse(kind string, ctx context, out, errOut io.Writer) {
 	action, ok := nativeHookActions[kind]
 	if !ok {
 		var bufOut, bufErr bytes.Buffer
@@ -558,6 +585,9 @@ func runAntigravityPreToolUse(kind string, ctx context, out io.Writer) {
 			}
 			writeAntigravityDecision(out, agDecisionDeny, reason)
 			return
+		}
+		if known && code == 1 && bufErr.Len() != 0 {
+			_, _ = errOut.Write(bufErr.Bytes()) //nolint:errcheck // hook protocol
 		}
 		writeAntigravityDecision(out, agDecisionAllow, "")
 		return
@@ -578,6 +608,9 @@ func runAntigravityPreToolUse(kind string, ctx context, out io.Writer) {
 		reason := strings.TrimSpace(stripANSI(strings.Join(messages, "\n")))
 		writeAntigravityDecision(out, agDecisionDeny, reason)
 		return
+	}
+	if worst == 1 && len(messages) > 0 {
+		fmt.Fprintln(errOut, strings.Join(messages, "\n")) //nolint:errcheck // hook protocol
 	}
 	writeAntigravityDecision(out, agDecisionAllow, "")
 }

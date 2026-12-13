@@ -1,0 +1,1075 @@
+// Related: docsread.go -- subsystem README and design-doc read gates
+//
+// VALIDATES: writeDocsCovered, writeDocsRead, and agentDocsRead enforce
+// subsystem README.md, dedicated primary design doc, and // Design: reads on
+// code edits, plan writes/edits (new_string only, skipping remove lines), and
+// Claude/Antigravity subagent spawns (both spawner read and prompt citation),
+// switch globally from WARN (exit 1) to BLOCKED (exit 2) when
+// ai/doc-coverage-baseline.txt empties, fail closed on missing session id, and
+// emit zero ANSI escapes when NO_COLOR is set or stderr is non-TTY.
+// PREVENTS: unread subsystem docs slipping past code, plan, or subagent gates,
+// missing-coverage writes silently passing, false refusals on untouched plan
+// sections or remove lines, and ANSI leakage under NO_COLOR.
+package hookruntime
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	docindex "github.com/ze-software/ze/internal/le/doc/index"
+)
+
+func seedCoveredSubsystemFixture(t *testing.T, root, subDir, primaryRel, extraAnchorRel string) (readmeRel string) {
+	t.Helper()
+	readmeRel = subDir + "/README.md"
+	writeFixtureFile(t, root, styleGuidePath, "# Ze Go Style\n\nFollow the style guide.\n")
+	writeFixtureFile(t, root, "ai/doors/system.md", "# System door\n\n<!-- door-base: pkg cmd internal -->\n\nSystem rules.\n")
+	writeFixtureFile(t, root, "ai/doors/README.md", "# Doors\n")
+	writeFixtureFile(t, root, primaryRel, "# Primary Design\n\nArchitecture overview with no Design decisions table.\n")
+	if extraAnchorRel != "" {
+		writeFixtureFile(t, root, extraAnchorRel, "<!-- source: "+subDir+"/ -->\n# Advisory Cross-Cutting Doc\n\nExtra context.\n")
+	}
+	writeFixtureFile(t, root, readmeRel,
+		"# Subsystem (`"+subDir+"`)\n\nOwns "+subDir+" behavior.\n\n"+
+			"## Primary design document (read first)\n\n- `"+primaryRel+"`\n\n"+
+			"## What to read before editing\n\n| Document | Why |\n|---|---|\n| `"+primaryRel+"` | Core architecture |\n\n"+
+			"## Packages here\n\n- `"+subDir+"` -- subsystem package\n")
+	return readmeRel
+}
+
+func markDocsRead(t *testing.T, root, sessionID, agentID string, rels ...string) {
+	t.Helper()
+	for _, rel := range rels {
+		payload := map[string]any{
+			"session_id": sessionID,
+			"tool_name":  toolRead,
+			"tool_input": map[string]any{toolInputFilePath: filepath.Join(root, filepath.FromSlash(rel))},
+		}
+		if agentID != "" {
+			payload["agent_id"] = agentID
+		}
+		code, _, errOut := runHook(t, root, testHookMarkSourceRead, payload)
+		if code != 0 {
+			t.Fatalf("mark-source-read %s: code=%d stderr=%q", rel, code, errOut)
+		}
+	}
+}
+
+func TestWriteDocsReadRequiresSubsystemReadmeAndPrimaryDoc(t *testing.T) {
+	const (
+		sessionID   = "sess-docsread-ac4"
+		subAgentID  = "agent-sub-ac3"
+		subDir      = "internal/component/sample"
+		sampleRel   = subDir + "/sample.go"
+		primaryRel  = "docs/architecture/component/sample.md"
+		extraRel    = "docs/architecture/component/sample-extra.md"
+		advisoryRel = "docs/architecture/component/sample-advisory.md"
+	)
+	root := t.TempDir()
+	readmeRel := seedCoveredSubsystemFixture(t, root, subDir, primaryRel, advisoryRel)
+	writeFixtureFile(t, root, extraRel, "# Extra Design\n\nNo Design decisions table here either.\n")
+	writeFixtureFile(t, root, sampleRel,
+		"// Design: "+primaryRel+" -- primary\n"+
+			"// Design: "+extraRel+" -- extra\n\n"+
+			"package sample\n\nfunc Value() int { return 1 }\n")
+
+	markDocsRead(t, root, sessionID, "", styleGuidePath, "ai/doors/system.md")
+
+	editPayload := func(sid, agent string) map[string]any {
+		p := map[string]any{
+			"tool_name": toolEdit,
+			"tool_input": map[string]any{
+				toolInputFilePath: filepath.Join(root, filepath.FromSlash(sampleRel)),
+				"old_string":      "return 1",
+				"new_string":      "return 2",
+			},
+		}
+		if sid != "" {
+			p["session_id"] = sid
+		}
+		if agent != "" {
+			p["agent_id"] = agent
+		}
+		return p
+	}
+
+	// Unusable session id fails closed with exact fix line (matching TestStyleGateFailsClosedWithoutAnId).
+	code, _, message := runHook(t, root, "pretool-writeedit", editPayload("../escape", ""))
+	if code != 2 {
+		t.Fatalf("unusable session id: code=%d, want 2 (message=%q)", code, message)
+	}
+	if !strings.Contains(message, docsSessionFixLine) {
+		t.Errorf("unusable session id refusal lacks fix line %q: %s", docsSessionFixLine, message)
+	}
+
+	// Unread subsystem README, primary doc, and extra // Design: page block and list advisory page.
+	code, _, message = runHook(t, root, "pretool-writeedit", editPayload(sessionID, ""))
+	if code != 2 {
+		t.Fatalf("unread subsystem docs: code=%d, want 2 (message=%q)", code, message)
+	}
+	for _, want := range []string{"BLOCKED:", readmeRel, primaryRel, extraRel, advisoryRel, docsRuleRef} {
+		if !strings.Contains(message, want) {
+			t.Errorf("unread refusal missing %q:\n%s", want, message)
+		}
+	}
+
+	// Reading only README leaves primary and extra owed.
+	markDocsRead(t, root, sessionID, "", readmeRel)
+	code, _, message = runHook(t, root, "pretool-writeedit", editPayload(sessionID, ""))
+	if code != 2 {
+		t.Fatalf("after reading README only: code=%d, want 2 (message=%q)", code, message)
+	}
+	if strings.Contains(message, "- "+readmeRel) {
+		t.Errorf("refusal still lists already-read %s:\n%s", readmeRel, message)
+	}
+	for _, want := range []string{primaryRel, extraRel} {
+		if !strings.Contains(message, want) {
+			t.Errorf("refusal missing remaining unread %q:\n%s", want, message)
+		}
+	}
+
+	// Reading primary + extra clears the edit even without reading advisoryRel or any Design decisions section.
+	markDocsRead(t, root, sessionID, "", primaryRel, extraRel)
+	code, _, message = runHook(t, root, "pretool-writeedit", editPayload(sessionID, ""))
+	if code != 0 {
+		t.Fatalf("after reading required docs: code=%d, want 0 (message=%q)", code, message)
+	}
+
+	// Subagent still owes its own reads (AC-3).
+	markDocsRead(t, root, sessionID, subAgentID, styleGuidePath, "ai/doors/system.md")
+	code, _, message = runHook(t, root, "pretool-writeedit", editPayload(sessionID, subAgentID))
+	if code != 2 {
+		t.Fatalf("subagent before own reads: code=%d, want 2 (message=%q)", code, message)
+	}
+	for _, want := range []string{readmeRel, primaryRel, extraRel} {
+		if !strings.Contains(message, want) {
+			t.Errorf("subagent refusal missing %q:\n%s", want, message)
+		}
+	}
+	markDocsRead(t, root, sessionID, subAgentID, readmeRel, primaryRel, extraRel)
+	code, _, message = runHook(t, root, "pretool-writeedit", editPayload(sessionID, subAgentID))
+	if code != 0 {
+		t.Fatalf("subagent after own reads: code=%d, want 0 (message=%q)", code, message)
+	}
+}
+
+func TestWriteDocsReadWarnsThenBlocksOnEmptyBaseline(t *testing.T) {
+	const (
+		sessionID  = "sess-docsread-switch"
+		convID     = "conv-docsread-switch"
+		subDir     = "internal/component/sample"
+		sampleRel  = subDir + "/sample.go"
+		primaryRel = "docs/architecture/component/sample.md"
+	)
+	root := t.TempDir()
+	readmeRel := seedCoveredSubsystemFixture(t, root, subDir, primaryRel, "")
+	writeFixtureFile(t, root, sampleRel, "// Design: "+primaryRel+" -- sample\n\npackage sample\n\nfunc Value() int { return 1 }\n")
+	writeFixtureFile(t, root, docindex.CoverageBaselineRel, "# shrink-only baseline\ninternal/plugins/legacy\n")
+
+	markDocsRead(t, root, sessionID, "", styleGuidePath, "ai/doors/system.md")
+
+	editPayload := map[string]any{
+		"session_id": sessionID,
+		"tool_name":  toolEdit,
+		"tool_input": map[string]any{
+			toolInputFilePath: filepath.Join(root, filepath.FromSlash(sampleRel)),
+			"old_string":      "return 1",
+			"new_string":      "return 2",
+		},
+	}
+
+	// Non-empty baseline: WARN (exit 1) with switch note.
+	code, _, message := runHook(t, root, "pretool-writeedit", editPayload)
+	if code != 1 {
+		t.Fatalf("with non-empty baseline: code=%d, want 1 (message=%q)", code, message)
+	}
+	for _, want := range []string{"WARN:", readmeRel, primaryRel, docsBaselineSwitchNote} {
+		if !strings.Contains(message, want) {
+			t.Errorf("warn verdict missing %q:\n%s", want, message)
+		}
+	}
+
+	// Unusable session id under non-empty baseline warns rather than blocking.
+	noSessionInput := map[string]any{
+		toolInputFilePath: filepath.Join(root, filepath.FromSlash(sampleRel)),
+		"old_string":      "return 1",
+		"new_string":      "return 2",
+	}
+	ctx, ok := newContext(Payload{SessionID: "../escape", ToolName: toolEdit, ToolInput: noSessionInput}, root)
+	if !ok {
+		t.Fatal("newContext failed")
+	}
+	warnMissing := writeDocsRead(ctx)
+	if warnMissing == nil || warnMissing.code != 1 || !strings.Contains(warnMissing.message, "WARN:") || !strings.Contains(warnMissing.message, docsSessionFixLine) {
+		t.Fatalf("missing session id under non-empty baseline = %+v, want WARN exit 1", warnMissing)
+	}
+
+	// Antigravity allows with non-empty baseline (warning only).
+	for idx, doc := range []string{styleGuidePath, "ai/doors/system.md"} {
+		code, _, _ := runAntigravityHook(t, testHookMarkSourceRead, map[string]any{
+			"conversationId": convID,
+			"workspacePaths": []string{root},
+			"hookEventName":  agEventPostToolUse,
+			"cwd":            root,
+			"toolCall": map[string]any{
+				"id":   "ag-read-" + string(rune('a'+idx)),
+				"name": testToolReadFile,
+				"args": map[string]any{"Path": filepath.Join(root, filepath.FromSlash(doc))},
+			},
+		})
+		if code != 0 {
+			t.Fatalf("antigravity read %s: code=%d", doc, code)
+		}
+	}
+	agPayload := map[string]any{
+		"conversationId": convID,
+		"workspacePaths": []string{root},
+		"hookEventName":  agEventPreToolUse,
+		"cwd":            root,
+		"toolCall": map[string]any{
+			"id":   "ag-edit-1",
+			"name": "edit_file",
+			"args": map[string]any{
+				"Path":        filepath.Join(root, filepath.FromSlash(sampleRel)),
+				"Target":      "return 1",
+				"Replacement": "return 2",
+			},
+		},
+	}
+	_, stdout, stderr := runAntigravityHook(t, "pretool-writeedit", agPayload)
+	if decision := decodeDecision(t, stdout); decision.Decision != agDecisionAllow {
+		t.Fatalf("antigravity with non-empty baseline: decision=%q reason=%q, want allow", decision.Decision, decision.Reason)
+	}
+	for _, want := range []string{"WARN:", readmeRel, primaryRel} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("antigravity warn stderr missing %q:\n%s", want, stderr)
+		}
+	}
+
+	// Empty baseline (comments only): automatically switches to BLOCKED (exit 2) / deny with no code change.
+	writeFixtureFile(t, root, docindex.CoverageBaselineRel, "# empty baseline\n\n")
+	code, _, message = runHook(t, root, "pretool-writeedit", editPayload)
+	if code != 2 {
+		t.Fatalf("with empty baseline: code=%d, want 2 (message=%q)", code, message)
+	}
+	if !strings.Contains(message, "BLOCKED:") {
+		t.Errorf("empty baseline verdict missing BLOCKED::\n%s", message)
+	}
+	if strings.Contains(message, docsBaselineSwitchNote) {
+		t.Errorf("blocking verdict should not print warning switch note:\n%s", message)
+	}
+
+	_, stdout, _ = runAntigravityHook(t, "pretool-writeedit", agPayload)
+	decision := decodeDecision(t, stdout)
+	if decision.Decision != agDecisionDeny {
+		t.Fatalf("antigravity with empty baseline: decision=%q, want deny (stdout=%q)", decision.Decision, stdout)
+	}
+	for _, want := range []string{readmeRel, primaryRel} {
+		if !strings.Contains(decision.Reason, want) {
+			t.Errorf("antigravity deny reason missing %q: %s", want, decision.Reason)
+		}
+	}
+}
+
+func TestWriteDocsCoveredNamesProposedReadmeAndDesignDoc(t *testing.T) {
+	const sessionID = "sess-docscovered-ac7"
+	root := t.TempDir()
+	writeFixtureFile(t, root, styleGuidePath, "# Ze Go Style\n")
+	writeFixtureFile(t, root, "ai/doors/system.md", "# System door\n\n<!-- door-base: pkg cmd internal -->\n")
+	writeFixtureFile(t, root, "ai/doors/README.md", "# Doors\n")
+	markDocsRead(t, root, sessionID, "", styleGuidePath, "ai/doors/system.md")
+
+	t.Run("missing-subsystem-readme", func(t *testing.T) {
+		const targetRel = "internal/component/fresh/fresh.go"
+		code, _, message := runHook(t, root, "pretool-writeedit", map[string]any{
+			"session_id": sessionID,
+			"tool_name":  toolWrite,
+			"tool_input": map[string]any{
+				toolInputFilePath: filepath.Join(root, filepath.FromSlash(targetRel)),
+				"content":         "package fresh\n\nfunc Value() int { return 1 }\n",
+			},
+		})
+		if code != 2 {
+			t.Fatalf("uncovered write: code=%d, want 2 (message=%q)", code, message)
+		}
+		for _, want := range []string{
+			"BLOCKED:",
+			"internal/component/fresh/README.md",
+			"docs/architecture/component/fresh.md",
+			"./le doc coverage path " + targetRel,
+		} {
+			if !strings.Contains(message, want) {
+				t.Errorf("uncovered refusal missing %q:\n%s", want, message)
+			}
+		}
+	})
+
+	t.Run("ancestor-anchor-does-not-cover", func(t *testing.T) {
+		writeFixtureFile(t, root, "docs/architecture/ancestor.md", "<!-- source: internal/component/ -->\n# Ancestor\n")
+		const targetRel = "internal/component/fresh/sub/helper.go"
+		writeFixtureFile(t, root, targetRel, "package sub\n\nfunc Helper() int { return 1 }\n")
+		code, _, message := runHook(t, root, "pretool-writeedit", map[string]any{
+			"session_id": sessionID,
+			"tool_name":  toolEdit,
+			"tool_input": map[string]any{
+				toolInputFilePath: filepath.Join(root, filepath.FromSlash(targetRel)),
+				"old_string":      "return 1",
+				"new_string":      "return 2",
+			},
+		})
+		if code != 2 {
+			t.Fatalf("ancestor-anchor-only file: code=%d, want 2 (message=%q)", code, message)
+		}
+		if !strings.Contains(message, "internal/component/fresh/README.md") {
+			t.Errorf("ancestor-anchor refusal missing proposed README.md:\n%s", message)
+		}
+	})
+
+	t.Run("generated-go-exempt", func(t *testing.T) {
+		const genRel = "internal/component/fresh/types_gen.go"
+		code, _, message := runHook(t, root, "pretool-writeedit", map[string]any{
+			"session_id": sessionID,
+			"tool_name":  toolWrite,
+			"tool_input": map[string]any{
+				toolInputFilePath: filepath.Join(root, filepath.FromSlash(genRel)),
+				"content":         "// Code generated by tool. DO NOT EDIT.\n\npackage fresh\n",
+			},
+		})
+		if code != 0 {
+			t.Fatalf("generated Go write refused: code=%d (message=%q)", code, message)
+		}
+	})
+
+	t.Run("new-go-without-design-header-in-covered-subsystem-refused", func(t *testing.T) {
+		const (
+			subDir     = "internal/component/covered"
+			primaryRel = "docs/architecture/component/covered.md"
+			siblingRel = subDir + "/existing.go"
+			newSameDir = subDir + "/brand_new.go"
+			newSubDir  = subDir + "/sub/brand_new.go"
+		)
+		subRoot := t.TempDir()
+		readmeRel := seedCoveredSubsystemFixture(t, subRoot, subDir, primaryRel, "")
+		writeFixtureFile(t, subRoot, siblingRel, "// Design: "+primaryRel+" -- sibling\n\npackage covered\n")
+		markDocsRead(t, subRoot, sessionID, "", styleGuidePath, "ai/doors/system.md", readmeRel, primaryRel)
+
+		// New file in same directory without // Design: must NOT inherit sibling's // Design:.
+		code, _, message := runHook(t, subRoot, "pretool-writeedit", map[string]any{
+			"session_id": sessionID,
+			"tool_name":  toolWrite,
+			"tool_input": map[string]any{
+				toolInputFilePath: filepath.Join(subRoot, filepath.FromSlash(newSameDir)),
+				"content":         "package covered\n\nfunc Fresh() int { return 1 }\n",
+			},
+		})
+		if code != 2 {
+			t.Fatalf("new Go file without // Design: in covered dir: code=%d, want 2 (message=%q)", code, message)
+		}
+		if !strings.Contains(message, "has no covering design document under docs/architecture/") {
+			t.Errorf("new Go file refusal missing uncovered message:\n%s", message)
+		}
+
+		// New file in a new subdirectory under a parent with an own-dir anchor must NOT inherit parent's anchor.
+		anchorRoot := t.TempDir()
+		anchorReadme := seedCoveredSubsystemFixture(t, anchorRoot, subDir, primaryRel, "docs/architecture/component/covered-anchor.md")
+		writeFixtureFile(t, anchorRoot, siblingRel, "// Design: "+primaryRel+" -- sibling\n\npackage covered\n")
+		markDocsRead(t, anchorRoot, sessionID, "", styleGuidePath, "ai/doors/system.md", anchorReadme, primaryRel)
+
+		code, _, message = runHook(t, anchorRoot, "pretool-writeedit", map[string]any{
+			"session_id": sessionID,
+			"tool_name":  toolWrite,
+			"tool_input": map[string]any{
+				toolInputFilePath: filepath.Join(anchorRoot, filepath.FromSlash(newSubDir)),
+				"content":         "package sub\n\nfunc Nested() int { return 1 }\n",
+			},
+		})
+		if code != 2 {
+			t.Fatalf("new Go file without // Design: in new subdir: code=%d, want 2 (message=%q)", code, message)
+		}
+		if !strings.Contains(message, "has no covering design document under docs/architecture/") {
+			t.Errorf("new subdir Go file refusal missing uncovered message:\n%s", message)
+		}
+
+		// Adding // Design: allows the write once required docs are read.
+		code, _, message = runHook(t, subRoot, "pretool-writeedit", map[string]any{
+			"session_id": sessionID,
+			"tool_name":  toolWrite,
+			"tool_input": map[string]any{
+				toolInputFilePath: filepath.Join(subRoot, filepath.FromSlash(newSameDir)),
+				"content":         "// Design: " + primaryRel + " -- new file\n\npackage covered\n\nfunc Fresh() int { return 1 }\n",
+			},
+		})
+		if code != 0 {
+			t.Fatalf("new Go file with // Design:: code=%d, want 0 (message=%q)", code, message)
+		}
+	})
+
+	t.Run("removing-design-header-from-existing-go-refused", func(t *testing.T) {
+		const (
+			subDir     = "internal/component/covered"
+			primaryRel = "docs/architecture/component/covered.md"
+			sampleRel  = subDir + "/sample.go"
+		)
+		subRoot := t.TempDir()
+		readmeRel := seedCoveredSubsystemFixture(t, subRoot, subDir, primaryRel, "")
+		writeFixtureFile(t, subRoot, sampleRel, "// Design: "+primaryRel+" -- sample\n\npackage covered\n\nfunc Value() int { return 1 }\n")
+		markDocsRead(t, subRoot, sessionID, "", styleGuidePath, "ai/doors/system.md", readmeRel, primaryRel)
+
+		// Edit removing // Design: is refused by writeDocsCovered.
+		code, _, message := runHook(t, subRoot, "pretool-writeedit", map[string]any{
+			"session_id": sessionID,
+			"tool_name":  toolEdit,
+			"tool_input": map[string]any{
+				toolInputFilePath: filepath.Join(subRoot, filepath.FromSlash(sampleRel)),
+				"old_string":      "// Design: " + primaryRel + " -- sample\n\n",
+				"new_string":      "",
+			},
+		})
+		if code != 2 {
+			t.Fatalf("Edit removing // Design:: code=%d, want 2 (message=%q)", code, message)
+		}
+		if !strings.Contains(message, "has no covering design document under docs/architecture/") {
+			t.Errorf("Edit removing // Design: refusal missing uncovered message:\n%s", message)
+		}
+
+		// Write overwriting file without // Design: is also refused by writeDocsCovered.
+		code, _, message = runHook(t, subRoot, "pretool-writeedit", map[string]any{
+			"session_id": sessionID,
+			"tool_name":  toolWrite,
+			"tool_input": map[string]any{
+				toolInputFilePath: filepath.Join(subRoot, filepath.FromSlash(sampleRel)),
+				"content":         "package covered\n\nfunc Value() int { return 2 }\n",
+			},
+		})
+		if code != 2 {
+			t.Fatalf("Write removing // Design:: code=%d, want 2 (message=%q)", code, message)
+		}
+		if !strings.Contains(message, "has no covering design document under docs/architecture/") {
+			t.Errorf("Write removing // Design: refusal missing uncovered message:\n%s", message)
+		}
+	})
+
+	t.Run("templ-without-design-header-preserves-anchor-and-package-fallback", func(t *testing.T) {
+		const (
+			subDir     = "internal/component/webtmpl"
+			primaryRel = "docs/architecture/component/webtmpl.md"
+			anchorRel  = "docs/architecture/component/webtmpl-ui.md"
+			pkgDocRel  = "docs/architecture/component/webtmpl-pkg.md"
+			anchorTmpl = subDir + "/view.templ"
+			nestedTmpl = subDir + "/sub/page.templ"
+			handlerGo  = subDir + "/handler.go"
+		)
+		tmplRoot := t.TempDir()
+		readmeRel := seedCoveredSubsystemFixture(t, tmplRoot, subDir, primaryRel, anchorRel)
+		writeFixtureFile(t, tmplRoot, pkgDocRel, "# Package Webtmpl\n\nPackage design.\n")
+		writeFixtureFile(t, tmplRoot, handlerGo, "// Design: "+pkgDocRel+" -- handler\n\npackage webtmpl\n")
+		writeFixtureFile(t, tmplRoot, anchorTmpl, "package webtmpl\n\ntempl View() { <div>ok</div> }\n")
+		writeFixtureFile(t, tmplRoot, nestedTmpl, "package sub\n\ntempl Page() { <div>sub</div> }\n")
+		markDocsRead(t, tmplRoot, sessionID, "", styleGuidePath, "ai/doors/system.md", readmeRel, primaryRel)
+
+		// Own-dir anchored .templ without // Design: stays covered in writeDocsCovered
+		// and requires reading that anchor page in writeDocsRead.
+		anchorEdit := map[string]any{
+			"session_id": sessionID,
+			"tool_name":  toolEdit,
+			"tool_input": map[string]any{
+				toolInputFilePath: filepath.Join(tmplRoot, filepath.FromSlash(anchorTmpl)),
+				"old_string":      "<div>ok</div>",
+				"new_string":      "<div>updated</div>",
+			},
+		}
+		code, _, message := runHook(t, tmplRoot, "pretool-writeedit", anchorEdit)
+		if code != 2 {
+			t.Fatalf("anchored .templ before reading anchor: code=%d, want 2 (message=%q)", code, message)
+		}
+		if strings.Contains(message, "has no covering design document") {
+			t.Errorf("anchored .templ falsely failed writeDocsCovered:\n%s", message)
+		}
+		if !strings.Contains(message, anchorRel) {
+			t.Errorf("anchored .templ refusal missing anchor page %q:\n%s", anchorRel, message)
+		}
+		markDocsRead(t, tmplRoot, sessionID, "", anchorRel)
+		code, _, message = runHook(t, tmplRoot, "pretool-writeedit", anchorEdit)
+		if code != 0 {
+			t.Fatalf("anchored .templ after reading anchor: code=%d, want 0 (message=%q)", code, message)
+		}
+
+		// Nested .templ with no own-dir anchor inherits nearest enclosing package // Design:.
+		nestedEdit := map[string]any{
+			"session_id": sessionID,
+			"tool_name":  toolEdit,
+			"tool_input": map[string]any{
+				toolInputFilePath: filepath.Join(tmplRoot, filepath.FromSlash(nestedTmpl)),
+				"old_string":      "<div>sub</div>",
+				"new_string":      "<div>sub2</div>",
+			},
+		}
+		code, _, message = runHook(t, tmplRoot, "pretool-writeedit", nestedEdit)
+		if code != 2 {
+			t.Fatalf("nested .templ before reading pkg doc: code=%d, want 2 (message=%q)", code, message)
+		}
+		if strings.Contains(message, "has no covering design document") {
+			t.Errorf("nested .templ falsely failed writeDocsCovered:\n%s", message)
+		}
+		if !strings.Contains(message, pkgDocRel) {
+			t.Errorf("nested .templ refusal missing enclosing pkg doc %q:\n%s", pkgDocRel, message)
+		}
+		markDocsRead(t, tmplRoot, sessionID, "", pkgDocRel)
+		code, _, message = runHook(t, tmplRoot, "pretool-writeedit", nestedEdit)
+		if code != 0 {
+			t.Fatalf("nested .templ after reading pkg doc: code=%d, want 0 (message=%q)", code, message)
+		}
+	})
+
+	t.Run("nominal-ai-design-header-under-internal-le-stays-covered", func(t *testing.T) {
+		const (
+			helperRel  = "internal/le/nominal/helper.go"
+			patternRel = "ai/patterns/registration.md"
+		)
+		nomRoot := t.TempDir()
+		writeFixtureFile(t, nomRoot, styleGuidePath, "# Ze Go Style\n")
+		writeFixtureFile(t, nomRoot, "ai/doors/system.md", "# System door\n\n<!-- door-base: pkg cmd internal -->\n")
+		writeFixtureFile(t, nomRoot, "ai/doors/README.md", "# Doors\n")
+		writeFixtureFile(t, nomRoot, patternRel, "# Registration Pattern\n\nNo Design decisions section.\n")
+		writeFixtureFile(t, nomRoot, helperRel, "// Design: "+patternRel+" -- nominal\n\npackage nominal\n\nfunc Value() int { return 1 }\n")
+		markDocsRead(t, nomRoot, sessionID, "", styleGuidePath, "ai/doors/system.md", patternRel)
+
+		editInput := map[string]any{
+			toolInputFilePath: filepath.Join(nomRoot, filepath.FromSlash(helperRel)),
+			"old_string":      "return 1",
+			"new_string":      "return 2",
+		}
+		code, msg, found := Probe("writeDocsCovered", Payload{
+			SessionID: sessionID,
+			ToolName:  toolEdit,
+			ToolInput: editInput,
+		}, nomRoot)
+		if !found {
+			t.Fatal("writeDocsCovered check not registered")
+		}
+		if code != 0 {
+			t.Fatalf("nominal ai/ // Design: under internal/le refused by writeDocsCovered: code=%d msg=%q", code, msg)
+		}
+
+		code, _, message := runHook(t, nomRoot, "pretool-writeedit", map[string]any{
+			"session_id": sessionID,
+			"tool_name":  toolEdit,
+			"tool_input": editInput,
+		})
+		if code != 0 {
+			t.Fatalf("nominal ai/ // Design: pretool-writeedit: code=%d, want 0 (message=%q)", code, message)
+		}
+	})
+}
+
+func TestWriteDocsReadJudgesPlanPathsAndNewStringOnly(t *testing.T) {
+	const (
+		sessionID    = "sess-docsread-plan"
+		alphaDir     = "internal/component/alpha"
+		betaDir      = "internal/component/beta"
+		alphaFile    = alphaDir + "/alpha.go"
+		betaFile     = betaDir + "/beta.go"
+		betaNewFile  = betaDir + "/new_handler.go"
+		alphaPrimary = "docs/architecture/component/alpha.md"
+		betaPrimary  = "docs/architecture/component/beta.md"
+		planRel      = "plan/proposals/plan-multi.md"
+	)
+	root := t.TempDir()
+	alphaReadme := seedCoveredSubsystemFixture(t, root, alphaDir, alphaPrimary, "")
+	betaReadme := seedCoveredSubsystemFixture(t, root, betaDir, betaPrimary, "")
+	writeFixtureFile(t, root, alphaFile, "// Design: "+alphaPrimary+" -- alpha\n\npackage alpha\n")
+	writeFixtureFile(t, root, betaFile, "// Design: "+betaPrimary+" -- beta\n\npackage beta\n")
+
+	planAbs := filepath.Join(root, filepath.FromSlash(planRel))
+
+	// Write naming an existing file and a not-yet-existing file under beta produces one grouped verdict.
+	writeBody := "# Multi Plan\n\nUpdate `" + alphaFile + "` and add `" + betaNewFile + "`.\n"
+	code, _, message := runHook(t, root, "pretool-writeedit", map[string]any{
+		"session_id": sessionID,
+		"tool_name":  toolWrite,
+		"tool_input": map[string]any{
+			toolInputFilePath: planAbs,
+			"content":         writeBody,
+		},
+	})
+	if code != 2 {
+		t.Fatalf("plan Write with unread paths: code=%d, want 2 (message=%q)", code, message)
+	}
+	for _, want := range []string{alphaFile, alphaReadme, alphaPrimary, betaNewFile, betaReadme, betaPrimary} {
+		if !strings.Contains(message, want) {
+			t.Errorf("plan Write refusal missing %q:\n%s", want, message)
+		}
+	}
+
+	// Remove lines and strikethrough paths are skipped.
+	removeBody := "# Cleanup Plan\n\n- remove `" + alphaFile + "`\n" +
+		"./le commit create msg remove `" + betaFile + "`\n" +
+		"Deprecated ~~" + alphaFile + "~~\n"
+	code, _, message = runHook(t, root, "pretool-writeedit", map[string]any{
+		"session_id": sessionID,
+		"tool_name":  toolWrite,
+		"tool_input": map[string]any{
+			toolInputFilePath: planAbs,
+			"content":         removeBody,
+		},
+	})
+	if code != 0 {
+		t.Fatalf("plan Write with remove lines only: code=%d, want 0 (message=%q)", code, message)
+	}
+
+	// Plain English sentences containing "remove" are NOT skipped and still owe doc reads.
+	for _, sentence := range []string{
+		"Remove duplicate checks in " + alphaFile,
+		"- Remove duplicate checks in " + alphaFile,
+		"Refactor to remove fallback in " + alphaFile,
+	} {
+		code, _, message = runHook(t, root, "pretool-writeedit", map[string]any{
+			"session_id": sessionID,
+			"tool_name":  toolWrite,
+			"tool_input": map[string]any{
+				toolInputFilePath: planAbs,
+				"content":         "# Cleanup Plan\n\n" + sentence + "\n",
+			},
+		})
+		if code != 2 {
+			t.Fatalf("plan Write with English %q: code=%d, want 2 (message=%q)", sentence, code, message)
+		}
+		if !strings.Contains(message, alphaReadme) {
+			t.Errorf("plan Write with English %q missing %q:\n%s", sentence, alphaReadme, message)
+		}
+	}
+
+	// Edit judges new_string ONLY: untouched alphaFile in file and old_string stays unjudged.
+	writeFixtureFile(t, root, planRel, "# Plan\n\nExisting reference: `"+alphaFile+"`.\n\nOld text naming `"+alphaFile+"`.\n")
+	code, _, message = runHook(t, root, "pretool-writeedit", map[string]any{
+		"session_id": sessionID,
+		"tool_name":  toolEdit,
+		"tool_input": map[string]any{
+			toolInputFilePath: planAbs,
+			"old_string":      "Old text naming `" + alphaFile + "`.",
+			"new_string":      "Updated plain prose with no repository paths.",
+		},
+	})
+	if code != 0 {
+		t.Fatalf("plan Edit with no paths in new_string: code=%d, want 0 (message=%q)", code, message)
+	}
+
+	// Edit introducing betaFile in new_string judges beta ONLY, not untouched alpha.
+	code, _, message = runHook(t, root, "pretool-writeedit", map[string]any{
+		"session_id": sessionID,
+		"tool_name":  toolEdit,
+		"tool_input": map[string]any{
+			toolInputFilePath: planAbs,
+			"old_string":      "Old text naming `" + alphaFile + "`.",
+			"new_string":      "Introduce change in `" + betaFile + "`.",
+		},
+	})
+	if code != 2 {
+		t.Fatalf("plan Edit introducing beta: code=%d, want 2 (message=%q)", code, message)
+	}
+	for _, want := range []string{betaFile, betaReadme, betaPrimary} {
+		if !strings.Contains(message, want) {
+			t.Errorf("plan Edit refusal missing %q:\n%s", want, message)
+		}
+	}
+	if strings.Contains(message, alphaReadme) {
+		t.Errorf("plan Edit refusal unexpectedly judged untouched alpha:\n%s", message)
+	}
+
+	// After reading all required pages, the multi-path plan Write passes cleanly.
+	markDocsRead(t, root, sessionID, "", alphaReadme, alphaPrimary, betaReadme, betaPrimary)
+	code, _, message = runHook(t, root, "pretool-writeedit", map[string]any{
+		"session_id": sessionID,
+		"tool_name":  toolWrite,
+		"tool_input": map[string]any{
+			toolInputFilePath: planAbs,
+			"content":         writeBody,
+		},
+	})
+	if code != 0 {
+		t.Fatalf("plan Write after reads: code=%d, want 0 (message=%q)", code, message)
+	}
+}
+
+// TestWriteDocsReadJudgesSpecDeclaredPathsOnly verifies that writeDocsRead
+// limits spec files under plan/ to declared change paths.
+//
+// VALIDATES: a code path named only under ## Current Behavior or prose in a
+// spec-*.md file owes nothing in writeDocsRead, while a subsystem directory
+// under ## Subsystems changed or a file under ## Files to Modify owes its
+// subsystem README.md, primary design doc, and // Design: pages (both unread
+// refused and read allowed), including on Edit against an existing spec.
+// PREVENTS: writeDocsRead scanning spec Current Behavior or prose and
+// contradicting ai/META-DECISIONS.md and TestSpecDoorGateOwesOnlyTheDerivedPages.
+func TestWriteDocsReadJudgesSpecDeclaredPathsOnly(t *testing.T) {
+	const (
+		sessionID     = "sess-docsread-spec"
+		editSessionID = "sess-docsread-spec-edit"
+		alphaDir      = "internal/component/alpha"
+		betaDir       = "internal/component/beta"
+		alphaFile     = alphaDir + "/alpha.go"
+		betaFile      = betaDir + "/beta.go"
+		alphaPrimary  = "docs/architecture/component/alpha.md"
+		alphaExtra    = "docs/architecture/component/alpha-extra.md"
+		betaPrimary   = "docs/architecture/component/beta.md"
+		betaExtra     = "docs/architecture/component/beta-extra.md"
+		specRel       = "plan/post-release/engineering/spec-docsread-scope.md"
+	)
+	root := t.TempDir()
+	alphaReadme := seedCoveredSubsystemFixture(t, root, alphaDir, alphaPrimary, "")
+	betaReadme := seedCoveredSubsystemFixture(t, root, betaDir, betaPrimary, "")
+	writeFixtureFile(t, root, alphaExtra, "# Alpha Extra\n\nExtra design notes.\n")
+	writeFixtureFile(t, root, betaExtra, "# Beta Extra\n\nExtra design notes.\n")
+	writeFixtureFile(t, root, alphaFile,
+		"// Design: "+alphaPrimary+" -- alpha\n"+
+			"// Design: "+alphaExtra+" -- alpha extra\n\n"+
+			"package alpha\n")
+	writeFixtureFile(t, root, betaFile,
+		"// Design: "+betaPrimary+" -- beta\n"+
+			"// Design: "+betaExtra+" -- beta extra\n\n"+
+			"package beta\n")
+
+	specAbs := filepath.Join(root, filepath.FromSlash(specRel))
+	probeSpec := func(sid, tool string, input map[string]any) (int, string) {
+		t.Helper()
+		code, message, found := Probe("writeDocsRead", Payload{
+			SessionID: sid,
+			ToolName:  tool,
+			ToolInput: input,
+		}, root)
+		if !found {
+			t.Fatal("writeDocsRead check not registered")
+		}
+		return code, message
+	}
+
+	// Paths cited only under Current Behavior or prose owe nothing in writeDocsRead.
+	currentOnly := "# Spec: scope\n\n## Task\n\nCompare `" + betaFile + "` behavior.\n\n" +
+		"## Current Behavior\n\n- `" + alphaFile + "` - read only\n"
+	code, message := probeSpec(sessionID, toolWrite, map[string]any{
+		toolInputFilePath: specAbs,
+		"content":         currentOnly,
+	})
+	if code != 0 {
+		t.Fatalf("spec naming paths only in Current Behavior/prose: code=%d, want 0 (message=%q)", code, message)
+	}
+
+	// Subsystems changed owes beta's README, primary design doc, and // Design: pages, not Current Behavior's alpha.
+	subsystemsSpec := "# Spec: scope\n\n## Current Behavior\n\n- `" + alphaFile + "` - read only\n\n" +
+		"## Subsystems changed\n\n- `" + betaDir + "` - change beta\n"
+	code, message = probeSpec(sessionID, toolWrite, map[string]any{
+		toolInputFilePath: specAbs,
+		"content":         subsystemsSpec,
+	})
+	if code != 2 {
+		t.Fatalf("spec with unread Subsystems changed: code=%d, want 2 (message=%q)", code, message)
+	}
+	for _, want := range []string{betaDir, betaReadme, betaPrimary, betaExtra} {
+		if !strings.Contains(message, want) {
+			t.Errorf("Subsystems changed refusal missing %q:\n%s", want, message)
+		}
+	}
+	for _, unwanted := range []string{alphaReadme, alphaPrimary, alphaExtra} {
+		if strings.Contains(message, unwanted) {
+			t.Errorf("Subsystems changed refusal unexpectedly owed Current Behavior doc %q:\n%s", unwanted, message)
+		}
+	}
+
+	markDocsRead(t, root, sessionID, "", betaReadme, betaPrimary, betaExtra)
+	code, message = probeSpec(sessionID, toolWrite, map[string]any{
+		toolInputFilePath: specAbs,
+		"content":         subsystemsSpec,
+	})
+	if code != 0 {
+		t.Fatalf("spec with Subsystems changed after reads: code=%d, want 0 (message=%q)", code, message)
+	}
+
+	// Files to Modify owes alpha's README, primary design doc, and // Design: pages.
+	filesSpec := "# Spec: scope\n\n## Current Behavior\n\n- `" + betaFile + "` - read only\n\n" +
+		"## Files to Modify\n\n- `" + alphaFile + "` - change alpha\n"
+	code, message = probeSpec(sessionID, toolWrite, map[string]any{
+		toolInputFilePath: specAbs,
+		"content":         filesSpec,
+	})
+	if code != 2 {
+		t.Fatalf("spec with unread Files to Modify: code=%d, want 2 (message=%q)", code, message)
+	}
+	for _, want := range []string{alphaFile, alphaReadme, alphaPrimary, alphaExtra} {
+		if !strings.Contains(message, want) {
+			t.Errorf("Files to Modify refusal missing %q:\n%s", want, message)
+		}
+	}
+
+	markDocsRead(t, root, sessionID, "", alphaReadme, alphaPrimary, alphaExtra)
+	code, message = probeSpec(sessionID, toolWrite, map[string]any{
+		toolInputFilePath: specAbs,
+		"content":         filesSpec,
+	})
+	if code != 0 {
+		t.Fatalf("spec with Files to Modify after reads: code=%d, want 0 (message=%q)", code, message)
+	}
+
+	// Edit against an existing spec evaluates the resulting spec's declared sections, ignoring paths added in Current Behavior.
+	writeFixtureFile(t, root, specRel,
+		"# Spec: scope\n\n## Current Behavior\n\n- existing note\n\n## Subsystems changed\n\n- `"+alphaDir+"` - change alpha\n")
+	code, message = probeSpec(editSessionID, toolEdit, map[string]any{
+		toolInputFilePath: specAbs,
+		"old_string":      "- existing note",
+		"new_string":      "- references `" + betaFile + "`",
+	})
+	if code != 2 {
+		t.Fatalf("spec Edit with unread Subsystems changed: code=%d, want 2 (message=%q)", code, message)
+	}
+	for _, want := range []string{alphaDir, alphaReadme, alphaPrimary, alphaExtra} {
+		if !strings.Contains(message, want) {
+			t.Errorf("spec Edit refusal missing %q:\n%s", want, message)
+		}
+	}
+	for _, unwanted := range []string{betaReadme, betaPrimary, betaExtra} {
+		if strings.Contains(message, unwanted) {
+			t.Errorf("spec Edit refusal unexpectedly owed Current Behavior doc %q:\n%s", unwanted, message)
+		}
+	}
+}
+
+func TestAgentDocsReadClaudeAndAntigravity(t *testing.T) {
+	const (
+		claudeSession = "sess-agent-d3"
+		agConv        = "conv-agent-d3"
+		subDir        = "internal/component/sample"
+		sampleRel     = subDir + "/sample.go"
+		primaryRel    = "docs/architecture/component/sample.md"
+	)
+	root := t.TempDir()
+	readmeRel := seedCoveredSubsystemFixture(t, root, subDir, primaryRel, "")
+	writeFixtureFile(t, root, sampleRel, "// Design: "+primaryRel+" -- sample\n\npackage sample\n")
+
+	barePrompt := "Update " + sampleRel + " to return 2."
+	citedPrompt := "Read `" + readmeRel + "` and `" + primaryRel + "` before editing `" + sampleRel + "`."
+	noPathPrompt := "Summarize the current task list and report blockers."
+
+	t.Run("claude", func(t *testing.T) {
+		// Prompt with no repo paths passes.
+		code, _, msg := runHook(t, root, hookPretoolAgent, map[string]any{
+			"session_id": claudeSession,
+			"tool_name":  toolAgent,
+			"tool_input": map[string]any{"prompt": noPathPrompt},
+		})
+		if code != 0 {
+			t.Fatalf("prompt with no paths: code=%d msg=%q", code, msg)
+		}
+
+		// Named in prompt, but unread by spawner -> blocked.
+		code, _, msg = runHook(t, root, hookPretoolAgent, map[string]any{
+			"session_id": claudeSession,
+			"tool_name":  toolTask,
+			"tool_input": map[string]any{"prompt": citedPrompt},
+		})
+		if code != 2 {
+			t.Fatalf("cited-but-unread: code=%d, want 2 (msg=%q)", code, msg)
+		}
+		for _, want := range []string{"Unread by spawner:", readmeRel, primaryRel} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("cited-but-unread missing %q:\n%s", want, msg)
+			}
+		}
+
+		// Read by spawner, but NOT named in prompt -> blocked (D-3).
+		markDocsRead(t, root, claudeSession, "", readmeRel, primaryRel)
+		code, _, msg = runHook(t, root, hookPretoolAgent, map[string]any{
+			"session_id": claudeSession,
+			"tool_name":  toolAgent,
+			"tool_input": map[string]any{"prompt": barePrompt},
+		})
+		if code != 2 {
+			t.Fatalf("read-but-uncited: code=%d, want 2 (msg=%q)", code, msg)
+		}
+		for _, want := range []string{"Not named in brief prompt:", readmeRel, primaryRel} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("read-but-uncited missing %q:\n%s", want, msg)
+			}
+		}
+
+		// Both read by spawner AND named in prompt -> passes!
+		code, _, msg = runHook(t, root, hookPretoolAgent, map[string]any{
+			"session_id": claudeSession,
+			"tool_name":  toolAgent,
+			"tool_input": map[string]any{"prompt": citedPrompt},
+		})
+		if code != 0 {
+			t.Fatalf("read-and-cited: code=%d, want 0 (msg=%q)", code, msg)
+		}
+
+		// Sentence-ending period after required page is recognized as cited, while .bak is still rejected.
+		sentenceCited := "First read " + readmeRel + ". Then read " + primaryRel + ". Edit " + sampleRel + "."
+		code, _, msg = runHook(t, root, hookPretoolAgent, map[string]any{
+			"session_id": claudeSession,
+			"tool_name":  toolAgent,
+			"tool_input": map[string]any{"prompt": sentenceCited},
+		})
+		if code != 0 {
+			t.Fatalf("sentence-ending period citation: code=%d, want 0 (msg=%q)", code, msg)
+		}
+
+		bakCited := "Read " + readmeRel + " and " + primaryRel + ".bak before editing " + sampleRel + "."
+		code, _, msg = runHook(t, root, hookPretoolAgent, map[string]any{
+			"session_id": claudeSession,
+			"tool_name":  toolAgent,
+			"tool_input": map[string]any{"prompt": bakCited},
+		})
+		if code != 2 || !strings.Contains(msg, primaryRel) {
+			t.Fatalf(".bak suffix should stay uncited: code=%d, want 2 naming %s (msg=%q)", code, primaryRel, msg)
+		}
+
+		// Plain English sentences with "remove" in subagent briefs are NOT skipped.
+		for _, englishPrompt := range []string{
+			"Remove duplicate checks in " + sampleRel,
+			"Refactor to remove fallback in " + sampleRel,
+		} {
+			code, _, msg = runHook(t, root, hookPretoolAgent, map[string]any{
+				"session_id": claudeSession,
+				"tool_name":  toolAgent,
+				"tool_input": map[string]any{"prompt": englishPrompt},
+			})
+			if code != 2 || !strings.Contains(msg, "Not named in brief prompt:") {
+				t.Fatalf("english remove prompt %q: code=%d, want 2 missing citations (msg=%q)", englishPrompt, code, msg)
+			}
+		}
+	})
+
+	t.Run("antigravity", func(t *testing.T) {
+		invoke := func(prompt string) antigravityDecisionOutput {
+			t.Helper()
+			code, stdout, stderr := runAntigravityHook(t, hookPretoolAgent, map[string]any{
+				"conversationId": agConv,
+				"workspacePaths": []string{root},
+				"hookEventName":  agEventPreToolUse,
+				"cwd":            root,
+				"toolCall": map[string]any{
+					"id":   "call-subagent",
+					"name": "invoke_subagent",
+					"args": map[string]any{"Agent": "ze-work", "Prompt": prompt},
+				},
+			})
+			if code != 0 {
+				t.Fatalf("antigravity pretool-agent exit=%d stderr=%q", code, stderr)
+			}
+			return decodeDecision(t, stdout)
+		}
+
+		if dec := invoke(noPathPrompt); dec.Decision != agDecisionAllow {
+			t.Fatalf("antigravity no-path prompt: %+v, want allow", dec)
+		}
+		if dec := invoke(citedPrompt); dec.Decision != agDecisionDeny || !strings.Contains(dec.Reason, readmeRel) {
+			t.Fatalf("antigravity cited-but-unread: %+v, want deny naming %s", dec, readmeRel)
+		}
+
+		// Record spawner reads via Antigravity read_file.
+		for idx, doc := range []string{readmeRel, primaryRel} {
+			code, _, stderr := runAntigravityHook(t, testHookMarkSourceRead, map[string]any{
+				"conversationId": agConv,
+				"workspacePaths": []string{root},
+				"hookEventName":  agEventPostToolUse,
+				"cwd":            root,
+				"toolCall": map[string]any{
+					"id":   "read-ag-" + string(rune('a'+idx)),
+					"name": testToolReadFile,
+					"args": map[string]any{"Path": filepath.Join(root, filepath.FromSlash(doc))},
+				},
+			})
+			if code != 0 {
+				t.Fatalf("antigravity read %s: code=%d stderr=%q", doc, code, stderr)
+			}
+		}
+
+		if dec := invoke(barePrompt); dec.Decision != agDecisionDeny || !strings.Contains(dec.Reason, "Not named in brief prompt:") {
+			t.Fatalf("antigravity read-but-uncited: %+v, want deny for missing citations", dec)
+		}
+		if dec := invoke(citedPrompt); dec.Decision != agDecisionAllow {
+			t.Fatalf("antigravity read-and-cited: %+v, want allow", dec)
+		}
+	})
+}
+
+func TestDocsGateMessagesHonorNoColor(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	const (
+		sessionID  = "sess-nocolor"
+		subDir     = "internal/component/sample"
+		sampleRel  = subDir + "/sample.go"
+		primaryRel = "docs/architecture/component/sample.md"
+	)
+	root := t.TempDir()
+	seedCoveredSubsystemFixture(t, root, subDir, primaryRel, "")
+	writeFixtureFile(t, root, sampleRel, "// Design: "+primaryRel+" -- sample\n\npackage sample\n")
+	markDocsRead(t, root, sessionID, "", styleGuidePath, "ai/doors/system.md")
+
+	assertPlainSTE := func(t *testing.T, label, message string) {
+		t.Helper()
+		if strings.ContainsRune(message, '\x1b') {
+			t.Errorf("%s contains ANSI escape under NO_COLOR=1: %q", label, message)
+		}
+		for _, want := range []string{"Why:", "Fix:"} {
+			if !strings.Contains(message, want) {
+				t.Errorf("%s missing %q:\n%s", label, want, message)
+			}
+		}
+	}
+
+	// Blocking code unread.
+	code, _, msg := runHook(t, root, "pretool-writeedit", map[string]any{
+		"session_id": sessionID,
+		"tool_name":  toolEdit,
+		"tool_input": map[string]any{
+			toolInputFilePath: filepath.Join(root, filepath.FromSlash(sampleRel)),
+			"old_string":      "package sample",
+			"new_string":      "package sample // edited",
+		},
+	})
+	if code != 2 {
+		t.Fatalf("blocking unread code=%d, want 2", code)
+	}
+	assertPlainSTE(t, "writeDocsRead-block", msg)
+
+	// Blocking uncovered write.
+	code, _, msg = runHook(t, root, "pretool-writeedit", map[string]any{
+		"session_id": sessionID,
+		"tool_name":  toolWrite,
+		"tool_input": map[string]any{
+			toolInputFilePath: filepath.Join(root, "internal", "component", "missing", "m.go"),
+			"content":         "package missing\n",
+		},
+	})
+	if code != 2 {
+		t.Fatalf("blocking uncovered code=%d, want 2", code)
+	}
+	assertPlainSTE(t, "writeDocsCovered-block", msg)
+
+	// Blocking subagent brief.
+	code, _, msg = runHook(t, root, hookPretoolAgent, map[string]any{
+		"session_id": sessionID,
+		"tool_name":  toolAgent,
+		"tool_input": map[string]any{"prompt": "Edit " + sampleRel},
+	})
+	if code != 2 {
+		t.Fatalf("blocking agent code=%d, want 2", code)
+	}
+	assertPlainSTE(t, "agentDocsRead-block", msg)
+
+	// Warning mode with non-empty baseline.
+	writeFixtureFile(t, root, docindex.CoverageBaselineRel, "internal/plugins/legacy\n")
+	code, _, msg = runHook(t, root, "pretool-writeedit", map[string]any{
+		"session_id": sessionID,
+		"tool_name":  toolEdit,
+		"tool_input": map[string]any{
+			toolInputFilePath: filepath.Join(root, filepath.FromSlash(sampleRel)),
+			"old_string":      "package sample",
+			"new_string":      "package sample // edited",
+		},
+	})
+	if code != 1 {
+		t.Fatalf("warning unread code=%d, want 1", code)
+	}
+	assertPlainSTE(t, "writeDocsRead-warn", msg)
+}

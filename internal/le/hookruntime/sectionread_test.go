@@ -137,7 +137,10 @@ func requireDecisionsCleared(t *testing.T, root, agent string) {
 // that read every door it owes edits a file whose // Design: page carries a
 // Design decisions section; the edit is refused naming the page, the section's
 // lines and the Read that clears it. A file with no header, and a file whose
-// page carries no section, owe the doors alone, as today.
+// page carries no ## Design decisions section, owe no ## Design decisions
+// section (writeDesignDoorsRead is silent on them), while writeDocsRead still
+// enforces reading the // Design: page itself per spec-docs-read-before-authoring
+// AC-5 and AC-6.
 func TestDesignPageGateOwesTheDecisionsSection(t *testing.T) {
 	root := t.TempDir()
 	writeDecisionsFixture(t, root)
@@ -157,9 +160,22 @@ func TestDesignPageGateOwesTheDecisionsSection(t *testing.T) {
 	const sectionless = "internal/component/widget/quiet.go"
 	writeFixtureFile(t, root, "docs/architecture/quiet.md", "# Quiet\n\nNo decision is recorded here.\n")
 	writeFixtureFile(t, root, sectionless, "// Design: docs/architecture/quiet.md -- quiet\n\npackage widget\n")
-	code, message = editMessage(t, root, decisionsEditPayload("", sectionless))
-	if strings.Contains(message, decisionsHeading) || strings.Contains(message, "quiet.md") {
-		t.Fatalf("a page with no Design decisions section was owed (code %d): %q", code, message)
+	sectionlessPayload := decisionsEditPayload("", sectionless)
+	code, message = editMessage(t, root, sectionlessPayload)
+	if strings.Contains(message, decisionsHeading) {
+		t.Fatalf("a page with no Design decisions section owed a Design decisions read (code %d): %q", code, message)
+	}
+	toolInput, _ := sectionlessPayload["tool_input"].(map[string]any)
+	ctx, ok := newContext(Payload{
+		SessionID: decisionsSession,
+		ToolName:  "Edit",
+		ToolInput: toolInput,
+	}, root)
+	if !ok {
+		t.Fatal("newContext for sectionless edit failed")
+	}
+	if got := writeDesignDoorsRead(ctx); got != nil {
+		t.Fatalf("writeDesignDoorsRead owed a page with no Design decisions section: %+v", got)
 	}
 }
 

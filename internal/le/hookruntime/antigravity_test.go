@@ -118,12 +118,20 @@ func TestAntigravityReadGateAndGoEditWorkflow(t *testing.T) {
 	root := t.TempDir()
 	const convID = "conv-readgate-1"
 	const targetRel = "internal/le/sample/sample.go"
+	const readmeRel = "internal/le/sample/README.md"
+	const primaryRel = "docs/architecture/sample.md"
 	const designRel = "docs/architecture/core-design.md"
 
 	writeFixtureFile(t, root, styleGuidePath, "# Ze Go Style\n\nFollow the style guide.\n")
 	writeFixtureFile(t, root, "ai/doors/system.md", "# System door\n\n<!-- door-base: pkg cmd internal -->\n\nSystem rules.\n")
 	writeFixtureFile(t, root, "ai/doors/le-tooling.md", "# Tooling door\n\n<!-- door-base: internal/le -->\n\nTooling rules.\n")
 	writeFixtureFile(t, root, "ai/doors/README.md", "# Doors\n")
+	writeFixtureFile(t, root, primaryRel, "<!-- source: internal/le/sample/ -->\n# Sample\n\nSample tooling design.\n")
+	writeFixtureFile(t, root, readmeRel,
+		"# Sample (`internal/le/sample`)\n\nOwns sample tooling.\n\n"+
+			"## Primary design document (read first)\n\n- `"+primaryRel+"`\n\n"+
+			"## What to read before editing\n\n| Document | Why |\n|---|---|\n| `"+primaryRel+"` | Sample design |\n\n"+
+			"## Packages here\n\n- `internal/le/sample` -- sample package\n")
 	writeFixtureFile(t, root, designRel,
 		"# Core Design\n\nOverview.\n\n## Design decisions\n\n"+
 			"| Decision | It forbids | Source | Date |\n|---|---|---|---|\n"+
@@ -182,8 +190,8 @@ func TestAntigravityReadGateAndGoEditWorkflow(t *testing.T) {
 		}
 	}
 
-	// PostToolUse read_file for style guide, both doors, and design page records whole + section reads.
-	for index, rel := range []string{styleGuidePath, "ai/doors/system.md", "ai/doors/le-tooling.md", designRel} {
+	// PostToolUse read_file for style guide, both doors, subsystem README, primary doc, and design page records whole + section reads.
+	for index, rel := range []string{styleGuidePath, "ai/doors/system.md", "ai/doors/le-tooling.md", readmeRel, primaryRel, designRel} {
 		abs := filepath.Join(root, filepath.FromSlash(rel))
 		code, stdout, _ := runAntigravityHook(t, "mark-source-read", map[string]any{
 			"conversationId": convID,
@@ -384,6 +392,8 @@ func TestAntigravityWriteFileAppendPreservesExistingTextAndPassesWeakening(t *te
 	root := t.TempDir()
 	const convID = "conv-append-1"
 	const rel = "internal/le/sample/sample_test.go"
+	const readmeRel = "internal/le/sample/README.md"
+	const primaryRel = "docs/architecture/sample.md"
 	const existing = "// VALIDATES: sample\n// PREVENTS: regression\npackage sample\n\nimport \"testing\"\n\nfunc TestExisting(t *testing.T) {\n\tif 1 != 1 {\n\t\tt.Fatal(\"broken\")\n\t}\n}\n"
 	const appended = "\nfunc TestAdded(t *testing.T) {\n\tif 2 != 2 {\n\t\tt.Fatal(\"broken\")\n\t}\n}\n"
 
@@ -391,6 +401,12 @@ func TestAntigravityWriteFileAppendPreservesExistingTextAndPassesWeakening(t *te
 	writeFixtureFile(t, root, "ai/doors/system.md", "# System door\n\n<!-- door-base: pkg cmd internal -->\n")
 	writeFixtureFile(t, root, "ai/doors/le-tooling.md", "# Tooling door\n\n<!-- door-base: internal/le -->\n")
 	writeFixtureFile(t, root, "ai/doors/README.md", "# Doors\n")
+	writeFixtureFile(t, root, primaryRel, "<!-- source: internal/le/sample/ -->\n# Sample\n\nSample tooling design.\n")
+	writeFixtureFile(t, root, readmeRel,
+		"# Sample (`internal/le/sample`)\n\nOwns sample tooling.\n\n"+
+			"## Primary design document (read first)\n\n- `"+primaryRel+"`\n\n"+
+			"## What to read before editing\n\n| Document | Why |\n|---|---|\n| `"+primaryRel+"` | Sample design |\n\n"+
+			"## Packages here\n\n- `internal/le/sample` -- sample package\n")
 	writeFixtureFile(t, root, rel, existing)
 	runFixtureGit(t, root, [][]string{
 		{"init", "--quiet"},
@@ -399,8 +415,8 @@ func TestAntigravityWriteFileAppendPreservesExistingTextAndPassesWeakening(t *te
 	})
 	abs := filepath.Join(root, filepath.FromSlash(rel))
 
-	// Read style guide and doors so writeWeakening is the decisive gate.
-	for idx, doc := range []string{styleGuidePath, "ai/doors/system.md", "ai/doors/le-tooling.md"} {
+	// Read style guide, doors, and subsystem docs so writeWeakening is the decisive gate.
+	for idx, doc := range []string{styleGuidePath, "ai/doors/system.md", "ai/doors/le-tooling.md", readmeRel, primaryRel} {
 		code, stdout, _ := runAntigravityHook(t, "mark-source-read", map[string]any{
 			"conversationId": convID,
 			"workspacePaths": []string{root},
@@ -1053,5 +1069,158 @@ func TestAntigravityAdapterPreservesClaudePayloadProtocol(t *testing.T) {
 	}
 	if _, isAG := parseAntigravityPayload(raw, claude); isAG {
 		t.Fatal("payload carrying Claude agent_id was misclassified as Antigravity")
+	}
+}
+
+func TestAntigravityEditFileWithEditsTranslatesToMultiEdit(t *testing.T) {
+	root := t.TempDir()
+	const (
+		convID     = "conv-multiedit-1"
+		subDir     = "internal/component/sample"
+		sampleRel  = subDir + "/sample.go"
+		primaryRel = "docs/architecture/component/sample.md"
+		planRel    = "plan/proposals/plan-multiedit.md"
+	)
+	readmeRel := seedCoveredSubsystemFixture(t, root, subDir, primaryRel, "")
+	writeFixtureFile(t, root, sampleRel, "// Design: "+primaryRel+" -- sample\n\npackage sample\n\nfunc A() int { return 1 }\nfunc B() int { return 2 }\n")
+	writeFixtureFile(t, root, planRel, "# Plan\n\nFirst line.\nSecond line.\n")
+
+	sampleAbs := filepath.Join(root, filepath.FromSlash(sampleRel))
+	planAbs := filepath.Join(root, filepath.FromSlash(planRel))
+
+	// Unit check: edit_file with non-empty Edits translates to toolMultiEdit with mapped edits.
+	t.Setenv(antigravitySourceMetadataEnv, "")
+	translated := translateAntigravityPayload(&antigravityPayload{
+		ConversationID: convID,
+		WorkspacePaths: []string{root},
+		HookEventName:  agEventPreToolUse,
+		Cwd:            root,
+		ToolCall: &antigravityToolCall{
+			ID:   "call-me-1",
+			Name: "edit_file",
+			Args: map[string]any{
+				"Path": sampleAbs,
+				"Edits": []any{
+					map[string]any{"Target": "return 1", "Replacement": "return 10"},
+					map[string]any{"Target": "return 2", "Replacement": "return 20"},
+				},
+			},
+		},
+	}, root)
+	if translated.ToolName != toolMultiEdit {
+		t.Fatalf("translated ToolName = %q, want %q", translated.ToolName, toolMultiEdit)
+	}
+	edits, ok := translated.ToolInput["edits"].([]any)
+	if !ok || len(edits) != 2 {
+		t.Fatalf("translated edits = %#v, want 2 entries", translated.ToolInput["edits"])
+	}
+	firstEdit, _ := edits[0].(map[string]any)
+	if firstEdit["old_string"] != "return 1" || firstEdit["new_string"] != "return 10" || firstEdit["replace_all"] != true {
+		t.Fatalf("first translated edit = %#v, want old_string/new_string/replace_all", firstEdit)
+	}
+
+	// Read style guide and system door so writeDocsRead is the decisive gate on Go edits.
+	readDoc := func(rel, callID string) {
+		t.Helper()
+		code, stdout, stderr := runAntigravityHook(t, testHookMarkSourceRead, map[string]any{
+			"conversationId": convID,
+			"workspacePaths": []string{root},
+			"hookEventName":  agEventPostToolUse,
+			"cwd":            root,
+			"toolCall": map[string]any{
+				"id":   callID,
+				"name": testToolReadFile,
+				"args": map[string]any{"Path": filepath.Join(root, filepath.FromSlash(rel))},
+			},
+		})
+		if code != 0 || strings.TrimSpace(stdout) != "{}" {
+			t.Fatalf("read %s: code=%d stdout=%q stderr=%q", rel, code, stdout, stderr)
+		}
+	}
+	readDoc(styleGuidePath, "call-me-style")
+	readDoc("ai/doors/system.md", "call-me-door")
+
+	// End-to-end plan file: edit_file with Edits introducing sampleRel triggers writeDocsRead.
+	planEditPayload := map[string]any{
+		"conversationId": convID,
+		"workspacePaths": []string{root},
+		"hookEventName":  agEventPreToolUse,
+		"cwd":            root,
+		"toolCall": map[string]any{
+			"id":   "call-me-plan",
+			"name": "edit_file",
+			"args": map[string]any{
+				"Path": planAbs,
+				"Edits": []any{
+					map[string]any{"Target": "First line.", "Replacement": "Plain text."},
+					map[string]any{"Target": "Second line.", "Replacement": "Update `" + sampleRel + "`."},
+				},
+			},
+		},
+	}
+	code, stdout, _ := runAntigravityHook(t, "pretool-writeedit", planEditPayload)
+	if code != 0 {
+		t.Fatalf("plan edit_file Edits before read: code=%d, want 0", code)
+	}
+	decision := decodeDecision(t, stdout)
+	if decision.Decision != agDecisionDeny {
+		t.Fatalf("plan edit_file Edits before read: decision=%q, want deny (stdout=%q)", decision.Decision, stdout)
+	}
+	for _, want := range []string{readmeRel, primaryRel} {
+		if !strings.Contains(decision.Reason, want) {
+			t.Errorf("plan edit_file Edits refusal missing %q: %s", want, decision.Reason)
+		}
+	}
+
+	// End-to-end Go file: edit_file with Edits triggers writeDocsRead before reading subsystem docs.
+	goEditPayload := map[string]any{
+		"conversationId": convID,
+		"workspacePaths": []string{root},
+		"hookEventName":  agEventPreToolUse,
+		"cwd":            root,
+		"toolCall": map[string]any{
+			"id":   "call-me-go",
+			"name": "edit_file",
+			"args": map[string]any{
+				"Path": sampleAbs,
+				"Edits": []any{
+					map[string]any{"Target": "return 1", "Replacement": "return 10"},
+					map[string]any{"Target": "return 2", "Replacement": "return 20"},
+				},
+			},
+		},
+	}
+	code, stdout, _ = runAntigravityHook(t, "pretool-writeedit", goEditPayload)
+	if code != 0 {
+		t.Fatalf("go edit_file Edits before read: code=%d, want 0", code)
+	}
+	decision = decodeDecision(t, stdout)
+	if decision.Decision != agDecisionDeny {
+		t.Fatalf("go edit_file Edits before read: decision=%q, want deny (stdout=%q)", decision.Decision, stdout)
+	}
+	for _, want := range []string{readmeRel, primaryRel} {
+		if !strings.Contains(decision.Reason, want) {
+			t.Errorf("go edit_file Edits refusal missing %q: %s", want, decision.Reason)
+		}
+	}
+
+	// After reading the subsystem README and primary design doc, both MultiEdit calls are allowed.
+	readDoc(readmeRel, "call-me-readme")
+	readDoc(primaryRel, "call-me-primary")
+
+	for _, tc := range []struct {
+		name    string
+		payload map[string]any
+	}{
+		{"plan", planEditPayload},
+		{"go", goEditPayload},
+	} {
+		code, stdout, _ = runAntigravityHook(t, "pretool-writeedit", tc.payload)
+		if code != 0 {
+			t.Fatalf("%s edit_file Edits after read: code=%d, want 0", tc.name, code)
+		}
+		if dec := decodeDecision(t, stdout); dec.Decision != agDecisionAllow {
+			t.Fatalf("%s edit_file Edits after read: decision=%q reason=%q, want allow", tc.name, dec.Decision, dec.Reason)
+		}
 	}
 }

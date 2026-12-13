@@ -33,7 +33,7 @@ const payloadWait = 10 * time.Second
 
 var actions = func() leaction.Area {
 	verbs := [...]string{
-		"session-start", "compaction-reminder", "pretool-bash", "pretool-writeedit",
+		"session-start", "compaction-reminder", "pretool-bash", "pretool-writeedit", "pretool-agent",
 		"pre-compact-save", "block-premature-stop", "rule-coverage-report", "session-end-summary",
 		categorySubagentContext, "mark-lsp-invoked", categoryMarkSourceRead,
 		"mark-agent-spawned", categoryValidateSpec, "posttool-writeedit", "posttool-bash", categorySessionID,

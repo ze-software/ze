@@ -484,7 +484,7 @@ func TestRunFailsClosedWhenHookPopulationIsMissing(t *testing.T) {
 
 func TestActionOwnsUnitAndEveryRuntimeHook(t *testing.T) {
 	listing := Actions()
-	if listing.Area != area || len(listing.Actions) != 18 {
+	if listing.Area != area || len(listing.Actions) != 19 {
 		t.Fatalf("listing = %+v", listing)
 	}
 	verbs := make(map[string]bool, len(listing.Actions))
@@ -494,7 +494,7 @@ func TestActionOwnsUnitAndEveryRuntimeHook(t *testing.T) {
 		}
 		verbs[row.Verb] = true
 	}
-	for _, required := range []string{"unit", "pretool-bash", "pretool-writeedit",
+	for _, required := range []string{"unit", "pretool-bash", "pretool-writeedit", "pretool-agent",
 		"posttool-writeedit", "posttool-bash", "session-start", "validate-spec"} {
 		if !verbs[required] {
 			t.Errorf("missing hook action %q", required)
@@ -531,8 +531,8 @@ func TestEveryConfiguredHookUsesRegisteredNativeAction(t *testing.T) {
 		}
 		configured++
 	}
-	if configured != 16 {
-		t.Fatalf("configured native hooks = %d, want 16", configured)
+	if configured != 17 {
+		t.Fatalf("configured native hooks = %d, want 17", configured)
 	}
 }
 

@@ -17,7 +17,7 @@ protocol output is written directly by the Go runtime, and exit codes retain the
 Claude severity contract: 0 permits, 1 warns, and 2 blocks.
 
 <!-- source: internal/le/hookruntime/runtime.go -- nativeHookActions, Run, runLifecycleHook -->
-`nativeHookActions` is the runtime authority for the four check groups. A check
+`nativeHookActions` is the runtime authority for the five check groups. A check
 this page names but that registry does not hold is a defect in this page.
 
 ## Native runtime families
@@ -26,6 +26,7 @@ this page names but that registry does not hold is a defect in this page.
 |---|---|
 | Bash command guards | `internal/le/hookruntime/bash.go` |
 | Write/Edit guards | `internal/le/hookruntime/writeedit.go` |
+| Documentation coverage and read gates | `internal/le/hookruntime/docsread.go` |
 | Post-write formatting and advisories | `internal/le/hookruntime/postwrite.go` |
 | Session identity and parent propagation | `internal/le/hookruntime/session.go` |
 | Session, marker, compaction, stop, and validation hooks | `internal/le/hookruntime/lifecycle.go` |
@@ -47,6 +48,7 @@ in-process rather than launching a second implementation.
 | UserPromptSubmit | every | `compaction-reminder` |
 | PreToolUse | `Bash` | `pretool-bash`, `bash-timestamp` |
 | PreToolUse | `Write\|Edit\|MultiEdit\|NotebookEdit` | `pretool-writeedit` |
+| PreToolUse | `Task\|Agent` | `pretool-agent` |
 | PostToolUse | `LSP` | `mark-lsp-invoked` |
 | PostToolUse | `Read` | `mark-source-read` |
 | PostToolUse | `Task\|Agent` | `mark-agent-spawned` |
@@ -294,6 +296,17 @@ command, and auto mode voided the call").
 |---|---|---|
 | `bashSubagentHeavy` | `commands.md` | A test, a build, a lint, a formatter or a heavy `./le` action a subagent types. One machine carries every session, and the main thread is the one caller that schedules heavy work on it, one job at a time. The caller is a subagent exactly when the payload carries an `agent_id`, a fork's included (`fromSubagent`, the predicate `bashAgentIdentity` reads too); the hook does not read `CLAUDE_CODE_FORK_SUBAGENT`, a harness setting the main thread's hook process holds too, and the main thread is never judged. A reader line passes, so a `grep` whose pattern names `go test` is a grep. On every other line the check reads each command of the parsed line at any depth, and then the quote-blind text split, so it covers every line `bashRawHeavy` refuses. A command is judged by its program, behind assignments and launchers: `go` with `test`, `build`, `vet`, `run`, `generate`, `install`, `fmt` or `fix`; `golangci-lint`, unless the subcommand runs no analysis; `staticcheck`, `govulncheck`, `gofmt`, `goimports` and `gofumpt` (that list is `heavytool.Name`, in `internal/le/heavytool`, the one definition `bashRawHeavy` reads its cheap linter subcommands from); and `le`, `./le` or `ze le` when `leroot.HeavyLine` reads the line as heavy, which is what each area declared (an admitted, heavy or expensive registration, or an action row with `Heavy`), carriers such as `job run` and `exec` included. A `ZE_ADMIT_RAW="<reason>"` assignment in front lifts nothing. The refusal names what the line starts, tells the agent to put the command under `Owed commands` in its report, and ends with the line as the agent typed it after its identity line, loops, directory changes and filters kept. It names no admitted form, and for such a line `bashRootBuild`, `bashLossyPipe` and `bashRawHeavy` keep their refusal and print nothing. A line the walk fails to read is refused. The check is a deny-list, so what it does not name still runs: the limits are listed under `bashAgentIdentity` above. |
 
+
+## PreToolUse: Documentation read and coverage (`internal/le/hookruntime/docsread.go`)
+
+<!-- source: internal/le/hookruntime/docsread.go -- writeDocsCovered, writeDocsRead, bashDocRead, agentDocsRead -->
+
+| Check | Enforces | What it refuses |
+|---|---|---|
+| `writeDocsCovered` | `documentation.md` | A code write whose subsystem lacks `README.md` or a dedicated primary design document under `docs/architecture/`, or whose file has no covering page (warns while `ai/doc-coverage-baseline.txt` is non-empty, blocks once empty). |
+| `writeDocsRead` | `documentation.md` | A code edit or `plan/` edit before the context has read the required subsystem `README.md`, dedicated primary design document, and declared `// Design:` pages. |
+| `bashDocRead` | `documentation.md` | Never refuses. Records plain Bash prints (`cat`, `sed -n`, `head`, `tail`) of tracked Markdown files into the context's per-agent doc-read ledger. |
+| `agentDocsRead` | `documentation.md` | A subagent spawn (`Task\|Agent` on Claude Code, `invoke_subagent` on Antigravity) naming repository paths whose required subsystem `README.md` or primary design docs the spawner did not read or did not cite in the brief prompt. |
 
 ## PreToolUse: Bash and Write/Edit, the editing agent's budget (`internal/le/hookruntime/budget.go`)
 

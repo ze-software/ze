@@ -888,22 +888,29 @@ func readWholeFile(ctx context) bool {
 	return float64(lines) <= limit
 }
 
-// hookSourceRead records what a Read tool call read. A read of any markdown
-// page records every section it returned whole, and, for a read of part of the
-// page, the lines it returned, which reads of the other parts complete
-// (recordSectionRead); the Design decisions gate in unreadDoors and
-// `le spec design judge` ask for those. A gated document (the Go style guide,
-// or a page under ai/doors) is a markdown page too, so its sections are
-// recorded the same way: a row of a spec's Design documents table can cite a
-// section of the style guide, and the judge asks for that section's record,
-// which the whole-read marker does not hold. A read of a gated document that
-// returned every line also writes the marker writeStyleGuideRead,
+// hookSourceRead records what a Read tool call read. Every Read of an existing
+// regular markdown file inside a checkout is appended to the caller's per-agent
+// markdown read ledger (recordDocReadPath) for writeDocsRead and agentDocsRead.
+// A read of any markdown page also records every section it returned whole,
+// and, for a read of part of the page, the lines it returned, which reads of
+// the other parts complete (recordSectionRead); the Design decisions gate in
+// unreadDoors and `le spec design judge` ask for those. A gated document (the
+// Go style guide, or a page under ai/doors) is a markdown page too, so its
+// sections are recorded the same way: a row of a spec's Design documents table
+// can cite a section of the style guide, and the judge asks for that section's
+// record, which the whole-read marker does not hold. A read of a gated document
+// that returned every line also writes the marker writeStyleGuideRead,
 // writeDesignDoorsRead and writeSpecDoorsRead ask for. A read of source writes
 // the marker writeDesignEvidence asks for. The record names the checkout the
 // document lies in (readDocument): the session's root, or a worktree or other
 // checkout of Ze, whose edits that read then counts for. A copy kept anywhere
 // else records nothing.
 func hookSourceRead(ctx context) int {
+	if ctx.tool == toolRead {
+		if ctx.path != "" {
+			recordDocReadPath(ctx, absolutePath(ctx))
+		}
+	}
 	if checkout, document, ok := readDocument(ctx, absolutePath(ctx)); ok {
 		sections := recordSectionRead(ctx)
 		if !readWholeFile(ctx) {

@@ -41,6 +41,16 @@
             "timeout": 30
           }
         ]
+      },
+      {
+        "matcher": "invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "../le ai hooks pretool-agent",
+            "timeout": 30
+          }
+        ]
       }
     ]
   },

@@ -1,0 +1,773 @@
+// Design: docs/contributing/navigating-the-code.md -- subsystem README and design-doc read gates
+// Overview: runtime.go -- nativeHookActions registers these checks
+// Detail: docsread_paths.go -- coverage resolution, path extraction, and verdict formatting
+//
+// docsread.go holds the per-agent markdown read ledger recorders and the
+// pre-edit, Bash, and subagent checks enforcing that agents read the enclosing
+// subsystem README.md, its dedicated primary design document, and declared
+// // Design: pages before editing, planning, or delegating work.
+package hookruntime
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"mvdan.cc/sh/v3/syntax"
+
+	docindex "github.com/ze-software/ze/internal/le/doc/index"
+	"github.com/ze-software/ze/internal/le/doc/readrecord"
+	lepath "github.com/ze-software/ze/internal/le/le/path"
+	speccitation "github.com/ze-software/ze/internal/le/spec/citation"
+	specpath "github.com/ze-software/ze/internal/le/spec/path"
+)
+
+const sedCommand = "sed"
+
+// sedRangeScript matches a 1-based positive line-range print script for
+// `sed -n` such as `1,120p`, `1,$p`, `50p`, `1,+40p`, or `1,120p;120q`. Zero
+// addresses (`0p`), regex filters (`/pat/p`), and write commands (`w`) are
+// rejected so sed cannot disguise an invalid command, a search, or a file write
+// as a page read.
+var sedRangeScript = regexp.MustCompile(`^[1-9]\d*(?:,(?:[1-9]\d*|\$|\+\d+))?p(?:;[1-9]\d*q)?$`)
+
+// docLedgerFile answers the per-agent markdown read ledger path for ctx
+// (tmp/session/.doc-read-<fingerprint>), or "" when the session or agent
+// identity cannot be named.
+func docLedgerFile(ctx context) string {
+	id := resolvedSessionID(ctx)
+	if id == "" {
+		return ""
+	}
+	fingerprint, err := lepath.AgentFingerprint(id, ctx.payload.AgentID)
+	// refuse-by-default: guards recordDocReadPath -- an unnameable session or agent writes no ledger, leaving docs owed
+	if err != nil {
+		return ""
+	}
+	return readrecord.DocLedgerPath(readrecord.SessionDir(ctx.root), fingerprint)
+}
+
+// recordDocReadPath records abs into the caller's per-agent markdown read
+// ledger when abs resolves to an existing regular .md file inside a Ze
+// checkout. Missing files, directories, symlinks escaping the checkout, and
+// non-Markdown files are ignored; read recording never blocks a tool call.
+func recordDocReadPath(ctx context, abs string) {
+	if abs == "" {
+		return
+	}
+	checkout, rel, inside := gatedCheckout(ctx, abs)
+	if !inside {
+		return
+	}
+	if !strings.HasSuffix(rel, ".md") {
+		return
+	}
+	target := filepath.Join(checkout.root, filepath.FromSlash(rel))
+	if !regularFileInsideRoot(checkout.root, target) {
+		return
+	}
+	ledger := docLedgerFile(ctx)
+	if ledger == "" {
+		return
+	}
+	//nolint:errcheck // read-recording hooks never block; a missed record leaves the doc owed and the next edit names it
+	_ = readrecord.AppendDocRead(ledger, checkout.markerKey(rel))
+}
+
+// regularFileInsideRoot reports whether target exists as a regular file whose
+// resolved physical path remains inside the resolved checkout root.
+func regularFileInsideRoot(root, target string) bool {
+	info, err := os.Stat(target)
+	// refuse-by-default: guards recordDocReadPath -- an absent or unreadable file is never credited as read
+	if err != nil {
+		return false
+	}
+	if !info.Mode().IsRegular() {
+		return false
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	// refuse-by-default: guards recordDocReadPath -- an unresolvable checkout root cannot prove containment
+	if err != nil {
+		return false
+	}
+	resolvedTarget, err := filepath.EvalSymlinks(target)
+	// refuse-by-default: guards recordDocReadPath -- an unresolvable target symlink cannot prove containment
+	if err != nil {
+		return false
+	}
+	relative, err := filepath.Rel(resolvedRoot, resolvedTarget)
+	// refuse-by-default: guards recordDocReadPath -- a path that cannot be placed under root is never credited
+	if err != nil {
+		return false
+	}
+	return insideRoot(filepath.ToSlash(relative))
+}
+
+// ze point: documentation/directives/read-the-doc-before-you-search-or-delegate
+// writeDocsCovered verifies that a code write targets a file covered by an
+// enclosing subsystem README.md with a dedicated primary design document under
+// docs/architecture/ and either a // Design: header or an exact/own-directory
+// source anchor. While ai/doc-coverage-baseline.txt is non-empty it warns
+// (exit 1); once empty or absent it blocks (exit 2).
+func writeDocsCovered(ctx context) *verdict {
+	if !oneOf(ctx.tool, toolWrite, toolEdit, toolMultiEdit) {
+		return nil
+	}
+	checkout, rel, inside := gatedCheckout(ctx, absolutePath(ctx))
+	// refuse-by-default: guards Run -- a file outside any Ze checkout is not governed by checkout doc coverage
+	if !inside {
+		return nil
+	}
+	if !isDocsCodeTarget(rel) {
+		return nil
+	}
+	if isGeneratedGoTarget(ctx, checkout.root, rel) {
+		return nil
+	}
+	cov, err := resolveCodePathCoverage(ctx, checkout, rel, nil, nil)
+	if err != nil {
+		return docsGateErrorVerdict(checkout.root, "could not resolve documentation coverage for "+checkout.name(rel)+": "+err.Error(),
+			"Repair the unreadable index or README, then try again.")
+	}
+	if cov.Covered {
+		return nil
+	}
+	mode, modeErr := resolveDocsGateMode(checkout.root)
+	if modeErr != nil {
+		return docsBaselineErrorVerdict(checkout.root, modeErr)
+	}
+	return &verdict{mode.code, formatDocsCoveredMessage(checkout, rel, &cov, mode)}
+}
+
+// ze point: documentation/directives/read-the-doc-before-you-search-or-delegate
+// writeDocsRead verifies that the caller read the required subsystem README.md,
+// dedicated primary design document, and declared // Design: pages before
+// editing code or writing a plan under plan/. While
+// ai/doc-coverage-baseline.txt is non-empty it warns (exit 1); once empty or
+// absent it blocks (exit 2).
+func writeDocsRead(ctx context) *verdict {
+	if !oneOf(ctx.tool, toolWrite, toolEdit, toolMultiEdit) {
+		return nil
+	}
+	checkout, rel, inside := gatedCheckout(ctx, absolutePath(ctx))
+	// refuse-by-default: guards Run -- a file outside any Ze checkout owes no checkout doc reads
+	if !inside {
+		return nil
+	}
+	if isDocsCodeTarget(rel) {
+		return checkCodeDocsRead(ctx, checkout, rel)
+	}
+	if strings.HasPrefix(rel, planTree) {
+		return checkPlanDocsRead(ctx, checkout, rel)
+	}
+	return nil
+}
+
+// checkCodeDocsRead enforces required subsystem README.md, primary design doc,
+// and declared // Design: reads for one code edit.
+func checkCodeDocsRead(ctx context, checkout documentCheckout, rel string) *verdict {
+	if isGeneratedGoTarget(ctx, checkout.root, rel) {
+		return nil
+	}
+	cov, err := resolveCodePathCoverage(ctx, checkout, rel, nil, nil)
+	if err != nil {
+		return docsGateErrorVerdict(checkout.root, "could not resolve required design docs for "+checkout.name(rel)+": "+err.Error(),
+			"Repair the unreadable header, README, or anchor index, then try again.")
+	}
+	if len(cov.RequiredPages) == 0 {
+		return nil
+	}
+	mode, modeErr := resolveDocsGateMode(checkout.root)
+	if modeErr != nil {
+		return docsBaselineErrorVerdict(checkout.root, modeErr)
+	}
+	ledgerPath := docLedgerFile(ctx)
+	if ledgerPath == "" {
+		return missingDocsSessionVerdict(mode, checkout.name(rel))
+	}
+	ledger, err := readrecord.ReadDocLedger(ledgerPath)
+	if err != nil {
+		return docsGateErrorVerdict(checkout.root, "could not read the doc-read ledger for "+checkout.name(rel)+": "+err.Error(),
+			"Read the required pages again with the Read tool, then try again.")
+	}
+	unread := collectUnreadPages(ctx, checkout, ledger, cov.RequiredPages)
+	if len(unread) == 0 {
+		return nil
+	}
+	advisory := collectAdvisoryPages(cov.AnchorPages, cov.RequiredPages)
+	return &verdict{mode.code, formatCodeUnreadMessage(checkout, rel, unread, advisory, mode)}
+}
+
+// checkPlanDocsRead enforces required subsystem README.md and primary design
+// doc reads for repository paths introduced by a Write, Edit, or MultiEdit
+// under plan/. For spec files (specpath.IsSpec), only declared change paths
+// from `## Subsystems changed`, `## Files to Modify`, and `## Files to Create`
+// of the resulting spec text are checked; `## Current Behavior` and prose owe
+// nothing (matching writeSpecDoorsRead). Non-spec plan files scan newly added
+// edit text. Plain spec relocations are skipped.
+func checkPlanDocsRead(ctx context, checkout documentCheckout, rel string) *verdict {
+	if _, only := ctx.relocated(); only {
+		return nil
+	}
+	paths, refusal := planCheckedRepoPaths(ctx, checkout, rel)
+	if refusal != nil {
+		return refusal
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	anchored, err := docindex.AnchoredDocumentsByPath(checkout.root)
+	if err != nil {
+		return docsGateErrorVerdict(checkout.root, "could not build documentation anchor index for "+checkout.name(rel)+": "+err.Error(),
+			"Repair the unreadable documentation page, then try again.")
+	}
+	readmes := make(map[string]docindex.SubsystemReadme)
+	mode, modeErr := resolveDocsGateMode(checkout.root)
+	if modeErr != nil {
+		return docsBaselineErrorVerdict(checkout.root, modeErr)
+	}
+	var (
+		ledgerLoaded bool
+		ledger       map[string]bool
+		groups       []docsPathUnread
+	)
+	for _, refPath := range paths {
+		cov, covErr := resolvePathCoverage(checkout.root, refPath, anchored, readmes)
+		if covErr != nil {
+			return docsGateErrorVerdict(checkout.root, "could not resolve required design docs for "+checkout.name(refPath)+": "+covErr.Error(),
+				"Repair the unreadable README or header, then try again.")
+		}
+		if len(cov.RequiredPages) == 0 {
+			continue
+		}
+		if !ledgerLoaded {
+			ledgerPath := docLedgerFile(ctx)
+			if ledgerPath == "" {
+				return missingDocsSessionVerdict(mode, checkout.name(rel))
+			}
+			loaded, readErr := readrecord.ReadDocLedger(ledgerPath)
+			if readErr != nil {
+				return docsGateErrorVerdict(checkout.root, "could not read the doc-read ledger for "+checkout.name(rel)+": "+readErr.Error(),
+					"Read the required pages again with the Read tool, then try again.")
+			}
+			ledger = loaded
+			ledgerLoaded = true
+		}
+		unread := collectUnreadPages(ctx, checkout, ledger, cov.RequiredPages)
+		if len(unread) == 0 {
+			continue
+		}
+		groups = append(groups, docsPathUnread{
+			path:     refPath,
+			unread:   unread,
+			advisory: collectAdvisoryPages(cov.AnchorPages, cov.RequiredPages),
+		})
+	}
+	if len(groups) == 0 {
+		return nil
+	}
+	return &verdict{mode.code, formatPlanUnreadMessage(checkout, rel, groups, mode)}
+}
+
+// planCheckedRepoPaths answers the repository paths under checkout that
+// checkPlanDocsRead judges for rel. Spec files (specpath.IsSpec) owe only the
+// paths declared in `## Subsystems changed`, `## Files to Modify`, and
+// `## Files to Create` of the spec text the edit leaves; non-spec plan files
+// scan newly added edit text.
+func planCheckedRepoPaths(ctx context, checkout documentCheckout, rel string) ([]string, *verdict) {
+	if specpath.IsSpec(rel) {
+		proposed, err := proposedSpecContent(ctx)
+		if err != nil {
+			return nil, docsGateErrorVerdict(checkout.root, "could not read "+checkout.name(rel)+": "+err.Error(),
+				"Make the spec file readable, then try again.")
+		}
+		return extractSpecDeclaredRepoPaths(checkout.root, proposed), nil
+	}
+	text := addedEditText(ctx)
+	if strings.TrimSpace(text) == "" {
+		return nil, nil
+	}
+	return extractCheckedRepoPaths(checkout.root, text), nil
+}
+
+// proposedSpecContent returns the spec text that ctx leaves on disk. When an
+// Edit or MultiEdit old_string is absent from the file, the tool lands nothing
+// and the spec left on disk is unchanged (matching writeSpecDoorsRead).
+func proposedSpecContent(ctx context) (string, error) {
+	if ctx.tool == toolWrite {
+		return stringInput(ctx.input, "content"), nil
+	}
+	current, err := os.ReadFile(absolutePath(ctx)) //nolint:gosec // edit hook reads the target spec path it was invoked on
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	proposed, applied := proposedSpec(ctx, string(current))
+	if !applied {
+		proposed = string(current)
+	}
+	return proposed, nil
+}
+
+// extractSpecDeclaredRepoPaths normalizes and deduplicates the repository paths
+// declared by a spec's `## Subsystems changed`, `## Files to Modify`, and
+// `## Files to Create` sections, ignoring `## Current Behavior` and prose.
+func extractSpecDeclaredRepoPaths(root, proposed string) []string {
+	if strings.TrimSpace(proposed) == "" {
+		return nil
+	}
+	rootPrefix := filepath.ToSlash(filepath.Clean(root)) + "/"
+	var (
+		paths []string
+		seen  = make(map[string]bool)
+	)
+	add := func(raw string) {
+		candidate, ok := normalizeCheckedRepoPath(root, rootPrefix, raw)
+		if !ok {
+			return
+		}
+		if seen[candidate] {
+			return
+		}
+		seen[candidate] = true
+		paths = append(paths, candidate)
+	}
+	for _, dir := range speccitation.SpecSubsystemDirs(proposed) {
+		add(dir)
+	}
+	for _, filePath := range speccitation.SpecFileSectionPaths(proposed) {
+		add(filePath)
+	}
+	return paths
+}
+
+// ze point: documentation/directives/read-the-doc-before-you-search-or-delegate
+// bashDocRead records plain Bash prints of tracked Markdown files into the
+// caller's per-agent doc-read ledger. It never refuses and skips calls an
+// earlier check refused. Only simple commands joined by `&&` or `;` (with an
+// optional leading `cd <dir>`) running `cat`, `sed -n <range>`, `head`, or
+// `tail` with plain non-expanding operands and no pipelines, redirections,
+// command substitutions, or variable expansions are credited; `grep`, `rg`, and
+// every other command record nothing.
+func bashDocRead(ctx context) *verdict {
+	if ctx.earlierRefused() {
+		return nil
+	}
+	command := stringInput(ctx.input, "command")
+	if !strings.Contains(command, ".md") {
+		return nil
+	}
+	parse := ctx.commandParse()
+	if !parse.parsed() {
+		return nil
+	}
+	if treeMisreadsLine(command, parse) != "" {
+		return nil
+	}
+	stmts, outside := afterIdentityLine(command, parse.file.Stmts, commandIdentityPrefix(ctx))
+	if outside != "" {
+		return nil
+	}
+	if calls, ok := docReadCalls(stmts); ok {
+		if paths, resolved := resolveDocReadPaths(ctx, calls); resolved {
+			for _, resolvedPath := range paths {
+				recordDocReadPath(ctx, resolvedPath)
+			}
+		}
+	}
+	return nil
+}
+
+// docReadCalls flattens stmts into simple CallExpr nodes when every statement is
+// a plain command or `&&` list with no pipelines, redirections, negations,
+// backgrounding, assignments, or compound constructs.
+func docReadCalls(stmts []*syntax.Stmt) ([]*syntax.CallExpr, bool) {
+	var calls []*syntax.CallExpr
+	for _, stmt := range stmts {
+		var ok bool
+		calls, ok = appendDocReadCalls(calls, stmt, 0)
+		if !ok {
+			return nil, false
+		}
+	}
+	if len(calls) == 0 {
+		return nil, false
+	}
+	return calls, true
+}
+
+// appendDocReadCalls recursively flattens one statement into calls. Recursion
+// is bounded by readerDepthMax (64), matching readerline.go.
+func appendDocReadCalls(calls []*syntax.CallExpr, stmt *syntax.Stmt, depth int) ([]*syntax.CallExpr, bool) {
+	if stmt == nil {
+		return nil, false
+	}
+	if depth > readerDepthMax {
+		return nil, false
+	}
+	if stmt.Negated {
+		return nil, false
+	}
+	if stmt.Background {
+		return nil, false
+	}
+	if stmt.Coprocess {
+		return nil, false
+	}
+	if len(stmt.Redirs) != 0 {
+		return nil, false
+	}
+	switch cmd := stmt.Cmd.(type) {
+	case *syntax.CallExpr:
+		if len(cmd.Assigns) != 0 {
+			return nil, false
+		}
+		if len(cmd.Args) == 0 {
+			return nil, false
+		}
+		return append(calls, cmd), true
+	case *syntax.BinaryCmd:
+		if cmd.Op != syntax.AndStmt {
+			return nil, false
+		}
+		left, ok := appendDocReadCalls(calls, cmd.X, depth+1)
+		if !ok {
+			return nil, false
+		}
+		return appendDocReadCalls(left, cmd.Y, depth+1)
+	default:
+		return nil, false
+	}
+}
+
+// resolveDocReadPaths validates every simple command in calls (optional leading
+// `cd <dir>`, then only `cat`, `sed -n <range>`, `head`, or `tail`) and
+// resolves every operand to an existing readable regular file. If any command
+// or operand is invalid, missing, or unopenable, it answers false so a failing
+// `&&` prefix never credits unexecuted later commands.
+func resolveDocReadPaths(ctx context, calls []*syntax.CallExpr) ([]string, bool) {
+	logical := worktreeLineStart(ctx.root, ctx.payload.Cwd)
+	physical, walked := plainReadPhysical(logical)
+	if !walked {
+		return nil, false
+	}
+	var paths []string
+	for index, call := range calls {
+		words, ok := plainCallWords(call)
+		if !ok {
+			return nil, false
+		}
+		if index == 0 && words[0] == "cd" {
+			targetLogical, targetPhysical := cdTarget(logical, words[1:], make([]bool, len(words)-1))
+			if targetLogical == "" {
+				return nil, false
+			}
+			if targetPhysical == "" {
+				return nil, false
+			}
+			physical, walked = plainReadPhysical(targetLogical)
+			if !walked {
+				return nil, false
+			}
+			logical = targetLogical
+			continue
+		}
+		operands, ok := docReadOperands(words)
+		if !ok {
+			return nil, false
+		}
+		for _, operand := range operands {
+			candidate := operand
+			if !filepath.IsAbs(candidate) {
+				candidate = physical + string(filepath.Separator) + operand
+			}
+			resolved, walked := plainReadPhysical(candidate)
+			if !walked {
+				return nil, false
+			}
+			info, err := os.Lstat(resolved)
+			// refuse-by-default: guards bashDocRead -- an unreadable operand fails the command and credits nothing
+			if err != nil {
+				return nil, false
+			}
+			if !info.Mode().IsRegular() {
+				return nil, false
+			}
+			file, err := os.Open(resolved) //nolint:gosec // operand verified as existing regular file before crediting read
+			// refuse-by-default: guards bashDocRead -- an unopenable operand fails the command and credits nothing
+			if err != nil {
+				return nil, false
+			}
+			_ = file.Close() //nolint:errcheck // read-only openability check
+			paths = append(paths, resolved)
+		}
+	}
+	if len(paths) == 0 {
+		return nil, false
+	}
+	return paths, true
+}
+
+// plainCallWords reads every argument of call through readWord and rejects any
+// word that requires shell expansion (variable, command substitution, glob,
+// brace, arithmetic, or tilde) or cannot be decoded.
+func plainCallWords(call *syntax.CallExpr) ([]string, bool) {
+	words := make([]string, 0, len(call.Args))
+	for _, arg := range call.Args {
+		val, err := readWord(arg)
+		// refuse-by-default: guards resolveDocReadPaths -- an undecodable shell word cannot be credited as a file read
+		if err != nil {
+			return nil, false
+		}
+		if val.expands {
+			return nil, false
+		}
+		words = append(words, val.text)
+	}
+	return words, true
+}
+
+// docReadOperands extracts the file operands of one allowed print command
+// (`cat`, `sed -n <range>`, `head`, or `tail`) and rejects every other command
+// (including `grep` and `rg`) and any disallowed flags.
+func docReadOperands(words []string) ([]string, bool) {
+	if len(words) < 2 {
+		return nil, false
+	}
+	switch words[0] {
+	case catCommand:
+		return catDocOperands(words[1:])
+	case sedCommand:
+		return sedDocOperands(words[1:])
+	case "head":
+		return headTailDocOperands(words[1:], false)
+	case "tail":
+		return headTailDocOperands(words[1:], true)
+	default:
+		return nil, false
+	}
+}
+
+// catDocOperands parses `cat [-n] [--] <file>...`.
+func catDocOperands(args []string) ([]string, bool) {
+	var operands []string
+	endOptions := false
+	for _, arg := range args {
+		if !endOptions {
+			if arg == "--" {
+				endOptions = true
+				continue
+			}
+			if arg == "-n" {
+				continue
+			}
+			if strings.HasPrefix(arg, "-") {
+				return nil, false
+			}
+		}
+		if arg == "" {
+			return nil, false
+		}
+		operands = append(operands, arg)
+	}
+	if len(operands) == 0 {
+		return nil, false
+	}
+	return operands, true
+}
+
+// sedDocOperands parses `sed -n [-e] <range> [--] <file>...` (and `-ne <range>`),
+// accepting only numeric line-range print scripts matched by sedRangeScript.
+func sedDocOperands(args []string) ([]string, bool) {
+	if len(args) < 3 {
+		return nil, false
+	}
+	var index int
+	flag := args[0]
+	switch flag {
+	case "-n":
+		index = 1
+		if index < len(args) && args[index] == "-e" {
+			index++
+		}
+	case "-ne":
+		index = 1
+	default:
+		return nil, false
+	}
+	if index >= len(args) {
+		return nil, false
+	}
+	if !sedRangeScript.MatchString(args[index]) {
+		return nil, false
+	}
+	index++
+	if index < len(args) && args[index] == "--" {
+		index++
+	}
+	return plainFileOperands(args[index:])
+}
+
+// headTailDocOperands parses `head` / `tail` with optional `-n <N>`, `-n<N>`,
+// or `-<N>` (plus `-n +<N>` / `-n+<N>` for `tail`), followed by one or more
+// file operands.
+func headTailDocOperands(args []string, allowPlus bool) ([]string, bool) {
+	index := 0
+	seenCount := false
+	for index < len(args) {
+		arg := args[index]
+		if arg == "--" {
+			index++
+			break
+		}
+		if !strings.HasPrefix(arg, "-") {
+			break
+		}
+		if seenCount {
+			return nil, false
+		}
+		if arg == "-n" {
+			if index+1 >= len(args) {
+				return nil, false
+			}
+			if !validLineCount(args[index+1], allowPlus) {
+				return nil, false
+			}
+			seenCount = true
+			index += 2
+			continue
+		}
+		if count, ok := strings.CutPrefix(arg, "-n"); ok {
+			if !validLineCount(count, allowPlus) {
+				return nil, false
+			}
+			seenCount = true
+			index++
+			continue
+		}
+		if !validLineCount(arg[1:], false) {
+			return nil, false
+		}
+		seenCount = true
+		index++
+	}
+	return plainFileOperands(args[index:])
+}
+
+// plainFileOperands verifies that every remaining argument is a non-empty
+// non-option file operand and that at least one operand is present.
+func plainFileOperands(args []string) ([]string, bool) {
+	if len(args) == 0 {
+		return nil, false
+	}
+	operands := make([]string, 0, len(args))
+	for _, arg := range args {
+		if arg == "" {
+			return nil, false
+		}
+		if strings.HasPrefix(arg, "-") {
+			return nil, false
+		}
+		operands = append(operands, arg)
+	}
+	return operands, true
+}
+
+// validLineCount reports whether text is a positive decimal line count
+// (optionally prefixed with `+` when allowPlus is true, as in `tail -n +10`).
+func validLineCount(text string, allowPlus bool) bool {
+	if allowPlus {
+		text = strings.TrimPrefix(text, "+")
+	}
+	if text == "" {
+		return false
+	}
+	for index := range len(text) {
+		ch := text[index]
+		if ch < '0' {
+			return false
+		}
+		if ch > '9' {
+			return false
+		}
+	}
+	count, err := strconv.ParseUint(text, 10, 64)
+	if err != nil {
+		return false
+	}
+	return count > 0
+}
+
+// ze point: documentation/directives/read-the-doc-before-you-search-or-delegate
+// agentDocsRead verifies that a subagent spawn (Claude Task/Agent or
+// Antigravity invoke_subagent) naming repository paths in its prompt both read
+// every required subsystem README.md, dedicated primary design doc, and
+// declared // Design: page in the spawner's ledger AND named each required page
+// in the prompt. While ai/doc-coverage-baseline.txt is non-empty it warns
+// (exit 1); once empty or absent it blocks (exit 2).
+func agentDocsRead(ctx context) *verdict {
+	prompt := stringInput(ctx.input, "prompt")
+	if strings.TrimSpace(prompt) == "" {
+		return nil
+	}
+	checkout := documentCheckout{root: ctx.root}
+	paths := extractCheckedRepoPaths(checkout.root, prompt)
+	if len(paths) == 0 {
+		return nil
+	}
+	anchored, err := docindex.AnchoredDocumentsByPath(checkout.root)
+	if err != nil {
+		return docsGateErrorVerdict(checkout.root, "could not build documentation anchor index for subagent brief: "+err.Error(),
+			"Repair the unreadable documentation page, then try again.")
+	}
+	readmes := make(map[string]docindex.SubsystemReadme)
+	mode, modeErr := resolveDocsGateMode(checkout.root)
+	if modeErr != nil {
+		return docsBaselineErrorVerdict(checkout.root, modeErr)
+	}
+	var (
+		ledgerLoaded bool
+		ledger       map[string]bool
+		gaps         []docsBriefGap
+	)
+	for _, refPath := range paths {
+		cov, covErr := resolvePathCoverage(checkout.root, refPath, anchored, readmes)
+		if covErr != nil {
+			return docsGateErrorVerdict(checkout.root, "could not resolve required design docs for "+checkout.name(refPath)+": "+covErr.Error(),
+				"Repair the unreadable README or header, then try again.")
+		}
+		if len(cov.RequiredPages) == 0 {
+			continue
+		}
+		if !ledgerLoaded {
+			ledgerPath := docLedgerFile(ctx)
+			if ledgerPath == "" {
+				return missingDocsSessionVerdict(mode, "subagent brief")
+			}
+			loaded, readErr := readrecord.ReadDocLedger(ledgerPath)
+			if readErr != nil {
+				return docsGateErrorVerdict(checkout.root, "could not read the doc-read ledger for subagent brief: "+readErr.Error(),
+					"Read the required pages again with the Read tool, then try again.")
+			}
+			ledger = loaded
+			ledgerLoaded = true
+		}
+		unread := collectUnreadPages(ctx, checkout, ledger, cov.RequiredPages)
+		uncited := collectUncitedPages(prompt, checkout, cov.RequiredPages)
+		if len(unread) == 0 && len(uncited) == 0 {
+			continue
+		}
+		gaps = append(gaps, docsBriefGap{
+			path:    refPath,
+			unread:  unread,
+			uncited: uncited,
+		})
+	}
+	if len(gaps) == 0 {
+		return nil
+	}
+	return &verdict{mode.code, formatAgentBriefMessage(checkout, gaps, mode)}
+}

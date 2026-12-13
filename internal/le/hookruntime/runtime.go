@@ -4,6 +4,7 @@
 // Detail: postwrite.go -- post-edit guards
 // Detail: postbash.go -- post-command guards
 // Detail: antigravity.go -- Antigravity hook JSON protocol adapter
+// Detail: docsread.go -- subsystem README and design-doc read gates
 //
 // Package hookruntime implements the Claude and Antigravity hook JSON
 // protocols without an interpreter or a shell wrapper.
@@ -36,6 +37,9 @@ const (
 	readResponseTypeText   = "text"
 	hookSessionID          = "session-id"
 	hookBlockPrematureStop = "block-premature-stop"
+	hookPretoolAgent       = "pretool-agent"
+	toolTask               = "Task"
+	toolAgent              = "Agent"
 )
 
 // toolBash is the harness tool name of a shell call.
@@ -167,7 +171,7 @@ var nativeHookActions = map[string]hookAction{
 			bashWorktreeCopy, bashDestructiveGit, bashBranchMove, bashSubagentHeavy, bashRootBuild, bashLossyPipe,
 			bashRawHeavy, bashPollLoop, bashSystemTmp, bashScratch,
 			bashTestDeletion, bashGovernedWrite, preMaterializeDerived,
-			bashDocumentRead, bashAgentIdentity, bashOwnerRecord, bashCallBudget,
+			bashDocumentRead, bashAgentIdentity, bashOwnerRecord, bashDocRead, bashCallBudget,
 		},
 	},
 	"pretool-writeedit": {
@@ -177,9 +181,13 @@ var nativeHookActions = map[string]hookAction{
 			writePointLanguage, writeDesignEvidence, writeSpecStatus, writeStyleGuideRead, writeDesignDoorsRead, writeSpecDoorsRead, writeSpecMechanisms, writeSpecWIP,
 			writeGoPatterns,
 			writeFilePatterns, writeWeakening, writeCISleep, writeYangDescription,
-			writeSpecReady, writeOwnerRecord,
+			writeSpecReady, writeOwnerRecord, writeDocsCovered, writeDocsRead,
 			writeCallBudget,
 		},
+	},
+	"pretool-agent": {
+		tools:  []string{toolTask, toolAgent},
+		checks: []hookCheck{agentDocsRead},
 	},
 	"posttool-bash": {
 		tools:  []string{toolBash},
