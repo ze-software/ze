@@ -242,6 +242,47 @@ Configuration changes go through two phases:
 
 ## Startup Sequence
 
+### Management before routing
+
+The [startup ruling](../../plan/records/ruling-essential-services-hold-boot.md#startup-order-2026-12-13)
+sets this order for a normal boot and for recovery. Implementation is
+tracked in the [boot spec](../../plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing).
+
+| Order | What starts | When Ze may proceed |
+|-------|-------------|---------------------|
+| 1 | Interfaces | Configure the management interface and its address, including DHCP when configured. Apply the required firewall before accepting management connections. |
+| 2 | SSH | The hub prepares authentication, authorization and accounting, applies the configured access restrictions and starts the configured listener. If SSH is disabled, skip the listener. |
+| 3 | Routing protocols | Start configured protocols in routing priority order, respecting their prerequisites. A protocol need not converge or establish a peer session before the next one starts. |
+
+<!-- source: plan/records/ruling-essential-services-hold-boot.md -- Startup order, 2026-12-13 -->
+
+The hub owns SSH throughout. A router with no BGP configuration and a
+router with BGP use the same management startup path. For example, if BGP
+fails at startup, the operator can still log in over the management
+interface, inspect `ze show doctor` and correct the configuration. Starting
+BGP after that correction must leave the session connected. A required
+management failure still prevents operation, as described in
+[Plugin failure decisions](core-design.md#plugin-failure-decisions).
+<!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirements 7 through 13 -->
+
+The ruling specifies routing priority. The [boot design proposal](../../plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing)
+uses the existing `rib distance` values to rank protocols that are ready to
+start. For example, with default distances and all prerequisites met,
+an external BGP process (20) would start before OSPF (110). An internal-only
+BGP process (200) would follow OSPF. This mapping still needs approval.
+<!-- source: internal/component/sysrib/yang/ze-rib-conf.yang -- container distance -->
+
+### Current implementation
+
+The current startup path still branches on the presence of a BGP block.
+With BGP configured, `CreateReactorFromTree` calls `infra.Run` to reach
+the hub's `infraSetup`. Without BGP the hub sets up standalone AAA and SSH.
+Both branches must converge on one hub-owned startup path to meet the
+order above.
+<!-- source: internal/component/bgp/config/loader_create.go -- CreateReactorFromTree -->
+<!-- source: cmd/ze/hub/infra_setup.go -- setupInfraHook, infraSetup -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+
 The hub constructs the plugin server and binds its complete startup as the
 plugin manager's runner before Engine.Start. StartAll joins configuration,
 dependency tiers and any declared post-ready initialization; only then does
@@ -1657,6 +1698,12 @@ Phase 1: Hub Foundation ──────► Phase 2: Config Parsing
 | 3 | Transaction rollback | Auto-rollback on apply failure vs partial state |
 
 ---
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| Start interfaces first, then configured SSH independently of BGP, then routing protocols in routing priority order. | Waiting for a BGP reactor or a routing session before serving SSH. Starting routing before configured management access. Giving BGP ownership of SSH startup or teardown. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
 
 ## Related Documents
 

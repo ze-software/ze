@@ -108,6 +108,30 @@ only whole top-level sections without schemas at boot. Once a schema is
 joined, the endpoint that owns a failing reference is known. The value
 then applies to that endpoint alone, including under a shared root.
 
+### Management before routing
+
+Follow [requirement 13](../../records/ruling-essential-services-hold-boot.md#startup-order-2026-12-13)
+and the [hub startup order](../../../docs/architecture/hub-architecture.md#management-before-routing)
+on every boot. On recovery keep completed management steps live.
+
+1. Bring up interfaces, including the management address and any required
+   DHCP client. Wait for required filtering before opening SSH.
+2. Build AAA and start configured SSH in the hub before routing. Skip the
+   listener when disabled. Remove SSH and AAA setup from the BGP reactor
+   hook in `infraSetup`. Keep reactor-specific work there. A BGP start,
+   stop or restart cannot bind or close SSH or replace its AAA dispatch.
+3. Start routing protocols in routing priority order. Respect hard
+   dependencies. Order the actual protocol starts, including those inside
+   plugin startup. Never wait for peer establishment or route convergence.
+
+Proposed interpretation for approval. Among eligible protocols use the
+lowest effective `rib distance` first, breaking ties by registered name.
+Use the existing YANG defaults and configured overrides. Start a process
+serving several classes once at its lowest configured class distance.
+For example, mixed eBGP and iBGP would start once at 20 before OSPF at
+110 with defaults. With only iBGP at 200, OSPF would start first. Do
+not restart protocols merely because distances change on reload.
+
 ### Management during a failed boot
 
 Use the existing engine and manager once per daemon. Split engine startup
@@ -130,8 +154,7 @@ spawn failures to their endpoints, reclaim partial launches and preserve
 the original cause. A phase-wide error with no endpoint is never excused
 by the presence of an optional plugin.
 
-During a hold use the hub's standalone AAA and SSH wiring even when a BGP
-block exists. Select by the active owner, not by the presence of the block.
+During a hold keep the same hub-owned AAA and SSH as on a healthy boot.
 Apply the configured authentication, authorization, accounting and source
 restrictions. Do not expose an extra listener or a fallback credential.
 Start configured SSH only after required management networking and filtering
@@ -141,7 +164,7 @@ Keep the post-startup callback held and the public ready signal unset.
 Serialize recovery with shutdown and reload. A corrective commit uses the
 normal validation and transaction path. Keep a single owner of the existing
 SSH listener and AAA dispatch for its lifetime, including when BGP starts
-after recovery. Suppress a second bind and the competing reactor hook.
+after recovery. Never rebind SSH when releasing the hold.
 Retain the management session. Start the missing plugins, then resume
 the registered subsystems in order. Only then release the held callback
 once and announce service. On a failed recovery undo the newly started
@@ -230,7 +253,7 @@ Stage 2, and the test expects `Ze running.`, a working SSH command and no
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | Engine startup and rollback | `Engine.Start`, `rollbackStart` and `Stop` in `internal/component/engine/engine.go`, `Manager.startAll` in `internal/component/plugin/manager/startup_runner.go` | A failed runner stops the manager. Successful plugin startup proceeds to every subsystem. | Hold after successful restricted startup. Split the subsystem loop from plugin start. Roll back only the resumed work on a failed correction. |
 | Hub startup and readiness | `runYANGConfig` in `cmd/ze/hub/main.go`, `announceReadyAfterSubsystems` in `ready_announcement.go` | A startup error stops the API or exits. The ready callback waits for the final subsystem. | Preserve that hold through management-only mode. Resume once after correction. |
-| SSH and AAA ownership | `runYANGConfig`, `buildAAABundle`, `installNoBGPAAADispatch`, `sshBuildStandalone` | The standalone path depends on absence of a BGP block. | Select one live owner in the hub when BGP is configured but cannot run. Keep it through recovery. |
+| SSH and AAA ownership | `runYANGConfig`, `buildAAABundle`, `installNoBGPAAADispatch`, `sshBuildStandalone` | The standalone path depends on absence of a BGP block. | Move AAA and SSH out of the reactor hook into one hub path for every boot. Keep it through recovery. |
 | Spawn and tier isolation | `Manager.SpawnMore`, `Server.runPluginPhaseWithin` | The spawn call precedes the tier barrier. | Partition before spawning as well as before handshaking. Never treat an aborted sibling as the cause. |
 | Config-refusal flag | `registry.Registration.FatalOnConfigError`, `registry.IsFatalOnConfigError`, `configRefusalIsFatal` (`startup.go`) | Makes a compiled-in plugin's Stage 2 refusal stop ze | Replaces: the value decides every start failure, refusal or not. Its one reader, `configRefusalIsFatal`, is deleted first (no-layering), so the flag decides nothing from then on; the field, the lookup and the six settings, dead once it is gone, are removed by child 5 |
 | Fatal failure policy, startup arm | `stopDaemonOnStartupFailure` (`failure_policy.go`), its `rpc.FailureFatal` branch | Stops ze when a `fatal` plugin does not reach running, at boot and on reload | Replaces: that branch is deleted. At boot a `yes` plugin refuses the boot through the startup error; on reload it refuses the reload and ze keeps running. The respawn-disagreement branch stays: it is a contradiction in the config, not a plugin failing |
@@ -260,7 +283,8 @@ Stage 2, and the test expects `Ze running.`, a working SSH command and no
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `docs/architecture/hub-architecture.md` | Facts | `cmd/ze/hub` | "The hub selects standalone AAA and configured standalone SSH only when the configuration has no BGP block." | agrees | Select the active owner during a management hold even if a BGP block exists. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Start interfaces first, then configured SSH independently of BGP" | agrees | AC-36 applies this order on normal boot and recovery. SSH has one owner even if BGP fails. |
+| `docs/architecture/hub-architecture.md` | Facts | `cmd/ze/hub` | "The hub selects standalone AAA and configured standalone SSH only when the configuration has no BGP block." | agrees | This is the current branch AC-36 replaces with one hub path for both configurations. |
 | `docs/architecture/hub-architecture.md` | Facts | `cmd/ze/hub` | "A startup runner failure triggers manager cleanup. On success the engine starts its subsystems and releases the ready callback after the last one." | agrees | Introduce an explicit hold between plugin startup and the subsystem loop. |
 | `docs/architecture/hub-architecture.md` | Facts | `cmd/ze/hub` | "The plugin server calls `SpawnMore` on the phase before it waits at a tier barrier." | agrees | Partition before spawning so that an optional failure cannot abort other endpoints. |
 | `docs/architecture/hub-architecture.md` | Facts | `cmd/ze/hub` | "Hard setup failures can name plugins that have no registration." | agrees | AC-2 accepts those names so the AC-34 override is usable. |
@@ -618,6 +642,7 @@ child 4's, and AC-16 (the flag is gone) is child 5's. AC-31 (a failed recovery),
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
 | AC-2 | The operator writes `<name> no;` or `<name> yes;` for a registered plugin (including the firewall), a recorded hard setup failure even without registration, or a configured endpoint | The commit is accepted, and the value written is the one the next boot and the reload that carries it act on (AC-4, AC-7 for `no`; AC-3, AC-6 for `yes`). How `show config` and `\| implied` print the entry is child 2's AC-17 | An entry whose name is outside those three sets, or whose value is not `yes` or `no`, is refused at commit and by `ze config validate` with the name, the reason and the command that lists the valid names: a line that loads to do nothing is never accepted |
+| AC-36 | Normal boot and recovery, with and without BGP | Interfaces and required management filtering precede configured SSH. SSH accepts authenticated commands before routing starts. Disabled SSH opens no listener. Eligible protocols start in routing priority order without waiting for convergence. BGP failure and restart preserve the listener, AAA and session. | Supporting dependencies may start earlier because management and routing both require infrastructure. |
 | AC-3 | At boot, a plugin whose value is `yes` fails any step of its start (declaration, config refusal, config delivery, ready work), in the config-path, explicit or family phase | ze runs with the management plane only (C-11 (b), answered by Thomas on 2026-11-30): it does not exit and does not reach `Ze running.`. It logs, at error level under `doctor-plugin-fatal-stop`, that ze is not in service, naming the plugin, the stage, the plugin's cause, that the plugin is mandatory, and both fixes: correct the cause and commit, or write `<name> no;` under `plugin { mandatory { } }`. The management-plane plugins (`sysctl`, `interface`, `iface-dhcp` when the config takes an address by DHCP, `firewall`, each known by the management-plane declaration of its own registration) run; every other plugin the boot had started before the failure is stopped, since only the management plane runs, and no further non-management plugin is started; the hub serves the CLI and configured SSH with the configured AAA even with a BGP block. A spawn or tier failure outside management cannot abort a management sibling. No ordinary subsystem, peer or ready callback starts during the hold; `ze show doctor` reports the same row. After the cause is corrected and the config committed, the commit starts every other plugin and ze reaches service without a restart of the process. When the failed `yes` plugin is itself a management-plane plugin, the management plane cannot be served as written: ze exits 1 before `Ze running.`, standard error names the plugin, the stage, the cause, that it is mandatory and both fixes, and the next `ze doctor`, with no daemon, reports `doctor-plugin-fatal-stop` from the last-stop record naming the same plugin and fixes | A plugin whose value is `no` (AC-4): the operator declared ze may start without it |
 | AC-4 | At boot, a plugin whose value is `no` fails any step of its start | ze reaches `Ze running.` with every other plugin running. One warning line under `doctor-plugin-stopped` says ze started without the plugin, with the stage, the cause, that its value is `no`, and the fix `ze request plugin restart <name>`. `ze show doctor` reports the same row. After the cause is corrected and that command run, the plugin runs and the row is gone | None: every `no` plugin that fails is left out and reported |
 | AC-5 | A `no` plugin is left out, and another plugin hard-depends on it | A dependent whose value is `no` is left out too, reported with the dependency it lacks. A dependent whose value is `yes` refuses the boot as in AC-3, and the error names both plugins and the fix for each | A plugin that reaches the left-out one only through an optional dependency runs on: its registration says it can |
@@ -648,6 +673,7 @@ Stories 3 and 4 of the parent design are child 2's and child 3's.
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
+| `TestManagementBeforeRouting` | AC-36. Trace actual interface readiness, filtering, authenticated SSH and protocol starts on boot and recovery. Cover SSH disabled, no BGP, mixed and internal-only BGP, priority overrides, ties and hard dependencies. Hold peers down and verify later protocols start. Restart BGP and reuse the same authenticated session. |
 | `TestMandatorySSHWithBGPConfigured` | AC-3. Authenticate over configured SSH after BGP fails. Reject bad credentials and unauthorized commands. Keep the session and one listener on recovery. Exercise restart of service, failed resume, shutdown and concurrent attempts. Check the ready callback fires once only after all subsystems start. | |
 | `TestMandatorySpawnIsolation` | AC-3 and AC-4. Inject a failed spawn, a barrier abort and a partially launched batch. Preserve management, keep independent services for an optional failure, and never excuse an unattributed phase error. | |
 | `TestMandatorySetupWithoutRegistration` | AC-2 and AC-34. Record a hard failure without registration. Complete and accept its exact name, apply both values and reject a nearby unknown name. | |
@@ -715,7 +741,7 @@ Each change is an expectation change and goes to `ze-test-judge` at implementati
 - `internal/component/engine` - generic pause between plugin and subsystem startup, single resume, shutdown and rollback during a hold.
 - `internal/component/plugin/manager` - test spawn isolation, cancellation and the lifetime of the restricted runner.
 - `internal/component/plugin/server` - one value per process decides a start failure at boot and on reload; the reader of `FatalOnConfigError` (`configRefusalIsFatal`), the fatal startup arm and the optional-only split are deleted; the written entries are read from the candidate tree; the block's validator; the Stage 1 readers; the last-stop entry names the plugin; a failed `yes` plugin at boot leaves only the management-plane plugins running, and the commit of a corrected config starts the rest (C-11 (b), AC-3).
-- `cmd/ze/hub` - the plugin setup gate (`hardSetupFailure`, its call as the first statement of `hub.run`, and its test) is deleted (AC-34); the boot hands the first pass's tree and the schema join's refusal to the plugin server, re-runs the join without refused modules of either value, and passes to the full load the top-level sections it leaves unapplied, reporting each with its plugin (AC-8).
+- `cmd/ze/hub` - own AAA and SSH before routing on every boot (AC-36). The plugin setup gate (`hardSetupFailure`, its call as the first statement of `hub.run`, and its test) is deleted (AC-34); the boot hands the first pass's tree and the schema join's refusal to the plugin server, re-runs the join without refused modules of either value, and passes to the full load the top-level sections it leaves unapplied, reporting each with its plugin (AC-8).
 - `internal/component/config` - generic, naming no plugin and no section: the first pass hands its parsed tree to its caller, and the full load at start leaves unapplied the top-level sections its caller names and answers which it skipped (AC-8).
 - `internal/component/plugin/process` - the stop record's detail carries the stage and the value.
 - `internal/component/plugin/doctor` - the local fatal-stop row names the plugin and the config line.
@@ -773,6 +799,9 @@ by child 5. No Go fixture changes: the external program of
 ## Design presentation
 
 ### What changes
+
+Interfaces come first, configured SSH follows, then routing protocols
+start in priority order. The hub owns SSH whether or not BGP runs.
 
 For a router with BGP configured, an ordinary mandatory failure keeps
 configured management access available through the hub. SSH retains its

@@ -46,3 +46,16 @@ Asked whether each plugin should register the value requirements 1 to 6 give it,
 
 11. The operator may write `no` for any plugin, the services requirements 1, 4 and 5 name included; the commit is accepted. Asked whether a commit writing `firewall no;` is refused or accepted with a `ze doctor` warning, he chose the warning: "b".
 12. While a plugin of a service requirements 1, 4 and 5 name is set to `no`, `ze doctor` warns that the router may come up without it. Each such plugin declares in its own registration that it is warned about; no central list names them.
+
+## Startup order, 2026-12-13
+
+Thomas, on SSH and BGP:
+
+> the two should be totally unrelated. interface should be first and then ssh and then routing protocol in their order of routing priority for the routing protcols
+
+13. Bring up the interfaces first. Start configured SSH independently of BGP.
+    Start routing protocols after SSH, in routing priority order. BGP does
+    not own SSH startup, authentication or the lifetime of the listener.
+
+See [the hub startup order](../../docs/architecture/hub-architecture.md#management-before-routing)
+and the [boot spec](../post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing).

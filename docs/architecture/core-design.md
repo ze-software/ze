@@ -1113,6 +1113,11 @@ Ze engine communicates with plugins via newline-framed YANG RPC over a single bi
 
 ### Plugin failure decisions
 
+Follow the [hub startup order](hub-architecture.md#management-before-routing)
+on every boot. Interfaces come first, configured SSH follows, and routing
+protocols start in priority order. The hub owns SSH independently of BGP.
+<!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirement 13 -->
+
 The [boot ruling](../../plan/records/ruling-essential-services-hold-boot.md)
 defines the post-release startup design. The point of failure determines
 which decision applies.
