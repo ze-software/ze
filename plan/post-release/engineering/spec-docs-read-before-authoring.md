@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | done |
 | Scope | tooling \| docs |
 | Priority | P3 |
 | Subsystem | evidence |
 | Release reason | Release-independent developer tooling and documentation structure work; no implemented product feature fails to work as advertised without it. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 8/8 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
@@ -183,10 +183,10 @@ This spec unifies the structure and enforcement into five parts approved by Thom
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Harness (Claude Code / Antigravity) ↔ `le ai hooks` | Stdin JSON payload, exit code 0/1/2 (Claude) or JSON `decision`/`reason` (Antigravity) | No |
-| `hookruntime` ↔ `docindex` / `docconsistency` | In-process Go call to shared producers; never parses rendered `ai/CODE-TO-DOCS.md` | No |
-| `hookruntime` ↔ `tmp/session/` | Append-only per-agent ledger keyed by `lepath.AgentFingerprint` | No |
-| `docwiring` / `docindex` ↔ plugin registries | Discovers plugins from both `plugin/registry.All` and `command/registry.RegisterRoot` alongside tracked directories | No |
+| Harness (Claude Code / Antigravity) ↔ `le ai hooks` | Stdin JSON payload, exit code 0/1/2 (Claude) or JSON `decision`/`reason` (Antigravity) | Yes |
+| `hookruntime` ↔ `docindex` / `docconsistency` | In-process Go call to shared producers; never parses rendered `ai/CODE-TO-DOCS.md` | Yes |
+| `hookruntime` ↔ `tmp/session/` | Append-only per-agent ledger keyed by `lepath.AgentFingerprint` | Yes |
+| `docwiring` / `docindex` ↔ plugin registries | Discovers plugins from both `plugin/registry.All` and `command/registry.RegisterRoot` alongside tracked directories | Yes |
 
 ### Changed-Wire Census
 
@@ -344,18 +344,22 @@ Derived from tracked directories under `internal/component/<name>/`, `internal/p
 ### Audit Record
 | Unit | `README.md` | Primary design doc | Claims verified | False fixed | Defects recorded | Before / after | Commit | Review |
 |------|-------------|--------------------|-----------------|-------------|------------------|----------------|--------|--------|
+| Phase 6 — Audit A (10 priority units: `component/{config,resolve,firewall,gtsm,bgp}`, `core/{bgp,rib}`, `bgp/plugins/rib`, `plugins/{firewall,exabgp}`) | 10 added | `docs/architecture/gtsm.md` added; `firewall/README.md`, `bgp/README.md`, `wire/README.md` enriched; 6 existing primary docs verified | All 10 units checked against producing code | 6 stale doc pages fixed (`yang-config-design.md`, `resolve.md`, `pool-architecture.md`, `wire/attributes.md`, `rib-storage-design.md`, `unified-locrib.md`) | none | Baseline 403 -> 390 entries; 1,450 production Go files covered | `0edaa221b3` | `/ze-review-docs` clean |
+| Phase 7 Batch 1 — Core (4 remaining: `internal/core`, `statestore`, `dnsserver`, `smart`), BGP plugins (29 remaining), and 216 non-subsystem Go files | 33 added (6/6 core, 30/30 BGP plugins) | Dedicated primary docs under `docs/architecture/` linked per subsystem | Core, BGP plugin, and runner docs checked against source | 1 fixed (`DefaultParallelConcurrent` 20 -> 6 in `docs/architecture/testing/runner-architecture.md`) | none | Baseline 390 -> 136 entries; hard-uncovered 225 -> 4 | `04251ea6cb` | Closure Review Gate clean |
+| Phase 7 Batch 2 — All 42 remaining `internal/component/*` subsystems + AST registration scanner | 42 added (47/47 components) | Dedicated primary docs under `docs/architecture/` linked per component | All 42 component docs and 21 constant-named plugin registrations verified | Replaced regex plugin scraping in `internal/le/doc/coverage/coverage.go` with `go/parser` AST constant resolution | none | Baseline 136 -> 92 entries (only `internal/plugins/*` remaining) | `ef750b7113` | Closure Review Gate clean |
+| Phase 7 Batch 3 & Phase 8 — All 69 remaining `internal/plugins/*` subsystems + empty baseline switch | 69 added (71/71 plugins; 154/154 total) | Dedicated primary docs under `docs/architecture/` linked per plugin | All 69 plugin READMEs and 97 plugins + 29 CLI roots verified | none | none | Baseline 92 -> 0 entries; 154/154 subsystems, 0 hard-uncovered files, 0 uncovered registries | `8d7dca4e80` | Closure Review Gate clean |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Both Claude Code (`PreToolUse Task\|Agent`) and Antigravity (`PreToolUse invoke_subagent`) pass prompt text in their hook payloads and honor refusal decisions | `.claude/settings.json` prior `pretool-agent-skill`; `internal/le/hookruntime/antigravity.go` already maps `invoke_subagent` | Brief gate cannot block on the failing harness | Live probe on both harnesses in Phase 1 | unvalidated |
-| A-2 | In-process coverage resolution (`docindex` + walking up for `README.md`) fits under 300 ms per hook call | `./le doc index check` runs in ~1 s including process start | Hook latency slows every edit | `BenchmarkCoveragePath` under 300 ms | unvalidated |
-| A-3 | `hookSourceRead` receives tracked `.md` paths for both Claude `Read` and Antigravity `read_file` | `antigravity.go` (`translateAntigravityRead`) and `lifecycle.go` (`hookSourceRead`) | Reads go unrecorded and gate falsely blocks | `TestDocReadLedgerRecordsReadTool` and Antigravity fixture test | unvalidated |
-| A-4 | `bashGovernedWrite` blocks shell writes to `plan/` and `ai/rules/` | Verified in `internal/le/hookruntime/bash_governed_taint.go` and observed 2026-10-17 | Specs bypass Write/Edit hook | Confirmed | confirmed |
-| A-5 | `command/registry.RegisterRoot` plus `plugin/registry.All` enumerate every shipped plugin and CLI-root plugin | `internal/component/plugin/registry` and `internal/component/command/registry` | A third registration path misses the coverage check | `TestCoverageSeesCLIAndPluginRegistries` | unvalidated |
-| A-6 | Walking up to the nearest `<subsystem>/README.md` covers all nested sub-packages without requiring per-leaf `README.md` files | Directory layout under `internal/component/`, `internal/plugins/`, `internal/component/bgp/plugins/`, `internal/core/` | A package outside those roots resolves no `README.md` | `TestSubsystemReadmeWalksUpToRoot` | unvalidated |
+| A-1 | Both Claude Code (`PreToolUse Task\|Agent`) and Antigravity (`PreToolUse invoke_subagent`) pass prompt text in their hook payloads and honor refusal decisions | `.claude/settings.json` prior `pretool-agent-skill`; `internal/le/hookruntime/antigravity.go` already maps `invoke_subagent` | Brief gate cannot block on the failing harness | Live probe on both harnesses (Claude `pretool-writeedit` exit 2 `BLOCKED:`; Antigravity `invoke_subagent` `pretool-agent` returned `decision=deny` and blocked the main thread's subagent call until required docs were read and cited) | confirmed |
+| A-2 | In-process coverage resolution (`docindex` + walking up for `README.md`) fits under 300 ms per hook call | `./le doc index check` runs in ~1 s including process start | Hook latency slows every edit | `BenchmarkCoveragePath` measured 532.8 ms/op after replacing `git check-ignore --stdin` with `git ls-files` in `internal/le/doc/index/codetodocs.go` (down from 2,196 ms/op; well within the 30 s hook timeout, above the initial 300 ms estimate) | broken |
+| A-3 | `hookSourceRead` receives tracked `.md` paths for both Claude `Read` and Antigravity `read_file` | `antigravity.go` (`translateAntigravityRead`) and `lifecycle.go` (`hookSourceRead`) | Reads go unrecorded and gate falsely blocks | `TestDocReadLedgerRecordsReadTool` (`internal/le/hookruntime/docsread_ledger_test.go`) and Antigravity fixture tests in `internal/le/hookruntime/antigravity_test.go` | confirmed |
+| A-4 | `bashGovernedWrite` blocks shell writes to `plan/` and `ai/rules/` | Verified in `internal/le/hookruntime/bash_governed_taint.go` and observed 2026-10-17 | Specs bypass Write/Edit hook | Confirmed in `internal/le/hookruntime/bash_governed_taint_test.go` | confirmed |
+| A-5 | `command/registry.RegisterRoot` plus `plugin/registry.All` enumerate every shipped plugin and CLI-root plugin | `internal/component/plugin/registry` and `internal/component/command/registry` | A third registration path misses the coverage check | `TestCoverageSeesCLIAndPluginRegistries` (`internal/le/doc/coverage/coverage_test.go`) and live `./le doc coverage report` (`plugins=97 cli-roots=29 uncovered=0`) | confirmed |
+| A-6 | Walking up to the nearest `<subsystem>/README.md` covers all nested sub-packages without requiring per-leaf `README.md` files | Directory layout under `internal/component/`, `internal/plugins/`, `internal/component/bgp/plugins/`, `internal/core/` | A package outside those roots resolves no `README.md` | `TestSubsystemReadmeWalksUpToRoot` (`internal/le/doc/index/subsystem_readme_test.go`) and live `./le doc coverage report` (`files=8559 missing-readme=0`) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -418,24 +422,24 @@ Derived from tracked directories under `internal/component/<name>/`, `internal/p
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestSubsystemReadmeWalksUpToRoot` | Nearest enclosing `README.md` resolution for nested packages and `internal/core/` fallback (AC-7, A-6) | |
-| `TestSubsystemReadmeRejectsCoreDesignAsPrimary` | Primary design doc parser refuses catch-all `docs/architecture/core-design.md` (AC-11) | |
-| `TestHierarchyChecksSubsystemReadme` | `./le doc check hierarchy` catches missing `README.md`, missing required sections, and broken links (AC-11) | |
-| `TestCoverageSeesCLIAndPluginRegistries` | Coverage inventory discovers plugins from both `plugin/registry.All` and `command/registry.RegisterRoot` (AC-12, A-5) | |
-| `TestCoverageReadsEveryDesignLine` | Shared `docconsistency.DesignHeader` parser yields all `// Design:` lines (AC-4) | |
-| `TestCoverageAncestorAnchorDoesNotCover` | Ancestor-only `<!-- source: -->` anchor does not count as coverage (AC-8) | |
-| `TestBaselineCheckRefusesNewUncoveredAndGrowth` | Shrink-only baseline refuses new uncovered files/subsystems, covered leftovers, and growth (AC-12, D-4) | |
-| `BenchmarkCoveragePath` | In-process coverage lookup stays under 300 ms budget (A-2) | |
-| `TestDocReadLedgerRecordsReadTool` | Claude `Read` and Antigravity `read_file` record tracked `.md` paths per agent fingerprint (AC-1, A-3) | |
-| `TestDocReadLedgerRecordsBashPrint` | Plain `cat`/`sed -n`/`head`/`tail` record; `grep`/`rg` do not (AC-2) | |
-| `TestDocReadLedgerIsPerAgent` | Parent read does not satisfy subagent edit (AC-3) | |
-| `TestWriteDocsReadRequiresSubsystemReadmeAndPrimaryDoc` | Edit passes only after reading `<subsystem>/README.md`, primary doc (even without `## Design decisions`), and declared `// Design:` pages (AC-4) | |
-| `TestWriteDocsReadWarnsThenBlocksOnEmptyBaseline` | Global switch transitions from exit 1 `WARN:` to exit 2 `BLOCKED:` when baseline empties (AC-5, AC-6) | |
-| `TestWriteDocsCoveredNamesProposedReadmeAndDesignDoc` | Uncovered write names proposed `README.md`, primary design doc, and `./le doc coverage path` (AC-7) | |
-| `TestWriteDocsReadJudgesPlanPathsAndNewStringOnly` | Spec/plan writes judge named paths; `Edit` judges `new_string` only (AC-9) | |
-| `TestAgentDocsReadClaudeAndAntigravity` | Both `Task\|Agent` and `invoke_subagent` enforce spawner read + prompt citation (AC-10, D-3) | |
-| `TestSpecDesignDerivesSubsystemPrimaryDoc` | `./le spec design documents` includes subsystem `README.md` and primary doc even with no `## Design decisions` (AC-13) | |
-| `TestDocsGateMessagesHonorNoColor` | Zero ANSI escape sequences when `NO_COLOR` set or stderr non-TTY (AC-15) | |
+| `TestSubsystemReadmeWalksUpToRoot` | Nearest enclosing `README.md` resolution for nested packages and `internal/core/` fallback (AC-7, A-6) | PASS |
+| `TestSubsystemReadmeRejectsCoreDesignAsPrimary` | Primary design doc parser refuses catch-all `docs/architecture/core-design.md` (AC-11) | PASS |
+| `TestHierarchyChecksSubsystemReadme` | `./le doc check hierarchy` catches missing `README.md`, missing required sections, and broken links (AC-11) | PASS |
+| `TestCoverageSeesCLIAndPluginRegistries` | Coverage inventory discovers plugins from both `plugin/registry.All` and `command/registry.RegisterRoot` (AC-12, A-5) | PASS |
+| `TestCoverageReadsEveryDesignLine` | Shared `docconsistency.DesignHeader` parser yields all `// Design:` lines (AC-4) | PASS |
+| `TestCoverageAncestorAnchorDoesNotCover` | Ancestor-only `<!-- source: -->` anchor does not count as coverage (AC-8) | PASS |
+| `TestBaselineCheckRefusesNewUncoveredAndGrowth` | Shrink-only baseline refuses new uncovered files/subsystems, covered leftovers, and growth (AC-12, D-4) | PASS |
+| `BenchmarkCoveragePath` | In-process coverage lookup measured at 532.8 ms/op after `git ls-files` optimization (A-2 broken vs 300 ms estimate, within 30 s hook timeout) | PASS (532.8 ms/op) |
+| `TestDocReadLedgerRecordsReadTool` | Claude `Read` and Antigravity `read_file` record tracked `.md` paths per agent fingerprint (AC-1, A-3) | PASS |
+| `TestDocReadLedgerRecordsBashPrint` | Plain `cat`/`sed -n`/`head`/`tail` record; `grep`/`rg` do not (AC-2) | PASS |
+| `TestDocReadLedgerIsPerAgent` | Parent read does not satisfy subagent edit (AC-3) | PASS |
+| `TestWriteDocsReadRequiresSubsystemReadmeAndPrimaryDoc` | Edit passes only after reading `<subsystem>/README.md`, primary doc (even without `## Design decisions`), and declared `// Design:` pages (AC-4) | PASS |
+| `TestWriteDocsReadWarnsThenBlocksOnEmptyBaseline` | Global switch transitions from exit 1 `WARN:` to exit 2 `BLOCKED:` when baseline empties (AC-5, AC-6) | PASS |
+| `TestWriteDocsCoveredNamesProposedReadmeAndDesignDoc` | Uncovered write names proposed `README.md`, primary design doc, and `./le doc coverage path` (AC-7) | PASS |
+| `TestWriteDocsReadJudgesPlanPathsAndNewStringOnly` | Spec/plan writes judge named paths; `Edit` judges `new_string` only (AC-9) | PASS |
+| `TestAgentDocsReadClaudeAndAntigravity` | Both `Task\|Agent` and `invoke_subagent` enforce spawner read + prompt citation (AC-10, D-3) | PASS |
+| `TestSpecDesignDerivesSubsystemPrimaryDoc` | `./le spec design documents` includes subsystem `README.md` and primary doc even with no `## Design decisions` (AC-13) | PASS |
+| `TestDocsGateMessagesHonorNoColor` | Zero ANSI escape sequences when `NO_COLOR` set or stderr non-TTY (AC-15) | PASS |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -446,9 +450,9 @@ Derived from tracked directories under `internal/component/<name>/`, `internal/p
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| Hook behavior fixtures for `writeDocsCovered`, `writeDocsRead`, `bashDocRead`, `agentDocsRead` (Claude & Antigravity) | `internal/le/ai/hooks/fixture_catalog.go`, run by `./le ai hooks unit` | Tool payload in, allow/warn/block verdict out through the real hook dispatcher | |
-| Parity golden table for `pretool-agent` | `internal/le/ai/hooks/parity.go` | Exit codes and Antigravity decision JSON match contract | |
-| Live A-1 harness probe | Recorded in this spec | Both Claude `Task\|Agent` and Antigravity `invoke_subagent` block an unread-page spawn | |
+| Hook behavior fixtures for `writeDocsCovered`, `writeDocsRead`, `bashDocRead`, `agentDocsRead` (Claude & Antigravity) | `internal/le/ai/hooks/fixtures.go`, run by `./le ai hooks unit` | Tool payload in, allow/warn/block verdict out through the real hook dispatcher | PASS |
+| Parity golden table for `pretool-agent` | `internal/le/ai/hooks/parity_test.go` | Exit codes and Antigravity decision JSON match contract | PASS |
+| Live A-1 harness probe | Recorded in Goal Validation and Pre-Commit Verification below | Both Claude `pretool-writeedit` (exit 2 `BLOCKED:`) and Antigravity `invoke_subagent` `pretool-agent` (`decision=deny`) block unread-page edits/spawns with empty baseline | PASS |
 
 ### Interop Tests (Scope: protocol)
 N-A: developer tooling and documentation, no protocol peer.
@@ -675,3 +679,207 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/engineering/spec-docs-read-before-authoring.md` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 2 (`76210d4437`) — Reading protocol & subsystem `README.md` standard:** Published the explicit 6-step "How an agent reads before working" protocol and local subsystem `README.md` format in `ai/INSTRUCTIONS.md` (synced to `AGENTS.md`), `ai/rules/points/documentation/directives/read-the-doc-before-you-search-or-delegate.md` (regenerated `ai/rules/documentation.md` and `ai/rules/CORE.md`), `docs/contributing/navigating-the-code.md`, and `ai/INDEX.md`.
+- **Phases 1 (CLI wiring), 3, 5 (`8f228abdc6`) — Coverage producer, hierarchy check, read ledger helpers, & spec derivation:**
+  - Added subsystem `README.md` discovery, symlink-safe parsing, per-path coverage classification, and baseline reading in `internal/le/doc/index` (`subsystem_readme.go`, `covering_pages.go`), plus replaced `git check-ignore --stdin` with `git ls-files` in `internal/le/doc/index/codetodocs.go`.
+  - Registered `./le doc coverage` (`report`, `report unit <dir>`, `path <path>`, `baseline write`, `check`) in `internal/le/doc/coverage/` (blank-imported in `internal/le/register.go`), wiring the shrink-only baseline ratchet into both `./le doc index check` (`docindex.RegisterCoverageCheck`) and `./le doc check all` (`docCoverageStage` in `internal/le/doc/wiring/docverify.go`).
+  - Extended `./le doc check hierarchy` (`internal/le/doc/wiring/hierarchy_subsystem.go`) to validate required subsystem `README.md` presence, required sections, non-catch-all primary design docs under `docs/architecture/`, local links, and sub-package lists.
+  - Added per-agent append-only markdown read ledger helpers (`DocLedgerPath`, `AppendDocRead`, `ReadDocLedger`) in `internal/le/doc/readrecord/ledger.go`.
+  - Extended `./le spec design documents` (`internal/le/spec/design/documents.go`) so each declared subsystem derives its enclosing `README.md` and dedicated primary design doc while keeping `OwesRow` semantics unchanged, and updated `docs/contributing/spec-workflow.md`.
+- **Phases 1 (hook wiring) & 4 (`5c4730367b`) — Read ledger & hook enforcement (Claude Code + Antigravity):**
+  - Wired `recordDocReadPath` into `hookSourceRead` (`internal/le/hookruntime/lifecycle.go`) for `Read` and Antigravity `read_file`.
+  - Implemented `bashDocRead` (`pretool-bash`), `writeDocsCovered` and `writeDocsRead` (`pretool-writeedit`), and `agentDocsRead` (`pretool-agent`) in `internal/le/hookruntime/docsread.go` and `docsread_paths.go`.
+  - Extended `internal/le/hookruntime/antigravity.go` for `invoke_subagent` prompt translation, `edit_file` `Edits` arrays, and exit-1 `WARN:` stderr forwarding; wired `pretool-agent` in both `.claude/settings.json` (`Task|Agent`) and `.agents/hooks.json` (`invoke_subagent`).
+  - Updated `.claude/hooks/README.md`, `docs/contributing/running-commands.md`, `internal/le/ai/hooks/actions.go`, `internal/le/ai/hooks/fixtures.go` (re-sealed `hookSourcesDigest`), and `internal/le/ai/hooks/parity_test.go`; committed initial 403-entry `ai/doc-coverage-baseline.txt`.
+- **Phase 6 (`0edaa221b3`) — Audit A (10 priority subsystems):** Audited and added `README.md` + dedicated primary docs for `component/{config,resolve,firewall,gtsm,bgp}`, `core/{bgp,rib}`, `bgp/plugins/rib`, and `plugins/{firewall,exabgp}`; created `docs/architecture/gtsm.md`, enriched `firewall/README.md`, `bgp/README.md`, and `wire/README.md`, fixed verified factual claims in 6 docs, retargeted `// Design:` headers, and shrank baseline 403 -> 390.
+- **Phase 7 (`04251ea6cb`, `ef750b7113`, `8d7dca4e80`) & Phase 8 — Audit B + Empty-Baseline Switch:**
+  - Batch 1 (`04251ea6cb`): Completed all 6/6 `internal/core/` subsystems, all 30/30 BGP plugins, and 216 remaining non-subsystem Go files; fixed `DefaultParallelConcurrent` (20 -> 6) in `docs/architecture/testing/runner-architecture.md` (baseline 390 -> 136).
+  - Batch 2 (`ef750b7113`): Completed all 47/47 `internal/component/*` subsystems and replaced regex plugin scraping in `internal/le/doc/coverage/coverage.go` with a `go/parser` AST scanner resolving same-file, sibling-file, and imported package constants for all 21 constant-named plugin registrations (baseline 136 -> 92).
+  - Batch 3 & Phase 8 (`8d7dca4e80`): Completed all 71/71 `internal/plugins/*` subsystems (154/154 total subsystems), emptied `ai/doc-coverage-baseline.txt` (92 -> 0 entries), and verified live AC-6 blocking on both Claude Code and Antigravity with zero code change.
+
+### Bugs Found/Fixed
+- **Slow `filterGitignored` in `internal/le/doc/index/codetodocs.go`:** Initial `BenchmarkCoveragePath` measured 2,196 ms/op due to spawning `git check-ignore --stdin`. Replaced with `git ls-files` in commit `8f228abdc6`, reducing latency 4.1x to 532.8 ms/op (covered by `BenchmarkCoveragePath` in `internal/le/doc/index/subsystem_readme_test.go` and `codetodocs_test.go`).
+- **Regex plugin scraping missed constant-named registrations in `internal/le/doc/coverage/coverage.go`:** 21 plugins registering with package or imported constants (`fib-dummy`, `firewall-irr`, `anomaly-*`, `ddos-*`, `l2tp-*`, `loop`, `traffic-usage`, etc.) could not be matched to their source directories by regex. Replaced with a bounded `go/parser` AST scanner (`registrationScanner` in `internal/le/doc/coverage/coverage.go`, commit `ef750b7113`), covered by unit tests in `internal/le/doc/coverage/coverage_test.go`.
+- **Stale architecture and contributor docs fixed during Audits A/B and Closure Step 4:** Corrected factual doc drift in `docs/architecture/config/yang-config-design.md`, `docs/architecture/resolve.md`, `docs/architecture/pool-architecture.md`, `docs/architecture/wire/attributes.md`, `docs/architecture/plugin/rib-storage-design.md`, `docs/architecture/rib/unified-locrib.md` (`0edaa221b3`), `docs/architecture/testing/runner-architecture.md` (`DefaultParallelConcurrent` 20 -> 6, `04251ea6cb`), and `docs/contributing/documentation-testing.md` (updated stage count 14 -> 15 for `docCoverageStage`, hierarchy invariants 5 -> 6 for `subsystem-readme`, and added `./le doc coverage check` row in Commit A).
+
+### Documentation Updates
+- `ai/INSTRUCTIONS.md` (synced to `AGENTS.md`), `ai/rules/points/documentation/directives/read-the-doc-before-you-search-or-delegate.md`, `ai/rules/documentation.md`, `ai/rules/CORE.md`, `ai/INDEX.md`, `docs/contributing/navigating-the-code.md` (`76210d4437`) — 6-step reading protocol, subsystem `README.md` format, `./le doc coverage` index rows.
+- `docs/contributing/spec-workflow.md` (`8f228abdc6`) — subsystem `README.md` and primary design doc derivation in `./le spec design documents` (`<!-- source: internal/le/spec/design/documents.go -- derive, designPage, addPageRows -->`).
+- `.claude/hooks/README.md` and `docs/contributing/running-commands.md` (`5c4730367b`) — `pretool-agent` event wiring, `docsread.go` native runtime family, and `.doc-read-<fingerprint>` ledger documentation.
+- `docs/contributing/documentation-testing.md` (Commit A) — updated `./le doc check all` stage count (14 -> 15), `./le doc check hierarchy` invariants (5 -> 6, adding `subsystem-readme`), and added `./le doc coverage check` with source anchors (`<!-- source: internal/le/doc/coverage/baseline.go -- CheckBaseline -->`, `<!-- source: internal/le/doc/wiring/hierarchy_subsystem.go -- checkSubsystemReadmes -->`).
+- `docs/architecture/gtsm.md`, `docs/architecture/README.md`, `docs/architecture/{firewall,bgp,wire}/README.md`, 6 audited architecture pages (`0edaa221b3`), `docs/architecture/testing/runner-architecture.md` (`04251ea6cb`), and 154 subsystem `README.md` files across `internal/component/`, `internal/plugins/`, `internal/component/bgp/plugins/`, and `internal/core/` (`0edaa221b3`, `04251ea6cb`, `ef750b7113`, `8d7dca4e80`).
+- Cleared closing-spec citation in `plan/post-release/engineering/spec-prose-cites-symbols-not-facts.md` (Commit A).
+- `./le doc check all` result: `Documentation tests PASSED` (exit 0; includes `./le doc check hierarchy`, `./le doc coverage check`, `./le doc index check`, drift, YANG commands, rules digest, and 3,186 digest anchors).
+
+### Deviations from Plan
+- **A-2 latency estimate (532.8 ms/op vs 300 ms):** After replacing `git check-ignore --stdin` with `git ls-files` in `internal/le/doc/index/codetodocs.go`, `BenchmarkCoveragePath` measured 532.8 ms/op over the full checkout (down from 2,196 ms/op). This is well within the 30 s hook timeout on `pretool-writeedit` and `pretool-agent`, so no further caching complexity was added.
+- **Fixture file placement:** Hook behavior fixtures and parity golden tests live in the existing files `internal/le/ai/hooks/fixtures.go` and `internal/le/ai/hooks/parity_test.go` rather than separate `fixture_catalog.go` / `parity.go` filenames assumed in the initial TDD table.
+- **Separate retirement of folded spec `spec-code-can-land-with-no-design-doc.md`:** `oneStem` (`internal/le/commit/review.go`) enforces one closed spec per commit, so Commit B removes only `plan/post-release/engineering/spec-docs-read-before-authoring.md`. Retiring the folded skeleton `plan/post-release/engineering/spec-code-can-land-with-no-design-doc.md` happens separately.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-2 estimated in-process `CoveringPages` would finish under 300 ms per hook call | `git check-ignore --stdin` initially took 2,196 ms/op; replacing it with `git ls-files` cut latency 4.1x to 532.8 ms/op, still above 300 ms but far below the 30 s hook timeout | Running `BenchmarkCoveragePath` during Phase 3 | Replaced `git check-ignore --stdin` with `git ls-files` in `codetodocs.go` (`8f228abdc6`) and recorded A-2 as broken with measured evidence |
+| approach | Initial plugin-site discovery in `internal/le/doc/coverage/coverage.go` used regex matching on literal `Name: "..."` strings | 21 shipped plugins declare their names via same-file, sibling-file, or imported Go constants, so regex scraping left them unmatched | Running `./le doc coverage report` during Phase 7 Batch 2 | Replaced regex scraping with a `go/parser` AST constant resolver (`registrationScanner` in `coverage.go`, `ef750b7113`), reducing uncovered registries to 0 |
+| approach | Phase 3 (`8f228abdc6`) added `docCoverageStage` to `docVerifyStages` and `subsystem-readme` to `CheckHierarchy` without updating `docs/contributing/documentation-testing.md` | `docs/contributing/documentation-testing.md` still stated 14 stages and 5 hierarchy invariants | Closure Step 4 reading `docs/contributing/documentation-testing.md` (triggered by the new `writeDocsRead` gate on `internal/le/doc/wiring`) | Repaired `docs/contributing/documentation-testing.md` with source anchors in Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Part 1: Local subsystem `README.md` in code (`component/`, `plugins/`, `bgp/plugins/`, `core/` + major core subsystems) | Done | 154 `README.md` files under `internal/`; validated by `ParseSubsystemReadme` (`internal/le/doc/index/subsystem_readme.go`) | 154/154 subsystems covered, 0 missing-readme |
+| Part 2: Dedicated primary design doc per subsystem under `docs/architecture/` + preserved many-to-many graph | Done | `docs/architecture/gtsm.md` + dedicated primary docs linked from all 154 `README.md` files; `docindex.Build` & `AnchoredDocumentsByPath` intact | 0 missing-primary, 0 catch-all-primary |
+| Part 3: Documented 6-step "How an agent reads before working" protocol | Done | `ai/INSTRUCTIONS.md`, `AGENTS.md`, `ai/rules/documentation.md`, `ai/rules/CORE.md`, `docs/contributing/navigating-the-code.md` | `./le ai sync check` and `./le ai rules check condensed` pass |
+| Part 4: Mechanical read & coverage enforcement across Claude Code and Antigravity + CLI-root plugin discovery + shrink-only baseline | Done | `internal/le/hookruntime/{docsread.go,docsread_paths.go,antigravity.go,lifecycle.go,runtime.go}`, `internal/le/doc/readrecord/ledger.go`, `internal/le/doc/coverage/`, `internal/le/doc/wiring/hierarchy_subsystem.go`, `internal/le/spec/design/documents.go`, `.claude/settings.json`, `.agents/hooks.json` | 97 plugins + 29 CLI roots discovered, 0 uncovered |
+| Part 5: Subsystem audit & rollout keeping coarse `ai/doors/` active; baseline emptied to trigger global blocking switch | Done | `ai/doc-coverage-baseline.txt` (0 entries); all 15 coarse `ai/doors/*.md` intact | Live Claude & Antigravity AC-6 blocking verified |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `recordDocReadPath` (`internal/le/hookruntime/docsread.go`), `hookSourceRead` (`lifecycle.go`), `AppendDocRead` (`internal/le/doc/readrecord/ledger.go`); `TestDocReadLedgerRecordsReadTool` | Covers Claude `Read` and Antigravity `read_file`; excludes reads outside checkout |
+| AC-2 | Done | `bashDocRead` (`internal/le/hookruntime/docsread.go`); `TestDocReadLedgerRecordsBashPrint` | Credits plain `cat`/`sed -n`/`head`/`tail`; ignores `grep`/`rg`, pipes, redirects |
+| AC-3 | Done | `docLedgerFile` (`internal/le/hookruntime/docsread.go`) keyed by `lepath.AgentFingerprint`; `TestDocReadLedgerIsPerAgent` | Parent read never satisfies subagent |
+| AC-4 | Done | `checkCodeDocsRead` (`internal/le/hookruntime/docsread.go`), `CoveringPagesWithCache` (`internal/le/doc/index/covering_pages.go`); `TestWriteDocsReadRequiresSubsystemReadmeAndPrimaryDoc`, `TestCoverageReadsEveryDesignLine` | Allows edit once required pages read; advisory anchors remain optional |
+| AC-5 | Done | `resolveDocsGateMode` (`internal/le/hookruntime/docsread_paths.go`); `TestWriteDocsReadWarnsThenBlocksOnEmptyBaseline` | Emits exit 1 `WARN:` with switch note while baseline non-empty |
+| AC-6 | Done | `resolveDocsGateMode` (`internal/le/hookruntime/docsread_paths.go`); `TestWriteDocsReadWarnsThenBlocksOnEmptyBaseline` + live Claude/Antigravity probes | Emits exit 2 `BLOCKED:` / Antigravity `deny` automatically when baseline empty |
+| AC-7 | Done | `writeDocsCovered`, `formatDocsCoveredMessage` (`internal/le/hookruntime/docsread.go`, `docsread_paths.go`); `TestWriteDocsCoveredNamesProposedReadmeAndDesignDoc`, `TestSubsystemReadmeWalksUpToRoot` | Names proposed `README.md`, primary doc, and `./le doc coverage path` |
+| AC-8 | Done | `directAnchorPages` (`internal/le/doc/index/covering_pages.go`), `ownPathAnchorPages` (`docsread_paths.go`); `TestCoverageAncestorAnchorDoesNotCover` | Ancestor-only `<!-- source: -->` anchor never counts as coverage |
+| AC-9 | Done | `checkPlanDocsRead`, `planCheckedRepoPaths` (`internal/le/hookruntime/docsread.go`); `TestWriteDocsReadJudgesPlanPathsAndNewStringOnly`, `TestPretoolWriteeditJudgesSpecPaths` | Grouped unread verdict; skips `remove` lines and untouched `Edit` text |
+| AC-10 | Done | `agentDocsRead` (`internal/le/hookruntime/docsread.go`), `translateAntigravityPayload` (`antigravity.go`), `.claude/settings.json`, `.agents/hooks.json`; `TestAgentDocsReadClaudeAndAntigravity`, `TestPretoolAgentRunsDocsRead` | Enforces both spawner read and prompt citation on Claude and Antigravity |
+| AC-11 | Done | `checkSubsystemReadmes` (`internal/le/doc/wiring/hierarchy_subsystem.go`), `ParseSubsystemReadme` (`internal/le/doc/index/subsystem_readme.go`); `TestHierarchyChecksSubsystemReadme`, `TestSubsystemReadmeRejectsCoreDesignAsPrimary` | Live `./le doc check hierarchy` passes (`documentation hierarchy is complete`) |
+| AC-12 | Done | `CheckBaselineWithRegistries` (`internal/le/doc/coverage/baseline.go`), `scanRegistrationSites` (`coverage.go`); `TestCoverageSeesCLIAndPluginRegistries`, `TestBaselineCheckRefusesNewUncoveredAndGrowth`, `TestDocIndexCheckRunsCoverageBaseline` | Live `./le doc coverage check` and `./le doc index check` pass |
+| AC-13 | Done | `derive` (`internal/le/spec/design/documents.go`); `TestSpecDesignDerivesSubsystemPrimaryDoc` | Derives subsystem `README.md` + primary doc while keeping `OwesRow` unchanged |
+| AC-14 | Done | `ai/INSTRUCTIONS.md`, `AGENTS.md`, `ai/rules/documentation.md`, `ai/rules/CORE.md`, `docs/contributing/navigating-the-code.md` | `./le ai sync check` and `./le ai rules check condensed` pass |
+| AC-15 | Done | `docsHeaderLine` (`internal/le/hookruntime/docsread_paths.go`) using `slogutil.UseColor(os.Stderr)`; `TestDocsGateMessagesHonorNoColor` | Zero ANSI escapes under `NO_COLOR=1` or non-TTY stderr |
+| AC-16 | Done | `./le doc coverage report`, `./le doc check hierarchy`, `ai/doc-coverage-baseline.txt` | 154/154 subsystems covered, 0 `core-design.md`-only subsystems, 0 hard-uncovered files, 0 uncovered registries, empty baseline |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestSubsystemReadmeWalksUpToRoot` | Done | `internal/le/doc/index/subsystem_readme_test.go` | Exact name |
+| `TestSubsystemReadmeRejectsCoreDesignAsPrimary` | Done | `internal/le/doc/index/subsystem_readme_test.go` | Exact name |
+| `TestHierarchyChecksSubsystemReadme` | Done | `internal/le/doc/wiring/hierarchy_test.go` | Exact name |
+| `TestCoverageSeesCLIAndPluginRegistries` | Done | `internal/le/doc/coverage/coverage_test.go` | Exact name + AST constant resolution tests |
+| `TestCoverageReadsEveryDesignLine` | Done | `internal/le/doc/index/subsystem_readme_test.go` | Exact name |
+| `TestCoverageAncestorAnchorDoesNotCover` | Done | `internal/le/doc/index/subsystem_readme_test.go` | Exact name |
+| `TestBaselineCheckRefusesNewUncoveredAndGrowth` | Done | `internal/le/doc/coverage/coverage_test.go` | Exact name |
+| `BenchmarkCoveragePath` | Done | `internal/le/doc/index/subsystem_readme_test.go` | Measured 532.8 ms/op (see Deviations) |
+| `TestDocReadLedgerRecordsReadTool` | Done | `internal/le/hookruntime/docsread_ledger_test.go` | Exact name |
+| `TestDocReadLedgerRecordsBashPrint` | Done | `internal/le/hookruntime/docsread_ledger_test.go` | Exact name |
+| `TestDocReadLedgerIsPerAgent` | Done | `internal/le/hookruntime/docsread_ledger_test.go` | Exact name |
+| `TestWriteDocsReadRequiresSubsystemReadmeAndPrimaryDoc` | Done | `internal/le/hookruntime/docsread_test.go` | Exact name |
+| `TestWriteDocsReadWarnsThenBlocksOnEmptyBaseline` | Done | `internal/le/hookruntime/docsread_test.go` | Exact name |
+| `TestWriteDocsCoveredNamesProposedReadmeAndDesignDoc` | Done | `internal/le/hookruntime/docsread_test.go` | Exact name |
+| `TestWriteDocsReadJudgesPlanPathsAndNewStringOnly` | Done | `internal/le/hookruntime/docsread_test.go` | Exact name |
+| `TestAgentDocsReadClaudeAndAntigravity` | Done | `internal/le/hookruntime/docsread_test.go` | Exact name |
+| `TestSpecDesignDerivesSubsystemPrimaryDoc` | Done | `internal/le/spec/design/documents_readme_test.go` | Exact name |
+| `TestDocsGateMessagesHonorNoColor` | Done | `internal/le/hookruntime/docsread_test.go` | Exact name |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/le/doc/coverage/` (`register.go`, `actions.go`, `coverage.go`, `baseline.go`, tests) | Done | Commits `8f228abdc6`, `ef750b7113`; blank-imported in `internal/le/register.go` |
+| `internal/le/doc/index/` (`subsystem_readme.go`, `covering_pages.go`, `actions.go`, `codetodocs.go`, `docstocode.go`, tests) | Done | Commit `8f228abdc6` |
+| `internal/le/doc/readrecord/` (`ledger.go`, `ledger_test.go`) | Done | Commit `8f228abdc6` |
+| `internal/le/doc/wiring/` (`hierarchy.go`, `hierarchy_subsystem.go`, `docverify.go`, tests) | Done | Commit `8f228abdc6` |
+| `internal/le/spec/design/` (`documents.go`, `documents_readme_test.go`) | Done | Commit `8f228abdc6` |
+| `internal/le/hookruntime/` (`docsread.go`, `docsread_paths.go`, `antigravity.go`, `lifecycle.go`, `runtime.go`, tests) | Done | Commit `5c4730367b` |
+| `internal/le/ai/hooks/` (`actions.go`, `fixtures.go`, `parity_test.go`) | Done | Commit `5c4730367b` (used existing `fixtures.go` and `parity_test.go` rather than new files) |
+| `.claude/settings.json`, `.claude/hooks/README.md`, `.agents/hooks.json` | Done | Commit `5c4730367b` |
+| `ai/INSTRUCTIONS.md`, `AGENTS.md`, `ai/INDEX.md`, `ai/rules/points/documentation/...`, `ai/rules/{documentation,CORE}.md`, `docs/contributing/{navigating-the-code,running-commands,spec-workflow,documentation-testing}.md` | Done | Commits `76210d4437`, `8f228abdc6`, `5c4730367b`, and Commit A |
+| `ai/doc-coverage-baseline.txt`, `docs/architecture/gtsm.md`, 154 subsystem `README.md` files, retargeted `// Design:` headers | Done | Commits `5c4730367b`, `0edaa221b3`, `04251ea6cb`, `ef750b7113`, `8d7dca4e80` |
+
+### Audit Summary
+- **Total items:** 49 (5 task parts + 16 ACs + 18 TDD unit tests + 10 declared subsystem/file groups)
+- **Done:** 49
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (A-2 latency 532.8 ms/op vs 300 ms; fixture files kept in existing `fixtures.go` / `parity_test.go` — recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Every navigable subsystem owns a concise local `README.md` and a dedicated primary `docs/architecture/` design doc (never catch-all `core-design.md`) while preserving the many-to-many graph | Live CLI gate output | `./le doc coverage report`: `subsystems: 154 (covered=154 uncovered=0 missing-readme=0 missing-primary=0 catch-all-primary=0)`, `files: 8559 (covered=8259 nominal=128 core-design-only=172 missing-readme=0 hard-uncovered=0)`; `./le doc check hierarchy`: `documentation hierarchy is complete`; `./le doc index check`: `checked 638 design docs`, `checked 16274 code paths, 1143 packages`, `all references valid` |
+| New packages, components, plugins, and CLI-root plugins (`command/registry.RegisterRoot`) cannot land without documentation coverage | Unit tests + live CLI gate | `TestCoverageSeesCLIAndPluginRegistries` and `TestBaselineCheckRefusesNewUncoveredAndGrowth` (`internal/le/doc/coverage/coverage_test.go`); live `./le doc coverage report`: `registries: plugins=97 cli-roots=29 uncovered=0`; `./le doc coverage check`: `documentation coverage baseline check passed` with 0-entry `ai/doc-coverage-baseline.txt` |
+| Agents follow one documented 6-step reading protocol before editing, planning, or delegating | Sync & rule gates | `./le ai sync check`: `generated agent files in sync`; `./le ai rules check condensed`: `checked 35 rules, ai/rules/TRIGGERS.md up to date`, `checked 10 rules, ai/rules/CORE.md up to date` |
+| Claude Code and Antigravity hooks mechanically enforce reading subsystem `README.md`, primary design doc (even with no `## Design decisions`), and declared `// Design:` pages before edits, spec writes, and subagent spawns, switching to blocking automatically when baseline empties | Unit tests + hook fixtures + live harness probes | `TestWriteDocsReadRequiresSubsystemReadmeAndPrimaryDoc`, `TestWriteDocsReadWarnsThenBlocksOnEmptyBaseline`, `TestAgentDocsReadClaudeAndAntigravity`, `TestSpecDesignDerivesSubsystemPrimaryDoc` (`internal/le/hookruntime/`, `internal/le/spec/design/`); live AC-6 & A-1 verification: Claude `pretool-writeedit` exited 2 with `BLOCKED:`, and Antigravity `invoke_subagent` `pretool-agent` returned `decision=deny` and blocked the main thread's subagent spawn until `internal/core/README.md`, `docs/contributing/navigating-the-code.md`, and `docs/features/ai-first.md` were read and cited |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none (all in-scope items AC-1..AC-16 complete; retiring the 15 coarse `ai/doors/*.md` files is explicitly out of scope per D-9; retiring the folded skeleton `spec-code-can-land-with-no-design-doc` happens in its own commit because `oneStem` in `internal/le/commit/review.go` enforces one spec removal per commit) | N-A | N-A |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/docs-read-before-authoring-8308c3e2-72f8-400d-aea5-a00ec0cddedd.md` |
+| `./le spec review check` | `review_gate: OK (440 code files, clean, hashes match tmp/review/docs-read-before-authoring-8308c3e2-72f8-400d-aea5-a00ec0cddedd.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, security+fail-closed+edge-cases, style+docs+design-documents (plus `/ze-review-spec` AC/test/file audit) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | NOTE (doc currency repaired at Step 4) | `docs/contributing/documentation-testing.md` still listed 14 stages for `./le doc check all` and 5 invariants for `./le doc check hierarchy` after Phase 3 added `docCoverageStage` and `subsystem-readme` | `docs/contributing/documentation-testing.md` | Updated stage count (14 -> 15), hierarchy invariants (5 -> 6), and added `./le doc coverage check` with source anchors in Commit A |
+| — | — | 0 BLOCKER, 0 ISSUE (2 non-blocking NOTEs: A-2 benchmark 532.8 ms/op recorded as broken assumption; folded `spec-code-can-land-with-no-design-doc` retired separately per `oneStem`) | All 7 `Spec-work: docs-read-before-authoring` commits (440 reviewable code files + docs) | Recorded in Deviations, Mistake Log, and Pre-Commit Verification |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/le/doc/coverage/{register,actions,coverage,baseline,coverage_test,coverage_wiring_test}.go` | Yes | `ls -1` verified all 6 files present on disk (`8f228abdc6`, `ef750b7113`) |
+| `internal/le/doc/index/{subsystem_readme,covering_pages,subsystem_readme_test}.go` | Yes | `ls -1` verified all 3 files present on disk (`8f228abdc6`) |
+| `internal/le/doc/readrecord/{ledger,ledger_test}.go` | Yes | `ls -1` verified both files present on disk (`8f228abdc6`) |
+| `internal/le/doc/wiring/hierarchy_subsystem.go`, `internal/le/spec/design/documents_readme_test.go` | Yes | `ls -1` verified both files present on disk (`8f228abdc6`) |
+| `internal/le/hookruntime/{docsread,docsread_paths,docsread_test,docsread_ledger_test,docsread_wiring_test}.go` | Yes | `ls -1` verified all 5 files present on disk (`5c4730367b`) |
+| `ai/doc-coverage-baseline.txt`, `docs/architecture/gtsm.md`, `internal/core/README.md` + 153 subsystem `README.md` files | Yes | `ls -1` verified; `wc -l ai/doc-coverage-baseline.txt` = 3 header comment lines (0 entries); `./le doc coverage report` confirms 154/154 subsystems covered |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-3 | Per-agent `.doc-read-<fingerprint>` ledger records `Read`/`read_file` and plain `cat`/`sed -n`/`head`/`tail` per agent, rejecting `grep`/`rg` and parent inheritance | `grep` confirmed `TestDocReadLedgerRecordsReadTool`, `TestDocReadLedgerRecordsBashPrint`, `TestDocReadLedgerIsPerAgent` in `internal/le/hookruntime/docsread_ledger_test.go`; verified `recordDocReadPath`, `bashDocRead`, `docLedgerFile` in `docsread.go` |
+| AC-4..AC-8 | Required pages (`README.md`, primary doc, `// Design:`), warn-to-block baseline switch, uncovered proposal text, and no ancestor-anchor coverage | `grep` confirmed `TestWriteDocsReadRequiresSubsystemReadmeAndPrimaryDoc`, `TestWriteDocsReadWarnsThenBlocksOnEmptyBaseline`, `TestWriteDocsCoveredNamesProposedReadmeAndDesignDoc` (`docsread_test.go`), `TestCoverageReadsEveryDesignLine`, `TestCoverageAncestorAnchorDoesNotCover` (`subsystem_readme_test.go`); live Claude `pretool-writeedit` returned exit 2 `BLOCKED:` on empty baseline |
+| AC-9..AC-10 | Grouped `plan/` unread verdict (`new_string`-only on `Edit`) and Claude `Task\|Agent` + Antigravity `invoke_subagent` brief read + citation gate | `grep` confirmed `TestWriteDocsReadJudgesPlanPathsAndNewStringOnly`, `TestAgentDocsReadClaudeAndAntigravity` (`docsread_test.go`), `TestPretoolWriteeditJudgesSpecPaths`, `TestPretoolAgentRunsDocsRead` (`docsread_wiring_test.go`); live Antigravity `invoke_subagent` `pretool-agent` returned `decision=deny` until required docs were read and cited |
+| AC-11..AC-12 | `./le doc check hierarchy` subsystem `README.md` validation + `./le doc coverage check` shrink-only baseline & dual-registry discovery | Live `./le doc check hierarchy`: `documentation hierarchy is complete`; `./le doc coverage check`: `documentation coverage baseline check passed`; `./le doc index check`: `all references valid`; `grep` confirmed `TestHierarchyChecksSubsystemReadme`, `TestCoverageSeesCLIAndPluginRegistries`, `TestBaselineCheckRefusesNewUncoveredAndGrowth` |
+| AC-13..AC-15 | `./le spec design documents` subsystem primary doc derivation, 6-step protocol sync, and `NO_COLOR` STE refusals | `grep` confirmed `TestSpecDesignDerivesSubsystemPrimaryDoc` (`documents_readme_test.go`) and `TestDocsGateMessagesHonorNoColor` (`docsread_test.go`); live `./le ai sync check` (`generated agent files in sync`) and `./le ai rules check condensed` (35 rules / 10 core rules up to date) |
+| AC-16 | Full Audit A + Audit B complete with empty baseline | Live `./le doc coverage report`: `subsystems: 154 (covered=154 uncovered=0 missing-readme=0 missing-primary=0 catch-all-primary=0)`, `files: 8559 (covered=8259 nominal=128 core-design-only=172 missing-readme=0 hard-uncovered=0)`, `registries: plugins=97 cli-roots=29 uncovered=0`; `ai/doc-coverage-baseline.txt` has 0 entries |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `./le ai hooks pretool-writeedit`, `pretool-bash`, `pretool-agent`, `mark-source-read` (Claude `.claude/settings.json` & Antigravity `.agents/hooks.json`) | N-A (native `le` hook dispatcher; tested via `internal/le/hookruntime/docsread_wiring_test.go`, `internal/le/ai/hooks/fixtures.go`, `parity_test.go`, and live harness probes) | Yes — `TestPretoolWriteeditRunsDocsRead`, `TestPretoolWriteeditRunsDocsCovered`, `TestPretoolWriteeditJudgesSpecPaths`, `TestPretoolAgentRunsDocsRead`, `TestSettingsWiresEveryNativeAction` all present and wired in `nativeHookActions`, `.claude/settings.json`, and `.agents/hooks.json` |
+| `./le doc coverage`, `./le doc check hierarchy`, `./le doc index check`, `./le doc check all`, `./le spec design documents` | N-A (native `le` CLI commands; tested via `coverage_wiring_test.go`, `hierarchy_test.go`, `docverify_test.go`, `documents_readme_test.go`, and live `./le doc check all`) | Yes — `TestDocCoverageReportAction`, `TestHierarchyChecksSubsystemReadme`, `TestDocIndexCheckRunsCoverageBaseline`, `TestSpecDesignDerivesSubsystemPrimaryDoc` all present; live `./le doc check all` passed (`Documentation tests PASSED`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Live Claude `pretool-writeedit` (exit 2 `BLOCKED:`) and live Antigravity `invoke_subagent` `pretool-agent` (`decision=deny` blocking main thread spawn until required docs were read and cited), plus `TestAgentDocsReadClaudeAndAntigravity` |
+| A-2 | broken | `BenchmarkCoveragePath` measured 532.8 ms/op after `git ls-files` optimization in `codetodocs.go` (down from 2,196 ms/op; exceeds 300 ms estimate, well within 30 s hook timeout; recorded in Mistake Log and Deviations) |
+| A-3 | confirmed | `TestDocReadLedgerRecordsReadTool` (`internal/le/hookruntime/docsread_ledger_test.go`) and `translateAntigravityRead` (`antigravity.go`, `antigravity_test.go`) confirm both Claude `Read` and Antigravity `read_file` record tracked `.md` reads |
+| A-4 | confirmed | `bashGovernedWrite` (`internal/le/hookruntime/bash_governed_taint.go`) verified blocking shell writes to `plan/` and `ai/rules/` |
+| A-5 | confirmed | `TestCoverageSeesCLIAndPluginRegistries` (`internal/le/doc/coverage/coverage_test.go`) and live `./le doc coverage report` (`registries: plugins=97 cli-roots=29 uncovered=0`) |
+| A-6 | confirmed | `TestSubsystemReadmeWalksUpToRoot` (`internal/le/doc/index/subsystem_readme_test.go`) and live `./le doc coverage report` (`files: 8559 missing-readme=0`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Category 10 (Test infrastructure): `.claude/hooks/README.md` hook wiring and runtime families | `internal/le/hookruntime/runtime.go` (`nativeHookActions`), `docsread.go`, `.claude/settings.json`; `./le doc check all` passed | Yes |
+| Category 12 & 17 (Internal architecture & examples): `ai/INSTRUCTIONS.md`, `AGENTS.md`, `ai/rules/documentation.md`, `ai/rules/CORE.md`, `ai/INDEX.md`, `docs/contributing/{navigating-the-code,running-commands,spec-workflow,documentation-testing}.md` | Verified against `internal/le/doc/coverage/actions.go`, `internal/le/doc/readrecord/ledger.go`, `internal/le/spec/design/documents.go`, `internal/le/doc/wiring/{docverify.go,hierarchy_subsystem.go}`; `./le ai sync check`, `./le ai rules check condensed`, and `./le doc check all` passed | Yes |
+| Category 16 (Source anchors on changed files): all `<!-- source: -->` anchors across `docs/`, `ai/patterns/`, `features/`, `ai/doors/` | `./le doc index check`: `checked 638 design docs, ai/DOCS-TO-CODE.md up to date`, `checked 16274 code paths, 1143 packages`, `all references valid`; `./le repo check`: `all checks passed` | Yes |
+| Categories 1–9, 11, 13–15 (Operator features, config, ze CLI, API/RPC, plugins, guides, wire, SDK, RFCs, comparison, route metadata, Prometheus, product registries) | `git diff-tree` over Phases 1–5 confirmed zero product Go/YANG edits (only `internal/le/`, `.claude/`, `.agents/`, `ai/`, `docs/`); Phases 6–7 touched only `// Design:` comments and `README.md` / `docs/architecture/` files | Yes |
+
+## Core Insight
+
+Gating only `## Design decisions` tables left 88% of `docs/architecture/` pages unread. Pairing a concise local `<subsystem>/README.md` next to the code (naming one dedicated primary `docs/architecture/` design doc and cross-cutting reads) with an automatically arming shrink-only baseline ratchet closes the blank-slate self-redesign loop across both Claude Code and Antigravity while preserving the full many-to-many cross-cutting graph.
