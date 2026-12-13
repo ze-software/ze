@@ -1705,6 +1705,13 @@ does not know keeps the generic label.
 
 ### List Key Completion
 
+The editor reads an entry address immediately after the list name, even
+when the list is the first node in the path. A list keyed by an address
+member accepts a bare host in `edit`, `activate`, `deactivate` and `delete`.
+For example, `192.0.2.7` selects the entry stored as `192.0.2.7/32`.
+<!-- source: internal/component/cli/completer.go -- getEntry -->
+<!-- source: internal/component/cli/completer_validate.go -- validateTokenPath -->
+
 A list key is not a leaf value, so `listKeyCompletions` answers it rather than
 `valueCompletions`. It offers the wildcard `*`, then the keys the config already
 holds.

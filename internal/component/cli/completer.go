@@ -1583,22 +1583,17 @@ func (c *Completer) getEntry(path []string) *model.Node {
 		return c.mergedRoot()
 	}
 
-	// Find which module owns the first path element
+	// The root can itself be a keyed list. Consume its address before
+	// looking up the next child, as validateTokenPath does.
 	entry := c.findModuleEntry(path[0])
-	if entry == nil {
-		return nil
-	}
-
-	// Navigate through remaining path, handling list keys
-	for i := 1; i < len(path); i++ {
-		part := path[i]
-		children := effectiveChildren(entry)
-		child, ok := children[part]
+	for i := 0; i < len(path); i++ {
+		if i > 0 {
+			entry = effectiveChildren(entry)[path[i]]
+		}
 		// refuse-by-default: guards isLeafList -- a path the schema does not describe has no node, and every caller reads nil as "offer nothing here"
-		if !ok {
+		if entry == nil {
 			return nil
 		}
-		entry = child
 
 		// If this is a list and there's a next element, check if it opens an entry key.
 		if entry.IsList() && i+1 < len(path) {

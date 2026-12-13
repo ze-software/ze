@@ -55,22 +55,17 @@ func (c *Completer) validateTokenPath(tokens []string) error {
 		return errEmptyPath
 	}
 
+	// A module can put a keyed list at its root. Consume that entry's
+	// address before looking for a child, just as for a nested list.
 	entry := c.findModuleEntry(tokens[0])
-	if entry == nil {
-		return fmt.Errorf("unknown path: %s", tokens[0])
-	}
-
-	for i := 1; i < len(tokens); i++ {
+	for i := 0; i < len(tokens); i++ {
 		part := tokens[i]
-		children := effectiveChildren(entry)
-		if len(children) == 0 {
+		if i > 0 {
+			entry = effectiveChildren(entry)[part]
+		}
+		if entry == nil {
 			return fmt.Errorf("unknown path: %s", textbuf.Join(tokens[:i+1], " "))
 		}
-		child, ok := children[part]
-		if !ok {
-			return fmt.Errorf("unknown path: %s", textbuf.Join(tokens[:i+1], " "))
-		}
-		entry = child
 
 		// If this is a list, the next token MUST open the entry address (a key
 		// value, not an omitted-key schema child). A token whose spelling also

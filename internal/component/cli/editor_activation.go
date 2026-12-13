@@ -133,10 +133,9 @@ func isAlreadyInState(err error) bool {
 
 // applyNodeActivation toggles the leaf, container or list entry fullPath
 // names. A path the schema does not know goes to DeactivatePath or
-// ActivatePath, which refuse it as "path not found". A positional list entry
-// (a list whose children are all leaves, such as capability nexthop) and the
-// freeform, flex and inline-list kinds carry no inactive marker, so they are
-// refused rather than toggled.
+// ActivatePath, which refuse it as "path not found". Positional entries
+// such as capability nexthop and the freeform, flex and inline-list kinds
+// do not support individual activation.
 func (e *Editor) applyNodeActivation(fullPath []string, activate bool) error {
 	node := e.schema.LookupTokenPath(fullPath)
 	if node == nil {
@@ -152,7 +151,7 @@ func (e *Editor) applyNodeActivation(fullPath []string, activate bool) error {
 		return e.DeactivateLeaf(parentPath, leafName)
 	case config.NodeList:
 		listNode, ok := node.(*config.ListNode)
-		if ok && !listNode.HasStructuralChildren() {
+		if ok && !listNode.SupportsEntryActivation() {
 			return fmt.Errorf("path %q is a positional list entry; deactivate the parent container instead", tb.Join(fullPath, " ").String())
 		}
 		return e.applyPathActivation(fullPath, activate)

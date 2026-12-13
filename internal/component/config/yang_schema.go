@@ -993,10 +993,14 @@ func (b *schemaBuilder) unionMembersFromType(cursor yang.Cursor, typ *model.Type
 // "inactive:" annotations in config files.
 const InactiveLeafName = "inactive"
 
-// HasStructuralChildren reports whether a ListNode has at least one
-// non-leaf child (container or list). Positional lists with only leaf
-// children are compact data entries that don't benefit from inactive.
-func (l *ListNode) HasStructuralChildren() bool {
+// SupportsEntryActivation reports whether the editor can toggle one entry.
+// An address key identifies an independently editable entry even when all
+// its settings are leaves. The serializer writes inactive entries as blocks.
+// Other compact positional lists require toggling the parent instead.
+func (l *ListNode) SupportsEntryActivation() bool {
+	if l.KeyLeaf != nil && l.KeyLeaf.address != nil {
+		return true
+	}
 	for _, name := range l.Children() {
 		switch l.Get(name).(type) {
 		case *ContainerNode, *ListNode:

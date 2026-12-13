@@ -1019,6 +1019,12 @@ from its store"; `commit now` still works there. The web editor of
 <!-- source: internal/component/cli/commit_window.go -- errCommitConfirmedNeedsDaemon, WindowCommit.Run -->
 <!-- source: internal/component/cli/model_commands_commit.go -- cmdCommitRequest, commitValidationRefusal -->
 
+For a list keyed by an address, `deactivate` and `activate` select the same
+entry whether you type a bare host or its full host prefix. For a positional
+entry such as `capability nexthop`, toggle the parent container instead.
+<!-- source: internal/component/config/yang_schema.go -- SupportsEntryActivation -->
+<!-- source: internal/component/cli/editor_activation.go -- applyNodeActivation -->
+
 `insert` is supported in session mode: `InsertLeafListValue` routes through
 `writeThroughMemberOp`, and so do `deactivate` and `activate` when they name a
 leaf-list member rather than a leaf or a path. A deactivated member stays in
