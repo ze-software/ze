@@ -275,6 +275,8 @@ Direct source inspection across all six families and a repository-wide `git grep
 | `docs/architecture/core-design.md` | Design decisions | same | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start: a service whose configuration cannot be served is not started" | agrees | Touches no daemon start or service boot policy |
 | `docs/architecture/core-design.md` | Design decisions | same | "is superseded for the start: ze starts, that feature stays off, and `ze doctor` reports the mismatch with its fix." | agrees | Touches no start-time data-plane mismatch handling |
 | `docs/architecture/core-design.md` | Design decisions | same | "The two rows of 2026-11-26 above hold for the additional services only. The essential services, which are the interfaces, the firewall, the FIB, the RIB, the IGPs (OSPF, IS-IS), BGP, static routes and every BGP filter, hold the boot" | agrees | Touches no `HoldsBoot` plugin registrations |
+| `docs/architecture/hub-architecture.md` | Design decisions | `internal/component/plugin/server` | "Start interfaces first, then configured SSH independently of BGP" | agrees | The command registry and its CLI handlers leave startup order intact. Interfaces start first, configured SSH starts independently of BGP, and routing protocols follow in priority order. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `internal/component/plugin/server` | "Start eligible routing protocols in ascending order of configured `rib distance`." | agrees | The CLI changes how operators inspect routes. The hub still uses configured RIB distance to order eligible routing protocols. |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin` | "Each plugin registers its own implied entry in `plugin { mandatory { } }`" | agrees | Command declarations, startup diagnostics and peer expectations leave each plugin's implied value and the operator's override intact. |
 | `docs/architecture/core-design.md` | Design decisions | same | "When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management plane running: `sysctl`, `interface`, `iface-dhcp` when the config takes an address by DHCP, and `firewall`" | agrees | Touches no management-plane boot fallback |
 | `docs/architecture/core-design.md` | Design decisions | same | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without the reactor lock `r.mu`." | agrees | Touches no BGP reactor peer locking |
@@ -1816,6 +1818,14 @@ Change 2 is covered without a further owner agreement: Thomas's two 2026-12-09 r
 | Device ownership across RPC (AC-114) | Give a foreign process the endpoint name of a granted plugin. Require refusal before decoding or changing kernel state, with one named problem and one fix. Verify the registered plugin retains its grants when forked. |
 
 ## Goal Validation (BLOCKING)
+
+### December 13 plugin reruns
+
+- AC-87 remains open. Of 1,425 host cases, 1,352 passed initially, 55 passed on retry and the twelve repaired cases passed live. The remaining six are the four filter-wire cases, `kernel-capability-refuses-start-flowtable` and `route-refresh-export-denied`.
+- The guest passed 148 of 155 across runs. The seven remaining cases cover DDoS detection, the orphan doctor, stale tables, firewall domain groups, firewall global options, FlowSpec metrics and scoped IPv6 prefix refresh.
+- The ten host drafts and the three guest drafts for tunnel restart, static BFD refusal and multihop withdrawal each passed 80 consecutive iterations and their live reruns. Commits `acbb78b1ac`, `7cf7f04f8e`, `3c05e14020`, `e2d01386a4`, `50ad3c271b` and `63240ae07a` carry those cases. The graph fixture in `0f8117bf7f` checks the AS name in its tooltip.
+- The multihop receiver acknowledges the initial advertisement. It must observe both the withdrawal and the independent control route before it closes. The injector waits for the exact acknowledgment withdrawal on that close. Requiring both peers to succeed prevents early injector departure from producing the withdrawal under test.
+- The FRR paths-limit scenario passed in the Ze guest. The automatic local next-hop run stopped while preparing Docker images, before any routing verdict.
 
 ### December 13 routing results
 
