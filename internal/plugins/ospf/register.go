@@ -888,6 +888,7 @@ const (
 	colType        = "type"
 	colMetric      = "metric"
 	colOrigin      = "origin"
+	colNextHop     = "next-hop"
 	colNextHops    = "next-hops"
 	colNodeCount   = "node-count"
 	colDurationSec = "duration-seconds"
@@ -913,6 +914,8 @@ const (
 // reads these literals from the source (pluginCommandDecls, internal/le/cli/dispatch) and
 // refuses a name it cannot read there.
 func commandDecls() []sdk.CommandDecl {
+	// Both the TED and the decoded opaque LSAs carry teLinkRow.
+	teLinkAddresses := []string{"local-addresses", "remote-addresses", "remote-asbr-ipv4", "remote-asbr-ipv6"}
 	return []sdk.CommandDecl{
 		// OSPFv2 show commands (15).
 		{
@@ -935,19 +938,24 @@ func commandDecls() []sdk.CommandDecl {
 			Shape: rpc.AnswerTypeDocument,
 		},
 		{
-			Name:          cmdShowNeighbor,
-			Shape:         rpc.AnswerTypeTable,
-			Columns:       []string{colRouterID, labelInterface, colState, colArea, colPriority, colDeadTime, colDR, colBDR, "opaque-capable"},
-			AddressFields: []string{colAddress},
+			Name:             cmdShowNeighbor,
+			Shape:            rpc.AnswerTypeTable,
+			Columns:          []string{colRouterID, labelInterface, colState, colArea, colPriority, colDeadTime, colDR, colBDR, "opaque-capable"},
+			AddressFields:    []string{colAddress},
+			DefaultSelector:  colRouterID,
+			RetiredSpellings: []rpc.RetiredSpellingDecl{retiredDetail(cmdShowNeighbor)},
 		},
 		{
-			Name:    cmdShowInterface,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{"name", colArea, colState, "network-type", "cost", "neighbor-count", colDR, colBDR, colPriority, "passive", "hello-interval", "dead-interval"},
+			Name:             cmdShowInterface,
+			DefaultSelector:  ospfLimitKeyName,
+			RetiredSpellings: []rpc.RetiredSpellingDecl{retiredDetail(cmdShowInterface)},
+			Shape:            rpc.AnswerTypeTable,
+			Columns:          []string{"name", colArea, colState, "network-type", "cost", "neighbor-count", colDR, colBDR, colPriority, "passive", "hello-interval", "dead-interval"},
 		},
 		{
 			Name:             cmdShowDatabase,
 			Shape:            rpc.AnswerTypeDocument,
+			AddressFields:    append([]string{teKindRouterAddress, colPrefix}, teLinkAddresses...),
 			DefaultSelector:  ospfLimitKeyType,
 			RetiredSpellings: databaseRetiredSpellings(),
 		},
@@ -959,30 +967,33 @@ func commandDecls() []sdk.CommandDecl {
 			RetiredSpellings: addressFamilyRetiredSpellings(cmdShowDatabaseRI, false),
 		},
 		{
-			Name:  cmdShowTEDatabase,
-			Shape: rpc.AnswerTypeDocument,
+			Name:          cmdShowTEDatabase,
+			Shape:         rpc.AnswerTypeDocument,
+			AddressFields: append([]string{colAddress}, teLinkAddresses...),
 		},
 		{
 			Name:          cmdShowRoute,
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{colPrefix, colType, colMetric, colArea, colOrigin, colNextHops},
-			AddressFields: []string{colPrefix},
+			AddressFields: []string{colPrefix, colNextHop},
 		},
 		{
 			Name:          cmdShowRouteFastReroute,
 			Shape:         rpc.AnswerTypeTable,
 			Columns:       []string{colPrefix, colType, colMetric, colArea, colOrigin, colNextHops},
-			AddressFields: []string{colPrefix},
+			AddressFields: []string{colPrefix, colNextHop, "backup"},
 		},
 		{
-			Name:    cmdShowVirtualLinks,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{"remote-router-id", "transit-area", colState, "cost"},
+			Name:          cmdShowVirtualLinks,
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{"remote-router-id", "transit-area", colState, "cost"},
+			AddressFields: []string{colNextHop, "neighbor-address"},
 		},
 		{
-			Name:    cmdShowBorderRouters,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{colRouterID, labelKind, colArea, colMetric, colNextHops},
+			Name:          cmdShowBorderRouters,
+			Shape:         rpc.AnswerTypeTable,
+			Columns:       []string{colRouterID, labelKind, colArea, colMetric, colNextHops},
+			AddressFields: []string{colNextHop},
 		},
 		{
 			Name:    cmdShowSPF,
@@ -1061,7 +1072,7 @@ func commandDecls() []sdk.CommandDecl {
 			Name:             cmdShowIPv6Route,
 			Shape:            rpc.AnswerTypeTable,
 			Columns:          []string{keywordAddressFamily, fieldInstanceID, colPrefix, colType, colMetric, colArea, colOrigin, colNextHops},
-			AddressFields:    []string{colPrefix},
+			AddressFields:    []string{colPrefix, colNextHop},
 			DefaultSelector:  keywordAddressFamily,
 			RetiredSpellings: addressFamilyRetiredSpellings(cmdShowIPv6Route, false),
 		},

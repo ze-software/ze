@@ -1,0 +1,70 @@
+# Does SSH dispatch each IS-IS selector to the running plugin?
+# Only the live session exercises default words, the plugin's pipe declarations
+# and the renderer together. Passive circuits need no raw sockets.
+# The database contains our own LSP and the neighbor list is empty by design.
+
+option=timeout:value=90s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+isis {
+	net 49.0001.0000.0000.0001.00
+	level l1-l2
+	interfaces {
+		interface lo { passive true; }
+		interface passive0 { passive true; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer-all "show isis interface | json compact" '"name":"lo"' '"name":"passive0"':timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=3:exec=ze cli -c "show isis interface | limit name lo | json compact":exit=0
+expect=stdout:contains="name":"lo"
+reject=stdout:contains="name":"passive0"
+cmd=foreground:seq=4:exec=ze cli -c "show isis interface passive0 | summary | json compact":exit=0
+expect=stdout:contains="interfaces-total":1
+expect=stdout:contains="interfaces-passive":1
+
+# Origination can follow startup. Wait for the row before testing a miss.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show isis database | json compact" '"lsp-id":"0000.0000.0001.00-00"' '"own":true':timeout=30s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=6:exec=ze cli -c "show isis database | limit lsp-id 0000.0000.0001.00-00 | recursive | json compact":exit=0
+expect=stdout:contains="lsp-id":"0000.0000.0001.00-00"
+expect=stdout:contains="tlvs":[
+cmd=foreground:seq=7:exec=ze cli -c "show isis database 0000.0000.0002.00-00 | summary | json compact":exit=0
+expect=stdout:contains="lsps-total":0
+expect=stdout:contains="lsps-own":0
+
+cmd=foreground:seq=8:exec=ze cli -c "show isis neighbor | limit system-id 0000.0000.0002 | status | json compact":exit=0
+expect=stdout:contains="neighbors":[]
+expect=stdout:contains="neighbors-total":0
+cmd=foreground:seq=9:exec=ze cli -c "show isis neighbor 0000.0000.0002 | summary | json compact":exit=0
+expect=stdout:contains="neighbors-total":0
+
+# Each ID is valid for the other subject. Reject it here even with no peers.
+cmd=foreground:seq=10:exec=ze cli -c "show isis neighbor | limit system-id 0000.0000.0002.00-00":exit=1
+expect=stderr:contains=invalid IS-IS system ID in | limit system-id
+expect=stderr:contains=fix: show isis neighbor | limit system-id
+cmd=foreground:seq=11:exec=ze cli -c "show isis database | limit lsp-id 0000.0000.0001":exit=1
+expect=stderr:contains=invalid IS-IS LSP ID in | limit lsp-id
+expect=stderr:contains=fix: show isis database | limit lsp-id

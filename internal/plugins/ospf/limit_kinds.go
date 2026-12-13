@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/plugins/ospf/types"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -19,6 +20,7 @@ import (
 // `show ospf database`, `inter-area-prefix` and `extended` on
 // `show ospf ipv6 database`), so each has its own kind.
 const (
+	valueKindRouterID      = "ospf-router-id"
 	valueKindAddressFamily = "ospf-address-family"
 	valueKindLSAType       = "ospf-lsa-type"
 	valueKindV3LSAType     = "ospfv3-lsa-type"
@@ -39,6 +41,19 @@ var v3ScopeValues = []string{"all", extRegistryLink, scopeLinkLocal, scopeAreaNa
 // keys, so the dispatcher judges each value, and the one word typed after a
 // command that names the key its default selector, before the command runs.
 func registerLimitKinds() {
+	command.RegisterValueKind(command.ValueKind{
+		Name: valueKindRouterID,
+		Check: func(value string) (string, command.ValueVerdict, string) {
+			if _, err := types.ParseRouterID(value); err != nil {
+				return "", command.ValueMalformed, ""
+			}
+			return value, command.ValueAccepted, ""
+		},
+		Noun:    "OSPF router ID",
+		Plural:  "OSPF router IDs",
+		Example: "192.0.2.1",
+		Form:    "An OSPF router ID is four decimal octets separated by dots, such as 192.0.2.1",
+	})
 	command.RegisterValueKind(command.ValueKind{
 		Name:      valueKindAddressFamily,
 		Check:     checkAddressFamily,
@@ -169,6 +184,10 @@ const (
 	whyRetiredV3SR          = "use the canonical show ospf ipv6 segment-routing command instead of the duplicate database view"
 )
 
+func retiredDetail(cmd string) rpc.RetiredSpellingDecl {
+	return rpc.RetiredSpellingDecl{Pattern: "detail", Why: whyRetiredDetail, Replacement: cmd + " | recursive"}
+}
+
 // addressFamilyRetiredSpellings answers the retired `address-family` path
 // spellings of cmd, whose `| limit address-family` key replaced them, and,
 // when cmd expands with `| recursive`, its retired `detail` spellings.
@@ -185,7 +204,7 @@ func addressFamilyRetiredSpellings(cmd string, recursive bool) []rpc.RetiredSpel
 	}
 	return append(spellings,
 		rpc.RetiredSpellingDecl{Pattern: keywordAddressFamily + " <af> detail", Why: whyRetiredAddressFamily, Replacement: cmd + " | limit address-family <af> | recursive"},
-		rpc.RetiredSpellingDecl{Pattern: "detail", Why: whyRetiredDetail, Replacement: cmd + " | recursive"},
+		retiredDetail(cmd),
 	)
 }
 
@@ -193,7 +212,7 @@ func addressFamilyRetiredSpellings(cmd string, recursive bool) []rpc.RetiredSpel
 // `show ospf database`: its LSA-type and detail subcommands.
 func databaseRetiredSpellings() []rpc.RetiredSpellingDecl {
 	return []rpc.RetiredSpellingDecl{
-		{Pattern: "detail", Why: whyRetiredDetail, Replacement: cmdShowDatabase + " | recursive"},
+		retiredDetail(cmdShowDatabase),
 		{Pattern: "<type> detail", Why: whyRetiredTypeDetail, Replacement: cmdShowDatabase + " | limit type <type> | recursive"},
 	}
 }

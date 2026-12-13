@@ -438,12 +438,12 @@ func (f *Flooder) floodCircuitLevel(c FloodCircuit, level Level) {
 		}
 		entry := f.db.Lookup(level, id)
 		if entry == nil {
-			f.db.ClearSRM(level, id, c.ID)
+			f.db.clearSRM(level, id, c.ID)
 			continue
 		}
 		raw := entry.Raw()
 		if len(raw) == 0 {
-			f.db.ClearSRM(level, id, c.ID)
+			f.db.clearSRM(level, id, c.ID)
 			continue
 		}
 		if err := f.transmit(c.Name, level, raw); err != nil {

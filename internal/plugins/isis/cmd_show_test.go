@@ -26,6 +26,8 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // TestISISShowClearRPCsRegistered: the surviving show/clear surface is registered,
@@ -71,7 +73,7 @@ func TestISISProxyNilDispatcher(t *testing.T) {
 
 // TestISISCommandWordsJudgedByDispatcher drives the real declarations of every
 // `show isis*` and `clear isis*` command (no leaf, the views of pipeDecls, the
-// default selector of `show isis route`, the retired spelling of `show isis
+// default selectors, the retired spelling of `show isis
 // database`) through command.CanonicalLine, the judgment the dispatcher and
 // ForwardToPlugin both run (command.ValidateModelArgs) before a proxy or the
 // engine is asked. The proxies and the engine read no word themselves.
@@ -87,7 +89,7 @@ func TestISISCommandWordsJudgedByDispatcher(t *testing.T) {
 	registerISISPipesForTest(t)
 
 	for _, cmd := range []string{
-		cmdShowISIS, cmdShowNeighbor, cmdShowDatabase, cmdShowInterface,
+		cmdShowISIS, cmdShowNeighbor, cmdShowDatabase,
 		cmdShowHostname, cmdShowSPFLog, cmdClearAdjacency, cmdClearCounters,
 	} {
 		line := cmd + " extra"
@@ -100,7 +102,38 @@ func TestISISCommandWordsJudgedByDispatcher(t *testing.T) {
 		assert.NotContains(t, refusal.Fix(), "extra", "fix of %q must not carry the refused word", line)
 	}
 
-	_, err := command.CanonicalLine("show isis database detail")
+	// One word names an interface. The dispatcher checks the spelling and
+	// the engine checks whether the interface belongs to IS-IS.
+	const input = "show isis interface extra"
+	canonical, err := command.CanonicalLine(input)
+	require.NoError(t, err)
+	assert.Equal(t, "show isis interface | limit name extra", canonical)
+	line, err := command.ReadDispatchLine(canonical)
+	require.NoError(t, err)
+	require.NoError(t, line.ResidualRefusal())
+	ops := line.DeclaredOperations()
+	require.Len(t, ops, 1)
+	eng := newStage4PopulatedEngine(t)
+	status, _, err := eng.executeCommand(cmdShowInterface, []sdk.PipeOperation{sdk.PipeOperation(ops[0])})
+	require.Equal(t, rpc.StatusError, status)
+	unknown, isRefusal := errors.AsType[*opererr.Error](err)
+	require.True(t, isRefusal, "%q: want an operator refusal, got %v", input, err)
+	assert.Equal(t, `unknown IS-IS interface "extra"`, unknown.Problem())
+	assert.Contains(t, unknown.Why(), "eth0, lo")
+	assert.Equal(t, "show isis interface | limit name eth0", unknown.Fix())
+	assert.NotContains(t, unknown.Fix(), "extra")
+
+	const twoWords = input + " stray"
+	_, err = command.CanonicalLine(twoWords)
+	leftover, isRefusal := errors.AsType[*opererr.Error](err)
+	require.True(t, isRefusal, "%q: want an operator refusal, got %v", twoWords, err)
+	assert.Equal(t, `"show isis interface extra stray" holds the words extra stray, which show isis interface does not take`, leftover.Problem())
+	assert.NotEmpty(t, leftover.Why())
+	assert.True(t, strings.HasPrefix(leftover.Fix(), cmdShowInterface))
+	assert.NotContains(t, leftover.Fix(), "extra")
+	assert.NotContains(t, leftover.Fix(), "stray")
+
+	_, err = command.CanonicalLine("show isis database detail")
 	retired, isRefusal := errors.AsType[*opererr.Error](err)
 	require.True(t, isRefusal, "show isis database detail: want an operator refusal, got %v", err)
 	assert.Equal(t, `"show isis database detail" is a retired spelling`, retired.Problem())

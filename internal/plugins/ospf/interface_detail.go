@@ -1,4 +1,4 @@
-// Design: docs/architecture/ospf/ospf-ext-14-debug-introspection.md -- `show ospf [ipv6] interface detail`.
+// Design: docs/architecture/ospf/ospf-ext-14-debug-introspection.md -- `show ospf [ipv6] interface | recursive`.
 // RFC: standards/rfc/short/rfc2328.md (Section 9 ISM state + DR/BDR election), standards/rfc/short/rfc5340.md
 // (Section 3.4.3 OSPFv3 Interface ID; RFC 6549 Instance ID).
 //
@@ -11,6 +11,7 @@ package ospf
 
 import (
 	ospfiface "github.com/ze-software/ze/internal/plugins/ospf/iface"
+	"github.com/ze-software/ze/internal/plugins/ospf/neighbor"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
 
@@ -21,28 +22,21 @@ type interfaceDetailView struct {
 	AddressFamily          string `json:"address-family,omitempty"`
 }
 
-// interfaceDetailSnapshot renders `show ospf interface | recursive` (OSPFv2).
-func (e *engine) interfaceDetailSnapshot() []any {
-	return e.interfaceDetailRows(false)
-}
-
-// v3InterfaceDetailSnapshot renders `show ospf ipv6 interface | recursive` (OSPFv3: local
-// Interface ID + Instance ID, AF-tagged).
-func (e *engine) v3InterfaceDetailSnapshot() []any {
-	return e.interfaceDetailRows(true)
-}
-
-func (e *engine) interfaceDetailRows(v6 bool) []any {
+// interfaceDetailRows expands every interface when name is empty.
+func (e *engine) interfaceDetailRows(v6 bool, name string) []any {
 	e.mu.Lock()
 	ifaces := make([]*ospfiface.Interface, 0, len(e.interfaces))
-	for _, ic := range e.interfaces {
+	for key, ic := range e.interfaces {
+		if name != "" && name != key {
+			continue
+		}
 		ifaces = append(ifaces, ic)
 	}
 	e.mu.Unlock()
 
 	capable := map[string]int{}
 	if e.neighbors != nil {
-		details := e.neighbors.DetailSnapshot()
+		details := e.neighbors.SelectedDetail(neighbor.Selection{Interface: name})
 		for i := range details {
 			if types.Options(details[i].Options).Has(types.OptionO) {
 				capable[details[i].Interface]++

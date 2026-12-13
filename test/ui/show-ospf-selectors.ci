@@ -1,0 +1,97 @@
+# Does the SSH session apply the OSPF row selector alongside the family?
+# A unit test cannot check that the daemon accepts the plugin declarations,
+# forwards both limits and renders the selected live rows. The two OSPFv3
+# families share an interface so neither key alone selects the expected row.
+# Passive links avoid raw sockets and deliberately have no neighbors.
+option=skip-os:value=darwin
+option=timeout:value=90s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+ospf {
+	router-id 10.0.0.1
+	areas { area 0.0.0.0 { area-type normal; } }
+	interfaces {
+		interface passive0 { area 0.0.0.0; passive true; }
+		interface passive1 { area 0.0.0.0; passive true; }
+	}
+	address-family {
+		ipv6-unicast {
+			instance-id 0
+			areas { area 0.0.0.0 { area-type normal; } }
+			interfaces {
+				interface passive0 { area 0.0.0.0; passive true; }
+				interface passive1 { area 0.0.0.0; passive true; }
+			}
+		}
+		ipv4-unicast {
+			instance-id 64
+			areas { area 0.0.0.0 { area-type normal; } }
+			interfaces {
+				interface passive0 { area 0.0.0.0; passive true; }
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer-all "show ospf interface | json compact" '"name":"passive0"' '"name":"passive1"':timeout=30s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=3:exec=ze cli -c "show ospf interface | limit name passive0 | json compact":exit=0
+expect=stdout:contains="name":"passive0"
+reject=stdout:contains="name":"passive1"
+cmd=foreground:seq=4:exec=ze cli -c "show ospf interface passive1 | recursive | json compact":exit=0
+expect=stdout:contains="name":"passive1"
+reject=stdout:contains="name":"passive0"
+
+cmd=foreground:seq=5:exec=ze cli -c "show ospf neighbor | limit interface passive0 | json compact":exit=0
+expect=stdout:pattern=(^|"neighbors":)\[\]
+cmd=foreground:seq=6:exec=le test fixture daemon/same-answer '[]' "show ospf neighbor | limit router-id 10.0.0.2 | json compact" "show ospf neighbor 10.0.0.2 | json compact":exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show ospf ipv6 interface | json compact" '"address-family":"ipv4-unicast"' '"address-family":"ipv6-unicast"' '"interface":"passive0"' '"interface":"passive1"':timeout=30s:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=8:exec=ze cli -c "show ospf ipv6 interface | limit address-family ipv6-unicast | limit name passive0 | json compact":exit=0
+expect=stdout:contains="address-family":"ipv6-unicast"
+expect=stdout:contains="interface":"passive0"
+reject=stdout:contains="address-family":"ipv4-unicast"
+reject=stdout:contains="interface":"passive1"
+cmd=foreground:seq=9:exec=ze cli -c "show ospf ipv6 interface | limit name passive0 | limit address-family ipv6-unicast | recursive | json compact":exit=0
+expect=stdout:contains="address-family":"ipv6-unicast"
+expect=stdout:contains="name":"passive0"
+reject=stdout:contains="address-family":"ipv4-unicast"
+reject=stdout:contains="name":"passive1"
+cmd=foreground:seq=10:exec=ze cli -c "show ospf ipv6 interface ipv4-unicast | json compact":exit=0
+expect=stdout:contains="address-family":"ipv4-unicast"
+expect=stdout:contains="interface":"passive0"
+reject=stdout:contains="address-family":"ipv6-unicast"
+
+cmd=foreground:seq=11:exec=ze cli -c "show ospf ipv6 neighbor | limit router-id 10.0.0.2 | limit address-family ipv6-unicast | json compact":exit=0
+expect=stdout:pattern=(^|"neighbors":)\[\]
+cmd=foreground:seq=12:exec=ze cli -c "show ospf ipv6 neighbor ipv6-unicast | limit interface passive1 | json compact":exit=0
+expect=stdout:pattern=(^|"neighbors":)\[\]
+
+cmd=foreground:seq=13:exec=ze cli -c "show ospf neighbor | limit router-id 10.0.0.256":exit=1
+expect=stderr:contains=four decimal octets
+expect=stderr:contains=fix: show ospf neighbor | limit router-id
+cmd=foreground:seq=14:exec=ze cli -c "show ospf ipv6 neighbor | limit router-id 10.0.0.256":exit=1
+expect=stderr:contains=four decimal octets
+expect=stderr:contains=fix: show ospf ipv6 neighbor | limit router-id

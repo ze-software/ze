@@ -8,7 +8,6 @@ package fixture
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -101,8 +100,9 @@ type ospfv3DatabaseView struct {
 
 // ospfv3RouterLSARow is one LSA row inside `show ospf ipv6 database | limit type router | recursive`.
 type ospfv3RouterLSARow struct {
-	LocalOriginated bool            `json:"local-originated"`
-	Decoded         json.RawMessage `json:"decoded"`
+	LocalOriginated bool                   `json:"local-originated"`
+	Age             uint16                 `json:"age"`
+	Decoded         ospfv3RouterLSADecoded `json:"decoded"`
 }
 
 // ospfv3RouterLSADecoded holds the Links slice of a decoded OSPFv3 Router-LSA.
@@ -219,14 +219,23 @@ func validateDrainObserveMode(mode string) error {
 }
 
 func awaitPreDrainState(ctx context.Context, plugin *sdk.Plugin, mode string) error {
+	attempts := drainReadyPollAttempts
+	if mode == drainObserveModeOSPFv3RouterLSA {
+		// DR election can change the initial Router-LSA inside MinLSInterval.
+		// Allow for the deferred linked LSA and its own interval before SIGTERM.
+		attempts = int(20 * time.Second / drainPollInterval)
+	}
 	var last string
-	ok := Poll(ctx, drainReadyPollAttempts, drainPollInterval, func() bool {
+	ok := Poll(ctx, attempts, drainPollInterval, func() bool {
 		ready, detail := checkPreDrainState(ctx, plugin, mode)
 		last = detail
 		return ready
 	})
 	if !ok {
 		return errors.New("pre-drain state not reached for " + mode + ": " + last)
+	}
+	if mode == drainObserveModeOSPFv3RouterLSA {
+		drain.Log("drain-fixture: before " + mode + " " + last)
 	}
 	return nil
 }
@@ -249,17 +258,7 @@ func checkPreDrainState(ctx context.Context, plugin *sdk.Plugin, mode string) (b
 		}
 		return true, ""
 	case drainObserveModeOSPFv3RouterLSA:
-		count, allMax, err := inspectOSPFv3RouterLSA(cmdCtx, plugin)
-		if err != nil {
-			return false, err.Error()
-		}
-		if count == 0 {
-			return false, "no local-originated OSPFv3 Router-LSA links yet"
-		}
-		if allMax {
-			return false, "OSPFv3 Router-LSA links already at 65535 before drain"
-		}
-		return true, ""
+		return inspectOSPFv3RouterLSA(cmdCtx, plugin, false)
 	case drainObserveModeOSPFGR:
 		var gr ospfGRShowSummary
 		status, err := Dispatch(cmdCtx, plugin, drainShowOSPFGR, &gr)
@@ -331,18 +330,7 @@ func checkDrainingState(ctx context.Context, plugin *sdk.Plugin, mode string) (b
 		}
 		return true, "stub-router active=true"
 	case drainObserveModeOSPFv3RouterLSA:
-		count, allMax, err := inspectOSPFv3RouterLSA(cmdCtx, plugin)
-		if err != nil {
-			return false, err.Error()
-		}
-		if count == 0 {
-			return false, "no local-originated Router-LSA links"
-		}
-		if !allMax {
-			return false, "Router-LSA links not yet at 65535"
-		}
-		var tb textbuf.Buffer
-		return true, tb.Str("links=").Int(int64(count)).Str(" metric=65535").String()
+		return inspectOSPFv3RouterLSA(cmdCtx, plugin, true)
 	case drainObserveModeOSPFGR:
 		var gr ospfGRShowSummary
 		status, err := Dispatch(cmdCtx, plugin, drainShowOSPFGR, &gr)
@@ -388,45 +376,49 @@ func checkDrainingState(ctx context.Context, plugin *sdk.Plugin, mode string) (b
 	}
 }
 
-func inspectOSPFv3RouterLSA(ctx context.Context, plugin *sdk.Plugin) (linkCount int, allMaxMetric bool, err error) {
+func inspectOSPFv3RouterLSA(ctx context.Context, plugin *sdk.Plugin, draining bool) (bool, string) {
 	var envelope ospfv3DatabaseEnvelope
 	status, err := Dispatch(ctx, plugin, drainShowOSPFv3Router, &envelope)
 	if err != nil {
-		return 0, false, err
+		return false, err.Error()
 	}
 	if status != statusDone {
-		return 0, false, errors.New(drainShowOSPFv3Router + " status=" + status)
+		return false, drainShowOSPFv3Router + " status=" + status
 	}
+	return envelope.drainState(draining)
+}
+
+// The single broadcast link in ospfv3-drain-on-shutdown starts at cost 10.
+// The CLI reports whole seconds since origination. Only the pre-drain LSA
+// must have reached the default MinLSInterval before the two-second drain.
+func (envelope ospfv3DatabaseEnvelope) drainState(draining bool) (bool, string) {
 	if envelope.Databases == nil {
-		return 0, false, errors.New(drainShowOSPFv3Router + ": missing databases key")
+		return false, drainShowOSPFv3Router + ": missing databases key"
 	}
-	allMax := true
-	totalLinks := 0
-	for i := range envelope.Databases {
-		for j := range envelope.Databases[i].LSAs {
-			row := envelope.Databases[i].LSAs[j]
+	var age, metric uint16
+	count := 0
+	for _, db := range envelope.Databases {
+		for _, row := range db.LSAs {
 			if !row.LocalOriginated {
 				continue
 			}
-			if len(row.Decoded) == 0 {
-				continue
-			}
-			var decoded ospfv3RouterLSADecoded
-			if decErr := json.Unmarshal(row.Decoded, &decoded); decErr != nil {
-				return 0, false, fmt.Errorf("decode OSPFv3 Router-LSA: %w", decErr)
-			}
-			for _, link := range decoded.Links {
-				totalLinks++
-				if link.Metric != drainMaxLinkMetric {
-					allMax = false
-				}
+			for _, link := range row.Decoded.Links {
+				count++
+				age, metric = row.Age, link.Metric
 			}
 		}
 	}
-	if totalLinks == 0 {
-		return 0, false, nil
+	var detail textbuf.Buffer
+	detail.Str("links=").Int(int64(count))
+	if count != 1 {
+		return false, detail.String()
 	}
-	return totalLinks, allMax, nil
+	detail.Str(" metric=").Uint16(metric).Str(" age=").Uint16(age).Str("s")
+	if draining {
+		return metric == drainMaxLinkMetric, detail.String()
+	}
+	const minLSIntervalSeconds = 5
+	return metric == 10 && age >= minLSIntervalSeconds, detail.String()
 }
 
 func inspectISISOwnLSP0(ctx context.Context, plugin *sdk.Plugin) (found, overloaded bool, err error) {

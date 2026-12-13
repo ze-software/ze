@@ -126,7 +126,7 @@ func TestFreshnessCompareMatrix(t *testing.T) {
 			t.Error("SSN not set on the incoming circuit (no acknowledge)")
 		}
 		// A strictly higher sequence replaces and re-arms.
-		d.ClearSRM(Level2, id, cOut)
+		d.clearSRM(Level2, id, cOut)
 		hi, hiRaw := buildLSP(t, packet.PDUTypeL2LSP, id, 9, 1000, nil)
 		f.ReceiveLSP(cIn, false, hi, hiRaw)
 		if d.Lookup(Level2, id).Sequence() != 9 {
@@ -308,7 +308,7 @@ func TestSRMDrivenSend(t *testing.T) {
 	if got := len(rec.onCircuit("p2p")); got != 1 {
 		t.Errorf("P2P resent %d on the next tick, want 1 (no ack -> resend)", got)
 	}
-	d.ClearSRM(Level1, id, cP2P)
+	d.clearSRM(Level1, id, cP2P)
 	rec.reset()
 	f.FloodTick()
 	if got := len(rec.onCircuit("p2p")); got != 0 {
@@ -336,7 +336,7 @@ func TestSRMResendOnNoAck(t *testing.T) {
 	}
 
 	// After a PSNP ack clears SRM, the next tick sends nothing.
-	d.ClearSRM(Level1, id, cLAN)
+	d.clearSRM(Level1, id, cLAN)
 	rec.reset()
 	f.FloodTick()
 	if got := rec.count(); got != 0 {
@@ -404,10 +404,13 @@ func TestLevelIsolation(t *testing.T) {
 	// Pending-request sets are per level too: record an L1 pending and assert L2
 	// is unaffected.
 	f.recordPending(cIn, Level1, lspID(24, 0), pendingReq{seq: 1})
-	if f.PendingCount(cIn, Level1) != 1 {
+	if f.pendingCount(cOut, Level1) != 0 {
+		t.Error("L1 pending request crossed circuits")
+	}
+	if f.pendingCount(cIn, Level1) != 1 {
 		t.Error("L1 pending not recorded")
 	}
-	if f.PendingCount(cIn, Level2) != 0 {
+	if f.pendingCount(cIn, Level2) != 0 {
 		t.Error("L2 pending count nonzero after only an L1 pending (AC-14)")
 	}
 }

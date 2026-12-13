@@ -315,12 +315,34 @@ func (t *Table) expire(now time.Time) ([]eventEmission, int) {
 	return emits, count
 }
 
+// Selection restricts a snapshot before projecting and sorting the rows.
+// A nil RouterID and an empty Interface match every neighbor.
+type Selection struct {
+	RouterID  *types.RouterID
+	Interface string
+}
+
+func (s Selection) matches(k tableKey) bool {
+	if s.RouterID != nil && *s.RouterID != k.router {
+		return false
+	}
+	return s.Interface == "" || s.Interface == k.iface
+}
+
 func (t *Table) Snapshot() []Snapshot {
+	return t.SelectedSnapshot(Selection{})
+}
+
+// SelectedSnapshot returns the matching neighbors in interface and ID order.
+func (t *Table) SelectedSnapshot(selection Selection) []Snapshot {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	now := t.now()
 	out := make([]Snapshot, 0, len(t.neighbors))
-	for _, n := range t.neighbors {
+	for k, n := range t.neighbors {
+		if !selection.matches(k) {
+			continue
+		}
 		out = append(out, snapshotOf(n, now))
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -335,11 +357,19 @@ func (t *Table) Snapshot() []Snapshot {
 // DetailSnapshot returns the full per-neighbor state (spec-ospf-ext-14 `... neighbor
 // detail`). It is additive over Snapshot; the summary shape is unchanged.
 func (t *Table) DetailSnapshot() []Detail {
+	return t.SelectedDetail(Selection{})
+}
+
+// SelectedDetail expands only neighbors matching the selection.
+func (t *Table) SelectedDetail(selection Selection) []Detail {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	now := t.now()
 	out := make([]Detail, 0, len(t.neighbors))
-	for _, n := range t.neighbors {
+	for k, n := range t.neighbors {
+		if !selection.matches(k) {
+			continue
+		}
 		out = append(out, detailOf(n, now))
 	}
 	sort.Slice(out, func(i, j int) bool {

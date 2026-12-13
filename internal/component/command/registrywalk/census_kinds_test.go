@@ -9,7 +9,8 @@
 // before the change (the per-scope AC-13 reading tables of 2026-12-11). The
 // kind the key declares today must accept every accepted value and refuse every
 // refused one, so moving the judgment from the handler to the dispatcher widens
-// nothing and narrows nothing.
+// nothing and narrows nothing. For selectors introduced with a kind, the
+// row records the owning parser's contract from the start.
 //
 // nowRefused holds the exceptions AC-13 allows, each a value the handler took
 // and answered with no rows or another question's answer, which the kind now
@@ -45,7 +46,7 @@ type censusRow struct {
 	// censusKind is the kind the spec census names when it differs from kind,
 	// "" when they agree.
 	censusKind string
-	// handler is the code that judged the key's value before the change.
+	// handler names the original judge or the parser of a new key.
 	handler string
 	// accepts are values the handler accepted and the kind accepts.
 	accepts []string
@@ -85,6 +86,26 @@ func ospfAddressFamilyRow(path, handler string) censusRow {
 		accepts:   []string{"ipv6-unicast", "ipv6-multicast", "ipv4-unicast", "ipv4-multicast", "IPV6-UNICAST"},
 		canonical: map[string]string{"IPV6-UNICAST": "ipv6-unicast"},
 		refuses:   []string{"", "ipv6", "bogus"},
+	}
+}
+
+// ospfRouterIDRow checks the same four-octet identifier on both versions.
+func ospfRouterIDRow(path string) censusRow {
+	return censusRow{
+		command: path, key: "router-id", kind: "ospf-router-id",
+		handler: "plugins/ospf parseOSPFRowLimits",
+		accepts: []string{"192.0.2.1", "10.0.0.255"},
+		refuses: []string{"", "192.0.2", "192.0.2.256", "192.0.2.1/32", "2001:db8::1"},
+	}
+}
+
+// igpInterfaceRow checks the name syntax. The plugin checks membership
+// against its configured interfaces after the dispatcher accepts the name.
+func igpInterfaceRow(path, key, handler string) censusRow {
+	return censusRow{
+		command: path, key: key, kind: command.ValueKindName, handler: handler,
+		accepts: []string{"Eth0", "eth0.100", "nosuch"},
+		refuses: []string{"", "two words", "ctl\x01char", nameOverlong},
 	}
 }
 
@@ -426,12 +447,33 @@ func censusTable() []censusRow {
 		nameRow("show sysctl profiles", "profile", "sysctl register.go describeProfile", "router"),
 		// IGP: IS-IS and OSPF.
 		{
+			command: "show isis neighbor", key: "system-id", kind: "isis-system-id",
+			handler:   "plugins/isis types.ParseSystemID",
+			accepts:   []string{"0001.0002.000a", "0001.0002.000A"},
+			canonical: map[string]string{"0001.0002.000A": "0001.0002.000a"},
+			refuses:   []string{"", "0001.0002.00gg", "0001.0002.000a.00-01"},
+		},
+		igpInterfaceRow("show isis interface", "name", "plugins/isis show_views.go showInterface"),
+		{
+			command: "show isis database", key: "lsp-id", kind: "isis-lsp-id",
+			handler:   "plugins/isis types.ParseLSPID",
+			accepts:   []string{"0001.0002.000a.00-01", "0001.0002.000A.0B-0C"},
+			canonical: map[string]string{"0001.0002.000A.0B-0C": "0001.0002.000a.0b-0c"},
+			refuses:   []string{"", "0001.0002.000a", "0001.0002.000a.00", "0001.0002.000a.00-gg"},
+		},
+		{
 			command: "show isis route", key: "family", kind: "isis-route-family",
 			handler:   "plugins/isis show_views.go parseISISRouteFamilyFilter",
 			accepts:   []string{"ipv4", "ipv4/unicast", "ipv4-unicast", "ipv6", "ipv6/unicast", "ipv6-unicast", "IPV4"},
 			canonical: map[string]string{"IPV4": "ipv4"},
 			refuses:   []string{"ipv99", "ipv4/multicast", "l2vpn/evpn"},
 		},
+		ospfRouterIDRow("show ospf neighbor"),
+		igpInterfaceRow("show ospf neighbor", "interface", "plugins/ospf parseOSPFRowLimits"),
+		igpInterfaceRow("show ospf interface", "name", "plugins/ospf parseOSPFRowLimits"),
+		ospfRouterIDRow("show ospf ipv6 neighbor"),
+		igpInterfaceRow("show ospf ipv6 neighbor", "interface", "plugins/ospf parseOSPFRowLimits"),
+		igpInterfaceRow("show ospf ipv6 interface", "name", "plugins/ospf parseOSPFRowLimits"),
 		{
 			command: "show ospf database", key: "type", kind: "ospf-lsa-type",
 			handler: "plugins/ospf cmd_pipes.go ospfDatabaseTypeMap",
@@ -443,7 +485,7 @@ func censusTable() []censusRow {
 			refuses:   []string{"bogus", "inter-area-prefix", "extended"},
 		},
 		{
-			command: "show ospf ipv6 database", key: "type", kind: "ospfv3-lsa-type", censusKind: "ospf-lsa-type",
+			command: "show ospf ipv6 database", key: "type", kind: "ospfv3-lsa-type",
 			handler: "plugins/ospf cmd_pipes.go ospfV3DatabaseTypeMap",
 			accepts: []string{
 				"router", "network", "inter-area-prefix", "summary-network", "summary", "inter-area-router",
@@ -460,8 +502,8 @@ func censusTable() []censusRow {
 		},
 		ospfAddressFamilyRow("show ospf ipv6 database", "plugins/ospf register_multiaf.go selectInstances"),
 		ospfAddressFamilyRow("show ospf database router-information", "plugins/ospf ri_show.go selectInstances"),
-		ospfAddressFamilyRow("show ospf ipv6 interface", "plugins/ospf debug_wiring.go parseOSPFV3SimpleLimit"),
-		ospfAddressFamilyRow("show ospf ipv6 neighbor", "plugins/ospf debug_wiring.go parseOSPFV3SimpleLimit"),
+		ospfAddressFamilyRow("show ospf ipv6 interface", "plugins/ospf row_limits.go parseOSPFRowLimits"),
+		ospfAddressFamilyRow("show ospf ipv6 neighbor", "plugins/ospf row_limits.go parseOSPFRowLimits"),
 		ospfAddressFamilyRow("show ospf ipv6 spf", "plugins/ospf debug_wiring.go parseOSPFV3SimpleLimit"),
 		ospfAddressFamilyRow("show ospf ipv6 route", "plugins/ospf debug_wiring.go parseOSPFV3SimpleLimit"),
 		ospfAddressFamilyRow("show ospf ipv6 graceful-restart", "plugins/ospf debug_wiring.go parseOSPFV3SimpleLimit"),

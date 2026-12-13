@@ -212,9 +212,9 @@ func TestISISSRMSSNFlagOps(t *testing.T) {
 	}
 
 	// Clearing one circuit's flag leaves the other.
-	d.ClearSRM(Level1, id, cA)
+	d.clearSRM(Level1, id, cA)
 	if d.SRM(Level1, id, cA) {
-		t.Error("SRM(cA) still set after ClearSRM(cA)")
+		t.Error("SRM(cA) still set after clearSRM(cA)")
 	}
 
 	// ClearCircuit drops all of a circuit's flags across the LSP.
@@ -236,6 +236,45 @@ func TestISISSRMSSNFlagOps(t *testing.T) {
 	d.Receive(Level1, newer, newerRaw, false)
 	if d.SRM(Level1, id, cA) {
 		t.Error("SRM survived a newer-version replace; expected reset")
+	}
+}
+
+// VALIDATES: both full and indexed snapshots retain the LSP version they describe.
+// PREVENTS: decoding a replacement's TLVs under the previous version's header.
+func TestISISLSDBSnapshotReplacement(t *testing.T) {
+	d := New(nil)
+	id := lspID(1, 0)
+	original, raw := buildLSP(t, packet.PDUTypeL1LSP, id, 1, 900,
+		[]packet.TLV{{Type: packet.TLVDynamicHostname, Value: []byte("first")}})
+	d.Insert(Level1, original, raw)
+	packet.ReleaseTLVs(original.TLVs)
+	other, otherRaw := buildLSP(t, packet.PDUTypeL1LSP, lspID(2, 0), 1, 900, nil)
+	d.Insert(Level1, other, otherRaw)
+	full := d.Snapshot(Level1)
+	selected := d.Snapshot(Level1, id)
+	if len(full) != 2 {
+		t.Fatalf("full snapshot has %d rows, want 2", len(full))
+	}
+	if len(selected) != 1 {
+		t.Fatalf("indexed snapshot has %d rows, want 1", len(selected))
+	}
+	replacement, next := buildLSP(t, packet.PDUTypeL1LSP, id, 2, 600,
+		[]packet.TLV{{Type: packet.TLVDynamicHostname, Value: []byte("second")}})
+	d.Insert(Level1, replacement, next)
+	packet.ReleaseTLVs(replacement.TLVs)
+	for _, row := range []LSPSnapshot{full[0], selected[0]} {
+		lsp, err := row.Decode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if row.Sequence != 1 || lsp.SequenceNumber != 1 || row.Lifetime != 900 || row.Purged {
+			t.Errorf("inconsistent snapshot sequence %d, decoded %d, lifetime %d, purged %v",
+				row.Sequence, lsp.SequenceNumber, row.Lifetime, row.Purged)
+		}
+		if len(lsp.TLVs) != 1 || string(lsp.TLVs[0].Value) != "first" {
+			t.Errorf("snapshot did not preserve the original TLVs: %v", lsp.TLVs)
+		}
+		packet.ReleaseTLVs(lsp.TLVs)
 	}
 }
 

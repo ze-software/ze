@@ -60,7 +60,7 @@ func init() {
 
 // Each proxy below reads no word typed after its command: no `show isis*` or
 // `clear isis*` command declares a leaf, so the dispatcher rewrites a lone view
-// word, or the default selector's value of `show isis route`, into its pipe
+// word, or a declared default selector's value, into its pipe
 // stage, answers a declared retired spelling with its own why and fix, and
 // refuses every other word before the proxy runs. The pipe operations reach
 // the engine through ForwardToPlugin.

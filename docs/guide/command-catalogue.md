@@ -7076,6 +7076,7 @@ Command-specific:
 - `summary` -- Show compact LSDB counts by level and state
 - `depth` `<value>` -- Expand LSP decoded TLVs at depth 2 or greater
 - `recursive` -- Expand all LSPs with decoded TLVs
+- `limit` `lsp-id` `<value>` -- Show one LSP ID across both IS-IS levels
 
 **Examples:**
 - `show isis database` -- Show IS-IS link-state database headers
@@ -7119,6 +7120,7 @@ Column orders: `name`, `level`, `circuit-type`, `metric`, `adjacencies-up`, `pas
 Command-specific:
 - `status` -- Show IS-IS circuit health rollups and rows
 - `summary` -- Show compact IS-IS circuit counts
+- `limit` `name` `<value>` -- Show one IS-IS interface by name
 
 **Examples:**
 - `show isis interface` -- Show all IS-IS-enabled circuits
@@ -7141,6 +7143,7 @@ Column orders: `system-id`, `interface`, `level`, `state`, `ipv4`, `ipv6`, `hold
 Command-specific:
 - `status` -- Show IS-IS neighbor health rollups and rows
 - `summary` -- Show IS-IS neighbor counts by level and state
+- `limit` `system-id` `<value>` -- Show adjacencies with one IS-IS system ID
 
 **Examples:**
 - `show isis neighbor` -- Show all IS-IS neighbor adjacencies
@@ -7157,7 +7160,7 @@ typed after the command is that family (show isis route ipv6).
 Mode: read-only | Wire: `ze-isis:show-route`
 Usage: `show isis route`
 Answer shape: `tab`
-Address fields: `next-hop`
+Address fields: `prefix`, `next-hop`
 Column orders: `prefix`, `family`, `level`, `metric`, `next-hops`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -7672,9 +7675,10 @@ Lists each reachable ABR/ASBR with its router-id, cost, next-hops, and area.
 Mode: read-only | Wire: `ze-ospf:show-border-routers`
 Usage: `show ospf border-routers`
 Answer shape: `tab`
+Address fields: `next-hop`
 Column orders: `router-id`, `kind`, `area`, `metric`, `next-hops`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ospf database`
 
@@ -7686,6 +7690,7 @@ opaque-area, opaque-as) and decode opaque LSA bodies with \| depth 2 or \| recur
 Mode: read-only | Wire: `ze-ospf:show-database`
 Usage: `show ospf database`
 Answer shape: `doc`
+Address fields: `router-address`, `prefix`, `local-addresses`, `remote-addresses`, `remote-asbr-ipv4`, `remote-asbr-ipv6`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -7753,6 +7758,7 @@ Column orders: `name`, `area`, `state`, `network-type`, `cost`, `neighbor-count`
 Command-specific:
 - `depth` `<value>` -- Expand nested OSPF details up to depth N
 - `recursive` -- Expand full OSPF details recursively
+- `limit` `name` `<value>` -- Narrow interfaces by name
 
 ### `show ospf ipv6`
 
@@ -7855,7 +7861,7 @@ Column orders: `address-family`, `instance-id`, `interface`, `ipsec`, `installed
 Command-specific:
 - `depth` `<value>` -- Expand nested OSPF details up to depth N
 - `recursive` -- Expand full OSPF details recursively
-- `limit` `address-family` `<value>` -- Narrow output to one running OSPFv3 address family
+- `limit` `<address-family|name>` `<value>` -- Narrow interfaces by name or address family
 
 ### `show ospf ipv6 neighbor`
 
@@ -7875,7 +7881,7 @@ Column orders: `address-family`, `instance-id`, `router-id`, `interface`, `state
 Command-specific:
 - `depth` `<value>` -- Expand nested OSPF details up to depth N
 - `recursive` -- Expand full OSPF details recursively
-- `limit` `address-family` `<value>` -- Narrow output to one running OSPFv3 address family
+- `limit` `<address-family|router-id|interface>` `<value>` -- Narrow neighbors by router ID or interface or address family
 
 ### `show ospf ipv6 route`
 
@@ -7887,7 +7893,7 @@ IPv6-unicast ones. Narrow with \| limit address-family \<af\>.
 Mode: read-only | Wire: `ze-ospf:show-ospfv3-route`
 Usage: `show ospf ipv6 route`
 Answer shape: `tab`
-Address fields: `prefix`
+Address fields: `prefix`, `next-hop`
 Column orders: `address-family`, `instance-id`, `prefix`, `type`, `metric`, `area`, `origin`, `next-hops`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -7961,6 +7967,7 @@ Column orders: `router-id`, `interface`, `state`, `area`, `priority`, `dead-time
 Command-specific:
 - `depth` `<value>` -- Expand nested OSPF details up to depth N
 - `recursive` -- Expand full OSPF details recursively
+- `limit` `<router-id|interface>` `<value>` -- Narrow neighbors by router ID or interface
 
 ### `show ospf route`
 
@@ -7970,7 +7977,7 @@ next-hops, and area.
 Mode: read-only | Wire: `ze-ospf:show-route`
 Usage: `show ospf route`
 Answer shape: `tab`
-Address fields: `prefix`
+Address fields: `prefix`, `next-hop`
 Column orders: `prefix`, `type`, `metric`, `area`, `origin`, `next-hops`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -7986,7 +7993,7 @@ stack. Unprotected primaries are shown as unprotected.
 Mode: read-only | Wire: `ze-ospf:show-route-fast-reroute`
 Usage: `show ospf route fast-reroute`
 Answer shape: `tab`
-Address fields: `prefix`
+Address fields: `prefix`, `next-hop`, `backup`
 Column orders: `prefix`, `type`, `metric`, `area`, `origin`, `next-hops`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
@@ -8028,6 +8035,7 @@ AS and remote ASBR.
 Mode: read-only | Wire: `ze-ospf:show-te-database`
 Usage: `show ospf te-database`
 Answer shape: `doc`
+Address fields: `address`, `local-addresses`, `remote-addresses`, `remote-asbr-ipv4`, `remote-asbr-ipv6`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -8039,9 +8047,10 @@ adjacency state, computed cost, and transit next hop.
 Mode: read-only | Wire: `ze-ospf:show-virtual-links`
 Usage: `show ospf virtual-links`
 Answer shape: `tab`
+Address fields: `next-hop`, `neighbor-address`
 Column orders: `remote-router-id`, `transit-area`, `state`, `cost`
 
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
+**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 ### `show ping`
 

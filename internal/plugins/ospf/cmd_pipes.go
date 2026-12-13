@@ -33,6 +33,7 @@ const (
 	ospfPipeArgCount = "count"
 
 	ospfLimitKeyType  = "type"
+	ospfLimitKeyName  = "name"
 	ospfLimitKeyScope = "scope"
 
 	ospfV3TypeExtended = "extended"
@@ -191,16 +192,18 @@ var ospfV3DatabaseTypeMap = map[string]string{
 // pipeDecls declares every plugin-owned pipe operation for OSPF commands.
 // Both registry.Registration (registerOSPF) and sdk.Registration (runOSPFEngine) call
 // this single helper so Stage 1 and the compiled registry stay identical.
-// Total entries: 30 (within Stage 1's maxPipes = 32 bound).
+// These operations fill Stage 1's 32-pipe allowance.
 func pipeDecls() []rpc.PipeDecl {
 	return []rpc.PipeDecl{
 		// show ospf (2).
 		{Command: cmdShowProcess, Name: ospfPipeStatus, Description: "Show OSPFv2 health, role, and neighbor rollups", Argument: ospfPipeArgNone},
 		{Command: cmdShowProcess, Name: ospfPipeSummary, Description: "Show compact OSPFv2 process summary counts", Argument: ospfPipeArgNone},
-		// show ospf neighbor (2).
+		// show ospf neighbor (3).
+		rowLimitDecl(cmdShowNeighbor),
 		{Command: cmdShowNeighbor, Name: ospfPipeDepth, Description: ospfDescDepth, Argument: ospfPipeArgCount},
 		{Command: cmdShowNeighbor, Name: ospfPipeRecursive, Description: ospfDescRecursive, Argument: ospfPipeArgNone},
-		// show ospf interface (2).
+		// show ospf interface (3).
+		rowLimitDecl(cmdShowInterface),
 		{Command: cmdShowInterface, Name: ospfPipeDepth, Description: ospfDescDepth, Argument: ospfPipeArgCount},
 		{Command: cmdShowInterface, Name: ospfPipeRecursive, Description: ospfDescRecursive, Argument: ospfPipeArgNone},
 		// show ospf spf (2).
@@ -216,11 +219,11 @@ func pipeDecls() []rpc.PipeDecl {
 		{Command: cmdShowIPv6, Name: ospfPipeStatus, Description: "Show OSPFv3 running address families and neighbor totals", Argument: ospfPipeArgNone},
 		{Command: cmdShowIPv6, Name: ospfPipeSummary, Description: "Show compact OSPFv3 instance and neighbor counts", Argument: ospfPipeArgNone},
 		// show ospf ipv6 interface (3).
-		addressFamilyLimitDecl(cmdShowIPv6Interface),
+		rowLimitDecl(cmdShowIPv6Interface),
 		{Command: cmdShowIPv6Interface, Name: ospfPipeDepth, Description: ospfDescDepth, Argument: ospfPipeArgCount},
 		{Command: cmdShowIPv6Interface, Name: ospfPipeRecursive, Description: ospfDescRecursive, Argument: ospfPipeArgNone},
 		// show ospf ipv6 neighbor (3).
-		addressFamilyLimitDecl(cmdShowIPv6Neighbor),
+		rowLimitDecl(cmdShowIPv6Neighbor),
 		{Command: cmdShowIPv6Neighbor, Name: ospfPipeDepth, Description: ospfDescDepth, Argument: ospfPipeArgCount},
 		{Command: cmdShowIPv6Neighbor, Name: ospfPipeRecursive, Description: ospfDescRecursive, Argument: ospfPipeArgNone},
 		// show ospf ipv6 spf (3).
@@ -260,9 +263,8 @@ func addressFamilyLimitDecl(cmd string) rpc.PipeDecl {
 	}
 }
 
-// ospfDefaultSelectorCommands names the commands that declare a default
-// selector (commandDecls): the dispatcher judges every word typed after them,
-// so neither the proxy nor the engine reads their positional words.
+// ospfDefaultSelectorCommands names the commands whose proxy forwards only
+// pipe operations after the dispatcher judges their selector words.
 var ospfDefaultSelectorCommands = defaultSelectorCommands(commandDecls())
 
 // defaultSelectorCommands answers the name of each command of decls that
@@ -284,12 +286,10 @@ func executeOSPFCommand(e *engine, inst *instanceManager, v6 *v6EngineSet, cmd s
 			"The OSPF plugin has not completed startup configuration yet.",
 			"ze show status")
 	}
-	// A command that declares a default selector reads no positional word: the
-	// dispatcher has rewritten or refused every word typed after it.
+	// The dispatcher passes selectors as pipes. Refuse stray positional
+	// tokens from a direct caller before it can receive an unfiltered answer.
 	if strings.HasPrefix(cmd, "show ") && len(cmdArgs) > 0 {
-		if !ospfDefaultSelectorCommands[cmd] {
-			return ospfStatusError, "", refuseRetiredOSPFArgs(cmd, cmdArgs)
-		}
+		return ospfStatusError, "", refuseRetiredOSPFArgs(cmd, cmdArgs)
 	}
 	switch cmd {
 	case cmdShowProcess:
@@ -298,16 +298,12 @@ func executeOSPFCommand(e *engine, inst *instanceManager, v6 *v6EngineSet, cmd s
 		return executeShowOSPFIPv6(v6, pipes)
 	case cmdShowInstance:
 		return ospfStatusDone, ospfInstancesEnvelope{Instances: nonNilAnySlice(inst.instanceSnapshot())}, nil
-	case cmdShowNeighbor:
-		if ospfPipeDetailRequested(pipes) {
-			return ospfStatusDone, ospfNeighborsEnvelope{Neighbors: nonNilAnySlice(e.neighborDetailSnapshot())}, nil
+	case cmdShowNeighbor, cmdShowInterface:
+		answer, err := ospfRowView(nil, e, cmd, pipes)
+		if err != nil {
+			return ospfStatusError, "", err
 		}
-		return ospfStatusDone, ospfNeighborsEnvelope{Neighbors: nonNilAnySlice(e.neighborSnapshot())}, nil
-	case cmdShowInterface:
-		if ospfPipeDetailRequested(pipes) {
-			return ospfStatusDone, ospfInterfacesEnvelope{Interfaces: nonNilAnySlice(e.interfaceDetailSnapshot())}, nil
-		}
-		return ospfStatusDone, ospfInterfacesEnvelope{Interfaces: nonNilAnySlice(e.interfaceSnapshot())}, nil
+		return ospfStatusDone, answer, nil
 	case cmdShowDatabase:
 		return executeShowOSPFDatabase(e, pipes)
 	case cmdShowDatabaseRI:
@@ -719,10 +715,8 @@ func countFullNeighbors(rows []any) int {
 }
 
 // refuseRetiredOSPFArgs builds an actionable operator error when a caller supplies
-// positional tokens (a retired detail subcommand) to a surviving OSPF show command
-// that declares no default selector. A command that declares one never reaches it:
-// the dispatcher judges its words and refuses its retired spellings from the
-// declaration (commandDecls, limit_kinds.go).
+// positional tokens to a fixed OSPF command. The dispatcher already handles
+// retired spellings for commands with a default selector on the CLI route.
 func refuseRetiredOSPFArgs(cmd string, args []string) *opererr.Error {
 	if strings.EqualFold(args[0], "detail") {
 		return opererr.New(

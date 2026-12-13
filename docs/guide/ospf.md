@@ -790,14 +790,39 @@ show ospf
 show ospf instance
 show ospf neighbor
 show ospf interface
-show ospf database [router|network|summary|asbr-summary|external|nssa-external]
-show ospf database [opaque-link|opaque-area|opaque-as]
+show ospf database
+show ospf database | limit type router
+show ospf database | limit type opaque-area
 show ospf database router-information
 show ospf te-database
 show ospf route
 show ospf spf
 show ospf border-routers
 ```
+
+Use a router ID to find all adjacencies with that router across links.
+To see all neighbors on a link,
+select the interface instead. The short form of `show ospf neighbor` takes
+a router ID, and the short form of `show ospf interface` takes a name.
+
+```text
+show ospf neighbor 192.0.2.1
+show ospf neighbor | limit router-id 192.0.2.1
+show ospf neighbor | limit interface eth0
+show ospf interface eth0
+show ospf interface | limit name eth0
+```
+
+On OSPFv3 the short form still selects an address family. The router ID
+uses dotted decimal even for IPv6 neighbors. Combine the filters in
+either order to inspect one family on a link.
+
+```text
+show ospf ipv6 neighbor | limit router-id 192.0.2.1
+show ospf ipv6 neighbor | limit interface eth0 | limit address-family ipv6-unicast
+show ospf ipv6 interface | limit address-family ipv6-unicast | limit name eth0
+```
+<!-- source: internal/plugins/ospf/cmd_pipes.go -- pipeDecls -->
 
 `show ospf database | limit type opaque-link`, `| limit type opaque-area` and `| limit type opaque-as` filter the LSDB to the RFC 5250 opaque LSAs of Type 9 (link), Type 10 (area), and Type 11 (AS) respectively. `show ospf database router-information` decodes the RFC 7770 Router Information LSAs of both address families (see Router Information above). `show ospf te-database` renders the RFC 3630 / RFC 5392 Traffic Engineering Database (see Traffic Engineering above).
 

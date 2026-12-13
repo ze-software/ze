@@ -60,7 +60,10 @@ func TestISISEngineReoriginatesAboveReceivedPurge(t *testing.T) {
 	// Clear SRM so the assertion below cannot pass on the flag left by the
 	// origination that ran at start.
 	cid := eng.circuitIDFor("eth0")
-	eng.lsdb.ClearSRM(lsdb.Level1, frag0, cid)
+	eng.lsdb.ClearCircuit(cid)
+	if eng.lsdb.SRM(lsdb.Level1, frag0, cid) {
+		t.Fatal("startup SRM flag still set before the purge")
+	}
 
 	eng.handleLSP(transport.RawFrame{IfIndex: 1, PDU: ownLSPFrame(t, frag0, claimed, 0)})
 

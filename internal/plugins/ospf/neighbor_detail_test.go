@@ -40,7 +40,7 @@ func TestNeighborDetailSnapshotEngine(t *testing.T) {
 		NetworkType: "broadcast", DeadInterval: 40, Now: time.Now(),
 	})
 
-	rows := eng.neighborDetailSnapshot()
+	rows := eng.wrapNeighborDetail(false, ospfneighbor.Selection{})
 	if len(rows) != 1 {
 		t.Fatalf("neighbor detail rows = %d, want 1", len(rows))
 	}

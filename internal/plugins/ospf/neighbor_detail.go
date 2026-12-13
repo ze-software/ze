@@ -1,4 +1,4 @@
-// Design: docs/architecture/ospf/ospf-ext-14-debug-introspection.md -- `show ospf [ipv6] neighbor detail`.
+// Design: docs/architecture/ospf/ospf-ext-14-debug-introspection.md -- `show ospf [ipv6] neighbor | recursive`.
 // RFC: standards/rfc/short/rfc2328.md (Section 10 NSM state; the O-bit is RFC 5250), standards/rfc/short/rfc5340.md
 // (Section A.2 OSPFv3 Options R/V6/E/N; RFC 5838 Section 2.4 AF-bit).
 //
@@ -22,22 +22,12 @@ type neighborDetailView struct {
 	OptionBits    []string `json:"option-bits"`
 }
 
-// neighborDetailSnapshot renders `show ospf neighbor | recursive` (OSPFv2: O-bit + option bits).
-func (e *engine) neighborDetailSnapshot() []any {
-	return e.wrapNeighborDetail(false)
-}
-
-// v3NeighborDetailSnapshot renders `show ospf ipv6 neighbor | recursive` (OSPFv3 option bits +
-// the advertised Interface ID, already on Detail).
-func (e *engine) v3NeighborDetailSnapshot() []any {
-	return e.wrapNeighborDetail(true)
-}
-
-func (e *engine) wrapNeighborDetail(v6 bool) []any {
+// wrapNeighborDetail decodes the selected neighbors' option bits for the protocol version.
+func (e *engine) wrapNeighborDetail(v6 bool, selection ospfneighbor.Selection) []any {
 	if e.neighbors == nil {
 		return []any{}
 	}
-	details := e.neighbors.DetailSnapshot()
+	details := e.neighbors.SelectedDetail(selection)
 	out := make([]any, 0, len(details))
 	for i := range details {
 		d := details[i]

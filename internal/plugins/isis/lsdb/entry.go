@@ -61,8 +61,8 @@ type CircuitID uint16
 //   - purged -- markPurgedLocked
 //   - recvPurgeReflooded -- the one-shot re-flood guard
 //   - deleteAt -- the grace timer
-//   - srm, ssn, srmSent -- the per-circuit maps. SetSRM, ClearSRM, SetSSN,
-//     ClearSSN, noteSRMTransmit and ClearCircuit write them, all in lsdb.go
+//   - srm, ssn, srmSent -- the per-circuit maps. SetSRM, clearSRM, setSSN,
+//     clearSSN, noteSRMTransmit and ClearCircuit write them, all in lsdb.go
 //
 // Of the seven, only lifetime and purged also satisfy condition 2. So only
 // those two are atomic. The other five stay plain PRECISELY BECAUSE nothing
@@ -210,7 +210,11 @@ func (e *Entry) Raw() []byte { return e.raw }
 // entry. A malformed stored PDU (which the codec validated before store) returns
 // the codec error.
 func (e *Entry) Decode() (packet.LSP, error) {
-	pdu, err := packet.DecodePDU(e.raw)
+	return decodeStoredLSP(e.raw)
+}
+
+func decodeStoredLSP(raw []byte) (packet.LSP, error) {
+	pdu, err := packet.DecodePDU(raw)
 	if err != nil {
 		return packet.LSP{}, err
 	}

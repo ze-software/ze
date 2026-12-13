@@ -3,13 +3,20 @@
 // Related: register.go -- OnExecuteCommand renders these snapshots for the show commands.
 package ospf
 
-import "github.com/ze-software/ze/internal/plugins/ospf/types"
+import (
+	"github.com/ze-software/ze/internal/plugins/ospf/neighbor"
+	"github.com/ze-software/ze/internal/plugins/ospf/types"
+)
 
 func (e *engine) neighborSnapshot() []any {
+	return e.neighborRows(neighbor.Selection{})
+}
+
+func (e *engine) neighborRows(selection neighbor.Selection) []any {
 	if e.neighbors == nil {
 		return nil
 	}
-	snap := e.neighbors.Snapshot()
+	snap := e.neighbors.SelectedSnapshot(selection)
 	out := make([]any, 0, len(snap))
 	for i := range snap {
 		// Annotate the BFD session state (AC-15). RouterID is a lossless dotted-quad round-trip.
@@ -24,10 +31,17 @@ func (e *engine) neighborSnapshot() []any {
 }
 
 func (e *engine) interfaceSnapshot() []any {
+	return e.interfaceRows("")
+}
+
+func (e *engine) interfaceRows(name string) []any {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	out := make([]any, 0, len(e.interfaces))
-	for _, ifc := range e.interfaces {
+	for key, ifc := range e.interfaces {
+		if name != "" && key != name {
+			continue
+		}
 		out = append(out, ifc.Snapshot())
 	}
 	return out

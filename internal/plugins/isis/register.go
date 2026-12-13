@@ -220,9 +220,9 @@ func registerISIS() {
 	// never leak downward.
 	command.RegisterChildBoundary(cmdShowISIS)
 
-	// The type of `show isis route | limit family`, judged by the dispatcher
-	// before the command runs (route_family_kind.go).
+	// The dispatcher judges each typed selector before the command runs.
 	registerRouteFamilyKind()
+	registerIdentityKinds()
 
 	reg := registry.Registration{
 		Name:        componentName,
@@ -668,8 +668,9 @@ func commandDecls() []sdk.CommandDecl {
 			},
 		},
 		{
-			Name:  cmdShowNeighbor,
-			Shape: shapeTab,
+			Name:            cmdShowNeighbor,
+			Shape:           shapeTab,
+			DefaultSelector: colSystemID,
 			Columns: []string{
 				colSystemID, colInterface, colLevel, "state",
 				colIPv4, colIPv6, "hold-time", "hold-expiry-unix",
@@ -682,10 +683,11 @@ func commandDecls() []sdk.CommandDecl {
 			},
 		},
 		{
-			Name:  cmdShowDatabase,
-			Shape: shapeTab,
+			Name:            cmdShowDatabase,
+			Shape:           shapeTab,
+			DefaultSelector: colLSPID,
 			Columns: []string{
-				"lsp-id", colLevel, "sequence", "lifetime", "checksum", "overload", "own",
+				colLSPID, colLevel, "sequence", "lifetime", "checksum", "overload", "own",
 			},
 			// The retired `show isis database detail`, refused by the
 			// dispatcher with this why and the pipe form that replaced it.
@@ -707,7 +709,7 @@ func commandDecls() []sdk.CommandDecl {
 			Columns: []string{
 				"prefix", limitKeyFamily, colLevel, "metric", "next-hops",
 			},
-			AddressFields: []string{colNextHop},
+			AddressFields: []string{"prefix", colNextHop},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowRoute, Summary: "Show all IPv4 and IPv6 IS-IS routes"},
 				{Command: cmdShowRoute + " | limit family ipv4", Summary: "Show IPv4 IS-IS routes"},
@@ -716,10 +718,11 @@ func commandDecls() []sdk.CommandDecl {
 			},
 		},
 		{
-			Name:  cmdShowInterface,
-			Shape: shapeTab,
+			Name:            cmdShowInterface,
+			Shape:           shapeTab,
+			DefaultSelector: colName,
 			Columns: []string{
-				"name", colLevel, "circuit-type", "metric",
+				colName, colLevel, "circuit-type", "metric",
 				keyAdjacenciesUp, "passive", "hello-interval", "hold-multiplier",
 			},
 			Examples: []sdk.CommandExampleDecl{
@@ -772,6 +775,14 @@ func pipeDecls() []sdk.PipeDecl {
 		},
 		{
 			Command:     cmdShowNeighbor,
+			Name:        pipeOpLimit,
+			Description: "Show adjacencies with one IS-IS system ID",
+			Argument:    pipeArgText,
+			Keys:        []string{colSystemID},
+			KeyValues:   []rpc.KeyValueDecl{{Key: colSystemID, Kind: valueKindSystemID}},
+		},
+		{
+			Command:     cmdShowNeighbor,
 			Name:        pipeOpStatus,
 			Description: "Show IS-IS neighbor health rollups and rows",
 			Argument:    pipeArgNone,
@@ -781,6 +792,14 @@ func pipeDecls() []sdk.PipeDecl {
 			Name:        pipeOpSummary,
 			Description: "Show IS-IS neighbor counts by level and state",
 			Argument:    pipeArgNone,
+		},
+		{
+			Command:     cmdShowDatabase,
+			Name:        pipeOpLimit,
+			Description: "Show one LSP ID across both IS-IS levels",
+			Argument:    pipeArgText,
+			Keys:        []string{colLSPID},
+			KeyValues:   []rpc.KeyValueDecl{{Key: colLSPID, Kind: valueKindLSPID}},
 		},
 		{
 			Command:     cmdShowDatabase,
@@ -825,6 +844,14 @@ func pipeDecls() []sdk.PipeDecl {
 			Argument:    pipeArgText,
 			Keys:        []string{limitKeyFamily},
 			KeyValues:   []rpc.KeyValueDecl{{Key: limitKeyFamily, Kind: valueKindRouteFamily}},
+		},
+		{
+			Command:     cmdShowInterface,
+			Name:        pipeOpLimit,
+			Description: "Show one IS-IS interface by name",
+			Argument:    pipeArgText,
+			Keys:        []string{colName},
+			KeyValues:   []rpc.KeyValueDecl{{Key: colName, Kind: command.ValueKindName}},
 		},
 		{
 			Command:     cmdShowInterface,

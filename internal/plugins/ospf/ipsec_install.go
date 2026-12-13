@@ -210,7 +210,7 @@ type ipsecInterfaceView struct {
 // ipsecInterfaceSnapshot renders the IPv6-family interfaces with their RFC 4552 IPsec
 // status for `show ospf ipv6 interface`. It reflects the configured intent (protocol/SPI)
 // and whether the kernel SA is installed, never the key material.
-func (e *engine) ipsecInterfaceSnapshot() []any {
+func (e *engine) ipsecInterfaceSnapshot(name string) []any {
 	e.mu.Lock()
 	ifaces := make([]interfaceConfig, len(e.cfg.Interfaces))
 	copy(ifaces, e.cfg.Interfaces)
@@ -219,6 +219,9 @@ func (e *engine) ipsecInterfaceSnapshot() []any {
 
 	out := make([]any, 0, len(ifaces))
 	for _, ic := range ifaces {
+		if name != "" && ic.Name != name {
+			continue
+		}
 		row := ipsecInterfaceView{Interface: ic.Name}
 		if ic.IPsec != nil {
 			row.Enabled = true

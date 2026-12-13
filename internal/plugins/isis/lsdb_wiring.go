@@ -873,20 +873,18 @@ type lspDetail struct {
 //
 // Ownership is a per-row FIELD, never a character glued to lsp-id. The rule is
 // ai/rules/cli.md, "A value carries no marker: state is a field, never a sigil".
-// One consequence is local to this file. databaseDetailSnapshot below feeds
-// lsp-id back through types.ParseLSPID to reach the entry's TLVs. A marker would
-// blank the detail view for exactly the rows it decorated.
+// A marker would prevent an operator from using that ID as a selector.
 //
 // The field is named `own` in both forms. The table renderer builds its columns
 // from the JSON keys (internal/component/command/pipe_table.go, renderList), so
 // the text column header IS the JSON key.
-func (e *engine) databaseSnapshot() []any {
+func (e *engine) databaseSnapshot(ids ...types.LSPID) []any {
 	out := make([]any, 0)
 	if e.lsdb == nil {
 		return out
 	}
 	for _, lvl := range []lsdb.Level{lsdb.Level1, lsdb.Level2} {
-		for _, row := range e.lsdb.Snapshot(lvl) {
+		for _, row := range e.lsdb.Snapshot(lvl, ids...) {
 			out = append(out, lspRow{
 				Level:    lvl.String(),
 				LSPID:    row.LSPID,
@@ -910,14 +908,14 @@ func (e *engine) databaseSnapshot() []any {
 // read what each LSP advertises. A malformed stored LSP keeps its summary row
 // but carries no TLVs (one bad LSP does not blank the whole table; security
 // review: error isolation).
-func (e *engine) databaseDetailSnapshot() []any {
+func (e *engine) databaseDetailSnapshot(ids ...types.LSPID) []any {
 	out := make([]any, 0)
 	if e.lsdb == nil {
 		return out
 	}
 	var hexBuf textbuf.Buffer
 	for _, lvl := range []lsdb.Level{lsdb.Level1, lsdb.Level2} {
-		for _, row := range e.lsdb.Snapshot(lvl) {
+		for _, row := range e.lsdb.Snapshot(lvl, ids...) {
 			d := lspDetail{
 				Level:    lvl.String(),
 				LSPID:    row.LSPID,
@@ -929,21 +927,16 @@ func (e *engine) databaseDetailSnapshot() []any {
 				Purged:   row.Purged,
 				TLVs:     []tlvRow{},
 			}
-			id, err := types.ParseLSPID(row.LSPID)
-			if err == nil {
-				if entry := e.lsdb.Lookup(lvl, id); entry != nil {
-					if lsp, derr := entry.Decode(); derr == nil {
-						for i := range lsp.TLVs {
-							t := &lsp.TLVs[i]
-							d.TLVs = append(d.TLVs, tlvRow{
-								Type:  t.Type,
-								Len:   len(t.Value),
-								Value: hexBuf.Reset().Hex(t.Value).String(),
-							})
-						}
-						packet.ReleaseTLVs(lsp.TLVs)
-					}
+			if lsp, err := row.Decode(); err == nil {
+				for i := range lsp.TLVs {
+					t := &lsp.TLVs[i]
+					d.TLVs = append(d.TLVs, tlvRow{
+						Type:  t.Type,
+						Len:   len(t.Value),
+						Value: hexBuf.Reset().Hex(t.Value).String(),
+					})
 				}
+				packet.ReleaseTLVs(lsp.TLVs)
 			}
 			out = append(out, d)
 		}

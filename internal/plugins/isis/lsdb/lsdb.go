@@ -494,8 +494,8 @@ func (d *LSDB) lSPEntries(level Level) []packet.LSPEntry {
 // ---- Per-circuit SRM/SSN flags (ISO/IEC 10589 clause 7.3.4/7.3.5) ----
 //
 // The flooding spec (isis-7) drives these; the LSDB only stores and exposes
-// them. Each is a per-LSP, per-circuit boolean. SetSRM/SetSSN arm a flag,
-// ClearSRM/ClearSSN clear it, and SRM/SSN query it. ClearCircuit drops a
+// them. Each is a per-LSP, per-circuit boolean. SetSRM/setSSN arm a flag,
+// clearSRM/clearSSN clear it, and SRM/SSN query it. ClearCircuit drops a
 // circuit's flags from every LSP when the circuit goes away (so a closed
 // circuit's index is never re-flagged). All take the LSDB lock.
 
@@ -536,9 +536,9 @@ func (d *LSDB) noteSRMTransmit(level Level, id types.LSPID, cid CircuitID) (rese
 	return false // first send since SRM was armed: not counted as a resend.
 }
 
-// ClearSRM clears the SRM flag for (level, id) on circuit cid (isis-7 clears it
+// clearSRM clears the SRM flag for (level, id) on circuit cid (isis-7 clears it
 // once the LSP has been sent and, on a P2P link, acknowledged).
-func (d *LSDB) ClearSRM(level Level, id types.LSPID, cid CircuitID) {
+func (d *LSDB) clearSRM(level Level, id types.LSPID, cid CircuitID) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if e := d.dbFor(level).entries[id]; e != nil {
@@ -605,9 +605,8 @@ func (d *LSDB) ClearCircuit(cid CircuitID) {
 // ---- Snapshot (`show isis database`, isis-13) ----
 
 // LSPSnapshot is one row of the `show isis database` view (rendered by isis-13).
-// It is a flat value with no pointers so it crosses the CLI/RPC boundary cleanly
-// (JSON-tagged for the show output). It carries the freshness metadata plus the
-// overload flag (spec AC-10) and the ownership marker.
+// Only the exported header fields cross the CLI/RPC boundary. The immutable
+// bytes from the same version stay private for lazy TLV decoding.
 //
 // Own carries NO omitempty, unlike Purged. The two booleans answer different
 // questions and that drives the tag. Purged is an exception state: a row without
@@ -633,18 +632,32 @@ type LSPSnapshot struct {
 	// purge of an own LSP means a peer withdrew this node's advertisement.
 	Own    bool `json:"own"`
 	Purged bool `json:"purged,omitempty"`
+	raw    []byte
 }
 
-// Snapshot returns a stable, sorted copy of the LSPs at level for the CLI. It
-// takes the read lock so it never exposes a live entry pointer across the
-// boundary and never blocks the single writer for long. Rows are ordered by LSP
-// ID (the CSNP order), so the CLI output is deterministic.
-func (d *LSDB) Snapshot(level Level) []LSPSnapshot {
+// Decode reads the captured LSP even if another version has since replaced it.
+// As for Entry.Decode, the caller must release the decoded TLVs after use.
+func (s LSPSnapshot) Decode() (packet.LSP, error) {
+	return decodeStoredLSP(s.raw)
+}
+
+// Snapshot captures the requested LSPs in argument order, or the whole level
+// in CSNP order when no ID is supplied. The lock keeps lifetime and purge
+// state consistent. Replacement installs new bytes, so the old bytes remain
+// safe to decode after unlocking.
+func (d *LSDB) Snapshot(level Level, ids ...types.LSPID) []LSPSnapshot {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	store := d.dbFor(level)
-	out := make([]LSPSnapshot, 0, len(store.entries))
-	for _, e := range store.entries {
+	if len(ids) == 0 {
+		ids = store.idsSorted
+	}
+	out := make([]LSPSnapshot, 0, len(ids))
+	for _, id := range ids {
+		e := store.entries[id]
+		if e == nil {
+			continue
+		}
 		out = append(out, LSPSnapshot{
 			LSPID:    e.id.String(),
 			Sequence: uint32(e.sequence),
@@ -653,9 +666,9 @@ func (d *LSDB) Snapshot(level Level) []LSPSnapshot {
 			Overload: e.IsOverloaded(),
 			Own:      e.isOwn(),
 			Purged:   e.IsPurged(),
+			raw:      e.Raw(),
 		})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].LSPID < out[j].LSPID })
 	return out
 }
 

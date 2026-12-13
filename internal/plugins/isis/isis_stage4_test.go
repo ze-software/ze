@@ -192,6 +192,60 @@ func decodeJSONObject(t *testing.T, raw []byte) map[string]any {
 	return obj
 }
 
+// VALIDATES: AC-1, both standard views reach the IS-IS handler for each subject.
+// PREVENTS: a missing registration silently substituting a generic view for
+// the counts and health fields the IS-IS handler computes.
+func TestISISStage4StandardViews(t *testing.T) {
+	registerISISPipesForTest(t)
+	eng := newStage4PopulatedEngine(t)
+	for _, tc := range []struct {
+		cmd, status, summary string
+	}{
+		{cmdShowISIS, "healthy", "routes-total"},
+		{cmdShowNeighbor, "neighbors-total", "neighbors-total"},
+		{cmdShowDatabase, "lsps-total", "lsps-total"},
+		{cmdShowRoute, "routes-total", "routes-total"},
+		{cmdShowInterface, "interfaces-total", "interfaces-total"},
+		{cmdShowHostname, "hostnames-total", "hostnames-total"},
+		{cmdShowSPFLog, "runs-total", "runs-total"},
+	} {
+		for view, field := range map[string]string{"status": tc.status, "summary": tc.summary} {
+			t.Run(tc.cmd+" | "+view, func(t *testing.T) {
+				line, err := command.ReadDispatchLine(tc.cmd + " | " + view)
+				require.NoError(t, err)
+				require.NoError(t, line.ResidualRefusal())
+				ops := line.DeclaredOperations()
+				require.Len(t, ops, 1)
+				require.Equal(t, view, ops[0].Name)
+				raw := execISISRaw(t, eng, tc.cmd, []sdk.PipeOperation{sdk.PipeOperation(ops[0])})
+				answer, text, failure := line.ApplyAnswerStep(string(raw))
+				require.Empty(t, failure)
+				require.False(t, text)
+				require.Contains(t, decodeJSONObject(t, []byte(answer)), field)
+			})
+		}
+	}
+}
+
+// VALIDATES: AC-1, AC-13, the family selector uses the IS-IS vocabulary.
+// PREVENTS: the default route selector drifting from its explicit typed key.
+func TestISISStage4RouteLimitKey(t *testing.T) {
+	registerISISPipesForTest(t)
+	selector, found := command.DefaultSelectorForCommand(cmdShowRoute)
+	require.True(t, found)
+	key, ok := selector.Key()
+	require.True(t, ok)
+	require.Equal(t, "family", key)
+	for _, op := range command.PipeFiltersForCommand(cmdShowRoute) {
+		if op.Name == "limit" {
+			require.Contains(t, op.Keys, key)
+			require.Equal(t, "isis-route-family", op.KeyKinds[key])
+			return
+		}
+	}
+	t.Fatal("show isis route has no | limit operation")
+}
+
 // TestISISStage4DeclarationsAndParity verifies the exact surviving 7 show isis*
 // commands, retired command absence across Go/YANG/RPC registries, registry vs
 // SDK declaration parity, Stage 1 shape/pipe validation, and ChildBoundary
@@ -212,7 +266,7 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 		cmdShowISIS:      {shape: shapeDoc},
 		cmdShowNeighbor:  {shape: shapeTab, addressFields: []string{colIPv4, colIPv6}},
 		cmdShowDatabase:  {shape: shapeTab},
-		cmdShowRoute:     {shape: shapeTab, addressFields: []string{colNextHop}},
+		cmdShowRoute:     {shape: shapeTab, addressFields: []string{"prefix", colNextHop}},
 		cmdShowInterface: {shape: shapeTab},
 		cmdShowHostname:  {shape: shapeTab},
 		cmdShowSPFLog:    {shape: shapeTab},

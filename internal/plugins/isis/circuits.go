@@ -586,7 +586,7 @@ type neighborRow struct {
 // live circuit (the snapshot API consumed by spec-isis-13). Each row carries the
 // interface plus the per-neighbor fields. It reads each circuit's table under
 // the table read lock and never exposes a live pointer.
-func (e *engine) neighborSnapshot() []any {
+func (e *engine) neighborSnapshot(systemID string) []any {
 	e.circuitsMu.RLock()
 	circuits := make([]*circuit.Circuit, 0, len(e.circuitByName))
 	for _, c := range e.circuitByName {
@@ -606,6 +606,9 @@ func (e *engine) neighborSnapshot() []any {
 	out := make([]any, 0)
 	for _, c := range circuits {
 		for _, row := range c.Table().Snapshot() {
+			if systemID != "" && row.SystemID != systemID {
+				continue
+			}
 			out = append(out, neighborRow{
 				Interface:  c.Name(),
 				SystemID:   row.SystemID,

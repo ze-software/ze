@@ -23,6 +23,13 @@ import (
 	"github.com/ze-software/ze/internal/plugins/isis/types"
 )
 
+// pendingCount reads the pending requests for a circuit at one level.
+func (f *Flooder) pendingCount(cid CircuitID, level Level) int {
+	f.pendMu.Lock()
+	defer f.pendMu.Unlock()
+	return len(f.pending[cid][level])
+}
+
 // ownSrc is the test node's own Source ID (System ID byte 1, pseudonode 0).
 func ownSrc() types.SourceID { return types.NewSourceID(testSys(1), 0) }
 
@@ -189,8 +196,8 @@ func TestCSNPGapDetection(t *testing.T) {
 	if !d.SSN(Level2, idNewer, cid) {
 		t.Error("neighbor-newer CSNP entry did not set SSN on the held entry (AC-7)")
 	}
-	if f.PendingCount(cid, Level2) != 1 {
-		t.Errorf("neighbor-newer CSNP entry did not record a pending-request (AC-7): pending=%d", f.PendingCount(cid, Level2))
+	if f.pendingCount(cid, Level2) != 1 {
+		t.Errorf("neighbor-newer CSNP entry did not record a pending-request (AC-7): pending=%d", f.pendingCount(cid, Level2))
 	}
 	// We-newer: SRM set to send our copy.
 	if !d.SRM(Level2, idOlder, cid) {
@@ -223,8 +230,8 @@ func TestCSNPGapRequestPending(t *testing.T) {
 	if d.SSN(Level1, missing, cid) {
 		t.Error("SSN set for an LSP with no LSDB entry (impossible by design, AC-15)")
 	}
-	if f.PendingCount(cid, Level1) != 1 {
-		t.Fatalf("missing LSP not recorded as pending (AC-15): pending=%d", f.PendingCount(cid, Level1))
+	if f.pendingCount(cid, Level1) != 1 {
+		t.Fatalf("missing LSP not recorded as pending (AC-15): pending=%d", f.pendingCount(cid, Level1))
 	}
 
 	// A PSNP built for this circuit carries a TLV 9 request for the missing LSP.
@@ -252,15 +259,15 @@ func TestCSNPGapRequestPending(t *testing.T) {
 		t.Error("PSNP did not request the pending (not-held) LSP (AC-15)")
 	}
 	// The request is still pending until the LSP arrives.
-	if f.PendingCount(cid, Level1) != 1 {
+	if f.pendingCount(cid, Level1) != 1 {
 		t.Error("pending-request cleared before the LSP arrived")
 	}
 
 	// When the requested LSP arrives and is stored, the pending entry clears.
 	lsp, raw := buildLSP(t, packet.PDUTypeL1LSP, missing, 7, 1000, nil)
 	f.ReceiveLSP(cid, false, lsp, raw)
-	if f.PendingCount(cid, Level1) != 0 {
-		t.Errorf("pending-request not cleared after the LSP arrived and was stored (AC-15): pending=%d", f.PendingCount(cid, Level1))
+	if f.pendingCount(cid, Level1) != 0 {
+		t.Errorf("pending-request not cleared after the LSP arrived and was stored (AC-15): pending=%d", f.pendingCount(cid, Level1))
 	}
 }
 
@@ -383,8 +390,8 @@ func TestCSNPPurgeVsPurgeEqual(t *testing.T) {
 	// clear is observable on both: ReceiveCSNP must clear SRM AND drop the pending.
 	d.SetSRM(Level2, id, cid)
 	f.recordPending(cid, Level2, id, pendingReq{seq: 5})
-	if f.PendingCount(cid, Level2) != 1 {
-		t.Fatalf("pre-condition: pending not recorded, count=%d", f.PendingCount(cid, Level2))
+	if f.pendingCount(cid, Level2) != 1 {
+		t.Fatalf("pre-condition: pending not recorded, count=%d", f.pendingCount(cid, Level2))
 	}
 
 	csnp := buildIncomingCSNP(t, Level2, neighborSrc(), []packet.LSPEntry{neighborEntry})
@@ -393,8 +400,8 @@ func TestCSNPPurgeVsPurgeEqual(t *testing.T) {
 	if d.SRM(Level2, id, cid) {
 		t.Error("purge-vs-purge equal CSNP entry did not clear SRM (implicit ack)")
 	}
-	if f.PendingCount(cid, Level2) != 0 {
-		t.Errorf("purge-vs-purge equal CSNP entry did not clear the pending-request: count=%d", f.PendingCount(cid, Level2))
+	if f.pendingCount(cid, Level2) != 0 {
+		t.Errorf("purge-vs-purge equal CSNP entry did not clear the pending-request: count=%d", f.pendingCount(cid, Level2))
 	}
 }
 

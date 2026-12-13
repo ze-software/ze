@@ -152,14 +152,6 @@ func (f *Flooder) pendingFor(cid CircuitID, level Level) []packet.LSPEntry {
 	return out
 }
 
-// PendingCount returns the number of pending-request entries for circuit cid at
-// level (exposed for tests and diagnostics).
-func (f *Flooder) PendingCount(cid CircuitID, level Level) int {
-	f.pendMu.Lock()
-	defer f.pendMu.Unlock()
-	return len(f.pending[cid][level])
-}
-
 // ---- CSNP build / send ----
 
 // buildCSNPs builds the Complete Sequence Numbers PDU(s) for level from the
@@ -309,7 +301,7 @@ func (f *Flooder) reconcileCSNPEntry(cid CircuitID, level Level, e packet.LSPEnt
 	default:
 		// Equal: implicit ack. Clear SRM on this circuit and drop any pending entry
 		// (the neighbor confirms it holds our copy). AC-13 equal case, R-2.
-		f.db.ClearSRM(level, e.LSPID, cid)
+		f.db.clearSRM(level, e.LSPID, cid)
 		f.clearPending(cid, level, e.LSPID)
 	}
 }
@@ -451,7 +443,7 @@ func (f *Flooder) ReceivePSNP(cid CircuitID, psnp *packet.PSNP) {
 		case cmp >= 0:
 			// Acked at our sequence (or the neighbor has newer; either way our
 			// flood obligation on this circuit is discharged). Clear SRM (AC-9).
-			f.db.ClearSRM(level, e.LSPID, cid)
+			f.db.clearSRM(level, e.LSPID, cid)
 		default:
 			// The neighbor is behind (older copy or a request): supply ours (AC-10).
 			f.db.SetSRM(level, e.LSPID, cid)

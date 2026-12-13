@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/ze-software/ze/internal/plugins/ospf/neighbor"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
 
@@ -29,8 +30,8 @@ func TestNewCommandsPipeComplete(t *testing.T) {
 
 	mustMarshal(t, "opaque-detail", eng.opaqueDetailSnapshot(OpaqueScopeArea))
 	mustMarshal(t, "spf-explain", eng.spfExplainSnapshot())
-	mustMarshal(t, "neighbor-detail", eng.neighborDetailSnapshot())
-	mustMarshal(t, "interface-detail", eng.interfaceDetailSnapshot())
+	mustMarshal(t, "neighbor-detail", eng.wrapNeighborDetail(false, neighbor.Selection{}))
+	mustMarshal(t, "interface-detail", eng.interfaceDetailRows(false, ""))
 	mustMarshal(t, "inject-result", res)
 }
 
@@ -50,7 +51,7 @@ func TestV3NewCommandsPipeComplete(t *testing.T) {
 	}
 	mustMarshal(t, "v3-database-detail", full)
 	mustMarshal(t, "v3-spf-explain", e.spfExplainSnapshot())
-	mustMarshal(t, "v3-neighbor-detail", e.v3NeighborDetailSnapshot())
-	mustMarshal(t, "v3-interface-detail", e.v3InterfaceDetailSnapshot())
+	mustMarshal(t, "v3-neighbor-detail", e.wrapNeighborDetail(true, neighbor.Selection{}))
+	mustMarshal(t, "v3-interface-detail", e.interfaceDetailRows(true, ""))
 	mustMarshal(t, "v3-inject-result", res)
 }

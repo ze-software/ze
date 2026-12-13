@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/isis/lsdb"
 	"github.com/ze-software/ze/internal/plugins/isis/spf"
+	"github.com/ze-software/ze/internal/plugins/isis/types"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -140,7 +141,7 @@ type isisRouteRow struct {
 // commands with their declared pipe operations. It is handed no word typed
 // after the command: no IS-IS command declares a leaf, so the daemon judged
 // every such word before the command reached this process (a lone view word or
-// the default selector's value of `show isis route` rewritten into its pipe
+// a declared default selector's value rewritten into its pipe
 // stage, the retired `show isis database detail` answered by its declared
 // retired spelling, every other word refused), on the dispatcher's route and
 // on ForwardToPlugin's alike (command.ValidateModelArgs).
@@ -319,7 +320,19 @@ func (e *engine) showNeighbor(pipes []sdk.PipeOperation) (string, any, error) {
 		return rpc.StatusError, "", err
 	}
 
-	rows := e.neighborSnapshot()
+	systemID, err := identityLimit(cmdShowNeighbor, colSystemID, cmdOps)
+	if err != nil {
+		return rpc.StatusError, "", err
+	}
+	if systemID != "" {
+		id, parseErr := types.ParseSystemID(systemID)
+		if parseErr != nil {
+			return rpc.StatusError, "", opererr.New("invalid IS-IS system ID in | limit system-id",
+				"the dispatcher sent an invalid system ID", cmdShowNeighbor+" | limit system-id "+exampleSystemID)
+		}
+		systemID = id.String()
+	}
+	rows := e.neighborSnapshot(systemID)
 	upCount := 0
 	l1Count := 0
 	l2Count := 0
@@ -374,11 +387,24 @@ func (e *engine) showDatabase(pipes []sdk.PipeOperation) (string, any, error) {
 	depthVal, recursive := command.PipeDepth(cmdOps)
 	expandDetail := recursive || depthVal >= 2
 
+	value, err := identityLimit(cmdShowDatabase, colLSPID, cmdOps)
+	if err != nil {
+		return rpc.StatusError, "", err
+	}
+	var ids []types.LSPID
+	if value != "" {
+		id, parseErr := types.ParseLSPID(value)
+		if parseErr != nil {
+			return rpc.StatusError, "", opererr.New("invalid IS-IS LSP ID in | limit lsp-id",
+				"the dispatcher sent an invalid LSP ID", cmdShowDatabase+" | limit lsp-id "+exampleLSPID)
+		}
+		ids = append(ids, id)
+	}
 	var rows []any
 	if expandDetail && !wantSummary {
-		rows = e.databaseDetailSnapshot()
+		rows = e.databaseDetailSnapshot(ids...)
 	} else {
-		rows = e.databaseSnapshot()
+		rows = e.databaseSnapshot(ids...)
 	}
 
 	l1Count, l2Count, ownCount, overloadCount, purgedCount := countLSPRows(rows)
@@ -617,7 +643,14 @@ func (e *engine) showInterface(pipes []sdk.PipeOperation) (string, any, error) {
 		return rpc.StatusError, "", err
 	}
 
-	rows := e.interfaceSnapshot()
+	name, err := identityLimit(cmdShowInterface, colName, cmdOps)
+	if err != nil {
+		return rpc.StatusError, "", err
+	}
+	rows, err := selectInterface(e.interfaceSnapshot(), name)
+	if err != nil {
+		return rpc.StatusError, "", err
+	}
 	passiveCount := 0
 	adjUp := 0
 	for _, raw := range rows {

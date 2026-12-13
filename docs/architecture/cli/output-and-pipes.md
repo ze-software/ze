@@ -320,8 +320,11 @@ Follow these rules whenever you add or change a `show` or `monitor` command:
    fields beside a named JSON array of row objects, each carrying its identity
    as a field.
 4. **Declare all metadata in registration.** Declare `answer-shape`, human-first
-   `column-orders`, `address-fields` (if any field holds an IP or prefix),
-   `limit` keys (`PipeFilter.Keys`), and any short branch aliases.
+   `column-orders`, `address-fields` for IP addresses, `limit` keys
+   (`PipeFilter.Keys`), and any short branch aliases. An answer with host
+   addresses can also declare its prefix fields. Omit `address-fields` when
+   the answer has only CIDR prefixes and identifiers. The `| resolve` and
+   `| origin` operators need a host address.
 5. **Keep heavy branches lazy.** Summarize large nested tables on bare calls and
    materialize rows only when selected by `| get` / branch alias or expanded
    with `| depth` / `| recursive`.
@@ -330,6 +333,9 @@ Follow these rules whenever you add or change a `show` or `monitor` command:
    exact kebab-case keys the handler writes.
 7. **Run the command and doc gates.** Run `./le cli grammar`,
    `./le cli catalog check`, and `./le doc check all`.
+<!-- source: internal/component/command/pipe_operations.go -- genericAvailability -->
+<!-- source: internal/component/command/pipe_resolve.go -- isIPAddress, resolveJSON -->
+<!-- source: internal/component/command/pipe_origin.go -- originJSON -->
 
 ## Where the surface stands
 

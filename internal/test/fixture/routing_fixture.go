@@ -468,13 +468,15 @@ func ospfInterfaceRuntimeScenario(ctx context.Context, plugin *sdk.Plugin) error
 	return nil
 }
 
+const fieldNetworkType = "network-type"
+
 func requireOSPFInterface(rows []map[string]any, name, networkType string, passive bool, state string) error {
 	for _, row := range rows {
 		if routingString(row, fieldName) != name {
 			continue
 		}
-		if networkType != "" && routingString(row, "network-type") != networkType {
-			return fmt.Errorf("%s: network-type = %#v, want %q", name, row["network-type"], networkType)
+		if networkType != "" && routingString(row, fieldNetworkType) != networkType {
+			return fmt.Errorf("%s: network-type = %#v, want %q", name, row[fieldNetworkType], networkType)
 		}
 		if routingBool(row, "passive") != passive {
 			return fmt.Errorf("%s: passive = %#v, want %t", name, row["passive"], passive)
@@ -892,8 +894,8 @@ func ospfNBMAScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	if iface == nil {
 		return fmt.Errorf("missing nbma0 in %#v", rows)
 	}
-	if routingString(iface, "network_type") != "nbma" {
-		return fmt.Errorf("nbma0 network_type = %#v, want nbma", iface["network_type"])
+	if routingString(iface, fieldNetworkType) != "nbma" {
+		return fmt.Errorf("nbma0 network-type = %#v, want nbma", iface[fieldNetworkType])
 	}
 	if routingNumber(iface, "poll-interval") != 90 {
 		return fmt.Errorf("nbma0 poll-interval = %#v, want 90", iface["poll-interval"])
@@ -940,8 +942,8 @@ func ospfPTMPScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	if iface == nil {
 		return fmt.Errorf("missing ptmp0 in %#v", rows)
 	}
-	if routingString(iface, "network_type") != "point-to-multipoint" {
-		return fmt.Errorf("ptmp0 network_type = %#v, want point-to-multipoint", iface["network_type"])
+	if routingString(iface, fieldNetworkType) != "point-to-multipoint" {
+		return fmt.Errorf("ptmp0 network-type = %#v, want point-to-multipoint", iface[fieldNetworkType])
 	}
 	state := routingString(iface, "state")
 	if state != "point-to-point" && state != linkStateDown {

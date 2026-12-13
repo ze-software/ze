@@ -14,6 +14,9 @@
 
 # PLATFORM: needs-linux -- OSPFv3 raw IPv6 socket and dummy netns interface are Linux-only.
 option=needs-linux:caps=net-admin
+# Allow startup, DR election, the first linked Router-LSA, and its five-second
+# MinLSInterval before SIGTERM. The stop drain itself still lasts two seconds.
+option=timeout:value=30s
 option=netns-link:name=eth0:address=2001:db8:1::1/64
 option=env:var=ze.log.plugin.server:value=info
 option=env:var=ze.log.ospf:value=info
@@ -51,6 +54,7 @@ ospf {
 EOF_CONF
 
 cmd=background:seq=1:name=daemon:exec=ze -:stdin=ze-conf:ready=drain-fixture: ready
+expect=stderr:pattern=drain-fixture: before ospfv3-router-lsa links=1 metric=10 age=([5-9]|[1-9][0-9]+)s
 expect=stderr:contains=drain-fixture: drain received kind=stop
 expect=stderr:contains=drain-fixture: observed ospfv3-router-lsa links=1 metric=65535
 expect=stderr:contains=drain started

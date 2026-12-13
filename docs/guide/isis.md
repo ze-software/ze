@@ -533,6 +533,21 @@ clear isis adjacency all      # tear down every adjacency; they re-form from the
 clear isis counters           # reset the SPF-run log
 ```
 
+Select a neighbor's system ID to see all its adjacencies across circuits
+and levels. A full LSP ID, including the pseudonode and fragment numbers,
+finds matching link-state packets at both levels. Each pair below gives
+the same result.
+
+```text
+show isis neighbor 0001.0002.000a
+show isis neighbor | limit system-id 0001.0002.000a
+show isis interface eth0
+show isis interface | limit name eth0
+show isis database 0001.0002.000a.00-01
+show isis database | limit lsp-id 0001.0002.000a.00-01
+```
+<!-- source: internal/plugins/isis/register.go -- pipeDecls -->
+
 ### Which LSPs are this node's own
 
 Every row of `show isis database` and `show isis database | recursive` carries an
@@ -600,9 +615,12 @@ authentication.
 The regeneration counts on `ze_isis_lsp_originations_total{level}`, which counts
 every own-LSP origination, refreshes and regenerations included.
 
-Every `show isis ...` command routes its JSON through the pipe machinery, so you
-can append `| json`, `| table`, `| text`, `| count`, `| match <pat>`,
-`| resolve`, or `| origin`. `clear isis adjacency all` forces a full re-learn (LSP
+Every `show isis ...` command supports `| status` and `| summary`. Use
+`| json` or `| text` to choose the output format. For answers with rows,
+use `| table`, `| count` or `| match <pat>`. Only `show isis neighbor` and
+`show isis route` declare address fields for `| resolve` and `| origin`.
+
+`clear isis adjacency all` forces a full re-learn (LSP
 re-origination + SPF re-run) without closing the circuit; `clear isis counters`
 clears only the observational SPF-run history (the Prometheus series are
 monotonic process counters and are intentionally not reset).

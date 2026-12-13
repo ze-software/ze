@@ -367,9 +367,8 @@ func TestISISEngineDatabaseSnapshot(t *testing.T) {
 // level then holds one row of each kind. Both kinds are required, because an
 // assertion over own rows alone passes against `Own: true` hardcoded.
 //
-// The test also pins that lsp-id stays parseable: it asserts the detail row for
-// the own LSP still carries TLVs. databaseDetailSnapshot can only fill those by
-// feeding lsp-id back through types.ParseLSPID to find the entry.
+// The test also checks the own LSP's detail row carries the captured TLVs.
+// TestISISEngineDatabaseLSPIDUnpolluted checks that each ID stays parseable.
 func TestISISEngineDatabaseSnapshotOwn(t *testing.T) {
 	eng := startedEngine(t, `{"isis":{"net":"49.0001.0000.0000.0001.00","level":"l1","hostname":"own-node","interfaces":{"interface":{"eth0":{}}}}}`)
 	defer eng.shutdown()
@@ -442,11 +441,9 @@ func TestISISEngineDatabaseSnapshotOwn(t *testing.T) {
 		}
 	}
 
-	// lsp-id stayed a parseable identifier: the detail view resolved the own row
-	// back to its entry and decoded its TLVs. A marker glued onto lsp-id would
-	// leave this row empty.
+	// The detailed view decodes the same version as the header.
 	if detail := decode(t, eng.databaseDetailSnapshot()); len(detail[ownID.String()].TLVs) == 0 {
-		t.Errorf("detail row for own LSP %s carries no TLVs; lsp-id no longer round-trips through ParseLSPID", ownID)
+		t.Errorf("detail row for own LSP %s carries no TLVs", ownID)
 	}
 }
 

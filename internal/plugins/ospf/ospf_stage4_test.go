@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -364,8 +363,8 @@ func TestOSPFStage4SurvivingCommandSet(t *testing.T) {
 	}
 }
 
-// TestOSPFStage4PayloadContractsAll25Commands runs CheckCommandPayloadContract on every
-// surviving show ospf* command on both populated and empty engines.
+// TestOSPFStage4PayloadContractsAll25Commands checks the payload contract of
+// every surviving show ospf* command on both populated and empty engines.
 //
 // VALIDATES: AC-1, AC-6 payload envelope, kebab-case keys, column-orders, address-fields,
 // and all 5 shipped renderers across all 25 surviving OSPF/OSPFv3 commands.
@@ -382,7 +381,7 @@ func TestOSPFStage4PayloadContractsAll25Commands(t *testing.T) {
 				if len(raw) == 0 || raw[0] != '{' {
 					t.Fatalf("%s returned non-object payload: %s", cmd, string(raw))
 				}
-				commandtest.AssertCommandPayloadContract(t, cmd, raw)
+				assertOSPFStage4Payload(t, cmd, raw)
 			})
 		}
 	})
@@ -399,10 +398,105 @@ func TestOSPFStage4PayloadContractsAll25Commands(t *testing.T) {
 				if len(raw) == 0 || raw[0] != '{' {
 					t.Fatalf("%s (empty) returned non-object payload: %s", cmd, string(raw))
 				}
-				commandtest.AssertCommandPayloadContract(t, cmd, raw)
+				assertOSPFStage4Payload(t, cmd, raw)
 			})
 		}
 	})
+}
+
+// VALIDATES: AC-1, every OSPF subject has both standard views.
+// PREVENTS: a view disappearing from help or becoming a no-op when the
+// dispatcher divides work between the plugin and the generic renderer.
+func TestOSPFStage4StandardViews(t *testing.T) {
+	registerOSPFPipesForStage4Test(t)
+	v4, inst, v6 := newStage4TestEngines(t)
+	for _, cmd := range stage4SurvivingOSPFCommands {
+		operations := command.PipeOperationsForCommand(cmd)
+		for _, view := range []string{"status", "summary"} {
+			t.Run(cmd+" | "+view, func(t *testing.T) {
+				if !slices.ContainsFunc(operations, func(op command.PipeOperationEntry) bool {
+					return op.Name == view && op.Available == command.PipeAvailableAlways
+				}) {
+					t.Fatalf("%s does not advertise | %s", cmd, view)
+				}
+				line, err := command.ReadDispatchLine(cmd + " | " + view)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := line.ResidualRefusal(); err != nil {
+					t.Fatal(err)
+				}
+				var pipes []sdk.PipeOperation
+				for _, op := range line.DeclaredOperations() {
+					pipes = append(pipes, sdk.PipeOperation(op))
+				}
+				raw := execOSPFStage4JSON(t, v4, inst, v6, cmd, pipes)
+				answer, text, failure := line.ApplyAnswerStep(string(raw))
+				if text || failure != "" {
+					t.Fatalf("want JSON view, got text=%t failure=%q", text, failure)
+				}
+				obj := decodeStage4Object(t, cmd, []byte(answer))
+				delete(obj, "pipe")
+				if len(obj) == 0 {
+					t.Fatal("view returned no data")
+				}
+				for key, value := range obj {
+					if _, list := value.([]any); list && key != "address-families" {
+						t.Errorf("view retained raw collection %q", key)
+					}
+				}
+			})
+		}
+	}
+}
+
+// VALIDATES: AC-1, AC-13, the default and typed keys of every OSPF selector.
+// PREVENTS: losing a filter or accepting the other version's LSA vocabulary.
+func TestOSPFStage4LimitKeys(t *testing.T) {
+	registerOSPFPipesForStage4Test(t)
+	af := map[string]string{"address-family": "ospf-address-family"}
+	for _, tc := range []struct {
+		cmd, defaultKey string
+		kinds           map[string]string
+	}{
+		{cmdShowDatabase, "type", map[string]string{"type": "ospf-lsa-type"}},
+		{cmdShowDatabaseRI, "address-family", af},
+		{cmdShowIPv6Database, "type", map[string]string{
+			"type": "ospfv3-lsa-type", "scope": "ospf-lsa-scope", "address-family": "ospf-address-family",
+		}},
+		{cmdShowIPv6DatabaseRI, "address-family", af},
+		{cmdShowNeighbor, "router-id", map[string]string{"router-id": "ospf-router-id", "interface": "name"}},
+		{cmdShowInterface, "name", map[string]string{"name": "name"}},
+		{cmdShowIPv6Neighbor, "address-family", map[string]string{
+			"address-family": "ospf-address-family", "router-id": "ospf-router-id", "interface": "name",
+		}},
+		{cmdShowIPv6Interface, "address-family", map[string]string{
+			"address-family": "ospf-address-family", "name": "name",
+		}},
+		{cmdShowIPv6SPF, "address-family", af},
+		{cmdShowIPv6GracefulRestart, "address-family", af},
+		{cmdShowIPv6SegmentRouting, "address-family", af},
+		{cmdShowIPv6Route, "address-family", af},
+	} {
+		t.Run(tc.cmd, func(t *testing.T) {
+			selector, found := command.DefaultSelectorForCommand(tc.cmd)
+			if key, ok := selector.Key(); !found || !ok || key != tc.defaultKey {
+				t.Errorf("default key = %q, want %q", key, tc.defaultKey)
+			}
+			for _, op := range command.PipeFiltersForCommand(tc.cmd) {
+				if op.Name != "limit" {
+					continue
+				}
+				for key, kind := range tc.kinds {
+					if !slices.Contains(op.Keys, key) || op.KeyKinds[key] != kind {
+						t.Errorf("want | limit %s of kind %q, got %+v", key, kind, op)
+					}
+				}
+				return
+			}
+			t.Fatal("missing | limit")
+		})
+	}
 }
 
 // TestOSPFStage4PipesAndBoundaries verifies | status, | summary, | depth 2, | recursive,
@@ -539,7 +633,7 @@ func TestOSPFStage4PipesAndBoundaries(t *testing.T) {
 		raw := execOSPFStage4JSON(t, v4, inst, v6, cmdShowDatabase, []sdk.PipeOperation{
 			{Name: ospfPipeLimit, Args: []string{ospfLimitKeyType, typ}},
 		})
-		commandtest.AssertCommandPayloadContract(t, cmdShowDatabase, raw)
+		assertOSPFStage4Payload(t, cmdShowDatabase, raw)
 	}
 	opaqueDetail := decodeStage4Object(t, "show ospf database | limit type opaque-area | recursive",
 		execOSPFStage4JSON(t, v4, inst, v6, cmdShowDatabase, []sdk.PipeOperation{

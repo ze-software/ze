@@ -15,8 +15,8 @@ type debugEnableResult struct {
 }
 
 // v3ViewFunc answers one OSPFv3 view of command from the address-family engines selected
-// by pipes (`| limit address-family <af>`, `| limit type <type>`, `| limit scope <scope>`,
-// `| depth <n>`, `| recursive`). v2 is the OSPFv2 base engine, read only by the
+// by pipes. Each view reads its own limit keys and expansion depth.
+// v2 is the OSPFv2 base engine, read only by the
 // segment-routing fallback and by the OSPFv2 part of `show ospf database
 // router-information`.
 type v3ViewFunc func(set *v6EngineSet, v2 *engine, command string, pipes []sdk.PipeOperation) (any, error)
@@ -31,9 +31,9 @@ type v3ViewFunc func(set *v6EngineSet, v2 *engine, command string, pipes []sdk.P
 // is also easier to debug and operate."
 var v3Views = map[string]v3ViewFunc{
 	// RFC 4552: per-interface IPsec status (bare) or full ISM/timer detail (| depth 2 / | recursive).
-	cmdShowIPv6Interface: v3InterfaceView,
+	cmdShowIPv6Interface: ospfRowView,
 	// Neighbor summary (bare) or full DD/Options detail (| depth 2 / | recursive).
-	cmdShowIPv6Neighbor: v3NeighborView,
+	cmdShowIPv6Neighbor: ospfRowView,
 	// SPF run history (bare) plus per-prefix explanations (| depth 2 / | recursive).
 	cmdShowIPv6SPF: v3SPFView,
 	// RFC 5838: OSPFv3-computed routes across running address families.
@@ -55,36 +55,6 @@ func taggedRows(instances []afInstance, rows func(*engine) []any) []any {
 		}
 	}
 	return out
-}
-
-func v3InterfaceView(set *v6EngineSet, _ *engine, cmd string, pipes []sdk.PipeOperation) (any, error) {
-	filter, err := parseOSPFV3SimpleLimit(cmd, pipes)
-	if err != nil {
-		return nil, err
-	}
-	instances, err := selectV6InstancesForFilter(set, cmd, filter.addressFamily)
-	if err != nil {
-		return nil, err
-	}
-	if ospfPipeDetailRequested(pipes) {
-		return ospfInterfacesEnvelope{Interfaces: taggedRows(instances, (*engine).v3InterfaceDetailSnapshot)}, nil
-	}
-	return ospfInterfacesEnvelope{Interfaces: taggedRows(instances, (*engine).ipsecInterfaceSnapshot)}, nil
-}
-
-func v3NeighborView(set *v6EngineSet, _ *engine, cmd string, pipes []sdk.PipeOperation) (any, error) {
-	filter, err := parseOSPFV3SimpleLimit(cmd, pipes)
-	if err != nil {
-		return nil, err
-	}
-	instances, err := selectV6InstancesForFilter(set, cmd, filter.addressFamily)
-	if err != nil {
-		return nil, err
-	}
-	if ospfPipeDetailRequested(pipes) {
-		return ospfNeighborsEnvelope{Neighbors: taggedRows(instances, (*engine).v3NeighborDetailSnapshot)}, nil
-	}
-	return ospfNeighborsEnvelope{Neighbors: taggedRows(instances, (*engine).neighborSnapshot)}, nil
 }
 
 func v3SPFView(set *v6EngineSet, _ *engine, cmd string, pipes []sdk.PipeOperation) (any, error) {

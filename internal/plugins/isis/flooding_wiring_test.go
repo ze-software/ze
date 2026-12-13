@@ -298,8 +298,8 @@ func (p *probe) send(pdu []byte) { p.c.w.deliver(p.c.ifindex, p.c.mac, pdu) }
 // TestISISCSNPGapRequest wires a single engine and injects, from a probe on the
 // same segment, a CSNP listing an LSP the engine does NOT hold. The engine must
 // record a pending-request on that circuit and (on the PSNP timer) emit a PSNP
-// requesting the missing LSP. We assert the pending-request is recorded (the
-// observable engine-side effect of the gap detection wiring, AC-15).
+// requesting the missing LSP. A request has zero lifetime, sequence and
+// checksum. Echoing the CSNP entry would instead acknowledge it (AC-15).
 func TestISISCSNPGapRequest(t *testing.T) {
 	w := newRelWire()
 	be := newMultiBackend()
@@ -312,18 +312,60 @@ func TestISISCSNPGapRequest(t *testing.T) {
 
 	// A CSNP listing an LSP ID (System ID 0x42) the engine does not hold.
 	missing := types.NewLSPID(types.NewSourceID(types.SystemID{0, 0, 0, 0, 0, 0x42}, 0), 0)
-	csnp := buildProbeCSNP(t, missing)
+	pr.send(buildProbeCSNP(t, missing))
 
-	cid := eng.circuitIDFor("eth0")
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		pr.send(csnp)
-		if eng.flooder.PendingCount(cid, lsdb.Level1) > 0 {
-			return // gap recorded as a pending-request (AC-15)
+	deadline := time.NewTimer(2 * psnpInterval)
+	defer deadline.Stop()
+	for {
+		select {
+		case frame := <-pr.c.Recv():
+			if requestsMissingLSP(t, frame.PDU, missing) {
+				return
+			}
+		case <-deadline.C:
+			t.Fatalf("no L1 PSNP requested missing LSP %v on eth0 (AC-15)", missing)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatal("CSNP gap for a not-held LSP did not record a pending-request (AC-15)")
+}
+
+func requestsMissingLSP(t *testing.T, raw []byte, missing types.LSPID) bool {
+	t.Helper()
+	// Point-to-point circuits send an ES-IS discovery hello before each
+	// IS-IS hello. Both protocols share this wire and use different headers.
+	if len(raw) > 0 && raw[0] == packet.ESISProtocolDiscriminator {
+		ish, err := packet.DecodeISH(raw)
+		if err != nil {
+			t.Fatalf("decode engine ISH: %v", err)
+		}
+		packet.ReleaseTLVs(ish.TLVs)
+		return false
+	}
+	pdu, err := packet.DecodePDU(raw)
+	if err != nil {
+		t.Fatalf("decode engine PDU: %v", err)
+	}
+	defer pdu.Release()
+	if pdu.Header.PDUType != packet.PDUTypeL1PSNP {
+		return false
+	}
+	for _, tlv := range pdu.PSNP.TLVs {
+		if tlv.Type != packet.TLVLSPEntries {
+			continue
+		}
+		entries, err := packet.DecodeLSPEntriesTLV(tlv.Value)
+		if err != nil {
+			t.Fatalf("decode PSNP LSP entries: %v", err)
+		}
+		for _, entry := range entries.Entries {
+			if entry.LSPID == missing {
+				if entry != (packet.LSPEntry{LSPID: missing}) {
+					t.Fatalf("PSNP entry for missing LSP is not a request: %+v", entry)
+				}
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // TestISISPSNPAck wires a single engine, arms SRM for its own LSP on the circuit,
