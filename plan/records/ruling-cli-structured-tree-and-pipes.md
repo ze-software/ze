@@ -197,3 +197,19 @@ and "yes" to that reading.
 The reading taken, the main session's and not his words, which he confirmed: `| limit` is pre-processing, narrowing the command's own data in the daemon or the plugin before the command answers; `| where` is post-processing, filtering any answer. A `| limit` typed after a view that replaces the answer (`| status`, `| summary`, `| count`, or a view of the command's own name) is always refused when the pipeline is built, with a problem, a why and the line reordered as the fix: `show bgp rib | status | limit peer edge1` is refused with the fix `show bgp rib | limit peer edge1 | status`, and `show bgp rib | status | where peer == edge1` filters the status answer. Until this day the RIB folded a `| limit` typed after `| status` into the narrowing before the count (`statusPipeline`, `internal/component/bgp/plugins/rib/rib_pipeline_status.go`), which the reading forbids. The design that builds it is the open item "Operations after a view" of `plan/post-release/features/spec-cli-command-rationalization-families.md`.
 
 The decision is the 2026-12-12 row on `| limit` as pre-processing in the `## Design decisions` table of `docs/architecture/api/commands.md`.
+
+## 2026-12-13: Ze owes no backward compatibility to its own former command spellings
+
+`spec-cli-command-rationalization-families` had built a mechanism that recognises a former spelling of a command and refuses it with a fix naming the spelling that replaced it: the `retired-spellings` member of the Stage 1 per-command declaration in the plugin SDK and protocol, `command.RegisterRetiredSpellings` and `MatchRetiredSpelling` in the dispatcher, a retired-spelling list in many plugins and components, and the `le` tool's own `retiredSpelling` refusals. Thomas said (voice-transcribed):
+
+> You have a no backwards compatibility rule... You do not need to say anything about old commands.
+
+Asked whether to remove that mechanism from the plugins, the dispatcher, the SDK, the docs and the `le` tool, he answered (voice-transcribed):
+
+> So, fix those problems part of the spec. Thank you, go.
+
+The reading taken, the main session's and not his words: before the first release Ze owes no backward compatibility to its own earlier command spellings. The mechanism is removed from the SDK and the protocol, the YANG, the dispatcher, every plugin and component, the `le` tool, the tests and the docs. A word a command does not take gets the ordinary refusal any unknown word gets, and nothing in help, documentation or messages names a former spelling. Default selectors (`show ospf database router` meaning `show ospf database | limit type router`) are current grammar and stay, as do the typed value kinds of `| limit` keys and their completion.
+
+This supersedes the last point of the 2026-12-09 section on a word that names a view (other retired spellings keep a refusal with a hint), the 2026-12-10 section on a retired spelling filling a word into its fix, and the point of the 2026-12-10 `| limit family` section that keeps the short forms as migration hints: the short forms `ipv4`, `ipv6` and `l2vpn` are accepted nowhere and named by no message.
+
+The decision is the 2026-12-13 row on former command spellings in the `## Design decisions` table of `docs/architecture/api/commands.md`, which replaces the 2026-12-10 row on a retired spelling filling a word into its fix, and the 2026-12-10 row on `| limit family` of `show bgp` and `show bgp rib` no longer keeps the short forms as hints.
