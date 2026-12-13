@@ -122,7 +122,11 @@ interface {
 EOF_RESTART_CONF
 
 cmd=background:seq=1:exec=ze -:stdin=boot:name=ze1
+expect=stderr:contains=OK: tunnel restart pass 1 created trs0 ifindex
 cmd=foreground:seq=2:exec=le test fixture plugin/iface-tunnel-restart-wait
+# The barrier's own line: proof the stop step ran AFTER the ifindex was on disk,
+# rather than the barrier having been skipped.
+expect=stdout:contains=OK: tunnel restart pass 1 recorded ifindex
 cmd=stop:seq=3:name=ze1:signal=term
 # 30s, not the 20s this carried before the seq=2 barrier: the barrier is allowed
 # ~12s of its own, and the budget it sits inside has to leave room for that plus
@@ -130,10 +134,6 @@ cmd=stop:seq=3:name=ze1:signal=term
 # the message it printed nowhere in the report.
 cmd=foreground:seq=4:exec=ze -:stdin=restart:timeout=30s
 expect=exit:code=0
-expect=stderr:contains=OK: tunnel restart pass 1 created trs0 ifindex
-# The barrier's own line: proof the stop step ran AFTER the ifindex was on disk,
-# rather than the barrier having been skipped.
-expect=stdout:contains=OK: tunnel restart pass 1 recorded ifindex
 expect=stderr:contains=OK: tunnel restart pass 2 kept trs0 same ifindex
 # The symptom the kept-netdev branch removes. A second start that fails the
 # interface apply logs it and takes the daemon down with it.

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -149,6 +151,20 @@ const (
 	ensureParentRolled = "zeensrollback02"
 )
 
+// handleUnitAdd reaches nativeVLANResources.createDirect after the ensure
+// chain. It validates the legal parent first, then the composed name, before
+// looking up the link. A refusal of an argument alone cannot prove rollback.
+func checkVLANRefusal08(parent, status, message string) error {
+	if status != statusError {
+		return fmt.Errorf("create unit 100 on %s: expected error from CreateVLAN, got %s %s", parent, status, message)
+	}
+	want := "iface: name " + strconv.Quote(parent+".100") + " length 19 not in [1, 15]"
+	if message != want {
+		return fmt.Errorf("create unit 100 on %s: expected the leaf refusal %q, got %q", parent, want, message)
+	}
+	return nil
+}
+
 func ifaceEnsureRollback08(ctx context.Context, p *sdk.Plugin) error {
 	present := func(name, why string) error {
 		status, message := pollStatus08(ctx, p, "show interface | limit name "+name+" | extensive", "done")
@@ -165,28 +181,9 @@ func ifaceEnsureRollback08(ctx context.Context, p *sdk.Plugin) error {
 		return nil
 	}
 	done := func(command string) error { _, err := requireDone08(ctx, p, command); return err }
-	// failsLate requires the leaf to fail INSIDE CreateVLAN, and says so by
-	// asserting the message. Status alone is not enough: an argument refused
-	// before the chain runs is also an error, and it creates no parent, so a
-	// rollback assertion behind it would pass while proving nothing.
-	//
-	// The failure is the composed VLAN name. A 15-character parent is a valid
-	// interface name (maxIfaceNameLen, internal/component/iface/validate.go) and
-	// a valid model value, so nothing can refuse it up front; "<parent>.<vid>"
-	// is 19 characters, and CreateVLAN rejects it only AFTER LinkByName has
-	// found the parent the ensure chain just made. That is the window rollback
-	// exists for, and it is reachable with arguments that are individually
-	// legal, which is what keeps this scenario armed.
-	failsLate := func(command string) error {
-		status, message := status08(ctx, p, command)
-		if status != statusError {
-			return fmt.Errorf("%q: expected status=error from CreateVLAN, got %s %s", command, status, message)
-		}
-		if !strings.Contains(message, "composed name too long") {
-			return fmt.Errorf("%q: expected the LATE failure (composed name too long), got %q; "+
-				"an earlier refusal creates no parent, so rollback is never exercised", command, message)
-		}
-		return nil
+	failsLate := func(parent string) error {
+		status, message := status08(ctx, p, "create interface dummy name "+parent+" unit 100")
+		return checkVLANRefusal08(parent, status, message)
 	}
 	defer func() {
 		for _, name := range []string{"zeens0.100", "zeens0", ensureParentKept, ensureParentRolled} {
@@ -215,7 +212,7 @@ func ifaceEnsureRollback08(ctx context.Context, p *sdk.Plugin) error {
 	if err := present(ensureParentKept, "B: operator-created parent must exist first"); err != nil {
 		return err
 	}
-	if err := failsLate("create interface dummy name " + ensureParentKept + " unit 100"); err != nil {
+	if err := failsLate(ensureParentKept); err != nil {
 		return err
 	}
 	if err := present(ensureParentKept, "B: rollback deleted a pre-existing parent"); err != nil {
@@ -225,7 +222,7 @@ func ifaceEnsureRollback08(ctx context.Context, p *sdk.Plugin) error {
 	if err := absent(ensureParentRolled, "precondition"); err != nil {
 		return err
 	}
-	if err := failsLate("create interface dummy name " + ensureParentRolled + " unit 100"); err != nil {
+	if err := failsLate(ensureParentRolled); err != nil {
 		return err
 	}
 	if err := absent(ensureParentRolled, "C: rollback did not delete the auto-created parent"); err != nil {
@@ -419,12 +416,16 @@ func ifaceTunnelKinds08(ctx context.Context, p *sdk.Plugin) error {
 	return nil
 }
 
-func sysfs08(path, label string) (string, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // the path is the fixture's own scratch file
+const restartIndexFile08 = "restart-ifindex"
+
+// Look up the kernel index in the observer's network namespace. The inherited
+// /sys/class/net mount can show the guest's original namespace instead.
+func tunnelIndex08() (string, error) {
+	link, err := net.InterfaceByName("trs0")
 	if err != nil {
-		return "", fmt.Errorf("%s: %s: %w", label, path, err)
+		return "", fmt.Errorf("look up trs0 ifindex: %w", err)
 	}
-	return strings.TrimSpace(string(data)), nil
+	return strconv.Itoa(link.Index), nil
 }
 
 func ifaceTunnelRestartWait08(ctx context.Context, args []string) error {
@@ -433,7 +434,7 @@ func ifaceTunnelRestartWait08(ctx context.Context, args []string) error {
 	}
 	var index string
 	if Poll(ctx, 121, 100*time.Millisecond, func() bool {
-		value, ok := readTrimmed08("restart-ifindex")
+		value, ok := readTrimmed08(restartIndexFile08)
 		if ok && value != "" {
 			index = value
 			return true
@@ -443,7 +444,7 @@ func ifaceTunnelRestartWait08(ctx context.Context, args []string) error {
 		fmt.Printf("OK: tunnel restart pass 1 recorded ifindex %s\n", index)
 		return nil
 	}
-	const message = "pass 1 recorded no ifindex in restart-ifindex: its observer never reached the sysfs read, so pass 2 has nothing to compare against"
+	const message = "pass 1 recorded no ifindex in " + restartIndexFile08 + ", so pass 2 has nothing to compare against"
 	fmt.Fprintln(os.Stderr, message)
 	entries, _ := os.ReadDir(".")
 	for _, entry := range entries {
@@ -470,9 +471,9 @@ func ifaceTunnelRestartBoot08(ctx context.Context, args []string) error {
 	defer p.Close() //nolint:errcheck // fixture teardown
 	result := make(chan error, 1)
 	p.OnAllPluginsReady(func() error {
-		index, err := sysfs08("/sys/class/net/trs0/ifindex", "first run: kernel holds no trs0")
+		index, err := tunnelIndex08()
 		if err == nil {
-			err = os.WriteFile("restart-ifindex", []byte(index), 0o600)
+			err = os.WriteFile(restartIndexFile08, []byte(index), 0o600)
 		}
 		if err == nil {
 			fmt.Fprintf(os.Stderr, "OK: tunnel restart pass 1 created trs0 ifindex %s\n", index)
@@ -495,14 +496,43 @@ func ifaceTunnelRestartBoot08(ctx context.Context, args []string) error {
 	}
 }
 
+// zeConfigFileName puts the boot block in the case directory and the
+// distinct restart block in daemon-2. Each plugin runs beside its config.
+func firstTunnelIndex08() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	if filepath.Base(dir) != "daemon-2" {
+		return "", fmt.Errorf("expected restart observer in daemon-2, got %q", dir)
+	}
+	work, err := os.OpenRoot(filepath.Dir(dir))
+	if err != nil {
+		return "", err
+	}
+	defer work.Close() //nolint:errcheck // read-only directory handle
+	data, err := work.ReadFile(restartIndexFile08)
+	if err != nil {
+		return "", err
+	}
+	index, err := strconv.ParseUint(string(data), 10, 31)
+	if err != nil {
+		return "", fmt.Errorf("invalid first ifindex: %w", err)
+	}
+	if index == 0 {
+		return "", fmt.Errorf("invalid first ifindex 0")
+	}
+	return string(data), nil
+}
+
 func ifaceTunnelRestartCheck08(ctx context.Context, p *sdk.Plugin) error {
-	before, err := sysfs08("restart-ifindex", "second run: first run never recorded trs0")
-	if err != nil || before == "" {
+	before, err := firstTunnelIndex08()
+	if err != nil {
 		return fmt.Errorf("first run ifindex unavailable: %w", err)
 	}
-	after, err := sysfs08("/sys/class/net/trs0/ifindex", "second run: trs0 did not survive restart")
+	after, err := tunnelIndex08()
 	if err != nil {
-		return err
+		return fmt.Errorf("second run: trs0 did not survive restart: %w", err)
 	}
 	if after != before {
 		return fmt.Errorf("trs0 ifindex %s -> %s: apply replaced netdev", before, after)
