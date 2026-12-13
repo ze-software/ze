@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | tooling |
 | Priority | P2 |
 | Subsystem | evidence |
@@ -413,7 +413,7 @@ All 14 coarse group doors under `ai/doors/` are retired, leaving `ai/doors/syste
 | C-1 | Non-subsystem code trees (`cmd/*`, `pkg/*`, remaining `internal/*`, `deploy`, `test`, `examples/plugin`) | (a) Add local `README.md` indexes for all 24 trees and retire all 14 coarse doors, keeping `ai/doors/system.md` alone (Recommended); (b) Keep coarse doors for non-subsystem trees | (a) Selected by Thomas on 2026-12-13 (P2-D1) |
 | C-2 | `doctor-coverage` and `error-inventory` report grouping | (a) Migrate both to subsystem directories via `docindex.SubsystemOf` in this spec (Recommended); (b) Defer to a separate spec | (a) Selected by Thomas on 2026-12-13 (P2-D2) |
 | C-3 | Existing 107 active specs citing coarse doors | (a) Leave `ready`/`in-progress` untouched, sweep unapproved (`design`/`skeleton`/`blocked`) specs, and teach `carry` to allow dropping retired non-`departs` coarse-door rows (Recommended); (b) Sweep all specs and re-approve `ready` specs | (a) Selected by Thomas on 2026-12-13 (P2-D3) |
-| C-4 | Primary design document home for `internal/le/README.md` | (a) Add dedicated `docs/architecture/le-tooling.md` so every `README.md` keeps the strict `docs/architecture/` invariant (Recommended); (b) Loosen `ParseSubsystemReadme` to allow `docs/contributing/` | |
+| C-4 | Primary design document home for `internal/le/README.md` | (a) Add dedicated `docs/architecture/le-tooling.md` so every `README.md` keeps the strict `docs/architecture/` invariant (Recommended); (b) Loosen `ParseSubsystemReadme` to allow `docs/contributing/` | (a) Confirmed by Thomas on 2026-12-13 ("go") |
 
 ## Implementation Steps
 
