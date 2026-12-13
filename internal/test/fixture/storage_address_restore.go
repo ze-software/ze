@@ -25,7 +25,7 @@ func storageAddressRestore(ctx context.Context, args []string) error {
 		return err
 	}
 	for _, name := range []string{"group.conf", "both.conf", "other.conf", "clear.conf"} {
-		data, err := os.ReadFile(name)
+		data, err := os.ReadFile(name) //nolint:gosec // The four fixed filenames above belong to this fixture.
 		if err != nil {
 			return err
 		}

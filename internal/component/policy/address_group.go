@@ -126,14 +126,12 @@ func checkEmptyGroups(leaf string, values []string, lookup policygroup.Lookup) e
 			return nil
 		}
 		node, err := policygroup.Source(name, group)
+		if err == nil && node == "" {
+			names = append(names, name)
+			continue
+		}
 		// refuse-by-default: guards validateAddressGroup -- the definition reports its own source error before startup checks its users again.
-		if err != nil {
-			return nil
-		}
-		if node != "" {
-			return nil
-		}
-		names = append(names, name)
+		return nil
 	}
 	return policygroup.OnlyEmptyError(leaf, names)
 }

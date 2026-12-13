@@ -360,71 +360,59 @@ func (o *TxCoordinator) subscribeAcks() {
 	for i := range o.participants {
 		knownParticipants[o.participants[i].Name] = struct{}{}
 	}
-	isKnownParticipant := func(name string) bool {
-		_, ok := knownParticipants[name]
-		return ok
+	// Give each subscription its own set. A verify ack must never consume
+	// the same participant's apply or rollback slot.
+	ackFilter := func(eventType, unknownMessage, duplicateMessage string) func(string, string) bool {
+		var seenMu sync.Mutex
+		seen := make(map[string]struct{}, len(knownParticipants))
+		return func(txID, name string) bool {
+			if txID != o.txID {
+				return false
+			}
+			if _, known := knownParticipants[name]; !known {
+				logger().Warn(unknownMessage,
+					"tx", o.txID, "plugin", name, "event-type", eventType,
+					"code", diagnostic.CodeDoctorPluginRequestRefused)
+				return false
+			}
+			seenMu.Lock()
+			if _, duplicate := seen[name]; duplicate {
+				seenMu.Unlock()
+				logger().Warn(duplicateMessage,
+					"tx", o.txID, "plugin", name, "event-type", eventType,
+					"code", diagnostic.CodeDoctorPluginRequestRefused)
+				return false
+			}
+			seen[name] = struct{}{}
+			seenMu.Unlock()
+			return true
+		}
 	}
 
 	subscribeVerifyAck := func(eventType string, ch chan<- VerifyAck) {
-		var seenMu sync.Mutex
-		seen := make(map[string]struct{}, len(knownParticipants))
+		accept := ackFilter(eventType, "ignoring verify ack from unknown plugin", "ignoring duplicate verify ack")
 		unsub := o.gateway.SubscribeConfigEvent(eventType, func(payload []byte) {
 			var ack VerifyAck
 			if err := json.Unmarshal(payload, &ack); err != nil {
 				return
 			}
-			if ack.TransactionID != o.txID {
-				return
+			if accept(ack.TransactionID, ack.Plugin) {
+				trySendVerifyAck(ch, ack, o.txID, eventType)
 			}
-			if !isKnownParticipant(ack.Plugin) {
-				logger().Warn("ignoring verify ack from unknown plugin",
-					"tx", o.txID, "plugin", ack.Plugin, "event-type", eventType,
-					"code", diagnostic.CodeDoctorPluginRequestRefused)
-				return
-			}
-			seenMu.Lock()
-			if _, duplicate := seen[ack.Plugin]; duplicate {
-				seenMu.Unlock()
-				logger().Warn("ignoring duplicate verify ack",
-					"tx", o.txID, "plugin", ack.Plugin, "event-type", eventType,
-					"code", diagnostic.CodeDoctorPluginRequestRefused)
-				return
-			}
-			seen[ack.Plugin] = struct{}{}
-			seenMu.Unlock()
-			trySendVerifyAck(ch, ack, o.txID, eventType)
 		})
 		o.unsubs = append(o.unsubs, unsub)
 	}
 
 	subscribeApplyAck := func(eventType string, ch chan<- ApplyAck) {
-		var seenMu sync.Mutex
-		seen := make(map[string]struct{}, len(knownParticipants))
+		accept := ackFilter(eventType, "ignoring apply ack from unknown plugin", "ignoring duplicate apply ack")
 		unsub := o.gateway.SubscribeConfigEvent(eventType, func(payload []byte) {
 			var ack ApplyAck
 			if err := json.Unmarshal(payload, &ack); err != nil {
 				return
 			}
-			if ack.TransactionID != o.txID {
-				return
+			if accept(ack.TransactionID, ack.Plugin) {
+				trySendApplyAck(ch, ack, o.txID, eventType)
 			}
-			if !isKnownParticipant(ack.Plugin) {
-				logger().Warn("ignoring apply ack from unknown plugin",
-					"tx", o.txID, "plugin", ack.Plugin, "event-type", eventType,
-					"code", diagnostic.CodeDoctorPluginRequestRefused)
-				return
-			}
-			seenMu.Lock()
-			if _, duplicate := seen[ack.Plugin]; duplicate {
-				seenMu.Unlock()
-				logger().Warn("ignoring duplicate apply ack",
-					"tx", o.txID, "plugin", ack.Plugin, "event-type", eventType,
-					"code", diagnostic.CodeDoctorPluginRequestRefused)
-				return
-			}
-			seen[ack.Plugin] = struct{}{}
-			seenMu.Unlock()
-			trySendApplyAck(ch, ack, o.txID, eventType)
 		})
 		o.unsubs = append(o.unsubs, unsub)
 	}
@@ -434,33 +422,15 @@ func (o *TxCoordinator) subscribeAcks() {
 	subscribeApplyAck(EventApplyOK, o.applyOKCh)
 	subscribeApplyAck(EventApplyFailed, o.applyFailedCh)
 
-	var rollbackSeenMu sync.Mutex
-	rollbackSeen := make(map[string]struct{}, len(knownParticipants))
+	acceptRollback := ackFilter(EventRollbackOK, "ignoring rollback ack from unknown plugin", "ignoring duplicate rollback ack")
 	o.unsubs = append(o.unsubs, o.gateway.SubscribeConfigEvent(EventRollbackOK, func(payload []byte) {
 		var ack RollbackAck
 		if err := json.Unmarshal(payload, &ack); err != nil {
 			return
 		}
-		if ack.TransactionID != o.txID {
-			return
+		if acceptRollback(ack.TransactionID, ack.Plugin) {
+			trySendRollbackAck(o.rollbackOKCh, ack, o.txID)
 		}
-		if !isKnownParticipant(ack.Plugin) {
-			logger().Warn("ignoring rollback ack from unknown plugin",
-				"tx", o.txID, "plugin", ack.Plugin, "event-type", EventRollbackOK,
-				"code", diagnostic.CodeDoctorPluginRequestRefused)
-			return
-		}
-		rollbackSeenMu.Lock()
-		if _, duplicate := rollbackSeen[ack.Plugin]; duplicate {
-			rollbackSeenMu.Unlock()
-			logger().Warn("ignoring duplicate rollback ack",
-				"tx", o.txID, "plugin", ack.Plugin, "event-type", EventRollbackOK,
-				"code", diagnostic.CodeDoctorPluginRequestRefused)
-			return
-		}
-		rollbackSeen[ack.Plugin] = struct{}{}
-		rollbackSeenMu.Unlock()
-		trySendRollbackAck(o.rollbackOKCh, ack, o.txID)
 	}))
 }
 

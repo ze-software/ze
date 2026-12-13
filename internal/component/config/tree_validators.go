@@ -130,7 +130,14 @@ func validateOriginalTreeAll(tree *Tree) []treeValidatorFailure {
 	defer treeValidators.RUnlock()
 	var failures []treeValidatorFailure
 	for _, registered := range treeValidators.functions {
-		failures = append(failures, registered.validate(tree)...)
+		found := registered.validate(tree)
+		if len(found) == 0 {
+			continue
+		}
+		if failures == nil {
+			failures = make([]treeValidatorFailure, 0, max(len(found), len(treeValidators.functions)))
+		}
+		failures = append(failures, found...)
 	}
 	return failures
 }

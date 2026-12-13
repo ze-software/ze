@@ -3,6 +3,8 @@
 
 package externalyang
 
+const addressRoot = "acme-access"
+
 func init() {
 	mustRegisterConfigDeclaration(AddressConfig())
 	mustRegisterConfigDeclaration(AddressRules())
@@ -11,8 +13,8 @@ func init() {
 // AddressConfig imports the policy typedef without a plugin-specific resolver.
 func AddressConfig() ConfigDeclaration {
 	return ConfigDeclaration{
-		Plugin:      "acme-access",
-		WantsConfig: []string{"acme-access"},
+		Plugin:      addressRoot,
+		WantsConfig: []string{addressRoot},
 		Module: Module{
 			Name:      "acme-access-conf",
 			Namespace: "urn:acme:access:conf",
@@ -38,7 +40,7 @@ func AddressConfig() ConfigDeclaration {
 // AddressRules adds the keyed and mixed lists under the same requested root.
 func AddressRules() ConfigDeclaration {
 	return ConfigDeclaration{
-		Plugin: "acme-access",
+		Plugin: addressRoot,
 		Module: Module{
 			Name:      "acme-access-rules-conf",
 			Namespace: "urn:acme:access:rules:conf",

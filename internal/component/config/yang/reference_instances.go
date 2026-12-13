@@ -94,7 +94,7 @@ func (w *referenceWalk) leafFrames(root map[string]any, leafPath []string) (Curs
 	}
 	frames := []dataNode{{data: root, id: w.nodeID()}}
 	if len(leafPath) == 1 {
-		for _, entry := range w.v.topLevel(Cursor{}, leafPath[0]) {
+		for _, entry := range w.v.topLevel(leafPath[0]) {
 			if isLeafNode(entry) {
 				return entry, frames
 			}
@@ -107,7 +107,7 @@ func (w *referenceWalk) leafFrames(root map[string]any, leafPath []string) (Curs
 	for i := 0; i < last; i++ {
 		name := leafPath[i]
 		if i == 0 {
-			entries = w.v.topLevel(Cursor{}, name)
+			entries = w.v.topLevel(name)
 		} else {
 			entries = childrenOf(entries, name)
 		}

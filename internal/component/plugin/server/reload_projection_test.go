@@ -31,6 +31,15 @@ func guardSnapshot(prefix string) map[string]any {
 	}
 }
 
+func guardGroups(t *testing.T, snapshot map[string]any) map[string]any {
+	t.Helper()
+	policy, ok := snapshot["policy"].(map[string]any)
+	require.True(t, ok)
+	groups, ok := policy["address-group"].(map[string]any)
+	require.True(t, ok)
+	return groups
+}
+
 func requireProjectedReload(t *testing.T, responder *mockPluginResponder, calls int, want string) {
 	t.Helper()
 	responder.mu.Lock()
@@ -77,7 +86,7 @@ func TestExternalProjectionTransition(t *testing.T) {
 				want = "[]"
 			case unrelatedGroup:
 				next = guardSnapshot(activePrefix)
-				next["policy"].(map[string]any)["address-group"].(map[string]any)["other"] = map[string]any{"cidr": []string{nextPrefix}}
+				guardGroups(t, next)["other"] = map[string]any{"cidr": []string{nextPrefix}}
 			}
 			require.NoError(t, s.ReloadConfig(ctx, next))
 			require.NoError(t, finish(true))
@@ -209,8 +218,9 @@ func TestExternalGroupInversion(t *testing.T) {
 			ctx, finish := s.newReloadAcceptance(t.Context(), schema, nil)
 			defer finish(false) //nolint:errcheck // Cleanup on assertion failure.
 			next := guardSnapshot(tc.prefix)
-			groups := next["policy"].(map[string]any)["address-group"].(map[string]any)
-			groups["noc"].(map[string]any)["invert"] = "yes"
+			noc, ok := guardGroups(t, next)["noc"].(map[string]any)
+			require.True(t, ok)
+			noc["invert"] = "yes"
 			require.NoError(t, s.ReloadConfig(ctx, next))
 			owner := plugins[0].responder
 			requireProjectedReload(t, owner, 1, `"ipv4":`+tc.complement)

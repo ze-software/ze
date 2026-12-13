@@ -139,7 +139,7 @@ func collectMissingReferenceSources(entry Cursor, missing map[string]bool) {
 func (v *Validator) ReferenceSourceValues(root map[string]any, source string) []string {
 	found := make(map[string]bool)
 	for section, value := range root {
-		for _, entry := range v.topLevel(Cursor{}, section) {
+		for _, entry := range v.topLevel(section) {
 			v.collectSourceValues(entry, value, source, found)
 		}
 	}

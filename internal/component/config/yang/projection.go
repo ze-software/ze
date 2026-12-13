@@ -192,10 +192,10 @@ func newProjectionPath(leaf Cursor, name string, source projectionSource) projec
 		path.nodes = append(path.nodes, node)
 	}
 	slices.Reverse(path.nodes)
-	var names []string
-	for _, cursor := range path.nodes {
+	names := make([]string, len(path.nodes))
+	for i, cursor := range path.nodes {
 		node := cursor.Node()
-		names = append(names, node.Module+":"+node.Name)
+		names[i] = node.Module + ":" + node.Name
 	}
 	path.qualified = strings.Join(names, "/")
 	return path

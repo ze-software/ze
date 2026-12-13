@@ -5,6 +5,8 @@
 package config
 
 import (
+	"slices"
+
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
@@ -33,12 +35,7 @@ func hasAddressType(typ *model.Type) bool {
 			return true
 		}
 	}
-	for _, member := range typ.Union {
-		if hasAddressType(member) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(typ.Union, hasAddressType)
 }
 
 // yangValueLeaf reads one native type into the value restrictions a scalar or

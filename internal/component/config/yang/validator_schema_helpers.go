@@ -34,11 +34,8 @@ func childOf(parents []Cursor, name string) Cursor {
 
 // topLevel finds the config sections the reference walk must validate.
 // Unlike a typed path, the configured section itself has no prefix.
-func (v *Validator) topLevel(own Cursor, name string) []Cursor {
+func (v *Validator) topLevel(name string) []Cursor {
 	var found []Cursor
-	if child := own.DataChild(name); child.Valid() {
-		found = append(found, child)
-	}
 	if v.schema == nil {
 		return found
 	}

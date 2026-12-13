@@ -136,7 +136,7 @@ func (v *Validator) ValidateReferencesWithLeftOut(root map[string]any, leftOut f
 	w.leftOut = leftOut
 	frames := []dataNode{{data: root, id: w.nodeID()}}
 	for section, value := range root {
-		for _, entry := range v.topLevel(Cursor{}, section) {
+		for _, entry := range v.topLevel(section) {
 			w.walk(section, entry, value, frames)
 		}
 	}

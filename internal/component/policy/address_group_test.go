@@ -78,6 +78,15 @@ func groupRoot(t *testing.T, fixture map[string]any) map[string]any {
 	return root
 }
 
+func fixtureAddressGroups(t *testing.T, root map[string]any) map[string]any {
+	t.Helper()
+	section, ok := root[RootName].(map[string]any)
+	require.True(t, ok, "missing policy section in fixture")
+	groups, ok := section[addressGroupList].(map[string]any)
+	require.True(t, ok, "missing address groups in fixture")
+	return groups
+}
+
 // VALIDATES: The real registry and the delivered section preserve mixed families.
 // PREVENTS: Treating an address group as an executable route filter.
 func TestAddressGroupRegistry(t *testing.T) {
@@ -270,7 +279,7 @@ func TestGroupOwnEmptyListAccepted(t *testing.T) {
 func TestEmptyingReferencedGroupRefusedAtLeaf(t *testing.T) {
 	v := groupValidator(t)
 	root := groupRoot(t, map[string]any{"allow": []string{"@noc-1_a"}})
-	groups := root[RootName].(map[string]any)["address-group"].(map[string]any)
+	groups := fixtureAddressGroups(t, root)
 	delete(groups, "spare")
 	require.Empty(t, v.ValidateReferences(root))
 	groups["noc-1_a"] = map[string]any{}
@@ -294,7 +303,8 @@ func TestAddressGroupReferenceSource(t *testing.T) {
 	require.Contains(t, errs[0].Message, "set policy address-group nco cidr <prefix>, or delete fixture allow @nco")
 
 	root = groupRoot(t, nil)
-	group := root[RootName].(map[string]any)["address-group"].(map[string]any)["standby"].(map[string]any)
+	group, ok := fixtureAddressGroups(t, root)["standby"].(map[string]any)
+	require.True(t, ok, "missing standby group in fixture")
 	group["cidr"] = "@quarantine"
 	errs = v.ValidateReferences(root)
 	require.Len(t, errs, 1)
@@ -392,7 +402,7 @@ func TestAddressGroupInvertRequiresMembers(t *testing.T) {
 // PREVENTS: Refusing a sourced group as empty before its reader starts.
 func TestAddressGroupSourcedMember(t *testing.T) {
 	root := groupRoot(t, map[string]any{"allow": []string{"@remote"}})
-	groups := root[RootName].(map[string]any)["address-group"].(map[string]any)
+	groups := fixtureAddressGroups(t, root)
 	groups["remote"] = map[string]any{"fixture-src": "source"}
 	require.Empty(t, groupValidator(t).ValidateReferences(root))
 }

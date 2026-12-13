@@ -93,7 +93,9 @@ func TestEndpointDiffProjection(t *testing.T) {
 	require.Len(t, reverse, 1)
 	require.Contains(t, reverse[0].Resolved, "192.0.2.7/32")
 	unrelated := endpointSnapshot("192.0.2.7/32")
-	unrelated["policy"].(map[string]any)["other"] = "unrelated"
+	policy, ok := unrelated["policy"].(map[string]any)
+	require.True(t, ok)
+	policy["other"] = "unrelated"
 	unchanged, err := config.BuildEndpointDiffs(plan, old, unrelated, roots, nil)
 	require.NoError(t, err)
 	require.Empty(t, unchanged)
