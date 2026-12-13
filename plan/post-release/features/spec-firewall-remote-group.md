@@ -9,7 +9,7 @@
 | Scope | config |
 | Depends | `plan/post-release/features/spec-policy-address-group.md`, `plan/post-release/features/spec-address-group-consumers-1-forwarding.md`, `plan/release/fixes/spec-config-restore-filter-inputs.md` |
 | Phase | - |
-| Updated | 2026-12-12 |
+| Updated | 2026-12-13 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -182,6 +182,13 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Start interfaces first, then configured SSH independently of BGP" | agrees | Management access starts before routing even when a routing reader uses a policy group. |
+| `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Start eligible routing protocols in ascending order" | agrees | Resolving a group adds no priority override to routing startup. |
+| `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Start configured SSH without waiting for VPP firewall programming" | agrees | Group validation does not put a VPP readiness check in the SSH path. |
+| `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Stagger eligible routing protocol starts by one second" | agrees | The group reader does not serialize independent protocol startups. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | An optional plugin failure does not change the last accepted feed or its validation. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "All firewall tables referencing a dynamic policy group" | agrees | Stored feeds and packet learning use different source capabilities. A feed refresh must preserve live keys in unchanged groups. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "Refresh the shared expiry of a learned address" | agrees | This consumer does not insert learned addresses. Looking up a group never refreshes a learned deadline. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/component/firewall` | "Static policy groups hold values without per-entry expiry." | agrees | DNS TTLs and URL refresh intervals govern the source. They never expire an adjacent static member. |
 | `ai/doors/system.md` | A plugin can run in another process | the door every change reads | "Code that only works internal is broken." | agrees | The owner writes the daemon's store through state RPCs and emits a declared notice; the firewall reads through state RPCs. Each works with either side forked, and the firewall keeps the stored copy while the owner is stopped (AC-2, AC-13) |
 | `ai/doors/forwarding.md` | Boundaries | `internal/component/firewall` | "The firewall table registry is process-local." | agrees | Only the firewall calls the registry; the owner programs nothing. The domain plugin's call into it is deleted |
@@ -234,7 +241,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "is refused by the dispatcher with a problem, a why and a fix" | agrees | `update` and `clear` declare a mandatory `name` leaf; a second word is refused by the dispatcher |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "the type of the key's value, and has its default key" | agrees | The `name` key's type is "a sourced group of the running config"; a value it refuses is refused with the fix naming the configured groups, never answered with no rows (AC-24) |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "is a registered BGP address-family name only" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "A retired spelling whose word stands for the value of one of the command's" | agrees | `show firewall domain-group` is removed, not retired: pre-release, no alias is kept (R-9) |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "Before the first release Ze owes no backward compatibility to its own earlier command spellings" | agrees | `show firewall domain-group` is removed, not retired: pre-release, no alias is kept (R-9) |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "A command may not register a view" | agrees | No view shares a name with a child command |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/firewall` | "Every engine operation names the message it carries or" | agrees | The notice is a declared send of the owner and a declared receive of the firewall; the state RPCs are existing operations |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/firewall` | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | The firewall relies on it, and the generation gap still recovers a notice lost across a restart (AC-22) |
