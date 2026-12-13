@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -250,11 +251,8 @@ func interfaceTypeShow09(ctx context.Context, _ []string) error {
 		}
 		unknown := "zz-not-an-interface-type"
 		rejected := dispatch09(ctx, p, "show interface | limit type "+unknown)
-		if rejected.status != statusError || rejected.err == nil {
-			return fmt.Errorf("interface-type %s: expected error, status=%s data=%s", unknown, rejected.status, rejected.text)
-		}
-		if !strings.Contains(rejected.text, "unknown interface type") || !strings.Contains(strings.ToLower(rejected.text), strings.ToLower(wanted)) {
-			return fmt.Errorf("interface-type %s: unexpected rejection: %s", unknown, rejected.text)
+		if err := checkInterfaceTypeRefusal09(rejected, unknown, wanted); err != nil {
+			return err
 		}
 		// "[a b]" is the text fmt's %v gives a []string.
 		var out textbuf.Buffer
@@ -262,6 +260,39 @@ func interfaceTypeShow09(ctx context.Context, _ []string) error {
 			Str("]; ").Str(unknown).Str(" rejected\n").StdErr() //nolint:errcheck // fixture diagnostics
 		return nil
 	})
+}
+
+// The dispatcher judges the type before a handler can return a status.
+// Only a dispatch RPC refusal can establish that the value was rejected.
+func checkInterfaceTypeRefusal09(result commandResult09, unknown, wanted string) error {
+	if result.status != "" {
+		return fmt.Errorf("interface-type %s: expected dispatch refusal, got status=%s data=%s", unknown, result.status, result.text)
+	}
+	refusal, ok := errors.AsType[*rpc.RPCCallError](result.err)
+	if !ok {
+		return fmt.Errorf("interface-type %s: expected RPC refusal, got %v", unknown, result.err)
+	}
+	problem, rest, _ := strings.Cut(refusal.Message, "\n")
+	if problem != "unknown interface type "+unknown {
+		return fmt.Errorf("interface-type %s: unexpected problem: %w", unknown, refusal)
+	}
+	reason, fix, _ := strings.Cut(rest, "\n")
+	names, ok := strings.CutPrefix(reason, "Registered interface types are ")
+	if !ok {
+		return fmt.Errorf("interface-type: missing registered types: %w", refusal)
+	}
+	registered := strings.Split(strings.ToLower(names), ", ")
+	if !slices.Contains(registered, strings.ToLower(wanted)) {
+		return fmt.Errorf("interface-type: missing known type %s: %w", wanted, refusal)
+	}
+	example, ok := strings.CutPrefix(fix, "fix: show interface | limit type ")
+	if !ok {
+		return fmt.Errorf("interface-type: missing fix: %w", refusal)
+	}
+	if !slices.Contains(registered, strings.ToLower(example)) {
+		return fmt.Errorf("interface-type: fix uses an unregistered type: %w", refusal)
+	}
+	return nil
 }
 
 func injectRoute09(ctx context.Context, p *sdk.Plugin, peer, prefix string) error {

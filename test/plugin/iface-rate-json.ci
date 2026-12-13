@@ -1,10 +1,9 @@
-# Test: `show interface rate` returns structured error via Error field when the iface plugin, which
-#       owns the rate tracker and serves the command, is not running (the config has no interface section),
-#        and `show system version` returns structured JSON via typed Map.
+# Test: system help returns a JSON object after BGP EOR. A second daemon
+#       runs only the observer so no plugin can pull in the rate tracker.
 # VALIDATES: spec-response-typed-data AC-4 -- Error field surfaces correctly.
 #            spec-response-typed-data AC-2 -- plugin.Map marshals to valid JSON.
-# PREVENTS:  regression where Error field is ignored or typed Map produces
-#            double-encoded strings.
+# PREVENTS: a lost Error field or a double-encoded Map. On Linux the BGP RIB
+#           can start connected and interface even without an interface block.
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1
@@ -57,3 +56,26 @@ EOF_CONF
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze -:stdin=ze-conf:timeout=15s
 expect=exit:code=0
+expect=stderr:contains=OK: system help returned a commands object after EOR
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:contains=panic recovered
+
+cmd=foreground:seq=3:exec=le test fixture daemon/await-exit:timeout=20s
+expect=stderr:contains=OK: the first daemon exited
+
+stdin=bus-only:terminator=EOF_BUS
+bus {
+	endpoint iface-rate-absent-test {
+		external {
+			run "le test fixture plugin/iface-rate-absent";
+		}
+		encoding json;
+	}
+}
+EOF_BUS
+
+cmd=foreground:seq=4:exec=ze -:stdin=bus-only:timeout=15s
+expect=exit:code=0
+expect=stderr:contains=OK: interface rate named the absent plugin and its fix
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:contains=panic recovered

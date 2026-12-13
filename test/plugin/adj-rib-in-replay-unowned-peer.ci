@@ -22,16 +22,16 @@
 #   conn=1 seq=1 -- ze's initial-sync End-of-RIB, the CONTROL. It proves the
 #                   session established and that ze writes to this peer's wire, so
 #                   a build where nothing works at all fails here, not at seq=2.
-#   conn=1 seq=2 -- the observer's marker prefix, a BARRIER rather than an
-#                   assertion. It is injected only once the source's route is
-#                   STORED, and matching it completes this connection's script, so
-#                   the peer closes it and ze re-dials. That is what makes the
-#                   second peer-up happen strictly after the store, with no timer.
+#   conn=1 seq=2 -- the observer announces its marker only after the source's
+#                   route is stored.
+#   conn=1 seq=3 -- the observer withdraws the marker. Only then does the peer
+#                   close the connection. A standing direct origin would also
+#                   replay on the next session and could precede the subject.
 #   conn=2 seq=1 -- the SELF-REPLAY at peer-up, the SUBJECT.
 # Measured while writing this test: with bgp-rs loaded it OWNS forwarding, and it
 # logs `forward matched no target ... peers-known=1` for the source's UPDATE
 # because the dest is attached to it nowhere. So no live rail ever carries that
-# route here, no RIB plugin is loaded to announce it from a local table, and
+# route here, the isolated RIB endpoint cannot announce it from a local table, and
 # standing the peer-up replay down reddens conn=2 while conn=1 stays green.
 #
 # THE REPLAY'S BYTES ARE THE LIVE RAIL'S BYTES. The replay goes through the same
@@ -85,13 +85,23 @@ option=bind:value=127.0.0.2
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 
 # conn=1 seq=2 BARRIER -- 203.0.113.0/24 (18 CB 00 71), injected by the observer
-# once the source's route is stored. It ends this connection's script, so the peer
-# closes the socket and ze re-dials with connect-retry 2s.
+# once the source's route is stored.
 expect=bgp:conn=1:seq=2:contains=18CB0071
+
+# conn=1 seq=3 -- retire the marker before the peer closes the socket.
+# ze re-dials with connect-retry 2s only after this exact withdrawal.
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B02000418CB00710000
 
 # conn=2 seq=1 SUBJECT -- the peer-up self-replay of the STORED source route.
 expect=bgp:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000184001010040020A02020000FDE80000FDE940030401010101180A0000
+# Signal the observer only after the entire replay matched. Per-session
+# counters can already be cleared by the time the observer sees the reconnect.
+action=rewrite:conn=2:seq=2:source=replay.src:dest=replay.received
 EOF_DEST
+
+tmpfs=replay.src:terminator=EOF_REPLAY
+received 10.0.0.0/24 on the second destination connection
+EOF_REPLAY
 
 # ---------------------------------------------------------------------------
 # Observer: sequences the run. It never drives the replay itself.
@@ -104,8 +114,8 @@ EOF_DEST
 # adj-rib-in stands down where rs owns the peer. source-peer is an rs-client
 # covered by rs, while dest-peer is neither an rs-client nor in rs's send > to
 # list: rs's claim is retracted for dest-peer (peerStateUnheldRoles) and
-# adj-rib-in replays the stored source route to dest-peer itself. No RIB plugin
-# is loaded, so no local table can announce to dest-peer either.
+# adj-rib-in replays the stored source route to dest-peer itself. The bgp-rib
+# endpoint has both receive and send set to none.
 stdin=ze-bgp:terminator=EOF_CONF
 bus {
 	endpoint bgp-rib {

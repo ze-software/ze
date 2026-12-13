@@ -390,8 +390,11 @@ func commandOutcomeWebDecode(ctx context.Context, client *http.Client, base stri
 	if !strings.Contains(failure, "show bgp decode could not decode the payload:") {
 		return fmt.Errorf("native decode lost its producer refusal: %s", failure)
 	}
-	if !strings.Contains(failure, "give one BGP message in hexadecimal") {
+	if !strings.Contains(failure, "Give one BGP message in hexadecimal") {
 		return fmt.Errorf("native decode lost its recovery instruction: %s", failure)
+	}
+	if !strings.Contains(failure, "fix: ze bgp decode --help") {
+		return fmt.Errorf("native decode lost the help command: %s", failure)
 	}
 	return nil
 }

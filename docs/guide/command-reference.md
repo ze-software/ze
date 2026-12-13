@@ -1544,6 +1544,10 @@ ze show host | platform            # Runtime platform type and capabilities
 ze show host | status              # Host health, platform, and memory status
 ```
 
+You can type a registered view directly after `show host`. For example,
+`ze show host kernel` selects the same section as `show host | kernel` in
+the CLI. An unknown view produces an error listing the available views.
+
 A section is collected only when the chain asks for it, through its alias,
 `| get <section>`, `| depth <n>` or `| recursive`.
 
@@ -1817,6 +1821,13 @@ configured name, and the NIC's permanent/factory MAC (`Perm MAC`) alongside the
 operational MAC, so overriding an interface's MAC does not hide the device's
 stable hardware identity.
 <!-- source: internal/component/iface/cli/show.go -- showOne / formatInterfaceDetail -->
+
+`show interface rate` needs the interface plugin. An `interface` section
+starts it directly. Other plugins can also request it. On Linux, for example,
+the BGP RIB can load the connected route plugin, which needs the interface
+plugin. If no plugin requests it, `set interface backend kernel` followed
+by a commit enables the kernel backend.
+<!-- source: internal/component/iface/rate_command.go -- ErrRatePluginAbsent -->
 
 **Every subcommand above goes to the daemon; only `ze show interface` itself,
 with its pipes and its one-word forms (`ze show interface <name>`,

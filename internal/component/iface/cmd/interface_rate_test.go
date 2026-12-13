@@ -136,9 +136,8 @@ func TestRatesWithoutDispatcherRefuse(t *testing.T) {
 
 // TestRatesWithoutPluginNameTheFix checks that a rate call finding no process
 // serving the plugin command, which is what the dispatcher answers when the
-// iface plugin is not running, refuses with the cause and the fix: the
-// plugin is missing because no interface section is configured, and the
-// command that adds one. The dispatcher's own text names only the command.
+// iface plugin is not running, names the missing plugin, the two ways it
+// can start, and a command that starts it directly.
 func TestRatesWithoutPluginNameTheFix(t *testing.T) {
 	saved := forwardRates
 	t.Cleanup(func() { forwardRates = saved })
@@ -150,7 +149,7 @@ func TestRatesWithoutPluginNameTheFix(t *testing.T) {
 		t.Fatalf("handler error: %v", err)
 	}
 	want := "interface rates unavailable: the interface plugin, which measures interface rates, is not running. " +
-		"Ze starts it only when the configuration holds an interface section. " +
+		"Ze starts it for an interface section or when another plugin needs it. " +
 		"To start it, add the section and commit: set interface backend kernel"
 	if resp.Status != plugin.StatusError || resp.Error != want {
 		t.Fatalf("got %q %q, want %q", resp.Status, resp.Error, want)

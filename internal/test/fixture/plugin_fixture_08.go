@@ -3,6 +3,7 @@ package fixture
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -190,6 +191,7 @@ func init() {
 	registerPlugin08("plugin/grpc-execute", "grpc-test", grpcExecute08)
 	registerPlugin08("plugin/health-components-show", "health-show-test", healthShow08)
 	registerPlugin08("plugin/iface-kernel-read-dispatch", "iface-kernel-read-test", ifaceKernelRead08)
+	registerPlugin08("plugin/iface-rate-absent", "iface-rate-absent-test", ifaceRateAbsent08)
 	registerPlugin08("plugin/iface-rate-json", "iface-rate-json-test", ifaceRateJSON08)
 	registerPlugin08("plugin/interface-rate-show", "interface-rate-show-test", interfaceRateShow08)
 }
@@ -493,27 +495,31 @@ func ifaceKernelRead08(ctx context.Context, p *sdk.Plugin) error {
 	return nil
 }
 
+// A bus-only daemon has no consumer of the interface plugin. A BGP peer
+// can pull it in through the RIB and connected even without interface config.
+func ifaceRateAbsent08(ctx context.Context, p *sdk.Plugin) error {
+	status, _, err := command08(ctx, p, "show interface rate")
+	if status != statusError {
+		return fmt.Errorf("interface rate: expected error, got status=%s", status)
+	}
+	if err == nil {
+		return errors.New("interface rate: error verdict without a reason")
+	}
+	const absent = "interface rates unavailable: the interface plugin, which measures interface rates, is not running. " +
+		"Ze starts it for an interface section or when another plugin needs it. " +
+		"To start it, add the section and commit: set interface backend kernel"
+	if !strings.Contains(err.Error(), absent) {
+		return fmt.Errorf("interface rate: expected the refusal that names the missing interface plugin and its fix, got %w", err)
+	}
+	fmt.Fprintln(os.Stderr, "OK: interface rate named the absent plugin and its fix")
+	return nil
+}
+
 func ifaceRateJSON08(ctx context.Context, p *sdk.Plugin) error {
 	if err := waitPeerEOR08(ctx, p); err != nil {
 		return err
 	}
-	status, raw, err := command08(ctx, p, "show interface rate")
-	message := string(raw) + fmt.Sprint(err)
-	if status != statusError {
-		return fmt.Errorf("interface rate: expected error, got status=%s", status)
-	}
-	// The config holds no interface section, so the iface plugin, which owns
-	// the rate tracker and serves the command, is not running: the daemon's
-	// forward to it finds no plugin serving the command, and the refusal
-	// names the missing plugin, why it is missing, and the command that
-	// starts it (ratesOf, internal/component/iface/cmd/interface_rate.go).
-	const absent = "interface rates unavailable: the interface plugin, which measures interface rates, is not running. " +
-		"Ze starts it only when the configuration holds an interface section. " +
-		"To start it, add the section and commit: set interface backend kernel"
-	if !strings.Contains(message, absent) {
-		return fmt.Errorf("interface rate: expected the refusal that names the missing interface plugin and its fix, got %s", message)
-	}
-	raw, err = requireDone08(ctx, p, "system help")
+	raw, err := requireDone08(ctx, p, "system help")
 	if err != nil {
 		return err
 	}
@@ -527,6 +533,7 @@ func ifaceRateJSON08(ctx context.Context, p *sdk.Plugin) error {
 	if len(raw) > 1 && raw[0] == '"' && raw[len(raw)-1] == '"' {
 		return fmt.Errorf("system help: data is double-encoded: %.100s", raw)
 	}
+	fmt.Fprintln(os.Stderr, "OK: system help returned a commands object after EOR")
 	return nil
 }
 

@@ -168,6 +168,9 @@ func plugin01ReplayUnownedPeer(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	fmt.Fprintln(os.Stderr, "OK: the source route is stored")
 	sessions := plugin01PeerCounter(ctx, plugin, destination, "connections-established")
+	if sessions != 1 {
+		return fmt.Errorf("expected the first destination session before the marker, got %v", sessions)
+	}
 	if _, _, err := plugin.UpdateRoute(ctx, destination, "update text origin igp nhop 2.2.2.2 nlri add 203.0.113.0/24"); err != nil {
 		return err
 	}
@@ -177,16 +180,25 @@ func plugin01ReplayUnownedPeer(ctx context.Context, plugin *sdk.Plugin) error {
 	if !Poll(ctx, 20, plugin01PollDelay, func() bool { return plugin01RouteUpdates(ctx, plugin, destination) >= 1 }) {
 		return errors.New("observer marker never reached the dest peer")
 	}
-	markerUpdates := plugin01RouteUpdates(ctx, plugin, destination)
-	fmt.Fprintln(os.Stderr, "OK: the marker closed the dest first session")
+	// The reactor replays standing direct origins when a peer reconnects.
+	// The first connection therefore closes only after the peer reads this
+	// withdrawal, leaving the stored source route as the only replay candidate.
+	if _, _, err := plugin.UpdateRoute(ctx, destination, "update text nlri del 203.0.113.0/24"); err != nil {
+		return fmt.Errorf("withdraw destination marker: %w", err)
+	}
+	if err := plugin01Quiesce(ctx, plugin); err != nil {
+		return err
+	}
 	if !Poll(ctx, 60, plugin01PollDelay, func() bool {
 		return plugin01PeerCounter(ctx, plugin, destination, "connections-established") > sessions
 	}) {
 		return errors.New("dest peer never established a second session")
 	}
 	fmt.Fprintln(os.Stderr, "OK: dest established its second session")
-	if !Poll(ctx, 40, plugin01PollDelay, func() bool { return plugin01RouteUpdates(ctx, plugin, destination) > markerUpdates }) {
-		return errors.New("dest peer was replayed nothing when it came back")
+	// ClearStats resets the UPDATE counters on teardown. The peer writes
+	// this receipt only after checking every byte on the second connection.
+	if !plugin01WaitForFile(ctx, "replay.received") {
+		return errors.New("destination did not confirm the stored route on the second connection")
 	}
 	fmt.Fprintln(os.Stderr, "OK: dest was replayed the stored route")
 	return nil

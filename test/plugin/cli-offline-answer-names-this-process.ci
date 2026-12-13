@@ -1,6 +1,7 @@
 # Test: with no daemon listening, `ze cli -c "show host | kernel | json"` answers from its own
 #       process and says so on stderr, with why the daemon gave no answer and
-#       the command that gets the daemon's, while retired `ze show host kernel` is refused.
+#       the command that gets the daemon's. The kernel shorthand must do the
+#       same. An unregistered word must still be refused.
 # QUESTION: does an operator who gets a local answer from an offline fallback
 #   learn that the answer is local, and why?
 # VALIDATES: AC-32 of spec-host-resource-trend-alerts and Choice C-3(a) of
@@ -27,5 +28,14 @@ expect=stderr:contains=note: this ze process answered show host itself, because 
 expect=stderr:contains=no ze listens at 127.0.0.1
 expect=stderr:contains=fix: ze start
 
-cmd=foreground:seq=2:exec=ze show host kernel:exit=1
-expect=stderr:contains=show host | kernel
+cmd=foreground:seq=2:exec=ze show host kernel:exit=0
+expect=stdout:contains=release
+expect=stdout:contains=cmdline
+expect=stderr:contains=note: this ze process answered show host itself, because the daemon did not
+expect=stderr:contains=no ze listens at 127.0.0.1
+expect=stderr:contains=fix: ze start
+
+cmd=foreground:seq=3:exec=ze show host bogus:exit=1
+expect=stderr:contains="show host bogus" holds the word bogus, which show host does not take
+expect=stderr:pattern=its views, typed after a pipe, are cpu, .*kernel
+expect=stderr:contains=fix: show host | cpu

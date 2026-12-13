@@ -9,7 +9,38 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// VALIDATES: the type kind rejects the bad token before command dispatch,
+// names a known type and suggests a type in the list.
+// PREVENTS: a failed connection, a handler verdict or a substring of a
+// different registered type from passing the live refusal check.
+func TestInterfaceTypeRefusal09(t *testing.T) {
+	t.Parallel()
+	const message = "unknown interface type bogus\nRegistered interface types are bridge, device\nfix: show interface | limit type bridge"
+	refused := func(reason string) commandResult09 {
+		return commandResult09{err: &rpc.RPCCallError{Message: reason}}
+	}
+	if err := checkInterfaceTypeRefusal09(refused(message), "bogus", "DEVICE"); err != nil {
+		t.Fatal(err)
+	}
+	for name, result := range map[string]commandResult09{
+		"no answer":    {},
+		"transport":    {err: errors.New(message)},
+		"handler":      {status: statusError, err: refused(message).err},
+		"success":      {status: statusDone, err: refused(message).err},
+		"wrong token":  refused(strings.Replace(message, "bogus", "other", 1)),
+		"partial type": refused(strings.Replace(message, "device", "device2", 1)),
+		"missing fix":  refused(strings.Split(message, "\nfix:")[0]),
+		"bad fix":      refused(strings.TrimSuffix(message, "bridge") + "bogus"),
+	} {
+		if err := checkInterfaceTypeRefusal09(result, "bogus", "device"); err == nil {
+			t.Errorf("%s passed the rejection check", name)
+		}
+	}
+}
 
 func TestPluginFixture09RemoveMED(t *testing.T) {
 	body, err := hex.DecodeString("0000001b4001010040020602010000fde94003040101010180040400000064180a3e00")

@@ -49,12 +49,10 @@ var errRateTrackerNotRunning = errors.New("rate tracker not running: the interfa
 
 // ErrRatePluginAbsent is the refusal of a rate call that finds no process
 // serving RateCommand: the iface plugin, which owns the tracker, is not
-// running. The engine starts the plugin only for a configuration that holds
-// its root section, so the refusal names that section and the commands that
-// add it. It is built here, beside the root it names, so the hint cannot
-// drift from the section that actually starts the plugin.
+// running. An interface section requests the plugin directly. On Linux
+// connected can also pull it in as a dependency of the BGP RIB.
 var ErrRatePluginAbsent = errors.New("the interface plugin, which measures interface rates, is not running. " +
-	"Ze starts it only when the configuration holds an " + configRootInterface + " section. " +
+	"Ze starts it for an " + configRootInterface + " section or when another plugin needs it. " +
 	"To start it, add the section and commit: set " + configRootInterface + " backend kernel")
 
 // commandDecls names the commands the iface plugin serves.
