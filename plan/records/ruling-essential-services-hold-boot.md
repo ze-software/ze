@@ -71,3 +71,15 @@ Asked whether startup priority follows `rib distance`, Thomas answered
 
 See [the startup order](../../docs/architecture/hub-architecture.md#management-before-routing)
 and [AC-36 in the boot spec](../post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing).
+
+## SSH while VPP is pending, 2026-12-13
+
+Asked whether SSH waits for firewall programming, Thomas answered
+"we are creating/created service blocking to not have to worry aboout it start ssh".
+
+15. Start configured SSH after management networking is available. Enforce
+    its service access rules from the first connection. Do not wait for
+    VPP firewall programming. The VPP link readiness rule still applies.
+
+See [hub startup](../../docs/architecture/hub-architecture.md#management-before-routing)
+and [VPP firewall readiness](../post-release/features/spec-firewall-vpp-apply-before-connect.md#owner-decisions-2026-11-24).

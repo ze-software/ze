@@ -115,14 +115,24 @@ and the [hub startup order](../../../docs/architecture/hub-architecture.md#manag
 on every boot. On recovery keep completed management steps live.
 
 1. Bring up interfaces, including the management address and any required
-   DHCP client. Wait for required filtering before opening SSH.
+   DHCP client.
 2. Build AAA and start configured SSH in the hub before routing. Skip the
-   listener when disabled. Remove SSH and AAA setup from the BGP reactor
+   listener when disabled or blocked. Remove SSH and AAA setup from the BGP reactor
    hook in `infraSetup`. Keep reactor-specific work there. A BGP start,
    stop or restart cannot bind or close SSH or replace its AAA dispatch.
 3. Start routing protocols in routing priority order. Respect hard
    dependencies. Order the actual protocol starts, including those inside
    plugin startup. Never wait for peer establishment or route convergence.
+
+[Requirement 15](../../records/ruling-essential-services-hold-boot.md#ssh-while-vpp-is-pending-2026-12-13)
+applies on normal boot and recovery. Start SSH as soon as management
+networking and its own admission checks are ready, even while VPP is
+connecting. The [service access spec](spec-service-source-access-lists.md)
+owns source checks and blocking an invalid SSH service, including suppression
+of the ephemeral listener. The [VPP spec](spec-firewall-vpp-apply-before-connect.md#owner-decisions-2026-11-24)
+owns keeping VPP links down until their ACLs are programmed. A pending
+backend does not trigger AC-3. An actual mandatory firewall startup failure
+still does.
 
 [Requirement 14](../../records/ruling-essential-services-hold-boot.md#routing-priority-2026-12-13)
 sets startup priority from the configuration file. Among eligible protocols
@@ -175,8 +185,7 @@ by the presence of an optional plugin.
 During a hold keep the same hub-owned AAA and SSH as on a healthy boot.
 Apply the configured authentication, authorization, accounting and source
 restrictions. Do not expose an extra listener or a fallback credential.
-Start configured SSH only after required management networking and filtering
-are available. Do not start ordinary listeners, routing peers or subsystems.
+Serve SSH under requirement 15 while VPP programming is pending. Do not start ordinary listeners, routing peers or subsystems.
 Keep the post-startup callback held and the public ready signal unset.
 
 Serialize recovery with shutdown and reload. A corrective commit uses the
@@ -303,6 +312,7 @@ Stage 2, and the test expects `Ze running.`, a working SSH command and no
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Start configured SSH without waiting for VPP firewall programming" | agrees | AC-36 starts SSH with its service checks while VPP is pending. AC-3 still governs actual plugin failures. |
 | `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Start eligible routing protocols in ascending order" | agrees | AC-36 orders eligible starts by effective distance and tests an override that reverses the defaults. |
 | `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Start interfaces first, then configured SSH independently of BGP" | agrees | AC-36 applies this order on normal boot and recovery. SSH has one owner even if BGP fails. |
 | `docs/architecture/hub-architecture.md` | Facts | `cmd/ze/hub` | "The hub selects standalone AAA and configured standalone SSH only when the configuration has no BGP block." | agrees | This is the current branch AC-36 replaces with one hub path for both configurations. |
@@ -663,7 +673,7 @@ child 4's, and AC-16 (the flag is gone) is child 5's. AC-31 (a failed recovery),
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
 | AC-2 | The operator writes `<name> no;` or `<name> yes;` for a registered plugin (including the firewall), a recorded hard setup failure even without registration, or a configured endpoint | The commit is accepted, and the value written is the one the next boot and the reload that carries it act on (AC-4, AC-7 for `no`; AC-3, AC-6 for `yes`). How `show config` and `\| implied` print the entry is child 2's AC-17 | An entry whose name is outside those three sets, or whose value is not `yes` or `no`, is refused at commit and by `ze config validate` with the name, the reason and the command that lists the valid names: a line that loads to do nothing is never accepted |
-| AC-36 | Normal boot and recovery, with and without BGP | Interfaces and required management filtering precede configured SSH. SSH accepts authenticated commands before routing starts. Disabled SSH opens no listener. Eligible protocols start in ascending order of configured `rib distance` without waiting for convergence. BGP failure and restart preserve the listener, AAA and session. | Supporting dependencies may start earlier because management and routing both require infrastructure. |
+| AC-36 | Normal boot and recovery, with and without BGP | With VPP programming pending, configured SSH accepts authenticated commands on a ready management interface before routing starts and rejects denied sources. A blocked SSH service stays down without fallback. Disabled SSH opens no listener. Eligible protocols start in ascending order of configured `rib distance` without waiting for convergence. BGP failure and restart preserve the listener, AAA and session. | Supporting dependencies may start earlier because management and routing both require infrastructure. |
 | AC-3 | At boot, a plugin whose value is `yes` fails any step of its start (declaration, config refusal, config delivery, ready work), in the config-path, explicit or family phase | ze runs with the management plane only (C-11 (b), answered by Thomas on 2026-11-30): it does not exit and does not reach `Ze running.`. It logs, at error level under `doctor-plugin-fatal-stop`, that ze is not in service, naming the plugin, the stage, the plugin's cause, that the plugin is mandatory, and both fixes: correct the cause and commit, or write `<name> no;` under `plugin { mandatory { } }`. The management-plane plugins (`sysctl`, `interface`, `iface-dhcp` when the config takes an address by DHCP, `firewall`, each known by the management-plane declaration of its own registration) run; every other plugin the boot had started before the failure is stopped, since only the management plane runs, and no further non-management plugin is started; the hub serves the CLI and configured SSH with the configured AAA even with a BGP block. A spawn or tier failure outside management cannot abort a management sibling. No ordinary subsystem, peer or ready callback starts during the hold; `ze show doctor` reports the same row. After the cause is corrected and the config committed, the commit starts every other plugin and ze reaches service without a restart of the process. When the failed `yes` plugin is itself a management-plane plugin, the management plane cannot be served as written: ze exits 1 before `Ze running.`, standard error names the plugin, the stage, the cause, that it is mandatory and both fixes, and the next `ze doctor`, with no daemon, reports `doctor-plugin-fatal-stop` from the last-stop record naming the same plugin and fixes | A plugin whose value is `no` (AC-4): the operator declared ze may start without it |
 | AC-4 | At boot, a plugin whose value is `no` fails any step of its start | ze reaches `Ze running.` with every other plugin running. One warning line under `doctor-plugin-stopped` says ze started without the plugin, with the stage, the cause, that its value is `no`, and the fix `ze request plugin restart <name>`. `ze show doctor` reports the same row. After the cause is corrected and that command run, the plugin runs and the row is gone | None: every `no` plugin that fails is left out and reported |
 | AC-5 | A `no` plugin is left out, and another plugin hard-depends on it | A dependent whose value is `no` is left out too, reported with the dependency it lacks. A dependent whose value is `yes` refuses the boot as in AC-3, and the error names both plugins and the fix for each | A plugin that reaches the left-out one only through an optional dependency runs on: its registration says it can |
@@ -694,12 +704,12 @@ Stories 3 and 4 of the parent design are child 2's and child 3's.
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestManagementBeforeRouting` | AC-36. Trace actual interface readiness, filtering, authenticated SSH and protocol starts on boot and recovery. Cover SSH disabled, no BGP, mixed and internal-only BGP, priority overrides, ties and hard dependencies. Put optional OSPF and required IS-IS in one tier and in different selections. Verify OSPF readiness or isolated failure precedes IS-IS spawn at defaults. Set `rib { distance { isis 90; } }` and verify IS-IS now precedes OSPF. Hold peers down and verify later protocols start. Restart BGP and reuse the same authenticated session. |
+| `TestManagementBeforeRouting` | AC-36. Trace actual interface readiness, SSH admission and protocol starts on boot and recovery. Cover SSH disabled, no BGP, mixed and internal-only BGP, priority overrides, ties and hard dependencies. Put optional OSPF and required IS-IS in one tier and in different selections. Verify OSPF readiness or isolated failure precedes IS-IS spawn at defaults. Set `rib { distance { isis 90; } }` and verify IS-IS now precedes OSPF. Hold peers down and verify later protocols start. Restart BGP and reuse the same authenticated session. |
 | `TestMandatorySSHWithBGPConfigured` | AC-3. Authenticate over configured SSH after BGP fails. Reject bad credentials and unauthorized commands. Keep the session and one listener on recovery. Exercise restart of service, failed resume, shutdown and concurrent attempts. Check the ready callback fires once only after all subsystems start. | |
 | `TestMandatorySpawnIsolation` | AC-3 and AC-4. Inject a failed spawn, a barrier abort and a partially launched batch. Preserve management, keep independent services for an optional failure, and never excuse an unattributed phase error. | |
 | `TestMandatorySetupWithoutRegistration` | AC-2 and AC-34. Record a hard failure without registration. Complete and accept its exact name, apply both values and reject a nearby unknown name. | |
 | `TestMandatoryJoinDefaultAndUnknownAugment` | AC-8 and AC-9. A declared no survives a rejected join unless overridden. A missing declaration defaults to yes. Reject unknown nested leaves before projection without pruning the root. | |
-| `TestMandatoryEarlyFailureManagementOnly` | AC-3, AC-8 and AC-34. Fail before tier startup. Verify that only management starts, SSH waits for its firewall and a subsequent mandatory firewall failure exits 1. | |
+| `TestMandatoryEarlyFailureManagementOnly` | AC-3, AC-8 and AC-34. Fail before tier startup. Verify that only management starts, SSH accepts an allowed source and denies a blocked source while VPP is pending, and a subsequent mandatory firewall failure exits 1. | |
 | `TestMandatoryFailureByEndpoint` | AC-4 and AC-8. Two endpoints request one root. Give the server a failure naming just one. Check that only that endpoint is stopped for no, the other receives its unmodified data and the report identifies the failure. Default yes retains only management. Address-group AC-26 exercises actual invalid references. | |
 | `TestMandatoryValueWrittenBeatsDeclared` | AC-2, AC-9: written entry, then declaration, then `yes` | |
 | `TestMandatoryDefaultOfUndeclaredPluginIsYes` | AC-8 | |
@@ -826,7 +836,7 @@ start in priority order. The hub owns SSH whether or not BGP runs.
 
 For a router with BGP configured, an ordinary mandatory failure keeps
 configured management access available through the hub. SSH retains its
-authentication and firewall. Normal services and the final ready signal
+authentication and service access checks while VPP is pending. Normal services and the final ready signal
 wait until recovery. A required management failure exits 1.
 
 The operator can also override a plugin that recorded a hard setup failure
@@ -890,7 +900,7 @@ child 2's and 8 is child 3's.
   runner returns an error and management stops, or startup proceeds to all
   registered subsystems. After AC-3 an ordinary mandatory failure holds the
   engine between those steps. For example, a failed BGP plugin leaves the
-  configured SSH session available behind its firewall. A successful
+  configured SSH session available with its service access checks. A successful
   correction resumes the remaining work without a second SSH listener.
 
 - `docs/architecture/doctor-and-health-checks.md`, "Recent events" and

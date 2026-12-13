@@ -250,11 +250,22 @@ tracked in the [boot spec](../../plan/post-release/features/spec-doctor-reports-
 
 | Order | What starts | When Ze may proceed |
 |-------|-------------|---------------------|
-| 1 | Interfaces | Configure the management interface and its address, including DHCP when configured. Apply the required firewall before accepting management connections. |
-| 2 | SSH | The hub prepares authentication, authorization and accounting, applies the configured access restrictions and starts the configured listener. If SSH is disabled, skip the listener. |
+| 1 | Interfaces | Configure the management interface and its address, including DHCP when configured. |
+| 2 | SSH | The hub prepares authentication, authorization and accounting, applies the configured access restrictions and starts the configured listener. Start without waiting for VPP firewall programming. Skip a disabled or blocked SSH service. |
 | 3 | Routing protocols | Start configured protocols in routing priority order, respecting their prerequisites. A protocol need not converge or establish a peer session before the next one starts. |
 
 <!-- source: plan/records/ruling-essential-services-hold-boot.md -- Startup order, 2026-12-13 -->
+
+[SSH admission](../../plan/records/ruling-essential-services-hold-boot.md#ssh-while-vpp-is-pending-2026-12-13)
+is local to the service. While VPP is connecting, an allowed source can
+log in over a reachable management interface. SSH rejects a denied source
+from the first connection. If its configured source list cannot be built,
+[service blocking](../../plan/post-release/features/spec-service-source-access-lists.md)
+keeps SSH down, including the ephemeral listener. Report the failed service.
+The [VPP firewall](../../plan/post-release/features/spec-firewall-vpp-apply-before-connect.md#owner-decisions-2026-11-24)
+keeps its own links down until their ACLs are installed. A pending backend
+is distinct from a mandatory firewall plugin failing startup.
+<!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirement 15 -->
 
 The hub owns SSH throughout. A router with no BGP configuration and a
 router with BGP use the same management startup path. For example, if BGP
@@ -1716,6 +1727,7 @@ Phase 1: Hub Foundation ──────► Phase 2: Config Parsing
 |----------|------------|--------|------|
 | Start interfaces first, then configured SSH independently of BGP, then routing protocols in routing priority order. | Waiting for a BGP reactor or a routing session before serving SSH. Starting routing before configured management access. Giving BGP ownership of SSH startup or teardown. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
 | Start eligible routing protocols in ascending order of configured `rib distance`. | Ignoring configured distances or maintaining a separate startup priority list. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
+| Start configured SSH without waiting for VPP firewall programming. Enforce service access rules from the first connection. | Blocking SSH on VPP readiness or bypassing a blocked SSH service. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
 
 ## Related Documents
 
