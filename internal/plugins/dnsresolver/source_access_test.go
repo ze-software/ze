@@ -119,7 +119,7 @@ func TestResolverSourceMetrics(t *testing.T) {
 	setMetricsRegistry(registry)
 	require.Equal(t, dns.RcodeRefused, ask(r, query("a.test", dns.TypeA), "192.0.2.1", false).Rcode)
 	response := httptest.NewRecorder()
-	registry.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
+	registry.Handler().ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", http.NoBody))
 	require.Contains(t, response.Body.String(), `ze_dns_resolver_source_refused_total{reason="not-allowed"} 1`)
 	require.Contains(t, response.Body.String(), `ze_dns_resolver_refused_total{reason="acl"} 1`)
 }
