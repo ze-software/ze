@@ -29,6 +29,8 @@ The SDK package run also exposed a cancellation race when the engine received a 
 
 Guest tests exposed a device ownership refusal that sent the operator back to the external launch that failed. Give the configuration for a compiled plugin running in a separate process and exercise that launch through the existing guest checks (AC-114).
 
+The AC-87 plugin and interop checks also cover two command contracts. Preserve the interface zone when a hidden RIB replay command identifies a link-local peer. In the two SRv6 identity labs, distinguish receipt of the injector's End-of-RIB marker from the three route export decisions.
+
 ### Target Rationalization Matrix by Family
 
 | Family | Subsystems | Current debt verified in source | Target surface and pipe model |
@@ -175,6 +177,8 @@ Direct source inspection across all six families and a repository-wide `git grep
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| Scoped replay (AC-116) | `internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang`, `bound-session` and the hidden replay peer leaves | The shared address type rejects the zone that identifies the captured TCP peer. | Extend the hidden peer type locally. Keep public selectors and the common type unchanged. |
+| SRv6 identity proof (AC-117) | `internal/le/interoplab/bgp/check_srv6_identity.go`, `checkSRv6Identity` | Reads live peer counters, export receipts and two wire captures. | Check the injector's marker at ingress and its three announcements at export. |
 | Exact BGP peer checks (AC-115) | `internal/test/peer/checker.go`, `parseExpectRule`, `consumeMatches`, `groupMatches`, `mismatchDiff` | A single `hex=` expectation consumes one matching message. Two such expectations require two messages. | Extend the peer parser, matching, lookahead and diagnostics so either complete frame satisfies one slot. Individual route checks alone would miss changes to the flags or extra withdrawals. |
 | Local answers | `internal/component/command/local_data.go`, `LocalAnswer` | Carries a payload, an exit code and a diagnostic independently. | Preserve that separation while requiring an operator error for refusals and a distinct entry point for usage text. |
 | Inventory of user messages | `internal/le/arch/errorinventory/classify.go`, `isOperatorError` | Traces how the argument to a writer was constructed. | Extend the existing receiver lookup to direct fields. Continue to examine every refusal argument. |
@@ -756,6 +760,10 @@ The criteria AC-103 to AC-108 carry the work of 2026-12-12 that landed beside AC
 - [ ] **AC-114 (Recovery for a refused device owner).** `RefuseUngrantedDeviceOwner` continues to refuse an unregistered caller. Its fix gives `bus { endpoint <name> { internal <granted-plugin>; process separate; } }`. The three guest tests launch the registered `fakeowner` in a separate process and verify the owned bridge, the link and its peer, and the contributed table through the existing RPC and kernel checks. No external program gains a grant.
 
 - [ ] **AC-115 (Exact alternatives for packed withdrawals, Thomas's decision of 2026-12-13).** Inside a peer stdin block, `expect=bgp:conn=N:seq=N:either-hex=A,B` accepts exactly one complete frame matching A or B byte for byte. Require two distinct full frames with markers and correct lengths. Reject malformed alternatives and mixed matchers. Preserve connection and sequence barriers, existing matchers and top-level syntax. Check both orders of the two remaining withdrawals in the opaque BGP-LS case and all four VPN inventory cases. Wrong flags, family, missing, repeated or extra withdrawals must fail.
+
+- [ ] **AC-116 (Scoped replay).** The six hidden RIB and Adj-RIB-In replay commands preserve the IPv6 link-local peer's zone, including the source of a path replay. Malformed zones and zones on global addresses fail. Public selectors keep their current grammar. The scoped receiver stays on one TCP session during prefix removal, withdrawal and restoration on a shared link.
+
+- [ ] **AC-117 (SRv6 identity evidence).** Both FRR identity scenarios must show four inbound UPDATEs including one IPv6 End-of-RIB marker, exactly three route export callbacks and the initial IPv6 marker on each receiver. Preserve the exact wire, AS path and service attribute comparisons. The direct helper test still checks its fourth marker callback and rejects duplicates.
 
 Follow-up work identified on 2026-12-11 and owned by this spec is tracked below against the corresponding criteria.
 - **Policy direction group-leaf binding.** The binding of the direction group's leaf and the at-most-once rule of a `choice` or `once` group, in work by an agent at the time of writing; `TestShowPolicyChainDirectionReachesTheHandler` (`internal/component/bgp/plugins/cmd/policy` `chain_direction_test.go`) is in the tree.
@@ -1427,6 +1435,12 @@ Eight drafts were reconstructed on Linux on 2026-12-12. The external command pre
 
 ## Design presentation
 
+### Scoped peers and SRv6 evidence
+
+A scoped peer such as `fe80::2%sp` names a particular link. Keep the zone in the hidden replay request so the RIB can match the original session. Only the hidden commands that carry these peer identities gain the scoped spelling. Test the prefix change with the injector and receiver on one bridge.
+
+The SRv6 labs use ordinary BGP route selection. The RIB consumes an End-of-RIB marker to signal completion. It exports the three routes to the policy plugin. The checker verifies the source marker, live receipt counters, the three policy calls and both receivers' initial markers separately.
+
 ### Checking packed withdrawals in the plugin suite
 
 Thomas chose to extend the peer test tool on December 13. After the source leaves, one UPDATE carries two remaining withdrawals. Captures show both orders. The peer block can give two complete frames in one `either-hex=A,B` expectation, differing here only in route order. A match checks the marker, length, message type, flags, family and every route byte and consumes one expectation. A mismatch identifies both alternatives and the received frame. This changes the test tool only. The daemon's packing and existing ordered checks stay unchanged.
@@ -1818,6 +1832,12 @@ Change 2 is covered without a further owner agreement: Thomas's two 2026-12-09 r
 | Device ownership across RPC (AC-114) | Give a foreign process the endpoint name of a granted plugin. Require refusal before decoding or changing kernel state, with one named problem and one fix. Verify the registered plugin retains its grants when forked. |
 
 ## Goal Validation (BLOCKING)
+
+### December 13 recovery and replay checks
+
+- All seven split config CLI runs passed. Those runs and the earlier ports case cover every exclusion, `TestRepositoryConfigsValidate` and the other package tests. Repository validation took 439 seconds. The fixture package, scoped lint and the live interface-type case passed with the fixes in `b29e43db30`.
+- The FRR automatic local next-hop case passed on the Docker host running the Ze kernel. For both SRv6 scenarios Ze received four UPDATEs, including the IPv6 End-of-RIB marker, and the RIB exported three routes. The old checker waited for a fourth policy callback. The corrected checker passed its oracle tests, package tests and lint. Live confirmation is still required.
+- In the scoped IPv6 test the two-link layout withheld the first link-local route. A single bridge let the receiver observe it. Removing the prefix then exposed a dispatch refusal for `fe80::2%sp`. The six hidden request tests reproduced that refusal. After the YANG correction, the command package tests, generated model check and first guest draft passed. The receiver kept its scoped TCP connection across both flips.
 
 ### December 13 plugin reruns
 
