@@ -3,7 +3,9 @@
 # Three equal-length VPN routes differ in RD or prefix. Compatibility 123450
 # withdraws only the first; source departure must withdraw exactly the other two.
 # Registered fixture barriers use owner peer readiness and destination send counts.
-# Peer assertions name complete MP attributes; inventory units also cover ADD-PATH.
+# The receiver checks the announcement and explicit withdrawal attributes,
+# then the entire third UPDATE. Its single MP_UNREACH must carry the
+# expected flags, family and exactly the two surviving VPN NLRIs.
 # MUTATION: restore RS full-wire identity or RR size-summary identity.
 
 stdin=source:terminator=EOF_SOURCE
@@ -27,9 +29,8 @@ option=linger:value=true
 expect=bgp:conn=1:seq=1:contains=800E4D00028018000000000000000020010DB800000000000000000000000100780006410000FDE80000000120010D0A780006510000FDE80000000220010D0A780006610000FDE80000000120010D0B
 expect=bgp:conn=1:seq=2:contains=800F13000280788000000000FDE80000000120010D0A
 # RFC 8277 Section 2.4: "Upon transmission, the Compatibility field SHOULD be set to 0x800000."
-# Mandatory-RIB recovery withdraws both distinct survivors, in either order.
-expect=bgp:conn=1:seq=3:contains=800F13000280788000000000FDE80000000220010D0A
-expect=bgp:conn=1:seq=3:contains=800F13000280788000000000FDE80000000120010D0B
+# Source departure can pack the two surviving routes in either order.
+expect=bgp:conn=1:seq=3:either-hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003D0200000026800F23000280788000000000FDE80000000220010D0A788000000000FDE80000000120010D0B,FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003D0200000026800F23000280788000000000FDE80000000120010D0B788000000000FDE80000000220010D0A
 EOF_RECEIVER
 
 stdin=ze-bgp:terminator=EOF_CONF
@@ -39,7 +40,7 @@ bus {
     }
     endpoint vpn-withdrawal {
         external {
-            run "le test fixture plugin/vpn-withdrawal-inventory rs";
+            run "le test fixture plugin/vpn-withdrawal-inventory rs 3";
         }
         encoding json;
     }

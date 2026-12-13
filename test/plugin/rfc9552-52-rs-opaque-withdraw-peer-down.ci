@@ -33,9 +33,9 @@
 # when every rule in it is consumed. So an unmet assertion anywhere below the
 # close is a deadlock, not a failure. Two consequences shape this file. The
 # source and the receiver are SEPARATE ze-peer processes, so the receiver's wire
-# assertions cannot hold the source's cursor. And the source's own seq=2 is a
-# rule the OBSERVER satisfies on demand (a route injected to the source alone),
-# so the cursor always reaches seq=3.
+# assertions cannot hold the source's cursor. The observer sends two routes
+# to the source alone. They release the announcement at seq=2 and the close
+# at seq=4 when the corresponding barriers at seq=1 and seq=3 are met.
 #
 # THE ORDERING IS EARNED, NOT TIMED, AND BOTH ENDS OF IT ARE NEEDED. The source
 # announces only after the ROUTE SERVER itself reports both clients up, and
@@ -125,26 +125,18 @@ option=linger:value=true
 # carries the same 21 NLRI octets under a different attribute code, and a needle
 # that named only those octets would be satisfied by either frame.
 expect=bgp:conn=1:seq=1:contains=800E1E4004470401010101000001000902000000000000000000630004DEADBEEF
-# seq=2 NEGATIVE -- the departure withdraws BOTH NLRIs. EXACT frames,
-# not substrings, because every field of each one is part of the claim.
+# seq=2 NEGATIVE -- the departure withdraws BOTH NLRIs. recoveryBucketMerge
+# packs both into one UPDATE for this family and destination. Either NLRI
+# can come first. Check the entire frame so a
+# duplicate, an omitted NLRI or a synthesized ORIGIN or AS_PATH fails.
 #
-# Both checks share a sequence: recovery delivered these two complete frames
-# in either order under load. Each check consumes one message, so neither a
-# duplicate withdrawal nor a frame omitting the unknown NLRI can satisfy them.
-#
-# Source-owned recovery uses buildRelayWithdrawal, not the ordinary originated
-# withdrawal builder. Each frame carries only MP_UNREACH_NLRI, with the SAME
-# native NLRI bytes the receiver was previously sent. No locally synthesized
-# ORIGIN or AS_PATH describes a recovery withdrawal.
-#
-# Type 1: message length 42, path attributes length 19, MP_UNREACH value length 16.
-# Type 99: message length 37, path attributes length 14, MP_UNREACH value length 11.
+# The 50-byte UPDATE has 27 bytes of attributes. Its sole MP_UNREACH_NLRI
+# holds 3 family bytes, 13 bytes of type 1 and 8 bytes of opaque type 99.
 #
 # The type-99 check is the rule this file exists for. The old withdrawal command
 # named "wire[bgp-ls/bgp-ls](21 bytes)" and was refused before any byte reached
 # this peer.
-expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002A0200000013800F1040044700010009020000000000000000
-expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0025020000000E800F0B40044700630004DEADBEEF
+expect=bgp:conn=1:seq=2:either-hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0032020000001B800F184004470001000902000000000000000000630004DEADBEEF,FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0032020000001B800F1840044700630004DEADBEEF00010009020000000000000000
 EOF_RECEIVER
 
 # Observer: makes the departure and the shutdown wait on STATE, never on a clock.
