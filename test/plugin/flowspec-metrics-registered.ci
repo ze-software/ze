@@ -23,6 +23,7 @@
 # capability no refusal is ever counted, so the test runs where the capability
 # exists (the QEMU guest of `./le test qemu all`) and skips visibly elsewhere.
 option=needs-linux:caps=net-admin
+option=exclusive:group=flowspec-nft
 
 option=env:var=ze.log.flowspec.firewall:value=info
 option=timeout:value=40s
@@ -30,21 +31,26 @@ option=timeout:value=40s
 stdin=peer:terminator=EOF_PEER
 # The peer has no expectation left once it sends, so without linger it closes
 # the instant its write lands. ze reads that as session-down and purges the
-# peer's routes, which is the state this test's observer polls for.
+# peer's routes before the observer can see the refusal.
 option=linger:value=true
 option=tcp_connections:value=1
 option=timeout:value=35s
-# Marker(16) + Len=0048(72) + Type=02 + WdLen=0000 + AttrLen=0031(49)
+# The RIB validates the flow against its covering unicast route. Give the
+# same peer 10.0.0.0/8 before its 10.2.0.0/24 rule reaches the translator.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002E02000000154001010040020040050400000064400304C0000201080A
+# RFC 8955 Sections 4.2.2.4 and 4.2.2.5 restrict port matches to TCP or UDP.
+# Protocol 253 alone can reach the bridge. Adding a port would make the RIB
+# exclude the rule before the bridge could report the unknown protocol.
+# Marker(16) + Len=0041(65) + Type=02 + WdLen=0000 + AttrLen=002A(42)
 #   ORIGIN:       40010100                    (igp)
 #   AS_PATH:      400200                      (empty, iBGP)
 #   LOCAL_PREF:   40050400000064              (100)
-#   MP_REACH:     800E15 0001 85 04 01020304 00
-#                 NLRI len 0B:
+#   MP_REACH:     800E0E 0001 85 00 00
+#                 NLRI len 08:
 #                   01 18 0A0200  destination 10.2.0.0/24
 #                   03 81 FD      protocol  = 253 (no canonical name)
-#                   05 81 50      dest port = 80
 #   EXT_COMM:     C01008 8006 0000 00000000   traffic-rate 0 -> discard
-action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF004802000000314001010040020040050400000064800E150001850401020304000B01180A02000381FD058150C010088006000000000000
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0041020000002A4001010040020040050400000064800E0E00018500000801180A02000381FDC010088006000000000000
 EOF_PEER
 
 
@@ -83,6 +89,7 @@ bgp {
 			}
 			router-id 1.2.3.4
 			family {
+				ipv4/unicast { prefix { maximum 10000; } }
 				ipv4/flow { prefix { maximum 10000; } }
 			}
 		}
@@ -93,10 +100,9 @@ EOF_CONF
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=background:seq=2:exec=ze -:stdin=ze-bgp
+expect=stderr:contains=flowspec: selected rule cannot be installed
+expect=stderr:contains=flowspec: IP protocol has no canonical firewall name: 253
 cmd=foreground:seq=3:exec=le test fixture plugin/flowspec-metrics-registered $PORT2:timeout=35s
 expect=exit:code=0
 expect=stdout:contains=flowspec refusal metric exposed
-expect=stdout:pattern=ze_flowspec_rules_refused_total\{reason="unknown-protocol"\} 1
-# The bridge says so too, naming the protocol number.
-expect=stderr:contains=rule refused
-expect=stderr:contains=253
+expect=stdout:pattern=(?m)^ze_flowspec_rules_refused_total\{reason="unknown-protocol"\} 1$

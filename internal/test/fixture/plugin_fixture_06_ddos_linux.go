@@ -1016,9 +1016,17 @@ func fixture06DDOSStaleTableSwept(ctx context.Context, args []string) error {
 		if err != nil {
 			return fmt.Errorf("read copp chains after the sweep: %w", err)
 		}
-		limiter := false
+		const neighborChain = "bgp-neighbor"
+		jump, limiter := false, false
 		for _, chain := range chains {
-			if chain.Table.Name != "ze_copp" || chain.Table.Family != nftables.TableFamilyINet || chain.Name != "input" {
+			if chain.Table.Name != "ze_copp" {
+				continue
+			}
+			if chain.Table.Family != nftables.TableFamilyINet {
+				continue
+			}
+			isInput := chain.Name == "input"
+			if !isInput && chain.Name != neighborChain {
 				continue
 			}
 			rules, err := conn.GetRules(chain.Table, chain)
@@ -1027,6 +1035,13 @@ func fixture06DDOSStaleTableSwept(ctx context.Context, args []string) error {
 			}
 			for _, rule := range rules {
 				for _, expression := range rule.Exprs {
+					if isInput {
+						verdict, ok := expression.(*expr.Verdict)
+						if ok && verdict.Kind == expr.VerdictJump && verdict.Chain == neighborChain {
+							jump = true
+						}
+						continue
+					}
 					if limit, ok := expression.(*expr.Limit); ok {
 						if limit.Type == expr.LimitTypePkts && limit.Rate == 100 && limit.Unit == expr.LimitTimeSecond && limit.Burst == 20 {
 							limiter = true
@@ -1034,6 +1049,9 @@ func fixture06DDOSStaleTableSwept(ctx context.Context, args []string) error {
 					}
 				}
 			}
+		}
+		if !jump {
+			return errors.New("the copp input chain no longer jumps to bgp-neighbor after the ddos-local sweep")
 		}
 		if !limiter {
 			return errors.New("the copp 100/second burst 20 rule is absent after the ddos-local sweep")

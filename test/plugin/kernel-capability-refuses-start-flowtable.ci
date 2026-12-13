@@ -47,7 +47,7 @@ firewall {
 }
 EOF_START
 
-cmd=foreground:seq=1:exec=ze doctor --json config flowtable.conf:exit=1
+cmd=foreground:seq=1:exec=ze doctor config flowtable.conf | json:exit=1
 expect=stdout:contains=doctor-firewall-flowtable-unavailable
 expect=stdout:contains=firewall-flowtable
 expect=stdout:contains=CONFIG_NFT_FLOW_OFFLOAD

@@ -1,14 +1,13 @@
-# Test: a filter plugin running internal stops mid-flow; its member answers
-# "unavailable" and takes its on-error
+# Test: the import chain rejects a route after its internal plugin stops
 #
 # VALIDATES: spec-filter-wire-0-umbrella AC-33 (FR-11) end to end: fakefilter
 # (internal/test/plugins/fakefilter), an SDK-only filter plugin compiled in and
 # run internal, judges the first route through its typed DirectBridge slot,
-# then ends its own run. The next route meets the closed slot: the plugin
-# server answers `plugin "fakefilter" is unavailable` (ErrBridgeClosed), the
-# chain logs it naming the plugin, the filter and the on-error, and the
-# member's declared on-error (reject) decides the route. No verdict comes from
-# the stopped plugin: it never judges the second route.
+# then ends its own run. The next route finds either a closed bridge or
+# a retired filter declaration. The chain logs the specific failure with
+# the plugin, filter and rejection. A closed bridge uses the declared
+# on-error setting. A missing declaration forces rejection. The stopped
+# plugin never judges the second route.
 # PREVENTS: a stopped internal filter plugin's routes being accepted, judged by
 # its stale state, or stalling the session, and the unavailable answer losing
 # the plugin's name.
@@ -106,11 +105,10 @@ expect=exit:code=0
 # The live plugin judged the first route through its slot, then stopped.
 expect=stderr:pattern=fakefilter judged a route.*prefix=10\.0\.0\.0/24.*verdict=accept
 expect=stderr:contains=fakefilter stopped
-# The second route met the closed slot: unavailable, naming the plugin and the
-# member's on-error, and the stopped plugin never judged it.
-expect=stderr:pattern=policy filter failed on a route for this peer, and its on-error setting decided the route \(route dropped\).*peer=127\.0\.0\.2.*attachment=.bgp import. filter=fakefilter:judge.*on-error=reject.*plugin .{0,2}fakefilter.{0,2} is unavailable
+# The second route found the stopped filter. Require the cause and rejection.
+expect=stderr:pattern=policy filter failed on a route for this peer, and its on-error setting decided the route \(route dropped\).*code=doctor-bgp-filter-failing .*peer=127\.0\.0\.2 site=import-chain attachment="bgp import" filter=fakefilter:judge type=fakefilter on-error=reject error="(the plugin declares no such filter: it has not started, or it stopped|filter judge: plugin \\"fakefilter\\" is unavailable \(stopped, crashed or respawning\): bridge closed)"
 # The daemon kept running without the plugin rather than stopping.
-expect=stderr:contains=plugin exited and is not to be started again, so ze continues without it
+expect=stderr:pattern=configured plugin fakefilter is not running: it exited and its failure policy does not start it again \(failure policy ignore\); its process ended with exit code 0;.*code=doctor-plugin-stopped fix="ze request plugin restart fakefilter"
 reject=stderr:pattern=fakefilter judged a route.*prefix=10\.1\.0\.0/24
 # The RIB outcome: only the route the live plugin accepted is installed.
 expect=stderr:contains=OK: the RIB holds only the route the live filter accepted

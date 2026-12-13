@@ -22,6 +22,9 @@ DEST_internal
 
 stdin=config-internal:terminator=CONFIG_internal
 bus {
+    endpoint setter {
+        internal filter-wire-cases;
+    }
     endpoint observer {
         external {
             run "le test fixture plugin/filter-wire-transports import internal 1 1 0";
@@ -30,19 +33,12 @@ bus {
     }
 }
 telemetry { prometheus { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
-policy { statement SETLP {
- 	rule apply {
- 		set { local-preference 200; }
- 		action continue;
- 	}
- 	default continue;
- } }
 bgp {
 peer source {
  connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
  session { asn { local 65000; remote 65001; } router-id 1.2.3.4; family { ipv4/unicast { prefix { maximum 1000; } } ipv6/unicast { prefix { maximum 1000; } } } capability { graceful-restart disable; }  }
  behavior { group-updates disable; }
- filter { import { filters [ SETLP ]; final accept; } export { final accept; } }
+ filter { import { filters [ filter-wire-cases:SETLP ]; final accept; } export { final accept; } }
 }
 peer destination {
  connection { remote { ip 127.0.0.2; } local { ip 127.0.0.2; accept false; } }

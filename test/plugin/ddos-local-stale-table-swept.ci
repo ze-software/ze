@@ -70,6 +70,26 @@ ddos {
 	}
 }
 
+# CoPP limits new connections from configured BGP neighbors. An empty
+# neighbor set would leave no path from input to the shared limiter.
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 198.51.100.2; connect false; }
+			local { ip 127.0.0.1; }
+		}
+		session {
+			asn { local 65001; remote 65002; }
+			router-id 192.0.2.1;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+	}
+}
+
 control-plane-protection {
 	bgp {
 		rate 100/second
@@ -87,9 +107,9 @@ bus {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=le test fixture plugin/ddos-stale-table-plant:timeout=15s
+cmd=foreground:seq=1:exec=le test fixture plugin/ddos-stale-table-plant:timeout=15s:exit=0
+expect=stdout:contains=STALE-TABLE-PLANTED 127.0.0.13
 cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=60s
 expect=exit:code=0
-expect=stdout:contains=STALE-TABLE-PLANTED 127.0.0.13
 expect=stderr:contains=STALE-TABLE-SWEPT 127.0.0.13
 expect=stderr:contains=COPP-RULE-PRESERVED ze_copp 100/second burst 20

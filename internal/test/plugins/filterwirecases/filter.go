@@ -15,6 +15,7 @@ import (
 )
 
 const filterWireCasesName = "filter-wire-cases"
+const filterWireSetLP = "SETLP"
 
 // Filter route field names shared across declarations and test cases.
 const (
@@ -29,6 +30,7 @@ const (
 // the SDK's live declaration judge the same filters.
 func filterWireCasesDecls() []sdk.FilterDecl {
 	return []sdk.FilterDecl{
+		{Name: filterWireSetLP, Direction: sdk.FilterImport, Reads: []string{fieldLocalPreference}, Sets: []string{fieldLocalPreference}, OnError: sdk.OnErrorReject},
 		{Name: "fields-all", Direction: sdk.FilterImport, Reads: []string{fieldAtomicAggregate, "aggregator", "originator-id", "cluster-list"}, OnError: sdk.OnErrorReject},
 		{Name: "fields-only", Direction: sdk.FilterImport, Reads: []string{fieldAtomicAggregate}, OnError: sdk.OnErrorReject},
 		{Name: "actions", Direction: sdk.FilterImport, Reads: []string{fieldPrefix, fieldCommunity, fieldMED, fieldLocalPreference}, Sets: []string{fieldCommunity, fieldMED, fieldLocalPreference}, OnError: sdk.OnErrorReject},
@@ -54,6 +56,13 @@ func filterWireCasesRun(name string, conn net.Conn) int {
 // filterWireCasesEvaluate checks actual projected field values, not the
 // declaration or a source-code token. Safe for concurrent use: no shared state.
 func filterWireCasesEvaluate(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
+	// Both mixed dry-run and live import need a real typed setter. A
+	// native policy statement never crosses the plugin bridge.
+	if route.Filter() == filterWireSetLP {
+		return &sdk.FilterUpdateOutput{Action: sdk.FilterModify, Sets: []rpc.FilterSet{
+			{Field: fieldLocalPreference, Action: rpc.FilterSetActionSet, Value: json.RawMessage(`200`)},
+		}}, nil
+	}
 	if route.Filter() == "actions" {
 		return filterWireCasesActions(), nil
 	}
