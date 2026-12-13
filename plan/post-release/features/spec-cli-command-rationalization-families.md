@@ -9,11 +9,11 @@
 | Scope | cli |
 | RFC gaps | - |
 | Depends | `spec-cli-catalog-and-pipe-gates`, `spec-cli-pipe-column-modifiers`, `spec-show-bgp-structured-tree` |
-| Phase | 6/6 (Phases 1-6 implemented and committed, through f7ca3118c5; closure audit of 2026-12-11 recorded below. Remaining: the AC-10 refusal switched on for commands that declare neither a default selector nor retired spellings (`TestRegistryWalkStrayWord` red), the AC-9 handler-level positional refusals deleted, the AC-14 flag refusal moved to the routes, and the AC-9 to AC-12 functional tests written and promoted). Landed on 2026-12-12: a08aeb84f8 (the dispatcher judges every word), d42fe5d03c (AC-77), 05e715fa00 (AC-76), f6df6a226f (the BGP RIB views) and 66395f4c4b (plugin command nodes move into the plugins that answer them) |
+| Phase | 6/6. The dispatcher and plugin node changes landed in a08aeb84f8 and 66395f4c4b. See Goal Validation for the Linux runs, the revised routing filters and the remaining review work. |
 | Handoff | 2026-12-12, Linux session 01a26a6a. Resume at Goal Validation. |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-12 |
+| Updated | 2026-12-13 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -223,10 +223,42 @@ Direct source inspection across all six families and a repository-wide `git grep
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/component/firewall` | "Static policy groups hold values without per-entry expiry" | agrees | `showDomainGroup` reads the selected group and writes its JSON. The selector leaves membership and expiry rules unchanged. |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | `internal/appliance` | "never writes the persistent partition" | agrees | The appliance diagnostic registration changes the JSON example for a missing signing key. It leaves the installer's partition writes unchanged. |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | same | "The ext4 format of the persistent partition carries metadata checksums" | agrees | The doctor example reads diagnostic data. It leaves ext4 formatting and superblock checks unchanged. |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | same | "installs the A/B layout" | agrees | Changing the diagnostic example has no effect on the boot partition, root slots or shared storage. |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | same | "An installer never reformats the persistent partition without telling the operator first" | agrees | The JSON pipe applies to the doctor command. The install command retains its reformat option and consent check. |
+| `docs/architecture/config/system-update.md` | Design decisions | `internal/component/config` | "A Ze release is named YY.WW.DR" | agrees | `handleShowSystemUpdate` copies the running and remote versions from `ActiveExtendedUpdateStatus` without reformatting either name. |
+| `docs/architecture/appliance/self-update.md` | Design decisions | `internal/plugins/update-cmd/cmd` | "The automatic update is for Linux only" | agrees | `handleShowSystemUpdate` reads the backend status and reports gokrazy reachability. The query starts no download or installation. |
+| `docs/contributing/spec-workflow.md` | Design decisions | `internal/le/repo` | "A change that carries anything he did not decide goes back to him as before" | agrees | `dropIgnoredPackages` filters the package graph for scoped checks. The expanded scope of this spec requires a fresh judgment and approval. |
+| `docs/architecture/third-party-credits.md` | Design decisions | `internal/le/site` | "Credit what ships" | agrees | `listHandler` calls `Works` on the compiled credits. The site command catalog uses structured help and adds no development tools to that list. |
+| `docs/architecture/third-party-credits.md` | Design decisions | same | "Each credit carries name, version, licence, copyright holder and the why sentence" | agrees | `listHandler` preserves each field in the work row. `licenceHandler` still reads the full document from the compiled credits. |
+| `docs/architecture/third-party-credits.md` | Design decisions | same | "The curated list stays `website/data/dependencies.json`" | agrees | `writeLLMSCommands` describes the help query. The name selector reads the compiled record and adds no second list. |
+| `docs/architecture/third-party-credits.md` | Design decisions | same | "The appliance image's own contents are a spec of their own" | agrees | `credits.Works` selects works carried by the binary. The CLI does not inventory the appliance image. |
+| `docs/architecture/third-party-credits.md` | Design decisions | same | "The router's web interface gets no dedicated page" | agrees | `MustRegisterLocalData` publishes `show thanks list` and `show thanks licence` for the shared command dispatcher. The web terminal uses that route. |
+| `docs/architecture/third-party-credits.md` | Design decisions | same | "The commands are spelled `ze thanks` and `ze thanks licence`" | agrees | The two local registrations keep these paths. The license query accepts a work name through the keyed pipe. |
+| `docs/architecture/third-party-credits.md` | Design decisions | same | "The traffic-usage plugin is Ze's own code" | agrees | `listHandler` takes its rows from `credits.Works`. The traffic usage command changes add no credit. |
+| `docs/architecture/third-party-credits.md` | Design decisions | same | "is credited under that Go module only" | agrees | `credits.LicenceOf` looks up a carried work by its exact name. The selector creates no separate entry for the certificate data. |
+| `docs/architecture/third-party-credits.md` | Design decisions | same | "the credit states only what is known" | agrees | `listHandler` copies the recorded license field directly and adds no inferred license note. |
+| `docs/architecture/third-party-credits.md` | Design decisions | same | "the holder is still shown" | agrees | The registered column order places `licence` before `copyright`. `listHandler` returns both values without filtering on the holder. |
+| `docs/architecture/third-party-credits.md` | Design decisions | same | "`NOTICE` carries no per-work attribution" | agrees | With no selector, `licenceHandler` returns `credits.LicenceDocument` in full. Selecting one work leaves the repository notice unchanged. |
+| `docs/architecture/appliance/docker-host.md` | Design decisions | `internal/appliance` | "The QEMU test guest carries Python and ExaBGP" | agrees | `Plugin.registration` changes the command entries in the Python example. The guest keeps its pinned tools and the shipped image gains no dependency. |
+| `docs/architecture/vpp-host-tuning.md` | Design decisions | `internal/component/vpp` | "it warns and still starts VPP" | agrees | The VPP diagnostic registrations update `exampleDoctorJSON`. The startup resource check and warning controls are unchanged. |
 | `docs/contributing/error-inventory.md` | The surface writers | `internal/le/arch/errorinventory` | "The inventory checks its argument so it can also judge earlier revisions" | agrees | AC-110 uses the declared type of a receiver field and still checks plain arguments. |
 | `docs/architecture/firewall/firewall-domain-group.md` | Design decisions | `pkg/plugin/sdk` | "Replace `firewall domain-group` with an address group" | agrees | AC-112 changes the socket reply on cancellation. It leaves DNS membership with policy address groups and adds no firewall command. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/plugins/firewall` | "Every named definition a config references by `@name` lives under `policy`" | agrees | Command discovery and argument validation leave ownership of named groups with the policy component. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | same | "An address group names each source of its members by the form of its entries" | agrees | The command and pipe changes preserve the `cidr` and `dns` config forms. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Keep `address-group` with `cidr`, `port-group` with `port`" | agrees | `BuildCommandTree` merges command modules. The command changes keep the group and member names in the policy schema unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "A nonempty group with no address of the table’s family is refused" | agrees | The family selectors narrow displayed rows. They do not filter members during validation of a firewall table. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The longest matching prefix wins across service `allow-from` and `deny-from`" | agrees | The RIB lookup selects displayed routes. It leaves the service's comparison of source prefixes unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Equal-length matches on both service lists deny access" | agrees | SSH stream admission checks authorization for the command after connection admission. It adds no exception for equal source prefixes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "A management access change that would lock out the committing session" | agrees | The editor displays commit refusals. The change to how it prints them leaves confirmed commits and automatic rollback unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Protect the entire `policy` root against data-plane pruning at startup" | agrees | `unknownBackendFix` suggests a registered backend or the plugin list. It changes only the diagnostic and removes no configuration. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Investigate chained set lookups and XFRM marks" | agrees | `handleShowVPNIPsecDataplanePolicy` reads `ListPolicies` and renders the rows. It sets no expansion limit and selects no enforcement backend. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "An address group has at most one membership source" | agrees | `Registry.NamesOf` lists stored names for command diagnostics. It combines no membership sources and changes no match conditions. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "An address group `url` accepts HTTP and HTTPS without a scheme warning" | agrees | The command tree describes query arguments. Its value checks do not fetch group data or change URL validation and certificate checks. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Use the group-level `invert yes` modifier" | agrees | `showDomainGroup` selects a displayed group by name. That selector leaves the group's membership and inversion unchanged. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Empty or unavailable source data must never yield a universal match" | agrees | The command reports an unknown group by name. It assigns no members to an empty group and changes no rule for unavailable data. |
 | `docs/architecture/core-design.md` | Design decisions | `internal/plugins/ospf`, `isis`, `firewall`, `fib/kernel` | "A commit fails when it configures a feature that programs only the Linux kernel, or that reads only what the Linux kernel sees of the traffic, while the interfaces run on VPP." | agrees | Touches no data-plane backend compatibility commit checks |
 | `docs/architecture/core-design.md` | Design decisions | same | "A configuration that holds such a mismatch is refused at daemon start as well as at commit, reload and `ze config validate`, by one verdict that is the same at each." | agrees | Touches no config mismatch verdicts |
 | `docs/architecture/core-design.md` | Design decisions | same | "The VPP firewall verifier, not a YANG annotation, decides whether `connection-state` and `mark-set` are accepted on VPP." | agrees | Touches no VPP firewall config verification |
@@ -476,7 +508,7 @@ Direct source inspection across all six families and a repository-wide `git grep
 
 ### Entry Point
 
-1. **Operator / transport invocation:** A CLI, SSH, REST, gRPC, MCP, or web client submits a verb-first command path with optional pipe stages (for example `show host | cpu`, `show interface | errors | limit type ethernet`, `show ospf database | limit type router | depth 2`, or `show log recent | limit plugin bgp | first 50`).
+1. **Operator / transport invocation:** A CLI, SSH, REST, gRPC, MCP, or web client submits a verb-first command path with optional pipe stages (for example `show host | cpu`, `show interface | limit type ethernet | errors`, `show ospf database | limit type router | depth 2`, or `show log recent | limit plugin bgp | first 50`).
 
 ### Transformation Path
 
@@ -510,6 +542,10 @@ Direct source inspection across all six families and a repository-wide `git grep
 
 | Wire | Side | Location | Census method & evidence | Action in this spec |
 |------|------|----------|--------------------------|---------------------|
+| Stage 1 command registration | Go writer | `pkg/plugin/sdk/sdk.go` (`Plugin.Run`), `pkg/plugin/rpc/declaration.go` (`WriteDeclaration`) | Followed the live registration call and the query writer to `CommandDecl` and `PipeDecl` in `pkg/plugin/rpc/types.go`. | Carry typed keys, default selector choices, retired spellings and `replaces-answer`. YANG owns help, visibility and arguments. |
+| Stage 1 command registration | Python writer | `examples/plugin/python/ze_plugin.py` (`Plugin.registration`) | Searched Python and shell sources under examples, test, internal and pkg for registration calls and selector fields. Both Python query and live paths use this writer. No shell producer surfaced. | Emit a name for each command. The example module in `acme_monitor.py` defines its command schema. |
+| Stage 1 command registration | decoder | `pkg/plugin/rpc/declaration.go` (`DecodeDeclaration`, `retiredCommandRefusal`) | Inspected strict decoding and the diagnostic pass over raw command keys. | Refuse `help`, `short-help`, `description`, `hidden` and `args` with the corresponding YANG replacement. |
+| Stage 1 command registration | registry reader | `internal/component/plugin/server/startup.go` (`validateCommandDeclarations`, `registerPluginShapes`, `registerPluginPipes`) | Traced command and pipe declarations into the registry. | Validate the selector choices and keyed operations together. Preserve the declaration that a view replaces the answer. |
 | OSPF & IS-IS CLI commands | writer | `internal/plugins/ospf/yang/ze-ospf-cmd.yang`, `internal/plugins/ospf/register.go`, `internal/plugins/ospf/debug_wiring.go`, `internal/plugins/isis/yang/ze-isis-cmd.yang`, `internal/plugins/isis/register.go` | Direct file inspection of all 50 OSPF and 8 IS-IS command declarations | Retire 25 OSPF subcommands and 2 IS-IS subcommands; add bare `show isis`; add pipes and display metadata |
 | OSPF & IS-IS CLI commands | reader | `internal/le/interoplab/bgp` (`show ospf neighbor detail`, `show ospf interface detail`), `internal/le/interoplab/rsvpte` (`show ospf database router`), `internal/le/site/terminaldemo` (`validate_topic_ospf.go`, `cards.json`), `internal/le/test/netlab/live_diagnostics.go` (`show ospf database router`, `show isis database detail`), `internal/test/fixture/` (`isis_redist_fixture.go`, `ospf_redist_chain_fixture.go`, `register_ospf_multiaf_views_cli.go`, `register_igp_runtime_rollback.go`, `routing_fixture.go`), `test/` (OSPF `neighbor detail`: 9 files, `interface detail`: 8, `spf detail`: 5, `database router`: 24, `ipv6 database detail`: 6, `ipv6 database segment-routing`/`scope`/`extended`: 3 each; IS-IS `database detail`: 21), `docs/`, external operators/scripts (0 hits in `scripts/`, `*.py`, `*.sh`) | `git grep` across `internal/`, `cmd/`, `test/`, `docs/`, `scripts/` with positive control on `test/` | Update every interop/netlab/demo helper, fixture, `.ci` test, and doc example in Phase 1; document breaking path changes in consolidated CLI guide |
 | Host CLI commands | writer | `internal/plugins/host-cmd/yang/ze-host-cmd.yang`, `internal/plugins/host-cmd/cmd/show_host.go`, `internal/plugins/host/host.go`, `internal/component/cmd/show/show.go` (`ze-cli-show-cmd.yang`) | Direct file inspection of all 11 `show host*` commands, `show system kernel-log`, and duplicate `show system platform` | Collapse 10 `show host` view/section commands + duplicate `show system platform` into one rich `show host` tree with aliases; move `kernel-log` args to pipes |
@@ -553,7 +589,7 @@ End-to-end verification across each phase proves real command dispatch through `
 
 ## Acceptance Criteria
 
-- [ ] **AC-1 (Family 1 — OSPF & IS-IS):** `show ospf*` reduces from 50 commands to the approved target count (25 under Choice C-2(a) or 15 under Choice C-2(b)) with zero `... detail`, LSA-type, `scope`, `extended`, or duplicate subcommands and zero `address-family` path leaves; `show isis*` adds bare `show isis` and retires `database detail` and `route ipv6`; all surviving OSPF and IS-IS commands declare `Shape`, `Columns`, `AddressFields`, `| status`, `| summary`, and keyed `| limit` pipes.
+- [ ] **AC-1 (Family 1 — OSPF & IS-IS):** `show ospf*` reduces from 50 commands to 25 under Choice C-2(a), with zero `... detail`, LSA-type, `scope`, `extended`, or duplicate subcommands and zero `address-family` path leaves. `show isis*` adds bare `show isis` and retires `database detail` and `route ipv6`. All 32 surviving commands declare their shape, columns and applicable address fields and support `| status` and `| summary` through the shared operators or a command override. Each keyed `| limit` in the selector census is registered and typed on its command, covering twelve OSPF and four IS-IS paths. Neighbor and interface selection on OSPFv3 composes with the address family in either order. The two new OSPFv2 paths take the plugin to 32 registrations. Keep the Stage 1 limit at 32.
 - [ ] **AC-2 (Family 2 — Host):** `show host all`, the 8 section subcommands, and duplicate `show system platform` are deleted; bare `show host` renders a depth-limited hardware overview with lazy section evaluation and short aliases (`| cpu`, `| nics`, `| memory`, `| storage`, `| thermal`, `| dmi`, `| kernel`, `| platform`, `| status`, `| summary`, `| recursive`); daemon-only `show host trend` remains distinct with declared metadata; `show system kernel-log` uses `| limit level` and `| first <n>`; offline `host.RunShow` obeys Choice C-3.
 - [ ] **AC-3 (Family 3 — Interface & kernel tables):** Bare `show interface` returns a named envelope `{"interfaces": [...]}` with `ShapeTab`, human-first `Columns`, and `AddressFields`; `brief`, `errors`, and `counters` are retired onto `| summary`, `| errors`, and `| counters` composable with `| limit name`, `| limit type`, `| extensive`, and `| recursive`; `show interface scan` returns a named envelope; `show interface rate`, `show route`, and `show neighbor` move path filters/limits onto `| limit` and `| first <n>`; `ze interface` shell commands remain intact and zero `request interface` mutations exist.
 - [ ] **AC-4 (Family 4 — Session & service families):** Every subject across `bfd`, `vrrp`, `l2tp`/`pppoe`/`subscriber`, `ike`, `ddos`, `anomaly`, `bmp`, `flowexport`, `pki`, `resolve`, `firewall`, `traffic*`/`cos`, `sysrib`, `fib/*`, `mpls`, `ldp`, `rsvpte`, and `sysctl` returns a named envelope (zero bare JSON arrays), retires path-baked `status`/`stats`/`counters`/`all` views and path filter/paging leaves onto standard pipes, declares `Shape`/`Columns`/`AddressFields`, preserves `show pki certificate bundle pem` security guards, migrates `internal/plugins/ddos/detect/characterize.go` (`queryRecentFlows` / `parseFlowRecords` and `characterizeTarget`), and updates all doctor/error fix strings (`ddos/detect/doctor.go`, `bgp/reactor`, `bfd`, `bfd/engine`, `ike/{cmd,engine,dataplane,transport}`, `ospf/bfd_client.go`, `diag/cmd/capture_raw.go`) plus interop/netlab/terminaldemo/fixture callers. The PPPoE subject follows L2TP: bare `show pppoe session` lists, `| limit id` narrows, `show pppoe sessions` is retired, and the L2TP API tunnel and session id leaves are not mandatory (e9f4487d5d).
@@ -1256,13 +1292,134 @@ Eight drafts were reconstructed on Linux on 2026-12-12. The external command pre
 - `internal/le/site/terminaldemo` - update `validate_topic_bfd.go`, `validate_topic_ospf.go`, `validate_topic_ipsec.go`, and `cards.json`
 - `internal/le/test/qemu` - migrate `HostnameQuery = "show host all | json"` in `hostname.go` to `show host | json`
 - `internal/le/test/netlab` - migrate `live.go` (`show bfd sessions`) and `live_diagnostics.go` (`show ospf database router`, `show isis database detail`)
+- `cmd/ze` - Structured AI help and removal of the duplicate local version handler.
+- `cmd/ze/hub` - Command discovery, startup refusals and stream admission for SSH, web and API callers.
+- `cmd/ze/internal/cmdutil` - Local argument validation, offline fallback and rendering flags.
+- `examples/plugin/python` - Stage 1 command names and their YANG declarations in the Python example.
+- `internal/component/aihelp` - Structured command help and family names.
+- `internal/component/api` - Command lookup errors shared with gRPC.
+- `internal/component/ssh` - Execution and rendering of the resolved command line.
+- `internal/component/web` - Terminal and tool dispatch, command discovery and OSPF queries.
+- `internal/component/gnmi` - Display metadata and the crash report command returned after a failed call.
+- `internal/component/lg` - Structured BGP and BMP queries, AS path matching and failure messages.
+- `internal/component/config` - Command tree construction, storage keys, data plane diagnostics and configuration recovery commands.
+- `internal/component/host` - Hardware inventory, lazy sections and the memory trend example.
+- `internal/component/aaa` - Accounting answer metadata and diagnostic examples.
+- `internal/component/cmd/metrics` - Answer shapes and columns for metric names and values.
+- `internal/component/cmd/subscribe` - Subscription selectors and their command grammar.
+- `internal/component/firewall` - Connection tracking and the domain and IRR group queries, including their YANG nodes and plugin declarations.
+- `internal/component/l2tp` - Local queries, session and tunnel RPC arguments and PPPoE recovery commands.
+- `internal/component/mtu` - Probe detail through the recursive pipe and the corresponding YANG grammar.
+- `internal/component/ping/yang` - Required destination for the ping query.
+- `internal/component/policy` - Registered list names and the prefix selector in routing diagnostics.
+- `internal/component/radius` - Log selectors in EAP recovery instructions.
+- `internal/component/storage` - SMART result columns and diagnostic examples.
+- `internal/component/bgp/config` - BFD and neighbor queries in recovery messages.
+- `internal/component/bgp/importobserve` - Remote AS on observed sessions for pre-policy filtering.
+- `internal/component/bgp/server` - Delivery of selected monitor events.
+- `internal/component/bgp/yang` - Command help arguments and removal of the duplicate command list RPC.
+- `internal/component/bgp/plugins/adj_rib_in` - Pre-policy selection, status counts and replay command declarations.
+- `internal/component/bgp/plugins/cmd/announce` - Announcement display metadata.
+- `internal/component/bgp/plugins/cmd/cache` - Cache display metadata.
+- `internal/component/bgp/plugins/cmd/commit` - Commit arguments and their command node.
+- `internal/component/bgp/plugins/cmd/monitor` - Event and direction selection on the monitor stream.
+- `internal/component/bgp/plugins/cmd/policy` - Direction and peer selection for policy tests.
+- `internal/component/bgp/plugins/cmd/update` - The route expression as the rest of the update line.
+- `internal/component/bgp/plugins/filter_path_asn` - Rejected ASN queries and their name selector.
+- `internal/component/bgp/plugins/healthcheck` - Health check display, clear arguments and command nodes.
+- `internal/component/bgp/plugins/route_refresh` - Family arguments and refusals for refresh and refresh markers.
+- `internal/component/bgp/plugins/rr` - Route reflector display, replay declarations and diagnostic examples.
+- `internal/core/bgp/asn` - Decimal AS overflow and its operator message.
+- `internal/core/bgp/aspathmatch` - Shared AS path expression parser.
+- `internal/core/bgp/ribevents` - Replay command names used across plugin boundaries.
+- `internal/core/configtext` - Quoting of command arguments that contain spaces, backslashes or pipes.
+- `internal/core/diagnostic` - JSON examples for diagnostic commands.
+- `internal/core/events` - Removal of the obsolete direction hint.
+- `internal/core/family` - Registered family names in refresh refusals.
+- `internal/core/selector` - Peer name length and exclusion checks.
+- `internal/core/slogutil` - Log levels offered by the level selector.
+- `internal/core/taskguard` - Crash and log queries in recovery messages.
+- `internal/core/version` - Shared extended version output.
+- `internal/core/watchdog` - Blocked goroutine query in the stall diagnostic.
+- `internal/exabgp/bridge` - Shutdown messages sent to the peer commands.
+- `internal/plugins/as112` - AS112 answer metadata and diagnostic examples.
+- `internal/plugins/coldplug` - Kernel log selector for failed module loads.
+- `internal/plugins/config-cli/yang` - Arguments declared by the configuration commands.
+- `internal/plugins/connected` - Log query for a failed route replay.
+- `internal/plugins/container` - Command node paths, volume and instance arguments, and display metadata.
+- `internal/plugins/dnsresolver` - DNS resolver answer metadata and diagnostic examples.
+- `internal/plugins/geodns` - GeoDNS answer metadata and diagnostic examples.
+- `internal/plugins/iface/vpp` - Interface display metadata and diagnostic examples.
+- `internal/plugins/irr` - IRR command help from the YANG node.
+- `internal/plugins/mrt` - Dump arguments and the command node for the RIB dump.
+- `internal/plugins/ntp` - Status answer metadata and argument handling.
+- `internal/plugins/policyroute` - Policy route answer declarations and diagnostic examples.
+- `internal/plugins/static` - Static route answer declarations and diagnostic examples.
+- `internal/plugins/support` - Support archive flags and JSON rendering.
+- `internal/plugins/system-dns-cmd/cmd` - System DNS display metadata.
+- `internal/plugins/traffic/vpp` - Refusal of unknown interfaces when querying traffic control.
+- `internal/plugins/update-cmd/cmd` - Update query fields, command boundaries and local flags.
+- `internal/le/arch/fspersistence` - Removal of the obsolete PKI export exception.
+- `internal/le/arch/ifaceresolution` - PPPoE session query in the RADIUS fixture exception.
+- `internal/le/arch/testonly` - Register the command payload assertion package so the import gate rejects production consumers and the wiring check can verify its test callers.
+- `internal/le/cli/catalog` - Command metadata, visibility and help from the registered nodes.
+- `internal/le/doc/check` - Command references recognized by the retired selector check.
+- `internal/le/doc/yangcontract` - Command documentation, help validation and data plane entries for Linux.
+- `internal/le/interoplab` - Kernel capability probes and L2TP, PPPoE and RADIUS subscriber queries.
+- `internal/le/le/root` - Action paths and help requests that need no job slot.
+- `internal/le/plugin/imports` - Offline data registrations recognized by the import check.
+- `internal/le/repo` - The generic numeric identifier exception and changed package selection.
+- `internal/le/site` - Command catalog and site facts from structured help.
+- `internal/le/test/bfd` - BFD suite help with the session query.
+- `internal/le/test/deployment/vpppppoe` - Session envelopes read by the PPPoE deployment checks.
+- `internal/le/test/harnesstool` - Recognition of runner help requests.
+- `internal/le/test/rsvpte` - RSVP-TE suite help with the current query paths.
+- `internal/test/cli` - Runner help and command declarations for recorded plugins.
+- `internal/test/externalyang` - Command schemas for external plugin fixtures.
+- `internal/test/fixture` - Live command comparisons, completion and migrated answer readers.
+- `internal/test/localdatacoverage` - Coverage of local data commands and their declared arguments.
+- `internal/test/perfrunner` - Dummy forwarding counters read through the counters pipe.
+- `internal/test/plugins/all` - Registration of test plugins with command schemas.
+- `internal/test/plugins/fakeas112` - Command arguments for the AS112 fixture.
+- `internal/test/plugins/fakeenrich/yang` - Command node for enrichment tests.
+- `internal/test/plugins/fakefib` - Command arguments for the forwarding fixture.
+- `internal/test/plugins/fakel2tp` - Pool and session command arguments for the L2TP fixture.
+- `internal/test/plugins/fakelifecycleignore/yang` - Command node for lifecycle tests.
+- `internal/test/plugins/fakeopenpolicy/yang` - Command node for policy tests.
+- `internal/test/plugins/fakeowner/yang` - Command node for device ownership tests.
+- `internal/test/plugins/fakeredist` - Redistribution command arguments and RPC declarations.
+- `internal/test/runner` - Decode output and isolation of relative test configuration directories.
+- `internal/test/toolstub` - Kernel capability query used by the test tool stub.
+- `internal/appliance` - Doctor examples using the JSON pipe (AC-14).
+- `internal/component/bgp/plugins/epe` - Doctor examples using the JSON pipe (AC-14).
+- `internal/component/bgp/plugins/filter_community` - Doctor examples using the JSON pipe (AC-14).
+- `internal/component/bgp/plugins/filter_family` - Doctor examples using the JSON pipe (AC-14).
+- `internal/component/bgp/plugins/gr` - Doctor examples using the JSON pipe (AC-14).
+- `internal/component/bgp/plugins/ls_export` - Doctor examples using the JSON pipe (AC-14).
+- `internal/component/bgp/plugins/role` - Doctor examples using the JSON pipe (AC-14).
+- `internal/component/bgp/plugins/watchdog` - Doctor examples using the JSON pipe (AC-14).
+- `internal/component/gtsm` - Doctor examples using the JSON pipe (AC-14).
+- `internal/component/kernelcap` - Doctor examples using the JSON pipe (AC-14).
+- `internal/component/tacacs` - Doctor examples using the JSON pipe (AC-14).
+- `internal/component/telemetry/exporter` - Doctor examples using the JSON pipe (AC-14).
+- `internal/component/vpp` - Doctor examples using the JSON pipe (AC-14).
+- `internal/core/probe` - Doctor examples using the JSON pipe (AC-14).
+- `internal/plugins/copp` - Doctor examples using the JSON pipe (AC-14).
+- `internal/plugins/dhcpserver` - Doctor examples using the JSON pipe (AC-14).
+- `internal/plugins/iface/netlink` - Doctor examples using the JSON pipe (AC-14).
+- `internal/plugins/iface/ra` - Doctor examples using the JSON pipe (AC-14).
+- `internal/plugins/imageserver` - Doctor examples using the JSON pipe (AC-14).
+- `internal/plugins/memlock` - Doctor examples using the JSON pipe (AC-14).
+- `internal/plugins/systemd` - Doctor examples using the JSON pipe (AC-14).
+- `internal/plugins/tftpserver` - Doctor examples using the JSON pipe (AC-14).
+- `internal/plugins/traffic/netlink` - Doctor examples using the JSON pipe (AC-14).
 
 ## Design presentation
 
 ### What changes
 
 Every non-BGP operational command family in Ze moves onto the 2026-12-07 structured-tree and Nushell-inspired pipe model, clearing 100% of non-BGP entries in Stage 1's `displayMetadataDebt`, `displayPathDebt`, and `pipeNamingDebt` ledgers:
-- **Routing protocols (Family 1):** OSPF collapses from 50 commands to 25 (or 15 under Choice C-2(b)) by moving all `detail`, LSA-type, `scope`, `extended`, and `address-family` paths onto pipes; IS-IS gains bare `show isis` and folds `database detail` and `route ipv6` into pipes.
+- **Routing protocols (Family 1):** OSPF has 15 OSPFv2 and 10 OSPFv3 commands. IS-IS has seven commands. Thomas chose 16 paths with typed filters after comparing [FRR OSPF](https://docs.frrouting.org/en/latest/ospfd.html), [FRR IS-IS](https://docs.frrouting.org/en/latest/isisd.html) and [Junos IS-IS adjacency](https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-isis-adjacency.html). Both OSPF versions select a neighbor by router ID or interface and an interface by name. OSPFv3 retains its address-family default. IS-IS adds selection by system ID, interface name and LSP ID. The earlier eleven paths omitted these operational lookups. Requiring keys on every path would invent filters for summaries without a defined row identity.
 - **Host (Family 2):** Ten `show host*` commands plus duplicate `show system platform` collapse into one lazy, depth-limited `show host` tree with short aliases (`| cpu` through `| platform`) and `| status`/`| summary`/`| recursive`, while daemon-only `show host trend` stays separate and `show system kernel-log` moves `level`/`count` onto pipes.
 - **Interface & kernel tables (Family 3):** `show interface` and `show interface scan` wrap their bare slices in named envelopes; `brief`, `errors`, and `counters` become composable pipes alongside `| limit name`, `| limit type`, and `| extensive`; `show route` and `show neighbor` move path filters/limits onto pipes.
 - **Session & service families (Family 4):** Nineteen families (`bfd`, `vrrp`, `l2tp`/`pppoe`/`subscriber`, `ike`, `ddos`, `anomaly`, `bmp`, `flowexport`, `pki`, `resolve`, `firewall`, `traffic*`/`cos`, `sysrib`, `fib/*`, `mpls`, `ldp`, `rsvpte`, `sysctl`) wrap remaining bare slices, retire path-baked `status`/`stats`/`counters`/`all` views and path filters onto pipes, declare full display metadata, and preserve PKI security guards.
@@ -1401,8 +1558,10 @@ New kinds, beside the five above:
 | `as-path-regexp` | The RIB's AS-path regexp dialect, at most 512 bytes | None | `internal/component/bgp/plugin` |
 | `community` | The community text the RIB's `communities` key accepts today | None | `internal/component/bgp/plugin` |
 | `isis-route-family` | One of the families `show isis route` accepts today (`internal/plugins/isis/show_views.go`) | The same values | `internal/plugins/isis` |
+| `isis-system-id`, `isis-lsp-id` | Parse the system or LSP identifier and use its canonical spelling | None | `internal/plugins/isis` |
+| `ospf-router-id` | An OSPF router ID in dotted decimal, including on OSPFv3 | None | `internal/plugins/ospf` |
 | `neighbor-family` | `ipv4`, `ipv6`, `any` or `all` (`internal/component/iface/cmd/show_neighbor.go`) | The same values | `internal/component/iface` |
-| `ospf-address-family`, `ospf-lsa-type`, `ospf-lsa-scope` | One of the values the OSPF handlers accept today | The same values | `internal/plugins/ospf` |
+| `ospf-address-family`, `ospf-lsa-type`, `ospfv3-lsa-type`, `ospf-lsa-scope` | One of the values the OSPF handlers accept for the selected protocol version | The same values | `internal/plugins/ospf` |
 | `plugin-name`, `subsystem-name`, `event-namespace`, `sysctl-key` | A name the plugin, subsystem, event-namespace or sysctl registry holds | That registry | The package that owns the registry |
 | `log-level`, `kernel-log-level`, `goroutine-mode`, `bad-packet-protocol`, `interface-type`, `ipsec-spi`, `audit-action`, `audit-surface`, `audit-type`, `alarm-severity`, `alarm-kind`, `sample-figure` | A value the owner's handler accepts today. `ipsec-spi` is judged by form and enumerates nothing | The same values, except `ipsec-spi` | The command's owner |
 
@@ -1425,10 +1584,17 @@ A key gets its own kind wherever the values it accepts differ from a shared kind
 | `l2tp/cmd/l2tp.go` (`login`), `managed/register.go` (`label`) | name | that key |
 | `ike/cmd/show_dataplane.go` | `spi` ipsec-spi | `spi` |
 | `plugins/isis/register.go` (`show isis route`) | `family` isis-route-family | `family` |
+| `show isis neighbor` | `system-id` isis-system-id | `system-id` |
+| `show isis interface` | `name` name | `name` |
+| `show isis database` | `lsp-id` isis-lsp-id | `lsp-id` |
 | `iface/cmd/show_neighbor.go` (`show neighbor`) | `family` neighbor-family | `family` |
 | `plugins/ospf/cmd_pipes.go`, `show ospf database` | `type` ospf-lsa-type | `type` |
-| `plugins/ospf/cmd_pipes.go`, `show ospf database router-information` and the seven `show ospf ipv6` single-key registrations | `address-family` ospf-address-family | `address-family` |
-| `plugins/ospf/cmd_pipes.go`, `show ospf ipv6 database` | `address-family` ospf-address-family, `type` ospf-lsa-type, `scope` ospf-lsa-scope | `type` |
+| `plugins/ospf/cmd_pipes.go`, `show ospf database router-information` and the five `show ospf ipv6` single-key registrations | `address-family` ospf-address-family | `address-family` |
+| `show ospf neighbor` | `router-id` ospf-router-id, `interface` name | `router-id` |
+| `show ospf interface` | `name` name | `name` |
+| `show ospf ipv6 neighbor` | `address-family` ospf-address-family, `router-id` ospf-router-id, `interface` name | `address-family` |
+| `show ospf ipv6 interface` | `address-family` ospf-address-family, `name` name | `address-family` |
+| `plugins/ospf/cmd_pipes.go`, `show ospf ipv6 database` | `address-family` ospf-address-family, `type` ospfv3-lsa-type, `scope` ospf-lsa-scope | `type` |
 | `sysctl/show_command.go` (`key`) | sysctl-key | `key` |
 | `plugins/log/cmd/register.go` (`show log recent`) | `level` log-level, `component` name, `plugin` plugin-name, `operation` name | `\| first` (Thomas, 2026-12-09) |
 | `plugins/host-cmd/cmd/show_kernel_log.go` | `level` kernel-log-level | `level` |
@@ -1610,9 +1776,57 @@ Change 2 is covered without a further owner agreement: Thomas's two 2026-12-09 r
 - [ ] Functional suites the change reaches (`./le test functional plugin`, `./le test functional ui`, `./le test functional parse`, `./le test functional reload` and the family suites of each phase)
 - [ ] `./le plugin declarations check`, `./le cli grammar`, `./le cli dispatch check`, `./le doc check all`
 
+### Deliverables Checklist
+
+| Deliverable | Verification method |
+|-------------|---------------------|
+| Named answers, standard pipes and current callers for the five command families (AC-1 through AC-6) | Run `./le cli grammar check`, `./le cli dispatch check` and `./le test unit pkg path ./internal/component/command/registrywalk/`. Check the non-BGP debt ledgers and compare the family answers with their declared shapes. |
+| CLI guide, formatting guide and command reference (AC-7, AC-105) | Run `./le doc check all` and compare the three pages' examples with the live command paths in the Wiring Test. |
+| Typed selectors, quoted command words and pipe ordering (AC-9 through AC-13, AC-60, AC-84 through AC-87) | Run `./le test unit pkg path ./internal/component/command/` and `./le test functional editor`. Compare accepted values, refusals and the next operations offered after a view. |
+| Plugin declarations and visible command metadata (AC-89 through AC-91, AC-97 through AC-103, AC-111) | Run `./le plugin declarations check`, `./le doc yang-contract help-shape`, `./le test unit pkg path ./cmd/ze/hub/ run TestEveryCommandOnEverySurface` and `./le test unit pkg path ./internal/component/plugin/server/`. Check help, verbose listing and completion before and after provider removal. |
+| Local diagnostics and typed field classification (AC-109, AC-110) | Run `./le test unit pkg path ./internal/component/command/ run TestLocalAnswerDiagnostics` and `./le test unit pkg path ./internal/le/arch/errorinventory/`. Compare exit status, payload, cause and fix separately. |
+| Callback shutdown and cancellation receipts (AC-112, AC-113) | Run `./le test unit pkg path ./pkg/plugin/sdk/` and `./le test unit pkg path ./pkg/plugin/rpc/`. Check live write failures, delivered requests, partial writes and a writer that ignores its deadline. |
+| Owned-device refusal and forked plugin wiring (AC-114) | Run `./le test unit pkg path ./internal/component/iface/` and `./le test unit pkg path ./internal/component/iface/cmd/`. Run `./le test qemu ci test test/container/container-network-wiring-external.ci` and repeat with `container-link-wiring-external.ci` and `container-table-wiring-external.ci`. Inspect the bridge, both link ends and the applied ruleset. |
+
+### Security Review Checklist
+
+| Check | What to look for |
+|-------|-----------------|
+| Untrusted command input (AC-10 through AC-13, AC-46, AC-72) | Supply an extra word, an invalid peer selector and a repeated monitor group. Check that dispatch refuses each before a handler starts or a stream opens. |
+| Injection through recovery text (AC-31, AC-60, AC-109) | Round-trip a filename containing a pipe, backslash or Unicode space through the printed fix and the line reader. Require one argument and no additional operation. |
+| Privileged output and file access (AC-4, AC-109) | Verify that private key export requires explicit authorization and confirmation and records the action. Check that a remote caller cannot use a local file argument to read or write a daemon file. |
+| Plugin declarations and discovery (AC-91, AC-97 through AC-100, AC-111) | Try an undeclared path and retired Stage 1 metadata. Check that a plugin cannot expose a hidden ancestor's commands or leave a stale provider visible after disconnect. |
+| Disclosure in errors and audit records (AC-79, AC-109) | Inspect failed bearer login records for an invented actor or token. Check that refusals carry no result payload and that warnings stay separate from structured output. |
+| Resource exhaustion during shutdown (AC-112, AC-113) | Interrupt a reply and hold a write past its deadline. Check that workers join, blocked transports close, and no delayed callback can close a later writer's connection. |
+| Device ownership across RPC (AC-114) | Give a foreign process the endpoint name of a granted plugin. Require refusal before decoding or changing kernel state, with one named problem and one fix. Verify the registered plugin retains its grants when forked. |
+
 ## Goal Validation (BLOCKING)
 
-Linux evidence from 2026-12-12, with the spec still open
+### December 13 routing results
+
+- `74c27866f4` carries the 16-command filter scope. The scoped compile passed on HEAD plus that change for 11 packages and their tests. The OSPFv3 shutdown case passed 80/80 in its own network namespaces, then passed live as case 11 in 17.9 seconds. Combined with the host cases, reruns and guest subsets below, all 91 OSPF, 33 OSPFv3 and 20 IS-IS cases have passing results.
+- The follow-up source review confirmed that the row builders are used directly, the LSP header and bytes come from the same version and the shutdown assertions hold. The spec reviewer confirmed the corrected guides and both live SSH tests. The wiki and guide catalogue checks covered 547 commands.
+- Both scoped lint builds returned one G304 finding in `internal/test/fixture/storage_address_restore.go:28`, added by `44cbe71339`. The four filenames come from a fixed list. The repository wiring check reported only configuration and source access exports. These checks remain red in the shared checkout. Neither reported findings in the 46 files of the routing change.
+
+### December 12 Linux follow-up on the revised routing scope
+
+- The design judge approved revision `99613dbcba02` after checking 210 decision rows. The terminal approval for `2cbb76d3c908` covers the earlier revision. The filter scope now covers 12 OSPF and four IS-IS commands. All 32 commands retain both standard views.
+- Both selector SSH cases failed before the new keys were registered. After the change, every invocation in the uninterrupted 80-run stress test passed both cases. The live run of `./le test ui show-isis-selectors show-ospf-selectors` passed 2/2 in 2.6 seconds. Both cases use passive links. The populated adjacency tests in `row_limits_test.go` and `show_limit_test.go` check selection across rows.
+- The live SSH runs passed `cli-host-bogus-show`, `show-view-word-and-family`, `pipe-review-remote-contracts`, `limit-completes-family-value` and `show-bgp-retired-spellings-typed`. The interface and BGP RIB runs passed `show-interface-default-name` and `show-bgp-rib-default-key`.
+
+- The six-package unit run passed OSPF, OSPF neighbor, IS-IS, IS-IS LSDB, the registry walk and the fixture package. The updated IS-IS tests subsequently passed both packages again. The registry walk includes `TestRegistryWalkStrayWord` and both key census tests. The grammar, dispatch and plugin declaration checks passed. Both catalogues checked against 547 commands. The wiki revision is `c684ff5`.
+- The host ran 20/20 IS-IS cases serially after startup timeouts in the parallel run. OSPF passed 80/81, then `drain-request-shutdown-reactorless` passed separately in 11.7 seconds. The rebuilt guest passed 10/10 OSPF cases. OSPFv3 passed 29/29 host cases and the three cases selected by the guest network namespace runner.
+- The separate OSPFv3 shutdown test timed out after reporting readiness on the first non-maximal link. The draft requires a single local cost-10 link at least five seconds old before shutdown, so the two-second drain can advertise its new metric within the origination rules. Seven readiness checks passed and the guest draft observed metric 65535 in the shutdown case.
+
+- Commit `74c27866f4` carries the 16 keyed commands. The 91 OSPF, 33 OSPFv3 and 20 IS-IS cases all passed across the host, guest and targeted reruns.
+- AC-87 remains open. The host plugin suite passed 1,352 of 1,425 executed cases. A retry passed 55 of the 73 failures and timeouts. After fixture changes, `command-outcome-web-decode-refusal` and `interface-type-show` both passed. Seven of ten drafts passed once. The other three received both withdrawals in one UPDATE with the routes in reverse order.
+- Of 155 guest cases, 91 passed on the first run. The remaining 64 include 35 that need a separate run outside the guest's unprivileged network namespace. The other 29 need a rerun after the fixture reader changes.
+
+### Earlier Linux evidence from December 12
+
+- On December 12 Thomas chose the 16-command scope for AC-1. It replaces the earlier proposal to stop at eleven filter sets. Both views remain required on every path. The OSPFv3 database uses its own LSA type. The expanded directory list includes the omitted CLI producers and consumers. Renew design approval after independent judgment.
+- For AC-87, BFD passed two cases on the host and two in the Ze guest. IS-IS passed 20 of 20 and VRRP passed `vrrp-show`. OSPF passed 79 of 81 on the first host run. Both restart cases missed SSH readiness under load and passed both serially and in the guest. Of ten additional OSPF network namespace cases, eight passed before fixing the two observers that still read `network_type`. The fixture package passed after the correction.
+- The AC-63 fragment test exposed eleven invalid IPv6 spellings accepted as prefix text. The BGP plugin, RIB command, ASN and command packages passed after the fragment and decimal overflow repairs. The SSH test caught the wrong branch in the fix for `show bmp peers 192.0.2.1`. Each of the SSH and RIB drafts logged 80 successful invocations under load. The completion and typed retired-spelling cases passed on their live paths.
 
 - `0c6ac653c5` passed both interface packages, scoped lint on the host and with the Linux integration tag, and all three live wiring tests against rebuilt guest binaries. The Linux language server reported no diagnostics on the four changed Go files or `internal/component/cmd/show/fd_linux_test.go`.
 - The config CLI package timed out after 20 minutes. The isolated `TestSweepDerivesEachExclusion/ports` passed in 406 seconds including build time. Run the remaining exclusions separately from `TestRepositoryConfigsValidate` and the other package tests so each has its own timeout.
@@ -1657,13 +1871,35 @@ Progress, 2026-12-12: while the commits were landed, the test judge's verdicts w
 
 | # | Area | Severity | Finding | Status |
 |---|------|----------|---------|--------|
-| - | - | - | Not yet run | - |
+| 1 | AC-63 | BLOCKER | The IPv6 fragment matcher admitted text that can never begin a printed address. | Repaired and covered by the fragment and RIB tests. |
+| 2 | Numeric identifiers | ISSUE | The AS refusal parsed the value twice and the generic ID parse lacked its census entry. | The parser now carries range classification. The ID entry names its purpose. |
+
+### /ze-review Run 2
+
+| # | Area | Severity | Finding | Status |
+|---|------|----------|---------|--------|
+| 1 | OSPF metadata | ISSUE | Advertising prefix-only fields offered address lookups on answers without hosts. | Follow-up tests cover effective help, dispatch and populated prefixes. Recheck pending. |
+| 2 | Export wiring | ISSUE | Command payload helpers had only test consumers. The formatter exported a resolver wrapper for one test. | Recheck the test-only package registration and production dispatch reader. |
 
 ### /ze-review-spec Run 1
 
 | # | Requirement | Status | Notes |
 |---|-------------|--------|-------|
-| - | - | - | Not yet run |
+| 1 | AC-1 | BLOCKER | Reconcile the selector census with the general wording and verify all standard views and address metadata. |
+| 2 | AC-9 through AC-11 | BLOCKER | Add live SSH shorthand comparisons, leftover recovery and family checks. |
+| 3 | Stage 1 | BLOCKER | The changed-wire census omitted declaration writers and readers. Added both Go and Python paths and the two reader stages. |
+| 4 | Subsystems | ISSUE | Reconcile the list with the CLI commits, including the hub, web and Python callers. The expanded list and decision rows await owner approval. |
+| 5 | Data flow | ISSUE | Corrected the interface example to narrow the input before applying the errors view. |
+
+### Routing follow-up review
+
+| Area | Finding | Action |
+|------|---------|--------|
+| AC-1 | The general filter requirement and the key table disagreed. | Thomas selected the 16-command scope. Independent review confirmed 12 OSPF and four IS-IS paths. |
+| Database details | A second lookup could mix an LSP header with the body of a later version. | Keep the immutable bytes with the header under the same read lock and decode only for detail. |
+| Interface diagnostics | Unknown names could list every configured interface. | Both protocols list up to 16 names and count the remainder. |
+| Wiring | Four detail wrappers and the exported SRM clear operation had only test callers outside their implementation. | Exercise the row builders directly and keep the flag operation private to the database. |
+| Guides | A router or system ID can match several adjacencies. An LSP ID can match both levels. | Corrected both guides and restricted the IS-IS address operators to neighbor and route answers. |
 
 ## Session Handoff (2026-12-09, second session)
 
