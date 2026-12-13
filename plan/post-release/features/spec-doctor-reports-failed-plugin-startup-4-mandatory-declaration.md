@@ -176,6 +176,7 @@ that it provides an essential service. The nearest declarations are
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/api/process-protocol.md` | Facts | `internal/component/plugin/server` | "The early startup reader and the query reader both return a typed operator error from `rpc.DecodeDeclaration` unchanged. For other decoding errors the early reader reports unreadable JSON and the query reader returns no declaration." | agrees | AC-21 requires both readers to preserve the decoder refusal for an invalid mandatory word. |
 | `ai/doors/system.md` | The core knows nothing, and everything registers | the door every change reads | "It never needs an edit to a switch, a factory, a field list, a" | agrees | Each plugin states its default and its service in its own registration; the registry, the check and the test name no plugin |
 | `ai/doors/plugin-infra.md` | Boundaries | `internal/component/plugin/registry`, `pkg/plugin/rpc`, `pkg/plugin/sdk` | "A compiled-in and an external plugin differ only in how they reach the" | agrees | Both facts are declared with the same words in the registration and in the Stage 1 declaration, and the gate holds a plugin's two declarations equal |
 | `ai/doors/plugin-infra.md` | Gates | `internal/component/plugin/registry`, `pkg/plugin/rpc`, `pkg/plugin/sdk`; this spec changes the door | "Stage 1 commands match the registration" | agrees | The row is rewritten in the gate's phase: the check also compares the default `mandatory` value and the essential service of the two declarations. The trap "A command declared to one reader only" gains the two facts |
@@ -738,9 +739,9 @@ service (child 3).
 
 A plugin can now say two things about itself, in the same place it already
 says everything else: whether ze may start without it, and which essential
-service it provides. A Go plugin writes them in its registration and in the
-declaration it sends at start; a plugin in another language writes two keys in
-its Stage 1 declaration, `mandatory` (`yes` or `no`) and `essential-service`
+service it provides. A compiled plugin writes them in its registration and its
+startup declaration. An external program in any language can send two keys
+in its Stage 1 declaration, `mandatory` (`yes` or `no`) and `essential-service`
 (a short word).
 
 A plugin that says nothing is mandatory and provides no essential service.
@@ -748,7 +749,7 @@ Every plugin Ze has today says nothing about `mandatory`, so every one is
 `yes`, and a test over the whole tree fails the day one says `no` without the
 test being changed on purpose.
 
-Nothing reads these declarations yet. Child 1 makes the default decide a start
+This change validates the declarations. Child 1 makes the default decide a start
 failure, child 2 shows it, and child 3 writes the services and warns about
 them. This child alone changes what ze does in three cases: a declaration with
 a `mandatory` word that is neither `yes` nor `no`, or with a malformed service
@@ -783,8 +784,11 @@ registration.
    `./le plugin declarations check` fails, naming the package, the fact (the
    essential service), that the registration states `firewall` and the runner
    nothing, and the file and line.
-5. **Every plugin in the tree.** Before and after: not one line of a plugin
-   changes. After: the registry answers `yes` for each.
+5. **Existing plugins.** The registry supplies `yes` for every current
+   plugin without an explicit mandatory field. AC-35 adds a separate
+   management flag to `sysctl`, `interface`, `firewall` and, on Linux,
+   `iface-dhcp`. The flag stays out of the Stage 1 message. The WireGuard
+   firewall plugin adds its flag when it lands.
 6. **A carried plugin queried as `ze plugin <name>` in declare mode.** Before:
    the line holds its commands, pipes, claims and dissemination. After: it
    also holds `"mandatory":"no"` and the essential service when the
@@ -818,7 +822,7 @@ existing behavior from design choices that follow from the rulings.
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-7 | How a plugin declares the default `yes`. Example: the `bgp` plugin's registration today says nothing about `mandatory`. Under (a) it stays as it is and is mandatory, and only a plugin that wants `no` writes a line. Under (b) the `bgp` registration, and each of the other compiled registrations, gains a line stating `yes`, its runner's declaration gains the same line, and `./le plugin declarations check` refuses a new plugin that forgot it. What the operator sees, for a third-party program `/usr/local/bin/acme` written as `bus { endpoint acme { external { run "/usr/local/bin/acme"; } } }`, whose declaration is only `{"protocol-version":1}`, with nothing written under `plugin { mandatory { } }`. Under (a): `show config \| implied` shows `acme yes;` under `plugin { mandatory { } }`, marked implied (child 2); `ze start` reads its declaration and starts it, with no new message; it is mandatory, so if it later fails at start ze exits 1 naming `acme` and both fixes (child 1, AC-3). Under (b): its Stage 1 is refused. A declaration that states no `mandatory` must be refused by the one decoder for every reader, because a rule for the Go literals alone would let a compiled-in and an external plugin differ, which `ai/doors/plugin-infra.md`, "Boundaries", forbids. `ze start` exits 1 before `Ze running.`: standard error says that plugin `acme` sent a Stage 1 declaration that states no `mandatory`, and to write `"mandatory":"yes"` or `"mandatory":"no"` (child 1, AC-8: a refused Stage 1 with no written entry reads `yes`). If the operator wrote `acme no;`, ze starts without `acme` and `ze doctor` reports it with that fix (child 1, AC-4). With no daemon, `show config \| implied` asks `acme` for its declaration and gets the refusal; `BuildImpliedReport` refuses the whole report when a query fails (`implied.go`), and whether a refused declaration counts as such a failure is child 2's to settle. Under (b) the nineteen `.ci` programs and the fixtures of the census also gain the key | (a) recommended: saying nothing is declaring `yes`, by your words "by default all plugin register their name and the value is yes"; a test over the tree proves no plugin says `no`. (b) every plugin writes `yes` explicitly, by your words "a default value it declares in its own registration", and a plugin that states nothing is refused | (a) The [boot ruling](../../records/ruling-essential-services-hold-boot.md) sets the default to `yes`. Treating omission as `yes` is how this design preserves that default for older declarations. An explicit operator setting wins. |
+| C-7 | An older external endpoint `acme` omits `mandatory` from its Stage 1 declaration. The operator supplied no override. | (a) Accept the declaration and use `yes`. (b) Require the explicit word from every author and reject this older declaration. | (a) The [boot ruling](../../records/ruling-essential-services-hold-boot.md) supplies the default. Omission preserves existing clients. Child 2 shows `acme yes` as implied. Under child 1, if this non-management endpoint fails startup, Ze keeps only management running while its required plugins are healthy (AC-3 and AC-8). With `plugin { mandatory { acme no; } }` the failed endpoint stays down and the other independent services start. |
 
 ## Implementation Steps
 
