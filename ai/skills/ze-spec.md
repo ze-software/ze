@@ -184,7 +184,28 @@ If an annotation wouldn't help someone make a design choice, it's too vague. Rew
    - Behavior that must be preserved (unless user says otherwise)
    - Write `→ Constraint:` noting preservation requirements
 4. Trace data flow per `ai/rules/architecture.md`
-5. RFC check: verify `standards/rfc/short/rfcNNNN.md` summaries exist for referenced RFCs, and note any `## Meta` `Support` row the spec will add or change, since `docs/features/rfc-status.md` is generated from those rows (per `ai/rules/repo-maintenance.md`). For a contract Ze obeys that is not an RFC (ONIE's NOS interface, the UEFI boot variables, a file system's on-disk format), write or extend its `standards/rfc/short/<stem>.md` summary through `/ze-rfc`. Write every observed fact (what a unit, a board or an upstream program does) as a row of the `## Facts` section of its subject's design page when you find it, before the gate (`docs/architecture/README.md`, "Page format")
+5. **Standards / RFC Gate (BLOCKING for protocol and external-contract work):**
+   - Identify every governing standard for the touched subsystem(s) from
+     `standards/rfc/requirements/`, `standards/rfc/short/`, `standards/<publisher>/short/`,
+     and every `updates` or `obsoletes` edge in `standards/rfc/graph.tsv`.
+   - Read the relevant sections of the authoritative standard text under
+     `standards/rfc/full/`, `standards/rfc/drafts/`, or
+     `standards/<publisher>/full/` directly (not only the short summary), and
+     record the governing requirements as `→ Constraint:` annotations. Where the
+     standard is silent or unclear, read FRR and BIRD source and record the
+     observed interoperability fact in the subject design page's `## Facts`
+     section.
+   - Verify `standards/rfc/short/rfcNNNN.md` summaries exist for referenced RFCs,
+     and note any `## Meta` `Support` row the spec will add or change, since
+     `docs/features/rfc-status.md` is generated from those rows (per
+     `ai/rules/repo-maintenance.md`). For a contract Ze obeys that is not an RFC
+     (ONIE's NOS interface, the UEFI boot variables, a file system's on-disk
+     format), write or extend its `standards/<publisher>/short/<stem>.md` (or
+     `standards/rfc/short/<stem>.md` where the RFC tooling tracks it) summary
+     through `/ze-rfc`. Write every observed fact (what a unit, a board or an
+     upstream program does) as a row of the `## Facts` section of its subject's
+     design page when you find it, before the gate (`docs/architecture/README.md`,
+     "Page format").
 6. **Fill `## Existing Mechanisms` (BLOCKING, before the DESIGN gate):** one table
    row per mechanism Ze already has that does part of this job, found in the
    doors (`ai/doors/`), the architecture pages and `plan/learned/DESIGN-HISTORY.md`:
@@ -258,7 +279,14 @@ recommendation.
    - Cite each fact and each contract requirement the design rests on as a
      `## Design documents` row: a Facts row quotes its Fact cell, a contract row
      quotes its checklist line from the id on. An `unverified` fact is listed
-     under `### Choices for Thomas` with what settles it
+     under `### Choices for Thomas` with what settles it.
+   - **No RFC-settled choices for Thomas:** before populating
+     `### Choices for Thomas`, check every candidate choice against the
+     governing standard texts (including `updates`/`obsoletes` edges in
+     `standards/rfc/graph.tsv`) and FRR/BIRD source where the standard is
+     silent. Any choice settled there goes into the design with its citation
+     (and a `## Design documents` row), never into `### Choices for Thomas`
+     (`ai/rules/rfc-compliance.md`, `ai/META-DECISIONS.md`).
 
 #### Design admission judgment
 

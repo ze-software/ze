@@ -30,6 +30,11 @@ before putting it in front of the user (`ai/rules/evidence.md`).
 - Recommendations must come from THIS codebase's patterns, not industry defaults.
   Cite the existing code or rule that informed them.
   "Industry best practice" is not a citation.
+- For any protocol or external-contract surface, read the governing standard
+  text (`standards/rfc/full/`, `standards/rfc/drafts/`, or
+  `standards/<publisher>/full/`, plus any `updates` or `obsoletes` edge in
+  `standards/rfc/graph.tsv`, and FRR/BIRD source where the standard is silent)
+  before classifying anything as an open decision (`ai/rules/rfc-compliance.md`).
 - One decision per question. State options explicitly with your recommendation,
   so "yes" always means "go with that." Never compound questions.
 - Prefer codebase exploration over asking questions you can answer yourself.
@@ -57,8 +62,23 @@ before putting it in front of the user (`ai/rules/evidence.md`).
 
 #### Step 2: Map the Decision Space
 
+**RFC Gate (BLOCKING for protocol and external-contract surfaces):** before
+listing any "needs deciding" item or asking Thomas a question:
+
+1. Identify every governing standard for the touched subsystem(s) from
+   `standards/rfc/requirements/`, `standards/rfc/short/`, `standards/<publisher>/short/`,
+   and every `updates` or `obsoletes` edge in `standards/rfc/graph.tsv`.
+2. Read the governing sections in `standards/rfc/full/`, `standards/rfc/drafts/`,
+   or `standards/<publisher>/full/` directly (not only the summary). Where the
+   standard is silent or unclear, read FRR and BIRD source to establish what
+   interoperates with both.
+3. Move every item settled by a governing standard or by FRR/BIRD
+   interoperability straight into **"Already decided"** with its exact citation
+   (for example, `RFC 7606 §3` or `FRR + BIRD interop`). Never put an
+   RFC-settled choice into "needs deciding" or ask Thomas about it.
+
 Present a table of what's already decided vs. what needs deciding.
-Each "needs deciding" item becomes a branch to work through.
+Each remaining "needs deciding" item becomes a branch to work through.
 
 #### Step 3: Resolve Decisions (depth-first)
 

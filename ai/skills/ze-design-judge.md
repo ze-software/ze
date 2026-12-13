@@ -84,7 +84,12 @@ with the command from the list. The judge checks this thread's own rollout.
 5. Read `## Existing Mechanisms` against the pages: each mechanism the design
    extends is named there.
 6. Read each `## Facts` row the table cites, and each cited requirement row
-   of an `standards/rfc/short/` summary: both are in step 1's list.
+   of an `standards/rfc/short/` summary: both are in step 1's list. For any
+   spec touching a protocol or external-contract subsystem, also check the
+   governing standard texts (`standards/rfc/full/`, `standards/rfc/drafts/`, or
+   `standards/<publisher>/full/`, including any `updates` or `obsoletes` edge in
+   `standards/rfc/graph.tsv`) for every design decision and every row of
+   `### Choices for Thomas`.
 7. Decide.
 
 ## Verdict
@@ -97,7 +102,12 @@ with the command from the list. The judge checks this thread's own rollout.
   binding statement forbids;
 - every departure the design makes from a page is a `departs` row, presented
   under `### Documents departed from` with its before and after;
-- the Existing Mechanisms rows name what the design extends.
+- the Existing Mechanisms rows name what the design extends;
+- for any protocol or external-contract spec, no design choice contradicts a
+  governing standard (or an updating RFC in `standards/rfc/graph.tsv`) without
+  an explicit strong reason and departure, and `### Choices for Thomas` holds no
+  question already settled by a governing standard (or by FRR/BIRD
+  interoperability where the standard is silent).
 
 **REFUSE** otherwise, naming the row and what does not hold: the decision row
 with no verdict, the citation that matches no row (the decision changed or no
@@ -105,8 +115,12 @@ longer exists), the sentence the design contradicts, the departure with no
 row. A `silent` row, or a page with no row, is never a reason to refuse: you
 owe it no read.
 REFUSE too when the spec states a technical fact or a contract obligation
-that no Facts row or summary row carries, or when it cites an `unverified`
-fact and does not say what settles it.
+that no Facts row or summary row carries, when it cites an `unverified`
+fact and does not say what settles it, when a protocol or external-contract
+design contradicts its governing standard (including an updating RFC in
+`standards/rfc/graph.tsv`), or when `### Choices for Thomas` asks Thomas a
+question that a governing standard (or FRR/BIRD source where the standard is
+silent) already settles.
 "The design looks right" and the author's reasoning restated are not an
 approval. A refusal stands: the author fixes the design, and you never ask
 Thomas.

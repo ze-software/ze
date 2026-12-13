@@ -80,10 +80,14 @@ rule: it goes in the spec or commit it applies to.
 - A logic bug or misbehaviour is fixed, never put to Thomas as a question.
 - Look for the information before asking Thomas. Before any agent puts a
   question or a choice to him, it searches his rulings (the `## Design
-  decisions` rows, `plan/records/`, this file) and the pages that document the
-  surface, and reads a ruling for its intent. Where that settles the question,
-  it is not asked. Where a doubt remains, or the rulings and pages are
-  inconsistent, it is asked, saying what was found.
+  decisions` rows, `plan/records/`, this file), the pages that document the
+  surface, and — for any protocol or external contract — the governing standard
+  text under `standards/rfc/full/`, `standards/rfc/drafts/`, or
+  `standards/<publisher>/full/` (including any updating or obsoleting RFC in
+  `standards/rfc/graph.tsv`, plus FRR and BIRD source where the standard is
+  silent), and reads a ruling for its intent. Where that settles the question,
+  it is not asked. Where a doubt remains, or the rulings, standards, and pages
+  are inconsistent, it is asked, saying what was found.
 - An agreed design answers the questions that follow from it.
 - VPP is post-release: there is not the time to finish it before the first
   release. The first release ships the kernel dataplane, and no VPP work holds
