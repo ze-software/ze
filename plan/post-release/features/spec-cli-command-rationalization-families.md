@@ -9,7 +9,7 @@
 | Scope | cli |
 | RFC gaps | - |
 | Depends | `spec-cli-catalog-and-pipe-gates`, `spec-cli-pipe-column-modifiers`, `spec-show-bgp-structured-tree` |
-| Phase | 6/6. The dispatcher and plugin node changes landed in a08aeb84f8 and 66395f4c4b. See Goal Validation for the Linux runs, the revised routing filters and the remaining review work. |
+| Phase | 7/7. Verify packed withdrawals for the AC-87 plugin run. See Goal Validation for the Linux results and remaining review work. |
 | Handoff | 2026-12-12, Linux session 01a26a6a. Resume at Goal Validation. |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
@@ -175,6 +175,7 @@ Direct source inspection across all six families and a repository-wide `git grep
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| Exact BGP peer checks (AC-115) | `internal/test/peer/checker.go`, `parseExpectRule`, `consumeMatches`, `groupMatches`, `mismatchDiff` | A single `hex=` expectation consumes one matching message. Two such expectations require two messages. | Extend the peer parser, matching, lookahead and diagnostics so either complete frame satisfies one slot. Individual route checks alone would miss changes to the flags or extra withdrawals. |
 | Local answers | `internal/component/command/local_data.go`, `LocalAnswer` | Carries a payload, an exit code and a diagnostic independently. | Preserve that separation while requiring an operator error for refusals and a distinct entry point for usage text. |
 | Inventory of user messages | `internal/le/arch/errorinventory/classify.go`, `isOperatorError` | Traces how the argument to a writer was constructed. | Extend the existing receiver lookup to direct fields. Continue to examine every refusal argument. |
 | Command discovery | `internal/component/plugin/server/system.go`, `lookupCommandHelp` and `commandRows` | Reads the dispatcher's builtins and the plugin registry. | Match an exact path against the current registration so a proxy and its provider appear as a single command. |
@@ -223,6 +224,7 @@ Direct source inspection across all six families and a repository-wide `git grep
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/testing/ci-format.md` | BGP Wire Expectations | `internal/test/peer` | "each consumes exactly one received message" | agrees | Both alternatives describe the same sequence slot. One complete matching frame consumes it once. Existing ordered checks keep their FIFO rules. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/component/firewall` | "Static policy groups hold values without per-entry expiry" | agrees | `showDomainGroup` reads the selected group and writes its JSON. The selector leaves membership and expiry rules unchanged. |
 | `docs/architecture/appliance/on-device-installer.md` | Design decisions | `internal/appliance` | "never writes the persistent partition" | agrees | The appliance diagnostic registration changes the JSON example for a missing signing key. It leaves the installer's partition writes unchanged. |
 | `docs/architecture/appliance/on-device-installer.md` | Design decisions | same | "The ext4 format of the persistent partition carries metadata checksums" | agrees | The doctor example reads diagnostic data. It leaves ext4 formatting and superblock checks unchanged. |
@@ -750,6 +752,8 @@ The criteria AC-103 to AC-108 carry the work of 2026-12-12 that landed beside AC
 
 - [ ] **AC-114 (Recovery for a refused device owner).** `RefuseUngrantedDeviceOwner` continues to refuse an unregistered caller. Its fix gives `bus { endpoint <name> { internal <granted-plugin>; process separate; } }`. The three guest tests launch the registered `fakeowner` in a separate process and verify the owned bridge, the link and its peer, and the contributed table through the existing RPC and kernel checks. No external program gains a grant.
 
+- [ ] **AC-115 (Exact alternatives for packed withdrawals, Thomas's decision of 2026-12-13).** Inside a peer stdin block, `expect=bgp:conn=N:seq=N:either-hex=A,B` accepts exactly one complete frame matching A or B byte for byte. Require two distinct full frames with markers and correct lengths. Reject malformed alternatives and mixed matchers. Preserve connection and sequence barriers, existing matchers and top-level syntax. Check both orders of the two remaining withdrawals in the opaque BGP-LS case and all four VPN inventory cases. Wrong flags, family, missing, repeated or extra withdrawals must fail.
+
 Follow-up work identified on 2026-12-11 and owned by this spec is tracked below against the corresponding criteria.
 - **Policy direction group-leaf binding.** The binding of the direction group's leaf and the at-most-once rule of a `choice` or `once` group, in work by an agent at the time of writing; `TestShowPolicyChainDirectionReachesTheHandler` (`internal/component/bgp/plugins/cmd/policy` `chain_direction_test.go`) is in the tree.
 - **The plugin-command-equals-node-path test skips a command with no node.** `TestEveryPluginCommandIsItsNodePath` (`internal/component/plugin/server` `grammar_audit_test.go`) checks every registered plugin command against the YANG node that declares its wire method, and was green in unit run 6 (2026-12-11). It skips a command that declares no node, so a plugin command added later with no node is not refused by it. Implemented on 2026-12-12 by AC-89 (`7f7fe907d2`), with the external half at Stage 1 by AC-91.
@@ -778,6 +782,8 @@ Open on 2026-12-12, owned by this spec: the items of the session's re-audit not 
 - **Three defects of the `le` hooks met in this session.** Being fixed by the main session at the time of writing; each is named in its own commit when it lands.
 
 ## 🧪 TDD Test Plan
+
+For AC-115, demonstrate the peer parser refuses the new form before implementation. Exercise both exact messages, malformed rules, mismatch diagnostics, sequence consumption and single-byte changes. Stress the five packed withdrawal drafts before promotion and run them again as live cases.
 
 For each phase (Phases 1 through 5), write failing unit and functional tests before changing production code:
 1. **Payload & metadata contract tests:** Assert every surviving command in the phase returns a JSON object envelope (`CheckCommandPayloadContract`), declares `Shape`, human-first `Columns`, and `AddressFields`, and leaves zero entries in Stage 1's `displayMetadataDebt`, `displayPathDebt`, and `pipeNamingDebt`.
@@ -1378,6 +1384,8 @@ Eight drafts were reconstructed on Linux on 2026-12-12. The external command pre
 - `internal/test/externalyang` - Command schemas for external plugin fixtures.
 - `internal/test/fixture` - Live command comparisons, completion and migrated answer readers.
 - `internal/test/localdatacoverage` - Coverage of local data commands and their declared arguments.
+- `internal/test/peer` - Match either of two complete BGP frames in one peer expectation (AC-115).
+- `test/plugin` - Verify both wire orders of the remaining pair of withdrawals after source departure (AC-115).
 - `internal/test/perfrunner` - Dummy forwarding counters read through the counters pipe.
 - `internal/test/plugins/all` - Registration of test plugins with command schemas.
 - `internal/test/plugins/fakeas112` - Command arguments for the AS112 fixture.
@@ -1415,6 +1423,10 @@ Eight drafts were reconstructed on Linux on 2026-12-12. The external command pre
 - `internal/plugins/traffic/netlink` - Doctor examples using the JSON pipe (AC-14).
 
 ## Design presentation
+
+### Checking packed withdrawals in the plugin suite
+
+Thomas chose to extend the peer test tool on December 13. After the source leaves, one UPDATE carries two remaining withdrawals. Captures show both orders. The peer block can give two complete frames in one `either-hex=A,B` expectation, differing here only in route order. A match checks the marker, length, message type, flags, family and every route byte and consumes one expectation. A mismatch identifies both alternatives and the received frame. This changes the test tool only. The daemon's packing and existing ordered checks stay unchanged.
 
 ### What changes
 
@@ -1763,6 +1775,8 @@ Change 2 is covered without a further owner agreement: Thomas's two 2026-12-09 r
    - Migrate remaining `.ci` tests and verify all three Stage 1 debt ledgers in `internal/le/cli/grammar` have zero non-BGP entries.
 6. **Phase 6 — User documentation consolidation:**
    - Consolidate `docs/guide/cli.md`, `docs/features/formatting.md`, and `docs/guide/command-reference.md` onto the structured-tree and Nushell-inspired pipe model; update `docs/architecture/api/commands.md`, `docs/architecture/cli/output-and-pipes.md`, and `docs/architecture/third-party-credits.md` (`## The licence document`); verify every example live against the rationalized binary.
+
+7. **Phase 7 — Exact peer checks for AC-87.** Add the two-frame matcher and its tests, document peer block syntax, then stress and promote the opaque and VPN withdrawal cases under AC-115.
 
 ## Checklist
 
