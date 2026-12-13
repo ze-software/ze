@@ -236,7 +236,40 @@ func excludedBlockReport(block zeconfig.ExcludedBlock, configPath string) servic
 			Str("` names @").Str(definition.Key).Str(", the ").Str(kind).Str(" this start left out.").String()
 		return notStarted(block.Service, opererr.New(problem, refusal.Why(), refusal.Fix()))
 	}
-	return notStarted(block.Service, blockUnservable(block.Service, path, configPath, block.Cause))
+	return notStarted(block.Service, serviceBlockRefusal(block, path, configPath))
+}
+
+// The text report shows only the message and fix. Keep each validator's
+// public fields there, without exposing errors wrapped by the validator.
+func serviceBlockRefusal(block zeconfig.ExcludedBlock, path, configPath string) *opererr.Error {
+	causes := []error{block.Cause}
+	if joined, ok := block.Cause.(interface{ Unwrap() []error }); ok { //nolint:errorlint // Split only the loader's join, never evidence inside a validator's refusal.
+		causes = joined.Unwrap()
+	}
+	var evidence []error
+	var problem, why, fix textbuf.Buffer
+	for _, cause := range causes {
+		refusal, ok := errors.AsType[*opererr.Error](cause)
+		if !ok {
+			// The loader has already redacted these plain messages.
+			evidence = append(evidence, cause)
+			continue
+		}
+		if problem.Len() > 0 {
+			problem.Str("; ")
+			why.Byte(' ')
+			fix.Byte('\n')
+		}
+		problem.Str(refusal.Problem())
+		why.Str(refusal.Why())
+		fix.Str(refusal.Fix())
+	}
+	if problem.Len() == 0 {
+		return blockUnservable(block.Service, path, configPath, block.Cause)
+	}
+	why.Str(" ze never starts a service on an approximation of its configuration. ").
+		Str("After the correction, run `ze config validate ").Str(configPath).Str("`, then restart ze")
+	return opererr.Wrap(errors.Join(evidence...), problem.String(), why.String(), fix.String())
 }
 
 func definitionRefusal(block zeconfig.ExcludedBlock, configPath string) *opererr.Error {

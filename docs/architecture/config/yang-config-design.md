@@ -1442,6 +1442,9 @@ remaining tree again. The reference source can ask `ReferenceContext.LeftOut`
 for a definition's original refusal by data path. When a service names that
 definition, its `ExcludedBlock.LeftOut` points to the definition and its fix.
 This distinguishes a bad definition from a name the operator never defined.
+For a service's own validation failure, startup preserves the public problem,
+reason and fix from the validator so `ze doctor` can show them. For a sensitive
+leaf, startup keeps only the message that passed through redaction.
 <!-- source: internal/component/config/service_blocks.go -- RegisterDefinitionBlock, RegisterServiceBlock, excludeInvalidServiceBlocks, ExcludedBlock -->
 <!-- source: internal/component/config/validate_sections.go -- referenceFailures -->
 <!-- source: internal/component/config/yang/reference_context.go -- ReferenceContext -->

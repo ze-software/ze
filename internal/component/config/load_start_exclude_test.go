@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	_ "github.com/ze-software/ze/internal/component/pki/pkiref"
 	_ "github.com/ze-software/ze/internal/component/pki/yang"
+	"github.com/ze-software/ze/internal/core/opererr"
 	_ "github.com/ze-software/ze/internal/plugins/isis/yang"
 )
 
@@ -277,6 +278,29 @@ func TestLoadConfigForStartRedactsSensitiveLeafInExcludedBlock(t *testing.T) {
 	causeMsg := joinExclusionCauses(pending[0].causes).Error()
 	assert.NotContains(t, causeMsg, "hunter2-secret-value")
 	assert.Contains(t, causeMsg, "sensitive value redacted")
+}
+
+// VALIDATES: the hub receives a structured refusal only for public leaves.
+// PREVENTS: recovering the original value through a redacted error's chain.
+func TestExclusionCauseKeepsPublicRefusal(t *testing.T) {
+	const value = "private-marker"
+	ve := SectionValidationError{
+		Section: "environment",
+		Err: *yang.LengthRefusal(yang.RefusedValue{
+			Path: []string{"environment", "web", "name"}, Leaf: "name", Value: value,
+		}, "1..5", ""),
+	}
+	public := exclusionCause(testBlockWeb, ve)
+	var refusal *opererr.Error
+	require.ErrorAs(t, public, &refusal)
+	require.Contains(t, refusal.Problem(), value)
+	require.NotEmpty(t, refusal.Fix())
+
+	ve.Sensitive = true
+	private := exclusionCause(testBlockWeb, ve)
+	require.NotErrorAs(t, private, &refusal)
+	require.NotContains(t, private.Error(), value)
+	require.ErrorContains(t, private, "sensitive value redacted")
 }
 
 // TestLoadConfigForStartAncestorSubsumesDescendantInSamePass proves that when

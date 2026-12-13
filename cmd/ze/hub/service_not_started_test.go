@@ -13,6 +13,7 @@ import (
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // errBindRefused stands for the error a listener answers when it cannot bind.
@@ -237,6 +238,55 @@ func TestReportExcludedBlockLogsPrintsAndFeedsDoctor(t *testing.T) {
 	require.Contains(t, diags[0].Message, "the web server is not started")
 	require.Equal(t, "Correct `environment web` as `ze config validate "+cfgPath+"` reports, then restart ze.", diags[0].Fix)
 	require.Equal(t, excl.Cause.Error(), diags[0].Actual)
+}
+
+// VALIDATES: an excluded service reports the validator's correction and how
+// to check the file before restarting, even on surfaces that omit Actual.
+// PREVENTS: printing a private error chain to explain a public refusal.
+func TestExcludedServiceOperatorRefusal(t *testing.T) {
+	const (
+		problem = "service dns-resolver allow-from names @missing"
+		why     = "no address group missing is defined."
+		fix     = "set policy address-group missing cidr <prefix>"
+		secret  = "private diagnostic"
+	)
+	block := zeconfig.ExcludedBlock{
+		Service: "DNS resolver",
+		Path:    "service/dns-resolver",
+		Cause:   opererr.Wrap(errors.New(secret), problem, why, fix),
+	}
+	down := excludedBlockReport(block, "resolver.conf")
+	diag := serviceNotStartedDiagnostic(down)
+	require.Contains(t, diag.Message, problem)
+	require.Contains(t, diag.Message, why)
+	require.Contains(t, diag.Message, "the DNS resolver is not started")
+	require.Contains(t, diag.Message, "ze config validate resolver.conf")
+	require.Contains(t, diag.Message, "then restart ze")
+	require.Equal(t, fix, diag.Fix)
+	require.NotContains(t, down.problem.Error(), secret)
+	require.Empty(t, diag.Actual)
+}
+
+// VALIDATES: one excluded block can require more than one correction.
+// PREVENTS: printing just the first operator error in a joined refusal.
+func TestExcludedServiceMultipleRefusals(t *testing.T) {
+	block := zeconfig.ExcludedBlock{
+		Service: "DNS resolver",
+		Path:    "service/dns-resolver",
+		Cause: errors.Join(
+			errors.New("sensitive value redacted"),
+			opererr.New("invalid allow-from", "missing group", "set service dns-resolver allow-from 192.0.2.0/24"),
+			opererr.New("invalid deny-from", "bad prefix", "set service dns-resolver deny-from 192.0.2.1"),
+		),
+	}
+	diag := serviceNotStartedDiagnostic(excludedBlockReport(block, "/etc/ze/ze.conf"))
+	require.Equal(t, "sensitive value redacted", diag.Actual)
+	require.Contains(t, diag.Message, "invalid allow-from")
+	require.Contains(t, diag.Message, "missing group")
+	require.Contains(t, diag.Message, "invalid deny-from")
+	require.Contains(t, diag.Message, "bad prefix")
+	require.Contains(t, diag.Fix, "set service dns-resolver allow-from 192.0.2.0/24")
+	require.Contains(t, diag.Fix, "set service dns-resolver deny-from 192.0.2.1")
 }
 
 func TestDataPlaneExcludedLogsPrintsAndFeedsDoctor(t *testing.T) {

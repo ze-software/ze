@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -509,6 +510,11 @@ func exclusionCause(path string, ve SectionValidationError) error {
 			prefix, _, _ := strings.Cut(path, "[")
 			if _, ok := definitionBlock(prefix); ok {
 				return cause
+			}
+			// Keep the validator's public fields for doctor. Its underlying
+			// error can contain details intended only for the validator.
+			if refusal, ok := errors.AsType[*opererr.Error](cause); ok {
+				return opererr.New(refusal.Problem(), refusal.Why(), refusal.Fix())
 			}
 		}
 	}

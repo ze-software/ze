@@ -149,7 +149,12 @@ serve them. The start path records the
 entry, logs one error line under `doctor-service-not-started` (or
 `doctor-dataplane-mismatch` for a data-plane mismatch) and prints the same text
 on the terminal. The check answers one error finding per recorded entry, with
-the problem, why, what the start did, the fix, and the cause as what was found.
+the problem, why, what the start did and the fix. When a validator supplies
+an operator error for a service block, the finding shows its explanation
+and correction in the text report. If several settings fail, the same
+finding lists each validator's correction. It tells the operator to validate the
+corrected file before restarting ze. The finding omits the underlying error
+chain. Other failures can carry a cause as evidence in the structured report.
 It is a runtime check because the decision comes from the daemon's own
 environment and command line as well as its config.
 
