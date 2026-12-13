@@ -28,7 +28,7 @@ an insertion target. A dynamic source with zero learned entries is valid.
 It matches nobody until the first insertion, including with `invert yes`.
 Inversion affects reads only. For the configured family the match requires
 at least one unexpired key and the tested address must be absent. Insertion
-always writes the actual selected address. The last expiry or a rebuild
+always writes the actual selected address. The last expiry or loss of all keys
 immediately returns the inverted match to nobody. Never invert the whole
 mixed list. Check the declared family before merging alternatives.
 
@@ -69,7 +69,7 @@ Require a writer somewhere in the configuration for a referenced group.
 A reader need not insert. Deduplicate equal addresses from different
 writers and enforce one capacity and one expiry per key for the group.
 An expired key disappears from all readers. Report the group and its
-participating tables together. The proposed lifetime below awaits C-2.
+participating tables together. Rebuild behavior remains open under C-3.
 
 The [firewall ownership design](../../../docs/architecture/firewall/table-ownership-and-shutdown-flush.md#shared-learned-membership)
 distinguishes logical membership from kernel table handles. A table-local
@@ -80,6 +80,21 @@ publication. If the backend cannot provide shared visibility, reject the
 configuration with the group, tables and missing capability. Independent
 sets and delayed replication both fail AC-9. The backend mechanism still
 needs a kernel proof.
+
+### Sliding expiry
+
+[Decision 12](../../records/ruling-policy-address-group-everywhere.md#sliding-expiry-2026-12-13)
+sets the deadline to the time of the latest successful `add-to-group`
+plus the configured timeout. Any writer can refresh the same key. A
+read-only lookup, a failed insertion or a packet that misses the term
+leaves the deadline unchanged. A refresh uses no additional slot. After
+expiry, a new insertion creates a fresh entry.
+
+The [existing experiment](../../../docs/architecture/firewall/table-ownership-and-shutdown-flush.md#packet-learning-at-capacity)
+rules out plain `add`. Test `expr.Dynset` with `NFT_DYNSET_OP_UPDATE`
+and the configured timeout for both new and existing keys. Prove renewal
+and shared visibility in the packet fixture before accepting the backend.
+Reject unsupported behavior at verification. C-3 covers rebuilds separately.
 
 ## Current Behavior
 
@@ -103,6 +118,7 @@ action today. The historical claim that the flags are ignored is obsolete.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/firewall/nft` | "Refresh the shared expiry of a learned address on each successful insertion" | agrees | AC-3 and AC-8 require a new deadline even at capacity. A lookup leaves it unchanged. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/firewall/nft` | "All firewall tables referencing a dynamic policy group share its learned addresses" | agrees | AC-9 proves cross-table learning and read-only access. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/firewall/nft` | "Static policy groups hold values without per-entry expiry." | agrees | The timeout applies only to learned packet keys. Static alternatives in the same match retain their configured lifetime. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "is Ze's one named list of addresses and prefixes" | agrees | Uses the shared address-group type and reference walk for dynamic. |
@@ -189,7 +205,7 @@ action today. The historical claim that the flags are ignored is obsolete.
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "A configured object whose name is the word of a child command" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "is an IP form and only an IP form" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "is pre-processing: it narrows the command's own data" | agrees | The action changes configuration and kernel behavior only. It adds no command, pipe, plugin transport or registration dependency. |
-| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/plugins/firewall/nft` | "On the Linux test server, a full dynamic set stops evaluation of the rule that tries to add a new key. A drop in that rule is skipped. A separate drop rule after the insertion in a dedicated chain still runs. Adding an existing key does not renew its timeout." | agrees | AC-8 checks both packet delivery and counters after exhausting the set. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/plugins/firewall/nft` | "On the Linux test server, a full dynamic set stops evaluation of the rule that tries to add a new key. A drop in that rule is skipped. A separate drop rule after the insertion in a dedicated chain still runs. Adding an existing key does not renew its timeout." | agrees | This experiment uses add. AC-3 requires update to renew the timeout. AC-8 repeats the capacity and verdict checks with update. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/plugins/firewall/nft` | "Ze's nftables backend submits the desired table changes in one netlink batch. nftables commits that batch as one ruleset change." | agrees | Known batch rejection preserves the previous table. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/plugins/firewall/nft` | "At each apply the nftables backend deletes every Ze table it is about to program that the kernel already holds, and adds it again in the same batch with its sets and their elements, so every named set is programmed whole from the configuration at every firewall apply." | agrees | Recreating a table loses its learned keys. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | `internal/plugins/firewall/nft` | "`flags-dynamic` and `flags-constant` are lowered to the kernel set's dynamic and constant flags and change nothing else in Ze: no rule the firewall lowers adds or updates a set element from the packet path, so the elements of a dynamic set come only from the configuration, and Ze never changes a constant set's elements after creation because it adds the whole table again at each apply." | agrees | Retain flag lowering and add a separate insertion expression. |
@@ -216,11 +232,11 @@ action today. The historical claim that the flags are ignored is obsolete.
    alternatives cannot retry the action. Test other predicates once,
    counters only after both sides succeed. Keep the original terminal
    semantics and reject an unrepresentable control transfer at verify.
-   Under the C-2 proposal, rebuilding shared state clears keys for all readers together.
+   Under the C-3 proposal, rebuilding shared state clears keys for all readers together.
    The container check reports packet-dependent destinations as
    indeterminate, since learned keys change between packets.
-3. Emit the insertion using the kernel dynamic-set operation. An existing
-   key keeps its original expiry. A packet that does not match never inserts.
+3. Emit a dynamic-set update that inserts a new key or refreshes the
+   existing deadline. A packet that does not match never inserts or refreshes.
    Enforce the terminal action even on a full set or duplicate insertion.
    Use the common action chain above, or jump directly to it for a term without live match alternatives.
    Its first rule performs only the insertion. Its next rule executes the
@@ -238,7 +254,7 @@ action today. The historical claim that the flags are ignored is obsolete.
 4. Subsequent matches in all tables read the shared membership. A pre-apply refusal or confirmed batch rejection
    leaves the previous rules and membership in place. Reject unsupported
    backend operations with the group, table and required capability.
-   A later rollback rebuilds tables and cannot restore transient keys.
+   Under the C-3 proposal a later rollback rebuilds tables and loses transient keys.
    After an ambiguous receive overflow, report unknown membership,
    reconcile by rebuilding and report the loss. Do not promise that
    rejecting a reload restores keys after a successful kernel apply.
@@ -251,8 +267,8 @@ action today. The historical claim that the flags are ignored is obsolete.
 |---|---|---|---|---|
 | `dynamic` and `add-to-group` | writer | operator, config clients, `firewall-dynamic-group.ci` | AC-1 through AC-7 | New optional nodes, existing terminal decisions preserved. |
 | `dynamic` and `add-to-group` | reader | policy registration and `parseThenBlock` | AC-1 through AC-7 | New optional nodes, existing terminal decisions preserved. |
-| Kernel set insertion | writer | nft backend `lowerAction` and `applySet` | AC-1 to AC-3 | New expression, existing table ownership. |
-| Kernel set insertion | reader | Linux nftables, `nft list ruleset` in the test fixture | AC-1 to AC-3 | New expression, existing table ownership. |
+| Kernel set insertion | writer | nft backend `lowerAction` and `applySet` | AC-1 to AC-3 | Check the update operation, key and timeout for both insertion and renewal. |
+| Kernel set insertion | reader | Linux nftables, `nft list ruleset` in the test fixture | AC-1 to AC-3 | Check the update operation, key and timeout for both insertion and renewal. |
 
 ## Risks & Assumptions
 
@@ -274,19 +290,20 @@ durability must use a configured group instead.
 |---|---|---|---|
 | AC-1 | Source insertion on a matching packet | The packet source appears in the named kernel set and the configured verdict is observed | A packet missing the match keeps its ordinary verdict. |
 | AC-2 | Later packet from that source | The term matching `@recent` applies its verdict | Other senders keep their treatment. |
-| AC-3 | A second insertion before the original timeout | The entry expires at its initial deadline and the next packet takes the fallback rule | Newer keys survive until their own deadlines. |
+| AC-3 | Timeout 60 seconds. Insert in A at 0, refresh in C at 50 and read only in B at 90. | Every reader still matches at 60 and 109. At 110 the address expires everywhere and the fallback verdict applies. | A second address inserted only at 0 expires at 60. No read extends either deadline. |
 | AC-4 | Unknown target | Commit names the missing group and suggests defining it under policy | Valid references in the running rules stay active. |
 | AC-5 | Literal, static, placeholder or remote target | Commit identifies the target and suggests a dynamic group | Static matches still work. |
 | AC-6 | IPv4-only action targeting IPv6 | Verification names both families and suggests a matching definition | Compatible IPv6 rules remain usable. |
 | AC-7 | Destination selector | Only the destination appears and matches later packets | The source is unaffected because it was not selected. |
-| AC-8 | Full set or duplicate key, accept and drop cases | Packet counters and actual verdict agree with the original action, and the set remains bounded | Prior live entries stay until expiry. |
-| AC-9 | Table A learns a source, B only reads, C also writes. Exercise expiry, rebuild and rejected reload. | The next packet in B matches without a local insertion. A duplicate in C occupies one slot. A new address in C matches in A and B. Expiry and rebuild outcomes agree everywhere. A pre-apply refusal or confirmed batch rejection preserves shared keys. Test post-apply rollback and ambiguous overflow. | Unrelated groups retain their own membership. A backend unable to share must refuse before apply. |
+| AC-8 | Full set or duplicate key, accept and drop cases | Packet counters and actual verdict agree with the original action, and a full group refreshes an existing key without consuming a slot. A new key cannot displace it. | Other live entries keep their deadlines. |
+| AC-9 | Table A learns a source, B only reads, C also writes. Exercise expiry, rebuild and rejected reload. | The next packet in B matches without a local insertion. A duplicate in C refreshes one shared slot. A new address in C matches in A and B. Expiry and rebuild outcomes agree everywhere. A pre-apply refusal or confirmed batch rejection preserves shared keys. Test post-apply rollback and ambiguous overflow. | Unrelated groups retain their own membership. A backend unable to share must refuse before apply. |
 | AC-10 | Overlapping literals, placeholders, stored feeds and multiple live groups on both sides | Either alternative per side suffices. Require both sides, one counter increment and one action. A miss continues. | Verify both families and a source-only hit. |
 | AC-11 | Insertion with `limit-rate` | Refuse before apply with the preceding-chain fix. | Rate limits on matches without insertion still run once. |
 | AC-12 | Inverted learned group alone and beside a literal, before learning, after insertion and after last expiry | Require an empty group to match nobody, the learned host to miss and another host to match only during the live interval. Reject an incapable backend at verification. | The independent literal still matches. |
 
 ## TDD Test Plan
 
+- `TestDynamicSlidingExpiry` uses a controlled clock for the AC-3 deadlines. The kernel fixture repeats the sequence with shorter intervals and probes on either side of expiry, with and without a full group. Plain add must fail the renewal test.
 - `TestDynamicInversion` and the kernel fixture check AC-12, including expiry racing a packet, an inversion-only reload, rejected verify, successful rebuild and rollback to the previous polarity. Relearn a key after rebuilding and verify packet behavior in both directions.
 - `TestDynamicGroupValidation` exercises all refusals, zero, one, maximum
   and maximum plus one for both bounds, and the absence of a writer anywhere. Accept a read-only table when another table writes.
@@ -313,7 +330,7 @@ An operator can ask the firewall to remember a packet address for a limited time
 ### Before and after
 
 1. Today a configured set does not learn from packets. Define `policy address-group recent { dynamic { family ipv4; timeout 60; size 4096; } }`. The first matching packet adds its source with `then { add-to-group { group @recent; field source; } accept; }`.
-2. A later `source-address @recent` match sees the address for one minute. A different table can match it without an insertion rule of its own.
+2. A second insertion 50 seconds later keeps the address live until second 110 in every referring table. A `source-address @recent` match alone never extends that time.
 
 ### Alternatives set aside
 
@@ -328,7 +345,8 @@ none
 | # | Choice | Options | Decision |
 |---|---|---|---|
 | C-1 | Where learned addresses apply | Shared by all referring tables or independent per table | Shared, decision 11 of 2026-12-13 |
-| C-2 | How long a learned entry lasts | Expire from first insertion and clear on rebuild (recommended), or refresh on hits and preserve remaining lifetime across rebuilds | open |
+| C-2 | When the timeout starts | First insertion or most recent insertion | Most recent successful insertion, decision 12 of 2026-12-13 |
+| C-3 | What a firewall rebuild does to learned addresses | Clear membership or preserve unexpired entries with their remaining time | open |
 
 ## Implementation Steps
 

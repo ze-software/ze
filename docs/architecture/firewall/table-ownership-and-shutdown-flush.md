@@ -19,6 +19,7 @@ that clears what a build before Rule 2 was enforced left in the kernel.
 |----------|------------|--------|------|
 | Static policy groups hold values without per-entry expiry. This applies when policy groups replace firewall table sets. | Adding a firewall-only timeout to a static member or silently converting a timed entry to permanent membership | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-12 |
 | All firewall tables referencing a dynamic policy group share its learned addresses. | Learning a separate membership in each table or requiring a local insertion rule in a reader. | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-13 |
+| Refresh the shared expiry of a learned address on each successful insertion. | Expiring a refreshed address at its original deadline or extending its lifetime on a read-only match. | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-13 |
 
 ## Shared learned membership
 
@@ -30,6 +31,19 @@ requires a backend to demonstrate that behavior. Today `lowerSet` assigns
 a set to a specific table. Giving separate sets the same name does not
 implement sharing.
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet -->
+
+## Sliding expiry
+
+[Decision 12](../../../plan/records/ruling-policy-address-group-everywhere.md#sliding-expiry-2026-12-13)
+gives a learned address one deadline across all referring tables. With a
+60-second timeout, an insertion at second 0 and a second insertion at
+second 50 keep the address live until second 110. A lookup at second 90
+does not extend it. Other addresses keep their own deadlines.
+
+The [packet experiment](#packet-learning-at-capacity) found that plain
+`add` does not renew the timeout. The [dynamic group design](../../../plan/post-release/features/spec-firewall-dynamic-address-group.md#sliding-expiry)
+therefore requires the backend to prove renewal before enabling learning.
+<!-- source: plan/records/ruling-policy-address-group-everywhere.md -- decision 12 -->
 
 ## Facts
 

@@ -148,3 +148,16 @@ to every table referencing the dynamic group, Thomas chose A.
 
 See [firewall ownership](../../docs/architecture/firewall/table-ownership-and-shutdown-flush.md#shared-learned-membership)
 and the [dynamic group spec](../post-release/features/spec-firewall-dynamic-address-group.md#shared-learned-membership).
+
+## Sliding expiry, 2026-12-13
+
+For a 60-second timeout and insertions at seconds 0 and 50, Thomas chose
+B. The address expires at second 110.
+
+12. Each successful `add-to-group` for the same address restarts its
+    timeout across all referring tables. A read-only match does not
+    refresh it. This decision covers live traffic. It leaves the effect
+    of rebuilding the firewall open.
+
+See [firewall ownership](../../docs/architecture/firewall/table-ownership-and-shutdown-flush.md#sliding-expiry)
+and [the dynamic group spec](../post-release/features/spec-firewall-dynamic-address-group.md#sliding-expiry).
