@@ -1,6 +1,6 @@
 # Test: a static next-hop naming an undefined bfd profile cannot boot
 #
-# VALIDATES: the daemon refuses a startup config whose static next-hop names bfd profile missing, which the bfd section does not define: static's OnConfigure runs the commit's profile check.
+# VALIDATES: the daemon refuses a startup config whose static next-hop names bfd profile missing, which the bfd section does not define: reference validation checks the next-hop before the daemon starts.
 # PREVENTS: the config booting, and every later commit that reaches static (a bfd-only or an interface edit included) then being refused for a profile the commit never touched.
 #
 # Method: ze boots the config and the exit code and the refusal line are
@@ -36,6 +36,5 @@ EOF_CONF
 
 cmd=foreground:seq=1:exec=ze -:stdin=ze-bgp:timeout=30s
 expect=exit:code=1
-expect=stderr:contains=static route 192.0.2.0/24 next-hop 10.0.0.1
-expect=stderr:contains=is not defined under bfd
+expect=stderr:contains=static: static/table[default]/route[192.0.2.0/24]/next/hop[10.0.0.1]/bfd-profile: no bfd-profile "missing" is configured: name one of "fast"
 reject=stderr:contains=static routes loaded
