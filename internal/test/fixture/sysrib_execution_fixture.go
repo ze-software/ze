@@ -78,7 +78,7 @@ func sysribExecutionDriver(ctx context.Context, args []string) error {
 		// Candidates are queried before selected output: the old external
 		// command refuses here even though its child completed TLS startup.
 		for _, command := range []string{
-			"show rib candidates",
+			cmdShowRIBCandidates,
 			cmdShowRIBCandidatesPrefix + sysribExecutionTagged,
 			cmdShowRIBCandidatesPrefix + sysribExecutionPlain,
 		} {

@@ -330,8 +330,9 @@ const (
 	cmdShowNsaliasCounters       = "show nsalias counters"
 	cmdShowPipealiasCounters     = "show pipealias counters"
 	cmdShowPipehelpCounters      = "show pipehelp counters"
-	cmdShowRIBCandidatesPrefix   = "show rib candidates | limit prefix " // Followed by the prefix.
-	cmdShowShapeTypo             = "show shape typo"                     // The command the shape-typo case declares.
+	cmdShowRIBCandidates         = "show rib candidates"
+	cmdShowRIBCandidatesPrefix   = cmdShowRIBCandidates + " | limit prefix " // Followed by the prefix.
+	cmdShowShapeTypo             = "show shape typo"                         // The command the shape-typo case declares.
 	cmdShowTestCompletionHidden  = "show test-completion hidden"
 	cmdShowTestCompletionVisible = "show test-completion visible"
 	cmdShowTestTwoTextsBoth      = "show test-twotexts both"

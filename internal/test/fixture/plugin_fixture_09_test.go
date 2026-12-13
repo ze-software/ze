@@ -40,6 +40,10 @@ func TestInterfaceTypeRefusal09(t *testing.T) {
 			t.Errorf("%s passed the rejection check", name)
 		}
 	}
+	timeout := commandResult09{err: context.DeadlineExceeded}
+	if err := checkInterfaceTypeRefusal09(timeout, "bogus", "device"); !errors.Is(err, timeout.err) {
+		t.Errorf("refusal check lost the transport timeout: %v", err)
+	}
 }
 
 func TestPluginFixture09RemoveMED(t *testing.T) {

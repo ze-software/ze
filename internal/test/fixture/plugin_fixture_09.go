@@ -268,9 +268,12 @@ func checkInterfaceTypeRefusal09(result commandResult09, unknown, wanted string)
 	if result.status != "" {
 		return fmt.Errorf("interface-type %s: expected dispatch refusal, got status=%s data=%s", unknown, result.status, result.text)
 	}
+	if result.err == nil {
+		return fmt.Errorf("interface-type %s: expected RPC refusal, got no answer", unknown)
+	}
 	refusal, ok := errors.AsType[*rpc.RPCCallError](result.err)
 	if !ok {
-		return fmt.Errorf("interface-type %s: expected RPC refusal, got %v", unknown, result.err)
+		return fmt.Errorf("interface-type %s: expected RPC refusal, got %w", unknown, result.err)
 	}
 	problem, rest, _ := strings.Cut(refusal.Message, "\n")
 	if problem != "unknown interface type "+unknown {

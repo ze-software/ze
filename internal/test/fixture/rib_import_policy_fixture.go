@@ -175,7 +175,7 @@ func waitRIBWinner(ctx context.Context, plugin *sdk.Plugin, prefix, protocol str
 // A missing or null list cannot prove that a path was withdrawn.
 func decodeRIBCandidates[Row any](command string, raw json.RawMessage) ([]Row, error) {
 	var rows []Row
-	if command == "show rib candidates" {
+	if command == cmdShowRIBCandidates {
 		if err := decode02(raw, &rows); err != nil {
 			return nil, err
 		}
@@ -245,7 +245,7 @@ func waitCandidates(ctx context.Context, plugin *sdk.Plugin, prefix string, read
 // requireSelectedCandidate reads the full `show rib candidates` listing and
 // requires prefix to carry a selected, unhidden path from source.
 func requireSelectedCandidate(ctx context.Context, plugin *sdk.Plugin, prefix, source string) error {
-	data, err := requireDone02(ctx, plugin, "show rib candidates")
+	data, err := requireDone02(ctx, plugin, cmdShowRIBCandidates)
 	if err != nil {
 		return err
 	}
