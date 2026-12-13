@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | in-progress |
+| Status | blocked |
 | Scope | config |
 | Priority | P3 |
 | Subsystem | mgmt-security |
@@ -11,7 +11,7 @@
 | Depends | `plan/post-release/features/spec-policy-address-group.md`; for phase 7 only, `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md` (the management-plane declaration, its AC-35) and `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md` (the management-plane-only mode) |
 | Phase | 1/8 |
 | Handoff | - |
-| Updated | 2026-12-12 |
+| Updated | 2026-12-13 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -27,6 +27,17 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
      the ze-design-judge agent, presents the design to Thomas with C-1 and
      C-3, and hands him the approve line. Status stays `design` until he
      approved. -->
+
+## Blocker
+
+The DNS resolver wiring landed in `0f791df075`. The foundation remains open
+at AC-26. `Server.optionalOnlyStartups` in
+`internal/component/plugin/server/startup_optional.go` skips external
+programs. The mandatory declaration and boot dependencies must land before
+the foundation can prove that an invalid external owner leaves its sibling
+running. Resume after that proof in `spec-policy-address-group.md`. Recheck
+the phase 1 fixtures and continue with phase 2. Later service conversions
+and the closure review remain open.
 
 ## Task
 
