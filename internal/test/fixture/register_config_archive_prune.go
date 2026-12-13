@@ -1,3 +1,5 @@
+// Design: docs/guide/config-archive.md -- config archive prune functional fixture registration
+
 package fixture
 
 // register_config_archive_prune.go names the scenario that proves

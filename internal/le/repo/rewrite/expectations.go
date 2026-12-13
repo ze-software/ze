@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/ci-format.md -- .ci BGP UPDATE expectation rewriter
+
 package reporewrite
 
 import (

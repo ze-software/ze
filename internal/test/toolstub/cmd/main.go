@@ -1,3 +1,5 @@
+// Design: docs/contributing/testing.md -- argv[0]-dispatched test tool stub binary
+
 package main
 
 import (

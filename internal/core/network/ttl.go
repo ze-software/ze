@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md, network abstraction layer
+// Design: docs/architecture/gtsm.md -- IP TTL and GTSM socket options
 // Overview: network.go, RealDialer / RealListenerFactory socket setup
 //
 // Package network provides injectable abstractions for network operations.

@@ -1,4 +1,4 @@
-// Design: (none -- test utility, no architecture doc)
+// Design: docs/architecture/web-components.md -- HTML normalization for templ migration golden comparisons
 
 package golden
 

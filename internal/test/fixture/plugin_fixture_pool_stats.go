@@ -1,9 +1,10 @@
+// Design: docs/architecture/pool-architecture.md -- pool-stats, the operator view of the attribute pools
+
 package fixture
 
 // plugin_fixture_pool_stats.go asks `show metrics pool` from inside a running
 // daemon and checks the rows against the one declaration of the pools.
 //
-// Design: docs/architecture/pool-architecture.md -- pool-stats, the operator view of the attribute pools
 // Related: register_pool_stats.go -- the scenario name
 // Related: test/plugin/bgp-pool-stats.ci -- the run
 // Related: plugin_fixture_04.go -- observe04, command04, waitPeerEOR04 and number04

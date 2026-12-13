@@ -1,3 +1,5 @@
+// Design: docs/architecture/aaa-tacacs.md -- RADIUS admin, fallback, and CHAP authentication functional fixtures
+
 package fixture
 
 import (

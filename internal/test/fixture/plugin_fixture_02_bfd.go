@@ -1,3 +1,5 @@
+// Design: docs/architecture/bfd.md -- BFD authentication functional fixtures
+
 package fixture
 
 import (

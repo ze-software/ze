@@ -1,3 +1,5 @@
+// Design: docs/architecture/policyroute/policy-routing.md -- policy routing netfilter functional fixture helpers
+
 package fixture
 
 import (

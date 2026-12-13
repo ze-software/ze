@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- remove-private-as policy action filter
+// Design: docs/architecture/bgp/README.md -- remove-private-as policy action filter
 // Related: filter_remove_private_as.go -- defsByName, the state an install replaces
 
 package filter_remove_private_as

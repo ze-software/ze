@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/qemu-integration.md -- le QEMU install answers functional fixture
+
 package fixture
 
 import (

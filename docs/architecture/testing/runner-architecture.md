@@ -60,7 +60,7 @@ scheduler in `runExaBGPSelected`.
 
 | Layer | Source | Role | Concurrency |
 |-------|--------|------|-------------|
-| `parallelRunner[T]` | `internal/test/runner/parallel.go` | Schedules tests, updates status, records timing, and reports failures | `SetConcurrency`, with `DefaultParallelConcurrent = 20` when zero |
+| `parallelRunner[T]` | `internal/test/runner/parallel.go` | Schedules tests, updates status, records timing, and reports failures | `SetConcurrency`, with `DefaultParallelConcurrent = 6` when zero |
 | `.ci` `Runner` | `internal/test/runner/runner.go` | Builds binaries and uses `runTest` for process orchestration, then delegates scheduling | `RunOptions.Parallel`, with zero expanded to all selected tests |
 <!-- source: internal/test/runner/parallel.go -- parallelRunner.Run, DefaultParallelConcurrent -->
 <!-- source: internal/test/runner/runner.go -- Runner.Run -->

@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/commands.md -- plugin BGP API command functional fixtures
+
 package fixture
 
 import (

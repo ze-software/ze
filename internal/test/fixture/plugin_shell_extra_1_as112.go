@@ -1,3 +1,5 @@
+// Design: docs/architecture/dns/as112.md -- AS112 anycast probe functional fixtures
+
 package fixture
 
 import (

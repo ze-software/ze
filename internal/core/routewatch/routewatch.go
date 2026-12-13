@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- shared netlink route subscription
+// Design: docs/architecture/module-tiers.md -- shared netlink route subscription
 
 package routewatch
 

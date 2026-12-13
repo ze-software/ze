@@ -1,4 +1,5 @@
-// Design: docs/architecture/core-design.md -- the IKE path probe leaf
+// Design: docs/architecture/diagnostics/path-mtu.md -- IKE path probe core-leaf registry
+// Design: docs/architecture/module-tiers.md -- core-leaf registry boundary
 // Related: internal/component/ike/engine/probe.go -- the one registrant
 // Related: internal/core/ipsecinventory/registry.go -- the leaf shape this copies
 //

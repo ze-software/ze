@@ -1,4 +1,4 @@
-// Design: (none -- research/analysis tool)
+// Design: docs/architecture/mrt.md -- AS_PATH suffix-sharing analysis over MRT dumps
 // RFC: standards/rfc/short/rfc6396.md -- per-record-type AS width; standards/rfc/short/rfc6793.md -- AS4_PATH is always 4-octet
 //
 // Analyzes AS_PATH suffix sharing across MRT dumps to determine whether

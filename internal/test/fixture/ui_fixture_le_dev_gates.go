@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le development gate answers functional fixture
+
 package fixture
 
 import (

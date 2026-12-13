@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- BMP monitored peer state
+// Design: docs/architecture/plugin/plugin-relationships.md -- BMP monitored peer state
 //
 // Related: bmp.go -- plugin lifecycle, message dispatch
 

@@ -1,3 +1,5 @@
+// Design: docs/architecture/cli/output-and-pipes.md -- standalone CLI and RPKI pipe-summary functional fixtures
+
 package fixture
 
 import (

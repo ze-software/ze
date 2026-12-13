@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/process-protocol.md -- plugin error and event stream functional fixtures
+
 package fixture
 
 import (

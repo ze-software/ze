@@ -1,5 +1,7 @@
 //go:build linux
 
+// Design: docs/architecture/iface/management.md -- Linux tunnel outer TTL functional fixture
+
 package fixture
 
 import (

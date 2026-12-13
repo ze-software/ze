@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le retired spellings fixture registration
+
 package fixture
 
 // register_le_retired_spellings.go registers the le retired spellings scenario.

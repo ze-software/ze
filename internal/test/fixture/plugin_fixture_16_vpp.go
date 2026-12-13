@@ -1,3 +1,5 @@
+// Design: docs/architecture/vpp-host-tuning.md -- VPP loopback reload and reapply functional fixtures
+
 package fixture
 
 import (

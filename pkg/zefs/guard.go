@@ -1,4 +1,4 @@
-// Design: (none -- predates documentation)
+// Design: docs/architecture/zefs-format.md -- concurrent read/write guard interfaces
 // Overview: store.go -- BlobStore guard interfaces for concurrent access
 // Related: lock.go -- WriteLock and ReadLock implement these interfaces
 

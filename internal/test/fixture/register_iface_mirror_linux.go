@@ -1,5 +1,7 @@
 //go:build linux
 
+// Design: docs/architecture/iface/management.md -- interface port-mirror functional fixture registration
+
 // register_iface_mirror_linux.go names the fixtures that read a port mirror
 // back from the kernel's traffic-control state.
 //

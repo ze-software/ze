@@ -1,3 +1,5 @@
+// Design: docs/architecture/iface/management.md -- interface link-flap during commit functional fixture
+
 package fixture
 
 import (

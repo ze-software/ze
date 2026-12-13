@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/runner-architecture.md -- le test http-get harness helper
+
 package cli
 
 import (

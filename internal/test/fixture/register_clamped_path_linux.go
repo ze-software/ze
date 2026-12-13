@@ -1,5 +1,7 @@
 //go:build linux
 
+// Design: docs/architecture/diagnostics/path-mtu.md -- clamped-path and isolated-netns fixture registration
+
 // register_clamped_path_linux.go names the two fixtures that build a network
 // namespace topology and run one command inside it: the three-namespace
 // clamped path the Don't Fragment and show mtu tests probe over, and the

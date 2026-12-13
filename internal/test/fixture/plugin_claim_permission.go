@@ -1,3 +1,5 @@
+// Design: docs/architecture/plugin/plugin-system.md -- peer-up replay claim-permission observer fixture
+
 package fixture
 
 import (

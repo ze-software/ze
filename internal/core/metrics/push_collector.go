@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- generic periodic push-collector registry seam
+// Design: docs/architecture/decisions/001-pull-model-metrics.md -- generic periodic push-collector registry seam
 // Overview: metrics.go -- metric collection interfaces (always-on)
 // Related: exporter_hook.go -- gated Prometheus HTTP exporter seam
 

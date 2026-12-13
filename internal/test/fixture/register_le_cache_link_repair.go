@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le cache-link repair fixture registration
+
 package fixture
 
 // register_le_cache_link_repair.go registers the le cache link repair scenario.

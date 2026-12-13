@@ -1,3 +1,5 @@
+// Design: docs/architecture/firewall/table-ownership-and-shutdown-flush.md -- CoPP and firewall table snapshot functional fixtures
+
 package fixture
 
 import (

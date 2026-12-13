@@ -1,4 +1,4 @@
-// Design: (none -- new tool, predates documentation)
+// Design: docs/architecture/perf-round-3.md -- deterministic IPv4 route prefix generation for benchmarks
 // Overview: benchmark.go -- prefix generation
 
 package perf

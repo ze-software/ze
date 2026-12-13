@@ -1,4 +1,5 @@
-// Design: api/proto/ze.proto -- explicit json_name options govern generated Go tags.
+// Design: docs/architecture/api/json-format.md -- protobuf json_name tag parity check for generated Go APIs
+// Related: api/proto/ze.proto -- explicit json_name options govern generated Go tags.
 package setup
 
 import (

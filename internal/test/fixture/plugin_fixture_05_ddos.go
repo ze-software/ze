@@ -1,3 +1,5 @@
+// Design: docs/architecture/ddos/cp-survival-5-detect-0-umbrella.md -- DDoS detection and mitigation functional fixtures
+
 package fixture
 
 import (

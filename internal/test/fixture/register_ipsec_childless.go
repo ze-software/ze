@@ -1,3 +1,5 @@
+// Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- childless IKE SA recovery fixture registration
+
 package fixture
 
 // register_ipsec_childless.go names the scenario that proves an esp-group reload

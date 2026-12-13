@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- sysctl known-keys registry
+// Design: docs/architecture/module-tiers.md -- core leaf sysctl known-keys registry
 // Detail: known_linux.go -- Linux sysctl key registrations
 //
 // Package sysctl provides a registry of known kernel tunables. Plugins

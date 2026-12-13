@@ -1,4 +1,4 @@
-// Design: (none -- predates documentation)
+// Design: docs/architecture/api/process-protocol.md -- JSON merge of correlated UPDATE and RPKI events
 // Overview: decorator.go -- plugin entry point using merge for event emission.
 
 package rpki_decorator

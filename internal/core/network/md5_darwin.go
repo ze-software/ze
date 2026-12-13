@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- TCP MD5 authentication (RFC 2385)
+// Design: docs/architecture/appliance/kernel-profiles.md -- TCP MD5 authentication (RFC 2385, macOS stub)
 // Overview: network.go -- network abstraction layer
 
 //go:build darwin

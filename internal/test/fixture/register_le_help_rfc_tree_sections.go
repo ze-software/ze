@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le help RFC tree sections fixture registration
+
 package fixture
 
 // register_le_help_rfc_tree_sections.go registers the le help rfc tree

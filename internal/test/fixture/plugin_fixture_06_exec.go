@@ -1,3 +1,5 @@
+// Design: docs/architecture/exabgp-bridge.md -- ExaBGP helper execution functional fixtures
+
 package fixture
 
 import (

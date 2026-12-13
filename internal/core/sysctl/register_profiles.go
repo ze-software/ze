@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- sysctl profile registry
+// Design: docs/architecture/module-tiers.md -- core leaf sysctl profile registry
 // Related: profiles.go -- profile types and built-in definitions
 // Related: conflicts.go -- conflict detection between profiles
 

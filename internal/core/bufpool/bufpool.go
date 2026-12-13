@@ -1,3 +1,4 @@
+// Design: docs/architecture/buffer-architecture.md -- fixed-size sync.Pool byte-slice pool
 // Design: ai/rules/architecture.md -- "Pool strategy by goroutine shape"
 // Overview: doc.go -- package overview and shape decision criteria
 

@@ -1,4 +1,4 @@
-// Design: (none — new generic utility, predates documentation)
+// Design: docs/architecture/buffer-architecture.md -- zero-allocation variable-length byte-slice record iterator
 
 // Package iter provides generic zero-allocation iterators for walking
 // variable-length records in byte slices.

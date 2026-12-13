@@ -1,3 +1,5 @@
+// Design: docs/architecture/doctor-and-health-checks.md -- support and doctor ownership check functional fixture
+
 package fixture
 
 import (

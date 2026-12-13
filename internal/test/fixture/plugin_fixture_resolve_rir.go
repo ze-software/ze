@@ -1,3 +1,5 @@
+// Design: docs/architecture/resolve.md -- RIR delegation lookup and refresh functional fixtures
+
 package fixture
 
 // plugin_fixture_resolve_rir.go drives the ASN-to-registry lookup and the

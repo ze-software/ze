@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le exit codes fixture registration
+
 package fixture
 
 // register_le_exit_codes.go registers the le exit codes scenario.

@@ -1,3 +1,5 @@
+// Design: docs/architecture/cli/output-and-pipes.md -- CLI default output format functional fixture
+
 package fixture
 
 import (

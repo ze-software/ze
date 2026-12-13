@@ -1,4 +1,5 @@
-// Design: docs/architecture/core-design.md — gated Prometheus HTTP exporter seam
+// Design: docs/architecture/module-tiers.md -- gated Prometheus HTTP exporter seam
+// Design: docs/architecture/decisions/001-pull-model-metrics.md -- push-model metric collection registry
 // Overview: metrics.go — metric collection interfaces (always-on)
 // Related: internal/component/telemetry/exporter — the gated exporter (ze_telemetry)
 

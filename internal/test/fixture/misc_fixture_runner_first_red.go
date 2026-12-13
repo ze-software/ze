@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/verify-freshness-scope.md -- verify first-red stop behavior functional fixtures
+
 package fixture
 
 import (

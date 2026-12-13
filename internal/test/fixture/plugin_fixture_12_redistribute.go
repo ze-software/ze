@@ -1,3 +1,5 @@
+// Design: docs/architecture/bgp/as112-coordination.md -- AS112 and route redistribution functional fixtures
+
 package fixture
 
 import (

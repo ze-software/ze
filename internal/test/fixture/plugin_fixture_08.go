@@ -1,3 +1,5 @@
+// Design: docs/architecture/plugin/plugin-system.md -- plugin observer helper functions for suite 08 fixtures
+
 package fixture
 
 import (

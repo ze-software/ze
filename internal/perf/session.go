@@ -1,4 +1,4 @@
-// Design: (none -- new tool, predates documentation)
+// Design: docs/architecture/perf-round-3.md -- BGP session I/O for UPDATE throughput benchmarks
 // Overview: benchmark.go -- benchmark orchestration using session I/O
 
 package perf

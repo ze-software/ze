@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — source registry
+// Design: docs/architecture/buffer-architecture.md -- self-describing SourceID registry
 //
 // Package source provides a unified registry for message sources (peers, API processes, config).
 // Source type is encoded in the ID value for self-describing compact storage.

@@ -1,3 +1,5 @@
+// Design: docs/architecture/traffic/cos-plugin.md -- traffic control qdisc reload functional fixtures
+
 package fixture
 
 import (

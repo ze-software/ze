@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- policy/family-filter config parsing
+// Design: docs/architecture/bgp/README.md -- policy/family-filter config parsing
 // Related: handler.go -- family-filter runtime handler and export-chain guard
 
 package filter_family

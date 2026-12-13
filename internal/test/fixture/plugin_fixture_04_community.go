@@ -1,3 +1,5 @@
+// Design: docs/architecture/meta/filter-community.md -- BGP community attribute functional fixtures
+
 package fixture
 
 import (

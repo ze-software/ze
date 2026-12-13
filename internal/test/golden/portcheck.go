@@ -1,4 +1,4 @@
-// Design: (none -- test utility, no architecture doc)
+// Design: docs/architecture/web-components.md -- golden archive and template parity check helpers
 
 package golden
 

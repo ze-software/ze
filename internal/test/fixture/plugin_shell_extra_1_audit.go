@@ -1,3 +1,5 @@
+// Design: docs/architecture/aaa-tacacs.md -- AAA audit failure and persistence functional fixtures
+
 package fixture
 
 import (

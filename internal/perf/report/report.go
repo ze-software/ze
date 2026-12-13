@@ -1,4 +1,4 @@
-// Design: (none -- new tool, predates documentation)
+// Design: docs/guide/benchmarking.md -- benchmark result validation and comparison reports
 
 // Package report generates comparison and trend reports from benchmark results.
 package report

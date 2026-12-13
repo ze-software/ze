@@ -1,3 +1,5 @@
+// Design: docs/contributing/terminal-demos.md -- terminal demo live runtime validation
+
 package siteterminaldemo
 
 import (

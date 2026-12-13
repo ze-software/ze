@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le help ai reference surface functional fixture
+
 package fixture
 
 // Related: register_le_help_ai.go -- the registration.

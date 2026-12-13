@@ -1,3 +1,5 @@
+// Design: docs/architecture/cli/command-completion.md -- CLI display-fill tab completion functional fixture
+
 package fixture
 
 import (

@@ -1,3 +1,5 @@
+// Design: docs/architecture/resolve.md -- RIR delegation lookup and refresh fixture registration
+
 package fixture
 
 // register_resolve_rir.go registers the two RIR delegation scenarios.

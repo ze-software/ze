@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le shell completion fixture registration
+
 package fixture
 
 // register_le_completion_shells.go registers the le completion shells scenario.

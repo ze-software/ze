@@ -1,6 +1,6 @@
 //go:build linux
 
-// Design: docs/architecture/core-design.md, network abstraction layer
+// Design: docs/architecture/gtsm.md -- Linux IP_TTL and IP_MINTTL socket options
 // Overview: network.go, RealDialer socket setup
 
 package network

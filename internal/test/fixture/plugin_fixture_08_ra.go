@@ -1,4 +1,5 @@
-// Design: test/plugin/iface-ra-slaac.ci -- the scenario this fixture asserts
+// Design: docs/architecture/iface/management.md -- IPv6 router advertisement SLAAC functional fixture
+// Related: test/plugin/iface-ra-slaac.ci -- the scenario this fixture asserts
 // Related: plugin_fixture_08_iface.go -- the ip -j helpers this file reuses
 
 package fixture

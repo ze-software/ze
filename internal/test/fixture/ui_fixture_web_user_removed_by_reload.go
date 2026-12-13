@@ -1,3 +1,5 @@
+// Design: docs/architecture/web-interface.md -- web UI user removal on config reload functional fixture
+
 package fixture
 
 import (

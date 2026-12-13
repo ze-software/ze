@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/architecture.md -- REST API command and peer lifecycle functional fixtures
+
 package fixture
 
 import (

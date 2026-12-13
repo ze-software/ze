@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le help ai fixture registration
+
 package fixture
 
 // register_le_help_ai.go registers the le help ai scenario.

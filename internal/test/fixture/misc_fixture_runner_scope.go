@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/verify-freshness-scope.md -- verify scope freshness and selector functional fixtures
+
 package fixture
 
 import (

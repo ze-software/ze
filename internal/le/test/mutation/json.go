@@ -1,3 +1,5 @@
+// Design: docs/contributing/testing.md -- canonical JSON encoding for mutation test reports
+
 package testmutation
 
 import (

@@ -1,3 +1,5 @@
+// Design: docs/architecture/plugin/show-enrichers.md -- subscriber show-enricher functional fixtures
+
 package fixture
 
 import (

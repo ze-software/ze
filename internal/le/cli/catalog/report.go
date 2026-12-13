@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/commands.md -- command catalog check and update report
+
 package clicatalog
 
 import (

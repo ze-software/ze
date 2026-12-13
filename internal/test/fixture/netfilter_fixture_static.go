@@ -1,3 +1,5 @@
+// Design: docs/architecture/static-routes.md -- static route functional fixture helpers
+
 package fixture
 
 import (

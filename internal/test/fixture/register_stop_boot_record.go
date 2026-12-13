@@ -1,3 +1,5 @@
+// Design: docs/architecture/zefs-format.md -- boot-stop diagnostic record fixture registration
+
 package fixture
 
 // register_stop_boot_record.go names the driver that stops a daemon while its

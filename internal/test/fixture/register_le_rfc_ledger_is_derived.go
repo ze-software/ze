@@ -1,3 +1,5 @@
+// Design: docs/contributing/rfc-conformance-gates.md -- derived RFC ledger fixture registration
+
 package fixture
 
 // register_le_rfc_ledger_is_derived.go registers the RFC ledger scenario.

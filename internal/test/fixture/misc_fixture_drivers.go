@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/ci-format.md -- compiled functional-test drivers for UI, reload, and management guards
+
 package fixture
 
 import (

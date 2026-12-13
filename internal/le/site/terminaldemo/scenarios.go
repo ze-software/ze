@@ -1,3 +1,5 @@
+// Design: docs/contributing/terminal-demos.md -- terminal demo scenario dispatch and fixture execution
+
 package siteterminaldemo
 
 import (

@@ -1,3 +1,5 @@
+// Design: docs/architecture/firewall/firewall-irr.md -- firewall IRR reload functional fixture
+
 package fixture
 
 import (

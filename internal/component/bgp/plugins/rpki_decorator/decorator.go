@@ -1,4 +1,4 @@
-// Design: (none -- predates documentation)
+// Design: docs/architecture/api/process-protocol.md -- SDK Union event correlation and update-rpki event emission
 // Detail: merge.go -- JSON merge logic for UPDATE + RPKI events.
 
 // Package rpki_decorator provides the bgp-rpki-decorator plugin.

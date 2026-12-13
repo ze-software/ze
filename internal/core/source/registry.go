@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — source registry
+// Design: docs/architecture/buffer-architecture.md -- message source registry
 
 package source
 

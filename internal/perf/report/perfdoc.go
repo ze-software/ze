@@ -1,4 +1,4 @@
-// Design: (none -- new tool, predates documentation)
+// Design: docs/performance.md -- Markdown performance documentation generator
 package report
 
 import (

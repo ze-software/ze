@@ -1,3 +1,5 @@
+// Design: docs/contributing/testing.md -- combining per-package mutation test reports
+
 package testmutation
 
 import (

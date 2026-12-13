@@ -1,3 +1,5 @@
+// Design: docs/architecture/config/yang-config-design.md -- linked YANG module source oracle for declaration tests
+
 // Package yangsource gives declaration assertions the source retained by a
 // linked module. It uses the text parser as an oracle for source syntax.
 package yangsource

@@ -1,3 +1,5 @@
+// Design: docs/architecture/web-interface.md -- web UI recovery session survival across commit fixture
+
 package fixture
 
 import (

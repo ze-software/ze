@@ -1,3 +1,5 @@
+// Design: docs/architecture/pool-architecture.md -- BGP pool stats fixture registration
+
 package fixture
 
 // register_pool_stats.go names the scenario that proves `show metrics pool`

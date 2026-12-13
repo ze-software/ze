@@ -1,3 +1,5 @@
+// Design: docs/architecture/diagnostics/active-probes.md -- traceroute source address-family fixture registration
+
 package fixture
 
 // register_traceroute_source_af.go names the scenario that proves the source

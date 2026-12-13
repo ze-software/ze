@@ -1,5 +1,7 @@
 //go:build linux
 
+// Design: docs/architecture/ddos/cp-survival-5-detect-0-umbrella.md -- Linux DDoS transit drop and rate-limit functional fixtures
+
 package fixture
 
 import (

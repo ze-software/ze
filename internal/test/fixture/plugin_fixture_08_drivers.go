@@ -1,3 +1,5 @@
+// Design: docs/architecture/plugin/plugin-system.md -- FlowSpec metrics and external plugin acceptor fixtures
+
 package fixture
 
 import (

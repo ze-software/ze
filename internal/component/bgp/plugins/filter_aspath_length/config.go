@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- AS-path length filter config parsing
+// Design: docs/architecture/bgp/README.md -- AS-path length filter config parsing
 // Related: filter_aspath_length.go -- SDK entry point and the installed definitions
 // Related: aspath_length.go -- path length evaluation and AS-path extraction
 

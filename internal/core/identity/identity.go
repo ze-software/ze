@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- stable machine identity via zefs
+// Design: docs/architecture/zefs-format.md -- stable machine identity via zefs
 
 package identity
 

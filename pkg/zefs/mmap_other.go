@@ -1,8 +1,8 @@
-// Design: (none -- predates documentation)
+//go:build !unix
+
+// Design: docs/architecture/zefs-format.md -- non-Unix heap-backed backing loader fallback
 // Overview: store.go -- BlobStore heap-backed fallback
 // Related: mmap_unix.go -- mmap for zero-copy reads on unix
-
-//go:build !unix
 
 package zefs
 

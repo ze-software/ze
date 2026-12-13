@@ -1,3 +1,5 @@
+// Design: docs/architecture/bgp/filter-path-asn.md -- BGP prefix-filter chain and rule-order functional fixtures
+
 package fixture
 
 import (

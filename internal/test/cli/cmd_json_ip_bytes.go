@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/runner-architecture.md -- le test json-ip-bytes harness helper
+
 package cli
 
 import (

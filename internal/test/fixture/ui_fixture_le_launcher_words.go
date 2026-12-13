@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le launcher words handling functional fixture
+
 package fixture
 
 // Related: register_le_launcher_words.go -- the registration.

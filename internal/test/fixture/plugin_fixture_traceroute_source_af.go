@@ -1,3 +1,5 @@
+// Design: docs/architecture/diagnostics/active-probes.md -- traceroute source address-family functional fixtures
+
 package fixture
 
 // plugin_fixture_traceroute_source_af.go drives `resolve traceroute` with a

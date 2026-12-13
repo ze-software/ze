@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- address-family policy filter
+// Design: docs/architecture/bgp/README.md -- address-family policy filter
 // Related: config.go -- policy/family-filter config parsing + tear-down-in-export guard
 // Related: match.go -- family extraction from the raw UPDATE body
 // Related: handler.go -- per-update remove / tear-down decision

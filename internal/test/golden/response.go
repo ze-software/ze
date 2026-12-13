@@ -1,4 +1,4 @@
-// Design: (none -- test utility, no architecture doc)
+// Design: docs/architecture/web-components.md -- HTTP response capture and volatile-span rewriting
 
 package golden
 

@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le interactive menu and value prompt functional fixture
+
 package fixture
 
 // Related: register_le_menu_and_prompt.go -- the registration.

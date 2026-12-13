@@ -1,6 +1,6 @@
 //go:build darwin
 
-// Design: docs/architecture/core-design.md -- Darwin sysctl key definitions
+// Design: docs/architecture/module-tiers.md -- Darwin sysctl known-key definitions
 
 package sysctl
 

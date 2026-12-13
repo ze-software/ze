@@ -1,3 +1,5 @@
+// Design: docs/architecture/cli/output-and-pipes.md -- CLI pipe operator review contracts functional fixture
+
 package fixture
 
 import (

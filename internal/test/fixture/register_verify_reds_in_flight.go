@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- verify reds-in-flight fixture registration
+
 package fixture
 
 // register_verify_reds_in_flight.go registers the in-flight verification query

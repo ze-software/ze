@@ -1,3 +1,5 @@
+// Design: docs/contributing/gh-pages.md -- le weekly update answers functional fixture
+
 package fixture
 
 import (

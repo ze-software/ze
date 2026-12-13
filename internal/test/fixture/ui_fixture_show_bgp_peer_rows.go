@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/commands.md -- show bgp peer rows functional fixture
+
 package fixture
 
 import (

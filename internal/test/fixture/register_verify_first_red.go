@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- verify first-red fixture registration
+
 package fixture
 
 // register_verify_first_red.go registers the first-red verification scenarios.

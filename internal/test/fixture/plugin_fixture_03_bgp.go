@@ -1,3 +1,5 @@
+// Design: docs/architecture/behavior/peer-lifecycle.md -- BGP GTSM, health, and monitor functional fixtures
+
 package fixture
 
 import (

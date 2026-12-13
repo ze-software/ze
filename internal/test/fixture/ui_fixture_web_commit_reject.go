@@ -1,3 +1,5 @@
+// Design: docs/architecture/web-interface.md -- web UI commit rejection functional fixture
+
 package fixture
 
 import (

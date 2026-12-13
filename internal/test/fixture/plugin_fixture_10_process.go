@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/process-protocol.md -- process protocol, netlab profile, and pipe review functional fixtures
+
 package fixture
 
 import (

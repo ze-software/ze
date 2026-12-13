@@ -1,3 +1,5 @@
+// Design: docs/architecture/cli/output-and-pipes.md -- CLI interactive pipe save functional fixture
+
 package fixture
 
 import (

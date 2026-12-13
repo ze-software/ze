@@ -1,3 +1,5 @@
+// Design: docs/guide/netlab.md -- unified diff output for netlab golden comparison
+
 // difflib.go preserves Python difflib's unified-diff output for golden drift.
 package testnetlab
 

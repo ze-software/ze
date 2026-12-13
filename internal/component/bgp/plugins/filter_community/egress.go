@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — community filter egress path
+// Design: docs/architecture/meta/filter-community.md — community filter egress path
 // Overview: filter_community.go — plugin entry point
 // Related: handler.go — AttrModHandlers for progressive build
 // Related: filter.go — ingress filter (direct payload mutation)

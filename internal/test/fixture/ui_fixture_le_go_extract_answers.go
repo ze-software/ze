@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le go extract answers functional fixture
+
 package fixture
 
 import (

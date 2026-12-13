@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le retired spellings refusal functional fixture
+
 package fixture
 
 // Related: register_le_retired_spellings.go -- the registration.

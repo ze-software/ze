@@ -1,6 +1,7 @@
 //go:build linux && zetest
 
-// Design: test/draft/ui/le-l2tp-diagnostics-answers.ci -- built-binary syscall recording
+// Design: docs/labs/l2tp-interop.md -- zetest syscall recording seam for PPPoL2TP diagnostics
+// Related: test/draft/ui/le-l2tp-diagnostics-answers.ci -- built-binary syscall recording
 // Related: l2tpdiag_linux_ops.go -- the real Linux boundary
 //
 // This file compiles only with the narrow zetest seam tag. The le personality

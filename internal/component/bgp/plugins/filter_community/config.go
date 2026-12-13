@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — community filter config parsing
+// Design: docs/architecture/meta/filter-community.md — community filter config parsing
 // RFC: standards/rfc/short/rfc8195.md — Section 3.2, the relation function number leaf
 // RFC: standards/rfc/short/rfc7454.md — Section 11, the scrub and its keep-list leaves
 // RFC: standards/rfc/short/rfc7999.md — Section 3.2, the blackhole propagation leaf

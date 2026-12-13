@@ -1,3 +1,5 @@
+// Design: docs/architecture/bgp/filter-path-asn.md -- route redistribution and filter-chain functional fixture registration
+
 package fixture
 
 import (

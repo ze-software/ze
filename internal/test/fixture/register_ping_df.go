@@ -1,3 +1,5 @@
+// Design: docs/architecture/diagnostics/active-probes.md -- ping Don't Fragment fixture registration
+
 package fixture
 
 // register_ping_df.go names the scenario that proves `show ping` with the

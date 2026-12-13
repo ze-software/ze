@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- remove-private-as filter config parsing
+// Design: docs/architecture/bgp/README.md -- remove-private-as filter config parsing
 // Related: private_as.go -- policy behavior helpers
 // Related: filter_remove_private_as.go -- SDK entry point and filter handler
 

@@ -1,3 +1,5 @@
+// Design: docs/architecture/meta/role.md -- RIB reconnect/withdrawal and BGP role OTC functional fixtures
+
 package fixture
 
 import (

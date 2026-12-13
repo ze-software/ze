@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le namespace dispatch fixture registration
+
 package fixture
 
 // register_le_namespace_dispatch.go registers the le namespace dispatch scenario.

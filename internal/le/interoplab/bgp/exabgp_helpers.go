@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/interop.md -- ExaBGP interop scenario driver profiles and helpers
+
 package bgp
 
 import (

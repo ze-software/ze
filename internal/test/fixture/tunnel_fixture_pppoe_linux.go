@@ -1,5 +1,7 @@
 //go:build linux
 
+// Design: docs/architecture/l2tp/bng-5-pppoe.md -- Linux PPPoE dataplane functional fixtures
+
 package fixture
 
 import (

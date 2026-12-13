@@ -1,3 +1,5 @@
+// Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- IPsec corrupt AUTH response fixture registration
+
 package fixture
 
 // register_ipsec_auth_corrupt_response.go names the UDP relay that sits between two Ze

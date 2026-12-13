@@ -1,4 +1,5 @@
-// Design: docs/architecture/core-design.md -- IANA service-name lookup table
+// Design: docs/architecture/traffic/traffic-usage-monitor.md -- IANA service-name lookup table
+// Design: docs/architecture/third-party-credits.md -- IANA registry credit declaration
 
 package portname
 

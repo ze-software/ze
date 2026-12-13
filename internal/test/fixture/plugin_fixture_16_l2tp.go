@@ -1,3 +1,5 @@
+// Design: docs/architecture/l2tp/subscriber-session-model.md -- L2TP tunnel and session teardown functional fixtures
+
 package fixture
 
 import (

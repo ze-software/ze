@@ -1,3 +1,5 @@
+// Design: docs/architecture/zefs-format.md -- ze data config-dir functional fixture
+
 package fixture
 
 import (

@@ -1,3 +1,5 @@
+// Design: docs/architecture/firewall/table-ownership-and-shutdown-flush.md -- netfilter firewall and CoPP functional fixture registration
+
 package fixture
 
 import (

@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le help pages rendering functional fixture
+
 package fixture
 
 // Related: register_le_help_pages.go -- the registration.

@@ -1,4 +1,4 @@
-// Design: (none -- build tool)
+// Design: docs/architecture/plugin/feature-gates.md -- repository inventory report structure and Markdown rendering
 //
 // Overview: inventory.go -- what produces this answer
 //

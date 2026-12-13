@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/interop.md -- RADIUS interop scenario catalog registration
+
 package radius
 
 import (

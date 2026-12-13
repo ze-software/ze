@@ -1,3 +1,5 @@
+// Design: docs/architecture/l2tp/bng-5-pppoe.md -- PPPoE packet encoding functional fixture helpers
+
 package fixture
 
 import (

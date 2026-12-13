@@ -1,4 +1,4 @@
-// Design: (none -- new utility for system reboot)
+// Design: docs/architecture/api/commands.md -- system reboot command utility (Linux reboot(2))
 //
 // Package reboot provides platform-specific system reboot.
 // On Linux (including gokrazy), it calls the reboot(2) syscall.

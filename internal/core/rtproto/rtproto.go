@@ -1,4 +1,5 @@
-// Design: docs/architecture/core-design.md -- Linux route protocol IDs
+// Design: docs/architecture/fib/fib-vpp-route-ownership.md -- Linux rtm_protocol route ownership IDs
+// Design: docs/architecture/gtsm.md -- GTSM per-peer host route protocol ID
 //
 // Package rtproto defines Linux route protocol IDs used to mark Ze-owned
 // kernel routes by producer.

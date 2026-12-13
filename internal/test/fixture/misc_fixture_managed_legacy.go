@@ -1,3 +1,5 @@
+// Design: docs/architecture/fleet-config.md -- managed client legacy scenario functional fixtures
+
 package fixture
 
 import (

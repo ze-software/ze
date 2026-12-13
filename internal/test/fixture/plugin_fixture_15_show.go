@@ -1,3 +1,5 @@
+// Design: docs/architecture/bgp/fanout-dedup.md -- route-reflector show functional fixtures
+
 package fixture
 
 import (

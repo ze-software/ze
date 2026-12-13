@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- CLI render write-error capture
+// Design: docs/architecture/api/commands.md -- CLI render write-error capture
 //
 // RenderWriter is the shared error-capturing writer for one-shot CLI render
 // paths (help pages, command catalogs, the AI reference). Historically these

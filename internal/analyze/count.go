@@ -1,4 +1,4 @@
-// Design: (none -- research/analysis tool)
+// Design: docs/architecture/mrt.md -- BGP attribute count distribution over MRT dumps
 //
 // Counts BGP attributes per route to produce a distribution table.
 // Shows how many routes have N attributes -- useful for understanding

@@ -1,3 +1,5 @@
+// Design: docs/guide/config-archive.md -- config archive credential functional fixture registration
+
 package fixture
 
 // register_config_archive_credentials.go names the scenario that proves

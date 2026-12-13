@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/architecture.md -- version header suppression fixture registration
+
 package fixture
 
 // register_version_header_suppress.go names the scenario that proves the

@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/interop.md -- IPsec interop scenario catalog registration
+
 package ipsec
 
 import (

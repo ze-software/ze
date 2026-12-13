@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/process-protocol.md -- command stream fault and answer functional fixtures
+
 package fixture
 
 import (

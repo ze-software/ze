@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/commands.md -- plugin answer stream functional fixtures
+
 package fixture
 
 import (

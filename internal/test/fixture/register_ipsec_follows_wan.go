@@ -1,3 +1,5 @@
+// Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- IPsec WAN address tracking fixture registration
+
 package fixture
 
 // register_ipsec_follows_wan.go names the scenario that proves an IPsec peer bound to

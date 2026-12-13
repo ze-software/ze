@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- AS-path length policy filter
+// Design: docs/architecture/bgp/README.md -- AS-path length policy filter
 
 package filter_aspath_length
 

@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le help pages fixture registration
+
 package fixture
 
 // register_le_help_pages.go registers the le help pages scenario.

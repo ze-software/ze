@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/commands.md -- show bgp declared answer shapes functional fixture
+
 package fixture
 
 import (

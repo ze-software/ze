@@ -1,3 +1,5 @@
+// Design: docs/architecture/l2tp/subscriber-session-model.md -- interface, BGP announce/withdraw, and L2TP show functional fixtures
+
 package fixture
 
 import (

@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/ci-format.md -- dynamic peer, graceful-restart marker, and mgmt-guard functional fixtures
+
 package fixture
 
 import (

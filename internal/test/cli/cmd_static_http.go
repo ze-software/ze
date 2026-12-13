@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/runner-architecture.md -- le mock httpd static HTTP fixture server
+
 package cli
 
 import (

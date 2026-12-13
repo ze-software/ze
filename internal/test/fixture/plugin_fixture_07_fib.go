@@ -1,3 +1,5 @@
+// Design: docs/architecture/fib/fib-depth-4-srv6.md -- FIB RIB event, SRv6, and SysRIB functional fixtures
+
 package fixture
 
 import (

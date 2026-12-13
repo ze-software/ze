@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/architecture.md -- API user removal on config reload functional fixture
+
 package fixture
 
 import (

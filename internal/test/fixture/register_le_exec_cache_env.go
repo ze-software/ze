@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le exec cache environment fixture registration
+
 package fixture
 
 // register_le_exec_cache_env.go registers the le exec cache environment

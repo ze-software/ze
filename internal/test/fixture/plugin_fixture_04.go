@@ -1,3 +1,5 @@
+// Design: docs/architecture/bgp/fanout-dedup.md -- route-server fast-path and local-AS plugin fixtures
+
 package fixture
 
 import (

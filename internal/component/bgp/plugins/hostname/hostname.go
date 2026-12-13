@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — hostname capability plugin
+// Design: docs/architecture/wire/capabilities.md -- FQDN / Hostname capability (code 73) plugin
 //
 // Package hostname implements a hostname (FQDN) capability plugin for ze.
 // It receives per-peer hostname/domain config and registers FQDN capabilities (code 73).

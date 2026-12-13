@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/interop.md -- RSVP-TE interop scenario catalog registration
+
 package rsvpte
 
 import (

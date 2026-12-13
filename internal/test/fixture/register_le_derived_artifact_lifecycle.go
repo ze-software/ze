@@ -1,3 +1,5 @@
+// Design: docs/contributing/navigating-the-code.md -- derived artifact lifecycle fixture registration
+
 package fixture
 
 // register_le_derived_artifact_lifecycle.go registers the derived-artifact

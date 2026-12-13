@@ -1,3 +1,5 @@
+// Design: docs/contributing/testing.md -- atomic publication for mutation test reports
+
 package testmutation
 
 import (

@@ -1,3 +1,5 @@
+// Design: docs/architecture/wire/l2tp.md -- L2TP session wire functional fixtures
+
 package fixture
 
 import (

@@ -1,4 +1,4 @@
-// Design: (none -- test utility, no architecture doc)
+// Design: docs/contributing/testing.md -- OS-conditional test skipping helper
 
 // Package testcond provides conditional test-skipping helpers.
 package testcond

@@ -1,3 +1,5 @@
+// Design: docs/contributing/gh-pages.md -- le vendor web assets answers functional fixture
+
 package fixture
 
 import (

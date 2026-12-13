@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/verify-freshness-scope.md -- verify reds-in-flight reporting functional fixtures
+
 package fixture
 
 import (

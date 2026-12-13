@@ -1,3 +1,5 @@
+// Design: docs/architecture/aaa-tacacs.md -- TACACS+ show functional fixture
+
 package fixture
 
 import (

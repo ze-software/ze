@@ -1,3 +1,5 @@
+// Design: docs/labs/l2tp-interop.md -- le L2TP diagnostics answers functional fixture
+
 package fixture
 
 import (

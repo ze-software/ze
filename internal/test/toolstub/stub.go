@@ -1,3 +1,5 @@
+// Design: docs/contributing/testing.md -- recording test tool stub runtime
+
 package toolstub
 
 import (

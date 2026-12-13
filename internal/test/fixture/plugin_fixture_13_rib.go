@@ -1,3 +1,5 @@
+// Design: docs/architecture/rib/unified-locrib.md -- BGP RIB best-selection and AS-notation functional fixtures
+
 package fixture
 
 import (

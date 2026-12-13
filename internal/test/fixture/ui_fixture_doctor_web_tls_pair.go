@@ -1,3 +1,5 @@
+// Design: docs/architecture/doctor-and-health-checks.md -- ze doctor web TLS pair functional fixture
+
 package fixture
 
 import (

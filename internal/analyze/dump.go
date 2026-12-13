@@ -1,4 +1,4 @@
-// Design: (none -- research/analysis tool)
+// Design: docs/architecture/mrt.md -- MRT-to-BGP UPDATE hex dump
 //
 // Dumps MRT records as BGP UPDATE hex, one per line.
 // Useful for piping into ze bgp decode or other analysis tools.

@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le job admission queueing functional fixture
+
 package fixture
 
 import (

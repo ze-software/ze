@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le verify evidence fixture registration
+
 package fixture
 
 // register_le_evidence_answers.go registers the le evidence and deployment

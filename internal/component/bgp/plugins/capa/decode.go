@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- core BGP capability decode
+// Design: docs/architecture/wire/capabilities.md -- core BGP capability decode
 // Related: register.go -- plugin registration
 
 package capa

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- netlink route subscription (Linux)
+// Design: docs/architecture/module-tiers.md -- netlink route subscription (Linux)
 
 //go:build linux
 

@@ -1,3 +1,5 @@
+// Design: docs/architecture/diagnostics/path-mtu.md -- show MTU fixture registration
+
 package fixture
 
 // register_show_mtu.go names the scenarios that prove `show mtu` measures a

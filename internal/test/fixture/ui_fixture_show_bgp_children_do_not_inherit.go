@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/commands.md -- show bgp child non-inheritance functional fixture
+
 package fixture
 
 import (

@@ -1,3 +1,5 @@
+// Design: docs/architecture/bgp/protocol-event-capture.md -- authz recovery and BGP capture replay functional fixtures
+
 package fixture
 
 import (

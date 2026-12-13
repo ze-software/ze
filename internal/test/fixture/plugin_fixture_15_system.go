@@ -1,3 +1,5 @@
+// Design: docs/architecture/storage-backends.md -- storage and daemon shutdown signal functional fixtures
+
 package fixture
 
 import (

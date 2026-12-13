@@ -1,3 +1,5 @@
+// Design: docs/architecture/aaa-tacacs.md -- SSH login, TACACS+ accounting, and startup probe functional fixtures
+
 package fixture
 
 import (

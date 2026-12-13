@@ -1,6 +1,6 @@
 //go:build !linux
 
-// Design: docs/architecture/core-design.md, network abstraction layer
+// Design: docs/architecture/gtsm.md -- IP TTL socket option stubs (non-Linux)
 // Overview: network.go, RealDialer socket setup
 
 package network

@@ -1,3 +1,5 @@
+// Design: docs/architecture/vpp-host-tuning.md -- VPP boot, interface, and FIB functional fixtures
+
 package fixture
 
 import (

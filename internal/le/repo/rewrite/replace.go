@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- preview and apply text replacement for le repo rewrite
+
 package reporewrite
 
 import (

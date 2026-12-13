@@ -1,3 +1,5 @@
+// Design: docs/architecture/bgp/filter-path-asn.md -- BGP prefix-filter functional fixture helpers
+
 package fixture
 
 import (

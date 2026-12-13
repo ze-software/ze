@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- shared core helpers
+// Design: docs/architecture/module-tiers.md -- shared core string helpers
 package stringsx
 
 import (

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- sysctl conflict detection
+// Design: docs/architecture/module-tiers.md -- core leaf sysctl conflict-rule registry
 // Related: profiles.go -- profile definitions that conflict rules apply to
 
 package sysctl

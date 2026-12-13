@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le standard-edition artifact answers functional fixture
+
 package fixture
 
 import (

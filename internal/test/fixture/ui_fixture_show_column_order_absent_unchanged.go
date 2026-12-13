@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/commands.md -- show command absent column-order compatibility functional fixture
+
 package fixture
 
 import (

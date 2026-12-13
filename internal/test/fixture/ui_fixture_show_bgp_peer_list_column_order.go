@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/commands.md -- show bgp peer list column order functional fixture
+
 package fixture
 
 import (

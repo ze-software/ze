@@ -1,3 +1,5 @@
+// Design: docs/architecture/config/transaction-protocol.md -- config reload trigger functional fixture helpers
+
 package fixture
 
 import (

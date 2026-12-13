@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/verify-freshness-scope.md -- commit and verify runner contract functional fixtures
+
 package fixture
 
 import (

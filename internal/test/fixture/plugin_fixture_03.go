@@ -1,3 +1,5 @@
+// Design: docs/architecture/bfd.md -- BFD echo and BGP plugin observer functional fixtures
+
 package fixture
 
 import (

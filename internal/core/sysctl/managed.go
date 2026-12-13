@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- managed sysctl key registry
+// Design: docs/architecture/module-tiers.md -- core leaf managed sysctl key registry
 //
 // Managed keys are sysctl keys owned by a higher-level config abstraction
 // (e.g., system conntrack). When a key is managed, it must not appear in

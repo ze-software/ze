@@ -1,5 +1,7 @@
 //go:build linux
 
+// Design: docs/architecture/vrrp/vrrp-macvlan-vmac-dataplane.md -- VRRP macvlan dataplane functional fixtures
+
 package fixture
 
 import (

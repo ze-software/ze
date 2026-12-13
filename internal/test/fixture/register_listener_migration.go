@@ -1,3 +1,5 @@
+// Design: docs/architecture/pki/tls-listeners.md -- listener migration reload fixture registration
+
 package fixture
 
 // register_listener_migration.go names the scenarios that prove a SIGHUP

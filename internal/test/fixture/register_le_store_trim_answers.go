@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le store trim answers fixture registration
+
 package fixture
 
 // register_le_store_trim_answers.go registers the le store trim scenario.

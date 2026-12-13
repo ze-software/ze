@@ -1,3 +1,5 @@
+// Design: docs/contributing/rule-authoring.md -- rule markdown migration and rewriting helpers
+
 package reporewrite
 
 import (

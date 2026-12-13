@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/runner-architecture.md -- le test local-data-coverage harness helper
+
 package cli
 
 import (

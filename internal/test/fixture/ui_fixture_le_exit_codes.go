@@ -1,6 +1,7 @@
+// Design: docs/contributing/running-commands.md -- what le's exit codes mean
+
 package fixture
 
-// Design: docs/contributing/running-commands.md -- what le's exit codes mean
 // Related: register_le_exit_codes.go -- the registration.
 // Related: ui_fixture_le_help_pages.go -- leHelpPagesBuild, the build this driver shares.
 

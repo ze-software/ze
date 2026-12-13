@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- route subscription stub (non-Linux)
+// Design: docs/architecture/module-tiers.md -- route subscription stub (non-Linux)
 
 //go:build !linux
 

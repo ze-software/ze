@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le launcher words fixture registration
+
 package fixture
 
 // register_le_launcher_words.go registers the le launcher words scenario.

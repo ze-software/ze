@@ -1,5 +1,5 @@
 // RFC: standards/rfc/short/rfc7854.md
-// Design: docs/architecture/core-design.md -- BMP TLV encoding
+// Design: docs/architecture/plugin/plugin-relationships.md -- BMP TLV encoding
 //
 // Related: bmp.go -- plugin lifecycle and session handling
 // Related: header.go -- common and per-peer header encode/decode

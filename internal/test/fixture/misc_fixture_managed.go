@@ -1,3 +1,5 @@
+// Design: docs/architecture/fleet-config.md -- managed hub-client transactional config push functional fixture
+
 package fixture
 
 import (

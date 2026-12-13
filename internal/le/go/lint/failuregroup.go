@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- lint failure file-path attribution for verify reds
+
 // Related: verifylint.go -- streamCommand, the child whose output is scanned
 // Related: ../failuregroup/failuregroup.go -- Paths and Declare, shared with the
 // repo compiles stage

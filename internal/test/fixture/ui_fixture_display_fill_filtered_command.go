@@ -1,3 +1,5 @@
+// Design: docs/architecture/cli/command-completion.md -- CLI display-fill filtered command functional fixture
+
 package fixture
 
 import (

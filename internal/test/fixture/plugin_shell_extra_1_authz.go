@@ -1,3 +1,5 @@
+// Design: docs/architecture/aaa-tacacs.md -- authorization allow, default, and deny functional fixtures
+
 package fixture
 
 import (

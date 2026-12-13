@@ -1,3 +1,5 @@
+// Design: docs/architecture/cli/command-verbs.md -- CLI verb daemon dispatch functional fixture
+
 package fixture
 
 import (

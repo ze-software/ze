@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- unified diff rendering for le repo rewrite previews
+
 package reporewrite
 
 import (

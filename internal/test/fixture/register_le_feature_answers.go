@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le feature command answers fixture registration
+
 package fixture
 
 // register_le_feature_answers.go registers the le feature answers scenario.

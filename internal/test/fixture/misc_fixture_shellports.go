@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/ci-format.md -- reload trigger and background process functional fixtures
+
 package fixture
 
 import (

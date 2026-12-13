@@ -1,3 +1,5 @@
+// Design: docs/architecture/bgp/fanout-dedup.md -- route-server observer and withdrawal functional fixtures
+
 package fixture
 
 import (

@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le interactive menu and prompt fixture registration
+
 package fixture
 
 // register_le_menu_and_prompt.go registers the le menu and prompt scenario.

@@ -1,4 +1,4 @@
-// Design: (none — chaos simulator infrastructure)
+// Design: docs/architecture/chaos-web-dashboard.md -- unbounded BGP peer simulator event buffer
 
 package peer
 

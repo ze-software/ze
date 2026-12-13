@@ -1,4 +1,4 @@
-// Design: (none -- test utility, no architecture doc)
+// Design: docs/architecture/web-components.md -- static route registration discovery for web golden tests
 
 package golden
 

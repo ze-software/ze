@@ -1,4 +1,4 @@
-// Design: (none — predates documentation)
+// Design: docs/architecture/module-tiers.md -- context-cancellable WaitGroup core helper
 
 // Package syncutil provides concurrency helpers.
 package syncutil

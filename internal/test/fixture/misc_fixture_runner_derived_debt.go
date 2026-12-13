@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/verify-freshness-scope.md -- verify derived-debt and push recheck functional fixtures
+
 package fixture
 
 import (

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- address-family policy filter
+// Design: docs/architecture/bgp/README.md -- address-family policy filter
 // Related: filter_family.go -- instancesByName, the state an install replaces
 
 package filter_family

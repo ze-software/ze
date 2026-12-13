@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/commands.md -- canonical Markdown rendering for command catalog
+
 package clicatalog
 
 import (

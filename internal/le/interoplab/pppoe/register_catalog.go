@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/interop.md -- PPPoE interop scenario catalog registration
+
 package pppoe
 
 import (

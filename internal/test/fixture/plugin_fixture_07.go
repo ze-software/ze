@@ -1,3 +1,5 @@
+// Design: docs/architecture/bgp/filter-irr.md -- IRR filter and FIB coexistence functional fixtures
+
 package fixture
 
 import (

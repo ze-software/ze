@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/interop.md -- looking-glass interop lab route injection helper
+
 package bgp
 
 import (

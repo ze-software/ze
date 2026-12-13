@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- sysctl write guards
+// Design: docs/architecture/module-tiers.md -- core leaf sysctl runtime write-guard registry
 // Related: conflicts.go -- the other registry a consumer of a sysctl key extends
 
 package sysctl

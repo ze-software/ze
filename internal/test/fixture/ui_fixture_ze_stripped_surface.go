@@ -1,3 +1,5 @@
+// Design: docs/architecture/plugin/feature-gates.md -- stripped ze build command surface functional fixture
+
 package fixture
 
 import (

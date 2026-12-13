@@ -1,3 +1,5 @@
+// Design: docs/contributing/running-commands.md -- le binary dispatch contract functional fixture
+
 package fixture
 
 import (

@@ -1,3 +1,5 @@
+// Design: docs/architecture/fib/fib-depth-4-srv6.md -- FIB blackhole and ECMP functional fixtures
+
 package fixture
 
 import (

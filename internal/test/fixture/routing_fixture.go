@@ -1,3 +1,5 @@
+// Design: docs/architecture/isis/isis-4-component-config.md -- IS-IS routing functional fixtures
+
 package fixture
 
 import (

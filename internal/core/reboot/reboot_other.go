@@ -1,4 +1,4 @@
-// Design: (none -- new utility for system reboot)
+// Design: docs/architecture/api/commands.md -- system reboot command utility (non-Linux stub)
 //
 // Package reboot provides platform-specific system reboot.
 // On non-Linux platforms, Reboot returns an error.

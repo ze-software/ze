@@ -1,5 +1,7 @@
 //go:build linux
 
+// Design: docs/architecture/ldp/mpls-ldp.md -- LDP neighbor functional fixture registration
+
 // register_ldp_neighbor_linux.go names the fixtures of the ldp suite's live
 // neighbor: the launcher that builds the two-namespace veth link and runs the
 // daemon on one side of it, and the two scenarios whose observer plugin plays

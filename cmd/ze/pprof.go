@@ -1,6 +1,6 @@
-// Design: (none -- pprof build-tag gate for TinyGo compatibility)
-
 //go:build !tinygo && ze_core
+
+// Design: docs/architecture/diagnostics/production-diagnostics.md -- localhost pprof profiling server (--pprof)
 
 package main
 

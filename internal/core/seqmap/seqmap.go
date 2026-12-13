@@ -1,4 +1,4 @@
-// Design: (none — internal utility, no architecture doc) — generic sequence-indexed map
+// Design: docs/architecture/module-tiers.md -- generic sequence-indexed core utility map
 //
 // Package seqmap provides a key-value map with efficient range queries
 // by monotonic sequence number. Not safe for concurrent use.

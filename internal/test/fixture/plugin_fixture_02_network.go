@@ -1,3 +1,5 @@
+// Design: docs/architecture/plugin/plugin-system.md -- route-server and audit REST plugin observer fixtures
+
 package fixture
 
 import (

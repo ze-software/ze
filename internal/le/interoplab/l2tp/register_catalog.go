@@ -1,3 +1,5 @@
+// Design: docs/architecture/testing/interop.md -- L2TP interop scenario catalog registration
+
 package l2tp
 
 import (

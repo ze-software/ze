@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- core leaf packages
+// Design: docs/architecture/module-tiers.md -- core leaf retry pacer for socket receive loops
 
 // Package pacer paces the retries of a goroutine whose read keeps failing.
 // A receiver goroutine on a socket answers a transient error by retrying at

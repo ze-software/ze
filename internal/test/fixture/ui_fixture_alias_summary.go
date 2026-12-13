@@ -1,3 +1,5 @@
+// Design: docs/architecture/api/commands.md -- CLI summary command alias functional fixture
+
 package fixture
 
 import (

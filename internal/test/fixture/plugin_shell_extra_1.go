@@ -1,3 +1,5 @@
+// Design: docs/architecture/aaa-tacacs.md -- AAA RADIUS and authentication functional fixture registration
+
 package fixture
 
 import (
