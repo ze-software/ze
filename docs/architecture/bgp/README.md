@@ -54,6 +54,14 @@ Forwarding compares the source and destination `EncodingContext` values via thei
 <!-- source: internal/component/bgp/plugin/register.go -- init, runBGPEngine, parseBGPSection -->
 <!-- source: internal/component/bgp/server/event_dispatcher.go -- EventDispatcher, NewEventDispatcher -->
 
+## Load-Bearing Wire and Filter Invariants
+
+- **65535-octet extended message ceiling:** RFC 4271's 4096-octet cap is deliberately not enforced as a hard ceiling because RFC 8654 extended messages permit up to 65535 octets (and peer/attribute limits follow the negotiated peer maximum rather than a fixed 4096 cap). An RFC pass reading only RFC 4271 must not re-impose a 4096-byte rejection.
+- **Two disjoint UPDATE split paths:** `Session.sendUpdateWithSplit` (`internal/component/bgp/reactor/peer_send.go`) splits locally built `message.Update` values, while `wireu.SplitWireUpdate` (`internal/component/bgp/wireu/split.go`) splits forwarded wire bytes. Neither path may serve the other's traffic.
+- **Filter `modify` must rewrite both IPv4 body NLRI and `MP_REACH_NLRI`:** Rewriting only the IPv4 body NLRI while copying `MP_REACH_NLRI` verbatim leaks dropped IPv6 or multiprotocol prefixes. Every filter `modify` path must handle both halves of the pair.
+<!-- source: internal/component/bgp/reactor/peer_send.go -- Session.sendUpdateWithSplit -->
+<!-- source: internal/component/bgp/wireu/split.go -- SplitWireUpdate -->
+
 ## Topic Documents
 
 | Document | Summary |

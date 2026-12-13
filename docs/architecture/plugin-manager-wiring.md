@@ -92,6 +92,12 @@ Server receives spawned processes from PluginManager and runs the handshake:
 - Starts async RPC handlers after all tiers
 - Signals reactor ready
 
+**`Coordinator.postStartup` single-closure constraint:** `Coordinator.OnPostStartup`
+(`internal/component/plugin/coordinator.go`) stores one `func() error` callback
+slot invoked by `SignalPluginStartupComplete`. Because the BGP plugin registers
+its deferred peer start in that slot, a second caller overwrites BGP's callback.
+<!-- source: internal/component/plugin/coordinator.go -- Coordinator.OnPostStartup, Coordinator.SignalPluginStartupComplete -->
+
 For a plugin declaring started-handler, Stage 5 also joins the ordinary
 runtime-ready callback after ready is acknowledged. The callback cannot run
 until OnStarted succeeds. Existing dependency tiers therefore order initialized

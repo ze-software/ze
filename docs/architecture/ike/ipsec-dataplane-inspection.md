@@ -158,7 +158,9 @@ limit.
 DSCP treatment (Section 5.1.2.1) and the ICMP error payload check (Section
 6.2) the SA holds, and the SA row renders them as `df-bit`, `dscp-map` and
 `icmp-error-check`. They are read back, never taken from the peer's config
-(the "Configured is not negotiated" trap in `ai/doors/access-security.md`).
+(configured group settings are never reported as negotiated or installed state,
+because reading config instead of the kernel hides what the dataplane actually
+enforces).
 The kernel can hold something else: `__xfrm_init_state`
 (`net/xfrm/xfrm_state.c`) sets `XFRM_STATE_NOPMTUDISC` on every IPv4 state
 not flagged inbound while `net.ipv4.ip_no_pmtu_disc` is set, so a `df-bit

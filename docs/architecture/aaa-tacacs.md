@@ -12,10 +12,16 @@ stays as the fallback backend.
 
 Each backend implements `Authenticator`, `Authorizer` or `Accountant` and its
 `Build()` reads the YANG tree to return its contributions. The hub composes them
-in priority order: TACACS+ at 100, local bcrypt at 200. A later RADIUS, LDAP or
-OIDC backend is a new package plus a blank import in
-`internal/component/aaa/all/all.go`, with no change to the SSH server, the
-dispatch hook or the bundle lifecycle.
+in priority order: RADIUS at 50 (`radius/aaa.go`), TACACS+ at 100
+(`tacacs/register.go`), and local bcrypt at 200 (`authz/register.go`).
+`internal/component/aaa/all` is a hand-written composition root (`all.go`
+blank-imports `authz`, while the gated siblings `all_ze_radius.go` and
+`all_ze_tacacs.go` add RADIUS and TACACS+). A later LDAP or OIDC backend is a
+new package plus a blank import in `internal/component/aaa/all/`, with no change
+to the SSH server, the dispatch hook or the bundle lifecycle.
+<!-- source: internal/component/radius/aaa.go -- radiusBackend.Priority -->
+<!-- source: internal/component/tacacs/register.go -- tacacsBackend.Priority -->
+<!-- source: internal/component/authz/register.go -- localBackend.Priority -->
 
 ## Reject and unreachable are different, and the chain owns the difference
 
@@ -47,7 +53,11 @@ that never starts. A TACACS+ server declared with no shared secret is one case,
 and any error out of `Build` is another.
 
 `Build` DROPS such a backend, logs it at ERROR, and composes the chain from what
-is left.
+is left. Individual backends also degrade rather than abort when their own
+configuration or client initialization fails (for example, `radiusBackend.Build`
+logs the error and returns an empty contribution so TACACS+ and local logins
+stay reachable instead of locking operators out of SSH).
+<!-- source: internal/component/radius/aaa.go -- radiusBackend.Build -->
 
 It used to return on the first error instead. That took the LOCAL backend down
 with the broken one, because local sits at priority 200 and was never reached. A

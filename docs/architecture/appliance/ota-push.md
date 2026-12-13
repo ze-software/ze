@@ -7,6 +7,11 @@ filesystem and boot code, then switches the root partition. It speaks the gokraz
 
 <!-- source: internal/appliance/cmd_push.go -- runPush, pushOne, doPushUpdater, authTransport -->
 
+**Field-image compatibility contract:** An image already running in the field
+is a live contract. Changes to `/perm/ze/` paths, ZeFS keys written by the
+image, or the gokrazy push sequence must remain compatible with devices running
+the previous image.
+
 ## Decisions
 
 | Decision | Reason |

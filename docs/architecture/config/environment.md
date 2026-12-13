@@ -64,6 +64,12 @@ See `ai/rules/config.md` for the YANG vs env-only decision framework.
 When `ze.user` is not set, no privilege dropping occurs.
 <!-- source: internal/core/privilege/drop.go -- DropConfigFromEnv -->
 
+**Test isolation trap (`DefaultConfigDir`):** Unless `ze.config.dir` is set,
+`DefaultConfigDir` resolves the config directory from the running binary's path.
+Tests that omit an isolated `ze.config.dir` can share the developer's real store
+or read and mutate state left behind by another test.
+<!-- source: internal/core/paths/paths.go -- DefaultConfigDir -->
+
 ---
 
 ## BGP Protocol Variables
@@ -300,8 +306,24 @@ the one that matters, and the local `ze doctor` process never saw it.
 ## Env Var Registry
 
 All Ze env vars are registered via `env.MustRegister()` at package init
-time. Calling `env.Get()` with an unregistered key aborts the process.
+time. Calling `env.Get()` with an unregistered key calls `mustBeRegistered`,
+which aborts the process with exit code 2.
 <!-- source: internal/core/env/registry.go -- MustRegister, EnvEntry -->
+<!-- source: internal/core/env/env.go -- mustBeRegistered -->
+
+**Registration traps:**
+
+- **Duplicate identical keys overwrite by link order:** While `claimSpellings`
+  panics when two *different* keys normalize to the same spelling, calling
+  `env.MustRegister` twice with the *exact same* `Key` overwrites the map entry
+  without error. The last `init()` wins, so the active default or flags can
+  differ per binary.
+- **Register every key beside its reader:** Reading a key whose registration
+  package is not linked into the current binary (for example, an SDK key read
+  where the SDK is not linked, or a literal key listed in `envPlumbingTable`
+  without a matching `env.MustRegister`) exits 2 on the first `env.Get` or
+  `env.Set`.
+<!-- source: internal/component/config/apply_env.go -- envPlumbingTable -->
 
 **Registration flags:**
 

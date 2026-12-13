@@ -64,6 +64,17 @@ The protocol list is hand-maintained: whether a directory is a protocol needs
 judgement, so `manifest` in `internal/le/rfc/skeletons/protocolskeleton.go`
 declares it and gains a row when a protocol lands.
 
+## Data-plane writer declaration
+
+A routing protocol plugin that installs routes or MPLS labels never names a FIB
+plugin (`fib-kernel`, `fib-vpp`) in `Registration.Dependencies`. Hardcoding a
+FIB writer breaks alternate data-plane deployments (such as VPP) and is refused
+by `TestNoRegistrationDependsOnAFIBWriter` (`internal/component/plugin/all/all_test.go`).
+Instead, declare `Registration.NeedsDataPlane: true` so the engine resolves and
+loads the writer for whichever data plane `interface { backend }` selects.
+<!-- source: internal/component/plugin/registry/registry.go -- Registration.NeedsDataPlane -->
+<!-- source: internal/component/plugin/all/all_test.go -- TestNoRegistrationDependsOnAFIBWriter -->
+
 ## The advisory report
 
     ./le rfc skeletons report

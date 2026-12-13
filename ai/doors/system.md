@@ -28,10 +28,15 @@ engine interfaces (`ze.Engine`, `ze.ConfigProvider`, `ze.PluginManager`,
 external plugins depend on them (`docs/architecture/plugin/component-boundaries.md`).
 
 A change under `pkg/` is a change to a published contract. A type, a field, a
-callback name and the bytes on the wire all count. The SDK stays generic and
+callback name and the bytes on the wire all count. Core types that appear in
+`pkg/` signatures (such as `*selector.Selector` in `sdk.Plugin.UpdateRouteSel`)
+are de facto public API too: Go forbids external modules from importing
+`internal/`, so outside plugins reach those types only through what `pkg/`
+exposes. The SDK stays generic and
 carries no plugin-specific code (`docs/architecture/plugin/plugin-system.md`,
 "The SDK stays generic"). Ze is pre-release, so a contract can still change.
 It changes on purpose, with its page, never as a side effect.
+<!-- source: pkg/plugin/sdk/sdk_engine.go -- Plugin.UpdateRouteSel -->
 
 ## A plugin can run in another process
 
@@ -56,6 +61,13 @@ which. Code that only works internal is broken.
   A per-route callback reaches DirectBridge as a typed slot of that
   protocol, as `filter-update` does: the same evaluator answers the batched
   message when the plugin runs forked.
+- **The report bus is process-local.** A plugin raises or clears issues through
+  SDK `RaiseIssue` or `ClearIssue`, whose `report-issue` RPC reaches the
+  daemon's store. A forked plugin that imports `internal/core/report` directly
+  mutates only its own subprocess store, so its warnings never reach
+  `show warnings`.
+  <!-- source: pkg/plugin/sdk/report.go -- Plugin.RaiseIssue, Plugin.ClearIssue -->
+  <!-- source: internal/component/plugin/server/dispatch_report.go -- Server.opReportIssue -->
 - **What crosses a boundary is a self-contained value.** No pointer into data
   another plugin or component allocated, even when its package is shared core
   (`docs/architecture/plugin/plugin-system.md`, "Cross-boundary value types").
@@ -73,7 +85,14 @@ which. Code that only works internal is broken.
   (`docs/architecture/plugin/component-boundaries.md`). The mechanism today: the BGP reactor attaches to
   the coordinator from `internal/component/bgp/plugin/register.go`, and only
   L2TP and PPPoE go through `Engine.RegisterSubsystem`
-  (`ai/doors/hub-engine.md`).
+  (`docs/architecture/hub-architecture.md`).
+- **Shipped `ze` never links `internal/le` or `internal/test/fixture/...`.**
+  The `ze`/`le` boundary is directional: `le` may link product composition
+  roots (`internal/component/plugin/all`), while every shipped `ze` flavor
+  links zero development tooling or test fixtures, enforced by
+  `TestNormalZeLinksNoInternalLe` (`cmd/ze/ze_le_personality_test.go`). Only
+  the non-shipped `ze_le` build tag links `le` into `cmd/ze`.
+  <!-- source: cmd/ze/ze_le_personality_test.go -- TestNormalZeLinksNoInternalLe -->
 - **A compile tag is a boundary, and code MUST NOT reach across it.** A
   `ze_<feature>` tag in `feature-gates.txt` removes a package and everything
   only it imports.
@@ -163,8 +182,10 @@ which. Code that only works internal is broken.
 
 ## Before you write code in a subsystem
 
-1. Open that subsystem's door (`ai/doors/README.md`). It names the pages, the
-   digest, the pattern and the gates for that area.
+1. Open the nearest enclosing `<subsystem>/README.md` and its dedicated
+   primary `docs/architecture/` design document. The local `README.md` names
+   the ownership boundary, primary design doc, cross-cutting reads, and local
+   packages for that area.
 2. Ask the four questions this page exists for. Who outside the repository
    reaches what I am changing? Does it still work if the plugin runs in another
    process? Am I adding a registration or editing a central list? Which page

@@ -132,8 +132,11 @@ changed. A `bgp` edit then carries the `bfd` section to check against, and a
 `bfd`-only edit reaches BGP, with the `bgp` section, so deleting a profile a
 peer still names is refused. A plugin without `ConfigReads` receives only the
 roots that changed. For every plugin, a root that changed and left the tree is
-delivered as an empty section, which is its deletion; a root that did not
-change and is absent is not delivered at all.
+delivered as an empty section (`{}`), which is its deletion; a root that did not
+change and is absent is not delivered at all. **Parser trap:** a section parser
+that returns `(nil, nil)` for an empty body treats a removed root as "no change"
+and leaves stale kernel or runtime state behind. Always distinguish an absent
+root from an empty `{}` root (as `sdk.ConfigTx` does).
 <!-- source: internal/component/plugin/server/startup.go -- joinConfigReads -->
 <!-- source: internal/component/plugin/server/reload_compensation.go -- reloadConfigSections -->
 <!-- source: internal/component/plugin/server/startup.go -- registryConfigReads -->

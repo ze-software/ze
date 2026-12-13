@@ -34,6 +34,18 @@ creating sessions on a service the operator had turned off
 
 <!-- source: internal/component/bfd/ -- plugin layout -->
 
+### In-process client lookup (`api.GetService`)
+
+Protocol clients (BGP, OSPF, static routes) reach the live BFD engine through
+`internal/component/bfd/api.GetService` instead of importing
+`internal/component/bfd/engine`. The `bfd` plugin publishes its service via
+`SetService` in `OnStarted` and clears it with `SetService(nil)` on shutdown.
+This lookup is **in-process only**: `GetService` returns `nil` in a forked
+plugin subprocess (external client support is out of scope) as well as before
+BFD starts or after it stops. Every caller MUST check for `nil` and skip BFD
+wiring cleanly so its own session lifecycle continues without BFD.
+<!-- source: internal/component/bfd/api/registry.go -- GetService, SetService -->
+
 ## Design
 
 ### Encapsulation onion

@@ -726,6 +726,25 @@ the engine resolves the dependencies of the config-path and unclaimed-family
 sets, and refuses startup when one names a plugin this build lacks (see
 Dependencies).
 
+One required plugin failure aborts the startup tier by owner ruling, so every
+server error path calls `PluginFailed` and `proc.Stop()`. The sole boot-time
+exception is a plugin loaded only by an optional dependency
+(`internal/component/plugin/server/startup_optional.go`): it handshakes alone,
+and if it fails Ze starts without it under `doctor-plugin-stopped`. Never widen
+this exception to a plugin named in configuration. Its rollback clears its
+loaded mark, so `leftOutRegistrations` is what prevents later boot phases from
+re-selecting it, and the drop re-records its auto-load reason so the owning
+plugin can still orphan-stop it later. A loaded chain that fails still aborts
+the phase, and the "ze started without" log line waits for
+`signalStartupComplete`. A reload that needs the left-out plugin starts it as
+required; if that reload is refused, `holdDownOnReject` and `restoreHeldDown`
+restore its prior held-down state, reason, respawn state, and gauge series
+(`ProcessManager.HeldDown`), while a newer accepted reload settles an older
+scope's record as accepted (`finishWithLock`).
+<!-- source: internal/component/plugin/server/startup_optional.go -- leftOutRegistrations, optionalOnlyStartups, holdDownOnReject, restoreHeldDown -->
+<!-- source: internal/component/plugin/process/stopped.go -- ProcessManager.HeldDown -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- finishWithLock -->
+
 Each dependency tier freezes its largest accepted Stage1 `apply-budget` when
 registration completes. For the configure barrier, a positive environment
 stage timeout allows at least that much work, capped at 600 seconds. An explicit
@@ -1049,6 +1068,13 @@ DirectBridge (`pkg/plugin/rpc/bridge.go`) gives typed direct function calls
 between the engine and an internal plugin, and bypasses JSON serialization and
 socket I/O.
 
+**One `engineOps` entry per RPC:** Every plugin-to-engine runtime RPC lives in
+one `engineOps` table entry in
+`internal/component/plugin/server/dispatch_registry.go`. The JSON socket path,
+the in-process Direct path, and any typed `DirectBridge` setter all derive from
+that single entry; never add a second parallel path for one operation.
+<!-- source: internal/component/plugin/server/dispatch_registry.go -- engineOp, engineOps -->
+
 | Pattern | Mechanism | Use when |
 |---------|-----------|----------|
 | Async broadcast, one to many | EventBus (`pkg/ze/eventbus.go`) | A component notifies zero or more listeners about a state change and needs no return value. Example: `(l2tp, session-down)`, `(bgp-rib, best-change)` |
@@ -1101,6 +1127,18 @@ defect. It is fixed, not documented as a limit. A design for a plugin feature
 states which of the reasons above, if any, makes an external plugin behave
 differently.
 
+**In-process-only vs external hooks:** Some registration hooks exist only in
+process or only as an in-process fast path. Check this table before relying on
+a hook for a feature a third-party external plugin must also reach:
+
+| Hook | In-process only? | External equivalent / source |
+|------|------------------|------------------------------|
+| `PeerUpBarrier` | Yes (`registry.RequiresPeerUpBarrier` reads the compiled registry; Stage 1 has no field for it) | None (`internal/component/plugin/registry/registry.go`, `pkg/plugin/rpc/types.go`) |
+| `SignalsSessionReady` | No | Stage 1 `signals-session-ready`, recorded via `registry.SetRuntimeSessionReady` |
+| `InProcessNLRIDecoder`, `InProcessNLRIEncoder`, and other `InProcess*` fields | Fast path only | External plugins answer the same operations over RPC (`OnDecodeNLRI`, `OnEncodeNLRI`) |
+
+<!-- source: internal/component/plugin/registry/registry.go -- Registration, RequiresPeerUpBarrier, SetRuntimeSessionReady -->
+<!-- source: pkg/plugin/rpc/types.go -- DeclareRegistrationInput -->
 <!-- source: internal/component/plugin/registry/registry.go -- Register -->
 <!-- source: internal/component/config/yang/join.go -- Join -->
 <!-- source: internal/component/config/yang/publish.go -- PublishExternalModules -->
@@ -1171,6 +1209,18 @@ and answering that they agree.
 <!-- source: internal/le/plugin/boundary/pluginboundary.go -- Roots, dangerousCalls, allowlist -->
 <!-- source: internal/le/plugin/declarations/plugindeclarations.go -- Check, readPackage -->
 <!-- source: internal/le/plugin/imports/pluginimports.go -- PluginSearchRoots, pluginDirs -->
+
+### Config delivery traps
+
+- **Missing `OnConfigApply` refuses every commit:** A plugin that owns config
+  and registers no `OnConfigApply` callback has the missing callback bound to
+  `refuseConfigApply` (`pkg/plugin/sdk/sdk_callbacks.go`), so commits fail
+  closed rather than answering OK.
+- **Returning `nil` for an empty section hides removal:** A config parser that
+  returns `(nil, nil)` for both "section absent" and "section emptied/removed"
+  causes `OnConfigApply` to skip a real deletion and leave stale runtime or
+  kernel state behind (distinguish absent from empty, as `sdk.ConfigTx` does).
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- Plugin.refuseConfigApply -->
 
 ## A registered name lives in many loose strings
 

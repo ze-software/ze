@@ -67,6 +67,13 @@ suffix.
 <!-- source: internal/component/iface/rate.go -- bindMetricsRegistry -->
 <!-- source: internal/component/traffic/metrics.go -- newStatsGaugeSet -->
 
+**OS metrics Netdata naming contract:** Host OS metrics exported by Ze follow
+Netdata's metric and label naming so dashboards built for Netdata work against
+Ze's Prometheus endpoint. No automated test compares Ze's exporter against a
+running Netdata instance: renaming an OS metric or label breaks external
+dashboards, and guides must not publish a hand-counted fixed metric total that
+drifts from the exporter.
+
 ### Subject Rules
 
 The subject is always a **singular noun** describing the category of thing measured.

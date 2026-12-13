@@ -129,6 +129,27 @@ the plugin connection so engine-side disconnect cleanup removes its routes.
 A kernel route needs an on-link next hop, so the kernel-level test adds a dummy
 interface before it asserts that fib-kernel accepted the route.
 
+## Data-plane writer boundaries and direct-write exceptions
+
+- **One FIB writer per data plane, and `fib-dummy` mutual exclusion:** A FIB
+  plugin declares `ProgramsFIB` and the `DataPlane` it programs (`kernel`,
+  `vpp`), and `registry.Register` refuses a second claim on the same plane.
+  `fib-dummy` declares `ProgramsFIB` and `NoDataPlaneChoice` with an empty
+  `DataPlane` to hold selected routes in memory and program no data plane;
+  `evaluateNoPlaneFIBChoice` refuses it alongside any other `ProgramsFIB`
+  plugin in the same configuration.
+- **Direct kernel route exceptions:** Routing protocols never write kernel
+  routes directly. Only two narrow exceptions bypass the Loc-RIB/sysrib path:
+  static routes in a named routing table (`docs/architecture/static-routes.md`),
+  and the IKE engine's tunnel-source guard, which installs per-interface tables
+  `3000`–`3999` (`iprule.IPsecSourceGuardTables`, `rtproto.IPsecSourceGuard`)
+  and matching `ip rule` entries via `internal/core/iprule` to steer traffic
+  originated from a tunnel address rather than forwarded routes
+  (`docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`).
+<!-- source: internal/component/config/dataplane_verdict.go -- evaluateNoPlaneFIBChoice -->
+<!-- source: internal/core/iprule/iprule.go -- IPsecSourceGuardTables -->
+<!-- source: internal/core/rtproto/rtproto.go -- IPsecSourceGuard -->
+
 ## Daemon operations for the system RIB
 
 The selected forwarding group includes admitted equal-cost paths across protocol

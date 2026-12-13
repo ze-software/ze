@@ -36,8 +36,11 @@ the failure the ownership model exists to prevent.
   build-host tooling.
 - `ze install` is reduced to `local` and `remote`. A new appliance feature
   registers in `internal/appliance/`.
-- The blank import lives in `cmd/ze/setup_features_appliance.go` behind the
-  `ze_appliance` build tag.
+- The blank import lives in `cmd/ze/setup_features_setup.go` behind the
+  `ze_setup` build tag (so `ze-setup` and `ze-host` carry it); `ze_appliance`
+  (`cmd/ze/setup_features_appliance.go`) is reserved for on-device runtime
+  features.
+<!-- source: cmd/ze/setup_features_setup.go -- internal/appliance blank import -->
 - `ze help ai` derives from the registry listing, so a newly registered root
   appears with no help edit.
 

@@ -2414,6 +2414,16 @@ merges them, so concatenating two valid config texts produces valid config.
 | Parsed YANG tree | When a loaded config tree is in memory |
 | Set command lines | When building or merging config text |
 
+### Environment plumbing trap (`envPlumbingTable`)
+
+An environment key spelled as a bare string literal in `envPlumbingTable`
+(`internal/component/config/apply_env.go`) does not register the key in
+`internal/core/env`. Unless the key is registered with `env.MustRegister`, the
+first `env.Set` during `ApplyEnvConfig` aborts the daemon with exit code 2.
+Always register the key beside its consumer or in
+`internal/component/config/environment.go` and reference the registered key.
+<!-- source: internal/component/config/apply_env.go -- envPlumbingTable, ApplyEnvConfig -->
+
 ## Design decisions
 
 | Decision | It forbids | Source | Date |

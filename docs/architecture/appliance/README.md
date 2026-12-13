@@ -27,3 +27,17 @@ How a Ze appliance image is built, installed, and updated. Code lives in
 
 Start with [builder.md](builder.md) for the build host and [installer-initrd.md](installer-initrd.md) for the
 install path.
+
+## Build-Tag Split and Field Compatibility
+
+- **`ze_setup` vs `ze_appliance`:** `internal/appliance` is build-host tooling
+  blank-imported from `cmd/ze/setup_features_setup.go` behind `ze_setup`, so
+  `ze-setup` and `ze-host` (`ze_core ze_setup`) carry `ze appliance ...` while
+  ordinary `./ze` does not. `ze_appliance` (`cmd/ze/setup_features_appliance.go`)
+  is reserved strictly for on-device runtime features such as `coldplug`.
+- **Field-image compatibility:** An image already in the field is a live
+  contract. Any change to a `/perm/ze/` path, a ZeFS key written by the image,
+  or the gokrazy push protocol must continue working against devices running
+  the previous image (see [ota-push.md](ota-push.md)).
+<!-- source: cmd/ze/setup_features_setup.go -- internal/appliance blank import -->
+<!-- source: cmd/ze/setup_features_appliance.go -- ze_appliance on-device runtime scope -->

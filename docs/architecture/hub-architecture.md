@@ -320,8 +320,28 @@ the engine start registered subsystems. Ordinary handshake waits follow the
 tier's existing progress bound, and initialization honors the accepted apply
 allowance. There is no competing fixed thirty-second deadline around that
 runner. Cancellation still ends its manager lifetime.
+Note that `Coordinator.postStartup` (`internal/component/plugin/coordinator.go`,
+`OnPostStartup`) holds a single closure slot: BGP uses it to defer peer startup
+until plugin phases complete, so a second caller would overwrite BGP's callback.
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
 <!-- source: internal/component/plugin/manager/startup_runner.go -- startAll -->
+<!-- source: internal/component/plugin/coordinator.go -- Coordinator.OnPostStartup -->
+
+### Build flavors
+
+The repository defines five shipped build flavors in
+`internal/le/repo/compiles/matrix.go` (`buildMatrix`), verified by
+`./le repo compiles check`:
+
+| Flavor | Build tags | Target | Role |
+|--------|------------|--------|------|
+| `distro` | `ze_core ze_distro` (+ feature gates) | `./cmd/ze` | Standard `bin/ze` daemon build |
+| `appliance` | `ze_core ze_appliance` (+ feature gates) | `./cmd/ze` | On-device binary packed into the gokrazy appliance image |
+| `setup` | `ze_setup` | `./cmd/ze` | `bin/ze-setup` (`setup_dispatch.go` disjoint dispatch) |
+| `host` | `ze_core ze_setup` | `./cmd/ze` | `bin/ze-host` build driver carrying `ze appliance ...` |
+| `installer` | `ze_installer` (`GOOS=linux`) | `./cmd/ze-installer` | Linux-only installer initrd PID 1 |
+
+<!-- source: internal/le/repo/compiles/matrix.go -- buildMatrix, Flavors -->
 
 The boot order is:
 

@@ -1,0 +1,29 @@
+# ExaBGP Bridge & Migration (`internal/exabgp`)
+
+Runtime ExaBGP process-API protocol translation (`ze exabgp plugin`), ExaBGP configuration and environment migration into Ze YANG configuration (`ze exabgp migrate`), and ExaBGP log-topic mapping. The system plugin entry point that registers `ze exabgp` commands lives in `internal/plugins/exabgp/`, and ExaBGP compatibility test fixtures live under `test/exabgp-compat/`.
+
+## Primary design document (read first)
+
+`docs/architecture/exabgp-bridge.md`
+
+## What to read before editing
+
+| Document | Why |
+|----------|-----|
+| `ai/doors/system.md` | External ExaBGP script contract, process boundary, and registration rules |
+| `docs/architecture/exabgp-bridge.md` | Wrapper startup, text/JSON command translation, and ExaBGP 4.2/5.0/6.0 compatibility |
+| `docs/architecture/api/commands.md` | Text command grammar and shared command dispatch |
+| `docs/architecture/api/process-protocol.md` | External plugin RPC framing, five-stage startup, and JSON event envelopes |
+| `docs/architecture/plugin/plugin-system.md` | External plugin lifecycle and cross-boundary value rules |
+| `docs/architecture/config/yang-config-design.md` | YANG config tree emitted by ExaBGP migration |
+| `ai/rules/config.md` | Configuration syntax, YANG schema, and environment-variable rules |
+| `ai/rules/go-standards.md` | Ze Go conventions and external-process handling |
+
+## Packages here
+
+No root Go package; all packages live in subdirectories:
+
+- `bridge` — Runtime ExaBGP process-API translation, command acknowledgements, event encoding, and startup protocol.
+- `migration` — Converts ExaBGP configuration files, environment files, and process stanzas into Ze configuration.
+- `migration/yang` — Generated YANG model glue (`exabgp` schema) used by ExaBGP config parsing and migration.
+- `topics` — Canonical mapping from ExaBGP log topic names to Ze logging subsystems.

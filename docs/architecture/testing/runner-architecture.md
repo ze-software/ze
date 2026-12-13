@@ -1424,3 +1424,23 @@ This sequence is complete:
 
 The `verify-debugging-protocol` dependency landed the failure-group and
 verify-mode foundation that trace mode builds on.
+
+## Traps
+
+- **Runner stdin rewrites can make a test vacuous:** `runOneCommand`
+  (`internal/test/runner/parsing.go`) rewrites stdin/file arguments for parsed
+  commands; a `.ci` test can pass without ever reading its intended config
+  (as happened in `test/parse/tacacs-key-required.ci`). Always prove a new
+  functional test fails red before accepting a green run.
+- **Relative scratch paths resolve against the package directory:** Under
+  `go test`, a relative output path lands inside the package directory rather
+  than `tmp/` (for example, `proof.json` inside `internal/le/interoplab/bgp/`).
+  Use `t.TempDir()` or a path under the session scratch directory, and never
+  leave stray `.go` files under `tmp/`, where a tree-wide `go test` will try
+  to compile them.
+- **Parallel runs collide on fixed ports:** Never hardcode or single-family
+  probe a port across concurrent runs (for example, a QEMU SSH port probe once
+  missed an IPv4 holder on macOS). Lease ports through `LeaseTestPorts` /
+  `ReservePorts` so IPv4 and IPv6 are probed under the per-user lock directory.
+<!-- source: internal/test/runner/parsing.go -- parsingRunner.runOneCommand -->
+<!-- source: internal/test/runner/ports.go -- LeaseTestPorts, ReservePorts -->
