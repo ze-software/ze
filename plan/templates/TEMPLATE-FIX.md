@@ -27,7 +27,8 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Required Reading
 
-- [ ] `ai/doors/<subsystem>.md` - subsystem boundaries and gates
+- [ ] `ai/doors/system.md` - platform-wide contracts and boundaries
+- [ ] `<subsystem>/README.md` - local subsystem index and reading list
   → Constraint: [binding constraint for this fix]
 - [ ] `docs/architecture/<doc>.md` - [why relevant]
   → Decision: [relevant architectural decision]

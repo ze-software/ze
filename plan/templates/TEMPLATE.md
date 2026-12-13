@@ -71,10 +71,10 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 ## Existing Mechanisms (MANDATORY)
 
 A design starts from the mechanisms Ze already has. One row per existing Ze
-mechanism that already does part of this job, found in the doors
-(`ai/doors/`), the architecture pages (`docs/architecture/`) and
-`plan/learned/DESIGN-HISTORY.md`. A design proposed beside an existing
-mechanism, instead of extending it, is refused at review.
+mechanism that already does part of this job, found in `ai/doors/system.md`,
+each affected `<subsystem>/README.md`, the architecture pages
+(`docs/architecture/`) and `plan/learned/DESIGN-HISTORY.md`. A design proposed
+beside an existing mechanism, instead of extending it, is refused at review.
 
 Example, in prose: the DirectBridge (`pkg/plugin/rpc/bridge.go`) is the
 in-process path for a compiled-in plugin, so a spec adding a plugin hot path

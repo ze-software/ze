@@ -432,7 +432,8 @@ rule: it goes in the spec or commit it applies to.
   refusal is a hook defect recorded like any other defect met in passing.
 - A design is never written without the constraints it must keep. Before an
   agent writes or edits a spec, or reports a design verdict, it reads
-  `ai/doors/system.md` and the door of every subsystem the work touches, and
+  `ai/doors/system.md`, each affected subsystem's `README.md` and primary design
+  document, and any `## Design decisions` sections derived for the work, and
   the tooling refuses the spec edit until it has, the same way it refuses a
   code edit. Recording a missed constraint in one spec does not fix the gate
   that let it be missed. The gate covers every spec edit, bookkeeping

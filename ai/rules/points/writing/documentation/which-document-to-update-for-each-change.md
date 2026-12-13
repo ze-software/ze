@@ -21,4 +21,4 @@ stage:
 | 12 | Architecture | `docs/architecture/core-design.md`, the subsystem doc, and directory `README.md` indexes | Structural design changes, new pages, or moved pages |
 | 13 | Route metadata | `docs/architecture/meta/README.md` and `docs/architecture/meta/<plugin>.md` | A plugin sets or reads route metadata keys |
 | 14 | Prometheus counters | `docs/plugin-development/metrics.md` or the subsystem telemetry doc | Counters or gauges added or changed |
-| 15 | Agent discovery | `ai/rules/repo-maintenance.md`, `ai/INDEX.md`, `ai/doors/*.md`, `ai/digests/*.md`, `ai/patterns/*.md` | New features, tools, self-checks, verification gates, subsystem boundaries, flow digests, pattern cookbooks, or agent workflows |
+| 15 | Agent discovery | `ai/rules/repo-maintenance.md`, `ai/INDEX.md`, `ai/doors/system.md`, `<subsystem>/README.md`, `ai/digests/*.md`, `ai/patterns/*.md` | New features, tools, self-checks, verification gates, platform or subsystem boundaries, flow digests, pattern cookbooks, or agent workflows |

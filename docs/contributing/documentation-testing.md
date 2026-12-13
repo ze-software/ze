@@ -30,7 +30,7 @@ checks needed for the current diff and is a stage of Thomas's release check, `./
 | `./le doc yang-contract help-shape` | Every command node, every RPC, every offline local command and every config node declares a one-line summary a row renders whole, with a long text beside it, and the report states how much of each corpus is written |
 | `./le doc index check` | Documentation source paths and claimed symbols resolve across `docs/`, `ai/patterns/`, `features/`, and `ai/doors/` |
 | `./le doc check links` | Tracked path citations resolve |
-| `./le doc check hierarchy` | `door-targets`, `readme-coverage`, `readme-links`, `root-reachability`, `index-paths`, and `subsystem-readme` across `ai/doors/`, `docs/`, `ai/INDEX.md`, the non-`docs/` index READMEs (`ai/patterns/`, `ai/doors/`, `ai/digests/`, `standards/`), and required subsystem code directories under `internal/` |
+| `./le doc check hierarchy` | `door-targets`, `readme-coverage`, `readme-links`, `root-reachability`, `index-paths`, and `subsystem-readme` across `ai/doors/` (`system.md`), `docs/`, `ai/INDEX.md`, the non-`docs/` index READMEs (`ai/patterns/`, `ai/doors/`, `ai/digests/`, `standards/`), and all required code-tree directories (`internal/`, `cmd/*`, `pkg/*`, `deploy`, `test`, `examples/plugin`) |
 | `./le doc coverage check` | Enforces the shrink-only baseline `ai/doc-coverage-baseline.txt`, refusing new uncovered subsystems, missing `README.md`, catch-all `core-design.md` primary docs, uncovered CLI-root/plugin registries, stale baseline entries, and baseline growth |
 | `./le ai digest` | Every `file:line` anchor in `ai/digests/*.md` resolves |
 | `./le doc consistency` | Design references, cross-references, JSON tags, and package citations agree; every `.md` page a `// Design:` header names exists, and its `## Design decisions` section keeps the page format (`docs/architecture/README.md`, "Page format") |
@@ -556,9 +556,10 @@ non-`docs/` index READMEs (`ai/patterns/`, `ai/doors/`, `ai/digests/`, and
 resolves on disk; `root-reachability` walks links from `docs/README.md` to every
 non-gitignored page under `docs/`; `index-paths` verifies every backticked
 Markdown path in `ai/INDEX.md` resolves from the repository root; and
-`subsystem-readme` verifies every required subsystem code directory under
-`internal/` carries a valid `README.md` naming a dedicated primary design
-document under `docs/architecture/` (never catch-all `core-design.md`).
+`subsystem-readme` verifies every required subsystem and code-tree directory
+(`internal/`, `cmd/*`, `pkg/*`, `deploy`, `test`, `examples/plugin`) carries a
+valid `README.md` naming a dedicated primary design document under
+`docs/architecture/` (never catch-all `core-design.md`).
 <!-- source: internal/le/doc/wiring/hierarchy.go -- CheckHierarchy -->
 <!-- source: internal/le/doc/wiring/hierarchy_subsystem.go -- checkSubsystemReadmes -->
 

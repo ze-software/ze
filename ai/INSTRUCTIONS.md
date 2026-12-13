@@ -99,7 +99,7 @@ Other maps:
 | Need | Where |
 |------|-------|
 | The page that documents a file, a page's files, a keyword | `ai/CODE-TO-DOCS.md`, `ai/DOCS-TO-CODE.md`, `ai/INDEX.md` |
-| The design a subsystem must respect before you edit it: who outside the repository depends on it, its boundaries, what to read | `ai/doors/system.md`, then the subsystem's door in `ai/doors/README.md`. The main thread names the door in every subagent brief |
+| The design a subsystem must respect before you edit it: who outside the repository depends on it, its boundaries, what to read | `ai/doors/system.md`, then the nearest enclosing `<subsystem>/README.md` and its primary design doc under `docs/architecture/`. The main thread names the platform door and subsystem README in every subagent brief |
 | Structural templates (CLI command, config option, ...) | `ai/patterns/` |
 | Where a spec goes, and its template | `plan/README.md`, `plan/templates/TEMPLATE.md` |
 | Past decisions and known traps | `plan/learned/RECURRING-PATTERNS.md`, `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `plan/journal/` |
@@ -112,7 +112,7 @@ Other maps:
 Read in this order before you edit code, author a spec, or spawn a subagent (details: `docs/contributing/navigating-the-code.md`):
 
 1. **Session rules:** `AGENTS.md`, `ai/META-DECISIONS.md`, `ai/rules/CORE.md`, and `ai/rules/TRIGGERS.md` (read directly on harnesses that do not expand `@` includes).
-2. **System boundaries:** `ai/doors/system.md`, then the covering coarse door in `ai/doors/README.md`.
+2. **System boundaries:** `ai/doors/system.md` (the single platform door).
 3. **Local subsystem index:** nearest enclosing `<subsystem>/README.md` for ownership, primary design doc, cross-cutting reads, and local packages.
 4. **Design documentation:** the subsystem's dedicated primary design doc under `docs/architecture/`, plus cross-cutting docs (grep `ai/CODE-TO-DOCS.md` or `ai/DOCS-TO-CODE.md` from Bash when tracing cross-cutting impact).
 5. **Producing code:** map symbols with `./le go symbols list path <file>` and `gopls`, then read the producing functions.

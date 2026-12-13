@@ -16,7 +16,7 @@ a subagent. The same order is published in `ai/INSTRUCTIONS.md` (synced to
 | Step | Surface to open | Purpose |
 |------|-----------------|---------|
 | 1 | Session rules (`AGENTS.md`, `ai/META-DECISIONS.md`, `ai/rules/CORE.md`, `ai/rules/TRIGGERS.md`) | Hard bans, standing owner rulings, and routed-rule triggers (read directly on harnesses that do not expand `@` includes) |
-| 2 | `ai/doors/system.md` and the covering coarse door in `ai/doors/README.md` | Platform-wide contracts: process boundary, `pkg/` public API, compile tags, and registration |
+| 2 | `ai/doors/system.md` (the single platform door) | Platform-wide contracts: process boundary, `pkg/` public API, compile tags, registration, and `internal/le` isolation |
 | 3 | Nearest enclosing `<subsystem>/README.md` | Subsystem ownership, dedicated primary `docs/architecture/` design doc, cross-cutting reads, and local package map |
 | 4 | Dedicated primary `docs/architecture/` design doc and relevant cross-cutting docs (grep `ai/CODE-TO-DOCS.md` or `ai/DOCS-TO-CODE.md` from Bash when tracing cross-cutting impact) | Existing architecture, existing mechanisms, `## Design decisions` (`It forbids`), and `## Facts` |
 | 5 | Producing code through `./le go symbols list path <file>` and `gopls`, then targeted source reads | Verifies current code against the design doc before proposing a change |
@@ -38,14 +38,16 @@ Ze uses a two-layer documentation model:
    `docs/architecture/plugin/feature-gates.md` remain discoverable from every
    participating package.
 
-`ai/doors/system.md` and the coarse subsystem doors under `ai/doors/` stay
-active during this rollout.
+`ai/doors/system.md` is the single platform door covering platform-wide
+contracts; subsystem-specific contracts, boundaries, and reading lists live in
+each code tree's local `<subsystem>/README.md` and its owning
+`docs/architecture/` page.
 
 ### Subsystem code README.md format
 
-Each required subsystem directory holds a short `README.md` visible to humans in
-git and to agents opening code. Sub-packages below a subsystem root inherit
-their nearest enclosing subsystem `README.md`.
+Each required subsystem or code-tree directory holds a short `README.md`
+visible to humans in git and to agents opening code. Sub-packages below a
+required root inherit their nearest enclosing `README.md`.
 
 | Required directory scope | Rule |
 |--------------------------|------|
@@ -53,6 +55,8 @@ their nearest enclosing subsystem `README.md`.
 | `internal/plugins/<name>/` | Every immediate child directory owes a `README.md` and a dedicated primary design doc under `docs/architecture/` |
 | `internal/component/bgp/plugins/<name>/` | Every immediate child directory owes a `README.md` and a dedicated primary design doc under `docs/architecture/` |
 | `internal/core/` | A root `README.md` in `internal/core/` covers small leaf helpers, and major core subsystems (`bgp`, `rib`, `statestore`, `dnsserver`, `smart`) carry their own `<subsystem>/README.md` |
+| Remaining non-parent `internal/<name>/` | Every remaining top-level `internal/*` directory (`analyze`, `appliance`, `chaos`, `exabgp`, `graph`, `install`, `iter`, `le`, `mrt`, `perf`, `test`, `thirdparty`) owes a `README.md` and dedicated primary design doc under `docs/architecture/` |
+| `cmd/<name>/`, `pkg/<name>/`, `deploy/`, `test/`, `examples/plugin/` | Every binary, public SDK package, deployment tree, functional test suite root, and external plugin example owes a `README.md` and dedicated primary design doc under `docs/architecture/` |
 
 Every subsystem `README.md` carries four sections, validated by
 `./le doc check hierarchy`:
@@ -153,8 +157,9 @@ line above.
 ## Which index answers which question
 
 The symbol routes answer what code IS. The documentation hierarchy and derived
-indexes answer what it is FOR. Start at the top of the hierarchy (`ai/doors/`
-for subsystem boundaries, `docs/README.md` and directory `README.md` indexes for
+indexes answer what it is FOR. Start at the top of the hierarchy (`ai/doors/system.md`
+for platform-wide boundaries, local `<subsystem>/README.md` indexes for subsystem
+ownership, `docs/README.md` and directory `README.md` indexes for
 topic navigation, and `ai/INDEX.md` for keyword lookup), then move to the
 derived indexes. Grep an index, never read one whole: `ai/CODE-TO-DOCS.md` and
 `ai/DOCS-TO-CODE.md` are each several hundred kilobytes, so reading either whole
@@ -162,7 +167,7 @@ costs more than the source it was meant to save.
 
 | Question | Where the answer is | What comes back |
 |----------|---------------------|-----------------|
-| Which subsystem boundaries apply before I edit? | `ai/doors/system.md` and `ai/doors/<subsystem>.md` | External contracts, boundaries, traps, and gates |
+| Which platform-wide boundaries apply before I edit? | `ai/doors/system.md` | Third-party plugins, process boundary, `pkg/` API, compile tags, registration |
 | What does this subsystem own, and which design doc is primary? | nearest enclosing `<subsystem>/README.md` | Primary `docs/architecture/` design doc, cross-cutting reads, and local package map |
 | Which doc tree covers topic T? | `docs/README.md`, the directory `README.md`, or `ai/INDEX.md` | Hierarchical directory navigation and keyword-to-doc entries |
 | What is this file for, and which doc governs it? | the file's own `// Design:` header | the design doc, plus the sibling files that own each detail |
@@ -245,9 +250,32 @@ artifact in the command that needs it, so its on-demand hook rebuilds it before
 the read. Required startup context is not held behind generator work.
 <!-- source: internal/le/hookruntime/lifecycle.go -- sessionStartSteps, hookSessionStart -->
 
+The per-agent document read ledger (`tmp/session/.doc-read-<fingerprint>`) and
+digest-pinned section/span records (`tmp/session/.section-read-*`) record reads
+of both tracked Markdown files and tracked normative `standards/` full-text
+files (`standards/rfc/full/*.txt`, `standards/rfc/drafts/*.txt`, and
+`standards/<publisher>/full/*.txt`) across Claude Code `Read`, Antigravity
+`read_file`, and plain Bash print commands (`cat`, `sed -n`, `head`, `tail`,
+including from working directories under `standards/`). `validDocLedgerKey`
+strips one optional `<64-lowercase-hex>/` worktree prefix produced by
+`CheckoutKey` before validating the relative path through
+`standards.ValidLedgerPath`, which rejects non-standard `.txt` files outside
+`standards/`, `.xml` drafts, license sidecars, `standards/rfc/declined/`, and
+`standards/reference/`. Whole-file plain-text reads with no Markdown headings
+write line-digest span records in `readrecord.RecordRead`, so `SectionRead`
+verifies `TextSections`, `LineRangeSection`, and `WholeSection` reads using the
+same record format.
+<!-- source: internal/le/standards/standards.go -- ValidLedgerPath, IsStandardsFullText -->
+<!-- source: internal/le/doc/readrecord/ledger.go -- validDocLedgerKey, AppendDocRead, ReadDocLedger -->
+<!-- source: internal/le/doc/readrecord/readrecord.go -- RecordRead, SectionRead -->
+<!-- source: internal/le/doc/readrecord/textsections.go -- TextSections, FindTextSection, LineRangeSection, WholeSection -->
+<!-- source: internal/le/hookruntime/docsread.go -- recordDocReadPath, bashDocRead, mayReadLedgerDoc -->
+<!-- source: internal/le/hookruntime/lifecycle.go -- hookSourceRead -->
+
 The hook source seal is in `internal/le/ai/hooks/fixtures.go`.
 `hookSourcePackages` declares bounded, direct package scopes for the runtime,
-the fixture producers and their named policy authorities. Discovery includes
+the fixture producers and their named policy authorities (including
+`internal/le/standards` for `standards/` path eligibility). Discovery includes
 every non-test `.go` file directly in each package, across all platforms. This
 is a conservative source-change boundary, not a recursive import closure or a
 claim about the current host's build-selected files. A new helper in an existing

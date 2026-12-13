@@ -80,7 +80,7 @@ before putting it in front of the user (`ai/rules/evidence.md`).
 
 **Goal:** Understand existing code and architecture before designing anything.
 
-**The spec edit is gated:** the write hook refuses any Write or Edit of `plan/**/spec-*.md` until this context has read `ai/doors/system.md` and the door of every subsystem the spec names, each in full (`writeSpecDoorsRead`, `ai/doors/README.md`). Read them before the first spec edit, the status change included.
+**The spec edit is gated:** the write hook refuses any Write or Edit of `plan/**/spec-*.md` until this context has read `ai/doors/system.md`, the `README.md` and primary design document of every subsystem the spec names, and every derived `## Design decisions` section, each in full (`writeSpecDoorsRead` and `writeDocsRead`, `ai/doors/README.md`). Read them before the first spec edit, the status change included.
 
 **Status transition:** When starting research, edit the spec: set `Status` to `design`, `Updated` to today. Do this before reading any source files.
 
@@ -207,8 +207,9 @@ If an annotation wouldn't help someone make a design choice, it's too vague. Rew
      design page when you find it, before the gate (`docs/architecture/README.md`,
      "Page format").
 6. **Fill `## Existing Mechanisms` (BLOCKING, before the DESIGN gate):** one table
-   row per mechanism Ze already has that does part of this job, found in the
-   doors (`ai/doors/`), the architecture pages and `plan/learned/DESIGN-HISTORY.md`:
+   row per mechanism Ze already has that does part of this job, found in
+   `ai/doors/system.md`, each affected `<subsystem>/README.md`, the architecture
+   pages and `plan/learned/DESIGN-HISTORY.md`:
    the mechanism, where it lives (file plus symbol, or page plus section), what
    it does today, and whether this spec extends it, replaces it, or does not
    apply it, with the reason (`plan/templates/TEMPLATE.md`). The edit hook and
