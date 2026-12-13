@@ -74,8 +74,8 @@ change to the computation.
   wired into the opaque-detail registry instead of adding parallel database
   nouns.
   <!-- source: internal/plugins/ospf/instance_view.go -- instanceListing -->
-  <!-- source: internal/plugins/ospf/interface_detail.go -- interfaceDetailSnapshot -->
-  <!-- source: internal/plugins/ospf/neighbor_detail.go -- neighborDetailSnapshot -->
+  <!-- source: internal/plugins/ospf/interface_detail.go -- interfaceDetailRows -->
+  <!-- source: internal/plugins/ospf/neighbor_detail.go -- wrapNeighborDetail -->
 
 ## Traps
 
