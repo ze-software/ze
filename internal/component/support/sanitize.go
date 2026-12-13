@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — config sanitization for support bundle
+// Design: docs/architecture/diagnostics/production-diagnostics.md -- config sanitization for support bundle
 
 package support
 

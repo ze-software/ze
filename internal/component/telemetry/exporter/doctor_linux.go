@@ -1,6 +1,6 @@
 //go:build ze_telemetry && linux
 
-// Design: docs/architecture/core-design.md -- the readiness check the Prometheus exporter owns
+// Design: docs/architecture/decisions/001-pull-model-metrics.md -- the readiness check the Prometheus exporter owns
 // Related: register_linux.go -- the init() that installs the registration below
 // Related: exporter.go -- Start, which runs the OS collectors this check stands for
 // Related: internal/component/telemetry/collector -- the procfs readers behind those collectors

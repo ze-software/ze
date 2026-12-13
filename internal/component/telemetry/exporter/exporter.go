@@ -1,6 +1,6 @@
 //go:build ze_telemetry
 
-// Design: docs/architecture/core-design.md -- Prometheus HTTP exporter orchestration
+// Design: docs/architecture/decisions/001-pull-model-metrics.md -- Prometheus HTTP exporter orchestration
 
 package exporter
 

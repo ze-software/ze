@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — sysctl stub for non-Linux
+// Design: docs/architecture/diagnostics/production-diagnostics.md -- sysctl stub for non-Linux
 
 //go:build !linux
 

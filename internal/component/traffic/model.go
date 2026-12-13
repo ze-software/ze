@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Traffic control data model types
+// Design: docs/architecture/traffic/README.md -- Traffic control data model types
 // Related: backend.go -- Backend interface consuming these types
 
 // Package traffic defines the data model for ze-managed traffic control

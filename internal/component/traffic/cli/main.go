@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Traffic control CLI entry point
+// Design: docs/architecture/traffic/README.md -- Traffic control CLI entry point
 
 // Package cli provides the ze traffic control subcommand for viewing
 // tc qdisc, class, and filter state on network interfaces.

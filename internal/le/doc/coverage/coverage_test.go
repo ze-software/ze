@@ -437,3 +437,166 @@ func TestDocIndexCheckRunsRegisteredCoverageBaseline(t *testing.T) {
 		t.Errorf("docindex check output omitted internal/plugins/undoc:\n%s", report.Text())
 	}
 }
+
+func makeValidSubsystemReadme(title, dir, docPath string) string {
+	return "# " + title + " (" + dir + ")\n\n" +
+		"Owns " + title + " behavior.\n\n" +
+		"## Primary design document (read first)\n\n" +
+		"- `" + docPath + "`\n\n" +
+		"## What to read before editing\n\n" +
+		"| Document | Why |\n" +
+		"|----------|-----|\n" +
+		"| `ai/doors/system.md` | Platform boundaries |\n\n" +
+		"## Packages here\n\n" +
+		"- `" + dir + "` -- subsystem root\n"
+}
+
+func TestPluginDiscoveryResolvesLocalSiblingAndImportedConsts(t *testing.T) {
+	root := writeFixtureTree(t, map[string]string{
+		"go.mod":                             "module github.com/ze-software/ze\n\ngo 1.27.4\n",
+		"ai/doors/system.md":                 "# System\n",
+		"docs/architecture/fib/overview.md":  "# FIB\n",
+		"docs/architecture/fw/overview.md":   "# Firewall\n",
+		"docs/architecture/bgp/overview.md":  "# BGP\n",
+		"docs/architecture/misc/overview.md": "# Misc\n",
+
+		// 1. Same-file constant: Name: pluginName (like fib-dummy / interface / routing-table).
+		"internal/plugins/fib/README.md": makeValidSubsystemReadme("FIB", "internal/plugins/fib", "docs/architecture/fib/overview.md"),
+		"internal/plugins/fib/dummy/register.go": `package dummy
+import "github.com/ze-software/ze/internal/component/plugin/registry"
+const pluginName = "fib-dummy"
+func init() {
+	reg := registry.Registration{Name: pluginName}
+	_ = registry.Register(reg)
+}
+`,
+
+		// 2. Sibling-file constant under covered nested subsystem + distractor Name field
+		// (like firewall-irr under internal/component/firewall).
+		"internal/component/firewall/README.md": makeValidSubsystemReadme("Firewall", "internal/component/firewall", "docs/architecture/fw/overview.md"),
+		"internal/component/firewall/plugins/irr/irr.go": `// Design: docs/architecture/fw/overview.md -- irr
+package irr
+const pluginName = "firewall-irr"
+type doctorCheck struct { Name string }
+`,
+		"internal/component/firewall/plugins/irr/register.go": `package irr
+import "github.com/ze-software/ze/internal/component/plugin/registry"
+func init() {
+	_ = registry.Register(registry.Registration{Name: pluginName})
+	_ = doctorCheck{Name: "firewall-irr-data-freshness"}
+}
+`,
+
+		// 3. Imported-package constant: Name: loopdetect.LoopName (like loop under internal/component/bgp).
+		"internal/component/bgp/README.md": makeValidSubsystemReadme("BGP", "internal/component/bgp", "docs/architecture/bgp/overview.md"),
+		"internal/component/bgp/reactor/loopdetect/binding.go": `// Design: docs/architecture/bgp/overview.md -- loopdetect
+package loopdetect
+const LoopName = "loop"
+`,
+		"internal/component/bgp/reactor/filter/register.go": `package filter
+import (
+	"github.com/ze-software/ze/internal/component/bgp/reactor/loopdetect"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
+)
+func init() {
+	_ = registry.Register(registry.Registration{Name: loopdetect.LoopName})
+}
+`,
+
+		// 4. Uncovered nested subsystem using sibling-file constant (like anomaly-detect).
+		"internal/plugins/anomaly/detect/config.go": `// Design: docs/architecture/misc/overview.md -- anomaly
+package detect
+const Name = "anomaly-detect"
+`,
+		"internal/plugins/anomaly/detect/register.go": `package detect
+import "github.com/ze-software/ze/internal/component/plugin/registry"
+func init() {
+	_ = registry.Register(registry.Registration{Name: Name})
+}
+`,
+
+		// 5. Non-register*.go filename registering both a plugin (local const) and CLI root (sibling const).
+		"internal/plugins/misc/README.md": makeValidSubsystemReadme("Misc", "internal/plugins/misc", "docs/architecture/misc/overview.md"),
+		"internal/plugins/misc/names.go": `// Design: docs/architecture/misc/overview.md -- names
+package misc
+const cliRootName = "misc-cli"
+`,
+		"internal/plugins/misc/plugin.go": `// Design: docs/architecture/misc/overview.md -- plugin
+package misc
+import (
+	cmdreg "github.com/ze-software/ze/internal/component/command/registry"
+	pluginreg "github.com/ze-software/ze/internal/component/plugin/registry"
+)
+const localPlugin = "misc-plugin"
+func init() {
+	_ = pluginreg.Register(pluginreg.Registration{Name: localPlugin})
+	cmdreg.RegisterRoot(cliRootName, cmdreg.Meta{})
+}
+`,
+	})
+
+	report, err := BuildReport(root)
+	if err != nil {
+		t.Fatalf("BuildReport: %v", err)
+	}
+
+	wantPlugins := map[string]struct {
+		dir     string
+		covered bool
+	}{
+		"fib-dummy":      {dir: "internal/plugins/fib", covered: true},
+		"firewall-irr":   {dir: "internal/component/firewall", covered: true},
+		"loop":           {dir: "internal/component/bgp", covered: true},
+		"anomaly-detect": {dir: "internal/plugins/anomaly", covered: false},
+		"misc-plugin":    {dir: "internal/plugins/misc", covered: true},
+	}
+
+	seenPlugins := make(map[string]RegistryEntry)
+	seenCLIRoots := make(map[string]RegistryEntry)
+	for _, entry := range report.Registries {
+		switch entry.Kind {
+		case registryKindPlugin:
+			seenPlugins[entry.Name] = entry
+		case registryKindCLIRoot:
+			seenCLIRoots[entry.Name] = entry
+		}
+	}
+
+	if _, polluted := seenPlugins["firewall-irr-data-freshness"]; polluted {
+		t.Errorf("distractor DoctorCheck.Name was falsely discovered as a plugin: %+v", seenPlugins)
+	}
+	if len(seenPlugins) != len(wantPlugins) {
+		t.Fatalf("discovered %d plugins (%+v), want %d", len(seenPlugins), seenPlugins, len(wantPlugins))
+	}
+	for name, want := range wantPlugins {
+		got, ok := seenPlugins[name]
+		if !ok {
+			t.Errorf("plugin %q not discovered; got %+v", name, seenPlugins)
+			continue
+		}
+		if got.SubsystemDir != want.dir {
+			t.Errorf("plugin %q SubsystemDir = %q, want %q", name, got.SubsystemDir, want.dir)
+		}
+		if got.Covered != want.covered {
+			t.Errorf("plugin %q Covered = %v, want %v", name, got.Covered, want.covered)
+		}
+	}
+
+	cliEntry, ok := seenCLIRoots["misc-cli"]
+	if !ok {
+		t.Fatalf("CLI root %q not discovered; got %+v", "misc-cli", seenCLIRoots)
+	}
+	if cliEntry.SubsystemDir != "internal/plugins/misc" || !cliEntry.Covered {
+		t.Errorf("CLI root misc-cli = %+v, want dir=internal/plugins/misc covered=true", cliEntry)
+	}
+
+	// UncoveredEntries must list internal/plugins/anomaly once and emit zero plugin:* entries.
+	entries, subCount, fileCount, regCount := UncoveredEntries(report)
+	if subCount != 1 || fileCount != 0 || regCount != 0 {
+		t.Errorf("UncoveredEntries counts = (sub=%d, file=%d, reg=%d), want (1, 0, 0); entries=%v",
+			subCount, fileCount, regCount, entries)
+	}
+	if !slices.Equal(entries, []string{"internal/plugins/anomaly"}) {
+		t.Errorf("UncoveredEntries = %v, want [internal/plugins/anomaly]", entries)
+	}
+}

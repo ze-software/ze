@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — sysctl collection for support bundle
+// Design: docs/architecture/diagnostics/production-diagnostics.md -- sysctl collection for support bundle
 
 package support
 

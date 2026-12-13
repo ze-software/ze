@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- l2tp offline CLI
+// Design: docs/architecture/l2tp/README.md -- l2tp offline and daemon CLI
 //
 // Package l2tp provides the `ze l2tp` subcommand. Phase 1 scope is the
 // offline `decode` verb: reads a hex-encoded L2TPv2 control message from

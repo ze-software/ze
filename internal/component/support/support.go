@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — tech-support archive generator
+// Design: docs/architecture/diagnostics/production-diagnostics.md -- tech-support archive generator
 
 package support
 

@@ -1,4 +1,5 @@
-// Design: docs/architecture/core-design.md -- plugin command authorization seam
+// Design: docs/architecture/aaa-tacacs.md -- plugin command authorization seam
+// Design: docs/architecture/core-design.md -- cross-component AAA/authz import boundary
 // Related: reserved.go -- ReservedInternalPluginPrefix and PluginEndpointFromIdentity
 // Related: ../authz/authz.go -- Store.authorize evaluates PluginCommandProfile via Entry.matches
 //

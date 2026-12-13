@@ -1,4 +1,5 @@
-// Design: (none -- new platform detection for runtime environment)
+// Design: docs/architecture/host/README.md -- Linux runtime platform and capability detection
+// Related: platform_other.go -- non-Linux runtime platform detection stub
 
 //go:build linux
 

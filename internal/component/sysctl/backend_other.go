@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- sysctl no-op backend
+// Design: docs/architecture/plugin/plugin-system.md -- sysctl no-op backend
 // Overview: backend.go -- backend interface
 
 //go:build !linux && !darwin

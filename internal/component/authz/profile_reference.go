@@ -1,4 +1,5 @@
-// Design: docs/architecture/core-design.md -- authorization component
+// Design: docs/architecture/aaa-tacacs.md -- authorization profile reference source
+// Design: docs/architecture/core-design.md -- built-in authorization profile decision
 // Related: authz.go -- builtinProfiles, the names the source adds to the configured ones
 // Related: register.go -- registers profileReference as the authz-profile source
 

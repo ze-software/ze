@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- sysctl Darwin backend
+// Design: docs/architecture/plugin/plugin-system.md -- sysctl Darwin backend
 // Overview: backend.go -- backend interface
 
 //go:build darwin

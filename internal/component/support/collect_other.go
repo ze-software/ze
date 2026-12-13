@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — non-Linux support collector stubs
+// Design: docs/architecture/diagnostics/production-diagnostics.md -- non-Linux support collector stubs
 
 //go:build !linux
 

@@ -1,0 +1,29 @@
+# SSH Server (internal/component/ssh)
+
+Owns Ze's embedded SSH server (`ze_ssh` feature gate): listener lifecycle, public-key and password authentication against the shared AAA bundle, interactive CLI and config-editor sessions, `exec` channel command dispatch with pipe rendering, registered SSH subsystems, login warnings and panic containment, doctor checks, and YANG configuration schema. Does not own the CLI editor model (`internal/component/cli`) or the daemon command dispatcher (`internal/component/plugin/server`).
+
+## Primary design document (read first)
+
+- `docs/architecture/ssh/README.md`
+
+## What to read before editing
+
+| Document | Why |
+|----------|-----|
+| `ai/doors/system.md` | Platform-wide registration, command-surface, and compile-tag contracts |
+| `ai/doors/commands-cli.md` | SSH session dispatch, command surfaces, `ze_ssh` gate, and CLI traps |
+| `docs/architecture/ssh/fixit-bcrypt-hash-credential.md` | Local-only hash-as-token restriction and credential masking contract |
+| `docs/architecture/aaa-tacacs.md` | Shared AAA login bundle, login-service checks, and audit accounting |
+| `docs/architecture/api/commands.md` | Shared dispatcher, pipe chain execution, and answer shapes |
+| `docs/architecture/api/ipc_protocol.md` | Width-framed answer grammar for command responses |
+| `docs/architecture/appliance/remote-operations.md` | Registered SSH subsystem ownership |
+| `docs/architecture/system-architecture.md` | Hub wiring of the SSH listener and readiness checks |
+| `docs/architecture/doctor-and-health-checks.md` | Doctor check registration and diagnostic codes |
+| `docs/guide/operations.md` | Operational SSH session behavior and panic containment |
+| `ai/digests/cli-editor.md` | Traced SSH session, editor model, keystroke, dispatch, and commit flow |
+| `ai/patterns/registration.md` | Login-service and doctor check registration patterns |
+
+## Packages here
+
+- `.` (`internal/component/ssh`) -- SSH listener lifecycle, public-key/password auth, interactive and `exec` sessions, subsystem registry, login warnings, panic guard, and doctor checks
+- `yang` -- Embedded and registered SSH configuration YANG module

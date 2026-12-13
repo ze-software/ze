@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — Linux-specific support collectors
+// Design: docs/architecture/diagnostics/production-diagnostics.md -- Linux-specific support collectors
 
 //go:build linux
 

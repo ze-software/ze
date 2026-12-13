@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- sysctl offline CLI
+// Design: docs/architecture/plugin/plugin-system.md -- sysctl offline CLI
 //
 // Package sysctl provides the ze sysctl subcommand for inspecting and
 // setting kernel tunables without a running daemon.

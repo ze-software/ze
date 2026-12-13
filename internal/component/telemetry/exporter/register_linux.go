@@ -1,6 +1,6 @@
 //go:build ze_telemetry && linux
 
-// Design: docs/architecture/core-design.md -- the Linux-only registrations of the Prometheus exporter
+// Design: docs/architecture/decisions/001-pull-model-metrics.md -- the Linux-only registrations of the Prometheus exporter
 // Related: doctor_linux.go -- checkTelemetryProcfs, the check registered here
 // Related: cmd/ze/hub/register_telemetry.go -- the seam that links this package into the hub
 //

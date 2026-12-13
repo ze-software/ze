@@ -9,14 +9,18 @@ package doccoverage
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	cmdregistry "github.com/ze-software/ze/internal/component/command/registry"
@@ -30,27 +34,24 @@ import (
 )
 
 const (
-	registryKindPlugin  = "plugin"
-	registryKindCLIRoot = "cli-root"
-	readStatusYes       = "yes"
-	readStatusNo        = "no"
-	readStatusUnknown   = "unknown"
-	pluginAllRel        = "internal/component/plugin/all/all.go"
+	registryKindPlugin         = "plugin"
+	registryKindCLIRoot        = "cli-root"
+	readStatusYes              = "yes"
+	readStatusNo               = "no"
+	readStatusUnknown          = "unknown"
+	pluginAllRel               = "internal/component/plugin/all/all.go"
+	defaultModulePath          = "github.com/ze-software/ze"
+	pluginRegistryImportSuffix = "/internal/component/plugin/registry"
+	cmdRegistryImportSuffix    = "/internal/component/command/registry"
+	goFileSuffix               = ".go"
+	testFileSuffix             = "_test.go"
+	constResolveDepthMax       = 8
 )
 
 var (
-	codeWalkRoots = [...]string{"internal", "cmd", "pkg"}
-	// registerRootCallRe extracts string-literal root command names from
-	// RegisterRoot, RegisterRootHandler, and MustRegisterRootHandler calls.
-	registerRootCallRe = regexp.MustCompile(`(?:MustRegisterRootHandler|RegisterRootHandler|RegisterRoot)\(\s*"([^"]+)"`)
-	// registerRootIdentRe extracts identifier-named root commands so local string
-	// constants (e.g. `const commandL2TP = "l2tp"`) resolve to their owner.
-	registerRootIdentRe = regexp.MustCompile(`(?:MustRegisterRootHandler|RegisterRootHandler|RegisterRoot)\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,`)
-	// constStringRe matches a simple local string constant declaration.
-	constStringRe = regexp.MustCompile(`\b([A-Za-z_][A-Za-z0-9_]*)\s*(?:string\s*)?=\s*"([^"]+)"`)
-	// pluginNameFieldRe extracts plugin Registration Name literals from
-	// registration source files.
-	pluginNameFieldRe = regexp.MustCompile(`\bName\s*:\s*"([^"]+)"`)
+	codeWalkRoots        = [...]string{"internal", "cmd", "pkg"}
+	pluginRegistryMarker = []byte("internal/component/plugin/registry")
+	registerRootMarker   = []byte("RegisterRoot")
 )
 
 // RegistrySources supplies the registered plugin and CLI-root names evaluated
@@ -621,19 +622,54 @@ type registrationSites struct {
 	cliRoots map[string]string
 }
 
+type fileImportMap struct {
+	byAlias        map[string]string
+	unnamed        []string
+	pluginRegAlias string
+	cmdRegAlias    string
+}
+
+type constBinding struct {
+	expr    ast.Expr
+	imports fileImportMap
+}
+
+type dirConstIndex struct {
+	pkgName  string
+	bindings map[string]constBinding
+}
+
+type registrationScanner struct {
+	root       string
+	modulePath string
+	fset       *token.FileSet
+	dirs       map[string]*dirConstIndex
+	sites      registrationSites
+}
+
 func scanRegistrationSites(root string) (registrationSites, error) {
-	sites := registrationSites{
-		plugins:  make(map[string]string),
-		cliRoots: make(map[string]string),
+	modulePath, err := readModulePath(root)
+	if err != nil {
+		return registrationSites{}, err
+	}
+	scanner := &registrationScanner{
+		root:       root,
+		modulePath: modulePath,
+		fset:       token.NewFileSet(),
+		dirs:       make(map[string]*dirConstIndex),
+		sites: registrationSites{
+			plugins:  make(map[string]string),
+			cliRoots: make(map[string]string),
+		},
 	}
 	for _, top := range codeWalkRoots {
 		base := filepath.Join(root, top)
-		if _, err := os.Stat(base); errors.Is(err, os.ErrNotExist) {
+		if _, statErr := os.Stat(base); errors.Is(statErr, os.ErrNotExist) {
 			continue
 		}
-		err := filepath.WalkDir(base, func(abs string, entry os.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
+		walkErr := filepath.WalkDir(base, func(abs string, entry os.DirEntry, dirErr error) error {
+			if dirErr != nil {
+				return dirErr
 			}
 			rel, relErr := filepath.Rel(root, abs)
 			if relErr != nil {
@@ -641,41 +677,38 @@ func scanRegistrationSites(root string) (registrationSites, error) {
 			}
 			relSlash := filepath.ToSlash(rel)
 			if entry.IsDir() {
-				if relSlash != top && docindex.SkipsDir(relSlash) {
+				if isSkippedRegistrationDir(top, relSlash) {
 					return filepath.SkipDir
 				}
 				return nil
 			}
 			name := entry.Name()
-			if !strings.HasSuffix(name, ".go") {
+			if !strings.HasSuffix(name, goFileSuffix) {
 				return nil
 			}
-			if strings.HasSuffix(name, "_test.go") {
+			if strings.HasSuffix(name, testFileSuffix) {
 				return nil
 			}
-			if !isRegistrationCandidateFile(relSlash, name) {
-				return nil
-			}
-			return parseRegistrationFile(abs, relSlash, &sites)
+			return scanner.parseRegistrationFile(abs, relSlash)
 		})
-		if err != nil {
-			return registrationSites{}, fmt.Errorf("scanning registration sites under %s: %w", top, err)
+		if walkErr != nil {
+			return registrationSites{}, fmt.Errorf("scanning registration sites under %s: %w", top, walkErr)
 		}
 	}
-	return sites, nil
+	return scanner.sites, nil
 }
 
-func isRegistrationCandidateFile(rel, base string) bool {
-	if strings.Contains(base, "register") {
+func isSkippedRegistrationDir(top, relSlash string) bool {
+	if relSlash != top && docindex.SkipsDir(relSlash) {
 		return true
 	}
-	if strings.HasPrefix(rel, "cmd/ze/") {
+	if relSlash == "internal/test" {
 		return true
 	}
-	return false
+	return relSlash == "internal/le"
 }
 
-func parseRegistrationFile(abs, rel string, sites *registrationSites) error {
+func (s *registrationScanner) parseRegistrationFile(abs, rel string) error {
 	raw, err := os.ReadFile(abs) //nolint:gosec // repository source file walked under root
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -683,29 +716,461 @@ func parseRegistrationFile(abs, rel string, sites *registrationSites) error {
 		}
 		return fmt.Errorf("reading %s: %w", rel, err)
 	}
-	text := string(raw)
-
-	consts := make(map[string]string)
-	for _, m := range constStringRe.FindAllStringSubmatch(text, -1) {
-		consts[m[1]] = m[2]
+	if !bytes.Contains(raw, pluginRegistryMarker) && !bytes.Contains(raw, registerRootMarker) {
+		return nil
+	}
+	parsed, err := parser.ParseFile(s.fset, abs, raw, 0)
+	if err != nil {
+		return fmt.Errorf("parsing %s: %w", rel, err)
+	}
+	imports := collectFileImports(parsed, s.modulePath)
+	if imports.pluginRegAlias == "" && imports.cmdRegAlias == "" {
+		return nil
 	}
 
-	if strings.Contains(text, "RegisterRoot") {
-		for _, m := range registerRootCallRe.FindAllStringSubmatch(text, -1) {
-			if m[1] != "le" {
-				sites.cliRoots[m[1]] = rel
+	absDir := filepath.Dir(abs)
+	fileBindings := collectTopLevelBindings(parsed, imports)
+	for _, decl := range parsed.Decls {
+		var localBindings map[string]constBinding
+		var inspectRoot ast.Node = decl
+		if fn, ok := decl.(*ast.FuncDecl); ok {
+			if fn.Body == nil {
+				continue
 			}
+			localBindings = collectLocalBindings(fn.Body, imports)
+			inspectRoot = fn.Body
 		}
-		for _, m := range registerRootIdentRe.FindAllStringSubmatch(text, -1) {
-			if val, ok := consts[m[1]]; ok && val != "le" {
-				sites.cliRoots[val] = rel
-			}
+		if err := s.inspectRegistrationNode(inspectRoot, rel, absDir, imports, localBindings, fileBindings); err != nil {
+			return err
 		}
 	}
+	return nil
+}
 
-	if strings.Contains(text, "internal/component/plugin/registry") {
-		for _, m := range pluginNameFieldRe.FindAllStringSubmatch(text, -1) {
-			sites.plugins[m[1]] = rel
+func (s *registrationScanner) inspectRegistrationNode(
+	node ast.Node,
+	rel, absDir string,
+	imports fileImportMap,
+	localBindings, fileBindings map[string]constBinding,
+) error {
+	var inspectErr error
+	ast.Inspect(node, func(n ast.Node) bool {
+		if inspectErr != nil {
+			return false
+		}
+		if imports.pluginRegAlias != "" {
+			if lit, ok := n.(*ast.CompositeLit); ok {
+				if isSelectorType(lit.Type, imports.pluginRegAlias, "Registration") {
+					nameExpr := structFieldExpr(lit, "Name")
+					if nameExpr != nil {
+						name, resolved, err := s.resolveStringExpr(nameExpr, absDir, imports, localBindings, fileBindings, 0)
+						if err != nil {
+							inspectErr = err
+							return false
+						}
+						if resolved && name != "" {
+							s.sites.plugins[name] = rel
+						}
+					}
+				}
+			}
+		}
+		if imports.cmdRegAlias != "" {
+			if call, ok := n.(*ast.CallExpr); ok {
+				if isRootRegisterCall(call.Fun, imports.cmdRegAlias) && len(call.Args) > 0 {
+					name, resolved, err := s.resolveStringExpr(call.Args[0], absDir, imports, localBindings, fileBindings, 0)
+					if err != nil {
+						inspectErr = err
+						return false
+					}
+					if resolved && name != "" && name != "le" {
+						s.sites.cliRoots[name] = rel
+					}
+				}
+			}
+		}
+		return true
+	})
+	return inspectErr
+}
+
+// resolveStringExpr evaluates a static string expression (literal, string
+// concatenation, same-file or sibling-file constant, or imported local-module
+// constant). Bounded recursion: depth is capped at constResolveDepthMax.
+func (s *registrationScanner) resolveStringExpr(
+	expr ast.Expr,
+	absDir string,
+	imports fileImportMap,
+	localBindings, fileBindings map[string]constBinding,
+	depth int,
+) (string, bool, error) {
+	if depth >= constResolveDepthMax {
+		return "", false, nil
+	}
+	switch e := expr.(type) {
+	case *ast.BasicLit:
+		if e.Kind != token.STRING {
+			return "", false, nil
+		}
+		val, err := strconv.Unquote(e.Value)
+		if err != nil {
+			return "", false, fmt.Errorf("unquoting string literal %s: %w", e.Value, err)
+		}
+		return val, true, nil
+	case *ast.ParenExpr:
+		return s.resolveStringExpr(e.X, absDir, imports, localBindings, fileBindings, depth+1)
+	case *ast.BinaryExpr:
+		if e.Op != token.ADD {
+			return "", false, nil
+		}
+		left, leftOK, err := s.resolveStringExpr(e.X, absDir, imports, localBindings, fileBindings, depth+1)
+		if err != nil {
+			return "", false, err
+		}
+		if !leftOK {
+			return "", false, nil
+		}
+		right, rightOK, err := s.resolveStringExpr(e.Y, absDir, imports, localBindings, fileBindings, depth+1)
+		if err != nil {
+			return "", false, err
+		}
+		if !rightOK {
+			return "", false, nil
+		}
+		return left + right, true, nil
+	case *ast.Ident:
+		return s.resolveIdent(e.Name, absDir, localBindings, fileBindings, depth)
+	case *ast.SelectorExpr:
+		return s.resolveSelector(e, imports, depth)
+	// refuse-by-default: guards scanRegistrationSites -- non-static AST expressions do not resolve statically; callers check resolved before recording.
+	default:
+		return "", false, nil
+	}
+}
+
+func (s *registrationScanner) resolveIdent(
+	name, absDir string,
+	localBindings, fileBindings map[string]constBinding,
+	depth int,
+) (string, bool, error) {
+	if binding, ok := localBindings[name]; ok {
+		val, resolved, err := s.resolveStringExpr(binding.expr, absDir, binding.imports, localBindings, fileBindings, depth+1)
+		if err != nil {
+			return "", false, err
+		}
+		if resolved {
+			return val, true, nil
+		}
+	}
+	if binding, ok := fileBindings[name]; ok {
+		return s.resolveStringExpr(binding.expr, absDir, binding.imports, nil, fileBindings, depth+1)
+	}
+	idx, err := s.loadDir(absDir)
+	if err != nil {
+		return "", false, err
+	}
+	binding, ok := idx.bindings[name]
+	if !ok {
+		return "", false, nil
+	}
+	return s.resolveStringExpr(binding.expr, absDir, binding.imports, nil, nil, depth+1)
+}
+
+func (s *registrationScanner) resolveSelector(
+	sel *ast.SelectorExpr,
+	imports fileImportMap,
+	depth int,
+) (string, bool, error) {
+	pkgIdent, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return "", false, nil
+	}
+	targetDir, found, err := s.resolveImportedPkgDir(imports, pkgIdent.Name)
+	if err != nil {
+		return "", false, err
+	}
+	if !found {
+		return "", false, nil
+	}
+	idx, err := s.loadDir(targetDir)
+	if err != nil {
+		return "", false, err
+	}
+	binding, ok := idx.bindings[sel.Sel.Name]
+	if !ok {
+		return "", false, nil
+	}
+	return s.resolveStringExpr(binding.expr, targetDir, binding.imports, nil, nil, depth+1)
+}
+
+func (s *registrationScanner) resolveImportedPkgDir(imports fileImportMap, pkgIdent string) (string, bool, error) {
+	if impPath, ok := imports.byAlias[pkgIdent]; ok {
+		if dir, matched := s.resolveImportDir(impPath); matched {
+			return dir, true, nil
+		}
+	}
+	for _, impPath := range imports.unnamed {
+		dir, matched := s.resolveImportDir(impPath)
+		if !matched {
+			continue
+		}
+		idx, err := s.loadDir(dir)
+		if err != nil {
+			return "", false, err
+		}
+		if idx.pkgName == pkgIdent {
+			return dir, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+func (s *registrationScanner) resolveImportDir(impPath string) (string, bool) {
+	rel, ok := strings.CutPrefix(impPath, s.modulePath+"/")
+	if !ok {
+		return "", false
+	}
+	if rel == "" {
+		return "", false
+	}
+	clean := path.Clean(rel)
+	if clean == "." {
+		return "", false
+	}
+	if clean == ".." {
+		return "", false
+	}
+	if strings.HasPrefix(clean, "../") {
+		return "", false
+	}
+	if path.IsAbs(clean) {
+		return "", false
+	}
+	abs := filepath.Join(s.root, filepath.FromSlash(clean))
+	info, err := os.Stat(abs)
+	if err != nil {
+		return "", false
+	}
+	if !info.IsDir() {
+		return "", false
+	}
+	return abs, true
+}
+
+func (s *registrationScanner) loadDir(absDir string) (*dirConstIndex, error) {
+	if cached, ok := s.dirs[absDir]; ok {
+		return cached, nil
+	}
+	idx := &dirConstIndex{
+		bindings: make(map[string]constBinding),
+	}
+	entries, err := os.ReadDir(absDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			s.dirs[absDir] = idx
+			return idx, nil
+		}
+		return nil, fmt.Errorf("reading package directory %s: %w", absDir, err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasSuffix(name, goFileSuffix) {
+			continue
+		}
+		if strings.HasSuffix(name, testFileSuffix) {
+			continue
+		}
+		filePath := filepath.Join(absDir, name)
+		raw, readErr := os.ReadFile(filePath) //nolint:gosec // repository source file under root
+		if readErr != nil {
+			if errors.Is(readErr, os.ErrNotExist) {
+				continue
+			}
+			return nil, fmt.Errorf("reading %s: %w", filePath, readErr)
+		}
+		parsed, parseErr := parser.ParseFile(s.fset, filePath, raw, 0)
+		if parseErr != nil {
+			return nil, fmt.Errorf("parsing %s: %w", filePath, parseErr)
+		}
+		if idx.pkgName == "" {
+			idx.pkgName = parsed.Name.Name
+		}
+		imports := collectFileImports(parsed, s.modulePath)
+		addTopLevelBindings(parsed, imports, idx.bindings)
+	}
+	s.dirs[absDir] = idx
+	return idx, nil
+}
+
+func readModulePath(root string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(root, "go.mod")) //nolint:gosec // repository go.mod under root
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return defaultModulePath, nil
+		}
+		return "", fmt.Errorf("reading go.mod: %w", err)
+	}
+	scanner := bufio.NewScanner(bytes.NewReader(raw))
+	for scanner.Scan() {
+		fields := strings.Fields(scanner.Text())
+		if len(fields) < 2 {
+			continue
+		}
+		if fields[0] != "module" {
+			continue
+		}
+		return strings.Trim(fields[1], `"`), nil
+	}
+	if err := scanner.Err(); err != nil {
+		return "", fmt.Errorf("scanning go.mod: %w", err)
+	}
+	return defaultModulePath, nil
+}
+
+func collectFileImports(file *ast.File, modulePath string) fileImportMap {
+	imports := fileImportMap{
+		byAlias: make(map[string]string, len(file.Imports)),
+	}
+	pluginTarget := modulePath + pluginRegistryImportSuffix
+	cmdTarget := modulePath + cmdRegistryImportSuffix
+	for _, imp := range file.Imports {
+		impPath, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			continue
+		}
+		alias := path.Base(impPath)
+		if imp.Name != nil {
+			if imp.Name.Name == "_" {
+				continue
+			}
+			if imp.Name.Name == "." {
+				continue
+			}
+			alias = imp.Name.Name
+		} else {
+			imports.unnamed = append(imports.unnamed, impPath)
+		}
+		imports.byAlias[alias] = impPath
+		if impPath == pluginTarget || strings.HasSuffix(impPath, pluginRegistryImportSuffix) {
+			imports.pluginRegAlias = alias
+		}
+		if impPath == cmdTarget || strings.HasSuffix(impPath, cmdRegistryImportSuffix) {
+			imports.cmdRegAlias = alias
+		}
+	}
+	return imports
+}
+
+func collectTopLevelBindings(file *ast.File, imports fileImportMap) map[string]constBinding {
+	out := make(map[string]constBinding)
+	addTopLevelBindings(file, imports, out)
+	return out
+}
+
+func addTopLevelBindings(file *ast.File, imports fileImportMap, out map[string]constBinding) {
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		if gen.Tok != token.CONST && gen.Tok != token.VAR {
+			continue
+		}
+		addGenDeclBindings(gen, imports, out)
+	}
+}
+
+func collectLocalBindings(body *ast.BlockStmt, imports fileImportMap) map[string]constBinding {
+	out := make(map[string]constBinding)
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.GenDecl:
+			if node.Tok == token.CONST || node.Tok == token.VAR {
+				addGenDeclBindings(node, imports, out)
+			}
+		case *ast.AssignStmt:
+			if node.Tok == token.DEFINE && len(node.Lhs) == len(node.Rhs) {
+				for i, lhs := range node.Lhs {
+					ident, ok := lhs.(*ast.Ident)
+					if !ok {
+						continue
+					}
+					if _, exists := out[ident.Name]; !exists {
+						out[ident.Name] = constBinding{expr: node.Rhs[i], imports: imports}
+					}
+				}
+			}
+		}
+		return true
+	})
+	return out
+}
+
+func addGenDeclBindings(gen *ast.GenDecl, imports fileImportMap, out map[string]constBinding) {
+	for _, spec := range gen.Specs {
+		vs, ok := spec.(*ast.ValueSpec)
+		if !ok {
+			continue
+		}
+		for i, name := range vs.Names {
+			if i >= len(vs.Values) {
+				break
+			}
+			if name.Name == "_" {
+				continue
+			}
+			out[name.Name] = constBinding{expr: vs.Values[i], imports: imports}
+		}
+	}
+}
+
+func isSelectorType(expr ast.Expr, pkgAlias, typeName string) bool {
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	ident, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	return ident.Name == pkgAlias && sel.Sel.Name == typeName
+}
+
+func isRootRegisterCall(expr ast.Expr, pkgAlias string) bool {
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	ident, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	if ident.Name != pkgAlias {
+		return false
+	}
+	switch sel.Sel.Name {
+	case "RegisterRoot", "RegisterRootHandler", "MustRegisterRootHandler":
+		return true
+	default:
+		return false
+	}
+}
+
+func structFieldExpr(lit *ast.CompositeLit, fieldName string) ast.Expr {
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		key, ok := kv.Key.(*ast.Ident)
+		if !ok {
+			continue
+		}
+		if key.Name == fieldName {
+			return kv.Value
 		}
 	}
 	return nil
@@ -828,10 +1293,10 @@ func walkGoFilesUnder(root, relRoot string) ([]string, error) {
 			return nil
 		}
 		name := entry.Name()
-		if !strings.HasSuffix(name, ".go") {
+		if !strings.HasSuffix(name, goFileSuffix) {
 			return nil
 		}
-		if strings.HasSuffix(name, "_test.go") {
+		if strings.HasSuffix(name, testFileSuffix) {
 			return nil
 		}
 		if isExemptFile(name) {

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — disk usage for support bundle
+// Design: docs/architecture/diagnostics/production-diagnostics.md -- disk usage for support bundle
 
 //go:build !windows
 

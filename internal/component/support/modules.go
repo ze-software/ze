@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- module registry for support bundle
+// Design: docs/architecture/diagnostics/production-diagnostics.md -- module registry for support bundle
 // Related: register.go -- static and core runtime support module registrations
 // Related: runtime_collectors.go -- core live runtime support bundle collectors
 

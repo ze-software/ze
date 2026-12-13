@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- Per-OS default backend for traffic control
+// Design: docs/architecture/traffic/README.md -- Per-OS default backend for traffic control
 
 //go:build !linux
 
