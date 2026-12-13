@@ -1,4 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md -- tier-ordered startup, and the plugin only an optional dependency loads
+// Design: docs/architecture/core-design.md -- Plugin failure decisions
 // Overview: startup.go -- runPluginPhaseWithin, which runs the handshakes this file sorts
 // Related: startup_failure.go -- the error a failed handshake reports
 // Related: failure_policy.go -- stopDaemonOnStartupFailure, which still answers for the plugin's own declaration

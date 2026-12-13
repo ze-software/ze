@@ -1,4 +1,6 @@
 // Design: docs/architecture/dns/server-harness.md -- the recursive wrapper the resolver answers through
+// Design: docs/architecture/config/yang-config-design.md -- Service source access lists
+// Design: docs/architecture/dns/lan-resolver.md -- Request path
 // Related: config_tx.go -- the installer that reconciles these listeners
 // Related: state.go -- the resolver whose answer function this serves
 

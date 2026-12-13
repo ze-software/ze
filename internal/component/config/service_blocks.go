@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- service block registration for start-time isolation
+// Design: docs/architecture/core-design.md -- Plugin failure decisions
 // Related: loader.go -- LoadConfigForStart drops invalid registered blocks
 // Related: tree_validators.go -- validators attach to a block or list entry
 

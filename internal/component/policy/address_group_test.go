@@ -1,4 +1,4 @@
-// Design: docs/architecture/config/yang-config-design.md -- address groups
+// Design: docs/architecture/config/yang-config-design.md -- Address group membership
 // Related: address_group.go -- policy-address-group reference source
 
 package policy

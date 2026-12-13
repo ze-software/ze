@@ -1,4 +1,4 @@
-// Design: docs/architecture/config/yang-config-design.md -- Design decisions
+// Design: docs/architecture/config/yang-config-design.md -- Address group membership
 // Related: resolve.go -- list and reference errors shared with validation
 
 package policygroup

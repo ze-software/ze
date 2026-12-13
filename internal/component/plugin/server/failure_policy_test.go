@@ -1,3 +1,5 @@
+// Design: docs/architecture/core-design.md -- Plugin failure decisions
+
 package server
 
 import (

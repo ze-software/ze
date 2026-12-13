@@ -1,4 +1,5 @@
-// Design: docs/architecture/dns/lan-resolver.md -- source access at startup and on reload
+// Design: docs/architecture/dns/lan-resolver.md -- Request path
+// Design: docs/architecture/config/yang-config-design.md -- Service source access lists
 // Related: config_tx.go -- parseResolverSections
 
 package dnsresolver

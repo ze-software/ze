@@ -1,4 +1,4 @@
-// Design: docs/architecture/config/yang-config-design.md -- Design decisions
+// Design: docs/architecture/config/yang-config-design.md -- Service source access lists
 // Related: listener.go -- checking each new connection
 
 // Package sourceaccess applies a service's source address lists.

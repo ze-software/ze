@@ -1,4 +1,5 @@
 // Design: docs/guide/plugins.md -- the policy plugin and its dependents
+// Design: docs/architecture/config/yang-config-design.md -- Address group membership
 // Related: registry.go -- the filter instance namespace
 // Related: fields.go -- the route field vocabulary
 

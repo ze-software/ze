@@ -1,3 +1,5 @@
+// Design: docs/architecture/config/transaction-protocol.md -- Broken Plugin Recovery
+
 package transaction
 
 import (

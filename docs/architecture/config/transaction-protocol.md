@@ -1315,7 +1315,12 @@ Everything except `broken` means the system is in a known good state after rollb
 
 ### Broken Plugin Recovery
 
-When a plugin reports `broken`, the engine automatically restarts it once:
+See [Plugin failure decisions](../core-design.md#plugin-failure-decisions) for why a failed recovery restart keeps its own handling under the planned boot rules.
+
+When a plugin reports `broken`, the engine automatically restarts it once.
+<!-- source: internal/component/config/transaction/orchestrator.go -- handleRollbackAck -->
+<!-- source: internal/component/config/transaction/orchestrator_test.go -- TestOrchestratorBrokenRecovery -->
+<!-- test: internal/component/config/transaction/orchestrator_test.go TestOrchestratorBrokenRecovery -->
 
 1. Engine kills the plugin process
 2. Engine respawns the plugin

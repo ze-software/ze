@@ -1,3 +1,6 @@
+// Design: docs/architecture/dns/lan-resolver.md -- Reload
+// Design: docs/architecture/config/yang-config-design.md -- Service source access lists
+
 package dnsresolver
 
 import (

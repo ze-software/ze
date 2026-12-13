@@ -40,6 +40,12 @@ that apply.
 
 ## Request path
 
+The resolver applies the [shared source access rules](../config/yang-config-design.md#service-source-access-lists)
+before cache lookup, including for a client on an existing connection.
+<!-- source: internal/plugins/dnsresolver/server.go -- resolver.admit -->
+<!-- source: internal/plugins/dnsresolver/source_access_test.go -- TestResolverRequiresAnAllowedAddress -->
+<!-- test: internal/plugins/dnsresolver/source_access_test.go TestResolverRequiresAnAllowedAddress -->
+
 `resolver.answer` runs the checks cheapest first. The first check that decides
 the query ends it.
 
@@ -390,6 +396,10 @@ answered. The goroutine starts with the plugin and stops when it stops.
 <!-- source: internal/plugins/dnsresolver/state.go -- sweepInterval, resolver.start, resolver.stop, resolver.sweep -->
 
 ## Reload
+
+During installation the client must pass both the old and new source policies.
+<!-- source: internal/core/sourceaccess/policy.go -- Compose -->
+<!-- source: internal/plugins/dnsresolver/reload_window_test.go -- TestReloadWindowThroughInstall -->
 
 The resolver declares `policy` in `ConfigReads`. Both the embedded and forked
 resolver build their [source access lists](../../guide/source-access-lists.md)

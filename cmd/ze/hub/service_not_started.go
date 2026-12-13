@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- a service whose configuration cannot be served is not started, and never stops ze
+// Design: docs/architecture/core-design.md -- Plugin failure decisions
 //
 // Always on. The start path (main.go, runYANGConfig) records each service or
 // definition it leaves out because its configuration cannot be served:

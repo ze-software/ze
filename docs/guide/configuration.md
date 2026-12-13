@@ -241,6 +241,8 @@ a member to `standby` changes every list that refers to it. Ze refuses
 write `[ none ]` or refer to `@quarantine`. The literal `none` must stand
 alone. A group that holds `none` can appear beside other members.
 <!-- source: internal/core/policygroup/resolve.go -- resolveList -->
+<!-- source: internal/component/policy/address_group.go -- checkEmptyGroups -->
+<!-- test: internal/component/policy/address_group_test.go TestEmptyGroupBesideMembers -->
 
 To match addresses outside a network, write
 `address-group outside { cidr [ 192.0.2.0/24 ]; invert yes; }` under

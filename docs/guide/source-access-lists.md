@@ -31,6 +31,8 @@ Ze checks both lists for each query. The longest prefix that matches the
 source wins. A single host matches more closely than a network. For example,
 an allowed host inside a denied network can query the resolver. If the same
 prefix appears in both lists, the resolver denies it. List order has no effect.
+<!-- source: internal/core/sourceaccess/policy.go -- Build, checkLists.lookup -->
+<!-- test: internal/core/sourceaccess/policy_test.go TestPolicyLongestMatchAndDenyTies -->
 
 Write a host as an address or a full-length prefix. Write a network with
 its network address, such as `192.0.2.0/24`. Ze refuses `192.0.2.9/24`.
@@ -50,6 +52,7 @@ denies no client. An enabled resolver needs at least one address in
 explicitly, even when this prevents every client from using the resolver.
 Ze refuses a missing allow list, `allow-from [ none ]`, or an allow list
 whose only group has `cidr [ none ]`.
+<!-- source: internal/plugins/dnsresolver/source_access.go -- requireAddress -->
 
 When you commit a change to the group, the resolver checks the next query
 against the new addresses. You do not need to restart the resolver.

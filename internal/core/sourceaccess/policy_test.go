@@ -1,4 +1,4 @@
-// Design: docs/architecture/config/yang-config-design.md -- Design decisions
+// Design: docs/architecture/config/yang-config-design.md -- Service source access lists
 // Related: policy.go -- service list decisions
 
 package sourceaccess

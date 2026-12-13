@@ -1,4 +1,4 @@
-// Design: docs/architecture/config/yang-config-design.md -- references on shared types
+// Design: docs/architecture/config/yang-config-design.md -- Address group membership
 // Related: member.go -- the literal rule shared with firewall lists
 
 package policygroup

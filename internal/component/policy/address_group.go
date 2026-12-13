@@ -1,4 +1,4 @@
-// Design: docs/architecture/config/yang-config-design.md -- references on shared types
+// Design: docs/architecture/config/yang-config-design.md -- Address group membership
 // Related: register_reference.go -- reference source and definition registration
 
 package policy

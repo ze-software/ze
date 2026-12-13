@@ -1,4 +1,5 @@
 // Design: docs/architecture/core-design.md -- Firewall literal-prefix input contract
+// Design: docs/architecture/config/yang-config-design.md -- Address group membership
 // Related: resolve.go -- address groups use the same member diagnostics
 
 // Package policygroup checks address literals and resolves references to policy groups.

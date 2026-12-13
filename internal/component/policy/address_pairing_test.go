@@ -1,6 +1,6 @@
 //go:build ze_bgp && ze_ssh && ze_lg && ze_policyroute && ze_vpp
 
-// Design: docs/architecture/config/yang-config-design.md -- references on shared types
+// Design: docs/architecture/config/yang-config-design.md -- Address group membership
 // Related: register_reference.go -- ownership of named definitions at startup
 
 package policy_test

@@ -1,4 +1,4 @@
-// Design: docs/architecture/config/yang-config-design.md -- Design decisions
+// Design: docs/architecture/config/yang-config-design.md -- Address group membership
 // Related: source.go -- source selection and lookup
 
 package policygroup

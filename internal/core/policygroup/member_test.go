@@ -1,4 +1,5 @@
 // Design: docs/architecture/core-design.md -- Firewall literal-prefix input contract
+// Design: docs/architecture/config/yang-config-design.md -- Address group membership
 // Related: member.go -- shared prefix checks
 
 package policygroup

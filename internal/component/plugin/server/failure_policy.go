@@ -1,4 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md — the Stage-1 declaration a plugin makes about its own failure
+// Design: docs/architecture/core-design.md -- Plugin failure decisions
 // Overview: restart.go — restartPlugin, which this file calls to start a plugin again
 // Related: ../process/manager.go — ProcessManager.Respawn, and the bounds a restart runs under
 // Related: system.go — handleDaemonShutdown, the daemon-stop route a fatal plugin reuses

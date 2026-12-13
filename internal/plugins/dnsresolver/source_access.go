@@ -1,4 +1,5 @@
-// Design: docs/architecture/dns/lan-resolver.md -- service source access
+// Design: docs/architecture/dns/lan-resolver.md -- Request path
+// Design: docs/architecture/config/yang-config-design.md -- Service source access lists
 // Related: register.go -- the service block and its scoped check
 
 package dnsresolver

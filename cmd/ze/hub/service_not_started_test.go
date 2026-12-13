@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- a service whose configuration cannot be served is not started, and never stops ze
+// Design: docs/architecture/core-design.md -- Plugin failure decisions
 
 package hub
 

@@ -1187,6 +1187,86 @@ list at a consumer and accepts one under a group's own `cidr`.
 <!-- test: internal/component/config/yang/reference_typedef_test.go TestTypedefReferenceWalk -->
 <!-- test: internal/component/config/yang/reference_typedef_test.go TestTypedefReferenceConflict -->
 
+### Address group membership
+
+The [address group rulings](../../../plan/records/ruling-policy-address-group-everywhere.md)
+explain the [decisions](#design-decisions) behind the
+[configuration examples](../../guide/configuration.md#address-groups).
+The [foundation spec](../../../plan/post-release/features/spec-policy-address-group.md)
+tracks the remaining startup work. A plugin leaf inherits reference handling
+from its selected YANG type. The plugin author needs no Go registration.
+See [external reference projections](#external-reference-projections).
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- address-member, address-group -->
+<!-- source: internal/component/config/yang/reference_instances.go -- ReferenceInstances, IsReferenceLeaf -->
+<!-- source: internal/component/plugin/server/external_address_projection_test.go -- TestExternalModuleLeafNeedsNoRegistration -->
+<!-- test: internal/component/plugin/server/external_address_projection_test.go TestExternalModuleLeafNeedsNoRegistration -->
+
+The policy component registers the definition validator and the reference
+source together. Protecting the whole `policy` root from pruning still allows
+Ze to diagnose an invalid definition individually at startup.
+See [plugin failure decisions](../core-design.md#plugin-failure-decisions)
+for the difference between an unavailable service and a failed plugin.
+<!-- source: internal/component/policy/register.go -- init -->
+<!-- source: internal/component/policy/register_reference.go -- init -->
+<!-- source: internal/component/policy/address_pairing_test.go -- TestPolicyRegistrationHoldsBoot, TestEveryAddressMemberLeafHasBlock -->
+<!-- source: internal/component/config/service_blocks.go -- RegisterDefinitionBlock, excludeInvalidServiceBlocks -->
+<!-- test: internal/component/policy/address_pairing_test.go TestPolicyRegistrationHoldsBoot -->
+
+Check all siblings together. In `[ @lan @standby ]`, a defined empty
+`standby` contributes nothing. If every reference is an empty placeholder,
+refuse the list. A group containing `none` deliberately matches nobody.
+The literal `none` must stand alone. An unknown name is always an error.
+<!-- source: internal/component/policy/address_group.go -- validateAddressGroup, addressGroupReference, checkEmptyGroups -->
+<!-- source: internal/component/policy/address_group_test.go -- TestEmptyGroupBesideMembers, TestSoleEmptyReferenceRefused, TestNoneStandsAlone -->
+<!-- source: internal/core/policygroup/context.go -- CheckLiteral, ValidName -->
+<!-- source: internal/core/policygroup/refusal.go -- OnlyEmptyError, UnknownGroupError, NoneBesideMembersError -->
+<!-- test: internal/component/policy/address_group_test.go TestEmptyGroupBesideMembers -->
+<!-- test: internal/component/policy/address_group_test.go TestSoleEmptyReferenceRefused -->
+
+`Classify` checks host and network literals. `Resolve` keeps each token's
+contribution separate by family. A group has at most one member source.
+Apply `invert yes` to the group's combined prefixes in each populated
+family. An IPv4-only group never acquires IPv6 members through inversion.
+An empty placeholder or `none` cannot be inverted.
+<!-- source: internal/core/policygroup/member.go -- Classify, HostBitsError -->
+<!-- source: internal/core/policygroup/member_test.go -- TestClassifyMember -->
+<!-- source: internal/core/policygroup/source.go -- Source, inspect, RegisterSource -->
+<!-- source: internal/core/policygroup/resolve.go -- Resolve, resolveList, Contribution.expand -->
+<!-- source: internal/core/policygroup/complement.go -- complement -->
+<!-- source: internal/core/policygroup/resolve_test.go -- TestResolvePerFamily, TestAddressGroupInversion -->
+<!-- test: internal/core/policygroup/resolve_test.go TestAddressGroupInversion -->
+<!-- test: internal/component/policy/address_group_test.go TestAddressGroupInvertRequiresMembers -->
+
+### Service source access lists
+
+The [service spec](../../../plan/post-release/features/spec-service-source-access-lists.md)
+applies the [source access decisions](#design-decisions) to services.
+`Members` preserves the difference between an absent list and a written
+empty list. `Build` resolves static groups and inserts deny prefixes last.
+The longest matching prefix wins across both lists. On an exact tie the
+deny replaces the allow. With no match, a written allow list excludes the
+source. Service exceptions are checked first.
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- source-access -->
+<!-- source: internal/core/policygroup/resolve.go -- ResolveStatic -->
+<!-- source: internal/core/sourceaccess/policy.go -- Members, Build, checkLists.lookup -->
+<!-- source: internal/core/sourceaccess/policy_test.go -- TestPolicyLongestMatchAndDenyTies, TestBuildOnlyUsesStaticSources, TestComposeIsIntersection -->
+<!-- test: internal/core/sourceaccess/policy_test.go TestPolicyLongestMatchAndDenyTies -->
+
+The connection wrapper checks each new connection. Replacing the policy
+does not rebind the socket. The [DNS resolver](../dns/lan-resolver.md#request-path)
+instead checks each query before cache lookup. It requires an allow list
+that supplies an address. During a reload, `Compose` requires both policies
+to admit the source. See the [operator example](../../guide/source-access-lists.md).
+<!-- source: internal/core/sourceaccess/listener.go -- Listener.Accept, Listener.SetPolicy -->
+<!-- source: internal/core/sourceaccess/listener_test.go -- TestListenerSwapsPolicyWithoutRebind -->
+<!-- source: internal/core/sourceaccess/policy.go -- Compose -->
+<!-- source: internal/plugins/dnsresolver/source_access.go -- buildResolverAccess, requireAddress -->
+<!-- source: internal/plugins/dnsresolver/server.go -- resolver.admit -->
+<!-- source: internal/plugins/dnsresolver/source_access_test.go -- TestResolverRequiresAnAllowedAddress -->
+<!-- source: internal/plugins/dnsresolver/reload_window_test.go -- TestReloadWindowThroughInstall -->
+<!-- test: internal/core/sourceaccess/listener_test.go TestListenerSwapsPolicyWithoutRebind -->
+<!-- test: internal/plugins/dnsresolver/reload_window_test.go TestReloadWindowThroughInstall -->
+
 ### External reference projections
 
 An external program can use a shared type without a resolver in the program.
