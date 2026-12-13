@@ -224,6 +224,22 @@ Configuration changes go through two phases:
 
 ---
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| The hub selects standalone AAA and configured standalone SSH only when the configuration has no BGP block. | cmd/ze/hub/main.go runYANGConfig | verified: checked both branches guarded by hasBGPBlock | 2026-12-13 |
+| A startup runner failure triggers manager cleanup. On success the engine starts its subsystems and releases the ready callback after the last one. | internal/component/plugin/manager/startup_runner.go startAll, internal/component/engine/engine.go Start, cmd/ze/hub/ready_announcement.go announceReadyAfterSubsystems | verified: traced the error and success paths from the runner to the engine callback | 2026-12-13 |
+| The plugin server calls `SpawnMore` on the phase before it waits at a tier barrier. | internal/component/plugin/server/startup.go runPluginPhaseWithin | verified: checked the call order before tier processing | 2026-12-13 |
+| Hard setup failures can name plugins that have no registration. | internal/component/plugin/registry/setup.go SetupResults HardSetupFailures | verified: compared the setup records with the registered names | 2026-12-13 |
+
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: cmd/ze/hub/ready_announcement.go -- announceReadyAfterSubsystems -->
+<!-- source: internal/component/plugin/manager/startup_runner.go -- startAll -->
+<!-- source: internal/component/engine/engine.go -- Start -->
+<!-- source: internal/component/plugin/server/startup.go -- runPluginPhaseWithin -->
+<!-- source: internal/component/plugin/registry/setup.go -- SetupResults, HardSetupFailures -->
+
 ## Startup Sequence
 
 The hub constructs the plugin server and binds its complete startup as the
