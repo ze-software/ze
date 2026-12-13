@@ -11,7 +11,7 @@
 | Depends | `plan/post-release/features/spec-policy-address-group.md` |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-12 |
+| Updated | 2026-12-13 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -137,6 +137,7 @@ For each exclusion report the concrete path, cause and fix in the startup log an
 | Peer reload | `bgp/config/loader_create.go` `reloadPeersFromTree`, `bgp/plugin/register.go` `runBGPEngine` | Build and reconcile candidate peers with a rollback journal | Resolve memberships from the same candidate on a group-only change |
 | Blackhole agreement | `bgp/blackholecfg/blackholecfg.go` `merge`, `rib/config_tx.go` `parseRIBConfigSections`, `rpki/rpki_config.go` `parsePeerActions` | Global, group and peer lists accumulate | Resolve before merging. Use one candidate across readers |
 | MRT transaction | `mrt/register.go` `runEngine` | Stages settings and swaps the writer | Restore the last accepted filter on rollback |
+| Policy reload | `internal/component/bgp/reactor/policy_reload.go` `reconcileExportFinalKinds` and `policy_reload_reconcile.go` `runExportReconcileWorker` | Reconciles committed export edits. Imports use the next UPDATE. | Feed group-only edits to the existing policy change detection. Preserve the same import and export timing. |
 | Route compiler | `policy/rib_compile.go` `compileRouteChain` | Passes its section-backed resolver to the condition compilers | Use the foundation lookup and return an error on absent data |
 
 ## Design documents
@@ -145,6 +146,14 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/api/process-protocol.md` | 5-Stage Startup Protocol | `internal/component/bgp/reactor` | "Import-policy edits remain next-update-only" | agrees | AC-14 keeps earlier import decisions until the next UPDATE. Only committed export changes trigger reconciliation. |
+| `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Start interfaces first, then configured SSH independently of BGP" | agrees | Management access starts before routing even when a routing reader uses a policy group. |
+| `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Start eligible routing protocols in ascending order" | agrees | Resolving a group adds no priority override to routing startup. |
+| `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Start configured SSH without waiting for VPP firewall programming" | agrees | Group validation does not put a VPP readiness check in the SSH path. |
+| `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Stagger eligible routing protocol starts by one second" | agrees | The group reader does not serialize independent protocol startups. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "All firewall tables referencing a dynamic policy group" | agrees | BGP policy reads configured prefixes and cannot consume packet-learned membership. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "Refresh the shared expiry of a learned address" | agrees | This consumer does not insert learned addresses. Looking up a group never refreshes a learned deadline. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | BGP policy consumes validated groups when BGP starts. SSH has no BGP dependency. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/copp` | "Static policy groups hold values without per-entry expiry." | agrees | CoPP reads static values with no timer. BGP prefix bounds apply to each expanded value. |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/policy` | "A BGP prefix-list entry may name an address group" | agrees | M15 is this row: each member becomes an entry with the written `ge`/`le`, or its exact length; both families yield entries; the prefix-list stays the route filter and the group stays a list |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/policy` | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | Same shape: group names reach the engine only through the registered source |
@@ -228,7 +237,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/api/commands.md` | Design decisions | derived | "A word left over after a command's declared grammar" | agrees | Different subject |
 | `docs/architecture/api/commands.md` | Design decisions | derived | "the type of the key's value, and has its default key" | agrees | Different subject |
 | `docs/architecture/api/commands.md` | Design decisions | derived | "is a registered BGP address-family name only" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | derived | "A retired spelling whose word stands for the value" | agrees | Different subject |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "Before the first release Ze owes no backward compatibility to its own earlier command spellings" | agrees | Different subject |
 | `docs/architecture/api/commands.md` | Design decisions | derived | "A command may not register a view (a pipe" | agrees | Different subject |
 | `docs/architecture/api/process-protocol.md` | Design decisions | derived | "Every engine operation names the message it carries or" | agrees | No engine operation is added; groups arrive as a config section |
 | `docs/architecture/api/process-protocol.md` | Design decisions | derived | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | Different subject |
@@ -302,7 +311,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | LG `next-hop-range` | `ExtractLGNextHopRanges` at scoped validation, hub startup and reload | Retain both limits of 256 written keys and 256 expanded ranges, mapped-address refusal, required names, duplicate-range refusal naming both keys and longest-prefix labeling | No label from this key |
 
 5. Preserve the distinction between absent, invalid and explicit nobody through each reader. In the dynamic range path replace the length-only refusals in both `resolveDynamicGroup` and `BGPNeighborSources` with the shared result's presence and nobody checks. A valid dormant template still passes the other dynamic-group checks. Any peer previously admitted only by removed ranges must lose eligibility on accepted reconcile. Never emit a wildcard to represent no address.
-6. On an edit of `policy` alone, compare the old and new effective memberships for affected consumers. Rebuild both routes' condition compilers and re-evaluate affected imports and exports via the existing peer reconciliation. Include static peers and dynamic templates, including instantiated members. A template whose admission ranges changed must reach the dynamic reconcile even with identical raw BGP text. Use the full candidate in file-backed and fileless transactions. The standalone BGP-only reader cannot resolve a group without the policy section. It refuses such a request.
+6. On an edit of `policy` alone, compare the old and new effective memberships for affected consumers. Recompile affected import and export conditions. Use the updated import policy on the next UPDATE for each route. Keep earlier import decisions until then. Reconcile existing exports after commit through the current export reconciliation path. A rollback publishes neither UPDATEs nor withdrawals. Include static peers and dynamic templates, including instantiated members. A template whose admission ranges changed must reach the dynamic reconcile even with identical raw BGP text. Use the full candidate in file-backed and fileless transactions. The standalone BGP-only reader cannot resolve a group without the policy section. It refuses such a request.
 7. Journal changes through acceptance, including restoring the previous MRT configuration if a later apply fails. Do not restart an unrelated peer. A change to a compiled prefix condition does not depend on the external-filter export notice. Preserve that notice for actual changed plugin definitions. The LG reload re-extracts labels even if the environment block did not change. After a failed transaction every reader keeps or recovers the previous accepted membership.
 
 ### Boundaries Crossed
@@ -366,7 +375,7 @@ The changed input contract also covers every literal. Search terms for the write
 | A-1 | A fileless loader can resolve a group from the full candidate | `reactor_api.go` uses the operation's tree loader | Supply both delivered sections on every fallback or refuse a missing lookup | `loadPeersFullOrTree` and `createTreeReloadFunc` inspection | confirmed |
 | A-2 | Route conditions accept a resolver | `policy/rib_compile.go` creates one | Add a checked registry lookup | `compileRouteChain` inspection. Also check absence before type assertion | confirmed |
 | A-3 | All current examples are canonical | LG tests explicitly accept host bits | Convert the positive fixtures and add refusal tests as listed above | Literal census | broken |
-| A-4 | A filter change event recompiles all chains | `onFilterDefinitionChanged` only covers external filter changes on export | Drive full candidate reconciliation and assert changes on both imports and exports | Reactor inspection and AC-14 | broken |
+| A-4 | A filter change event recompiles all chains | `onFilterDefinitionChanged` only covers external filter changes on export | Check the next inbound UPDATE against the edited group and verify post-commit export reconciliation separately | Reactor inspection and AC-14 | broken |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -413,7 +422,7 @@ The changed input contract also covers every literal. Search terms for the write
 | AC-11 | `next-hop-range @ix name IX`, `ix` = 192.0.2.0/24, 2001:db8:ff::/64; another entry `192.0.2.0/24 name Other` | The first alone: the looking glass labels next hops in both ranges `IX`; with the second: refused naming both entries and the shared range | Literal ranges; distinct ranges |
 | AC-12 | `next-hop-range @missing name X` plus working LG and another service | Strict paths refuse with the path, name and fix. Startup omits the labels block with `doctor-service-not-started`. LG and the other service still run | Valid keys after correction |
 | AC-13 | At every M path try `198.51.100.7/24`, `2001:db8::7/64`, their canonical forms and bare hosts | Refuse the first two with exact repair commands preserving key children. Accept networks and normalize bare hosts to /32 and /128. Exercise direct readers too | No masked or dropped bad inputs |
-| AC-14 | Edit only a group used by all eight paths. Repeat on file and fileless reload, then inject a failure after MRT applies | Existing imports and exports, route decisions, dynamic eligibility, GTSM, bus, CoPP, agreements, MRT and labels reflect the accepted change. The failed transaction restores every previous result | Unrelated peers keep their sessions |
+| AC-14 | Edit only a group used by all eight paths. Repeat on file and fileless reload, then inject a failure after MRT applies | Existing exports, dynamic eligibility, GTSM, bus, CoPP, agreements, MRT and labels reflect the committed change. An already imported route retains its previous decision until its next UPDATE, which must use the edited group. The failed transaction restores the previous policy and emits no UPDATE or withdrawal | Unrelated peers keep their sessions |
 | AC-15 | `mrt peer-filter not-an-address` (literal) | Refused at commit | Today it is dropped and the filter silently narrows |
 
 | AC-16 | Each list containing a literal and empty `@standby`, then populated by editing only that group. Repeat for keyed lists and for only empty references | Accept mixed lists before and after. Only literal matches at first, then both. Reject only-empty lists, written empty lists and an empty group alone in a scalar entry even beside another entry | Unused empty definitions survive |
@@ -529,6 +538,9 @@ N-A: no protocol encoding, state machine or negotiation changes. The groups chan
 ### What changes
 
 A single group can select routes, next hops, dynamic peers, blackhole authorizations, trusted sources, recorded peers and looking-glass labels. Edit the group once to change all its uses together. A mixed-family group works when every member satisfies the written length bounds.
+
+Changing a group follows the usual BGP policy timing. Existing exports
+reconcile on commit. Each import uses the changed group on its next UPDATE.
 
 ### Before and after
 
