@@ -193,3 +193,77 @@ func TestDocHierarchyStagePassAndFail(t *testing.T) {
 		t.Errorf("broken docHierarchyStage text = %q, want orphan finding", prose(payload))
 	}
 }
+
+// VALIDATES: docCoverageStage fails closed when ai/doc-coverage-baseline.txt
+// is absent and uncovered items exist, passes on a clean covered tree with or
+// without a baseline file, and enforces the shrink-only baseline ratchet once
+// present (failing on a new uncovered subsystem/file).
+// PREVENTS: `./le doc check all` silently skipping documentation coverage when
+// ai/doc-coverage-baseline.txt is missing or deleted.
+func TestDocIndexCheckRunsCoverageBaseline(t *testing.T) {
+	noBaselineUncovered := tree(t, map[string]string{
+		"internal/plugins/demo/demo.go": "package demo\n",
+	})
+	payload, code := docCoverageStage(noBaselineUncovered)
+	if code != 1 {
+		t.Fatalf("docCoverageStage without baseline on uncovered tree exited %d, want 1:\n%s", code, prose(payload))
+	}
+	if !strings.Contains(prose(payload), "internal/plugins/demo") {
+		t.Errorf("docCoverageStage failure omitted internal/plugins/demo:\n%s", prose(payload))
+	}
+
+	coveredNoBaseline := tree(t, map[string]string{
+		"ai/doors/system.md":                 "# System\n",
+		"docs/architecture/demo/overview.md": "# Demo\n",
+		"internal/plugins/demo/README.md": "# Demo (internal/plugins/demo)\n\n" +
+			"Owns demo behavior.\n\n" +
+			"## Primary design document (read first)\n\n" +
+			"- `docs/architecture/demo/overview.md`\n\n" +
+			"## What to read before editing\n\n" +
+			"| Document | Why |\n|----------|-----|\n" +
+			"| `ai/doors/system.md` | Platform boundaries |\n\n" +
+			"## Packages here\n\n" +
+			"- `internal/plugins/demo` -- demo plugin\n",
+		"internal/plugins/demo/demo.go": "// Design: docs/architecture/demo/overview.md -- demo\npackage demo\n",
+	})
+	payload, code = docCoverageStage(coveredNoBaseline)
+	if code != 0 {
+		t.Fatalf("clean docCoverageStage without baseline exited %d, want 0:\n%s", code, prose(payload))
+	}
+
+	root := tree(t, map[string]string{
+		"ai/doors/system.md":                 "# System\n",
+		"docs/architecture/demo/overview.md": "# Demo\n",
+		"internal/plugins/demo/README.md": "# Demo (internal/plugins/demo)\n\n" +
+			"Owns demo behavior.\n\n" +
+			"## Primary design document (read first)\n\n" +
+			"- `docs/architecture/demo/overview.md`\n\n" +
+			"## What to read before editing\n\n" +
+			"| Document | Why |\n|----------|-----|\n" +
+			"| `ai/doors/system.md` | Platform boundaries |\n\n" +
+			"## Packages here\n\n" +
+			"- `internal/plugins/demo` -- demo plugin\n",
+		"internal/plugins/demo/demo.go": "// Design: docs/architecture/demo/overview.md -- demo\npackage demo\n",
+		"ai/doc-coverage-baseline.txt":  "# empty baseline\n",
+	})
+
+	payload, code = docCoverageStage(root)
+	if code != 0 {
+		t.Fatalf("clean docCoverageStage exited %d, want 0:\n%s", code, prose(payload))
+	}
+
+	uncoveredFile := filepath.Join(root, "internal", "plugins", "undoc", "undoc.go")
+	if err := os.MkdirAll(filepath.Dir(uncoveredFile), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(uncoveredFile, []byte("package undoc\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	payload, code = docCoverageStage(root)
+	if code != 1 {
+		t.Fatalf("uncovered docCoverageStage exited %d, want 1:\n%s", code, prose(payload))
+	}
+	if !strings.Contains(prose(payload), "internal/plugins/undoc") {
+		t.Errorf("docCoverageStage failure omitted internal/plugins/undoc:\n%s", prose(payload))
+	}
+}

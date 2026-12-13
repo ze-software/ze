@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md -- the generated doc-to-code index
 // Detail: report.go -- what the command answers, and the rendering of the file
 // Detail: codetodocs.go -- the mirror index, from the same unified edge graph
+// Related: subsystem_readme.go -- subsystem README.md index and path coverage model
 //
 // Package docindex generates ai/DOCS-TO-CODE.md and its mirror
 // ai/CODE-TO-DOCS.md from one bidirectional edge graph: the union of Go

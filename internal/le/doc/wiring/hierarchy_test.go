@@ -364,3 +364,113 @@ func TestCheckHierarchyFileFindingsCarryLineAttribution(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: CheckHierarchy enforces subsystem README.md presence, required
+// headings, rejection of catch-all docs/architecture/core-design.md as primary
+// design doc, and local link resolution while respecting pre-existing baseline
+// entries for missing READMEs.
+// PREVENTS: new subsystems landing without README.md or with broken/catch-all
+// primary design doc pointers.
+func TestHierarchyChecksSubsystemReadme(t *testing.T) {
+	base := func() map[string]string {
+		files := cleanHierarchyFiles()
+		files["docs/README.md"] += "- `architecture/`\n"
+		files["docs/architecture/README.md"] = "# Architecture\n\n- [Core](core-design.md)\n- [Firewall](firewall.md)\n"
+		files["docs/architecture/core-design.md"] = "# Core Design\n"
+		files["docs/architecture/firewall.md"] = "# Firewall\n"
+		return files
+	}
+
+	t.Run("missing readme reported without baseline and exempted when baselined", func(t *testing.T) {
+		files := base()
+		files["internal/component/firewall/fw.go"] = "package firewall\n"
+		root := tree(t, files)
+
+		report, err := CheckHierarchy(root)
+		if err != nil {
+			t.Fatalf("CheckHierarchy: %v", err)
+		}
+		foundMissing := false
+		for _, f := range report.Findings {
+			if f.Check == hierarchyCheckSubsystemReadme && f.Path == "internal/component/firewall" {
+				foundMissing = true
+			}
+		}
+		if !foundMissing {
+			t.Fatalf("expected subsystem-readme finding for missing README.md:\n%s", report.Text())
+		}
+
+		// Baselining firewall exempts its missing README.md, while a new
+		// unbaselined plugin still fails.
+		files["ai/doc-coverage-baseline.txt"] = "internal/component/firewall\n"
+		files["internal/plugins/newplug/plug.go"] = "package newplug\n"
+		rootWithBaseline := tree(t, files)
+
+		report, err = CheckHierarchy(rootWithBaseline)
+		if err != nil {
+			t.Fatalf("CheckHierarchy(baselined): %v", err)
+		}
+		foundNew := false
+		for _, f := range report.Findings {
+			if f.Check == hierarchyCheckSubsystemReadme && f.Path == "internal/component/firewall" {
+				t.Errorf("baselined missing README drew finding: %+v", f)
+			}
+			if f.Check == hierarchyCheckSubsystemReadme && f.Path == "internal/plugins/newplug" {
+				foundNew = true
+			}
+		}
+		if !foundNew {
+			t.Fatalf("expected subsystem-readme finding for unbaselined internal/plugins/newplug:\n%s", report.Text())
+		}
+	})
+
+	t.Run("rejects missing sections catch-all primary and broken links", func(t *testing.T) {
+		files := base()
+		files["internal/component/firewall/fw.go"] = "package firewall\n"
+		files["internal/component/firewall/README.md"] = "# Firewall\n\nOwns firewall.\n\n" +
+			"## Primary design document (read first)\n\n" +
+			"- `docs/architecture/core-design.md`\n\n" +
+			"## What to read before editing\n\n" +
+			"| Document | Why |\n|----------|-----|\n" +
+			"| `docs/architecture/missing.md` | Broken link |\n"
+		root := tree(t, files)
+
+		report, err := CheckHierarchy(root)
+		if err != nil {
+			t.Fatalf("CheckHierarchy: %v", err)
+		}
+		text := report.Text()
+		for _, want := range []string{
+			"docs/architecture/core-design.md",
+			"docs/architecture/missing.md",
+			"## Packages here",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("expected finding mentioning %q in:\n%s", want, text)
+			}
+		}
+	})
+
+	t.Run("accepts valid subsystem readme", func(t *testing.T) {
+		files := base()
+		files["internal/component/firewall/fw.go"] = "package firewall\n"
+		files["internal/component/firewall/README.md"] = "# Firewall (internal/component/firewall)\n\n" +
+			"Owns firewall lowering and verification.\n\n" +
+			"## Primary design document (read first)\n\n" +
+			"- `docs/architecture/firewall.md`\n\n" +
+			"## What to read before editing\n\n" +
+			"| Document | Why |\n|----------|-----|\n" +
+			"| `ai/doors/system.md` | Platform boundaries |\n\n" +
+			"## Packages here\n\n" +
+			"- `internal/component/firewall` -- firewall component\n"
+		root := tree(t, files)
+
+		report, err := CheckHierarchy(root)
+		if err != nil {
+			t.Fatalf("CheckHierarchy: %v", err)
+		}
+		if len(report.Findings) != 0 {
+			t.Fatalf("valid subsystem README drew findings:\n%s", report.Text())
+		}
+	})
+}

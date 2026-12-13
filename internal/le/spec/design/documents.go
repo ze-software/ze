@@ -3,8 +3,10 @@
 // Related: check.go -- judges the spec's table against this derivation
 //
 // documents.go derives the design pages a spec's ## Design documents answers
-// to: every design page the files of its subsystems, or the files it names,
-// link (spec-design-needs-owner-approval, AC-13), with every decision row those
+// to: each declared subsystem's enclosing README.md and dedicated primary
+// docs/architecture/ design document when present, plus every design page the
+// files of its subsystems, or the files it names, link
+// (spec-design-needs-owner-approval, AC-13), with every decision row those
 // pages carry, which the judge holds to a verdict, and lists the fact rows of
 // those pages, which the spec may cite and owes nothing. A derived page owes a
 // row only when it carries a decision row: a page with nothing to say about
@@ -140,19 +142,23 @@ func (d derivation) Text() string {
 }
 
 // derive computes the pages spec answers to, and which of them owe a row,
-// from the checkout at root: the system
-// door; for each source file of the spec, every page its `// Design:` header
-// names, every architecture page the doc index anchors to it, and the doors
-// covering it; every design page the spec modifies; then every decision row
-// of those pages. The spec's source files are those Files to Modify and Files
-// to Create name, then the tracked source files under each directory
-// Subsystems changed declares, so one derivation serves both forms of spec. A
-// declared directory under which the checkout tracks no source file owes the
-// doors covering it and nothing else, and so does a path a file section names
-// that is no source file (a directory, a script). The pages the spec modifies are the
-// pages its Files to Modify names, then the tracked pages under each declared
-// directory, so a spec that declares a docs/ directory owes its design pages
-// and may not be silent on them, as one that names them does.
+// from the checkout at root: the system door; for each declared subsystem
+// whose enclosing subsystem README.md exists, that README.md and the dedicated
+// primary docs/architecture/ design document it names; for each source file of
+// the spec, every page its `// Design:` header names, every architecture page
+// the doc index anchors to it, and the doors covering it; every design page
+// the spec modifies; then every decision row of those pages. The spec's source
+// files are those Files to Modify and Files to Create name, then the tracked
+// source files under each directory Subsystems changed declares, so one
+// derivation serves both forms of spec. A declared directory under which the
+// checkout tracks no source file owes the doors covering it (and its enclosing
+// subsystem README.md and primary design document when present) and nothing
+// else, and a path a file section names that is no source file (a directory, a
+// script) owes the doors covering it and nothing else. The pages the spec
+// modifies are the pages its Files to Modify names, then the tracked pages
+// under each declared directory, so a spec that declares a docs/ directory
+// owes its design pages and may not be silent on them, as one that names them
+// does.
 func derive(root string, spec specFile) (derivation, error) {
 	doors, err := doorindex.Load(root)
 	if err != nil {
@@ -188,6 +194,18 @@ func derive(root string, spec specFile) (derivation, error) {
 		if len(subsystem.Files) == 0 {
 			for _, door := range doors.Covering(subsystem.Directory) {
 				add(door, "the door covering "+subsystem.Directory+", a declared subsystem with no tracked source file")
+			}
+		}
+		if readmePath, _, found := docindex.FindSubsystemReadme(root, subsystem.Directory); found {
+			add(readmePath, "the subsystem README covering "+subsystem.Directory)
+			parsed, err := docindex.ParseSubsystemReadme(root, readmePath)
+			if err != nil {
+				return derivation{}, fmt.Errorf("parse subsystem README: %w", err)
+			}
+			// ParseSubsystemReadme populates PrimaryDesignDoc only when it is
+			// an existing non-catch-all file under docs/architecture/.
+			if parsed.PrimaryDesignDoc != "" {
+				add(parsed.PrimaryDesignDoc, "the primary design document of "+subsystem.Directory+" ("+readmePath+")")
 			}
 		}
 		files = append(files, subsystem.Files...)

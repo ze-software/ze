@@ -410,6 +410,35 @@ func TestDocumentsByPathAsksGitAboutTheRootAndNotAnEnclosingCheckout(t *testing.
 	}
 }
 
+// VALIDATES: filterGitignored excludes markdown files inside a gitignored
+// nested git repository, which `git ls-files` emits as a trailing-slash
+// directory prefix rather than listing its files individually.
+// PREVENTS: ignored nested git repos under docs/ leaking anchors into
+// ai/CODE-TO-DOCS.md.
+func TestFilterGitignoredExcludesNestedGitRepoDirectories(t *testing.T) {
+	checkout := t.TempDir()
+	gitInit(t, checkout)
+	writeFixture(t, filepath.Join(checkout, ".gitignore"), "docs/research/\n")
+	writeFixture(t, filepath.Join(checkout, "docs", "architecture", "flow.md"),
+		"# Flow\n<!-- source: internal/a/a.go -- flow -->\n")
+
+	nestedRepo := filepath.Join(checkout, "docs", "research", "nested-repo")
+	if err := os.MkdirAll(nestedRepo, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	gitInit(t, nestedRepo)
+	writeFixture(t, filepath.Join(nestedRepo, "notes.md"),
+		"# Notes\n<!-- source: internal/a/a.go -- flow -->\n")
+
+	index, err := DocumentsByPath(checkout)
+	if err != nil {
+		t.Fatalf("DocumentsByPath(checkout): %v", err)
+	}
+	if got := index["internal/a/a.go"]; !slices.Equal(got, []string{"docs/architecture/flow.md"}) {
+		t.Errorf("nested ignored git repo leaked anchors: got %v, want only [docs/architecture/flow.md]", got)
+	}
+}
+
 // VALIDATES: ai/patterns/*.md source anchors are scanned by buildCodeIndex and
 // reported by IsAnchorSource alongside docs/*.md.
 // PREVENTS: stale `<!-- source: -->` anchors inside ai/patterns/ going unchecked.

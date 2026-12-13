@@ -1,4 +1,5 @@
 // Design: docs/architecture/core-design.md -- hierarchical documentation completeness gate
+// Detail: hierarchy_subsystem.go -- subsystem code README.md hierarchy check
 //
 // hierarchy.go implements `le doc check hierarchy` and the hierarchy stage of
 // `le doc check all`: door-base target resolution, docs/ and non-docs index
@@ -32,6 +33,7 @@ const (
 	hierarchyCheckReadmeLinks      = "readme-links"
 	hierarchyCheckRootReachability = "root-reachability"
 	hierarchyCheckIndexPaths       = "index-paths"
+	hierarchyCheckSubsystemReadme  = "subsystem-readme"
 	docsRootDir                    = "docs"
 	docsRootReadme                 = "docs/README.md"
 	indexDocPath                   = "ai/INDEX.md"
@@ -42,6 +44,7 @@ const (
 	whyRootReachability            = "every page under docs/ must be reachable from docs/README.md through directory README.md files"
 	whyReadmeLinks                 = "broken links in a directory README.md break hierarchical documentation discovery"
 	whyIndexPaths                  = "ai/INDEX.md paths must resolve from the repository root so readers can open cited docs directly"
+	whySubsystemReadme             = "every required subsystem directory needs a local README.md naming its dedicated primary design document under docs/architecture/ so humans and agents find the architecture before changing code"
 )
 
 var (
@@ -136,6 +139,12 @@ func CheckHierarchy(root string) (HierarchyReport, error) {
 		return HierarchyReport{}, err
 	}
 	findings = append(findings, indexFindings...)
+
+	subsystemFindings, err := checkSubsystemReadmes(root)
+	if err != nil {
+		return HierarchyReport{}, err
+	}
+	findings = append(findings, subsystemFindings...)
 
 	summary := "documentation hierarchy is complete"
 	if len(findings) > 0 {

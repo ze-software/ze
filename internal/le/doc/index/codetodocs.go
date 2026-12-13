@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md -- the code-to-docs reverse index
 // Overview: docstocode.go -- the mirror index, from the same unified edge graph
 // Detail: codetodocs_report.go -- what this answers
+// Related: subsystem_readme.go -- subsystem README.md index and path coverage model
 //
 // codetodocs.go builds the mirror of ai/DOCS-TO-CODE.md. It scans
 // `<!-- source: -->` anchors across anchorDirs (docs/, ai/patterns/, features/,
@@ -20,6 +21,7 @@
 package docindex
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"os/exec"
@@ -113,6 +115,10 @@ var (
 	goTopDeclRe   = regexp.MustCompile(goTopDeclPattern)
 	goGroupOpenRe = regexp.MustCompile(goGroupOpenPattern)
 	goMemberRe    = regexp.MustCompile(goMemberPattern)
+
+	anchorSourceToken = []byte("source:")
+	anchorOpenToken   = []byte("<!--")
+	anchorNewline     = []byte{'\n'}
 )
 
 // Segment is one part of a source anchor. It contains the code paths and their
@@ -479,39 +485,73 @@ func filterGitignored(root string, rels []string) []string {
 		return rels
 	}
 	absolute, err := filepath.Abs(root)
+	// refuse-by-default: guards buildCodeIndex -- when root cannot be resolved to an absolute path, fall back to unfiltered docs
 	if err != nil {
 		return rels
 	}
 
-	cmd := exec.Command("git", "-C", absolute, "check-ignore", "--stdin") //nolint:gosec,noctx // a build tool queries the checkout it was pointed at
-	cmd.Env = append(withoutGitDiscovery(os.Environ()), "GIT_CEILING_DIRECTORIES="+filepath.Dir(absolute))
-	cmd.Stdin = strings.NewReader(strings.Join(rels, "\n"))
-	out, err := cmd.Output()
-
-	// git check-ignore exits 0 when some paths are ignored, 1 when none are,
-	// and 128 on error such as "not a git repository". Only 0 and 1 are
-	// trustworthy.
-	code := 0
-	if err != nil {
-		code = exitCodeOf(err)
+	existingDirs := make([]string, 0, len(anchorDirs))
+	for _, relDir := range anchorDirs {
+		info, statErr := os.Stat(filepath.Join(absolute, filepath.FromSlash(relDir)))
+		if statErr == nil && info.IsDir() {
+			existingDirs = append(existingDirs, relDir)
+		}
 	}
-	if code != 0 && code != 1 {
+	if len(existingDirs) == 0 {
+		return rels
+	}
+
+	args := make([]string, 0, 11+len(existingDirs))
+	args = append(args, "-C", absolute, "--no-optional-locks", "-c", "core.quotepath=false",
+		"ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--")
+	args = append(args, existingDirs...)
+	cmd := exec.Command("git", args...) //nolint:gosec,noctx // a build tool queries the checkout it was pointed at
+	cmd.Env = append(withoutGitDiscovery(os.Environ()), "GIT_CEILING_DIRECTORIES="+filepath.Dir(absolute))
+	out, err := cmd.Output()
+	// refuse-by-default: guards buildCodeIndex -- non-git trees and environments without git fall back to unfiltered docs
+	if err != nil {
+		return rels
+	}
+	if len(out) == 0 {
 		return rels
 	}
 
 	ignored := map[string]bool{}
-	for line := range strings.SplitSeq(string(out), "\n") {
-		if line != "" {
-			ignored[line] = true
+	var ignoredDirs []string
+	for token := range bytes.SplitSeq(out, []byte{0}) {
+		if len(token) == 0 {
+			continue
 		}
+		entry := filepath.ToSlash(string(token))
+		if strings.HasSuffix(entry, "/") {
+			ignoredDirs = append(ignoredDirs, entry)
+			continue
+		}
+		ignored[entry] = true
 	}
 	kept := make([]string, 0, len(rels))
 	for _, rel := range rels {
-		if !ignored[rel] {
-			kept = append(kept, rel)
+		if ignored[rel] {
+			continue
 		}
+		if hasIgnoredDirPrefix(rel, ignoredDirs) {
+			continue
+		}
+		kept = append(kept, rel)
 	}
 	return kept
+}
+
+// hasIgnoredDirPrefix reports whether rel lies under any gitignored directory
+// prefix (ending in `/`), such as an ignored nested git repository that
+// `git ls-files` reports as a directory entry rather than enumerating its files.
+func hasIgnoredDirPrefix(rel string, dirs []string) bool {
+	for _, dir := range dirs {
+		if strings.HasPrefix(rel, dir) {
+			return true
+		}
+	}
+	return false
 }
 
 // withoutGitDiscovery answers environ without the variables that decide which
@@ -528,20 +568,6 @@ func withoutGitDiscovery(environ []string) []string {
 		kept = append(kept, entry)
 	}
 	return kept
-}
-
-// exitCodeOf answers the status of a finished child. It answers 128 when the
-// error is not an exit, which is also git's status for an unreadable tree. This
-// caller already distrusts that status.
-func exitCodeOf(err error) int {
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) {
-		return 128
-	}
-	if code := exit.ExitCode(); code >= 0 {
-		return code
-	}
-	return 128
 }
 
 // codeIndex is the reverse index: one entry per code path, with the documents
@@ -576,10 +602,24 @@ func buildCodeIndex(root string) (codeIndex, error) {
 		if err != nil {
 			return codeIndex{}, err
 		}
-		for number, line := range strings.Split(string(body), "\n") {
-			for _, match := range anchorRe.FindAllStringSubmatch(line, -1) {
+		if !bytes.Contains(body, anchorSourceToken) {
+			continue
+		}
+		if !bytes.Contains(body, anchorOpenToken) {
+			continue
+		}
+		number := 0
+		for line := range bytes.SplitSeq(body, anchorNewline) {
+			number++
+			if !bytes.Contains(line, anchorSourceToken) {
+				continue
+			}
+			if !bytes.Contains(line, anchorOpenToken) {
+				continue
+			}
+			for _, match := range anchorRe.FindAllStringSubmatch(string(line), -1) {
 				for _, segment := range anchorSegments(match[1]) {
-					anchor := Anchor{Doc: rel, Line: number + 1, Paths: segment.Paths, Descrip: segment.Description}
+					anchor := Anchor{Doc: rel, Line: number, Paths: segment.Paths, Descrip: segment.Description}
 					index.Anchors = append(index.Anchors, anchor)
 					for _, path := range segment.Paths {
 						ref := Ref{Doc: rel, Line: anchor.Line}
@@ -685,7 +725,10 @@ func AnchoredDocumentsByPath(root string) (map[string][]string, error) {
 func documentsByPath(index codeIndex) map[string][]string {
 	sets := make(map[string]map[string]bool, len(index.Refs))
 	for path, refs := range index.Refs {
-		clean := lineSuffixRe.ReplaceAllString(path, "")
+		clean := path
+		if strings.ContainsRune(path, ':') {
+			clean = lineSuffixRe.ReplaceAllString(path, "")
+		}
 		if sets[clean] == nil {
 			sets[clean] = make(map[string]bool, len(refs))
 		}

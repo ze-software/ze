@@ -67,6 +67,7 @@ import (
 	_ "github.com/ze-software/ze/internal/le/doc"
 	_ "github.com/ze-software/ze/internal/le/doc/check"
 	_ "github.com/ze-software/ze/internal/le/doc/consistency"
+	_ "github.com/ze-software/ze/internal/le/doc/coverage"
 	_ "github.com/ze-software/ze/internal/le/doc/index"
 	_ "github.com/ze-software/ze/internal/le/doc/ste"
 	_ "github.com/ze-software/ze/internal/le/doc/wiring"

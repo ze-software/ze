@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	aidigest "github.com/ze-software/ze/internal/le/ai/digest"
 	airules "github.com/ze-software/ze/internal/le/ai/rules"
+	doccoverage "github.com/ze-software/ze/internal/le/doc/coverage"
 	docindex "github.com/ze-software/ze/internal/le/doc/index"
 	docyangcontract "github.com/ze-software/ze/internal/le/doc/yangcontract"
 	specjournal "github.com/ze-software/ze/internal/le/spec/journal"
@@ -83,6 +84,7 @@ var docVerifyStages = [...]docVerifyStage{
 	{"Rules digest (ai/rules/TRIGGERS.md + CORE.md fresh)...", rulesDigestStage},
 	{"Discovery indexes (ai/DOCS-TO-CODE.md + ai/CODE-TO-DOCS.md fresh)...", discoveryIndexesStage},
 	{"Documentation hierarchy (doors, README coverage, reachability, ai/INDEX.md)...", docHierarchyStage},
+	{"Documentation coverage (shrink-only baseline and subsystem coverage)...", docCoverageStage},
 	{"Problem journal (classes with 2+ rows)...", journalStage},
 	{"Digest anchors (ai/digests/*.md file:line references resolve)...", digestStage},
 }
@@ -311,4 +313,15 @@ func digestStage(root string) (any, int) {
 
 func docHierarchyStage(root string) (any, int) {
 	return Hierarchy(root)
+}
+
+func docCoverageStage(root string) (any, int) {
+	report, err := doccoverage.CheckBaseline(root)
+	if err != nil {
+		return errorPage(err), 2
+	}
+	if len(report.Violations) > 0 {
+		return report, 1
+	}
+	return report, 0
 }

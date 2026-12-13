@@ -145,8 +145,12 @@ to from those directories, each expanded to the tracked source files under it:
 `ai/doors/system.md`; for each of those files, every page its `// Design:`
 header names, every page under `docs/architecture/` that a `<!-- source: -->`
 anchor ties to it, and each door that covers it; then every row of the
-`## Design decisions` section of each of those pages. That list is the whole
-reading the spec owes. The spec-edit gate derives it from the text the edit
+`## Design decisions` section of each of those pages. For each declared
+subsystem whose enclosing subsystem `README.md` exists, `./le spec design
+documents` also derives that `README.md` and the dedicated primary
+`docs/architecture/` design document it names (keeping `owes-row` true only
+when a page carries a `## Design decisions` row or is missing). That list is
+the whole reading the spec owes. The spec-edit gate derives it from the text the edit
 leaves, never from the text before it, so an edit that deletes a subsystem
 bullet owes nothing for the directory it removes. A declared directory under
 which git tracks no source file yet, such as one the change creates, owes the
