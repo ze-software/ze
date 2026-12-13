@@ -7,6 +7,63 @@ IS, and the generated indexes for what it is FOR. Neither replaces the other.
 The rule that says WHEN you owe these routes is `ai/rules/context-economy.md`.
 This page says how each one works.
 
+## How an agent reads before working
+
+Read in this fixed six-step order before you edit code, author a spec, or spawn
+a subagent. The same order is published in `ai/INSTRUCTIONS.md` (synced to
+`AGENTS.md`) and required by `ai/rules/documentation.md`.
+
+| Step | Surface to open | Purpose |
+|------|-----------------|---------|
+| 1 | Session rules (`AGENTS.md`, `ai/META-DECISIONS.md`, `ai/rules/CORE.md`, `ai/rules/TRIGGERS.md`) | Hard bans, standing owner rulings, and routed-rule triggers (read directly on harnesses that do not expand `@` includes) |
+| 2 | `ai/doors/system.md` and the covering coarse door in `ai/doors/README.md` | Platform-wide contracts: process boundary, `pkg/` public API, compile tags, and registration |
+| 3 | Nearest enclosing `<subsystem>/README.md` | Subsystem ownership, dedicated primary `docs/architecture/` design doc, cross-cutting reads, and local package map |
+| 4 | Dedicated primary `docs/architecture/` design doc and relevant cross-cutting docs (grep `ai/CODE-TO-DOCS.md` or `ai/DOCS-TO-CODE.md` from Bash when tracing cross-cutting impact) | Existing architecture, existing mechanisms, `## Design decisions` (`It forbids`), and `## Facts` |
+| 5 | Producing code through `./le go symbols list path <file>` and `gopls`, then targeted source reads | Verifies current code against the design doc before proposing a change |
+| 6 | Matching rows of `ai/rules/TRIGGERS.md`, matching sections of `ai/META-DECISIONS-SITUATIONAL.md`, and `docs/contributing/ze-go-style.md` before the first Go edit | Surface-specific constraints for Go, YANG, CLI, tests, and protocols |
+
+Ze uses a two-layer documentation model:
+
+1. **One dedicated primary design document per subsystem.** Full human-readable
+   design documents stay in one place under `docs/architecture/`. Each subsystem
+   owns one dedicated primary design document there, anchored by a short local
+   `README.md` beside its code. Catch-all `docs/architecture/core-design.md`
+   stays a cross-cutting system document and never satisfies a subsystem's
+   primary design document requirement.
+2. **A preserved many-to-many cross-cutting graph.** Per-file `// Design:`
+   headers, doc `<!-- source: -->` anchors, `ai/CODE-TO-DOCS.md`, and
+   `ai/DOCS-TO-CODE.md` stay intact. Cross-cutting contracts such as
+   `docs/architecture/api/process-protocol.md`,
+   `docs/architecture/config/transaction-protocol.md`, and
+   `docs/architecture/plugin/feature-gates.md` remain discoverable from every
+   participating package.
+
+`ai/doors/system.md` and the coarse subsystem doors under `ai/doors/` stay
+active during this rollout.
+
+### Subsystem code README.md format
+
+Each required subsystem directory holds a short `README.md` visible to humans in
+git and to agents opening code. Sub-packages below a subsystem root inherit
+their nearest enclosing subsystem `README.md`.
+
+| Required directory scope | Rule |
+|--------------------------|------|
+| `internal/component/<name>/` | Every immediate child directory owes a `README.md` and a dedicated primary design doc under `docs/architecture/` |
+| `internal/plugins/<name>/` | Every immediate child directory owes a `README.md` and a dedicated primary design doc under `docs/architecture/` |
+| `internal/component/bgp/plugins/<name>/` | Every immediate child directory owes a `README.md` and a dedicated primary design doc under `docs/architecture/` |
+| `internal/core/` | A root `README.md` in `internal/core/` covers small leaf helpers, and major core subsystems (`bgp`, `rib`, `statestore`, `dnsserver`, `smart`) carry their own `<subsystem>/README.md` |
+
+Every subsystem `README.md` carries four sections, validated by
+`./le doc check hierarchy`:
+
+| Section | Required content | Validation |
+|---------|------------------|------------|
+| `# <Subsystem> (<path>)` and 1 to 3 sentence summary | What this subsystem owns and does not own | Non-empty H1 and summary |
+| `## Primary design document (read first)` | Exactly one backticked or markdown-linked path under `docs/architecture/` (never `docs/architecture/core-design.md`) | File exists under `docs/architecture/` and is not `docs/architecture/core-design.md` |
+| `## What to read before editing` | Table (`Document`, `Why`) naming cross-cutting docs, digests, RFC summaries, patterns, and rules for this subsystem | Every named path resolves on disk |
+| `## Packages here` | One-line description for each package in this subtree | Every non-test sub-package is listed or covered by the root entry |
+
 ## Resolving a Go symbol
 
 The map of one file comes from `./le go symbols list path <file>`, in every
@@ -106,12 +163,16 @@ costs more than the source it was meant to save.
 | Question | Where the answer is | What comes back |
 |----------|---------------------|-----------------|
 | Which subsystem boundaries apply before I edit? | `ai/doors/system.md` and `ai/doors/<subsystem>.md` | External contracts, boundaries, traps, and gates |
+| What does this subsystem own, and which design doc is primary? | nearest enclosing `<subsystem>/README.md` | Primary `docs/architecture/` design doc, cross-cutting reads, and local package map |
 | Which doc tree covers topic T? | `docs/README.md`, the directory `README.md`, or `ai/INDEX.md` | Hierarchical directory navigation and keyword-to-doc entries |
 | What is this file for, and which doc governs it? | the file's own `// Design:` header | the design doc, plus the sibling files that own each detail |
 | Which docs cover this code? | `grep` the path in `ai/CODE-TO-DOCS.md` | every doc linked to that code path from the union of `// Design:` headers and `<!-- source: -->` anchors. Both render shapes carry the full path from the checkout root, so `grep internal/component/bgp/reactor/peer.go` answers that file alone |
 | Which `.go` files implement or relate to this doc? | `grep -n` the doc path in `ai/DOCS-TO-CODE.md`, then read that section | `ai/DOCS-TO-CODE.md` puts the doc path on its `## \`<doc>\`` heading line, followed by every code path linked to that doc from the union of `// Design:` headers and `<!-- source: -->` anchors |
 | What does this package do? | `grep` the package path in `ai/PACKAGE-MAP.md` | one line, taken from the package doc comment |
 | How does this subsystem flow, entry to exit? | `ai/digests/<subsystem>.md` | the flow with `file:line`, the load-bearing files, and the invariants |
+| Which required docs cover this path, and did this context read them? | `./le doc coverage path <path>` | Required pages (`README.md`, primary design doc, `// Design:` pages), advisory anchor pages, and read status |
+| Which subsystems or files lack doc coverage? | `./le doc coverage report` or `./le doc coverage report unit <dir>` | Counts of uncovered subsystems, missing `README.md`, missing or catch-all primary docs, uncovered files, and CLI-root plugins (supports `\| json`) |
+| Does the tree add any new undocumented subsystem or file? | `./le doc coverage check` (and `./le doc coverage baseline write` to refresh the shrink-only baseline) | Refuses new uncovered subsystems or files, covered entries still in the baseline, or baseline growth |
 
 <!-- source: internal/le/doc/index/codetodocs_report.go -- renderCodeIndex -->
 <!-- source: internal/le/doc/index/report.go -- Render, renderDoc -->

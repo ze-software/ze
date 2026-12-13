@@ -107,6 +107,17 @@ Other maps:
 | Thomas's own two development machines, which one you are on, which one a test runs on, and what you may do on the other. Applies only on those machines | `ai/owner/machines.md` |
 | A WAVE of red: unrelated packages fail to build, `no space left on device`, `cache entry not found` | `docs/contributing/running-commands.md`, "When the disk is full". The cache disk is full before this is a code defect. Run `./le scratch trim`, then `./le scratch clean` (removes only entries older than 90 minutes, safe while others build). `./le scratch clean all` empties everything and refuses while any build runs |
 
+## How an agent reads before working
+
+Read in this order before you edit code, author a spec, or spawn a subagent (details: `docs/contributing/navigating-the-code.md`):
+
+1. **Session rules:** `AGENTS.md`, `ai/META-DECISIONS.md`, `ai/rules/CORE.md`, and `ai/rules/TRIGGERS.md` (read directly on harnesses that do not expand `@` includes).
+2. **System boundaries:** `ai/doors/system.md`, then the covering coarse door in `ai/doors/README.md`.
+3. **Local subsystem index:** nearest enclosing `<subsystem>/README.md` for ownership, primary design doc, cross-cutting reads, and local packages.
+4. **Design documentation:** the subsystem's dedicated primary design doc under `docs/architecture/`, plus cross-cutting docs (grep `ai/CODE-TO-DOCS.md` or `ai/DOCS-TO-CODE.md` from Bash when tracing cross-cutting impact).
+5. **Producing code:** map symbols with `./le go symbols list path <file>` and `gopls`, then read the producing functions.
+6. **Surface rules:** matching rows of `ai/rules/TRIGGERS.md`, matching sections of `ai/META-DECISIONS-SITUATIONAL.md`, and `docs/contributing/ze-go-style.md` before the first Go edit.
+
 # Core Architecture
 
 Ze is a **Network OS** in Go with its own BGP implementation and interface configuration. "Ze" = "The" with a French accent (predecessor: ExaBGP). Design and divergence from standard Go: `docs/architecture/core-design.md`.
