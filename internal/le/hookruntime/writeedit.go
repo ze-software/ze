@@ -363,9 +363,10 @@ func writeDesignDoorsRead(ctx context) *verdict {
 	return &verdict{2, doorRefusal(checkout, file, owed, codeDoorReason)}
 }
 
-// codeDoorReason is why a code edit waits for the door covering its file.
-const codeDoorReason = "the covering door names\n" +
-	"  this subsystem's outside contracts, boundaries and traps. Code written before them is written from habit.\n"
+// codeDoorReason is why a code edit waits for the platform door and any
+// covering design door.
+const codeDoorReason = "the design door names\n" +
+	"  Ze's outside contracts, boundaries and traps. Code written before it is written from habit.\n"
 
 // unreadDoors answers what this context owes before it edits a document of
 // checkout: the doors of checkout it has not read whole, as checkout.name

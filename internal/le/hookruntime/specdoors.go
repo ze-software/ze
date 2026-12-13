@@ -18,8 +18,8 @@ import (
 
 // specDoorReason is why a spec edit waits for the doors its derivation lists.
 const specDoorReason = "a spec's design is written against\n" +
-	"  the door of every subsystem it changes: each door `./le spec design documents` derives for the spec as this\n" +
-	"  edit leaves it, from each directory under its Subsystems changed (an older spec's Files to Modify and Files\n" +
+	"  ai/doors/system.md and any design door `./le spec design documents` derives for the spec as this edit\n" +
+	"  leaves it, from each directory under its Subsystems changed (an older spec's Files to Modify and Files\n" +
 	"  to Create files). A path the spec only cites owes no door. A design written before them drops the contracts\n" +
 	"  they hold.\n"
 

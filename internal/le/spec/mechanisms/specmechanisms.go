@@ -114,8 +114,8 @@ func refusal(name, status, what string) string {
 		"  Fix: add `## Existing Mechanisms (MANDATORY)` between `## Current Behavior` and `## Data Flow`, as\n" +
 		"  plan/templates/TEMPLATE.md shows, with one table row per existing mechanism that already does part of\n" +
 		"  the job: | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec\n" +
-		"  (extends, replaces, or does not apply, with the reason) |. Find them in ai/doors/, docs/architecture/\n" +
-		"  and plan/learned/DESIGN-HISTORY.md."
+		"  (extends, replaces, or does not apply, with the reason) |. Find them in ai/doors/system.md,\n" +
+		"  <subsystem>/README.md, docs/architecture/ and plan/learned/DESIGN-HISTORY.md."
 }
 
 // sectionLines answers the lines under the first line that starts with heading,
