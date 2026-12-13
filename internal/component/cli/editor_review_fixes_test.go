@@ -500,14 +500,7 @@ func TestDiscardSetFormatPresenceAndNormalizedMember(t *testing.T) {
 	})
 
 	t.Run("leaf-list member normalization", func(t *testing.T) {
-		schema := config.NewSchema()
-		schema.Define(reviewPrefixesLeaf, &config.ValueOrArrayNode{
-			Type: config.TypeString,
-			Union: []config.UnionMember{
-				{TypeName: "zt:ip-prefix", Leaf: config.Leaf(config.TypePrefix)},
-				{TypeName: "zt:ip-address", Leaf: config.Leaf(config.TypeIP)},
-			},
-		})
+		schema, _ := editorAddressSchema(t)
 		origContent := reviewPrefixesLeaf + " [ 192.0.2.1/32 ]\n"
 		tree, err := config.NewParser(schema).Parse(origContent)
 		require.NoError(t, err)

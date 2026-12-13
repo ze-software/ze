@@ -1790,7 +1790,14 @@ means deletion. `Tree.ToMap` carries the empty list as `[]string{}`. A quoted
 empty string in `[ "" ]` remains one member for the source to check.
 <!-- source: internal/component/config/tree.go -- KeepEmptyList, syncMultiValueToValueLocked, toMap -->
 
-Session change tracking is per-member: each add or remove records one
+After a whole-list delete, the next member addition in that session starts
+a new list. The draft records the new list as a replacement so replay
+cannot bring back the committed members. Deleting the last member of an
+address restriction also records a replacement, with the value `[ ]`.
+<!-- source: internal/component/cli/editor_leaflist.go -- sessionSetsWholeLeaf, rewriteWholeLeaf -->
+<!-- source: internal/component/cli/editor_commands.go -- deleteRewritesWholeLeaf, storeLeaf -->
+
+Other individual member edits use per-member tracking. Each add or remove records one
 metadata entry with `MetaEntry.Member` set, so concurrent sessions adding
 different members never conflict, and commit applies each member operation
 idempotently. Ordered operations (insert position, deactivate, activate) are

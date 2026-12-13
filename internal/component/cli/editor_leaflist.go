@@ -228,6 +228,7 @@ func (e *Editor) writeThroughDeleteMember(path []string, key, member string) err
 	}
 
 	// Update in-memory tree.
+	e.keepMemberList(target, path, key, member)
 	target.RemoveMultiValueMember(key, member)
 	metaTarget := walkOrCreateMeta(e.meta, e.schema, path)
 	metaTarget.SetEntry(key, entry)
@@ -454,8 +455,8 @@ func (e *Editor) replaceSessionMembers(changeMeta *config.MetaTree, changeOps []
 	return value, changeOps, dropEntry, nil
 }
 
-// sessionSetsWholeLeaf reports whether this session holds a whole-leaf entry,
-// a `set` of the whole list, on the bracket leaf-list key under path.
+// sessionSetsWholeLeaf includes a whole-leaf delete. The next addition
+// replaces the committed members with the contents of the edited view.
 func (e *Editor) sessionSetsWholeLeaf(path []string, key string) bool {
 	if e.bracketLeafList(path, key) == nil && !e.isValueOrArrayLeaf(path, key) {
 		return false
@@ -465,37 +466,34 @@ func (e *Editor) sessionSetsWholeLeaf(path []string, key string) bool {
 		return false
 	}
 	for _, entry := range meta.GetAllEntries(key) {
-		if entry.SessionKey() == e.session.ID && entry.Member == "" && entry.Value != "" {
+		if entry.SessionKey() == e.session.ID && entry.Member == "" {
 			return true
 		}
 	}
 	return false
 }
 
-// rewriteWholeLeaf records a member edit of the bracket leaf-list key under
-// path, made after this session set the whole list, as a new whole list: the
-// view's members once edit has run on a copy, or a whole-leaf delete when none
-// is left. It is the counterpart of replaceSessionMembers. A member entry or
-// op recorded beside the whole-leaf entry would replay before it everywhere
-// the session is replayed, and the whole list would then undo it.
+// rewriteWholeLeaf records a member edit after a whole set or delete as a
+// fresh whole assignment. A list whose source rejects empty stays present
+// even when the last member goes. Replay applies member edits before
+// whole assignments, so recording both would undo the member edit.
 func (e *Editor) rewriteWholeLeaf(path []string, key string, edit func(*config.Tree) error) error {
 	target := walkPath(e.tree, e.schema, path)
 	if target == nil {
 		return errPathNotFound
 	}
 	probe := target.Clone()
+	if e.rejectsEmptyList(path, key) {
+		probe.KeepEmptyList(key)
+	}
 	if err := edit(probe); err != nil {
 		return err
 	}
 	states := probe.GetMultiValuesState(key)
-	if len(states) == 0 {
+	if states == nil {
 		return e.writeThroughDelete(path, key)
 	}
-	members := make([]string, 0, len(states))
-	for _, state := range states {
-		members = append(members, state.Value)
-	}
-	return e.writeThroughSet(path, key, config.JoinLeafListMembers(members), "")
+	return e.setWholeLeafList(path, key, memberValues(states))
 }
 
 // dropSessionMemberOps answers ops without the member ops (insert, deactivate,

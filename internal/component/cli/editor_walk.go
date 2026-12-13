@@ -416,6 +416,7 @@ func (e *Editor) applySessionEntryToTree(tree *config.Tree, parentPath []string,
 			return nil
 		}
 		if target := walkPath(tree, e.schema, parentPath); target != nil {
+			e.keepMemberList(target, parentPath, leafName, entry.Member)
 			target.RemoveMultiValueMember(leafName, entry.Member)
 		}
 		return nil

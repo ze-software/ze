@@ -247,6 +247,9 @@ func (e *Editor) writeThroughDelete(path []string, key string) error {
 		return fmt.Errorf("write-through delete change path: %w", walkErr)
 	}
 	changeTarget.Delete(key)
+	// A whole delete supersedes this session's earlier member edits.
+	// Leaving them beside it can replay an addition after the delete.
+	changeOps = dropSessionMemberOps(changeOps, e.session.ID, path, key, func(config.StructuralOp) bool { return true })
 
 	// Record delete metadata in change file. The serializer emits "delete" lines
 	// for metadata entries without corresponding tree values.
@@ -257,6 +260,7 @@ func (e *Editor) writeThroughDelete(path []string, key string) error {
 		Previous: previous,
 	}
 	changeMetaTarget := walkOrCreateMeta(changeMeta, e.schema, path)
+	changeMetaTarget.RemoveSessionEntry(key, e.session.ID)
 	changeMetaTarget.SetEntry(key, entry)
 
 	// Serialize and write change file.
@@ -267,6 +271,7 @@ func (e *Editor) writeThroughDelete(path []string, key string) error {
 	// Update in-memory tree.
 	target.Delete(key)
 	metaTarget := walkOrCreateMeta(e.meta, e.schema, path)
+	metaTarget.RemoveSessionEntry(key, e.session.ID)
 	metaTarget.SetEntry(key, entry)
 
 	e.dirty.Store(true)
@@ -654,6 +659,11 @@ func (e *Editor) SaveDraft() error {
 
 			// Record metadata in draft.
 			metaTarget := walkOrCreateMeta(baseMeta, e.schema, parentPath)
+			// An earlier save may still name members that this whole
+			// replacement superseded in the session's change file.
+			if se.Entry.Member == "" && e.isValueOrArrayLeaf(parentPath, leafName) {
+				metaTarget.RemoveSessionEntry(leafName, e.session.ID)
+			}
 			metaTarget.SetEntry(leafName, se.Entry)
 		}
 		return nil

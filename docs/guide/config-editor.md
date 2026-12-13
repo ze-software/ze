@@ -1088,6 +1088,12 @@ load their parsed entry names and values through the same per-user transaction.
 The browser's graphical collection forms use this replacement path, so a saved
 row order and the committed order agree.
 
+An empty address restriction such as `allow-from [ ]` fails validation.
+Deleting its last member leaves the same empty list. Set the list to
+`none` to admit nobody, or delete the whole leaf to remove the restriction.
+If you delete a whole list and add members before committing, only the
+new members remain. A group's own `cidr` list may be empty.
+
 For a list of named entries, both forms keep existing entries in their current
 positions and append new entries in the order the input names them. A `replace`
 removes omitted entries but does not move the entries it retains; it is not a

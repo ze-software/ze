@@ -192,10 +192,10 @@ func (e *Editor) setValue(path []string, key, value string) error {
 		return e.setLeafListMember(path, key, value)
 	}
 	value = e.normalizeLeafValue(path, key, value)
-	if e.bracketLeafList(path, key) != nil {
+	if node := e.bracketLeafList(path, key); node != nil {
 		// One spelling for the list, the mirror's, so the metadata entry and
 		// every replay of it read back the same members, a quoted one included.
-		value = config.JoinLeafListMembers(config.SplitLeafListMembers(value))
+		value = config.LeafListAssignment(node, config.SplitLeafListMembers(value))
 	}
 	value, stored, err := e.decodeSecretValue(path, key, value)
 	if err != nil {
@@ -260,8 +260,12 @@ func keepStoredSecret(target *config.Tree, key, stored string) {
 func (e *Editor) storeLeaf(target *config.Tree, path []string, key, value string) {
 	if e.schema != nil {
 		if parent := e.walkSchema(path); parent != nil {
-			switch parent.Get(key).(type) {
+			node := parent.Get(key)
+			switch node.(type) {
 			case *config.BracketLeafListNode, *config.ValueOrArrayNode, *config.MultiLeafNode:
+				if config.RejectsEmptyList(node) {
+					target.KeepEmptyList(key)
+				}
 				target.SetLeafListMembers(key, config.SplitLeafListMembers(value))
 				return
 			case *config.FlexNode:
@@ -329,6 +333,18 @@ func (e *Editor) normalizeLeafListMember(path []string, key, member string) stri
 // setLeafListMember adds one member to a leaf-list (add-member semantics).
 func (e *Editor) setLeafListMember(path []string, key, member string) error {
 	member = e.normalizeLeafListMember(path, key, member)
+	// A blank member cannot be the Member field of a draft entry, where
+	// the empty string identifies the whole leaf.
+	if member == "" && e.rejectsEmptyList(path, key) {
+		var members []string
+		if target := walkPath(e.tree, e.schema, path); target != nil {
+			members = target.GetMultiValues(key)
+		}
+		if !slices.Contains(members, member) {
+			members = append(members, member)
+		}
+		return e.setWholeLeafList(path, key, members)
+	}
 	if e.session != nil {
 		return e.writeThroughSetMember(path, key, member)
 	}
@@ -346,7 +362,7 @@ func (e *Editor) setLeafListMember(path []string, key, member string) error {
 func (e *Editor) deleteLeafListValue(path []string, leafListName, value string) error {
 	value = e.normalizeLeafListMember(path, leafListName, value)
 	if e.session != nil {
-		if e.deletesActiveMemberOfWholeSet(path, leafListName, value) {
+		if e.deleteRewritesWholeLeaf(path, leafListName, value) {
 			return e.rewriteWholeLeaf(path, leafListName, func(t *config.Tree) error {
 				t.RemoveMultiValueMember(leafListName, value)
 				return nil
@@ -354,15 +370,11 @@ func (e *Editor) deleteLeafListValue(path []string, leafListName, value string) 
 		}
 		return e.writeThroughDeleteMember(path, leafListName, value)
 	}
-	var target *config.Tree
-	if len(path) == 0 {
-		target = e.tree
-	} else {
-		target = e.WalkPath(path)
-	}
+	target := walkPath(e.tree, e.schema, path)
 	if target == nil {
 		return errPathNotFound
 	}
+	e.keepMemberList(target, path, leafListName, value)
 	if !target.RemoveMultiValueMember(leafListName, value) {
 		return fmt.Errorf("%q not found in %s", value, leafListName)
 	}
@@ -370,15 +382,30 @@ func (e *Editor) deleteLeafListValue(path []string, leafListName, value string) 
 	return nil
 }
 
-// deletesActiveMemberOfWholeSet reports whether deleting member from the
-// leaf-list key under path edits a whole list this session set, so the delete
-// is recorded as a new whole list (rewriteWholeLeaf). A deactivated member
-// keeps its member delete: a whole list keeps a deactivated member it does not
-// name, so leaving it out of the list would not remove it.
-func (e *Editor) deletesActiveMemberOfWholeSet(path []string, key, member string) bool {
-	if !e.sessionSetsWholeLeaf(path, key) {
+// keepMemberList restores the schema rule on a tree built by member edits.
+// A failed or replayed delete of a missing member must not create a list.
+func (e *Editor) keepMemberList(target *config.Tree, path []string, key, member string) {
+	if !target.HasMultiValueMember(key, member) {
+		return
+	}
+	if e.rejectsEmptyList(path, key) {
+		target.KeepEmptyList(key)
+	}
+}
+
+func (e *Editor) rejectsEmptyList(path []string, key string) bool {
+	if e.schema == nil {
 		return false
 	}
+	parent := e.walkSchema(path)
+	return parent != nil && config.RejectsEmptyList(parent.Get(key))
+}
+
+// deleteRewritesWholeLeaf keeps a whole assignment when editing a replacement
+// or emptying a restriction. A member delete alone cannot recreate a list
+// added and emptied in one session. Inactive members need a member delete
+// because whole assignments preserve them.
+func (e *Editor) deleteRewritesWholeLeaf(path []string, key, member string) bool {
 	target := walkPath(e.tree, e.schema, path)
 	if target == nil {
 		return false
@@ -387,7 +414,13 @@ func (e *Editor) deletesActiveMemberOfWholeSet(path []string, key, member string
 	if !present {
 		return false
 	}
-	return !inactive
+	if inactive {
+		return false
+	}
+	if e.sessionSetsWholeLeaf(path, key) {
+		return true
+	}
+	return e.rejectsEmptyList(path, key) && len(target.GetMultiValuesState(key)) == 1
 }
 
 // DeleteValue removes a leaf value at the given path in the tree.

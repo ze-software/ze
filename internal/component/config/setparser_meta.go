@@ -21,7 +21,9 @@ func needsWholeAssignment(node *ValueOrArrayNode, members []string) bool {
 	return len(members) == 0 || slices.Contains(members, "")
 }
 
-func leafListAssignment(node Node, members []string) string {
+// LeafListAssignment spells a whole list for draft metadata. A present empty
+// restriction needs a value because an empty metadata string deletes the leaf.
+func LeafListAssignment(node Node, members []string) string {
 	if len(members) == 0 {
 		if RejectsEmptyList(node) {
 			return EmptyLeafList
@@ -453,7 +455,7 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 			return lineErrorf(lineNum, "%s: %w", name, err)
 		}
 		if hasMetadata {
-			entry.Value = leafListAssignment(bracket, items)
+			entry.Value = LeafListAssignment(bracket, items)
 			meta.SetEntry(name, entry)
 		}
 		return nil
@@ -515,7 +517,7 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 				// contested-leaf serializer when annotations accumulate.
 				meta.SetEntry(name, entry)
 			case whole, needsWholeAssignment(valueOrArray, clean):
-				entry.Value = leafListAssignment(valueOrArray, clean)
+				entry.Value = LeafListAssignment(valueOrArray, clean)
 				meta.SetEntry(name, entry)
 			default:
 				// Session line: one entry per member so concurrent sessions

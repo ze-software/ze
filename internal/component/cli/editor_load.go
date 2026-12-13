@@ -232,6 +232,20 @@ func (e *Editor) loadLeaves(path []string, current, want *config.Tree, replace b
 		}
 	}
 	for _, name := range multi {
+		// A merge with no members adds nothing to an existing list, but
+		// must carry an explicit empty restriction into an absent leaf.
+		if states := want.GetMultiValuesState(name); states != nil && len(states) == 0 {
+			have := current.GetMultiValuesState(name)
+			if have == nil {
+				if err := e.setWholeLeafList(path, name, nil); err != nil {
+					return loadError(append(slices.Clip(path), name), err)
+				}
+				continue
+			}
+			if !replace {
+				continue
+			}
+		}
 		if parent := e.walkSchema(path); parent != nil {
 			switch node := parent.Get(name).(type) {
 			case *config.MultiLeafNode:
@@ -335,7 +349,11 @@ func (e *Editor) loadWholeLeafList(path []string, name string, ordered bool, cur
 // setWholeLeafList preserves the input sequence as one assignment. Plain `set`
 // keeps add-member semantics; an explicit load replacement owns the whole list.
 func (e *Editor) setWholeLeafList(path []string, name string, members []string) error {
-	value := config.JoinLeafListMembers(members)
+	parent := e.walkSchema(path)
+	if parent == nil {
+		return errPathNotFound
+	}
+	value := config.LeafListAssignment(parent.Get(name), members)
 	if e.session != nil {
 		return e.writeThroughSet(path, name, value, "")
 	}
@@ -448,7 +466,7 @@ func (e *Editor) loadDeletes(path []string, current, want *config.Tree) error {
 			// Written whole in this editor: loadBracketLeafList replaces it
 			// when want holds members, deactivated ones included, and an
 			// absent leaf-list is deleted whole.
-			if len(want.GetMultiValuesState(name)) == 0 {
+			if want.GetMultiValuesState(name) == nil {
 				if err := e.DeleteValue(path, name); err != nil {
 					return loadError(append(slices.Clip(path), name), err)
 				}
