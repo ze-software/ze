@@ -64,7 +64,7 @@ that keeps the copy in step. Named deletions are in Key Design Decisions.
 | `plan/post-release/engineering/spec-rfc-anchor-resolution-check.md` (skeleton) | Owns `(§N)` anchors on `standards/rfc/short/` requirement rows. This spec's F4 covers RFC section quotes in Go comments and in summary prose outside the requirement rows; the two share the section-text index |
 | `plan/post-release/engineering/spec-publish-the-regenerated-command-catalog.md` (skeleton) | Owns publishing the sibling `gh-pages` and `wiki` catalogs. This spec removes the in-repo gate's dependency on those sibling copies (F5) |
 | `spec-docs-read-before-authoring` (closed 2026-12-13; `docs/contributing/navigating-the-code.md`) | Forces the author to read the page. This spec makes the commit check what the page says. Complementary, no shared AC |
-| `plan/post-release/engineering/spec-code-can-land-with-no-design-doc.md` (skeleton) | Missing pages. Not covered here |
+| `spec-code-can-land-with-no-design-doc` (closed in 8129e35c0b) (skeleton) | Missing pages. Not covered here |
 | `plan/post-release/engineering/spec-gates-share-one-semantic-population.md` (design) | Supplies the Go unit library (symbol identity and body fingerprint) that F2 and F4 consume. The doc-drift unit-size rows (`./le doc wiring` symbol-to-page binding) are owned there |
 
 ## Current Behavior (MANDATORY)
