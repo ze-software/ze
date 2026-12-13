@@ -18,6 +18,7 @@ import (
 // TestSRv6IdentityWireOracle checks both positive populations and the precise
 // old-code mistakes. The separate control and FIFO fence cannot be omitted.
 func TestSRv6IdentityWireOracle(t *testing.T) {
+	marker := srv6IdentityOracleFrame(t, 2, []byte{0, 0, 0, 7, 0x90, 15, 0, 3, 0, 2, 1})
 	retained := srv6IdentityDirtyLabel + srv6IdentityServices + srv6IdentityOther
 	stripped := srv6IdentityDirtyLabel + srv6IdentityOther
 	cases := []struct {
@@ -44,8 +45,8 @@ func TestSRv6IdentityWireOracle(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			capture := make([]string, 0, len(tc.prefixes)+2)
-			capture = append(capture, srv6IdentityOracleFrame(t, 1, nil), srv6IdentityOracleFrame(t, 4, nil))
+			capture := make([]string, 0, len(tc.prefixes)+3)
+			capture = append(capture, srv6IdentityOracleFrame(t, 1, nil), srv6IdentityOracleFrame(t, 4, nil), marker)
 			for _, number := range tc.prefixes {
 				sid := ""
 				if number == 1 {
@@ -74,6 +75,7 @@ func TestSRv6IdentityWireOracle(t *testing.T) {
 	} {
 		open := srv6IdentityOracleFrame(t, 1, nil)
 		keepalive := srv6IdentityOracleFrame(t, 4, nil)
+		initial := open + keepalive + marker
 		subject := srv6IdentityOracleFrame(t, 2, srv6IdentityOracleBody(t, 1, mutant.hop, mutant.sid))
 		control := srv6IdentityOracleFrame(t, 2, srv6IdentityOracleBody(t, 2, mutant.hop, ""))
 		fence := srv6IdentityOracleFrame(t, 2, srv6IdentityOracleBody(t, 3, mutant.hop, ""))
@@ -87,17 +89,21 @@ func TestSRv6IdentityWireOracle(t *testing.T) {
 			capture       string
 			wantSelective bool
 		}{
-			{"complete-selective-red", open + keepalive + subject + control + fence, true},
-			{"truncated-frame-after-subject", open + keepalive + subject + "{\"original\":\"ff\"}\n", false},
-			{"truncated-capture-after-subject", open + keepalive + subject, false},
-			{"withdrawal-after-subject", open + keepalive + subject + withdrawal + control + fence, false},
-			{"duplicate-after-subject", open + keepalive + subject + subject + control + fence, false},
-			{"altered-control-after-subject", open + keepalive + subject + alteredControl + fence, false},
-			{"missing-control", open + keepalive + subject + fence, false},
-			{"missing-fence", open + keepalive + subject + control, false},
-			{"missing-open", keepalive + subject + control + fence, false},
-			{"missing-keepalive", open + subject + control + fence, false},
-			{"notification-after-fence", open + keepalive + subject + control + fence + srv6IdentityOracleFrame(t, 3, []byte{3, 5}), false},
+			{"complete-selective-red", initial + subject + control + fence, true},
+			{"truncated-frame-after-subject", initial + subject + "{\"original\":\"ff\"}\n", false},
+			{"truncated-capture-after-subject", initial + subject, false},
+			{"withdrawal-after-subject", initial + subject + withdrawal + control + fence, false},
+			{"duplicate-after-subject", initial + subject + subject + control + fence, false},
+			{"altered-control-after-subject", initial + subject + alteredControl + fence, false},
+			{"missing-control", initial + subject + fence, false},
+			{"missing-fence", initial + subject + control, false},
+			{"missing-open", keepalive + marker + subject + control + fence, false},
+			{"missing-keepalive", open + marker + subject + control + fence, false},
+			{"notification-after-fence", initial + subject + control + fence + srv6IdentityOracleFrame(t, 3, []byte{3, 5}), false},
+			{"missing-marker", open + keepalive + subject + control + fence, false},
+			{"duplicate-marker", initial + marker + subject + control + fence, false},
+			{"late-marker", open + keepalive + subject + marker + control + fence, false},
+			{"source-marker", open + keepalive + srv6IdentityOracleFrame(t, 2, []byte(srv6IdentityEOR)) + subject + control + fence, false},
 		} {
 			t.Run(mutant.name+"/"+tc.name, func(t *testing.T) {
 				err := requireSRv6IdentityWire(tc.capture, mutant.changed)
@@ -134,6 +140,31 @@ func TestSRv6IdentityWireOracle(t *testing.T) {
 		calls = append(calls, srv6IdentityCall{
 			Peer: peer, Input: "00000006800f03000201", Output: "00000006800f03000201", Action: sdk.FilterAccept,
 		})
+		t.Run("rib-export", func(t *testing.T) {
+			for _, tc := range []struct {
+				name      string
+				state     srv6IdentityPolicyReceipt
+				wantError bool
+			}{
+				{"three", srv6IdentityPolicyReceipt{Attempts: 3, Calls: calls[:3]}, false},
+				{"short", srv6IdentityPolicyReceipt{Attempts: 2, Calls: calls[:2]}, true},
+				{"hidden-attempt", srv6IdentityPolicyReceipt{Attempts: 4, Calls: calls[:3]}, true},
+				{"hidden-call", srv6IdentityPolicyReceipt{Attempts: 3, Calls: calls}, true},
+				{"extra-eor", srv6IdentityPolicyReceipt{Attempts: 4, Calls: calls}, true},
+				{"latched-error", srv6IdentityPolicyReceipt{Attempts: 3, Calls: calls[:3], Failure: "failed"}, true},
+				{"rejected", srv6IdentityPolicyReceipt{Attempts: 3, Calls: calls[:3], Rejected: srv6IdentityRejected{Octets: 1}}, true},
+				{"order", srv6IdentityPolicyReceipt{Attempts: 3, Calls: []srv6IdentityCall{calls[1], calls[0], calls[2]}}, true},
+			} {
+				output, err := json.Marshal(tc.state)
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = requireSRv6IdentityRIBPolicy(string(output), peer)
+				if (err != nil) != tc.wantError {
+					t.Fatalf("%s error=%v, wantError=%t", tc.name, err, tc.wantError)
+				}
+			}
+		})
 		for _, tc := range []struct {
 			name      string
 			state     any
@@ -154,7 +185,7 @@ func TestSRv6IdentityWireOracle(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				err = requireSRv6IdentityPolicy(string(output), peer)
+				err = requireSRv6IdentityCallbacks(string(output), peer, 4)
 				if (err != nil) != tc.wantError {
 					t.Fatalf("policy receipt error=%v, wantError=%t", err, tc.wantError)
 				}
@@ -181,7 +212,7 @@ func TestSRv6IdentityWireOracle(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := requireSRv6IdentityPolicy(string(encoded), peer); err == nil {
+				if err := requireSRv6IdentityCallbacks(string(encoded), peer, 4); err == nil {
 					t.Fatal("invalid callback population passed")
 				}
 			})
@@ -218,7 +249,7 @@ func TestSRv6IdentityWireOracle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := requireSRv6IdentityPolicy(string(encoded), peer); err != nil {
+		if err := requireSRv6IdentityCallbacks(string(encoded), peer, 4); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := ledger.filter(&sdk.FilterUpdateInput{
@@ -289,7 +320,7 @@ func TestSRv6IdentityWireOracle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := requireSRv6IdentityPolicy(string(encoded), peer); err == nil {
+		if err := requireSRv6IdentityCallbacks(string(encoded), peer, 4); err == nil {
 			t.Fatal("failed attempt was hidden by later successes")
 		}
 	})
@@ -369,4 +400,55 @@ func srv6IdentityOracleFrame(t *testing.T, kind byte, body []byte) string {
 		t.Fatal(err)
 	}
 	return string(row) + "\n"
+}
+
+// VALIDATES: only the injector moves from zero to four UPDATEs and one EOR.
+// PREVENTS: absent counters or another peer's EOR satisfying the proof.
+func TestSRv6IdentityIngress(t *testing.T) {
+	const source = "172.30.0.9"
+	const initial = `{"peers":[{"address":"172.30.0.9","updates-received":0,"eor-received":0}]}`
+	const final = `{"peers":[{"address":"172.30.0.9","updates-received":4,"eor-received":1}]}`
+	if err := requireSRv6IdentityIngress(initial, source, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := requireSRv6IdentityIngress(final, source, 4, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := requireSRv6IdentityIngress(final, source, 0, 0); err == nil {
+		t.Fatal("accepted preexisting counts")
+	}
+	if err := requireSRv6IdentityIngress(`{"peers":[{"address":"172.30.0.9"}]}`, source, 0, 0); err == nil {
+		t.Fatal("absent counters passed as zero")
+	}
+	for _, output := range []string{
+		strings.Replace(final, source, "172.30.0.10", 1),
+		strings.Replace(final, ":4", ":3", 1),
+		strings.Replace(final, ":4", ":5", 1),
+		strings.Replace(final, ":1", ":0", 1),
+		strings.Replace(final, ":1", ":2", 1),
+	} {
+		if err := requireSRv6IdentityIngress(output, source, 4, 1); err == nil {
+			t.Fatalf("accepted %s", output)
+		}
+	}
+}
+
+// VALIDATES: the fourth send is exactly the source's IPv6 unicast EOR.
+// PREVENTS: counting a marker from another family or an extra send.
+func TestSRv6IdentitySourceMarker(t *testing.T) {
+	const send = "action=send:conn=1:seq=2:hex=00\n"
+	const marker = "action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001D0200000006800F03000201\n"
+	routes := strings.Repeat(send, 3)
+	if err := requireSRv6IdentitySourceMarker(routes + marker); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []string{
+		routes, marker + routes, routes + marker + marker,
+		routes + strings.Replace(marker, "000201", "000101", 1),
+		routes + strings.Replace(marker, "001D", "001E", 1),
+	} {
+		if err := requireSRv6IdentitySourceMarker(input); err == nil {
+			t.Fatalf("accepted %q", input)
+		}
+	}
 }

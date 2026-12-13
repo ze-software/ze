@@ -225,9 +225,8 @@ func srv6IdentityPolicyOutput(input *sdk.FilterUpdateInput) ([]byte, error) {
 	if input.Filter != "change-hop" {
 		return nil, fmt.Errorf("unexpected filter %q", input.Filter)
 	}
-	// The source's explicit MP_UNREACH EOR traverses the same received cached
-	// forwarding/export path as its three announcements. No other withdrawal,
-	// empty UPDATE, family, framing or extra attribute is admitted here.
+	// The direct helper test also sends the exact IPv6 EOR. The live RIB
+	// consumes the injector's EOR separately and exports three routes.
 	if string(input.Raw) == srv6IdentityEOR {
 		return input.Raw, nil
 	}

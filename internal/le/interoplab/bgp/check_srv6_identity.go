@@ -61,6 +61,10 @@ func checkSRv6Identity(ctx context.Context, check *interoplab.CheckContext) (res
 		evidence["policy-final"] = output
 		if queryErr != nil {
 			evidence["policy-final-error"] = queryErr.Error()
+			resultErr = errors.Join(resultErr, queryErr)
+		} else if resultErr == nil {
+			// An extra attempt after the wire verdict must still fail the proof.
+			resultErr = requireSRv6IdentityRIBPolicy(output, networkHostAddress(check.Network, 11))
 		}
 		for _, peer := range []string{peerFRR, peerFRRSink} {
 			for _, query := range []string{frrShowVersion, "show ipv6 route json"} {
@@ -79,6 +83,7 @@ func checkSRv6Identity(ctx context.Context, check *interoplab.CheckContext) (res
 			}
 			evidence["fixture-"+name] = string(content)
 		}
+		resultErr = errors.Join(resultErr, requireSRv6IdentitySourceMarker(evidence["fixture-inject.msg"]))
 		verdict := verdictPassed
 		if resultErr != nil {
 			verdict = resultErr.Error()
@@ -113,6 +118,10 @@ func checkSRv6Identity(ctx context.Context, check *interoplab.CheckContext) (res
 		if err != nil {
 			return err
 		}
+	}
+	source := networkHostAddress(check.Network, 9)
+	if err := requireSRv6IdentityIngress(evidence["initial-ze-"+source], source, 0, 0); err != nil {
+		return err
 	}
 	var initial [2]aigpRecipientFence
 	for index, peer := range []string{peerFRR, peerFRRSink} {
@@ -197,39 +206,44 @@ func checkSRv6Identity(ctx context.Context, check *interoplab.CheckContext) (res
 	for _, host := range []uint8{9, 10, 11} {
 		address := networkHostAddress(check.Network, host)
 		command := zeCommand("show bgp | limit peer " + address + " | extensive")
-		output, err := check.Lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
+		// The injector sends its marker after the FIFO fence. Wait only
+		// while that source still reports the three accepted routes alone.
+		output, report, err := interoplab.Wait(ctx, interoplab.WaitOptions{
+			Timeout: 45 * time.Second, Interval: time.Second, Description: "SRv6 final session for " + address,
+		}, func(probe context.Context) (string, error) {
+			return check.Lab.Query(probe, "ze", command, queryEnvironment("ze", command))
+		}, func(output string) bool {
+			if address != source {
+				return true
+			}
+			if requireSRv6IdentityZeSession(output, source) != nil {
+				return true
+			}
+			return requireSRv6IdentityIngress(output, source, 3, 0) != nil
+		})
 		evidence["final-ze-"+address] = output
 		if err != nil {
 			return err
+		}
+		if report.TransientFailures != 0 {
+			return fmt.Errorf("final session query for %s failed %d times", address, report.TransientFailures)
 		}
 		if err := requireSRv6IdentityZeSession(output, address); err != nil {
 			return err
 		}
 	}
+	// RFC 4724 Section 2 closes the source's initial UPDATE stream. The
+	// RIB consumes that signal separately from the three export decisions.
+	if err := requireSRv6IdentityIngress(evidence["final-ze-"+source], source, 4, 1); err != nil {
+		return err
+	}
 	command := zeCommand(srv6IdentityState)
-	// The route fence precedes the source's EOR, so accepted routes do not
-	// prove callback four has run. Wait for its atomic ledger publication.
-	// Invalid snapshots are terminal too: never poll past a latched failure
-	// or hide malformed state behind a later successful measurement.
-	output, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
-		Timeout: 45 * time.Second, Interval: time.Second, Description: "SRv6 terminal SDK callback receipt",
-	}, func(probe context.Context) (string, error) {
-		return check.Lab.Query(probe, "ze", command, queryEnvironment("ze", command))
-	}, func(output string) bool {
-		var receipt *srv6IdentityPolicyReceipt
-		if err := json.Unmarshal([]byte(output), &receipt); err != nil || receipt == nil {
-			return true
-		}
-		return receipt.Attempts >= 4 || receipt.Failure != "" ||
-			receipt.Rejected != (srv6IdentityRejected{}) || int(receipt.Attempts) != len(receipt.Calls)
-	})
+	output, err := check.Lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	evidence["policy-receipts"] = output
 	if err != nil {
-		return fmt.Errorf("terminal SDK callback receipt, not selective semantics: %w", err)
+		return err
 	}
-	// Readiness is not validity. Judge the exact terminal snapshot with the
-	// complete byte/action/population oracle, including failures and extras.
-	if err := requireSRv6IdentityPolicy(output, networkHostAddress(check.Network, 11)); err != nil {
+	if err := requireSRv6IdentityRIBPolicy(output, networkHostAddress(check.Network, 11)); err != nil {
 		return err
 	}
 	var semanticErrors []error

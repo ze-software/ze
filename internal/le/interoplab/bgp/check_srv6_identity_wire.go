@@ -39,8 +39,8 @@ type srv6IdentityCall struct {
 }
 
 // srv6IdentityPolicyReceipt is a snapshot of all callback attempts. Attempts
-// saturates at five (five or more); Calls holds three announcements and one
-// exact IPv6 EOR. Failure and its first input are retained with fixed bounds.
+// saturates at five. The RIB exports three announcements. The helper can
+// also record a fourth EOR when exercised directly. It retains the first failure.
 type srv6IdentityPolicyReceipt struct {
 	Attempts uint8                `json:"attempts"`
 	Failure  string               `json:"failure"`
@@ -136,6 +136,7 @@ func requireSRv6IdentityWire(capture string, changed bool) error {
 		wantSID = srv6IdentityDirtyLabel + srv6IdentityOther
 	}
 	var seen [4]int
+	initialEOR := false
 	var semanticErr error
 	opens, keepalives := 0, 0
 	for line := range strings.SplitSeq(strings.TrimSpace(capture), "\n") {
@@ -172,10 +173,19 @@ func requireSRv6IdentityWire(capture string, changed bool) error {
 			if err != nil {
 				return err
 			}
-			if len(attrs) == 0 {
-				continue
-			}
-			if len(attrs) == 1 && bytes.Equal(attrs[15], []byte{0, 2, 1}) {
+			// Ze's own IPv6 EOR uses the extended MP_UNREACH length.
+			// It precedes the readiness token that releases the injector.
+			if !initialEOR {
+				if opens != 1 {
+					return errors.New("receiver EOR before OPEN")
+				}
+				if keepalives == 0 {
+					return errors.New("receiver EOR before KEEPALIVE")
+				}
+				if !bytes.Equal(frame[19:], []byte{0, 0, 0, 7, 0x90, 15, 0, 3, 0, 2, 1}) {
+					return fmt.Errorf("first receiver UPDATE %x, want the initial IPv6 EOR", frame)
+				}
+				initialEOR = true
 				continue
 			}
 			prefix, err := srv6IdentityPrefix(attrs[14], hop)
@@ -230,13 +240,70 @@ func requireSRv6IdentityWire(capture string, changed bool) error {
 	return nil
 }
 
-func requireSRv6IdentityPolicy(output, peer string) error {
+func requireSRv6IdentitySourceMarker(fixture string) error {
+	const marker = "action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001D0200000006800F03000201"
+	sends := 0
+	for line := range strings.SplitSeq(fixture, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "action=send:") {
+			continue
+		}
+		sends++
+		if sends == 4 {
+			if !strings.EqualFold(line, marker) {
+				return fmt.Errorf("fourth injector send %q, want the exact IPv6 EOR", line)
+			}
+		}
+	}
+	if sends != 4 {
+		return fmt.Errorf("injector sends=%d, want three announcements and one IPv6 EOR", sends)
+	}
+	return nil
+}
+
+func requireSRv6IdentityIngress(output, source string, updates, markers uint64) error {
+	var detail struct {
+		Peers []struct {
+			Address string  `json:"address"`
+			Updates *uint64 `json:"updates-received"`
+			Markers *uint64 `json:"eor-received"`
+		} `json:"peers"`
+	}
+	if err := json.Unmarshal([]byte(output), &detail); err != nil {
+		return err
+	}
+	for _, peer := range detail.Peers {
+		if peer.Address != source {
+			continue
+		}
+		if peer.Updates == nil {
+			return errors.New("injector updates-received absent")
+		}
+		if peer.Markers == nil {
+			return errors.New("injector eor-received absent")
+		}
+		if *peer.Updates != updates {
+			return fmt.Errorf("injector updates-received=%d, want %d", *peer.Updates, updates)
+		}
+		if *peer.Markers != markers {
+			return fmt.Errorf("injector eor-received=%d, want %d", *peer.Markers, markers)
+		}
+		return nil
+	}
+	return fmt.Errorf("injector %s absent", source)
+}
+
+func requireSRv6IdentityRIBPolicy(output, peer string) error {
+	return requireSRv6IdentityCallbacks(output, peer, 3)
+}
+
+func requireSRv6IdentityCallbacks(output, peer string, attempts uint8) error {
 	var receipt srv6IdentityPolicyReceipt
 	if err := json.Unmarshal([]byte(output), &receipt); err != nil {
 		return err
 	}
-	if receipt.Attempts != 4 {
-		return fmt.Errorf("SDK callback attempts=%d (five means five or more), want three announcements and one EOR", receipt.Attempts)
+	if receipt.Attempts != attempts {
+		return fmt.Errorf("SDK callback attempts=%d (five means five or more), want %d", receipt.Attempts, attempts)
 	}
 	if receipt.Failure != "" {
 		return fmt.Errorf("SDK callback failure retained: %s", receipt.Failure)
@@ -244,8 +311,8 @@ func requireSRv6IdentityPolicy(output, peer string) error {
 	if receipt.Rejected != (srv6IdentityRejected{}) {
 		return errors.New("SDK callback rejected-input evidence exists without failure text")
 	}
-	if len(receipt.Calls) != 4 {
-		return fmt.Errorf("SDK callback receipts=%d, want three announcements and one EOR", len(receipt.Calls))
+	if len(receipt.Calls) != int(attempts) {
+		return fmt.Errorf("SDK callback receipts=%d, want %d", len(receipt.Calls), attempts)
 	}
 	for index, call := range receipt.Calls {
 		if call.Peer != peer {
