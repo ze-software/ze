@@ -206,6 +206,29 @@ func TestExaBGPEchoPreservesAnnounceAndWithdraw(t *testing.T) {
 	}
 }
 
+// VALIDATES: the graph lab declares only the injection command and sends every
+// route with the peer, family, prefix and attributes that command accepts.
+// PREVENTS: an undeclared send, a broader RIB grant or a malformed injection.
+func TestLGLabInjectionGrantAndCommands(t *testing.T) {
+	const command = "request bgp rib inject"
+	sends := lgLabRegistration().Sends
+	if len(sends) != 1 {
+		t.Fatalf("LG send declarations = %v, want only the injection command", sends)
+	}
+	if got := sends[0].Message; got != "cli:"+command {
+		t.Fatalf("LG send grant = %q, want cli:%s", got, command)
+	}
+	for _, injection := range lgInjections {
+		want := strings.Join([]string{
+			command, injection.peer, "ipv4/unicast", injection.prefix,
+			"origin", "igp", "nhop", injection.nextHop, "aspath", injection.asPath,
+		}, " ")
+		if got := injection.command(); got != want {
+			t.Errorf("LG injection = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestLGLabInjectionPopulationAndOrder(t *testing.T) {
 	if len(lgInjections) != 36 {
 		t.Fatalf("LG injections = %d, want 36", len(lgInjections))

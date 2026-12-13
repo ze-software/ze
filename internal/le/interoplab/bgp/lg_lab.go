@@ -2,13 +2,15 @@ package bgp
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
+
+const lgInjectCommand = "request bgp rib inject"
 
 type lgInjection struct {
 	peer, prefix, nextHop, asPath string
@@ -24,7 +26,7 @@ func runLGLab(name string) error {
 		go func() {
 			time.Sleep(time.Second)
 			for _, injection := range lgInjections {
-				command := fmt.Sprintf("request bgp rib inject %s ipv4/unicast %s origin igp nhop %s aspath %s", injection.peer, injection.prefix, injection.nextHop, injection.asPath)
+				command := injection.command()
 				status, _, dispatchErr := plugin.DispatchCommand(ctx, command)
 				if dispatchErr != nil || status != rpc.StatusDone {
 					slog.Error("lg graph lab injection failed", "command", command, fieldStatus, status, fieldError, dispatchErr)
@@ -35,7 +37,21 @@ func runLGLab(name string) error {
 		}()
 		return nil
 	})
-	return plugin.Run(ctx, &sdk.Registration{})
+	registration := lgLabRegistration()
+	return plugin.Run(ctx, &registration)
+}
+
+func lgLabRegistration() sdk.Registration {
+	return sdk.Registration{
+		Sends: []sdk.MessageSendDecl{{Message: "cli:" + lgInjectCommand}},
+	}
+}
+
+func (injection lgInjection) command() string {
+	var b textbuf.Buffer
+	b.Str(lgInjectCommand).Byte(' ').Str(injection.peer).Str(" ipv4/unicast ").Str(injection.prefix)
+	b.Str(" origin igp nhop ").Str(injection.nextHop).Str(" aspath ").Str(injection.asPath)
+	return b.String()
 }
 
 var lgInjections = []lgInjection{
