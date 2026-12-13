@@ -11,7 +11,7 @@
 | Depends | `plan/post-release/features/spec-firewall-remote-group.md` |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-12 |
+| Updated | 2026-12-13 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -72,6 +72,9 @@ licence, for data the RIR files already give).
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | The mandatory setting controls startup failure handling and does not permit a failed country lookup to match. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "All firewall tables referencing a dynamic policy group" | agrees | Country data is stored membership. It does not own or partition a learned group. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "Refresh the shared expiry of a learned address" | agrees | This consumer does not insert learned addresses. Looking up a group never refreshes a learned deadline. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/component/firewall` | "Static policy groups hold values without per-entry expiry." | agrees | Registry updates replace a complete country dataset. They leave static entries untouched. |
 | `docs/architecture/storage-backends.md` | Design decisions | `pkg/zefs` | "Configuration restore uses the active saved filter records in an existing backup" | agrees | Require the saved input manifests, chunks and group pointers and refuse missing or inconsistent records before publication. |
 | `docs/architecture/storage-backends.md` | Design decisions | `pkg/zefs` | "stage the selected configuration with its filter inputs" | agrees | Stage registry inputs alongside group data and configuration and use the remote owner’s live restore barrier. |
@@ -142,7 +145,7 @@ licence, for data the RIR files already give).
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "is refused by the dispatcher with a problem, a why and a fix" | agrees | `update` and `clear` declare a mandatory `name` leaf; a second word is refused by the dispatcher |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "the type of the key's value, and has its default key" | agrees | The `name` key's type is "a sourced group of the running config"; a value it refuses is refused with the fix naming the configured groups, never answered with no rows (remote-group AC-24) |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "is a registered BGP address-family name only" | agrees | Different subject |
-| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "A retired spelling whose word stands for the value of one of the command's" | agrees | `show firewall domain-group` is removed, not retired: pre-release, no alias is kept (remote-group R-9) |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "Before the first release Ze owes no backward compatibility to its own earlier command spellings" | agrees | `show firewall domain-group` is removed, not retired: pre-release, no alias is kept (remote-group R-9) |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "A command may not register a view" | agrees | No view shares a name with a child command |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/firewall` | "Every engine operation names the message it carries or" | agrees | The notice is a declared send of the owner and a declared receive of the firewall; the state RPCs are existing operations |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/firewall` | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | The firewall relies on it, and the generation gap still recovers a notice lost across a restart (remote-group AC-22) |
