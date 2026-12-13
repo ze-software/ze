@@ -265,11 +265,22 @@ management failure still prevents operation, as described in
 [Plugin failure decisions](core-design.md#plugin-failure-decisions).
 <!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirements 7 through 13 -->
 
-The ruling specifies routing priority. The [boot design proposal](../../plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing)
-uses the existing `rib distance` values to rank protocols that are ready to
-start. For example, with default distances and all prerequisites met,
-an external BGP process (20) would start before OSPF (110). An internal-only
-BGP process (200) would follow OSPF. This mapping still needs approval.
+[Routing priority](../../plan/records/ruling-essential-services-hold-boot.md#routing-priority-2026-12-13)
+comes from `rib distance` in the configuration file. Start the eligible
+protocol with the lowest distance first. For omitted values, use the same
+YANG defaults as route selection. With both protocols ready, OSPF (110)
+normally starts before IS-IS (115). This configuration starts IS-IS first
+and also gives its routes preference over OSPF routes for the same prefix.
+
+```text
+rib {
+    distance {
+        isis 90;
+    }
+}
+```
+
+<!-- source: internal/component/sysrib/sysrib.go -- parseAdminDistanceConfig -->
 <!-- source: internal/component/sysrib/yang/ze-rib-conf.yang -- container distance -->
 
 ### Current implementation
@@ -1704,6 +1715,7 @@ Phase 1: Hub Foundation ──────► Phase 2: Config Parsing
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | Start interfaces first, then configured SSH independently of BGP, then routing protocols in routing priority order. | Waiting for a BGP reactor or a routing session before serving SSH. Starting routing before configured management access. Giving BGP ownership of SSH startup or teardown. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
+| Start eligible routing protocols in ascending order of configured `rib distance`. | Ignoring configured distances or maintaining a separate startup priority list. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
 
 ## Related Documents
 

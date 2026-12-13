@@ -59,3 +59,15 @@ Thomas, on SSH and BGP:
 
 See [the hub startup order](../../docs/architecture/hub-architecture.md#management-before-routing)
 and the [boot spec](../post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing).
+
+## Routing priority, 2026-12-13
+
+Asked whether startup priority follows `rib distance`, Thomas answered
+"yes as defined in the configuration file".
+
+14. Among protocols whose prerequisites are ready, start the one with
+    the lowest configured `rib distance` first. For omitted distances,
+    use the same schema defaults as route selection.
+
+See [the startup order](../../docs/architecture/hub-architecture.md#management-before-routing)
+and [AC-36 in the boot spec](../post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing).
