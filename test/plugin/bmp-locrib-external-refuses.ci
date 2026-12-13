@@ -3,10 +3,10 @@
 # the cause and a usable internal-plugin configuration, rather than reporting
 # successful startup while never receiving a best-path change?
 # A unit test cannot prove the CLI launcher, TLS connect-back, Stage-2 refusal
-# and runtime process removal across the real process boundary.
-# The plugin declares no fatal-on-config-error policy: docs/guide/plugins.md,
-# "When a Plugin Fails", and TestConfigRefusalIsNotFatalWithoutTheFlag require
-# the daemon to remain available after this plugin refuses its configuration.
+# and startup rollback across the real process boundary.
+# plan/records/ruling-optional-plugin-boot-failure.md requires a written
+# endpoint and its external program to start. A Stage 2 refusal aborts boot
+# even when the plugin declares no fatal-on-config-error policy.
 # VALIDATES: spec-refuse-instead-of-defaulting row 40; an unavailable Loc-RIB
 # feed refuses the requested runtime configuration before collector sessions.
 # PREVENTS: a forked BMP process silently accepting a feed it cannot receive.
@@ -74,18 +74,16 @@ bgp {
 }
 EOF_CONF
 
-# The banner follows plugin startup. The successful SSH command proves the
-# daemon remains available; the refused process must be absent from the actual
-# process manager, because rollbackStartupProcess removes it after Stage 2.
-# Readiness is a state barrier, not an elapsed-time assumption.
+# The manager records the failed handshake after rolling the process back.
+# A required endpoint failure ends startup before the SSH CLI can serve.
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
-cmd=background:seq=2:exec=ze start bmp-refusal.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=ze start bmp-refusal.conf
+expect=exit:code=1
+expect=stderr:contains=explicit plugin startup failed: plugin bgp-bmp failed during startup at stage Config
 expect=stderr:contains=bgp-bmp Loc-RIB monitoring cannot run
 expect=stderr:contains=event bus is unavailable
 expect=stderr:contains=bus { endpoint bmp { internal bgp-bmp; } }
+expect=stderr:pattern=plugin=bgp-bmp cause="its startup handshake failed".*cleanup-owed=false code=doctor-plugin-stopped
+reject=stderr:contains=ze started without plugin bgp-bmp
+reject=stdout:contains=Ze running.
 reject=stderr:contains=panic
-cmd=foreground:seq=3:exec=ze cli -c "show system subsystem list | json":exit=0
-expect=stdout:pattern="subsystems".*\[
-expect=stdout:pattern="count".*[0-9]
-reject=stdout:pattern="name".*"bgp-bmp"
-cmd=stop:seq=4:name=daemon:signal=term
