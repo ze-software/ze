@@ -133,14 +133,13 @@ func init() {
 	// typed keyword covers all registered branches and sibling subjects without
 	// keeping a second inventory of commands owned by other packages. No word
 	// keeps the metadata: the dispatcher judges every word typed after
-	// `show bgp` (a view, a retired spelling, the default `peer` key, or a
-	// refusal) before the pipe chain, so no tail reaches the handler.
+	// `show bgp` (a view, the default `peer` key, or a refusal) before the
+	// pipe chain, so no tail reaches the handler.
 	command.RegisterChildBoundary(cmdBgp)
 	registerColumns()
 	registerShapes()
 	registerAliases()
 	command.RegisterDefaultSelector([]string{cmdBgp}, command.SelectByKey(limitKeyPeer))
-	registerShowBgpRetiredSpellings()
 	command.RegisterPipeFilters([]string{cmdBgp},
 		command.PipeFilter{
 			Name:        pipeOpLimit,
