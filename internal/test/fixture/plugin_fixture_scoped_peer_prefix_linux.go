@@ -75,34 +75,46 @@ func scopedPrefixDriver(ctx context.Context, args []string) error {
 	return scopedPrefixRun(ctx, plan, &topology.path, orig, fenceFlip)
 }
 
-// scopedPrefixTopology keeps the only covering link-local prefix on sp under
-// fixture control. Without disabling automatic address generation, an unrelated
-// EUI-64 /64 on either speaker interface would conceal removal of the subject.
+// scopedPrefixTopology puts the sources and recipient on one link so the
+// recipient can reach fe80::9. Only the bridge owns the covering prefix.
 func scopedPrefixTopology(path *clampedPath) error {
+	bridge := &netlink.Bridge{Name: "sp"}
+	if err := path.sender.handle.LinkAdd(bridge); err != nil {
+		return fmt.Errorf("scoped-prefix create bridge sp: %w", err)
+	}
 	for _, pair := range []jointSubnetLink{
-		{path.sender, path.router, "sp", "p0"},
+		{path.sender, path.router, "sr", "p0"},
 		{path.sender, path.far, "sn", "n0"},
 	} {
 		veth := &netlink.Veth{Name: pair.leftName, PeerName: pair.rightName, PeerNamespace: netlink.NsFd(int(pair.right.ns))}
 		if err := pair.left.handle.LinkAdd(veth); err != nil {
 			return fmt.Errorf("scoped-prefix create %s/%s: %w", pair.leftName, pair.rightName, err)
 		}
-		for _, end := range []struct {
-			owner *testNetns
-			name  string
-		}{
-			{pair.left, pair.leftName}, {pair.right, pair.rightName},
-		} {
-			link, err := end.owner.handle.LinkByName(end.name)
-			if err != nil {
-				return err
-			}
-			if err := end.owner.handle.LinkSetIP6AddrGenMode(link, bfdLinkLocalAddrGenModeNone); err != nil {
-				return err
-			}
-			if err := end.owner.configureLink(end.name, 1500); err != nil {
-				return err
-			}
+		if err := pair.left.handle.LinkSetMaster(veth, bridge); err != nil {
+			return fmt.Errorf("scoped-prefix attach %s to sp: %w", pair.leftName, err)
+		}
+	}
+	// An automatic link-local /64 on any sender interface would mask loss.
+	for _, end := range []struct {
+		owner *testNetns
+		name  string
+		ipv4  []string
+	}{
+		{path.sender, "sr", nil},
+		{path.sender, "sn", nil},
+		{path.router, "p0", nil},
+		{path.far, "n0", []string{"192.0.2.9/24", "192.0.2.10/24", "192.0.2.11/24"}},
+		{path.sender, "sp", []string{"192.0.2.1/24"}},
+	} {
+		link, err := end.owner.handle.LinkByName(end.name)
+		if err != nil {
+			return err
+		}
+		if err := end.owner.handle.LinkSetIP6AddrGenMode(link, bfdLinkLocalAddrGenModeNone); err != nil {
+			return err
+		}
+		if err := end.owner.configureLink(end.name, 1500, end.ipv4...); err != nil {
+			return err
 		}
 	}
 	for _, entry := range []struct {
@@ -112,10 +124,9 @@ func scopedPrefixTopology(path *clampedPath) error {
 	}{
 		// The configured passive listeners must bind before the watch can act.
 		{path.sender, "lo", []string{scopedPrefixSentinels[0] + "/128", scopedPrefixSentinels[1] + "/128"}},
-		{path.sender, "sp", []string{scopedPrefixBound, scopedPrefixCover}},
+		{path.sender, "sp", []string{scopedPrefixBound, scopedPrefixCover, "2001:db8:5730::1/64"}},
 		{path.router, "p0", []string{"fe80::2/64"}},
-		{path.sender, "sn", []string{"2001:db8:5730::1/64"}},
-		{path.far, "n0", []string{"2001:db8:5730::9/64", "2001:db8:5730::a/64", "2001:db8:5730::b/64"}},
+		{path.far, "n0", []string{"fe80::9/64", "2001:db8:5730::9/64", "2001:db8:5730::a/64", "2001:db8:5730::b/64"}},
 	} {
 		if err := entry.owner.addAddrsNoDAD(entry.link, entry.addresses...); err != nil {
 			return err

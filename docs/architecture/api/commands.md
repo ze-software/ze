@@ -5703,11 +5703,19 @@ Two rules govern what such an entry carries.
   (`<peer> 0|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>`),
   validating `<afi/safi>` through `family.LookupFamily` and returning
   `(MsgID, store sequence)`-ordered pages with an echoed `family` and separate
-  `last-cursor` tuple. `request bgp rib refeed-local` and
+  `last-cursor` tuple. The hidden RIB commands `recovery`, `reconcile-export-local`,
+  `refeed-local` and `refresh-selected` and the hidden Adj-RIB-In commands
+  `replay routes` and `replay path` retain the interface zone of a link-local
+  IPv6 peer, such as `fe80::2%sp`. This also applies to the source peer in
+  `replay path`. The zone distinguishes peers with the same address on different links.
+  <!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- replay-peer-address -->
+  <!-- test: internal/component/bgp/plugins/cmd/rib/scoped_replay_test.go TestReplayPreservesScopedPeers, TestReplayPeerAddressForms, TestReplayRejectsInvalidScopedPeers -->
+  `request bgp rib refeed-local` and
   `request bgp rib refresh-selected` are each hidden by `ze:hidden` on their
   nodes in the `bgp-rib` command module, and each declare `Shape: shapeMap`
   with the strict grammar
-  `<peer> owner <peer-owner> session <destination-session> family <afi/safi>`:
+  `<peer> owner <peer-owner> session <destination-session> family <afi/safi>`.
+  Only `refresh-selected` takes an optional `prefix <key> [<key> ...]` after the family.
   `refeed-local` rebuilds direct local rows (`LocalOrigin && !ConfigStatic && !Selected`)
   unbracketed as bound Expected non-replay writes preserving `nhop set self`,
   while `refresh-selected` queues a family refresh on the ordinary selected

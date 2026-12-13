@@ -4,9 +4,11 @@
 # after a connected prefix is removed/restored, on the original TCP connection?
 # Units cannot establish the netlink subscription watch, kernel prefix/route state, real
 # scoped TCP endpoints or causal refresh-to-wire ordering across processes.
+# Bridge sp joins the scoped receiver and the sources that own fe80::9 on n0.
+# The sources carry IPv6 unicast over IPv4 TCP across both prefix changes.
 # The bound fe80::1/128 and explicit fe80::2/128 route remain throughout.
 # Only secondary fe80::100/64 is removed/restored. Automatic LL generation is
-# disabled on every veth, so no unrelated /64 can conceal the negative state.
+# disabled on sp and every veth, so no other /64 masks removal.
 # bgp-rs pulls bgp-adj-rib-in via its optional dependency, retaining accepted
 # inputs from each source including source2's withheld 5732 during prefix loss.
 # Phase 1 (present): source1 sends 5731 (fe80::9, AS 65004) + 5741 (global).
@@ -67,7 +69,7 @@ END_RECEIVE
 
 tmpfs=source1.peer:terminator=END_SOURCE_1
 option=asn:value=65004
-option=bind:value=2001:db8:5730::9
+option=bind:value=192.0.2.9
 option=linger:value=true
 option=timeout:value=90s
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
@@ -77,7 +79,7 @@ END_SOURCE_1
 
 tmpfs=source2.peer:terminator=END_SOURCE_2
 option=asn:value=65005
-option=bind:value=2001:db8:5730::a
+option=bind:value=192.0.2.10
 option=linger:value=true
 option=timeout:value=90s
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
@@ -87,7 +89,7 @@ END_SOURCE_2
 
 tmpfs=source3.peer:terminator=END_SOURCE_3
 option=asn:value=65006
-option=bind:value=2001:db8:5730::b
+option=bind:value=192.0.2.11
 option=linger:value=true
 option=timeout:value=90s
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
@@ -124,7 +126,7 @@ bgp {
   timer { connect-retry 1; }
  }
  peer source1 {
-  connection { remote { ip 2001:db8:5730::9; port $PORT; } local { ip 2001:db8:5730::1; accept false; } }
+  connection { remote { ip 192.0.2.9; port $PORT; } local { ip 192.0.2.1; accept false; } }
   session {
    rs-client true;
    asn { local 65001; remote 65004; }
@@ -137,7 +139,7 @@ bgp {
   timer { connect-retry 1; }
  }
  peer source2 {
-  connection { remote { ip 2001:db8:5730::a; port $PORT; } local { ip 2001:db8:5730::1; accept false; } }
+  connection { remote { ip 192.0.2.10; port $PORT; } local { ip 192.0.2.1; accept false; } }
   session {
    rs-client true;
    asn { local 65001; remote 65005; }
@@ -150,7 +152,7 @@ bgp {
   timer { connect-retry 1; }
  }
  peer source3 {
-  connection { remote { ip 2001:db8:5730::b; port $PORT; } local { ip 2001:db8:5730::1; accept false; } }
+  connection { remote { ip 192.0.2.11; port $PORT; } local { ip 192.0.2.1; accept false; } }
   session {
    rs-client true;
    asn { local 65001; remote 65006; }

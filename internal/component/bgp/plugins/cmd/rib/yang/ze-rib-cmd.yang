@@ -4,8 +4,25 @@ module ze-rib-cmd {
     import ze-extensions { prefix ze; }
     import ze-types { prefix zt; }
     description "BGP RIB operations: query routes, manage Adj-RIB, inject test routes";
+    revision 2026-12-13 { description "Keep the interface zone of IPv6 link-local peers in hidden replay requests."; }
     revision 2026-12-12 { description "The descriptions of request bgp adj-rib-in query-pre-policy, eligibility and batch-validate, and of request bgp rib refresh-selected, carry the facts the bgp-adj-rib-in and bgp-rib plugins declared for these commands, now that the command node is the one source of a command's help: which paths pre-policy holds and the bgp pre-policy-rib config that retains them, what eligibility is judged for, the 256 decisions a batch holds at most, and that the refreshed session is an ordinary one."; }
     revision 2026-12-11 { description "request bgp rib inject, withdraw, withdraw protocol, withdraw router, mark-stale, purge-stale, retain-routes, release-routes, attach-community, delete-with-community, the six source commands, recovery, drain-replay, reconcile-export-local, refeed-local, refresh-selected and flowspec-gate, and request bgp adj-rib-in replay, replay routes, replay path, accept-routes, reject-routes, revalidate, enable-validation, eligibility and batch-validate, declare the words their handlers read, in the order the handlers read them, so the dispatcher judges every word and refuses one left over. The plugin commands withdraw-protocol, withdraw-router, replay-routes and replay-path are renamed to their node paths withdraw protocol, withdraw router, replay routes and replay path, because their left word is a sibling command. clear bgp rib out declares its family ze:keyword-only, as its handler reads it only after the keyword family, so a bare family after the selector is refused as a word the command does not take. The plugin commands withdraw and replay are renamed withdraw peer and replay peer, so the keyword peer types the address in the position where their sibling commands put an action keyword (CLI grammar R6 and R11), and eligibility names its JSON word query, as a leaf named after the verb request would be read as the value typed after that verb. The nodes of the plugin-to-plugin commands request bgp rib source, request bgp adj-rib-in replay routes, replay path and eligibility carry ze:hidden, as their plugins declare those commands hidden, so no operator help, completion or catalog lists them. request bgp adj-rib-in disable-validation, and the hidden claim-replay, query-routes, query-pre-policy and query-status, gain the nodes they lacked, each declaring no leaf, so every command bgp-adj-rib-in serves has its node and a word typed after one of them is refused."; }
+
+    typedef replay-peer-address {
+        type union {
+            type zt:ip-address;
+            type string {
+                // A full address or one run of compressed groups, in fe80::/10.
+                pattern '[fF][eE][89aAbB][0-9a-fA-F]'
+                      + '((:[0-9a-fA-F]{1,4}){7}|(:[0-9a-fA-F]{1,4})*::'
+                      + '([0-9a-fA-F]{1,4}(:[0-9a-fA-F]{1,4})*)?)'
+                      + '%[a-zA-Z0-9_.-]{1,15}';
+                // At most seven separators. A trailing :: can add one more colon.
+                pattern '([^:%]*:){2,7}([^:%]*|:)%.*';
+            }
+        }
+        description "A peer address from a captured session. An IPv6 link-local address can carry its interface zone.";
+    }
 
     grouping physical-source {
         description "The original connection a source command acts on, named by its owner and connection numbers.";
@@ -46,7 +63,7 @@ module ze-rib-cmd {
     grouping bound-session {
         description "One captured destination session and family: the peer, then its owner, session and family after their keywords.";
         leaf peer {
-            type zt:ip-address;
+            type replay-peer-address;
             mandatory true;
             description "The destination peer.";
             ze:help "Peer address";
@@ -686,7 +703,7 @@ order, then an optional limit, then one key per path, each a word of its own.";
                     ze:help "Read source-owned DOWN recovery.";
 
                     leaf destination {
-                        type zt:ip-address;
+                        type replay-peer-address;
                         mandatory true;
                         description "The destination peer the paths are owed to.";
                         ze:help "Destination address";
@@ -771,7 +788,7 @@ come in that order.";
                     ze:help "Reconcile local Adj-RIB-Out entries after an export policy change.";
 
                     leaf destination {
-                        type zt:ip-address;
+                        type replay-peer-address;
                         mandatory true;
                         description "The destination peer.";
                         ze:help "Destination address";
@@ -906,7 +923,7 @@ the family to page through or source-progress with its JSON request.";
                         ze:help "Answer one page of stored routes for a replay owner.";
 
                         leaf destination {
-                            type zt:ip-address;
+                            type replay-peer-address;
                             mandatory true;
                             description "The peer the routes are replayed to.";
                             ze:help "Destination address";
@@ -946,13 +963,13 @@ its validation changed. The seven values come in the order the parameters list t
                         ze:help "Answer the current state of one source path.";
 
                         leaf destination {
-                            type zt:ip-address;
+                            type replay-peer-address;
                             mandatory true;
                             description "The peer the path is answered for.";
                             ze:help "Destination address";
                         }
                         leaf source {
-                            type zt:ip-address;
+                            type replay-peer-address;
                             mandatory true;
                             description "The peer that sent the path.";
                             ze:help "Source address";
