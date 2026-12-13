@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- FIB kernel route monitoring
+// Design: docs/architecture/fib/README.md -- FIB kernel route monitoring
 // Related: monitor.go -- recovery when the kernel does send a notification
 
 package fibkernel

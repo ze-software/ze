@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- original-tree validator registration for VPP WireGuard plugin check
+// Design: docs/architecture/iface/README.md -- original-tree validator registration for VPP WireGuard plugin check
 // Related: verify_wireguard.go -- verifyWireguardPluginTree implementation
 
 package ifacevpp

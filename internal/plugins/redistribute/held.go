@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- redistribute orchestrator
+// Design: docs/architecture/rib/unified-locrib.md -- redistribute orchestrator
 // Related: redistribute.go -- handleBatch records and consults the held set
 // Related: replay.go -- a consumer replay records what the new consumer holds
 // Related: withdrawal_diagnostic.go -- an unconfirmed withdrawal is reported

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- VPP traffic control backend
+// Design: docs/architecture/traffic/fw-7-traffic-vpp.md -- VPP traffic control backend
 // Related: trafficvpp.go -- package-level loggerPtr initialized here's counterpart
 
 //go:build linux

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- plugin logger pattern
+// Design: docs/architecture/rib/unified-locrib.md -- plugin logger pattern
 
 package kernel
 

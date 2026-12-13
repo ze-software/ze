@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- redistribute replay-on-request
+// Design: docs/architecture/rib/unified-locrib.md -- redistribute replay-on-request
 //
 // This file implements the two triggers of the late-join replay and the
 // targeting of each. A producer emits once, and whoever was not listening at

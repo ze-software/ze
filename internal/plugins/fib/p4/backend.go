@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- FIB P4 backend
+// Design: docs/architecture/fib/README.md -- FIB P4 backend
 // Overview: fibp4.go -- FIB P4 plugin
 //
 // P4 backend interface and noop implementation.

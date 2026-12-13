@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- connected route redistribution
+// Design: docs/architecture/rib/unified-locrib.md -- connected route observation and redistribution
 // Related: events/events.go -- typed EventBus handle for route-change
 
 package connected

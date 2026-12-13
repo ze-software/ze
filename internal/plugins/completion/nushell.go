@@ -1,4 +1,4 @@
-// Design: (none -- new feature, shell completion generation)
+// Design: docs/architecture/cli/command-completion.md -- nushell completion script generation
 // Overview: main.go -- completion dispatch
 // Related: words.go -- dynamic completion data source
 // Related: root_commands.go -- registry-derived top-level command list

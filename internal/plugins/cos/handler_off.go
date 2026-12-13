@@ -1,4 +1,5 @@
-// Design: ai/rules/plugins.md -- ze_l2tp-off dynamic-CoS stub
+// Design: docs/architecture/traffic/cos-dynamic.md -- ze_l2tp-off dynamic-CoS stub
+// Design: ai/rules/plugins.md -- feature-gate stub
 // Related: handler.go -- the real dynamic RADIUS-CoS handler (ze_l2tp builds)
 
 //go:build !ze_l2tp

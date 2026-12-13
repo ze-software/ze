@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- rich route programming
+// Design: docs/architecture/fib/README.md -- rich route programming
 // Related: fibkernel.go -- processEvent uses richRouteBackend when available
 // Related: backend_linux.go -- netlinkBackend implements richRouteBackend
 

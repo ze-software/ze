@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- FIB backend abstraction
+// Design: docs/architecture/fib/README.md -- FIB backend abstraction
 // Overview: fibkernel.go -- FIB kernel plugin
 // Related: backend_linux.go -- Linux kernel backend
 // Related: backend_other.go -- noop backend for non-Linux platforms

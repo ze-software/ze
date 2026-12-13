@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- EventBus atomic storage
+// Design: docs/architecture/rib/unified-locrib.md -- EventBus atomic storage
 
 package kernel
 

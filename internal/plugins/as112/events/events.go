@@ -1,4 +1,5 @@
-// Design: docs/architecture/core-design.md -- redistribute producer registration
+// Design: docs/architecture/dns/as112.md -- AS112 redistribute producer identity and covering prefixes
+// Design: docs/architecture/bgp/as112-coordination.md -- AS112 redistribution coordination
 
 // Package as112events holds the as112 plugin's redistribute producer identity:
 // its numeric ProtocolID and the LOCAL typed EventBus handle for

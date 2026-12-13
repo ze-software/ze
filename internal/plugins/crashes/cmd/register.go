@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — plugin self-containment carve-out
+// Design: docs/architecture/diagnostics/crash-capture.md -- show crashes RPC registration
 
 package cmd
 

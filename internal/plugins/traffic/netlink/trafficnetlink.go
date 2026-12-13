@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- kernel traffic control backend plugin
+// Design: docs/architecture/traffic/README.md -- kernel traffic control backend plugin
 
 // Package trafficnetlink implements the traffic control backend using
 // vishvananda/netlink. It translates ze's InterfaceQoS types to

@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- kernel route redistribution
+// Design: docs/architecture/rib/unified-locrib.md -- kernel route redistribution
 // Related: events/events.go -- typed EventBus handle for route-change
 
 package kernel

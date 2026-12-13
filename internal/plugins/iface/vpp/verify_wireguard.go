@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- VPP WireGuard plugin validation across interface and vpp config roots
+// Design: docs/architecture/iface/README.md -- VPP WireGuard plugin validation across interface and vpp config roots
 // Related: register_wireguard_validator.go -- registers verifyWireguardPluginTree as an original-tree validator
 // Related: doctor.go -- checkVPPWireguardPlugin shares checkWireguardPluginTree for ze doctor
 

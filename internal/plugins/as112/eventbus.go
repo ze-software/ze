@@ -1,4 +1,5 @@
-// Design: docs/architecture/core-design.md -- EventBus atomic storage
+// Design: docs/architecture/dns/as112.md -- EventBus atomic storage for AS112 route-change emission
+// Design: docs/architecture/bgp/as112-coordination.md -- AS112 redistribution event bus
 
 package as112
 

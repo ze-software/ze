@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- plugin registration
+// Design: docs/architecture/rib/unified-locrib.md -- connected plugin registration
 
 package connected
 

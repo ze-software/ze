@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- redistribute producer registration
+// Design: docs/architecture/rib/unified-locrib.md -- connected redistribute producer and OS-installed registration
 
 package connectedevents
 

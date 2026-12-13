@@ -1,0 +1,26 @@
+# Policy Routing Plugin (internal/plugins/policyroute)
+
+Implements policy-based routing (`policy { route <name> }`) by lowering policies into a single `ze_pr` nftables prerouting table for packet marking and programming corresponding Linux `ip rule` and auto-allocated routing tables (`internal/core/iprule`). Reads firewall set definitions via `ConfigReads` to copy `@set` references into `ze_pr`; does not own the shared firewall model or nftables backend (`internal/component/firewall/`, `internal/plugins/firewall/`).
+
+## Primary design document (read first)
+
+`docs/architecture/policyroute/README.md`
+
+## What to read before editing
+
+| Document | Why |
+|----------|-----|
+| `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag (`ze_policyroute`) contracts |
+| `ai/doors/forwarding.md` | Forwarding ownership rules, `ze_` nft table ownership, `ip rule` ranges, and traps |
+| `docs/architecture/policyroute/policy-routing.md` | Detailed `ze_pr` table construction, `@set` copying, mark/table allocation, and `ip rule` diffing |
+| `docs/architecture/policyroute/netlink-int-field-truncation.md` | Netlink `int` field truncation boundary for `uint32` table/rule values |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Multi-owner `ze_` table registration and shutdown flush rules |
+| `docs/architecture/doctor-and-health-checks.md` | Policy-routing doctor checks and diagnostic codes |
+| `docs/architecture/api/commands.md` | `show policy-route` command registration and answer shapes |
+| `docs/guide/policy-routing.md` | Operator configuration and CLI reference for policy routing |
+| `ai/rules/platform-linux.md` | Linux-only netlink rules and non-Linux stubs |
+
+## Packages here
+
+- `.` -- Policy-routing plugin registration, config parsing/model, `@set` resolution, fwmark/auto-table allocator, nftables `ze_pr` translation, `ip rule` diff/apply, doctor checks, and `show` handlers.
+- `yang` -- Embedded compiled YANG command (`ze-policyroute-cmd.yang`) and configuration (`ze-policyroute-conf.yang`) schemas for policy routing.

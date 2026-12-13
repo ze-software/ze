@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- redistribute orchestrator
+// Design: docs/architecture/rib/unified-locrib.md -- redistribute orchestrator
 //
 // Package redistribute implements the redistribute-orchestrator plugin:
 // the single EventBus subscriber that turns non-consumer protocol route-change

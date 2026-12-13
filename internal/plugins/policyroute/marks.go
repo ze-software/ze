@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md — policy-based routing mark allocation
+// Design: docs/architecture/policyroute/policy-routing.md -- policy-based routing mark allocation
 
 package policyroute
 

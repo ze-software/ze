@@ -1,4 +1,4 @@
-// Design: (none -- new feature, dynamic peer selector completion)
+// Design: docs/architecture/cli/command-completion.md -- dynamic peer selector completion over SSH
 // Overview: main.go -- completion dispatch
 // Related: words.go -- static YANG tree completion (peers.go provides dynamic peer data)
 

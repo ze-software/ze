@@ -1,4 +1,5 @@
-// Design: docs/architecture/core-design.md -- connected prefixes in the shared Loc-RIB
+// Design: docs/architecture/rib/unified-locrib.md -- connected prefixes in the shared Loc-RIB
+// Design: docs/architecture/forked-route-install.md -- forked route-install sink
 // Related: connected.go -- routeObserver, which tracks the addresses covering each prefix inserted here
 // Related: events/events.go -- the OS-installed declaration sysrib reads
 
