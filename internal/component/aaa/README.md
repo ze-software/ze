@@ -11,7 +11,6 @@ Owns Ze's pluggable Authentication, Authorization, and Accounting (AAA) interfac
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/access-security.md` | AAA priority order, reject-vs-unreachable chain semantics, reload behavior, and security traps |
 | `ai/digests/aaa-auth.md` | End-to-end login flow from listeners through the AAA chain to RBAC |
 | `docs/architecture/api/architecture.md` | Per-transport identity and credential handling across REST, gRPC, and gNMI |
 | `docs/architecture/api/commands.md` | Command registry and YANG RPC conventions for `show aaa` handlers |

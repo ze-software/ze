@@ -11,7 +11,6 @@ Owns the concrete dataplane backends and link-local protocol companion plugins f
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/forwarding.md` | Dataplane ownership rules, exact-or-reject verification, and interface traps |
 | `docs/architecture/iface/management.md` | Interface lifecycle, backend seam, SLAAC, and YANG configuration model |
 | `docs/architecture/iface/logical-name-resolution.md` | Logical-to-kernel interface mapping contract |
 | `docs/architecture/iface/netlink-monitor.md` | Kernel link, address, and neighbor watch event streams |

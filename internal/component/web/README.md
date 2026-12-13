@@ -11,7 +11,6 @@ Owns Ze's compile-out-able (`ze_web`) HTTPS web server and HTMX UI: TLS certific
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, single-command-registry, and `.templ` contracts |
-| `ai/doors/api-surfaces.md` | Thin-adapter boundaries, TLS/auth rules, htmx gates, and `ze_web` compile-out |
 | `docs/architecture/web-components.md` | Templ component structure, embedded assets, and HTMX interaction flows |
 | `docs/architecture/web-workbench-pages.md` | Workbench section taxonomy, generic list/detail views, and protocol pages |
 | `docs/architecture/fleet-interface.md` | Fleet manager UI (`ze_fleet_ui`) page/fragment registries and sample estate |

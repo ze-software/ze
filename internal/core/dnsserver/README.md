@@ -10,6 +10,7 @@ Provides the shared DNS listener manager (UDP, TCP, DoT, DoH), enforced `Authori
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/dns/secure-transports.md` | DoT (RFC 7858) and DoH (RFC 8484) listener reconciliation, ports, and TLS material loading |
 | `docs/architecture/dns/README.md` | Index of DNS service architecture documents |
 | `docs/architecture/dns/as112.md` | AS112 authoritative consumer of `Authoritative` and `BindPolicy` |
@@ -17,7 +18,6 @@ Provides the shared DNS listener manager (UDP, TCP, DoT, DoH), enforced `Authori
 | `docs/architecture/dns/lan-resolver.md` | LAN recursive resolver consumer of `Recursive`, `PassThrough`, and `TCPConnMax` |
 | `docs/architecture/pki/tls-listeners.md` | Shared TLS listener certificate checks and reload policy |
 | `docs/architecture/config/transaction-protocol.md` | `BindStrict` rollback and `ErrPreviousListenersLost` transaction semantics |
-| `ai/doors/core.md` | Core-tier import direction and gates |
 | `standards/rfc/short/rfc1035.md` | DNS header bits (AA, RA, RCODE) enforced by the wrappers |
 | `standards/rfc/short/rfc4035.md` | DNSSEC CD/AD header bit handling |
 | `standards/rfc/short/rfc5625.md` | DNS proxy TSIG/TKEY passthrough and truncation rules |

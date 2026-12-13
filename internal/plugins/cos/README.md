@@ -11,7 +11,6 @@ Owns Ze's Class of Service (`cos`) plugin: named 802.1p VLAN QoS profile configu
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/system-plugins.md` | Edge-tier plugin placement, config transactions, and verification gates |
 | `docs/architecture/traffic/cos-dynamic.md` | Dynamic RADIUS/CoA per-subscriber CoS ownership, leases, and recovery |
 | `docs/architecture/iface/vlan-qos-map.md` | Interface-level VLAN ingress/egress QoS map programming mechanism |
 | `docs/architecture/l2tp/bng-1-radius-attributes.md` | RADIUS `Filter-Id` and VSA attribute extraction feeding dynamic CoS |

@@ -11,7 +11,6 @@ Owns the hub configuration YANG schema module (`ze-hub-conf.yang`) and its gener
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and YANG schema contracts |
-| `ai/doors/hub-engine.md` | Live daemon startup, reload path, and why only `ze-hub-conf.yang` remains here |
 | `ai/digests/hub-engine.md` | Step-by-step boot, reload, managed, and shutdown flow in `cmd/ze/hub` |
 | `docs/architecture/plugin-manager-wiring.md` | How `PluginManager` and `plugin/server` wire plugins inside the daemon |
 | `docs/architecture/plugin/component-boundaries.md` | Component and subsystem interface boundaries (`pkg/ze`) |

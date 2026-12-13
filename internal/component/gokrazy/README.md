@@ -11,7 +11,6 @@ Owns the reverse proxy handler mounted on Ze's web server at `/gokrazy/` that fo
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and component-boundary contracts |
-| `ai/doors/appliance.md` | Appliance subsystem boundaries, gokrazy runtime assumptions, and verification gates |
 | `docs/guide/appliance.md` | Operator contract for the `/gokrazy/` management UI proxy and gated pages |
 | `docs/guide/authorization.md` | Authorization profiles and Ze commands that grant access to forwarded gokrazy pages |
 | `docs/architecture/appliance/gokrazy-build-pins.md` | Pinned gokrazy runtime layout and handler assumptions |

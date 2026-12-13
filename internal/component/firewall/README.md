@@ -11,7 +11,6 @@ Owns Ze's backend-agnostic firewall data model, YANG schema, configuration parse
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/forwarding.md` | Dataplane boundaries, exact-or-reject validation, and firewall traps |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Multi-owner `ze_` prefix enforcement, reservations, legacy sweep, commit observers, restore, and `flush-on-shutdown` |
 | `docs/architecture/firewall/backend-command-dispatch.md` | Backend-dispatched show handlers, enrichers, and health checks |
 | `docs/architecture/firewall/firewall-irr.md` | IRR address-group sets, table-local set merging, and fail-closed verification |

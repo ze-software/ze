@@ -11,7 +11,6 @@ Owns the shared command-execution and config-session engine (`APIEngine`) and th
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Public API stability, single command registry, and compile-tag rules |
-| `ai/doors/api-surfaces.md` | Thin-adapter boundaries, REST/gRPC contracts, TLS/auth requirements, and traps |
 | `ai/digests/api-ipc.md` | Traced request flow across REST, gRPC, `APIEngine`, and the dispatcher |
 | `docs/architecture/api/commands.md` | Command metadata, argument matching, pipe chains, and answer shapes |
 | `docs/architecture/api/json-format.md` | Kebab-case JSON keys and response envelopes |

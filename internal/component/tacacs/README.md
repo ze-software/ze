@@ -11,7 +11,6 @@ Owns Ze's RFC 8907 TACACS+ client and compile-out-able (`ze_tacacs`) AAA backend
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and compile-tag boundary contracts |
-| `ai/doors/access-security.md` | AAA chain priority, reject-vs-unreachable rules, and `ze_tacacs` gating |
 | `standards/rfc/short/rfc8907.md` | Normative RFC 8907 TACACS+ wire format and MUST/MUST NOT requirements |
 | `docs/architecture/plugin/feature-gates.md` | Compile-out rules for the `ze_tacacs` feature gate |
 | `docs/architecture/doctor-and-health-checks.md` | Reachability doctor check and diagnostic code registration |

@@ -11,7 +11,6 @@ Owns Ze's IPv4 DHCP server plugin (`service dhcp-server`), including pool and sh
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier rules, PXE/DHCP external contracts, and gates |
 | `docs/architecture/provisioning/pxe-staging.md` | How DHCP boot options coordinate with TFTP and image server PXE staging |
 | `docs/architecture/config/transaction-protocol.md` | Five-stage verify, apply, and rollback config transaction semantics |
 | `docs/architecture/config/apply-ordering.md` | Startup and reload ordering relative to interfaces |

@@ -11,7 +11,6 @@ Owns Ze's plugin host infrastructure: compile-time plugin registration (`registr
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Process boundary, public `pkg/` API, compile tags, and registration contracts |
-| `ai/doors/plugin-infra.md` | External plugin contracts, Stage 1 schema join, boundaries, traps, and gates |
 | `docs/architecture/plugin/README.md` | Plugin architecture directory index |
 | `docs/architecture/api/process-protocol.md` | Wire framing, 5-stage startup handshake, query mode, runtime RPCs, and event delivery |
 | `docs/architecture/plugin/component-boundaries.md` | `pkg/ze` interfaces (`Engine`, `ConfigProvider`, `PluginManager`, `Subsystem`, `EventBus`) |

@@ -10,7 +10,7 @@ Owns the `bgp-aigp` plugin registration and RFC 7311 Accumulated IGP Metric (AIG
 
 | Document | Why |
 |----------|-----|
-| `ai/doors/bgp-plugins.md` | Subsystem boundaries, process-split rules, and verification gates |
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin coordination |
 | `docs/architecture/plugin/plugin-system.md` | Plugin registration fields, logger configuration, and lifecycle |
 | `docs/architecture/wire/attributes.md` | Path attribute wire format and encoding rules |

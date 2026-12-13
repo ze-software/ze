@@ -11,7 +11,6 @@ Owns the Linux kernel state required for RFC 5082 Generalized TTL Security Mecha
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and component-boundary contracts |
-| `ai/doors/forwarding.md` | Kernel route and nftables table ownership rules |
 | `standards/rfc/short/rfc5082.md` | Normative RFC 5082 MUST/MUST NOT requirements, pitfall notes, and Linux kernel behavior |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | `ze_gtsm` table reservation (Rule 2b) and shared registry reconciliation |
 | `docs/architecture/doctor-and-health-checks.md` | Post-config doctor check registration and diagnostic code metadata |

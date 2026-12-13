@@ -10,9 +10,9 @@ Reads disk SMART health attributes, temperatures, and self-test state via direct
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/host/smart.md` | Host inventory consumer delegating per-device detection to `core/smart.Detect` |
 | `docs/architecture/storage/README.md` | Storage architecture document index |
-| `ai/doors/core.md` | Core-tier import direction and gates |
 | `ai/rules/platform-linux.md` | Linux-only ioctl implementation rules and non-Linux stub conventions |
 
 ## Packages here

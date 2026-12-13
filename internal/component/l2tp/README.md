@@ -11,7 +11,6 @@ Owns Ze's subscriber access subsystem (`ze_l2tp`): L2TPv2 (RFC 2661) wire codec,
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and `ze_l2tp` compile-tag contracts |
-| `ai/doors/access-security.md` | Subscriber auth priority rules, `ppp` leaf boundary, `ze_l2tp` gate, and interop gates |
 | `ai/digests/subscriber.md` | End-to-end L2TP and PPPoE session flow through PPP, auth, pool, and shaper |
 | `docs/architecture/l2tp/subscriber-session-model.md` | Unified subscriber session model, handler registries, and event namespace |
 | `docs/architecture/l2tp/bng-5-pppoe.md` | PPPoE access concentrator discovery, AC-Cookie, dataplanes, and CLI |

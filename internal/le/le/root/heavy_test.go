@@ -98,8 +98,8 @@ func probeLabelledArgv() []leaction.Parameter {
 
 // holdHeavyRegistrations snapshots the four guarded sets HeavyLine and
 // CarrierLine read and restores them when the test ends, so a registration
-// made here is not read by the next test (ai/doors/core.md: a test that
-// mutates a package registry poisons the next).
+// made here is not read by the next test (docs/architecture/module-tiers.md: a
+// test that mutates a package registry poisons the next).
 func holdHeavyRegistrations(t *testing.T) {
 	t.Helper()
 	carrierAreas.Lock()

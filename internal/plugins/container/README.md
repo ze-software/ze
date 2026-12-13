@@ -11,7 +11,6 @@ Owns Ze's OCI container runtime plugin (`ze_container` feature gate): container 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/system-plugins.md` | Edge-tier plugin placement, feature gates, and verification gates |
 | `docs/architecture/container/runtime.md` | Supervisor lifecycle, overlay rootfs, init role, seccomp, and sibling seams |
 | `docs/architecture/container/image-store.md` | OCI image fetch worker, digest store layout, layer application, and publication |
 | `docs/architecture/container/network.md` | Per-network bridges, namespace links, port publishing, and firewall tables |

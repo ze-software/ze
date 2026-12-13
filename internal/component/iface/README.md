@@ -11,7 +11,6 @@ Owns Ze's backend-agnostic interface management engine: YANG configuration parsi
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/forwarding.md` | Dataplane boundaries, exact-or-reject validation, and interface traps |
 | `docs/architecture/iface/management.md` | Interface lifecycle, backend seam, and YANG configuration model |
 | `docs/architecture/iface/logical-name-resolution.md` | Mapping Ze logical interface names to kernel device names |
 | `docs/architecture/iface/netlink-monitor.md` | Streaming kernel link, address, and route events (`monitor system netlink`) |

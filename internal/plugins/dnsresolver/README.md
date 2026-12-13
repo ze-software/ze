@@ -11,7 +11,6 @@ Owns Ze's `service dns-resolver` plugin: recursive and forwarding LAN DNS resolu
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries, config transactions, and gates |
 | `docs/architecture/dns/server-harness.md` | Shared `dnsserver` listener, recursive handler, and source-access harness |
 | `docs/architecture/dns/secure-transports.md` | DoT/DoH upstream and listener transport details |
 | `docs/architecture/config/transaction-protocol.md` | Five-stage verify, apply, and rollback config transaction semantics |

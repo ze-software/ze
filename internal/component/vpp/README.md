@@ -11,7 +11,6 @@ Owns Ze's compile-out-able (`ze_vpp`) VPP dataplane supervisor and runtime integ
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and compile-tag boundary contracts |
-| `ai/doors/forwarding.md` | VPP dataplane boundaries, exact-or-reject policy, and `ze_vpp` gating |
 | `docs/research/vpp-deployment-reference.md` | VPP process supervision, GoVPP sockets, DPDK binding, and startup.conf details |
 | `docs/architecture/plugin/feature-gates.md` | Compile-out rules for the `ze_vpp` feature gate |
 | `docs/architecture/doctor-and-health-checks.md` | Hugepage, CPU isolation, DPDK, and runtime-stats doctor checks |

@@ -10,6 +10,7 @@ Owns the `bgp-watchdog` plugin: named watchdog route pools collected from BGP `u
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/rib-transition.md` | Watchdog initial announcement state semantics and extraction from the BGP reactor |
 | `docs/architecture/bgp/healthcheck-plugin.md` | How `bgp-healthcheck` drives watchdog announce/withdraw and per-state MED overrides |
 | `docs/architecture/exabgp-bridge.md` | ExaBGP `watchdog <name>` route handoff (`give`) and `bus:participant-exit` cleanup rules |
@@ -18,7 +19,6 @@ Owns the `bgp-watchdog` plugin: named watchdog route pools collected from BGP `u
 | `docs/architecture/doctor-and-health-checks.md` | Config and runtime doctor checks (`bgp-watchdog-runtime`) and diagnostic codes |
 | `docs/guide/healthcheck.md` | Operator configuration for watchdog groups and healthcheck integration |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin boundary overview |
-| `ai/doors/bgp-plugins.md` | BGP plugin boundaries, process-split rules, traps, and verification gates |
 
 ## Packages here
 

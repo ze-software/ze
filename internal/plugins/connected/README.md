@@ -11,7 +11,6 @@ Owns the `connected` system plugin that tracks interface address-added/removed e
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and EventBus contracts |
-| `ai/doors/system-plugins.md` | Edge-tier plugin placement, SDK lifecycle, and verification gates |
 | `ai/digests/rib.md` | End-to-end flow from route producers through Loc-RIB to sysrib and FIB |
 | `docs/architecture/forked-route-install.md` | Route-install RPC path used when `connected` runs as a forked subprocess |
 | `docs/architecture/iface/netlink-monitor.md` | Interface address-added/removed and replay event contracts |

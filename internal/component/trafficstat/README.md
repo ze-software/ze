@@ -11,7 +11,6 @@ Owns the shared live traffic aggregation layer between raw collectors and consum
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and component-boundary contracts |
-| `ai/doors/forwarding.md` | Traffic observation placement and `iface` component dependency rules |
 | `docs/architecture/traffic/traffic-analysis-layers.md` | Split across `internal/core/stats`, `trafficstat`, and `trafficfeature` |
 | `docs/architecture/observation-feed.md` | `observation.Feed` event substrate consumed by `Service` |
 | `docs/architecture/traffic/traffic-usage.md` | eBPF TCX byte accounting producer feeding `observation.Feed` |

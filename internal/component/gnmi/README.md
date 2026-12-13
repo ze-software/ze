@@ -11,7 +11,6 @@ Owns Ze's gNMI gRPC server exposing YANG-modeled configuration and operational s
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/api-surfaces.md` | External API contracts, auth/TLS rules, and `ze_gnmi` feature-gate boundaries |
 | `docs/guide/gnmi.md` | Operator-facing gNMI configuration, paths, auth modes, and TLS behavior |
 | `docs/architecture/config/yang-config-design.md` | YANG schema model and config tree read/write semantics served by gNMI |
 | `docs/architecture/pki/tls-listeners.md` | TLS certificate resolution and listener security rules |

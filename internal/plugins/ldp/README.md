@@ -11,7 +11,6 @@ Implements the Label Distribution Protocol (RFC 5036) in downstream unsolicited 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag (`ze_ldp`) contracts |
-| `ai/doors/routing-protocols.md` | Routing-protocol boundaries (`NeedsDataPlane`, `(mpls-fib, entry)` bus, RFC/interop rules) |
 | `docs/architecture/ldp/mpls-ldp.md` | Detailed LDP discovery, TCP session FSM, LIB, and MPLS FIB integration design |
 | `docs/architecture/mpls/mpls-kernel.md` | Kernel AF_MPLS programming semantics and known test traps |
 | `docs/architecture/doctor-and-health-checks.md` | Doctor check registration and diagnostic codes |

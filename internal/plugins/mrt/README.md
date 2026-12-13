@@ -11,7 +11,6 @@ Implements MRT routing information export (RFC 6396) for BGP by subscribing to p
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag boundaries |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries, declarations, and smoke checks |
 | `docs/architecture/api/commands.md` | On-demand MRT dump command registration and dispatch |
 | `docs/architecture/doctor-and-health-checks.md` | MRT readiness checks and diagnostic reporting |
 | `docs/architecture/plugin/plugin-system.md` | Plugin lifecycle, config transactions, and RIB dump callback seam |

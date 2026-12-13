@@ -11,7 +11,6 @@ Owns Ze's gated (`ze_bfd`) Bidirectional Forwarding Detection protocol component
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/routing-protocols.md` | BFD in-process `api.GetService` boundary, `ze_bfd` feature gate, and RFC/interop obligations |
 | `docs/architecture/protocol-skeleton.md` | Reference sub-package layout modeled on `internal/component/bfd` |
 | `docs/architecture/ospf/bfd-client.md` | How routing protocols subscribe to BFD sessions and handle events |
 | `docs/architecture/buffer-architecture.md` | Zero-allocation buffer and pool rules used by `bfd/packet` |

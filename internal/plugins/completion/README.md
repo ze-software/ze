@@ -11,8 +11,6 @@ Owns the `ze completion` subcommand generating bash, zsh, fish, and nushell comp
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Single-schema, single-command-registry, and registration-over-enumeration contracts |
-| `ai/doors/commands-cli.md` | Command registration, completion paths, and CLI grammar rules |
-| `ai/doors/system-plugins.md` | Edge-tier plugin placement and CLI root conventions |
 | `docs/architecture/cli/plugin-modes.md` | Offline flag completion and plugin execution mode flags |
 | `docs/architecture/api/commands.md` | Command verb taxonomy, root inventory, and pipe operations |
 | `docs/contributing/running-commands.md` | Shared shell completion installation path used by `ze` and `le` |

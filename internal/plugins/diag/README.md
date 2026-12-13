@@ -11,7 +11,6 @@ Owns the offline `request wireguard keypair` local-data command and the daemon d
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries and command ownership rules |
 | `docs/architecture/diagnostics/packet-capture.md` | Decoded ring capture, raw byte capture, interface capture, and PCAP output |
 | `docs/architecture/diagnostics/procfs-diagnostics.md` | Built-in TCP reachability check (`show tcp-check`) and procfs diagnostics |
 | `docs/architecture/api/commands.md` | Local-data commands, daemon RPC registration, and pipe filters |

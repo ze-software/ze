@@ -892,14 +892,15 @@ func TestPkgActionReportsARedFixturePackage(t *testing.T) {
 }
 
 // shortActionSurfaces are the checkout-relative files that show how to test one
-// package: the pages, the rule point an agent reads, the door of le, and the
-// setup closing note (AC-10).
+// package: the pages, the rule point an agent reads, the internal/le README
+// and design doc, and the setup closing note (AC-10).
 var shortActionSurfaces = []string{
 	"docs/contributing/testing.md",
 	"docs/contributing/running-commands.md",
 	"docs/guide/developer-setup.md",
 	"ai/rules/points/testing/native-test-actions/run-the-focused-test-through-a-native-action.md",
-	"ai/doors/le-tooling.md",
+	"internal/le/README.md",
+	"docs/architecture/le-tooling.md",
 	"internal/le/setup/setup.go",
 }
 

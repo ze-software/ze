@@ -2,8 +2,8 @@ Ze-Reviewed-Against: github.com/vishvananda/netlink v1.3.1
 
 No upstream pull request is opened yet.
 
-The forwarding door requires: "Ze owns only what it marked."
-See ai/doors/forwarding.md, "Who depends on it from outside".
+The data-plane boundary requires: "Ze owns only what it marked."
+See docs/architecture/forked-route-install.md, "Data-plane writer boundaries and direct-write exceptions".
 
 The system FIB needs a live IPv4 route identity receipt before reasserting
 unchanged forwarding. An ownership decision cannot use a process-local cache.

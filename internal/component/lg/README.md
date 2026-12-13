@@ -11,7 +11,6 @@ Owns Ze's Looking Glass HTTP/HTTPS server: server-rendered HTML peer/route views
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, `.templ` markup, and compile-tag contracts |
-| `ai/doors/api-surfaces.md` | External HTTP surface contracts, auth/TLS rules, and `ze_lg` feature gate |
 | `docs/architecture/api/birdwatcher-compat.md` | Normative specification for `/api/looking-glass/*` JSON endpoints and `snake_case` schema |
 | `docs/architecture/pki/tls-listeners.md` | TLS rules for `open` vs `secret`/`user` modes and RFC 8522 endpoints |
 | `docs/architecture/web-components.md` | Shared `.templ` rendering conventions and UI asset rules |

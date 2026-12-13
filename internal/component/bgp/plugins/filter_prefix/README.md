@@ -10,7 +10,7 @@ Owns the `bgp-filter-prefix` plugin: named `prefix-list` policy definitions (CID
 
 | Document | Why |
 |----------|-----|
-| `ai/doors/bgp-plugins.md` | Subsystem boundaries, filter registration, process boundary, and traps |
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/plugin/plugin-system.md` | Plugin registration fields, config roots/reads, and `ConfigTx` lifecycle |
 | `docs/architecture/plugin/plugin-relationships.md` | Filter plugin reload behavior and cross-plugin relationships |
 | `docs/architecture/config/transaction-protocol.md` | Config verify, apply, and rollback transaction contract |

@@ -10,12 +10,12 @@ Owns the `ze exabgp` CLI subcommand, the `ze exabgp plugin` bus-endpoint and sta
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/config/exabgp-syntax.md` | ExaBGP configuration syntax parsed during `ze exabgp migrate` |
 | `docs/exabgp/exabgp-migration.md` | Migration workflow, generated bus endpoints, and `rib { to disable; from enable; }` mapping |
 | `docs/exabgp/exabgp-differences.md` | Documented behavioral differences between ExaBGP 4.2/5.0/6.0 and Ze |
 | `docs/features/exabgp-compatibility.md` | Supported ExaBGP API compatibility surface and functional coverage |
 | `docs/architecture/api/process-protocol.md` | External bus endpoint TLS handshake, Stage 1 declaration, and `base64` batch delivery |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries, external-process contracts, traps, and gates |
 | `ai/META-DECISIONS-SITUATIONAL.md` | Standing ExaBGP compatibility rulings ("ExaBGP compatibility" section) |
 | `ai/rules/plugins.md` | Pure declarations (`sdk.RunOrDeclare`), process boundaries, and RPC reuse |
 | `ai/patterns/plugin.md` | Plugin registration and file layout pattern |

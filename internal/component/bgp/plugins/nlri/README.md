@@ -10,6 +10,7 @@ Owns the removable BGP multiprotocol NLRI address-family codec plugins (`evpn`, 
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/wire/nlri-evpn.md` | L2VPN EVPN (RFC 7432 / RFC 9136) route types and wire layout |
 | `docs/architecture/wire/nlri-flowspec.md` | FlowSpec and FlowSpec-VPN (RFC 8955 / RFC 8956) component encoding and validation |
 | `docs/architecture/wire/nlri-bgpls.md` | BGP-LS and BGP-LS-VPN (RFC 9552 / RFC 9514) NLRI, attributes, and RFC 9552 Section 8.2.2 receive validation |
@@ -18,7 +19,6 @@ Owns the removable BGP multiprotocol NLRI address-family codec plugins (`evpn`, 
 | `docs/architecture/wire/mp-nlri-ordering.md` | Multiprotocol NLRI ordering and encoding context rules |
 | `docs/architecture/plugin/plugin-system.md` | `InProcessNLRIDecoder`, `InProcessNLRIEncoder`, `InProcessConfigRouteParser`, and `AttributeJSONDecoders` hooks |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin boundary overview |
-| `ai/doors/bgp-plugins.md` | BGP plugin boundaries, process-split rules, traps, and verification gates |
 | `ai/patterns/bgp-family.md` | Structural pattern for registering and wiring a BGP address family |
 | `standards/rfc/short/rfc4760.md` | Multiprotocol Extensions for BGP-4 requirements |
 | `standards/rfc/short/rfc7606.md` | Revised Error Handling for BGP UPDATE Messages (Section 5.4 typed NLRI discard) |

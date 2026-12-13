@@ -11,7 +11,6 @@ Owns read-only host hardware and runtime platform detection from sysfs, procfs, 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and component-boundary contracts |
-| `ai/doors/hub-engine.md` | Covering coarse door for host support components and daemon wiring |
 | `docs/architecture/host/inventory.md` | Detection library, units, sysfs/procfs readers, and non-Linux stub conventions |
 | `docs/architecture/host/observability.md` | Cached inventory, hardware-change diffs, Prometheus gauges, and the trend monitor |
 | `docs/architecture/host/smart.md` | Disk health integration and `smartctl` boundaries |

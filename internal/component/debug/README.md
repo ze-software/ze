@@ -11,7 +11,6 @@ Owns the shared YANG schema registry for granular runtime debug flags and scopes
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration-over-enumeration and compile-tag contracts |
-| `ai/doors/hub-engine.md` | Covering coarse door for daemon diagnostics and support components |
 | `ai/patterns/debug-registration.md` | Step-by-step pattern for registering a subsystem's debug YANG module, flags, and scopes |
 | `ai/patterns/registration.md` | Self-registration via `init()` without central switch tables |
 | `ai/rules/config.md` | YANG schema conventions for subsystem modules |

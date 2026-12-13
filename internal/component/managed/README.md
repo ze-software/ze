@@ -11,7 +11,6 @@ Owns the edge-side managed configuration and fleet client: outbound TLS connecti
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide `pkg/fleet` contract, registration, and process-boundary rules |
-| `ai/doors/hub-engine.md` | Managed client/hub split, single SIGHUP/managed reload path (`doReload`), and traps |
 | `docs/architecture/fleet-alarms.md` | Fleet alarm lifecycle, resync semantics, and alarm commands |
 | `docs/architecture/fleet-interface.md` | Fleet management API and UI integration expectations |
 | `docs/architecture/api/commands.md` | Command registry, YANG RPC contracts, and answer shapes for fleet commands |

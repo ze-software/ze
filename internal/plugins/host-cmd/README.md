@@ -11,7 +11,6 @@ Owns the daemon RPC command handlers and YANG command schemas for host operation
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and command contracts |
-| `ai/doors/system-plugins.md` | Command-only `*-cmd` plugin rules and self-containment gates |
 | `docs/architecture/host/inventory.md` | Host hardware tree, FD limits, and storage-grow semantics |
 | `docs/architecture/host/observability.md` | Live trend query (`show host trend`) and observability model |
 | `docs/architecture/diagnostics/procfs-diagnostics.md` | Built-in kernel log inspection (`show kernel log`) |

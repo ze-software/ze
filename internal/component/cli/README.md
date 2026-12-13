@@ -11,7 +11,6 @@ Owns Ze's interactive terminal UI and YANG-driven configuration editor (`Model`,
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Single-schema, single-command-registry, and platform boundaries |
-| `ai/doors/commands-cli.md` | Local vs daemon command routing, completion, editor traps, and CLI gates |
 | `ai/digests/cli-editor.md` | Traced SSH session, keystroke, completion, dispatch, and commit flow |
 | `docs/architecture/cli/command-completion.md` | Schema-driven and plugin-command interactive Tab completion |
 | `docs/architecture/cli/error-surface.md` | Error framing, message lines, and refusal rendering across CLI surfaces |

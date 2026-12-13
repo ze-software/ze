@@ -11,7 +11,6 @@ Owns Ze's shared X.509 PKI certificate and CA store: YANG configuration parsing 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/access-security.md` | PKI consumers, external plugin TLS authority, and security boundaries |
 | `docs/architecture/pki/README.md` | PKI architecture directory index |
 | `docs/architecture/pki/tls-listeners.md` | Serving PKI certificates and full chains on HTTPS, LG, fleet, and DNS listeners |
 | `docs/architecture/doctor-and-health-checks.md` | Doctor checks, report bus issues, and diagnostic code metadata |

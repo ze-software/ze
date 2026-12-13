@@ -10,7 +10,7 @@ Owns the `bgp-bmp` plugin (gated by `ze_bgp` and `ze_bmp`): BGP Monitoring Proto
 
 | Document | Why |
 |----------|-----|
-| `ai/doors/bgp-plugins.md` | Subsystem boundaries, process-split rules, `ze_bmp` gate, and traps |
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin event dispatch |
 | `docs/architecture/plugin/plugin-system.md` | Registration fields, config roots/reads, and process boundary rules |
 | `docs/architecture/plugin/feature-gates.md` | Dependent `ze_bgp && ze_bmp` compile-out gate rules |

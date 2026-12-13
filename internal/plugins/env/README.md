@@ -11,7 +11,6 @@ Owns the offline `ze env` root command and the `show env list`, `show env get`, 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and local-data command contracts |
-| `ai/doors/commands-cli.md` | CLI command registration, pipe rendering, and offline command rules |
 | `docs/architecture/config/environment-block.md` | Config-file `environment {}` block precedence and interaction with env vars |
 | `docs/architecture/api/commands.md` | Local-data commands (`MustRegisterLocalData`) served by both CLI and daemon |
 | `docs/architecture/command-ownership.md` | Keeping command schemas and handlers owned by the plugin |

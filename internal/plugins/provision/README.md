@@ -11,7 +11,6 @@ Implements the local `ze provision` CLI subcommand that stages PXE/iPXE boot art
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and CLI command surface contracts |
-| `ai/doors/system-plugins.md` | System-plugin boundaries and PXE firmware client wire contracts |
 | `docs/architecture/provisioning/pxe-staging.md` | Artifact staging layout and iPXE chainload sequence |
 | `docs/architecture/provisioning/dhcp-server.md` | DHCP lease and PXE boot option semantics |
 | `docs/architecture/provisioning/tftp-server.md` | First-stage TFTP boot file serving |

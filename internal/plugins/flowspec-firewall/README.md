@@ -11,8 +11,6 @@ Owns the `flowspec-firewall` plugin that subscribes to selected BGP FlowSpec rou
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries and EventBus envelope traps |
-| `ai/doors/forwarding.md` | Multi-owner firewall table registry rules and dataplane boundaries |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Reserved table ownership (`register_tables.go`) and atomic reconcile rules |
 | `docs/architecture/wire/nlri-flowspec.md` | BGP FlowSpec NLRI components, numeric operator ranges, and extended-community actions |
 | `docs/guide/flowspec-protected-router.md` | Operator workflow and protected-router FlowSpec-to-firewall behavior |

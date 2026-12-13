@@ -11,7 +11,6 @@ Owns the dataplane FIB writer plugins that subscribe to `(system-rib, best-chang
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/forwarding.md` | One-writer-per-dataplane rules, `rtm_protocol` ownership, MPLS replay, and FIB traps |
 | `docs/architecture/fib/fib-depth-4-srv6.md` | SRv6 ingress encapsulation programming across kernel and VPP FIB writers |
 | `docs/architecture/fib/fib-vpp-route-ownership.md` | Route ownership tagging and stale route sweeping in `fib-vpp` |
 | `docs/architecture/forked-route-install.md` | Route delivery across process boundaries and `ProgramsFIB` / `NoDataPlaneChoice` contracts |

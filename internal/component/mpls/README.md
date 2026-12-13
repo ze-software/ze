@@ -11,7 +11,6 @@ Owns the read-only `show mpls forwarding` command surface (`ze_mpls` feature gat
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/routing-protocols.md` | MPLS forwarding boundaries, `ze_mpls` feature gate, and traps |
 | `docs/architecture/mpls/README.md` | MPLS architecture directory index |
 | `docs/architecture/ldp/mpls-ldp.md` | LDP label bindings and `(mpls-fib, entry)` producer flow |
 | `docs/architecture/rsvpte/mpls-rsvp-te.md` | RSVP-TE LSP label entries and bypass tables |

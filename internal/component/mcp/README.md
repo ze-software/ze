@@ -11,7 +11,6 @@ Owns Ze's Model Context Protocol (MCP) server surface (`ze_mcp`): Streamable HTT
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide single command registry invariant (tools derive from the registry, never hand-added) |
-| `ai/doors/api-surfaces.md` | External API surface rules, auth/TLS boundaries, and `ze_mcp` feature gate |
 | `ai/digests/mcp.md` | Step-by-step MCP Streamable HTTP dispatch, auth, and tool generation flow |
 | `docs/architecture/mcp/README.md` | Index of MCP architecture documentation |
 | `docs/architecture/api/commands.md` | Command registry, `WriteInvocation`, and `AnswerSurface` rules driving MCP tool schemas |

@@ -11,7 +11,6 @@ Owns Ze's YANG-modeled SMART disk health manager: Linux sysfs block-device disco
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and component contracts |
-| `ai/doors/hub-engine.md` | Hub-managed service lifecycle, reload wiring, and host support components |
 | `docs/architecture/storage/README.md` | Storage health architecture directory index |
 | `docs/architecture/host/smart.md` | Host inventory SMART view sharing `internal/core/smart` |
 | `docs/architecture/doctor-and-health-checks.md` | Doctor check registration, report-bus deduplication, and diagnostic codes |

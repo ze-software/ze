@@ -11,7 +11,6 @@ Owns the `ze_rsvpte` MPLS RSVP-TE signaling plugin (RFC 3209, RFC 2205, RFC 4090
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag (`ze_rsvpte`) contracts |
-| `ai/doors/routing-protocols.md` | Protocol boundaries, `NeedsDataPlane`, `(mpls-fib, entry)` bus contract, traps, and interop gates |
 | `docs/architecture/rsvpte/README.md` | Index of RSVP-TE architecture documents |
 | `docs/architecture/rsvpte/mpls-rsvp-te-fast-reroute.md` | Configured RFC 4090 facility-backup bypass LSPs, PLR repair, and merge-point identity |
 | `docs/architecture/mpls/mpls-kernel.md` | Kernel AF_MPLS label programming and MTU metric traps |

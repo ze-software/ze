@@ -11,7 +11,6 @@ Owns Ze's in-daemon ICMP traceroute and batch probe-round commands (`show tracer
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and single-command-registry contracts |
-| `ai/doors/forwarding.md` | Dataplane diagnostics boundaries and Linux socket rules |
 | `docs/architecture/resolve.md` | Target hostname resolution and source-address family binding |
 | `docs/architecture/api/commands.md` | Command registry, streaming handlers, and JSON answer shapes |
 | `docs/architecture/diagnostics/path-mtu.md` | Shared Don't Fragment probing and next-hop MTU reporting conventions |

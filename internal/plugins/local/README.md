@@ -11,7 +11,6 @@ Implements the local `ze install` and `ze uninstall` CLI subcommands that instal
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and CLI command surface contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier placement and boundaries |
 | `docs/architecture/command-ownership.md` | Local CLI subcommand ownership and removal-test rules |
 | `docs/architecture/appliance/release-build.md` | Version layout and release binary metadata read during install/replace |
 | `docs/guide/ze-install.md` | Operator installation and uninstallation workflow documented for users |

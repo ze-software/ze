@@ -10,7 +10,7 @@ Owns the `bgp-filter-path-asn` plugin: named `reject-asn` policy lists that drop
 
 | Document | Why |
 |----------|-----|
-| `ai/doors/bgp-plugins.md` | Subsystem boundaries, filter registration, process boundary, and traps |
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/bgp/README.md` | BGP engine architecture, policy filter chains, and lazy route view |
 | `docs/architecture/plugin/plugin-system.md` | Plugin registration fields, command declarations, and deferred metrics injection |
 | `docs/architecture/api/commands.md` | `show bgp reject-asn` command contract, default selector, and `limit` pipe |

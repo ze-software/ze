@@ -11,8 +11,6 @@ Owns the `ze connect` CLI root (`add`, `list`, `remove`, `default`) for storing 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and command-surface contracts |
-| `ai/doors/commands-cli.md` | CLI root registration, error messages, and interactive input rules |
-| `ai/doors/system-plugins.md` | Edge-tier plugin placement and CLI root conventions |
 | `docs/architecture/ssh/fixit-bcrypt-hash-credential.md` | Local-only credential storage and bcrypt hash masking rules |
 | `docs/architecture/system-architecture.md` | Hub and CLI credential workflow overview |
 | `docs/architecture/zefs-format.md` | `zefs` file container format used to persist stored targets |

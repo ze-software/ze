@@ -34,7 +34,7 @@ import (
 
 const (
 	// changeSetRel is the tree the discovery walks. A tool le runs is a
-	// package under internal/le (ai/doors/le-tooling.md, "Areas register").
+	// package under internal/le (docs/architecture/le-tooling.md, "Where it sits").
 	changeSetRel = "internal/le"
 	// changeSetImport is the seam a change-set check registers into.
 	changeSetImport = "github.com/ze-software/ze/internal/le/commit/changecheck"

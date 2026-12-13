@@ -102,7 +102,7 @@ func raiseReloadRefused(message string, refusal error) {
 // `ze config validate` is not the fallback: it takes a file path, reads the
 // file system and never the store a daemon may load from, and runs no live
 // plugin's verify callback, which is what refuses a reload
-// (ai/doors/config-yang.md, "Traps").
+// (docs/architecture/config/yang-config-design.md).
 func reloadRefusalFix(refusal error) string {
 	if operatorError, ok := errors.AsType[*opererr.Error](refusal); ok {
 		return busFix(operatorError.Fix(), fixShowErrors)

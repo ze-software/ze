@@ -10,6 +10,7 @@ Owns the `bgp-rib` plugin: per-peer Adj-RIB-In and Adj-RIB-Out storage, BGP best
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/rib/unified-locrib.md` | Cross-protocol Loc-RIB contract that `bgp-rib` mirrors BGP winners into and reads preferences from |
 | `docs/architecture/rib/forward-handle.md` | Zero-copy `ForwardHandle` lifecycle and refcount contract between RIB and Loc-RIB |
 | `docs/architecture/route-selection.md` | BGP best-path decision process, multipath, AIGP, and next-hop resolvability rules |
@@ -18,7 +19,6 @@ Owns the `bgp-rib` plugin: per-peer Adj-RIB-In and Adj-RIB-Out storage, BGP best
 | `docs/architecture/config/transaction-protocol.md` | Config verify, apply, and rollback transaction contract |
 | `docs/architecture/api/process-protocol.md` | Plugin RPC wire format, source-policy phases, and process boundary rules |
 | `docs/architecture/rib-transition.md` | Division of responsibility between the BGP engine, `bgp-rib`, and `sysrib` |
-| `ai/doors/bgp-plugins.md` | Subsystem boundaries, process-split rules, traps, and verification gates |
 | `ai/digests/rib.md` | Traced entry-to-exit flow for route storage, selection, and replay |
 | `ai/rules/plugins.md` | Pure declarations, cross-boundary value types, and registration rules |
 | `ai/rules/performance.md` | Hot-path allocation and buffer rules |

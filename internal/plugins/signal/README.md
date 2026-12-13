@@ -11,7 +11,6 @@ Owns the `ze signal` and `ze status` root CLI commands: sending daemon control s
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, CLI surface, and user-facing error contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries and root command registration |
 | `docs/architecture/api/commands.md` | Root CLI command registration and dispatch conventions |
 | `docs/architecture/cli/command-verbs.md` | Top-level CLI verb classification and exit-code expectations |
 | `docs/guide/operations.md` | Operator workflow for signaling and checking daemon status |

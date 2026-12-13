@@ -11,7 +11,6 @@ Implements the concrete dataplane backends for `internal/component/firewall`: Li
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/forwarding.md` | Dataplane ownership rules, exact-or-reject verification, and kernel/VPP traps |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | `ze_` ownership prefix, legacy sweep, atomic batching, and filter-input restore |
 | `docs/architecture/firewall/backend-command-dispatch.md` | Backend-dispatched `show firewall ruleset` and health-check registration |
 | `docs/architecture/firewall/fw-6-firewall-vpp.md` | VPP ACL, NAT44-ED, classify lowering, rejection matrix, and read-merge-write bindings |

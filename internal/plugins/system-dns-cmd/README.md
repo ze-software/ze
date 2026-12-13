@@ -11,7 +11,6 @@ Owns the `show system dns` command handler (`cmd`) and its YANG command schema (
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and single command registry contracts |
-| `ai/doors/system-plugins.md` | Command-only plugin shape, ownership boundaries, and command-contract gates |
 | `docs/features/dns-resolver.md` | Learned resolver sources, `dns-source` selection, and `show system dns` contract |
 | `docs/architecture/dns/README.md` | Index of DNS services architecture documents |
 | `docs/architecture/api/commands.md` | Builtin RPC registration, column ordering, and answer shapes |

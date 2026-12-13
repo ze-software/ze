@@ -10,7 +10,7 @@ Owns the `bgp-capa` plugin: CLI and decoder registration for core BGP OPEN capab
 
 | Document | Why |
 |----------|-----|
-| `ai/doors/bgp-plugins.md` | Subsystem boundaries, capability decoder registration, and traps |
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin codec dispatch |
 | `docs/architecture/plugin/plugin-system.md` | `CapabilityCodes`, `SupportsCapa`, and `InProcessDecoder` registration fields |
 | `docs/architecture/api/capability-contract.md` | External and in-tree capability plugin contract |

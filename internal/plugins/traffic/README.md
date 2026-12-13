@@ -11,7 +11,6 @@ Implements the concrete dataplane backends for `internal/component/traffic`: Lin
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag (`ze_vpp`) contracts |
-| `ai/doors/forwarding.md` | Pluggable backend registry, exact-or-reject verification, tc ownership, and VPP traps |
 | `docs/architecture/traffic/tc-original-qdisc-restore.md` | Persisting and restoring an interface's original root tc qdisc on withdrawal |
 | `docs/architecture/traffic/cp-survival-3-egress-cs6-sched.md` | DSCP CS6 u32 selector for egress BGP priority scheduling |
 | `docs/architecture/traffic/fw-7-traffic-vpp.md` | VPP traffic-control backend contract, exact-or-reject policy, and undo/reconcile rules |

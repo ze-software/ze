@@ -11,7 +11,6 @@ Owns Ze's authoritative GeoDNS plugin (`service geodns`): zone and geo-targeted 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries, config transactions, and gates |
 | `docs/architecture/dns/server-harness.md` | Shared `dnsserver` authoritative server harness and listener wiring |
 | `docs/architecture/dns/secure-transports.md` | TLS/DoT/DoH listener configuration shared across DNS plugins |
 | `docs/architecture/pki/tls-listeners.md` | Certificate resolution and TLS listener rules |

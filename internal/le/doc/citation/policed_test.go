@@ -52,7 +52,7 @@ func TestCorpusGlobsAreWellFormed(t *testing.T) {
 func TestCorpusCoversLiveAIDocuments(t *testing.T) {
 	for _, rel := range []string{
 		"ai/doors/system.md",
-		"ai/doors/le-tooling.md",
+		"ai/doors/README.md",
 		"ai/digests/bgp-reactor.md",
 		"ai/META-DECISIONS.md",
 		"ai/META-DECISIONS-SITUATIONAL.md",

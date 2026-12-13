@@ -11,8 +11,6 @@ Owns Ze's granular runtime debug CLI and profile plugin: persistent named debug 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and single-command-registry contracts |
-| `ai/doors/system-plugins.md` | Edge-tier plugin placement and command-ownership boundaries |
-| `ai/doors/commands-cli.md` | Local-data command routing, verb-first grammar, and CLI conventions |
 | `docs/architecture/api/commands.md` | Local-data command contract, pipe filters, and answer shapes |
 | `docs/architecture/zefs-format.md` | `zefs` container format used to persist `debug.zefs` profiles |
 | `docs/guide/debugging-tools.md` | Operator-facing granular debug profiles and live inspection commands |

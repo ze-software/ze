@@ -10,13 +10,13 @@ Owns the `bgp-ls-export` plugin: subscribing to native `linkstateevents` topolog
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/wire/nlri.md` | Generic NLRI framing, MP next-hop readers, and family registry overview |
 | `docs/architecture/wire/bgpls-attribute-naming.md` | Canonical BGP-LS attribute TLV naming conventions |
 | `docs/architecture/plugin/plugin-system.md` | `ConfigNeeds` optional-dependency resolution (`isis`, `ospf`) and registration rules |
 | `docs/architecture/plugin/plugin-relationships.md` | Bus subscriptions, startup tiers, and config transaction participation |
 | `docs/architecture/doctor-and-health-checks.md` | Runtime doctor check (`bgp-ls-export`) and diagnostic code registration |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin boundary overview |
-| `ai/doors/bgp-plugins.md` | BGP plugin boundaries, process-split rules, traps, and verification gates |
 | `standards/rfc/short/rfc9552.md` | Distribution of Link-State and TE Information Using BGP (BGP-LS) |
 | `standards/rfc/short/rfc9085.md` | BGP-LS Extensions for Segment Routing |
 | `standards/rfc/short/rfc9086.md` | BGP-LS Extensions for BGP Egress Peer Engineering |

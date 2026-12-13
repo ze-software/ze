@@ -10,6 +10,7 @@ Owns the `bgp-rs` plugin: RFC 7947 IXP route-server dissemination role ownership
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/plugin/rib-storage-design.md` | Retained membership, source lifetimes, source-policy ownership, and compact withdrawal storage |
 | `docs/architecture/rib-transition.md` | Dissemination-role ownership model and cached msg-id forwarding |
 | `docs/architecture/plugin/plugin-system.md` | `RelaysOnRSFastPath`, `FencesLiveForwards`, `SignalsSessionReady`, and `FilterInsertions` |
@@ -19,7 +20,6 @@ Owns the `bgp-rs` plugin: RFC 7947 IXP route-server dissemination role ownership
 | `docs/architecture/api/commands.md` | `show bgp rs` proxy command declarations |
 | `docs/architecture/doctor-and-health-checks.md` | Replay-store config check and RS lifecycle runtime diagnostics |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin boundary overview |
-| `ai/doors/bgp-plugins.md` | BGP plugin boundaries, process-split rules, traps, and verification gates |
 | `standards/rfc/short/rfc7947.md` | Internet Exchange BGP Route Server requirements |
 | `standards/rfc/short/rfc7948.md` | Internet Exchange BGP Route Server Operations |
 

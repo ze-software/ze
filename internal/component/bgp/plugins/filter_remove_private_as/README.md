@@ -10,7 +10,7 @@ Owns the `bgp-filter-remove-private-as` plugin: named `remove-private-as` action
 
 | Document | Why |
 |----------|-----|
-| `ai/doors/bgp-plugins.md` | Subsystem boundaries, filter registration, process boundary, and traps |
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/plugin/plugin-system.md` | Plugin registration fields, `FilterTypes`, and `ConfigTx` lifecycle |
 | `docs/architecture/plugin/plugin-relationships.md` | `bgp:filter-definition-changed` reload notifications and cross-plugin relationships |
 | `docs/architecture/api/json-format.md` | JSON key naming conventions (`remove-private-as`) |

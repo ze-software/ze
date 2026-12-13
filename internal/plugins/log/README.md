@@ -11,7 +11,6 @@ Provides the YANG command schema and daemon command handlers for inspecting and 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide command registry, multi-interface dispatch (CLI/SSH/Web/REST/gRPC/MCP), and process boundaries |
-| `ai/doors/system-plugins.md` | Command-only plugin shape, ownership rules, and gates |
 | `docs/architecture/api/commands.md` | Command registration, YANG dispatch keys, and response shapes |
 | `docs/architecture/command-ownership.md` | Plugin command ownership and removal-test invariants |
 | `docs/architecture/cli/output-and-pipes.md` | Command-owned pipe operations (`| limit`, `| first`) |

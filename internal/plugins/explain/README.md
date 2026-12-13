@@ -11,7 +11,6 @@ Owns the offline local-data command `show diagnostic <code>` (with its text rend
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and local-data command contracts |
-| `ai/doors/commands-cli.md` | Offline command registration, answer shapes, and pipe rendering |
 | `docs/architecture/api/commands.md` | Local-data commands (`MustRegisterLocalData`), shapes, and text renderers |
 | `docs/architecture/cli/output-and-pipes.md` | Structured envelope output and pipe filters (`| json`, `| table`) |
 | `docs/features/ai-first.md` | Structured diagnostic code explanations for operators and AI agents |

@@ -12,8 +12,8 @@
 // A field decodes on its first read, from the received bytes, and is cached
 // for the rest of the run. Its value borrows those bytes: it is valid only
 // during the synchronous chain run that holds the view, because a received
-// UPDATE points into a reusable read buffer (ai/doors/bgp-engine.md, "Received
-// bytes are borrowed"). A malformed attribute answers an error and never a
+// UPDATE points into a reusable read buffer (docs/architecture/bgp/README.md,
+// "Received bytes are borrowed"). A malformed attribute answers an error and never a
 // zero value, so a member cannot match on a value the peer never sent.
 package policyview
 

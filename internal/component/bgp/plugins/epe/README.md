@@ -10,7 +10,7 @@ Owns the `bgp-epe` plugin: native BGP Egress Peer Engineering (RFC 9086) PeerNod
 
 | Document | Why |
 |----------|-----|
-| `ai/doors/bgp-plugins.md` | Subsystem boundaries, process-split rules, and verification gates |
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin event dispatch |
 | `docs/architecture/plugin/plugin-system.md` | Plugin registration fields, config roots, and EventBus wiring |
 | `docs/architecture/mpls/mpls-kernel.md` | Kernel MPLS label allocation and forwarding boundary |

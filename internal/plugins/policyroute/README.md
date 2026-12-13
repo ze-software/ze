@@ -11,7 +11,6 @@ Implements policy-based routing (`policy { route <name> }`) by lowering policies
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag (`ze_policyroute`) contracts |
-| `ai/doors/forwarding.md` | Forwarding ownership rules, `ze_` nft table ownership, `ip rule` ranges, and traps |
 | `docs/architecture/policyroute/policy-routing.md` | Detailed `ze_pr` table construction, `@set` copying, mark/table allocation, and `ip rule` diffing |
 | `docs/architecture/policyroute/netlink-int-field-truncation.md` | Netlink `int` field truncation boundary for `uint32` table/rule values |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Multi-owner `ze_` table registration and shutdown flush rules |

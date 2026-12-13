@@ -10,13 +10,13 @@ Owns the `bgp-rpki` plugin: RPKI-to-Router (RTR, RFC 8210 / 8210bis) TCP/TLS cac
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/guide/rpki.md` | Operator configuration, RTR cache groups, TLS, origin/ASPA validation actions, and CLI commands |
 | `docs/architecture/plugin/plugin-system.md` | `ConfigReads` (`pki`), registration declarations, and Stage 1 runtime doctor checks |
 | `docs/architecture/plugin/plugin-relationships.md` | Dependency on `bgp-adj-rib-in`, config transaction handling, and data-flow chain |
 | `docs/architecture/api/commands.md` | `show bgp rpki` and `clear bgp rpki` command declarations and pipe shapes |
 | `docs/architecture/doctor-and-health-checks.md` | Config and runtime doctor checks (`bgp-rpki-runtime`, table cap, and cache-down diagnostics) |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin boundary overview |
-| `ai/doors/bgp-plugins.md` | BGP plugin boundaries, process-split rules, traps, and verification gates |
 | `standards/rfc/short/rfc6811.md` | BGP Prefix Origin Validation requirements |
 | `standards/rfc/short/rfc8210.md` | The Resource Public Key Infrastructure (RPKI) to Router Protocol, Version 1 |
 | `standards/rfc/short/draft-ietf-sidrops-8210bis.md` | RTR Version 2 and ASPA PDU extensions |

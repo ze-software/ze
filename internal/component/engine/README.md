@@ -11,7 +11,6 @@ Owns the protocol-agnostic top-level `Engine` supervisor implementing `pkg/ze.En
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Public `pkg/ze` interface contracts and protocol-agnostic core boundaries |
-| `ai/doors/hub-engine.md` | Daemon boot sequence, `OnStarted` post-startup release, reload flow, and startup traps |
 | `ai/digests/hub-engine.md` | Step-by-step boot, reload, and shutdown flow calling `engine.Engine` |
 | `docs/architecture/plugin-manager-wiring.md` | Interaction between `PluginManager` startup tiers and `Engine.Start` |
 | `docs/architecture/plugin/plugin-system.md` | Five-stage plugin lifecycle and post-startup readiness contract |

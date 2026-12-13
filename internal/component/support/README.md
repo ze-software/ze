@@ -11,7 +11,6 @@ Owns Ze's tech-support diagnostic archive generator: static and live-runtime col
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and component contracts |
-| `ai/doors/hub-engine.md` | Daemon diagnostics and host support component boundaries |
 | `docs/architecture/doctor-and-health-checks.md` | Doctor and health-check integration in support bundles |
 | `docs/architecture/diagnostics/event-history-rings.md` | Bounded event-history ring snapshots collected for live bundles |
 | `docs/architecture/ssh/fixit-bcrypt-hash-credential.md` | Secret redaction and credential masking guarantees |

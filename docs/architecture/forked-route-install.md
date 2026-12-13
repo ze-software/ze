@@ -131,6 +131,10 @@ interface before it asserts that fib-kernel accepted the route.
 
 ## Data-plane writer boundaries and direct-write exceptions
 
+- **Ze owns only what it marked:** Ze owns kernel routes by `rtm_protocol`
+  (`internal/core/rtproto`, `FIBKernel` 250, `Static` 251), nft tables by the
+  `ze_` name prefix (`docs/architecture/firewall/table-ownership-and-shutdown-flush.md`),
+  and the tc qdisc it replaced (`docs/architecture/traffic/tc-original-qdisc-restore.md`).
 - **One FIB writer per data plane, and `fib-dummy` mutual exclusion:** A FIB
   plugin declares `ProgramsFIB` and the `DataPlane` it programs (`kernel`,
   `vpp`), and `registry.Register` refuses a second claim on the same plane.

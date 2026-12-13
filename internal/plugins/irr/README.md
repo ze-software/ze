@@ -11,7 +11,6 @@ Owns all Internet Routing Registry (IRR) dataset fetching, refresh scheduling, p
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and persistent state-store contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries, declarations, traps, and gates |
 | `docs/architecture/resolve.md` | Shared resolver and IRR/PeeringDB query client used by this plugin |
 | `docs/architecture/bgp/filter-irr.md` | BGP IRR import-filter consumer that subscribes to stored datasets |
 | `docs/architecture/firewall/firewall-irr.md` | Firewall IRR set consumer that subscribes to stored datasets |

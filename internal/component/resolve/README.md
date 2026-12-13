@@ -10,6 +10,7 @@ Owns Ze's external data resolution services: the shared `Resolvers` container, g
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/irr-owner.md` | Ownership split between `resolve/irr/store` and the `irr` plugin for durable datasets, bindings, and consumers |
 | `docs/features/dns-resolver.md` | Router DNS server selection (`system.ProcessResolvers`) and local CLI server fallback |
 | `docs/architecture/dns/secure-transports.md` | DNS transport and DNSSEC validation behavior |
@@ -18,7 +19,6 @@ Owns Ze's external data resolution services: the shared `Resolvers` container, g
 | `docs/architecture/doctor-and-health-checks.md` | Doctor check registration and codes for RIR delegation health |
 | `docs/architecture/api/commands.md` | Command registry, YANG RPC contracts, and answer shapes for daemon commands |
 | `standards/rfc/short/rfc4035.md` | DNSSEC stub-resolver requirements implemented in `resolve/dns` |
-| `ai/doors/hub-engine.md` | Covering coarse door for daemon startup wiring and host support components |
 
 ## Packages here
 

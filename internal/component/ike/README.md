@@ -11,7 +11,6 @@ Owns Ze's native IKEv2/IPsec subsystem: typed IPsec configuration model and YANG
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and `ze_ike` compile-tag contracts |
-| `ai/doors/access-security.md` | IKE/IPsec boundaries, ungated `crypto`/`dataplane` packages, `openProtected` invariant, and traps |
 | `ai/digests/ipsec-ike.md` | End-to-end IKE SA negotiation, rekey, and XFRM installation flow |
 | `docs/architecture/ike/ipsec-3-data-model.md` | Typed IPsec config model, parser, and PKI/interface cross-validation |
 | `docs/architecture/ike/ipsec-6-ikev2-crypto.md` | Pure-Go IKEv2 DH, PRF, encryption, integrity, and proposal negotiation |

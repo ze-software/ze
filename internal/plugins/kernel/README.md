@@ -11,7 +11,6 @@ Observes externally-installed kernel routes (such as DHCP, PPP, or manual routes
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and process-boundary contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries, declarations, and traps |
 | `docs/architecture/plugin/plugin-system.md` | Plugin registration, startup stages, and EventBus injection |
 | `docs/architecture/plugin/plugin-relationships.md` | Cross-plugin EventBus topics and redistribution relationships |
 | `docs/guide/redistribution.md` | Operator configuration and semantics for redistributing `kernel` routes |

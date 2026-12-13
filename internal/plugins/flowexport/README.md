@@ -11,7 +11,6 @@ Owns Ze's flow and interface-counter export plugin (`flowexport`): collector con
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier rules, feature gates, and process-boundary checks |
 | `docs/architecture/flowexport/flow-export-0-umbrella.md` | Shared flow-export architecture, collector sender, and encoder registry |
 | `docs/architecture/flowexport/flow-export-1-counter-export.md` | Interface counter snapshots and IPFIX/NetFlow v9/sFlow v5 counter records |
 | `docs/architecture/flowexport/flow-export-2-flow-records.md` | Packet sampling (`psample`), conntrack delta collection, BGP enrichment, and flow templates |

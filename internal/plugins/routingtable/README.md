@@ -11,7 +11,6 @@ Owns the `routing-table` system plugin registration, YANG configuration schema (
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and YANG config transaction contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries, config lifecycle, traps, and gates |
 | `docs/architecture/plugin/plugin-system.md` | Plugin registration fields, startup stages, and `OnConfigApply` behavior |
 | `docs/architecture/config/transaction-protocol.md` | Config verify, apply, and rollback stream protocol |
 | `docs/architecture/policyroute/policy-routing.md` | Policy-routing consumer of named kernel routing tables |

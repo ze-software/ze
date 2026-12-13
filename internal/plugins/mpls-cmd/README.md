@@ -11,7 +11,6 @@ Embeds and registers the `ze-mpls-cmd` YANG schema augmenting `/show` with `show
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide YANG command registration and compile-tag (`ze_mpls`) boundaries |
-| `ai/doors/system-plugins.md` | Command-only plugin shape and YANG ownership gates |
 | `docs/architecture/mpls/mpls-kernel.md` | Kernel and VPP MPLS forwarding table model exposed by `show mpls forwarding` |
 | `docs/architecture/command-ownership.md` | Separation between `*-cmd` YANG schema plugins and owning components |
 | `docs/architecture/api/commands.md` | YANG `ze:command` dispatch keys and shared command registry |

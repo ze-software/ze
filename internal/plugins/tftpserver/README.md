@@ -11,7 +11,6 @@ Owns the `ze_pxe`-gated read-only TFTP provisioning server plugin (RFC 1350, RFC
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag (`ze_pxe`) contracts |
-| `ai/doors/system-plugins.md` | Provisioning firmware contracts, `ze_pxe` gating, and system-plugin traps |
 | `docs/architecture/provisioning/README.md` | Index of network provisioning services (DHCP, TFTP, HTTP image, PXE staging) |
 | `docs/architecture/provisioning/pxe-staging.md` | Artifact staging and PXE-to-iPXE boot chain using TFTP |
 | `docs/architecture/config/transaction-protocol.md` | Config verify, apply, and rollback stream handling (`config_tx.go`) |

@@ -11,7 +11,6 @@ Owns Ze's centralized kernel tunable plugin: three-layer value precedence (`conf
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and component contracts |
-| `ai/doors/forwarding.md` | Kernel state ownership rules and EventBus tunable boundary |
 | `docs/architecture/core-design.md` | Section 16 documents sysctl three-layer precedence, propagation, profiles, and write guards |
 | `docs/architecture/api/process-protocol.md` | EventBus event wire protocol for `sysctl` default/set/applied messages |
 | `docs/architecture/api/commands.md` | YANG command registration and dispatch for `show sysctl` and `set sysctl` |

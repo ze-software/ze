@@ -11,7 +11,6 @@ Owns Ze's behavioral anomaly security chain: report-only EWMA anomaly detection 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/system-plugins.md` | Edge-tier plugin placement, EventBus boundaries, and verification gates |
 | `docs/architecture/anomaly/anomaly-1-detect.md` | Report-only EWMA baselines, entity kinds, and scoring rules |
 | `docs/architecture/anomaly/anomaly-2-shape.md` | Shadow-first autonomous responder and firewall table translation |
 | `docs/architecture/anomaly/anomaly-3-observe.md` | Bounded incident lifecycle ring and `show anomaly observe` surface |

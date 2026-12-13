@@ -11,7 +11,6 @@ Owns Ze's HTTP provisioning image server plugin (`service image-server`): servin
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries, `ze_pxe` gating, and multi-valued `listen-interface` trap |
 | `docs/architecture/provisioning/pxe-staging.md` | How HTTP image serving integrates with PXE staging and `ze-install` |
 | `docs/architecture/provisioning/README.md` | Provisioning service architecture overview across DHCP, TFTP, and image server |
 | `docs/architecture/config/transaction-protocol.md` | Five-stage verify, apply, and rollback config transaction semantics |

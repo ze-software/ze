@@ -10,12 +10,12 @@ Owns the `bgp-rpki-decorator` plugin: subscribing to received `bgp:update` and `
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/api/commands.md` | `update-rpki` event contract and bus message naming |
 | `docs/architecture/plugin/plugin-system.md` | Plugin registration, event declarations (`Sends`, `Receives`), and process-split rules |
 | `docs/architecture/plugin/plugin-relationships.md` | Startup tier dependency on `bgp` and `bgp-rpki` and no-config-transaction participation |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin boundary overview |
 | `docs/guide/rpki.md` | Upstream `bgp-rpki` validation event structure |
-| `ai/doors/bgp-plugins.md` | BGP plugin boundaries, process-split rules, traps, and verification gates |
 
 ## Packages here
 

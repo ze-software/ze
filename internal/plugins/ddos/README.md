@@ -11,7 +11,6 @@ Owns Ze's volumetric DDoS detection and auto-mitigation plugin suite: two-stage 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and EventBus contracts |
-| `ai/doors/system-plugins.md` | Edge-tier plugin placement, SDK lifecycle, and verification gates |
 | `ai/digests/flow-ddos.md` | End-to-end flow from telemetry/counters through DDoS detection to mitigation |
 | `docs/architecture/ddos/cp-survival-5-detect-0-umbrella.md` | Two-stage DDoS detection and auto-mitigation architecture and package roles |
 | `docs/architecture/ddos/cp-survival-5-detect-5-characterization.md` | Stage 2 victim resolution, attack classification, and local vs upstream split |

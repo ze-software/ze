@@ -11,8 +11,6 @@ Owns Ze's Control-Plane Policing (`copp`) plugin that reads `control-plane-prote
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/system-plugins.md` | Edge-tier plugin placement, SDK config apply, and traps (nil parsed config) |
-| `ai/doors/forwarding.md` | Firewall backend verification, data-plane selectors, and table ownership |
 | `ai/digests/firewall.md` | End-to-end firewall table registration, lowering, and apply flow |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Rule 2b table reservation and config-time table builder contracts |
 | `docs/architecture/doctor-and-health-checks.md` | Doctor check and diagnostic code registration conventions |

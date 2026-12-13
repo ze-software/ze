@@ -10,7 +10,7 @@ Owns the in-daemon BGP command handler packages: on-demand route announcement, r
 
 | Document | Why |
 |----------|-----|
-| `ai/doors/bgp-plugins.md` | Subsystem boundaries, command declarations, and verification gates |
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/bgp/README.md` | BGP engine architecture, reactor, policy chain, and wire path |
 | `docs/architecture/bgp/on-demand-origination.md` | Tracked on-demand route announcement and withdrawal (`cmd/announce`) |
 | `docs/architecture/bgp/peeringdb-prefix-update.md` | PeeringDB max-prefix refresh workflow (`cmd/peer`) |

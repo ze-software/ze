@@ -11,7 +11,6 @@ Owns Ze's crash report inspection plugin: offline fallback viewer, report select
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, command-surface, and process-boundary contracts |
-| `ai/doors/system-plugins.md` | Edge-tier plugin placement and command-ownership boundaries |
 | `docs/architecture/diagnostics/README.md` | Index of diagnostics and crash-capture architecture docs |
 | `docs/architecture/api/commands.md` | Pipe operations (`| latest`, `| limit`), default selectors, and answer shapes |
 | `docs/architecture/command-ownership.md` | Plugin self-containment rules for `show crashes` command and YANG ownership |

@@ -10,7 +10,7 @@ Pure BGP wire codecs, buffer-first writers, capability/attribute/NLRI registries
 
 | Document | Why |
 |----------|-----|
-| `ai/doors/bgp-engine.md` | Two-tier package boundary (`internal/core/bgp` imports no component) and wire traps |
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `ai/digests/wire-and-pools.md` | Wire encoding, buffer ownership, and hot-path allocation rules |
 | `docs/architecture/wire/attributes.md` | Path attribute wire layouts, `RegisterName`/`FlagsSpec`, and AS4_PATH rules |
 | `docs/architecture/wire/capabilities.md` | RFC 5492 OPEN capability wire layouts and mode enforcement |

@@ -11,7 +11,6 @@ Owns the neutral per-entity traffic feature extraction layer subscribed to `obse
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and component-boundary contracts |
-| `ai/doors/forwarding.md` | Traffic observation layer boundaries and dataplane contracts |
 | `docs/architecture/observation-feed.md` | `observation.Feed` 5-tuple stream contract and `SrcAS` attribution |
 | `docs/architecture/traffic/traffic-usage-monitor.md` | Sibling `trafficstat` aggregation layer and shared consumer model |
 | `docs/architecture/api/commands.md` | Command registration and JSON answer shapes for `show traffic feature` |

@@ -11,7 +11,6 @@ Owns the `ze thanks` and `ze thanks licence` offline local-data commands, their 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Single command registry, local-data commands with `DaemonPath`, and registration contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries and command ownership rules |
 | `docs/architecture/api/commands.md` | Local-data command registration, `DaemonPath` dual serving, and text/bytes answers |
 | `docs/architecture/command-ownership.md` | Command self-containment and removal-test requirements |
 | `ai/patterns/cli-command.md` | Registration pattern for offline root and daemon-served local-data commands |

@@ -11,7 +11,6 @@ Owns the `help command` (command catalog) and `help ai` (agent reference) local-
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and local-data command contracts |
-| `ai/doors/commands-cli.md` | Offline command registration, help rendering, and pipe rules |
 | `docs/architecture/cli/output-and-pipes.md` | Structured data envelopes, text renderers, and pipe filters |
 | `docs/architecture/cli/command-verbs.md` | Verb taxonomy reflected in the command catalog |
 | `docs/architecture/mcp/overview.md` | How AI agents discover commands alongside `help ai` |

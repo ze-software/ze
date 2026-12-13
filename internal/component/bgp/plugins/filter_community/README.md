@@ -10,7 +10,7 @@ Owns the `bgp-filter-community` plugin: standard, extended, and large community 
 
 | Document | Why |
 |----------|-----|
-| `ai/doors/bgp-plugins.md` | Subsystem boundaries, filter insertions, process boundary, and traps |
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/bgp/README.md` | BGP engine architecture, policy filter chains, and egress rules |
 | `docs/architecture/meta/README.md` | Route metadata key conventions and type contract |
 | `docs/architecture/meta/role.md` | `src-peer-role` metadata key producer consumed by relation tagging |

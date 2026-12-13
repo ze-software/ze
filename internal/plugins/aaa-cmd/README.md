@@ -11,8 +11,6 @@ Embeds and registers the `ze-aaa-cmd` YANG command schema module (`show aaa acco
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/system-plugins.md` | Edge-tier plugin placement, command ownership, and removal-test boundaries |
-| `ai/doors/access-security.md` | AAA accounting semantics and security contracts |
 | `docs/architecture/command-ownership.md` | Where command YANG modules live and what the removal test enforces |
 | `docs/architecture/api/commands.md` | Command registry, YANG RPC bindings, and answer shapes |
 | `ai/digests/aaa-auth.md` | End-to-end AAA authentication, authorization, and accounting flow |

@@ -20,6 +20,7 @@ placement rule that a gate can audit.
 Two discipline rules follow directly from core sitting at the bottom of the import graph:
 
 - **Invert upward dependencies through core-leaf registries:** When a core package or another component needs state a higher component owns, define a stdlib-only leaf registry in `internal/core/` (such as `internal/core/ipsecinventory` or `internal/core/ikeprobe`) that answers `ErrNotRegistered` when no provider is linked, and have the owning component register into it from `init()`.
+- **Tests that mutate a package registry must restore it:** Core and shared packages hold global registries; a test that registers into one without restoring it on cleanup poisons later tests in the same binary.
 - **Register env keys beside their readers:** Core packages are linked into minimal and helper binaries that may not link every component. Any `env.Get` on an unregistered key exits the process with code 2 (`internal/core/env/env.go`, `mustBeRegistered`), so a core package must register every env key it reads rather than relying on a component's `init()` to register it (see [config/environment.md](config/environment.md)).
 <!-- source: internal/core/ipsecinventory/registry.go -- Register, Tunnels, ErrNotRegistered -->
 <!-- source: internal/core/env/env.go -- mustBeRegistered -->

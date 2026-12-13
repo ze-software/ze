@@ -1,63 +1,57 @@
-# Subsystem doors
+# Platform door
 
 <!-- Living docs, maintained by hand (NOT generated). -->
 
-A door is the page an agent opens before it works on a subsystem. It does not
-explain how the code flows: that is the digest's job (`ai/digests/`). It does
-not restate a rule: that is the rule file's job. It answers what an agent that
-writes from habit gets wrong:
+`ai/doors/system.md` is the single platform door every agent opens before it
+works on Ze. It does not explain how the code flows: that is the digest's job
+(`ai/digests/`). It does not restate a rule: that is the rule file's job. It
+answers what every change across Ze must respect:
 
-- where the subsystem sits in the design
-- who outside this repository depends on it
-- which boundaries it must not cross
-- what to read before the first edit
-
-**Read `system.md` first, always.** It holds the design every subsystem shares:
-
-- third-party plugins
-- the process boundary
-- the public `pkg/` API
+- third-party plugins and the process boundary
+- the public `pkg/` API and build-tag rules
 - registration over enumeration
 - one schema and one command registry behind every interface
+- process-local diagnostics vs SDK `report-issue`, and `internal/le` isolation
 
-Then open the door for the area you work in.
+Subsystem-specific scope, boundaries, traps, and reading lists live in each
+code tree's local `<subsystem>/README.md` and its dedicated primary design
+document under `docs/architecture/` (`docs/contributing/navigating-the-code.md`).
+
+**Read `system.md` first, always.** Then open the nearest enclosing
+`<subsystem>/README.md` and its primary design document under
+`docs/architecture/`.
 
 **The write hook enforces the read.** Before a session's or a subagent's first
 Write, Edit or MultiEdit of a Go file (tests included), a YANG module or a templ
-file, it must have read `system.md` and the door covering that file, each in
-full: a Read with no offset and no limit short of the last line, or a `cat`
-with no pipe. The covering door is every door whose `door-base` header names
-the longest whole-component prefix of the file's path, so a file under
-`internal/component/bgp/plugins/` owes `bgp-plugins.md`, not `bgp-engine.md`,
-and doors tied on that prefix (`pkg/ze`) are all owed. A file no header reaches
-owes `system.md` alone. Prose and other files are never refused. The refusal
-names each unread door (`writeDesignDoorsRead`,
-`internal/le/hookruntime/writeedit.go`;
+file, it must have read `system.md`, the nearest enclosing
+`<subsystem>/README.md`, that README's primary design document, and any
+`## Design decisions` sections named by `// Design:` headers, each in full: a
+Read with no offset and no limit short of the last line, or a `cat` with no
+pipe (`writeDesignDoorsRead` and `writeDocsRead`,
+`internal/le/hookruntime/writeedit.go` and `docsread.go`;
 `ai/rules/points/architecture/directives/read-the-design-doors-before-the-first-code-edit.md`).
+Prose and other files are never refused.
 
 **A spec edit is gated the same way.** Before a Write, Edit or MultiEdit of a
-spec (`plan/**/spec-*.md`), the context must have read `system.md` and every
-door `./le spec design documents` derives for the spec as the edit leaves it:
-the doors covering each directory of its `## Subsystems changed` (each file
-or directory Files to Modify and Files to Create name, in an older spec), and a door the spec
-modifies. A brand-new spec that declares nothing owes `system.md` alone. The
-`## Design decisions` sections it owes are those of each page the same
-derivation lists, and no others. A page, a source file or a directory the
-spec only cites, in Current Behavior or in prose, owes neither a door nor a
-section, and a subsystem the edit removes owes nothing. An edit that lands
-nothing, because the file lacks its `old_string`, is judged on the spec on
-disk
+spec (`plan/**/spec-*.md`), the context must have read `system.md`, the
+`README.md` and primary design document of each subsystem the spec declares,
+and the `## Design decisions` sections of each page `./le spec design documents`
+derives for the spec as the edit leaves it. A brand-new spec that declares
+nothing owes `system.md` alone. A page, a source file or a directory the spec
+only cites, in Current Behavior or in prose, owes no section, and a subsystem
+the edit removes owes nothing. An edit that lands nothing, because the file
+lacks its `old_string`, is judged on the spec on disk
 (`writeSpecDoorsRead`, `internal/le/hookruntime/specdoors.go`;
 `ai/rules/points/architecture/directives/read-the-design-doors-before-writing-a-spec.md`).
 
-**A new door joins the gate by its header alone.** The hook parses the
-`door-base` header of every page here at call time, so no list of doors exists
-to update. Every page here except this README owes one well-formed header: a
-page with none, a misspelt opener, or a header that does not close or names no
-path refuses every code edit until it is repaired, rather than covering nothing
-in silence.
+**The door joins the gate by its header.** The hook parses the `door-base`
+header of every page here at call time (`<!-- door-base: pkg cmd internal -->`
+on `system.md`). Every page here except this README owes one well-formed
+header: a page with none, a misspelt opener, or a header that does not close or
+names no path refuses every code edit until it is repaired, rather than
+covering nothing in silence.
 
-**A read counts for the checkout whose copy it read.** An edit owes the doors
+**A read counts for the checkout whose copy it read.** An edit owes the door
 and the Go style guide of the checkout the edited file lies in: the nearest
 directory above it that is the session's root or a git checkout of Ze (`go.mod`,
 `feature-gates.txt` and a `.git` entry). The path as written is walked first,
@@ -79,56 +73,30 @@ line whose prints total more than 25000 bytes, counting the seven bytes of
 line number `cat -n` and `nl` put before each line, records nothing, because
 the harness cuts a long Bash output: print fewer files per line. A file in a
 worktree under `.claude/worktrees/<name>/`, or in one elsewhere on the disk
-(`ai/owner/machines.md`), owes that worktree's own `ai/doors/` and
+(`ai/owner/machines.md`), owes that worktree's own `ai/doors/system.md` and
 `docs/contributing/ze-go-style.md`, and reading them is what clears it. A read
 of the main checkout's copy does not count for a worktree edit, nor the
-reverse: a branch can change a door, add one, or change the guide, and the
-edit's own checkout is the one whose constraints apply. A refusal names the
-copy to read by its path from the session's root
-(`.claude/worktrees/<name>/ai/doors/system.md`), or by its absolute path when
-the checkout lies outside it. A code file in no checkout (scratch) is not gated
-by any doors; a symlink alias of the checkout is gated like the checkout
-(`gatedCheckout`, `internal/le/hookruntime/readgate.go`).
+reverse: a branch can change the door or the guide, and the edit's own checkout
+is the one whose constraints apply. A refusal names the copy to read by its
+path from the session's root (`.claude/worktrees/<name>/ai/doors/system.md`),
+or by its absolute path when the checkout lies outside it. A code file in no
+checkout (scratch) is not gated by any door; a symlink alias of the checkout is
+gated like the checkout (`gatedCheckout`, `internal/le/hookruntime/readgate.go`).
 
-**The main thread names the door in every subagent brief** that touches a
-subsystem: "Read `ai/doors/system.md` and `ai/doors/<door>.md` before you act."
+**The main thread names the platform door and subsystem README in every
+subagent brief** that touches a subsystem: "Read `ai/doors/system.md`,
+`<subsystem>/README.md`, and its primary design document before you act."
 
-| Door | Subsystem | Covers |
-|------|-----------|--------|
-| `system.md` | Every change | The design all subsystems share |
-| `core.md` | Core libraries and runtime state | `internal/core/`, `internal/graph`, `internal/iter`, `internal/thirdparty`, `pkg/zefs`, statestore, families, env, events |
-| `config-yang.md` | Config and YANG | `internal/component/config` (including `config/system`), YANG modules, transactions, env vars |
-| `plugin-infra.md` | Plugin infrastructure and public SDK | `internal/component/plugin`, `pkg/plugin`, `pkg/ze`, `examples/plugin`, process protocol |
-| `hub-engine.md` | Daemon startup and orchestration | `internal/component/engine`, `hub`, `managed`, `doctor`, `debug`, `support`, `host`, `storage`, `kernelcap`, `resolve`, `aihelp`, `cmd/ze` |
-| `bgp-engine.md` | BGP engine | reactor, FSM, wire, messages, attributes, capabilities, NLRI, pools, filter API |
-| `bgp-plugins.md` | BGP plugins | `internal/component/bgp/plugins/*` |
-| `system-plugins.md` | System plugins | `internal/plugins/*` outside routing protocols and forwarding backends, ExaBGP bridge |
-| `commands-cli.md` | Command registry, CLI and SSH | `internal/component/command`, `cmd`, `cli`, `ssh` |
-| `api-surfaces.md` | External interfaces | `api`, `web`, `lg`, `gnmi`, `mcp`, `telemetry` |
-| `forwarding.md` | Interfaces and forwarding | `iface`, `sysrib`, FIB, `vpp`, `firewall`, `traffic`, `trafficstat`, `sysctl`, `mtu`, `gtsm`, `ping`, `traceroute`, `policy` |
-| `routing-protocols.md` | IGP and label protocols | OSPF, IS-IS, LDP, RSVP-TE, MPLS, BFD |
-| `access-security.md` | Access and security | `aaa`, `authz`, `tacacs`, `radius`, `pki`, `ike`, `l2tp`, PPPoE/PPP |
-| `appliance.md` | Appliance | `internal/appliance`, `gokrazy`, installer, `ze-docker-host`, `pkg/updatesig`, `deploy/docker`, `deploy/netlab`, updater |
-| `le-tooling.md` | Development tooling and tests | `internal/le`, `internal/test`, `internal/analyze`, `internal/chaos`, `internal/mrt`, `internal/perf`, `test/`, the functional and interop harnesses |
+| Door | Scope | Covers |
+|------|-------|--------|
+| `system.md` | Every change | The platform-wide design all subsystems share (`pkg`, `cmd`, `internal`) |
 
-## The shape of a door
+## Keeping `system.md` truthful
 
-Each door carries a `<!-- door-base: ... -->` header naming the subtrees it
-covers, then these sections, in this order:
-
-1. **Where it sits.** Its tier, what depends on it, what it depends on, whether
-   it can be compiled out.
-2. **Who depends on it from outside.** Third-party plugins, API clients,
-   operators, protocol peers, migrated ExaBGP scripts: each contract, and the
-   page that defines it.
-3. **Boundaries.** What it must reach through a registry, the bus, the bridge
-   or a command, and the import it must never add.
-4. **Read before code.** A table: the page, the digest, the pattern, the rule,
-   each with the question it answers.
-5. **Traps.** The mistakes agents have made here, each traced to a journal
-   row, a learned summary or the code.
-6. **Gates.** The `./le` checks that judge a change here.
-
-A door points. It does not copy. Every claim names the page or the code that
-owns it, so a reader can check it and a stale door is visible. When a change
-makes a door wrong, edit the door in the same change (`ai/rules/documentation.md`).
+`system.md` carries a `<!-- door-base: pkg cmd internal -->` header and points
+to the owning pages under `docs/architecture/` and `docs/contributing/` rather
+than duplicating subsystem details. When a change makes a platform-wide
+contract in `system.md` wrong, edit `system.md` in the same change
+(`ai/rules/documentation.md`). Subsystem-specific contracts and traps belong in
+the owning `docs/architecture/` page and are indexed from the local
+`<subsystem>/README.md`.

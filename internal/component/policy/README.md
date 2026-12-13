@@ -11,7 +11,6 @@ Owns Ze's protocol-neutral route policy library: the top-level `policy` YANG roo
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/forwarding.md` | Loc-RIB, sysrib, and policy boundaries and traps |
 | `docs/architecture/route-selection.md` | Route validation and best-path selection context |
 | `docs/architecture/config/yang-config-design.md` | `ze:filter` discovery, `ze:reference` sources, and `address-group` validation |
 | `docs/architecture/plugin/plugin-system.md` | Policy plugin registration, boot ordering, and declared filter fields |

@@ -11,7 +11,6 @@ Owns the YANG command schema (`ze-resolve-cmd.yang`) for DNS, Team Cymru ASN, Pe
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, YANG schema, and single command registry contracts |
-| `ai/doors/system-plugins.md` | Command-only plugin shape, ownership boundaries, and command gates |
 | `docs/architecture/command-ownership.md` | Ownership split between command YANG schemas and component handlers |
 | `docs/architecture/api/commands.md` | Command registry, YANG RPC contracts, and answer shapes |
 | `docs/architecture/config/yang-config-design.md` | YANG schema modeling and compilation rules |

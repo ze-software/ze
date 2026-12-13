@@ -11,7 +11,6 @@ Owns the read-only `show mtu` path-MTU diagnostic command (`show mtu [host <addr
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/forwarding.md` | Dataplane boundaries, interface snapshots, and diagnostic traps |
 | `docs/architecture/diagnostics/active-probes.md` | Shared `internal/core/probe` ICMP sockets, DF modes, and error-queue draining |
 | `docs/architecture/doctor-and-health-checks.md` | Doctor check registration and diagnostic code metadata |
 | `docs/architecture/api/commands.md` | YANG RPC registration, command grammar, and structured answer shapes |

@@ -11,7 +11,6 @@ Implements the `redistribute-orchestrator` plugin: the single EventBus subscribe
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide EventBus, registration, and process-boundary contracts |
-| `ai/doors/system-plugins.md` | System-plugin boundaries, declarations, and traps |
 | `docs/architecture/plugin/plugin-system.md` | Plugin lifecycle, startup ordering, and config transaction callbacks |
 | `docs/architecture/plugin/plugin-relationships.md` | Producer/consumer EventBus topics and cross-plugin redistribution wiring |
 | `docs/architecture/api/process-protocol.md` | Accepted redistribution contributions at BGP input and process boundaries |

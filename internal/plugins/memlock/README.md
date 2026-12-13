@@ -11,7 +11,6 @@ Locks the running Ze executable's own file-backed pages in memory on Linux via `
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and compile-out contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries, declarations, and smoke checks |
 | `docs/architecture/doctor-and-health-checks.md` | Doctor check and diagnostic code registration (`memlock-rlimit`) |
 | `docs/architecture/module-tiers.md` | Plugin tier placement and dependency direction |
 | `ai/rules/platform-linux.md` | Linux-only build tags and non-Linux stub obligations |

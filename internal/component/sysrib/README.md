@@ -11,7 +11,6 @@ Owns the system RIB plugin that consumes the daemon Loc-RIB's selected routes (l
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and internal/external process-boundary contracts |
-| `ai/doors/forwarding.md` | Route pipeline, one-writer-per-dataplane rules, and `fib-withhold` semantics |
 | `docs/architecture/rib/README.md` | Index of local RIB internals and related design pages |
 | `docs/architecture/forked-route-install.md` | How routes from forked producers reach Loc-RIB and `sysrib` |
 | `docs/architecture/route-selection.md` | Administrative distance and best-path selection rules feeding `sysrib` |

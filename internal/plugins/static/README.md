@@ -11,8 +11,6 @@ Owns the `static` system plugin: parsing and diffing configured IPv4/IPv6 static
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag (`ze_vpp`) contracts |
-| `ai/doors/system-plugins.md` | System-plugin lifecycle, `OnConfigApply` nil-config traps, and gates |
-| `ai/doors/forwarding.md` | Loc-RIB vs named-table kernel write split, `NeedsDataPlane`, and FIB ownership |
 | `docs/architecture/forked-route-install.md` | Shipping Loc-RIB routes over the `route-install` RPC when running forked |
 | `docs/architecture/plugin/plugin-system.md` | Plugin registration, startup stages, and cross-boundary value types |
 | `docs/architecture/plugin/feature-gates.md` | `ze_vpp` build-tag gating for the VPP static backend |

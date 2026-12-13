@@ -11,7 +11,6 @@ Owns Ze's RFC 2865/2866/3579 RADIUS client and admin AAA backend (`ze_radius` fe
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/access-security.md` | AAA priority chain (RADIUS priority 50), reject-vs-unreachable semantics, `ze_radius` gate, and EAP-TLS notes |
 | `docs/architecture/l2tp/bng-1-radius-attributes.md` | Shared RADIUS attribute dictionary conventions used by BNG consumers |
 | `docs/architecture/l2tp/cos-vendor-radius.md` | Vendor-specific RADIUS attribute handling |
 | `docs/architecture/doctor-and-health-checks.md` | Doctor check registration and diagnostic code metadata |

@@ -10,6 +10,7 @@ Owns the `bgp-healthcheck` plugin: shell-command probe execution, rise/fall heal
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/guide/healthcheck.md` | Operator configuration, metric vs withdraw-on-down modes, and probe lifecycle |
 | `docs/architecture/bgp/as112-coordination.md` | Watchdog coordination layering and subprocess environment traps |
 | `docs/architecture/rib-transition.md` | Watchdog plugin ownership and initial announcement semantics |
@@ -17,7 +18,6 @@ Owns the `bgp-healthcheck` plugin: shell-command probe execution, rise/fall heal
 | `docs/architecture/config/transaction-protocol.md` | Config verify, apply, and rollback transaction contract for probe reconciliation |
 | `docs/architecture/doctor-and-health-checks.md` | Config and runtime doctor checks and diagnostic code registration |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin boundary overview |
-| `ai/doors/bgp-plugins.md` | BGP plugin boundaries, process-split rules, traps, and verification gates |
 
 ## Packages here
 

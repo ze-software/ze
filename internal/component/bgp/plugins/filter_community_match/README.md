@@ -10,7 +10,7 @@ Owns the `bgp-filter-community-match` plugin: named `community-match` policy def
 
 | Document | Why |
 |----------|-----|
-| `ai/doors/bgp-plugins.md` | Subsystem boundaries, filter registration, process boundary, and traps |
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/plugin/plugin-system.md` | Plugin registration fields, config roots/reads, and `ConfigTx` lifecycle |
 | `docs/architecture/plugin/plugin-relationships.md` | Filter plugin reload behavior and cross-plugin relationships |
 | `docs/architecture/wire/attributes.md` | Wire format for standard, extended, and large community attributes |

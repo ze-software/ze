@@ -11,7 +11,6 @@ Owns the offline data fallbacks for `show host` (reading host hardware inventory
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and command contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries and command ownership rules |
 | `docs/architecture/host/inventory.md` | Shared lazy hardware tree and offline/online `show host` parity |
 | `docs/architecture/host/observability.md` | Host trend monitor contract and why `show host trend` requires the daemon |
 | `docs/architecture/api/commands.md` | Offline data fallbacks (`MustRegisterOfflineDataFallback`) and pipe routing |

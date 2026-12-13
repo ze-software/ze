@@ -10,13 +10,13 @@ Owns the protocol-neutral unified Loc-RIB store, cross-source best-path arbitrat
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/rib/forward-handle.md` | Optional zero-copy `ForwardHandle` contract on `InsertForward` and `Change` |
 | `docs/architecture/route-selection.md` | Cross-source distance, metric, and recursive IGP/AIGP cost selection rules |
 | `docs/architecture/plugin/rib-storage-design.md` | How `bgp-rib` consumes `store`, `locrib`, and `PreferenceFor` |
 | `docs/architecture/forked-route-install.md` | RPC route-installation contract used by `routeinstall.RouteSink` in forked plugins |
 | `docs/architecture/memory/lifetime-contracts.md` | Ownership and lock rules for `OnChange`, `Inspect`, and `ForwardHandle` |
 | `docs/architecture/api/process-protocol.md` | Cross-process `route-view-*` and route-install contracts |
-| `ai/doors/core.md` | Core-tier import direction, leaf-registry pattern, traps, and gates |
 | `ai/digests/rib.md` | Traced RIB and Loc-RIB flow |
 | `ai/rules/performance.md` | Zero-allocation hot-path and lock-scope rules |
 | `standards/rfc/short/rfc7311.md` | AIGP metric accumulation and missing-AIGP requirements enforced in `igpcost` |

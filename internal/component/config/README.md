@@ -10,6 +10,7 @@ Owns Ze's YANG-modeled configuration pipeline: schema compilation and linking, h
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/config/README.md` | Index of all configuration architecture design documents |
 | `docs/architecture/config/transaction-protocol.md` | Stream-based verify, apply, rollback, and dependency ordering protocol |
 | `docs/architecture/config/apply-ordering.md` | Operation graph for ordered configuration apply |
@@ -21,7 +22,6 @@ Owns Ze's YANG-modeled configuration pipeline: schema compilation and linking, h
 | `docs/plugin-development/schema.md` | External plugin YANG declarations, augments, and join rules |
 | `ai/patterns/config-option.md` | Step-by-step pattern for adding a configuration option |
 | `ai/digests/config-pipeline.md` | End-to-end config loading, reload, and SIGHUP pipeline digest |
-| `ai/doors/config-yang.md` | Subsystem boundaries, external contracts, traps, and verification gates |
 | `ai/rules/config.md` | Rules for text manipulation, string coercion, env overrides, and help texts |
 
 ## Packages here

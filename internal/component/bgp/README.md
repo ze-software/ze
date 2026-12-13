@@ -10,7 +10,7 @@ The BGP protocol engine: TCP peer sessions, RFC 4271 FSM, lazy zero-copy UPDATE 
 
 | Document | Why |
 |----------|-----|
-| `ai/doors/bgp-engine.md` | External contracts, process boundaries, `ze_bgp` feature gate, invariants, and traps |
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `ai/digests/bgp-reactor.md` | Peer lifecycle, session read loop, FSM, and event delivery to plugins |
 | `ai/digests/wire-and-pools.md` | Wire encoding, buffer ownership, pools, and zero-copy gotchas |
 | `docs/architecture/encoding-context.md` | When `ContextID` equality permits unchanged wire forwarding |

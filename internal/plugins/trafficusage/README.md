@@ -11,7 +11,6 @@ Owns the `traffic-usage` system plugin: pure-Go assembled eBPF TCX programs (`gi
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and YANG config transaction contracts |
-| `ai/doors/system-plugins.md` | System-plugin lifecycle, dependencies (`interface`), and command ownership |
 | `docs/architecture/traffic/traffic-usage-monitor.md` | Shared `trafficstat` aggregation layer consuming traffic usage metrics |
 | `docs/architecture/traffic/traffic-analysis-layers.md` | Separation between traffic measurement facts and DDoS/anomaly verdicts |
 | `docs/architecture/observation-feed.md` | Observation feed contract published from `monitor.go` |

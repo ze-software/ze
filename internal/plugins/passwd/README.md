@@ -11,7 +11,6 @@ Implements the local `ze passwd` CLI subcommand, reading plaintext from an inter
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and CLI command surface contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier placement and boundaries |
 | `docs/architecture/command-ownership.md` | Local CLI subcommand ownership and self-containment |
 | `docs/architecture/aaa-tacacs.md` | Broader authentication architecture alongside local users |
 | `docs/guide/authentication.md` | Operator authentication workflow and `ze passwd` examples |

@@ -11,7 +11,6 @@ Owns Ze's kernel capability enrollment and probing registry: subsystems register
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and component-boundary contracts |
-| `ai/doors/hub-engine.md` | Covering coarse door for daemon startup, reload refusal, and diagnostic support components |
 | `docs/architecture/appliance/kernel-profiles.md` | Kernel module requirements and runtime kernel build guarantees |
 | `docs/architecture/linux-limitations.md` | Documented Linux kernel constraints and privilege requirements for behavioral probes |
 | `ai/patterns/registration.md` | How subsystems enroll kernel capabilities and doctor codes from their own packages |

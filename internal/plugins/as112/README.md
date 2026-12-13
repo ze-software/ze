@@ -11,7 +11,6 @@ Owns Ze's AS112 anycast DNS sink plugin serving RFC 7534/7535 reverse-DNS and `E
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/system-plugins.md` | Edge-tier plugin placement, SDK transaction lifecycle, and verification gates |
 | `ai/digests/dns-services.md` | Traced flow across DNS plugins and the shared DNS server harness |
 | `docs/architecture/dns/server-harness.md` | Shared DNS listener, query dispatch, and response shaping harness |
 | `docs/architecture/bgp/as112-coordination.md` | AS112 covering-prefix redistribution and BGP coordination rules |

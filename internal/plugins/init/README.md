@@ -11,7 +11,6 @@ Owns the `ze init` root CLI command, the `install.RegisterBootstrap` hook, and t
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and external operator contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries and registration rules |
 | `docs/architecture/fleet-config.md` | Managed (fleet) bootstrap flags (`--managed`, `--hub-ca`, `--hub-trust-first-use`) |
 | `docs/architecture/cli/plugin-modes.md` | Setup-mode root commands and offline CLI behavior |
 | `docs/features/interfaces.md` | Automatic interface detection and loopback listener selection during `--automatic` init |

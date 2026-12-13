@@ -10,6 +10,7 @@ Owns the `bgp-rr` plugin: RFC 4456 route-reflection dissemination role ownership
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/guide/route-reflection.md` | Operator configuration, client/non-client rules, and bus grants for route reflection |
 | `docs/architecture/bgp/structural-forwarding.md` | Forwarding rails, validation relays, replay fences, and final writer ownership rules |
 | `docs/architecture/rib-transition.md` | Dissemination-role ownership model and engine/plugin separation |
@@ -19,7 +20,6 @@ Owns the `bgp-rr` plugin: RFC 4456 route-reflection dissemination role ownership
 | `docs/architecture/api/commands.md` | `show bgp rr` command declarations and answer shapes |
 | `docs/architecture/doctor-and-health-checks.md` | `bgp-rr-replay`, `bgp-rr-runtime`, and attach-grants doctor checks |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin boundary overview |
-| `ai/doors/bgp-plugins.md` | BGP plugin boundaries, process-split rules, traps, and verification gates |
 | `standards/rfc/short/rfc4456.md` | BGP Route Reflection requirements |
 
 ## Packages here

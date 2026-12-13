@@ -11,7 +11,6 @@ Embeds and registers the `ze-pki-cmd` YANG schema augmenting `/show` with `show 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide YANG command registration and multi-interface dispatch |
-| `ai/doors/system-plugins.md` | Command-only plugin shape and YANG ownership gates |
 | `docs/architecture/pki/pki-store.md` | Shared CA and device certificate store backing these show commands |
 | `docs/architecture/pki/tls-listeners.md` | Local CA and listener certificate presentation rules |
 | `docs/architecture/command-ownership.md` | Separation between `*-cmd` YANG schema plugins and owning components |

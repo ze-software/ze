@@ -11,7 +11,6 @@ Owns the `request support archive` command registration (local-data command plus
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Single command registry, local-data daemon serving, and registration contracts |
-| `ai/doors/system-plugins.md` | Command-only plugin shape, ownership boundaries, and command-contract gates |
 | `docs/architecture/api/commands.md` | Local-data commands, `registry.Artifact` metadata, and flag declarations |
 | `docs/architecture/command-ownership.md` | Command self-containment and removal-test requirements |
 | `internal/component/support/README.md` | Companion component implementing `Answer`, `Render`, collectors, and sanitization |

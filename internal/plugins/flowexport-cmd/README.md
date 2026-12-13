@@ -11,7 +11,6 @@ Owns the embedded YANG command schema (`ze-flowexport-cmd.yang`) declaring the `
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and command-schema contracts |
-| `ai/doors/system-plugins.md` | Command-only `*-cmd` plugin structure and self-containment gates |
 | `docs/architecture/command-ownership.md` | Self-containment rule separating command YANG from central `show` schemas |
 | `docs/architecture/api/commands.md` | YANG `ze:command` wire dispatch keys and pipe filters |
 | `docs/architecture/flowexport/flow-export-0-umbrella.md` | Flow export architecture and `show flow` operational data |

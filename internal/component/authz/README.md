@@ -11,7 +11,6 @@ Owns local password and SSH public-key authentication (`LocalAuthenticator`), RB
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and single-schema contracts |
-| `ai/doors/access-security.md` | Local backend priority (200), live credential revocation, and RBAC boundaries |
 | `ai/digests/aaa-auth.md` | End-to-end login and command authorization flow across all management surfaces |
 | `docs/architecture/ssh/fixit-bcrypt-hash-credential.md` | Credential hashing and password-masking rules |
 | `docs/architecture/api/architecture.md` | How REST, gRPC, and other listeners bind authenticated profiles and enforce authorization |

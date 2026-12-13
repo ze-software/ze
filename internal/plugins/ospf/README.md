@@ -11,7 +11,6 @@ Implements native OSPFv2 (RFC 2328) and OSPFv3 (RFC 5340 / RFC 5838) as link-sta
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag (`ze_ospf`) contracts |
-| `ai/doors/routing-protocols.md` | Routing-protocol boundaries (`NeedsDataPlane`, Loc-RIB install, OSPFv2/OSPFv3 pair trap, RFC/interop rules) |
 | `docs/architecture/ospf/ospf-4-component-config.md` | OSPF engine skeleton, dispatcher, and configuration transactions |
 | `docs/architecture/ospf/ospf-af-unify.md` | Shared address-family strategy unifying OSPFv2 and OSPFv3 engines |
 | `docs/architecture/ospf/ospf-8-spf-rib.md` | SPF computation and Loc-RIB route installation |

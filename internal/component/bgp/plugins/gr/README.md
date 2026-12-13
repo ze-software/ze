@@ -10,6 +10,7 @@ Owns the `bgp-gr` plugin: RFC 4724 Graceful Restart (capability code 64) and RFC
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/guide/graceful-restart.md` | Operator behavior, restart-time and LLGR configuration, and filter semantics |
 | `docs/architecture/wire/capabilities.md` | Wire format and negotiation rules for capability code 64 (GR) and code 71 (LLGR) |
 | `docs/architecture/route-selection.md` | Stale-route depreference rules (`LLGR_STALE`) during best-path selection |
@@ -17,7 +18,6 @@ Owns the `bgp-gr` plugin: RFC 4724 Graceful Restart (capability code 64) and RFC
 | `docs/architecture/plugin/rib-storage-design.md` | Retained-source commands and validation cleanup between `bgp-gr`, `bgp-rib`, and `bgp-adj-rib-in` |
 | `docs/architecture/doctor-and-health-checks.md` | Config and runtime doctor checks (`bgp-gr-capability`, `bgp-gr-runtime`) |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin boundary overview |
-| `ai/doors/bgp-plugins.md` | BGP plugin boundaries, process-split rules, traps, and verification gates |
 | `standards/rfc/short/rfc4724.md` | Graceful Restart Mechanism for BGP requirements |
 | `standards/rfc/short/rfc9494.md` | Long-Lived Graceful Restart (LLGR) requirements |
 

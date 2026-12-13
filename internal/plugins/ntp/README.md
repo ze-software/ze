@@ -11,7 +11,6 @@ Implements Ze's lightweight NTP client plugin: queries configured or DHCP-discov
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, SDK `StateGet`/`StatePut` persistence, and compile-tag (`ze_ntp`) contracts |
-| `ai/doors/system-plugins.md` | System-plugin boundaries, NTP sync trap, nil-config guard trap, and smoke checks |
 | `docs/architecture/api/process-protocol.md` | Persistent runtime state RPCs and plugin event subscriptions |
 | `docs/architecture/api/commands.md` | `show system ntp` command registration and answer shapes |
 | `docs/architecture/config/transaction-protocol.md` | Config verify/apply/rollback handling for NTP server changes |

@@ -11,7 +11,6 @@ Owns `ze install systemd` and `ze uninstall systemd`: generating, verifying, ins
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, CLI surface, and user-facing error contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries and command registration conventions |
 | `docs/architecture/appliance/release-build.md` | Installed binary layout, permissions, and trust assumptions for Linux deployments |
 | `docs/architecture/behavior/signals.md` | Graceful drain and stop signal contract between systemd units and the daemon |
 | `docs/architecture/doctor-and-health-checks.md` | Doctor check registration and diagnostic codes |

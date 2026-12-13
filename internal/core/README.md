@@ -11,7 +11,6 @@ Foundational leaf libraries, registries, wire primitives, and shared value types
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide contracts: `pkg/` public API, process boundary, compile tags, and registration |
-| `ai/doors/core.md` | Core-tier import direction, leaf-registry pattern, traps, and gates |
 | `docs/architecture/core-design.md` | Section 19 component import rules and core-leaf registry seams |
 | `docs/architecture/config/environment.md` | Env var registration, precedence, and unregistered-key aborts |
 | `docs/architecture/plugin/plugin-system.md` | Address family registration and cross-boundary value types |

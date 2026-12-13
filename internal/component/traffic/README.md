@@ -11,7 +11,6 @@ Owns Ze's backend-agnostic traffic-control (QoS) data model, YANG schema, config
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag contracts |
-| `ai/doors/forwarding.md` | Pluggable backend registry, exact-or-reject verifier rules, and tc ownership |
 | `docs/architecture/traffic/fw-7-traffic-vpp.md` | VPP traffic-control backend contract and exact-or-reject policy |
 | `docs/architecture/traffic/fw-7b-backend-hardening.md` | Backend context propagation and testing seams |
 | `docs/architecture/traffic/tc-original-qdisc-restore.md` | Persisting and restoring an interface's original root tc qdisc |

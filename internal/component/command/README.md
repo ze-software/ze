@@ -11,7 +11,6 @@ Owns Ze's shared command infrastructure: command argument definitions, scanning,
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Single command registry shared across CLI, SSH, web, REST, gRPC, and MCP |
-| `ai/doors/commands-cli.md` | Four command serving routes, `AnswerSurface`, boundaries, traps, and CLI gates |
 | `docs/architecture/command-ownership.md` | Rules on what shared command infrastructure may and must not carry |
 | `docs/architecture/cli/output-and-pipes.md` | Data-tree output model, auto-transpose, depth summaries, and pipe operators |
 | `docs/architecture/cli/command-namespacing.md` | Command path rooting and keyword-before-value grammar |

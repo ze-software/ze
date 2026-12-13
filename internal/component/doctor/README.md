@@ -11,7 +11,6 @@ Owns Ze's unified readiness and health-check runner (`ze doctor` and `show docto
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Registration-based readiness checks (proximity rule) and local vs daemon command routing |
-| `ai/doors/hub-engine.md` | Covering coarse door for daemon startup wiring and diagnostic components |
 | `docs/architecture/api/commands.md` | Local-data command routing and answer shapes for `ze doctor` and `show doctor` |
 | `docs/architecture/config/yang-config-design.md` | Config parsing and writable-claim validation checked by doctor |
 | `docs/architecture/config/environment.md` | Environment variable keys validated by `checks_env_values.go` |

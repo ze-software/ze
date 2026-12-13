@@ -11,7 +11,6 @@ Owns the YANG command schema (`ze-traffic-cmd.yang`) for `show traffic control` 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, YANG schema, and single command registry contracts |
-| `ai/doors/system-plugins.md` | Command-only plugin shape, ownership boundaries, and command-contract gates |
 | `docs/architecture/command-ownership.md` | Ownership split between command YANG schemas and component handlers |
 | `docs/architecture/api/commands.md` | Command registry, YANG RPC contracts, and `\| limit name` narrowing |
 | `internal/component/traffic/README.md` | Companion component implementing the `show traffic control` handler and formatters |

@@ -10,7 +10,7 @@ Owns the `bgp-filter-irr` plugin: fail-closed eBGP import prefix-list filtering 
 
 | Document | Why |
 |----------|-----|
-| `ai/doors/bgp-plugins.md` | Subsystem boundaries, process-split rules, traps, and verification gates |
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/bgp/README.md` | BGP engine architecture, policy filter chains, and event dispatch |
 | `docs/architecture/irr-owner.md` | Stored IRR/PeeringDB dataset keys, generation notices, and owner contract |
 | `docs/architecture/plugin/plugin-system.md` | Plugin registration fields, `ConfigTx`, and runtime doctor checks |

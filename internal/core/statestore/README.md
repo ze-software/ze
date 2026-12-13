@@ -13,7 +13,6 @@ Declares the leaf-tier `Storage` and `WriteGuard` contracts, shares the daemon's
 | `docs/architecture/storage-backends.md` | Live framed-tree store, `Storage`/`WriteGuard` lock split, and durable publication rules |
 | `docs/architecture/api/process-protocol.md` | Plugin state RPCs, key ownership, and cross-process persistence rules |
 | `ai/doors/system.md` | Platform-wide contracts including `pkg/zefs` public key registry and process boundary |
-| `ai/doors/core.md` | Core-tier boundaries, `statestore.Put` unwired-store trap, and `fs-persistence` gate |
 | `ai/rules/architecture.md` | Mandatory runtime-state persistence through `statestore` and registered `pkg/zefs` keys |
 
 ## Packages here

@@ -11,7 +11,6 @@ Provides daemon command introspection, help discovery, event-stream monitoring, 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | One command registry across CLI, SSH, Web, REST, gRPC, and MCP |
-| `ai/doors/system-plugins.md` | Command-only plugin shape, ownership rules, and gates |
 | `docs/architecture/command-ownership.md` | Command YANG and handler ownership boundaries |
 | `docs/architecture/cli/output-and-pipes.md` | Pipe alias publication and output formatting contracts |
 | `docs/architecture/plugin/plugin-system.md` | Plugin configuration and runtime inspection contracts |

@@ -10,7 +10,7 @@ Owns the `bgp-adj-rib-in` plugin: per-peer received Adj-RIB-In storage (raw hex 
 
 | Document | Why |
 |----------|-----|
-| `ai/doors/bgp-plugins.md` | Subsystem boundaries, process-split rules, traps, and verification gates |
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `ai/digests/rib.md` | Entry-to-exit flow for route storage, validation, and replay |
 | `docs/architecture/bgp/README.md` | BGP engine architecture, wire path, and plugin event dispatch |
 | `docs/architecture/bgp/replay-cursor.md` | Family-scoped and sequence-paged replay pages |

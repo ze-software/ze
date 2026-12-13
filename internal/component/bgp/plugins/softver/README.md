@@ -10,11 +10,11 @@ Owns the `bgp-softver` plugin: BGP Software Version capability (code 75, `draft-
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/plugin/plugin-system.md` | Capability plugin registration fields (`CapabilityCodes`, `InProcessDecoder`, `ConfigRoots`) |
 | `docs/architecture/plugin/plugin-relationships.md` | Capability plugin config-transaction participation and `DeclareCapabilitiesFrom` reload refusal |
 | `docs/architecture/api/process-protocol.md` | Stage 3 capability injection and process boundary protocol |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin boundary overview |
-| `ai/doors/bgp-plugins.md` | BGP plugin boundaries, process-split rules, traps, and verification gates |
 | `standards/rfc/short/draft-abraitis-bgp-version-capability.md` | BGP Software Version capability (code 75) requirements and legacy encoding deviation note |
 | `standards/rfc/short/rfc5492.md` | BGP Capabilities Advertisement framing and negotiation rules |
 

@@ -11,7 +11,6 @@ Owns Ze's embedded SSH server (`ze_ssh` feature gate): listener lifecycle, publi
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, command-surface, and compile-tag contracts |
-| `ai/doors/commands-cli.md` | SSH session dispatch, command surfaces, `ze_ssh` gate, and CLI traps |
 | `docs/architecture/ssh/fixit-bcrypt-hash-credential.md` | Local-only hash-as-token restriction and credential masking contract |
 | `docs/architecture/aaa-tacacs.md` | Shared AAA login bundle, login-service checks, and audit accounting |
 | `docs/architecture/api/commands.md` | Shared dispatcher, pipe chain execution, and answer shapes |

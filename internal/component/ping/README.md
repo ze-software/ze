@@ -11,7 +11,6 @@ Owns Ze's in-daemon ICMP ping command surface (`show ping`, `monitor ping`, and 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, command-surface, and process-boundary contracts |
-| `ai/doors/forwarding.md` | Dataplane diagnostics boundaries and Linux socket expectations |
 | `docs/architecture/api/commands.md` | Local, builtin, and streaming command registration and answer shapes |
 | `docs/architecture/resolve.md` | Hostname and DNS resolution behavior used by `resolve ping` |
 | `docs/architecture/diagnostics/production-diagnostics.md` | Active probes within Ze's in-daemon production diagnostic suite |

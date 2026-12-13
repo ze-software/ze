@@ -11,7 +11,6 @@ Owns the VRRP system plugin implementing VRRPv3 (RFC 9568, default for IPv4 and 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and YANG config transaction contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries, config lifecycle, traps, and gates |
 | `docs/architecture/vrrp/README.md` | Index of VRRP architecture documents |
 | `docs/architecture/vrrp/vrrp-macvlan-vmac-dataplane.md` | RFC-strict macvlan virtual MACs, floating-IP ownership, and accept/backup/owner filters |
 | `docs/architecture/iface/logical-name-resolution.md` | Resolving configured interface names to Linux devices |

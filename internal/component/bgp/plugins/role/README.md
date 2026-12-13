@@ -10,6 +10,7 @@ Owns the `bgp-role` plugin: RFC 9234 BGP Role capability (code 9) declaration an
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/guide/bgp-role.md` | Operator configuration for peer roles, strict validation, export sets, and OTC behavior |
 | `docs/architecture/meta/README.md` | Route metadata key conventions shared across BGP filter plugins |
 | `docs/architecture/wire/capabilities.md` | Capability code 9 wire layout and OPEN validation contract |
@@ -17,7 +18,6 @@ Owns the `bgp-role` plugin: RFC 9234 BGP Role capability (code 9) declaration an
 | `docs/architecture/config/transaction-protocol.md` | Config verify, apply, rollback, and commit pruning of learned roles |
 | `docs/architecture/doctor-and-health-checks.md` | Config and runtime doctor checks (`bgp-peer-no-role`, `bgp-role-config`, `bgp-role-runtime`) |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin boundary overview |
-| `ai/doors/bgp-plugins.md` | BGP plugin boundaries, process-split rules, traps, and verification gates |
 | `standards/rfc/short/rfc9234.md` | Route Leak Prevention and Detection Using Roles in UPDATE and OPEN Messages |
 
 ## Packages here

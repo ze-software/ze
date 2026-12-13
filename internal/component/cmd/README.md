@@ -11,7 +11,6 @@ Owns the generic, unowned top-level CLI verb shells and engine-level built-in RP
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Registration-over-enumeration and single command registry contracts |
-| `ai/doors/commands-cli.md` | Command ownership boundaries, removal-test rules, and CLI verification gates |
 | `docs/architecture/api/commands.md` | Dispatch keys, handler answer shapes, pipe support, and help texts |
 | `docs/architecture/cli/command-verbs.md` | Operator contract for each top-level CLI verb |
 | `docs/architecture/cli/command-namespacing.md` | Keyword path rooting and prohibition of daemon `--flags` |

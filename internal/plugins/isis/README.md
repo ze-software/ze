@@ -11,7 +11,6 @@ Implements native IS-IS (ISO/IEC 10589, RFC 1195 / 5305 / 5308 / 5301) as a link
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag (`ze_isis`) contracts |
-| `ai/doors/routing-protocols.md` | Routing-protocol boundaries (`NeedsDataPlane`, Loc-RIB install, RFC/interop rules, traps) |
 | `docs/architecture/isis/isis-4-component-config.md` | Engine orchestration, incremental circuit reconciliation, and configuration model |
 | `docs/architecture/isis/isis-9-spf-rib.md` | SPF computation and route installation into Loc-RIB |
 | `docs/architecture/isis/isis-11-redistribution.md` | Producer and consumer wiring for protocol-agnostic route redistribution |

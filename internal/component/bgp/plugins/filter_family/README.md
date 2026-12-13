@@ -10,7 +10,7 @@ Owns the `bgp-filter-family` plugin: named `family-filter` policy definitions th
 
 | Document | Why |
 |----------|-----|
-| `ai/doors/bgp-plugins.md` | Subsystem boundaries, filter registration, process boundary, and traps |
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/plugin/plugin-system.md` | Plugin registration fields, `FilterTypes`, and `ConfigTx` lifecycle |
 | `docs/architecture/plugin/plugin-relationships.md` | `bgp:filter-definition-changed` reload notifications and cross-plugin relationships |
 | `docs/architecture/wire/nlri.md` | Address-family NLRI wire layout extracted from UPDATE payloads |

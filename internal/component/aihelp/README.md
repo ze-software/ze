@@ -11,7 +11,6 @@ Owns assembly of Ze's machine-readable AI reference derived directly from live c
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Single-schema, single-command-registry, and registration-over-enumeration contracts |
-| `ai/doors/hub-engine.md` | Covering coarse door for daemon startup wiring and host support components |
 | `docs/architecture/cli/command-verbs.md` | Top-level CLI verb promises and classification surfaced in the reference |
 | `docs/architecture/config/yang-config-design.md` | YANG schema introspection used to extract config services, leaves, and descriptions |
 | `docs/architecture/mcp/overview.md` | How MCP's `ze_reference` tool consumes `aihelp.Build` |

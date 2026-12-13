@@ -11,8 +11,6 @@ Embeds and registers the `ze-config-cli-cmd`, `ze-config-artifact-cmd`, and `ze-
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and single-schema contracts |
-| `ai/doors/config-yang.md` | Config YANG module conventions, schema linking, and compilation gates |
-| `ai/doors/system-plugins.md` | Edge-tier command-schema plugin placement and removal-test boundaries |
 | `docs/architecture/command-ownership.md` | Where command YANG modules live and what the removal test enforces |
 | `docs/architecture/api/commands.md` | Command dispatch keys, pipe operations, and RPC bindings |
 | `docs/architecture/storage-backends.md` | Artifact workspace and live config store contracts |

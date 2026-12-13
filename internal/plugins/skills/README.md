@@ -11,7 +11,6 @@ Owns the `show skills`, `show skill`, `create agent skill`, `show agent skill`, 
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Single command registry, local-data vs plain local + builtin RPC rules, and error contracts |
-| `ai/doors/system-plugins.md` | System-plugin tier boundaries, command ownership, and command-contract gates |
 | `docs/features/ai-first.md` | Design goals for bundled agent skills, harness integration, and AI-first workflows |
 | `docs/architecture/cli/command-verbs.md` | Command verb hierarchy and pipe-operation (`\| limit name`, `\| recursive`) semantics |
 | `docs/architecture/command-ownership.md` | Command self-containment and removal-test requirements |

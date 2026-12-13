@@ -11,8 +11,6 @@ Embeds and registers the `ze-config-archive-cmd` YANG command schema module (`re
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and single-schema contracts |
-| `ai/doors/config-yang.md` | Config YANG module conventions, compilation, and traps |
-| `ai/doors/system-plugins.md` | Edge-tier command-schema plugin placement and removal-test boundaries |
 | `docs/architecture/command-ownership.md` | Where command YANG modules live and what the removal test enforces |
 | `docs/architecture/api/commands.md` | Command dispatch keys and RPC bindings |
 | `docs/guide/config-archive.md` | Operator-facing configuration snapshot and archiving workflows |

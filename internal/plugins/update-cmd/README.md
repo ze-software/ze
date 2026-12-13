@@ -11,7 +11,6 @@ Owns the system update and firmware CLI/RPC handlers (`cmd`) and YANG schemas (`
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, single command registry, and user-facing error contracts |
-| `ai/doors/system-plugins.md` | Command-only plugin shape, ownership boundaries, and command-contract gates |
 | `docs/architecture/config/system-update.md` | Update backend architecture (`system.UpdateBackend`, version checker vs self-updater) |
 | `docs/architecture/api/commands.md` | Builtin RPC registration, answer shapes, and column ordering |
 | `docs/architecture/cli/command-verbs.md` | Command verb grammar for `show`, `update`, and `serve` operations |

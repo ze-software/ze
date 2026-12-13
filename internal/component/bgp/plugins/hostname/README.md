@@ -10,11 +10,11 @@ Owns the `bgp-hostname` plugin: BGP FQDN / Hostname capability (code 73, `draft-
 
 | Document | Why |
 |----------|-----|
+| `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/plugin/plugin-system.md` | Capability plugin registration fields (`CapabilityCodes`, `InProcessDecoder`, `ConfigRoots`) |
 | `docs/architecture/plugin/plugin-relationships.md` | Capability plugin config-transaction participation and `DeclareCapabilitiesFrom` reload refusal |
 | `docs/architecture/api/process-protocol.md` | Stage 3 capability injection and process boundary protocol |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin boundary overview |
-| `ai/doors/bgp-plugins.md` | BGP plugin boundaries, process-split rules, traps, and verification gates |
 | `standards/rfc/short/draft-walton-bgp-hostname-capability.md` | BGP FQDN / Hostname capability (code 73) requirements |
 | `standards/rfc/short/rfc5492.md` | BGP Capabilities Advertisement framing and negotiation rules |
 
