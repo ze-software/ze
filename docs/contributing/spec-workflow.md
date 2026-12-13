@@ -382,9 +382,10 @@ before any commit holds the approval.
 
 ### An approval carries over to his own decisions
 
-<!-- source: internal/le/spec/design/carry.go -- carry, carryChanges, renameProblem, addedRowProblem, approvedBases, localApproval -->
+<!-- source: internal/le/spec/design/carry.go -- carry, carryChanges, renameProblem, addedRowProblem, retiredCoarseDoorRow, approvedBases, localApproval -->
 A change to an approved design that only writes in a choice Thomas made
-himself is not put back to him ("Design decisions" below). The independent
+himself, or drops an approved `agrees` or `silent` row for a retired coarse
+door, is not put back to him ("Design decisions" below). The independent
 judge still judges the changed text, and `./le spec design carry spec <path>`
 proves, against the text he approved, that nothing else changed. Any agent
 runs it, the main session included: the independence is the judge's, and the
@@ -399,7 +400,7 @@ only when all of this holds:
 |--------------------|-----------------|
 | `## Task`, `## Acceptance Criteria`, `## Design presentation` without `### Choices for Thomas`, the directories `## Subsystems changed` declares | Nothing: each is compared as the digest reads it, so a ticked checklist under `## Subsystems changed` carries |
 | `## Design documents` outside its table rows | Nothing |
-| A row of the approved table | It stays as approved, or only its Binding statement changes, the row is not `departs`, the section it names no longer holds the approved quote and holds the new one: a rename on the page. A row removed, or changed in any other cell, is refused |
+| A row of the approved table | It stays as approved; or only its Binding statement changes, the row is not `departs`, the section it names no longer holds the approved quote and holds the new one (a rename on the page); or it is dropped because it is an `agrees` or `silent` row naming a direct child `.md` page under `ai/doors/` (never `ai/doors/system.md` or `ai/doors/README.md`) that no longer exists on disk. Any other removed row (a `departs` row, `ai/doors/system.md`, an existing page, or any non-door path), or a row changed in any other cell, is refused |
 | A row the table gained | Its Section is `Design decisions`, its verdict is `agrees` or `silent`, and its page is one `./le spec design documents` derives for the spec (`check`, which runs first, requires every derived decision row to have a uniquely matching verdict row, and the judge still judges whether the verdict holds). Any other added row is refused, a `departs` row included |
 
 The text he approved comes from the most recent of: the carried record's own
@@ -409,12 +410,13 @@ approval and is never a base. A carried approval is a base like his own, so a
 second ruling is carried from the first carry and keeps his date and words.
 
 On a pass the action writes `carried/<stem>.md` and the carried text beside
-it, and prints the chain. It exits 0 with `already approved` and writes
-nothing when the text needs no carry. It exits 2 and writes nothing when the
-check fails, when he approved no text of the spec, when the text he approved
-is kept nowhere, or when a change is not one of the two above: the refusal
-lists each such change and ends with the `approve` line that puts the design
-back to him.
+it, and prints the chain (including `rows-dropped` in JSON and `, <N> retired
+door row(s) dropped` in text only when retired coarse-door rows were dropped).
+It exits 0 with `already approved` and writes nothing when the text needs no
+carry. It exits 2 and writes nothing when the check fails, when he approved no
+text of the spec, when the text he approved is kept nowhere, or when a change
+is not one of the allowed ones above: the refusal lists each such change and
+ends with the `approve` line that puts the design back to him.
 
 ### The records
 
@@ -646,7 +648,7 @@ his approval, so its spec is not listed.
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
-| A change to an approved design that only writes in a choice Thomas himself made (an answer he gave to a question the spec put to him) is not put back to him for approval. The independent design judge still judges the changed text, and the work continues once it approves; Thomas may review it later or not. A change that carries anything he did not decide goes back to him as before. The tooling lets an approval carry over when the judge confirms the changes only record his own rulings or text renames. | A gate that sends a design back to Thomas because rows for his own decisions were added to it, or because a quote followed a rename on its page; and an approval carried over a change of scope, criteria, presentation, a removed row, a `departs` row or any text he did not decide | plan/records/ruling-design-approval-carry-over.md, ai/META-DECISIONS.md "How agents work" | 2026-11-24 |
+| A change to an approved design that only writes in a choice Thomas himself made (an answer he gave to a question the spec put to him) is not put back to him for approval. The independent design judge still judges the changed text, and the work continues once it approves; Thomas may review it later or not. A change that carries anything he did not decide goes back to him as before. The tooling lets an approval carry over when the judge confirms the changes only record his own rulings, text renames, or — per Thomas's 2026-12-13 narrow exception (P2-D3) — dropping an approved `agrees` or `silent` row whose document is a retired coarse door under `ai/doors/` that no longer exists on disk (never `ai/doors/system.md`, never `ai/doors/README.md`, never a `departs` row, never an existing page, and never a non-door path). | A gate that sends a design back to Thomas because rows for his own decisions were added to it, because a quote followed a rename on its page, or because an approved `agrees` or `silent` row naming a retired (missing) coarse door under `ai/doors/` was dropped; and an approval carried over a change of scope, criteria, presentation, any other removed row (including a `departs` row, `ai/doors/system.md`, an existing page, or a non-door path), an added `departs` row, or any text he did not decide | plan/records/ruling-design-approval-carry-over.md, ai/META-DECISIONS.md "How agents work" | 2026-12-13 |
 
 ## Work queues and placement
 

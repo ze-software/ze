@@ -6,11 +6,13 @@
 // carry.go is `le spec design carry`. Thomas's approval binds a design digest,
 // so any change of the four sections stales it. One kind of change is not put
 // back to him (ai/META-DECISIONS.md, "How agents work"): a change that only
-// writes in a choice he made himself. This file proves a change is of that
-// kind, mechanically, against the text he approved: only rows of ## Design
-// documents change, each added row gives a verdict on a row of a page's
-// Design decisions section, each changed row follows a rename on the page it
-// quotes, and nothing else moves. The independent judge's approval of the new
+// writes in a choice he made himself, or drops a retired coarse door row. This
+// file proves a change is of that kind, mechanically, against the text he
+// approved: only rows of ## Design documents change, each added row gives a
+// verdict on a row of a page's Design decisions section, each changed row
+// follows a rename on the page it quotes, each dropped row is an agrees or
+// silent row naming a retired coarse door under ai/doors/ that no longer exists
+// on disk, and nothing else moves. The independent judge's approval of the new
 // text is still owed. On a pass it writes tmp/spec-design/carried/<stem>.md,
 // which the one lookup reads as his approval of the new text, and the next
 // commit carrying the spec records the chain in its Design-approved: line.
@@ -19,6 +21,7 @@ package specdesign
 import (
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -26,6 +29,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/le/doc/doorindex"
 	"github.com/ze-software/ze/internal/le/doc/readrecord"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
@@ -207,6 +211,10 @@ type carryDelta struct {
 	added int
 	// renamed counts the rows whose quote follows a rename on its page.
 	renamed int
+	// dropped counts the approved agrees or silent rows dropped because they
+	// named a retired coarse door under ai/doors/ that no longer exists on
+	// disk.
+	dropped int
 	// problems names each change that goes back to Thomas; empty when the
 	// approval carries over.
 	problems []string
@@ -261,6 +269,14 @@ func carryChanges(base, current specFile, derived derivation, pages *pageCache) 
 	for _, row := range moved {
 		position := unpairedRow(currentRows, taken, func(candidate tableRow) bool { return sameRowButStatement(row, candidate) })
 		if position < 0 {
+			retired, err := retiredCoarseDoorRow(row, pages)
+			if err != nil {
+				return carryDelta{}, err
+			}
+			if retired {
+				delta.dropped++
+				continue
+			}
 			delta.problems = append(delta.problems, "the approved "+row.where()+
 				" was removed, or changed in more than its quoted statement")
 			continue
@@ -400,6 +416,42 @@ func addedRowProblem(row tableRow, derived derivation) string {
 	return ""
 }
 
+// retiredCoarseDoorRow reports whether an unmatched approved row may be
+// dropped without Thomas: an agrees or silent row naming a direct child .md
+// file under ai/doors/ (never system.md or README.md) that no longer exists on
+// disk. A departs row, an existing door, a nested path, or any non-door path
+// returns false. An error is a page that could not be read.
+func retiredCoarseDoorRow(row tableRow, pages *pageCache) (bool, error) {
+	if row.verdict == verdictDeparts {
+		return false, nil
+	}
+	if !slices.Contains([]string{verdictAgrees, verdictSilent}, row.verdict) {
+		return false, nil
+	}
+	clean := path.Clean(filepath.ToSlash(strings.TrimSpace(row.document)))
+	name, underDoors := strings.CutPrefix(clean, doorindex.Dir+"/")
+	if !underDoors {
+		return false, nil
+	}
+	if strings.Contains(name, "/") {
+		return false, nil
+	}
+	if !strings.HasSuffix(name, ".md") {
+		return false, nil
+	}
+	if clean == doorindex.SystemDoor {
+		return false, nil
+	}
+	if clean == doorindex.Dir+"/README.md" {
+		return false, nil
+	}
+	page, err := pages.page(clean)
+	if err != nil {
+		return false, err
+	}
+	return page.missing, nil
+}
+
 // carryAnswer is the answer of `le spec design carry`.
 type carryAnswer struct {
 	Spec string `json:"spec"`
@@ -411,6 +463,7 @@ type carryAnswer struct {
 	Words    string `json:"owner-words"`
 	Added    int    `json:"rows-added"`
 	Renamed  int    `json:"quotes-renamed"`
+	Dropped  int    `json:"rows-dropped,omitempty"`
 	Judge    string `json:"judge-sentence,omitempty"`
 	Record   string `json:"record,omitempty"`
 }
@@ -428,11 +481,23 @@ func (a carryAnswer) Text() string {
 		return tb.Str(a.Spec).Str(" (digest ").Str(shortDigest(a.Digest)).Str("): already approved on ").Str(a.Approved).
 			Str(` "`).Str(a.Words).Str("\"; nothing to carry\n").String()
 	}
-	return tb.Str("carried ").Str(a.Spec).Str(": Thomas's approval of ").Str(a.Approved).Str(` "`).Str(a.Words).
+	tb.Str("carried ").Str(a.Spec).Str(": Thomas's approval of ").Str(a.Approved).Str(` "`).Str(a.Words).
 		Str(`" (digest `).Str(shortDigest(a.From)).Str(") now covers digest ").Str(shortDigest(a.Digest)).Str(": ").
 		Str(strconv.Itoa(a.Added)).Str(" decision rows added, ").Str(strconv.Itoa(a.Renamed)).
-		Str(" quotes follow a rename on their page; the judge: ").Str(a.Judge).Byte('\n').
+		Str(" quotes follow a rename on their page")
+	if a.Dropped > 0 {
+		tb.Str(", ").Str(itoaDroppedDoors(a.Dropped))
+	}
+	return tb.Str("; the judge: ").Str(a.Judge).Byte('\n').
 		Str("next: the next commit carrying the spec records Design-approved with this chain\n").String()
+}
+
+// itoaDroppedDoors spells a dropped retired-door row count.
+func itoaDroppedDoors(count int) string {
+	if count == 1 {
+		return "1 retired door row dropped"
+	}
+	return strconv.Itoa(count) + " retired door rows dropped"
 }
 
 // answerCarry is `le spec design carry spec <path>`.
@@ -458,8 +523,9 @@ func approveFix(spec specFile) []string {
 }
 
 // carryWhy is why a carry refuses a change.
-const carryWhy = "  why: an approval carries over only to a text that writes in decisions Thomas made himself; " +
-	`anything else goes back to him (ai/META-DECISIONS.md, "How agents work")`
+const carryWhy = "  why: an approval carries over only to a text that writes in decisions Thomas made himself " +
+	"(or drops an agrees or silent row for a retired coarse door); anything else goes back to him " +
+	`(ai/META-DECISIONS.md, "How agents work")`
 
 // carry judges spec as the check does, with the judge's approval of this text
 // owed, then looks for an approval of Thomas's whose text differs from spec
@@ -575,6 +641,6 @@ func recordCarry(root string, spec specFile, base Approval, delta carryDelta) (a
 		return nil, refuseAction("refused: " + err.Error())
 	}
 	return carryAnswer{Spec: spec.name(), Status: carryStatusCarried, Digest: record.digest, From: base.Digest,
-		Approved: base.Date, Words: base.Words, Added: delta.added, Renamed: delta.renamed, Judge: verdict.Sentence,
-		Record: carriedDir + "/" + spec.stem + ".md"}, 0
+		Approved: base.Date, Words: base.Words, Added: delta.added, Renamed: delta.renamed, Dropped: delta.dropped,
+		Judge: verdict.Sentence, Record: carriedDir + "/" + spec.stem + ".md"}, 0
 }
