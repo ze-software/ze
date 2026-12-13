@@ -7,7 +7,10 @@ package fixture
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -167,11 +170,50 @@ func waitRIBWinner(ctx context.Context, plugin *sdk.Plugin, prefix, protocol str
 	return errors.New(tb.String())
 }
 
-// waitCandidates polls `show rib candidates | limit prefix <prefix>` until ready holds
-// for the prefix's row. The selector form is the one an operator types, so the
-// dispatcher must route the longer command name with its arguments.
+// decodeRIBCandidates checks the shape for the actual command. injectPipeMeta
+// wraps filtered lists in data, while a full listing stays a bare array.
+// A missing or null list cannot prove that a path was withdrawn.
+func decodeRIBCandidates[Row any](command string, raw json.RawMessage) ([]Row, error) {
+	var rows []Row
+	if command == "show rib candidates" {
+		if err := decode02(raw, &rows); err != nil {
+			return nil, err
+		}
+	} else {
+		prefix, ok := strings.CutPrefix(command, cmdShowRIBCandidatesPrefix)
+		if !ok {
+			return nil, fmt.Errorf("unexpected candidate command %q", command)
+		}
+		var answer struct {
+			Data []Row `json:"data"`
+			Pipe []struct {
+				Op  string `json:"op"`
+				Arg string `json:"arg"`
+			} `json:"pipe"`
+		}
+		if err := decode02(raw, &answer); err != nil {
+			return nil, err
+		}
+		if len(answer.Pipe) != 1 {
+			return nil, fmt.Errorf("expected one candidate filter, got %d", len(answer.Pipe))
+		}
+		if answer.Pipe[0].Op != pipeLimit {
+			return nil, fmt.Errorf("expected limit, got %q", answer.Pipe[0].Op)
+		}
+		if answer.Pipe[0].Arg != "prefix "+prefix {
+			return nil, fmt.Errorf("expected prefix %s, got %q", prefix, answer.Pipe[0].Arg)
+		}
+		rows = answer.Data
+	}
+	if rows == nil {
+		return nil, errors.New("missing candidate list")
+	}
+	return rows, nil
+}
+
+// waitCandidates polls the filtered answer until ready holds for the prefix's row.
 func waitCandidates(ctx context.Context, plugin *sdk.Plugin, prefix string, ready func(candidateRow) bool) (candidateRow, error) {
-	command := "show rib candidates | limit prefix " + prefix
+	command := cmdShowRIBCandidatesPrefix + prefix
 	var row candidateRow
 	var seen string
 	if Poll(ctx, importPollAttempts, importPollDelay, func() bool {
@@ -181,16 +223,11 @@ func waitCandidates(ctx context.Context, plugin *sdk.Plugin, prefix string, read
 			return false
 		}
 		seen = text02(data)
-		// The `| limit prefix` stage shaped the answer, so the engine injects its
-		// pipe metadata, and a bare row list cannot carry it: the rows arrive under
-		// `data`, beside `pipe` (injectPipeMeta, internal/component/command/pipe.go).
-		var answer struct {
-			Data []candidateRow `json:"data"`
-		}
-		if decode02(data, &answer) != nil {
+		rows, err := decodeRIBCandidates[candidateRow](command, data)
+		if err != nil {
+			seen = err.Error()
 			return false
 		}
-		rows := answer.Data
 		if len(rows) != 1 {
 			return false
 		}

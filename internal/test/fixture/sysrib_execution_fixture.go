@@ -79,8 +79,8 @@ func sysribExecutionDriver(ctx context.Context, args []string) error {
 		// command refuses here even though its child completed TLS startup.
 		for _, command := range []string{
 			"show rib candidates",
-			"show rib candidates | limit prefix " + sysribExecutionTagged,
-			"show rib candidates | limit prefix " + sysribExecutionPlain,
+			cmdShowRIBCandidatesPrefix + sysribExecutionTagged,
+			cmdShowRIBCandidatesPrefix + sysribExecutionPlain,
 		} {
 			if err := sysribExecutionCandidates(ctx, plugin, command); err != nil {
 				return err
@@ -374,12 +374,12 @@ func sysribExecutionCandidates(ctx context.Context, plugin *sdk.Plugin, command 
 	if err != nil {
 		return err
 	}
-	var rows []sysribExecutionRow
-	if err := decode02(data, &rows); err != nil {
+	rows, err := decodeRIBCandidates[sysribExecutionRow](command, data)
+	if err != nil {
 		return fmt.Errorf("%s: %w", command, err)
 	}
 	for _, prefix := range []string{sysribExecutionTagged, sysribExecutionPlain} {
-		if strings.HasPrefix(command, "show rib candidates | limit prefix ") {
+		if strings.HasPrefix(command, cmdShowRIBCandidatesPrefix) {
 			if !strings.HasSuffix(command, " "+prefix) {
 				continue
 			}

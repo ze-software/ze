@@ -83,13 +83,17 @@ type blackholeHonorCoverPath struct {
 }
 
 func blackholeHonorCoverState(ctx context.Context, p *sdk.Plugin) error {
-	var candidates []blackholeHonorCoverRow
-	status, err := Dispatch(ctx, p, "show rib candidates | limit prefix "+blackholeHonorCover, &candidates)
+	const command = cmdShowRIBCandidatesPrefix + blackholeHonorCover
+	status, raw, err := p.DispatchCommand(ctx, command)
 	if err != nil {
 		return err
 	}
 	if status != rpc.StatusDone {
 		return fmt.Errorf("cover inspection answered %q instead of done", status)
+	}
+	candidates, err := decodeRIBCandidates[blackholeHonorCoverRow](command, raw)
+	if err != nil {
+		return fmt.Errorf("cover inspection: %w", err)
 	}
 	if len(candidates) != 1 {
 		return fmt.Errorf("cover inspection returned %d prefixes, want one", len(candidates))

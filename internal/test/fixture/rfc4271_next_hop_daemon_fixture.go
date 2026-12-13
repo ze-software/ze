@@ -349,14 +349,15 @@ func rfc4271NextHopAbsent(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	var last string
 	if !Poll(ctx, importPollAttempts, importPollDelay, func() bool {
-		data, err := requireDone02(ctx, plugin, "show rib candidates | limit prefix "+rfc4271NextHopSubject)
+		command := cmdShowRIBCandidatesPrefix + rfc4271NextHopSubject
+		data, err := requireDone02(ctx, plugin, command)
 		if err != nil {
 			last = err.Error()
 			return false
 		}
 		last = text02(data)
-		var rows []candidateRow
-		if err := decode02(data, &rows); err != nil {
+		rows, err := decodeRIBCandidates[candidateRow](command, data)
+		if err != nil {
 			last = err.Error()
 			return false
 		}

@@ -4,6 +4,7 @@ package fixture
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -30,16 +31,28 @@ func rfc4271ProspectiveInitialReceived() map[string]rfc4271ProspectiveReceivedPa
 func rfc4271ProspectiveReceived(ctx context.Context, plugin *sdk.Plugin, expected map[string]rfc4271ProspectiveReceivedPath) error {
 	var last string
 	if Poll(ctx, importPollAttempts, importPollDelay, func() bool {
-		data, err := requireDone02(ctx, plugin, "show bgp rib | received")
+		data, err := requireDone02(ctx, plugin, cmdShowBGPRIBReceived)
 		if err != nil {
 			last = err.Error()
 			return false
 		}
-		last = text02(data)
-		var answer struct {
-			Routes []struct {
-				Peer       string `json:"peer"`
-				Prefix     string `json:"prefix"`
+		if err := checkProspectiveReceived(data, expected); err != nil {
+			last = err.Error() + ": " + text02(data)
+			return false
+		}
+		return true
+	}) {
+		return nil
+	}
+	return fmt.Errorf("received wire paths differ from exact prefix/peer/NEXT_HOP/LOCAL_PREF/ORIGIN/AS_PATH expectations %+v: %s", expected, last)
+}
+
+func checkProspectiveReceived(data json.RawMessage, expected map[string]rfc4271ProspectiveReceivedPath) error {
+	var answer struct {
+		Routes []struct {
+			Peer       string `json:"peer"`
+			Prefix     string `json:"prefix"`
+			Attributes struct {
 				NextHop    string `json:"next-hop"`
 				Preference struct {
 					Value uint32 `json:"value"`
@@ -50,49 +63,48 @@ func rfc4271ProspectiveReceived(ctx context.Context, plugin *sdk.Plugin, expecte
 				ASPath struct {
 					Value []uint32 `json:"value"`
 				} `json:"as-path"`
-			} `json:"routes"`
-		}
-		if err := decode02(data, &answer); err != nil {
-			last = err.Error()
-			return false
-		}
-		if len(answer.Routes) != len(expected) {
-			return false
-		}
-		seen := make(map[string]bool, len(expected))
-		for _, row := range answer.Routes {
-			want, found := expected[row.Prefix]
-			if !found {
-				return false
-			}
-			if seen[row.Prefix] {
-				return false
-			}
-			seen[row.Prefix] = true
-			if row.Peer != want.Peer {
-				return false
-			}
-			if row.NextHop != want.NextHop {
-				return false
-			}
-			if row.Preference.Value != want.Preference {
-				return false
-			}
-			if row.Origin.Value != "igp" {
-				return false
-			}
-			if len(row.ASPath.Value) != 1 {
-				return false
-			}
-			if row.ASPath.Value[0] != 65002 {
-				return false
-			}
-		}
-		return true
-	}) {
-		return nil
+			} `json:"attributes"`
+		} `json:"routes"`
 	}
-	return fmt.Errorf("received wire paths differ from exact prefix/peer/NEXT_HOP/LOCAL_PREF/ORIGIN/AS_PATH expectations %+v: %s", expected, last)
+	if err := decode02(data, &answer); err != nil {
+		return err
+	}
+	if answer.Routes == nil {
+		return errors.New("missing received routes")
+	}
+	if len(answer.Routes) != len(expected) {
+		return fmt.Errorf("received %d routes, want %d", len(answer.Routes), len(expected))
+	}
+	seen := make(map[string]bool, len(expected))
+	for _, row := range answer.Routes {
+		want, found := expected[row.Prefix]
+		if !found {
+			return fmt.Errorf("unexpected prefix %s", row.Prefix)
+		}
+		if seen[row.Prefix] {
+			return fmt.Errorf("duplicate prefix %s", row.Prefix)
+		}
+		seen[row.Prefix] = true
+		if row.Peer != want.Peer {
+			return fmt.Errorf("%s came from %s, want %s", row.Prefix, row.Peer, want.Peer)
+		}
+		if row.Attributes.NextHop != want.NextHop {
+			return fmt.Errorf("%s next hop %s, want %s", row.Prefix, row.Attributes.NextHop, want.NextHop)
+		}
+		if row.Attributes.Preference.Value != want.Preference {
+			return fmt.Errorf("%s preference %d, want %d", row.Prefix, row.Attributes.Preference.Value, want.Preference)
+		}
+		if row.Attributes.Origin.Value != "igp" {
+			return fmt.Errorf("%s origin %q, want igp", row.Prefix, row.Attributes.Origin.Value)
+		}
+		if len(row.Attributes.ASPath.Value) != 1 {
+			return fmt.Errorf("%s AS path length %d, want 1", row.Prefix, len(row.Attributes.ASPath.Value))
+		}
+		if row.Attributes.ASPath.Value[0] != 65002 {
+			return fmt.Errorf("%s AS path %v, want [65002]", row.Prefix, row.Attributes.ASPath.Value)
+		}
+	}
+	return nil
 }
 
 func rfc4271ProspectiveResolved(ctx context.Context, plugin *sdk.Plugin, address string) error {
@@ -112,14 +124,15 @@ func rfc4271ProspectiveAbsent(ctx context.Context, plugin *sdk.Plugin, prefix st
 	}
 	var last string
 	if !Poll(ctx, importPollAttempts, importPollDelay, func() bool {
-		data, err := requireDone02(ctx, plugin, "show rib candidates | limit prefix "+prefix)
+		command := cmdShowRIBCandidatesPrefix + prefix
+		data, err := requireDone02(ctx, plugin, command)
 		if err != nil {
 			last = err.Error()
 			return false
 		}
 		last = text02(data)
-		var rows []candidateRow
-		if err := decode02(data, &rows); err != nil {
+		rows, err := decodeRIBCandidates[candidateRow](command, data)
+		if err != nil {
 			last = err.Error()
 			return false
 		}
