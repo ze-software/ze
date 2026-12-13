@@ -23,6 +23,16 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 |-------|----------|
 | VPP apply before connect | Record desired state, return cleanly without waiting in `OnConfigure`, program on VPP `connected` / `reconnected`, surface pending state in `ze doctor`, and keep VPP links admin-down until firewall ACLs are programmed. |
 
+## SSH during VPP startup
+
+[Requirement 15](../../records/ruling-essential-services-hold-boot.md#ssh-while-vpp-is-pending-2026-12-13)
+applies to the [hub startup sequence](../../../docs/architecture/hub-architecture.md#management-before-routing).
+Keep VPP links down until their ACLs are installed. The hub starts SSH on
+reachable management interfaces while VPP is pending. The [service access
+rules](spec-service-source-access-lists.md) apply from the first connection.
+The [boot spec](spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing)
+covers SSH admission during that interval in AC-36.
+
 ## Task
 
 Source: split out of `spec-single-owner-lifecycle-1-plugin-process` (closed)
