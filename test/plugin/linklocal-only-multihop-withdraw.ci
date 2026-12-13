@@ -6,8 +6,8 @@
 #            one router away. Generation 1 carries the Global 2001:db8:9::9 and
 #            the far peer receives it unchanged. Generation 2 carries fe80::9
 #            alone, which Ze may not send to a peer more than one hop away, so
-#            the far peer receives a WITHDRAWAL of the prefix, then a control
-#            prefix sent after it on the same session, and never fe80::9.
+#            the far peer must receive a WITHDRAWAL of the prefix and the
+#            control prefix on the same session, and never fe80::9.
 # PREVENTS: a Link-Local next hop leaking past the link it is valid on, and a
 #           withhold that sends nothing, leaving the far peer forwarding on the
 #           previous generation.
@@ -24,12 +24,12 @@
 # their IPv6 plane (`ipv6`), runs the receiving peer in the far namespace, then
 # Ze in the sender namespace, then the injecting peer in the router namespace
 # once the receiver's session is up (`peer-after far.up`, the file the receiver
-# writes on Ze's first UPDATE, its End-of-RIB). The receiver's exit is the
-# verdict. Ze's link scope reads the sender namespace's own interfaces: the
-# injector shares 2001:db8:99:1::/64 with it, the receiver shares no subnet, so
-# the multihop gate (egressNextHopLinkLocalOnlyOffLink, forward_next_hop.go) is
-# the only one that can withhold generation 2: both sessions negotiate the
-# Link-Local Next Hop capability (77), which keeps the capability gate quiet.
+# writes on Ze's first UPDATE, its End-of-RIB). Both peers must succeed.
+# Ze's link scope reads the sender namespace's own interfaces. The injector
+# shares 2001:db8:99:1::/64 with it and the receiver shares no subnet.
+# Both sessions negotiate Link-Local Next Hop capability (77), so the
+# multihop gate (egressNextHopLinkLocalOnlyOffLink, forward_next_hop.go)
+# withholds generation 2.
 #
 # Building the namespaces needs CAP_NET_ADMIN, so the test runs in the QEMU
 # guest as root (`./le test qemu all`) and skips in the unprivileged
@@ -48,16 +48,22 @@ option=bind:value=2001:db8:99:1::2
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
 # Generation 1: 2001:db8:5701::/48, Next Hop 2001:db8:9::9 (Global).
 action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0043020000002C4001010040020602010000FDEC800E1C0002011020010DB8000900000000000000000009003020010DB85701
+# The far peer sends 57a1 only after it has received generation 1. The
+# replacement must withdraw an actual advertisement already on the wire.
+expect=bgp:conn=1:seq=3:announced=3020010DB857A1:attribute=2,02010000FDEB
 # Generation 2: the same prefix, Next Hop fe80::9 ONLY. This is the subject.
-action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0043020000002C4001010040020602010000FDEC800E1C00020110FE800000000000000000000000000009003020010DB85701
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0043020000002C4001010040020602010000FDEC800E1C00020110FE800000000000000000000000000009003020010DB85701
 # Control: 2001:db8:5702::/48, Next Hop 2001:db8:9::9, after the subject.
-action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0043020000002C4001010040020602010000FDEC800E1C0002011020010DB8000900000000000000000009003020010DB85702
+action=send:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0043020000002C4001010040020602010000FDEC800E1C0002011020010DB8000900000000000000000009003020010DB85702
+# Keep the source session up until the far peer confirms both deliveries.
+# Otherwise source departure itself could withdraw 5701 and mask a failure.
+expect=bgp:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0024020000000D800F0A0002013020010DB857A1
 EOF_INJECT
 
-# The receiver, one router away. Each expectation is ordered by seq, so a
-# second announcement of 5701 where the withdrawal belongs is a mismatch, not
-# an extra frame. The control after it proves generation 2 went through the
-# same rail first, so its absence as an announcement is evidence.
+# The far peer advertises a marker and leaves it up until session close.
+# The 5701 withdrawal can await a RIB election while 5702 reaches the socket
+# (docs/architecture/bgp/structural-forwarding.md). Both must arrive before
+# the far peer exits. A second announcement of 5701 fails either way.
 tmpfs=receive.peer:terminator=EOF_RECEIVE
 option=asn:value=65003
 option=bind:value=2001:db8:99:2::1
@@ -65,11 +71,15 @@ option=established-file:path=far.up
 # Generation 1 arrives with its Global next hop unchanged and 16 octets long:
 #   0002 01 10 2001:db8:9::9 00 30 2001:db8:5701::/48
 expect=bgp:conn=1:seq=1:contains=0002011020010DB8000900000000000000000009003020010DB85701
+# Acknowledge generation 1 with 2001:db8:57a1::/48 from AS 65003.
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0043020000002C4001010040020602010000FDEB800E1C0002011020010DB800090000000000000000000A003020010DB857A1
 # Generation 2 arrives as an MP_UNREACH_NLRI withdrawal of the same /48:
 #   0002 01 30 2001:db8:5701::/48
-expect=bgp:conn=1:seq=2:contains=0002013020010DB85701
-# The control prefix, announced after the withdrawal.
+expect=bgp:conn=1:seq=3:contains=0002013020010DB85701
+# The control prefix shares seq=3 with the required withdrawal.
 expect=bgp:conn=1:seq=3:contains=0002011020010DB8000900000000000000000009003020010DB85702
+# Closing this session withdraws 57a1. The fixture requires both peers to
+# exit successfully, so an early disconnect cannot satisfy the test.
 # fe80::9 never reaches this peer, in any frame.
 reject=bgp:conn=1:pattern=FE800000000000000000000000000009
 EOF_RECEIVE
@@ -148,4 +158,5 @@ EOF_CONF
 cmd=foreground:seq=1:exec=le test fixture plugin/clamped-path netns zell$PORT ipv6 peer far receive.peer peer-after far.up router inject.peer run ze start ze.conf:timeout=90s
 expect=exit:code=0
 expect=stderr:contains=PEER-PASSED: peer far receive.peer
+expect=stderr:contains=PEER-PASSED: peer router inject.peer
 reject=stderr:pattern=panic recovered
