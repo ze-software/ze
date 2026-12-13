@@ -1766,7 +1766,8 @@ population must name a functional proof file under `test/` (`.ci`, `.et` or
 `.wb`). New source roots owe proof too: `internal/exabgp/` is runtime just as
 `internal/component/` is. The nonproduction roots come from the architecture
 gate's `DisableableNonProdPrefixes`; `internal/le/`, the `test/` tree,
-`_test.go` files and exact `testdata` path segments are also exempt.
+`.claude/`, `.agents/`, `_test.go` files and exact `testdata` path segments are
+also exempt.
 These classifications use canonical checkout-relative identities, resolving
 symlinks through the nearest existing ancestor even for planned files. A raw
 tooling or test prefix cannot exempt a runtime target or turn an aliased

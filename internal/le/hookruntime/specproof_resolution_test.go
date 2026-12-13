@@ -1,10 +1,15 @@
 // Design: docs/contributing/spec-workflow.md -- names a spec cites that are no producer
 // VALIDATES: a spec naming a directory that resolves outside the checkout (the
 // `cache/go-cache` symlink) passes the design gate, while a source file or a
-// missing path reached through the same symlink stays refused; and the
-// daemon-path refusal names each path it judged, as written, with both fixes.
+// missing path reached through the same symlink stays refused; the
+// daemon-path refusal names each path it judged, as written, with both fixes;
+// and agent harness directories (`.claude`, `.agents`) are exempt from
+// daemon-path proof even when `.claude/worktrees/` holds Go files, while real
+// daemon directories still owe a `test/` functional test.
 // PREVENTS: every edit of a spec whose evidence prose names `cache/go-cache`
-// being refused, and a daemon-path refusal that does not say which name drew it.
+// being refused, a daemon-path refusal that does not say which name drew it,
+// and `.claude` or `.agents` being misclassified as daemon code by walking
+// into linked worktrees.
 package hookruntime
 
 import (
@@ -90,5 +95,70 @@ func TestDaemonProofRefusalNamesEachJudgedPath(t *testing.T) {
 	}
 	if strings.Contains(problem, "internal/le/probe/tool.go") {
 		t.Fatalf("refusal names an exempt path: %s", problem)
+	}
+}
+
+// TestDaemonProofExemptsAgentHarnessDirectories checks that declaring `.claude`
+// (even when `.claude/worktrees/x/foo.go` exists inside it) and `.agents` in
+// `## Subsystems changed` is not misclassified as daemon code, while a real
+// daemon directory such as `internal/component/bgp` still owes a `test/*.ci`
+// functional test.
+//
+// MUTATION: (internal/le/hookruntime/specproof.go, "if strings.HasPrefix(path, \".claude/\") {", "if false {")
+// turns claude-and-agents and claude-with-worktree red: holdsDaemonCode walks
+// into `.claude/worktrees/x/foo.go` and classifies `.claude` as daemon code.
+// MUTATION: (internal/le/hookruntime/specproof.go, "if strings.HasPrefix(path, \".agents/\") {", "if false {")
+// turns claude-and-agents and agents-only red: holdsDaemonCode walks into
+// `.agents/skills/probe.go` and classifies `.agents` as daemon code.
+func TestDaemonProofExemptsAgentHarnessDirectories(t *testing.T) {
+	root := t.TempDir()
+	writeHookFixture(t, root, ".claude/worktrees/x/foo.go", "package x\n")
+	writeHookFixture(t, root, ".agents/skills/probe.go", "package probe\n")
+	writeHookFixture(t, root, "internal/component/bgp/peer.go", "package bgp\n")
+	writeHookFixture(t, root, "test/bgp/peer.ci", "# bgp\n")
+
+	cases := []struct {
+		name    string
+		spec    string
+		refused string
+	}{
+		{
+			name: "claude-and-agents",
+			spec: resolutionHeader + "## Subsystems changed\n\n- `.claude` -- hook config\n- `.agents` -- skill definitions\n",
+		},
+		{
+			name: "claude-with-worktree",
+			spec: resolutionHeader + "## Subsystems changed\n\n- `.claude` -- hook config\n",
+		},
+		{
+			name: "agents-only",
+			spec: resolutionHeader + "## Subsystems changed\n\n- `.agents` -- skill definitions\n",
+		},
+		{
+			name:    "daemon-without-functional-test",
+			spec:    resolutionHeader + "## Subsystems changed\n\n- `internal/component/bgp` -- BGP peer handling\n",
+			refused: "Judged as daemon code, from the checkout root: internal/component/bgp.",
+		},
+		{
+			name: "daemon-with-functional-test",
+			spec: resolutionHeader + "## Subsystems changed\n\n- `internal/component/bgp` -- BGP peer handling\n\n## Wiring Test\n\n`test/bgp/peer.ci`\n",
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			problem := daemonProofProblem(root, test.spec)
+			if test.refused == "" {
+				if problem != "" {
+					t.Fatalf("unexpected daemon-path refusal: %s", problem)
+				}
+				return
+			}
+			if !strings.Contains(problem, "Daemon-path changes must reference a functional test file under test/") {
+				t.Fatalf("daemon directory without functional test was not refused: %q", problem)
+			}
+			if !strings.Contains(problem, test.refused) {
+				t.Fatalf("refusal lacks %q: %s", test.refused, problem)
+			}
+		})
 	}
 }

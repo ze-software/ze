@@ -186,8 +186,10 @@ func functionalTestFormat(path string) bool {
 }
 
 // daemonProofExempt uses the architecture gate's explicit nonproduction
-// population. Callers MUST pass a canonical checkout-relative identity, resolved
-// with checkoutRelative before asking for any exemption.
+// population alongside tooling, test, and agent harness directories (.claude/,
+// .agents/), which never ship in the daemon. Callers MUST pass a canonical
+// checkout-relative identity, resolved with checkoutRelative before asking for
+// any exemption.
 func daemonProofExempt(path string) bool {
 	if strings.HasSuffix(path, "_test.go") {
 		return true
@@ -196,6 +198,12 @@ func daemonProofExempt(path string) bool {
 		return true
 	}
 	if strings.HasPrefix(path, "test/") {
+		return true
+	}
+	if strings.HasPrefix(path, ".claude/") {
+		return true
+	}
+	if strings.HasPrefix(path, ".agents/") {
 		return true
 	}
 	for _, prefix := range archtier.DisableableNonProdPrefixes[:] {
