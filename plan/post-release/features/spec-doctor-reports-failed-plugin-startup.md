@@ -57,16 +57,17 @@ and every outcome is reported with its cause and its fix.
 ### Boot and recovery
 
 Follow [the current startup ruling](../../records/ruling-essential-services-hold-boot.md#startup-order-2026-12-13)
-and [the hub startup order](../../../docs/architecture/hub-architecture.md#management-before-routing).
+and [the hub configuration order](../../../docs/architecture/hub-architecture.md#management-before-routing).
 Child 4 owns the management declarations. [Child 1](spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing)
-owns the management hold, recovery and routing launch sequence. Its AC-3
+owns the management hold, recovery and configuration apply order. Its AC-3
 and AC-36 supersede the original blanket exit behavior of `7114ff7df0`.
 
-1. Bring up management networking. Start configured SSH with its own
+1. Apply management networking, then SSH configuration with its own
    admission checks, independently of BGP and pending VPP programming.
-2. Launch eligible routing protocols by ascending configured `rib distance`,
-   the first immediately and subsequent starts one second apart. Independent
-   handshakes may overlap.
+2. Apply eligible routing changes by ascending configured `rib distance`.
+   Begin the first immediately and space subsequent applies one second
+   apart. This [configuration order](../../../docs/architecture/config/apply-ordering.md#management-and-routing)
+   covers boot, recovery and live commits. Processes can already be running.
 3. If a required non-management plugin fails, stop ordinary service, keep
    management available and report the cause. A corrective commit resumes
    startup without rebinding SSH. A missing external schema still requires
@@ -197,8 +198,9 @@ reads nor changes: the page is derived because a directory of
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | `internal/component/plugin` | "starts each declared external program in query mode" | agrees | The default of an external plugin is read from the same declaration, in query mode offline |
 | `docs/architecture/core-design.md` | Design decisions | child 1 and child 4 | "Each plugin registers its own implied entry" | agrees | Child 4 owns the declaration. Child 2 displays every registered default. |
 | `docs/architecture/core-design.md` | Design decisions | child 1 and child 4 | "When a plugin whose `mandatory` value is `yes` fails at boot" | agrees | Child 1 AC-3 keeps management available unless a required management component fails. |
+| `docs/architecture/hub-architecture.md` | Design decisions | child 1 and child 4 | "The three ordering decisions of 2026-12-13 govern configuration apply order" | agrees | AC-36 measures configuration changes independently of process launch order on boot, recovery and live commits. |
 | `docs/architecture/hub-architecture.md` | Design decisions | child 1 and child 4 | "Start interfaces first, then configured SSH independently of BGP" | agrees | Child 1 AC-36 gives SSH one hub owner. |
-| `docs/architecture/hub-architecture.md` | Design decisions | child 1 and child 4 | "Start eligible routing protocols in ascending order" | agrees | Child 1 orders eligible starts by configured distance. |
+| `docs/architecture/hub-architecture.md` | Design decisions | child 1 and child 4 | "Start eligible routing protocols in ascending order" | agrees | Child 1 orders eligible configuration changes by configured distance. |
 | `docs/architecture/hub-architecture.md` | Design decisions | child 1 and child 4 | "Start configured SSH without waiting for VPP firewall programming" | agrees | Child 1 starts management with service admission checks while VPP programming is pending. |
 | `docs/architecture/hub-architecture.md` | Design decisions | child 1 and child 4 | "Stagger eligible routing protocol starts by one second" | agrees | Child 1 preserves dependencies while independent handshakes overlap. |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start: a service whose configuration cannot be served is not started, ze runs with its other services, and the service is reported with its fix by an error line in the log under a doctor code and by `ze doctor` under the same code. Examples are a web certificate name that does not resolve, a looking-glass `server` entry with no certificate to present, and a looking-glass address list that does not parse. Where a service has several endpoints, only the endpoint that cannot be served stays down and the others serve. A reload whose config cannot be served stays refused as a whole, and the running services keep what they serve. In Thomas's words (voice-transcribed): "we should never not start ze as if we can not bring networking we can not fix things like web cert and the like so the only good answer is to disable the service badly configured and not start it"; asked about a reload, "reload stay refused"; asked "Should only that endpoint stay down while the others serve", "yes". The reason is that a daemon that does not start brings up no networking, so the operator cannot reach the box to correct it." | departs | Narrowed: a `yes` failure at boot leaves only management running unless required management itself fails, and a reload goes on without a `no` plugin that fails. The row's own cases (a service left down while its plugin starts) stand |
@@ -282,7 +284,7 @@ reads nor changes: the page is derived because a directory of
 ### Transformation Path
 1. Config load reads the written entries beside the endpoints (`ExtractPluginsFromTree`, `internal/component/config/loader.go`) and hands them to the plugin server in its config. Validation refuses a name that is neither a registered plugin nor an endpoint the config writes, and a value other than `yes` or `no`.
 2. The plugin server resolves one effective value per process: the written entry for its key, else the default its registration or its Stage 1 declaration states, else `yes` (a plugin that failed before it declared anything).
-3. Isolate failures so a failed optional plugin cannot abort a healthy sibling. The mandatory value controls the failure outcome. Child 1 AC-36 governs routing launch order independently of that value.
+3. Isolate failures so a failed optional plugin cannot abort a healthy sibling. The mandatory value controls the failure outcome. Child 1 AC-36 governs routing configuration order independently of that value.
 4. Record each mandatory startup failure with the plugin, stage, cause and configuration line. At boot keep management available and withhold readiness. If a required management plugin fails, exit 1 and write the last-stop record. At reload refuse the candidate and restore the running state.
 5. A failed `no` process is rolled back, recorded stopped and remembered as left out; the phase does not fail. Its hard dependents are judged by their own value (AC-5).
 6. `show config | implied` asks the plugin server's provider for the entries of every plugin registered in the build; the written ones are in the tree and are not repeated.
