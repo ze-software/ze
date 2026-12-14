@@ -32,6 +32,10 @@ child/dependency specs.
   release delivery), then BGP, then BMP, then L2TP, IS-IS and VRRP. The order
   sets priority: work on a later step goes ahead only where no earlier step
   has work an agent can take.
+- Rationalising the CLI command tree (one command per subject, old spellings
+  deleted, such as the unified `show rib`) is release work, filed under
+  `plan/release/`: the commands that ship in the first release are the ones Ze
+  then supports, so the tree is settled before it ships.
 - Opt-in unreleased capabilities: a capability that must be explicitly enabled
   is not part of Ze's default setup, is not released as a first-release
   feature, and is not covered by the first-release quality process. Its known
