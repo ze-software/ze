@@ -2,16 +2,24 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | deferred |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | daemon |
-| Release reason | A router must not come up in service without a plugin it cannot run safely without, and must come up when a plugin the operator declared optional fails. Today which of the two happens depends on the boot phase the plugin starts in, on two registration flags and on how the plugin was loaded, and the operator can change none of it. |
+| Release reason | Withdrawn. No implementation or approval pending. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | Umbrella of the set, split on 2026-11-30 by ruling requirement into five children (`## Children`), each at design status with its own `## Subsystems changed` and `## Design documents`. This file changes no code, so it names no subsystem and its derivation owes only `ai/doors/system.md`. Its acceptance criteria, tests, findings and choices are those of the design of commit 7114ff7df0, routed by id to the children; its `## Design documents` rows for the former wide subsystems stay as history until that routing is rewritten into this file |
+| Phase | Withdrawn by owner. Historical design only. |
 | Handoff | - |
-| Updated | 2026-12-13 |
+| Updated | 2026-12-14 |
+
+## Withdrawn on 2026-12-14
+
+The [owner’s ruling](../../records/ruling-essential-services-hold-boot.md#current-scope-2026-12-14)
+withdraws this proposal. Do not implement it or require it for another spec.
+The text below preserves the earlier design for reference. The separate
+[configuration apply order](../../../docs/architecture/config/apply-ordering.md#management-and-routing)
+remains in force with existing plugin failure handling.
 
 ## Task
 
