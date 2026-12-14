@@ -39,8 +39,7 @@ type Record struct {
 	Origin string `json:"origin"`
 	// Rank is the origin's registered rank: a lower rank lists first.
 	Rank uint16 `json:"rank"`
-	// Interface and Unit name the lease owner; both are empty for a record
-	// that belongs to no interface (the host's own resolv.conf).
+	// Interface and Unit name the lease owner.
 	Interface string `json:"interface"`
 	Unit      string `json:"unit"`
 	// Addresses are the servers in the order the source sent them.
@@ -52,11 +51,6 @@ type Record struct {
 	// Expires is the absolute end of validity. Its zero value is a named
 	// state, not a missing one: valid until the producer withdraws it.
 	Expires time.Time `json:"expires,omitzero"`
-	// Fallback marks a record of an origin registered as a fallback (the
-	// host's own resolv.conf): the received class lists it only while no
-	// other record would list an address. The origin declares it at
-	// registration, so the rule names no origin.
-	Fallback bool `json:"fallback,omitempty"`
 
 	// The fields below are reserved for RFC 9463 (DNR) records. A record
 	// with a non-empty Transport is not plain DNS on port 53, and a consumer
@@ -97,9 +91,6 @@ func (r *Record) Equal(other *Record) bool {
 		return false
 	}
 	if !r.Expires.Equal(other.Expires) {
-		return false
-	}
-	if r.Fallback != other.Fallback {
 		return false
 	}
 	if r.Priority != other.Priority {
@@ -146,9 +137,8 @@ func CompareRecords(a, b *Record) int {
 
 // ReceivedAddresses answers the received class's entries over records at
 // now: each unexpired plain-DNS record, ordered by CompareRecords, each
-// record's addresses in the order its source sent them. A fallback record
-// counts only when no other record lists an address (liveAddresses). Repeats
-// are kept; Select removes them. records is not modified.
+// record's addresses in the order its source sent them. Repeats are kept;
+// Select removes them. records is not modified.
 func ReceivedAddresses(records []Record, now time.Time) []netip.Addr {
 	ordered := slices.Clone(records)
 	slices.SortStableFunc(ordered, func(a, b Record) int { return CompareRecords(&a, &b) })
@@ -157,24 +147,12 @@ func ReceivedAddresses(records []Record, now time.Time) []netip.Addr {
 
 // liveAddresses answers the addresses of each unexpired plain-DNS record, in
 // the order records holds them. A record with a Transport is skipped: it is
-// not plain DNS on port 53. A Fallback record is skipped while any other
-// record lists an address, so the host's resolv.conf stands in only for a
-// lease Ze does not hold, and returns when the last lease expires.
+// not plain DNS on port 53.
 func liveAddresses(records []Record, now time.Time) []netip.Addr {
-	leased := false
-	for i := range records {
-		if !records[i].Fallback && records[i].lists(now) {
-			leased = true
-			break
-		}
-	}
 	var out []netip.Addr
 	for i := range records {
 		record := &records[i]
 		if !record.lists(now) {
-			continue
-		}
-		if record.Fallback && leased {
 			continue
 		}
 		out = append(out, record.Addresses...)

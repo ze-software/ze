@@ -207,8 +207,8 @@ func TestExtractSystemConfig_DNSSECTakesEveryModeTheModelDeclares(t *testing.T) 
 
 // TestExtractSystemConfig_DNS_Defaults verifies default values when no dns block.
 //
-// VALIDATES: AC-10 -- default timeout 5, cache-size 10000, cache-ttl 86400, resolv-conf-path /tmp/resolv.conf.
-// PREVENTS: Zero-value defaults breaking resolver or resolv.conf writer.
+// VALIDATES: AC-10 -- default timeout 5, cache-size 10000, cache-ttl 86400, resolv-conf-path "" (writing disabled).
+// PREVENTS: Zero-value defaults breaking resolver or writing resolv.conf unexpectedly.
 func TestExtractSystemConfig_DNS_Defaults(t *testing.T) {
 	tree := config.NewTree()
 
@@ -216,7 +216,7 @@ func TestExtractSystemConfig_DNS_Defaults(t *testing.T) {
 	assert.Equal(t, uint16(5), sc.DNSTimeout)
 	assert.Equal(t, uint32(10000), sc.DNSCacheSize)
 	assert.Equal(t, uint32(86400), sc.DNSCacheTTL)
-	assert.Equal(t, "/tmp/resolv.conf", sc.ResolvConfPath)
+	assert.Equal(t, "", sc.ResolvConfPath)
 }
 
 // TestExtractSystemConfig_ResolvConfPath verifies custom resolv-conf-path extraction.

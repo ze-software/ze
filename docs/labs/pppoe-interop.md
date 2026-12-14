@@ -401,13 +401,10 @@ so the `curl` runs inside the Ze container) and requires `pppoe0`'s
 an absent key or a `null` is refused. `pppoe-ipcp-dns-rejected-ze-client` runs
 the same checks against an accel-ppp that Rejects both DNS options, so the
 session leases no server and `dns-servers` must be an empty list. With no lease
-listing a server, Ze falls back to the host's own resolvers, so the checker
-reads the Ze container's `/etc/resolv.conf` (Docker's, which Ze never writes)
-and requires Ze's resolv.conf to be the generated header followed by exactly
-those servers, in that order. It refuses a host list that holds accel-ppp's
-`10.11.0.1`, because that server would match whether or not the client dropped
-the Rejected options.
-<!-- source: internal/le/interoplab/pppoe/check_client.go -- checkZeClient, checkZeClientDNSRejected, zeHostResolvers, checkZeClientShowDNS, pppoeClientDNSServers -->
+listing a server and no configured `name-server`, Ze has no servers to write, so
+the checker requires Ze's `/tmp/resolv.conf` to be absent (or header-only if
+previously written).
+<!-- source: internal/le/interoplab/pppoe/check_client.go -- checkZeClient, checkZeClientDNSRejected, checkZeClientShowDNS, pppoeClientDNSServers -->
 
 The checker also reads accel-ppp's verbose trace and requires, in order, its
 LCP Configure-Request with `<auth CHAP-md5>`, Ze's Configure-Ack carrying that

@@ -841,8 +841,8 @@ Ze sends a priority with no entry as PCP 0.";
                         uses zt:dns-source {
                             refine dns-source {
                                 description "The sources of this unit's RDNSS option, in order. configured is
-                                    server; received is every IPv6 resolver Ze learned by DHCPv6, a Router
-                                    Advertisement or the host's own resolv.conf; self is this unit's own global
+                                    server; received is every IPv6 resolver Ze learned by DHCPv6 or a Router
+                                    Advertisement; self is this unit's own global
                                     or unique-local address, none when it holds no such address. radius is
                                     refused here. A loopback or a link-local address with no zone is never
                                     advertised, whatever its source, and each one dropped is logged. The option

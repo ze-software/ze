@@ -305,17 +305,19 @@ func checkWritableDestinations(tree *config.Tree, platform *host.PlatformInfo) [
 		}
 	}
 
-	if dns := getContainerPath(tree, "system", "dns"); dns != nil {
-		if rcPath, ok := dns.Get("resolv-conf-path"); ok && rcPath != "" {
-			dir := filepath.Dir(rcPath)
-			if err := probeWritable(dir); err != nil {
-				diags = append(diags, diagnostic.Diagnostic{
-					Code:     codeDoctorWriteDestination,
-					Fix:      "chmod u+w " + dir,
-					Severity: diagnostic.SeverityWarning,
-					Message:  tb.Reset().Str("DNS resolv-conf-path parent not writable: ").Str(dir).String(),
-					Path:     rcPath,
-				})
+	if platform == nil || platform.Type != host.PlatformGokrazy {
+		if dns := getContainerPath(tree, "system", "dns"); dns != nil {
+			if rcPath, ok := dns.Get("resolv-conf-path"); ok && rcPath != "" {
+				dir := filepath.Dir(rcPath)
+				if err := probeWritable(dir); err != nil {
+					diags = append(diags, diagnostic.Diagnostic{
+						Code:     codeDoctorWriteDestination,
+						Fix:      "chmod u+w " + dir,
+						Severity: diagnostic.SeverityWarning,
+						Message:  tb.Reset().Str("DNS resolv-conf-path parent not writable: ").Str(dir).String(),
+						Path:     rcPath,
+					})
+				}
 			}
 		}
 	}

@@ -1,7 +1,7 @@
-//go:build linux
-
-// Design: docs/architecture/config/syntax.md -- resolv.conf generation
+// Design: docs/features/dns-resolver.md -- resolv.conf generation on non-appliance Linux
 // Overview: resolv.go -- Resolvers, the per-source record this file renders
+
+//go:build linux && !ze_appliance
 
 package system
 

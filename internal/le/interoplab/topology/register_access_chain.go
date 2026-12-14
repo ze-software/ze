@@ -123,6 +123,10 @@ var passThroughAdditions = []cpeAddition{
 		"                    ip-address " + resCAddress + ";\n" +
 		"                }\n" +
 		"            }\n"},
+	{anchor: "    conntrack {\n", text: "" +
+		"    dns {\n" +
+		"        resolv-conf-path /tmp/resolv.conf;\n" +
+		"    }\n"},
 }
 
 // accessUpChain is access-up's chain: accessChain with lan-res-c on link lan

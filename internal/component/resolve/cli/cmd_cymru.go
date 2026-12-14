@@ -24,7 +24,7 @@ func cmdCymru(args []string) int {
 	}
 
 	fs := flag.NewFlagSet("ze resolve cymru", flag.ContinueOnError)
-	dnsServer := fs.String("dns-server", "", "DNS server for TXT queries (default: system DNS)")
+	dnsServer := fs.String("dns-server", "", "DNS server address for TXT queries (required offline)")
 	fs.Usage = func() { cymruUsage() }
 
 	if err := fs.Parse(args); err != nil {
@@ -80,7 +80,7 @@ func cymruUsage() {
 				{Name: "asn-name <asn>", Desc: "Resolve ASN to organization name"},
 			}},
 			{Title: usageSectionFlags, Entries: []helpfmt.HelpEntry{
-				{Name: "--dns-server <host>", Desc: "DNS server for TXT queries (default: system DNS)"},
+				{Name: "--dns-server <host>", Desc: "DNS server address for TXT queries (required offline)"},
 			}},
 		},
 		Examples: []string{

@@ -31,12 +31,11 @@ const (
 //
 // waitResolvers runs first, so the PPPoE client already reports the servers.
 // The DHCP server learns them through the system-dns event, which can trail
-// that report, and until then the received class holds the host fallback
-// 192.0.2.53 alone (liveAddresses, internal/core/dnssource/record.go). So each
-// attempt stops the dhcpcd the previous one left running and binds again,
-// reading a fresh ACK, and the verdict is held to the pair: a server that
-// sends no option 6 or only the fallback fails at the timeout, naming what
-// the last lease carried.
+// that report, and until then the received class is empty. So each attempt
+// stops the dhcpcd the previous one left running and binds again, reading a
+// fresh ACK, and the verdict is held to the pair: a server that sends no
+// option 6 or a single server fails at the timeout, naming what the last
+// lease carried.
 func checkOption6PassThrough(ctx context.Context, check *interoplab.CheckContext) error {
 	lan, err := check.Member(nodeLANResC, homeLANLink)
 	if err != nil {

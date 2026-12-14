@@ -4679,7 +4679,7 @@ Configure static DNS name servers and resolver tuning under `system {}`:
 system {
     name-server [8.8.8.8 1.1.1.1]
     dns {
-        resolv-conf-path /tmp/resolv.conf
+        resolv-conf-path /etc/resolv.conf
         timeout 5
         cache-size 10000
         cache-ttl 86400
@@ -4689,9 +4689,9 @@ system {
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `name-server` | leaf-list ip-address | (none) | Static DNS servers. When set, they are the router's servers: the internal resolver asks them in order, and all are written to resolv.conf at startup and after every config commit/reload. The first is measured by `show mtu` as its reference address when `environment { mtu { reference-address } }` is not set. |
-| `dns-source { source [...] mode ... received-interface [...] }` | container | `source [ configured received ]`, `mode first-usable` | Where the router's servers come from, in order: `configured` is `name-server`, `received` is every resolver learned by DHCPv4, DHCPv6, IPCP or router advertisement RDNSS (and the host's `/etc/resolv.conf`, listed only while no learned record lists a server). `mode first-usable` takes the first source that holds a server, `mode merge` takes them all in order. Two sources with no `mode`, `received-interface` without `received`, and `self` or `radius` are refused at validate, commit, boot and reload. See [the DNS resolver page](../features/dns-resolver.md#where-the-routers-servers-come-from). |
-| `resolv-conf-path` | string | `/tmp/resolv.conf` | Path for resolv.conf output. Default suits gokrazy (read-only rootfs). Empty disables. Any other value must be an absolute path in clean form (no `..` or repeated `/`); validation and commit refuse it otherwise. |
+| `name-server` | leaf-list ip-address | (none) | Static DNS servers. When set, they are the router's servers: the internal resolver asks them in order, and off the appliance all are written to `resolv-conf-path` when configured. The first is measured by `show mtu` as its reference address when `environment { mtu { reference-address } }` is not set. |
+| `dns-source { source [...] mode ... received-interface [...] }` | container | `source [ configured received ]`, `mode first-usable` | Where the router's servers come from, in order: `configured` is `name-server`, `received` is every resolver learned by DHCPv4, DHCPv6, IPCP or router advertisement RDNSS. `mode first-usable` takes the first source that holds a server, `mode merge` takes them all in order. Two sources with no `mode`, `received-interface` without `received`, and `self` or `radius` are refused at validate, commit, boot and reload. See [the DNS resolver page](../features/dns-resolver.md#where-the-routers-servers-come-from). |
+| `resolv-conf-path` | string | `""` (disabled) | Path for `resolv.conf` output written for other programs on non-appliance Linux hosts. Empty disables writing (the default). Set `/etc/resolv.conf` on standard Linux when Ze should manage it for other programs. Ze itself never reads or uses `resolv.conf`, and writing is compiled out on the appliance. Any non-empty value must be an absolute path in clean form (no `..` or repeated `/`); validation and commit refuse it otherwise. |
 | `timeout` | uint16 | `5` | Query timeout in seconds, for each server asked. Range: 1-60. |
 | `cache-size` | uint32 | `10000` | Maximum cached entries. 0 disables caching entirely. |
 | `cache-ttl` | uint32 | `86400` | Maximum cache entry TTL in seconds. 0 means use only the response TTL. |
@@ -4700,17 +4700,17 @@ The cache respects DNS response TTLs: entries expire at `min(response TTL, cache
 Records with TTL=0 from the server are not cached (per RFC 1035).
 
 The router's servers come from one selection, which both the internal
-resolver and resolv-conf-path follow. When static name servers are
-configured, they are the router's servers, and a learned server never
-overrides them. When none are configured, the router's servers are those of
-every DHCP lease and every PPPoE client session, DHCPv4 first, then DHCPv6,
-then the servers a PPPoE client learned from IPCP (RFC 1877, primary first),
-then the servers of the host's `/etc/resolv.conf`. Ze reads the host file at
-startup and on reload, and never when it is the same file as
-`resolv-conf-path`. A lease whose renewal omits DNS, a PPPoE renegotiation
-whose access concentrator offers none, or a lease or session that ends takes
-only its own servers out (`docs/features/dns-resolver.md`, "Where the
-router's servers come from").
+resolver and `resolv-conf-path` (when configured for other programs off the
+appliance) follow. When static name servers are configured, they are the
+router's servers, and a learned server never overrides them. When none are
+configured, the router's servers are those of every DHCP lease, every PPPoE
+client session, and every RA RDNSS option, DHCPv4 first, then DHCPv6, then the
+servers a PPPoE client learned from IPCP (RFC 1877, primary first), then RA
+RDNSS. Ze itself never reads or uses `/etc/resolv.conf` on any platform, and
+writing `resolv.conf` is compiled out on the appliance build. A lease whose
+renewal omits DNS, a PPPoE renegotiation whose access concentrator offers none,
+or a lease or session that ends takes only its own servers out
+(`docs/features/dns-resolver.md`, "Where the router's servers come from").
 
 The internal resolver asks the servers in order, and passes a query to the
 next server when one gives no answer. It never falls back to a public
@@ -5359,7 +5359,7 @@ A named pool's `configured` source is its own `dns-primary` and
 With no `dns-source`, a subscriber gets the MS-Primary-DNS-Server and
 MS-Secondary-DNS-Server of its Access-Accept when RADIUS sends either, the
 pool's `dns-primary` and `dns-secondary` otherwise, and the IPv4 resolvers Ze
-learned (DHCPv4, IPCP, the host's resolv.conf) when the pool names none:
+learned (DHCPv4, IPCP) when the pool names none:
 `source radius configured received mode first-usable`. Before this default a
 pool offered only its own two leaves; `dns-source { source configured; }`
 keeps that. `self` offers the pool's `gateway`. The selection fills the

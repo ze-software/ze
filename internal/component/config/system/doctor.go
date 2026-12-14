@@ -28,7 +28,6 @@ import (
 	"os"
 	"runtime"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -59,9 +58,9 @@ const doctorComponentSystem = "system"
 // check reading the parsed config depends on.
 const doctorDependencyConfigTree = "config-tree"
 
-// The resolv.conf path each platform expects. The gokrazy path is the YANG
-// default (ze-system-conf.yang, dns/resolv-conf-path), because that rootfs is
-// read-only under /etc.
+// Known resolv.conf paths referenced by checkResolvConfPath: the legacy
+// /tmp/resolv.conf path that does not belong on standard Linux, and the
+// standard Linux /etc/resolv.conf path.
 const (
 	gokrazyResolvConfPath = "/tmp/resolv.conf"
 	linuxResolvConfPath   = "/etc/resolv.conf"
@@ -657,9 +656,9 @@ func updateCheckBlock(tree *config.Tree) *config.Tree {
 }
 
 // checkResolvConfPath warns when the resolv.conf path the config names does
-// not fit the platform: a path under /etc on gokrazy, whose rootfs is
-// read-only there, or the gokrazy default on a standard Linux, where the
-// resolver reads /etc/resolv.conf.
+// not fit the platform: any non-empty path on gokrazy (the appliance operates
+// without resolv.conf), or /tmp/resolv.conf on standard Linux, where the
+// system resolver reads /etc/resolv.conf.
 func checkResolvConfPath(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	if ctx.Platform == nil {
 		return nil
@@ -676,17 +675,15 @@ func checkResolvConfPath(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnos
 	//exhaustive:ignore
 	switch ctx.Platform.Type {
 	case host.PlatformGokrazy:
-		if strings.HasPrefix(path, "/etc/") {
-			return []diagnostic.Diagnostic{platformMismatch(
-				"DNS resolv-conf-path points at read-only gokrazy root filesystem",
-				gokrazyResolvConfPath,
-				path,
-			)}
-		}
+		return []diagnostic.Diagnostic{platformMismatch(
+			"DNS resolv-conf-path is unused on gokrazy; the appliance operates without resolv.conf",
+			"",
+			path,
+		)}
 	case host.PlatformSystemd, host.PlatformPlainLinux:
 		if path == gokrazyResolvConfPath {
 			return []diagnostic.Diagnostic{platformMismatch(
-				"DNS resolv-conf-path uses gokrazy default on "+ctx.Platform.Type.String(),
+				"DNS resolv-conf-path uses /tmp/resolv.conf on "+ctx.Platform.Type.String(),
 				linuxResolvConfPath,
 				path,
 			)}
@@ -697,18 +694,17 @@ func checkResolvConfPath(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnos
 	return nil
 }
 
-// effectiveResolvConfPath answers the resolv-conf-path leaf as written, or the
-// YANG default when the config carries none.
+// effectiveResolvConfPath answers the resolv-conf-path leaf as written, or
+// empty (writing disabled, the YANG default) when the config carries none.
 func effectiveResolvConfPath(tree *config.Tree) string {
-	path := gokrazyResolvConfPath
 	if sysBlock := tree.GetContainer("system"); sysBlock != nil {
 		if dns := sysBlock.GetContainer("dns"); dns != nil {
 			if value, ok := dns.Get("resolv-conf-path"); ok {
-				path = value
+				return value
 			}
 		}
 	}
-	return path
+	return ""
 }
 
 // platformMismatch builds the resolv.conf finding: the path the config names

@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux && !ze_appliance
 
 package system_test
 
@@ -39,14 +39,14 @@ func TestResolversHoldResolvConfUntilStartupSucceeds(t *testing.T) {
 	var r system.Resolvers
 	list := system.DefaultRouterDNSSource()
 	static := []string{"198.51.100.53"}
-	require.NoError(t, r.Prepare(path, static, list))
+	require.NoError(t, r.Prepare(static, list))
 	require.Equal(t, static, r.Servers())
 	require.Equal(t, original, readNameservers(t, path))
 
 	source := testDHCPv4.Source("eth0", "0")
 	learned := []string{"192.0.2.53"}
 	require.NoError(t, r.SetLease(source, learned, system.UntilWithdrawn))
-	require.NoError(t, r.Prepare(path, nil, list))
+	require.NoError(t, r.Prepare(nil, list))
 	require.Equal(t, learned, r.Servers())
 	require.Equal(t, original, readNameservers(t, path))
 

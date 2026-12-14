@@ -178,15 +178,13 @@ func homeLab(checker interoplab.Checker, options homeOptions) scenario {
 // enabled for vti0's management address, and the node writes its devices'
 // sysctls at run time as a deployed CPE does (netSysctlWriter).
 //
-// It also mounts the prepared resolv.conf at /etc/resolv.conf. On the gokrazy
-// appliance /etc/resolv.conf is a link to /tmp/resolv.conf, the file Ze writes
-// from `system name-server` (the YANG default of `system dns
-// resolv-conf-path`), so Go's resolver, which IKE uses for the
-// `vpn.example.net` remote-address, asks the configured server. A container's
+// It also mounts the prepared resolv.conf at /etc/resolv.conf. A container's
 // /etc/resolv.conf is Docker's own file naming 127.0.0.11, which cannot answer
-// a lab name, and Ze writes /tmp/resolv.conf by rename, so no bind mount can
-// follow it. The prepared file names the same server (cpeStaticNameServer),
-// and access-up proves Ze's own /tmp/resolv.conf holds exactly that server.
+// a lab name for Go's resolver (which IKE uses for the `vpn.example.net`
+// remote-address), and Ze writes resolv-conf-path by rename, so no bind mount
+// can follow it. The prepared file names the same server (cpeStaticNameServer),
+// and access-up configures resolv-conf-path /tmp/resolv.conf and proves Ze's
+// own file holds exactly that server.
 //
 // It holds BPF beside NET_ADMIN because its configuration carries `vpn ipsec`
 // (capabilityBPF), and the host's /dev/net/tun beside /dev/ppp because a Child

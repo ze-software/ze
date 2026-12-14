@@ -218,12 +218,9 @@ func forwardAwaitAnswer(ctx context.Context, listener netip.AddrPort, want netip
 // learned stub, then asks forwardQueryName once, which MUST answer
 // forwardLearnedRecord. Attempt n runs before when it is not nil, sets
 // learned-<n>.example.test. on the stub and asks that name, which nothing
-// asked before. Until the learned server is in the resolver's list a query
-// can reach another upstream (the host fallback record names the guest's
-// own resolver, which answers NXDOMAIN), and the resolver caches that
-// negative answer against the name it asked. A fresh name per attempt keeps
-// each such answer away from the next attempt, and forwardQueryName is asked
-// only once the stub answered, so no negative answer is ever cached for it.
+// asked before. Asking a fresh name per attempt guarantees no earlier
+// negative answer is ever cached for forwardQueryName, which is asked only
+// once the stub answered.
 func forwardAwaitLearned(ctx context.Context, listener netip.AddrPort, stub *dnsmock.Server, before func()) error {
 	attempt := 0
 	reached := Poll(ctx, raRDNSSAttempts, raRDNSSDelay, func() bool {

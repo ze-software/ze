@@ -46,16 +46,15 @@ module ze-system-conf {
 
         uses zt:dns-source {
             refine dns-source {
-                description "The sources of the router's own resolvers: what Ze writes to
-                             resolv.conf and what its internal resolver asks, in order.
-                             configured is system name-server; received is every resolver
-                             Ze learned by DHCPv4, DHCPv6, IPCP or router advertisement
-                             RDNSS, then the host's own resolv.conf, which is listed only
-                             while no learned record lists a server. self and radius are
-                             refused here. With the
-                             container absent the default is source configured, then
-                             received, mode first-usable: the name-servers when any are
-                             set, otherwise the learned resolvers.";
+                description "The sources of the router's own resolvers: what Ze's internal
+                             resolver asks and what Ze optionally writes to resolv.conf for
+                             other programs, in order. configured is system name-server;
+                             received is every resolver Ze learned by DHCPv4, DHCPv6, IPCP
+                             or router advertisement RDNSS. Ze never reads resolv.conf.
+                             self and radius are refused here. With the container absent the
+                             default is source configured, then received, mode first-usable:
+                             the name-servers when any are set, otherwise the learned
+                             resolvers.";
             }
         }
 
@@ -66,12 +65,14 @@ module ze-system-conf {
 
             leaf resolv-conf-path {
                 type string;
-                default "/tmp/resolv.conf";
-                description "The default /tmp/resolv.conf suits gokrazy, whose rootfs is
-                             read-only. Set /etc/resolv.conf on standard Linux. An empty
-                             string stops Ze writing the file. Any other value must be an
-                             absolute path in clean form: commit refuses a relative path,
-                             and one with a dot-dot element or a repeated slash.";
+                default "";
+                description "An empty string (the default) disables writing resolv.conf. Set
+                             /etc/resolv.conf on standard Linux when Ze should write it for
+                             other programs on the host. Ze itself never reads or uses
+                             resolv.conf, and writing is compiled out on the appliance. Any
+                             non-empty value must be an absolute path in clean form: commit
+                             refuses a relative path, and one with a dot-dot element or a
+                             repeated slash.";
                 ze:help "Path Ze writes the DNS servers to, as a resolv.conf file.";
                 ze:validate "resolv-conf-path";
             }

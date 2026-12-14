@@ -1,12 +1,12 @@
-//go:build !linux
-
-// Design: docs/architecture/config/syntax.md -- resolv.conf stub (non-Linux)
+// Design: docs/features/dns-resolver.md -- resolv.conf stub off Linux and on the appliance
 // Overview: resolv.go -- Resolvers, the per-source record
+
+//go:build !linux || ze_appliance
 
 package system
 
-// writeResolvFile does nothing off Linux: ze manages resolv.conf only on the
-// appliance and Linux hosts. On Linux it writes servers to path.
+// writeResolvFile does nothing off Linux and on the appliance: ze manages
+// resolv.conf only on non-appliance Linux hosts when resolv-conf-path is set.
 func writeResolvFile(_ string, _ []string) error {
 	return nil
 }

@@ -49,23 +49,13 @@ func checkZeClient(ctx context.Context, check *interoplab.CheckContext) error {
 // checkZeClientDNSRejected proves a session against an access concentrator
 // that Rejects both DNS options: the client drops them (RFC 1661 Section
 // 5.4), IPCP opens, and `show interface pppoe-client` answers dns-servers as
-// an empty list. With no lease listing a server, Ze's resolv.conf lists the
-// host's own servers (the "host" fallback origin, register_dns.go), so the
-// file MUST hold exactly the container's /etc/resolv.conf servers, in order,
-// and no server the concentrator could have supplied.
+// an empty list. With no lease listing a server and no configured name-server,
+// Ze writes no servers to resolv.conf (the file stays absent or header-only).
 func checkZeClientDNSRejected(ctx context.Context, check *interoplab.CheckContext) error {
 	if check == nil || check.Lab == nil {
 		return errors.New("PPPoE Ze-client checker has no lab")
 	}
-	host, err := zeHostResolvers(ctx, check.Lab)
-	if err != nil {
-		return err
-	}
-	var want strings.Builder
-	for _, server := range host {
-		want.WriteString("nameserver " + server + "\n")
-	}
-	if err := checkZeClientResolvers(ctx, check, want.String()); err != nil {
+	if err := checkZeClientResolvers(ctx, check, ""); err != nil {
 		return err
 	}
 	if err := checkZeClientShowDNS(ctx, check, []string{}); err != nil {
@@ -82,24 +72,6 @@ func checkZeClientCHAP(ctx context.Context, check *interoplab.CheckContext, reso
 		return err
 	}
 	return checkZeClientCHAPSession(ctx, check)
-}
-
-// checkZeClientCHAPHostFallback proves the CHAP session for a scenario whose
-// access concentrator supplies no DNS server: with no lease listing one, Ze's
-// resolv.conf lists exactly the container's own /etc/resolv.conf servers, the
-// host fallback record (dnssource liveAddresses), and nothing IPCP or an RA
-// could have added. zeHostResolvers refuses a host list that holds
-// accelGateway, so an access concentrator server cannot pass as a host one.
-func checkZeClientCHAPHostFallback(ctx context.Context, check *interoplab.CheckContext) error {
-	host, err := zeHostResolvers(ctx, check.Lab)
-	if err != nil {
-		return err
-	}
-	var want strings.Builder
-	for _, server := range host {
-		want.WriteString("nameserver " + server + "\n")
-	}
-	return checkZeClientCHAP(ctx, check, want.String())
 }
 
 // checkZeClientShowDNS waits until Ze's own `show interface pppoe-client`,
@@ -359,8 +331,8 @@ func waitAccelSessions(
 }
 
 // checkZeClientPAP runs the shared session proof against a PAP-only accel-ppp.
-// zeResolvConf is the resolv.conf Ze writes by default (system.go,
-// ExtractSystemConfig), the one file the learned servers reach.
+// zeResolvConf is the resolv-conf-path the PPPoE Ze-client interop scenarios
+// configure explicitly so this checker can read the learned servers from disk.
 const zeResolvConf = "/tmp/resolv.conf"
 
 // zeResolvConfProbe reads zeResolvConf ($1) and exits 0 whether or not the
@@ -380,44 +352,6 @@ const (
 // zeResolvConfArgv runs zeResolvConfProbe on zeResolvConf in the Ze container.
 var zeResolvConfArgv = []string{"sh", "-c", zeResolvConfProbe, "sh", zeResolvConf}
 
-// zeHostResolvConf is the container's own resolv.conf, which Docker writes
-// and Ze only reads (the "host" fallback origin). Ze never writes it, so
-// reading it does not read Ze's answer back.
-const zeHostResolvConf = "/etc/resolv.conf"
-
-// zeHostResolvConfArgv reads zeHostResolvConf in the Ze container.
-var zeHostResolvConfArgv = []string{"cat", zeHostResolvConf}
-
-// zeHostResolvers returns the servers the Ze container's zeHostResolvConf
-// lists, in file order. It scans `nameserver` lines itself rather than
-// calling dnssource's parser, so the expectation does not come from the
-// producer under test. A host list holding accelGateway is refused: that
-// server would satisfy the exact match whether or not the client dropped the
-// concentrator's Rejected DNS options.
-func zeHostResolvers(ctx context.Context, lab interoplab.CheckerLab) ([]string, error) {
-	result, err := lab.Exec(ctx, zeImageName, zeHostResolvConfArgv, nil)
-	if err != nil {
-		return nil, fmt.Errorf("read the Ze container's %s: %w", zeHostResolvConf, err)
-	}
-	var servers []string
-	for line := range strings.Lines(result.Stdout) {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		if fields[0] != "nameserver" {
-			continue
-		}
-		if fields[1] == accelGateway {
-			return nil, fmt.Errorf("the Ze container's %s lists %s, the concentrator's address, "+
-				"so Ze's resolv.conf cannot show whether the client dropped the Rejected DNS options: "+
-				"move the scenario's PPPoE subnet off %s", zeHostResolvConf, accelGateway, accelGateway)
-		}
-		servers = append(servers, fields[1])
-	}
-	return servers, nil
-}
-
 // checkZeClientResolvers waits until the Ze container's resolv.conf lists
 // exactly want after its generated header: the servers the PPPoE client
 // learned from IPCP (RFC 1877), primary first. An empty want proves the
@@ -435,8 +369,8 @@ func checkZeClientResolvers(ctx context.Context, check *interoplab.CheckContext,
 	if _, err := waitAddress(ctx, check.Lab, iface, zeClientAddr, accelGateway, 20*time.Second); err != nil {
 		return appendDiagnostics(ctx, check.Lab, fmt.Errorf("%s never carried the IPCP address: %w", iface, err), zeImageName, accelImageName)
 	}
-	// With no server from any origin (no lease, no static one, no host
-	// server), Resolvers never writes the file (Resolvers.flush), so an absent
+	// With no server from any origin (no lease and no static one),
+	// Resolvers never writes the file (Resolvers.flush), so an absent
 	// file matches only an empty want.
 	expected := "# Generated by ze\n" + want
 	var last string

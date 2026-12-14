@@ -172,8 +172,8 @@ func runWebOnly(store storage.Storage, listenAddr string, insecureWeb bool) (exi
 	resolvers, unwatchResolvers := newResolvers(&system.SystemConfig{DNSTimeout: 5, DNSCacheSize: 10000, DNSCacheTTL: 86400})
 	defer resolvers.Close()
 	defer unwatchResolvers()
-	// Web-only mode runs no daemon and learns no lease: the host resolv.conf
-	// is its only source of resolvers. No path: it writes no file.
+	// Web-only mode runs no daemon, learns no lease, and never reads
+	// resolv.conf. No path: it writes no file.
 	if err := system.ProcessResolvers().Configure("", nil, system.DefaultRouterDNSSource()); err != nil {
 		slogutil.Logger("web").Warn("resolvers not configured", "err", err)
 	}

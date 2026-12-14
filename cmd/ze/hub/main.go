@@ -1530,9 +1530,10 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		logStartupFailure("preparing plugin startup", refusal)
 		return 1
 	}
-	// Give the shared resolver its upstreams before plugins start. A lease
-	// can arrive during startup, so hold all file writes until the PID exists.
-	resolverErr := system.ProcessResolvers().Prepare(sc.ResolvConfPath, sc.NameServers, sc.DNSSource)
+	// Give the shared resolver its configured and learned upstreams in memory
+	// before plugins start, without reading or writing resolv.conf. Hold any
+	// file writes until the engine starts and the PID exists.
+	resolverErr := system.ProcessResolvers().Prepare(sc.NameServers, sc.DNSSource)
 	if err := eng.Start(startCtx); err != nil {
 		if localCAIssuerRefused(err) {
 			return refuseBootLocalCA(err)

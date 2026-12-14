@@ -139,12 +139,12 @@ the same TTL.
 A plugin can call `resolve-dns` from `OnStarted`. Before `Engine.Start` launches
 plugins, the hub installs both handlers and calls `Prepare` to supply the
 router's configured and learned servers to the shared resolver in memory without
-reading `/etc/resolv.conf` or writing any `resolv.conf` file. Once the engine
-starts and the PID file succeeds, the hub calls `Configure` (which off the
-appliance reads the host `/etc/resolv.conf` fallback and writes
-`resolv-conf-path` when configured; the appliance operates without
-`resolv.conf`). On any exit the hub stops the plugin server before removing the
-resolver watch and closing the cache.
+touching `resolv.conf`. Once the engine starts and the PID file succeeds, the
+hub calls `Configure`, which on non-appliance Linux hosts writes
+`resolv-conf-path` when configured for other programs (Ze itself never reads or
+uses `resolv.conf`, and writing is compiled out on the appliance). On any exit
+the hub stops the plugin server before removing the resolver watch and closing
+the cache.
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
 <!-- source: internal/component/config/system/resolv.go -- Prepare, Configure, flush -->
 

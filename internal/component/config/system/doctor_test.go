@@ -287,11 +287,17 @@ func TestCheckResolvConfMismatchGokrazy(t *testing.T) {
 }
 
 func TestCheckResolvConfMatchGokrazy(t *testing.T) {
-	// VALIDATES: AC-12 /tmp/resolv.conf on gokrazy emits no mismatch diagnostic.
-	// PREVENTS: appliance DNS defaults being reported as wrong on appliances.
-	diags := checkResolvConfPath(diagnostic.DoctorCheckContext{Tree: resolvConfTree("/tmp/resolv.conf"), Platform: testPlatform(host.PlatformGokrazy)})
+	// VALIDATES: plan/records/ruling-appliance-no-resolv-conf.md -- unset or empty
+	// resolv-conf-path on gokrazy emits no mismatch, while /tmp/resolv.conf emits
+	// doctor-config-platform-mismatch because the appliance operates without resolv.conf.
+	// PREVENTS: appliance defaults warning or non-empty resolv-conf-path going unreported on gokrazy.
+	assertNoDiagCode(t, checkResolvConfPath(diagnostic.DoctorCheckContext{Tree: config.NewTree(), Platform: testPlatform(host.PlatformGokrazy)}), codeConfigPlatformMismatch)
+	assertNoDiagCode(t, checkResolvConfPath(diagnostic.DoctorCheckContext{Tree: resolvConfTree(""), Platform: testPlatform(host.PlatformGokrazy)}), codeConfigPlatformMismatch)
 
-	assertNoDiagCode(t, diags, codeConfigPlatformMismatch)
+	diags := checkResolvConfPath(diagnostic.DoctorCheckContext{Tree: resolvConfTree("/tmp/resolv.conf"), Platform: testPlatform(host.PlatformGokrazy)})
+	requireDiag(t, diags, codeConfigPlatformMismatch, diagnostic.SeverityWarning)
+	assert.Equal(t, "", diags[0].Expected)
+	assert.Equal(t, "/tmp/resolv.conf", diags[0].Actual)
 }
 
 func TestCheckResolvConfNilPlatform(t *testing.T) {
@@ -304,11 +310,11 @@ func TestCheckResolvConfNilPlatform(t *testing.T) {
 }
 
 // TestCheckResolvConfDefaultOnSystemd pins the case an operator meets most: no
-// dns block at all on a standard Linux, where the YANG default is the gokrazy
-// path.
+// dns block at all on standard Linux, where the YANG default is empty (writing
+// disabled), so no platform mismatch is reported.
 func TestCheckResolvConfDefaultOnSystemd(t *testing.T) {
 	diags := checkResolvConfPath(diagnostic.DoctorCheckContext{Tree: config.NewTree(), Platform: testPlatform(host.PlatformSystemd)})
-	requireDiag(t, diags, codeConfigPlatformMismatch, diagnostic.SeverityWarning)
+	assertNoDiagCode(t, diags, codeConfigPlatformMismatch)
 }
 
 // VALIDATES: spec-release-build AC-24 -- ze doctor reports the install method

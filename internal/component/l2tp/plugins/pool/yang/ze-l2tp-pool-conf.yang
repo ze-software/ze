@@ -68,7 +68,7 @@ module ze-l2tp-pool-conf {
                         description "The sources of a subscriber's IPCP Primary and Secondary DNS, in order, for a
                             session this pool serves. radius is the Access-Accept's MS-Primary-DNS-Server and
                             MS-Secondary-DNS-Server; configured is dns-primary then dns-secondary; received is
-                            every IPv4 resolver Ze learned by DHCPv4, IPCP or the host's own resolv.conf; self is
+                            every IPv4 resolver Ze learned by DHCPv4 or IPCP; self is
                             the gateway, Ze's own address on the subscriber's PPP link. The selection fills the
                             primary slot, then the secondary, and Ze logs every server past the second. A loopback
                             address is never offered, whatever its source, and each one dropped is logged. With

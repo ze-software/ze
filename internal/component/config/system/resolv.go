@@ -1,7 +1,5 @@
 // Design: docs/features/dns-resolver.md -- the router's resolvers: resolv.conf and Ze's own lookups
 // Related: resolv_linux.go -- the file write on Linux
-// Related: resolv_host.go -- the host's own resolv.conf as a received record
-// Related: register_dns.go -- the host origin and the system-dns event handles
 // Related: system.go -- ExtractSystemConfig, the static name-servers and the path
 
 package system
@@ -21,15 +19,12 @@ import (
 )
 
 // ResolverOrigin is a lease protocol registered with RegisterResolverOrigin.
-// Its rank is the order that protocol's sources appear in resolv.conf. The
-// zero value is no registered origin: a source built from it names nothing
-// and Resolvers.SetLease refuses it. A fallback origin's records stand in
-// only while no other origin's record lists a server (dnssource.Record
-// Fallback).
+// Its rank is the order that protocol's sources appear in the selection and
+// any generated resolv.conf. The zero value is no registered origin: a source
+// built from it names nothing and Resolvers.SetLease refuses it.
 type ResolverOrigin struct {
-	rank     uint16
-	name     string
-	fallback bool
+	rank uint16
+	name string
 }
 
 // resolverOriginRegistry holds every registered origin. Each lease producer
@@ -45,23 +40,15 @@ type resolverOriginRegistry struct {
 var resolverOrigins resolverOriginRegistry
 
 // RegisterResolverOrigin registers the lease protocol name with rank and
-// answers the origin its sources are built from. A lower rank lists first in
-// resolv.conf. It MUST be called from a package-level declaration or init():
-// rank zero, an empty name, or a name or rank already registered is a Ze
-// defect, and it panics.
+// answers the origin its sources are built from. A lower rank lists first. It
+// MUST be called from a package-level declaration or init(): rank zero, an
+// empty name, or a name or rank already registered is a Ze defect, and it
+// panics.
 func RegisterResolverOrigin(name string, rank uint16) ResolverOrigin {
-	return resolverOrigins.register(name, rank, false)
+	return resolverOrigins.register(name, rank)
 }
 
-// RegisterFallbackResolverOrigin registers name like RegisterResolverOrigin,
-// as a fallback: its records are used only while no record of another origin
-// lists a server, so they stand in for a lease rather than join one. The
-// same calling rules and panics apply.
-func RegisterFallbackResolverOrigin(name string, rank uint16) ResolverOrigin {
-	return resolverOrigins.register(name, rank, true)
-}
-
-func (g *resolverOriginRegistry) register(name string, rank uint16, fallback bool) ResolverOrigin {
+func (g *resolverOriginRegistry) register(name string, rank uint16) ResolverOrigin {
 	if name == "" {
 		panic("BUG: resolver origin registered with no name")
 	}
@@ -82,7 +69,7 @@ func (g *resolverOriginRegistry) register(name string, rank uint16, fallback boo
 	}
 	g.names[name] = rank
 	g.ranks[rank] = name
-	return ResolverOrigin{rank: rank, name: name, fallback: fallback}
+	return ResolverOrigin{rank: rank, name: name}
 }
 
 // Source names the lease of this origin's client on iface and unit.
@@ -120,8 +107,7 @@ type LeaseValidity struct {
 }
 
 // UntilWithdrawn keeps a lease's servers until its producer sets or
-// withdraws the source again: an IPCP lease, the host's resolv.conf, an
-// infinite DHCP lease.
+// withdraws the source again: an IPCP lease or an infinite DHCP lease.
 var UntilWithdrawn = LeaseValidity{}
 
 // ValidFor keeps a lease's servers for lifetime from the moment the registry
@@ -186,26 +172,26 @@ var routerDefault = dnssource.StatedDefault(routerDNSSourcePath, dnssource.Famil
 //
 // Under the router's built-in default the selection is the static
 // name-servers alone when any are configured, otherwise every learned
-// record's servers ordered by origin rank (DHCPv4, DHCPv6, PPP, then the
-// host's own resolv.conf), each group by interface then unit, each in the
-// order its source sent them, and a server already listed is not repeated.
+// record's servers ordered by origin rank (DHCPv4, DHCPv6, PPP, RA), each
+// group by interface then unit, each in the order its source sent them, and a
+// server already listed is not repeated.
 //
 // A lease with a bounded validity is withdrawn when it ends, by one timer
 // armed to the earliest end (no goroutine per lease): an expired lease never
 // reaches the file, the internal resolver or the event.
 //
 // The zero value is ready to use: it writes nothing until Configure names a
-// path, it reads no host resolv.conf, and it selects with the router's
+// path, it never reads any resolv.conf, and it selects with the router's
 // built-in default list until Configure hands it another. Safe for
 // concurrent use.
 type Resolvers struct {
-	mu       sync.Mutex
-	path     string                   // empty: writing disabled
-	hostPath string                   // the host's resolv.conf; empty: none is read
-	static   []netip.Addr             // system { name-server }
-	list     dnssource.List           // system dns-source; zero: the built-in default
-	leases   map[ResolverSource]lease // non-empty server lists only
-	// Keep path for host file comparisons even while startup holds writes.
+	mu     sync.Mutex
+	path   string                   // empty: writing disabled
+	static []netip.Addr             // system { name-server }
+	list   dnssource.List           // system dns-source; zero: the built-in default
+	leases map[ResolverSource]lease // non-empty server lists only
+	// holdWrites keeps startup selections and leases in memory until Configure
+	// runs after startup succeeds.
 	holdWrites bool
 
 	// written is a guard: an empty server set rewrites the file only once ze
@@ -234,12 +220,10 @@ type Resolvers struct {
 // under it could never be withdrawn by the lease that supplied them.
 var errUnnamedResolverSource = errors.New("resolver servers from an unnamed source: build the source with Source on the origin RegisterResolverOrigin returned")
 
-// hostResolvConfPath is where a standard Linux host keeps its resolvers.
-const hostResolvConfPath = "/etc/resolv.conf"
-
-// processResolvers reads the host's resolv.conf as a received record, so a
-// Ze on a distribution host with no name-server and no lease keeps resolving.
-var processResolvers = Resolvers{hostPath: hostResolvConfPath}
+// processResolvers is the daemon's resolver registry. Ze never reads
+// resolv.conf on any platform; servers come exclusively from configured
+// name-server entries and dynamically learned leases.
+var processResolvers Resolvers
 
 // ProcessResolvers answers the daemon's resolver registry: the hub configures
 // it and every lease producer (the DHCP and PPPoE clients) sets its lease on
@@ -252,38 +236,49 @@ func ProcessResolvers() *Resolvers { return &processResolvers }
 var errNoRouterList = errors.New("the router's dns-source list could not be read from the config, so Ze keeps its current resolvers\n" +
 	"run ze config validate to see why system dns-source is refused")
 
-// Prepare publishes the startup selection to watchers without writing the
-// file. Lease changes also stay in memory until Configure applies the live
-// configuration. The hub MUST call Configure after successful startup.
-// A failed startup needs no release callback.
-func (r *Resolvers) Prepare(path string, static []string, list dnssource.List) error {
-	return r.configure(path, static, list, true)
-}
-
-// Configure sets the resolv.conf path (empty disables writing), the static
-// name-servers and the router's dns-source list, re-reads the host's
-// resolv.conf, then rewrites the file. After Prepare the hub MUST wait for
-// engine startup and PID creation before calling Configure. It also calls it on
-// every reload. A name-server that is not an IP address is dropped with a
-// warning: YANG types the leaf as an address, so only a Ze defect reaches
-// that branch. A zero list is refused and changes nothing.
-func (r *Resolvers) Configure(path string, static []string, list dnssource.List) error {
-	return r.configure(path, static, list, false)
-}
-
-func (r *Resolvers) configure(path string, static []string, list dnssource.List, holdWrites bool) error {
+// Prepare publishes the startup selection from configured name-servers and
+// already-recorded leases to in-memory watchers without touching resolv.conf
+// (neither reading the host file nor writing an output file). Lease changes
+// arriving during startup also stay in memory until Configure runs after
+// engine startup and PID creation succeed. A zero list is refused and changes
+// nothing.
+func (r *Resolvers) Prepare(static []string, list dnssource.List) error {
 	if list.IsZero() {
 		return errNoRouterList
 	}
 	r.mu.Lock()
-	r.holdWrites = holdWrites
+	r.holdWrites = true
+	r.list = list
+	r.static = parseServers(static, "system name-server", "")
+	err := r.refresh()
+	r.mu.Unlock()
+	r.deliver()
+	return err
+}
+
+// Configure sets the resolv.conf output path for other programs (empty
+// disables writing; ignored on the appliance), the static name-servers and
+// the router's dns-source list, and rewrites the output file when configured
+// on a platform that supports it. After Prepare the hub MUST wait for engine
+// startup and PID creation before calling Configure. It also calls it on
+// every reload. A name-server that is not an IP address is dropped with a
+// warning: YANG types the leaf as an address, so only a Ze defect reaches
+// that branch. A zero list is refused and changes nothing.
+func (r *Resolvers) Configure(path string, static []string, list dnssource.List) error {
+	if list.IsZero() {
+		return errNoRouterList
+	}
+	if !resolvConfSupported {
+		path = ""
+	}
+	r.mu.Lock()
+	r.holdWrites = false
 	r.list = list
 	if path != r.path {
 		r.written = false
 	}
 	r.path = path
 	r.static = parseServers(static, "system name-server", "")
-	r.setLeaseLocked(hostResolverOrigin.Source("", ""), r.readHost(), UntilWithdrawn)
 	err := r.refresh()
 	r.mu.Unlock()
 	r.deliver()
@@ -325,10 +320,9 @@ func (r *Resolvers) setLeaseLocked(source ResolverSource, servers []netip.Addr, 
 		r.leases = make(map[ResolverSource]lease)
 	}
 	received := now
-	// A source that sets the servers and the validity it already holds (the
-	// host's resolv.conf re-read on each Configure, a reply that repeats the
-	// lease) changes nothing, so it keeps its received time: refresh then
-	// sees no change and publishes no snapshot.
+	// A source that sets the servers and the validity it already holds (a reply
+	// that repeats the lease) changes nothing, so it keeps its received time:
+	// refresh then sees no change and publishes no snapshot.
 	if held, recorded := r.leases[source]; recorded && slices.Equal(held.servers, servers) && held.end.same(end) {
 		received = held.received
 	}
@@ -578,7 +572,6 @@ func (r *Resolvers) records() []dnssource.Record {
 			Addresses: slices.Clone(held.servers),
 			Received:  held.received,
 			Expires:   held.end.at,
-			Fallback:  source.origin.fallback,
 		})
 	}
 	slices.SortFunc(records, func(a, b dnssource.Record) int { return dnssource.CompareRecords(&a, &b) })
@@ -588,6 +581,9 @@ func (r *Resolvers) records() []dnssource.Record {
 // flush writes servers to the file when they changed. The caller MUST hold
 // r.mu.
 func (r *Resolvers) flush(servers []string) error {
+	if !resolvConfSupported {
+		return nil
+	}
 	if r.holdWrites {
 		return nil
 	}

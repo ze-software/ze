@@ -78,8 +78,8 @@ func TestAddToCPEConfigRefusesAnAnchorNotHeldOnce(t *testing.T) {
 }
 
 // TestOption6Verdict judges story 1b's clause from dhcpcd lease dumps: the
-// IPCP pair in order passes; no option 6 (a default without received), the
-// host fallback alone, the pair reversed and another address are refused.
+// IPCP pair in order passes; no option 6 (a default without received), a
+// single server alone, the pair reversed and another address are refused.
 // Method: dump text in dhcpcd's name=value form, parsed then judged.
 func TestOption6Verdict(t *testing.T) {
 	dump := func(address, servers string) string {

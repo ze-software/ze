@@ -198,7 +198,7 @@ func ExtractSystemConfig(tree *config.Tree) SystemConfig {
 		DNSTimeout:       5,
 		DNSCacheSize:     10000,
 		DNSCacheTTL:      86400,
-		ResolvConfPath:   "/tmp/resolv.conf",
+		ResolvConfPath:   "",
 		DNSSECValidation: "off",
 		PeeringDBURL:     "https://www.peeringdb.com",
 		PeeringDBMargin:  10,

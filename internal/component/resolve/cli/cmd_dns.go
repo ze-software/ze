@@ -22,7 +22,7 @@ func cmdDNS(args []string) int {
 	}
 
 	fs := flag.NewFlagSet("ze resolve dns", flag.ContinueOnError)
-	dnsServer := fs.String("server", "", "DNS server (default: system DNS)")
+	dnsServer := fs.String("server", "", "DNS server address (required offline)")
 	dnssec := fs.String("dnssec", "", "DNSSEC validation: "+strings.Join(resolveDNS.ValidationModes(), "|")+" (default off)")
 	fs.Usage = func() { dnsUsage() }
 
@@ -95,7 +95,7 @@ func dnsUsage() {
 				{Name: "ptr <address>", Desc: "Reverse DNS (PTR) records"},
 			}},
 			{Title: usageSectionFlags, Entries: []helpfmt.HelpEntry{
-				{Name: "--server <host>", Desc: "DNS server (default: system DNS)"},
+				{Name: "--server <host>", Desc: "DNS server address (required offline)"},
 				{Name: "--dnssec <mode>", Desc: "DNSSEC validation: off|permissive|strict (default off)"},
 			}},
 		},

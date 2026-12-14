@@ -214,8 +214,7 @@ module ze-dhcp-server-conf {
                     uses zt:dns-source {
                         refine dns-source {
                             description "The sources of this subnet's option 6, in order. configured is dns-server;
-                                received is every IPv4 resolver Ze learned by DHCPv4, IPCP or the host's own
-                                resolv.conf; self is Ze's own address inside this subnet on the interface that
+                                received is every IPv4 resolver Ze learned by DHCPv4 or IPCP; self is Ze's own address inside this subnet on the interface that
                                 received the request, none for a relayed request. radius is refused here. A loopback
                                 address is never handed out, whatever its source, and each one dropped is logged.
                                 With the container absent the default is source configured, then received, mode
