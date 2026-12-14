@@ -610,3 +610,58 @@ func TestCentralBusEndpointReloadReconcilesPeers(t *testing.T) {
 	require.True(t, diff2.gainedOpen, "gaining bgp:open must set gainedOpen")
 	require.False(t, effectiveBusDeliverable(&diff2, nil), "gaining bgp:open must force peer restart")
 }
+
+// TestReloadSendPluginLifecycleDoesNotRestartPeer proves that starting or
+// stopping a send-only plugin (such as ddos-flowspec when a ddos block is
+// added or deleted) updates the peer's delivery edges without bouncing the
+// BGP session, while an explicit send-grant edit on a surviving endpoint still
+// forces a restart.
+//
+// VALIDATES: diffEffectivePeerEdges and effectiveBusDeliverable distinguish a
+// send-grant change on a continuing endpoint from a plugin joining or leaving
+// the daemon during a config reload.
+// PREVENTS: deleting an unrelated ddos block from tearing down every BGP peer
+// session with Cease / Other Configuration Change, and prevents silently
+// hot-swapping an explicit peer/central bus send-grant change.
+func TestReloadSendPluginLifecycleDoesNotRestartPeer(t *testing.T) {
+	peerAddr := "127.0.0.1"
+	peer := testDeliveryPeer(peerAddr, "peer1", plugin.BusBlock{})
+	senderInput := pluginserver.BusParticipantInput{
+		Path:         plugin.EndpointPath("ddos-flowspec"),
+		EndpointName: "ddos-flowspec",
+		Sends:        []rpc.MessageSendDecl{{Message: "bgp:update"}},
+	}
+
+	withSender, err := pluginserver.BuildDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{peer}, plugin.BusConfig{}, []pluginserver.BusParticipantInput{senderInput})
+	require.NoError(t, err)
+	withoutSender, err := pluginserver.BuildDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{peer}, plugin.BusConfig{}, nil)
+	require.NoError(t, err)
+	restrictedPeer := testDeliveryPeer(peerAddr, "peer1", plugin.BusBlock{
+		Receive: plugin.BusDirectionBlock{TargetsPresent: true, TargetsNone: true},
+	})
+	withSenderRestricted, err := pluginserver.BuildDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{restrictedPeer}, plugin.BusConfig{}, []pluginserver.BusParticipantInput{senderInput})
+	require.NoError(t, err)
+
+	// Stopping a send-only plugin removes it from the graph and must not bounce the peer.
+	removedDiff := diffEffectivePeerEdges(withSender, withoutSender, peerAddr)
+	assert.True(t, removedDiff.changed, "removing a send-only plugin must mark the peer graph changed so origin grants revoke")
+	assert.False(t, removedDiff.sendChanged, "a stopped plugin absent from the candidate graph must not flag sendChanged")
+	assert.True(t, effectiveBusDeliverable(&removedDiff, nil), "stopping a send-only plugin must not restart the BGP peer")
+
+	// Starting a send-only plugin adds it to the graph and must not bounce the peer.
+	addedDiff := diffEffectivePeerEdges(withoutSender, withSender, peerAddr)
+	assert.True(t, addedDiff.changed, "adding a send-only plugin must mark the peer graph changed so the new graph publishes")
+	assert.False(t, addedDiff.sendChanged, "a newly started plugin absent from the prior graph must not flag sendChanged")
+	assert.True(t, effectiveBusDeliverable(&addedDiff, nil), "starting a send-only plugin must not restart the BGP peer")
+
+	// Revoking or restoring a send grant for a continuing endpoint still forces a restart.
+	revokedDiff := diffEffectivePeerEdges(withSender, withSenderRestricted, peerAddr)
+	assert.True(t, revokedDiff.changed)
+	assert.True(t, revokedDiff.sendChanged, "revoking a continuing endpoint's send grant must flag sendChanged")
+	assert.False(t, effectiveBusDeliverable(&revokedDiff, nil), "revoking a continuing endpoint's send grant must force peer restart")
+
+	restoredDiff := diffEffectivePeerEdges(withSenderRestricted, withSender, peerAddr)
+	assert.True(t, restoredDiff.changed)
+	assert.True(t, restoredDiff.sendChanged, "restoring a continuing endpoint's send grant must flag sendChanged")
+	assert.False(t, effectiveBusDeliverable(&restoredDiff, nil), "restoring a continuing endpoint's send grant must force peer restart")
+}

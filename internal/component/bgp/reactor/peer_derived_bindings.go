@@ -755,7 +755,13 @@ func diffEffectivePeerEdges(before, after *pluginserver.DeliveryGraph, peerAddr 
 			continue
 		}
 		diff.changed = true
-		if !slices.Equal(b.Send, a.Send) {
+		// A send-grant change restarts the peer only when the participant
+		// exists in both graphs (for example an explicit peer or central bus
+		// filter edit). A plugin that started or stopped during the reload is
+		// absent from one graph; keeping sendChanged false lets the reactor
+		// hot-swap the delivery graph and revoke removed origin grants without
+		// bouncing established BGP sessions.
+		if !slices.Equal(b.Send, a.Send) && before.HasEndpoint(name) && after.HasEndpoint(name) {
 			diff.sendChanged = true
 		}
 		for _, tok := range a.Receive {

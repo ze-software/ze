@@ -1018,6 +1018,11 @@ func (g *DeliveryGraph) endpointFilter(name string) *CompiledParticipantFilter {
 	return findEndpointFilter(g.compiled, name, plugin.EndpointPath(name))
 }
 
+// HasEndpoint reports whether endpointName is a compiled participant in g.
+func (g *DeliveryGraph) HasEndpoint(endpointName string) bool {
+	return g.endpointFilter(endpointName) != nil
+}
+
 // Stage2FilterFor projects the compiled bus filter of endpointName into the
 // wire rpc.BusParticipantFilter shape, attaching resolved remote addresses to
 // every target participant. Returns nil when endpointName is not present in
