@@ -1,6 +1,7 @@
 package system
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -121,6 +122,35 @@ func TestHostRecordSkipsZesOwnResolvConf(t *testing.T) {
 		if record, ok := hostRecord(r); ok {
 			t.Fatalf("host path %s is Ze's own file, yet read: %+v", hostPath, record)
 		}
+	}
+}
+
+// VALIDATES: a startup watcher gets configured servers while file writes wait.
+// PREVENTS: clearing the output path and reading the router's own file as a lease.
+// MUTATION: pass an empty path to Prepare.
+func TestStartupWatcherSkipsOwnResolvConf(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "resolv.conf")
+	writeFile(t, path, "nameserver 192.0.2.99\n")
+	r := hostRegistry(path)
+	var seen []string
+	stop := r.Watch(func(s *dnssource.Snapshot) { seen = serverTexts(s.Router.Servers) })
+	defer stop()
+
+	want := []string{"198.51.100.53"}
+	if err := r.Prepare(path, want, routerDefault); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(seen, want) {
+		t.Fatalf("startup watcher saw %v, want %v", seen, want)
+	}
+	if record, ok := hostRecord(r); ok {
+		t.Fatalf("read own resolv.conf during startup: %+v", record)
+	}
+	if err := r.Prepare(path, []string{"192.0.2.1"}, dnssource.List{}); !errors.Is(err, errNoRouterList) {
+		t.Fatalf("invalid startup source returned %v, want %v", err, errNoRouterList)
+	}
+	if !slices.Equal(seen, want) || !slices.Equal(r.Servers(), want) {
+		t.Fatalf("refused startup changed selection: watcher %v, servers %v", seen, r.Servers())
 	}
 }
 

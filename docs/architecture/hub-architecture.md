@@ -136,6 +136,14 @@ them is how a second cache appears, and a plugin building its own resolver
 would double the query load upstream and give the two copies different views of
 the same TTL.
 
+A plugin can call `resolve-dns` from `OnStarted`. Before `Engine.Start` launches
+plugins, the hub installs both handlers and supplies the router's selected
+servers to the shared resolver. It holds writes to `resolv.conf` until the
+engine starts and the PID file succeeds. On any exit the hub stops the plugin
+server before removing the resolver watch and closing the cache.
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: internal/component/config/system/resolv.go -- Prepare, Configure, flush -->
+
 The publication goes through a handler slot in `pkg/plugin/rpc` rather than a
 field on the plugin server, because that package's component boundary admits
 `aaa` and `audit` and nothing else. The hub is the one place authorized to

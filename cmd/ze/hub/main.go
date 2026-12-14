@@ -1271,6 +1271,23 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	}
 	apiServer.SetBusConfig(busCfg)
 	apiServer.SetBusConfigTree(configTree)
+
+	// Plugins can call resolve-dns from OnStarted. Defer cleanup before
+	// stopAPI so the plugin server stops before the watch and cache close.
+	sc := system.ExtractSystemConfig(loadResult.Tree)
+	resolvers, unwatchResolvers := newResolvers(&sc)
+	defer resolvers.Close()
+	defer unwatchResolvers()
+	resolvecmd.SetResolvers(resolvers)
+	registerPluginDNSResolver(resolvers)
+	defer rpc.RegisterDNSResolver(nil)
+	if resolvers.DNS != nil {
+		command.SetPTRResolver(resolvers.DNS)
+	}
+	if resolvers.Cymru != nil {
+		command.SetOriginResolver(cymruOriginAdapter{resolvers.Cymru})
+	}
+
 	// Every exit owns built transports and the server's stop hooks, including
 	// infrastructure acquired before a later startup failure. OnceFunc joins
 	// concurrent stops; stopHooks.run alone can return during another drain.
@@ -1513,6 +1530,9 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		logStartupFailure("preparing plugin startup", refusal)
 		return 1
 	}
+	// Give the shared resolver its upstreams before plugins start. A lease
+	// can arrive during startup, so hold all file writes until the PID exists.
+	resolverErr := system.ProcessResolvers().Prepare(sc.ResolvConfPath, sc.NameServers, sc.DNSSource)
 	if err := eng.Start(startCtx); err != nil {
 		if localCAIssuerRefused(err) {
 			return refuseBootLocalCA(err)
@@ -1552,22 +1572,11 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	mcpDispatch := serverDispatcher(apiServer, audit.MCP)
 	cliDispatch := serverDispatcher(apiServer, audit.CLI)
 
-	// Create shared resolvers for web UI, looking glass, and MCP.
-	sc := system.ExtractSystemConfig(loadResult.Tree)
-	resolvers, unwatchResolvers := newResolvers(&sc)
-	defer resolvers.Close()
-	defer unwatchResolvers()
-	resolvecmd.SetResolvers(resolvers)
-	registerPluginDNSResolver(resolvers)
-	if resolvers.DNS != nil {
-		command.SetPTRResolver(resolvers.DNS)
+	if resolverErr == nil {
+		resolverErr = system.ProcessResolvers().Configure(sc.ResolvConfPath, sc.NameServers, sc.DNSSource)
 	}
-	if resolvers.Cymru != nil {
-		command.SetOriginResolver(cymruOriginAdapter{resolvers.Cymru})
-	}
-
-	if err := system.ProcessResolvers().Configure(sc.ResolvConfPath, sc.NameServers, sc.DNSSource); err != nil {
-		slogutil.Logger("hub").Warn("resolv.conf write failed", "path", sc.ResolvConfPath, "err", err)
+	if resolverErr != nil {
+		slogutil.Logger("hub").Warn("resolv.conf write failed", "path", sc.ResolvConfPath, "err", resolverErr)
 	}
 
 	applyHostTuning(&sc)

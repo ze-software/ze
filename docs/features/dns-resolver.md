@@ -183,6 +183,12 @@ are followed), because Ze would then read back the servers it wrote.
 <!-- source: internal/component/config/system/resolv.go -- RegisterFallbackResolverOrigin -->
 <!-- source: internal/core/dnssource/record.go -- liveAddresses -->
 
+Plugins can resolve names during startup. Ze waits until the engine starts
+and Ze creates its PID file before writing `resolv.conf`. If a lease changes
+during startup, the first write uses the latest selection.
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: internal/component/config/system/resolv.go -- Prepare, Configure, refresh, flush -->
+
 The selection is the one source of truth for every reader:
 
 | Reader | What it does with the selection |

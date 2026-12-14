@@ -205,6 +205,9 @@ type Resolvers struct {
 	static   []netip.Addr             // system { name-server }
 	list     dnssource.List           // system dns-source; zero: the built-in default
 	leases   map[ResolverSource]lease // non-empty server lists only
+	// Keep path for host file comparisons even while startup holds writes.
+	holdWrites bool
+
 	// written is a guard: an empty server set rewrites the file only once ze
 	// has written servers to it, so a resolv.conf ze never managed is never
 	// replaced by an empty one.
@@ -249,17 +252,31 @@ func ProcessResolvers() *Resolvers { return &processResolvers }
 var errNoRouterList = errors.New("the router's dns-source list could not be read from the config, so Ze keeps its current resolvers\n" +
 	"run ze config validate to see why system dns-source is refused")
 
+// Prepare publishes the startup selection to watchers without writing the
+// file. Lease changes also stay in memory until Configure applies the live
+// configuration. The hub MUST call Configure after successful startup.
+// A failed startup needs no release callback.
+func (r *Resolvers) Prepare(path string, static []string, list dnssource.List) error {
+	return r.configure(path, static, list, true)
+}
+
 // Configure sets the resolv.conf path (empty disables writing), the static
 // name-servers and the router's dns-source list, re-reads the host's
-// resolv.conf, then rewrites the file. The hub calls it at startup and on
+// resolv.conf, then rewrites the file. After Prepare the hub MUST wait for
+// engine startup and PID creation before calling Configure. It also calls it on
 // every reload. A name-server that is not an IP address is dropped with a
 // warning: YANG types the leaf as an address, so only a Ze defect reaches
 // that branch. A zero list is refused and changes nothing.
 func (r *Resolvers) Configure(path string, static []string, list dnssource.List) error {
+	return r.configure(path, static, list, false)
+}
+
+func (r *Resolvers) configure(path string, static []string, list dnssource.List, holdWrites bool) error {
 	if list.IsZero() {
 		return errNoRouterList
 	}
 	r.mu.Lock()
+	r.holdWrites = holdWrites
 	r.list = list
 	if path != r.path {
 		r.written = false
@@ -571,6 +588,9 @@ func (r *Resolvers) records() []dnssource.Record {
 // flush writes servers to the file when they changed. The caller MUST hold
 // r.mu.
 func (r *Resolvers) flush(servers []string) error {
+	if r.holdWrites {
+		return nil
+	}
 	if r.path == "" {
 		return nil
 	}
