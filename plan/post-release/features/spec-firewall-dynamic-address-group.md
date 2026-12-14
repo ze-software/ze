@@ -9,7 +9,7 @@
 | Scope | config |
 | Depends | `plan/post-release/features/spec-address-group-consumers-1-forwarding.md`, `plan/post-release/features/spec-firewall-remote-group.md` |
 | Phase | - |
-| Updated | 2026-12-13 |
+| Updated | 2026-12-14 |
 
 ## Task
 
@@ -163,7 +163,8 @@ action today. The historical claim that the flags are ignored is obsolete.
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "Every named definition a config references by `@name` lives under `policy`" | agrees | The definition belongs to policy. The firewall builds a set per referring table and family. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "An address group names each source of its members by the form of its entries" | agrees | The dynamic source is distinct from literal cidr entries and DNS names. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy and firewall contracts | "A list may name a defined empty group alongside other members" | agrees | An empty placeholder alongside an address remains valid. An unknown name still fails. |
-| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | The effective mandatory value governs startup. It does not authorize adding learned members or reinterpreting an empty set. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Keep existing plugin failure handling" | agrees | Group validation changes neither plugin selection nor the outcome of startup failures. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | Superseded on 2026-12-14. Group resolution requires no additional plugin registration for failure handling. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "we should use/store the hash of the yang we pre-compiled" | agrees | The membership source uses normal YANG registration and cache generation. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "A fresh download generates the built-in YANG cache on its" | agrees | The membership source uses normal YANG registration and cache generation. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "The interactive CLI and config editor follow shell key conventions" | agrees | Learning an address has no effect on interactive key bindings. |
@@ -191,7 +192,7 @@ action today. The historical claim that the flags are ignored is obsolete.
 | `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Ze always starts. The configuration of one service never makes" | agrees | This action belongs to the essential firewall. It cannot be omitted as an optional listener. |
 | `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "is superseded for the start: ze starts, that feature stays off" | agrees | No optional service acquires a kernel-only configuration. |
 | `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "The essential services, which are the interfaces, the firewall, the FIB" | agrees | Invalid firewall rules fail the start. No rule is pruned. |
-| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "ze keeps only the management plane running" | agrees | No plugin mandatory default changes. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "ze keeps only the management plane running" | agrees | Superseded on 2026-12-14. Existing service blocks and startup refusals remain in force. |
 | `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "reaches the peers without the reactor lock" | agrees | No change to peer iteration. |
 | `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "An incomplete BGP peer definition, an undecodable peer family" | agrees | No peer definition is changed. |
 | `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "An accepted configuration commit retries every BGP neighbour" | agrees | No BGP retry behavior changes. |
