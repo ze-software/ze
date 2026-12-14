@@ -70,7 +70,7 @@ The acceptance tests cover both literal and group paths.
 - [ ] `plan/post-release/features/spec-policy-address-group.md` - the foundation
   → Constraint: one type, one resolution; unknown names are errors; the reference walk rejects a list of only empty groups and distinguishes an explicit match for nobody
 - [ ] `ai/doors/system.md`, `internal/plugins/anomaly/README.md` - forked plugins, silent skips
-  → Constraint: the anomaly, DDoS, GeoDNS and RSVP-TE plugins can run forked: each must declare `ConfigReads: policy`; the DDoS detector's own comment says plugins see only their own subtree today
+  → Constraint: every plugin must declare `ConfigReads: policy` and consume only delivered JSON sections; `geodns`, `rsvpte` and `ike` run forked in the daemon today, while `anomaly-shape` and `ddos-detect` still bind the in-process `ze.EventBus` (`ConfigureEventBus`) until the event-bus process-boundary spec lands, so their section-delivery isolation is proven by JSON `[]sdk.ConfigSection` unit tests rather than forked daemon `.ci` runs; the DDoS detector's own comment says plugins see only their own subtree today
 - [ ] `internal/plugins/rsvpte/README.md` - RSVP-TE
   → Constraint: RFC text and freeRouter judge wire changes; the reservation policy is a local admission decision on an unchanged wire
 - [ ] `internal/component/ike/README.md` - IKE and IPsec
@@ -147,6 +147,8 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "All firewall tables referencing a dynamic policy group" | agrees | Service and protocol readers require configured prefixes. They do not acquire the firewall packet-set capability. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "Refresh the shared expiry of a learned address" | agrees | This consumer does not insert learned addresses. Looking up a group never refreshes a learned deadline. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived | "The 2026-12-13 cross-table row above is narrowed under the Linux `nf_tables` limit: restrict each `dynamic` address group to at most one firewall table, keeping Ze's 1:1 kernel table model." | agrees | Service and protocol consumers here read static `cidr` groups and refuse `dynamic` groups at commit; the single-table dynamic rule is unaffected. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived | "Preserve learned `dynamic` group entries and remaining timeouts across unrelated firewall reloads via in-place chain and rule updates; flush and recreate a dynamic set only when its own `size` or `family` changes." | agrees | None of these consumers owns dynamic firewall sets; if the Decision 7 spike uses static nftables sets for local IPsec SPD, they carry no learned entries. |
 | `docs/architecture/le-tooling.md` | Design decisions | `internal/le/interoplab/ipsec` | "For Codex CLI, use the in-process adapter and verified reads" | agrees | IPsec interop fixtures leave the adapter and its read checks unchanged. |
 | `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Keep existing plugin failure handling" | agrees | Group validation changes neither plugin selection nor the outcome of startup failures. |
 | `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | Superseded on 2026-12-14. Group resolution requires no additional plugin registration for failure handling. |
@@ -206,6 +208,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "An address group `url` accepts HTTP and HTTPS without a scheme warning" | agrees | The URL worker accepts both schemes silently and verifies HTTPS. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Use the group-level `invert yes` modifier for the complement of membership" | agrees | The policy definition owns a single modifier applied after the source union. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "`invert yes` applies to `cidr`, `dns`, `url`, `country` and `dynamic`" | agrees | The shared check rejects inverted placeholders and nobody. Live sources guard empty results before complementing. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The 2026-12-12 row above is narrowed under the Linux `nf_tables` limit: refuse `invert yes` on `dynamic` address groups at commit, while keeping `invert yes` on `cidr`, `dns`, `url` and `country`." | agrees | Every consumer here resolves static `cidr` groups where `invert yes` is supported (including family checks ahead of `Resolution.EmptyComplements`); `dynamic` groups are refused at commit. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | foundation | "Refuse the commit: a deny, drop or reject rule that names an empty address group" | agrees | Only an all-empty list fails. A reserved group alongside other members contributes nothing |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | foundation | "One keyword, `none`, may stand alone in any address list and means nobody" | agrees | The source checks literal none alone, rejects it as a key and keeps absence distinct |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | foundation | "whose own address list is the literal `[ none ]` is accepted and blocks nobody" | agrees | A deny rule with a literal nobody matches nothing |
@@ -269,9 +272,14 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 
 Write `@branches` at a match in the Task table. Every changed leaf and key
 imports `ze-policy-conf` for the shared type. Remove the two RSVP-TE string
-length checks and `ipv4-prefix` validators, which would reject a name before
-resolution. The owner updates the descriptions and completion help with the
-accepted families and examples. GeoDNS retains the separate host-set leafref.
+length checks and `ze:validate "ipv4-prefix"` annotations, which would reject a
+`@group` name before resolution. Keep `rsvp-te` in `validatedSections`
+(`internal/component/config/validate_sections.go`) so YANG range, length and
+pattern validation stays active for the rest of `rsvp-te` and
+`ValidatorSectionCoverage()` remains clean with zero unaccounted sections
+(update the stale `validatedSections` comment alongside the YANG change). The
+owner updates the descriptions and completion help with the accepted families
+and examples. GeoDNS retains the separate host-set leafref.
 
 ### Transformation Path
 
@@ -283,10 +291,22 @@ accepted families and examples. GeoDNS retains the separate host-set leafref.
    key does not become an independent singleton refusal.
 2. Each owner registers its group-dependent checks through
    `RegisterScopedTreeValidator` under its own block. Use the same pure
-   expansion in the tree check and the plugin parser. Leave failures of
-   the shared member and reference checks to the walk, including at start
-   when the foundation excludes a bad definition and carries its cause to
-   the next walk. Never run the parser with a partially valid member set.
+   expansion in the tree check and the plugin parser. Because
+   `excludeInvalidServiceBlocks` (and strict `ValidateCustomSections`) runs
+   `validateOriginalTreeAll` / `validateOriginalTree` BEFORE
+   `validateCustomSectionsSchema` and `referenceFailures` on every pass, each
+   scoped original-tree validator MUST defer any shared member or reference
+   failure from `policygroup.ResolveStatic` (unknown name, host bits,
+   empty-only list, malformed group definition, live source) by returning nil
+   for that error rather than failing early. That deferral lets
+   `referenceFailures` run, lets `excludeInvalidServiceBlocks` exclude an
+   invalid `policy/address-group[*]` definition block first (preserving
+   `ExcludedBlock.LeftOut` cause propagation on pass 1), and ensures the
+   canonical foundation refusal is reported rather than a preemptive consumer
+   error. Only when `ResolveStatic` succeeds does the scoped validator enforce
+   consumer-specific invariants (DDoS/GeoDNS collisions, RSVP-TE IPv4-only
+   family checks, IPsec pair budget, combination closure and SPD family
+   compatibility). Never run the parser with a partially valid member set.
    A consumer refusal names the path, the contributing key or group, the
    reason and a concrete edit. For example, if two source entries assign
    different host-sets to 192.0.2.0/24, name both keys, explain that there
@@ -322,10 +342,10 @@ accepted families and examples. GeoDNS retains the separate host-set leafref.
 | Shaper | Protect either family on overlap | No protected source from this member | Collapse repeats |
 | DDoS rule key | Carry action, match and scope through defaults on each prefix | A group holding nobody contributes no rule | Identical settings merge. Conflicts name both keys and fail. Preserve longest prefix, deny tie and default action |
 | GeoDNS source key | Map each prefix to the written host-set | A group holding nobody contributes no source | Merge identical answers, refuse conflicting host-sets. Keep longest prefix |
-| Reservation rule | Match any IPv4 member per side, both sides together. Refuse a nonempty IPv6-only value | That side never matches, even on deny | An omitted side matches any address. Ordered rules and default action remain |
+| Reservation rule | Match any IPv4 member per side, both sides together. Check `Contribution.HasIPv4` BEFORE treating `Resolution.EmptyComplements` as nobody, so a nonempty IPv6-only value (including `cidr [ ::/0 ]; invert yes;`, where `HasIPv4 == false, HasIPv6 == true`) is refused per Decision 3 | `LiteralNone`, `NobodyGroups`, or an IPv4-represented `EmptyComplements` (`HasIPv4 == true`) means that side never matches, even on deny | An omitted side matches any address. Ordered rules and default action remain |
 | Certificate exception | Add the resolved prefixes to the fetcher's exceptions | Add no exception | Preserve public defaults and require hash-and-url for a written exception list |
-| Operator SPD policy | Project every distinct same-family pair | Either explicit nobody makes the named policy inert, even for discard | Two written sides required. No family in common fails for two nonempty sides |
-| Peer traffic selector | Expand each entry to distinct same-family pairs | Contributes no pair. Refuse an explicitly configured list that contributes zero in total | Two sides required per entry. An absent list alone retains unrestricted negotiation |
+| Operator SPD policy | Check family compatibility (`Contribution.HasIPv4` / `Contribution.HasIPv6`) between two nonempty sides BEFORE treating `Resolution.EmptyComplements` as inert; refuse two nonempty sides with no represented family in common (e.g., IPv6-only `cidr [ ::/0 ]; invert yes;` paired with IPv4-only `10.0.0.0/24`) per Decision 3. Project every distinct same-family pair | Either side being family-neutral explicit nobody (`LiteralNone` / `NobodyGroups`), or a family-compatible `EmptyComplements` (both sides share a represented family before inversion, leaving zero concrete pairs), makes the named policy inert, even for discard | Two written sides required. No family in common fails for two nonempty sides |
+| Peer traffic selector | Check family compatibility (`HasIPv4` / `HasIPv6`) between two nonempty sides before treating `EmptyComplements` as zero pairs, so disjoint families fail as family mismatch. Expand each entry to distinct same-family pairs | Contributes no pair. Refuse an explicitly configured list that contributes zero in total | Two sides required per entry. An absent list alone retains unrestricted negotiation |
 
 For DDoS `match source`, preserve the semantics of writing each prefix
 as a separate rule. At characterization, all known sources must be within
@@ -383,17 +403,30 @@ Preflight body and header sizes against remaining capacity and the
 16-bit payload length before encoding the protected chain. A failed
 proposal never falls through to the absent-policy branch.
 
-For a local bypass or discard policy, investigate two independent set
-lookups before choosing a backend or setting any local pair limit. Use
-eight sites and nine branches as a comparison against the 72-pair reference.
-Match the local side, jump to a regular chain for the remote side and
-evaluate the joint decision once. Test whether a reserved mark can carry
-that result into XFRM in both directions and for forwarded traffic.
-Verify hook order, conflicting marks, masks, priorities, IPv4 and IPv6,
-unmatched traffic, replacement and rollback. Demonstrate actual bypass
-or discard and unchanged protected traffic. An nftables accept alone
-does not establish bypass. Record the evidence and bring any required
-capacity limit back for a decision. Keep the peer bound independent.
+For a local bypass or discard policy (Decision 7), execute a pre-implementation
+Linux kernel spike (Phase 1 / before committing to an SPD lowering backend)
+comparing two concrete approaches:
+
+1. **Chained nftables set lookups + XFRM marks:** Match the local side against
+   a set, jump to a regular chain for the remote side set, and set a reserved
+   mark that XFRM uses for bypass or discard in IN, OUT and FWD directions.
+2. **Flat XFRM pair projection with an explicit pair ceiling:** Materialize
+   distinct same-family pairs directly into XFRM policies subject to a verified
+   upper bound (essential for `invert yes` safety, since complementing scattered
+   prefixes on both sides can expand multiplicatively and exhaust kernel XFRM
+   state if unbounded).
+
+Run the spike on the 8 × 9 comparison case (72 pairs) plus an `invert yes`
+case. Verify hook order, conflicting marks, masks, priorities, IPv4 and IPv6,
+ICMP error overlap, forwarded traffic, unmatched traffic, replacement and
+rollback. Demonstrate actual XFRM bypass or discard and unchanged protected
+traffic (an nftables accept alone does not establish XFRM bypass). **Adoption
+criteria:** adopt chained nftables + XFRM marks ONLY if the spike proves exact
+equivalence across all directions, families, conflict checks, mark isolation
+and rollback; otherwise adopt flat XFRM pair projection below with an explicit
+pair ceiling brought to Thomas for approval and enforced at verify before
+materializing the cross product. Keep the negotiated peer 64-pair limit
+independent in either case.
 
 The following pair projection is the reference for that experiment and
 a fallback subject to the investigation. Keep one entry in the name map.
@@ -504,7 +537,7 @@ doctor calls, `ts_narrow.go` and the strongSwan configuration below.
 | AC-3 | `rule @partners { action allow }` (mitigation scope), `partners` = 203.0.113.0/24; an attack toward 203.0.113.5 and one toward 198.51.100.5 | The incident toward 203.0.113.5 is recorded with its mitigation suppressed, and responders install mitigation for 198.51.100.5 only | Victims outside the group get full handling |
 | AC-4 | `rule @a { action allow }` and `rule @b { action deny }` both reaching 203.0.113.0/24 | Refused naming both entries and the prefix, fix: remove it from one group | Identical settings collapse to one rule |
 | AC-5 | `source @eu { host-set eu }`, `eu` = 192.0.2.0/24, 2001:db8:e::/48; a query from 192.0.2.9 and from 2001:db8:e::1 | Both answered from host-set `eu` | Other clients answered by their longest prefix |
-| AC-6 | Reservation rule 10 denies `sender-prefix @pe` with 10.0.0.0/30 and 2001:db8::/64. The next rule permits | Deny 10.0.0.2 and permit 10.0.0.9. Refuse IPv6 only or a sole empty reference. For `cidr [ none ]` or literal `none` permit both through the next rule. With the leaf omitted deny both. Repeat with `endpoint-prefix` and with both fields | Only IPv4 sessions exist here |
+| AC-6 | Reservation rule 10 denies `sender-prefix @pe` with 10.0.0.0/30 and 2001:db8::/64. The next rule permits | Deny 10.0.0.2 and permit 10.0.0.9. Refuse IPv6 only (including `cidr [ ::/0 ]; invert yes;`, checked via `Contribution.HasIPv4` before `EmptyComplements`) or a sole empty reference. For `cidr [ none ]`, literal `none`, or IPv4 empty complement (`cidr [ 0.0.0.0/0 ]; invert yes;`) permit both through the next rule. With the leaf omitted deny both. Repeat with `endpoint-prefix` and with both fields | Only IPv4 sessions exist here |
 | AC-7 | A peer with hash-and-url enabled and a valid certificate URL. `certificate-url-allow [ @cert-hosts ]` names 10.9.0.0/24 | The fetcher permits 10.9.0.4 and refuses 10.8.0.4. Doctor uses the same exceptions. `none` permits neither private destination | Public destination checks are unchanged |
 | AC-8 | Operator policy `bypass-mgmt { action bypass; direction both; local { prefix @mgmt; } remote { prefix @noc; } }`, with 192.0.2.0/28 and 2001:db8:a::/64 in mgmt, 198.51.100.0/24 in noc | OUT covers 192.0.2.0/28 to 198.51.100.0/24, IN the reverse. Verify the corresponding transit projection on Linux and no IPv6 pair. Add a second IPv4 remote member and check both pairs. A missing remote prefix, an empty noc or no common family fails and preserves both pairs. Explicit nobody on either side withdraws all projections, including on discard. Refilling reinstates them. Deletion removes them | Other named entries and the catch-all keep their previous behavior |
 | AC-9 | Peer `traffic-selector 1 { local prefix @sites; remote prefix @branches }`, `sites` = 10.2.0.0/24, `branches` = 10.1.0.0/24, 10.3.0.0/24 | Ze, responder to strongSwan proposing local_ts 10.1.0.0/24,10.3.0.0/24 and remote_ts 10.2.0.0/24, establishes the Child SA carrying both pairs; traffic between 10.3.0.5 and 10.2.0.5 crosses the tunnel | Literal selector lists as today |
@@ -513,11 +546,11 @@ doctor calls, `ts_narrow.go` and the strongSwan configuration below.
 | AC-12 | Transport peer with a local host and a remote group containing two hosts | Refuse with the peer and group. One remote host succeeds. A subnet wider than a host still fails | A peer with no written list keeps its existing negotiation |
 | AC-13 | Host bits on each changed key and leaf, including `sender-prefix 192.0.2.129/25`, `source 192.0.2.9/24`, `certificate-url-allow 10.9.0.4/24`, SPD and selector sides | Every refusal names the path, reason and network correction. Bare hosts become /32 or /128 as applicable | Existing valid canonical configurations |
 | AC-14 | Empty `standby` beside a real prefix in M8, M9, M10 and M19. Add a member by editing only the group, then empty it again | Only the added member changes the match. Preserve the original entry, including DDoS settings and GeoDNS host-set. Reject unknown names in either state, all-empty references, mixed literal `none` and bare `none` keys. Accept groups holding `none` as keys. Conflicting GeoDNS mappings to the same prefix fail with both keys | A longer contained prefix retains precedence |
-| AC-15 | For each of five blocks, a missing name, an invalid member of a referenced group and a consumer-specific failure where applicable | At start exclude only that service and report the real cause and fix through log and doctor. Commit, validate and reload refuse the same input. Compare in-process and forked sections, reversed order, missing policy, root removal and group-only rollback after later apply failure | An unrelated service stays up. A policy-only file starts no consumer |
+| AC-15 | For each of five blocks, a missing name, an invalid member of a referenced group and a consumer-specific failure where applicable | At start exclude only that service and report the real cause and fix through log and doctor (verifying scoped tree validators defer shared member/reference errors to `referenceFailures` so `ExcludedBlock.LeftOut` cause propagation works). Commit, validate and reload refuse the same input. Prove daemon forked-mode `.ci` delivery for `geodns`, `rsvpte` and `ike`; because `anomaly-shape` and `ddos-detect` cannot run forked in the daemon until the event-bus process-boundary spec lands, prove their serialized JSON `[]sdk.ConfigSection` delivery (both section orders, missing policy, root removal and group-only rollback after later apply failure) via unit tests | An unrelated service stays up. A policy-only file starts no consumer |
 | AC-16 | Configured peers with 8 × 8, 5 × 13 and 9 × 8 pairs, two entries totaling 65 distinct pairs, 64 plus a duplicate, two families totaling 64, a literal-only excess, and an oversized product | Accept exactly the closed sets at or below 64, preserve first choice, reject past 64 before materializing the product. Reject an incomplete same-family cross product even below capacity. Disjoint families do not create holes | The responder still narrows a received proposal within its existing limit |
 | AC-17 | Direct TSi and TSr writer tests at counts 0, 1, 255, 256 and a protected message too large for the remaining buffer | Decode both valid counts unchanged. Invalid inputs return a failure without writing or sending a partial message. No wrap or panic | Unrelated payload formats |
-| AC-18 | Compare 8 × 9 local combinations with chained lookups and XFRM marks. Include overlap, ICMP masks, mark contention and injected failure. | Require equivalent policy behavior, bidirectional packet evidence, conflict checks before mutation and clean rollback. Report divergence on failed undo. No numeric local limit follows from the peer cap. | Preserve unrelated policies. |
-| AC-19 | `address-group empty-cover { cidr [ 0.0.0.0/0 ]; invert yes; }` in DDoS and GeoDNS keys, RSVP conditions and IPsec selectors | Produce no key matches. RSVP falls through. An SPD entry withdraws its projections. A peer entry adds no pairs and a written peer list with zero total pairs is refused. | Unrelated entries remain active. |
+| AC-18 | Run the Decision 7 Linux kernel spike comparing chained nftables set lookups + XFRM marks against flat XFRM projection with a pair ceiling on 8 × 9 local combinations and an `invert yes` expansion. Include overlap, ICMP masks, mark contention and injected failure. | Require equivalent policy behavior, bidirectional and forwarded packet evidence (proving actual XFRM bypass/discard, not merely nftables accept), conflict checks before mutation and clean rollback. Report divergence on failed undo. Adopt chained lookups only if exact equivalence holds; otherwise adopt flat XFRM projection with an explicit pair ceiling brought for approval (independent of the peer 64-pair cap). | Preserve unrelated policies. |
+| AC-19 | `address-group empty-v4 { cidr [ 0.0.0.0/0 ]; invert yes; }` and `address-group empty-v6 { cidr [ ::/0 ]; invert yes; }` in DDoS and GeoDNS keys, RSVP-TE conditions, and IPsec SPD / traffic selectors | Produce no key matches in DDoS and GeoDNS. In IPv4-only RSVP-TE, `@empty-v4` (`HasIPv4 == true`) falls through while `@empty-v6` (`HasIPv4 == false`) is refused per Decision 3. In IPsec SPD and traffic selectors, check family compatibility (`HasIPv4`/`HasIPv6`) before empty-complement inertness: pairing `@empty-v6` with an IPv4-only peer prefix is refused as family mismatch, whereas a family-compatible `@empty-v4` SPD entry withdraws its projections and a compatible peer selector contributes zero pairs (refusing a written peer list with zero total pairs). | Unrelated entries remain active. |
 
 ## End-to-End User Stories
 
@@ -541,11 +574,11 @@ doctor calls, `ts_narrow.go` and the strongSwan configuration below.
 | `TestTrafficSelectorGroupPairs`, `TestCrossFamilyCombinationNotMissing`, `TestTrafficSelectorEmptyGroupRefused`, `TestTransportModeGroupRefused` | AC-9 to AC-12 | |
 | `TestHostBitsRefusedInServiceLeaves` | AC-13 | |
 
-| `TestStandbyGroupBesideMember`, `TestGroupOnlyEditAndRollback` | AC-14 and AC-15 across the five owners | |
-| `TestScopedStartGroupFailure`, `TestGroupSectionsBothOrders` | AC-15 including activation after exclusion | |
+| `TestStandbyGroupBesideMember`, `TestGroupOnlyEditAndRollback`, `TestAnomalyAndDDoSJSONSectionDelivery` | AC-14 and AC-15 across the five owners (including JSON `[]sdk.ConfigSection` delivery, reversed order, missing policy, root removal and rollback for `anomaly-shape` and `ddos-detect`) | |
+| `TestScopedStartGroupFailure`, `TestGroupSectionsBothOrders`, `TestScopedValidatorDefersReferenceErrors` | AC-15 including activation after exclusion and `excludeInvalidServiceBlocks` pass ordering | |
 | `TestPeerPairBudget`, `TestConfiguredSelectorClosure` | AC-16 including large inputs and duplicates across entries | |
 | `TestPayloadTSCount`, `TestCheckedTSMessage`, `TestProtectedTSCapacity` | AC-17, including sentinels around the output buffer | |
-| `TestEmptyComplementConsumers` | AC-19 including reload from nonempty values | |
+| `TestEmptyComplementConsumers`, `TestIPv6EmptyComplementFamilyRefusal` | AC-19 including reload from nonempty values, RSVP-TE `HasIPv4` check, and IPsec SPD/selector family-before-inertness check | |
 | `TestSPDChainedLookupEquivalence`, `TestSPDGroupPartialInstall`, `TestSPDGroupUndo` | AC-18 using the backend fault fixture | |
 
 ### Boundary Tests (numeric inputs)
@@ -568,7 +601,7 @@ cases against refusal of a written but unusable peer list.
 | `ipsec-certificate-url-allow-group`, `ipsec-selector-empty-group`, `service-host-bits-refused`, `selector-group-limits` | `test/parse/` | Configuration checks in AC-7, AC-11 to AC-13, AC-16 and AC-18 | |
 | `certificate-url-group-fetch` | `test/ipsec/` | AC-7 with two controlled private HTTP endpoints. Verify requests received, denied endpoint untouched and doctor output before and after the group edit | |
 | `spd-address-group` | `test/ipsec/` (needs-linux) | AC-8 and AC-18, inspect kernel selectors and directions, including deletion | |
-| `address-group-consumer-start`, `address-group-consumer-reload` | `test/plugin/` | AC-14 and AC-15 in both modes. Check live decisions after fill, removal and rollback, unrelated service and doctor at scoped start, and strict failure on validate, commit and reload | |
+| `address-group-consumer-start`, `address-group-consumer-reload` | `test/plugin/` | AC-14 and AC-15 (daemon forked-mode `.ci` proof for `geodns`, `rsvpte` and `ike`; in-process `.ci` plus JSON section-delivery unit tests for `anomaly-shape` and `ddos-detect`). Check live decisions after fill, removal and rollback, unrelated service and doctor at scoped start, and strict failure on validate, commit and reload | |
 
 Exercise each runtime case through the real consumer. Observe shaper
 actions, detector incidents and suppression, DNS answers and reservation
@@ -719,22 +752,33 @@ refused. Amend that paragraph with the implementation.
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | Local bypass and discard expansion | Investigate chained set lookups and XFRM marks before selecting a local limit. | Investigation approved 2026-12-12, decision 7. Backend and capacity remain open. |
+| C-1 | Local bypass and discard expansion (Decision 7) | Pre-implementation Linux kernel spike comparing chained nftables set lookups + XFRM marks vs flat XFRM pair projection with an explicit pair ceiling (for `invert yes` safety). | Spike approved 2026-12-12, decision 7; implementer runs the spike first (Phase 1) and adopts chained lookups only on proven exact equivalence, otherwise flat XFRM with an explicit approved pair ceiling. |
 
 ## Implementation Steps
 
-1. **Phase: Wiring** (AC-14 and AC-15). Start with failing service and
-   delivery tests. Declare policy reads, scoped blocks and validations.
-   Cover both process modes, strict refusals and transaction rollback.
-2. **Phase: Detection and DNS** (AC-1 to AC-5, AC-13 to AC-15).
-   Resolve complete lists and preserve the settings associated with each key.
-3. **Phase: RSVP-TE** (AC-6, AC-13 to AC-15). Update the type, remove
-   the literal-only constraints and preserve the boundary tests in A-4.
-4. **Phase: IPsec config** (AC-7, AC-8, AC-11 to AC-16 and AC-18).
-   Share the lookup with doctor. Exercise exception fetches, required sides,
-   bounded expansion and validation before any kernel or network activity.
-5. **Phase: IKE engine and interop** (AC-8 to AC-10 and AC-15 to AC-18).
-   Check projections and undo, count and size guards, then the negotiated
+1. **Phase: Wiring & Decision 7 Kernel Spike** (AC-14, AC-15, AC-18 spike). Run the
+   Decision 7 Linux kernel spike first (chained nftables set lookups + XFRM
+   marks vs flat XFRM projection with a pair ceiling on 8 × 9 and `invert yes`)
+   and record which backend meets the exact-equivalence adoption criteria. In
+   parallel, start with failing service and delivery tests, declare `policy`
+   reads, scoped blocks and scoped tree validators (deferring shared
+   member/reference errors to `referenceFailures`), and cover daemon forked mode
+   for `geodns`/`rsvpte`/`ike` plus JSON section-delivery unit tests for
+   `anomaly-shape`/`ddos-detect`, strict refusals and transaction rollback.
+2. **Phase: Detection and DNS** (AC-1 to AC-5, AC-13 to AC-15, AC-19).
+   Resolve complete lists, handle `EmptyComplements`, and preserve the settings
+   associated with each key.
+3. **Phase: RSVP-TE** (AC-6, AC-13 to AC-15, AC-19). Update the type, remove
+   the literal-only constraints (keeping `rsvp-te` in `validatedSections` and
+   updating its comment), check `Contribution.HasIPv4` ahead of
+   `EmptyComplements`, and preserve the boundary tests in A-4.
+4. **Phase: IPsec config** (AC-7, AC-8, AC-11 to AC-16, AC-18, AC-19).
+   Share the lookup with doctor. Enforce family compatibility (`HasIPv4`/`HasIPv6`)
+   ahead of `EmptyComplements` inertness, exercise exception fetches, required
+   sides, bounded expansion and validation before any kernel or network activity.
+5. **Phase: IKE engine and interop** (AC-8 to AC-10 and AC-15 to AC-19).
+   Implement the SPD backend selected by the Phase 1 spike, check projections
+   and undo, count and size guards, empty complements, then the negotiated
    sets against the pinned lab peer in both roles.
 
 Each phase edits the pages its change makes wrong before the next starts.
@@ -797,7 +841,7 @@ Each phase edits the pages its change makes wrong before the next starts.
 - [ ] AC-N rows carry testable assertions
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-18 all demonstrated, including both revert-red walks
+- [ ] AC-1..AC-19 all demonstrated, including both revert-red walks
 - [ ] `./le test functional plugin`, `./le test functional parse`, `./le test functional ipsec`, `./le test integration interop-ipsec` and the scoped package tests run by the main thread
 - [ ] Every A-N confirmed or broken
 
