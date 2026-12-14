@@ -69,11 +69,11 @@ The acceptance tests cover both literal and group paths.
 ### Architecture Docs
 - [ ] `plan/post-release/features/spec-policy-address-group.md` - the foundation
   → Constraint: one type, one resolution; unknown names are errors; the reference walk rejects a list of only empty groups and distinguishes an explicit match for nobody
-- [ ] `ai/doors/system.md`, `ai/doors/system-plugins.md` - forked plugins, silent skips
+- [ ] `ai/doors/system.md`, `internal/plugins/anomaly/README.md` - forked plugins, silent skips
   → Constraint: the anomaly, DDoS, GeoDNS and RSVP-TE plugins can run forked: each must declare `ConfigReads: policy`; the DDoS detector's own comment says plugins see only their own subtree today
-- [ ] `ai/doors/routing-protocols.md` - RSVP-TE
+- [ ] `internal/plugins/rsvpte/README.md` - RSVP-TE
   → Constraint: RFC text and freeRouter judge wire changes; the reservation policy is a local admission decision on an unchanged wire
-- [ ] `ai/doors/access-security.md` - IKE and IPsec
+- [ ] `internal/component/ike/README.md` - IKE and IPsec
   → Constraint: strongSwan proves IPsec changes (`./le test integration interop-ipsec`); "Configured is not negotiated"
 - [ ] `standards/rfc/short/rfc7296.md` - IKEv2
   → Constraint: RFC 7296 Section 3.13: a packet matches a TSi/TSr when it matches one selector of each, so a Child SA carries every combination; Section 2.9: the responder may narrow
