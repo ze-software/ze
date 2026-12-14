@@ -11,7 +11,7 @@
 | Depends | `plan/post-release/features/spec-policy-address-group.md` |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-13 |
+| Updated | 2026-12-14 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -147,7 +147,8 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "All firewall tables referencing a dynamic policy group" | agrees | Service and protocol readers require configured prefixes. They do not acquire the firewall packet-set capability. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "Refresh the shared expiry of a learned address" | agrees | This consumer does not insert learned addresses. Looking up a group never refreshes a learned deadline. |
-| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | Each service validates the groups it uses even when unrelated plugins are optional. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Keep existing plugin failure handling" | agrees | Group validation changes neither plugin selection nor the outcome of startup failures. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | Superseded on 2026-12-14. Group resolution requires no additional plugin registration for failure handling. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/anomaly` | "Static policy groups hold values without per-entry expiry." | agrees | Protocol consumers use the same static membership as the firewall. No timer is attached to a selector. |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/ike/engine` | "Ze always starts. The configuration of one service never" | agrees | A group refusal at start in DDoS, GeoDNS, anomaly, RSVP-TE or IPsec leaves that service off with its doctor code, through the scoped blocks below. Commit and reload refuse |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/ike/engine` | "The two rows of 2026-11-26 above hold for the" | agrees | None of these consumers is an essential service |
@@ -163,7 +164,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/ike/engine` | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and" | agrees | Different subject |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/ike/engine` | "Every automatic filter-chain member Ze inserts" | agrees | Different subject |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/ike/engine` | "The rule of 2026-11-23 above, that a configuration which" | agrees | Different subject |
-| `docs/architecture/core-design.md` | Design decisions | `internal/component/ike/engine` | "When a plugin whose `mandatory` value is `yes` fails" | agrees | Different subject |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/ike/engine` | "When a plugin whose `mandatory` value is `yes` fails" | agrees | Superseded on 2026-12-14. Existing service blocks and startup refusals remain in force. |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/ike/engine` | "The reactor's subscriber of `bgp:filter-definition-changed`" | agrees | Different subject |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/ike/engine` | "An incomplete BGP peer definition, an undecodable peer family" | agrees | Different subject |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/ike/engine` | "An accepted configuration commit retries every BGP neighbour whose" | agrees | Different subject |
