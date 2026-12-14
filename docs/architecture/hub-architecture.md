@@ -245,14 +245,16 @@ Configuration changes go through two phases:
 ### Management before routing
 
 The [startup ruling](../../plan/records/ruling-essential-services-hold-boot.md#startup-order-2026-12-13)
-sets this order for a normal boot and for recovery. Implementation is
+sets the [configuration apply order](config/apply-ordering.md#management-and-routing)
+on boot, recovery and live commits. Plugin processes may start in any
+order their dependencies allow. Skip unchanged work. Implementation is
 tracked in the [boot spec](../../plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing).
 
-| Order | What starts | When Ze may proceed |
+| Order | Configuration | When Ze may proceed |
 |-------|-------------|---------------------|
 | 1 | Interfaces | Configure the management interface and its address, including DHCP when configured. |
 | 2 | SSH | The hub prepares authentication, authorization and accounting, applies the configured access restrictions and starts the configured listener. Start without waiting for VPP firewall programming. Skip a disabled or blocked SSH service. |
-| 3 | Routing protocols | Start configured protocols in routing priority order, respecting their prerequisites. Start the first immediately and stagger subsequent starts by one second. |
+| 3 | Routing protocols | Apply eligible protocol changes in routing priority order. Begin the first immediately and space subsequent applies one second apart. |
 
 <!-- source: plan/records/ruling-essential-services-hold-boot.md -- Startup order, 2026-12-13 -->
 
@@ -277,10 +279,10 @@ management failure still prevents operation, as described in
 <!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirements 7 through 13 -->
 
 [Routing priority](../../plan/records/ruling-essential-services-hold-boot.md#routing-priority-2026-12-13)
-comes from `rib distance` in the configuration file. Start the eligible
+comes from `rib distance` in the configuration file. Apply changes to the eligible
 protocol with the lowest distance first. For omitted values, use the same
-YANG defaults as route selection. With both protocols ready, OSPF (110)
-normally starts before IS-IS (115). This configuration starts IS-IS first
+YANG defaults as route selection. With both protocols ready, Ze normally
+configures OSPF (110) before IS-IS (115). This example puts IS-IS first
 and also gives its routes preference over OSPF routes for the same prefix.
 
 ```text
@@ -294,9 +296,9 @@ rib {
 <!-- source: internal/component/sysrib/sysrib.go -- parseAdminDistanceConfig -->
 <!-- source: internal/component/sysrib/yang/ze-rib-conf.yang -- container distance -->
 
-[Leave one second between routing starts](../../plan/records/ruling-essential-services-hold-boot.md#stagger-routing-starts-2026-12-13).
-In the example above, IS-IS starts immediately after management startup.
-OSPF starts one second later if its prerequisites are ready, even if IS-IS
+[Leave one second between routing configuration changes](../../plan/records/ruling-essential-services-hold-boot.md#stagger-routing-starts-2026-12-13).
+In the example above, Ze configures IS-IS immediately after SSH.
+It begins applying OSPF configuration one second later if its prerequisites are ready, even if IS-IS
 is still initializing and has installed no routes. This gives preferred
 routes a chance to reach the RIB first and can avoid replacing routes.
 It does not guarantee arrival order. Keep the existing startup timeouts.
@@ -1757,6 +1759,7 @@ Phase 1: Hub Foundation ──────► Phase 2: Config Parsing
 | Start eligible routing protocols in ascending order of configured `rib distance`. | Ignoring configured distances or maintaining a separate startup priority list. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
 | Start configured SSH without waiting for VPP firewall programming. Enforce service access rules from the first connection. | Blocking SSH on VPP readiness or bypassing a blocked SSH service. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
 | Stagger eligible routing protocol starts by one second, starting the first immediately. | Waiting for an independent protocol to finish startup or install routes before launching the next. Treating the gap as a timeout. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
+| The three ordering decisions of 2026-12-13 govern configuration apply order on boot, recovery and live commits. Apply interfaces, then SSH, then eligible routing changes by configured RIB distance. Measure one second between the beginnings of successive protocol applies. | Ordering process launches instead of applying configuration in order. Delaying unrelated plugins or skipping the stops needed before an address move. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-14 |
 
 ## Related Documents
 

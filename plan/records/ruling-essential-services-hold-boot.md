@@ -49,12 +49,14 @@ Asked whether each plugin should register the value requirements 1 to 6 give it,
 
 ## Startup order, 2026-12-13
 
+**Clarification, 2026-12-14.** Thomas said, "the startup order is not important what is really important is the apply order of the configuration". In requirements 13 through 16, starting a service means applying its configuration. Plugin processes can already be running. On boot, recovery and live changes, follow the [configuration apply order](../../docs/architecture/config/apply-ordering.md#management-and-routing). Preserve the stop and removal steps for address moves.
+
 Thomas, on SSH and BGP:
 
 > the two should be totally unrelated. interface should be first and then ssh and then routing protocol in their order of routing priority for the routing protcols
 
-13. Bring up the interfaces first. Start configured SSH independently of BGP.
-    Start routing protocols after SSH, in routing priority order. BGP does
+13. Apply interface configuration first, then SSH independently of BGP.
+    Apply routing configuration next, in routing priority order. BGP does
     not own SSH startup, authentication or the lifetime of the listener.
 
 See [the hub startup order](../../docs/architecture/hub-architecture.md#management-before-routing)
@@ -65,7 +67,7 @@ and the [boot spec](../post-release/features/spec-doctor-reports-failed-plugin-s
 Asked whether startup priority follows `rib distance`, Thomas answered
 "yes as defined in the configuration file".
 
-14. Among protocols whose prerequisites are ready, start the one with
+14. Among protocols whose prerequisites are ready, apply the configuration with
     the lowest configured `rib distance` first. For omitted distances,
     use the same schema defaults as route selection.
 
@@ -97,8 +99,8 @@ Thomas asked for a slight stagger of one second per protocol. The aim is
 to give the preferred protocol a chance to install its routes in the RIB
 before another protocol offers competing routes, reducing replacements.
 
-16. Start the first eligible protocol immediately after management startup.
-    Leave one second between subsequent launches in the order of requirement
+16. Begin applying the first eligible protocol configuration immediately after
+    management configuration. Space subsequent applies one second apart under requirement
     14. Independent protocols may initialize concurrently. Do not wait for a
     route, a peer, convergence or the previous protocol's readiness.
 

@@ -58,6 +58,21 @@ Phases 2 and 5 are the two halves of one move. A binder that holds a disturbed
 address is stopped before its address leaves, and started after the new address
 arrives.
 
+### Management and routing
+
+The [owner’s clarification](../../../plan/records/ruling-essential-services-hold-boot.md#startup-order-2026-12-13)
+orders configuration on boot, recovery and live commits. Keep the stop and
+removal steps above. Apply interface changes first, then SSH access and
+listener settings, then routing configuration. Skip unchanged work. A move
+still restores affected bindings even when their configuration is unchanged.
+
+Follow the [hub order](../hub-architecture.md#management-before-routing)
+when several routing protocols have changes. Measure the one-second gap
+between the beginnings of their configuration applies. Processes can
+already be running. Verification, rollback and plugin failure rules stay
+in force.
+<!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirements 13 through 16 -->
+
 ### When an address is disturbed
 
 An address is disturbed when the commit removes it, when it changes interface,

@@ -111,8 +111,10 @@ then applies to that endpoint alone, including under a shared root.
 ### Management before routing
 
 Follow [requirement 13](../../records/ruling-essential-services-hold-boot.md#startup-order-2026-12-13)
-and the [hub startup order](../../../docs/architecture/hub-architecture.md#management-before-routing)
-on every boot. On recovery keep completed management steps live.
+and the [hub configuration order](../../../docs/architecture/hub-architecture.md#management-before-routing)
+on boot, recovery and live commits. Order when the configuration takes
+effect. Plugin processes can already be running. On recovery keep completed
+management steps live.
 
 1. Bring up interfaces, including the management address and any required
    DHCP client.
@@ -120,9 +122,8 @@ on every boot. On recovery keep completed management steps live.
    listener when disabled or blocked. Remove SSH and AAA setup from the BGP reactor
    hook in `infraSetup`. Keep reactor-specific work there. A BGP start,
    stop or restart cannot bind or close SSH or replace its AAA dispatch.
-3. Start routing protocols in routing priority order. Respect hard
-   dependencies. Order the actual protocol starts, including those inside
-   plugin startup. Never wait for peer establishment or route convergence.
+3. Apply routing configuration in routing priority order. Respect hard
+   dependencies. Never wait for peer establishment or route convergence.
 
 [Requirement 15](../../records/ruling-essential-services-hold-boot.md#ssh-while-vpp-is-pending-2026-12-13)
 applies on normal boot and recovery. Start SSH as soon as management
@@ -136,34 +137,35 @@ backend does not trigger AC-3. An actual mandatory firewall startup failure
 still does.
 
 [Requirement 14](../../records/ruling-essential-services-hold-boot.md#routing-priority-2026-12-13)
-sets startup priority from the configuration file. Among eligible protocols
+sets apply priority from the configuration file. Among eligible protocols
 use the lowest effective `rib distance` first. Break ties by registered name.
-Use the existing YANG defaults and configured overrides. Start a process
+Use the existing YANG defaults and configured overrides. Order a protocol
 serving several classes once at its lowest configured class distance.
-For example, mixed eBGP and iBGP would start once at 20 before OSPF at
-110 with defaults. With only iBGP at 200, OSPF would start first. Do
+For example, mixed eBGP and iBGP would apply once at 20 before OSPF at
+110 with defaults. With only iBGP at 200, OSPF would apply first. Do
 not restart protocols merely because distances change on reload.
 
 [Requirement 16](../../records/ruling-essential-services-hold-boot.md#stagger-routing-starts-2026-12-13)
-spaces actual protocol launches across config-path, explicit and hub-owned
-routing work. Preserve selection, hard dependencies and `StartAfter` edges.
-After management startup, launch the first eligible protocol immediately.
-One second after each actual launch, select the highest priority eligible
-protocol remaining. If none is eligible, launch as soon as one becomes
-eligible. Do not accumulate missed intervals or delay after the last start.
+spaces the beginnings of routing configuration applies. Begin the first
+eligible change immediately after management configuration. After one
+second, choose the next eligible protocol. If none is ready, apply as
+soon as one becomes eligible. Never accumulate missed intervals or add a
+final delay. No route or completion of an independent apply is required.
 
-Let independent handshakes overlap. Do not put a running protocol behind
-a barrier that includes a future launch. The gap gives the preferred
-protocol a chance to install routes in the RIB first. It requires neither
-readiness of an independent protocol nor a route, peer or convergence.
-Keep the existing startup timeouts and final readiness checks. Exclude
-time queued for launch from handshake timing. Cancel pending launches on
-shutdown or a management hold and join work already in flight.
+At boot, order the work that activates the configuration. Spawning,
+registration and staging alone do not count. Preserve dependency edges,
+startup timeouts and final readiness checks. On reload, keep verification
+and the [five phases](../../../docs/architecture/config/apply-ordering.md#the-five-phases).
+Stop affected bindings before moving addresses. Order the forward changes
+under [Management and routing](../../../docs/architecture/config/apply-ordering.md#management-and-routing),
+including restored bindings and hub-owned work. Skip unaffected protocols.
+Cancel pending changes on failure that aborts the transaction or shutdown.
+Keep rollback and compensation unchanged.
 
 The mandatory value controls failure handling only. For example, an
-eligible optional OSPF at 110 starts before required IS-IS at 115. If
+Ze configures eligible optional OSPF at 110 before required IS-IS at 115. If
 OSPF fails, isolate its failure and continue with IS-IS unless a hard
-dependency prevents it. A mandatory failure stops dispatch and enters
+dependency prevents it. At boot a mandatory failure stops dispatch and enters
 the management hold. On recovery rebuild the queue from the corrected
 configuration without restarting management.
 
@@ -287,8 +289,8 @@ Stage 2, and the test expects `Ze running.`, a working SSH command and no
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | Engine startup and rollback | `Engine.Start`, `rollbackStart` and `Stop` in `internal/component/engine/engine.go`, `Manager.startAll` in `internal/component/plugin/manager/startup_runner.go` | A failed runner stops the manager. Successful plugin startup proceeds to every subsystem. | Hold after successful restricted startup. Split the subsystem loop from plugin start. Roll back only the resumed work on a failed correction. |
 | Hub startup and readiness | `runYANGConfig` in `cmd/ze/hub/main.go`, `announceReadyAfterSubsystems` in `ready_announcement.go` | A startup error stops the API or exits. The ready callback waits for the final subsystem. | Preserve that hold through management-only mode. Resume once after correction. |
-| Routing priority | `internal/component/sysrib/yang/ze-rib-conf.yang` distance container and `parseAdminDistanceConfig` in `internal/component/sysrib/sysrib.go` | Route selection already uses the configured distances and schema defaults. | Read the same effective values from the validated tree before starting protocols. Keep the parser in sysrib and avoid a second defaults table. |
-| Dependency order and handshake | `selectedPluginGraph` and `runTierHandshake` in `internal/component/plugin/server/startup.go` | The selected graph supplies dependency order. Processes sharing a barrier handshake concurrently. | Preserve edges and stagger routing launches across selections without serializing independent handshakes. Do not partition them by mandatory value. |
+| Routing priority | `internal/component/sysrib/yang/ze-rib-conf.yang` distance container and `parseAdminDistanceConfig` in `internal/component/sysrib/sysrib.go` | Route selection already uses the configured distances and schema defaults. | Read the same effective values from the validated tree before applying routing changes. Keep the parser in sysrib and avoid a second defaults table. |
+| Dependency order and handshake | `selectedPluginGraph` and `runTierHandshake` in `internal/component/plugin/server/startup.go` | The selected graph supplies dependency order. Processes sharing a barrier handshake concurrently. | Preserve edges. Stagger configuration changes across selections independently of process launches. Do not partition them by mandatory value. |
 | SSH and AAA ownership | `runYANGConfig`, `buildAAABundle`, `installNoBGPAAADispatch`, `sshBuildStandalone` | The standalone path depends on absence of a BGP block. | Move AAA and SSH out of the reactor hook into one hub path for every boot. Keep it through recovery. |
 | Spawn and tier isolation | `Manager.SpawnMore`, `Server.runPluginPhaseWithin` | The spawn call precedes the tier barrier. | Partition before spawning as well as before handshaking. Never treat an aborted sibling as the cause. |
 | Config-refusal flag | `registry.Registration.FatalOnConfigError`, `registry.IsFatalOnConfigError`, `configRefusalIsFatal` (`startup.go`) | Makes a compiled-in plugin's Stage 2 refusal stop ze | Replaces: the value decides every start failure, refusal or not. Its one reader, `configRefusalIsFatal`, is deleted first (no-layering), so the flag decides nothing from then on; the field, the lookup and the five production settings, dead once it is gone, are removed by child 5 |
@@ -319,10 +321,11 @@ Stage 2, and the test expects `Ze running.`, a working SSH command and no
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Stagger eligible routing protocol starts by one second" | agrees | AC-36 spaces launches while independent handshakes overlap. Existing startup timeouts remain in force. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "The three ordering decisions of 2026-12-13 govern configuration apply order" | agrees | AC-36 measures configuration changes independently of process launch order on boot, recovery and live commits. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Stagger eligible routing protocol starts by one second" | agrees | AC-36 spaces configuration applies while independent handshakes can overlap. Existing startup timeouts remain in force. |
 | `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Start configured SSH without waiting for VPP firewall programming" | agrees | AC-36 starts SSH with its service checks while VPP is pending. AC-3 still governs actual plugin failures. |
-| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Start eligible routing protocols in ascending order" | agrees | AC-36 orders eligible starts by effective distance and tests an override that reverses the defaults. |
-| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Start interfaces first, then configured SSH independently of BGP" | agrees | AC-36 applies this order on normal boot and recovery. SSH has one owner even if BGP fails. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Start eligible routing protocols in ascending order" | agrees | AC-36 orders eligible configuration changes by effective distance and tests an override that reverses the defaults. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Start interfaces first, then configured SSH independently of BGP" | agrees | AC-36 orders configuration on boot, recovery and live commits. SSH has one owner even if BGP fails. |
 | `docs/architecture/hub-architecture.md` | Facts | `cmd/ze/hub` | "The hub selects standalone AAA and configured standalone SSH only when the configuration has no BGP block." | agrees | This is the current branch AC-36 replaces with one hub path for both configurations. |
 | `docs/architecture/hub-architecture.md` | Facts | `cmd/ze/hub` | "A startup runner failure triggers manager cleanup. On success the engine starts its subsystems and releases the ready callback after the last one." | agrees | Introduce an explicit hold between plugin startup and the subsystem loop. |
 | `docs/architecture/hub-architecture.md` | Facts | `cmd/ze/hub` | "The plugin server calls `SpawnMore` on the phase before it waits at a tier barrier." | agrees | Partition before spawning so that an optional failure cannot abort other endpoints. |
@@ -437,7 +440,7 @@ Stage 2, and the test expects `Ze running.`, a working SSH command and no
 | `docs/architecture/traffic/traffic-usage-monitor.md` | Placement | `internal/component/plugin/server` | - | silent | Says nothing of a plugin failing at start, and no file is edited for what it describes |
 | `docs/architecture/mcp/overview.md` | Protocol Profile | `internal/component/plugin/server` | - | silent | Says nothing of a plugin failing at start, and no file is edited for what it describes |
 | `docs/architecture/behavior/signals.md` | Supported Signals | `internal/component/plugin/server` | - | silent | Says nothing of a plugin failing at start, and no file is edited for what it describes |
-| `docs/architecture/config/apply-ordering.md` | The requirement | `internal/component/plugin/server` | - | silent | Says nothing of a plugin failing at start, and no file is edited for what it describes |
+| `docs/architecture/config/apply-ordering.md` | The five phases | `internal/component/plugin/server` | "Start the binders against the new addresses" | agrees | AC-36 orders forward changes after the required stops and address changes. |
 | `docs/architecture/l2tp/subscriber-session-model.md` | Decisions | `internal/component/plugin/server` | - | silent | Says nothing of a plugin failing at start, and no file is edited for what it describes |
 | `docs/architecture/static-routes.md` | A main-table route reaches the FIB through the Loc-RIB | `internal/component/plugin/doctor`, `internal/component/plugin/server` | - | silent | Names a startup tier for ordering only; says nothing of a failure at start |
 | `docs/architecture/behavior/peer-lifecycle.md` | TL;DR | `internal/component/plugin/server` | - | silent | Says nothing of a plugin failing at start, and no file is edited for what it describes |
@@ -677,7 +680,7 @@ child 4's, and AC-16 (the flag is gone) is child 5's. AC-31 (a failed recovery),
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
 | AC-2 | The operator writes `<name> no;` or `<name> yes;` for a registered plugin (including the firewall), a recorded hard setup failure even without registration, or a configured endpoint | The commit is accepted, and the value written is the one the next boot and the reload that carries it act on (AC-4, AC-7 for `no`; AC-3, AC-6 for `yes`). How `show config` and `\| implied` print the entry is child 2's AC-17 | An entry whose name is outside those three sets, or whose value is not `yes` or `no`, is refused at commit and by `ze config validate` with the name, the reason and the command that lists the valid names: a line that loads to do nothing is never accepted |
-| AC-36 | Normal boot and recovery, with and without BGP | With the firewall omitted from the build and configuration, or with VPP programming pending, configured SSH accepts authenticated commands on a ready management interface before routing starts and rejects denied sources. A blocked SSH service stays down without fallback. Disabled SSH opens no listener. The first eligible protocol starts immediately. Subsequent eligible protocols start one second apart in ascending order of configured `rib distance` even while independent predecessors are initializing. BGP failure and restart preserve the listener, AAA and session. | Supporting dependencies may start earlier because management and routing both require infrastructure. |
+| AC-36 | Boot, recovery and live commits, with and without BGP | With the firewall omitted from the build and configuration, or with VPP programming pending, configured SSH accepts authenticated commands on a ready management interface before routing changes take effect and rejects denied sources. A blocked SSH service stays down without fallback. Disabled SSH opens no listener. Begin applying the first eligible routing change immediately. Begin subsequent protocol changes one second apart in ascending order of configured `rib distance` even while independent predecessors are initializing. BGP failure and restart preserve the listener, AAA and session. | Supporting dependencies may start earlier because management and routing both require infrastructure. |
 | AC-3 | At boot, a plugin whose value is `yes` fails any step of its start (declaration, config refusal, config delivery, ready work), in the config-path, explicit or family phase | ze runs with the management plane only (C-11 (b), answered by Thomas on 2026-11-30): it does not exit and does not reach `Ze running.`. It logs, at error level under `doctor-plugin-fatal-stop`, that ze is not in service, naming the plugin, the stage, the plugin's cause, that the plugin is mandatory, and both fixes: correct the cause and commit, or write `<name> no;` under `plugin { mandatory { } }`. The management-plane plugins (`sysctl`, `interface`, `iface-dhcp` when the config takes an address by DHCP, `firewall`, each known by the management-plane declaration of its own registration) run; every other plugin the boot had started before the failure is stopped, since only the management plane runs, and no further non-management plugin is started; the hub serves the CLI and configured SSH with the configured AAA even with a BGP block. A spawn or tier failure outside management cannot abort a management sibling. No ordinary subsystem, peer or ready callback starts during the hold; `ze show doctor` reports the same row. After the cause is corrected and the config committed, the commit starts every other plugin and ze reaches service without a restart of the process. When the failed `yes` plugin is itself a management-plane plugin, the management plane cannot be served as written: ze exits 1 before `Ze running.`, standard error names the plugin, the stage, the cause, that it is mandatory and both fixes, and the next `ze doctor`, with no daemon, reports `doctor-plugin-fatal-stop` from the last-stop record naming the same plugin and fixes | A plugin whose value is `no` (AC-4): the operator declared ze may start without it |
 | AC-4 | At boot, a plugin whose value is `no` fails any step of its start | ze reaches `Ze running.` with every other plugin running. One warning line under `doctor-plugin-stopped` says ze started without the plugin, with the stage, the cause, that its value is `no`, and the fix `ze request plugin restart <name>`. `ze show doctor` reports the same row. After the cause is corrected and that command run, the plugin runs and the row is gone | None: every `no` plugin that fails is left out and reported |
 | AC-5 | A `no` plugin is left out, and another plugin hard-depends on it | A dependent whose value is `no` is left out too, reported with the dependency it lacks. A dependent whose value is `yes` refuses the boot as in AC-3, and the error names both plugins and the fix for each | A plugin that reaches the left-out one only through an optional dependency runs on: its registration says it can |
@@ -708,7 +711,7 @@ Stories 3 and 4 of the parent design are child 2's and child 3's.
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestManagementBeforeRouting` | AC-36. Trace actual interface readiness, SSH admission and protocol starts on boot and recovery. Cover a build and configuration without a firewall, SSH disabled, no BGP, mixed and internal-only BGP, priority overrides, ties and hard dependencies. Put optional OSPF and required IS-IS in one tier and in different selections. With a controlled clock, start OSPF immediately at defaults and hold its handshake open with no routes. Verify IS-IS has not started at 999 ms and starts at 1 s. Verify a third eligible protocol starts at 2 s. Cover cancellation during a gap, delayed prerequisites and no delay after the last launch. Set `rib { distance { isis 90; } }` and verify IS-IS now precedes OSPF. Hold peers down and verify later protocols start. Restart BGP and reuse the same authenticated session. |
+| `TestManagementBeforeRouting` | AC-36. Trace interface readiness, SSH admission and routing configuration activation on boot and recovery. Repeat with running plugins on a live commit. Reverse process launch order and verify the same apply order. Move a bound address and verify the affected session stops before removal. Skip unaffected protocols. Cover a build and configuration without a firewall, SSH disabled, no BGP, mixed and internal-only BGP, priority overrides, ties and hard dependencies. Put optional OSPF and required IS-IS in one tier and in different selections. With a controlled clock, apply OSPF configuration immediately at defaults and hold routes back. Verify IS-IS configuration remains pending at 999 ms and begins at 1 s. Verify a third eligible change begins at 2 s. Cover cancellation during a gap, delayed prerequisites and no delay after the last apply. Set `rib { distance { isis 90; } }` and verify IS-IS now precedes OSPF. Hold peers down and verify later changes take effect. Restart BGP and reuse the same authenticated session. |
 | `TestMandatorySSHWithBGPConfigured` | AC-3. Authenticate over configured SSH after BGP fails. Reject bad credentials and unauthorized commands. Keep the session and one listener on recovery. Exercise restart of service, failed resume, shutdown and concurrent attempts. Check the ready callback fires once only after all subsystems start. | |
 | `TestMandatorySpawnIsolation` | AC-3 and AC-4. Inject a failed spawn, a barrier abort and a partially launched batch. Preserve management, keep independent services for an optional failure, and never excuse an unattributed phase error. | |
 | `TestMandatorySetupWithoutRegistration` | AC-2 and AC-34. Record a hard failure without registration. Complete and accept its exact name, apply both values and reject a nearby unknown name. | |
@@ -835,8 +838,8 @@ by child 5. No Go fixture changes: the external program of
 
 ### What changes
 
-Interfaces come first, configured SSH follows, then routing protocols
-start in priority order one second apart. The hub owns SSH whether or not BGP runs.
+Ze applies interface configuration first, then SSH, then routing changes
+in priority order one second apart. Plugin launch order is independent. The hub owns SSH whether or not BGP runs.
 
 For a router with BGP configured, an ordinary mandatory failure keeps
 configured management access available through the hub. SSH retains its
