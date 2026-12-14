@@ -1381,7 +1381,7 @@ tells cannot push into that session's initial update.
 
 **Failure-Policy Declaration (Stage 1):**
 
-See [Plugin failure decisions](../core-design.md#plugin-failure-decisions) for how the planned boot override interacts with a running plugin's failure policy.
+See [Plugin failure decisions](../core-design.md#plugin-failure-decisions) for how Ze handles a plugin failure during startup or while the plugin is running.
 
 A plugin CAN set `failure-policy` in its `declare-registration` to say what its
 own failure means. The engine applies it when the plugin's process ends, and

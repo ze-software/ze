@@ -1318,7 +1318,7 @@ Everything except `broken` means the system is in a known good state after rollb
 
 ### Broken Plugin Recovery
 
-See [Plugin failure decisions](../core-design.md#plugin-failure-decisions) for why a failed recovery restart keeps its own handling under the planned boot rules.
+See [Plugin failure decisions](../core-design.md#plugin-failure-decisions) for how Ze reports a failed recovery restart.
 
 When a plugin reports `broken`, the engine automatically restarts it once.
 <!-- source: internal/component/config/transaction/orchestrator.go -- handleRollbackAck -->
