@@ -220,6 +220,10 @@ func (w *projectionWalk) emit(path projectionPath, section map[string]any, at pr
 	ctx := ReferenceContext{Leaf: leaf.Node(), IsKey: entries != nil}
 	if ctx.Leaf.IsLeafList() {
 		ctx.LeafListSize = len(tokens)
+		ctx.SiblingCount = len(tokens)
+	}
+	if ctx.IsKey {
+		ctx.SiblingCount = len(tokens)
 	}
 	var positions []int
 	for i, token := range tokens {

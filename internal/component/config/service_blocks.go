@@ -312,6 +312,15 @@ func (e *leftOutDefinition) Error() string {
 
 func (e *leftOutDefinition) Unwrap() error { return e.block.Cause }
 
+// LeftOutBlock returns the excluded definition that caused err when err wraps
+// a left-out definition refusal from LoadConfigForStart.
+func LeftOutBlock(err error) (*ExcludedBlock, bool) {
+	if cause, ok := errors.AsType[*leftOutDefinition](err); ok {
+		return cause.block, true
+	}
+	return nil, false
+}
+
 type definitionID struct {
 	list string
 	key  string
@@ -417,6 +426,9 @@ func excludeInvalidServiceBlocks(tree *Tree) ([]ExcludedBlock, error) {
 
 		pending, scoped := groupScopedFailures(treeFailures, sectionFailures)
 		if !scoped {
+			if refusal, external := externalStartupRefusal(treeFailures, sectionFailures); external {
+				return nil, refusal
+			}
 			return nil, originalErr
 		}
 
@@ -426,8 +438,8 @@ func excludeInvalidServiceBlocks(tree *Tree) ([]ExcludedBlock, error) {
 				Service: entry.service,
 				Cause:   joinExclusionCauses(entry.causes),
 			}
-			if cause, ok := errors.AsType[*leftOutDefinition](block.Cause); ok {
-				block.LeftOut = cause.block
+			if def, ok := soleLeftOutDefinition(entry.causes); ok {
+				block.LeftOut = def
 			}
 			if !entry.remove(tree, &block, definitions) {
 				return nil, originalErr
@@ -475,6 +487,11 @@ func groupScopedFailures(treeFailures []treeValidatorFailure, sectionFailures []
 	}
 
 	for _, ve := range sectionFailures {
+		// An external plugin's failure belongs to that endpoint, never to a
+		// compiled-in service block whose path prefix happens to enclose it.
+		if ve.Err.ExternalEndpoint != "" {
+			return nil, false
+		}
 		block, matched := matchServiceBlock(ve.Err.Path)
 		if !matched {
 			return nil, false
@@ -548,4 +565,63 @@ func joinExclusionCauses(causes []error) error {
 		return causes[0]
 	}
 	return errors.Join(causes...)
+}
+
+// soleLeftOutDefinition returns the left-out definition only when every cause
+// of the excluded block traces to that single definition. Any independent
+// sibling cause or second definition returns false so the startup report keeps
+// every cause rather than hiding siblings behind one definition refusal.
+func soleLeftOutDefinition(causes []error) (*ExcludedBlock, bool) {
+	var sole *ExcludedBlock
+	for _, cause := range causes {
+		leftOut, ok := errors.AsType[*leftOutDefinition](cause)
+		if !ok {
+			return nil, false
+		}
+		if sole == nil {
+			sole = leftOut.block
+			continue
+		}
+		if sole != leftOut.block {
+			return nil, false
+		}
+	}
+	if sole == nil {
+		return nil, false
+	}
+	return sole, true
+}
+
+// externalStartupRefusal builds the startup refusal when a pass carries at
+// least one external endpoint failure, preserving every blocking failure in
+// that pass (unscoped tree failures, external endpoint failures, and unscoped
+// compiled-in section failures) rather than falling back to an earlier pass's
+// definition error or hiding simultaneous blocking failures.
+func externalStartupRefusal(treeFailures []treeValidatorFailure, sectionFailures []SectionValidationError) (error, bool) {
+	hasExternal := false
+	for _, ve := range sectionFailures {
+		if ve.Err.ExternalEndpoint != "" {
+			hasExternal = true
+			break
+		}
+	}
+	if !hasExternal {
+		return nil, false
+	}
+	var parts []error
+	for _, f := range treeFailures {
+		if f.blockPath == "" {
+			parts = append(parts, f.err)
+		}
+	}
+	for _, ve := range sectionFailures {
+		if ve.Err.ExternalEndpoint != "" {
+			parts = append(parts, errors.New(ve.Message()))
+			continue
+		}
+		if _, matched := matchServiceBlock(ve.Err.Path); !matched {
+			parts = append(parts, errors.New(ve.Message()))
+		}
+	}
+	return fmt.Errorf("%w:\n%w", ErrCustomValidation, errors.Join(parts...)), true
 }

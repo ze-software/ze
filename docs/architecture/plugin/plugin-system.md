@@ -157,7 +157,7 @@ Optional metadata:
 | `Families` | `[]string` | Address families handled, as `afi/safi` |
 | `CapabilityCodes` | `[]uint8` | Capability codes this plugin decodes |
 | `ConfigRoots` | `[]string` | Config roots the plugin owns. A present root auto-loads the plugin. A reload that removes one of them stops the plugin only when the new config holds none of its roots, so the firewall, which owns `firewall` and `system/conntrack`, keeps running when `system conntrack` goes and the `firewall {}` block stays (`rootRemovalStopsOwner`). Nor does it stop a plugin that a plugin which keeps running pulls as a dependency: the reload keeps it, recorded from then on as that plugin's dependency (`keepRequiredProcesses`, `reattributeAutoLoadReasons`) |
-| `ConfigReads` | `[]string` | Config roots the plugin reads but does not own. Its config verifier and its schema receive them, and they never auto-load it. `ze config validate` hands them to an in-process verifier, and the daemon's server joins them into the roots it delivers at a commit and a SIGHUP reload, where a change to any of the plugin's roots delivers all of them whole. The server resolves the entry through the plugin's compiled registration identity (`bus { endpoint rpki { internal bgp-rpki; } }` still gets `pki`, whether in-daemon or with `process separate`). A foreign `external` program has no registry row, so any read roots it needs are listed in its Stage 1 `WantsConfig`. A read root is delivered and never owned: the transaction lists it as the participant's `WantsConfig`, so it reaches verify and a coarse section apply, and the operation coverage guard never counts it as the reader's (`docs/architecture/config/transaction-protocol.md`). `bgp-rpki` reads `pki` this way, so a `pki`-only config does not start BGP |
+| `ConfigReads` | `[]string` | Config roots the plugin reads but does not own. Its config verifier and its schema receive them, and they never auto-load it. `ze config validate` hands them to an in-process verifier, and the daemon's server joins them into the roots it delivers at a commit and a SIGHUP reload, where a change to any of the plugin's roots delivers all of them whole. The server resolves the entry through the plugin's compiled registration identity (`bus { endpoint rpki { internal bgp-rpki; } }` still gets `pki`, whether in-daemon or with `process separate`). A foreign `external` program has no registry row, so any read roots it needs are listed in its Stage 1 `WantsConfig`; for projected reference types such as `policy:address-member`, Ze delivers host-projected values on the plugin's own requested sections instead of granting a raw read root (see [External reference projection and failure attribution](#external-reference-projection-and-failure-attribution)). A read root is delivered and never owned: the transaction lists it as the participant's `WantsConfig`, so it reaches verify and a coarse section apply, and the operation coverage guard never counts it as the reader's (`docs/architecture/config/transaction-protocol.md`). `bgp-rpki` reads `pki` this way, so a `pki`-only config does not start BGP |
 | `Dependencies` | `[]string` | Plugin names that must also load. A name this build does not register gives a `*MissingDependencyError` (`errors.Is` `ErrMissingDependency`) and refuses the load (see Dependencies) |
 | `OptionalDependencies` | `[]string` | Plugin names the owner uses when present. A missing name is skipped in silence. A name a single-provider `ConfigNeeds` entry lists is pulled only when the config holds that need; a name only a need of several providers lists is never pulled; any other is pulled whenever it is registered |
 | `ConfigNeeds` | `[]ConfigNeed` | Config values of the owner's that need one of its `OptionalDependencies`. Each need names a leaf `Path` as the operator writes it, the `Value` that needs a provider, and the `Providers`, any one of which meets it. `Register` refuses a need with an empty path or path element, no value, no provider, or a provider outside `OptionalDependencies`, naming the plugin. The config component judges the needs at load (`LoadConfig`) and at validate and commit (`VerifyPluginConfigMapTransition`) through one check, `refuseAbsentOptionalProviders`. A need holds when the leaf at `Path`, reached through containers in the `ToPluginMap` form, carries `Value` (a leaf-list holds it when `Value` is a member); an absent node or a node of another shape means it does not hold. A path crosses a YANG list by following the list keyword with `registry.AnyEntry` (`*`), and then holds when any entry carries `Value` at the rest of the path; the refusal names each such entry (`bgp ls-export domain core source isis`). `Register` refuses `*` as the first or last element, and each owner's `TestConfigNeedPathsExistInSchema` (`configneedtest.PathFault`) refuses a list not followed by it. A held need whose providers are none of them registered in this build is refused with `ErrAbsentOptionalProvider`, naming the setting and the build tag of each provider (see `feature-gates.md`, "Naming a plugin the build left out"). The verdict is about the build only, never whether a provider is configured. The same evaluator, `config.ConfigNeedHolds`, decides the pull: `ResolveDependencies` pulls the provider of a need that names one provider only when the config holds that need. A need that names several providers names alternatives and pulls none of them, even when it holds: the source the operator configured loads from its own config root (`ConfigNeed.PullsProvider`, see Dependencies). Flow export declares one: `flow-export enrichment bgp` set to `true` needs `bgp-rib`; the BGP-LS exporter declares `bgp ls-export domain * source` set to `isis` or `ospf`, needing that IGP |
@@ -190,7 +190,7 @@ Optional metadata:
 
 <!-- source: internal/component/config/dataplane_start_exclude.go -- leavesOutBootHolder -->
 <!-- source: internal/component/policy/register.go -- init -->
-<!-- source: internal/component/policy/address_pairing_test.go -- TestPolicyRegistrationHoldsBoot -->
+<!-- source: internal/component/policy/address_holds_boot_test.go -- TestPolicyRegistrationHoldsBoot -->
 
 Optional handlers. Each one lets infrastructure code reach a plugin without
 importing its package:
@@ -1126,6 +1126,34 @@ A behaviour that differs between the two kinds with no reason of this kind is a
 defect. It is fixed, not documented as a limit. A design for a plugin feature
 states which of the reasons above, if any, makes an external plugin behave
 differently.
+
+### External reference projection and failure attribution
+
+When an external plugin's YANG module uses a projected reference type (such as
+`policy:address-member`), Ze discovers every projected path in the joined
+schema (`NewProjectionPlan`, `Resolved.WithProjections`) and records an
+inferred read dependency (`ProjectionPlan.Reads`) private to that endpoint.
+Inferred reads stay separate from ownership: they never enter Stage 1
+`wants-config`, `WantsConfigRoots`, `ExternalConfigRoots`, doctor claims, or
+auto-load, and Ze never sends raw data or diffs for the dependency root.
+Instead, Ze attaches the read-only `resolved` JSON companion alongside `root`
+and `data` on the plugin's requested sections during configure, verify, apply,
+and rollback or compensation (`BuildEndpointSections`, `BuildReloadSections`,
+`BuildEndpointDiffs`).
+<!-- source: internal/component/config/yang/projection.go -- NewProjectionPlan, Resolved.WithProjections, ProjectionPlan.Reads, ProjectionPlan.Project -->
+<!-- source: internal/component/config/plugin_verify.go -- BuildEndpointSections, BuildReloadSections, BuildEndpointDiffs -->
+
+During `ValidateReferences`, every failure on a leaf declared by an external
+module records that module's endpoint in `ValidationError.ExternalEndpoint`
+(`referenceWalk.appendError`). At daemon start, `excludeInvalidServiceBlocks`
+(`groupScopedFailures`) never scopes an external failure into an enclosing
+compiled-in service block whose path prefix happens to cover an augmented
+external leaf, and `externalStartupRefusal` preserves the declaring endpoint,
+leaf path, offending value, cause, and fix (including pass-2 left-out
+definition refusals). Startup therefore refuses cleanly before delivery without
+pruning a shared root or another owner's configuration.
+<!-- source: internal/component/config/yang/validator_instance.go -- referenceWalk.appendError -->
+<!-- source: internal/component/config/service_blocks.go -- groupScopedFailures, externalStartupRefusal -->
 
 **In-process-only vs external hooks:** Some registration hooks exist only in
 process or only as an in-process fast path. Check this table before relying on

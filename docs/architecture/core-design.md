@@ -1911,7 +1911,7 @@ plugin-declared `FilterInsertions` (`insertDeclaredFilters`) — is recorded on
 `filterapi.Policy` as a `filterapi.ImpliedFilter` (carrying direction, position
 `head` or `tail`, reference, and `implied-by` reason) so `| implied`
 (`spec-bus-2`) displays every extra chain member alongside the operator's
-written filter list without hardcoding BGP names, while `show bgp | extensive` displays
+written filter list without hardcoding BGP names, while `show bgp peer | extensive` displays
 the effective `export-policy` filter list including `next-hop:auto`. A plugin can ask the config
 loader to insert a member into the list of each peer whose config needs it, in a daemon that
 runs the plugin (`registry.LoadedPlugins`): its Stage 1
@@ -2807,7 +2807,7 @@ Every writer of a session socket takes the session's write path through one acqu
 When a write passes its budget it fails, and the writer retires the session: the connection is sealed and closed, the error reaches `Session.Run`, and the peer reconnects. The budget bounds one write and its flush, never a run of them, so a long initial sync to a peer that keeps reading is not cut.
 <!-- source: internal/component/bgp/reactor/session_write.go -- flushWrites, retireWrite -->
 
-Every failed write ends in `retireWrite`, and that is the one place a budget expiry is told apart from any other failure: the error is a deadline error, the holder armed a budget, and that budget's deadline has passed. A canceled request expires the socket's deadline early to end its own write, so a deadline error alone is no expiry. Nor is a write that met its request's own deadline: the acquisition records, where it arms the deadline, whether the bound is the session budget or a request deadline earlier than it, and only the session budget's expiry is reported. The request answers `context.DeadlineExceeded` and gives up the connection, which may hold a partial frame. The deferred flush of the fast path adds no line of its own for an expiry. An expiry records `ErrWriteBudgetExpired` as the session's close reason, with the budget and the write's own error. When that reason wins (the first close reason does), the session reports it once, under `writeMu`: one WARN line with the peer, the budget, a fix and the code `doctor-bgp-peer-not-reading`, the same problem as an error event on the report bus, and the peer's last-error record (`plugin.CloseCauseWriteBudget`, shown by `show bgp` until a later NOTIFICATION replaces it). The session end then raises no `doctor-bgp-session-dropped` event for that close. When another close recorded its reason first, that close reports itself and the expiry is not reported.
+Every failed write ends in `retireWrite`, and that is the one place a budget expiry is told apart from any other failure: the error is a deadline error, the holder armed a budget, and that budget's deadline has passed. A canceled request expires the socket's deadline early to end its own write, so a deadline error alone is no expiry. Nor is a write that met its request's own deadline: the acquisition records, where it arms the deadline, whether the bound is the session budget or a request deadline earlier than it, and only the session budget's expiry is reported. The request answers `context.DeadlineExceeded` and gives up the connection, which may hold a partial frame. The deferred flush of the fast path adds no line of its own for an expiry. An expiry records `ErrWriteBudgetExpired` as the session's close reason, with the budget and the write's own error. When that reason wins (the first close reason does), the session reports it once, under `writeMu`: one WARN line with the peer, the budget, a fix and the code `doctor-bgp-peer-not-reading`, the same problem as an error event on the report bus, and the peer's last-error record (`plugin.CloseCauseWriteBudget`, shown by `show bgp peer` until a later NOTIFICATION replaces it). The session end then raises no `doctor-bgp-session-dropped` event for that close. When another close recorded its reason first, that close reports itself and the expiry is not reported.
 <!-- source: internal/component/bgp/reactor/session_write_budget.go -- recordWriteFailure, writeBudgetPassed, reportWriteBudgetExpiry, ErrWriteBudgetExpired -->
 <!-- source: internal/component/bgp/reactor/session_write_mutex.go -- armWriteDeadline, acquireWriteContext -->
 <!-- test: internal/component/bgp/reactor/session_write_budget_report_test.go TestRequestDeadlineIsNotABudgetExpiry -->
@@ -3015,8 +3015,12 @@ anonymous interval set, through the same interval emitter as a named
 interval set; the VPP verifier refuses a list, because a VPP ACL rule holds one
 prefix per side. Display surfaces (`show firewall`, the web page, the trace
 text) and error messages join a list with `DisplayListSeparator`, a comma and
-a space.
+a space. `ParseAddressList` delegates per-member classification, host-bits
+refusal building, and covered-member detection to `internal/core/policygroup`
+so firewall terms and `policy address-group` definitions enforce one rule and
+render identical diagnostics.
 <!-- source: internal/component/firewall/address_list.go -- ParseAddressList, splitTermFix -->
+<!-- source: internal/core/policygroup/member.go -- Classify, HostBitsError, Covered, Redundant -->
 <!-- source: internal/component/config/setparser.go -- NormalizeLeafListMember, normalizeLeafListMembers -->
 <!-- source: internal/component/cli/editor_commands.go -- normalizeLeafListMember -->
 <!-- source: internal/component/firewall/validate.go -- validateAddressList -->
@@ -4254,7 +4258,7 @@ struct rather than a list of what matters. The swap includes `ImportPolicy`,
 `Bus` also qualifies for a receive-only feed change, and `BFD` for a non-strict
 opt-in (both below). `Description` is the operator's label for the peer: no
 session and no datapath reads it, and its one reader, the peer snapshot
-`show bgp` answers from, takes it through the guarded `Peer.Description` on
+`show bgp peer` answers from, takes it through the guarded `Peer.Description` on
 each call, so the swap republishes nothing. An
 `ImportPolicy` swap that removes an Established session's last accepting
 import policy is a coordinated transaction step of its own: input pauses, the

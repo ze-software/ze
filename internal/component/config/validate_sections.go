@@ -108,12 +108,14 @@ type SectionValidationError struct {
 	Err       yang.ValidationError
 }
 
-// Message renders the failure as "<section>: <path>: <reason>". The reason is
-// replaced by the error type when the leaf is sensitive, so a refusal never
-// prints a password or a key into a startup log. A missing leaf holds no value
-// to leak, so its reason, which names the leaf and the command that sets it,
-// is kept. A custom validator that declared RedactsSecret and withheld the
-// input value (ValidationError.SecretRedacted) also keeps its reason.
+// Message renders the failure as "<section>: <path>: <reason>", prefixed with
+// `external plugin "<name>": ` when an external plugin's module declared the
+// failing leaf. The reason is replaced by the error type when the leaf is
+// sensitive, so a refusal never prints a password or a key into a startup log.
+// A missing leaf holds no value to leak, so its reason, which names the leaf
+// and the command that sets it, is kept. A custom validator that declared
+// RedactsSecret and withheld the input value (ValidationError.SecretRedacted)
+// also keeps its reason.
 //
 // An enum, range, length or pattern refusal renders as its operator error
 // after the section: it names the path itself and already masks a secret
@@ -121,17 +123,27 @@ type SectionValidationError struct {
 // refusal that does not mask the value the walk calls sensitive is redacted.
 func (e SectionValidationError) Message() string {
 	var tb textbuf.Buffer
+	if e.Err.ExternalEndpoint != "" {
+		tb.Str("external plugin ").Quoted(e.Err.ExternalEndpoint).Str(": ")
+	}
 	if e.Err.HoldsOperatorError() && (e.Err.Secret() || !e.Sensitive) {
 		return tb.Str(e.Section).Str(": ").Str(e.Err.Error()).String()
 	}
 	msg := e.Err.Message
 	if e.shouldRedactMessage() {
-		msg = tb.Str(e.Err.Type.String()).Str(" validation failed (sensitive value redacted)").String()
+		var redact textbuf.Buffer
+		msg = redact.Str(e.Err.Type.String()).Str(" validation failed (sensitive value redacted)").String()
+	} else if e.Err.Got != "" {
+		if _, ok := errors.AsType[*leftOutDefinition](e.Err.Unwrap()); ok {
+			var leftOut textbuf.Buffer
+			msg = leftOut.Str("names ").Str(e.Err.Got).Str(": ").Str(msg).String()
+		}
 	}
+	tb.Str(e.Section).Str(": ")
 	if e.Err.Path != "" {
-		msg = tb.Reset().Str(e.Err.Path).Str(": ").Str(msg).String()
+		tb.Str(e.Err.Path).Str(": ")
 	}
-	return tb.Reset().Str(e.Section).Str(": ").Str(msg).String()
+	return tb.Str(msg).String()
 }
 
 func (e SectionValidationError) shouldRedactMessage() bool {

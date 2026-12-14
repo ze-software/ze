@@ -29,6 +29,10 @@ type ReferenceContext struct {
 	FirstKey bool
 	// LeafListSize counts all members, even those on other union branches.
 	LeafListSize int
+	// SiblingCount counts all sibling values at this position, even those on
+	// other union branches: every member for a leaf-list and every entry
+	// holding this key for a list key.
+	SiblingCount int
 	// Values are the values this source checks, including the current value.
 	// A key sees the values of that key across the list in delivered order.
 	// An unordered list without delivery order supplies keys in lexical order.
@@ -40,6 +44,7 @@ type ReferenceContext struct {
 
 type referenceKeys struct {
 	first  string
+	total  int
 	values []string
 }
 
@@ -66,12 +71,14 @@ func (w *referenceWalk) sourceContext(leaf Cursor, name string, frames []dataNod
 			w.sourceKeys[cacheKey] = selected
 		}
 		ctx.Values = selected.values
+		ctx.SiblingCount = selected.total
 		ctx.FirstKey = len(selected.values) != 0 && selected.first == parent.key
 		return ctx, nil
 	}
 	items := leafValuesOf(leaf, parent.data[ctx.Leaf.Name])
 	if ctx.Leaf.IsLeafList() {
 		ctx.LeafListSize = len(items)
+		ctx.SiblingCount = len(items)
 	}
 	for _, value := range items {
 		if w.v.ReferenceForValue(leaf, value) == name {
@@ -94,6 +101,7 @@ func (w *referenceWalk) referenceKeyValues(container map[string]any, list *model
 			}
 			value = mapKey
 		}
+		selected.total++
 		if w.v.ReferenceForValue(leaf, value) != source {
 			return
 		}

@@ -4,6 +4,7 @@
 package policy
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -68,6 +69,7 @@ func addressGroupReference(root map[string]any, at []string, ctx yang.ReferenceC
 	if ctx.Completion && !ctx.IsKey && ctx.LeafListSize == 0 {
 		answer.Names = append(answer.Names, nobody)
 	}
+	emptyChecked := false
 	answer.Check = func(value string) error {
 		if value == nobody {
 			if ctx.IsKey {
@@ -98,13 +100,27 @@ func addressGroupReference(root map[string]any, at []string, ctx yang.ReferenceC
 		}
 		// Judge the whole list only once, at its first value. Other
 		// values can still report their own individual errors.
-		if ctx.IsKey && !ctx.FirstKey {
+		if ctx.IsKey {
+			if !ctx.FirstKey {
+				return nil
+			}
+		}
+		// Another union branch (such as "any") sits beside these values in
+		// the same leaf-list or keyed list, so the list does not name only empty groups.
+		if len(ctx.Values) < ctx.SiblingCount {
 			return nil
 		}
-		if len(ctx.Values) > 0 && value == ctx.Values[0] {
-			return checkEmptyGroups(leaf, ctx.Values, lookup)
+		if emptyChecked {
+			return nil
 		}
-		return nil
+		if len(ctx.Values) == 0 {
+			return nil
+		}
+		if value != ctx.Values[0] {
+			return nil
+		}
+		emptyChecked = true
+		return checkEmptyGroups(leaf, ctx.Values, lookup)
 	}
 	return answer
 }
@@ -113,11 +129,23 @@ func addressGroupReference(root map[string]any, at []string, ctx yang.ReferenceC
 // an invalid definition to its own validator. At start the next pass will
 // then have the definition's original refusal for every reference to it.
 func checkEmptyGroups(leaf string, values []string, lookup policygroup.Lookup) error {
+	names := emptyGroupNames(values, lookup)
+	if len(names) == 0 {
+		return nil
+	}
+	return policygroup.OnlyEmptyError(leaf, names)
+}
+
+func emptyGroupNames(values []string, lookup policygroup.Lookup) []string {
 	var names []string
 	for _, token := range values {
 		name, ref := strings.CutPrefix(token, "@")
 		// refuse-by-default: guards addressGroupReference -- a literal rules out an all-group list and is checked on its own turn.
 		if !ref {
+			return nil
+		}
+		// refuse-by-default: guards addressGroupReference -- an invalid group name gets its own literal refusal.
+		if !policygroup.ValidName(name) {
 			return nil
 		}
 		group, found := lookup.Group(addressGroupList, name)
@@ -126,12 +154,17 @@ func checkEmptyGroups(leaf string, values []string, lookup policygroup.Lookup) e
 			return nil
 		}
 		node, err := policygroup.Source(name, group)
-		if err == nil && node == "" {
-			names = append(names, name)
-			continue
-		}
 		// refuse-by-default: guards validateAddressGroup -- the definition reports its own source error before startup checks its users again.
-		return nil
+		if err != nil {
+			return nil
+		}
+		// refuse-by-default: guards addressGroupReference -- a populated group rules out an empty-only list.
+		if node != "" {
+			return nil
+		}
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
 	}
-	return policygroup.OnlyEmptyError(leaf, names)
+	return names
 }

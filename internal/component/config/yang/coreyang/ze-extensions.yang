@@ -122,18 +122,22 @@ module ze-extensions {
     }
 
     // Extension: reference
-    // Declares that a leaf or leaf-list names a configured entry that no
-    // leafref path can express (for example a name that any of several lists
-    // may hold). The argument names a source a component registers with
-    // yang.RegisterReferenceSource. Editor completion offers exactly the names
-    // the source lists at the leaf's position, and commit refuses any other
-    // value, naming the leaf, the value and the configured choices. Use a
-    // standard leafref with require-instance wherever a path fits.
+    // Declares that a leaf, leaf-list, or typedef names a configured entry
+    // that no leafref path can express (for example a name that any of several
+    // lists may hold, or a typed member union carrying @group references). The
+    // argument names a source a component registers with
+    // yang.RegisterReferenceSource or yang.RegisterContextReferenceSource.
+    // A reference on a typedef applies to every leaf or union branch deriving
+    // from that typedef (including external modules); a source may also return
+    // an EmptyList refusal when a present leaf-list holds no members. Editor
+    // completion offers the names the source lists at the leaf's position, and
+    // commit refuses any value the source rejects, naming the leaf, the value
+    // and the fix. Use a standard leafref with require-instance wherever a
+    // path fits.
     extension reference {
         argument source;
-        description "Names the registered source whose names the leaf's value
-                     MUST be one of. Completion and commit validation both
-                     read it.";
+        description "Names the registered source that validates and completes
+                     values matching this leaf, leaf-list, or typedef branch.";
     }
 
     // Extension: command

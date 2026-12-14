@@ -59,10 +59,11 @@ type ProjectionPlan struct {
 }
 
 type projectionPath struct {
-	nodes     []Cursor
-	qualified string
-	name      string
-	source    projectionSource
+	nodes           []Cursor
+	addressablePath string
+	qualified       string
+	name            string
+	source          projectionSource
 }
 
 // WithProjections binds the external declarations to this generation of the
@@ -122,8 +123,10 @@ func (p *ProjectionPlan) Roots() []string {
 }
 
 // NewProjectionPlan discovers every projected branch instantiated by modules,
-// including augment children below another module's root. The caller MUST
-// supply the endpoint's declared module names and explicit root requests.
+// including augment children below another module's root. Each projected path
+// attaches to the most specific requested root in roots that covers it. The
+// caller MUST supply the endpoint's declared module names and explicit root
+// requests.
 func NewProjectionPlan(schema *Resolved, modules, roots []string) (*ProjectionPlan, error) {
 	p := &ProjectionPlan{validator: NewValidator(schema), sections: make(map[string][]projectionPath)}
 	for _, module := range modules {
@@ -133,6 +136,7 @@ func NewProjectionPlan(schema *Resolved, modules, roots []string) (*ProjectionPl
 				"declare module "+quoted(module)+" in the plugin's Stage 1 registration")
 		}
 	}
+	var discovered []projectionPath
 	for _, module := range schema.ConfModuleNames() {
 		err := walkEntries(schema.ModuleRoot(module), func(leaf Cursor) error {
 			if !isLeafNode(leaf) {
@@ -150,9 +154,7 @@ func NewProjectionPlan(schema *Resolved, modules, roots []string) (*ProjectionPl
 				if !held {
 					continue
 				}
-				path := newProjectionPath(leaf, name, source)
-				root := path.nodes[0].Node().Name
-				p.sections[root] = append(p.sections[root], path)
+				discovered = append(discovered, newProjectionPath(leaf, name, source))
 			}
 			return nil
 		})
@@ -160,30 +162,110 @@ func NewProjectionPlan(schema *Resolved, modules, roots []string) (*ProjectionPl
 			return nil, err
 		}
 	}
-	for _, paths := range p.sections {
-		slices.SortStableFunc(paths, func(a, b projectionPath) int {
-			return strings.Compare(a.qualified, b.qualified)
-		})
-	}
-	if err := p.CheckRoots(roots); err != nil {
-		return nil, err
+	slices.SortStableFunc(discovered, func(a, b projectionPath) int {
+		return strings.Compare(a.qualified, b.qualified)
+	})
+	for _, path := range discovered {
+		root, ok := matchProjectionRoot(path.addressablePath, roots)
+		if !ok {
+			return nil, missingRootError(path, neededProjectionRoot(path))
+		}
+		p.sections[root] = append(p.sections[root], path)
 	}
 	return p, nil
 }
 
-// CheckRoots checks both the original declaration and later Stage 1 requests
-// against the projected paths in this generation.
+// CheckRoots checks later Stage 1 root requests against the projected sections
+// bound in this generation.
 func (p *ProjectionPlan) CheckRoots(roots []string) error {
 	for _, root := range p.Roots() {
 		if !slices.Contains(roots, root) {
-			path := p.sections[root][0]
-			leaf := path.nodes[len(path.nodes)-1]
-			return opererr.New("Module "+quoted(leaf.Node().Module)+" declares "+path.qualified+" without requesting "+quoted(root),
-				"Ze can send the resolved values only with the requested section",
-				"add "+quoted(root)+" to wants-config in the plugin's Stage 1 registration")
+			return missingRootError(p.sections[root][0], root)
 		}
 	}
 	return nil
+}
+
+func missingRootError(path projectionPath, needed string) error {
+	leaf := path.nodes[len(path.nodes)-1]
+	return opererr.New("Module "+quoted(leaf.Node().Module)+" declares "+path.qualified+" without requesting "+quoted(needed),
+		"Ze can send the resolved values only with the requested section",
+		"add "+quoted(needed)+" to wants-config in the plugin's Stage 1 registration")
+}
+
+func matchProjectionRoot(addressablePath string, roots []string) (string, bool) {
+	bestRoot := ""
+	bestScore := -1
+	for _, root := range roots {
+		score, ok := rootMatchSpecificity(root, addressablePath)
+		if !ok {
+			continue
+		}
+		if score > bestScore {
+			bestRoot = root
+			bestScore = score
+		}
+	}
+	if bestScore < 0 {
+		return "", false
+	}
+	return bestRoot, true
+}
+
+func rootMatchSpecificity(root, addressablePath string) (int, bool) {
+	if root == "*" {
+		return 0, addressablePath != ""
+	}
+	norm := strings.Trim(root, "/")
+	if norm == "" {
+		return 0, false
+	}
+	if addressablePath == norm {
+		return len(norm), true
+	}
+	if !strings.HasPrefix(addressablePath, norm) {
+		return 0, false
+	}
+	if addressablePath[len(norm)] == '/' {
+		return len(norm), true
+	}
+	return 0, false
+}
+
+// addressableNodes returns the longest prefix of nodes that extractVisibleSubtree
+// can address without traversing past a YANG list key map. It stops at and
+// includes the first list node, or returns all nodes when no list is present.
+func addressableNodes(nodes []Cursor) []Cursor {
+	for i, cursor := range nodes {
+		if cursor.Node().IsList() {
+			return nodes[:i+1]
+		}
+	}
+	return nodes
+}
+
+func neededProjectionRoot(path projectionPath) string {
+	leaf := path.nodes[len(path.nodes)-1]
+	leafModule := leaf.Node().Module
+	addressable := addressableNodes(path.nodes)
+	limit := min(len(addressable), len(path.nodes)-1)
+	for i := range limit {
+		if addressable[i].Node().Module == leafModule {
+			return joinNodeNames(addressable[:i+1])
+		}
+	}
+	if limit > 0 {
+		return joinNodeNames(addressable[:limit])
+	}
+	return leaf.Node().Name
+}
+
+func joinNodeNames(nodes []Cursor) string {
+	names := make([]string, len(nodes))
+	for i, cursor := range nodes {
+		names[i] = cursor.Node().Name
+	}
+	return strings.Join(names, "/")
 }
 
 func newProjectionPath(leaf Cursor, name string, source projectionSource) projectionPath {
@@ -198,6 +280,7 @@ func newProjectionPath(leaf Cursor, name string, source projectionSource) projec
 		names[i] = node.Module + ":" + node.Name
 	}
 	path.qualified = strings.Join(names, "/")
+	path.addressablePath = joinNodeNames(addressableNodes(path.nodes))
 	return path
 }
 

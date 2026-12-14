@@ -9,7 +9,7 @@
 | Release reason | Adds a capability absent from the supported release: one named list of addresses and prefixes, defined once under `policy` and referenced as `@name` from every address match. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 5/6 |
+| Phase | 6/6 |
 | Handoff | - |
 | Updated | 2026-12-14 |
 
@@ -17,10 +17,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Remaining work
 
-Resume phase 5 at AC-26. Exercise unknown and excluded groups under a
-shared root. Preserve the other owner's configuration and the original
-diagnostic. Use [existing startup behavior](../../../docs/architecture/core-design.md#plugin-failure-decisions).
-Recheck the first consumer in phase 6 before independent closure review.
+None. All six phases (AC-1 through AC-27), Round 1 review fixes, Round 2 independent CLEAN review, and closure documentation are complete.
 
 ## Task
 
@@ -948,7 +945,256 @@ Each phase edits the pages its change makes wrong before the next phase starts.
 - [ ] Interop tests for protocol features (N-A: configuration only, no protocol peer)
 
 ### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean
+- [x] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [x] `/ze-review` gate clean
 - [ ] **Commit A:** code + tests + docs + edited spec
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Core leaf (`internal/core/policygroup`):** Single address-member classifier (`Classify`), shared refusal builders (`HostBitsError`, `EmptyListError`, `NoneBesideMembersError`, `UnknownGroupError`, `NestedGroupError`, `OnlyEmptyError`), shared covered-member predicates (`Covered`, `Redundant`), kind-neutral definition lookup (`FromSection`, `FromLookup`), per-family resolution (`Resolve`, `ResolveStatic`) preserving explicit `none` (`LiteralNone`, `NobodyGroups`), empty placeholders (`EmptyGroups`), and family inversion (`invert yes` complement via `complementFamily` / `EmptyComplements`), and the member-source registry (`RegisterMemberSource`, `Source`, `ValidName`). `internal/component/firewall/address_list.go` (`ParseAddressList`) now delegates member classification, host-bits refusal building, and covered-member detection to `policygroup`; `networkCovered` was deleted.
+- **Typedef-carried `ze:reference` (`internal/component/config/yang`, `model`, `compiler`):** `model.Typedef` keeps `Extensions`; `emitTypedefChain` emits them for both built-in and external modules. Reference readers (`ReferenceForValue`, `ReferenceSources`, `ValidateReferences`, `ReferenceInstances`, `ReferenceSourceValues`, `CheckAllReferenceSourcesRegistered`, `unheldName`) follow typedef chains per accepting union branch in RFC 7950 Section 9.12 order and refuse conflicting references at schema build (`TestTypedefReferenceConflict`). `ReferenceContext` supplies `Leaf`, `IsKey`, `FirstKey`, `LeafListSize`, `SiblingCount`, `Values`, `Completion`, and `LeftOut`.
+- **Write path and shared types (`ze-types.yang`, `ze-firewall-conf.yang`, `internal/component/config`):** Added `zt:address` in `ze-types.yang` and moved firewall `typedef ip-prefix` literal branches onto it. Replaced `isPrefixTypeName` and `leafNormalizesHostToPrefix` with branch-type normalization (`zt:address`) on leaf values, leaf-lists, and list keys (`ParseListAddress`, `parser_list.go`, `setparser.go`, `cli/editor_commands.go`). Added explicit empty leaf-list preservation (`EmptyLeafList`, `KeepEmptyList`, `mirrorKeepEmpty`) solely for types whose reference source returns an `EmptyList` refusal.
+- **Policy address groups (`internal/component/policy`):** Added `typedef member-token`, `typedef address-member` (`none`, `zt:address`, `member-token` with `ze:reference "policy-address-group"`), and `list address-group` (`cidr`, `invert`) in `ze-policy-conf.yang`. Registered `policy-address-group` context reference source (`addressGroupReference`), entry tree validator (`validateAddressGroup` checking name pattern, single source, and `invert yes` preconditions), wildcard definition block `policy/address-group[*]`, and host projection source (`projectAddressGroup`). Added pairing and boot-hold tests (`TestAddressMemberLeavesReadPolicy`, `TestEveryAddressMemberLeafHasBlock`, `TestPolicyRegistrationHoldsBoot`).
+- **Start scoping and hub reporting (`internal/component/config`, `cmd/ze/hub`):** Extended `service_blocks.go` with definition blocks (`RegisterDefinitionBlock`), `ExcludedBlock.Definition`/`Key`/`LeftOut`, `LeftOutBlock`, `soleLeftOutDefinition`, and `externalStartupRefusal` so external plugin reference failures under a shared root refuse startup with endpoint, path, group, cause, and fix without pruning another owner's service block. Updated `cmd/ze/hub/service_not_started.go` (`excludedBlockReport`, `serviceBlockRefusal`) to report excluded definitions as left out, report single-definition referrers carrying the definition's fix, and preserve and deduplicate multiple/sibling causes.
+- **External module projection and delivery (`internal/component/config/yang`, `internal/component/config`, `internal/component/plugin/server`, `pkg/plugin/rpc`, `internal/core/ipc/yang`):** Added `ProjectionPlan` (`NewProjectionPlan`, `matchProjectionRoot`, `addressableNodes`, `CheckRoots`, `Reads`, `Project`), optional `resolved` JSON on `rpc.ConfigSection` and `rpc.ConfigDiffSection`, inferred-read tracking separate from ownership, participant-local effective diffs, operation coverage, rollback/compensation restoration, and offline query-mode projection validation.
+
+### Bugs Found/Fixed
+- **Round 1 B-1 (`internal/component/config/service_blocks.go`):** `groupScopedFailures` previously allowed an external plugin leaf augmenting a registered compiled-in service block to exclude that compiled-in service block, and pass-2 external left-out failures fell back to pass-1's definition error. Fixed via `ve.Err.ExternalEndpoint != ""` guard in `groupScopedFailures`, `externalStartupRefusal`, and `SectionValidationError.Message`; covered by `TestExternalPluginUnknownGroupUnderRegisteredServiceBlock`, `TestExternalPluginLeftOutGroupUnderSharedRoot`, `TestExternalEndpointNotScopedAndSoleLeftOut`, and `TestExternalPluginFailurePreservesSimultaneousBlockingFailures`.
+- **Round 1 I-1 (`internal/component/config/service_blocks.go`, `cmd/ze/hub/service_not_started.go`):** `ExcludedBlock.LeftOut` was previously set whenever any joined cause was a left-out definition, hiding sibling failures or a second left-out definition. Fixed via `soleLeftOutDefinition`, `pureLeftOutCauses`, `leftOutCauseParts`, and `seenLeftOut` deduplication; covered by `TestExcludedBlockMultipleLeftOutDefinitionsClearsLeftOut`, `TestExcludedBlockReportKeepsLeftOutAndSiblingFailures`, and `TestExcludedBlockReportDeduplicatesRepeatedLeftOut`.
+- **Round 1 I-2 (`internal/component/config/yang/projection.go`):** `NewProjectionPlan` previously attached every projected leaf only to its top-level root name, rejecting valid sub-root (`service/acme-monitor`) or wildcard (`*`) requests and failing to reject sub-roots below YANG lists. Fixed via `matchProjectionRoot`, `rootMatchSpecificity`, `addressableNodes`, and `neededProjectionRoot`; covered by `TestProjectionPlanSubRootAugment`, `TestProjectionPlanWildcardRoot`, `TestProjectionPlanMissingRootRefusal`, and `TestProjectionPlanRejectsSubRootBelowList`.
+- **Round 1 I-3 (`internal/component/policy/address_group.go`, `register_projection.go`, `reference_context.go`, `projection_walk.go`):** Mixed-union lists or keyed lists holding another union branch beside empty groups (e.g. `[ any @standby ]`) failed sole-empty checks, and repeated first empty tokens emitted duplicate refusals. Fixed via `ReferenceContext.SiblingCount`, `emptyChecked` guard, deduplicated `names` in `checkEmptyGroups`, and `emptyGroupProjectionAnswers`; covered by `TestDuplicateEmptyGroupsRefusedOnce`, `TestEmptyGroupBesideOtherUnionBranch`, `TestEmptyGroupKeyedListBesideOtherUnionBranch`, `TestSiblingCountForMixedUnionKeyAndLeafList`, `TestAddressProjectionEmptyGroupBesideOtherUnionBranch`, and `TestAddressProjectionKeyedListEmptyGroupBesideOtherUnionBranch`.
+- **Round 1 I-4 (`internal/component/policy/address_pairing_test.go`, `address_holds_boot_test.go`):** Pairing tests carried an overly broad build tag (`ze_bgp && ze_ssh && ze_lg && ze_policyroute && ze_vpp`), skipping them in untagged builds. Removed the tag from `address_pairing_test.go` and split `TestPolicyRegistrationHoldsBoot` into `address_holds_boot_test.go` (`ze_policyroute && ze_vpp`).
+- **Round 1 I-5 (`internal/component/firewall/address_list_test.go`):** Added `TestParseAddressListAgreesWithCoreRule` proving AC-9 parity between `firewall.ParseAddressList` and `policygroup.ResolveStatic`.
+- **Closure Step 4 doc gap (`docs/architecture/core-design.md`):** Section 14b did not yet cite `internal/core/policygroup` as the shared home of `ParseAddressList`'s member classification and refusal builders; updated with source anchor `internal/core/policygroup/member.go -- Classify, HostBitsError, Covered, Redundant`.
+
+### Documentation Updates
+- `features/policy-address-group.md`: created feature declaration (`Level: experimental`, `Scope: partial`, verified via `./le feature report feature policy-address-group`) with source anchors on `ze-policy-conf.yang`, `resolve.go`, `address_group.go`, and `projection.go`.
+- `docs/architecture/config/yang-config-design.md`: documented typedef-carried `ze:reference`, `ReferenceContext` (including `SiblingCount`), `KeepEmptyList`, address group membership, definition blocks, external reference projections, and pairing tests (source anchors verified).
+- `docs/architecture/plugin/plugin-system.md`: documented external reference projection, inferred read isolation, and external startup failure attribution (source anchors verified).
+- `docs/plugin-development/schema.md`: added `## Using Policy Address Groups` covering external import, `WantsConfig` rules, resolved projection JSON schema, group-only reloads, rollback, and static limits (source anchors verified).
+- `docs/architecture/core-design.md`: updated Section 14b to note `ParseAddressList` delegates member classification, host-bits refusal building, and covered-member detection to `internal/core/policygroup` (`<!-- source: internal/core/policygroup/member.go -- Classify, HostBitsError, Covered, Redundant -->`).
+- `docs/guide/configuration.md`, `docs/guide/route-policy.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/config/transaction-protocol.md`, `docs/architecture/config/syntax.md`, `docs/architecture/hub-architecture.md`, `docs/architecture/storage-backends.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/guide/plugins.md`, `docs/plugin-development/README.md`, `docs/plugin-development/handlers.md`, `docs/plugin-development/protocol.md`, `docs/functional-tests.md`, `internal/core/README.md`, `ai/doors/config-yang.md`, `ai/INDEX.md`: updated across phases 1–5 with verified source anchors.
+- `website/changes/fragments/policy-address-group.md`: added operator-facing news fragment (`topic: Config`, `feature: policy-address-group`).
+- `./le doc check all` (run 2026-12-14): Source anchors (`checked 6797 code paths, 969 packages -- all references valid`), Discovery indexes (`checked 16281 code paths, 1144 packages -- all references valid`), Documentation hierarchy (`complete`), Documentation coverage (`passed`), Digest anchors (`checked 3186 anchors across 23 digests, all resolve`). The single reported failure in `./le doc check all` is unrelated to this spec (`internal/le/cli/catalog/catalog.go` wiki catalog drift on `request commit`). `./le doc check links` reported zero broken references on any file touched by this spec.
+
+### Deviations from Plan
+- **Test naming in TDD Plan:** `reference_typedef_test.go` uses `TestTypedefReferenceWalk`, `TestTypedefReferenceConflict`, `TestTypedefReferenceRegistration`, `TestTypedefReferenceExternal`, `TestTypedefReferenceContext`, and `TestTypedefReferenceEquivalentBranches` instead of the draft names `TestTypedefReferenceReachesLeaf`, `TestTypedefReferenceScopedToBranch`, and `TestLeafWithTwoReferencesRefused`, covering every assertion planned for AC-7, AC-12, and AC-26. External boot-scope coverage planned as `TestExternalOwnerBootScope` is split into `TestDeclaredProjectionSharedOwner`, `TestExternalPluginUnknownGroupUnderRegisteredServiceBlock`, `TestExternalPluginLeftOutGroupUnderSharedRoot`, `TestExternalEndpointNotScopedAndSoleLeftOut`, and `TestExternalPluginFailurePreservesSimultaneousBlockingFailures`.
+- **Sibling spec citation clearing deferred to post-Commit-B closed-citation repair:** The pre-write hook (`internal/le/hookruntime/specrelocation.go`) admits path-to-closed-citation rewrites (`spec-policy-address-group` closed in `<commit-b-sha>`) via `specstatus.Relocated` only after Commit B lands and records the closing SHA in HEAD; before Commit B, editing the 7 citing sibling specs triggers full design-evidence and door reads across unrelated consumer subsystems. Commit B is not blocked by sibling citations, so the sibling citations are repointed cleanly immediately after Commit B using `specpath.ClosedCitation`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-11 assumed a tree-only fix preserves last-member deletion on every path | `Editor.deleteLeafListValue` reaches `Editor.rewriteWholeLeaf`, which wrote a whole-leaf deletion when zero members remained | Phase 4 editor audit and `editor_empty_leaflist_test.go` | Fixed `rewriteWholeLeaf` / draft serialization (`EmptyLeafList = "[ ]"`) and covered with `TestEmptyListDraft`, `TestSessionDeleteLastCIDR`, and `TestDeleteLastMemberKeepsEmptyList` |
+| assumption | A-6 assumed a single empty quoted token (`[ "" ]`) stays distinct automatically | `leafListItems` interpreted a scalar empty string as zero values | Phase 4/5 validation testing | Preserved `[ "" ]` as a single malformed token distinct from `[ ]`; covered by `TestEmptyListBlankDraftValue` and `test/ui/start-leaves-out-bad-address-group.ci` |
+| approach | `docs/architecture/core-design.md` Section 14b was not updated in Phase 1 to cite `internal/core/policygroup` | Documentation Update Checklist item 12 required updating 14b when member classification and refusal builders moved to the core leaf | Closure Step 4 documentation review | Updated `docs/architecture/core-design.md` Section 14b with `<!-- source: internal/core/policygroup/member.go -- Classify, HostBitsError, Covered, Redundant -->` in Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| `policy { address-group <name> { cidr [ ... ]; invert ...; } }` | Done | `internal/component/policy/yang/ze-policy-conf.yang` (`list address-group`, `typedef address-member`, `typedef member-token`) | Accepts empty groups, `cidr`, `invert yes/no` |
+| Shared member rule and covered-member predicate | Done | `internal/core/policygroup/member.go` (`Classify`, `HostBitsError`, `Covered`, `Redundant`), `refusal.go` | `firewall/address_list.go` delegates here; `networkCovered` removed |
+| `@name` syntax, no nesting, `none` keyword | Done | `internal/component/policy/address_group.go` (`addressGroupReference`), `internal/core/policygroup/refusal.go` (`NestedGroupError`, `NoneBesideMembersError`) | `none` stands alone, refused as list key, accepted at all positions |
+| Empty groups beside members; sole-empty and empty-list refusals | Done | `internal/component/policy/address_group.go` (`checkEmptyGroups`), `internal/component/config/tree.go` (`EmptyLeafList`, `mirrorKeepEmpty`) | Consumer `[ ]` and last-member delete preserved and refused; group's own `cidr [ ]` allowed |
+| Two shared types (`zt:address`, `policy:address-member`) | Done | `internal/component/config/yang/coreyang/ze-types.yang` (`typedef address`), `ze-policy-conf.yang` (`typedef address-member`), `ze-firewall-conf.yang` (`typedef ip-prefix`) | Firewall `ip-prefix` uses `zt:address` |
+| Typedef-carried `ze:reference` per union branch | Done | `internal/component/config/yang/model/type.go` (`Typedef.Extensions`), `compiler/emit_type.go` (`emitTypedefChain`), `yang/reference_typedef.go`, `reference_source.go`, `validator_instance.go` | Works for derived typedefs, unions, and external modules; conflicts refused at schema build |
+| Leaf context and member-source registry | Done | `internal/component/config/yang/reference_context.go` (`ReferenceContext`), `internal/core/policygroup/source.go` (`RegisterMemberSource`, `Source`) | Duplicate node registration refused; resolver errors propagate |
+| List key normalization and editor verbs | Done | `internal/component/config/list_key.go` (`ParseListAddress`), `setparser.go`, `parser_list.go`, `cli/editor_commands.go` | Bare host keys normalize to `/32`/`/128` across `set`/`delete`/`edit`/`deactivate`/`activate` |
+| Start scoping, definition blocks, group-name validator, hub reports | Done | `internal/component/config/service_blocks.go` (`RegisterDefinitionBlock`, `excludeInvalidServiceBlocks`, `externalStartupRefusal`), `tree_validators.go`, `internal/component/policy/register_reference.go`, `cmd/ze/hub/service_not_started.go` | Wildcard definition block `policy/address-group[*]`; exact left-out and referrer reports |
+| One registry lookup and per-family resolution with inversion | Done | `internal/core/policygroup/resolve.go` (`FromSection`, `FromLookup`, `Resolve`, `ResolveStatic`), `complement.go` (`complementFamily`), `internal/component/policy/registry.go` (`LookupData`) | Distinguishes `LiteralNone`, `NobodyGroups`, `EmptyGroups`, `EmptyComplements` |
+| External module projection, inferred reads, reload/rollback/restore, boot attribution | Done | `internal/component/config/yang/projection.go`, `projection_walk.go`, `internal/component/policy/register_projection.go`, `internal/component/config/plugin_verify.go`, `internal/component/plugin/server/` (`startup.go`, `reload_tx.go`, `reload_compensation.go`, `config_tx_bridge.go`, `restore_reload.go`), `pkg/plugin/rpc/types.go`, `internal/core/ipc/yang/ze-plugin-callback.yang` | Read-only `resolved` JSON on requested sections; inferred reads never leak into ownership |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestResolvePerFamily`, `test/parse/address-group-bare-host.ci` | Mixed IPv4/IPv6 accepted, bare host stored as `/32` |
+| AC-2 | Done | `TestHostBitsRefusalCovered`, `TestAddressGroupMemberRule`, `test/parse/address-group-host-bits.ci` | Uncovered and covered host-bits refusals match exact wording |
+| AC-3 | Done | `TestAddressGroupReferenceSource`, `test/parse/address-group-nested-refused.ci` | Nested `@other` refused with copy/both-groups fix |
+| AC-4 | Done | `TestAddressGroupReferenceSource`, `test/parse/source-access-unknown-group.ci` | Unknown `@nco` refused with both fixes; Tab offers `@noc` |
+| AC-5 | Done | `TestClassifyMember`, `TestNormalizeHostByBranchType`, `TestAddressGroupMemberRule` | Consumer leaf refuses host bits and normalizes bare host to `/32` |
+| AC-6 | Done | `TestAddressGroupReferenceSource`, `test/parse/source-access-group-in-use.ci`, `TestStartLeavesOutBadGroup` | Deleting referenced group refused; unreferenced deleted; start leaves out bad block |
+| AC-7 | Done | `TestTypedefReferenceWalk`, `TestTypedefReferenceConflict`, `TestTypedefReferenceRegistration` | Derived typedef inherits reference; conflicting leaf reference refused |
+| AC-8 | Done | `TestParseAddressListRefusals`, `TestParseAddressListRefusesNoMember`, `TestParseAddressListEntryCap`, `TestParseAddressMatchRejectsHostBits`, `TestParseAddressMatchNormalizesBareHost`, `test/parse/firewall-prefix-host-bits-rejected.ci`, `test/parse/firewall-address-list-rejected.ci` | Existing firewall tests pass unchanged |
+| AC-9 | Done | `TestCoveredPredicateShared`, `TestParseAddressListAgreesWithCoreRule` | Core, policy source, and firewall parser agree; `networkCovered` removed |
+| AC-10 | Done | `TestResolvePerFamily`, `TestResolveFromDecodedSection`, `TestResolveFromLookupData`, `TestResolveUnknownNameIsError`, `TestResolveNone`, `TestResolveNamesNobodyGroup`, `TestResolveNamesEmptyGroup`, `TestResolveOnlyEmptyIsError`, `TestResolveAbsentSectionIsError` | Section and `LookupData` parity; errors on unknown/only-empty/absent section |
+| AC-11 | Done | `TestAddressGroupNamePattern`, `TestScopedValidatorLeavesOutOneEntry`, `TestStartLeavesOutMalformedNames`, `test/parse/address-group-none-and-empty.ci` | Invalid names (`-x`, `-y`) refused even when empty and isolated individually at start |
+| AC-12 | Done | `TestTypedefReferenceWalk`, `TestAddressGroupUnionCompletion`, `TestNormalizeHostByBranchType`, `TestEmptyGroupBesideOtherUnionBranch` | Earlier union branch (`any`) bypassed by source; completion includes `any`, `none`, `@noc` |
+| AC-13 | Done | `TestAddressGroupMemberRule`, `test/parse/address-group-zone-refused.ci` | Zoned IPv6 accepted at set, refused at commit/validate with host prefix fix |
+| AC-14 | Done | `TestEmptyGroupBesideMembers`, `TestSoleEmptyReferenceRefused`, `TestEmptyGroupsOnlyRefusedOnce`, `TestDuplicateEmptyGroupsRefusedOnce`, `TestEmptyGroupKeyedList`, `TestEmptyingReferencedGroupRefusedAtLeaf`, `test/parse/source-access-empty-group-beside-members.ci` | Empty placeholder accepted beside members; sole-empty refused once |
+| AC-15 | Done | `TestAddressMemberLeavesReadPolicy` (`internal/component/policy/address_pairing_test.go`) | Every linked registration with an `address-member` leaf reads `policy` |
+| AC-16 | Done | `TestNormalizeHostByBranchType`, `TestParseAddressMatchNormalizesBareHost` | `zt:address` branch normalizes; non-`zt:address` union does not; `isPrefixTypeName` deleted |
+| AC-17 | Done | `TestAddressListKeyStorage`, `TestAddressGroupKeyedList`, `TestAddressGroupCoveredKey`, `TestNoneRefusedAsKey` | List keys normalize bare host, always suggest rename on host bits, refuse `none` |
+| AC-18 | Done | `TestLeftOutDefinitionRefusal`, `TestReferrerRecordNamesDefinition`, `TestStartLeavesOutBadGroup`, `TestDefinitionBlockReport`, `TestDefinitionCausedBlockReport`, `TestExcludedBlockReportKeepsLeftOutAndSiblingFailures`, `TestExcludedBlockReportDeduplicatesRepeatedLeftOut`, `test/ui/start-leaves-out-bad-address-group.ci`, `test/plugin/source-access-start-bad-definition.ci` | Exact left-out definition and referrer reports in log and `ze doctor` |
+| AC-19 | Done | `TestNoneStandsAlone`, `TestNoneOfferedOnlyInEmptyList`, `test/parse/address-group-none-and-empty.ci` | `none` stands alone and completes only in empty lists |
+| AC-20 | Done | `TestGroupOwnEmptyListAccepted`, `TestEmptyListKeptAndRefused`, `TestDeleteLastMemberKeepsEmptyList`, `TestOtherLeafListEmptyUnchanged`, `TestSessionDeleteLastCIDR` | Present empty consumer list kept and refused; group `cidr [ ]` accepted; other leaf-lists unchanged |
+| AC-21 | Done | `TestNoneAcceptedAtEveryLeaf` | `none`, `@quarantine`, and `[ @quarantine 10.0.0.0/8 ]` accepted identically at allow and deny leaves |
+| AC-22 | Done | `TestEveryAddressMemberLeafHasBlock`, `TestPolicyRegistrationHoldsBoot` | Every linked `address-member` leaf sits under a service/definition block or `HoldsBoot` root |
+| AC-23 | Done | `TestListKeyVerbsReachNormalisedEntry` (`internal/component/cli/editor_address_key_test.go`) | `delete`, `edit`, `deactivate`, `activate` reach normalized `/32` key via bare host |
+| AC-24 | Done | `TestAddressGroupQuotedMember`, `TestStartLeavesOutSeveralDefinitions`, `TestEmptyListBlankDraftValue`, `test/ui/start-leaves-out-bad-address-group.ci` | `banana`, `10.0.0.0/33`, `"10.0.0.0 /8"`, and `[ "" ]` isolated at start with non-address refusal |
+| AC-25 | Done | `TestMemberSourceRegistry`, `TestMemberSourceDuplicateRefused`, `TestMemberSourceErrorIsResolutionError`, `TestAddressGroupSourcedMember`, `TestAddressGroupSourcedDefinition` | Registered member source accepted as non-empty; duplicate refused; resolver error propagates |
+| AC-26 | Done | `TestTypedefReferenceExternal`, `TestExternalModuleLeafNeedsNoRegistration`, `TestDeclaredProjectionRequiresRoot`, `TestDeclaredProjectionOffline`, `TestDeclaredProjectionSharedOwner`, `TestExternalPluginUnknownGroupUnderRegisteredServiceBlock`, `TestExternalPluginLeftOutGroupUnderSharedRoot`, `TestExternalEndpointNotScopedAndSoleLeftOut`, `TestExternalPluginFailurePreservesSimultaneousBlockingFailures`, `TestProjectionPlanSubRootAugment`, `TestProjectionPlanWildcardRoot`, `TestProjectionPlanMissingRootRefusal`, `TestProjectionPlanRejectsSubRootBelowList`, `TestExternalProjectionTransition`, `TestProjectionOperationCoverage`, `TestProjectionCompensation`, `test/plugin/external-address-group-{query,start,projection,commit,restore}.ci` | External module validation, Tab completion, host projection, inferred-read isolation, reload/rollback/restore, and shared-root boot refusal |
+| AC-27 | Done | `TestAddressGroupInversion`, `TestAddressGroupInvertRequiresMembers`, `TestExternalGroupInversion`, `test/plugin/external-address-group-commit.ci` | Disjoint family complement matches compiled and external views; full-family empty complement tracked; invalid inversions and two-source groups refused |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestClassifyMember`, `TestHostBitsRefusalCovered`, `TestCoveredPredicateShared` | Done | `internal/core/policygroup/member_test.go` | Verified green (`-race`) |
+| `TestResolvePerFamily`, `TestResolveUnknownNameIsError`, `TestResolveFromDecodedSection`, `TestResolveFromLookupData`, `TestResolveNone`, `TestResolveNamesNobodyGroup`, `TestResolveNamesEmptyGroup`, `TestResolveOnlyEmptyIsError`, `TestResolveAbsentSectionIsError` | Done | `internal/core/policygroup/resolve_test.go` | Verified green (`-race`) |
+| `TestMemberSourceRegistry`, `TestMemberSourceDuplicateRefused`, `TestMemberSourceErrorIsResolutionError`, `TestAddressGroupInversion` | Done | `internal/core/policygroup/resolve_test.go` | Verified green (`-race`) |
+| `TestNoneStandsAlone`, `TestNoneRefusedAsKey`, `TestNoneOfferedOnlyInEmptyList`, `TestNoneAcceptedAtEveryLeaf`, `TestEmptyGroupBesideMembers`, `TestSoleEmptyReferenceRefused`, `TestEmptyGroupsOnlyRefusedOnce`, `TestEmptyGroupKeyedList`, `TestEmptyingReferencedGroupRefusedAtLeaf`, `TestGroupOwnEmptyListAccepted`, `TestAddressGroupReferenceSource`, `TestAddressGroupNamePattern` | Done | `internal/component/policy/address_group_test.go` | Verified green (`-race`) plus Round 1 regression tests |
+| `TestEmptyListKeptAndRefused`, `TestDeleteLastMemberKeepsEmptyList`, `TestOtherLeafListEmptyUnchanged` | Done | `internal/component/config/empty_leaflist_test.go` | Verified green |
+| `TestScopedValidatorLeavesOutOneEntry` | Done | `internal/component/config/definition_blocks_test.go` | Verified green (`-race`) |
+| `TestEveryAddressMemberLeafHasBlock`, `TestAddressMemberLeavesReadPolicy` | Done | `internal/component/policy/address_pairing_test.go` | Verified green in both tagged and untagged builds (`-race`) |
+| `TestPolicyRegistrationHoldsBoot` | Done | `internal/component/policy/address_holds_boot_test.go` | Verified green with full feature tags (`-race`) |
+| `TestListKeyVerbsReachNormalisedEntry`, `TestAddressGroupKeyedList` | Done | `internal/component/cli/editor_address_key_test.go` | Verified in CLI package |
+| `TestLeftOutDefinitionRefusal`, `TestReferrerRecordNamesDefinition`, `TestStartLeavesOutBadGroup` | Done | `internal/component/config/definition_start_test.go` | Verified green (`-race`) |
+| `TestDefinitionBlockReport`, `TestDefinitionCausedBlockReport` | Done | `cmd/ze/hub/definition_report_test.go` | Verified with hub report tests |
+| `TestTypedefReferenceWalk`, `TestTypedefReferenceConflict`, `TestTypedefReferenceRegistration`, `TestTypedefReferenceExternal`, `TestTypedefReferenceContext`, `TestTypedefReferenceEquivalentBranches` | Done | `internal/component/config/yang/reference_typedef_test.go` | Covers planned typedef-chain, branch-scoping, and conflict tests (see Deviations); verified green (`-race`) |
+| `TestExternalModuleLeafNeedsNoRegistration` | Done | `internal/component/plugin/server/external_address_projection_test.go` | Verified green |
+| `TestExternalProjectionTransition`, `TestProjectionOperationCoverage`, `TestProjectionCompensation`, `TestExternalGroupInversion` | Done | `internal/component/plugin/server/reload_projection_test.go`, `reload_projection_operation_test.go` | Covers AC-26/AC-27 transitions, coverage, compensation, inversion |
+| `TestDeclaredProjectionSharedOwner`, `TestExternalPluginUnknownGroupUnderRegisteredServiceBlock`, `TestExternalPluginLeftOutGroupUnderSharedRoot`, `TestExternalEndpointNotScopedAndSoleLeftOut`, `TestExternalPluginFailurePreservesSimultaneousBlockingFailures` | Done | `internal/component/config/declared_projection_test.go`, `external_start_scope_test.go`, `definition_blocks_test.go` | Covers planned `TestExternalOwnerBootScope`; verified green (`-race`) |
+| `TestNormalizeHostByBranchType` | Done | `internal/component/config/address_write_test.go` | Verified green |
+| `TestParseAddressListAgreesWithCoreRule` | Done | `internal/component/firewall/address_list_test.go` | Verified green (`-race`) beside unchanged AC-8 firewall tests |
+| Functional `.ci` suite (`address-group-*`, `start-leaves-out-bad-address-group`, `firewall-*-rejected`, `source-access-*`, `external-address-group-*`) | Done | `test/parse/`, `test/ui/`, `test/plugin/` | All `.ci` files present and verified against spec claims; owed main-thread run commands listed |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/policygroup/` (`member.go`, `refusal.go`, `context.go`, `source.go`, `resolve.go`, `complement.go`, `*_test.go`) | Done | New core leaf, zero component imports |
+| `internal/component/policy/` (`yang/ze-policy-conf.yang`, `address_group.go`, `register.go`, `register_reference.go`, `register_projection.go`, `address_*_test.go`) | Done | Group schema, reference source, scoped validator, definition block, projection source, pairing and boot-hold tests |
+| `internal/component/config/yang/` (`coreyang/ze-types.yang`, `coreyang/ze-extensions.yang`, `model/type.go`, `compiler/emit_type.go`, `reference_typedef.go`, `reference_context.go`, `reference_source.go`, `reference_instances.go`, `validator_instance.go`, `projection.go`, `projection_walk.go`, `*_test.go`) | Done | Typedef extensions, per-branch reference resolution, projection planning and walk |
+| `internal/component/config/` (`service_blocks.go`, `validate_sections.go`, `tree_validators.go`, `tree.go`, `setparser.go`, `list_key.go`, `parser_list.go`, `plugin_verify.go`, `declared_schemas.go`, `storage/cli/cmd_restore.go`, `*_test.go`) | Done | Branch normalization, empty leaf-list preservation, definition blocks, external boot refusal, section/diff projection builders |
+| `internal/component/firewall/` (`address_list.go`, `address_list_test.go`, `yang/ze-firewall-conf.yang`) | Done | Delegates member rule to `policygroup`; `networkCovered` removed; `typedef ip-prefix` uses `zt:address` |
+| `cmd/ze/hub/` (`service_not_started.go`, `main.go`, `declared_plugins.go`, `doctor_codes.go`, `*_test.go`) | Done | Definition-block and referrer startup reports, deduplicated mixed-cause reporting |
+| `internal/component/plugin/server/`, `pkg/plugin/rpc/`, `internal/core/ipc/yang/` | Done | Optional `resolved` JSON on `ConfigSection`/`ConfigDiffSection`, inferred-read tracking, participant-local reload/rollback/restore delivery |
+| `features/policy-address-group.md`, `website/changes/fragments/policy-address-group.md`, `docs/` | Done | Feature declaration, operator news fragment, architecture/guide/plugin-dev docs |
+
+### Audit Summary
+- **Total items:** 27 ACs, 11 Task requirements, 18 TDD test groups, 8 subsystem file groups
+- **Done:** 27/27 ACs, 11/11 Task requirements, 18/18 TDD test groups, 8/8 file groups
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (recorded in Deviations: renamed test identifiers covering identical assertions; post-Commit-B closed-citation repair for sibling specs)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Shared `policy address-group` definition with `cidr`, bare-host normalization, host-bits/zone/nested refusals, `none`, empty placeholders, and `invert yes` | Unit + functional `.ci` | `internal/core/policygroup` unit suite (`job-unit-pkg-014c4e36.log`, `-race` exit 0), `internal/component/policy` full suite (`job-unit-pkg-ded3efaf.log`, `-race` exit 0), `test/parse/address-group-bare-host.ci`, `test/parse/address-group-host-bits.ci`, `test/parse/address-group-nested-refused.ci`, `test/parse/address-group-zone-refused.ci`, `test/parse/address-group-none-and-empty.ci` |
+| Single member rule and covered-member predicate shared with firewall without altering firewall refusals | Unit + parity + functional `.ci` | `internal/component/firewall` `^TestParseAddress` suite including `TestParseAddressListAgreesWithCoreRule` (`job-unit-pkg-de6fed07.log`, `-race` exit 0), `networkCovered` absent from `internal/component/firewall/`, `test/parse/firewall-prefix-host-bits-rejected.ci`, `test/parse/firewall-address-list-rejected.ci` |
+| Typedef-carried `ze:reference` per union branch reaching built-in and external modules with no per-leaf Go registration | Unit + functional `.ci` | `internal/component/config/yang` full suite (`job-unit-pkg-5ff3bfc3.log`, `-race` exit 0), `TestAddressMemberLeavesReadPolicy` and `TestEveryAddressMemberLeafHasBlock` in tagged (`job-unit-pkg-ded3efaf.log`) and untagged (`job-unit-pkg-2ab06c14.log`) builds, `test/parse/source-access-unknown-group.ci`, `test/parse/source-access-empty-group-beside-members.ci`, `test/parse/source-access-group-in-use.ci` |
+| Startup isolation of bad address groups as definition blocks with actionable `doctor-service-not-started` reports and preserved boot-hold for unscoped/external/policy-root failures | Unit + functional `.ci` | `internal/component/config` AC-26 startup scoping suite (`job-unit-pkg-4bd92eee.log`, `-race` exit 0), `TestPolicyRegistrationHoldsBoot` (`job-unit-pkg-ded3efaf.log`, `-race` exit 0), `cmd/ze/hub` report tests, `test/ui/start-leaves-out-bad-address-group.ci`, `test/plugin/source-access-start-bad-definition.ci` |
+| External plugin host projection (`resolved` JSON) across query, configure, commit, SIGHUP reload, rollback, compensation, and restore without leaking `policy` ownership | Unit + functional `.ci` | `TestProjectionPlan*`, `TestExternalProjectionTransition`, `TestProjectionOperationCoverage`, `TestProjectionCompensation`, `TestExternalGroupInversion`, `test/plugin/external-address-group-query.ci`, `test/plugin/external-address-group-start.ci`, `test/plugin/external-address-group-projection.ci`, `test/plugin/external-address-group-commit.ci`, `test/plugin/external-address-group-restore.ci` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none (all AC-1..AC-27 foundation work is complete; downstream consumers and live `dns`/`url`/`country`/`dynamic` sources were explicitly out of scope from design) | Out of scope for foundation spec | `plan/post-release/features/spec-service-source-access-lists.md`, `plan/post-release/features/spec-address-group-consumers-1-forwarding.md`, `plan/post-release/features/spec-address-group-consumers-2-bgp-policy.md`, `plan/post-release/features/spec-address-group-consumers-3-services-protocols.md`, `plan/post-release/features/spec-firewall-remote-group.md`, `plan/post-release/features/spec-firewall-geoip-set.md`, `plan/post-release/features/spec-firewall-dynamic-address-group.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/policy-address-group-07c24f72-a2e3-454a-bd90-05a536518ff9.md` |
+| `./le spec review check` | `review_gate: OK (128 code files, clean, hashes match tmp/review/policy-address-group-07c24f72-a2e3-454a-bd90-05a536518ff9.md)` |
+| Rounds | 2 (Round 1 independent review `6834e737` found 1 BLOCKER, 5 ISSUEs, 2 NOTEs; all fixed; Round 2 independent review `97734409` returned CLEAN with 0 BLOCKER, 0 ISSUE; independent closure verification over full 128-file population confirmed CLEAN + Go style pass clean) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, spec-completeness+design-documents+go-style |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| B-1 | BLOCKER | External plugin leaf augmenting a registered compiled-in service block could exclude that service block at startup, and pass-2 external left-out failures fell back to pass-1's definition error | `internal/component/config/service_blocks.go` (`groupScopedFailures`, `excludeInvalidServiceBlocks`), `validate_sections.go` (`SectionValidationError.Message`) | Refused scoping any `ExternalEndpoint != ""` error in `groupScopedFailures`, added `externalStartupRefusal` preserving simultaneous blocking failures, prefixed external endpoint in `SectionValidationError.Message`, added `external_start_scope_test.go` |
+| I-1 | ISSUE | `ExcludedBlock.LeftOut` was set whenever any joined cause wrapped a left-out definition, dropping sibling failures or a second left-out definition from the hub startup report | `internal/component/config/service_blocks.go` (`excludeInvalidServiceBlocks`), `cmd/ze/hub/service_not_started.go` (`excludedBlockReport`, `serviceBlockRefusal`) | Added `soleLeftOutDefinition`, `LeftOutBlock`, `pureLeftOutCauses`, `leftOutCauseParts`, and `seenLeftOut` deduplication; added tests in `definition_blocks_test.go`, `external_start_scope_test.go`, `service_not_started_test.go` |
+| I-2 | ISSUE | `NewProjectionPlan` attached projected leaves only to top-level root names, breaking valid sub-root (`service/acme-monitor`) and wildcard (`*`) requests and not refusing sub-roots below YANG lists | `internal/component/config/yang/projection.go` (`NewProjectionPlan`, `CheckRoots`) | Added `matchProjectionRoot`, `rootMatchSpecificity`, `addressableNodes`, `neededProjectionRoot`; added four unit tests in `projection_test.go` |
+| I-3 | ISSUE | Mixed-union leaf-lists and keyed lists (`[ any @standby ]`) failed sole-empty validation and projection, and repeated first empty tokens emitted duplicate refusals | `internal/component/config/yang/reference_context.go`, `projection_walk.go`, `internal/component/policy/address_group.go`, `register_projection.go` | Added `ReferenceContext.SiblingCount`, `emptyChecked` guard, deduplicated `names` in `checkEmptyGroups`, and `emptyGroupProjectionAnswers`; added regression tests in `projection_test.go`, `address_group_test.go`, `address_projection_test.go` |
+| I-4 | ISSUE | `address_pairing_test.go` carried a 5-tag build constraint that skipped `TestAddressMemberLeavesReadPolicy` and `TestEveryAddressMemberLeafHasBlock` in untagged builds | `internal/component/policy/address_pairing_test.go` | Removed build tag from `address_pairing_test.go` and moved `TestPolicyRegistrationHoldsBoot` into `address_holds_boot_test.go` (`ze_policyroute && ze_vpp`) |
+| I-5 | ISSUE | Missing table-driven parity test asserting `firewall.ParseAddressList` agrees with `policygroup.ResolveStatic` (AC-9) | `internal/component/firewall/address_list_test.go` | Added `TestParseAddressListAgreesWithCoreRule` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/core/policygroup/` (`member.go`, `refusal.go`, `context.go`, `source.go`, `resolve.go`, `complement.go`) | Yes | Tracked in commit `a2793218ec`, verified via `git log` and `read_file` |
+| `internal/component/config/external_start_scope_test.go` | Yes | Read in full; verifies AC-26 external startup scoping and multi-definition exclusion |
+| `internal/component/policy/address_holds_boot_test.go` | Yes | Read in full; `TestPolicyRegistrationHoldsBoot` (`//go:build ze_policyroute && ze_vpp`) |
+| `features/policy-address-group.md` | Yes | Read in full; `./le feature report feature policy-address-group` exits 0 (`experimental`, `partial`) |
+| `website/changes/fragments/policy-address-group.md` | Yes | Written in closure; front matter (`spec`, `topic: Config`, `feature: policy-address-group`) and 6 fixed headings |
+| `test/parse/address-group-{bare-host,host-bits,nested-refused,none-and-empty,zone-refused}.ci` | Yes | `ls -la` confirmed all 5 files present (894–1398 bytes) |
+| `test/ui/start-leaves-out-bad-address-group.ci` | Yes | `ls -la` confirmed present (3683 bytes) |
+| `test/parse/source-access-{unknown-group,group-in-use,empty-group-beside-members}.ci` | Yes | `ls -la` confirmed all 3 files present (1185–1922 bytes) |
+| `test/plugin/source-access-start-bad-definition.ci` | Yes | `ls -la` confirmed present (2466 bytes) |
+| `test/plugin/external-address-group-{commit,projection,query,restore,start}.ci` | Yes | `ls -la` confirmed all 5 files present (2973–4712 bytes) |
+| `test/parse/firewall-{prefix-host-bits-rejected,address-list-rejected}.ci` | Yes | `ls -la` confirmed both unchanged files present (2877–2881 bytes) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-3 | Mixed-family group, bare host `/32`, host-bits covered/uncovered fix, nested `@other` refused | `job-unit-pkg-014c4e36.log` (`policygroup`, exit 0), `job-unit-pkg-ded3efaf.log` (`policy`, exit 0), `test/parse/address-group-{bare-host,host-bits,nested-refused}.ci` read |
+| AC-4..AC-6 | Consumer leaf `@noc`/`@nco`, host normalization, deletion-in-use refusal, startup scoping | `job-unit-pkg-ded3efaf.log` (`TestAddressGroupReferenceSource`), `test/parse/source-access-{unknown-group,group-in-use}.ci` read |
+| AC-7, AC-12 | Typedef-carried `ze:reference` per union branch, conflict refusal, completion with sibling union branch | `job-unit-pkg-5ff3bfc3.log` (`config/yang` full suite including `reference_typedef_test.go`, exit 0), `TestEmptyGroupBesideOtherUnionBranch` (`job-unit-pkg-ded3efaf.log`) |
+| AC-8, AC-9 | Firewall refusals preserved verbatim; parity with `policygroup`; `networkCovered` removed | `job-unit-pkg-de6fed07.log` (`firewall` `^TestParseAddress` including `TestParseAddressListAgreesWithCoreRule`, exit 0); `git grep networkCovered internal/component/firewall/` returned 0 hits |
+| AC-10, AC-25 | Per-family resolution over decoded section and `LookupData`, `none`/nobody/empty/absent-section errors, member-source registry | `job-unit-pkg-014c4e36.log` (`internal/core/policygroup` full suite, exit 0), `TestAddressGroupSourcedMember`/`TestAddressGroupSourcedDefinition` (`job-unit-pkg-ded3efaf.log`) |
+| AC-11, AC-13, AC-14, AC-19..AC-21 | Group-name validator, zone refusal, empty placeholders beside members, `none` rules, kept empty leaf-list | `job-unit-pkg-ded3efaf.log` (`policy` full suite, exit 0), `test/parse/address-group-{zone-refused,none-and-empty}.ci` and `test/parse/source-access-empty-group-beside-members.ci` read |
+| AC-15, AC-22 | Linked `address-member` leaves read `policy` and sit under a block or `HoldsBoot` root | `job-unit-pkg-ded3efaf.log` (full feature tags: `TestPolicyRegistrationHoldsBoot`, `TestAddressMemberLeavesReadPolicy`, `TestEveryAddressMemberLeafHasBlock`, exit 0) and `job-unit-pkg-2ab06c14.log` (untagged build pairing tests, exit 0) |
+| AC-16, AC-17, AC-23 | Branch-type `zt:address` normalization (no `isPrefixTypeName`/`leafNormalizesHostToPrefix`), keyed list normalization and editor verbs | `git grep "isPrefixTypeName\|leafNormalizesHostToPrefix" internal/` returned 0 hits; `TestNormalizeHostByBranchType`, `TestAddressListKeyStorage`, `TestListKeyVerbsReachNormalisedEntry`, `TestAddressGroupKeyedList` verified in source |
+| AC-18, AC-24 | Startup definition-block isolation, referrer reports carrying definition fix, malformed/quoted/blank tokens | `job-unit-pkg-4bd92eee.log` (`config` startup scoping suite, exit 0), `test/ui/start-leaves-out-bad-address-group.ci` and `test/plugin/source-access-start-bad-definition.ci` read |
+| AC-26, AC-27 | External module validation, Tab completion, host projection across query/start/commit/reload/restore, shared-root boot refusal, `invert yes` | `job-unit-pkg-4bd92eee.log` (`external_start_scope_test.go`), `job-unit-pkg-5ff3bfc3.log` (`projection_test.go`), `job-unit-pkg-ded3efaf.log` (`address_projection_test.go`), `test/plugin/external-address-group-{query,start,projection,commit,restore}.ci` read |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze config validate` host-bits refusal and covered delete-only fix | `test/parse/address-group-host-bits.ci` | Yes (read in full: validates `10.0.0.1/24`, `[ 10.0.0.0/8 10.0.0.1/24 ]`, `10.0.0.0/24`) |
+| `ze config validate` and `show config dump` bare host `/32` normalization | `test/parse/address-group-bare-host.ci` | Yes (read in full: asserts `"192.0.2.7/32"` present and `"192.0.2.7"` absent) |
+| `ze config validate` nested `@other` refusal | `test/parse/address-group-nested-refused.ci` | Yes (read in full: asserts nested refused with copy/both-groups fix) |
+| `ze config validate` zoned IPv6 refusal | `test/parse/address-group-zone-refused.ci` | Yes (read in full: asserts `fe80::1%eth0` refused with `fe80::1/128` fix) |
+| `ze config validate` empty groups, `none`, mixed `none`, invalid group names | `test/parse/address-group-none-and-empty.ci` | Yes (read in full: checks `standby { }`, `cidr [ ]`, `noc-1_a`, mixed `none`, `-x`, `-y`) |
+| `ze start` and `ze doctor` leaving out bad/typo/long/spaced/blank address groups | `test/ui/start-leaves-out-bad-address-group.ci` | Yes (read in full: checks `doctor-service-not-started`, exact definition reports, `good` kept, strict validate still refuses) |
+| Consumer leaf unknown `@nco` and deletion-in-use through `ze config validate` | `test/parse/source-access-unknown-group.ci`, `test/parse/source-access-group-in-use.ci` | Yes (read in full: exercises real `service dns-resolver allow-from` leaf) |
+| Consumer leaf empty group beside members and sole-empty refusal | `test/parse/source-access-empty-group-beside-members.ci` | Yes (read in full: exercises `deny-from [ @standby 10.0.0.0/8 ]`, `[ @standby ]`, and filled `standby`) |
+| Startup referrer exclusion naming left-out definition | `test/plugin/source-access-start-bad-definition.ci` | Yes (read in full: exercises `dns-resolver` naming `@broken`, verifies resolver stays down and `ze doctor` carries definition fix) |
+| Firewall term host-bits refusal through `ze config validate` | `test/parse/firewall-prefix-host-bits-rejected.ci` | Yes (read in full: unchanged, exercises IPv4/IPv6 `source-address` and `destination-address`) |
+| External module query, configure, live commit/Tab/inversion, SIGHUP reload, and restore | `test/plugin/external-address-group-{query,start,projection,commit,restore}.ci` | Yes (all 5 read in full: verify `resolved` JSON, no `root=policy`, exact verify/apply counts, inversion, refusal rollback, and Tab completion) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `compiler/emit_type.go` (`emitTypedefChain`) emits typedef extensions for external modules compiled through `CompileExternal`; proven by `TestTypedefReferenceExternal` and `test/plugin/external-address-group-query.ci` |
+| A-2 | confirmed | `ValidateCustomSections` runs the reference walk at commit (`cli/validator.go`), validate (`config/cli/cmd_validate.go`), reload and start (`config/loader.go`) |
+| A-3 | confirmed | `policy/address-group[*]` registered as definition block in `internal/component/policy/register_reference.go`; `excludeInvalidServiceBlocks` isolates bad groups in pass 1 and fails referrers in pass 2 (`TestReferrerRecordNamesDefinition`) |
+| A-4 | confirmed | `addressGroupReference` receives root, data path, and `ReferenceContext` with sibling values and list keys (`TestEmptyGroupKeyedList`, `TestEmptyGroupCompositeKeys`) |
+| A-5 | confirmed | Set leaf-list deduplication confirmed (`TestParserLeafListRepeatedStatements`, `TestParserOrderedLeafListPreservesDuplicates`); repeated empty refs in ordered lists deduplicated in `checkEmptyGroups` (`TestDuplicateEmptyGroupsRefusedOnce`) |
+| A-6 | broken (corrected) | Single empty token `[ "" ]` collapsed to scalar empty string in `leafListItems`; fixed to preserve `[ "" ]` as one malformed token distinct from `[ ]` (`TestEmptyListBlankDraftValue`, `TestStartLeavesOutSeveralDefinitions`, `test/ui/start-leaves-out-bad-address-group.ci`) |
+| A-7 | confirmed | `yang_schema.go` records `zt:address` derivation per union member from compiled `TypedefChain` (`TestNormalizeHostByBranchType`) |
+| A-8 | confirmed | `PublishExternalModules` / `PublishExternalDeclarations` join external modules into the published schema walked by `ValidateCustomSections` (`TestDeclaredProjectionOffline`, `TestDeclaredProjectionSharedOwner`) |
+| A-9 | confirmed | Added key normalization at `ParseListAddress` and parser key paths (`TestAddressListKeyStorage`, `TestAddressGroupKeyedList`, `TestListKeyVerbsReachNormalisedEntry`) |
+| A-10 | confirmed | Editor entry verbs (`delete`, `edit`, `deactivate`, `activate`) reach normalized `/32` key via bare host (`TestListKeyVerbsReachNormalisedEntry`) |
+| A-11 | broken (corrected) | `Editor.deleteLeafListValue` via `rewriteWholeLeaf` dropped empty lists on whole-list drafts; fixed with `EmptyLeafList = "[ ]"` draft representation (`TestEmptyListDraft`, `TestSessionDeleteLastCIDR`, `TestDeleteLastMemberKeepsEmptyList`) |
+| A-12 | confirmed | `ProjectionPlan.Reads` tracks inferred reads separately from Stage 1 `WantsConfig` and ownership (`TestDeclaredProjectionRequiresRoot`, `TestExternalProjectionTransition`, `test/plugin/external-address-group-start.ci`) |
+| A-13 | confirmed | `ReferenceContext.IsKey`, `FirstKey`, and `SiblingCount` set for both map-only and data keys (`TestNoneRefusedAsKey`, `TestEmptyGroupCompositeKeys`, `TestSiblingCountForMixedUnionKeyAndLeafList`) |
+| A-14 | confirmed | External compilation follows `import`/`include` closures including `ze-policy-conf` (`TestCompileExternalUsesImportAndIncludeClosure`, `TestExternalModuleLeafNeedsNoRegistration`, `test/plugin/external-address-group-query.ci`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| 1. Feature declaration (`features/policy-address-group.md`) | `./le feature report feature policy-address-group` (`experimental`, `partial`); anchors to `ze-policy-conf.yang`, `resolve.go`, `address_group.go`, `projection.go` | Yes |
+| 2. Config syntax (`docs/guide/configuration.md`, `docs/architecture/config/yang-config-design.md`) | `configuration.md` `#address-groups` and `yang-config-design.md` `ze:reference`, `ReferenceContext`, `KeepEmptyList`, address group membership, projections verified against source | Yes |
+| 3. CLI commands | No CLI command added (`git log --grep="Spec-work: policy-address-group"` adds zero `command.MustRegisterLocal` or `ze:command`) | Yes (No) |
+| 4. API/RPC (`docs/architecture/api/process-protocol.md`) | Updated in `44cbe71339` for optional `resolved` JSON on `ConfigSection`/`ConfigDiffSection` | Yes |
+| 5. Plugin system (`docs/architecture/plugin/plugin-system.md`) | Updated in `8c5b695227` and Commit A (`ConfigReads` note, `HoldsBoot` anchor, `External reference projection and failure attribution`) | Yes |
+| 6. User guides (`docs/guide/route-policy.md`, `docs/guide/firewall.md`) | `route-policy.md` links `configuration.md#address-groups` (anchor verified); `firewall.md` keeps exact host-bits/covered refusal descriptions | Yes |
+| 7. Transaction protocol (`docs/architecture/config/transaction-protocol.md`) | Updated in `44cbe71339` for projected changes, operation coverage, and rollback/undo | Yes |
+| 8. Plugin development (`docs/plugin-development/schema.md`, `protocol.md`, `handlers.md`, `README.md`) | Commit A adds `## Using Policy Address Groups` in `schema.md`; `44cbe71339` updated `protocol.md`, `handlers.md`, `README.md` | Yes |
+| 9. RFC behavior | Configuration foundation only; no wire protocol RFC behavior changed | Yes (No) |
+| 10. Test infrastructure (`docs/functional-tests.md`) | Updated in `44cbe71339` for external-yang fixture | Yes |
+| 11. Comparison (`docs/guide/migrating-from-vyos.md`) | Owned by `spec-address-group-consumers-1-forwarding.md` once firewall consumer lands (per spec checklist) | Yes (deferred to consumers-1) |
+| 12. Internal architecture (`docs/architecture/core-design.md`, `internal/core/README.md`, `docs/architecture/config/yang-config-design.md`, `ai/doors/config-yang.md`, `ai/INDEX.md`) | `core-design.md` 14b updated in Commit A; `internal/core/README.md`, `yang-config-design.md`, `ai/doors/config-yang.md`, `ai/INDEX.md` updated and verified | Yes |
+| 13–14. Route metadata / Prometheus counters | None added in any `Spec-work: policy-address-group` commit | Yes (No) |
+| 15–17. Registered inventory, source anchors, examples | `./le doc check all`: 6,797 source anchors valid, 16,281 discovery anchors valid, hierarchy complete; `./le doc check links`: 0 broken links on touched files | Yes |

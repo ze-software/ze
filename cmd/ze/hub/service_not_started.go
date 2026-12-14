@@ -20,6 +20,7 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -218,7 +219,9 @@ func configBlockDisplay(path string) string {
 }
 
 // A service can be valid as written yet depend on a rejected definition.
-// Both reports must direct the operator to the definition's repair.
+// Both reports must direct the operator to the definition's repair. When a
+// block also carries independent sibling failures, keep both the left-out
+// definition explanation and every sibling cause.
 func excludedBlockReport(block zeconfig.ExcludedBlock, configPath string) serviceNotStarted {
 	if block.Definition {
 		return serviceNotStarted{
@@ -229,43 +232,121 @@ func excludedBlockReport(block zeconfig.ExcludedBlock, configPath string) servic
 	}
 	path := configBlockDisplay(block.Path)
 	if definition := block.LeftOut; definition != nil {
-		refusal := definitionRefusal(*definition, configPath)
-		kind := strings.TrimSuffix(definition.Service, " "+definition.Key)
-		var tb textbuf.Buffer
-		problem := tb.Str("The ").Str(block.Service).Str(" cannot start: `").Str(path).
-			Str("` names @").Str(definition.Key).Str(", the ").Str(kind).Str(" this start left out.").String()
-		return notStarted(block.Service, opererr.New(problem, refusal.Why(), refusal.Fix()))
+		if pureLeftOutCauses(splitExclusionCauses(block.Cause), definition) {
+			refusal := definitionRefusal(*definition, configPath)
+			kind := strings.TrimSuffix(definition.Service, " "+definition.Key)
+			var tb textbuf.Buffer
+			problem := tb.Str("The ").Str(block.Service).Str(" cannot start: `").Str(path).
+				Str("` names @").Str(definition.Key).Str(", the ").Str(kind).Str(" this start left out.").String()
+			return notStarted(block.Service, opererr.New(problem, refusal.Why(), refusal.Fix()))
+		}
 	}
 	return notStarted(block.Service, serviceBlockRefusal(block, path, configPath))
+}
+
+func splitExclusionCauses(cause error) []error {
+	if cause == nil {
+		return nil
+	}
+	if joined, ok := cause.(interface{ Unwrap() []error }); ok { //nolint:errorlint // Split only the loader's join, never evidence inside a validator's refusal.
+		return joined.Unwrap()
+	}
+	return []error{cause}
+}
+
+func pureLeftOutCauses(causes []error, definition *zeconfig.ExcludedBlock) bool {
+	if len(causes) <= 1 {
+		return true
+	}
+	for _, cause := range causes {
+		def, ok := zeconfig.LeftOutBlock(cause)
+		if !ok {
+			return false
+		}
+		if def.Path != definition.Path {
+			return false
+		}
+		if def.Key != definition.Key {
+			return false
+		}
+	}
+	return true
+}
+
+func leftOutCauseParts(def zeconfig.ExcludedBlock, path, configPath string) (problem, why, fix string) {
+	kind := strings.TrimSuffix(def.Service, " "+def.Key)
+	var tb textbuf.Buffer
+	problem = tb.Byte('`').Str(path).Str("` names @").Str(def.Key).
+		Str(", the ").Str(kind).Str(" this start left out").String()
+	if refusal, ok := errors.AsType[*opererr.Error](def.Cause); ok {
+		return problem, refusal.Why(), refusal.Fix()
+	}
+	return problem, def.Cause.Error(),
+		"Correct `" + configBlockDisplay(def.Path) + "` as `ze config validate " + configPath + "` reports"
+}
+
+func endsWithSentencePunctuation(b []byte) bool {
+	trimmed := bytes.TrimRight(b, " \t")
+	if len(trimmed) == 0 {
+		return true
+	}
+	switch trimmed[len(trimmed)-1] {
+	case '.', '!', '?':
+		return true
+	default:
+		return false
+	}
 }
 
 // The text report shows only the message and fix. Keep each validator's
 // public fields there, without exposing errors wrapped by the validator.
 func serviceBlockRefusal(block zeconfig.ExcludedBlock, path, configPath string) *opererr.Error {
-	causes := []error{block.Cause}
-	if joined, ok := block.Cause.(interface{ Unwrap() []error }); ok { //nolint:errorlint // Split only the loader's join, never evidence inside a validator's refusal.
-		causes = joined.Unwrap()
-	}
+	causes := splitExclusionCauses(block.Cause)
 	var evidence []error
 	var problem, why, fix textbuf.Buffer
+	appendParts := func(p, w, f string) {
+		if problem.Len() > 0 {
+			problem.Str("; ")
+			if !endsWithSentencePunctuation(why.Bytes()) {
+				why.Byte('.')
+			}
+			why.Byte(' ')
+			fix.Byte('\n')
+		}
+		problem.Str(p)
+		why.Str(w)
+		fix.Str(f)
+	}
+	seenLeftOut := make(map[string]bool)
 	for _, cause := range causes {
+		if def, ok := zeconfig.LeftOutBlock(cause); ok {
+			if seenLeftOut[def.Path] {
+				continue
+			}
+			seenLeftOut[def.Path] = true
+			p, w, f := leftOutCauseParts(*def, path, configPath)
+			appendParts(p, w, f)
+			continue
+		}
 		refusal, ok := errors.AsType[*opererr.Error](cause)
 		if !ok {
 			// The loader has already redacted these plain messages.
 			evidence = append(evidence, cause)
 			continue
 		}
-		if problem.Len() > 0 {
-			problem.Str("; ")
-			why.Byte(' ')
-			fix.Byte('\n')
+		appendParts(refusal.Problem(), refusal.Why(), refusal.Fix())
+	}
+	if block.LeftOut != nil {
+		if !seenLeftOut[block.LeftOut.Path] {
+			p, w, f := leftOutCauseParts(*block.LeftOut, path, configPath)
+			appendParts(p, w, f)
 		}
-		problem.Str(refusal.Problem())
-		why.Str(refusal.Why())
-		fix.Str(refusal.Fix())
 	}
 	if problem.Len() == 0 {
 		return blockUnservable(block.Service, path, configPath, block.Cause)
+	}
+	if !endsWithSentencePunctuation(why.Bytes()) {
+		why.Byte('.')
 	}
 	why.Str(" ze never starts a service on an approximation of its configuration. ").
 		Str("After the correction, run `ze config validate ").Str(configPath).Str("`, then restart ze")

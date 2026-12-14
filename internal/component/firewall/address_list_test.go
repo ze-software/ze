@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 func prefixesOf(t *testing.T, texts ...string) []netip.Prefix {
@@ -327,5 +328,66 @@ func TestEvalMatchAddressList(t *testing.T) {
 	}
 	if want := "source-address 10.0.0.2 not in 82.219.212.0/24, 192.168.1.0/24, 10.0.0.1/32"; reason != want {
 		t.Errorf("miss reason = %q, want %q", reason, want)
+	}
+}
+
+// VALIDATES: firewall.ParseAddressList agrees with policygroup's shared member
+// rule on canonical prefixes, bare hosts, host bits (covered and uncovered),
+// zone identifiers, and malformed addresses.
+// PREVENTS: the firewall address parser drifting from the shared core rule or
+// carrying a separate covered-member fix.
+func TestParseAddressListAgreesWithCoreRule(t *testing.T) {
+	const leaf = "source-address"
+	lookup := policygroup.FromSection(map[string]any{})
+	cases := []struct {
+		name        string
+		members     []string
+		wantRefused bool
+		wantFix     string
+	}{
+		{name: "canonical prefix", members: []string{"10.0.0.0/24"}},
+		{name: "bare IPv4 host", members: []string{"192.0.2.7"}},
+		{name: "bare IPv6 host", members: []string{"2001:db8::1"}},
+		{name: "host bits uncovered", members: []string{"10.0.0.1/24"}, wantRefused: true,
+			wantFix: "delete source-address 10.0.0.1/24, then set source-address 10.0.0.0/24"},
+		{name: "host bits covered", members: []string{"10.0.0.0/8", "10.0.0.1/24"}, wantRefused: true,
+			wantFix: "delete source-address 10.0.0.1/24"},
+		{name: "zone identifier", members: []string{"fe80::1%eth0"}, wantRefused: true,
+			wantFix: "delete source-address fe80::1%eth0, then set source-address fe80::1/128"},
+		{name: "malformed address", members: []string{"not-an-address"}, wantRefused: true,
+			wantFix: "delete source-address not-an-address"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fwPrefixes, fwErr := ParseAddressList(leaf, tc.members)
+			coreRes, coreErr := policygroup.ResolveStatic(leaf, tc.members, lookup)
+			if !tc.wantRefused {
+				if fwErr != nil {
+					t.Fatalf("ParseAddressList refused %q: %v", tc.members, fwErr)
+				}
+				if coreErr != nil {
+					t.Fatalf("policygroup.ResolveStatic refused %q: %v", tc.members, coreErr)
+				}
+				corePrefixes := append(slices.Clone(coreRes.IPv4), coreRes.IPv6...)
+				if !slices.Equal(fwPrefixes, corePrefixes) {
+					t.Errorf("prefixes mismatch: firewall=%v core=%v", fwPrefixes, corePrefixes)
+				}
+				return
+			}
+			fwOp := operatorError(t, fwErr)
+			coreOp := operatorError(t, coreErr)
+			if fwOp.Problem() != coreOp.Problem() {
+				t.Errorf("problem mismatch:\nfirewall: %q\ncore:     %q", fwOp.Problem(), coreOp.Problem())
+			}
+			if fwOp.Why() != coreOp.Why() {
+				t.Errorf("why mismatch:\nfirewall: %q\ncore:     %q", fwOp.Why(), coreOp.Why())
+			}
+			if fwOp.Fix() != coreOp.Fix() {
+				t.Errorf("fix mismatch:\nfirewall: %q\ncore:     %q", fwOp.Fix(), coreOp.Fix())
+			}
+			if tc.wantFix != "" && fwOp.Fix() != tc.wantFix {
+				t.Errorf("fix = %q, want %q", fwOp.Fix(), tc.wantFix)
+			}
+		})
 	}
 }

@@ -1,12 +1,9 @@
-//go:build ze_bgp && ze_ssh && ze_lg && ze_policyroute && ze_vpp
-
 // Design: docs/architecture/config/yang-config-design.md -- Address group membership
 // Related: register_reference.go -- ownership of named definitions at startup
 
 package policy_test
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -145,30 +142,4 @@ func TestEveryAddressMemberLeafHasBlock(t *testing.T) {
 	require.Empty(t, missingAddressBlocks(append(regs, holder), paths))
 	_, _, matched := config.MatchServiceBlock("policy/address-group[example]/cidr")
 	require.True(t, matched, "a bad definition must be isolated even when policy holds boot")
-}
-
-// VALIDATES: data-plane exclusion refuses to prune the whole policy root or a child.
-// PREVENTS: a policy route disappearing while a different data plane forwards traffic.
-func TestPolicyRegistrationHoldsBoot(t *testing.T) {
-	const input = `interface { backend vpp; }
-	firewall { backend vpp; }
-	policy {
-		route R {
-			interface "eth*";
-			rule block-quic {
-				when { destination-port 443; protocol udp; }
-				then { drop; }
-			}
-		}
-	}`
-	path := filepath.Join(t.TempDir(), "policy.conf")
-	_, strict := config.ReadConfig(input, path, nil)
-	require.ErrorContains(t, strict, "policy route")
-	require.ErrorContains(t, strict, "set interface backend kernel")
-	_, start := config.ReadConfigForStart(input, path, nil)
-	require.EqualError(t, start, strict.Error())
-	reg := registry.LookupWithoutYANG(policy.PluginName)
-	require.NotNil(t, reg)
-	require.True(t, reg.HoldsBoot)
-	require.Contains(t, reg.ConfigRoots, policy.RootName)
 }

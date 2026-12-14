@@ -53,6 +53,16 @@ func groupValidator(t *testing.T) *yang.Validator {
 					leaf label { type string; }
 					leaf member { type policy:address-member; }
 				}
+				list union-entry {
+					key "member";
+					leaf member {
+						type union {
+							type enumeration { enum any; }
+							type policy:address-member;
+						}
+					}
+					leaf label { type string; }
+				}
 			}
 		}`,
 	})
@@ -230,6 +240,69 @@ func TestEmptyGroupsOnlyRefusedOnce(t *testing.T) {
 	errs := v.ValidateReferences(root)
 	require.Len(t, errs, 1)
 	require.Contains(t, errs[0].Message, "@standby, @spare")
+}
+
+// VALIDATES: Repeating the first empty group emits one refusal listing each group once.
+// PREVENTS: Duplicate sole-empty diagnostics when the first token repeats.
+func TestDuplicateEmptyGroupsRefusedOnce(t *testing.T) {
+	v := groupValidator(t)
+	root := groupRoot(t, map[string]any{"deny": []string{"@standby", "@standby"}})
+	errs := v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "fixture deny names only empty address groups: @standby")
+	require.NotContains(t, errs[0].Message, "@standby, @standby")
+
+	root = groupRoot(t, map[string]any{"deny": []string{"@standby", "@spare", "@standby"}})
+	errs = v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "fixture deny names only empty address groups: @standby, @spare")
+	require.NotContains(t, errs[0].Message, "@spare, @standby")
+}
+
+// VALIDATES: An empty address group beside a non-address-member union branch is accepted.
+// PREVENTS: Rejecting [ any @standby ] as naming only empty groups while still refusing lone @standby and unknown groups.
+func TestEmptyGroupBesideOtherUnionBranch(t *testing.T) {
+	v := groupValidator(t)
+	for _, values := range [][]string{{"any", "@standby"}, {"@standby", "any"}} {
+		root := groupRoot(t, map[string]any{"choice": values})
+		require.Empty(t, v.ValidateReferences(root))
+	}
+	root := groupRoot(t, map[string]any{"choice": []string{"@standby"}})
+	errs := v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "fixture choice names only empty address groups: @standby")
+
+	root = groupRoot(t, map[string]any{"choice": []string{"any", "@nco"}})
+	errs = v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "no address group nco is defined")
+}
+
+// VALIDATES: A mixed-union keyed list holding a non-address-member key beside
+// an empty address group is accepted, while lone empty keys and unknown keys fail.
+// PREVENTS: Refusing a keyed list entry keyed by @standby beside an entry keyed by any.
+func TestEmptyGroupKeyedListBesideOtherUnionBranch(t *testing.T) {
+	v := groupValidator(t)
+	root := groupRoot(t, map[string]any{"union-entry": map[string]any{
+		"any":      map[string]any{"label": "fallback"},
+		"@standby": map[string]any{"label": "future"},
+	}})
+	require.Empty(t, v.ValidateReferences(root))
+
+	root = groupRoot(t, map[string]any{"union-entry": map[string]any{
+		"@standby": map[string]any{"label": "future"},
+	}})
+	errs := v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "only empty address groups: @standby")
+
+	root = groupRoot(t, map[string]any{"union-entry": map[string]any{
+		"any":  map[string]any{"label": "fallback"},
+		"@nco": map[string]any{"label": "bad"},
+	}})
+	errs = v.ValidateReferences(root)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "no address group nco is defined")
 }
 
 // VALIDATES: The other entries' map keys are siblings.

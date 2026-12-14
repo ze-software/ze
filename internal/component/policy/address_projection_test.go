@@ -51,6 +51,16 @@ func projectionSchema(t *testing.T) *yang.Resolved {
 					ordered-by user;
 					leaf source { type policy:address-member; }
 				}
+				list union-member {
+					key "source";
+					ordered-by user;
+					leaf source {
+						type union {
+							type enumeration { enum any; }
+							type policy:address-member;
+						}
+					}
+				}
 			}
 			augment "/base:fixture/base:zone" { uses filter; }
 		}`,
@@ -168,6 +178,71 @@ func TestAddressProjectionReject(t *testing.T) {
 	for _, value := range []string{"@standby", "@missing"} {
 		answer, err := plan.Project("fixture", projectionRoot(t, map[string]any{"host": "none", "match": value}))
 		require.ErrorContains(t, err, "match")
+		require.Empty(t, answer)
+	}
+}
+
+// VALIDATES: A mixed-union leaf-list holding another union branch beside empty
+// groups projects each empty group with its original position instead of
+// failing the sole-empty check, while still refusing unknown groups and none.
+// PREVENTS: Host projection disagreeing with reference validation on [ any @standby ].
+func TestAddressProjectionEmptyGroupBesideOtherUnionBranch(t *testing.T) {
+	plan := projectionPlan(t)
+	const path = `[{"module":"acme-base-conf","name":"fixture"},
+		{"module":"acme-base-conf","name":"zone","keys":[
+			{"module":"acme-base-conf","name":"label","value":"west"},
+			{"module":"acme-base-conf","name":"id","value":"edge"}]},
+		{"module":"acme-guard-conf","name":"match"}]`
+
+	answer, err := plan.Project("fixture", projectionRoot(t, map[string]any{
+		"match": []any{"any", "@standby", "@spare"},
+	}))
+	require.NoError(t, err)
+	require.JSONEq(t, `[{"source":"policy-address-group","path":`+path+`,"values":[
+		{"position":1,"token":"@standby","kind":"empty-group","ipv4":[],"ipv6":[],"inverted":false,"has-ipv4":false,"has-ipv6":false},
+		{"position":2,"token":"@spare","kind":"empty-group","ipv4":[],"ipv6":[],"inverted":false,"has-ipv4":false,"has-ipv6":false}
+	]}]`, answer)
+
+	for _, bad := range [][]any{{"any", "@missing"}, {"any", "none"}} {
+		answer, err = plan.Project("fixture", projectionRoot(t, map[string]any{"match": bad}))
+		require.Error(t, err)
+		require.Empty(t, answer)
+	}
+}
+
+// VALIDATES: A mixed-union keyed list holding a non-address-member key beside
+// an empty group projects the empty group with its original entry position while
+// still refusing a lone empty key or unknown group.
+// PREVENTS: Host projection rejecting keyed lists with [ any @standby ].
+func TestAddressProjectionKeyedListEmptyGroupBesideOtherUnionBranch(t *testing.T) {
+	plan := projectionPlan(t)
+	answer, err := plan.Project("fixture", projectionRoot(t, map[string]any{
+		"union-member":                       map[string]any{"any": map[string]any{}, "@standby": map[string]any{}},
+		configorder.OrderKey("union-member"): []string{"any", "@standby"},
+	}))
+	require.NoError(t, err)
+	require.JSONEq(t, `[{"source":"policy-address-group","path":[
+		{"module":"acme-base-conf","name":"fixture"},
+		{"module":"acme-base-conf","name":"zone","keys":[
+			{"module":"acme-base-conf","name":"label","value":"west"},
+			{"module":"acme-base-conf","name":"id","value":"edge"}]},
+		{"module":"acme-guard-conf","name":"union-member","keys":[
+			{"module":"acme-guard-conf","name":"source","value":"@standby"}]},
+		{"module":"acme-guard-conf","name":"source"}
+	],"values":[
+		{"position":1,"token":"@standby","kind":"empty-group","ipv4":[],"ipv6":[],"inverted":false,"has-ipv4":false,"has-ipv6":false}
+	]}]`, answer)
+
+	for _, keys := range [][]string{{"@standby"}, {"any", "@missing"}} {
+		entries := make(map[string]any, len(keys))
+		for _, k := range keys {
+			entries[k] = map[string]any{}
+		}
+		answer, err = plan.Project("fixture", projectionRoot(t, map[string]any{
+			"union-member":                       entries,
+			configorder.OrderKey("union-member"): keys,
+		}))
+		require.Error(t, err)
 		require.Empty(t, answer)
 	}
 }

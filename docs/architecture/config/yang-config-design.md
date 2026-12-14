@@ -138,7 +138,7 @@ standard YANG tools ignore but ze interprets at runtime.
 | `ze:positional-only` | Marks a required command leaf as one value in a fixed sequence after the command path, in declaration order; leaf names identify fields in structured requests while the CLI consumes only their values | (none) |
 | `ze:rest-of-line` | Marks a command's string leaf as taking every word left on the line, with no word in it read as a keyword. At most one leaf per command, declared last. Every command whose handler takes free text, or a line in a grammar of its own, declares it, because the dispatcher refuses a word left past the declared grammar; the handler reads the leaf, never the raw tokens. Where the command names an rpc (`ze:rpc`) whose input declares the same argument, as the help and complete commands of `system command`, `plugin command` and `show command` do, that input leaf carries the rest-of-line leaf's name, so the command parameters REST and MCP publish (`buildParamMeta`, from the command's leaves) and the rpc documentation `ze help ai` and `ze yang doc` print (from the rpc's input) name one parameter (`docs/architecture/api/commands.md`, "Every route validates") | (none) |
 | `ze:related` | workbench: declares an operator tool descriptor on a config node | descriptor string |
-| `ze:reference` | Leaf or leaf-list names a configured entry that no leafref path can express. The argument names a source a component registers with `yang.RegisterReferenceSource`; the source answers, as a `yang.ReferenceAnswer`, the names offered at the leaf's position and, optionally, a `Check` that judges a value. Editor completion offers those names beside the choices of other union branches (`Validator.ReferenceInstances`). Commit (`Validator.ValidateReferences`) refuses a value the `Check` refuses, with its message, or, with no `Check`, any value not among the names, naming the leaf, the value and the configured choices. A `Check` MUST accept every name offered; it exists for an owner that accepts spellings it does not offer, such as a qualified `prefix-list:NAME` or an external plugin's `<plugin>:<filter>` (the `policy-filter` source, `internal/component/policy/reference_source.go`). A source no component registered refuses every value, so `ze start` refuses a module that names one ("Joining a module that no `init()` registered", below). The owner of the names learns which of them the configuration names from `Validator.ReferenceSourceValues`, which answers each value that selects the source, whichever module declares it, so the owner never lists the modules that refer to it (the `authz-profile` source, `internal/component/authz/profile_reference.go`, whose names include the built-in profiles no configuration defines, and `extractAuthzConfig` in `internal/component/config/infra/authz.go`). Use a standard `leafref` wherever a path fits, and `ze:reference` where the names include entries the configuration does not hold | source name |
+| `ze:reference` | Leaf, leaf-list, or typedef names a configured entry that no leafref path can express. The argument names a source a component registers with `yang.RegisterReferenceSource` or `yang.RegisterContextReferenceSource` (which receives `yang.ReferenceContext`: the leaf's extensions, sibling values, key status, and left-out startup definitions); the source answers, as a `yang.ReferenceAnswer`, the names offered at the leaf's position, optionally a `Check` that judges a value, and optionally an `EmptyList` refusal for a present leaf-list with no members. A `ze:reference` declared on a typedef applies to every leaf or union branch deriving from that typedef (including external modules); a leaf carrying one reference while its type carries another is refused at schema build. Editor completion offers those names beside the choices of other union branches (`Validator.ReferenceInstances`). Commit (`Validator.ValidateReferences`) refuses a value the `Check` refuses, with its message, or, with no `Check`, any value not among the names, naming the leaf, the value and the configured choices. A `Check` MUST accept every name offered; it exists for an owner that accepts spellings it does not offer, such as a qualified `prefix-list:NAME` or an external plugin's `<plugin>:<filter>` (the `policy-filter` source, `internal/component/policy/reference_source.go`). A source no component registered refuses every value, so `ze start` refuses a module that names one ("Joining a module that no `init()` registered", below). The owner of the names learns which of them the configuration names from `Validator.ReferenceSourceValues`, which answers each value that selects the source, whichever module declares it, so the owner never lists the modules that refer to it (the `authz-profile` source, `internal/component/authz/profile_reference.go`, whose names include the built-in profiles no configuration defines, and `extractAuthzConfig` in `internal/component/config/infra/authz.go`). Use a standard `leafref` wherever a path fits, and `ze:reference` where the names include entries the configuration does not hold | source name |
 | `ze:replace-whole` | Marks a container, list, or leaf-list whose value replaces the inherited value wholesale during config inheritance instead of deep-merging key by key | (none) |
 | `ze:required` | Field must hold a value after config inheritance resolves | path |
 | `ze:route-attributes` | Node accepts standard BGP route attributes | (none) |
@@ -1171,7 +1171,8 @@ supplies the values that selected this source, including the current value.
 For a key these are the values of that key across the list. `FirstKey`
 identifies the first entry that selected this source, even when two
 composite keys contain the same value. `LeafListSize` counts every member
-of a leaf-list, including other union branches. A source with a `Check`
+of a leaf-list, including other union branches, and `SiblingCount` holds the
+same total count across both leaf-lists and keyed lists. A source with a `Check`
 function needs to list names only when `Completion` is set.
 
 During schema construction, `RejectsEmptyLeafList` asks a contextual source
@@ -1195,9 +1196,8 @@ list at a consumer and accepts one under a group's own `cidr`.
 The [address group rulings](../../../plan/records/ruling-policy-address-group-everywhere.md)
 explain the [decisions](#design-decisions) behind the
 [configuration examples](../../guide/configuration.md#address-groups).
-The [foundation spec](../../../plan/post-release/features/spec-policy-address-group.md)
-tracks the remaining startup work. A plugin leaf inherits reference handling
-from its selected YANG type. The plugin author needs no Go registration.
+A plugin leaf inherits reference handling from its selected YANG type. The
+plugin author needs no Go registration.
 See [external reference projections](#external-reference-projections).
 <!-- source: internal/component/policy/yang/ze-policy-conf.yang -- address-member, address-group -->
 <!-- source: internal/component/config/yang/reference_instances.go -- ReferenceInstances, IsReferenceLeaf -->
@@ -1211,9 +1211,10 @@ See [plugin failure decisions](../core-design.md#plugin-failure-decisions)
 for the difference between an unavailable service and a failed plugin.
 <!-- source: internal/component/policy/register.go -- init -->
 <!-- source: internal/component/policy/register_reference.go -- init -->
-<!-- source: internal/component/policy/address_pairing_test.go -- TestPolicyRegistrationHoldsBoot, TestEveryAddressMemberLeafHasBlock -->
+<!-- source: internal/component/policy/address_holds_boot_test.go -- TestPolicyRegistrationHoldsBoot -->
+<!-- source: internal/component/policy/address_pairing_test.go -- TestEveryAddressMemberLeafHasBlock -->
 <!-- source: internal/component/config/service_blocks.go -- RegisterDefinitionBlock, excludeInvalidServiceBlocks -->
-<!-- test: internal/component/policy/address_pairing_test.go TestPolicyRegistrationHoldsBoot -->
+<!-- test: internal/component/policy/address_holds_boot_test.go TestPolicyRegistrationHoldsBoot -->
 
 Check all siblings together. In `[ @lan @standby ]`, a defined empty
 `standby` contributes nothing. If every reference is an empty placeholder,
@@ -1544,7 +1545,8 @@ Two tests walk the linked schema, including augments and unions. For each
 `MatchServiceBlock` or fall under a root whose owner sets `HoldsBoot`.
 <!-- source: internal/component/plugin/registry/registry.go -- ConfigSectionRoots -->
 <!-- source: internal/component/config/service_blocks.go -- MatchServiceBlock -->
-<!-- source: internal/component/policy/address_pairing_test.go -- TestAddressMemberLeavesReadPolicy, TestEveryAddressMemberLeafHasBlock, TestPolicyRegistrationHoldsBoot -->
+<!-- source: internal/component/policy/address_pairing_test.go -- TestAddressMemberLeavesReadPolicy, TestEveryAddressMemberLeafHasBlock -->
+<!-- source: internal/component/policy/address_holds_boot_test.go -- TestPolicyRegistrationHoldsBoot -->
 
 The mandatory check (RFC 7950 Section 7.6.5) is not bound by that list.
 `mandatoryFailures` walks every other top-level section present in the config,
@@ -2387,7 +2389,7 @@ delivery adds one more shape on top.
 
 | Node | Members | Shape in process | Shape after JSON |
 |------|---------|------------------|------------------|
-| `leaf-list` | none active | key absent | key absent |
+| `leaf-list` | none active | key absent (`[]string{}` when `KeepEmptyList` preserves an explicit empty list for a reference source carrying `EmptyList`) | key absent (`[]any{}` when preserved) |
 | `leaf-list` | exactly one | bare `string` | bare `string` |
 | `leaf-list` | two or more | `[]string` | `[]any` |
 | `list` | any count, one included | `map[string]any` keyed by the list key | `map[string]any` keyed by the list key |
