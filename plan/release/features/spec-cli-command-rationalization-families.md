@@ -5,7 +5,7 @@
 | Status | in-progress |
 | Priority | P2 |
 | Subsystem | config-cli |
-| Release reason | Post-release burn-down of remaining non-BGP command families onto the 2026-12-07 structured-tree, metadata, and pipe-modifier gates. |
+| Release reason | CLI command-tree rationalisation is release work (META-DECISIONS-SITUATIONAL, Release scope): the commands Ze ships first are the ones it then supports. |
 | Scope | cli |
 | RFC gaps | - |
 | Depends | `spec-cli-catalog-and-pipe-gates`, `spec-cli-pipe-column-modifiers`, `spec-show-bgp-structured-tree` |
@@ -1191,7 +1191,7 @@ Eight drafts were reconstructed on Linux on 2026-12-12. The external command pre
 | 13 | Route metadata keys added/changed? | No | Zero route metadata keys added or changed |
 | 14 | Prometheus counters added/changed? | No | Zero metrics added or changed |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | `docs/guide/command-catalogue.md` (`./le cli catalog update`) and `docs/architecture/api/commands.md` |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Derived via `./le spec citation anchors spec plan/post-release/features/spec-cli-command-rationalization-families.md` (277 mentioning pages): pages anchored to changed command/pipe handlers (`docs/architecture/api/commands.md`, `docs/architecture/cli/output-and-pipes.md`, `docs/architecture/third-party-credits.md`, `docs/guide/cli.md`, `docs/features/formatting.md`, `docs/guide/command-reference.md`, and affected plugin command docs) are updated and verified by `./le doc check all`; unrelated architecture pages anchored to untouched protocol/engine symbols in shared directories are unaffected |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Derived via `./le spec citation anchors spec plan/release/features/spec-cli-command-rationalization-families.md` (277 mentioning pages): pages anchored to changed command/pipe handlers (`docs/architecture/api/commands.md`, `docs/architecture/cli/output-and-pipes.md`, `docs/architecture/third-party-credits.md`, `docs/guide/cli.md`, `docs/features/formatting.md`, `docs/guide/command-reference.md`, and affected plugin command docs) are updated and verified by `./le doc check all`; unrelated architecture pages anchored to untouched protocol/engine symbols in shared directories are unaffected |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | Audit and update all stale non-BGP `show` command examples and `\| display` / ad-hoc single-key pipe references across `docs/`, `internal/plugins/help/`, and `internal/plugins/skills/` |
 
 ### Critical Review Checklist
