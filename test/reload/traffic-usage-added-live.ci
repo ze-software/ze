@@ -3,16 +3,12 @@
 #                 traffic-usage plugin is not loaded.
 # Live change:    an SSH session editor load-merges `traffic usage` on the
 #                 loopback interface, and commits with `commit now`.
-# Expected:       `show log recent | limit component traffic.usage` holds no attach
-#                 line before the commit and holds one after it, polled so the
-#                 daemon stays up until the monitor has run.
-#                 The traffic-usage monitor reconciles the committed interface
-#                 and tries to attach its eBPF program to it: the log carries
-#                 "traffic-usage: attached" (privileged host) or
-#                 "traffic-usage: attach failed" (unprivileged host), each
-#                 naming interface=lo. Either line is written only by the
-#                 reconcile step, for an interface in the committed config that
-#                 is present and up.
+# Expected:       Before the commit the whole log has no traffic-usage outcome.
+#                 A component filter would refuse a name absent from the ring.
+#                 After the commit the script polls the traffic.usage component
+#                 until the monitor reports an outcome. The daemon log must
+#                 name lo and record attachment, an attach failure or the
+#                 kernel permission refusal from the unprivileged probe.
 #
 # VALIDATES: spec-terminal-demo-showcase AC-2 (traffic usage topic) -- the
 #            topic's configuration committed through the SSH editor, the path
@@ -104,18 +100,19 @@ traffic {
 EOF_TOPIC
 
 tmpfs=traffic-usage-added-live.script:terminator=EOF_SCRIPT
-cli show log recent | limit component traffic.usage
-lacks traffic-usage: att
+cli show log recent | json
+lacks traffic-usage:
 send load file absolute merge traffic-usage-topic.conf
 wait Configuration merged from
 send commit now
 wait Session committed:
-has traffic-usage: att
+cli show log recent | limit component traffic.usage | json
+has traffic-usage:
 EOF_SCRIPT
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze start traffic-usage-added-live.conf:timeout=60s
-reject=stderr:pattern=traffic-usage: interface not found
+expect=stderr:pattern=traffic-usage: (attached|attach failed|the kernel refused permission to load or attach the accounting programs).*interface=lo\b
+reject=stderr:pattern=traffic-usage: (configured )?interface not found
 cmd=foreground:seq=3:exec=le test fixture plugin/session-editor $PORT2 traffic-usage-added-live.conf traffic-usage-added-live.script:timeout=60s
 expect=exit:code=0
-expect=stderr:pattern=traffic-usage: (attached|attach failed).*interface=lo

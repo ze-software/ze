@@ -128,7 +128,8 @@ func lgTransportConfig(chain *lgPKIChain, entries []lgTransportEntry) string {
 		tb.Str("\t\t}\n")
 	}
 	tb.Str("\t}\n}\n")
-	return tb.String()
+	// The status endpoint reads the router ID from show bgp.
+	return tb.Str(lgStatusBGP).String()
 }
 
 // lgTransportConn is one connection to a looking-glass listener, plain or TLS,

@@ -116,6 +116,7 @@ cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=30s
 await=stderr:contains=reload error:then=stop
 # The refusal names the plugin that verified, so another plugin's check cannot
 # stand in for this one.
-expect=stderr:contains=plugin bgp verify failed: bgp verify: peer 127.0.0.254
-expect=stderr:contains=sets passive
+expect=stderr:contains=reload error: config verify failed: plugin bgp verify failed: BGP configuration verification failed
+expect=stderr:contains=peer 127.0.0.254: connection bfd: bfd: single-hop session: profile "fast" sets passive, and RFC 5881 Section 3 requires both sides of a single-hop session to take the Active role
+expect=stderr:contains=fix: show configuration bgp
 reject=stderr:contains=sighup reload complete
