@@ -2,16 +2,24 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | deferred |
 | Scope | config |
 | Priority | P3 |
 | Subsystem | daemon |
-| Release reason | The owner ruling of 2026-11-29 makes every plugin mandatory by a default the plugin registers, and an operator who cannot see that default cannot know which line to write to change it. Nothing Ze does on an operator's behalf may be hidden, so the registered entries must be shown by the one display option that shows every implied item. |
+| Release reason | Withdrawn. No implementation or approval pending. |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`, `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md` |
-| Phase | Child 2 of the set `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`, written on 2026-11-30 from the ruling of 2026-11-29 and the design of commit 7114ff7df0. The same day its criteria were renumbered AC-1, AC-17 and AC-25 to AC-30, so that no id collides with another child's. Revised the same day for the four refusals of `ze-design-judge` (digest 53f685ee54f4): a written entry shows the default it replaced; choices C-8 and C-9 put to Thomas; the declarations repointed to child 4; the daemon reads child 1's resolved value, so `cmd/ze/hub` left the subsystems. The design waits for `ze-design-judge` again, then for Thomas |
+| Depends | - |
+| Phase | Withdrawn by owner. Historical design only. |
 | Handoff | - |
 | Updated | 2026-12-14 |
+
+## Withdrawn on 2026-12-14
+
+The [owner’s ruling](../../records/ruling-essential-services-hold-boot.md#current-scope-2026-12-14)
+withdraws this proposal. Do not implement it or require it for another spec.
+The text below preserves the earlier design for reference. The separate
+[configuration apply order](../../../docs/architecture/config/apply-ordering.md#management-and-routing)
+remains in force with existing plugin failure handling.
 
 ## Task
 
