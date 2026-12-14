@@ -85,9 +85,11 @@ type emptyKeyedValue struct {
 // before the operation that acts on that answer, and a second view of the
 // command's own name replaces the first, since the command answers one view.
 //
-// A command that declares no set leaves the chain whole. On a command that
-// does, an operation that is neither generic nor declared is refused with the
-// valid set (unknownFilterError).
+// A command that declares no set leaves the chain whole, less each operation
+// no generic operator names, which is refused naming the command
+// (unknownOperatorError). On a command that does, an operation that is
+// neither generic nor declared is refused with the valid set
+// (unknownFilterError).
 func partitionPipeChain(command string, ops []pipeOp) pipePartition {
 	trimmed := strings.TrimSpace(command)
 	if len(ops) == 0 {
@@ -129,11 +131,11 @@ func partitionPipeChainWith(trimmed string, ops []pipeOp, lookupFilters func() (
 
 	set, ok := lookupFilters()
 	if !ok {
-		part.residual = ops
+		part.residual = refuseUnknownOperations(part.command, ops)
 		return part
 	}
 	if len(set.filters) == 0 {
-		part.residual = ops
+		part.residual = refuseUnknownOperations(part.command, ops)
 		return part
 	}
 
@@ -142,7 +144,7 @@ func partitionPipeChainWith(trimmed string, ops []pipeOp, lookupFilters func() (
 		filter, args, declared := declaredOperation(set, op)
 		if !declared {
 			if op.kind == pipeUnknown {
-				op = pipeOp{kind: pipeInvalid, arg: unknownFilterError(part.command, op.words, set)}
+				op = pipeOp{kind: pipeInvalid, arg: unknownFilterError(part.command, op, set)}
 			}
 			late.passed(i, residualEndsData(op))
 			part.residual = append(part.residual, op)
@@ -579,19 +581,112 @@ func isEmptyKeyedValue(filter PipeFilter, values []string) bool {
 	return slices.Contains(filter.Keys, strings.ToLower(values[0]))
 }
 
-// unknownFilterError names the operation words holds, its name first, as no
-// filter of the command.
-func unknownFilterError(command string, words []string, set pipeFilterSet) string {
-	name := ""
-	if len(words) > 0 {
-		name = words[0]
+// pipeLanguageHelp is the fix of a refusal on a chain no command owns: the
+// page of `ze pipe`, which lists every operator of the pipe language
+// (PipeOperatorCatalog).
+const pipeLanguageHelp = "ze pipe help"
+
+// refuseUnknownOperations answers ops, the chain of command, which declares no
+// pipe operation of its own, with each operation no generic operator names
+// (kind pipeUnknown) replaced by its refusal naming command
+// (unknownOperatorError). ops itself is never written: a chain holding such
+// an operation is answered as a copy.
+//
+// A chain typed with no command part is the pipe language alone, so it is
+// answered unchanged and validatePipeLanguage refuses its unknown operation
+// as the standalone chain's (pipeLanguageUnknownOperation): no command is
+// there to name, and no help page of one to give as the fix.
+func refuseUnknownOperations(command string, ops []pipeOp) []pipeOp {
+	if command == "" {
+		return ops
 	}
-	var tb textbuf.Buffer
-	valid := set.filterNames()
-	if valid == "" {
-		return tb.Str("unknown pipe filter for ").Str(command).Str(": ").Str(name).String()
+	if !slices.ContainsFunc(ops, func(op pipeOp) bool { return op.kind == pipeUnknown }) {
+		return ops
 	}
-	return tb.Str("unknown pipe filter for ").Str(command).Str(": ").Str(name).Str(" (valid: ").Str(valid).Byte(')').String()
+	refused := slices.Clone(ops)
+	for i, op := range refused {
+		if op.kind == pipeUnknown {
+			refused[i] = pipeOp{kind: pipeInvalid, arg: unknownOperatorError(command, op)}
+		}
+	}
+	return refused
+}
+
+// unknownFilterError refuses op, an operation no generic operator names, on
+// command, which declares a set of pipe operations without it. The problem
+// names the operation and lists the set (valid), the words the refusal has
+// always had; the why and the fix are undeclaredOperationRefusal's.
+func unknownFilterError(command string, op pipeOp, set pipeFilterSet) string {
+	var problem textbuf.Buffer
+	problem.Str("unknown pipe filter for ").Str(redact.Command(command)).Str(": ").Str(redact.Command(chainOpName(op)))
+	if valid := set.filterNames(); valid != "" {
+		problem.Str(" (valid: ").Str(valid).Byte(')')
+	}
+	return undeclaredOperationRefusal(problem.String(), command, op)
+}
+
+// unknownOperatorError refuses op, an operation no generic operator names, on
+// command, which declares no pipe operation of its own. The problem names the
+// operation as typed, its argument words included, the words the refusal has
+// always had; the why and the fix are undeclaredOperationRefusal's.
+func unknownOperatorError(command string, op pipeOp) string {
+	var problem textbuf.Buffer
+	problem.Str("unknown pipe operator: ").Str(redact.Command(op.arg))
+	return undeclaredOperationRefusal(problem.String(), command, op)
+}
+
+// undeclaredOperationRefusal renders problem, the refusal of op on command,
+// as an operator error: the why says that neither the command nor the generic
+// catalog has an operation of that name, and the fix is the command's help,
+// which lists every pipe operation the command takes, generic and declared
+// (PipeOperationsForCommand). The fix names no operation, so it never names a
+// near miss of what was typed, a former spelling included.
+func undeclaredOperationRefusal(problem, command string, op pipeOp) string {
+	owner := pipeRefusalCommand(command)
+	var why, fix textbuf.Buffer
+	why.Str(owner).Str(" declares no pipe operation named ").Str(redact.Command(chainOpName(op))).
+		Str(", and no generic pipe operation has that name")
+	fix.Str(`show command help "`).Str(owner).Byte('"')
+	return opererr.New(problem, why.String(), fix.String()).Error()
+}
+
+// pipeRefusalCommand answers the command a pipe refusal names in its why and
+// its fix. `show command help` looks a command up by its exact path, so it is
+// the longest command path this process recorded that leads the command
+// part's words (RegisterCommandPath, which the daemon's dispatcher calls for
+// every command it registers): a selector typed inside the line, such as the
+// peer of `show bgp peer edge1`, is not part of it.
+//
+// A command part whose words lead no recorded path, as in a process that
+// records none, is named as typed. It is the operator's own line, so it is
+// masked as every echo of a line is (redact.Command).
+func pipeRefusalCommand(command string) string {
+	words, _, err := ScanExecution(command)
+	if err != nil {
+		// The command part is read with its line, so a part the grammar
+		// refuses holds no path to resolve and is named as typed.
+		return redact.Command(command)
+	}
+	var keyBytes [commandKeyBytesInline]byte
+	var ends [commandPathWordsMax]int
+	key, count := commandPathKey(keyBytes[:0], &ends, words)
+	recorded := recordedPathWords(key, ends[:count])
+	if recorded == 0 {
+		return redact.Command(command)
+	}
+	return string(key[:ends[recorded-1]])
+}
+
+// pipeLanguageUnknownOperation refuses op, an operation no operator of the
+// pipe language names, on a chain no command owns: the standalone `ze pipe`
+// chain, or one typed with no command part. A command's chain never reaches
+// it with such an operation, because its partition refuses the operation
+// naming the command (unknownFilterError, unknownOperatorError).
+func pipeLanguageUnknownOperation(op pipeOp) string {
+	var problem, why textbuf.Buffer
+	problem.Str("unknown pipe operator: ").Str(redact.Command(op.arg))
+	why.Str("the pipe language has no operation named ").Str(redact.Command(chainOpName(op)))
+	return opererr.New(problem.String(), why.String(), pipeLanguageHelp).Error()
 }
 
 // lateOperationRefusal refuses the operations of the command's own name that

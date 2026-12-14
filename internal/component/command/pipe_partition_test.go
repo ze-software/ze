@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/redact"
 )
 
 // partitionOf partitions input the way every route does: the chain parsed,
@@ -908,4 +909,139 @@ func TestLimitAndExtensivePartitionWithResidualFormat(t *testing.T) {
 	if !HasPipeOperation(line.DeclaredOperations(), "extensive") {
 		t.Error("HasPipeOperation(extensive) = false, want true")
 	}
+}
+
+// readPipeRefusal reads text as the operator error a pipe refusal is, and
+// fails the test when it is a bare string with no why or no fix.
+func readPipeRefusal(t *testing.T, text string) *opererr.Error {
+	t.Helper()
+	if text == "" {
+		t.Fatal("the chain was accepted, want a refusal")
+	}
+	refusal, err := opererr.FromRendered(text)
+	if err != nil {
+		t.Fatalf("refusal %q is no operator error: %v", text, err)
+	}
+	return refusal
+}
+
+// requirePipeRefusal checks the three parts of a pipe refusal word for word.
+func requirePipeRefusal(t *testing.T, text, problem, why, fix string) {
+	t.Helper()
+	refusal := readPipeRefusal(t, text)
+	if refusal.Problem() != problem {
+		t.Errorf("problem = %q, want %q", refusal.Problem(), problem)
+	}
+	if refusal.Why() != why {
+		t.Errorf("why = %q, want %q", refusal.Why(), why)
+	}
+	if refusal.Fix() != fix {
+		t.Errorf("fix = %q, want %q", refusal.Fix(), fix)
+	}
+}
+
+// VALIDATES: an operation a command that declares pipe filters does not take,
+// and that no generic operator answers, is refused as an operator error: the
+// problem keeps its words and the declared list, the why names the command and
+// the generic catalog, and the fix is the command's help (unknownFilterError).
+// PREVENTS: a bare "unknown pipe filter" string with no why and no fix.
+func TestUnknownOperationOnDeclaringCommandIsAnOperatorError(t *testing.T) {
+	ResetPipeFiltersForTest()
+	t.Cleanup(ResetPipeFiltersForTest)
+	RegisterPipeFilters([]string{"show pipetest declaring"},
+		PipeFilter{Name: "path", Description: "AS path", Argument: ArgText},
+	)
+
+	cmd, ops := ParsePipe("show pipetest declaring | extensive")
+	residual := partitionPipeChain(cmd, ops).residual
+	requirePipeRefusal(t, ValidatePipes(residual),
+		"unknown pipe filter for show pipetest declaring: extensive (valid: path)",
+		"show pipetest declaring declares no pipe operation named extensive, and no generic pipe operation has that name",
+		`show command help "show pipetest declaring"`)
+}
+
+// VALIDATES: on a command that declares no pipe operation, an operation no
+// generic operator answers is refused as an operator error whose problem keeps
+// "unknown pipe operator: <words>", whose why names the command and the
+// operation, and whose fix is the command's help (unknownOperatorError).
+// PREVENTS: a bare "unknown pipe operator" string with no why and no fix.
+func TestUnknownOperationOnCommandDeclaringNoneIsAnOperatorError(t *testing.T) {
+	ResetPipeFiltersForTest()
+	t.Cleanup(ResetPipeFiltersForTest)
+
+	_, format, errMsg := processPipesChecked("show pipetest plain | totals now")
+	if format != nil {
+		t.Fatal("format should be nil on a refused chain")
+	}
+	requirePipeRefusal(t, errMsg,
+		"unknown pipe operator: totals now",
+		"show pipetest plain declares no pipe operation named totals, and no generic pipe operation has that name",
+		`show command help "show pipetest plain"`)
+}
+
+// VALIDATES: the why and the fix name the command path the line resolves to,
+// the longest recorded path leading its words, so a selector typed after the
+// command is not handed to `show command help`, which looks up exact paths.
+// PREVENTS: a fix line naming `show command help "<command> <selector>"`,
+// which answers no help page.
+func TestUnknownOperationNamesTheRecordedCommandPath(t *testing.T) {
+	ResetPipeFiltersForTest()
+	t.Cleanup(ResetPipeFiltersForTest)
+	const path = "show pipetest recorded"
+	if err := RegisterCommandPath(path); err != nil {
+		t.Fatalf("record %s: %v", path, err)
+	}
+
+	_, _, errMsg := processPipesChecked("show pipetest recorded edge1 | extensive")
+	requirePipeRefusal(t, errMsg,
+		"unknown pipe operator: extensive",
+		"show pipetest recorded declares no pipe operation named extensive, and no generic pipe operation has that name",
+		`show command help "show pipetest recorded"`)
+}
+
+// VALIDATES: a command part holding a secret is echoed masked (redact.Command)
+// in every part of the refusal, on a command that declares pipe filters and on
+// one that declares none.
+// PREVENTS: a pipe refusal printing a password the operator typed on the line.
+func TestUnknownOperationEchoesTheCommandMasked(t *testing.T) {
+	ResetPipeFiltersForTest()
+	t.Cleanup(ResetPipeFiltersForTest)
+	RegisterPipeFilters([]string{"show pipetest vault"},
+		PipeFilter{Name: "path", Description: "AS path", Argument: ArgText},
+	)
+
+	const secret = "hunter2-pipe-secret" // secret-scan: allow
+	masked := "password " + redact.Placeholder
+	for _, line := range []string{
+		"show pipetest vault password " + secret + " | bogus",
+		"show pipetest open password " + secret + " | bogus",
+	} {
+		_, _, errMsg := processPipesChecked(line)
+		refusal := readPipeRefusal(t, errMsg)
+		if strings.Contains(errMsg, secret) {
+			t.Errorf("refusal of %q echoes the secret:\n%s", line, errMsg)
+		}
+		if !strings.Contains(refusal.Why(), masked) {
+			t.Errorf("why of %q = %q, want the command masked (%q)", line, refusal.Why(), masked)
+		}
+		if !strings.HasSuffix(refusal.Fix(), masked+`"`) {
+			t.Errorf("fix of %q = %q, want the command masked (%q)", line, refusal.Fix(), masked)
+		}
+	}
+}
+
+// VALIDATES: on the standalone `ze pipe` chain, which no command owns, an
+// operation the pipe language does not have is refused as an operator error:
+// the problem keeps "unknown pipe operator: <name>", the why says the pipe
+// language has no such operation, and the fix is `ze pipe help`.
+// PREVENTS: a bare "unknown pipe operator" string with no why and no fix.
+func TestStandaloneUnknownOperationIsAnOperatorError(t *testing.T) {
+	format, errMsg := ProcessStandalonePipesChecked("nosuchop")
+	if format != nil {
+		t.Fatal("format should be nil on a refused chain")
+	}
+	requirePipeRefusal(t, errMsg,
+		"unknown pipe operator: nosuchop",
+		"the pipe language has no operation named nosuchop",
+		"ze pipe help")
 }

@@ -780,8 +780,7 @@ func applyPipesWithStyle(output string, ops []pipeOp, meta pipeChainMeta, style 
 			// saving is the answer they are looking at, and the configured
 			// default format is appended to the END of a chain that names none.
 		case pipeUnknown:
-			var tb textbuf.Buffer
-			return "", tb.Str("unknown pipe operator: ").Str(op.arg).String()
+			return "", pipeLanguageUnknownOperation(op)
 		case pipeInvalid:
 			return "", op.arg
 		default:
@@ -866,8 +865,7 @@ func validatePipeLanguage(ops []pipeOp) string {
 			return op.arg
 		}
 		if op.kind == pipeUnknown {
-			var tb textbuf.Buffer
-			return tb.Str("unknown pipe operator: ").Str(op.arg).String()
+			return pipeLanguageUnknownOperation(op)
 		}
 		if isFormatOp(op.kind) {
 			formatCount++
@@ -1557,11 +1555,11 @@ func applyCountLines(input string) string {
 // when the answer has none.
 //
 // countItems used to answer the number of top-level KEYS for an answer carrying
-// rows beside aggregates, so `show bgp | count` answered 6 and
-// `show bgp rpki | count` answered 8. Both are plausible numbers, and neither
-// is the question that was asked. truncateItems had the same hole from the
-// other side: it unwrapped a map of exactly one key and left a map of six
-// alone, so `show bgp | first 1` answered the whole payload.
+// rows beside aggregates, so `| count` over a payload of six keys answered 6.
+// That is a plausible number, and not the question that was asked.
+// truncateItems had the same hole from the other side: it unwrapped a map of
+// exactly one key and left a map of six alone, so `| first 1` over an answer
+// holding rows beside aggregates answered the whole payload.
 //
 // isJSON false means a format operator upstream already rendered the answer,
 // and the operator falls back to lines.
@@ -1709,8 +1707,8 @@ func applyLast(input, arg string) (string, string) {
 //
 // The rows are replaced IN PLACE, so an envelope keeps its aggregates and only
 // its row list is shortened. truncateItems returned the whole value untouched
-// for a map of more than one key, which is why `show bgp | first 1` answered
-// the entire payload.
+// for a map of more than one key, which is why `| first 1` over an answer
+// holding rows beside aggregates answered the entire payload.
 func applyTake(input, arg, operator string, fromEnd bool) (string, string) {
 	n, err := strconv.Atoi(arg)
 	if err != nil || n <= 0 {
@@ -1809,7 +1807,7 @@ func decodePipeJSON(input io.Reader, target any) error {
 // JSON encodes it: `<`, `>` and `&` stay the characters the payload holds.
 // encoding/json escapes them by default for HTML, which printed a usage line's
 // `<id>` as a six-character unicode escape on the `| json` an operator reads,
-// where the retired `--json` flags printed `<id>`. A site that encodes a value
+// where the payload holds `<id>`. A site that encodes a value
 // only to compare it, never to print it, keeps json.Marshal.
 func marshalPipeJSON(v any) ([]byte, error) {
 	return encodePipeJSON(v, "")

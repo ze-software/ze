@@ -829,10 +829,13 @@ func TestPartitionDeclaredOperations(t *testing.T) {
 			wantOps: []pipeKind{pipeCount},
 		},
 		{
-			name:    "more specific command with empty registration leaves route filters as generic unknowns",
+			// The empty registration stops the parent's filters: source-a is
+			// not handed to the command, and the partition refuses it as an
+			// operation the command does not take (unknownOperatorError).
+			name:    "more specific command with empty registration refuses route filters as unknowns",
 			command: "show routes status",
 			ops:     []pipeOp{{kind: pipeUnknown, arg: "source-a", words: []string{"source-a"}}},
-			wantOps: []pipeKind{pipeUnknown},
+			wantOps: []pipeKind{pipeInvalid},
 		},
 	}
 
@@ -873,7 +876,9 @@ func TestFoldFiltersValidationErrors(t *testing.T) {
 		{
 			name:  "unknown filter lists registered filters",
 			input: "show routes | bogus",
-			want:  "unknown pipe filter for show routes: bogus (valid: path, received)",
+			want: "unknown pipe filter for show routes: bogus (valid: path, received)\n" +
+				"show routes declares no pipe operation named bogus, and no generic pipe operation has that name\n" +
+				`fix: show command help "show routes"`,
 		},
 		{
 			name:  "missing argument",
@@ -944,7 +949,9 @@ func TestProcessPipesChecked_InvalidFilter(t *testing.T) {
 	if format != nil {
 		t.Fatal("format should be nil on validation error")
 	}
-	if errMsg != "unknown pipe filter for show routes: bogus (valid: path)" {
+	if errMsg != "unknown pipe filter for show routes: bogus (valid: path)\n"+
+		"show routes declares no pipe operation named bogus, and no generic pipe operation has that name\n"+
+		`fix: show command help "show routes"` {
 		t.Fatalf("error = %q", errMsg)
 	}
 }
