@@ -128,8 +128,6 @@ dropped.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `ai/doors/config-yang.md` | Traps | door covering `internal/component/config` | "An env key spelled as a literal in `envPlumbingTable` registers nothing," | agrees | The table row and the `env.MustRegister` call of each key are removed in the same change, so no row is left naming an unregistered key |
-| `ai/doors/config-yang.md` | Boundaries | door covering `internal/component/config` | "Edit the YANG source." | agrees | The two leaves leave the `.yang` source; the generated declarations are regenerated with `./le yang glue update`, never edited |
 | `docs/architecture/api/commands.md` | Design decisions | decision on `docs/architecture/api/commands.md` | "The pipe wins: a command path names the subject and stops" | agrees | Touches no command path or pipe: the spec deletes two config leaves and two env keys |
 | `docs/architecture/api/commands.md` | Design decisions | decision on `docs/architecture/api/commands.md` | "A pipe operation works on the answer of the command before it" | agrees | Touches no pipe operation; no command answer changes shape |
 | `docs/architecture/api/commands.md` | Design decisions | decision on `docs/architecture/api/commands.md` | "reserve storage for its restart marker before it is needed" | agrees | Touches no graceful-restart marker, restore or reboot path |

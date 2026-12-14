@@ -166,7 +166,6 @@ only le, its commit check, a verify stage and a vendored tool.
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `ai/doors/system.md` | Ze is a platform, and other people's code runs against it | the system door | "**`pkg/` is the public API.**" | agrees | `pkg/` functions are exempt from the check (AC-4): a caller outside this repository is a caller |
-| `ai/doors/le-tooling.md` | Boundaries | the door of `internal/le` | "**The package sits at the path its command name predicts**" | agrees | `le arch reachability` lives in `internal/le/arch/reachability` |
 | `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `internal/le/doc/wiring` | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | no daemon config verdict changes; the commit this spec refuses is a git commit of Go source |
 | `docs/architecture/core-design.md` | Design decisions | same | "by one verdict that is the same at each" | agrees | no start, commit, reload or validate verdict changes |
 | `docs/architecture/core-design.md` | Design decisions | same | "The VPP firewall verifier, not a YANG annotation, decides whether" | agrees | no firewall verifier or YANG annotation changes |

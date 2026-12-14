@@ -141,7 +141,6 @@ it does not touch; each still carries its verdict.
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `ai/doors/system.md` | One schema, one command registry, every interface | the door every change reads | "A command is declared once and reaches every interface." | agrees | The value is declared on the command, and the form, the usage line, completion and the API parameters are derived from it with no edit to an interface package |
-| `ai/doors/commands-cli.md` | Boundaries | the door of the command model | "never a positional token the handler reads on its own" | agrees | This is the rule the commands break and the design restores |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-08-21 | "a command path names the subject and stops" | agrees | `show command help` stops at its subject and takes the command name through `\| limit name`; the other repaired commands are action commands or take a computation input |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-30 | "A pipe operation works on the answer of the command before it" | agrees | `\| limit name` narrows the help answer to one command and changes nothing the command does |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-01 | "reserve storage for its restart marker before it is needed" | agrees | Not touched: no restart or storage path changes |

@@ -179,7 +179,6 @@ symbol that decides.
 | `docs/architecture/config/yang-config-design.md` | Design decisions | same | "A fresh download generates the built-in YANG cache on its first build" | agrees | No generated file is added |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The interactive CLI and config editor follow shell key conventions" | agrees | No editor key handling is touched |
 | `ai/doors/system.md` | A plugin can run in another process | the door every change reads | "Code that only works internal is broken." | agrees | Each fix is inside the plugin's own verify, apply and rollback callbacks, which the SDK serves internal and forked alike |
-| `ai/doors/access-security.md` | Traps | the door covering `internal/component/l2tp` | "A field list over a config type misses the next field." | agrees | The skip compares the whole config value, and AC-10 fails when a field is left out |
 
 ## Data Flow
 
