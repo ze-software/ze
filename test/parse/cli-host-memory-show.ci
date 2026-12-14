@@ -1,11 +1,8 @@
 # Test: ze cli -c "show host | memory | json" returns /proc/meminfo inventory JSON without a daemon
-# VALIDATES: offline fallback -- `show host | memory | json` runs the in-process
-#            host tree when no daemon is reachable, producing JSON with the
-#            always-present total-bytes / available-bytes / ecc-present fields
-#            sourced from /proc/meminfo (+ edac counters), and retired
-#            `ze show host memory` is refused with pipe guidance.
-# PREVENTS: regressions where show host | memory silently requires a daemon,
-#           drops its canonical kebab-case fields, or accepts retired `show host memory`.
+# VALIDATES: The offline pipe selects the memory section as JSON.
+#           A lone memory selects the same view. An extra word must
+#           fail and suggest the explicit pipe for that section.
+# PREVENTS: Requiring a daemon, dropping the view or ignoring stray words.
 # PLATFORM: host inventory reads /proc/meminfo; the darwin detector
 # (memory_other.go) returns ErrUnsupported at build time so the underlying
 # feature cannot succeed. Skip on darwin per rules/os-specific-tests.md.
@@ -28,5 +25,12 @@ expect=stdout:contains="available-bytes"
 expect=stdout:contains="ecc-present"
 
 cmd=foreground:seq=2:exec=ze show host memory
+expect=exit:code=0
+expect=stdout:contains=total-bytes
+expect=stderr:contains=note: this ze process answered show host itself
+
+cmd=foreground:seq=3:exec=ze show host memory extra
 expect=exit:code=1
-expect=stderr:contains=show host | memory
+expect=stderr:contains=holds the words memory extra, which show host does not take
+expect=stderr:contains=fix: show host | memory
+reject=stdout:pattern=(?s).

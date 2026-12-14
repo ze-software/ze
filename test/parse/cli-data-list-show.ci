@@ -34,9 +34,10 @@ expect=stdout:contains=description
 expect=stdout:contains=file/active
 
 # `show data list` is asserted against a store path that does not exist, because
-# the open failure is what proves the dispatch: only the local handler produces
-# `error: open <path>`, and it exits 2. A command that stopped routing answers
-# `unknown command` and exits 1, so the two outcomes cannot be confused.
+# the local handler reports the failed open, its path and the recovery command.
+# A routing failure would exit 1 before the store was opened.
 cmd=foreground:seq=2:exec=ze show data list --path /nonexistent/cli-data-list-show.zefs
 expect=exit:code=2
-expect=stderr:contains=error: open /nonexistent/cli-data-list-show.zefs
+expect=stderr:contains=error: The configuration store could not be read.
+expect=stderr:contains=Check the store path and its read permissions: open /nonexistent/cli-data-list-show.zefs
+expect=stderr:contains=fix: ze doctor

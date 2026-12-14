@@ -1,14 +1,9 @@
 # Test: ze cli -c "show host | storage" returns block-device inventory JSON without a daemon
-# VALIDATES: offline fallback -- `show host | storage` runs the in-process
-#            host tree when no daemon is reachable. `| raw` prints the answer
-#            as the handler built it: the named envelope {"devices": [...]}
-#            whose entries carry size-bytes and rotational fields sourced from
-#            /sys/block. `| json` renders the same rows (the JSON formatter
-#            unwraps a single-key list envelope, internal/component/command/pipe.go
-#            applyJSON). Retired `ze show host storage` is refused with pipe guidance.
-# PREVENTS: regressions where show host | storage silently requires a daemon,
-#           drops its named devices envelope or its canonical kebab-case fields,
-#           or accepts retired `show host storage`.
+# VALIDATES: The raw answer keeps the devices envelope. Both renderings
+#           expose the size and rotation flag for each block device.
+#           A lone storage selects the same view. An extra word must
+#           fail and suggest the explicit pipe for that section.
+# PREVENTS: Requiring a daemon, dropping the view or ignoring stray words.
 # PLATFORM: host inventory reads /sys/block; the darwin detector
 # (storage_other.go) returns ErrUnsupported at build time so the underlying
 # feature cannot succeed. Skip on darwin per rules/os-specific-tests.md.
@@ -36,5 +31,12 @@ expect=stdout:contains="size-bytes"
 expect=stdout:contains="rotational"
 
 cmd=foreground:seq=3:exec=ze show host storage
+expect=exit:code=0
+expect=stdout:contains=size-bytes
+expect=stderr:contains=note: this ze process answered show host itself
+
+cmd=foreground:seq=4:exec=ze show host storage extra
 expect=exit:code=1
-expect=stderr:contains=show host | storage
+expect=stderr:contains=holds the words storage extra, which show host does not take
+expect=stderr:contains=fix: show host | storage
+reject=stdout:pattern=(?s).

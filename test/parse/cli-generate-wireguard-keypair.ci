@@ -1,9 +1,9 @@
 # Test: `ze request wireguard keypair` is dispatched and takes no arguments
-# Exercises: registry local command "request wireguard keypair" -> RunWgKeypair
+# Exercises: registry local command "request wireguard keypair" -> runWgKeypair
 #            (internal/plugins/diag/diag.go, registered in register.go)
 # VALIDATES: the three-word command resolves through the local-command registry in
-#            the real ze binary, its argument guard rejects a stray token, and the
-#            refusal names the command and prints the usage.
+#            the real ze binary, the dispatcher rejects a stray token, and the
+#            refusal names the word and gives the valid command.
 # PREVENTS:  a command that resolves nowhere, and a guard that lets an argument
 #            through to key generation.
 #
@@ -38,11 +38,13 @@ bgp {
 }
 EOF_CONF
 
-# A stray token must be refused BEFORE RunWgKeypair makes a key. That is what
+# A stray token must be refused BEFORE runWgKeypair makes a key. That is what
 # the stderr text and the stdout rejection discriminate: drop the guard and a
 # printed keypair appears on stdout with exit code 0.
 cmd=foreground:seq=1:exec=ze request wireguard keypair extra-arg:exit=1
 expect=exit:code=1
-expect=stderr:contains=request wireguard keypair: no arguments accepted
-expect=stderr:contains=Usage: ze request wireguard keypair
+expect=stderr:contains=error: "request wireguard keypair extra-arg" holds the word extra-arg, which request wireguard keypair does not take
+expect=stderr:contains=request wireguard keypair declares no argument or view that takes them
+expect=stderr:contains=fix: request wireguard keypair
 reject=stdout:contains=private:
+reject=stdout:contains=public:

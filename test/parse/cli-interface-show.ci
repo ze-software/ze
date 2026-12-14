@@ -1,5 +1,5 @@
 # Test: ze show interface dispatches through YANG verb tree
-# VALIDATES: show interface is wired via local handler to iface.Run
+# VALIDATES: The local query draws the declared columns in order
 # PREVENTS: show interface not reaching the interface handler
 option=skip-os:value=darwin
 stdin=config:terminator=EOF_CONF
@@ -26,4 +26,4 @@ EOF_CONF
 
 cmd=foreground:seq=1:exec=ze show interface
 expect=exit:code=0
-expect=stdout:contains=NAME
+expect=stdout:pattern=^name[ ]+state[ ]+type[ ]+mtu\b
