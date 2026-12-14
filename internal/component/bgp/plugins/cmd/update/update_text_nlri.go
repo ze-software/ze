@@ -51,12 +51,10 @@ func parseNLRISection(args []string, accum nlriAccum, nextHop bgptypes.RouteNext
 //
 // RFC 4271 Section 4.3: "This variable length field contains a list of IP
 // address prefixes." The field has no AFI or SAFI, so the section takes no
-// family token, and `nlri <family>` is refused with the form that replaced it.
+// family token: a family typed after nlri is a word before add or del, refused
+// by parseINETSection as any such word is.
 func parseLegacySection(args []string, accum nlriAccum, nextHop bgptypes.RouteNextHop) (nlriParseResult, error) {
 	if len(args) > 1 {
-		if fam, isFamily := family.LookupFamily(args[1]); isFamily {
-			return nlriParseResult{}, removedFamilyFormError(fam)
-		}
 		// RFC 4724 Section 2: "For the IPv4 unicast address family, the
 		// End-of-RIB marker is an UPDATE message with the minimum length".
 		if args[1] == kwEOR {
@@ -74,15 +72,6 @@ func parseLegacySection(args []string, accum nlriAccum, nextHop bgptypes.RouteNe
 		return nlriParseResult{}, fmt.Errorf("nlri add cannot carry next-hop %s: the NLRI field takes its next hop from the NEXT_HOP attribute, which holds an IPv4 address (RFC 4271 Section 5.1.3); an IPv6 next hop for IPv4 unicast travels in MP_REACH_NLRI (RFC 8950 Section 3), so write: mp ipv4/unicast add <prefix>", nextHop.Addr)
 	}
 	return result, nil
-}
-
-// removedFamilyFormError refuses `nlri <family>`, the form the two section
-// keywords replaced, and names the form to write instead.
-func removedFamilyFormError(fam family.Family) error {
-	if fam == family.IPv4Unicast {
-		return fmt.Errorf("nlri %s is no longer accepted: nlri takes no family and always means IPv4 unicast in the NLRI and Withdrawn Routes fields, so write: nlri add|del <prefix>, or nlri eor (mp %s add carries an IPv6 next hop in MP_REACH_NLRI)", fam, fam)
-	}
-	return fmt.Errorf("nlri %s is no longer accepted: nlri means IPv4 unicast in the NLRI and Withdrawn Routes fields, and %s travels in MP_REACH_NLRI and MP_UNREACH_NLRI, so write: mp %s add|del ..., or mp %s eor", fam, fam, fam, fam)
 }
 
 // isExplicitIPv6 reports whether the section names an IPv6 next-hop address.

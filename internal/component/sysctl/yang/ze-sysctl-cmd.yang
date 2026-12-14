@@ -26,8 +26,8 @@ key and value and refuses a word typed after them.";
             config false;
             ze:command "ze-sysctl:show-sysctl";
             description "Lists every active sysctl key with its value, the source that set it and
-whether it persists. The command takes no argument: the retired key and profile words are
-refused with their pipe form, and any other word typed after it is refused.";
+whether it persists. The command takes no argument: a word typed after it that names
+neither of its keys and profiles commands is refused as a word the command does not take.";
             ze:help "Show all active sysctl keys with source and persistence.";
 
             container keys {

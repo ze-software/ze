@@ -33,7 +33,8 @@
 // The section keyword names the UPDATE section, as in the filter text protocol:
 // nlri is IPv4 unicast in the NLRI and Withdrawn Routes fields (RFC 4271
 // Section 4.3) and takes no family; mp is MP_REACH_NLRI and MP_UNREACH_NLRI
-// (RFC 4760). The removed form `nlri <family>` is refused by name.
+// (RFC 4760). A family typed after nlri is refused as any word before add or
+// del is.
 //
 // atomic-aggregate is the one attribute that takes no value: RFC 4271 Section
 // 4.3 f) makes it "a well-known discretionary attribute of length 0", so its

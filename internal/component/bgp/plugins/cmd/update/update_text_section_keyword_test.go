@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/route"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/family"
 )
@@ -28,24 +29,30 @@ func TestSectionKeywordLegacyNLRIIsIPv4Unicast(t *testing.T) {
 	assert.Len(t, result.Groups[0].Withdraw, 1)
 }
 
-// TestSectionKeywordOldFamilyFormRefused proves the removed `nlri <family>`
-// form is refused with an error that names the form replacing it.
-// VALIDATES: nlri ipv4/unicast names nlri add; nlri ipv6/unicast names mp ipv6/unicast.
-// PREVENTS: a compatibility alias, or an error that leaves the user guessing.
-func TestSectionKeywordOldFamilyFormRefused(t *testing.T) {
+// TestSectionKeywordFamilyAfterNLRIRefused proves a family word typed after
+// `nlri` gets the update grammar's ordinary refusal of a word `nlri` does not
+// take: the refusal of a word before add or del, naming the word typed and no
+// former form.
+// VALIDATES: nlri ipv4/unicast, nlri ipv6/unicast and nlri l2vpn/evpn are each
+// refused with route.ErrMissingAddDel quoting the family word.
+// PREVENTS: a compatibility alias, or a refusal that recognizes the former
+// `nlri <family>` form and names a replacement spelling.
+func TestSectionKeywordFamilyAfterNLRIRefused(t *testing.T) {
 	tests := []struct {
 		args []string
-		want string
+		word string
 	}{
-		{[]string{"next-hop", "10.0.0.1", "nlri", "ipv4/unicast", "add", "10.0.0.0/24"}, "write: nlri add|del <prefix>"},
-		{[]string{"next-hop", "2001:db8::1", "nlri", "ipv6/unicast", "add", "2001:db8::/32"}, "write: mp ipv6/unicast add|del"},
-		{[]string{"nlri", "l2vpn/evpn", "eor"}, "mp l2vpn/evpn eor"},
+		{[]string{"next-hop", "10.0.0.1", "nlri", "ipv4/unicast", "add", "10.0.0.0/24"}, "ipv4/unicast"},
+		{[]string{"next-hop", "2001:db8::1", "nlri", "ipv6/unicast", "add", "2001:db8::/32"}, "ipv6/unicast"},
+		{[]string{"nlri", "l2vpn/evpn", "eor"}, "l2vpn/evpn"},
 	}
 	for _, tt := range tests {
 		_, err := ParseUpdateText(tt.args)
 		require.Error(t, err, "%v", tt.args)
-		assert.Contains(t, err.Error(), "is no longer accepted")
-		assert.Contains(t, err.Error(), tt.want)
+		require.ErrorIs(t, err, route.ErrMissingAddDel, "%v", tt.args)
+		assert.Contains(t, err.Error(), `got "`+tt.word+`"`, "%v", tt.args)
+		assert.NotContains(t, err.Error(), "no longer accepted", "%v", tt.args)
+		assert.NotContains(t, err.Error(), "write:", "%v", tt.args)
 	}
 }
 

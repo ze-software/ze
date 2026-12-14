@@ -53,7 +53,8 @@ func TestSysctlLimitValueRefuses(t *testing.T) {
 }
 
 // VALIDATES: the registry carries the same pipes the runner declares, each on
-// a command the plugin declares, and the retired detail commands are gone.
+// a command the plugin declares, and one key or profile is narrowed by its
+// | limit key, never by a detail command of its own.
 func TestSysctlPipeDeclarationsMatchRegistry(t *testing.T) {
 	reg := registry.Lookup("sysctl")
 	require.NotNil(t, reg, "sysctl must be registered")
@@ -66,6 +67,6 @@ func TestSysctlPipeDeclarationsMatchRegistry(t *testing.T) {
 	for _, pipe := range pipeDecls() {
 		assert.True(t, declared[pipe.Command], "pipe on undeclared command %s", pipe.Command)
 	}
-	assert.False(t, declared["show sysctl key"], "show sysctl key is retired onto | limit key")
-	assert.False(t, declared["show sysctl profile"], "show sysctl profile is retired onto | limit profile")
+	assert.False(t, declared["show sysctl key"], "one key is narrowed by show sysctl keys | limit key, not a command")
+	assert.False(t, declared["show sysctl profile"], "one profile is narrowed by show sysctl profiles | limit profile, not a command")
 }

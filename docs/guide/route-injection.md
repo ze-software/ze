@@ -267,8 +267,9 @@ mp ipv6/unicast eor                              # IPv6 unicast End-of-RIB marke
 ```
 
 IPv4 unicast with an IPv6 next hop travels in MP_REACH_NLRI (RFC 8950), so it
-is written `next-hop <ipv6-address> mp ipv4/unicast add <prefix>`. The removed
-form `nlri <family>` is refused, and the error names the form to write.
+is written `next-hop <ipv6-address> mp ipv4/unicast add <prefix>`. `nlri`
+takes no family: a family typed after it is refused as a word before `add` or
+`del`.
 
 Multiple families in one command:
 

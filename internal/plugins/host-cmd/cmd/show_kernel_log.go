@@ -16,10 +16,9 @@ import (
 const (
 	cmdShowKernelLog = "show system kernel-log"
 
-	kernelLogPipeLimit    = "limit"
-	kernelLogPipeFirst    = "first"
-	kernelLogLimitKeyLvl  = "level"
-	kernelLogRetiredCount = "count"
+	kernelLogPipeLimit   = "limit"
+	kernelLogPipeFirst   = "first"
+	kernelLogLimitKeyLvl = "level"
 
 	// kernelLogLevelExample is the level a refusal's fix shows.
 	kernelLogLevelExample = "err"

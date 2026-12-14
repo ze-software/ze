@@ -14,7 +14,7 @@ import (
 // the code that route exits on: the local route's answer (answerLocal), its
 // payload encoded as the typed chain encodes it before `| json` formats it
 // (command renderLocalPayload), and its code, which exitNotReady sets to 1 for
-// a box that is not ready. The retired `--json` flag printed the same fields.
+// a box that is not ready.
 func runDoctorJSON(t *testing.T, args ...string) (string, int) {
 	t.Helper()
 	answer := command.AnswerLocal(answerLocal, commandtest.Args(args...))
@@ -52,8 +52,8 @@ func TestDoctorRefusesTheJSONFlag(t *testing.T) {
 // VALIDATES: the local route answers a box that is not ready with exit code
 // 1 whether renderDoctor draws it or a typed chain renders it, and the
 // daemon's producer (Answer) keeps answering it as data with code 0.
-// PREVENTS: `ze doctor '|' json` exiting 0 on a box that is not ready, which
-// `ze doctor --json` never did.
+// PREVENTS: `ze doctor '|' json` exiting 0 on a box that is not ready, where
+// the text report exits 1.
 // Method: Answer runs on the local route, as TestDoctorAnswerReportsAllAccountsExcluded
 // drives it: on the daemon route command.CallerPath refuses a config file
 // outside the daemon's config directories before any check runs, and this

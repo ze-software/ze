@@ -14,8 +14,7 @@ import (
 // printArchiveJSON prints on stdout the document `ze request support archive
 // <args> '|' json` renders: the local route's answer (Answer), its manifest
 // encoded as the typed chain encodes a payload before `| json` formats it. It
-// answers the route's exit code. The retired `--json` flag printed the same
-// fields.
+// answers the route's exit code.
 func printArchiveJSON(validated command.ValidatedArgs) int {
 	answer := command.AnswerLocal(Answer, validated)
 	if answer.Code != 0 {

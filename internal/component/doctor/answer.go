@@ -15,7 +15,6 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -104,12 +103,6 @@ func answerDoctor(validated command.ValidatedArgs, readiness readinessFunc) comm
 	tokens := validated.Tokens()
 	request, err := readDoctorRequest(tokens)
 	if err != nil {
-		// An undeclared flag is refused by name with the line that does what
-		// it asked (`doctor | json` for the retired `--json`), not with the
-		// usage page: the page would not name the pipe.
-		if flagRefusal, isFlag := errors.AsType[*opererr.Error](err); isFlag {
-			return command.LocalRefusal(1, flagRefusal)
-		}
 		return doctorRefusal(route, err.Error())
 	}
 	if request.help {
@@ -196,9 +189,10 @@ func readyOf(diags []diagnostic.Diagnostic) bool {
 // of the config keyword (ai/rules/cli.md: keyword before value), so no
 // free-form token sits in a positional slot. doctor declares no flag, so every
 // local route refuses a flag-shaped word other than a help request by name
-// before the handler runs (command.RefuseUndeclaredFlags): the retired
-// `--json` with the fix `doctor | json`. The daemon dispatcher refuses a flag
-// before the handler runs.
+// before the handler runs (command.RefuseUndeclaredFlags), with the ordinary
+// refusal of a flag the path does not declare and the fix
+// `show command help "doctor"`; no flag reaches here. The daemon dispatcher
+// refuses a flag before the handler runs.
 func readDoctorRequest(args []string) (doctorRequest, error) {
 	var request doctorRequest
 	for index := 0; index < len(args); index++ {

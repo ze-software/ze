@@ -426,9 +426,8 @@ func drawDecodeText(raw json.RawMessage) (string, error) {
 // cmdDecode is the root `ze bgp decode` route: it answers through the same
 // handler body and prints the tool's own human drawing. The flags it reads
 // are the ones show bgp decode declares (decodeFlags), so a flag neither
-// declares, the retired `--json` among them, is refused by name before any
-// input is read, its fix the pipe that renders the answer
-// (`show bgp decode | json`). A help request is the one option every command
+// declares is refused by name before any input is read, its fix the path's
+// help (RefuseUndeclaredFlags). A help request is the one option every command
 // answers (ai/rules/cli.md), so it reaches the flag parser's help page.
 func cmdDecode(args []string) int {
 	if !slices.ContainsFunc(args, isHelpWord) {

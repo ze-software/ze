@@ -501,7 +501,7 @@ func ServeLocalWithOptions(input, sessionFormat string, opts RenderOptions) (ans
 	path := strings.Join(words[:len(words)-len(args)], " ")
 	// A flag the path does not declare is refused by name before anything
 	// else is judged or run (RefuseUndeclaredFlags), so no handler refuses
-	// one itself: the retired `--json` gets `<path> | json` as its fix.
+	// one itself: every undeclared flag gets the path's help as its fix.
 	if refusal := RefuseUndeclaredFlags(path, args); refusal != nil {
 		writeLocalRefusal(path, refusal)
 		return "", 1, true

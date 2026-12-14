@@ -28,7 +28,7 @@ func assertUnescaped(t *testing.T, chain, out string) {
 //
 // VALIDATES: `| json`, `| json compact`, `| ndjson`, a row operator after
 // `| json` (which re-encodes its result), and a streamed record written as
-// NDJSON all print `<id>`, as the retired `--json` flags did.
+// NDJSON all print `<id>`, the characters the payload holds.
 // PREVENTS: encoding/json's default HTML escaping turning a usage line's
 // `<id>` into a six-character unicode escape on the `| json` an operator
 // reads: the bytes decode to the same string, so no parser complains.
