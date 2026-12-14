@@ -1,6 +1,6 @@
 # Smoke fixture for the ddos-flowspec plugin (`internal/plugins/ddos/flowspec`).
 # Wakes the 1-second max-mitigation-duration cap worker (`startMaxDurationWorker`),
-# Stage 5 DDoS event subscriptions, and OnStarted recorded-announcement check.
+# Stage 5 DDoS event subscriptions, and OnAllPluginsReady recorded-announcement check.
 
 option=timeout:value=30s
 option=env:var=ze.ssh.username:value=admin

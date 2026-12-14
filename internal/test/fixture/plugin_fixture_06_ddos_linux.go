@@ -41,11 +41,20 @@ func fixture06DDOSTransitSetup(context.Context, []string) error {
 	if err == nil {
 		address, _ := netlink.ParseAddr("203.0.113.1/24")
 		_ = netlink.AddrAdd(link, address)
+		// Keep the IPv4 transit pair free of IPv6 autoconfiguration traffic.
+		// The detector checks the receiving end's egress destinations before
+		// looking for the victim on the transmitting end.
+		if err := netlink.LinkSetIP6AddrGenMode(link, bfdLinkLocalAddrGenModeNone); err != nil {
+			return fmt.Errorf("disable automatic IPv6 addresses on zdd0: %w", err)
+		}
 		_ = netlink.LinkSetUp(link)
 		hardware, _ := net.ParseMAC("02:00:00:00:00:01")
 		_ = netlink.NeighAdd(&netlink.Neigh{LinkIndex: link.Attrs().Index, IP: net.ParseIP("203.0.113.9"), HardwareAddr: hardware, State: netlink.NUD_PERMANENT})
 	}
 	if peer, peerErr := netlink.LinkByName("zdd0p"); peerErr == nil {
+		if err := netlink.LinkSetIP6AddrGenMode(peer, bfdLinkLocalAddrGenModeNone); err != nil {
+			return fmt.Errorf("disable automatic IPv6 addresses on zdd0p: %w", err)
+		}
 		_ = netlink.LinkSetUp(peer)
 	}
 	_ = os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0o600)

@@ -100,8 +100,9 @@ func ddosFlowspecOrphanCleared(ctx context.Context, args []string) error {
 // a store error each answer with another text.
 //
 // catAnswer (internal/component/config/storage/cli storage_data.go) answers a
-// failed ReadKey with storageRefusal, one line, "error: " and the storage
-// error. The store words a missing key in one of two ways:
+// failed ReadKey with storageRefusal. Its reason line prefixes the precise
+// storage error with a path and permissions hint. The store words a
+// missing key in one of two ways:
 //
 //   - the live tree store (option=storage:value=disk): openNode
 //     (storage/tree.go) wraps ENOENT as "storage node <path>: no such file or
@@ -118,6 +119,7 @@ func ddosFlowspecRecordMissing(stream string) bool {
 	blobMissing := "read " + ddosFlowspecExitRecord + ": file does not exist"
 	for line := range strings.Lines(stream) {
 		line = strings.TrimPrefix(strings.TrimSpace(line), "error: ")
+		line = strings.TrimPrefix(line, "Check the store path and its read permissions: ")
 		if line == blobMissing {
 			return true
 		}

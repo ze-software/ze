@@ -139,7 +139,7 @@ func TestLocalEventBusDispatchesUntilUnsubscribed(t *testing.T) {
 }
 
 // TestRunEngineStartsAndReconfiguresInSeparateProcessWithoutEventBus proves
-// that runEngine completes startup (OnConfigure, OnStarted state read),
+// that runEngine completes startup (OnConfigure, OnAllPluginsReady state read),
 // answers doctor checks, handles config verify/apply reloads, and exits
 // cleanly on bye on a non-internal connection, where no daemon Go value
 // reaches the plugin.
@@ -178,7 +178,7 @@ func TestRunEngineStartsAndReconfiguresInSeparateProcessWithoutEventBus(t *testi
 
 	calls := e.stateCalls()
 	if len(calls) == 0 {
-		t.Fatalf("expected OnStarted state read of %s, got none", announcementRecordKey)
+		t.Fatalf("expected OnAllPluginsReady state read of %s, got none", announcementRecordKey)
 	}
 	if calls[0].method != rpc.MethodStateGet {
 		t.Fatalf("first state call method = %s, want %s", calls[0].method, rpc.MethodStateGet)

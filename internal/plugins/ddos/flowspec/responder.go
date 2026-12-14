@@ -112,7 +112,7 @@ func decodeAnnouncementRecord(data []byte) (flowspecMatch, error) {
 // A withdrawal sent before any BGP session is established reaches no peer,
 // which is correct: a session that comes up later never held the rule.
 //
-// runEngine calls it once, from OnStarted, before it subscribes the responder
+// runEngine calls it once, from OnAllPluginsReady, before it subscribes the responder
 // to the detector, so no responder can announce before it has run.
 //
 // Every line names the code constant at the call, never through a local: `./le

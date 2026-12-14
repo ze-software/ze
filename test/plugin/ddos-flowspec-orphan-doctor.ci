@@ -8,8 +8,8 @@
 #           does not own, does `ze doctor` through the daemon name it under
 #           doctor-ddos-flowspec-orphan-announcement, with the victim prefix and
 #           `ze request plugin restart ddos-flowspec` as the fix, and does
-#           running that fix put the withdrawal on a peer's wire and leave
-#           doctor reporting nothing? A unit test cannot decide it: the record
+#           the engine accept the fix's withdrawal, withhold it from the new
+#           session and clear the report? A unit test cannot decide it. The record
 #           crosses a daemon death in the disk store, the report travels from
 #           the plugin's runtime check through the daemon's doctor, and the
 #           restart is the daemon's own (handlePluginRestart -> restartPlugin).
@@ -38,20 +38,20 @@
 #      plugin signalled before the daemon's stop reaches it withdraws the
 #      rule and removes the record.
 #   3. The second daemon starts on a config that keeps `ddos flowspec` but
-#      whose peer no longer attaches ddos-flowspec. The start-time withdrawal
+#      whose peer accepts updates only from bgp-rib. The start-time withdrawal
 #      (withdrawRecordedAnnouncement) is refused by the send permission
 #      (reactor/send_permission.go filterPermittedPeers), so the record stays
 #      and the running responder announces nothing: the runtime check
 #      (doctor.go answerOrphanRuntimeCheck) reports it.
-#   4. The cause is corrected: the operator restores the attach block
+#   4. The cause is corrected: the operator restores the default receive grants
 #      (the native driver copies running.conf over running2.conf and asks for a
-#      reload). A changed attach block travels through RemovePeer and AddPeer
+#      reload). The changed receive grants travel through RemovePeer and AddPeer
 #      (reactor/delivery_graph.go), so the session to the peer restarts as
 #      connection 3, and the driver waits until it is established: a
 #      withdrawal sent before that reaches no peer and fails the same way.
 #   5. The fix doctor printed is run as printed (the native driver). The restarted
 #      plugin's start sends the withdrawal of the recorded rule through the
-#      restored attach, the engine accepts it, and the plugin removes the record
+#      restored grant, the engine accepts it, and the plugin removes the record
 #      (withdrawRecordedAnnouncement); doctor then reports nothing
 #      (plugin/ddos-flowspec-orphan-cleared). The engine writes nothing to
 #      connection 3, because that session never carried the rule
@@ -63,10 +63,10 @@
 #        it has been previously advertised."
 #
 # WHAT THE PEER ASSERTS. Connection 1 (first daemon) receives the announcement
-# of 203.0.113.9/32 with traffic-rate 0. Connection 2 (second daemon, no attach)
+# of 203.0.113.9/32 with traffic-rate 0. Connection 2 (second daemon, restricted grant)
 # receives no FlowSpec UPDATE for the victim (two scoped rejects): the refused
 # start-time withdrawal sends nothing. It ends with the Cease, subcode 6 (Other
-# Configuration Change), that the reload restoring the attach block causes.
+# Configuration Change), that the reload restoring the default receive grants causes.
 # Connection 3 (the session the reload restarted) receives Ze's End-of-RIB and
 # no UPDATE for the victim, announced or withdrawn (two scoped rejects): it
 # never carried the rule, so the withdrawal is withheld from it (item 5).
@@ -81,7 +81,7 @@
 #
 # RED PROOF: change the "del" in withdrawRecordedRule (responder.go) to "add".
 # The restarted plugin then announces 203.0.113.9/32 on connection 3, which is
-# established and attached, and reject=bgp:conn=3:scope=announced fires.
+# established and permitted, and reject=bgp:conn=3:scope=announced fires.
 #
 # WHY THE DETECTION IS CRITICAL. With characterize-enable false the blackhole
 # fallback is the only announce path, and onDetected takes it at critical only.
@@ -103,6 +103,8 @@ option=exclusive:group=ddos-flood
 option=storage:value=disk
 option=timeout:value=180s
 option=env:var=ze.log.ddos.flowspec:value=info
+# logWithdrawWithheld reports the connection-specific decision at INFO.
+option=env:var=ze.log.bgp.routes:value=info
 option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.ssh.port:value=$PORT2
@@ -112,7 +114,7 @@ option=tcp_connections:value=3
 option=linger:value=true
 # First daemon: the announcement of 203.0.113.9/32, traffic-rate 0 (discard).
 expect=bgp:conn=1:seq=1:announced=060120CB007109:attribute=16,8006000000000000
-# Second daemon, no attach: the reload that restores the attach block restarts
+# Second daemon, restricted bus. Restoring the default grants restarts
 # the peer (restartPeer), which ends this session with RFC 4486 Section 4 Cease
 # subcode 6, Other Configuration Change.
 expect=bgp:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0015030606
@@ -120,7 +122,7 @@ expect=bgp:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0015030606
 # rule on this session either.
 reject=bgp:conn=2:scope=announced:pattern=060120CB007109
 reject=bgp:conn=2:scope=withdrawn:pattern=060120CB007109
-# Second daemon, after the reload restored the attach. Ze sends an End-of-RIB
+# Second daemon, after the reload restored the default grants. Ze sends an End-of-RIB
 # for every negotiated family at establishment (peer_initial_sync.go
 # sendEORFamilies; no manual-eor here), and both OPENs carry ipv4/unicast, so
 # the ipv4/unicast End-of-RIB is certain. It is what carries the peer onto
@@ -133,6 +135,14 @@ reject=bgp:conn=3:scope=withdrawn:pattern=060120CB007109
 EOF_PEER
 
 tmpfs=running.conf:terminator=EOF_CONF
+# Exercise direct withdrawal on the new session. The default RIB treats
+# a missing origin as already withdrawn before the session guard runs.
+bus {
+	endpoint ddos-flowspec {
+		internal ddos-flowspec;
+		rib { to disable; from enable; }
+	}
+}
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -223,9 +233,17 @@ bgp {
 }
 EOF_CONF
 
-# The second daemon's config: running.conf with the peer's attach block
-# removed, and nothing else changed.
+# The second daemon accepts only the RIB's updates. It must refuse the
+# responder's withdrawal until the reload restores the default grants.
 tmpfs=running2.conf:terminator=EOF_CONF2
+# Exercise direct withdrawal on the new session. The default RIB treats
+# a missing origin as already withdrawn before the session guard runs.
+bus {
+	endpoint ddos-flowspec {
+		internal ddos-flowspec;
+		rib { to disable; from enable; }
+	}
+}
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -289,6 +307,9 @@ bgp {
 		}
 	}
 	peer peer1 {
+		bus {
+			receive { from [ /bus/endpoint/bgp-rib ]; }
+		}
 		connection {
 			remote {
 				ip 127.0.0.1
@@ -316,11 +337,9 @@ bgp {
 }
 EOF_CONF2
 
-# Corrects the cause of the failed withdrawal: the peer attaches ddos-flowspec
-# again. The daemon reads running2.conf, so the first daemon's file, which holds
-# the attach block, is copied over it and the daemon is asked to reload. The
-# attach change restarts the session, so the driver returns only once the peer
-# is established again (show bgp, peers-established).
+# Restore the default grants by copying running.conf over running2.conf.
+# The receive grant change restarts the session on reload. The driver
+# returns only once the peer is established again (show bgp, peers-established).
 
 cmd=foreground:seq=1:exec=le test fixture plugin/ddos-transit-forward-drop-setup
 cmd=background:seq=2:exec=le test peer --port $PORT:stdin=peer

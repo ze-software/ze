@@ -180,9 +180,15 @@ func TestRunDDoSFlowspecInertOnStage1Abort(t *testing.T) {
 		if _, err := bridge.SendCallback(ctx, rpc.MethodRuntimeReady, nil); err != nil {
 			t.Fatalf("runtime-ready: %v", err)
 		}
+		if got := countingBus.active.Load(); got != 0 {
+			t.Fatalf("subscriptions before post-startup = %d, want none", got)
+		}
+		if _, err := bridge.SendCallback(ctx, "ze-plugin-callback:post-startup", nil); err != nil {
+			t.Fatalf("post-startup: %v", err)
+		}
 		subsAfterStart := countingBus.active.Load()
 		if subsAfterStart == 0 {
-			t.Fatal("expected active EventBus subscriptions after OnStarted")
+			t.Fatal("expected active EventBus subscriptions after OnAllPluginsReady")
 		}
 
 		rawCfg, err := json.Marshal(rpc.ConfigureInput{})

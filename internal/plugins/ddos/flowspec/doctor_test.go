@@ -279,7 +279,7 @@ var errCorruptTestRecord = errors.New("decode announcement record: invalid chara
 // VALIDATES: AC-16, "the report clears when the record is removed", through the
 // owner's fix for a running plugin (`ze request plugin restart`). The restart
 // (handlePluginRestart -> restartPlugin) stops the process with no `bye` and
-// runs a new one through the whole handshake, so its OnStarted withdraws the
+// runs a new one through the whole handshake, so its OnAllPluginsReady withdraws the
 // record (withdrawRecordedAnnouncement).
 // METHOD: two runs of runEngine against one stub store, as the restart runs two
 // processes against the daemon's store. The first run's engine refuses every

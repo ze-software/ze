@@ -220,13 +220,18 @@ happen.
 <!-- source: internal/plugins/ddos/detect/characterize.go -- characterizeFromFlows returns on !CharacterizeEnable and on no flows (incFallback) -->
 <!-- source: internal/plugins/ddos/local/responder.go -- onDetected applies the coarse drop -->
 
-**A detection while the plugin starts.** ddos-flowspec acts on detections only
-after its start has withdrawn any rule a previous run left recorded. A
-detection that fires before that, during the plugin's startup handshake, is not
-seen. The detector reports each attack once, so that attack is announced only
-if its characterized event arrives after the start, or once the attack clears
-and triggers again.
-<!-- source: internal/plugins/ddos/flowspec/register.go -- runEngine: OnStarted withdraws the recorded rule, then subscribes -->
+**A detection while the plugin starts.** At startup and on restart,
+ddos-flowspec waits for the daemon's post-startup callback. On restart the
+daemon first reconciles the replacement's peer permissions. The responder
+then tries to withdraw any recorded rule before it listens for detections.
+A configuration reload during that wait does not start detection handling.
+If the callback never arrives, the responder stays idle. Check `ze doctor`
+for a delivery failure or a recorded rule that could not be withdrawn.
+
+Detections delivered before the responder subscribes are lost. The detector
+reports each attack once, so that attack is announced only if its characterized
+event arrives after subscription, or once the attack clears and triggers again.
+<!-- source: internal/plugins/ddos/flowspec/register.go -- runEngine: OnAllPluginsReady withdraws the recorded rule, then subscribes -->
 
 **Clearing under FlowSpec mitigation:** once the upstream drops the attack
 traffic, Ze's local sensors go blind (the traffic never arrives). The responder
@@ -596,7 +601,7 @@ same way in the daemon and as its own process
 Once the connection to the engine closes, the responder cannot send a withdrawal
 on that connection. The engine keeps the connection open for the removal
 callback (`bye`) so the responder can withdraw before it answers.
-<!-- source: internal/plugins/ddos/flowspec/register.go -- ddosFlowspecReceives, deliverDDoSEvent, OnStarted, OnBye -->
+<!-- source: internal/plugins/ddos/flowspec/register.go -- ddosFlowspecReceives, deliverDDoSEvent, OnAllPluginsReady, OnBye -->
 <!-- source: internal/component/plugin/server/dispatch_state.go -- stateInput authorizes the read using RegistrationName -->
 
 | The end | The live announcement |

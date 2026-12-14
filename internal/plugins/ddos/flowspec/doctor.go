@@ -177,7 +177,7 @@ func recordRemoval(msg *textbuf.Buffer, withdrawStep string) {
 // that, and end the announcement). The rule may still be at the peers in the
 // first alternative only, so the report says the peers "may" still hold it.
 // Its fix is the plugin restart: the restarted plugin's start
-// (withdrawRecordedAnnouncement, from OnStarted) withdraws the recorded rule and
+// (withdrawRecordedAnnouncement, from OnAllPluginsReady) withdraws the recorded rule and
 // removes the record in one step, which a withdrawal typed at the CLI does not.
 func unownedOrphanDiagnostic(m flowspecMatch) rpc.DoctorCheckDiagnostic {
 	victim := m.DstPrefix.String()
@@ -627,7 +627,7 @@ const restartRefusedSentence = "ze refuses that restart until the cleanup of the
 // stoppedOrphanReport is the report while ddos flowspec is configured and the
 // plugin is not running, so neither its runtime check nor a responder answers
 // for the rule. Its fix is the plugin restart: the start
-// (withdrawRecordedAnnouncement, from OnStarted) withdraws the recorded rule
+// (withdrawRecordedAnnouncement, from OnAllPluginsReady) withdraws the recorded rule
 // and removes the record, which a withdrawal typed at the CLI does not. While
 // a stopped process still owes its cleanup the restart is refused, so the
 // report says so and points at the doctor-plugin-stopped row, whose producer

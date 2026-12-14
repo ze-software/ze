@@ -15,6 +15,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestDDoSFlowspecRecordMissing requires the storage cause for the exact
+// announcement key or one of its parents. A generic refusal cannot prove it.
+func TestDDoSFlowspecRecordMissing(t *testing.T) {
+	const reason = "Check the store path and its read permissions: storage node /tmp/database/"
+	const missing = ": no such file or directory"
+	require.True(t, ddosFlowspecRecordMissing(reason+ddosFlowspecExitRecord+missing))
+	require.True(t, ddosFlowspecRecordMissing(reason+"meta/ddos-flowspec"+missing))
+	require.False(t, ddosFlowspecRecordMissing(reason+"meta/ddos-flowspec/unrelated"+missing))
+	require.False(t, ddosFlowspecRecordMissing(reason+ddosFlowspecExitRecord+": permission denied"))
+	require.False(t, ddosFlowspecRecordMissing("error: The configuration store could not be read."))
+}
+
 const nativeOrphanFix = `ze cli -c "send bgp * update text mp ipv4/flow del destination-ipv4 203.0.113.9/32"`
 
 func nativeOrphanReport(fix string) string {

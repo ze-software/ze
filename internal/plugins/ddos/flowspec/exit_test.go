@@ -105,7 +105,7 @@ type engineStub struct {
 // startEngineStub runs runEngine over a net.Pipe against an engineStub, drives
 // the five-stage startup with a `ddos flowspec` section at response-level
 // enforce with blackhole-fallback, and returns once the plugin has started:
-// past OnStarted and subscribed (finishStartup). stored seeds what the
+// past OnAllPluginsReady and subscribed (finishStartup). stored seeds what the
 // plugin's state-get finds.
 func startEngineStub(t *testing.T, stored map[string][]byte) (*engineStub, *exitTestBus) {
 	t.Helper()
@@ -222,9 +222,8 @@ func (e *engineStub) configure(ctx context.Context) {
 
 // finishStartup drives stages 3 to 5, then sends the post-startup callback the
 // daemon sends once every plugin is ready, and returns once the plugin answered
-// it. The plugin answers a callback only from its event loop, which the SDK
-// enters after OnStarted returned, so the answer means the start-time
-// withdrawal has run and the responder is subscribed to the detector.
+// it. The answer means the start-time withdrawal has run and the responder
+// is subscribed to the detector.
 func (e *engineStub) finishStartup(ctx context.Context) {
 	e.t.Helper()
 	e.waitRequest(ctx, "ze-plugin-engine:declare-capabilities")

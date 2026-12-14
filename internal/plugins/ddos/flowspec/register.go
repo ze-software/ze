@@ -58,7 +58,7 @@ var announcementKey = zefs.MustRegister(zefs.KeyEntry{
 // receives for this plugin over the plugin protocol (ddosFlowspecReceives,
 // OnEvent, deliverDDoSEvent), on DirectBridge in the daemon and over the
 // connection when forked, and deliverDDoSEvent re-emits it here. The responder
-// subscribes here, so OnStarted, OnConfigure, OnConfigApply and the exit keep
+// subscribes here, so OnAllPluginsReady, OnConfigure, OnConfigApply and the exit keep
 // one subscription lifecycle: an event that arrives while no responder is
 // subscribed reaches nobody.
 //
@@ -448,7 +448,7 @@ const (
 //     DirectBridge.DispatchRPC refuses every call with rpc.ErrBridgeClosed
 //     (bridge.go beginDispatch). The rule then stays recorded, when its record
 //     write succeeded, and the next start of the plugin withdraws it from
-//     OnStarted (withdrawRecordedAnnouncement).
+//     OnAllPluginsReady (withdrawRecordedAnnouncement).
 //
 // The withdrawal runs under a context of its own, bounded by
 // exitWithdrawBudget and NOT derived from the signal context: on the way out
@@ -714,7 +714,7 @@ func runEngine(conn net.Conn) int {
 		}
 	}()
 
-	// The cap worker starts in OnStarted (after Stage 1 succeeds) and stops when
+	// The cap worker starts after recovery in OnAllPluginsReady and stops when
 	// the signal context is canceled, which is the plugin's own shutdown. The
 	// wait after the cancel lets a tick in flight finish before stopResponder
 	// runs (startMaxDurationWorker).
@@ -756,14 +756,10 @@ func runEngine(conn net.Conn) int {
 
 	var (
 		pending pendingConfig
-		// bus is the dispatch the delivered detector events are re-emitted on
-		// (deliverDDoSEvent), for OnStarted to subscribe the responder on. It is
-		// set once, here, and never replaced. started says OnStarted has run, so
-		// a configure delivered after it (a runtime redelivery) subscribes its
-		// responder itself. started and the unsubscribe functions are touched
-		// only on the goroutine the SDK runs callbacks on.
+		// SDK callbacks run serially on both transports. Only post-startup
+		// sets ready, after recovery, even when a reload arrives first.
 		bus                = newEventDispatch()
-		started            bool
+		ready              bool
 		unsubDetect        func()
 		unsubCharacterized func()
 		unsubCleared       func()
@@ -795,63 +791,48 @@ func runEngine(conn net.Conn) int {
 		}
 	}
 
-	// The startup configure (stage 2) builds the responder and does NOT subscribe
-	// it: OnStarted does, after the start-time withdrawal. A configure the engine
-	// redelivers after the start subscribes its responder here, as an apply does.
+	// Redelivery and config apply can both replace the responder while
+	// the server still holds a restarted plugin's route permissions.
+	configure := func(cfg *Config, configured bool) {
+		if ready {
+			unsubscribe()
+		}
+		resp = replaceResponder(cfg, dispatcher, resp, configured)
+		if ready {
+			subscribe(bus, resp)
+		}
+	}
+
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
 		cfg, configured, err := parseSections(sections)
 		if err != nil {
 			return err
 		}
-		if started {
-			unsubscribe()
-		}
-		resp = replaceResponder(cfg, dispatcher, resp, configured)
-		if started {
-			subscribe(bus, resp)
-		}
+		configure(cfg, configured)
 		log.Info("ddos-flowspec: configured", "response-level", cfg.ResponseLevel, "action", cfg.Action)
 		return nil
 	})
 
-	// The first engine call this plugin makes is here: the state calls are
-	// refused until the startup handshake ends. A rule a previous run left
-	// announced is withdrawn first, and nothing is adopted: protection after a
-	// restart comes from fresh detection, as it does for ddos local.
-	//
-	// Only then is the responder subscribed to the detector, so no detection is
-	// acted on before the start-time withdrawal. Subscribed at configure, a
-	// detection inside the handshake reached announce while the state calls were
-	// still refused: the record read as unreadable and the announcement went
-	// ahead, and either the update was refused and the mitigation lost, or it
-	// went out with its record write refused, and the withdrawal here then took
-	// the previous run's rule away, which is the live one when both name the same
-	// rule, while show ddos flowspec still reported it.
-	//
-	// The cost: a detection the detector emits during the handshake reaches no
-	// responder and is not seen. The daemon activates this plugin's declared
-	// receptions only at Stage 5 (ddosFlowspecReceives), and an event that
-	// reaches the dispatch before this subscribes reaches nobody. The detector emits one AttackDetected per attack
-	// (ddos/detect emitDetected, once per attack generation) and at most one
-	// AttackCharacterized after it, and AttackOngoing carries no severity and
-	// only feeds the leak probe (onOngoing). So an attack detected during the
-	// handshake loses its blackhole-fallback announcement, is announced only when
-	// its characterized event arrives after this point, and when that event fell
-	// in the handshake too, this plugin does not mitigate the attack until it
-	// clears and triggers again.
-	//
-	// The config transaction callbacks (verify, apply) arrive only on the SDK's
-	// event loop, which starts after this returns, so no apply subscribes earlier.
-	p.OnStarted(func(startCtx context.Context) error {
+	p.OnStarted(func(context.Context) error {
 		if resp == nil {
 			return errors.New("ddos-flowspec: started without a configured responder; the SDK delivers configure (stage 2) before the start, so this is a defect in the plugin or the SDK")
 		}
-		withdrawRecordedAnnouncement(dispatcher.WithContext(startCtx))
-		subscribe(bus, resp)
-		if workerExited == nil {
-			workerExited = startMaxDurationWorker(ctx, maxDurationCheckInterval)
+		return nil
+	})
+
+	// The server admits a replacement's peer declarations after OnStarted
+	// and before post-startup. An earlier withdrawal can be refused even
+	// when the new configuration permits it. Recover once, before subscribing,
+	// so a repeated callback cannot withdraw a fresh announcement. Events
+	// delivered before this point have no subscriber and are never replayed.
+	p.OnAllPluginsReady(func() error {
+		if ready {
+			return nil
 		}
-		started = true
+		withdrawRecordedAnnouncement(dispatcher)
+		subscribe(bus, resp)
+		workerExited = startMaxDurationWorker(ctx, maxDurationCheckInterval)
+		ready = true
 		return nil
 	})
 
@@ -889,9 +870,7 @@ func runEngine(conn net.Conn) int {
 			// the PREVIOUS responder, with nothing logged at any level to say so.
 			return errApplyWithoutVerify
 		}
-		unsubscribe()
-		resp = replaceResponder(cfg, dispatcher, resp, configured)
-		subscribe(bus, resp)
+		configure(cfg, configured)
 		// Mirrors the "configured" line OnConfigure emits, so a reload that reached
 		// the responder and one that never did do not look identical in the log
 		// (ai/rules/cli.md -- one stable phrase per outcome). `announced` is read
