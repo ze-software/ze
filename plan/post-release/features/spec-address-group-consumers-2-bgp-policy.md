@@ -69,11 +69,11 @@ For each exclusion report the concrete path, cause and fix in the startup log an
 ### Architecture Docs
 - [ ] `plan/post-release/features/spec-policy-address-group.md` - the foundation
   → Constraint: one type, one resolution; an unknown name is an error, never an empty list; the source distinguishes empty definitions, explicit nobody and absent lists
-- [ ] `ai/doors/system.md`, `ai/doors/bgp-engine.md`, `ai/doors/bgp-plugins.md` - process boundary, gates
+- [ ] `ai/doors/system.md`, `internal/component/bgp/README.md`, `internal/component/plugin/README.md` - process boundary, gates
   → Constraint: a BGP plugin can run forked: it sees a group only in a delivered `policy` section; `ze_bgp` code may not be imported by always-on code, so the range reader stays in the config component
-- [ ] `ai/doors/config-yang.md` - delivery and validation
+- [ ] `docs/architecture/config/yang-config-design.md` - delivery and validation
   → Constraint: the reference walk reaches `environment` even though the custom-validator section list omits it. M23 also retains its scoped validator for range-specific checks
-- [ ] `ai/doors/system-plugins.md`, `ai/doors/api-surfaces.md`, `ai/doors/appliance.md` - CoPP, MRT, the looking glass, the config tree's system part
+- [ ] `internal/plugins/copp/README.md`, `internal/plugins/mrt/README.md`, `internal/component/lg/README.md`, `internal/component/config/README.md` - CoPP, MRT, the looking glass, the config tree's system part
   → Constraint: "A leaf-list read as one value" and silent skips are the recurring trap
 - [ ] `docs/architecture/core-design.md`, Design decisions
   → Decision: row 2026-12-11, "A BGP prefix-list entry may name an address group": bounds are the entry's own, both families yield entries
