@@ -74,8 +74,8 @@ func TestDispatchShowSummary(t *testing.T) {
 	assert.True(t, ok, "the summary record is flat, so its aggregates are top-level keys")
 }
 
-// TestDispatchShowBGPPeerList verifies unified `show bgp` peer rows AND
-// actionable refusal on retired `show bgp peer`.
+// TestDispatchShowBGPPeerList verifies unified `show bgp` peer rows AND the
+// actionable ordinary refusal of the former `show bgp peer`.
 func TestDispatchShowBGPPeerList(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
@@ -96,13 +96,14 @@ func TestDispatchShowBGPPeerList(t *testing.T) {
 	assert.Equal(t, "192.0.2.1", peers[0][fieldAddress])
 	assert.Equal(t, "edge1", peers[0][fieldPeer])
 
-	// Retired `show bgp peer` must refuse with an actionable fix naming `show bgp`.
-	retiredResp, retiredErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer")
-	require.Error(t, retiredErr)
-	assertRetiredSpelling(t, retiredErr)
-	require.NotNil(t, retiredResp)
-	assert.Equal(t, plugin.StatusError, retiredResp.Status)
-	assert.Contains(t, retiredResp.Error, "fix: show bgp")
+	// The former `show bgp peer` is the default peer key's value `peer`, which
+	// no peer holds, so it gets the actionable refusal of `| limit peer peer`.
+	formerResp, formerErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer")
+	require.Error(t, formerErr)
+	assertUnmatchedPeer(t, formerErr, "peer", "show bgp | limit peer edge1")
+	require.NotNil(t, formerResp)
+	assert.Equal(t, plugin.StatusError, formerResp.Status)
+	assert.Contains(t, formerResp.Error, "fix: show bgp | limit peer edge1")
 }
 
 // TestDispatchShowBGPPeerDetail verifies narrowing peer detail through `| limit peer` and `| extensive`.
@@ -158,8 +159,8 @@ func dispatchedPeerRows(t *testing.T, resp *plugin.Response) []map[string]any {
 }
 
 // TestDispatchShowBGPPeerCapabilities verifies `| capabilities` on unified
-// `show bgp` (bare, `| limit family`, and `| limit peer`), and that the retired
-// subcommand spelling is refused.
+// `show bgp` (bare, `| limit family`, and `| limit peer`), and that the former
+// subcommand spelling gets the ordinary leftover-word refusal.
 func TestDispatchShowBGPPeerCapabilities(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
@@ -199,13 +200,16 @@ func TestDispatchShowBGPPeerCapabilities(t *testing.T) {
 		})
 	}
 
-	_, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer 192.0.2.1 capabilities")
-	require.Error(t, err, "retired subcommand spelling must be refused")
+	const former = "show bgp peer 192.0.2.1 capabilities"
+	_, err := ctx.Server.Dispatcher().Dispatch(ctx, former)
+	require.Error(t, err, "a former subcommand spelling must be refused")
+	assertLeftoverWords(t, err, former)
 }
 
 // TestDispatchShowBGPPeerStatistics verifies `| statistics` on unified
-// `show bgp` (bare, `| limit family`, and `| limit peer`), and that the retired
-// subcommand spelling and conflicting view pipes are refused.
+// `show bgp` (bare, `| limit family`, and `| limit peer`), and that the former
+// subcommand spelling gets the ordinary leftover-word refusal and conflicting
+// view pipes are refused.
 func TestDispatchShowBGPPeerStatistics(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
@@ -246,8 +250,10 @@ func TestDispatchShowBGPPeerStatistics(t *testing.T) {
 		})
 	}
 
-	_, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer 192.0.2.1 statistics")
-	require.Error(t, err, "retired subcommand spelling must be refused")
+	const former = "show bgp peer 192.0.2.1 statistics"
+	_, err := ctx.Server.Dispatcher().Dispatch(ctx, former)
+	require.Error(t, err, "a former subcommand spelling must be refused")
+	assertLeftoverWords(t, err, former)
 
 	conflicts := []struct {
 		cmd     string

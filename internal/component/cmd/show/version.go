@@ -10,10 +10,7 @@
 // declared view `| extensive` adds the build details as fields
 // (zeversion.BuildIdentity), and the text drawing registered here
 // (drawShowVersionExtensive) prints them as the lines `ze version --extended`
-// prints, through the same formatter (zeversion.DrawExtended). The retired
-// `--extended` flag is declared as a retired spelling with that view as its
-// fix, which every local route's flag refusal names
-// (command.RefuseUndeclaredFlags).
+// prints, through the same formatter (zeversion.DrawExtended).
 
 package show
 
@@ -42,12 +39,6 @@ const (
 	// keyVersionBuild holds the build details `| extensive` adds: the fields
 	// of zeversion.Identity, under the keys `show system triage` uses too.
 	keyVersionBuild = "build"
-
-	// flagVersionExtendedRetired is the flag `| extensive` replaced.
-	flagVersionExtendedRetired = "--extended"
-
-	// versionExtendedRetiredWhy says why the retired flag is refused.
-	versionExtendedRetiredWhy = "show version takes no flag: its build details are the | extensive view"
 )
 
 // versionDetailIndent indents the build detail lines under the release line,
@@ -68,15 +59,6 @@ func registerShowVersion() {
 		Name:        pipeOpVersionExtensive,
 		Description: "Also show the build details: commit, Go toolchain, platform and image",
 		Argument:    command.ArgNone,
-	})
-	// The local routes refuse a flag show version does not declare before its
-	// handler runs, and name a flag declared here as retired with its
-	// replacement (command.RefuseUndeclaredFlags), so `--extended` is fixed
-	// with the view rather than with the command's help.
-	command.RegisterRetiredSpellings([]string{cmdShowVersion}, command.RetiredSpelling{
-		Pattern:     flagVersionExtendedRetired,
-		Why:         versionExtendedRetiredWhy,
-		Replacement: cmdShowVersion + " | " + pipeOpVersionExtensive,
 	})
 	command.MustRegisterEnvelopeTextRenderer([]string{keyVersion, keyVersionBuild}, drawShowVersionExtensive)
 	command.MustRegisterLocalAnswerMeta(cmdShowVersion, showVersionLocal, command.RenderLocalAnswer, cmdregistry.Meta{

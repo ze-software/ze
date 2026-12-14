@@ -289,7 +289,7 @@ func executeOSPFCommand(e *engine, inst *instanceManager, v6 *v6EngineSet, cmd s
 	// The dispatcher passes selectors as pipes. Refuse stray positional
 	// tokens from a direct caller before it can receive an unfiltered answer.
 	if strings.HasPrefix(cmd, "show ") && len(cmdArgs) > 0 {
-		return ospfStatusError, "", refuseRetiredOSPFArgs(cmd, cmdArgs)
+		return ospfStatusError, "", refuseOSPFArgs(cmd, cmdArgs)
 	}
 	switch cmd {
 	case cmdShowProcess:
@@ -714,17 +714,10 @@ func countFullNeighbors(rows []any) int {
 	return full
 }
 
-// refuseRetiredOSPFArgs builds an actionable operator error when a caller supplies
-// positional tokens to a fixed OSPF command. The dispatcher already handles
-// retired spellings for commands with a default selector on the CLI route.
-func refuseRetiredOSPFArgs(cmd string, args []string) *opererr.Error {
-	if strings.EqualFold(args[0], "detail") {
-		return opererr.New(
-			strconv.Quote(cmd+" detail")+" is retired",
-			whyRetiredDetail,
-			cmd+" | recursive",
-		)
-	}
+// refuseOSPFArgs builds an actionable operator error when a caller supplies
+// positional tokens to a fixed OSPF command. The dispatcher judges every word
+// typed after the command on the CLI route, so only a direct caller reaches it.
+func refuseOSPFArgs(cmd string, args []string) *opererr.Error {
 	var problem textbuf.Buffer
 	problem.Str(cmd).Str(" does not accept positional arguments ").Quoted(strings.Join(args, " "))
 	return opererr.New(
@@ -737,7 +730,7 @@ func refuseRetiredOSPFArgs(cmd string, args []string) *opererr.Error {
 func refuseUnknownOSPFCommand(cmd string) *opererr.Error {
 	return opererr.New(
 		"unknown OSPF command: "+cmd,
-		"the command is not a registered OSPF command (retired detail, LSA-type, scope, and duplicate subcommands moved onto pipes)",
+		"the command is not a registered OSPF command",
 		cmdShowProcess,
 	)
 }

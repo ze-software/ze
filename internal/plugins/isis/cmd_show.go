@@ -61,8 +61,7 @@ func init() {
 // Each proxy below reads no word typed after its command: no `show isis*` or
 // `clear isis*` command declares a leaf, so the dispatcher rewrites a lone view
 // word, or a declared default selector's value, into its pipe
-// stage, answers a declared retired spelling with its own why and fix, and
-// refuses every other word before the proxy runs. The pipe operations reach
+// stage, and refuses every other word before the proxy runs. The pipe operations reach
 // the engine through ForwardToPlugin.
 
 func forwardShowISIS(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {

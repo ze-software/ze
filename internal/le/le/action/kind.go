@@ -19,14 +19,14 @@ import (
 // help page, a completion callback, a prompt, a JSON consumer) learns it from
 // the declaration rather than from the action body.
 //
-// The zero value is KindUnspecified, which New refuses on every parameter
-// that is not retired, so a parameter whose author said nothing never reaches
-// a reader (docs/contributing/ze-go-style.md, "Types that cannot lie").
+// The zero value is KindUnspecified, which New refuses on every parameter, so
+// a parameter whose author said nothing never reaches a reader
+// (docs/contributing/ze-go-style.md, "Types that cannot lie").
 type Kind uint8
 
 const (
 	// KindUnspecified is what a Parameter holds before its author writes the
-	// field. Only a retired keyword may keep it, because nothing renders one.
+	// field. New refuses it on every parameter.
 	KindUnspecified Kind = iota
 	// KindSwitch is a keyword with no value: its presence is its meaning.
 	KindSwitch

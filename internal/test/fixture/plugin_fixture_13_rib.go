@@ -199,8 +199,7 @@ func refusal13(label string, result commandResult13, parts []string) error {
 // refusalRoute13 answers nil when result is a refusal on one of the two routes
 // a plugin receives one by. A handler that refuses answers an error verdict,
 // its reason the Go error. The dispatcher, which judges the line before any
-// handler runs (a word the command does not take, a retired spelling),
-// refuses the dispatch-command request itself: the engine writes an RPC error
+// handler runs (a word the command does not take), refuses the dispatch-command request itself: the engine writes an RPC error
 // line in place of an answer (dispatchCommandPeerResponse,
 // internal/component/plugin/server/dispatch.go), so the SDK answers no status
 // and an *rpc.RPCCallError holding the refusal.
@@ -795,24 +794,27 @@ func ribPipeFilter13(ctx context.Context, args []string) error {
 				a.failures = append(a.failures, fmt.Errorf("%s missing best-path", check.label))
 			}
 		}
-		// The scope words `in` and `out` the pipe form replaced are retired
-		// spellings of show bgp rib: the dispatcher refuses each before the
-		// default selector could take it as prefix text (which would count
-		// none), with or without a pipe after it, and its fix names the view
-		// that replaced it.
-		for _, check := range []struct{ label, command, word, fix string }{
-			{"old-show-in", "show bgp rib in", "in", cmdShowBGPRIBReceived},
-			{"old-show-in-count", "show bgp rib in | count", "in", cmdShowBGPRIBReceived},
-			{"old-show-out", "show bgp rib out", "out", "show bgp rib | advertised"},
-			{"old-show-out-count", "show bgp rib out | count", "out", "show bgp rib | advertised"},
+		// The former scope words `in` and `out` get no special case: each is
+		// a word show bgp rib does not take (docs/architecture/api/commands.md,
+		// the 2026-12-13 row). No choice of the default selector takes it, as
+		// it is no IP form, so the dispatcher refuses it before any handler
+		// could count none, with or without a pipe after it, and its fix types
+		// the word for the `| limit` key a word that is no IP form is read as,
+		// `peer`, never for a view.
+		for _, check := range []struct{ label, command, word string }{
+			{"former-show-in", "show bgp rib in", "in"},
+			{"former-show-in-count", "show bgp rib in | count", "in"},
+			{"former-show-out", "show bgp rib out", "out"},
+			{"former-show-out-count", "show bgp rib out | count", "out"},
 		} {
 			a.refused(check.label, command13(ctx, plugin, check.command),
-				`"show bgp rib `+check.word+`" is a retired spelling`,
-				"\nfix: "+check.fix)
+				`"show bgp rib `+check.word+`" holds the word `+check.word+`, which show bgp rib does not take`,
+				"is read as a peer",
+				"\nfix: show bgp rib | limit peer "+check.word)
 		}
 		// Two words left on the path of a route read are refused by the
 		// dispatcher, never read as a selection: one word is an IP form,
-		// never two, and no retired spelling is two such words. The refusal
+		// never two. The refusal
 		// echoes the typed line and names the pipe form of the default
 		// selector's first key (longest-match), ending in its kind's example
 		// value, as the fix.

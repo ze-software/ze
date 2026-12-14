@@ -1821,12 +1821,6 @@ func registrationFromRPC(input *rpc.DeclareRegistrationInput) *plugin.PluginRegi
 			}
 			reg.CommandTimeout[cmd.Name] = time.Duration(cmd.Timeout) * time.Second
 		}
-		if len(cmd.DeprecatedNames) > 0 {
-			if reg.CommandDeprecatedNames == nil {
-				reg.CommandDeprecatedNames = make(map[string][]string, len(input.Commands))
-			}
-			reg.CommandDeprecatedNames[cmd.Name] = cmd.DeprecatedNames
-		}
 	}
 
 	// Stage 1 YANG modules (input.Schemas) are read directly at boot by
@@ -2491,8 +2485,8 @@ func registerPluginShapes(owner string, commands []rpc.CommandDecl) error {
 			return err
 		}
 	}
-	// The per-command declarations (the command paths, the default selector,
-	// the retired spellings) ride with the shapes: every path that takes the
+	// The per-command declarations (the command paths, the default selector)
+	// ride with the shapes: every path that takes the
 	// shapes back calls UnregisterPluginCommandDeclarations beside it.
 	if err := command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(commands)); err != nil {
 		command.UnregisterPluginShapes(owner)

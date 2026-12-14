@@ -1231,9 +1231,8 @@ func (rs *routeServer) handleCommandWithPipes(command string, pipes []sdk.PipeOp
 
 // showRSCommand answers `show bgp rs` and its declared pipes. It reads no word
 // typed after the command: the dispatcher rewrites one word into
-// `| limit peer <word>` or a view, refuses the retired `peers` with its fix,
-// and refuses any other word, before the command reaches this plugin
-// (commandDecls, DefaultSelector and RetiredSpellings).
+// `| limit peer <word>` or a view, and refuses any other word, before the
+// command reaches this plugin (commandDecls, DefaultSelector).
 func (rs *routeServer) showRSCommand(pipes []sdk.PipeOperation) (string, any, error) {
 	selectors, err := parseRSLimitPeers(pipes)
 	if err != nil {

@@ -68,7 +68,6 @@ func TestPluginInfraDoctorCodesDescribed(t *testing.T) {
 		server.CodeDoctorManagedClientNotifyDropped,
 		server.CodeDoctorManagedConfigFetchUndelivered,
 		server.CodeDoctorCommandEnsureRollbackFailed,
-		server.CodeDoctorCommandDeprecatedUsed,
 		server.CodeDoctorConfigReloadRefused,
 		server.CodeDoctorHubManagedCollision,
 		server.CodeDoctorPluginConfigUnapplied,

@@ -1,12 +1,10 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- event codes
 // Related: ensure.go -- wrapWithEnsureChain, whose failed rollback raises here
-// Related: command_registry.go -- warnDeprecated, whose first use of an old name raises here
-// Related: register.go -- serverEventCodes registers both codes for recent-events
+// Related: register.go -- serverEventCodes registers its code for recent-events
 
 package server
 
 import (
-	"context"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -86,18 +84,4 @@ func commandPath(node *command.Node, wireMethod string) []string {
 		}
 	}
 	return nil
-}
-
-// deprecatedUsed logs and raises the first use of a deprecated command name
-// in this session; the caller keeps the once-per-name record. The fix is the
-// name to use instead. The names come from command registrations, so each
-// event field is fitted to the bus, as ensureRollbackFailed fits its own.
-func deprecatedUsed(oldName, newName string) {
-	var message textbuf.Buffer
-	message.Str("a client ran the deprecated command `").Str(oldName).
-		Str("`, which a later release removes; scripts using it must move to `").Str(newName).Str("`")
-	logger().Warn("deprecated command used", "code", CodeDoctorCommandDeprecatedUsed,
-		"old", oldName, "new", newName, "hint", "use '"+newName+"' instead; old form will be removed in a future release")
-	report.RaiseWarningContext(context.Background(), commandEventSource, CodeDoctorCommandDeprecatedUsed, fitSubject(oldName),
-		report.FitMessage(message.String()), busFix(newName, fixShowWarnings))
 }

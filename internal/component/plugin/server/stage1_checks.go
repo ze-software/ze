@@ -302,10 +302,9 @@ var stage1Checks = []stage1Check{
 	{
 		// The per-command members the dispatcher reads to judge the words
 		// typed after a command: key-values types a keyed operation's keys,
-		// default-selector names what one word stands for, and
-		// retired-spellings words the refusal of an old spelling. Each is
-		// checked against the message and the value-kind registry before any
-		// of it is stored.
+		// and default-selector or default-selector-choices names what one
+		// word stands for. Each is checked against the message and the
+		// value-kind registry before any of it is stored.
 		name: "command-declarations", section: sectionStage1, phase: stage1PhaseSink,
 		isolated: func(_ string, input *rpc.DeclareRegistrationInput, _ stage1Site) error {
 			return validateCommandDeclarations(input.Commands, input.Pipes)

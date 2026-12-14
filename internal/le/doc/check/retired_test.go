@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	leretired "github.com/ze-software/ze/internal/le/le/retired"
-	leroot "github.com/ze-software/ze/internal/le/le/root"
 )
 
 // retiredFound reports whether the row whose old form is old lists file:line.
@@ -40,26 +39,13 @@ func retiredLinesOf(report retiredReport, file string) []string {
 }
 
 func TestRetiredCommandSweepFindsAnInjectedName(t *testing.T) {
-	// VALIDATES: each match form AC-15 names is found, at its file and line,
-	// under the rename-map row it retires.
-	// PREVENTS: a caller the Phase 2 rewrite never sees because the sweep
-	// does not recognize how it spells the old name.
+	// VALIDATES: each form a retired build tag, harness file or harness
+	// variable is written in is found, at its file and line, under the row of
+	// the name it retires.
+	// PREVENTS: a caller the rewrite never sees because the sweep does not
+	// recognize how it spells the retired name.
 	root := fixtureRepository(t, map[string]string{
-		"docs/commands.md": strings.Join([]string{
-			"./le test-unit all",
-			"run `le verify lint run` first",
-			"ze le tier check",
-			"\"command\": \"$CLAUDE_PROJECT_DIR/le hook-check pretool-bash\"",
-			"./le docs-to-code index-check",
-		}, "\n") + "\n",
-		"internal/x/argv.go": strings.Join([]string{
-			"package x",
-			`var one = []string{"le", "functional", "gating"}`,
-			`var two = []string{"le", "verify", "lock", "run"}`,
-		}, "\n") + "\n",
 		"docs/programs.md": strings.Join([]string{
-			"ze-chaos --in-process --web",
-			"go build ./cmd/ze-gok",
 			"//go:build ze_analyze",
 			"go build -tags ze_perf,ze_bgp ./cmd/ze",
 			"COPY bin/ze-test-linux-arm64 /usr/local/bin/ze-test",
@@ -84,20 +70,11 @@ func TestRetiredCommandSweepFindsAnInjectedName(t *testing.T) {
 		file string
 		line int
 	}{
-		{"./le", "le test-unit", "docs/commands.md", 1},
-		{"bare le, two words", "le verify lint", "docs/commands.md", 2},
-		{"ze le", "le tier", "docs/commands.md", 3},
-		{"$CLAUDE_PROJECT_DIR/le", "le hook-check", "docs/commands.md", 4},
-		{"an action row", "le docs-to-code index-check", "docs/commands.md", 5},
-		{"Go literal, one word", "le functional", "internal/x/argv.go", 2},
-		{"Go literal, two words", "le verify lock", "internal/x/argv.go", 3},
-		{"program", "ze-chaos", "docs/programs.md", 1},
-		{"program path", "ze-gok", "docs/programs.md", 2},
-		{"build constraint", "ze_analyze", "docs/programs.md", 3},
-		{"tag list", "ze_perf", "docs/programs.md", 4},
-		{"harness file prefix", "bin/ze-test-linux-", "docs/programs.md", 5},
-		{"image path", "/usr/local/bin/ze-test", "docs/programs.md", 5},
-		{"perf file", "bin/ze-perf-linux", "docs/programs.md", 6},
+		{"build constraint", "ze_analyze", "docs/programs.md", 1},
+		{"tag list", "ze_perf", "docs/programs.md", 2},
+		{"harness file prefix", "bin/ze-test-linux-", "docs/programs.md", 3},
+		{"image path", "/usr/local/bin/ze-test", "docs/programs.md", 3},
+		{"perf file", "bin/ze-perf-linux", "docs/programs.md", 4},
 		{"upper-case variable", "ze.test.bin", "docs/variables.md", 1},
 		{"harness file", "bin/ze-test", "docs/variables.md", 1},
 		{"dotted variable", "ze.qemu.test.bin", "docs/variables.md", 2},
@@ -117,13 +94,13 @@ func TestRetiredCommandSweepFindsAnInjectedName(t *testing.T) {
 
 func TestRetiredCommandSweepSkipsHistoricalRecords(t *testing.T) {
 	// VALIDATES: every declared historical record and every declaration file
-	// is skipped, while the same old name in an ordinary file beside them is
-	// still found. A file beside the leroot tests is ordinary: the alias that
-	// once lived under internal/le/le/root/retired* is gone, and so is the
-	// prefix that excused it.
+	// is skipped, while the same retired name in an ordinary file beside them
+	// is still found. A file beside the leroot tests is ordinary: the alias
+	// that once lived under internal/le/le/root/retired* is gone, and so is
+	// the prefix that excused it.
 	// PREVENTS: an exclusion that is too wide hiding a live caller, and one
 	// that is too narrow making a rewrite falsify history.
-	const line = "./le test-unit all\n"
+	const line = "export ZE_TEST_BIN=bin/x\n"
 	files := map[string]string{
 		"plan/post-release/engineering/spec-other.md": line,
 		"internal/le/le/root/retired_extra.go":        line,
@@ -152,7 +129,7 @@ func TestRetiredCommandSweepSkipsHistoricalRecords(t *testing.T) {
 		"plan/post-release/engineering/spec-other.md",
 		"internal/le/le/root/retired_extra.go",
 	} {
-		if !retiredFound(report, "le test-unit", target, 1) {
+		if !retiredFound(report, "ze.test.bin", target, 1) {
 			t.Errorf("%s:1 is not listed; the file matched %v", target, retiredLinesOf(report, target))
 		}
 	}
@@ -174,13 +151,13 @@ func TestRetiredCommandSweepSkipsOwnedJournalRows(t *testing.T) {
 	const spec = "plan/release/fixes/spec-sample.md"
 	const other = "docs/sample.md"
 	text := strings.Join([]string{
-		"./le test-unit all",
+		"export ZE_TEST_BIN=bin/x",
 		"## Owned journal rows",
 		"",
 		"| Class file | Date | Surface |",
-		"| `x.md` | 2026-10-01 | ran ./le test-unit all |",
+		"| `x.md` | 2026-10-01 | ran with ZE_TEST_BIN=bin/x |",
 		"### Next",
-		"./le test-unit all",
+		"export ZE_TEST_BIN=bin/x",
 		"",
 	}, "\n")
 	root := fixtureRepository(t, map[string]string{spec: text, other: text})
@@ -190,10 +167,10 @@ func TestRetiredCommandSweepSkipsOwnedJournalRows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got, want := retiredLinesOf(report, spec), []string{"le test-unit@1", "le test-unit@7"}; !slices.Equal(got, want) {
+	if got, want := retiredLinesOf(report, spec), []string{"ze.test.bin@1", "ze.test.bin@7"}; !slices.Equal(got, want) {
 		t.Errorf("%s matched %v, want %v", spec, got, want)
 	}
-	if got, want := retiredLinesOf(report, other), []string{"le test-unit@1", "le test-unit@5", "le test-unit@7"}; !slices.Equal(got, want) {
+	if got, want := retiredLinesOf(report, other), []string{"ze.test.bin@1", "ze.test.bin@5", "ze.test.bin@7"}; !slices.Equal(got, want) {
 		t.Errorf("%s matched %v, want %v", other, got, want)
 	}
 }
@@ -212,14 +189,14 @@ func TestRetiredCommandSweepSkipsResealNotes(t *testing.T) {
 	const other = "docs/sample.md"
 	text := strings.Join([]string{
 		"var (",
-		"	// Run ./le test-unit all to refresh the catalog.",
-		"	// Re-sealed 2026-10-26 for the rename of `le test-unit` to",
-		"	// `le test unit`: ./le test-unit all is gone. Text only.",
+		"	// Export ZE_TEST_BIN=bin/x to refresh the catalog.",
+		"	// Re-sealed 2026-10-26 for the retirement of ZE_TEST_BIN:",
+		"	// ZE_TEST_BIN=bin/x is gone. Text only.",
 		"	//",
-		"	// Live: ./le test-unit all still names the old spelling.",
-		"	row = \"./le test-unit all\"",
-		"	// Re-sealed 2026-10-27: one note, ./le test-unit all.",
-		"	digest = \"./le test-unit all\"",
+		"	// Live: ZE_TEST_BIN=bin/x still names the retired variable.",
+		"	row = \"ZE_TEST_BIN=bin/x\"",
+		"	// Re-sealed 2026-10-27: one note, ZE_TEST_BIN=bin/x.",
+		"	digest = \"ZE_TEST_BIN=bin/x\"",
 		")",
 		"",
 	}, "\n")
@@ -230,31 +207,25 @@ func TestRetiredCommandSweepSkipsResealNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := []string{"le test-unit@2", "le test-unit@6", "le test-unit@7", "le test-unit@9"}
+	want := []string{"ze.test.bin@2", "ze.test.bin@6", "ze.test.bin@7", "ze.test.bin@9"}
 	if got := retiredLinesOf(report, sealed); !slices.Equal(got, want) {
 		t.Errorf("%s matched %v, want %v", sealed, got, want)
 	}
-	wantOther := []string{"le test-unit@2", "le test-unit@3", "le test-unit@4", "le test-unit@6", "le test-unit@7", "le test-unit@8", "le test-unit@9"}
+	wantOther := []string{"ze.test.bin@2", "ze.test.bin@3", "ze.test.bin@4", "ze.test.bin@6", "ze.test.bin@7", "ze.test.bin@8", "ze.test.bin@9"}
 	if got := retiredLinesOf(report, other); !slices.Equal(got, wantOther) {
 		t.Errorf("%s matched %v, want %v", other, got, wantOther)
 	}
 }
 
 func TestRetiredCommandSweepBlanksDeclaredWords(t *testing.T) {
-	// VALIDATES: a declared word that contains a retired name (the skill,
-	// the EAP identity, the two old make targets, the chaos MCP server name, the
-	// pkg/ze external test package) is not a match, and the harness
-	// name beside it on the same line still is.
+	// VALIDATES: a declared word that contains a retired name (the pkg/ze
+	// external test package) is not a match, and the retired build tag beside
+	// it on the same line still is.
 	// PREVENTS: a declared word hiding a live caller on its line.
 	root := fixtureRepository(t, map[string]string{
 		"docs/words.md": strings.Join([]string{
-			"run /ze-test first",
-			"identity ze-test-client",
-			"make ze-test-all",
-			"contains=ze-chaos-mcp",
 			"package ze_test",
-			"make ze-perf-bench PERF_DUT=ze",
-			"run /ze-test && ze-test peer",
+			"package ze_test built with -tags ze_test",
 		}, "\n") + "\n",
 	})
 
@@ -264,115 +235,34 @@ func TestRetiredCommandSweepBlanksDeclaredWords(t *testing.T) {
 	}
 
 	for _, found := range retiredLinesOf(report, "docs/words.md") {
-		if !strings.HasSuffix(found, "@7") {
+		if !strings.HasSuffix(found, "@2") {
 			t.Errorf("docs/words.md lists %s, and that line holds only a declared word", found)
 		}
 	}
-	if !retiredFound(report, "ze-test", "docs/words.md", 7) {
-		t.Errorf("docs/words.md:7 names the harness beside a declared word, and the report misses it")
-	}
-}
-
-func TestRetiredHarnessMatchesOnlyInProgramPosition(t *testing.T) {
-	// VALIDATES: the harness name is matched where it is run or shipped as a
-	// program (a command's first word, exec=, cmd/, bin/, the cross-build
-	// suffix, a Dockerfile COPY or RUN), and not where the same word is a
-	// fixture: a hostname in a config string, a NAS id, a module name.
-	// PREVENTS: some 300 fixture strings reported as callers of the harness,
-	// and a tightening that also loses the forms which really run it.
-	root := fixtureRepository(t, map[string]string{
-		"test/plugin/run.ci": strings.Join([]string{
-			"exec=ze-test bgp plugin",
-			"ze-test peer --port 1790",
-			"out=$(bin/ze-test bgp parse 1)",
-			"go build -o bin/x ./cmd/ze-test",
-			"cp build/ze-test-linux-arm64 guest/",
-			"make build; ./bin/ze-test editor",
-		}, "\n") + "\n",
-		"test/interop/Dockerfile.x": "COPY le-test /usr/bin/\nCOPY ze-test /usr/bin/\n",
-		"internal/component/x/fixture_test.go": strings.Join([]string{
-			"package x",
-			`const config = "system { host-name ze-test; }"`,
-			`nas := "ze-test"`,
-			`module := "ze-test-module"`,
-			`// Connects as the ze-test client.`,
-			`cert, err := root.IssueLeaf("ze-test", nil)`,
-		}, "\n") + "\n",
-		"internal/test/fixture/start.go": strings.Join([]string{
-			`p, err := startFixtureProcess(ctx, env, "", "ze-test", "peer")`,
-			`	run "ze-test fixture plugin/probe"`,
-			`// The ze-test binary serves the peer half.`,
-		}, "\n") + "\n",
-	})
-
-	report, err := sweepRetired(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for line := 1; line <= 6; line++ {
-		if !retiredFound(report, "ze-test", "test/plugin/run.ci", line) {
-			t.Errorf("test/plugin/run.ci:%d runs or builds the harness, and the report misses it", line)
-		}
-	}
-	if retiredFound(report, "ze-test", "test/interop/Dockerfile.x", 1) {
-		t.Error("test/interop/Dockerfile.x:1 copies le-test, and the report lists it")
-	}
-	if !retiredFound(report, "ze-test", "test/interop/Dockerfile.x", 2) {
-		t.Error("test/interop/Dockerfile.x:2 copies the harness, and the report misses it")
-	}
-	for line := 1; line <= 3; line++ {
-		if !retiredFound(report, "ze-test", "internal/test/fixture/start.go", line) {
-			t.Errorf("internal/test/fixture/start.go:%d starts or names the harness, and the report misses it", line)
-		}
-	}
-	if found := retiredLinesOf(report, "internal/component/x/fixture_test.go"); len(found) != 0 {
-		t.Errorf("fixture_test.go names ze-test only as fixture text, and the sweep listed %v", found)
+	if !retiredFound(report, "ze_test", "docs/words.md", 2) {
+		t.Errorf("docs/words.md:2 names the retired tag beside a declared word, and the report misses it")
 	}
 }
 
 func TestRetiredEveryDeclaredExceptionIsFileScoped(t *testing.T) {
-	// VALIDATES: every row of retiredExceptions, the per-file ones for the
-	// Discord channel among them, hides its spelling on its declared lines in
-	// its own file and nowhere else. The method writes the declared lines into
-	// the declared file, and a sample line of the spelling followed by the same
-	// declared lines into a file no exception names: every line there is found.
+	// VALIDATES: every row of retiredExceptions hides its spelling on its
+	// declared lines in its own file and nowhere else. The method writes the
+	// declared lines into the declared file, and a sample line of the spelling
+	// followed by the same declared lines into a file no exception names:
+	// every line there is found.
 	// PREVENTS: an exception that hides nothing (a dead row, or a declared line
 	// that does not carry its spelling) or that hides the spelling in every
 	// file. A new exception with no sample line fails here.
 	samples := map[string]string{
-		"le evidence":                 "./le evidence check",
-		"le functional":               "./le functional gating",
-		"le deployment":               "./le deployment vpp-test",
-		"le verify status write":      "./le verify status write",
-		"ze-test":                     "exec=ze-test bgp plugin",
-		"ze_test":                     "//go:build ze_test",
-		"le rules":                    "./le rules index-update",
-		"le repository tracked-build": "./le repository tracked-build check",
-		"le repository":               "./le repository generate",
-		"le qemu":                     "./le qemu run",
-		"ze-terminal-pty":             "go build -o bin/ze-terminal-pty ./cmd/ze-terminal-pty",
-		"le.test.bin":                 "LE_TEST_BIN=/stale/harness",
-		"ze.test.bin":                 "ZE_TEST_BIN=/stale/harness",
-		"le.qemu.test.bin":            "LE_QEMU_TEST_BIN=/stale/harness",
-		"ze.qemu.test.bin":            "ZE_QEMU_TEST_BIN=/stale/harness",
-		"le-test":                     "exec=le-test bgp plugin",
-		"bin/le-test":                 "run bin/le-test ospf",
-		"ze-perf":                     "ze-perf report results.json",
-		"ze-perf-run":                 "go build -o bin/ze-perf-run ./cmd/ze-perf-run",
-		"ze-analyze":                  "bin/ze-analyze density",
-		"ze-chaos":                    "exec=ze-chaos --quiet",
-		"ze_chaos":                    "//go:build ze_chaos",
-		"ze.test.no.build":            "ZE_TEST_NO_BUILD=1",
-		"ze-peer":                     "exec=ze-peer --mode sink",
-		"bin/ze-perf":                 "run bin/ze-perf track --check",
-		"le test-health":              "./le test-health update",
-		"le tracked":                  `runLE(nil, "tracked", "|", "json")`,
-		"le dash-stdio":               `namesLeFinding(result, "dash-stdio")`,
-		"le verify lock":              "error: le verify lock was renamed: run le job run",
-		"le spec session":             "./le spec session",
-		"le spec session claim":       "./le spec session claim spec x",
-		"le rollback newest":          "./le rollback newest",
-		"le test-unit":                "./le test-unit all",
+		"ze_test":          "//go:build ze_test",
+		"le.test.bin":      "LE_TEST_BIN=/stale/harness",
+		"ze.test.bin":      "ZE_TEST_BIN=/stale/harness",
+		"le.qemu.test.bin": "LE_QEMU_TEST_BIN=/stale/harness",
+		"ze.qemu.test.bin": "ZE_QEMU_TEST_BIN=/stale/harness",
+		"bin/le-test":      "run bin/le-test ospf",
+		"ze_chaos":         "//go:build ze_chaos",
+		"ze.test.no.build": "ZE_TEST_NO_BUILD=1",
+		"bin/ze-perf":      "run bin/ze-perf track --check",
 	}
 	for _, exception := range retiredExceptions {
 		sample, known := samples[exception.old]
@@ -412,39 +302,18 @@ func TestRetiredExceptionCoversOnlyItsLines(t *testing.T) {
 	// a file no exception names, is reported there, so the hidden line is a
 	// real match.
 	// PREVENTS: an exception that hides its spelling on every line of its file,
-	// so a live `./le verify lock` added anywhere in running-commands.md, the
-	// page that quotes the refusal, would pass the gate.
+	// so a live `export ZE_TEST_BIN=...` added anywhere in a test that declares
+	// one line of it would pass the gate.
 	samples := map[string]string{
-		"le evidence":            "./le evidence check",
-		"le functional":          "./le functional gating",
-		"le deployment":          "./le deployment vpp-test",
-		"le verify status write": "./le verify status write",
-		"ze-test":                "exec=ze-test bgp plugin",
-		"ze_test":                "//go:build ze_test",
-		"le rules":               "./le rules index-update",
-		"le qemu":                "./le qemu run",
-		"ze-terminal-pty":        "go build -o bin/ze-terminal-pty ./cmd/ze-terminal-pty",
-		"le.test.bin":            "LE_TEST_BIN=/stale/harness",
-		"ze.test.bin":            "ZE_TEST_BIN=/stale/harness",
-		"le.qemu.test.bin":       "LE_QEMU_TEST_BIN=/stale/harness",
-		"ze.qemu.test.bin":       "ZE_QEMU_TEST_BIN=/stale/harness",
-		"le-test":                "exec=le-test bgp plugin",
-		"bin/le-test":            "run bin/le-test ospf",
-		"ze-perf":                "ze-perf report results.json",
-		"ze-perf-run":            "go build -o bin/ze-perf-run ./cmd/ze-perf-run",
-		"ze-analyze":             "bin/ze-analyze density",
-		"ze-chaos":               "exec=ze-chaos --quiet",
-		"ze_chaos":               "//go:build ze_chaos",
-		"ze.test.no.build":       "ZE_TEST_NO_BUILD=1",
-		"ze-peer":                "exec=ze-peer --mode sink",
-		"bin/ze-perf":            "run bin/ze-perf track --check",
-		"le tracked":             "./le tracked",
-		"le dash-stdio":          "./le dash-stdio",
-		"le verify lock":         "./le verify lock",
-		"le rollback newest":     "./le rollback newest",
-		"le spec session":        "./le spec session",
-		"le spec session claim":  "./le spec session claim spec x",
-		"le test-unit":           "./le test-unit all",
+		"ze_test":          "//go:build ze_test",
+		"le.test.bin":      "LE_TEST_BIN=/stale/harness",
+		"ze.test.bin":      "ZE_TEST_BIN=/stale/harness",
+		"le.qemu.test.bin": "LE_QEMU_TEST_BIN=/stale/harness",
+		"ze.qemu.test.bin": "ZE_QEMU_TEST_BIN=/stale/harness",
+		"bin/le-test":      "run bin/le-test ospf",
+		"ze_chaos":         "//go:build ze_chaos",
+		"ze.test.no.build": "ZE_TEST_NO_BUILD=1",
+		"bin/ze-perf":      "run bin/ze-perf track --check",
 	}
 	for _, exception := range retiredExceptions {
 		sample, known := samples[exception.old]
@@ -499,7 +368,7 @@ func TestRetiredResealNoteOnlyInSealedSources(t *testing.T) {
 	// PREVENTS: a reseal skip that applies to every Go file, so any comment
 	// opening with "// Re-sealed " hides the retired instruction after it.
 	const sealed = "internal/le/ai/hooks/fixtures.go"
-	text := "// Re-sealed 2026-10-26 for a rename.\n// Run ./le test-unit all to refresh it.\n"
+	text := "// Re-sealed 2026-10-26 for a retirement.\n// Export ZE_TEST_BIN=bin/x to refresh it.\n"
 	unsealed := []string{
 		"internal/le/doc/check/notes.go",
 		"internal/le/ai/hooks/fixtures_test.go",
@@ -517,7 +386,7 @@ func TestRetiredResealNoteOnlyInSealedSources(t *testing.T) {
 		t.Errorf("the reseal note in %s was swept: %v", sealed, found)
 	}
 	for _, rel := range unsealed {
-		if !retiredFound(report, "le test-unit", rel, 2) {
+		if !retiredFound(report, "ze.test.bin", rel, 2) {
 			t.Errorf("%s: the comment after a \"// Re-sealed \" line was hidden outside the sealed sources", rel)
 		}
 	}
@@ -525,20 +394,18 @@ func TestRetiredResealNoteOnlyInSealedSources(t *testing.T) {
 
 func TestRetiredCommandSweepHonorsDeclaredExceptions(t *testing.T) {
 	// VALIDATES: a spelling that names something else is not a match: the
-	// ze-test publication channel, the nftables table ze_test, the ze_chaos_
-	// metric prefix, the zetest tag and the product key ze_test_bgp_port. An
-	// exception covers its own file only. The map's declaration is outside the
-	// sweep.
-	// PREVENTS: a Phase 3 gate that can never be green, and an exception that
-	// silently hides the same word everywhere.
+	// nftables table ze_test, the ze_chaos_ metric prefix, the zetest tag and
+	// the product key ze_test_bgp_port. An exception covers its own file only.
+	// The declaration of the retired names is outside the sweep.
+	// PREVENTS: a gate that can never be green, and an exception that silently
+	// hides the same word everywhere.
 	root := fixtureRepository(t, map[string]string{
-		"internal/le/weekly/answer.go":                  "package weekly\n\tRequirement: leaction.Optional, Help: \"the channel to post to; ze-test is the rehearsal channel\"},\n",
 		"internal/component/firewall/validate_test.go":  "package firewall\n\t\tName:   \"ze_test\",\n",
 		"docs/architecture/testing/qemu-integration.md": "| Firewall table | nftables in netns | `nft add table ip ze_test` in an isolated namespace |\n",
-		"docs/metrics.md":                               "ze_chaos_peers_total\n//go:build zetest\nZE_TEST_BGP_PORT=1790 ze_test_bgp_port\nwhile tier holds\n./le test-unitx\n",
-		"docs/elsewhere.md":                             "exec=ze-test bgp\n",
-		"internal/le/le/retired/retired.go":             "{Retired: \"test-unit\"} ze-chaos ze_test\n",
-		"vendor/example.com/x/ze_test.txt":              "ze-chaos ze_test\n",
+		"docs/metrics.md":                   "ze_chaos_peers_total\n//go:build zetest\nZE_TEST_BGP_PORT=1790 ze_test_bgp_port\n",
+		"docs/elsewhere.md":                 "\t\tName:   \"ze_test\",\n",
+		"internal/le/le/retired/retired.go": "ze_chaos ze_test ZE_TEST_BIN\n",
+		"vendor/example.com/x/ze_test.txt":  "ze_chaos ze_test\n",
 	})
 
 	report, err := sweepRetired(root)
@@ -546,7 +413,6 @@ func TestRetiredCommandSweepHonorsDeclaredExceptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, file := range []string{
-		"internal/le/weekly/answer.go",
 		"internal/component/firewall/validate_test.go",
 		"docs/architecture/testing/qemu-integration.md",
 		"docs/metrics.md",
@@ -557,46 +423,15 @@ func TestRetiredCommandSweepHonorsDeclaredExceptions(t *testing.T) {
 			t.Errorf("%s is declared or a different name, and the sweep listed %v", file, found)
 		}
 	}
-	if !retiredFound(report, "ze-test", "docs/elsewhere.md", 1) {
-		t.Error("the ze-test exception of internal/le/weekly/answer.go hid the harness name in another file")
+	if !retiredFound(report, "ze_test", "docs/elsewhere.md", 1) {
+		t.Error("the ze_test exception of internal/component/firewall/validate_test.go hid the tag in another file")
 	}
 }
 
-// TestRenameMapRowsAreDisjoint checks the shape of the rename map the gate
-// reads: every row names both sides, no two rows retire one word sequence, and
-// no old word sequence starts a new invocation.
-func TestRenameMapRowsAreDisjoint(t *testing.T) {
-	rows := leretired.Renames()
-	seen := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		old := strings.Join(row.Old(), " ")
-		if row.Retired == "" || row.Command == "" {
-			t.Errorf("row %+v names no retired command or no new command", row)
-			continue
-		}
-		// A row naming a new command longer than the dispatcher's bound
-		// (leroot.CommandWordsMax) names nothing a caller can run.
-		if words := len(strings.Fields(row.Command)); words > leroot.CommandWordsMax {
-			t.Errorf("row `le %s`: the new command `le %s` has %d words, the dispatcher reads %d", old, row.Command, words, leroot.CommandWordsMax)
-		}
-		if seen[old] {
-			t.Errorf("two rows retire `le %s`", old)
-		}
-		seen[old] = true
-
-		// An old word sequence that starts a new invocation would make the
-		// gate refuse a caller who already typed the new name.
-		for _, other := range rows {
-			fresh := other.New()
-			if len(row.Old()) > len(fresh) {
-				continue
-			}
-			if slices.Equal(fresh[:len(row.Old())], row.Old()) {
-				t.Errorf("row `le %s` captures the new name `le %s`", old, strings.Join(fresh, " "))
-			}
-		}
-	}
-
+// TestRetiredNamesAreDisjoint checks the shape of the retired names the gate
+// reads: every name declares a kind and a replacement, and no two rows retire
+// one name.
+func TestRetiredNamesAreDisjoint(t *testing.T) {
 	names := make(map[string]bool, len(leretired.Retirements()))
 	for _, retired := range leretired.Retirements() {
 		if retired.Kind == leretired.RetiredKindUnspecified {
@@ -614,22 +449,22 @@ func TestRenameMapRowsAreDisjoint(t *testing.T) {
 
 func TestRetiredCommandGateGoesRedOnAnInjectedName(t *testing.T) {
 	// VALIDATES: AC-16. `le doc check retired-commands` answers 1 when an
-	// ordinary file names an old form, names that file and line, and answers
-	// 0 on a tree that names none.
+	// ordinary file names a retired name, names that file and line, and
+	// answers 0 on a tree that names none.
 	// PREVENTS: a gate that reports a caller and still passes, which is what
 	// the sweep was through Phases 1 and 2.
 	dirty := fixtureRepository(t, map[string]string{
-		"docs/guide.md": "Read the guide.\nThen run `./le test-unit all`.\n",
+		"docs/guide.md": "Read the guide.\nThen build with `-tags ze_chaos`.\n",
 	})
 	answer, code := runRetiredCheck(dirty)
 	if code != 1 {
-		t.Fatalf("an injected old name answered %d, want 1", code)
+		t.Fatalf("an injected retired name answered %d, want 1", code)
 	}
 	report, ok := answer.(retiredReport)
 	if !ok {
 		t.Fatalf("the gate answered %T, want retiredReport", answer)
 	}
-	if !retiredFound(report, "le test-unit", "docs/guide.md", 2) {
+	if !retiredFound(report, "ze_chaos", "docs/guide.md", 2) {
 		t.Errorf("docs/guide.md:2 is not listed; the file matched %v", retiredLinesOf(report, "docs/guide.md"))
 	}
 	if !strings.Contains(report.Text(), "  docs/guide.md:2\n") {
@@ -637,10 +472,10 @@ func TestRetiredCommandGateGoesRedOnAnInjectedName(t *testing.T) {
 	}
 
 	clean := fixtureRepository(t, map[string]string{
-		"docs/guide.md": "Then run `./le test unit all`.\n",
+		"docs/guide.md": "Then build with `-tags ze_bgp`.\n",
 	})
 	if _, code := runRetiredCheck(clean); code != 0 {
-		t.Errorf("a tree naming only new forms answered %d, want 0", code)
+		t.Errorf("a tree naming no retired name answered %d, want 0", code)
 	}
 }
 
@@ -664,92 +499,5 @@ func TestRetiredCommandGateAnswersTwoOutsideAGitCheckout(t *testing.T) {
 	}
 	if !strings.Contains(report.Error, "listing tracked citation population") {
 		t.Errorf("the error does not name the failed listing: %q", report.Error)
-	}
-}
-
-func TestRetiredCommandSweepFindsArgvWithAVariableProgram(t *testing.T) {
-	// VALIDATES: a Go argv whose program is not the literal "le" is still read
-	// as an le call when the program is a variable named le or the callee is a
-	// helper named for le, the two shapes the ui fixtures run le in.
-	// PREVENTS: `helper(ctx, work, nil, le, "docvalid")` and
-	// `runLE(nil, "port-defaults", "selftest")` passing the gate while the
-	// fixture fails with "unknown command".
-	root := fixtureRepository(t, map[string]string{
-		"internal/x/fixture.go": strings.Join([]string{
-			"package x",
-			`	listing, err := uiLeDocvalidAnswersRunCommand(ctx, work, nil, le, "docvalid")`,
-			`	portCases, err := runLE(nil, "port-defaults", "selftest", "|", "json")`,
-			`	scoped, err := runLE(scopeEnv, "staticcheck-feature-matrix", "rows")`,
-			`	got, err := leSTERun(ctx, export, nil, "verify", "lock")`,
-			`	reader, err := os.ReadFile(filepath.Join(root, "feature-tags"))`,
-			`	area := New("web-assets", nil)`,
-			`	listing, err := uiLeDocvalidAnswersRunCommand(ctx, work, nil, le, "doc", "yang-contract")`,
-			`	dir := handleRequest(root, "qemu")`,
-		}, "\n") + "\n",
-	})
-
-	report, err := sweepRetired(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	const file = "internal/x/fixture.go"
-	found := []struct {
-		form string
-		old  string
-		line int
-	}{
-		{"variable program named le", "le docvalid", 2},
-		{"helper named for le, env first", "le port-defaults", 3},
-		{"helper named for le, named env", "le staticcheck-feature-matrix", 4},
-		{"helper whose name starts with le, two words", "le verify lock", 5},
-	}
-	for _, tc := range found {
-		if !retiredFound(report, tc.old, file, tc.line) {
-			t.Errorf("%s: %s:%d is not listed under %q; the file matched %v",
-				tc.form, file, tc.line, tc.old, retiredLinesOf(report, file))
-		}
-	}
-	lines := retiredLinesOf(report, file)
-	for _, line := range []int{6, 7, 8, 9} {
-		at := "@" + strconv.Itoa(line)
-		for _, match := range lines {
-			if strings.HasSuffix(match, at) {
-				t.Errorf("%s:%d is not an le call naming a retired form, but the sweep listed it as %s", file, line, match)
-			}
-		}
-	}
-}
-
-// VALIDATES: B-4 -- the rename map package's own test is a declaration, so the
-// sweep skips the `le test harness` its messages spell on purpose, while the
-// same line in a sibling file of that package, and in a live page, is still
-// reported.
-// PREVENTS: `le doc check retired-commands` reporting the map's own test as a
-// caller, and an exemption that excuses the whole package directory.
-// Method: a fixture repository holds the line in the map's test, in a sibling
-// test file beside it and in a guide page; the sweep must list only the last two.
-func TestRetiredCommandSweepSkipsTheRenameMapsOwnTest(t *testing.T) {
-	const line = "./le test harness\n"
-	const mapTest = "internal/le/le/retired/retired_test.go"
-	live := []string{"internal/le/le/retired/other_test.go", "docs/guide/live.md"}
-	files := map[string]string{mapTest: line}
-	for _, path := range live {
-		files[path] = line
-	}
-	root := fixtureRepository(t, files)
-
-	report, err := sweepRetired(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if lines := retiredLinesOf(report, mapTest); len(lines) != 0 {
-		t.Errorf("%s declares the rename map's rows, and the report lists it at %v", mapTest, lines)
-	}
-	for _, path := range live {
-		if !retiredFound(report, "le test harness", path, 1) {
-			t.Errorf("%s:1 is a live caller and is not listed; the file matched %v", path, retiredLinesOf(report, path))
-		}
 	}
 }

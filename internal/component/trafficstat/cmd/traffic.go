@@ -40,12 +40,8 @@ func init() {
 		KeyKinds:    map[string]string{limitKeyName: command.ValueKindName},
 	})
 	// One word after either command is the interface (`show traffic stat eth0`
-	// runs as `show traffic stat | limit name eth0`). The `name <interface>`
-	// spelling the handlers once answered stays a declared retired spelling, so
-	// `name` is never taken as an interface name.
+	// runs as `show traffic stat | limit name eth0`).
 	command.RegisterDefaultSelector(trafficStatCommands, command.SelectByKey(limitKeyName))
-	command.RegisterRetiredSpellings([]string{cmdShowTrafficStat}, retiredNameSpellings(cmdShowTrafficStat, fixShowTrafficStatLimit)...)
-	command.RegisterRetiredSpellings([]string{cmdMonitorTrafficStat}, retiredNameSpellings(cmdMonitorTrafficStat, fixMonitorTrafficStatLimit)...)
 
 	pluginserver.RegisterStreamingHandler(cmdMonitorTrafficStat, pluginserver.OneShotSample, streamTraffic)
 	pluginserver.RegisterMonitorProvider(pluginserver.MonitorProvider{
@@ -62,18 +58,6 @@ func init() {
 			Handler:    handleMonitorTraffic,
 		},
 	)
-}
-
-// retiredNameSpellings is the `name <interface>` spelling cmdPath answered
-// before `| limit name`, declared for the dispatcher: `name` alone gets the
-// pipe form as usage text, and `name <interface>` gets it filled with the
-// interface the name kind accepted.
-func retiredNameSpellings(cmdPath, fix string) []command.RetiredSpelling {
-	why := cmdPath + " narrows traffic statistics by interface through the limit pipe operation"
-	return []command.RetiredSpelling{
-		{Pattern: limitKeyName, Why: why, Replacement: fix},
-		{Pattern: limitKeyName + " <interface>", Why: why, Replacement: fix},
-	}
 }
 
 // parseTrafficStatFilter answers the interface `| limit name` names, or "".

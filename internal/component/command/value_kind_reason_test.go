@@ -38,7 +38,6 @@ func reasonFixture(t *testing.T) {
 	t.Helper()
 	t.Cleanup(EmptyPipeFiltersForTest())
 	t.Cleanup(defaultSelectorRegistry.emptyForTest())
-	t.Cleanup(retiredSpellingRegistry.emptyForTest())
 	withArgDefSource(t, func(string) ([]ArgDef, error) { return nil, nil })
 	registerValueKindForTest(t, ValueKind{
 		Name: "test-reasoned", Noun: "pair", Plural: "pairs", Example: "a/b",

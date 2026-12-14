@@ -286,8 +286,8 @@ func mergeRibRouteCounts(row map[string]any, key string, counts map[string]ribRo
 // `| statistics`, `| history`, `| session-facts`, `| get`, `| depth`,
 // `| recursive`) and server-side narrowing (`| limit peer`, `| limit family`).
 // It reads pipes only: the dispatcher judges every word typed after `show bgp`
-// (a view word, a retired spelling declared in show_bgp_retired.go, the
-// default `peer` key, or a refusal) and every `| limit` value before this runs.
+// (a view word, the default `peer` key, or a refusal) and every `| limit`
+// value before this runs.
 // A `| limit peer` selector that selects no peer the caller may see is refused
 // here, on every view, because only the handler holds the peers
 // (selector_refusal.go).

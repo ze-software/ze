@@ -26,7 +26,6 @@ const (
 
 	cmdShowSubscriber      = "show subscriber"
 	enrichSubscriberDetail = "show subscriber detail"
-	fixShowSubscriber      = "show subscriber | limit id <id> | extensive"
 
 	// fieldAccessType and fieldState are session keys the column order and both
 	// session maps share.
@@ -72,15 +71,9 @@ func init() {
 
 // registerSubscriberSelector declares what the dispatcher judges before
 // handleSummary runs: one word after `show subscriber` is the value of
-// `| limit id` (`show subscriber l2tp-...` runs as `| limit id l2tp-...`), and
-// the retired `show subscriber id <id> detail` is refused naming its pipe form.
+// `| limit id` (`show subscriber l2tp-...` runs as `| limit id l2tp-...`).
 func registerSubscriberSelector() {
 	command.RegisterDefaultSelector([]string{cmdShowSubscriber}, command.SelectByKey(limitKeyID))
-	command.RegisterRetiredSpellings([]string{cmdShowSubscriber}, command.RetiredSpelling{
-		Pattern:     "id <id> detail",
-		Why:         "show subscriber narrows to one session with | limit id <id> and shows full detail with | extensive",
-		Replacement: fixShowSubscriber,
-	})
 }
 
 // handleSummary lists every subscriber session, or the one `| limit id`

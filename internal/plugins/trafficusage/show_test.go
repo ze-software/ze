@@ -87,10 +87,11 @@ func TestShowTrafficUsage(t *testing.T) {
 
 // VALIDATES: show traffic usage types its | limit name key by the name kind
 // and declares name as its default selector, so the dispatcher judges a word
-// typed after it: one word is the interface, the retired `name` spellings
-// keep their pipe fix, and two words are refused.
+// typed after it: one word is the interface, the word `name` included (the
+// name kind takes any word), and two words are refused by the leftover-word
+// refusal with the `| limit name` usage as the fix.
 // PREVENTS: the handler reading or refusing a positional word itself (AC-9),
-// and `name` taken as an interface name.
+// and two words taken as one interface.
 func TestShowTrafficUsageWordJudgedByDispatcher(t *testing.T) {
 	filters := command.PipeFiltersForCommand(cmdShowTrafficUsage)
 	require.Len(t, filters, 1)
@@ -109,14 +110,18 @@ func TestShowTrafficUsageWordJudgedByDispatcher(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "show traffic usage | limit name eth0", got)
 
+	got, err = command.CanonicalLine("show traffic usage name")
+	require.NoError(t, err)
+	assert.Equal(t, "show traffic usage | limit name name", got)
+
 	for _, tc := range []struct{ input, fix string }{
-		{"show traffic usage name", fixShowTrafficUsageLimit},
-		{"show traffic usage name eth0", "show traffic usage | limit name eth0"},
+		{"show traffic usage name eth0", "show traffic usage | limit name name1"},
 	} {
 		_, err := command.CanonicalLine(tc.input)
 		refusal, ok := errors.AsType[*opererr.Error](err)
 		require.True(t, ok, "%s: want an operator refusal, got %v", tc.input, err)
 		assert.Equal(t, tc.fix, refusal.Fix(), tc.input)
+		assert.Equal(t, "show traffic usage declares no argument or view that takes them; one word after it is the value of its default selector, never two or more", refusal.Why(), tc.input)
 	}
 
 	_, err = command.CanonicalLine("show traffic usage eth0 eth1")

@@ -86,10 +86,6 @@ type Parameter struct {
 	// value. It never runs an action. Nil means the declared Values, or no
 	// candidates for a kind without them.
 	Source ValueSource `json:"-"`
-	// Retired is the spelling that replaced this keyword. A retired keyword is
-	// refused naming it, and no listing, usage line, manifest or completion
-	// offers it. A retired parameter declares nothing else.
-	Retired string `json:"-"`
 	// Requirement says whether the action's body can run without this keyword.
 	Requirement Requirement `json:"required"`
 	// Repeat says the keyword may be given more than once, and that every value
@@ -122,19 +118,6 @@ func (p Parameter) argumentKey() string {
 		return p.Value
 	}
 	return p.Keyword
-}
-
-// live answers the parameters a reader may type, which is every one that is
-// not retired, in declaration order.
-func live(parameters []Parameter) []Parameter {
-	out := make([]Parameter, 0, len(parameters))
-	for _, parameter := range parameters {
-		if parameter.Retired != "" {
-			continue
-		}
-		out = append(out, parameter)
-	}
-	return out
 }
 
 // Arguments is the parsed value of an argument-aware action: every keyword the
@@ -255,8 +238,7 @@ func valueForm(parameter Parameter) string {
 // option in every value slot it reads. command is the line that reaches the
 // action (`le verify current`): an unknown keyword is answered with every
 // complete spelling the action takes, so a reader who typed a removed one
-// copies the right one rather than guessing where the keyword goes. A retired
-// keyword is refused naming the spelling that replaced it.
+// copies the right one rather than guessing where the keyword goes.
 //
 // Each value is checked against its parameter's Kind (Kind.Check) as it is
 // read, so a malformed value is a usage error refused here, with exit 2, and
@@ -360,15 +342,12 @@ func declaredKeywords(parameters []Parameter) map[string]Parameter {
 }
 
 // keywordOf answers the parameter keyword names, refusing a word the action
-// does not declare and a keyword it retired, naming the successor.
+// does not declare and naming every spelling it takes.
 func keywordOf(command string, parameters []Parameter, declared map[string]Parameter, keyword string) (Parameter, error) {
 	parameter, ok := declared[keyword]
 	if !ok {
 		return Parameter{}, fmt.Errorf("%s takes no argument keyword %q; use one of: %s",
 			command, keyword, spellings(command, parameters))
-	}
-	if parameter.Retired != "" {
-		return Parameter{}, fmt.Errorf("%s no longer takes %q: use %s", command, keyword, parameter.Retired)
 	}
 	return parameter, nil
 }
@@ -422,7 +401,7 @@ func parseLine(command string, parameters []Parameter, args []string) (Arguments
 	if err != nil {
 		return nil, err
 	}
-	for _, parameter := range live(parameters) {
+	for _, parameter := range parameters {
 		if parameter.Requirement != Required {
 			continue
 		}
@@ -564,7 +543,7 @@ func trailingPlaceOf(parameters []Parameter, args []string) trailingPlace {
 	}
 
 	declared := make(map[string]Parameter, len(parameters))
-	for _, parameter := range live(parameters) {
+	for _, parameter := range parameters {
 		if !parameter.positional() {
 			declared[parameter.Keyword] = parameter
 		}
@@ -603,17 +582,16 @@ func trailingPlaceOf(parameters []Parameter, args []string) trailingPlace {
 	return placeGrammar
 }
 
-// spellings answers every live keyword an action declares as the complete line
+// spellings answers every keyword an action declares as the complete line
 // that types it, its value slots shown as <value>: `le go lint run scope
 // <path>`. An action that declares no keyword answers its bare line.
 func spellings(command string, parameters []Parameter) string {
-	typed := live(parameters)
-	if len(typed) == 0 {
+	if len(parameters) == 0 {
 		return command
 	}
 	var tb textbuf.Buffer
 	tb.Reset()
-	for index, parameter := range typed {
+	for index, parameter := range parameters {
 		if index > 0 {
 			tb.Str(", ")
 		}
@@ -644,9 +622,6 @@ func checkParameters(parameters []Parameter) {
 		} else {
 			checkKeyword(parameter, seen)
 		}
-		if parameter.Retired != "" {
-			continue
-		}
 		checkTyped(parameter)
 	}
 }
@@ -656,9 +631,6 @@ func checkParameters(parameters []Parameter) {
 func checkPositional(index int, parameter Parameter, keywords map[string]bool) {
 	if index != 0 {
 		panic("BUG: leaction.New: a positional value (a parameter with no Keyword) must be the first parameter")
-	}
-	if parameter.Retired != "" {
-		panic("BUG: leaction.New: a positional value cannot be retired, because it has no spelling to retire")
 	}
 	if parameter.Kind == KindString {
 		panic("BUG: leaction.New: a positional value of kind string could be any keyword; give it a keyword")
@@ -687,24 +659,6 @@ func checkKeyword(parameter Parameter, seen map[string]bool) {
 		panic("BUG: leaction.New: an action declares one parameter twice")
 	}
 	seen[parameter.Keyword] = true
-	if parameter.Retired == "" {
-		return
-	}
-	retiredDeclaresNothingElse(parameter)
-}
-
-// retiredDeclaresNothingElse refuses a retired keyword that still declares a
-// grammar, because nothing renders or parses it.
-func retiredDeclaresNothingElse(parameter Parameter) {
-	if parameter.Kind != KindUnspecified {
-		panic("BUG: leaction.New: a retired keyword declares a kind, and nothing renders it")
-	}
-	if parameter.Value != "" {
-		panic("BUG: leaction.New: a retired keyword declares a value, and nothing parses it")
-	}
-	if parameter.Requirement != RequirementUnspecified {
-		panic("BUG: leaction.New: a retired keyword declares requiredness, and nothing requires it")
-	}
 }
 
 // checkTyped enforces the kind rules over a live parameter: a kind and a help

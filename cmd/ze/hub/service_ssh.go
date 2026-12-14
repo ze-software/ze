@@ -49,8 +49,8 @@ func sshSessionPolicy(authorizer plugin.Authorizer) plugin.Authorizer {
 // daemon's SSH server: execMiddleware hands it the line as typed, its pipe
 // chain included, and the rendering the session stated. It reads the line as
 // Dispatch reads a one-shot line (Dispatcher.ReadStreamLine), so a view word
-// or a default-selector value is its pipe stage and a deprecated alias is the
-// command it names, then accounts and authorizes the line as read, chain
+// or a default-selector value is its pipe stage, then accounts and authorizes
+// the line as read, chain
 // tokens included (the dispatcher reads them through
 // command.TypedLineTokens); a line the read refuses is accounted as typed and
 // refused before authorization, as Dispatch refuses it. It then looks the stream up

@@ -8,7 +8,7 @@
 // and the handler below hands the plugin's process the two values the
 // dispatcher bound. The `show bgp rpki` node declares no leaf, so the
 // dispatcher judges every word typed after it against the command's default
-// selector, views and retired spellings.
+// selector and views.
 
 package rpki
 
@@ -55,8 +55,7 @@ func init() {
 // forwardShowRPKI forwards `show bgp rpki` to the bgp-rpki plugin's process.
 // It reads no word typed after the command: the YANG node declares no leaf, so
 // the dispatcher rewrites a lone prefix into `| limit prefix <prefix>`, a lone
-// view word into its pipe and a retired spelling into its refusal, and refuses
-// every other word before this runs. The declared operations travel with the
+// view word into its pipe, and refuses every other word before this runs. The declared operations travel with the
 // context (CommandContext.PipeOperations). It MUST forward, never dispatch:
 // dispatching the same command string would route it straight back here.
 func forwardShowRPKI(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {

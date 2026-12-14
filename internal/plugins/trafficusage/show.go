@@ -40,15 +40,8 @@ func init() {
 		KeyKinds:    map[string]string{limitKeyName: command.ValueKindName},
 	})
 	// One word after the command is the interface (`show traffic usage eth0`
-	// runs as `| limit name eth0`). The `name <interface>` spelling the handler
-	// once answered stays a declared retired spelling, so `name` is never taken
-	// as an interface name.
+	// runs as `| limit name eth0`).
 	command.RegisterDefaultSelector([]string{cmdShowTrafficUsage}, command.SelectByKey(limitKeyName))
-	retiredWhy := cmdShowTrafficUsage + " narrows traffic usage by interface through the limit pipe operation"
-	command.RegisterRetiredSpellings([]string{cmdShowTrafficUsage},
-		command.RetiredSpelling{Pattern: limitKeyName, Why: retiredWhy, Replacement: fixShowTrafficUsageLimit},
-		command.RetiredSpelling{Pattern: limitKeyName + " <interface>", Why: retiredWhy, Replacement: fixShowTrafficUsageLimit},
-	)
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{

@@ -77,10 +77,11 @@ func TestSkillsListAll(t *testing.T) {
 }
 
 // TestSkillsListJSON: VALIDATES `show skills | json` answers every bundled
-// skill as a bare JSON array of rows, and the retired rendering flag `--json`
-// is refused by name with that pipe as its fix (ai/rules/cli.md: no rendering
-// flag exists).
-// PREVENTS: the flag answering again, or being dropped as if not typed.
+// skill as a bare JSON array of rows, and the flag `--json` gets the ordinary
+// refusal of an undeclared flag: named, with the command's help as the fix
+// and no pipe named in its place.
+// PREVENTS: the flag answering again, being dropped as if not typed, or
+// answered with a spelling that replaced it.
 // Method: the local route running `| json`, then the handler with `--json`.
 func TestSkillsListJSON(t *testing.T) {
 	out, code, served := command.ServeLocal(cmdShowSkills+" | json", "")
@@ -97,8 +98,9 @@ func TestSkillsListJSON(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Empty(t, answer)
 	assert.Contains(t, written, `unexpected flag "--json"`)
-	assert.True(t, strings.HasSuffix(strings.TrimSuffix(written, "\n"), "fix: "+cmdShowSkills+" | json"),
-		"show skills --json refusal = %q, want the | json fix as its last line", written)
+	assert.True(t, strings.HasSuffix(strings.TrimSuffix(written, "\n"), `fix: show command help "`+cmdShowSkills+`"`),
+		"show skills --json refusal = %q, want the command's help as its last line", written)
+	assert.NotContains(t, written, cmdShowSkills+" | json", "the refusal names a spelling in place of the flag")
 }
 
 // serveLocalCaptured serves line on the local data route (command.ServeLocal)
@@ -224,10 +226,11 @@ func TestSkillsGetInnerSkill(t *testing.T) {
 
 // TestSkillsGetJSON: VALIDATES `| json` answers the skill as JSON whose
 // document is the bundled skill, name, description and content, under the
-// one `skill` envelope key. The retired rendering flag `--json` is refused by
-// name with the `| json` fix (ai/rules/cli.md: no rendering flag exists), the
-// retired `--full` with the `| recursive` fix, and any other flag by name with
-// the command's help. PREVENTS: a flag dropped as if it were not typed, or a
+// one `skill` envelope key. Every flag the command does not declare, `--json`
+// and `--full` included, is refused by name with the command's help, and no
+// pipe is named in place of `--json` (ai/rules/cli.md: no rendering flag
+// exists). PREVENTS: a
+// flag dropped as if it were not typed, or a
 // rendering flag answering again. Method: the local route with each flag (the
 // route refuses a flag the command does not declare before the handler runs,
 // command.RefuseUndeclaredFlags), then the local route running `| json`.
@@ -240,8 +243,8 @@ func TestSkillsGetJSON(t *testing.T) {
 	assert.Contains(t, envelope, keySkill)
 
 	for flag, fix := range map[string]string{
-		"--json":  cmdShowSkill + " | json",
-		flagFull:  showSkillRecFix,
+		"--json":  `show command help "` + cmdShowSkill + `"`,
+		"--full":  `show command help "` + cmdShowSkill + `"`,
 		"--bogus": `show command help "` + cmdShowSkill + `"`,
 	} {
 		code, answer, written := serveLocalCaptured(t, cmdShowSkill+" ze "+flag)
@@ -250,6 +253,7 @@ func TestSkillsGetJSON(t *testing.T) {
 		assert.Contains(t, written, `unexpected flag "`+flag+`"`, "show skill ze %s", flag)
 		assert.True(t, strings.HasSuffix(strings.TrimSuffix(written, "\n"), fix),
 			"show skill ze %s refusal = %q, want %q as its last line", flag, written, fix)
+		assert.NotContains(t, written, cmdShowSkill+" | json", "show skill ze %s", flag)
 	}
 
 	out, code, served := command.ServeLocal(cmdShowSkill+" | limit name ze | json", "")
@@ -290,26 +294,27 @@ func findSkillDocument(v any) map[string]any {
 	return nil
 }
 
-// TestShowSkillWordJudgedByDispatcher: VALIDATES AC-9 and AC-11 on `show
+// TestShowSkillWordJudgedByDispatcher: VALIDATES AC-9 and AC-10 on `show
 // skill`: one word after the command is the value of the default `| limit
-// name` key; the retired word `full`, alone or beside a name, is refused with
-// the `| recursive` fix (the name filled in when typed); two names are refused
-// with the `| limit name` fix. PREVENTS: `full` read as a skill's name, or a
-// positional word reaching the handler. Method: command.CanonicalLine.
+// name` key, `full` included (a former spelling has no meaning of its own:
+// the 2026-12-13 row of docs/architecture/api/commands.md); `full` beside a
+// name is two words, refused with the `| limit name` fix; two names are
+// refused the same way. PREVENTS: a positional word reaching the handler.
+// Method: command.CanonicalLine.
 func TestShowSkillWordJudgedByDispatcher(t *testing.T) {
 	got, err := command.CanonicalLine("show skill ze")
 	require.NoError(t, err)
 	assert.Equal(t, "show skill | limit name ze", got)
 
-	for typed, fix := range map[string]string{
-		"show skill full":    showSkillRecFix,
-		"show skill ze full": "show skill | limit name ze | recursive",
-		"show skill full ze": "show skill | limit name ze | recursive",
-	} {
+	got, err = command.CanonicalLine("show skill full")
+	require.NoError(t, err)
+	assert.Equal(t, "show skill | limit name full", got)
+
+	for _, typed := range []string{"show skill ze full", "show skill full ze"} {
 		_, err := command.CanonicalLine(typed)
 		refusal, ok := errors.AsType[*opererr.Error](err)
 		require.True(t, ok, "%s: CanonicalLine = %v, want an operator refusal", typed, err)
-		assert.Equal(t, fix, refusal.Fix(), typed)
+		assert.Contains(t, refusal.Fix(), "| limit name", typed)
 	}
 
 	_, err = command.CanonicalLine("show skill ze ze-config")
@@ -318,9 +323,8 @@ func TestShowSkillWordJudgedByDispatcher(t *testing.T) {
 	assert.Contains(t, refusal.Fix(), "| limit name")
 }
 
-// TestShowSkillRecursiveIsTheFullDocument: VALIDATES the fix the retired
-// `full`, `--full` name, `| recursive`, answers the expanded document of the
-// skill byte for byte, as `full` did before it was retired. Method: the local
+// TestShowSkillRecursiveIsTheFullDocument: VALIDATES `| recursive` answers the
+// expanded document of the skill byte for byte. Method: the local
 // route against the bundled data/ze-full.md.
 func TestShowSkillRecursiveIsTheFullDocument(t *testing.T) {
 	full, err := skillFS.ReadFile("data/ze-full.md")

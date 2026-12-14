@@ -46,7 +46,7 @@ func TestPPPoEBareSessionListsTable(t *testing.T) {
 // optional, the call handleSession answers bare and narrowed alike, and no
 // sessions RPC.
 // PREVENTS: API help and catalogs marking the ID REQUIRED for a call that
-// lists without it, or the retired plural RPC staying published.
+// lists without it, or the plural sessions RPC published.
 func TestPPPoESessionRPCTakesOptionalID(t *testing.T) {
 	schema, err := configyang.DefaultLoader()
 	require.NoError(t, err)
@@ -54,7 +54,7 @@ func TestPPPoESessionRPCTakesOptionalID(t *testing.T) {
 	for _, rpc := range configyang.ExtractRPCs(schema, "ze-pppoe-api") {
 		rpcs[rpc.Name] = rpc
 	}
-	require.NotContains(t, rpcs, retiredWordSessions)
+	require.NotContains(t, rpcs, "sessions")
 	session, declared := rpcs["session"]
 	require.True(t, declared, "ze-pppoe-api declares rpc session")
 	require.Len(t, session.Input, 1)

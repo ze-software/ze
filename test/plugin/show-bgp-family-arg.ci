@@ -1,10 +1,16 @@
 # Test: Does the live dispatcher accept a modeled family path and its summary,
-#       while refusing both old paths with the replacement spelling?
+#       while a family typed as the one word after `show bgp` gets no special
+#       case?
 #
 # The fixture crosses the process dispatch boundary and queries a live
 # Established session whose IPv4 unicast family can be observed.
 # VALIDATES: family and summary resolve through the live dispatcher. A
 #            supported family with no configured peer gives an empty view.
+#            `show bgp ipv4` and `show bgp ipv4/unicast | summary` run as
+#            `show bgp | limit peer <word>`, are refused because no configured
+#            peer matches, and name the configured peer in the fix, never the
+#            `| limit family` form (docs/architecture/api/commands.md, the
+#            2026-12-13 row).
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1

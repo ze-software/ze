@@ -1,6 +1,9 @@
 # Test: CLI grammar action-before-identifier for commit commands
-# VALIDATES: canonical grammar (request commit start <name>) and deprecated grammar (request commit <name> start) both work
-# PREVENTS: grammar refactor breaking commit dispatch
+# VALIDATES: the action-first grammar (request commit start <name>) runs, and the name
+# typed before the action (request commit <name> start) is refused as an unknown action
+# with no spelling built from the typed words, opening no commit
+# PREVENTS: grammar refactor breaking commit dispatch, or a word order the grammar does
+# not declare running its action
 
 # ze-peer expectations
 stdin=peer:terminator=EOF_PEER
@@ -9,7 +12,8 @@ option=timeout:value=15s
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_PEER
 
-# native fixture test plugin: exercises both canonical and deprecated commit grammar
+# native fixture test plugin: runs the action-first commit grammar and checks the
+# name-first order is refused
 #
 # The commit commands and the BGP session are independent. The commands are
 # local config operations that finish in milliseconds, while the session needs

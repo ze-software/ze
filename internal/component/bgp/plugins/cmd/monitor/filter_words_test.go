@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/commands.md -- the pipe wins: a monitor stream is narrowed by `| limit`
-// Related: register.go -- the `| limit` keys, default selectors and retired spellings of both monitors
+// Related: register.go -- the `| limit` keys and default selectors of both monitors
 // Related: register_value_kinds.go -- the value kinds of the monitor `| limit` keys
 
 package monitor
@@ -136,30 +136,24 @@ func TestMonitorOneWordIsTheDefaultSelector(t *testing.T) {
 	}
 }
 
-// VALIDATES: the retired in-path filter words of both monitors (peer, event
-// and direction on `monitor bgp`; include, exclude, peer and direction on
-// `monitor event`) are refused on the stream route before any handler is
-// answered, with an operator error whose fix is the pipe form: the typed
-// value filled in when the key's kind accepts it (exclude as a selection
-// after !), and usage text when it does not.
-// PREVENTS: an old spelling streaming unfiltered, being read as a peer or an
-// event selection by the default selector, or a refusal that names no pipe.
-func TestMonitorRetiredFilterWordsNameThePipe(t *testing.T) {
+// VALIDATES: two words typed after either monitor, a key word and a value
+// (`peer 10.0.0.1`, `event update`, `include update`), are refused on the
+// stream route before any handler is answered, with the ordinary leftover-word
+// refusal: one word after the command is the default selector's value, never
+// two, and the fix is the `| limit` form of that selector.
+// PREVENTS: a key word and its value streaming unfiltered, or being read as a
+// peer or an event selection by the default selector.
+func TestMonitorTwoWordsGetTheLeftoverRefusal(t *testing.T) {
 	tests := []struct {
-		line, fix string
+		line, fixLead string
 	}{
-		{"monitor bgp peer 10.0.0.1", "monitor bgp | limit peer 10.0.0.1"},
-		{"monitor bgp peer", "monitor bgp | limit peer <selector>"},
-		{"monitor bgp event update,state", "monitor bgp | limit event update,state"},
-		{"monitor bgp event bogus", "monitor bgp | limit event <types>"},
-		{"monitor bgp direction received", "monitor bgp | limit direction received"},
-		{"monitor bgp direction", "monitor bgp | limit direction <direction>"},
-		{"monitor event include update,state", "monitor event | limit event update,state"},
-		{"monitor event include bogus", "monitor event | limit event <types>"},
-		{"monitor event exclude keepalive", "monitor event | limit event !keepalive"},
-		{"monitor event exclude", "monitor event | limit event !<types>"},
-		{"monitor event peer 10.0.0.1", "monitor event | limit peer 10.0.0.1"},
-		{"monitor event direction sent", "monitor event | limit direction sent"},
+		{"monitor bgp peer 10.0.0.1", "monitor bgp | limit peer "},
+		{"monitor bgp event update,state", "monitor bgp | limit peer "},
+		{"monitor bgp direction received", "monitor bgp | limit peer "},
+		{"monitor event include update,state", "monitor event | limit event "},
+		{"monitor event exclude keepalive", "monitor event | limit event "},
+		{"monitor event peer 10.0.0.1", "monitor event | limit event "},
+		{"monitor event direction sent", "monitor event | limit event "},
 	}
 	for _, tt := range tests {
 		handler, _, err := lookupStreamingLine(tt.line)
@@ -167,7 +161,8 @@ func TestMonitorRetiredFilterWordsNameThePipe(t *testing.T) {
 		require.Nil(t, handler, "%q was refused and still answered a handler", tt.line)
 		refusal, ok := errors.AsType[*opererr.Error](err)
 		require.True(t, ok, "refusal of %q is not an operator error: %v", tt.line, err)
-		require.Equal(t, tt.fix, refusal.Fix(), "fix of %q", tt.line)
+		require.Contains(t, refusal.Problem(), "does not take", "problem of %q", tt.line)
+		require.True(t, strings.HasPrefix(refusal.Fix(), tt.fixLead), "fix of %q = %q, want it to start %q", tt.line, refusal.Fix(), tt.fixLead)
 	}
 }
 

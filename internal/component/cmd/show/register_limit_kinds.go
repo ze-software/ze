@@ -30,10 +30,6 @@ const (
 	kindTraceSnapshotID   = "trace-snapshot-id"
 )
 
-// goroutineModeRetiredWhy is the why of a retired positional goroutine mode;
-// a word after the command is the plugin to inspect.
-const goroutineModeRetiredWhy = "the goroutine mode moved to | limit mode; a word after the command names the plugin to inspect"
-
 // wordLenMax bounds a value judged as one word, as the generic name kind does.
 const wordLenMax = 255
 
@@ -107,17 +103,6 @@ func init() {
 	command.RegisterDefaultSelector([]string{
 		cmdShowSystemGoroutines, cmdShowSystemProfile, cmdShowRuntimeMemory, cmdShowSystemMemory,
 	}, command.SelectByKey(limitKeyPlugin))
-	// The retired positional mode words, which the handler refused with the
-	// `| limit mode` fix before the default key `plugin` took the word (AC-9:
-	// a one-word retired spelling a handler answered is declared, so the
-	// default never swallows it). `summary` is the `| summary` view, which
-	// the dispatcher runs before any retired spelling.
-	command.RegisterRetiredSpellings([]string{cmdShowSystemGoroutines},
-		command.RetiredSpelling{Pattern: goroutineModeBlocked, Why: goroutineModeRetiredWhy,
-			Replacement: cmdShowSystemGoroutines + " | " + pipeOpLimit + " " + limitKeyMode + " " + goroutineModeBlocked},
-		command.RetiredSpelling{Pattern: goroutineModeFull, Why: goroutineModeRetiredWhy,
-			Replacement: cmdShowSystemGoroutines + " | " + pipeOpLimit + " " + limitKeyMode + " " + goroutineModeFull},
-	)
 	command.RegisterDefaultSelector([]string{cmdShowSystemDrift}, command.SelectByKey(limitKeySubsystem))
 	command.RegisterDefaultSelector([]string{cmdShowSystemBadPackets}, command.SelectByKey(limitKeyProtocol))
 	command.RegisterDefaultSelector([]string{cmdShowSystemReload}, command.SelectByKey(limitKeyOperation))

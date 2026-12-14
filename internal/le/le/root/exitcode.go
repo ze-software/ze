@@ -16,7 +16,7 @@ func exitCodes() []reference.ExitCode {
 		{Code: 0, Meaning: "the action did what it names, or a help question was answered"},
 		{Code: 1, Meaning: "the action ran and found a problem, or the operation it ran failed"},
 		{Code: 2, Meaning: "usage error: an unknown command or action, a word a namespace does not hold, " +
-			"a stray or dash-leading word, a missing or malformed value, a retired spelling, a refused rendering flag",
+			"a stray or dash-leading word, a missing or malformed value, a refused rendering flag",
 			Exempt: []string{
 				"le ai hooks <hook>: the hook protocol, 0 allows and 2 blocks",
 				"a forwarding command (test fixture, test peer, every mock area, every pass-through): " +

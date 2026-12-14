@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/commands.md -- per-command declarations judged by the dispatcher
-// Related: show_host.go -- the retired spellings `show host` declares
+// Related: show_host.go -- the views and pipe filters `show host` declares
 
 package cmd
 
@@ -28,34 +28,31 @@ func showHostRefusal(t *testing.T, line string) *opererr.Error {
 	return refusal
 }
 
-// VALIDATES: AC-9 and AC-11, the retired words `all` and `nic`, which name
-// no view of `show host`, are refused by the dispatcher with the why and the
-// pipe-form fix `show host` declares, whatever their case, on every route
-// that reads the line (CanonicalLine).
-// PREVENTS: a retired spelling reaching the handler, answered as the
-// overview, or refused with a fix that does not run.
-func TestShowHostDispatcherRefusesRetiredSpellings(t *testing.T) {
-	for _, tc := range []struct{ line, typed, why, fix string }{
-		{"show host all", "all", hostRetiredAllWhy, "show host | recursive"},
-		{"show host ALL", "ALL", hostRetiredAllWhy, "show host | recursive"},
-		{"show host nic", "nic", hostRetiredNICWhy, "show host | nics"},
-		{"show host nic | json", "nic", hostRetiredNICWhy, "show host | nics"},
+// VALIDATES: AC-9 and AC-11, the former words `all` and `nic`, which name
+// no view of `show host`, are refused by the dispatcher as words the command
+// does not take, whatever their case, on every route that reads the line
+// (CanonicalLine), and the fix carries no refused word.
+// PREVENTS: a former spelling reaching the handler, answered as the
+// overview, or answered with the spelling that replaced it.
+func TestShowHostDispatcherRefusesFormerWords(t *testing.T) {
+	for _, tc := range []struct{ line, typed string }{
+		{"show host all", "all"},
+		{"show host ALL", "ALL"},
+		{"show host nic", "nic"},
+		{"show host nic | json", "nic"},
 	} {
 		refusal := showHostRefusal(t, tc.line)
-		require.Equal(t, `"show host `+tc.typed+`" is a retired spelling`, refusal.Problem(), "problem of %q", tc.line)
-		require.Equal(t, tc.why, refusal.Why(), "why of %q", tc.line)
-		require.Equal(t, tc.fix, refusal.Fix(), "fix of %q", tc.line)
+		require.Equal(t, `"show host `+tc.typed+`" holds the word `+tc.typed+`, which show host does not take`, refusal.Problem(), "problem of %q", tc.line)
+		require.NotContains(t, strings.ToLower(refusal.Fix()), strings.ToLower(tc.typed), "fix of %q", tc.line)
 	}
 }
 
-// VALIDATES: AC-10, a word after `show host` that is no view, child or
-// retired spelling of it is refused by the dispatcher: the problem echoes the
-// words typed, the why names the views of `show host`, since the command
-// declares no default selector, and the fix is the command with its first
-// view (`show host | cpu`), which runs when pasted and carries no refused
-// word. A retired word with another word after it matches no declared
-// spelling, since a spelling matches the whole tail, and is refused the same
-// way.
+// VALIDATES: AC-10, a word after `show host` that is no view or child of it
+// is refused by the dispatcher: the problem echoes the words typed, the why
+// names the views of `show host`, since the command declares no default
+// selector, and the fix is the command with its first view (`show host |
+// cpu`), which runs when pasted and carries no refused word. A former word
+// with another word after it is refused the same way.
 // PREVENTS: an unknown section word passed through to the handler and
 // answered as the overview, or a fix that echoes the refused word.
 func TestShowHostDispatcherRefusesUnknownWords(t *testing.T) {

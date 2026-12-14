@@ -123,13 +123,12 @@ Bare `show vpn ipsec` lists the SAs of every active peer, and
 `show vpn ipsec | limit <Tab>` completes its registered `peer` key from
 `PipeFilter.Keys`. The pipe form is canonical. The dispatcher reads one word
 after the command before the handler runs. `status` and `summary` run as their
-views, and the retired `sa`, `peer`, `peer <name>` and `peer name <name>` are
-each refused with
-its replacement as the fix. Any other word is a peer name, judged by the `name` kind:
-`show vpn ipsec site-b` runs as `show vpn ipsec | limit peer site-b`. A peer
-named `status`, `summary`, `sa` or `peer` is therefore reached only through
-`| limit peer`. A peer with no active SA is refused, and the refusal names the
-peers that hold one.
+views. Any other word is a peer name, judged by the `name` kind:
+`show vpn ipsec site-b` runs as `show vpn ipsec | limit peer site-b`, and so
+do `sa` and `peer`, which name no view. A peer named `status` or `summary` is
+therefore reached only through `| limit peer`. Two or more words are refused,
+naming `| limit peer` as the fix. A peer with no active SA is refused, and the
+refusal names the peers that hold one.
 
 <!-- source: internal/component/ike/cmd/complete_peer.go -- completeConfiguredPeers, atPeerNameSlot -->
 <!-- source: internal/component/ike/cmd/show_ipsec.go -- handleShowVPNIPsec, showVPNIPsecPeerDetail, registerShowVPNIPsecSelector, activePeersWhy -->

@@ -1215,13 +1215,10 @@ func (d *Dispatcher) lineCommand(words []string) (command.CommandResolution, err
 // path is its registered name, and the selector values typed inside it
 // (`show bgp peer edge1 detail`) are words of the command, never of its tail.
 // Else the longest leading run of words that names a builtin, plugin or
-// subsystem command, a plugin's deprecated alias included (isCommandPath),
-// answers: dispatchLine routes such a line to that owner, so a child a plugin
-// registers under a builtin (`show bgp rpki status` under `show bgp`) is the
-// command, never a word of its parent. A deprecated alias answers the command
-// it names, respelled (deprecatedCommandPath), so the line is judged under the
-// declarations of the command that runs. A line naming none is unknown, and
-// dispatchLine refuses it.
+// subsystem command (isCommandPath) answers: dispatchLine routes such a line
+// to that owner, so a child a plugin registers under a builtin (`show bgp
+// rpki status` under `show bgp`) is the command, never a word of its parent.
+// A line naming none is unknown, and dispatchLine refuses it.
 //
 // The walk is bounded by the longest registered command path
 // (maxCommandTokens), so a long argument list costs no more than that many
@@ -1258,9 +1255,6 @@ func (d *Dispatcher) resolveLine(words []string, match *lineMatch) (command.Comm
 		return command.CommandResolution{}, nil
 	}
 	path := string(tb.Bytes()[:matchedEnd])
-	if canonical, aliased := d.deprecatedCommandPath(path); aliased {
-		return command.CommandResolution{Path: canonical, Consumed: consumed, Known: true, Respelled: true}, nil
-	}
 	if d.registry != nil && d.registry.hasCommandPath(path) {
 		// A plugin may declare a prefix (`show acme-monitor`) while its model
 		// declares a deeper `ze:command` node (`show acme-monitor target`,
@@ -1289,25 +1283,6 @@ func headBoundLeaves(selectors map[string]string) []string {
 		names = append(names, name)
 	}
 	return names
-}
-
-// deprecatedCommandPath answers the command lowerPath names under a plugin's
-// deprecated alias (CommandRegistry.deprecatedCommandPath), and false when a
-// builtin or a subsystem command holds lowerPath under its own name: those
-// win over a plugin's alias, as isCommandPath reads them first.
-func (d *Dispatcher) deprecatedCommandPath(lowerPath string) (string, bool) {
-	if d.registry == nil {
-		return "", false
-	}
-	if d.commands[lowerPath] != nil {
-		return "", false
-	}
-	if d.subsystems != nil {
-		if d.subsystems.hasCommandPath(lowerPath) {
-			return "", false
-		}
-	}
-	return d.registry.deprecatedCommandPath(lowerPath)
 }
 
 // RecognizesCommand reports whether Dispatch can resolve input, without running
@@ -2377,9 +2352,8 @@ func (d *Dispatcher) ForwardToPluginAfterEvents(cmdCtx *CommandContext, command 
 }
 
 // matchPluginCommand finds the longest registered plugin command that prefixes
-// lowerInput on a word boundary, falling back to deprecated aliases. It returns
-// the match and the length of the matched prefix, or (nil, 0) when the command
-// is registered nowhere.
+// lowerInput on a word boundary. It returns the match and the length of the
+// matched prefix, or (nil, 0) when the command is registered nowhere.
 //
 // Split out of dispatchPlugin so Dispatch can answer "does this command exist?"
 // without executing it: authorization must not report a denial for a command
@@ -2390,8 +2364,7 @@ func (d *Dispatcher) matchPluginCommand(lowerInput string) (*RegisteredCommand, 
 	if i := longestReach(lowerInput, len(all), func(i int) string { return all[i].LowerName }); i >= 0 {
 		return all[i], len(all[i].LowerName)
 	}
-	// Fall back to deprecated aliases if no primary match found.
-	return d.registry.lookupDeprecatedPrefix(lowerInput)
+	return nil, 0
 }
 
 // longestReach answers the index of the longest of count command keys that

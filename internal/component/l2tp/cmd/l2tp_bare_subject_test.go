@@ -15,9 +15,9 @@ import (
 )
 
 // VALIDATES: bare `show l2tp tunnel` and bare `show l2tp session` answer the
-// whole table in its named envelope, the answer the retired plural paths gave.
+// whole table in its named envelope, the answer the former plural paths gave.
 // PREVENTS: the singular subject refusing without `| limit id`, leaving the
-// table reachable only through a retired path.
+// table reachable through no command.
 func TestL2TPBareSingularSubjectListsTable(t *testing.T) {
 	publishFake(t, &fakeService{})
 	for _, tc := range []struct {
@@ -39,9 +39,9 @@ func TestL2TPBareSingularSubjectListsTable(t *testing.T) {
 	}
 }
 
-// The retired `show l2tp tunnels` and `show l2tp sessions` are retired
-// spellings of `show l2tp`, refused by the dispatcher before handleSummary
-// runs: TestL2TPDispatcherRefusesRetiredSpellings in l2tp_dispatch_test.go.
+// The former `show l2tp tunnels` and `show l2tp sessions` are words `show
+// l2tp` does not take, refused by the dispatcher before handleSummary runs:
+// TestL2TPDispatcherRefusesFormerSpellings in l2tp_dispatch_test.go.
 
 // VALIDATES: session qualifiers without `| limit id` are refused, since they
 // select within one session ID.

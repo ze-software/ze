@@ -220,11 +220,6 @@ conformance check read a declaration the same way. A declaration that carries
 no `protocol-version` gets the version refusal instead, the one that names its
 real problem ("The protocol version", below).
 
-The modules were once one object under `schema`. Ze reads no value under that
-key, and a declaration that carries it is refused with the fix: send
-`"schemas":[{"module":...,"namespace":...,"yang-text":...}]` in place of
-`"schema":{...}`.
-
 **Replay settlement and `current-export-offer` negotiate in opposite directions.**
 In its Stage 1 answer (`DeclareRegistrationOutput`), a host whose `update-route`
 operation serves typed `replay-result` settlement includes optional
@@ -238,7 +233,7 @@ declares `"current-export-offer": true` only when it registers
 key at Stage 1 instead of starting the exporter without the callback, while
 plugins that omit `current-export-offer` work unchanged on both old and new
 hosts.
-<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration, retiredSchemaRefusal, ReplayResultVersionV1, DeclareRegistrationOutput -->
+<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration, ReplayResultVersionV1, DeclareRegistrationOutput -->
 <!-- source: pkg/plugin/sdk/sdk_identity.go -- ReplayResultVersion, SupportsReplayResult -->
 <!-- source: internal/component/plugin/server/startup_driver.go -- runStartupHandshake -->
 <!-- source: internal/component/plugin/server/early_stage1.go -- readEarlyDeclaration -->
@@ -320,7 +315,6 @@ Each `CommandDecl` has these fields:
 |-------|------|-------------|
 | `name` | `string` | Command path the plugin serves |
 | `completable` | `bool` | Whether the command supports tab completion |
-| `deprecated-names` | `[]string` | Older spellings that still reach this command |
 | `shape` | `string` | What the answer holds: `doc`, `map`, `tab` or `blob` |
 | `columns` | `[]string` | The answer's keys, in the order a person reads them. Needs a `shape` that has rows. Maximum 64 |
 | `address-fields` | `[]string` | The keys whose value holds an IP address or a prefix. Needs a `shape`. Maximum 16 |
@@ -329,23 +323,18 @@ Each `CommandDecl` has these fields:
 | `timeout` | `int` | The command's own bound in whole seconds: how long Ze waits for your answer to one run of it. 1 to 3600. Absent or 0 means the default of 30 seconds. A negative value or one above 3600 fails Stage 1 (the `command-timeouts` check) and is never clamped. A long bound is no license to block: the SDK answers each command on the connection's read loop, so while your handler runs, the plugin answers no other callback (command, config, event). Answer within a few seconds and let longer work go on in a worker your plugin owns, as the container image fetch does: it waits 20 seconds, then answers that the fetch is still running and names the listing that shows its end |
 | `default-selector` | `string` | What one word typed after the command stands for: a key of the command's `\| limit` operation (`show l2tp session 7` runs as `\| limit id 7`), or `first` for the count of `\| first <n>`. A selector naming neither, or one on a command whose `\| limit` operation declares no keys, fails Stage 1 (the `command-declarations` check) |
 | `default-selector-choices` | `[]SelectorChoiceDecl` | In place of `default-selector`, list two or more typed keys in order. The first key whose type accepts the word takes its value |
-| `retired-spellings` | `[]RetiredSpellingDecl` | Spellings the command no longer accepts, at most 64, each `{pattern, why, replacement}`. A pattern word is a literal, a typed placeholder `<name>` that the replacement places in the value of a `\| limit` key, or `*` for any one word. The daemon matches the words typed after the command against the patterns and refuses the line with the entry's `why` and its filled `replacement` as the fix, so your handler words no refusal. The rules are in `docs/architecture/api/process-protocol.md`, "Default Selector and Retired Spelling Declaration (Stage 1)" |
 
 If `| limit` has keys, supply either `default-selector` or
 `default-selector-choices`. Omit both when there are no keys.
 <!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations -->
 
-Use the command's `-cmd` module for help, visibility and arguments. Stage 1
-refuses any of these keys in a `commands` entry, even with an empty value.
-The error names the plugin, command, key and corresponding YANG statement.
-<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
-
-| Remove from the command entry | Put on the command node |
-|-------------------------------|-------------------------|
-| `short-help` or `help` | `ze:help` for the one-line summary |
-| `description` | `description` for the explanation |
-| `hidden` | `ze:hidden true` to hide the command and its descendants |
-| `args` | A leaf for each argument, with its type and constraints |
+Help, visibility and arguments are declared on the command's node in its
+`-cmd` module: `ze:help` for the one-line summary, `description` for the
+explanation, `ze:hidden true` to hide the command and its descendants, and a
+leaf for each argument with its type and constraints. Stage 1 decodes the
+declaration strictly: a key it does not know in a `commands` entry gets the
+ordinary unknown-key refusal, which names the key and the section of this
+page that lists the keys.
 <!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
 
 The `help-texts` check requires a nonblank summary on each external command

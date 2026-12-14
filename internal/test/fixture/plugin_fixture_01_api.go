@@ -83,7 +83,7 @@ func plugin01APICommitLifecycle(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := plugin01WaitEORAndQuiesce(ctx, plugin); err != nil {
 		return err
 	}
-	for _, command := range []string{"request commit rollback-test start", "request commit rollback-test rollback", "request commit list"} {
+	for _, command := range []string{"request commit start rollback-test", "request commit rollback rollback-test", "request commit list"} {
 		if _, err := plugin01RequireDone(ctx, plugin, command); err != nil {
 			return err
 		}
@@ -96,7 +96,7 @@ func plugin01APICommitWorkflow(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := plugin01WaitEORAndQuiesce(ctx, plugin); err != nil {
 		return err
 	}
-	for _, command := range []string{"request commit test-commit start", "request commit test-commit show", "request commit test-commit end"} {
+	for _, command := range []string{"request commit start test-commit", "request commit show test-commit", "request commit end test-commit"} {
 		if _, err := plugin01RequireDone(ctx, plugin, command); err != nil {
 			return err
 		}

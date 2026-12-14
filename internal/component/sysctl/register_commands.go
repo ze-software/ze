@@ -7,7 +7,7 @@
 // catalog, help and completion derive the arguments from it, and the handler
 // below hands the plugin's process the two values the dispatcher bound. The
 // show nodes declare no leaf, so the dispatcher judges every word typed after
-// them against each command's default selector and retired spellings.
+// them against each command's default selector.
 
 package sysctl
 
@@ -55,7 +55,7 @@ func init() {
 // showSysctlRPC is the proxy the show node at path binds, under the node's
 // wire method. It reads no word typed after the command: the node declares no
 // leaf, so the dispatcher rewrites a lone key or profile into its `| limit`,
-// answers a retired spelling with its pipe form, and refuses every other word
+// and refuses every other word
 // before the handler runs. The declared operations travel with the context
 // (CommandContext.PipeOperations). It MUST forward, never dispatch:
 // dispatching the same command string would route it straight back here.

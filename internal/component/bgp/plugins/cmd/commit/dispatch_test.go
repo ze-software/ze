@@ -43,12 +43,12 @@ func TestDispatchBGPCommitStartEnd(t *testing.T) {
 	ctx := newDispatchContext(&mockReactor{})
 
 	// Start
-	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "request commit test-dispatch start")
+	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "request commit start test-dispatch")
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 
 	// End
-	resp, err = ctx.Server.Dispatcher().Dispatch(ctx, "request commit test-dispatch end")
+	resp, err = ctx.Server.Dispatcher().Dispatch(ctx, "request commit end test-dispatch")
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 }

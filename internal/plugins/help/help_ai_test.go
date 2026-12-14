@@ -114,17 +114,19 @@ func serveHelpAICaptured(t *testing.T, line string) (code int, answer, stderr st
 	return code, answer, string(written)
 }
 
-// VALIDATES: on the local route, the retired rendering flag `--json` is
-// refused with the pipe form that replaces it, and the retired section flags
-// (`--ai`, `--api`) are refused by name, before the handler runs: the route
-// refuses a flag `help ai` does not declare (command.RefuseUndeclaredFlags).
-// PREVENTS: a rendering flag beside the pipe layer (ai/rules/cli.md), and a
-// retired spelling kept as an alias.
+// VALIDATES: on the local route, `--json`, `--ai`, `--api` and `--all` are
+// each refused by name with the ordinary refusal of a flag `help ai` does not
+// declare (command.RefuseUndeclaredFlags), before the handler runs: the
+// command's help as the fix, and no pipe named in place of `--json`.
+// PREVENTS: a rendering flag beside the pipe layer, a former spelling kept
+// as an alias, or one answered with the spelling that replaced it.
 func TestHelpAIRefusesFlags(t *testing.T) {
 	code, answer, stderr := serveHelpAICaptured(t, "help ai --json")
 	assert.Equal(t, 1, code)
 	assert.Empty(t, answer)
-	assert.Contains(t, stderr, "fix: help ai | json", "the refusal names the pipe form")
+	assert.Contains(t, stderr, `unexpected flag "--json"`, "the refusal names the flag")
+	assert.Contains(t, stderr, `fix: show command help "help ai"`, "the refusal names the command's help")
+	assert.NotContains(t, stderr, "help ai | json", "the refusal names a spelling in place of the flag")
 
 	for _, word := range []string{"--ai", "--api", "--all"} {
 		code, answer, stderr := serveHelpAICaptured(t, "help ai "+word)

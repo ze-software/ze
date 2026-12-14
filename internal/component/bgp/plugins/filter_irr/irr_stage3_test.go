@@ -70,7 +70,7 @@ func registerIRRPipesForTest(t *testing.T) {
 		command.UnregisterPluginPipeFilters(owner)
 		t.Fatalf("RegisterPluginAliases: %v", err)
 	}
-	// The default selector and the retired spellings, as Stage 1 records them,
+	// The default selector, as Stage 1 records it,
 	// so command.CanonicalLine judges the words typed after the command.
 	if err := command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(decls)); err != nil {
 		command.UnregisterPluginAliases(owner)
@@ -265,16 +265,18 @@ func TestShowBGPIRRStructuredWiring(t *testing.T) {
 
 	// 9. The words typed after the command are judged by the dispatcher from
 	// the declarations alone (spec-cli-command-rationalization-families AC-9,
-	// AC-11): views run, one peer is the default selector's value, the retired
-	// `prefix` spellings are refused with their fix (the typed peer filled only
-	// when the peer-selector kind accepts it), and a bad `| limit` value is
-	// refused by its kind.
+	// AC-11, AC-119): views run, one word is the default selector's value
+	// (`prefix` alone included: no former spelling is recognized), two words
+	// get the leftover-word refusal, whose fix is the default selector's
+	// `| limit` form with the kind's example and names no former spelling's
+	// replacement, and a bad `| limit` value is refused by its kind.
 	for _, tc := range []struct {
 		line string
 		want string
 	}{
 		{"show bgp irr status", "show bgp irr | status"},
 		{"show bgp irr 192.0.2.1", "show bgp irr | limit peer 192.0.2.1"},
+		{"show bgp irr prefix", "show bgp irr | limit peer prefix"},
 	} {
 		got, canonErr := command.CanonicalLine(tc.line)
 		if canonErr != nil {
@@ -288,15 +290,14 @@ func TestShowBGPIRRStructuredWiring(t *testing.T) {
 	for _, tc := range []struct {
 		line    string
 		wantFix string
-		absent  string
+		absent  []string
 	}{
-		{"show bgp irr prefix", "show bgp irr | get prefixes | limit peer <peer>", ""},
-		{"show bgp irr prefix 192.0.2.1", "show bgp irr | get prefixes | limit peer 192.0.2.1", ""},
-		{"show bgp irr prefix as65001", "show bgp irr | get prefixes | limit peer <peer>", "limit peer as65001"},
-		{"show bgp irr | get prefixes | limit peer as65001", "show bgp irr | get prefixes | limit peer 192.0.2.1", ""},
-		{"show bgp irr | limit asn 0", "show bgp irr | limit asn", ""},
-		{"show bgp irr | limit asn -1", "show bgp irr | limit asn", ""},
-		{"show bgp irr | limit asn 4294967296", "show bgp irr | limit asn", ""},
+		{"show bgp irr prefix 192.0.2.1", "fix: show bgp irr | limit peer 192.0.2.1", []string{"get prefixes"}},
+		{"show bgp irr prefix as65001", "fix: show bgp irr | limit peer 192.0.2.1", []string{"get prefixes", "limit peer as65001"}},
+		{"show bgp irr | get prefixes | limit peer as65001", "show bgp irr | get prefixes | limit peer 192.0.2.1", nil},
+		{"show bgp irr | limit asn 0", "show bgp irr | limit asn", nil},
+		{"show bgp irr | limit asn -1", "show bgp irr | limit asn", nil},
+		{"show bgp irr | limit asn 4294967296", "show bgp irr | limit asn", nil},
 	} {
 		got, canonErr := command.CanonicalLine(tc.line)
 		if canonErr == nil {
@@ -306,8 +307,10 @@ func TestShowBGPIRRStructuredWiring(t *testing.T) {
 		if !strings.Contains(canonErr.Error(), tc.wantFix) {
 			t.Errorf("CanonicalLine(%q) refusal = %q, want fix %q", tc.line, canonErr.Error(), tc.wantFix)
 		}
-		if tc.absent != "" && strings.Contains(canonErr.Error(), tc.absent) {
-			t.Errorf("CanonicalLine(%q) refusal = %q copies the unchecked word (%q)", tc.line, canonErr.Error(), tc.absent)
+		for _, absent := range tc.absent {
+			if strings.Contains(canonErr.Error(), absent) {
+				t.Errorf("CanonicalLine(%q) refusal = %q holds %q", tc.line, canonErr.Error(), absent)
+			}
 		}
 	}
 	if _, canonErr := command.CanonicalLine("show bgp irr | get prefixes | limit peer as65001"); canonErr == nil ||

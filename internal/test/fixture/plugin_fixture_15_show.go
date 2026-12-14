@@ -267,9 +267,9 @@ func plugin15ShowBGPBare(ctx context.Context, p *sdk.Plugin) error {
 			return fmt.Errorf("show bgp is not the summary, %s is missing", key)
 		}
 	}
-	// One word after `show bgp` that names no child, view or retired spelling
-	// is the value of its default key, `peer` (docs/architecture/api/commands.md,
-	// the 2026-12-09 default-selector row): the line runs as
+	// One word after `show bgp` that names no child or view is the value of
+	// its default key, `peer` (docs/architecture/api/commands.md, the
+	// 2026-12-09 default-selector row): the line runs as
 	// `show bgp | limit peer nonsense`, which no configured peer matches, so it
 	// is refused naming the peers there are, and it answers what the pipe form
 	// answers. It is never the summary and never a family typo.
@@ -398,13 +398,28 @@ func plugin15ShowBGPFamily(ctx context.Context, p *sdk.Plugin) error {
 			return fmt.Errorf("%s did not report current connection frame counts: %v", command, peer)
 		}
 	}
-	for _, command := range []string{"show bgp ipv4", "show bgp ipv4/unicast | summary"} {
-		retired := plugin15Dispatch(ctx, p, command)
-		if retired.status != statusError {
-			return fmt.Errorf("%s did not name the replacement: status=%s data=%q", command, retired.status, retired.text())
+	// A family typed as the one word after `show bgp` gets no special case
+	// (docs/architecture/api/commands.md, the 2026-12-13 row): it is the
+	// value of the default key, `peer`, so the line runs as
+	// `show bgp | limit peer <word>`, which no configured peer matches. It is
+	// refused naming the configured peer, never read as a family.
+	for _, check := range []struct{ command, word string }{
+		{"show bgp ipv4", "ipv4"},
+		{"show bgp ipv4/unicast | summary", familyIPv4Unicast},
+	} {
+		former := plugin15Dispatch(ctx, p, check.command)
+		message := former.text()
+		if former.status != statusError {
+			return fmt.Errorf("%s must be refused as an unmatched peer: status=%s data=%q", check.command, former.status, message)
 		}
-		if !strings.Contains(retired.text(), "show bgp | limit family ipv4/unicast") {
-			return fmt.Errorf("%s did not name the replacement: status=%s data=%q", command, retired.status, retired.text())
+		if !strings.Contains(message, `no BGP peer matches "`+check.word+`"`) {
+			return fmt.Errorf("%s must be refused as an unmatched peer: status=%s data=%q", check.command, former.status, message)
+		}
+		if !strings.Contains(message, "fix: show bgp | limit peer peer1") {
+			return fmt.Errorf("%s must name the configured peer in its fix: status=%s data=%q", check.command, former.status, message)
+		}
+		if strings.Contains(message, "limit family") {
+			return fmt.Errorf("%s must get no family special case: status=%s data=%q", check.command, former.status, message)
 		}
 	}
 	unconfigured := plugin15Dispatch(ctx, p, "show bgp | limit family ipv6/unicast | summary")
@@ -492,7 +507,11 @@ func plugin15ShowBGPSummaryGone(ctx context.Context, p *sdk.Plugin) error {
 		command string
 		wantFix string
 	}{
-		{"show bgp summary ipv4", "show bgp | limit family ipv4/unicast | summary"},
+		// Two words after `show bgp` are refused by the dispatcher whatever
+		// they are (docs/architecture/api/commands.md, the 2026-12-13 row):
+		// one word is the default selector's value, never two, so the fix is
+		// the `| limit peer` form with its kind's example.
+		{"show bgp summary ipv4", "show bgp | limit peer 192.0.2.1"},
 	} {
 		r := plugin15Dispatch(ctx, p, check.command)
 		message := r.text()
@@ -503,9 +522,9 @@ func plugin15ShowBGPSummaryGone(ctx context.Context, p *sdk.Plugin) error {
 		case !strings.Contains(message, "show bgp summary"):
 			failures = append(failures, tb.Str(check.command).Str(" must name what was typed; got ").Quoted(message).String())
 		case !strings.Contains(message, check.wantFix):
-			failures = append(failures, tb.Str(check.command).Str(" must name replacement ").Quoted(check.wantFix).Str("; got ").Quoted(message).String())
+			failures = append(failures, tb.Str(check.command).Str(" must name the fix ").Quoted(check.wantFix).Str("; got ").Quoted(message).String())
 		case strings.Contains(message, "invalid family") || strings.Contains(message, "afi/safi") || strings.Contains(message, "negotiated"):
-			failures = append(failures, tb.Str("a retired command is not a family typo; got ").Quoted(message).String())
+			failures = append(failures, tb.Str("two words after show bgp are not a family typo; got ").Quoted(message).String())
 		default:
 			_ = tb.Str("OK: ").Str(check.command).Str(" answers ").Quoted(message).Byte('\n').StdErr() //nolint:errcheck // best-effort diagnostic line for runner stderr
 		}

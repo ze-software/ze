@@ -15,12 +15,10 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// wordFlagPath is a command no model declares, given one retired spelling by
-// the test, so the tail judgment refuses every word typed after it: `all` by
-// its retired spelling, any other word as a leftover.
+// wordFlagPath is a command no model declares, so the tail judgment refuses
+// every word typed after it as a leftover, `all` included.
 const (
-	wordFlagPath       = "show route test retired"
-	wordFlagRetiredWhy = "all is the recursive view now"
+	wordFlagPath       = "show route test word"
 	wordFlagUndeclared = "--bogus-flag"
 )
 
@@ -35,14 +33,11 @@ const (
 // missing plugin. The same words without the flag are refused by the tail
 // judgment, and the bare command reaches the handler, so the refusal is the
 // flag's and the route runs a handler it does not refuse.
-// PREVENTS: a retired spelling or a leftover word reaching the handler unread
-// on R4 and answered as the bare command. It replaces the handler-level test
-// of `show host` (TestShowHostHandlerRefusesWordBesideFlag) that held this
-// refusal in one handler before the handlers stopped reading words.
+// PREVENTS: a leftover word reaching the handler unread on R4 and answered
+// as the bare command. It replaces the handler-level test of `show host`
+// (TestShowHostHandlerRefusesWordBesideFlag) that held this refusal in one
+// handler before the handlers stopped reading words.
 func TestWrapHandlerRefusesWordBesideUndeclaredFlag(t *testing.T) {
-	command.RegisterRetiredSpellings([]string{wordFlagPath},
-		command.RetiredSpelling{Pattern: "all", Why: wordFlagRetiredWhy, Replacement: wordFlagPath + " | recursive"})
-
 	s := &Server{dispatcher: NewDispatcher()}
 	ran := false
 	rpcHandler := s.wrapHandler(func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {

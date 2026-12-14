@@ -132,14 +132,12 @@ func TestEventFieldFitHelpers(t *testing.T) {
 // TestLongFixFallsBackToItsOwnList proves a command event whose fix is past
 // report.FixMax still tells the operator what to run: the ensure-rollback
 // error carries the whole delete command in its message and lists itself
-// under the errors, and the deprecated-name warning points at the warnings
-// list, the one it is in.
+// under the errors.
 //
-// PREVENTS: a warning whose fix points at the errors list, and a delete
-// command that survives only in the log while the event's fix names the list
-// the operator is already reading.
+// PREVENTS: a delete command that survives only in the log while the event's
+// fix names the list the operator is already reading.
 // METHOD: ensureRollbackFailed with a rollback path whose selector is past
-// the fix bound, and deprecatedUsed with a replacement name past it.
+// the fix bound.
 func TestLongFixFallsBackToItsOwnList(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
@@ -161,17 +159,4 @@ func TestLongFixFallsBackToItsOwnList(t *testing.T) {
 	// Red: the carried command in ensureRollbackFailed's message.
 	require.Contains(t, rollback.Message, "`ze interface delete name "+selector+"`", "the message does not carry the whole delete command")
 	require.Contains(t, rollback.Message, "netlink error: device busy")
-
-	newName := "show " + strings.Repeat("y", report.FixMax)
-	deprecatedUsed("show old", newName)
-	var deprecated *report.Issue
-	for _, issue := range report.Warnings() {
-		if issue.Code == CodeDoctorCommandDeprecatedUsed {
-			deprecated = &issue
-		}
-	}
-	require.NotNil(t, deprecated, "the deprecated-name warning was lost")
-	// Red: deprecatedUsed's fallback back at fixShowErrors.
-	require.Equal(t, fixShowWarnings, deprecated.Fix)
-	require.Contains(t, deprecated.Message, newName)
 }

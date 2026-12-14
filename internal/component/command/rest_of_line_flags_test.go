@@ -26,8 +26,8 @@ const (
 //
 // VALIDATES: RefuseUndeclaredFlags refuses `--json` typed before the text of
 // a flag-declaring path's rest-of-line leaf, alone, after a declared switch,
-// and after a declared flag and its value, with the pipe that renders JSON as
-// the fix; it passes the declared flags, and a flag-shaped word typed after
+// and after a declared flag and its value, with the command's help as the fix
+// and no pipe named in its place; it passes the declared flags, and a flag-shaped word typed after
 // the text's first word, which is that text.
 // PREVENTS: `ze bgp decode --json <hex>` reaching the decoder's own flag
 // parser, which answered exit 2 and "flag provided but not defined", because
@@ -57,7 +57,8 @@ func TestRestOfLineOnAFlagDeclaringPathStartsAfterItsFlags(t *testing.T) {
 		refusal := RefuseUndeclaredFlags(flagDeclaringRestPath, args)
 		require.NotNil(t, refusal, "%s %q passed an undeclared flag", flagDeclaringRestPath, args)
 		assert.Equal(t, `unexpected flag "--json"`, refusal.Problem(), "%q", args)
-		assert.Equal(t, flagDeclaringRestPath+" | json", refusal.Fix(), "%q", args)
+		assert.Equal(t, `show command help "`+flagDeclaringRestPath+`"`, refusal.Fix(), "%q", args)
+		assert.NotContains(t, refusal.Fix(), "| json", "%q", args)
 	}
 
 	for _, args := range [][]string{

@@ -251,7 +251,7 @@ spelling of it.
 | `le.test.no.build` | false | Skip the runner's in-process `ze` build and require a pre-built `ze`. Registered in `internal/test/runner` |
 
 The harness binary-path variables are gone: the runner, l2tp scale and the
-QEMU action each run or build their own `le`. The rename map lists each retired
+QEMU action each run or build their own `le`. `internal/le/le/retired` lists each retired
 key, so `le doc check retired-commands` refuses a line that names one.
 
 `ze.test.bgp.port` keeps its `ze.` key: the daemon reads it too, so it is a

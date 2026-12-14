@@ -589,8 +589,7 @@ reference to the fields its part of the page draws.
 | `ze help ai all` | Everything |
 
 A section's `| json` carries its section names under `sections` and only the
-keys of the fields that section draws; the whole reference carries every key. A flag is refused: `ze help ai --json` names the
-fix `help ai | json`, and the retired `ze help --ai` spelling is refused too.
+keys of the fields that section draws; the whole reference carries every key. A flag is refused by name, with the command's help as the fix.
 
 ## Agent Tooling
 

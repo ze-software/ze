@@ -89,5 +89,5 @@ expect=stderr:contains=fix: show isis route | limit family ipv6
 # A branch name followed by an address is no longer a lone view word.
 cmd=foreground:seq=9:exec=ze cli -c "show bmp peers 192.0.2.1":exit=1
 expect=stderr:contains=holds the words peers 192.0.2.1, which show bmp does not take
-expect=stderr:contains=show bmp declares no argument, view or retired spelling that takes them
+expect=stderr:contains=show bmp declares no argument or view that takes them
 expect=stderr:contains=fix: show bmp | peers

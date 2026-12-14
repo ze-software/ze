@@ -286,10 +286,8 @@ No admission exists for a red. A red prevents a release, never a commit
 (`ai/META-DECISIONS.md`, "Ze is pre-release"), so `create` reads no failure
 index and refuses nothing a test, lint, a structural check or a generated-file
 check found, whether or not the commit caused it. Name each red you know of in
-the body; it is owed at the release check. The two admissions the deleted
-structural red check took, `structural-red-ok` and `broken-head-fix`, are
-refused as retired keywords naming that replacement.
-<!-- source: internal/le/commit/actions.go -- createParameters, redsInTheBody -->
+the body; it is owed at the release check.
+<!-- source: internal/le/commit/actions.go -- createParameters -->
 
 The scoped compile ("What the command refuses", `compileRefusal`) is not a red
 check, and `no-compile` is not an admission for a red. A red is a failure the
@@ -770,13 +768,6 @@ including a read failure. Each obligation still receives its own decision and
 diagnostic. The saved read ends with the command; it is never kept on disk or
 reused by a later command.
 <!-- source: internal/le/commit/owed_trailers.go -- answering, changedUnits, answered, carriedItems -->
-
-The keywords `unverified` and `missing-full-verify-ok` were removed and are
-refused saying nothing replaces them, because no commit or push owes a local
-verify; `push` on `create` was removed and is refused naming
-`./le commit push "<owner authorisation>"`. The verbs `debt-list`,
-`debt-clear` and `debt-discharge` were removed too, refused naming
-`./le commit debt-status`, nothing, or `create ... attest`.
 
 ## Pushing
 

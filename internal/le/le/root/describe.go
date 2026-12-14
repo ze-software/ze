@@ -79,7 +79,7 @@ func TextFaults(roots []registry.RootCommand) []string {
 type textFaults []string
 
 // requireRowHasText records every fault of one action row: its Summary and
-// Why, a live parameter's Help, then each declared value's line.
+// Why, each parameter's Help, then each declared value's line.
 func (faults *textFaults) requireRowHasText(area string, row leaction.Row) {
 	action := strings.TrimSuffix(area+" "+row.Verb, " ") // a verbless action names no verb
 	faults.requireShort(area, "action \""+action+"\"", "Summary", row.Summary,
@@ -89,9 +89,6 @@ func (faults *textFaults) requireRowHasText(area string, row leaction.Row) {
 			"fill Why in its leaction.Action, saying what the action does")
 	}
 	for _, parameter := range row.Parameters {
-		if parameter.Retired != "" {
-			continue
-		}
 		slot := action + " " + slotName(parameter)
 		faults.requireShort(area, "parameter \""+slot+"\"", "Help", parameter.Help,
 			"fill Help in its leaction.Parameter, saying in one line what the keyword does")

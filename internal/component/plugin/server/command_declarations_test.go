@@ -1,4 +1,4 @@
-// Design: docs/architecture/api/process-protocol.md — Stage 1 per-command declarations (default selector, retired spellings, key values)
+// Design: docs/architecture/api/process-protocol.md — Stage 1 per-command declarations (default selector, key values)
 // Related: startup.go — validateCommandDeclarations
 
 package server

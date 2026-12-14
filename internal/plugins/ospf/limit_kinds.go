@@ -1,6 +1,6 @@
-// Design: docs/architecture/api/commands.md -- per-command declarations: value kinds, default selectors and retired spellings of the `show ospf*` `| limit` keys
+// Design: docs/architecture/api/commands.md -- per-command declarations: value kinds and default selectors of the `show ospf*` `| limit` keys
 // Related: cmd_pipes.go -- pipeDecls types each `| limit` key with these kinds; the handlers convert the values they accepted
-// Related: register.go -- commandDecls declares the default selectors and retired spellings built here
+// Related: register.go -- commandDecls declares the default selectors of these keys
 
 package ospf
 
@@ -12,7 +12,6 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // The value kinds of the `show ospf*` `| limit` keys. The OSPFv2 and OSPFv3
@@ -172,59 +171,5 @@ func unjudgedLimitValue(cmd, key, value, kind string) *opererr.Error {
 		"internal error: "+cmd+" | limit "+key+" "+strconv.Quote(value)+" was not judged before the command ran",
 		"the dispatcher judges this value by the "+kind+" kind first; reaching the handler unjudged is a Ze defect",
 		cmd,
-	)
-}
-
-// The why sentences of the retired `show ospf*` spellings.
-const (
-	whyRetiredAddressFamily = "OSPFv3 address-family narrowing moved onto the | limit address-family <af> pipe"
-	whyRetiredDetail        = "detail expansion moved onto | depth 2 and | recursive"
-	whyRetiredTypeDetail    = "LSA-type views moved onto | limit type <type>, composed with | recursive for detail"
-	whyRetiredScope         = "OSPFv3 flooding-scope views moved onto | limit scope <link|area|as>"
-	whyRetiredV3SR          = "use the canonical show ospf ipv6 segment-routing command instead of the duplicate database view"
-)
-
-func retiredDetail(cmd string) rpc.RetiredSpellingDecl {
-	return rpc.RetiredSpellingDecl{Pattern: "detail", Why: whyRetiredDetail, Replacement: cmd + " | recursive"}
-}
-
-// addressFamilyRetiredSpellings answers the retired `address-family` path
-// spellings of cmd, whose `| limit address-family` key replaced them, and,
-// when cmd expands with `| recursive`, its retired `detail` spellings.
-func addressFamilyRetiredSpellings(cmd string, recursive bool) []rpc.RetiredSpellingDecl {
-	// Four: the two address-family spellings, and the two detail ones a
-	// recursive command adds.
-	spellings := make([]rpc.RetiredSpellingDecl, 0, 4)
-	spellings = append(spellings,
-		rpc.RetiredSpellingDecl{Pattern: keywordAddressFamily, Why: whyRetiredAddressFamily, Replacement: cmd + " | limit address-family " + afNameIPv6Unicast},
-		rpc.RetiredSpellingDecl{Pattern: keywordAddressFamily + " <af>", Why: whyRetiredAddressFamily, Replacement: cmd + " | limit address-family <af>"},
-	)
-	if !recursive {
-		return spellings
-	}
-	return append(spellings,
-		rpc.RetiredSpellingDecl{Pattern: keywordAddressFamily + " <af> detail", Why: whyRetiredAddressFamily, Replacement: cmd + " | limit address-family <af> | recursive"},
-		retiredDetail(cmd),
-	)
-}
-
-// databaseRetiredSpellings answers the retired spellings of
-// `show ospf database`: its LSA-type and detail subcommands.
-func databaseRetiredSpellings() []rpc.RetiredSpellingDecl {
-	return []rpc.RetiredSpellingDecl{
-		retiredDetail(cmdShowDatabase),
-		{Pattern: "<type> detail", Why: whyRetiredTypeDetail, Replacement: cmdShowDatabase + " | limit type <type> | recursive"},
-	}
-}
-
-// v3DatabaseRetiredSpellings answers the retired spellings of
-// `show ospf ipv6 database`: its address-family path, its detail, LSA-type
-// detail and scope subcommands, and its duplicate segment-routing view.
-func v3DatabaseRetiredSpellings() []rpc.RetiredSpellingDecl {
-	return append(addressFamilyRetiredSpellings(cmdShowIPv6Database, true),
-		rpc.RetiredSpellingDecl{Pattern: "<type> detail", Why: whyRetiredTypeDetail, Replacement: cmdShowIPv6Database + " | limit type <type> | recursive"},
-		rpc.RetiredSpellingDecl{Pattern: ospfLimitKeyScope, Why: whyRetiredScope, Replacement: cmdShowIPv6Database + " | limit scope " + scopeAreaName},
-		rpc.RetiredSpellingDecl{Pattern: ospfLimitKeyScope + " <scope>", Why: whyRetiredScope, Replacement: cmdShowIPv6Database + " | limit scope <scope>"},
-		rpc.RetiredSpellingDecl{Pattern: "segment-routing", Why: whyRetiredV3SR, Replacement: cmdShowIPv6SegmentRouting},
 	)
 }

@@ -154,12 +154,13 @@ func peerLimitAndViewArgs(selector, view string) command.ValidatedArgs {
 // TestBarePeerAnswersEveryPeerLightweight verifies that unified `show bgp`
 // returns every peer in `peers[]` without eagerly serializing lazy branches,
 // `show bgp | summary` keeps the compact peer row without detail-only blocks,
-// and retired `show bgp peer` refuses with an actionable fix naming `show bgp`.
+// and the former `show bgp peer` gets the actionable refusal of a peer no one
+// holds.
 //
 // VALIDATES: unified `show bgp` peers[] rows, compact `| summary` omission of
-// detail-only blocks, and actionable refusal of retired `show bgp peer`.
+// detail-only blocks, and the ordinary refusal of the former `show bgp peer`.
 // PREVENTS: lazy branches leaking on bare `show bgp`, `| summary` expanding to
-// detail blocks, or retired `show bgp peer` succeeding silently.
+// detail blocks, or the former `show bgp peer` succeeding silently.
 func TestBarePeerAnswersEveryPeerLightweight(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
@@ -228,13 +229,14 @@ func TestBarePeerAnswersEveryPeerLightweight(t *testing.T) {
 		assert.NotContains(t, sumRow, detailOnly, "show bgp | summary must omit detail-only field %q", detailOnly)
 	}
 
-	// Retired `show bgp peer` refuses with an actionable fix naming `show bgp`.
-	retiredResp, retiredErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer")
-	require.Error(t, retiredErr)
-	assertRetiredSpelling(t, retiredErr)
-	require.NotNil(t, retiredResp)
-	assert.Equal(t, plugin.StatusError, retiredResp.Status)
-	assert.Contains(t, retiredResp.Error, "fix: show bgp")
+	// The former `show bgp peer` is the default peer key's value `peer`, which
+	// no peer holds, so it gets the actionable refusal of `| limit peer peer`.
+	formerResp, formerErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer")
+	require.Error(t, formerErr)
+	assertUnmatchedPeer(t, formerErr, "peer", "show bgp | limit peer edge-1")
+	require.NotNil(t, formerResp)
+	assert.Equal(t, plugin.StatusError, formerResp.Status)
+	assert.Contains(t, formerResp.Error, "fix: show bgp | limit peer edge-1")
 }
 
 // TestPeerExtensiveReturnsDetailFields verifies that `show bgp | extensive`
@@ -299,10 +301,11 @@ func TestPeerExtensiveReturnsDetailFields(t *testing.T) {
 // every peer selector form (IP, name, ASN, glob, comma list, exclusion, wildcard,
 // chained limit) and every view (`bare`, `extensive`, `capabilities`, `statistics`,
 // `session-facts`, and `| history` as a flat transition array under Choice C-2(a)),
-// plus refusals of retired `show bgp peer*` forms.
+// plus the ordinary refusals of the former `show bgp peer*` forms.
 //
 // VALIDATES: pipe-based peer narrowing on unified `show bgp` across all views.
-// PREVENTS: silent full-set fallback, broken selector syntax, or stray retired spellings.
+// PREVENTS: silent full-set fallback, broken selector syntax, or a former
+// spelling answered rather than refused.
 func TestLimitPartitionsAndNarrowsPeerHandler(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
@@ -444,18 +447,24 @@ func TestLimitPartitionsAndNarrowsPeerHandler(t *testing.T) {
 		assert.Equal(t, "192.0.2.2", row1[fieldAddress])
 	})
 
-	// Retired `show bgp peer*` path forms are refused as declared retired spellings.
-	for _, retired := range []string{
-		"show bgp peer",
+	// The former `show bgp peer*` path forms get the ordinary answer of the
+	// words they hold: one word is the default peer key's value, which no peer
+	// holds, and two or more words are never that value.
+	t.Run("former_show bgp peer", func(t *testing.T) {
+		_, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer")
+		require.Error(t, err)
+		assertUnmatchedPeer(t, err, "peer", "show bgp | limit peer core-3")
+	})
+	for _, former := range []string{
 		"show bgp peer list",
 		"show bgp peer 192.0.2.1 detail",
 		"show bgp peer history",
 		"show bgp peer 192.0.2.1 history",
 	} {
-		t.Run("retired_"+retired, func(t *testing.T) {
-			_, err := ctx.Server.Dispatcher().Dispatch(ctx, retired)
+		t.Run("former_"+former, func(t *testing.T) {
+			_, err := ctx.Server.Dispatcher().Dispatch(ctx, former)
 			require.Error(t, err)
-			assertRetiredSpelling(t, err)
+			assertLeftoverWords(t, err, former)
 		})
 	}
 }

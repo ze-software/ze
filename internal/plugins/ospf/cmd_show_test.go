@@ -38,9 +38,9 @@ func TestShowOSPFv3RouteWired(t *testing.T) {
 // `| limit address-family`, and executeOSPFCommand.
 // VALIDATES: (1) absent `| limit address-family` selects every running AF, (2) a valid
 // `| limit address-family <af>` narrows to that AF, (3) the dispatcher runs a bare
-// `ipv4-unicast` as its pipe form and refuses the retired path tokens
-// (`address-family ipv4-unicast`, `detail`) from the declared retired spellings, with the
-// pipe form as the fix, and (4) unknown `| limit address-family bogus` is refused naming
+// `ipv4-unicast` as its pipe form and refuses any other word (`address-family ipv4-unicast`,
+// `detail`) with the leftover-word refusal, whose fix is the `| limit address-family` usage,
+// and (4) unknown `| limit address-family bogus` is refused naming
 // all 4 valid AFs while an unconfigured AF is refused naming the running AFs and
 // `show ospf ipv6 instance`.
 // METHOD: drive parseOSPFV3SimpleLimit, selectV6InstancesForFilter, command.CanonicalLine
@@ -93,19 +93,19 @@ func TestAddressFamilyArgsForwardOneShape(t *testing.T) {
 
 	// `show ospf ipv6 neighbor` declares `address-family` its default selector,
 	// so the dispatcher judges every word typed after it (AC-9, AC-11): a lone
-	// address family runs as its pipe form, and the retired path spellings are
-	// refused from the command's declared retired spellings, never read by the
-	// proxy or the engine.
-	t.Run("retired positional path tokens judged by the dispatcher", func(t *testing.T) {
+	// address family runs as its pipe form, and any other line gets the
+	// leftover-word refusal, whose fix is the `| limit address-family` usage
+	// with the kind's example, never read by the proxy or the engine.
+	t.Run("dispatcher runs a lone address family as its pipe and refuses other words", func(t *testing.T) {
 		registerOSPFPipesForStage4Test(t)
 		refused := []struct {
 			name    string
 			line    string
 			wantFix string
 		}{
-			{"address-family keyword", cmdShowIPv6Neighbor + " address-family ipv4-unicast", cmdShowIPv6Neighbor + " | limit address-family " + afNameIPv4Unicast},
-			{"retired detail token", cmdShowIPv6Neighbor + " detail", cmdShowIPv6Neighbor + " | recursive"},
-			{"keyword plus detail", cmdShowIPv6Neighbor + " address-family ipv4-unicast detail", cmdShowIPv6Neighbor + " | limit address-family " + afNameIPv4Unicast + " | recursive"},
+			{"address-family keyword", cmdShowIPv6Neighbor + " address-family ipv4-unicast", cmdShowIPv6Neighbor + " | limit address-family " + afNameIPv6Unicast},
+			{"detail token", cmdShowIPv6Neighbor + " detail", cmdShowIPv6Neighbor + " | limit address-family " + afNameIPv6Unicast},
+			{"keyword plus detail", cmdShowIPv6Neighbor + " address-family ipv4-unicast detail", cmdShowIPv6Neighbor + " | limit address-family " + afNameIPv6Unicast},
 			{"unknown af word", cmdShowIPv6Neighbor + " bogus", cmdShowIPv6Neighbor + " | limit address-family " + afNameIPv6Unicast},
 		}
 		for _, tc := range refused {

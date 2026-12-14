@@ -43,16 +43,17 @@ func TestSubscriberDispatcherRewritesShorthand(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-9 and AC-11, the retired `show subscriber id <id> detail` is a
-// retired spelling refused by the dispatcher with its pipe form, the held ID
-// filled in; two words are refused with the `| limit id` fix. Moved from the
-// handler subtest that refused the retired path through its Tokens check.
-// PREVENTS: the retired path answering the session list, or reaching the
+// VALIDATES: AC-9 and AC-10, the former `show subscriber id <id> detail` gets
+// the ordinary refusal of words the command does not take, with the
+// `| limit id` form as its fix; two words are refused the same way. No former
+// spelling keeps a refusal of its own (the 2026-12-13 row of
+// docs/architecture/api/commands.md).
+// PREVENTS: the former path answering the session list, or reaching the
 // handler as words.
-func TestSubscriberDispatcherRefusesRetiredDetailPath(t *testing.T) {
+func TestSubscriberDispatcherRefusesFormerDetailPath(t *testing.T) {
 	refusal := subscriberRefusal(t, "show subscriber id sub-a detail")
-	require.Contains(t, refusal.Problem(), "is a retired spelling")
-	require.Equal(t, "show subscriber | limit id sub-a | extensive", refusal.Fix())
+	require.Contains(t, refusal.Why(), "show subscriber declares no argument or view that takes them")
+	require.Equal(t, "show subscriber | limit id name1", refusal.Fix(), "the fix pastes the name kind's example (KindExample)")
 
 	two := subscriberRefusal(t, "show subscriber sub-a sub-b")
 	require.Contains(t, two.Why(), "never two or more")

@@ -73,11 +73,12 @@ func TestShowFlowRecentUsage(t *testing.T) {
 }
 
 // VALIDATES: show flow export and show flow recent declare ShapeTab, Columns,
-// AddressFields, and keyed | limit pipes, and refuse retired positional args
-// with actionable pipe guidance.
-// PREVENTS: Gate 1/2/3 regressions or silent acceptance of retired positional
-// name/dst arguments.
-func TestShowFlowMetadataAndRetiredArgs(t *testing.T) {
+// AddressFields, keyed | limit pipes typed by their kinds, and a default
+// selector each, so the dispatcher judges the words typed after them
+// (TestShowFlowDispatcherJudgesWords).
+// PREVENTS: Gate 1/2/3 regressions, or a positional word with no default
+// selector to judge it.
+func TestShowFlowMetadataAndDefaultSelectors(t *testing.T) {
 	shape, ok := command.ShapeForCommand(cmdShowFlowExport)
 	require.True(t, ok)
 	assert.Equal(t, command.ShapeTab, shape)
@@ -113,16 +114,19 @@ func TestShowFlowMetadataAndRetiredArgs(t *testing.T) {
 // VALIDATES: AC-9, AC-11 and AC-13 for show flow export and show flow recent:
 // one word after the command is the value of its default key, judged by the
 // key's kind (dst accepts 203.0.113.0/24 and 203.0.113.42 and refuses foo, as
-// parseDstPrefix did), and the retired name and dst spellings are refused by
-// the dispatcher with the pipe form as their fix (command.CanonicalLine).
-// PREVENTS: a positional word reaching the handler, a retired spelling taken
-// as a collector name, or a malformed dst answered as every flow.
+// parseDstPrefix did), and every other line is refused by the dispatcher with
+// the `| limit` usage as its fix (command.CanonicalLine): two words by the
+// leftover-word refusal, and one word the dst kind refuses (`dst` itself
+// included) by that kind's why.
+// PREVENTS: a positional word reaching the handler, two words taken as one
+// collector name, or a malformed dst answered as every flow.
 func TestShowFlowDispatcherJudgesWords(t *testing.T) {
 	for _, path := range []string{cmdShowFlowExport, cmdShowFlowRecent} {
 		require.NoError(t, command.RegisterCommandPath(path))
 	}
 	for _, tc := range []struct{ input, want string }{
 		{"show flow export c1", "show flow export | limit name c1"},
+		{"show flow export name", "show flow export | limit name name"},
 		{"show flow recent 203.0.113.0/24", "show flow recent | limit dst 203.0.113.0/24"},
 		{"show flow recent 203.0.113.42", "show flow recent | limit dst 203.0.113.42"},
 		{"show flow recent | limit dst 203.0.113.42", "show flow recent | limit dst 203.0.113.42"},
@@ -132,12 +136,11 @@ func TestShowFlowDispatcherJudgesWords(t *testing.T) {
 		assert.Equal(t, tc.want, got, tc.input)
 	}
 	for _, tc := range []struct{ input, fix string }{
-		{"show flow export name", fixShowFlowExportLimit},
-		{"show flow export name c1", "show flow export | limit name c1"},
+		{"show flow export name c1", "show flow export | limit name name1"},
 		{"show flow export c1 c2", "show flow export | limit name name1"},
-		{"show flow recent dst", fixShowFlowRecentLimit},
-		{"show flow recent dst 203.0.113.0/24", "show flow recent | limit dst 203.0.113.0/24"},
-		{"show flow recent dst foo", fixShowFlowRecentLimit},
+		{"show flow recent dst", "show flow recent | limit dst 192.0.2.0/24"},
+		{"show flow recent dst 203.0.113.0/24", "show flow recent | limit dst 192.0.2.0/24"},
+		{"show flow recent dst foo", "show flow recent | limit dst 192.0.2.0/24"},
 		{"show flow recent foo", "show flow recent | limit dst 192.0.2.0/24"},
 		{"show flow recent | limit dst foo", "show flow recent | limit dst 192.0.2.0/24"},
 	} {

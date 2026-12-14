@@ -125,7 +125,7 @@ func TestAttestRefusalDerivesFromKeywordTable(t *testing.T) {
 	refused := 0
 	for _, parameter := range createParameters {
 		keyword := parameter.Keyword
-		if parameter.Retired != "" || createPolicy[keyword].WithAttest {
+		if createPolicy[keyword].WithAttest {
 			continue
 		}
 		refused++
@@ -167,8 +167,7 @@ func TestAttestRefusalDerivesFromKeywordTable(t *testing.T) {
 // TestRefuseUndeclaredWithAttestRefusesLiveKeywordWithoutGiven pins the
 // refusal's fail-closed branch: a live keyword the table declares without a
 // Given reader cannot be judged, so the attest refusal names it and refuses
-// rather than waving it through, while a retired keyword (Retired set), which
-// parsing refuses before Options exists, is still skipped.
+// rather than waving it through.
 //
 // MUTATION: skip a rule on Given == nil again and the first case fails.
 func TestRefuseUndeclaredWithAttestRefusesLiveKeywordWithoutGiven(t *testing.T) {
@@ -183,26 +182,17 @@ func TestRefuseUndeclaredWithAttestRefusesLiveKeywordWithoutGiven(t *testing.T) 
 	if !strings.Contains(err.Error(), "a-live-keyword-without-reader") {
 		t.Errorf("the refusal %q does not name the keyword", err)
 	}
-
-	removed := []leaction.Parameter{{Keyword: "a-removed-keyword", Retired: "./le verify worktree"}}
-	if err := refuseUndeclaredWithAttest(options, removed, map[string]keywordPolicy{}); err != nil {
-		t.Errorf("a removed keyword answered %v, want it skipped", err)
-	}
 }
 
 // TestEveryCreateKeywordReadsOptions pins the table's other half: a keyword
 // Create can receive carries the reader that says whether Options holds it, so
-// the derived refusal cannot pass one over for want of a reader. Only a retired
-// keyword, which parsing refuses before Options exists, has none, and the
-// policy names no keyword the table does not declare live.
+// the derived refusal cannot pass one over for want of a reader, and the
+// policy names no keyword the table does not declare.
 //
-// MUTATION: drop the Given of any live keyword and this fails.
+// MUTATION: drop the Given of any keyword and this fails.
 func TestEveryCreateKeywordReadsOptions(t *testing.T) {
 	live := make(map[string]bool, len(createParameters))
 	for _, parameter := range createParameters {
-		if parameter.Retired != "" {
-			continue
-		}
 		live[parameter.Keyword] = true
 		if createPolicy[parameter.Keyword].Given == nil {
 			t.Errorf("create keyword %q has no Given reader: an attestation could not tell whether it was given", parameter.Keyword)

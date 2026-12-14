@@ -151,14 +151,13 @@ example describes the implemented behavior.
 Every route (the shell, MCP, REST, gRPC, SSH, web) asks for the expanded form
 with the `recursive` pipe operation, as in `show skill | limit name ze | recursive`.
 One word after the command is the skill's name (`show skill ze` runs as
-`show skill | limit name ze`). The retired word `full` and the retired flag
-`--full` are refused with the `| recursive` line as their fix. Every route
-answers JSON with `| json`, which prints `show skills` as a bare array of
-skill rows. The retired flag `--json` is refused by name on both commands,
-with the `| json` line as its fix.
-<!-- source: internal/plugins/skills/main.go -- showSkill, refuseSkillTokens, leafFull -->
+`show skill | limit name ze`). Every route answers JSON with `| json`, which
+prints `show skills` as a bare array of skill rows. Neither command declares a
+flag, so a flag is refused by name with the command's help as the fix, and a
+word neither command takes gets the dispatcher's refusal of a leftover word.
+<!-- source: internal/plugins/skills/main.go -- showSkill, refuseSkillTokens -->
 <!-- source: internal/plugins/skills/register.go -- init -->
-<!-- source: internal/component/command/invocation_flags.go -- undeclaredFlagRefusal, renderingFlagFormats -->
+<!-- source: internal/component/command/invocation_flags.go -- undeclaredFlagRefusal -->
 <!-- source: internal/component/command/pipe.go -- applyJSON, unwrapSingleKeyArray -->
 
 ### Setting an agent up

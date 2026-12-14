@@ -142,24 +142,6 @@ const (
 	valueKindRouteProtocol    = "route-protocol"
 )
 
-// The why sentences of show bgp rib's retired spellings, as the handler gave
-// them before the dispatcher judged the words typed after the command. The
-// old scope words `in` and `out` had no sentence of their own: the handler
-// refused them as words naming no subcommand, so they are retired with the
-// views that replaced them, and their retired spellings answer before the
-// default selector refuses them as words that are not IP forms.
-const (
-	whyRetiredBestStatus = "Best-path status moved onto show bgp rib as | best | status"
-	whyRetiredProtocol   = "Per-protocol RIB filtering moved onto show bgp rib with | limit protocol <proto>"
-	whyRetiredHelp       = "RIB introspection subcommands were retired in favor of the standard command help and status views"
-	whyRetiredIn         = "Received routes are selected on show bgp rib with the | received view"
-	whyRetiredOut        = "Advertised routes are selected on show bgp rib with the | advertised view"
-	fixRetiredProtocol   = "show bgp rib | limit protocol <proto>"
-	fixRetiredHelp       = `show command help "show bgp rib"`
-	fixRetiredIn         = "show bgp rib | received"
-	fixRetiredOut        = "show bgp rib | advertised"
-)
-
 func init() {
 	registerPipeFilters()
 	registerTailJudgment()
@@ -563,11 +545,10 @@ func registerPipeFilters() {
 // IP forms, so `show bgp rib 10.1.1.1` runs as `show bgp rib | limit
 // longest-match 10.1.1.1`, `show bgp rib 192.0.2.0/24` as `| limit exact
 // 192.0.2.0/24` and `show bgp rib 10.0.` as `| limit prefix 10.0.` (the key
-// is a text filter), and its retired spellings. A lone `status` or `best` is a view of the command and runs as
-// `| status` or `| best`; a retired spelling and a second word are refused by
-// the dispatcher, so no word reaches forwardRibRoutes. The retired spellings
-// are matched before the default selector, so the old scope words `in` and
-// `out` are refused with their views rather than taken as prefix text.
+// is a text filter). A lone `status` or `best` is a view of the command and
+// runs as `| status` or `| best`; any other word that is not an IP form, and a
+// second word, are refused by the dispatcher, so no word reaches
+// forwardRibRoutes.
 func registerTailJudgment() {
 	// One word after show bgp rib is an IP form and only an IP form: an
 	// address is its longest match (the paths of the most specific prefix
@@ -580,17 +561,6 @@ func registerTailJudgment() {
 		command.SelectorChoice{Key: limitKeyExact},
 		command.SelectorChoice{Key: fieldPrefix, Kind: valueKindIPPrefixFragment},
 	))
-	command.RegisterRetiredSpellings([]string{cmdRibShow},
-		command.RetiredSpelling{Pattern: "best status", Why: whyRetiredBestStatus, Replacement: "show bgp rib | best | status"},
-		command.RetiredSpelling{Pattern: "protocol", Why: whyRetiredProtocol, Replacement: fixRetiredProtocol},
-		command.RetiredSpelling{Pattern: "protocol <protocol>", Why: whyRetiredProtocol, Replacement: "show bgp rib | limit protocol <protocol>"},
-		command.RetiredSpelling{Pattern: "protocol *", Why: whyRetiredProtocol, Replacement: fixRetiredProtocol},
-		command.RetiredSpelling{Pattern: "commands", Why: whyRetiredHelp, Replacement: fixRetiredHelp},
-		command.RetiredSpelling{Pattern: "events", Why: whyRetiredHelp, Replacement: fixRetiredHelp},
-		command.RetiredSpelling{Pattern: "help", Why: whyRetiredHelp, Replacement: fixRetiredHelp},
-		command.RetiredSpelling{Pattern: "in", Why: whyRetiredIn, Replacement: fixRetiredIn},
-		command.RetiredSpelling{Pattern: "out", Why: whyRetiredOut, Replacement: fixRetiredOut},
-	)
 }
 
 // forwardRibRoutes dispatches `show bgp rib` across `bgp-rib` and

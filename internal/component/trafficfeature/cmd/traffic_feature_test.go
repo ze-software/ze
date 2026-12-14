@@ -41,8 +41,9 @@ func TestShowTrafficFeatureMetadataAndPipes(t *testing.T) {
 }
 
 // TestShowTrafficFeatureWordJudgedByDispatcher drives command.CanonicalLine
-// over this package's declarations: one word is the source address, the
-// retired `name` spellings keep their pipe fix, and two words are refused.
+// over this package's declarations: one word is the source address, the word
+// `name` included (the name kind takes any word), and two words are refused by
+// the leftover-word refusal with the `| limit name` usage as the fix.
 func TestShowTrafficFeatureWordJudgedByDispatcher(t *testing.T) {
 	restore := command.ReplaceArgDefSourceForTest(func(string) ([]command.ArgDef, error) { return nil, nil })
 	t.Cleanup(func() { command.ReplaceArgDefSourceForTest(restore) })
@@ -52,14 +53,18 @@ func TestShowTrafficFeatureWordJudgedByDispatcher(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "show traffic feature | limit name 203.0.113.1", got)
 
+	got, err = command.CanonicalLine("show traffic feature name")
+	require.NoError(t, err)
+	assert.Equal(t, "show traffic feature | limit name name", got)
+
 	for _, tc := range []struct{ input, fix string }{
-		{"show traffic feature name", fixShowTrafficFeatureLimit},
-		{"show traffic feature name 203.0.113.1", "show traffic feature | limit name 203.0.113.1"},
+		{"show traffic feature name 203.0.113.1", "show traffic feature | limit name name1"},
 	} {
 		_, err := command.CanonicalLine(tc.input)
 		refusal, ok := errors.AsType[*opererr.Error](err)
 		require.True(t, ok, "%s: want an operator refusal, got %v", tc.input, err)
 		assert.Equal(t, tc.fix, refusal.Fix(), tc.input)
+		assert.Equal(t, "show traffic feature declares no argument or view that takes them; one word after it is the value of its default selector, never two or more", refusal.Why(), tc.input)
 	}
 
 	_, err = command.CanonicalLine("show traffic feature 203.0.113.1 203.0.113.2")

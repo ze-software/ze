@@ -1,4 +1,4 @@
-# Test: Unified lazy `show bgp rpki` tree, keyed `| limit` narrowing, and retired-path refusals.
+# Test: Unified lazy `show bgp rpki` tree, keyed `| limit` narrowing, and the ordinary refusal of a former spelling.
 #
 # QUESTION: Through a live daemon synced with an RTR cache server holding both
 # VRPs and ASPA records, does bare `show bgp rpki | json` stay strictly lazy
@@ -6,21 +6,21 @@
 # objects without serializing entry arrays), do `| status`, `| summary`,
 # `| cache`, `| roas`, `| roas | limit prefix <pfx>`, and `| aspas | limit asn <asn>`
 # materialize and filter server-side via Stage 1 `PipeDecl.Keys`, do the view
-# words run as their pipes, and are the retired `roa`/`aspa` spellings and a
+# words run as their pipes, and are a former spelling (`roa`, `aspa`) and a
 # malformed `| limit prefix` refused by the dispatcher from the plugin's Stage 1
-# declarations (retired spellings, key value kinds), with the typed value filled
-# into the fix only when its kind accepts it?
+# declarations (default selector, key value kinds), the former spelling with
+# the ordinary refusal of a word the command does not take, naming no view?
 # WHY NOT A UNIT TEST: Unit tests call `rPKIPlugin.handleCommandWithPipes`
 # directly, and command.CanonicalLine tests register the declarations by hand;
 # only a live daemon proves the Stage 1 `PipeDecl.Keys`, key-values and
-# retired-spelling declarations reach the dispatcher, live RTR sync into the
-# VRP and ASPA caches, SSH pipe alias expansion (`| cache`, `| roas`,
-# `| aspas`), and retired-spelling refusal routing end-to-end.
+# default-selector and key-value declarations reach the dispatcher, live RTR
+# sync into the VRP and ASPA caches, SSH pipe alias expansion (`| cache`,
+# `| roas`, `| aspas`), and the refusal routing end-to-end.
 #
 # VALIDATES: spec-show-bgp-structured-tree User Story 2, AC-4, AC-11, R-7;
 #   spec-cli-command-rationalization-families AC-9, AC-11, AC-13.
 # PREVENTS: bare `show bgp rpki` serializing full VRP/ASPA arrays, broken Stage 1
-#   keyed `| limit` registration, retired RPKI subcommands remaining accepted,
+#   keyed `| limit` registration, a former RPKI subcommand accepted or answered with its replacement,
 #   or a word no kind accepted being copied into a fix.
 
 option=timeout:value=120s
@@ -150,7 +150,7 @@ expect=stdout:contains="providers":[65002,65003]
 reject=stdout:contains=65004
 reject=stdout:contains=65005
 
-# AC-4, retired subcommands: `status`, `summary` and `cache` are views of
+# AC-4: `status`, `summary` and `cache` are views of
 # `show bgp rpki`, so typed alone each runs as its pipe form and answers what
 # seq 6, 7 and 8 answer (spec-cli-command-rationalization-families AC-9).
 # Each also rejects a key the bare overview writes and that view does not, so a
@@ -176,33 +176,38 @@ expect=stdout:contains="synced":true
 reject=stdout:contains="roas"
 reject=stdout:contains="running"
 
+# A former spelling of the command (`roa`, `aspa`, with or without a value)
+# is a word `show bgp rpki` does not take: the default selector's ip-prefix
+# kind refuses one such word and two words are refused, with the ordinary
+# refusal, which names no replacement view (commands.md, the 2026-12-13 row).
 cmd=foreground:seq=15:exec=ze cli -c "show bgp rpki roa":exit=1
-expect=stderr:contains=show bgp rpki | roas
+expect=stderr:contains=which show bgp rpki does not take
+reject=stderr:contains=| roas
 reject=stdout:contains="roas":[
 
 cmd=foreground:seq=16:exec=ze cli -c "show bgp rpki aspa":exit=1
-expect=stderr:contains=show bgp rpki | aspas
+expect=stderr:contains=which show bgp rpki does not take
+reject=stderr:contains=| aspas
 reject=stdout:contains="aspas":[
 
-# AC-11: the word after `roa` is the typed `<prefix>` or `<asn>` placeholder,
-# filled into the fix only when the key's kind (ip-prefix, as-number) accepts
-# it; any other word meets `roa *`, whose fix names the key with usage text and
-# never copies the word.
 cmd=foreground:seq=17:exec=ze cli -c "show bgp rpki roa 192.0.2.0/24":exit=1
-expect=stderr:contains=show bgp rpki | roas | limit prefix 192.0.2.0/24
+expect=stderr:contains=which show bgp rpki does not take
+reject=stderr:contains=| roas
 reject=stdout:contains="roas":[
 
 cmd=foreground:seq=18:exec=ze cli -c "show bgp rpki roa 65001":exit=1
-expect=stderr:contains=show bgp rpki | roas | limit asn 65001
+expect=stderr:contains=which show bgp rpki does not take
+reject=stderr:contains=| roas
 reject=stdout:contains="roas":[
 
 cmd=foreground:seq=19:exec=ze cli -c "show bgp rpki roa foo":exit=1
-expect=stderr:contains=show bgp rpki | roas | limit prefix <pfx>
+expect=stderr:contains=which show bgp rpki does not take
 reject=stderr:contains=limit prefix foo
 reject=stdout:contains="roas":[
 
 cmd=foreground:seq=20:exec=ze cli -c "show bgp rpki aspa 65001":exit=1
-expect=stderr:contains=show bgp rpki | aspas | limit asn 65001
+expect=stderr:contains=which show bgp rpki does not take
+reject=stderr:contains=| aspas
 reject=stdout:contains="aspas":[
 
 # AC-13: `| limit prefix` is of the ip-prefix kind, so the dispatcher refuses a

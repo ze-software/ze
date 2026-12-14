@@ -549,9 +549,9 @@ func TestHandleCommand_Peers(t *testing.T) {
 	}
 
 	// `show bgp rs peers` is no command this plugin serves: the dispatcher
-	// refuses the retired spelling with its fix before dispatch
-	// (TestShowBGPRSStructuredWiring), and a caller that bypassed it is told
-	// the command is unknown.
+	// reads `peers` as the default selector's value, a peer name, before
+	// dispatch (TestShowBGPRSStructuredWiring), and a caller that bypassed it
+	// is told the command is unknown.
 	retiredStatus, _, retiredErr := rs.handleCommand("show bgp rs peers")
 	if retiredErr == nil || retiredStatus != statusError {
 		t.Fatalf("retired show bgp rs peers: status=%q err=%v, want error", retiredStatus, retiredErr)

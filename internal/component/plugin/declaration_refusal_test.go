@@ -13,7 +13,7 @@ import (
 
 // TestDeclarationFromStdoutKeepsTheDecoderRefusal proves the reader of a
 // queried plugin's output reads a declaration as the daemon does. A line that
-// carries the retired "schema" key, or another key ze does not know, is a
+// carries a key ze does not know, a former key ("schema") among them, is a
 // declaration read and refused: declared, with the decoder's operator error as
 // the refusal and no declaration, so the plugin is never listed as declaring a
 // module the daemon would not start. The same module under "schemas" is read
@@ -33,8 +33,8 @@ func TestDeclarationFromStdoutKeepsTheDecoderRefusal(t *testing.T) {
 		stdout string
 		want   string
 	}{
-		{"the retired schema key", line(`{"protocol-version":1,"schema":` + module + `}`),
-			`plugin "queried" sent its YANG module under "schema", a key ze no longer reads`},
+		{"a former top-level key", line(`{"protocol-version":1,"schema":` + module + `}`),
+			`plugin "queried" sent a Stage 1 declaration that carries a key ze does not know`},
 		{"an unknown key in a module entry", line(`{"protocol-version":1,"schemas":[{"module":"acme-conf","revision":"x"}]}`),
 			`plugin "queried" sent a Stage 1 declaration that carries a key ze does not know`},
 	}

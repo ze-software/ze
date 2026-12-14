@@ -634,8 +634,8 @@ func TestL2TPClassKDisplayCommandsLimitByKey(t *testing.T) {
 	require.Equal(t, command.ArgNone, l2tpRootFilters[0].Argument)
 
 	unconverted := []string{
-		cmdShowL2TPTunnels,
-		cmdShowL2TPSessions,
+		"show l2tp tunnels",
+		"show l2tp sessions",
 		cmdShowL2TPConfig,
 		cmdShowL2TPListeners,
 		"clear l2tp tunnel id",

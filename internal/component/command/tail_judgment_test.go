@@ -44,7 +44,6 @@ func tailFixture(t *testing.T) {
 	t.Cleanup(EmptyPipeFiltersForTest())
 	t.Cleanup(EmptyAliasesForTest())
 	t.Cleanup(defaultSelectorRegistry.emptyForTest())
-	t.Cleanup(retiredSpellingRegistry.emptyForTest())
 	withArgDefSource(t, func(string) ([]ArgDef, error) { return nil, nil })
 	registerValueKindForTest(t, testColorKind())
 	registerValueKindForTest(t, testPairKind())
@@ -145,16 +144,13 @@ func TestCanonicalLineViewWordRewritten(t *testing.T) {
 }
 
 // TestCanonicalLinePositionalLeafTakesTheWord asks whether an open positional
-// leaf takes a word before a retired spelling or the default selector can.
+// leaf takes a word before the default selector can.
 //
-// VALIDATES: AC-9 order, an open positional leaf before the retired patterns
-// and the default key.
+// VALIDATES: AC-9 order, an open positional leaf before the default key.
 // PREVENTS: a declared leaf's value rewritten into `| limit`.
 func TestCanonicalLinePositionalLeafTakesTheWord(t *testing.T) {
 	tailFixture(t)
 	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
-	RegisterRetiredSpellings([]string{tailCommand},
-		RetiredSpelling{Pattern: "eth0", Why: "eth0 is retired", Replacement: "show tailtest | limit name eth0"})
 	leaf, err := NewStringArg("interface", nil, nil, ArgOptions{})
 	if err != nil {
 		t.Fatalf("build a definition: %v", err)
@@ -162,50 +158,6 @@ func TestCanonicalLinePositionalLeafTakesTheWord(t *testing.T) {
 	withArgDefSource(t, func(string) ([]ArgDef, error) { return []ArgDef{leaf}, nil })
 	if got := canonicalOf(t, "show tailtest eth0"); got != "show tailtest eth0" {
 		t.Errorf("leaf line = %q, want it unchanged: eth0 is the leaf's value", got)
-	}
-}
-
-// TestCanonicalLineLiteralRetiredSpelling asks whether a declared literal
-// retired spelling is refused with its why and fix, before the default key.
-//
-// VALIDATES: AC-9 and AC-11, a literal retired pattern before the default key
-// (`show bgp health` keeps its hint).
-// PREVENTS: a retired word taken as the default key's value.
-func TestCanonicalLineLiteralRetiredSpelling(t *testing.T) {
-	tailFixture(t)
-	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
-	RegisterRetiredSpellings([]string{tailCommand},
-		RetiredSpelling{Pattern: "health", Why: "health is a view now", Replacement: "show tailtest | peers"})
-	_, err := CanonicalLine("show tailtest health")
-	refusal := operatorError(t, err)
-	if refusal.Why() != "health is a view now" {
-		t.Errorf("why = %q, want the declared sentence", refusal.Why())
-	}
-	if refusal.Fix() != "show tailtest | peers" {
-		t.Errorf("fix = %q, want the declared replacement", refusal.Fix())
-	}
-}
-
-// TestCanonicalLineTypedRetiredBeatsDefaultKey asks whether a typed retired
-// pattern whose kind accepts the word answers before the default key, which
-// would also accept it.
-//
-// VALIDATES: AC-9, at equal length a typed retired pattern beats the default
-// key (`show bgp ipv4/unicast` gets the `| limit family` fix, never
-// `| limit peer`).
-// PREVENTS: a declared spelling taken as the default key's value.
-func TestCanonicalLineTypedRetiredBeatsDefaultKey(t *testing.T) {
-	tailFixture(t)
-	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
-	RegisterRetiredSpellings([]string{tailCommand},
-		RetiredSpelling{Pattern: "<p>", Why: "a pair is a limit", Replacement: "show tailtest | limit pair <p>"})
-	_, err := CanonicalLine("show tailtest A/B")
-	refusal := operatorError(t, err)
-	if refusal.Fix() != "show tailtest | limit pair a/b" {
-		t.Errorf("fix = %q, want the typed pattern's fix with the canonical value", refusal.Fix())
-	}
-	if got := canonicalOf(t, "show tailtest edge1"); got != "show tailtest | limit name edge1" {
-		t.Errorf("a word the pattern's kind refuses = %q, want the default key's rewrite", got)
 	}
 }
 
@@ -294,7 +246,6 @@ func TestLeftoverFixCarriesTheKindExample(t *testing.T) {
 		Name: "limit", Description: "narrow", Argument: ArgText,
 		Keys: []string{"color"}, KeyKinds: map[string]string{"color": "test-color"},
 	})
-	RegisterRetiredSpellings([]string{keyed}, RetiredSpelling{Pattern: "old", Why: "old is retired", Replacement: keyed + " | limit color red"})
 	_, err = CanonicalLine(keyed + " stray")
 	if refusal := operatorError(t, err); refusal.Fix() != keyed+" | limit color red" {
 		t.Errorf("no default key fix = %q, want the first key's kind example", refusal.Fix())
@@ -319,41 +270,54 @@ func TestCanonicalLineOperationWordInLongerLineRefused(t *testing.T) {
 	}
 }
 
-// TestCanonicalLineRetiredSpellingBeatsOperationWord asks whether a declared
-// retired spelling that holds a pipe operation of its command answers with its
-// own why and fix, while a tail holding the same operation that no declared
-// spelling matches still gets the operation-word refusal.
+// TestCanonicalLineOperationWordAfterAnotherWordRefused asks whether a pipe
+// operation typed after another word, or first in another letter case, gets
+// the operation-word refusal with the line in pipe form as its fix, and a tail
+// holding the same operation after a different word gets the same refusal.
 //
-// VALIDATES: AC-9 and AC-11, a declared retired spelling is matched before the
-// generic refusal of an operation word (`show bgp rib best status` keeps its
-// declared "| best | status" hint).
-// PREVENTS: the operation-word refusal making a declared retired spelling that
-// holds a view word unreachable.
-func TestCanonicalLineRetiredSpellingBeatsOperationWord(t *testing.T) {
+// VALIDATES: AC-9 and AC-10, `show tailtest old peers` and `show tailtest LIMIT
+// name old` are refused as operations typed as arguments: no command declares
+// a former spelling that answers before that refusal (the 2026-12-13 row of
+// docs/architecture/api/commands.md); AC-120, `show tailtest LIMIT old`, a
+// keyed operation followed by no key it declares, gets the leftover-word
+// refusal, never a pipe-form fix the partition would refuse.
+// PREVENTS: a line holding an operation word reaching any refusal but the
+// operation-word one, its fix moving the operation to the wrong word, or a fix
+// that is itself refused.
+func TestCanonicalLineOperationWordAfterAnotherWordRefused(t *testing.T) {
 	tailFixture(t)
-	RegisterRetiredSpellings([]string{tailCommand},
-		RetiredSpelling{Pattern: "old peers", Why: "old peers moved to a view", Replacement: "show tailtest | peers"},
-		RetiredSpelling{Pattern: "limit old", Why: "limit old moved to the pipe", Replacement: "show tailtest | limit name <name>"},
-	)
-	for _, tc := range []struct{ input, why, fix string }{
-		{"show tailtest old peers", "old peers moved to a view", "show tailtest | peers"},
-		{"show tailtest LIMIT old", "limit old moved to the pipe", "show tailtest | limit name <name>"},
+	const why = "show tailtest runs its own pipe operations, which are typed after a pipe; one word alone runs as its view"
+	for _, tc := range []struct{ input, problem, fix string }{
+		{"show tailtest old peers", "peers is a pipe operation of show tailtest, not an argument", "show tailtest old | peers"},
+		{"show tailtest LIMIT name old", "LIMIT is a pipe operation of show tailtest, not an argument", "show tailtest | LIMIT name old"},
 	} {
 		_, err := CanonicalLine(tc.input)
 		refusal := operatorError(t, err)
-		if !strings.Contains(refusal.Problem(), "is a retired spelling") {
-			t.Errorf("problem of %q = %q, want the retired-spelling refusal", tc.input, refusal.Problem())
+		if refusal.Problem() != tc.problem {
+			t.Errorf("problem of %q = %q, want the operation-word refusal %q", tc.input, refusal.Problem(), tc.problem)
 		}
-		if refusal.Why() != tc.why {
-			t.Errorf("why of %q = %q, want the declared sentence %q", tc.input, refusal.Why(), tc.why)
+		if refusal.Why() != why {
+			t.Errorf("why of %q = %q, want %q", tc.input, refusal.Why(), why)
 		}
 		if refusal.Fix() != tc.fix {
-			t.Errorf("fix of %q = %q, want the declared replacement %q", tc.input, refusal.Fix(), tc.fix)
+			t.Errorf("fix of %q = %q, want the line in pipe form %q", tc.input, refusal.Fix(), tc.fix)
 		}
 	}
 
-	_, err := CanonicalLine("show tailtest new peers")
+	// A keyed operation followed by no key it declares would be refused in
+	// pipe form too (`| LIMIT old` names no key), so the words are leftover:
+	// the leftover-word refusal answers, its fix the default selector's form.
+	_, err := CanonicalLine("show tailtest LIMIT old")
 	refusal := operatorError(t, err)
+	if refusal.Problem() != `"show tailtest LIMIT old" holds the words LIMIT old, which show tailtest does not take` {
+		t.Errorf("problem of a keyed operation with no key = %q, want the leftover-word refusal", refusal.Problem())
+	}
+	if refusal.Fix() != "show tailtest | limit name <name>" {
+		t.Errorf("fix of a keyed operation with no key = %q, want the default selector's pipe form", refusal.Fix())
+	}
+
+	_, err = CanonicalLine("show tailtest new peers")
+	refusal = operatorError(t, err)
 	if !strings.Contains(refusal.Problem(), "peers is a pipe operation of show tailtest") {
 		t.Errorf("problem = %q, want the operation-word refusal for a tail no spelling matches", refusal.Problem())
 	}
@@ -362,30 +326,29 @@ func TestCanonicalLineRetiredSpellingBeatsOperationWord(t *testing.T) {
 	}
 	_, err = CanonicalLine("show tailtest limit name edge1")
 	if refusal := operatorError(t, err); refusal.Fix() != "show tailtest | limit name edge1" {
-		t.Errorf("fix = %q, want the operation-word refusal's pipe form: limit old does not match three words", refusal.Fix())
+		t.Errorf("fix = %q, want the operation-word refusal's pipe form", refusal.Fix())
 	}
 }
 
 // TestCanonicalLineKeywordOnlyLeafTakesNoBareWord asks whether a keyword-only
 // leaf (ze:keyword-only) is claimed by its keyword alone and never takes a
-// bare word as an open positional leaf, so the bare word reaches the retired
-// spellings and the default selector.
+// bare word as an open positional leaf, so the bare word reaches the default
+// selector.
 //
 // VALIDATES: AC-9 order, an open positional leaf is one a spare word may fill
 // (`show l2tp session 7` as `show l2tp session | limit id 7` beside the
 // keyword-only `tunnel-id`, `listener` and `expected-id` qualifiers).
-// PREVENTS: a keyword-only qualifier swallowing the default selector's value,
-// a retired spelling (`show l2tp observer all`) or a stray pair of words.
+// PREVENTS: a keyword-only qualifier swallowing the default selector's value
+// or a stray pair of words.
 func TestCanonicalLineKeywordOnlyLeafTakesNoBareWord(t *testing.T) {
 	tailFixture(t)
 	RegisterDefaultSelector([]string{tailCommand}, SelectByKey("name"))
-	RegisterRetiredSpellings([]string{tailCommand},
-		RetiredSpelling{Pattern: "all", Why: "all is the bare command now", Replacement: "show tailtest"})
 	qualifier := mustArgDef(NewStringArg("tunnel-id", nil, nil, ArgOptions{KeywordOnly: true}))
 	withArgDefSource(t, func(string) ([]ArgDef, error) { return []ArgDef{qualifier}, nil })
 
 	for _, tc := range []struct{ input, want string }{
 		{"show tailtest edge1", "show tailtest | limit name edge1"},
+		{"show tailtest all", "show tailtest | limit name all"},
 		{"show tailtest tunnel-id 5 edge1", "show tailtest tunnel-id 5 | limit name edge1"},
 		{"show tailtest tunnel-id 5", "show tailtest tunnel-id 5"},
 	} {
@@ -394,12 +357,7 @@ func TestCanonicalLineKeywordOnlyLeafTakesNoBareWord(t *testing.T) {
 		}
 	}
 
-	_, err := CanonicalLine("show tailtest all")
-	if refusal := operatorError(t, err); refusal.Why() != "all is the bare command now" {
-		t.Errorf("why = %q, want the declared retired sentence", refusal.Why())
-	}
-
-	_, err = CanonicalLine("show tailtest id 7")
+	_, err := CanonicalLine("show tailtest id 7")
 	refusal := operatorError(t, err)
 	if want := `"show tailtest id 7" holds the words id 7, which show tailtest does not take`; refusal.Problem() != want {
 		t.Errorf("problem = %q, want the leftover-word refusal %q", refusal.Problem(), want)
@@ -410,14 +368,14 @@ func TestCanonicalLineKeywordOnlyLeafTakesNoBareWord(t *testing.T) {
 }
 
 // TestCanonicalLineUndeclaredCommandRefusesItsWords asks whether a command
-// that declares no leaf, no default selector and no retired spelling refuses
+// that declares no leaf and no default selector refuses
 // a word that names none of its views, alone or beside another word, on the
 // line reader and on the model route alike, while its view word still runs.
 //
 // VALIDATES: AC-10, every word left over after a command's declared grammar
 // is refused with a problem, a why and a fix, whatever the command declares.
-// PREVENTS: a word after a command that declares neither a default selector
-// nor retired spellings passing through to its handler unjudged (the escape
+// PREVENTS: a word after a command that declares no default selector passing
+// through to its handler unjudged (the escape
 // judgeTailWords and judgeResolvedTail held before AC-10 was switched on).
 func TestCanonicalLineUndeclaredCommandRefusesItsWords(t *testing.T) {
 	tailFixture(t)

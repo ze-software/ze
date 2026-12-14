@@ -97,11 +97,11 @@ func requireDNSCacheListRefusal(t *testing.T, line string) *opererr.Error {
 // VALIDATES: the words typed after `show dns cache list` are judged by the
 // dispatcher (command.CanonicalLine) against the model, which declares no
 // leaf on the command, before the handler runs: the view word `statistics`
-// runs as `| statistics`, and the retired `show dns cache stats` spelling
-// (`stats`) is refused with the pipe form as its fix. The retired
-// ze-resolve:show-dns-cache-stats RPC stays unregistered.
-// PREVENTS: the retired spelling reaching the handler, or its RPC coming
-// back. Replaces the handler's own refusal (deleted with
+// runs as `| statistics`, and the word `stats` (the former `show dns cache
+// stats`) is refused as a word the command does not take, with the view as
+// its fix. The removed ze-resolve:show-dns-cache-stats RPC stays unregistered.
+// PREVENTS: a word the command does not take reaching the handler, or the
+// removed RPC coming back. Replaces the handler's own refusal (deleted with
 // fixShowDNSCacheStats), which the dispatcher made unreachable.
 func TestDNSCacheStats_RejectsActionLikeArgs(t *testing.T) {
 	require.NoError(t, command.RegisterCommandPath(cmdShowDNSCacheList))
@@ -144,7 +144,7 @@ func TestDNSCacheList_WithResolver(t *testing.T) {
 
 // VALIDATES: an action-like word typed after `show dns cache list` is refused
 // by the dispatcher (command.CanonicalLine) before the handler runs: the
-// retired `stats` and the sibling command's `record example.com` are words
+// former `stats` and the sibling command's `record example.com` are words
 // the command does not take, and each refusal quotes the line, names the view
 // `statistics`, and gives `show dns cache list | statistics` as the fix,
 // with no refused word in it.

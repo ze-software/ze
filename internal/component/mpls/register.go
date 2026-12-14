@@ -17,9 +17,6 @@ const (
 	kernelDataPlane       = "kernel"
 	cmdShowMPLSForwarding = "show mpls forwarding"
 	pipeOpFirst           = "first"
-	pipeOpLimit           = "limit"
-
-	showMPLSForwardingLimitRetiredWhy = "the row cap of show mpls forwarding moved to the first pipe operation"
 )
 
 func init() {
@@ -34,15 +31,6 @@ func init() {
 			Description: "Cap the number of MPLS forwarding entries read",
 			Argument:    command.ArgCount,
 		},
-	)
-	// The retired positional row cap (`show mpls forwarding limit` and
-	// `show mpls forwarding limit 5`), which the handler once refused, is
-	// declared so the dispatcher answers it with the pipe that replaced it.
-	// The count is never copied into the fix: it binds no `| limit` key, and
-	// `| first` judges it.
-	command.RegisterRetiredSpellings([]string{cmdShowMPLSForwarding},
-		command.RetiredSpelling{Pattern: pipeOpLimit, Why: showMPLSForwardingLimitRetiredWhy, Replacement: fixShowMPLSForwarding},
-		command.RetiredSpelling{Pattern: pipeOpLimit + " *", Why: showMPLSForwardingLimitRetiredWhy, Replacement: fixShowMPLSForwarding},
 	)
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{

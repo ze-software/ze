@@ -63,10 +63,7 @@ const (
 	// selectorKeyword names the registered limit key for `show vrrp`.
 	selectorKeyword = "name"
 
-	fixShowVRRPLimit      = "show vrrp | limit name <interface>"
-	fixShowVRRPStatistics = "show vrrp | statistics"
-
-	whyRetiredShowVRRPInterface = "show vrrp interface is retired: virtual routers on one parent interface are selected through | limit name"
+	fixShowVRRPLimit = "show vrrp | limit name <interface>"
 
 	// heldParentsListed bounds the parent interfaces a refusal lists.
 	heldParentsListed = 16
@@ -86,31 +83,15 @@ type vrrpShowQuery struct {
 	view      vrrpShowView
 }
 
-// errUnknownCommand names a command this plugin does not answer, giving
-// actionable pipe guidance for retired subcommand paths.
+// errUnknownCommand names a command this plugin does not answer.
 func errUnknownCommand(cmdName string) error {
-	switch cmdName {
-	case retiredShowVRRPInterface:
-		return opererr.New(
-			"vrrp: show vrrp interface is retired",
-			"narrow virtual routers by parent interface through the limit pipe operation",
-			fixShowVRRPLimit,
-		)
-	case retiredShowVRRPStatistics:
-		return opererr.New(
-			"vrrp: show vrrp statistics is retired",
-			"view per-virtual-router counters through the statistics pipe operation",
-			fixShowVRRPStatistics,
-		)
-	default:
-		var tb textbuf.Buffer
-		tb.Str("vrrp: unknown command ").Quoted(cmdName)
-		return opererr.New(
-			tb.String(),
-			"vrrp does not implement that command",
-			cmdShowVRRP,
-		)
-	}
+	var tb textbuf.Buffer
+	tb.Str("vrrp: unknown command ").Quoted(cmdName)
+	return opererr.New(
+		tb.String(),
+		"vrrp does not implement that command",
+		cmdShowVRRP,
+	)
 }
 
 // Command paths. These strings are the contract between the YANG `ze:command`
@@ -118,9 +99,6 @@ func errUnknownCommand(cmdName string) error {
 const (
 	cmdShowVRRP       = "show vrrp"
 	cmdClearVRRPStats = "clear vrrp statistics all"
-
-	retiredShowVRRPInterface  = "show vrrp interface"
-	retiredShowVRRPStatistics = "show vrrp statistics"
 )
 
 // Wire methods, kebab-case per ai/patterns/cli-command.md.
@@ -140,8 +118,7 @@ func init() {
 // (carried automatically by ForwardToPlugin). It reads no positional word: the
 // dispatcher judges every word typed after `show vrrp` from the declarations
 // below (a view word runs its view, one word is the parent interface of the
-// default `| limit name`, `interface` is a retired spelling) before this
-// handler runs.
+// default `| limit name`) before this handler runs.
 func forwardShowVRRP(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forward(ctx, cmdShowVRRP, nil)
 }
@@ -195,13 +172,6 @@ func commandDecls() []sdk.CommandDecl {
 			// One word after `show vrrp` is the parent interface:
 			// `show vrrp eth0` runs as `show vrrp | limit name eth0`.
 			DefaultSelector: selectorKeyword,
-			// The retired `show vrrp interface` subcommand, refused by the
-			// dispatcher with the pipe form that replaced it. `statistics` is
-			// a view word of `show vrrp` and runs as `| statistics`.
-			RetiredSpellings: []rpc.RetiredSpellingDecl{
-				{Pattern: "interface", Why: whyRetiredShowVRRPInterface, Replacement: fixShowVRRPLimit},
-				{Pattern: "interface <" + selectorKeyword + ">", Why: whyRetiredShowVRRPInterface, Replacement: cmdShowVRRP + " | limit name <" + selectorKeyword + ">"},
-			},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowVRRP, Summary: "Show all VRRP virtual routers"},
 				{Command: cmdShowVRRP + " | limit name eth0", Summary: "Show virtual routers on parent interface eth0"},

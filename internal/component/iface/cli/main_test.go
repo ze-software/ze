@@ -63,7 +63,9 @@ func TestCmdShow(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-14 sends both retired JSON forms to the rendering pipe.
+// VALIDATES: `--json`, alone or before a name, gets the ordinary refusal of an
+// undeclared flag: named, with the command's help as the fix and no pipe
+// named in its place.
 // PREVENTS: a flag treated as a name, or a refusal without a usable fix.
 func TestCmdShowRefusesJSONFlag(t *testing.T) {
 	for _, args := range [][]string{{"--json", "lo"}, {"--json"}} {
@@ -71,7 +73,8 @@ func TestCmdShowRefusesJSONFlag(t *testing.T) {
 		assert.Equal(t, 1, code, "cmdShow(%q)", args)
 		assert.Empty(t, stdout, "cmdShow(%q)", args)
 		assert.Contains(t, stderr, `unexpected flag "--json"`, "cmdShow(%q)", args)
-		assert.Contains(t, stderr, "fix: show interface | json", "cmdShow(%q)", args)
+		assert.Contains(t, stderr, `fix: show command help "show interface"`, "cmdShow(%q)", args)
+		assert.NotContains(t, stderr, "show interface | json", "cmdShow(%q)", args)
 	}
 }
 

@@ -244,8 +244,7 @@ func commandDecls() []sdk.CommandDecl {
 			AddressFields: []string{columnAddress},
 			// One word after the command is a prefix: `show bgp rpki
 			// 192.0.2.0/24` answers as `show bgp rpki | limit prefix 192.0.2.0/24`.
-			DefaultSelector:  limitKeyPrefix,
-			RetiredSpellings: rpkiRetiredSpellings(),
+			DefaultSelector: limitKeyPrefix,
 			Examples: []sdk.CommandExampleDecl{
 				{Command: "show bgp rpki", Summary: "Show RPKI validation overview and RTR cache servers"},
 				{Command: "show bgp rpki | status", Summary: "Show RPKI health and cache session rollups"},

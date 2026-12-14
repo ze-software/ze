@@ -76,11 +76,12 @@ func TestIPsecStage4GatesAndChildBoundary(t *testing.T) {
 // TestIPsecStage4PayloadContractsAndRefusals proves bare `show vpn ipsec`,
 // `show vpn ipsec dataplane sa/policy/drift` pass CheckCommandPayloadContract,
 // `show vpn ipsec | json` unwraps to a JSON array for existing consumers, the
-// dispatcher refuses the retired subcommands `sa` and `peer` naming their pipe
-// form, and the view word `status` runs as `| status`.
+// one word after the command, `sa` and `peer` included, is the default
+// `| limit peer` value, two words are refused, and the view word `status`
+// runs as `| status`.
 //
 // VALIDATES: spec-cli-command-rationalization-families AC-4 and AC-6 for IKE/IPsec.
-// PREVENTS: payload contract drift or silent acceptance of retired subcommand paths.
+// PREVENTS: payload contract drift or silent acceptance of two words.
 func TestIPsecStage4PayloadContractsAndRefusals(t *testing.T) {
 	table := engine.NewSATable()
 	sa := &engine.SA{
@@ -165,24 +166,22 @@ func TestIPsecStage4PayloadContractsAndRefusals(t *testing.T) {
 	commandtest.AssertCommandPayloadContract(t, cmdShowVPNIPsecDataplaneDrift, dpDriftRaw)
 
 	// The dispatcher judges every word after the command before the handler
-	// runs (AC-9, AC-11), so the retired subcommands are refused there as
-	// retired spellings naming their pipe form, and `status`, a view of the
-	// command, runs as `| status` rather than being refused.
-	for _, tc := range []struct {
-		word    string
-		wantFix string
-	}{
-		{"sa", cmdShowVPNIPsec},
-		{limitKeyPeer, fixShowVPNIPsecLimit},
-	} {
-		line := cmdShowVPNIPsec + " " + tc.word
-		_, err := command.CanonicalLine(line)
-		require.Error(t, err, "%q", line)
-		refusal, ok := errors.AsType[*opererr.Error](err)
-		require.True(t, ok, "refusal of %q is not an operator error: %v", line, err)
-		require.Contains(t, refusal.Problem(), "is a retired spelling", line)
-		require.Equal(t, tc.wantFix, refusal.Fix(), line)
+	// runs (AC-9, AC-10): one word that names no child or view, the former
+	// subcommands `sa` and `peer` included, is the default `| limit peer`
+	// value (no former spelling keeps a meaning of its own, the 2026-12-13
+	// row of docs/architecture/api/commands.md); two words are refused with
+	// the `| limit peer` form; and `status`, a view of the command, runs as
+	// `| status` rather than being refused.
+	for _, word := range []string{"sa", limitKeyPeer} {
+		line := cmdShowVPNIPsec + " " + word
+		got, err := command.CanonicalLine(line)
+		require.NoError(t, err, "%q", line)
+		require.Equal(t, cmdShowVPNIPsec+" | limit "+limitKeyPeer+" "+word, got, line)
 	}
+	_, err = command.CanonicalLine(cmdShowVPNIPsec + " sa east")
+	twoWords, isRefusal := errors.AsType[*opererr.Error](err)
+	require.True(t, isRefusal, "refusal of two words is not an operator error: %v", err)
+	require.Contains(t, twoWords.Why(), cmdShowVPNIPsec+" declares no argument or view that takes them")
 	statusLine, err := command.CanonicalLine(cmdShowVPNIPsec + " " + pipeOpStatus)
 	require.NoError(t, err)
 	require.Equal(t, fixShowVPNIPsecStatus, statusLine)

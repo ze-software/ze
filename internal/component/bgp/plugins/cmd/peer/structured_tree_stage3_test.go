@@ -525,14 +525,15 @@ func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 // VALIDATES: spec-show-bgp-structured-tree AC-3 — all five retired paths
 // (`show bgp peer`, `show bgp peer history`, `show bgp peer rib`,
 // `show bgp health`, `show bgp family`) are unregistered and return actionable
-// `opererr` refusals with exact Stage 3 fixes. Since
-// spec-cli-command-rationalization-families AC-11 the refusal is the
-// dispatcher's answer to a retired spelling `show bgp` declares
-// (show_bgp_retired.go): it names the line typed, the declared why and the
-// replacement, and it is given before resolution, so the `show bgp` handler
-// never runs for a retired line.
-// PREVENTS: silent acceptance of retired paths, missing replacement fixes, and
-// a retired line reaching the handler that no longer judges its words.
+// `opererr` refusals with exact fixes. Since the owner decision of 2026-12-13
+// (docs/architecture/api/commands.md, Design decisions) no former spelling is
+// recognised: one word is the default `peer` key's value, so the handler runs
+// and refuses a peer no one holds, naming a visible peer in its fix, and two or
+// more words get the leftover-word refusal before resolution, so the handler
+// never runs for them.
+// PREVENTS: silent acceptance of former paths, a refusal without an exact fix,
+// a former spelling answered with the spelling that replaced it, and a line of
+// two or more words reaching the handler.
 func TestShowBGPRetiredPathsRefuseWithFixes(t *testing.T) {
 	retiredWireMethods := map[string]bool{
 		"ze-bgp:peer-list":       true,
@@ -556,23 +557,25 @@ func TestShowBGPRetiredPathsRefuseWithFixes(t *testing.T) {
 	require.NoError(t, d.Register(cmdBgpUpdateDelay, handleBgpUpdateDelay, "BGP startup update-delay hold"))
 	ctx := newTestContext(newStage3OverviewReactor())
 
+	// word is the default peer key's value one word after `show bgp` is; it is
+	// "" for two or more words, which are never that value.
 	cases := []struct {
-		input   string
-		wantWhy string
-		wantFix string
+		input string
+		word  string
 	}{
-		{"show bgp peer", "peer inspection moved onto show bgp; narrow by peer with | limit peer <sel>", "show bgp"},
-		{"show bgp peer history", "peer FSM history moved onto show bgp; narrow by peer with | limit peer <sel>", "show bgp | history"},
-		{"show bgp peer rib", "per-peer RIB inspection moved onto show bgp rib narrowed by | limit peer <sel>", "show bgp rib | limit peer <sel>"},
-		{"show bgp health", "BGP speaker health moved onto show bgp as the | status pipe view", "show bgp | status"},
-		{"show bgp family ipv4 unicast", "BGP address-family scoping moved onto show bgp with | limit family <afi/safi>", "show bgp | limit family ipv4/unicast"},
-		{"show bgp family", "BGP address-family scoping moved onto show bgp with | limit family <afi/safi>", "show bgp | limit family <afi/safi>"},
+		{"show bgp peer", "peer"},
+		{"show bgp peer history", ""},
+		{"show bgp peer rib", ""},
+		{"show bgp health", "health"},
+		{"show bgp family ipv4 unicast", ""},
+		{"show bgp family", "family"},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.input, func(t *testing.T) {
-			assert.Nil(t, d.Lookup(tc.input), "retired path %q must not be a registered command", tc.input)
+			assert.Nil(t, d.Lookup(tc.input), "former path %q must not be a registered command", tc.input)
 
+			before := overviewCalls
 			resp, err := d.Dispatch(ctx, tc.input)
 			require.Error(t, err)
 			require.NotNil(t, resp)
@@ -581,18 +584,25 @@ func TestShowBGPRetiredPathsRefuseWithFixes(t *testing.T) {
 
 			var opErr *opererr.Error
 			require.ErrorAs(t, err, &opErr, "refusal for %q must be an opererr.Error", tc.input)
-			assert.Equal(t, `"`+tc.input+`" is a retired spelling`, opErr.Problem())
-			assert.Equal(t, tc.wantWhy, opErr.Why())
-			assert.Equal(t, tc.wantFix, opErr.Fix())
-			assert.Contains(t, resp.Error, "fix: "+tc.wantFix)
-			assert.Zero(t, overviewCalls, "the show bgp handler must not run for retired %q", tc.input)
+			if tc.word == "" {
+				assertLeftoverWords(t, err, tc.input)
+				assert.Contains(t, resp.Error, "fix: "+leftoverFix)
+				assert.Equal(t, before, overviewCalls,
+					"two or more words are refused before resolution, so the show bgp handler must not run for %q", tc.input)
+				return
+			}
+			assertUnmatchedPeer(t, err, tc.word, "show bgp | limit peer edge1")
+			assert.Contains(t, resp.Error, "fix: show bgp | limit peer edge1")
+			assert.Equal(t, before+1, overviewCalls,
+				"one word runs as its pipe form, which the show bgp handler refuses: %q", tc.input)
 		})
 	}
 
 	// The counter is live: the bare command reaches the handler.
+	before := overviewCalls
 	resp, err := d.Dispatch(ctx, cmdBgp)
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
-	assert.Equal(t, 1, overviewCalls, "the bare show bgp line runs its handler once")
+	assert.Equal(t, before+1, overviewCalls, "the bare show bgp line runs its handler once")
 }

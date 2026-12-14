@@ -701,8 +701,8 @@ answered also has a keyword, which is the form a remote surface takes:
 A choice given both ways is refused. No option picks how the answer is
 rendered: the pipe does, so `ze show bgp decode --update <hex> '|' json`
 answers the decode as JSON, each message's hexadecimal beside its Ze event,
-and the retired `--json` is refused by name on both spellings, its fix
-`show bgp decode | json`. The forms that read standard input (`decode -`,
+and a flag the command does not declare is refused by name on both
+spellings, its fix the command's help. The forms that read standard input (`decode -`,
 `decode pcap -`, and `encode` with no route) need the local `ze` process.
 
 A plugin named on decode is asked to decode every capability and NLRI before
@@ -1845,10 +1845,8 @@ subcommands reached the in-process handler and were read as interface names:
 `show interface`, never words of the command. A view word typed alone after
 the command runs as that view (`show interface errors` answers what
 `show interface | errors` answers); typed inside a longer line it is refused
-with the pipe operation to type, and the retired `show interface brief` is
-refused with the fix `show interface | summary`.
+with the pipe operation to type.
 <!-- source: internal/component/command/tail_judgment.go -- judgeTailWords, isViewOf, operationWordRefusal -->
-<!-- source: internal/component/iface/cmd/show_interface.go -- init, RegisterRetiredSpellings (brief) -->
 <!-- source: internal/component/iface/cli/show_interface_local.go -- showInterfaceLocal, refuseShowInterfaceTokens -->
 
 **`show interface | limit type <type>`** is case-insensitive; unknown types reject
@@ -1944,9 +1942,8 @@ monitor traffic stat | limit name <interface> # One interface by name
 ```
 
 For both commands, one word after the command is the interface
-(`show traffic stat eth0` runs as `show traffic stat | limit name eth0`), and
-the retired `name <interface>` spelling is refused with the pipe form as its
-fix. An interface the sampled snapshot does not hold is refused, listing the
+(`show traffic stat eth0` runs as `show traffic stat | limit name eth0`). An
+interface the sampled snapshot does not hold is refused, listing the
 interfaces it holds; before the first sample, when no interface is listed yet,
 the answer is the degraded snapshot. `monitor traffic stat` judges the name
 once, against the first snapshot that can answer it.
@@ -1963,8 +1960,7 @@ port-entropy, new-peer, rare-port, beaconing}]}`; `out-in-ratio` is the string
 address alone after the command (`show traffic feature 203.0.113.7` runs as
 `show traffic feature | limit name 203.0.113.7`), narrows to one source. An
 address the signals do not hold is refused, listing up to 16 of the sources they
-hold; the address is matched as Ze prints it. The retired `name <address>`
-spelling is refused with the pipe form as its fix.
+hold; the address is matched as Ze prints it.
 
 ```
 show traffic feature                  # Top source entities
@@ -2024,9 +2020,8 @@ ze show traffic usage                 # All monitored interfaces
 ze show traffic usage | limit name <interface> # One interface by name
 ```
 
-One word after the command is the interface (`ze show traffic usage eth0`), and
-the retired `name <interface>` spelling is refused with the pipe form as its
-fix. An interface traffic usage does not monitor is refused, listing the
+One word after the command is the interface (`ze show traffic usage eth0`). An
+interface traffic usage does not monitor is refused, listing the
 monitored ones.
 
 Each entry reports `ingress-ports`, `egress-ports`, `map-entries`, and (only
@@ -3212,12 +3207,7 @@ arrays allocated for the selected peers' outbound buffers.
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- RIBManager.statusWithPrefixCounts -->
 <!-- source: internal/component/bgp/plugins/rib/bestprev_shard.go -- bestPrevShards.selectedTableStatus -->
 
-The bare output retains the underlying peer diagnostics. Retired spellings
-such as `show bgp family ipv4 unicast`, `show bgp ipv4`, and
-`show bgp ipv4/unicast` report the replacement `show bgp | limit family ipv4/unicast`,
-and `show bgp peer 192.0.2.1 history` reports `show bgp | history`. A family
-word in such a spelling fills the fix only when it is a registered family:
-`show bgp family ipv4 foo` reports `show bgp | limit family <afi/safi>`.
+The bare output retains the underlying peer diagnostics.
 `| limit family` itself takes registered names only, so
 `show bgp | limit family ipv4` is refused with `unknown BGP family ipv4` and the
 fix `show bgp | limit family ipv4/unicast`. One other word after `show bgp` is
@@ -3231,15 +3221,13 @@ exclusion such as `!edge1`, two selectors that each select a peer but none in
 common, and a known peer narrowed by a family it lacks still answer, with no
 rows when nothing is left.
 <!-- source: internal/component/bgp/plugins/cmd/peer/selector_refusal.go -- unmatchedPeerSelector, unmatchedSelectorResponse -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/show_bgp_retired.go -- registerShowBgpRetiredSpellings -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init -->
 <!-- source: internal/component/bgp/plugin/register_limit_value_kinds.go -- checkAddressFamily, checkPeerSelection -->
 
 `show bgp` declares its columns, pipes, and aliases, while `RegisterChildBoundary`
 confines them so sibling `show bgp *` subjects declare their own metadata. No
 word typed after `show bgp` keeps its metadata: the dispatcher judges that word
-before the pipe chain, so `show bgp ipv4 | capabilities` reports the retired
-spelling's fix rather than a pipe error. A branch with its own declaration
+before the pipe chain, so it is never read by a pipe of `show bgp`. A branch with its own declaration
 takes precedence.
 <!-- source: internal/component/command/column_order.go -- RegisterChildBoundary, lookupPath -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, registerAliases -->
@@ -5075,10 +5063,9 @@ and a later change to the curated table cannot alter what that config does.
 | `request commit withdraw <name> route <prefix>` | write | Withdraw prefix from window |
 | `request commit list` | read-only | List active commits |
 
-Commit names must not collide with action keywords (`list`, `start`, `end`,
-`eor`, `rollback`, `show`, `withdraw`). The old grammar `commit <name> <action>`
-is accepted with a deprecation warning but does not work when the name equals
-a keyword.
+The action (`list`, `start`, `end`, `eor`, `rollback`, `show`, `withdraw`)
+comes first and the name after it. A line whose first word is no action is
+refused, naming the actions.
 <!-- source: internal/component/bgp/plugins/cmd/commit/ -- commit command RPCs -->
 
 ### Cache Commands

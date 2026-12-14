@@ -4,10 +4,6 @@
 // spec-le-subject-first-command-tree).
 // PREVENTS: a rewrite surviving the Phase 3 removal, which would run an old
 // name as a new command and keep callers of the old spelling green.
-//
-// The real rename map lives in internal/le/doc/check, which imports this
-// package, so this internal test cannot read it. retired_test.go drives every
-// row of it through Dispatch from an external test package.
 package leroot
 
 import (

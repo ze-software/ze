@@ -1048,9 +1048,9 @@ Selector patterns: `*` (all), `<ip>` (specific), `!<ip>` (all except)
 | `request commit show <name>` | Show queued count |
 | `request commit list` | List active batches |
 
-The older order `request commit <name> <action>` is still accepted, and its
-answer carries a `deprecated` key naming the spelling above
-(`docs/architecture/api/commands.md`, "Named Commits (Batching)").
+The action comes first and the name after it; a line whose first word is no
+action is refused (`docs/architecture/api/commands.md`, "Named Commits
+(Batching)").
 <!-- source: internal/component/bgp/transaction/commit_manager.go -- CommitManager -->
 <!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- commit handlers -->
 
@@ -1478,14 +1478,15 @@ the 5-stage startup handshake and post-startup concurrent RPCs.
 At Stage 1 a plugin sends the command paths it serves in the `commands`
 list of `ze-plugin-engine:declare-registration`. A command entry names a
 `ze:command` node. The node's `ze:help`, `description`, `ze:hidden` and
-argument leaves supply the help and usage that Ze publishes. Stage 1 refuses
-`short-help`, `help`, `description`, `hidden` and `args` in a command entry.
+argument leaves supply the help and usage that Ze publishes. A command entry
+carries none of them: Stage 1 decodes it strictly and gives a key it does not
+know the ordinary unknown-key refusal, naming the key.
 The `args` of an execution request carry the values an operator typed.
 
 Ze removes the commands when the plugin process exits. See
 [Plugin Commands](architecture.md#plugin-commands) for an example.
 
-<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration, retiredCommandRefusal -->
+<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
 <!-- source: internal/component/plugin/server/dispatch.go -- cleanupProcess -->
 
 ---

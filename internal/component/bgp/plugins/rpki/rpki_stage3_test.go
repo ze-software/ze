@@ -139,7 +139,7 @@ func registerRPKIPipesForTest(t *testing.T) {
 		command.UnregisterPluginPipeFilters(owner)
 		t.Fatalf("RegisterPluginAliases: %v", err)
 	}
-	// The default selector and the retired spellings, as Stage 1 records them,
+	// The default selector, as Stage 1 records it,
 	// so command.CanonicalLine judges the words typed after the command.
 	if err := command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(decls)); err != nil {
 		command.UnregisterPluginAliases(owner)
@@ -315,8 +315,9 @@ func TestShowBGPRPKILazyTreeWiring(t *testing.T) {
 	// 7. The words typed after the command are judged by the dispatcher, from
 	// the declarations alone (spec-cli-command-rationalization-families AC-9,
 	// AC-11): a lone view word runs as its pipe, one prefix is the default
-	// selector's value, and a retired spelling or any other word is refused
-	// with its fix before the command reaches this plugin.
+	// selector's value, and any other word, a former spelling such as `roa`
+	// included, gets the ordinary refusal before the command reaches this
+	// plugin, naming no replacement view.
 	for _, tc := range []struct {
 		line string
 		want string
@@ -340,13 +341,13 @@ func TestShowBGPRPKILazyTreeWiring(t *testing.T) {
 		wantFix string
 		absent  string
 	}{
-		{"show bgp rpki roa", "show bgp rpki | roas", ""},
-		{"show bgp rpki roa 192.0.2.0/24", "show bgp rpki | roas | limit prefix 192.0.2.0/24", ""},
-		{"show bgp rpki roa 64500", "show bgp rpki | roas | limit asn 64500", ""},
-		{"show bgp rpki roa foo", "show bgp rpki | roas | limit prefix <pfx>", "limit prefix foo"},
-		{"show bgp rpki aspa", "show bgp rpki | aspas", ""},
-		{"show bgp rpki aspa 65001", "show bgp rpki | aspas | limit asn 65001", ""},
-		{"show bgp rpki aspa foo", "show bgp rpki | aspas | limit asn <asn>", "limit asn foo"},
+		{"show bgp rpki roa", "show bgp rpki | limit prefix", "| roas"},
+		{"show bgp rpki roa 192.0.2.0/24", "show bgp rpki | limit prefix", "| roas"},
+		{"show bgp rpki roa 64500", "show bgp rpki | limit prefix", "| roas"},
+		{"show bgp rpki roa foo", "show bgp rpki | limit prefix", "limit prefix foo"},
+		{"show bgp rpki aspa", "show bgp rpki | limit prefix", "| aspas"},
+		{"show bgp rpki aspa 65001", "show bgp rpki | limit prefix", "| aspas"},
+		{"show bgp rpki aspa foo", "show bgp rpki | limit prefix", "limit asn foo"},
 		{"show bgp rpki unknown", "show bgp rpki", ""},
 		{"show bgp rpki | roas | limit prefix foo", "show bgp rpki | roas | limit prefix 192.0.2.0/24", ""},
 		{"show bgp rpki | roas | limit asn -1", "show bgp rpki | roas | limit asn", ""},

@@ -6,10 +6,13 @@
 #            `show bgp`, so typed alone the line runs as `show bgp | summary`
 #            and answers what the pipe form answers
 #            (spec-cli-command-rationalization-families AC-9, Choice B), while
-#            `show bgp summary ipv4` is still refused naming its pipe form.
-# PREVENTS:  R-3. The operator with muscle memory for the retired spelling being
-#            told that `summary` is an invalid address family, which is the
-#            wrong diagnosis, and a registration of the retired child command
+#            `show bgp summary ipv4`, two words, gets the ordinary refusal of
+#            words `show bgp` does not take, whose fix is the default
+#            selector's `| limit peer` form (docs/architecture/api/commands.md,
+#            the 2026-12-13 row).
+# PREVENTS:  R-3. The operator who types `show bgp summary` being told that
+#            `summary` is an invalid address family, which is the wrong
+#            diagnosis, and a registration of a `summary` child command
 #            surviving somewhere.
 
 stdin=peer:terminator=EOF_PEER

@@ -86,27 +86,26 @@ func grammarActionFirst04(ctx context.Context, p *sdk.Plugin) error {
 	if err := waitPeerEOR04(ctx, p); err != nil {
 		return err
 	}
-	canonical, err := requireDone04(ctx, p, "request commit start canonical-test")
-	if err != nil {
-		return err
-	}
-	if _, ok := canonical["deprecated"]; ok {
-		return errors.New("canonical grammar should not have deprecated field")
-	}
-	for _, command := range []string{"request commit show canonical-test", "request commit rollback canonical-test"} {
+	for _, command := range []string{"request commit start canonical-test", "request commit show canonical-test", "request commit rollback canonical-test"} {
 		if _, err := requireDone04(ctx, p, command); err != nil {
 			return err
 		}
 	}
-	deprecated, err := requireDone04(ctx, p, "request commit deprecated-test start")
+	// The name before the action is a first word that is no action: refused
+	// as any word the grammar does not take, with no spelling built from it.
+	status, value, err := command04(ctx, p, "request commit name-first-test start")
 	if err != nil {
 		return err
 	}
-	if _, ok := deprecated["deprecated"]; !ok {
-		return errors.New("deprecated grammar should have deprecated field")
+	if status != statusError {
+		return fmt.Errorf("request commit name-first-test start: expected a refusal, got %s: %v", status, value)
 	}
-	if _, err := requireDone04(ctx, p, "request commit rollback deprecated-test"); err != nil {
-		return err
+	refusal := fmt.Sprint(value)
+	if !strings.Contains(refusal, `unknown commit action "name-first-test"`) {
+		return fmt.Errorf("request commit name-first-test start: refusal does not name the first word as an unknown action: %s", refusal)
+	}
+	if strings.Contains(refusal, "start name-first-test") {
+		return fmt.Errorf("request commit name-first-test start: refusal names a spelling built from the typed words: %s", refusal)
 	}
 	list, err := requireDone04(ctx, p, "request commit list")
 	if err != nil {
@@ -121,7 +120,7 @@ func grammarActionFirst04(ctx context.Context, p *sdk.Plugin) error {
 	}) {
 		return errors.New("ze did not send the End-of-RIB to peer1 before shutdown")
 	}
-	fmt.Fprintln(os.Stderr, "OK: canonical and deprecated commit grammar verified")
+	fmt.Fprintln(os.Stderr, "OK: action-first commit grammar runs, name-first refused")
 	return nil
 }
 

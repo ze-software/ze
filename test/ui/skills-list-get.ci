@@ -23,8 +23,10 @@ expect=exit:code=0
 expect=stdout:contains="name"
 expect=stdout:contains="description"
 
-# The retired rendering flag is refused by name with the pipe as its fix.
+# A flag show skills does not declare is refused by name with the command's
+# help as its fix, and no pipe named in its place.
 cmd=foreground:seq=6:exec=ze show skills --json:exit=1
 expect=exit:code=1
 expect=stderr:contains=unexpected flag "--json"
-expect=stderr:contains=fix: show skills | json
+expect=stderr:contains=fix: show command help "show skills"
+reject=stderr:contains=show skills | json

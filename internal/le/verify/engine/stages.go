@@ -205,9 +205,9 @@ func fullStages() []Stage {
 		stage("doc wiring"),
 		stage("doc check", "all"),
 		stage("doc check", "links"),
-		// Every caller of a name the subject-first rename retired is rewritten,
-		// so a line naming one again is a regression (AC-16 of
-		// spec-le-subject-first-command-tree).
+		// No tracked line names a retired build tag, harness file name or
+		// harness variable, and no line cites an le command le does not hold,
+		// so a line doing either is a regression.
 		stage("doc check", "retired-commands"),
 		// Every occurrence of a retired data-plane selector value outside its
 		// declared class and line exceptions is converted to kernel, so a line

@@ -62,12 +62,6 @@ const (
 	tokenLevel1  = "l1"
 	tokenLevel2  = "l2"
 	tokenStateUp = "up"
-
-	// retiredWordDetail is the word of the retired `show isis database
-	// detail`, declared as a retired spelling of `show isis database`.
-	retiredWordDetail = "detail"
-	// whyRetiredDatabaseDetail is the why its refusal gives.
-	whyRetiredDatabaseDetail = "TLV detail expansion moved onto show isis database via | depth 2 or | recursive"
 )
 
 // isisOverview is the bare `show isis` speaker overview document.
@@ -142,8 +136,7 @@ type isisRouteRow struct {
 // after the command: no IS-IS command declares a leaf, so the daemon judged
 // every such word before the command reached this process (a lone view word or
 // a declared default selector's value rewritten into its pipe
-// stage, the retired `show isis database detail` answered by its declared
-// retired spelling, every other word refused), on the dispatcher's route and
+// stage, every other word refused), on the dispatcher's route and
 // on ForwardToPlugin's alike (command.ValidateModelArgs).
 func (e *engine) executeCommand(cmd string, pipes []sdk.PipeOperation) (string, any, error) {
 	switch cmd {

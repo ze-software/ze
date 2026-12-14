@@ -26,5 +26,5 @@ shipped `ze` never links any package here; only the `ze_le` tag does.
 | Package | Responsibility |
 |---------|----------------|
 | `.` | The composition root and the tests that judge every registered area together (help, completion, `le help ai`, command paths) |
-| `le/` | The shared core: action tables (`le/action`), the root registry (`le/root`), the rename table (`le/retired`) and their helpers |
+| `le/` | The shared core: action tables (`le/action`), the root registry (`le/root`), the retired tooling names (`le/retired`) and their helpers |
 | every other directory | One tool area each, named by the command that reaches it; `le help` lists them |

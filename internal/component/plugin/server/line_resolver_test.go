@@ -13,7 +13,6 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/core/report"
 )
 
 // TestDispatchRunsTheBuiltinItsReaderMatched asks whether Dispatch runs the
@@ -52,61 +51,57 @@ func TestDispatchRunsTheBuiltinItsReaderMatched(t *testing.T) {
 	assert.Equal(t, "brief-rows", operations[0].Name)
 }
 
-// TestDaemonReadersRespellADeprecatedAlias asks whether a line typed with a
-// plugin's deprecated alias is read by the daemon's routes as the command the
-// alias names: on the one-shot route (the resolver Dispatch reads with) and on
-// the stream route (Dispatcher.ReadStreamLine), the line as read carries the
-// command's own path, the view word typed after the alias is that command's
-// pipe stage, and the deprecation is raised once.
+// TestDaemonReadersResolveAPluginCommand asks whether a line naming a command
+// a plugin registered with the daemon is read by the daemon's routes as that
+// command: on the one-shot route (the resolver Dispatch reads with) and on the
+// stream route (Dispatcher.ReadStreamLine), the view word typed after the
+// command is that command's pipe stage, and a word the command does not take
+// is refused.
 //
-// VALIDATES: the dispatcher's resolver answers the canonical path of a
-// deprecated alias, respelled, and the stream route reads with it rather than
-// with the process-wide resolver, which holds no alias.
-// PREVENTS: the alias line judged under the alias, which holds no
-// declaration, so its tail passes unjudged and is accounted, authorized and
-// run under a spelling no authorization profile names; and the stream route
-// judging a line by another resolver than the one-shot route.
-// MUTATION: answer the typed path with Respelled false in resolveLine; the
-// line keeps the alias and the view word stays an argument.
-func TestDaemonReadersRespellADeprecatedAlias(t *testing.T) {
-	report.ResetForTest()
-	t.Cleanup(report.ResetForTest)
+// VALIDATES: the stream route reads with the dispatcher's resolver, which
+// holds the plugin's command, rather than with the process-wide resolver,
+// which does not: only the former refuses the stray word.
+// PREVENTS: the stream route judging a line by another resolver than the
+// one-shot route, so a plugin command's tail passes unjudged on one of them.
+// MUTATION: read the stream line with command.ReadStreamLine in
+// Dispatcher.ReadStreamLine; the stray word passes the stream route.
+func TestDaemonReadersResolveAPluginCommand(t *testing.T) {
 	t.Cleanup(command.EmptyPipeFiltersForTest())
-	const canonical = "show test respell-state"
-	const alias = "show test respell-old"
+	// A path no other test registers: a builtin registered by another test
+	// in this package (TestDispatchRunsTheBuiltinItsReaderMatched) is marked
+	// in the process-wide registry, and the process-wide resolver would then
+	// hold it and judge the stray word whatever the order the tests run in.
+	const path = "show test plugin-resolver-state"
 	d := NewDispatcher()
-	proc := process.NewProcess(plugin.PluginConfig{Name: "respell-fixture"})
-	results := d.Registry().Register(proc, []CommandDef{{Name: canonical}})
+	proc := process.NewProcess(plugin.PluginConfig{Name: "resolver-fixture"})
+	results := d.Registry().Register(proc, []CommandDef{{Name: path}})
 	require.Len(t, results, 1)
 	require.Empty(t, results[0].Error)
-	require.NoError(t, d.Registry().registerDeprecated(proc, alias, canonical))
-	command.RegisterPipeFilters([]string{canonical},
+	command.RegisterPipeFilters([]string{path},
 		command.PipeFilter{Name: "brief-rows", Description: "Brief rows", Argument: command.ArgNone})
 
-	line, err := command.ReadDispatchLineWith(alias+" brief-rows", d.lineCommand)
+	line, err := command.ReadDispatchLineWith(path+" brief-rows", d.lineCommand)
 	require.NoError(t, err)
-	assert.Equal(t, canonical+" | brief-rows", line.Text(), "the one-shot route did not read the alias as its command")
+	assert.Equal(t, path+" | brief-rows", line.Text(), "the one-shot route did not read the view word as a pipe stage")
 	declared := line.DeclaredOperations()
 	require.Len(t, declared, 1, "one-shot declared operations = %+v", declared)
 	assert.Equal(t, "brief-rows", declared[0].Name)
 
-	streamed, err := d.ReadStreamLine(alias+" brief-rows", command.StreamRenderingEngine)
+	streamed, err := d.ReadStreamLine(path+" brief-rows", command.StreamRenderingEngine)
 	require.NoError(t, err)
-	assert.Equal(t, canonical+" | brief-rows", streamed.Text(), "the stream route did not read the alias as its command")
-	assert.Equal(t, []string{"show", "test", "respell-state"}, streamed.Words())
+	assert.Equal(t, path+" | brief-rows", streamed.Text(), "the stream route did not read the view word as a pipe stage")
+	assert.Equal(t, []string{"show", "test", "plugin-resolver-state"}, streamed.Words())
 
-	// The process-wide resolver holds no alias, so it is not the daemon's.
-	processWide, err := command.ReadStreamLine(alias+" brief-rows", command.StreamRenderingEngine)
-	require.NoError(t, err)
-	assert.Equal(t, alias+" brief-rows", processWide.Text(),
-		"the process-wide resolver now knows the alias: this test no longer tells the two readers apart")
-
-	var raised int
-	for _, issue := range report.Warnings() {
-		if issue.Code == CodeDoctorCommandDeprecatedUsed {
-			raised++
-			assert.Equal(t, alias, issue.Subject)
-		}
-	}
-	assert.Equal(t, 1, raised, "the deprecation was not raised once for the alias the line named")
+	// A word the plugin command does not take is judged only by a resolver
+	// that holds the command: both daemon routes refuse it, while the
+	// process-wide resolver, which holds no plugin command, reads it as typed.
+	const stray = path + " stray"
+	_, err = command.ReadDispatchLineWith(stray, d.lineCommand)
+	require.Error(t, err, "the one-shot route did not judge a word the command does not take")
+	_, err = d.ReadStreamLine(stray, command.StreamRenderingEngine)
+	require.Error(t, err, "the stream route did not judge a word the command does not take")
+	processWide, err := command.ReadStreamLine(stray, command.StreamRenderingEngine)
+	require.NoError(t, err,
+		"the process-wide resolver judged a plugin command's tail: this test no longer tells the two readers apart")
+	assert.Equal(t, stray, processWide.Text())
 }

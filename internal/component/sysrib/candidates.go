@@ -116,19 +116,6 @@ func candidatesPipeDecls() []sdk.PipeDecl {
 	}}
 }
 
-// candidatesRetiredSpellings declares the retired `prefix <prefix>` selector
-// of `show rib candidates`, which the default key would otherwise read as a
-// malformed prefix: a prefix its kind accepts is filled into the fix, and any
-// other word, or none, gets usage text and is never copied.
-func candidatesRetiredSpellings() []rpc.RetiredSpellingDecl {
-	const why = "the prefix selector was retired; show rib candidates narrows to one prefix with | limit prefix"
-	return []rpc.RetiredSpellingDecl{
-		{Pattern: "prefix <prefix>", Why: why, Replacement: "show rib candidates | limit prefix <prefix>"},
-		{Pattern: "prefix *", Why: why, Replacement: "show rib candidates | limit prefix <pfx>"},
-		{Pattern: "prefix", Why: why, Replacement: "show rib candidates | limit prefix <pfx>"},
-	}
-}
-
 // candidateEntryOf renders one PathGroup: every Loc-RIB path for the prefix,
 // hidden ones included. A hidden path is stored in the Loc-RIB but never
 // selected, so `show rib` cannot show it. The chain is read from the path

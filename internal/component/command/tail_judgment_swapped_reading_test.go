@@ -92,7 +92,7 @@ func TestGuardedLineReadsTheKeywordOnlyValueInEitherOrder(t *testing.T) {
 			if want := `"` + tt.line + `" holds the word ` + tt.refused + `, which act demo guarded does not take`; refusal.Problem() != want {
 				t.Errorf("problem %q, want %q", refusal.Problem(), want)
 			}
-			if want := "act demo guarded declares no argument, view or retired spelling that takes them" + tt.why; refusal.Why() != want {
+			if want := "act demo guarded declares no argument or view that takes them" + tt.why; refusal.Why() != want {
 				t.Errorf("why %q, want %q", refusal.Why(), want)
 			}
 			if refusal.Fix() != tt.fix {

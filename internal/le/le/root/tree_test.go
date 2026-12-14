@@ -24,7 +24,6 @@ func treeProbe(t *testing.T) leaction.Area {
 				ValueHelp: map[string]string{"build": "build only", "test": "test only"}, Requirement: leaction.Optional, Help: "the step to run"},
 			{Keyword: "count", Kind: leaction.KindUint, Value: "count", Requirement: leaction.Optional, Help: "how many"},
 			{Keyword: "file", Kind: leaction.KindPath, Value: "path", Requirement: leaction.Required, Help: "the file"},
-			{Keyword: "old", Retired: "file"},
 		},
 		AnswerArgs: func(leaction.Arguments) (any, int) { return nil, 0 },
 	}, leaction.Action{Summary: "show the probe", Verb: "show", Why: "show the probe", Answer: func() (any, int) { return nil, 0 }})
@@ -86,9 +85,9 @@ func TestDerivedTreeHoldsEveryRegisteredAction(t *testing.T) {
 
 // VALIDATES: the D-Q3 mapping table -- switch to ArgFlag, enum to ArgEnum with
 // its values, uint to ArgUint, every other kind to ArgString; requiredness
-// and help carried; a retired keyword absent.
-// PREVENTS: a completion that offers a value after a switch, or a retired
-// keyword offered as live.
+// and help carried; nothing the table does not declare.
+// PREVENTS: a completion that offers a value after a switch, or an undeclared
+// keyword offered.
 func TestDerivedTreeMapsKindsToArgDefs(t *testing.T) {
 	treeProbe(t)
 	node := nodeAt(Tree(), []string{"treeprobe", "area", "run"})
@@ -104,7 +103,7 @@ func TestDerivedTreeMapsKindsToArgDefs(t *testing.T) {
 	for _, def := range node.ArgDefs {
 		kind, known := want[def.Name()]
 		if !known {
-			t.Errorf("the tree carries %q, which is retired or undeclared", def.Name())
+			t.Errorf("the tree carries %q, which the table does not declare", def.Name())
 			continue
 		}
 		if def.Kind() != kind {

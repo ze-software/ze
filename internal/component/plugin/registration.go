@@ -60,18 +60,17 @@ func (s PluginStage) String() string {
 
 // PluginRegistration holds Stage 1 registration data from a plugin.
 type PluginRegistration struct {
-	Name                   string                   // Plugin name (set after Stage 4)
-	RFCs                   []uint16                 // RFC numbers for human-readable feature tracking
-	Encodings              []string                 // Supported encodings (text, b64, hex)
-	Families               []string                 // Address families (e.g., "ipv4/unicast", "all")
-	DecodeFamilies         []string                 // Families this plugin decodes (claimed via "declare family X decode")
-	Commands               []string                 // Command names to register
-	CommandCompletable     map[string]bool          // Command name -> process handles arg completion (from CommandDecl)
-	CommandTimeout         map[string]time.Duration // Command name -> declared bound (from CommandDecl.Timeout); absent means none declared, so DefaultCommandTimeout applies
-	CommandDeprecatedNames map[string][]string      // Canonical command name -> deprecated aliases
-	Receive                []string                 // Message types to receive (update, open, negotiated, etc.)
-	SchemaDeclarations     []SchemaDeclaration      // Schema extensions for capability config
-	WantsConfigRoots       []string                 // Config roots to receive (e.g., ["bgp", "environment"] via "declare wants config <root>"), plus ConfigReads
+	Name               string                   // Plugin name (set after Stage 4)
+	RFCs               []uint16                 // RFC numbers for human-readable feature tracking
+	Encodings          []string                 // Supported encodings (text, b64, hex)
+	Families           []string                 // Address families (e.g., "ipv4/unicast", "all")
+	DecodeFamilies     []string                 // Families this plugin decodes (claimed via "declare family X decode")
+	Commands           []string                 // Command names to register
+	CommandCompletable map[string]bool          // Command name -> process handles arg completion (from CommandDecl)
+	CommandTimeout     map[string]time.Duration // Command name -> declared bound (from CommandDecl.Timeout); absent means none declared, so DefaultCommandTimeout applies
+	Receive            []string                 // Message types to receive (update, open, negotiated, etc.)
+	SchemaDeclarations []SchemaDeclaration      // Schema extensions for capability config
+	WantsConfigRoots   []string                 // Config roots to receive (e.g., ["bgp", "environment"] via "declare wants config <root>"), plus ConfigReads
 	// ConfigReads are the roots the plugin's registry Registration reads but
 	// does not own (registry.Registration.ConfigReads). Stage 1 joins them to
 	// WantsConfigRoots (joinConfigReads), and a reload delivers every root of a

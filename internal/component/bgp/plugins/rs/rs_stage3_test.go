@@ -48,7 +48,7 @@ func registerRSPipesForTest(t *testing.T) {
 	if err := command.RegisterPluginPipeFilters(owner, []string{cmdShowBGPRS}, filters); err != nil {
 		t.Fatalf("RegisterPluginPipeFilters: %v", err)
 	}
-	// The default selector and the retired spellings, as Stage 1 records them,
+	// The default selector, as Stage 1 records it,
 	// so command.CanonicalLine judges the words typed after the command.
 	if err := command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(commandDecls())); err != nil {
 		command.UnregisterPluginPipeFilters(owner)
@@ -197,8 +197,8 @@ func TestShowBGPRSStructuredWiring(t *testing.T) {
 	// The words typed after the command are judged by the dispatcher from the
 	// declarations alone (spec-cli-command-rationalization-families AC-9,
 	// AC-11): the view word runs as its pipe, one peer is the default
-	// selector's value, the retired `peers` is refused with its fix before it
-	// could be read as a peer, and two words are refused.
+	// selector's value (the word `peers` included, which names no view), and
+	// two words are refused.
 	for _, tc := range []struct {
 		line string
 		want string
@@ -221,7 +221,6 @@ func TestShowBGPRSStructuredWiring(t *testing.T) {
 		line    string
 		wantFix string
 	}{
-		{"show bgp rs peers", "show bgp rs"},
 		{"show bgp rs edge1 edge2", "show bgp rs | limit peer"},
 	} {
 		got, err := command.CanonicalLine(tc.line)
@@ -233,9 +232,11 @@ func TestShowBGPRSStructuredWiring(t *testing.T) {
 			t.Errorf("CanonicalLine(%q) refusal = %q, want fix %q", tc.line, err.Error(), tc.wantFix)
 		}
 	}
-	if _, err := command.CanonicalLine("show bgp rs peers"); err == nil ||
-		!strings.Contains(err.Error(), "retired") {
-		t.Errorf("show bgp rs peers refusal = %v, want the retired-spelling refusal", err)
+	// A former subcommand word is no special case: `peers` names no view, so
+	// it is the default selector's value like any peer name.
+	if got, err := command.CanonicalLine("show bgp rs peers"); err != nil ||
+		got != "show bgp rs | limit peer peers" {
+		t.Errorf("show bgp rs peers = %q, %v, want show bgp rs | limit peer peers", got, err)
 	}
 	// The key is the one-peer peer-selector kind, because matchesRSPeerSelector
 	// matches a name or an address alone: a selector of several peers is

@@ -109,11 +109,9 @@ operator, such as `show interface | summary` or `show host | cpu`. A view
 word typed alone after its command runs as that view: `show interface summary`
 answers what `show interface | summary` answers, and the pipe stays the
 spelling this guide uses. A view word inside a longer line is refused with the
-pipe form to type, and so is a retired spelling such as `show interface brief`
-or `show bfd sessions`.
+pipe form to type, and any other word the command does not take is refused
+with its problem, why and fix.
 <!-- source: internal/component/command/tail_judgment.go -- judgeTailWords, isViewOf, operationWordRefusal -->
-<!-- source: internal/component/iface/cmd/show_interface.go -- init, RegisterRetiredSpellings (brief) -->
-<!-- source: internal/component/bfd/cmd/bfd.go -- init, RegisterRetiredSpellings (sessions) -->
 
 A record that carries totals beside a list (such as `show bgp`) prints the
 totals as key-value rows first, and each list full-width below under its

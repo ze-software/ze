@@ -1,4 +1,4 @@
-// Detail: show_bgp_retired.go -- the retired spellings of `show bgp`, judged by the dispatcher
+// Detail: selector_refusal.go -- the refusal of a peer selector that selects no peer
 // Detail: summary.go -- handleBgpOverview, which reads pipes only
 
 package peer
@@ -58,13 +58,37 @@ func dispatchRefused(t *testing.T, d *pluginserver.Dispatcher, ctx *pluginserver
 	return refusal
 }
 
-// assertRetiredSpelling fails the test unless err is the dispatcher's refusal
-// of a declared retired spelling of `show bgp` (show_bgp_retired.go).
-func assertRetiredSpelling(t *testing.T, err error) {
+// leftoverFix is the fix of the leftover-word refusal of `show bgp`: the
+// `| limit peer` form with the peer-selection kind's example value
+// (command.writeLimitUsage).
+const leftoverFix = "show bgp | limit peer 192.0.2.1"
+
+// assertUnmatchedPeer fails the test unless err is the refusal `show bgp`
+// gives a peer selector that selects no peer the caller may see
+// (unmatchedSelectorResponse), for word, with fix as its fix. One word typed
+// after `show bgp`, a former spelling included, is the value of the default
+// key `peer` and gets the refusal its pipe form `| limit peer <word>` gets.
+func assertUnmatchedPeer(t *testing.T, err error, word, fix string) {
 	t.Helper()
 	refusal, ok := errors.AsType[*opererr.Error](err)
-	require.True(t, ok, "want an operator refusal, got %v", err)
-	assert.Contains(t, refusal.Problem(), "is a retired spelling")
+	require.True(t, ok, "%q: want an operator refusal, got %v", word, err)
+	assert.Equal(t, "no BGP peer matches "+strconv.Quote(word), refusal.Problem())
+	assert.Equal(t, fix, refusal.Fix(), "%q", word)
+	assert.NotContains(t, refusal.Error(), "retired", "%q: a former spelling gets the ordinary refusal", word)
+}
+
+// assertLeftoverWords fails the test unless err is the leftover-word refusal
+// of line: two or more words typed after `show bgp`, a former spelling
+// included, are never the default selector's value, and the refusal names
+// them (command.CanonicalLine).
+func assertLeftoverWords(t *testing.T, err error, line string) {
+	t.Helper()
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "%q: want an operator refusal, got %v", line, err)
+	words := strings.TrimPrefix(line, cmdBgp+" ")
+	assert.Equal(t, strconv.Quote(line)+" holds the words "+words+", which show bgp does not take", refusal.Problem())
+	assert.Equal(t, leftoverFix, refusal.Fix(), "%q", line)
+	assert.NotContains(t, refusal.Error(), "retired", "%q: a former spelling gets the ordinary refusal", line)
 }
 
 // overviewPeerCount dispatches line, which must answer, and counts its peer rows.
@@ -95,56 +119,64 @@ func overviewPeerCount(t *testing.T, d *pluginserver.Dispatcher, ctx *pluginserv
 // through the dispatcher, which judges every word typed after `show bgp` now
 // that the handler reads pipes only (AC-9, AC-10, AC-11).
 //
-// VALIDATES: each declared retired spelling answers its exact fix, a typed
-// placeholder fills only a registered family and `*` copies no word; a word
-// no pattern takes falls to the default `peer` key when its kind accepts it,
-// else to the leftover-word refusal; a name no visible peer holds is refused,
-// as its pipe form is; a lone view word runs as its view; and
-// a `| limit family` value is judged by the address-family kind.
+// VALIDATES: a former spelling of `show bgp` gets the ordinary answer of the
+// words it holds (no backwards compatibility,
+// docs/architecture/api/commands.md, Design decisions, 2026-12-13): one word
+// is the default `peer` key's value and is refused as its pipe form is when no
+// visible peer holds it, and two or more words get the leftover-word refusal,
+// with no `| limit family` fix made up; a word the default `peer` key's kind
+// refuses gets the leftover-word refusal; a name no visible peer holds is
+// refused, as its pipe form is; a lone view word runs as its view; and a
+// `| limit family` value is judged by the address-family kind.
 // PREVENTS: `show bgp ipv4 rubbish` answering the ipv4 summary (a different
 // question's answer, plan/journal/silent-fall-through.md, 2026-08-21), a
-// short form or a typo filled into a fix, and a short form accepted as a
-// family.
+// former spelling recognised and answered with the spelling that replaced it,
+// and a short form accepted as a family.
 func TestShowBgpTailIsJudgedByTheDispatcher(t *testing.T) {
 	d, ctx := showBgpDispatcher(t)
 
-	t.Run("a retired spelling answers its fix", func(t *testing.T) {
-		cases := []struct{ line, fix string }{
-			{"show bgp ipv4", "show bgp | limit family ipv4/unicast"},
-			{"show bgp IPv6", "show bgp | limit family ipv6/unicast"},
-			{"show bgp l2vpn", "show bgp | limit family l2vpn/evpn"},
-			{"show bgp ipv4/unicast", "show bgp | limit family ipv4/unicast"},
-			{"show bgp ipv4 unicast", "show bgp | limit family ipv4/unicast"},
-			{"show bgp family", "show bgp | limit family <afi/safi>"},
-			{"show bgp family ipv4", "show bgp | limit family ipv4/unicast"},
-			{"show bgp family ipv6/unicast", "show bgp | limit family ipv6/unicast"},
-			{"show bgp family ipv4 unicast", "show bgp | limit family ipv4/unicast"},
-			{"show bgp family ipv4 foo", "show bgp | limit family <afi/safi>"},
-			{"show bgp family foo", "show bgp | limit family <afi/safi>"},
-			{"show bgp summary ipv4", "show bgp | limit family ipv4/unicast | summary"},
-			{"show bgp summary ipv6 unicast", "show bgp | limit family ipv6/unicast | summary"},
-			{"show bgp summary foo", "show bgp | summary"},
-			{"show bgp peer", "show bgp"},
-			{"show bgp peer 192.0.2.1", "show bgp"},
-			{"show bgp peer history", "show bgp | history"},
-			{"show bgp peer 192.0.2.1 history", "show bgp | history"},
-			{"show bgp peer 192.0.2.1 rib", "show bgp rib | limit peer <sel>"},
-			{"show bgp health", "show bgp | status"},
-			{"show bgp adj-rib-in", "show bgp rib | adj-rib-in"},
-			{"show bgp adj-rib-in status", "show bgp rib | adj-rib-in | status"},
-			{"show bgp adj-rib-in pre-policy", "show bgp rib | pre-policy"},
-			// The tail is judged before the pipe chain, so the retired spelling
-			// is answered, not the pipe.
-			{"show bgp ipv4 | capabilities", "show bgp | limit family ipv4/unicast"},
-			{"show bgp ipv4 | summary", "show bgp | limit family ipv4/unicast"},
+	t.Run("a former spelling gets the ordinary answer", func(t *testing.T) {
+		// One word is the default peer key's value: the line runs as its pipe
+		// form and gets its refusal, so the error is the pipe form's, word for
+		// word. The tail is judged before the pipe chain, so a view after it
+		// changes nothing.
+		for _, tc := range []struct{ line, word, piped string }{
+			{"show bgp ipv4", "ipv4", "show bgp | limit peer ipv4"},
+			{"show bgp IPv6", "IPv6", "show bgp | limit peer IPv6"},
+			{"show bgp l2vpn", "l2vpn", "show bgp | limit peer l2vpn"},
+			{"show bgp ipv4/unicast", "ipv4/unicast", "show bgp | limit peer ipv4/unicast"},
+			{"show bgp family", "family", "show bgp | limit peer family"},
+			{"show bgp peer", "peer", "show bgp | limit peer peer"},
+			{"show bgp health", "health", "show bgp | limit peer health"},
+			{"show bgp adj-rib-in", "adj-rib-in", "show bgp | limit peer adj-rib-in"},
+			{"show bgp ipv4 | capabilities", "ipv4", "show bgp | limit peer ipv4 | capabilities"},
+			{"show bgp ipv4 | summary", "ipv4", "show bgp | limit peer ipv4 | summary"},
+		} {
+			short := dispatchRefused(t, d, ctx, tc.line)
+			assertUnmatchedPeer(t, short, tc.word, "show bgp | limit peer 192.0.2.1")
+			piped := dispatchRefused(t, d, ctx, tc.piped)
+			assert.Equal(t, piped.Error(), short.Error(), "%q is refused as its pipe form %q", tc.line, tc.piped)
 		}
-		for _, tc := range cases {
-			refusal := dispatchRefused(t, d, ctx, tc.line)
-			assert.Contains(t, refusal.Problem(), "is a retired spelling", "%q", tc.line)
-			assert.Equal(t, tc.fix, refusal.Fix(), "%q", tc.line)
+		// Two or more words are never the default selector's value.
+		for _, line := range []string{
+			"show bgp ipv4 unicast",
+			"show bgp family ipv4",
+			"show bgp family ipv6/unicast",
+			"show bgp family ipv4 unicast",
+			"show bgp family ipv4 foo",
+			"show bgp family foo",
+			"show bgp summary ipv4",
+			"show bgp summary ipv6 unicast",
+			"show bgp summary foo",
+			"show bgp peer 192.0.2.1",
+			"show bgp peer history",
+			"show bgp peer 192.0.2.1 history",
+			"show bgp peer 192.0.2.1 rib",
+			"show bgp adj-rib-in status",
+			"show bgp adj-rib-in pre-policy",
+		} {
+			assertLeftoverWords(t, dispatchRefused(t, d, ctx, line), line)
 		}
-		refusal := dispatchRefused(t, d, ctx, "show bgp health")
-		assert.Equal(t, whyRetiredHealth, refusal.Why(), "the why is the declared sentence")
 	})
 
 	t.Run("a word no spelling takes is refused", func(t *testing.T) {

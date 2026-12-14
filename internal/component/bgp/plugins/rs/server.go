@@ -371,17 +371,9 @@ func commandDecls() []sdk.CommandDecl {
 			Columns:       []string{tokenPeer, tokenAddress, tokenRemote, "up"},
 			AddressFields: []string{tokenAddress},
 			// One word after the command is a peer: `show bgp rs edge1`
-			// answers as `show bgp rs | limit peer edge1`. The retired
-			// `peers` subcommand is refused with its fix before the word
-			// could be read as a peer; `status` is a view and runs.
+			// answers as `show bgp rs | limit peer edge1`; `status` is a view
+			// and runs.
 			DefaultSelector: tokenPeer,
-			RetiredSpellings: []rpc.RetiredSpellingDecl{
-				{
-					Pattern:     tokenPeers,
-					Why:         "route server peer listing moved onto bare show bgp rs",
-					Replacement: cmdShowBGPRS,
-				},
-			},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowBGPRS, Summary: "Show route server status and all tracked peers"},
 				{Command: cmdShowBGPRS + " | limit peer edge1", Summary: "Show route server state narrowed to one peer"},

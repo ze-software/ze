@@ -492,111 +492,6 @@ func TestCommandRegistryUnregisterAllAfterFreeze(t *testing.T) {
 	assert.NotNil(t, registry.Lookup("show b"))
 }
 
-// TestDeprecatedCommandWarning verifies deprecated aliases dispatch correctly
-// and log a warning once per session.
-//
-// VALIDATES: Alias plumbing can map a retired spelling to a canonical command.
-// PREVENTS: Future released-command deprecations breaking dispatch.
-func TestDeprecatedCommandWarning(t *testing.T) {
-	registry := newCommandRegistry()
-	proc := process.NewProcess(plugin.PluginConfig{Name: "fixture"})
-
-	results := registry.Register(proc, []CommandDef{
-		{Name: "show fixture state"},
-	})
-	assert.True(t, results[0].OK)
-
-	assert.NoError(t, registry.registerDeprecated(proc, "show fixture old", "show fixture state"))
-
-	// Lookup by new name works directly
-	cmd := registry.Lookup("show fixture state")
-	assert.NotNil(t, cmd)
-	assert.Equal(t, "show fixture state", cmd.Name)
-
-	cmd = registry.Lookup("show fixture old")
-	assert.NotNil(t, cmd)
-	assert.Equal(t, "show fixture state", cmd.Name, "deprecated alias should return canonical command")
-
-	// Unknown name still returns nil
-	assert.Nil(t, registry.Lookup("unknown command"))
-}
-
-// TestDeprecatedCommandAfterFreeze verifies deprecated aliases work after Freeze.
-//
-// VALIDATES: Deprecated lookup works on the frozen snapshot path (hot path).
-// PREVENTS: Deprecated aliases silently breaking after startup barrier.
-func TestDeprecatedCommandAfterFreeze(t *testing.T) {
-	registry := newCommandRegistry()
-	proc := process.NewProcess(plugin.PluginConfig{Name: "fixture"})
-
-	registry.Register(proc, []CommandDef{
-		{Name: "show fixture state"},
-	})
-	assert.NoError(t, registry.registerDeprecated(proc, "show fixture old", "show fixture state"))
-
-	registry.Freeze()
-
-	// New name works after freeze
-	cmd := registry.Lookup("show fixture state")
-	assert.NotNil(t, cmd)
-	assert.Equal(t, "show fixture state", cmd.Name)
-
-	cmd = registry.Lookup("show fixture old")
-	assert.NotNil(t, cmd)
-	assert.Equal(t, "show fixture state", cmd.Name)
-}
-
-// TestDeprecatedPrefixLookup verifies prefix matching for deprecated aliases.
-//
-// VALIDATES: dispatchPlugin prefix matching resolves deprecated aliases.
-// PREVENTS: Old command forms failing in the plugin dispatch path.
-func TestDeprecatedPrefixLookup(t *testing.T) {
-	registry := newCommandRegistry()
-	proc := process.NewProcess(plugin.PluginConfig{Name: "fixture"})
-
-	registry.Register(proc, []CommandDef{
-		{Name: "show fixture state"},
-	})
-	assert.NoError(t, registry.registerDeprecated(proc, "show fixture old", "show fixture state"))
-
-	// Prefix lookup with trailing args
-	cmd, matchLen := registry.lookupDeprecatedPrefix("show fixture old extra-arg")
-	assert.NotNil(t, cmd)
-	assert.Equal(t, "show fixture state", cmd.Name)
-	assert.Equal(t, len("show fixture old"), matchLen)
-
-	// Non-matching prefix returns nil
-	cmd, matchLen = registry.lookupDeprecatedPrefix("unknown prefix")
-	assert.Nil(t, cmd)
-	assert.Equal(t, 0, matchLen)
-}
-
-// TestDeprecatedUnregisterAll verifies deprecated aliases are cleaned up on process death.
-//
-// VALIDATES: unregisterAll removes deprecated aliases for the dying process.
-// PREVENTS: Stale deprecated aliases after plugin crash/restart.
-func TestDeprecatedUnregisterAll(t *testing.T) {
-	registry := newCommandRegistry()
-	proc := process.NewProcess(plugin.PluginConfig{Name: "fixture"})
-
-	registry.Register(proc, []CommandDef{
-		{Name: "show fixture state"},
-	})
-	assert.NoError(t, registry.registerDeprecated(proc, "show fixture old", "show fixture state"))
-
-	registry.Freeze()
-
-	// Both work before unregister
-	assert.NotNil(t, registry.Lookup("show fixture state"))
-	assert.NotNil(t, registry.Lookup("show fixture old"))
-
-	registry.unregisterAll(proc)
-
-	// Both gone after unregister
-	assert.Nil(t, registry.Lookup("show fixture state"))
-	assert.Nil(t, registry.Lookup("show fixture old"))
-}
-
 // TestValidateCommandNameRejectsMalformed verifies the command-name grammar:
 // single-space-separated tokens of lowercase ASCII letters, digits, and
 // interior hyphens, with a known first verb (commandVerbs).
@@ -686,67 +581,6 @@ func TestValidateCommandNameErrorNamesOffender(t *testing.T) {
 	assert.Contains(t, err.Error(), `"frob status"`, "names the offending command")
 	assert.Contains(t, err.Error(), `"frob"`, "names the bad verb")
 	assert.Contains(t, err.Error(), validVerbList(), "lists valid verbs from the registry")
-}
-
-// TestRegisterDeprecatedRejectsConflicts verifies deprecated aliases are
-// validated with the same parser and rejected on every conflict class before
-// they are registered.
-//
-// VALIDATES: alias name validation plus alias-to-builtin, alias-to-command,
-// alias-to-alias, and unregistered-canonical conflicts (handover 06 W4/W5).
-// PREVENTS: an unreachable or shadowing alias entering the dispatch maps.
-func TestRegisterDeprecatedRejectsConflicts(t *testing.T) {
-	newProc := func() *process.Process {
-		return process.NewProcess(plugin.PluginConfig{Name: "fixture"})
-	}
-
-	t.Run("malformed alias rejected before registration", func(t *testing.T) {
-		registry := newCommandRegistry()
-		proc := newProc()
-		registry.Register(proc, []CommandDef{{Name: "show fixture state"}})
-		err := registry.registerDeprecated(proc, "Frob fixture", "show fixture state")
-		assert.ErrorContains(t, err, "Frob fixture")
-		assert.Nil(t, registry.Lookup("Frob fixture"), "rejected alias must not be registered")
-	})
-
-	t.Run("unknown verb alias", func(t *testing.T) {
-		registry := newCommandRegistry()
-		proc := newProc()
-		registry.Register(proc, []CommandDef{{Name: "show fixture state"}})
-		assert.ErrorContains(t, registry.registerDeprecated(proc, "frob fixture", "show fixture state"), "unknown verb")
-	})
-
-	t.Run("alias conflicts with builtin", func(t *testing.T) {
-		registry := newCommandRegistry()
-		proc := newProc()
-		registry.AddBuiltin("show builtin thing")
-		registry.Register(proc, []CommandDef{{Name: "show fixture state"}})
-		assert.ErrorContains(t, registry.registerDeprecated(proc, "show builtin thing", "show fixture state"), "builtin")
-	})
-
-	t.Run("alias conflicts with registered command", func(t *testing.T) {
-		registry := newCommandRegistry()
-		proc := newProc()
-		registry.Register(proc, []CommandDef{
-			{Name: "show fixture state"},
-			{Name: "show fixture other"},
-		})
-		assert.ErrorContains(t, registry.registerDeprecated(proc, "show fixture other", "show fixture state"), "conflicts with command")
-	})
-
-	t.Run("alias conflicts with existing alias", func(t *testing.T) {
-		registry := newCommandRegistry()
-		proc := newProc()
-		registry.Register(proc, []CommandDef{{Name: "show fixture state"}})
-		assert.NoError(t, registry.registerDeprecated(proc, "show fixture old", "show fixture state"))
-		assert.ErrorContains(t, registry.registerDeprecated(proc, "show fixture old", "show fixture state"), "already registered")
-	})
-
-	t.Run("alias to unregistered canonical", func(t *testing.T) {
-		registry := newCommandRegistry()
-		proc := newProc()
-		assert.ErrorContains(t, registry.registerDeprecated(proc, "show fixture old", "show fixture missing"), "unregistered command")
-	})
 }
 
 // TestHiddenCommandExcludedFromCompletion verifies that hidden commands are
@@ -888,28 +722,6 @@ func TestCommandRegistryRegisterAfterFreezeIsVisible(t *testing.T) {
 	assert.Same(t, late, cmd.Process)
 
 	assert.NotNil(t, registry.Lookup("show first"), "the frozen snapshot must keep what it held")
-}
-
-// TestCommandRegistryDeprecatedAliasAfterFreezeIsVisible verifies a deprecated
-// alias registered after Freeze resolves to its canonical command.
-//
-// VALIDATES: the alias half of the same property. A plugin declares its aliases
-// immediately after its commands, so both halves cross Freeze together.
-// PREVENTS: fixing the command path and leaving the alias path answering from a
-// stale snapshot, which would make the plugin's old command names disappear on
-// exactly the reloads its new ones survive.
-func TestCommandRegistryDeprecatedAliasAfterFreezeIsVisible(t *testing.T) {
-	registry := newCommandRegistry()
-	proc := process.NewProcess(plugin.PluginConfig{Name: "frozen-alias"})
-
-	registry.Freeze()
-
-	registry.Register(proc, []CommandDef{{Name: "show new"}})
-	require.NoError(t, registry.registerDeprecated(proc, "show old", "show new"))
-
-	cmd := registry.Lookup("show old")
-	require.NotNil(t, cmd, "an alias registered after Freeze must resolve")
-	assert.Equal(t, "show new", cmd.Name)
 }
 
 // TestRegistrationRejectsBadGrammar proves the plugin command-registration boundary

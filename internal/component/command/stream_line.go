@@ -208,8 +208,8 @@ func withoutPresentationSuffix(residual []pipeOp, length int) []pipeOp {
 }
 
 // Text answers the line as read (DispatchLine.Text): the line as typed, or
-// its pipe form when a word after the command was rewritten, or the command's
-// own path in place of a deprecated alias. The stream route accounts and
+// its pipe form when a word after the command was rewritten. The stream route
+// accounts and
 // authorizes this line, as Dispatch does a one-shot line.
 func (l *StreamLine) Text() string {
 	return l.text

@@ -69,7 +69,7 @@ func registerISISPipesForTest(t *testing.T) {
 		t.Fatalf("RegisterPluginPipeFilters: %v", err)
 	}
 	t.Cleanup(func() { command.UnregisterPluginPipeFilters(owner) })
-	// The default selector and retired spellings, as Stage 1 records them, so
+	// The default selector, as Stage 1 records it, so
 	// command.CanonicalLine judges the words typed after a command.
 	if err := command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(decls)); err != nil {
 		t.Fatalf("RegisterPluginCommandDeclarations: %v", err)
@@ -585,16 +585,19 @@ func TestISISStage4PayloadContractsAndPipes(t *testing.T) {
 		require.True(t, sumHasCount, "%s | summary must include %q", tc.cmd, tc.summaryKey)
 	}
 
-	// 6. The retired `show isis database detail` is refused by the dispatcher,
-	// before any handler runs, with the why and the exact pipe fix that `show
-	// isis database` declares as a retired spelling (AC-11), and the engine
-	// serves no command of that name.
+	// 6. `show isis database detail` is refused by the dispatcher, before any
+	// handler runs: `detail` is the default `lsp-id` selector's value, which
+	// that key's type refuses, so the line gets the ordinary leftover-word
+	// refusal with the `| limit lsp-id` form as its fix (AC-10; no former
+	// spelling keeps a refusal of its own, the 2026-12-13 row of
+	// docs/architecture/api/commands.md), and the engine serves no command of
+	// that name.
 	_, err = command.CanonicalLine("show isis database detail")
-	retired, isRefusal := errors.AsType[*opererr.Error](err)
+	leftover, isRefusal := errors.AsType[*opererr.Error](err)
 	require.True(t, isRefusal, "show isis database detail: want an operator refusal, got %v", err)
-	require.Equal(t, `"show isis database detail" is a retired spelling`, retired.Problem())
-	require.Equal(t, whyRetiredDatabaseDetail, retired.Why())
-	require.Equal(t, "show isis database | depth 2", retired.Fix())
+	require.Equal(t, `"show isis database detail" holds the word detail, which show isis database does not take`, leftover.Problem())
+	require.True(t, strings.HasPrefix(leftover.Why(), "show isis database declares no argument or view that takes them; "), "why %q", leftover.Why())
+	require.True(t, strings.HasPrefix(leftover.Fix(), "show isis database | limit "+colLSPID+" "), "fix %q", leftover.Fix())
 
 	st, _, err = eng.executeCommand("show isis database detail", nil)
 	require.Error(t, err)

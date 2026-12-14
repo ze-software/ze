@@ -17,20 +17,25 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// VALIDATES: a single v2 selector expands to its typed limit.
-// PREVENTS: treating a retired detail spelling as an interface name.
+// VALIDATES: a single v2 selector expands to its typed limit, and a word is
+// judged only by the default key's type: `detail` is an interface name like
+// any other (no former spelling is recognized), while the router-id key
+// refuses it, as it refuses any word that is no router ID.
+// PREVENTS: a word the default key's type refuses passing, or a former
+// spelling recognized beside the key's type.
 func TestOSPFRowLimitGrammar(t *testing.T) {
 	registerOSPFPipesForStage4Test(t)
 	for line, want := range map[string]string{
 		"show ospf neighbor 192.0.2.1": "show ospf neighbor | limit router-id 192.0.2.1",
 		"show ospf interface Eth0":     "show ospf interface | limit name Eth0",
+		"show ospf interface detail":   "show ospf interface | limit name detail",
 	} {
 		if got, err := command.CanonicalLine(line); got != want || err != nil {
 			t.Errorf("%s = %q, %v, want %q", line, got, err, want)
 		}
 	}
 	for _, line := range []string{
-		"show ospf interface detail", "show ospf neighbor detail",
+		"show ospf neighbor detail",
 		"show ospf neighbor bad", "show ospf neighbor | limit router-id 192.0.2.300",
 		"show ospf ipv6 neighbor | limit router-id 2001:db8::1",
 	} {

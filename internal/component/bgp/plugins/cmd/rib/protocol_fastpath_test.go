@@ -1,8 +1,8 @@
 // VALIDATES: `show bgp rib rpf` and `request bgp rib fastpath` declare their
 // arguments in the model, so the generated usage line states them and the
-// dispatcher refuses a value the model does not admit, while retired
-// `show bgp rib protocol` is removed from the model; its retired spelling is
-// judged by the dispatcher (tail_judgment_test.go).
+// dispatcher refuses a value the model does not admit, while the former
+// `show bgp rib protocol` is removed from the model; the word `protocol` after
+// `show bgp rib` is judged by the dispatcher (tail_judgment_test.go).
 // PREVENTS: a grammar spelled in the summary sentence, where `<address>` is
 // inline HTML under CommonMark and vanishes from the published reference
 // (plan/journal/command-takes-an-untyped-positional-value.md, 2026-09-15).

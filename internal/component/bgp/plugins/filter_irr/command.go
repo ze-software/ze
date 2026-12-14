@@ -15,7 +15,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -43,24 +42,6 @@ const (
 	valueKindNonzeroASNumber = "nonzero-as-number"
 	valueKindPeerSelector    = "peer-selector"
 )
-
-// whyRetiredIRRPrefix is the why sentence of the retired `prefix` spellings.
-const whyRetiredIRRPrefix = "IRR prefix list queries moved onto show bgp irr with | get prefixes (or | prefixes) and | limit peer / | limit asn"
-
-// irrRetiredSpellings declares the spellings `show bgp irr` no longer accepts,
-// which the dispatcher refuses with their fix before the command runs
-// (docs/architecture/api/commands.md, "Per-command declarations"). The typed
-// `<peer>` fills the fix only when the peer-selector kind accepts the word;
-// any other word meets `prefix *`, whose fix carries usage text and never the
-// word. The lone `prefix` is declared too, so it is never read as a peer.
-func irrRetiredSpellings() []rpc.RetiredSpellingDecl {
-	const usage = cmdShowIRR + " | get prefixes | limit peer <peer>"
-	return []rpc.RetiredSpellingDecl{
-		{Pattern: "prefix", Why: whyRetiredIRRPrefix, Replacement: usage},
-		{Pattern: "prefix <peer>", Why: whyRetiredIRRPrefix, Replacement: usage},
-		{Pattern: "prefix *", Why: whyRetiredIRRPrefix, Replacement: usage},
-	}
-}
 
 type irrLimitFilter struct {
 	asns  []uint32
@@ -97,9 +78,8 @@ func (plug *irrPlugin) showIRR() (string, any, error) {
 
 // showIRRWithPipes answers `show bgp irr` and its declared pipes. It reads no
 // word typed after the command: the dispatcher rewrites one word into
-// `| limit peer <word>` or a view, refuses the retired `prefix` spellings with
-// their fix, and refuses any other word, before the command reaches this
-// plugin (commandDecls, DefaultSelector and RetiredSpellings).
+// `| limit peer <word>` or a view, and refuses any other word, before the
+// command reaches this plugin (commandDecls, DefaultSelector).
 func (plug *irrPlugin) showIRRWithPipes(pipes []sdk.PipeOperation) (string, any, error) {
 	filter, err := parseIRRLimits(pipes)
 	if err != nil {

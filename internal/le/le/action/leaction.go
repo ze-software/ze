@@ -15,6 +15,7 @@ package leaction
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -436,8 +437,7 @@ func (a Area) Actions() List {
 			AdmitsItself: act.AdmitsItself, NoSlot: act.NoSlot,
 			// Cloned: the listing is a payload a caller may hold and a renderer
 			// may sort, and the declaration behind it belongs to the area.
-			// Retired keywords are left out: nothing renders or offers one.
-			Parameters: live(act.Parameters),
+			Parameters: slices.Clone(act.Parameters),
 			Forwards:   act.AnswerWords != nil,
 		})
 		if act.PrepareArgs != nil {

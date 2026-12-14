@@ -42,22 +42,24 @@ func recordingHandler(judged *ValidatedArgs, ran *bool) LocalHandler {
 }
 
 // assertJSONFlagRefused asserts stderr holds the refusal of `--json` typed
-// after flagRoutePath: the flag by name and the pipe that renders JSON as the fix.
+// after flagRoutePath: the flag by name and the command's help as the fix,
+// the ordinary refusal of any undeclared flag, naming no pipe in its place.
 func assertJSONFlagRefused(t *testing.T, stderr string) {
 	t.Helper()
 	assert.Contains(t, stderr, `unexpected flag "--json"`)
-	assert.Contains(t, stderr, "fix: "+flagRoutePath+" | json")
+	assert.Contains(t, stderr, `fix: show command help "`+flagRoutePath+`"`)
+	assert.NotContains(t, stderr, flagRoutePath+" | json", "the refusal names a spelling in place of the flag")
 }
 
 // TestLocalRoutesRefuseAnUndeclaredFlag asks whether each local route refuses
 // a flag the command does not declare, by name, before any handler runs, with
-// the pipe that renders the format as the fix for a retired rendering flag.
+// the command's help as the fix, the same for a flag that once rendered a format.
 //
 // VALIDATES: judgeLocalArgs (the `ze <verb>` route, through InvokeLocal, with
 // and without a typed chain), ServeLocal (`ze cli -c`) and
 // ServeOfflineDataWithOptions (the daemon-down fallback) each answer
 // `show flagroute --json` with exit 1, no answer, the handler not run, and
-// `fix: show flagroute | json`.
+// `fix: show command help "show flagroute"`.
 // PREVENTS: a route handing an undeclared flag to its handler, which drops it
 // in silence unless the handler refuses it itself, one handler at a time.
 func TestLocalRoutesRefuseAnUndeclaredFlag(t *testing.T) {
@@ -194,28 +196,29 @@ func TestLocalRouteKeepsAFlagInsideRestOfLine(t *testing.T) {
 	assert.Contains(t, stderr, `fix: show command help "`+flagRoutePath+`"`)
 }
 
-// TestRetiredFlagRefusalNamesItsReplacement asks whether a flag a command
-// declares as a retired spelling of one word is refused with that spelling's
-// why and replacement, on the route, rather than with the command's help.
+// TestUndeclaredFlagRefusalNamesTheHelp asks whether a flag the command does
+// not declare, typed alone or with
+// `=value`, is refused by its name on the route with the command's help as
+// its fix.
 //
-// VALIDATES: `show flagroute --old`, declared retired with the fix
-// `show flagroute | extensive`, is refused by name with that fix and why
-// through InvokeLocal, and its `=value` spelling too.
-// PREVENTS: the route refusal hiding the specific fix a handler gave before
-// (`show version --extended` fixed with `show version | extensive`).
-func TestRetiredFlagRefusalNamesItsReplacement(t *testing.T) {
+// VALIDATES: `show flagroute --old` and `--old=1` are refused as `--old`, with
+// the why that the command declares no such flag and the fix
+// `show command help "show flagroute"`, through RefuseUndeclaredFlags and
+// InvokeLocal: a former flag spelling gets this ordinary refusal (the
+// 2026-12-13 row of docs/architecture/api/commands.md).
+// PREVENTS: the `=value` reaching the refusal's echo, or a handler running
+// for a flag nothing reads.
+func TestUndeclaredFlagRefusalNamesTheHelp(t *testing.T) {
 	flagRouteDefs(t)
-	t.Cleanup(retiredSpellingRegistry.emptyForTest())
-	const why = "the old flag is the extensive view now"
-	RegisterRetiredSpellings([]string{flagRoutePath},
-		RetiredSpelling{Pattern: "--old", Why: why, Replacement: flagRoutePath + " | extensive"})
+	const why = flagRoutePath + " declares no flag --old, so no handler would read it"
+	const fix = `show command help "` + flagRoutePath + `"`
 
 	for _, flag := range []string{"--old", "--old=1"} {
 		refusal := RefuseUndeclaredFlags(flagRoutePath, []string{flag})
 		require.NotNil(t, refusal, "%s accepted", flag)
 		assert.Equal(t, `unexpected flag "--old"`, refusal.Problem())
 		assert.Equal(t, why, refusal.Why())
-		assert.Equal(t, flagRoutePath+" | extensive", refusal.Fix())
+		assert.Equal(t, fix, refusal.Fix())
 	}
 
 	var judged ValidatedArgs
@@ -224,5 +227,5 @@ func TestRetiredFlagRefusalNamesItsReplacement(t *testing.T) {
 	stderr := captureStderr(t, func() { code = InvokeLocal(flagRoutePath, recordingHandler(&judged, &ran), []string{"--old"}) })
 	assert.Equal(t, 1, code)
 	assert.False(t, ran)
-	assert.Contains(t, stderr, "fix: "+flagRoutePath+" | extensive")
+	assert.Contains(t, stderr, "fix: "+fix)
 }

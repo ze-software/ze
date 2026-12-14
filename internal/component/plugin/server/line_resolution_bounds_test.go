@@ -125,7 +125,6 @@ func TestResolveLineReachesADeeperDeclaredNode(t *testing.T) {
 	assert.True(t, resolved.Known)
 	assert.Equal(t, "show acme-monitor target", resolved.Path)
 	assert.Equal(t, 3, resolved.Consumed)
-	assert.False(t, resolved.Respelled)
 
 	sent, staged, err := modelJudgedArgs("show acme-monitor", []string{"target", "probe-b"}, nil)
 	require.NoError(t, err)

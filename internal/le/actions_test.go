@@ -631,9 +631,6 @@ func TestEveryWordLeAcceptsIsInHelp(t *testing.T) {
 			}
 			opening := completionAt(t, line)
 			for _, parameter := range row.Parameters {
-				if parameter.Retired != "" {
-					continue
-				}
 				published := slices.ContainsFunc(action.Parameters, func(got reference.Parameter) bool {
 					return got.Keyword == parameter.Keyword && got.Value == parameter.Value
 				})

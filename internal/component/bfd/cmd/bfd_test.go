@@ -314,11 +314,11 @@ func TestHandleShowBFD_TwoViewsAreAnInternalFault(t *testing.T) {
 
 // VALIDATES: AC-9 and AC-11 on `show bfd`: one word is the peer address of
 // the default key, judged by its ip-address kind, a view word runs the view,
-// and the retired forms (`sessions`, `session address <peer>`,
-// `address <peer>`) are refused by the dispatcher with actionable pipe
-// guidance, the accepted address filled into the fix.
-// PREVENTS: silent acceptance or unhelpful errors for retired subcommand paths,
-// and a positional word reaching the handler.
+// and any word the command does not take (`sessions`, `session address
+// <peer>`, `address <peer>` among them) gets the ordinary leftover-word
+// refusal, whose fix is the `| limit address` usage.
+// PREVENTS: silent acceptance of a word the command does not take, and a
+// positional word reaching the handler.
 func TestHandleShowBFD_RefusesRetiredPositionalArgs(t *testing.T) {
 	for _, path := range []string{cmdShowBFD, cmdShowBFDProfile} {
 		require.NoError(t, command.RegisterCommandPath(path))
@@ -337,12 +337,12 @@ func TestHandleShowBFD_RefusesRetiredPositionalArgs(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ input, wantFix string }{
-		{"show bfd sessions", cmdShowBFD},
-		{"show bfd session", fixShowBFDLimitAddress},
-		{"show bfd session address 203.0.113.1", "show bfd | limit address 203.0.113.1"},
-		{"show bfd session address foo", fixShowBFDLimitAddress},
-		{"show bfd address 203.0.113.1", "show bfd | limit address 203.0.113.1"},
-		{"show bfd address", fixShowBFDLimitAddress},
+		{"show bfd sessions", "show bfd | limit address 192.0.2.1"},
+		{"show bfd session", "show bfd | limit address 192.0.2.1"},
+		{"show bfd session address 203.0.113.1", "show bfd | limit address 192.0.2.1"},
+		{"show bfd session address foo", "show bfd | limit address 192.0.2.1"},
+		{"show bfd address 203.0.113.1", "show bfd | limit address 192.0.2.1"},
+		{"show bfd address", "show bfd | limit address 192.0.2.1"},
 		{"show bfd foo", "show bfd | limit address 192.0.2.1"},
 		{"show bfd profile name fast", "show bfd profile | limit name name1"},
 	} {
@@ -350,6 +350,9 @@ func TestHandleShowBFD_RefusesRetiredPositionalArgs(t *testing.T) {
 		refusal, ok := errors.AsType[*opererr.Error](err)
 		if !ok {
 			t.Fatalf("CanonicalLine(%q) = %v, want an operator refusal", tc.input, err)
+		}
+		if !strings.Contains(refusal.Problem(), "does not take") {
+			t.Fatalf("CanonicalLine(%q) problem = %q, want the leftover-word refusal", tc.input, refusal.Problem())
 		}
 		if refusal.Fix() != tc.wantFix {
 			t.Fatalf("CanonicalLine(%q) fix = %q, want %q", tc.input, refusal.Fix(), tc.wantFix)

@@ -127,7 +127,7 @@ func registerOSPFPipesForStage4Test(t *testing.T) {
 		t.Fatalf("RegisterPluginPipeFilters: %v", err)
 	}
 	t.Cleanup(func() { command.UnregisterPluginPipeFilters(owner) })
-	// The default selectors and retired spellings, as Stage 1 records them, so
+	// The default selectors, as Stage 1 records them, so
 	// command.CanonicalLine judges the words typed after a command.
 	if err := command.RegisterPluginCommandDeclarations(owner, command.PluginCommandDeclarationsFromDecls(decls)); err != nil {
 		t.Fatalf("RegisterPluginCommandDeclarations: %v", err)
@@ -730,32 +730,37 @@ func TestOSPFStage4TwoViewsAreAnInternalFault(t *testing.T) {
 	}
 }
 
-// TestOSPFStage4RetiredSubcommandRefusals verifies that passing retired subcommand
-// tokens or the removed address-family path keyword returns actionable pipe fixes.
-// A command that declares a default selector has its words judged by the
-// dispatcher (command.CanonicalLine) from its declared retired spellings, and a
-// single LSA-type word is that selector's value, run as its pipe form (AC-9,
-// AC-11); a command that declares none still refuses in its handler.
+// TestOSPFStage4FormerSubcommandWordsRefused verifies that a word a command's
+// grammar does not take (a former subcommand token or the former address-family
+// path keyword included) is refused with an actionable pipe fix. A command that
+// declares a default selector has its words judged by the dispatcher
+// (command.CanonicalLine): one word its key's kind refuses, and two or more
+// words, get the leftover-word refusal, whose fix is the `| limit` usage of the
+// default key with the kind's example, and a single LSA-type word is that
+// selector's value, run as its pipe form (AC-9, AC-11); a command that declares
+// none refuses positional words in its handler, with the command as the fix.
+// No refusal names a former spelling (the 2026-12-13 row of commands.md).
 //
-// VALIDATES: AC-1, AC-6 clean refusal of retired paths.
-// PREVENTS: silent fallback or opaque errors when an operator types a retired OSPF path.
-func TestOSPFStage4RetiredSubcommandRefusals(t *testing.T) {
+// VALIDATES: AC-1, AC-6 clean refusal of words a command does not take.
+// PREVENTS: silent fallback or opaque errors when an operator types a word an
+// OSPF command does not take.
+func TestOSPFStage4FormerSubcommandWordsRefused(t *testing.T) {
 	registerOSPFPipesForStage4Test(t)
 	refused := []struct {
 		line    string
 		wantFix string
 	}{
-		{"show ospf database opaque-area detail", "show ospf database | limit type opaque-area | recursive"},
-		{"show ospf database detail", "show ospf database | recursive"},
-		{"show ospf ipv6 database scope area", "show ospf ipv6 database | limit scope area"},
-		{"show ospf ipv6 database scope", "show ospf ipv6 database | limit scope area"},
-		{"show ospf ipv6 database segment-routing", "show ospf ipv6 segment-routing"},
-		{"show ospf ipv6 database router detail", "show ospf ipv6 database | limit type router | recursive"},
+		{"show ospf database opaque-area detail", "show ospf database | limit type router"},
+		{"show ospf database detail", "show ospf database | limit type router"},
+		{"show ospf ipv6 database scope area", "show ospf ipv6 database | limit type router"},
+		{"show ospf ipv6 database scope", "show ospf ipv6 database | limit type router"},
+		{"show ospf ipv6 database segment-routing", "show ospf ipv6 database | limit type router"},
+		{"show ospf ipv6 database router detail", "show ospf ipv6 database | limit type router"},
 		{"show ospf ipv6 neighbor address-family ipv6-unicast", "show ospf ipv6 neighbor | limit address-family ipv6-unicast"},
 		{"show ospf ipv6 neighbor address-family", "show ospf ipv6 neighbor | limit address-family ipv6-unicast"},
-		{"show ospf ipv6 neighbor detail", "show ospf ipv6 neighbor | recursive"},
-		{"show ospf ipv6 neighbor address-family ipv4-unicast detail", "show ospf ipv6 neighbor | limit address-family ipv4-unicast | recursive"},
-		{"show ospf ipv6 route address-family ipv4-unicast", "show ospf ipv6 route | limit address-family ipv4-unicast"},
+		{"show ospf ipv6 neighbor detail", "show ospf ipv6 neighbor | limit address-family ipv6-unicast"},
+		{"show ospf ipv6 neighbor address-family ipv4-unicast detail", "show ospf ipv6 neighbor | limit address-family ipv6-unicast"},
+		{"show ospf ipv6 route address-family ipv4-unicast", "show ospf ipv6 route | limit address-family ipv6-unicast"},
 	}
 	for _, tc := range refused {
 		_, err := command.CanonicalLine(tc.line)
@@ -790,16 +795,17 @@ func TestOSPFStage4RetiredSubcommandRefusals(t *testing.T) {
 		args    []string
 		wantFix string
 	}{
-		{cmdShowNeighbor, []string{"detail"}, "show ospf neighbor | recursive"},
-		{cmdShowInterface, []string{"detail"}, "show ospf interface | recursive"},
-		{cmdShowSPF, []string{"detail"}, "show ospf spf | recursive"},
+		{cmdShowNeighbor, []string{"detail"}, "show ospf neighbor"},
+		{cmdShowInterface, []string{"detail"}, "show ospf interface"},
+		{cmdShowSPF, []string{"detail"}, "show ospf spf"},
 	}
 	for _, tc := range cases {
 		st, _, err := executeOSPFCommand(v4, inst, v6, tc.cmd, tc.args, nil)
 		if err == nil || st != ospfStatusError {
 			t.Fatalf("%s %v succeeded (%q, %v); want refusal", tc.cmd, tc.args, st, err)
 		}
-		if !strings.Contains(err.Error(), tc.wantFix) {
+		// refuseOSPFArgs: the fix is the command alone, the last line.
+		if !strings.HasSuffix(err.Error(), "\nfix: "+tc.wantFix) {
 			t.Errorf("%s %v error = %q, want fix %q", tc.cmd, tc.args, err.Error(), tc.wantFix)
 		}
 	}

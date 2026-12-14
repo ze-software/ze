@@ -1,7 +1,7 @@
 // Design: docs/architecture/api/commands.md — the dispatcher judges the words after a command
 // Related: dispatch_line.go — ReadDispatchLine, which reads the line this file rewrites
 // Related: render_counted_document.go — the surface formatter, which reads the same line
-// Related: command_scope.go — the default selector and retired spellings judged here
+// Related: command_scope.go — the default selector judged here
 // Related: value_kind.go — the kinds a `| limit` value and a default-key word are judged by
 // Related: local_data.go — validateModelArgsAs, the model route that runs the same judgment
 //
@@ -88,8 +88,7 @@ func CanonicalLine(input string) (string, error) {
 // formatter inside the daemon passes its dispatcher's resolver
 // (Dispatcher.LineResolver, through RenderOptions.Resolve), so it judges the
 // line under the command the dispatcher runs, a selector typed inside a
-// builtin and a plugin's deprecated alias included. Safe for concurrent use
-// when resolve is.
+// builtin included. Safe for concurrent use when resolve is.
 func canonicalLineWith(input string, resolve CommandResolver) (string, error) {
 	line, scanErr, err := readDispatchLine(input, resolve)
 	// refuse-by-default: guards ReadDispatchLine -- a line the scanner refuses is answered by its reader with the column; no word of it can be judged here.
@@ -112,12 +111,6 @@ func canonicalLineWith(input string, resolve CommandResolver) (string, error) {
 // answered unrewritten before any model lookup. Every other line has its tail
 // judged, whatever its command declares: a word no declaration takes is
 // refused (leftoverRefusal), never passed to the handler.
-//
-// A line whose words name the command under another spelling (a plugin's
-// deprecated alias, CommandResolution.Respelled) is always answered
-// rewritten, the command's own path in place of those words, and its tail is
-// judged under that path: the alias carries none of the declarations the
-// judgment and the pipe partition read by the typed words.
 func judgeCommandTail(input string, words []string, pipeAt int, resolve CommandResolver) (tailVerdict, error) {
 	resolved, err := resolve(words)
 	if err != nil {
@@ -135,18 +128,12 @@ func judgeCommandTail(input string, words []string, pipeAt int, resolve CommandR
 		return tailVerdict{}, errors.New("BUG: the command resolver consumed more words than the line holds")
 	}
 	head, tail := words[:resolved.Consumed], words[resolved.Consumed:]
-	if resolved.Respelled {
-		head = strings.Fields(resolved.Path)
-	}
 	judged, err := judgeResolvedTail(&resolved, head, tail)
 	if err != nil {
 		return tailVerdict{}, err
 	}
 	if judged.stages == nil {
-		if !resolved.Respelled {
-			return verdict, nil
-		}
-		judged.kept = tail
+		return verdict, nil
 	}
 	var tb textbuf.Buffer
 	writeLineWords(&tb, head)
@@ -348,11 +335,6 @@ func writePipeStage(tb *textbuf.Buffer, stage []string) {
 // The candidates are prefixes of one key built on the stack (commandPathKey),
 // so a line naming no recorded or local path costs no allocation until the
 // model is asked; the path string is built only for the one that matched.
-//
-// It knows no other spelling of a command, so it never answers Respelled: a
-// plugin's deprecated alias is held by the daemon dispatcher alone, whose
-// resolver the daemon's routes read with (ReadDispatchLineWith,
-// ReadStreamLineWith).
 func dispatchedCommand(words []string) (CommandResolution, error) {
 	var keyBytes [commandKeyBytesInline]byte
 	var ends [commandPathWordsMax]int
@@ -556,12 +538,9 @@ func tailModifierClaims(path string) (ModifierClaims, error) {
 // value, or a word of one of its modifier groups: a group's keyword with its
 // leaves' words, or a choice group's word);
 // a lone word that is a view of path (one of its pipe operations or pipe
-// aliases), which becomes that pipe stage; for a command that declares
-// retired spellings, a retired spelling matching the whole leftover (the
-// words no keyword claimed and no open positional leaf takes), most specific
-// first, refused with its declared why and fix; a pipe operation typed inside
-// a longer tail that no retired spelling matched, refused with the line in
-// pipe form as its fix. A child command is judged before any of these by the
+// aliases), which becomes that pipe stage; a pipe operation typed inside a
+// longer tail, refused with the line in pipe form as its fix. A child command
+// is judged before any of these by the
 // line's CommandResolver, which takes the longest known path.
 //
 // The leftover words of every command are then judged. A leftover beside a
@@ -686,20 +665,7 @@ func judgeTailWords(path string, head, tail []string, defs []ArgDef, groups Modi
 	if len(tail) == 1 && !claimed[0] && isViewOf(path, head, tail[0]) {
 		return tailJudgment{stages: [][]string{{strings.ToLower(tail[0])}}}, nil
 	}
-	// A declared retired spelling is its owner's own answer for the whole
-	// leftover tail, so it is matched before the generic refusal of a pipe
-	// operation typed inside the tail: `show bgp rib best status` holds the
-	// view `best`, and its declared why and fix answer it.
 	kept, leftover, leftoverAt := leftoverWords(tail, defs, claimed, typed, leaves.bound)
-	var outcome RetiredOutcome
-	if len(leftover) > 0 {
-		if hasRetiredSpellings(path) {
-			outcome = MatchRetiredSpelling(path, leftover)
-		}
-	}
-	if outcome.Matched {
-		return tailJudgment{}, RetiredRefusal(path, leftover, outcome)
-	}
 	if refusal := operationWordRefusal(path, head, tail, claimed); refusal != nil {
 		return tailJudgment{}, refusal
 	}
@@ -719,7 +685,7 @@ func judgeTailWords(path string, head, tail []string, defs []ArgDef, groups Modi
 	if guardAnswers(line, hasSelector) {
 		return tailJudgment{kept: tail}, nil
 	}
-	refused := outcome.Refused
+	var refused []KindRefusal
 	if hasSelector && len(leftover) == 1 {
 		stage, refusedBySelector, accepted := selectorStage(path, selector, leftover[0])
 		if accepted {
@@ -903,9 +869,7 @@ func isViewOf(path string, head []string, word string) bool {
 // the same line in the pipe form as its fix: the words before the first
 // operation stay arguments, each operation starts a pipe stage, and the words
 // after it until the next one are its argument words. A word a keyword claims
-// is the keyword's value, never an operation. judgeTailWords asks it only
-// after no declared retired spelling matched the leftover, so a declared
-// spelling that holds a view word answers with its own why and fix.
+// is the keyword's value, never an operation.
 func operationWordRefusal(path string, head, tail []string, claimed []bool) *opererr.Error {
 	if len(tail) < 2 {
 		return nil
@@ -960,14 +924,14 @@ func pipeOperationRefusal(path string, head, tail []string, first int, set pipeF
 // operations as the pipe partition resolves the command part of a line
 // (partitionPipeChainWords), so the fix pipes the word exactly where the
 // partition would take it. Past a child boundary those words name another
-// subject, which declares nothing of the parent's: `show bgp peer history`
-// names the retired `show bgp peer` (`peer` sits below the boundary of
-// `show bgp`), and the fix `show bgp peer | history` would name an operation
-// nobody runs.
+// subject, which declares nothing of the parent's: in `show bgp peer history`
+// the word `peer` sits below the boundary of `show bgp`, and the fix
+// `show bgp peer | history` would name an operation nobody runs.
 //
 // An operation that takes no argument and is followed by a word that is not
-// an operation is the command's own retired keyword with its value (`show bgp
-// summary ipv4`), not an operation typed as an argument.
+// an operation is not an operation typed as an argument: its pipe form would
+// hand that word to an operation that takes none, so the leftover-word
+// refusal answers the line.
 func pipeOperationWordAt(declared pipeFilterSet, head, args []string, at int) (pipeFilterSet, bool) {
 	name := strings.ToLower(args[at])
 	if _, candidate := declared.byName[name]; !candidate {
@@ -991,17 +955,20 @@ func pipeOperationWordAt(declared pipeFilterSet, head, args []string, at int) (p
 			}
 		}
 	}
-	return scoped, true
-}
-
-// hasRetiredSpellings reports whether path declares at least one retired
-// spelling.
-func hasRetiredSpellings(path string) bool {
-	set, found := retiredSpellingRegistry.get(path)
-	if !found {
-		return false
+	if len(op.Keys) > 0 {
+		// A keyed operation takes `<key> <value>`. Without a key it declares
+		// and a value after it, its pipe form would itself be refused by the
+		// partition (validateKeyedDeclaredArgument), so the words are no
+		// operation typed as an argument and the leftover-word refusal, whose
+		// fix the command does run, answers the line.
+		if at+2 >= len(args) {
+			return pipeFilterSet{}, false
+		}
+		if !slices.Contains(op.Keys, strings.ToLower(args[at+1])) {
+			return pipeFilterSet{}, false
+		}
 	}
-	return len(set.entries) > 0
+	return scoped, true
 }
 
 // leftoverWords splits tail into the words the command's grammar takes (kept,
@@ -1213,7 +1180,7 @@ func leftoverRefusal(path string, line leftoverLine, selector DefaultSelector, h
 	problem.Str(", which ").Str(path).Str(" does not take")
 
 	var why textbuf.Buffer
-	why.Str(path).Str(" declares no argument, view or retired spelling that takes them")
+	why.Str(path).Str(" declares no argument or view that takes them")
 	if hasSelector && len(line.leftover) > 1 {
 		why.Str("; one word after it is the value of its default selector, never two or more")
 	}

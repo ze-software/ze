@@ -287,8 +287,7 @@ func commandDecls() []sdk.CommandDecl {
 			AddressFields: []string{columnPrefix, columnNextHop},
 			// One word after the command is the prefix it narrows to; the
 			// dispatcher rewrites it into `| limit prefix`.
-			DefaultSelector:  candidatesLimitPrefix,
-			RetiredSpellings: candidatesRetiredSpellings(),
+			DefaultSelector: candidatesLimitPrefix,
 		},
 		{
 			Name:          cmdShowNexthopTable,

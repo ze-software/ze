@@ -131,31 +131,25 @@ func TestHandleUnknownCommand(t *testing.T) {
 	}
 }
 
-// TestShowInterfaceRequiresSelector proves retired `show vrrp interface` and
-// `show vrrp statistics` fail loudly naming the `show vrrp` pipe replacements
-// rather than executing silently.
+// TestShowInterfaceRequiresSelector proves the former `show vrrp interface`
+// and `show vrrp statistics` paths fail loudly as commands this plugin does
+// not answer, rather than executing silently, and name no replacement.
 func TestShowInterfaceRequiresSelector(t *testing.T) {
 	eng, _ := newTestEngine(t)
-	status, _, err := handleCommand(eng, retiredShowVRRPInterface, nil)
-	if err == nil {
-		t.Fatal("retired show vrrp interface must error")
-	}
-	if status != rpc.StatusError {
-		t.Errorf("status = %q, want %q", status, rpc.StatusError)
-	}
-	if !strings.Contains(err.Error(), "| limit name <interface>") {
-		t.Errorf("error = %q, want | limit name <interface> fix", err.Error())
-	}
-
-	status, _, err = handleCommand(eng, retiredShowVRRPStatistics, nil)
-	if err == nil {
-		t.Fatal("retired show vrrp statistics must error")
-	}
-	if status != rpc.StatusError {
-		t.Errorf("status = %q, want %q", status, rpc.StatusError)
-	}
-	if !strings.Contains(err.Error(), "| statistics") {
-		t.Errorf("error = %q, want | statistics fix", err.Error())
+	for _, path := range []string{"show vrrp interface", "show vrrp statistics"} {
+		status, _, err := handleCommand(eng, path, nil)
+		if err == nil {
+			t.Fatalf("%s must error", path)
+		}
+		if status != rpc.StatusError {
+			t.Errorf("%s: status = %q, want %q", path, status, rpc.StatusError)
+		}
+		if !strings.Contains(err.Error(), "unknown command") {
+			t.Errorf("%s: error = %q, want the unknown-command refusal", path, err.Error())
+		}
+		if strings.Contains(err.Error(), "| ") {
+			t.Errorf("%s: error = %q names a replacement pipe", path, err.Error())
+		}
 	}
 }
 

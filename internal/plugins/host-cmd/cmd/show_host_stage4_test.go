@@ -309,11 +309,12 @@ func TestShowHostBranchAliasesAndGetAreSingleSectionLazy(t *testing.T) {
 // VALIDATES: spec-cli-command-rationalization-families AC-2, AC-6 -- the
 // retired `show host` section RPCs and `show system platform` are
 // unregistered, and a word after `show host` that names no view of it is
-// refused by the daemon dispatcher before any detector runs: the declared
-// retired spellings `all` and `nic` with their pipe fix (AC-11), any other
-// word with the generic leftover refusal and the bare command as its fix
-// (AC-10). A word that names a view (`cpu`, `dmi`, ...) runs as that view
-// (AC-9, Choice B): TestShowHostLoneViewWordRunsAsTheView.
+// refused by the daemon dispatcher before any detector runs, the former
+// words `all` and `nic` included, with the generic leftover refusal and the
+// command with its first view as its fix (AC-10); no refusal names a former
+// spelling (the 2026-12-13 row of commands.md). A word that names a view
+// (`cpu`, `dmi`, ...) runs as that view (AC-9, Choice B):
+// TestShowHostLoneViewWordRunsAsTheView.
 // PREVENTS: hidden aliases or silent positional execution of retired paths.
 func TestShowHostRetiredPathsAndRPCsRefused(t *testing.T) {
 	retiredMethods := map[string]bool{
@@ -336,8 +337,8 @@ func TestShowHostRetiredPathsAndRPCsRefused(t *testing.T) {
 		input   string
 		wantFix string
 	}{
-		{"show host all", "show host | recursive"},
-		{"show host nic", "show host | nics"},
+		{"show host all", "show host | cpu"},
+		{"show host nic", "show host | cpu"},
 		// show host declares no default selector, so the fix of a word that
 		// is none of its views is the command with its first view.
 		{"show host bogus", "show host | cpu"},
@@ -458,17 +459,16 @@ func TestHostFamilyDisplayGatesAndMetadata(t *testing.T) {
 	klogPayload := []byte(`{"entries":[{"level":"warning","level-num":4,"sequence":1,"timestamp-us":1000,"message":"eth0 link up"}],"count":1}`)
 	commandtest.AssertCommandPayloadContract(t, cmdShowKernelLog, klogPayload)
 
-	// Verify `show system kernel-log` refuses retired positional args.
+	// Verify `show system kernel-log` refuses positional words it does not
+	// take: two words are left over, so the fix is the `| limit` usage of the
+	// default key, which never copies a refused word (leftoverRefusal).
 	d, ctx := newShowHostTestDispatcher(t)
 	for _, tc := range []struct {
 		line    string
 		wantFix string
 	}{
-		// A retired `count <n>` is answered with the usage fix: `| first` is no
-		// `| limit` key, so no typed placeholder binds the count and AC-11
-		// never copies an unjudged word into a fix.
-		{"show system kernel-log count 5", "show system kernel-log | first <n>"},
-		{"show system kernel-log level warning", "show system kernel-log | limit level warning"},
+		{"show system kernel-log count 5", kernelLogLeftoverFix},
+		{"show system kernel-log level warning", kernelLogLeftoverFix},
 	} {
 		resp, err := d.Dispatch(ctx, tc.line)
 		require.Error(t, err)

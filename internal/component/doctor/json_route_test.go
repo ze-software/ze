@@ -30,13 +30,13 @@ func payloadJSON(t *testing.T, payload any) string {
 	return string(encoded)
 }
 
-// VALIDATES: the retired `--json` flag is refused by name on the local route,
-// before the handler runs, with the pipe that renders the answer as JSON as
-// its fix: the route refuses a flag doctor does not declare
-// (command.RefuseUndeclaredFlags).
-// PREVENTS: `ze doctor --json` read as an unexpected argument whose fix names
-// no pipe, or reaching the checks with the flag dropped in silence.
-func TestDoctorRefusesTheRetiredJSONFlag(t *testing.T) {
+// VALIDATES: `--json` is refused by name on the local route, before the
+// handler runs, with the ordinary refusal of a flag doctor does not declare
+// (command.RefuseUndeclaredFlags): the command's help as the fix, no pipe
+// named in its place.
+// PREVENTS: `ze doctor --json` reaching the checks with the flag dropped in
+// silence, or answered with a spelling that replaced it.
+func TestDoctorRefusesTheJSONFlag(t *testing.T) {
 	var answer string
 	var code int
 	var served bool
@@ -45,7 +45,8 @@ func TestDoctorRefusesTheRetiredJSONFlag(t *testing.T) {
 	require.Equal(t, 1, code)
 	require.Empty(t, answer, "a refused flag ran the checks")
 	require.Contains(t, stderr, `unexpected flag "--json"`)
-	require.Contains(t, stderr, "fix: doctor | json")
+	require.Contains(t, stderr, `fix: show command help "doctor"`)
+	require.NotContains(t, stderr, "doctor | json")
 }
 
 // VALIDATES: the local route answers a box that is not ready with exit code

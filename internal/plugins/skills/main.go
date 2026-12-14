@@ -26,10 +26,9 @@ import (
 )
 
 // The spellings show skill reads: `| limit name <name>` selects the skill and
-// `| recursive` expands its full document where one is bundled. `full` and
-// `--full` are retired spellings of `| recursive`, both declared in
-// register.go: the dispatcher refuses the word, and every local route refuses
-// the flag with the same fix (command.RefuseUndeclaredFlags).
+// `| recursive` expands its full document where one is bundled. Any other
+// word is refused by the dispatcher, and every local route refuses a flag the
+// command does not declare (command.RefuseUndeclaredFlags).
 const (
 	cmdShowSkills   = "show skills"
 	zeShowSkills    = "ze " + cmdShowSkills
@@ -37,9 +36,6 @@ const (
 	pipeOpLimit     = "limit"
 	pipeOpRecursive = "recursive"
 	showSkillFix    = "show skill | limit name <name>"
-	showSkillRecFix = "show skill | limit name <name> | recursive"
-	flagFull        = "--full"
-	leafFull        = "full"
 	leafName        = "name"
 )
 
@@ -107,10 +103,9 @@ func showSkills(validated command.ValidatedArgs) command.LocalAnswer {
 // skill. The skill name arrives through `| limit name <name>`, and `| recursive`
 // requests the expanded document where the skill carries one. A word typed
 // after the command is judged by the dispatcher before this runs (the default
-// `name` selector, the retired `full`), and the local route refuses every
-// flag but a help request (command.RefuseUndeclaredFlags), the retired
-// `--full` with the `| recursive` fix, so the token that reaches here is a
-// help word, which answers the usage page; any other is refused
+// `name` selector), and the local route refuses every flag but a help request
+// (command.RefuseUndeclaredFlags), so the token that reaches here is a help
+// word, which answers the usage page; any other is refused
 // (refuseSkillTokens), never ignored.
 func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
@@ -191,10 +186,9 @@ func showSkill(validated command.ValidatedArgs) command.LocalAnswer {
 
 // refuseSkillTokens refuses a token the judgment left on path. Neither skills
 // command declares a flag (registry.RegisterCommandFlags), so the local route
-// has refused every flag by name before the handler runs, the retired
-// rendering flag `--json` with the pipe that renders JSON (`show skills |
-// json`), and the daemon refuses every flag itself. A word left over is one
-// nobody judged, so it is refused.
+// has refused every flag by name before the handler runs, with the command's
+// help as the fix, and the daemon refuses every flag itself. A word left over
+// is one nobody judged, so it is refused.
 func refuseSkillTokens(path string, tokens []string) *opererr.Error {
 	if len(tokens) == 0 {
 		return nil

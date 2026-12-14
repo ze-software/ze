@@ -24,16 +24,8 @@ var errCommandNameCannotBeEmpty = errors.New("command name cannot be empty")
 // Lookup(), hasCommandPath(), and maxCommandTokens() on the hot path to avoid
 // RLock.
 type frozenCommands struct {
-	commands   map[string]*RegisteredCommand
-	deprecated map[string]*deprecatedAlias
-	maxTokens  int
-}
-
-// deprecatedAlias maps an old command name to the canonical (new) name.
-type deprecatedAlias struct {
-	OldName      string
-	NewLowerName string
-	Process      *process.Process
+	commands  map[string]*RegisteredCommand
+	maxTokens int
 }
 
 // The canonical closed set of first tokens (verbs) a plugin command may begin
@@ -43,7 +35,7 @@ type deprecatedAlias struct {
 // to command.Verbs, not a second list here.
 //
 // Scope: this registration gate applies ONLY to plugin-registered commands
-// (Register and RegisterDeprecated). Core builtins are registered through a
+// (Register). Core builtins are registered through a
 // separate path (AddBuiltin) and are covered instead by the static grammar gate
 // (internal/le/cli/grammar/register.go) walking the YANG command tree.
 //
@@ -174,34 +166,28 @@ type RegisteredCommand struct {
 // CommandRegistry manages plugin commands.
 // Thread-safe for concurrent registration and lookup.
 type CommandRegistry struct {
-	mu         sync.RWMutex
-	commands   map[string]*RegisteredCommand // lowercase name → registration
-	builtins   map[string]bool               // lowercase builtin names (cannot be shadowed)
-	deprecated map[string]*deprecatedAlias   // old lowercase name → alias
+	mu       sync.RWMutex
+	commands map[string]*RegisteredCommand // lowercase name → registration
+	builtins map[string]bool               // lowercase builtin names (cannot be shadowed)
 	// commandTree is immutable schema metadata, bound before process commands
 	// register. The node of a command's path is the only source of its two help
 	// texts and its hidden flag.
 	commandTree *command.Node
 
-	// deprecatedWarned tracks old command names that have already logged a
-	// deprecation warning this session (log once per name).
-	deprecatedWarned sync.Map
-
 	// frozen holds an immutable snapshot for lock-free Lookup after startup.
 	// nil before Freeze() is called.
 	frozen atomic.Pointer[frozenCommands]
 
-	// maxTokens is the maximum token count among all registered commands and
-	// active deprecated aliases. Updated under mu; read lock-free before Freeze.
+	// maxTokens is the maximum token count among all registered commands.
+	// Updated under mu; read lock-free before Freeze.
 	maxTokens atomic.Int64
 }
 
 // newCommandRegistry creates a new command registry.
 func newCommandRegistry() *CommandRegistry {
 	return &CommandRegistry{
-		commands:   make(map[string]*RegisteredCommand),
-		builtins:   make(map[string]bool),
-		deprecated: make(map[string]*deprecatedAlias),
+		commands: make(map[string]*RegisteredCommand),
+		builtins: make(map[string]bool),
 	}
 }
 
@@ -300,11 +286,7 @@ func (r *CommandRegistry) Register(proc *process.Process, defs []CommandDef) []R
 		results[i].OK = true
 	}
 
-	if len(r.deprecated) > 0 {
-		r.recomputeMaxTokensLocked()
-	} else {
-		r.maxTokens.Store(int64(maxTok))
-	}
+	r.maxTokens.Store(int64(maxTok))
 
 	return results
 }
@@ -389,7 +371,7 @@ func (r *CommandRegistry) Unregister(proc *process.Process, names []string) {
 	r.republishFrozen()
 }
 
-// unregisterAll removes all commands and deprecated aliases owned by the process.
+// unregisterAll removes all commands owned by the process.
 // Called when a process dies.
 // If frozen, publishes a new snapshot reflecting the removal.
 func (r *CommandRegistry) unregisterAll(proc *process.Process) {
@@ -402,85 +384,12 @@ func (r *CommandRegistry) unregisterAll(proc *process.Process) {
 		}
 	}
 
-	for key, alias := range r.deprecated {
-		if alias.Process == proc {
-			delete(r.deprecated, key)
-		}
-	}
-
 	r.recomputeMaxTokensLocked()
 	r.republishFrozen()
 }
 
-// registerDeprecated adds a deprecated alias that maps oldName to the
-// canonical command registered under newName. When the old name is looked
-// up, the canonical RegisteredCommand is returned and a deprecation
-// warning is logged once per session.
-//
-// The alias name is validated with the same parser as a real command, and the
-// alias is rejected if it conflicts with a builtin, an already-registered
-// command, or an existing alias, or if the canonical command is not registered.
-// This makes an unreachable or shadowing alias impossible to register.
-//
-// Requiring the canonical to be already registered is safe because a plugin's
-// deprecated aliases (CommandDeprecatedNames) reference that same plugin's
-// commands, which startup registers immediately before the aliases.
-//
-// If frozen, publishes a new snapshot reflecting the addition, for the reason
-// Register states: an alias declared after Freeze is otherwise absent from the
-// snapshot Lookup reads.
-func (r *CommandRegistry) registerDeprecated(proc *process.Process, oldName, newName string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	defer r.republishFrozen()
-
-	if err := validateCommandName(oldName); err != nil {
-		return fmt.Errorf("deprecated alias %q: %w", oldName, err)
-	}
-
-	oldKey := strings.ToLower(oldName)
-	newKey := strings.ToLower(newName)
-
-	if r.builtins[oldKey] {
-		return &commandOwnedError{
-			message: fmt.Errorf("deprecated alias %q conflicts with builtin command", oldName).Error(),
-			owner:   CommandOwnerBuiltin,
-		}
-	}
-	if existing, ok := r.commands[oldKey]; ok {
-		owner := existing.Process.Config().Name
-		return &commandOwnedError{
-			message: fmt.Errorf("deprecated alias %q conflicts with command registered by process %s", oldName, owner).Error(),
-			owner:   owner,
-		}
-	}
-	if alias, ok := r.deprecated[oldKey]; ok {
-		owner := ""
-		if alias.Process != nil {
-			owner = alias.Process.Config().Name
-		}
-		return &commandOwnedError{
-			message: fmt.Errorf("deprecated alias %q already registered", oldName).Error(),
-			owner:   owner,
-		}
-	}
-	if _, ok := r.commands[newKey]; !ok {
-		return fmt.Errorf("deprecated alias %q points to unregistered command %q", oldName, newName)
-	}
-
-	r.deprecated[oldKey] = &deprecatedAlias{
-		OldName:      oldName,
-		NewLowerName: newKey,
-		Process:      proc,
-	}
-	if n := commandTokenCount(oldKey); n > int(r.maxTokens.Load()) {
-		r.maxTokens.Store(int64(n))
-	}
-	return nil
-}
-
 // recomputeMaxTokensLocked recalculates the maximum token count across all
-// registered commands and active deprecated aliases and stores it in maxTokens.
+// registered commands and stores it in maxTokens.
 // Caller MUST hold r.mu.Lock.
 func (r *CommandRegistry) recomputeMaxTokensLocked() {
 	maxTok := 0
@@ -489,19 +398,11 @@ func (r *CommandRegistry) recomputeMaxTokensLocked() {
 			maxTok = n
 		}
 	}
-	for oldKey, alias := range r.deprecated {
-		if r.commands[alias.NewLowerName] == nil {
-			continue
-		}
-		if n := commandTokenCount(oldKey); n > maxTok {
-			maxTok = n
-		}
-	}
 	r.maxTokens.Store(int64(maxTok))
 }
 
 // maxCommandTokens returns the maximum token count among registered plugin
-// commands and active deprecated aliases. Safe for concurrent use; lock-free.
+// commands. Safe for concurrent use; lock-free.
 func (r *CommandRegistry) maxCommandTokens() int {
 	if snap := r.frozen.Load(); snap != nil {
 		return snap.maxTokens
@@ -516,16 +417,14 @@ func (r *CommandRegistry) republishFrozen() {
 		return
 	}
 	snap := &frozenCommands{
-		commands:   make(map[string]*RegisteredCommand, len(r.commands)),
-		deprecated: make(map[string]*deprecatedAlias, len(r.deprecated)),
-		maxTokens:  int(r.maxTokens.Load()),
+		commands:  make(map[string]*RegisteredCommand, len(r.commands)),
+		maxTokens: int(r.maxTokens.Load()),
 	}
 	maps.Copy(snap.commands, r.commands)
-	maps.Copy(snap.deprecated, r.deprecated)
 	r.frozen.Store(snap)
 }
 
-// Freeze creates an immutable snapshot of the commands and deprecated maps.
+// Freeze creates an immutable snapshot of the commands map.
 // After Freeze(), Lookup uses atomic.Load instead of RLock.
 // MUST be called after all Register calls complete (after startup barrier).
 // Safe to call multiple times (each call overwrites the previous snapshot).
@@ -534,134 +433,29 @@ func (r *CommandRegistry) Freeze() {
 	defer r.mu.RUnlock()
 
 	snap := &frozenCommands{
-		commands:   make(map[string]*RegisteredCommand, len(r.commands)),
-		deprecated: make(map[string]*deprecatedAlias, len(r.deprecated)),
-		maxTokens:  int(r.maxTokens.Load()),
+		commands:  make(map[string]*RegisteredCommand, len(r.commands)),
+		maxTokens: int(r.maxTokens.Load()),
 	}
 	maps.Copy(snap.commands, r.commands)
-	maps.Copy(snap.deprecated, r.deprecated)
 
 	r.frozen.Store(snap)
 }
 
 // Lookup finds a command by exact name (case-insensitive).
-// If no primary match is found, checks deprecated aliases and returns the
-// canonical command (logging a deprecation warning once per session).
 // After Freeze(), uses lock-free atomic.Load on the frozen snapshot.
 func (r *CommandRegistry) Lookup(name string) *RegisteredCommand {
-	key := strings.ToLower(name)
-	if snap := r.frozen.Load(); snap != nil {
-		if cmd := snap.commands[key]; cmd != nil {
-			return cmd
-		}
-		return r.resolveDeprecatedFrozen(snap, key)
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if cmd := r.commands[key]; cmd != nil {
-		return cmd
-	}
-	return r.resolveDeprecatedLocked(key)
+	return r.providerAt(strings.ToLower(name))
 }
 
-// hasCommandPath reports whether lowerName is registered, under its own name or
-// under a deprecated alias that still resolves. lowerName must already be
-// lowercased by the caller, which registration keys always are.
-//
-// It answers the dispatch guard in matchBuiltinTokens, and it logs no
-// deprecation warning: the guard asks whether a path exists, and asking is not
-// invoking.
+// hasCommandPath reports whether lowerName is registered. lowerName must
+// already be lowercased by the caller, which registration keys always are.
+// It answers the dispatch guard in matchBuiltinTokens.
 func (r *CommandRegistry) hasCommandPath(lowerName string) bool {
-	if snap := r.frozen.Load(); snap != nil {
-		if snap.commands[lowerName] != nil {
-			return true
-		}
-		alias := snap.deprecated[lowerName]
-		return alias != nil && snap.commands[alias.NewLowerName] != nil
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if r.commands[lowerName] != nil {
-		return true
-	}
-	alias := r.deprecated[lowerName]
-	return alias != nil && r.commands[alias.NewLowerName] != nil
+	return r.providerAt(lowerName) != nil
 }
 
-// deprecatedCommandPath answers the lower-case name of the command lowerName
-// names under a deprecated alias that still resolves, and raises the alias's
-// deprecation once per session (warnDeprecated), because the line that named
-// it is about to run under that name (Dispatcher.resolveLine). It answers
-// false when lowerName is a command's own name, or no alias.
-// lowerName must already be lowercased by the caller.
-func (r *CommandRegistry) deprecatedCommandPath(lowerName string) (string, bool) {
-	var canonical *RegisteredCommand
-	if snap := r.frozen.Load(); snap != nil {
-		if snap.commands[lowerName] != nil {
-			return "", false
-		}
-		canonical = r.resolveDeprecatedFrozen(snap, lowerName)
-	} else {
-		canonical = r.resolveDeprecatedUnfrozen(lowerName)
-	}
-	if canonical == nil {
-		return "", false
-	}
-	return canonical.LowerName, true
-}
-
-// resolveDeprecatedUnfrozen is deprecatedCommandPath's read of the mutable
-// maps, under the read lock: the canonical command lowerName names as a
-// deprecated alias, or nil when lowerName is a command's own name or no alias.
-func (r *CommandRegistry) resolveDeprecatedUnfrozen(lowerName string) *RegisteredCommand {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if r.commands[lowerName] != nil {
-		return nil
-	}
-	return r.resolveDeprecatedLocked(lowerName)
-}
-
-// resolveDeprecatedFrozen checks the frozen deprecated map and returns the
-// canonical command. Logs a warning once per session per old name.
-func (r *CommandRegistry) resolveDeprecatedFrozen(snap *frozenCommands, oldKey string) *RegisteredCommand {
-	alias := snap.deprecated[oldKey]
-	if alias == nil {
-		return nil
-	}
-	cmd := snap.commands[alias.NewLowerName]
-	if cmd == nil {
-		return nil
-	}
-	r.warnDeprecated(alias.OldName, cmd.Name)
-	return cmd
-}
-
-// resolveDeprecatedLocked checks the mutable deprecated map. Caller holds RLock.
-func (r *CommandRegistry) resolveDeprecatedLocked(oldKey string) *RegisteredCommand {
-	alias := r.deprecated[oldKey]
-	if alias == nil {
-		return nil
-	}
-	cmd := r.commands[alias.NewLowerName]
-	// refuse-by-default: guards deprecatedCommandPath -- an alias whose command is no longer registered names no command, so the line is resolved as unknown and refused by the dispatcher.
-	if cmd == nil {
-		return nil
-	}
-	r.warnDeprecated(alias.OldName, cmd.Name)
-	return cmd
-}
-
-// warnDeprecated logs a deprecation warning and raises its doctor event once
-// per session per old name (command_events.go deprecatedUsed).
-func (r *CommandRegistry) warnDeprecated(oldName, newName string) {
-	if _, loaded := r.deprecatedWarned.LoadOrStore(strings.ToLower(oldName), true); !loaded {
-		deprecatedUsed(oldName, newName)
-	}
-}
-
-// providerAt answers only for a command's own path. Lookup also resolves
-// deprecated aliases, which must never take ownership of a builtin's help.
+// providerAt answers the command registered under lowerName, already
+// lowercased by the caller, or nil when none is.
 func (r *CommandRegistry) providerAt(lowerName string) *RegisteredCommand {
 	if snap := r.frozen.Load(); snap != nil {
 		return snap.commands[lowerName]
@@ -744,45 +538,4 @@ func (r *CommandRegistry) Complete(partial string) []Completion {
 	}
 
 	return completions
-}
-
-// lookupDeprecatedPrefix finds the longest deprecated alias that is a prefix
-// of lowerInput (already lowercased by the caller). Returns the canonical
-// RegisteredCommand and the matched prefix length, or (nil, 0) if no
-// deprecated alias matches. Logs a deprecation warning on first match.
-func (r *CommandRegistry) lookupDeprecatedPrefix(lowerInput string) (*RegisteredCommand, int) {
-	if snap := r.frozen.Load(); snap != nil {
-		return r.lookupDeprecatedPrefixInMaps(snap.deprecated, snap.commands, lowerInput)
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return r.lookupDeprecatedPrefixInMaps(r.deprecated, r.commands, lowerInput)
-}
-
-func (r *CommandRegistry) lookupDeprecatedPrefixInMaps(
-	deprecated map[string]*deprecatedAlias,
-	commands map[string]*RegisteredCommand,
-	lowerInput string,
-) (*RegisteredCommand, int) {
-	var bestAlias *deprecatedAlias
-	var bestLen int
-	for oldKey, alias := range deprecated {
-		if len(oldKey) <= bestLen {
-			continue
-		}
-		if strings.HasPrefix(lowerInput, oldKey) &&
-			(len(lowerInput) == len(oldKey) || lowerInput[len(oldKey)] == ' ') {
-			bestAlias = alias
-			bestLen = len(oldKey)
-		}
-	}
-	if bestAlias == nil {
-		return nil, 0
-	}
-	cmd := commands[bestAlias.NewLowerName]
-	if cmd == nil {
-		return nil, 0
-	}
-	r.warnDeprecated(bestAlias.OldName, cmd.Name)
-	return cmd, bestLen
 }

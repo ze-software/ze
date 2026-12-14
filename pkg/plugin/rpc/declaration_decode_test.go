@@ -24,35 +24,15 @@ func declarationRefusal(t *testing.T, params string) *opererr.Error {
 	return refusal
 }
 
-// TestDecodeDeclarationRefusesTheRetiredSchemaKey: a declaration that still
-// carries its module under "schema" is refused, with the fix that names
-// "schemas". Method: decode a versioned declaration in the old shape.
-//
-// VALIDATES: the refusal names the plugin and the key, says the modules are a
-// list under "schemas" now, and names the page and section of the keys.
-// PREVENTS: a plugin built on the old shape starting silently with no module
-// and no commands.
-func TestDecodeDeclarationRefusesTheRetiredSchemaKey(t *testing.T) {
-	refusal := declarationRefusal(t,
-		`{"protocol-version":1,"schema":{"module":"acme-conf","yang-text":"module acme-conf {}"}}`)
-
-	if want := `plugin "acme" sent its YANG module under "schema", a key ze no longer reads`; refusal.Problem() != want {
-		t.Fatalf("problem = %q, want %q", refusal.Problem(), want)
-	}
-	if !strings.Contains(refusal.Why(), `as a list under "schemas"`) {
-		t.Fatalf("why does not say the modules are a list under schemas: %q", refusal.Why())
-	}
-	if !strings.Contains(refusal.Fix(), `"schemas":[{`) || !strings.Contains(refusal.Fix(), protocolPage+`, "`+DeclarationSection+`"`) {
-		t.Fatalf("fix does not show the schemas list and the page: %q", refusal.Fix())
-	}
-}
-
 // TestDecodeDeclarationRefusesAnUnknownKey: a key ze does not know, at the top
 // of the declaration or inside an object it defines, is refused and named.
 // Method: decode a versioned declaration with an unknown key at each depth.
 //
 // VALIDATES: the refusal names the plugin, carries the key the plugin sent as
-// its evidence, and names where the keys are documented.
+// its evidence, and names where the keys are documented. A former key
+// ("schema", the one module before the "schemas" list) gets this same
+// refusal: no former key keeps a refusal of its own (the 2026-12-13 row of
+// docs/architecture/api/commands.md).
 // PREVENTS: a misspelled key, or one this ze does not have, dropped while the
 // plugin starts without what it declared.
 func TestDecodeDeclarationRefusesAnUnknownKey(t *testing.T) {
@@ -62,6 +42,7 @@ func TestDecodeDeclarationRefusesAnUnknownKey(t *testing.T) {
 		key    string
 	}{
 		{"top level", `{"protocol-version":1,"shade":"blue"}`, `"shade"`},
+		{"former top-level key", `{"protocol-version":1,"schema":{"module":"acme-conf","yang-text":"module acme-conf {}"}}`, `"schema"`},
 		{"inside a module entry", `{"protocol-version":1,"schemas":[{"module":"acme-conf","yang":"module acme-conf {}"}]}`, `"yang"`},
 		{"inside a command", `{"protocol-version":1,"commands":[{"name":"show acme","shade":"blue"}]}`, `"shade"`},
 	}
@@ -81,33 +62,34 @@ func TestDecodeDeclarationRefusesAnUnknownKey(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-97 refuses each retired key even on a later command and
-// identifies the exact node statement the plugin author must use instead.
-// PREVENTS: empty values or a second spelling masking a retired key.
-func TestDecodeDeclarationRefusesRetiredCommandKeys(t *testing.T) {
+// VALIDATES: a command entry that carries a key the declaration no longer
+// has (help, short-help, description, hidden, args), on a later command and
+// with an empty, false or null value, gets the ordinary unknown-key refusal,
+// which names the key and the page that lists the keys: no former key keeps a
+// refusal of its own (the 2026-12-13 row of docs/architecture/api/commands.md).
+// PREVENTS: an empty value or a second key letting an unknown key through.
+func TestDecodeDeclarationRefusesFormerCommandKeys(t *testing.T) {
 	for _, tc := range []struct {
-		field, key, replacement string
+		field, key string
 	}{
-		{`"short-help":"Show acme."`, "short-help", "ze:help"},
-		{`"description":"One row per widget."`, "description", "description"},
-		{`"hidden":false`, "hidden", "ze:hidden"},
-		{`"args":[]`, "args", "leaves"},
-		{`"help":"Show acme."`, "help", "ze:help"},
-		{`"help":""`, "help", "ze:help"},
-		{`"help":null`, "help", "ze:help"},
-		{`"short-help":"Show acme.","help":""`, "help", "ze:help"},
+		{`"short-help":"Show acme."`, "short-help"},
+		{`"description":"One row per widget."`, "description"},
+		{`"hidden":false`, "hidden"},
+		{`"args":[]`, "args"},
+		{`"help":"Show acme."`, "help"},
+		{`"help":""`, "help"},
+		{`"help":null`, "help"},
+		{`"short-help":"Show acme.","help":""`, "short-help"},
 	} {
 		params := `{"protocol-version":1,"commands":[{"name":"show first"},{"name":"show acme",` + tc.field + `}]}`
 		refusal := declarationRefusal(t, params)
-		for _, want := range []string{`plugin "acme"`, `"show acme"`, `"` + tc.key + `"`} {
-			if !strings.Contains(refusal.Problem(), want) {
-				t.Errorf("%s: problem %q omits %q", tc.field, refusal.Problem(), want)
-			}
+		if want := `plugin "acme" sent a Stage 1 declaration that carries a key ze does not know`; refusal.Problem() != want {
+			t.Errorf("%s: problem %q, want %q", tc.field, refusal.Problem(), want)
 		}
-		if !strings.Contains(refusal.Why(), "ze:command") || !strings.Contains(refusal.Why(), "once") {
-			t.Errorf("%s: missing one-source rule in %q", tc.field, refusal.Why())
+		if want := `unknown field "` + tc.key + `"`; !strings.Contains(refusal.Error(), want) {
+			t.Errorf("%s: the refusal does not name the key, want %q in:\n%s", tc.field, want, refusal.Error())
 		}
-		for _, want := range []string{"-cmd", "show acme", tc.replacement} {
+		for _, want := range []string{protocolPage, DeclarationSection} {
 			if !strings.Contains(refusal.Fix(), want) {
 				t.Errorf("%s: fix %q omits %q", tc.field, refusal.Fix(), want)
 			}

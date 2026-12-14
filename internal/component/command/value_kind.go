@@ -1,7 +1,7 @@
 // Design: docs/architecture/api/commands.md — per-command declarations: value kinds of `| limit` keys
 // Related: value_kind_generic.go — the kinds this package registers itself
 // Related: pipe_filter.go — PipeFilter.KeyKinds, where a compiled-in key names its kind
-// Related: command_scope.go — the retired-spelling matcher, which judges a placeholder by its key's kind
+// Related: command_scope.go — limitKeyKinds, the kinds a command's `| limit` keys name
 
 package command
 
@@ -380,8 +380,8 @@ func KindWhy(kind ValueKind) string {
 }
 
 // KindRefusal is one value kind's refusal of a word, kept so a refusal that
-// names what several kinds expected (the leftover-word refusal,
-// RetiredRefusal) can give, for each, the reason its check gave.
+// names what several kinds expected (the leftover-word refusal) can give, for
+// each, the reason its check gave.
 type KindRefusal struct {
 	// Kind is the name of the value kind that refused the word.
 	Kind string
@@ -421,9 +421,8 @@ func refuseByKind(kindName, value string) KindRefusal {
 // judgeByKind runs the check of the kind key names on command's keyed operation
 // over value, answering the canonical value and true only when that kind is
 // registered and accepts it, and the reason the check gave when it refused.
-// The retired-spelling matcher reads it: a placeholder whose key names no
-// kind, or a kind no package registered, matches no word, so no word is copied
-// into a fix unchecked.
+// A key that names no kind, or a kind no package registered, accepts no word,
+// so no word is taken as a key's value or copied into a fix unchecked.
 func judgeByKind(keyKinds map[string]string, key, value string) (canonical, reason string, accepted bool) {
 	kindName := keyKinds[key]
 	if kindName == "" {

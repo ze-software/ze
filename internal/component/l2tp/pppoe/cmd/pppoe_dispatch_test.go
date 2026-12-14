@@ -101,17 +101,15 @@ func TestPPPoEDispatcherRefusesTwoWords(t *testing.T) {
 	require.Equal(t, "show pppoe session | limit id 1", refusal.Fix(), "the fix pastes the session-id kind's example (KindExample)")
 }
 
-// VALIDATES: AC-11, the retired `show pppoe sessions` is a retired spelling
-// `show pppoe` declares, refused by the dispatcher with the singular subject
-// alone as its fix, and a problem naming the typed path as retired. Moved
-// from the handler test of handleSummary.
-// PREVENTS: the retired plural path answering, or failing with no fix.
+// VALIDATES: AC-11, the former `show pppoe sessions` is a word `show pppoe`
+// does not take, refused by the dispatcher with the ordinary refusal, whose
+// problem names the typed path. Moved from the handler test of handleSummary.
+// PREVENTS: the former plural path answering, or reaching a handler.
 func TestPPPoERetiredSessionsPathIsRefused(t *testing.T) {
-	refusal := pppoeRefusal(t, "show pppoe "+retiredWordSessions)
-	require.Contains(t, refusal.Problem(), "show pppoe "+retiredWordSessions)
-	require.Contains(t, refusal.Problem(), "is a retired spelling")
-	require.Equal(t, cmdShowPPPoESession, refusal.Fix())
-	require.Contains(t, refusal.Why(), "| limit id", "the why names how one session is reached")
+	refusal := pppoeRefusal(t, "show pppoe sessions")
+	require.Contains(t, refusal.Problem(), "show pppoe sessions")
+	require.Contains(t, refusal.Problem(), "which show pppoe does not take")
+	require.NotEmpty(t, refusal.Fix())
 }
 
 // VALIDATES: AC-13, the kind accepts exactly the set parseIDArg accepted

@@ -99,7 +99,7 @@ The first four rows judge the declare-mode run itself:
 | `program-starts` | The run string starts a program. A shell exit of 126 or 127 means that no program started |
 | `exits-clean` | The program exits 0 inside the budget and leaves no process holding its standard output |
 | `declaration-line` | Standard output holds exactly one line: `#1 ze-plugin-engine:declare-registration` and the declaration as compact JSON, ended by one line feed |
-| `declaration-decodes` | The JSON of that line decodes as a Stage 1 declaration, read as the daemon reads it: a key ze does not know, the retired `schema` key among them, fails the row with the daemon's own refusal, and the Stage 1 rows after it are not judged |
+| `declaration-decodes` | The JSON of that line decodes as a Stage 1 declaration, read as the daemon reads it: a key ze does not know fails the row with the daemon's own refusal, and the Stage 1 rows after it are not judged |
 <!-- source: internal/component/plugin/conformance/checks.go -- programStarts, exitsClean, declarationLine, strictLine, declarationDecodes -->
 <!-- source: internal/component/plugin/declarations.go -- queryExitOf -->
 

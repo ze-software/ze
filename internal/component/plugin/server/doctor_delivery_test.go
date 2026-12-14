@@ -14,10 +14,10 @@ import (
 )
 
 // TestCommandRefusalRecordedAtRegistration registers one command name from
-// two plugins, and an alias over the first plugin's command (AC-13).
+// two plugins (AC-13).
 //
-// VALIDATES: the second plugin's process records the refused command and the
-// refused alias, each naming the plugin that owns the name.
+// VALIDATES: the second plugin's process records the refused command, naming
+// the plugin that owns the name, and keeps the command it was not refused.
 // PREVENTS: a plugin running with a command it declared and never got, known
 // only to a Warn line.
 func TestCommandRefusalRecordedAtRegistration(t *testing.T) {
@@ -27,21 +27,18 @@ func TestCommandRefusalRecordedAtRegistration(t *testing.T) {
 
 	registerProcessCommands(registry, owner, &plugin.PluginRegistration{Commands: []string{"show alpha"}})
 	registerProcessCommands(registry, late, &plugin.PluginRegistration{
-		Commands:               []string{"show alpha", "show beta"},
-		CommandDeprecatedNames: map[string][]string{"show beta": {"show alpha"}},
+		Commands: []string{"show alpha", "show beta"},
 	})
 
 	refusals := late.DoctorRecord(time.Now()).CommandRefusals
-	if len(refusals) != 2 {
-		t.Fatalf("want the command and the alias refused, got %+v", refusals)
+	if len(refusals) != 1 {
+		t.Fatalf("want the one owned command refused, got %+v", refusals)
 	}
-	for _, refusal := range refusals {
-		if refusal.Command != "show alpha" || refusal.Owner != "first" {
-			t.Fatalf("refusal does not name the owned name and its owner: %+v", refusal)
-		}
+	if refusals[0].Command != "show alpha" || refusals[0].Owner != "first" {
+		t.Fatalf("refusal does not name the owned name and its owner: %+v", refusals[0])
 	}
-	if !refusals[1].Alias {
-		t.Fatalf("the alias refusal is not marked an alias: %+v", refusals[1])
+	if cmd := registry.Lookup("show beta"); cmd == nil || cmd.Process != late {
+		t.Fatalf("the command nobody owned was not registered to the second plugin: %+v", cmd)
 	}
 	if got := owner.DoctorRecord(time.Now()).CommandRefusals; len(got) != 0 {
 		t.Fatalf("the owner recorded refusals: %+v", got)

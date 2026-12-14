@@ -822,10 +822,6 @@ func refuseAttestAdmission(options *Options) error {
 func refuseUndeclaredWithAttest(options *Options, parameters []leaction.Parameter, policy map[string]keywordPolicy) error {
 	keywords := make([]string, 0, len(parameters))
 	for _, parameter := range parameters {
-		// A retired keyword never reaches Options: parsing refuses it.
-		if parameter.Retired != "" {
-			continue
-		}
 		keywords = append(keywords, parameter.Keyword)
 	}
 	slices.Sort(keywords)

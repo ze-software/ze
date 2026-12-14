@@ -103,16 +103,14 @@ func isDeliverySlow(elapsed time.Duration) bool {
 	return elapsed > DeliverySlowThreshold
 }
 
-// CommandRefusal is one command or deprecated alias the plugin declared that
-// the command registry refused.
+// CommandRefusal is one command the plugin declared that the command registry
+// refused.
 type CommandRefusal struct {
 	// Command is the name the plugin declared.
 	Command string
-	// Alias is true for a deprecated alias, false for a command.
-	Alias bool
 	// Owner names who holds the name: another plugin's process name, or
 	// "builtin". Empty when the refusal is not a name conflict (an invalid
-	// name, an alias whose canonical command is not registered).
+	// name).
 	Owner string
 	// Reason is the registry's refusal text.
 	Reason string

@@ -46,11 +46,15 @@ func registerCandidatesDeclarations(t *testing.T) {
 // TestShowRIBCandidatesTailJudged asks whether the words typed after
 // `show rib candidates`, and its `| limit prefix` value, are judged by the
 // dispatcher from the system RIB's declarations alone: one prefix runs as
-// `| limit prefix`, the retired `prefix <prefix>` selector is answered with
-// its fix, and a value that is not a prefix is refused with the kind's words.
+// `| limit prefix`, the former `prefix <prefix>` words get the ordinary
+// refusal of words the command does not take with the `| limit prefix` form
+// as its fix, and a value that is not a prefix is refused with the kind's
+// words.
 //
-// VALIDATES: AC-9 (default selector `prefix`), AC-11 (retired spelling with a
-// typed placeholder, a word its kind refuses never copied), AC-13.
+// VALIDATES: AC-9 (default selector `prefix`), AC-10 (no former spelling
+// keeps a refusal of its own, the 2026-12-13 row of
+// docs/architecture/api/commands.md; a word its kind refuses never copied),
+// AC-13.
 // PREVENTS: a positional read in the handler, or `foo` copied into a fix.
 func TestShowRIBCandidatesTailJudged(t *testing.T) {
 	registerCandidatesDeclarations(t)
@@ -69,9 +73,9 @@ func TestShowRIBCandidatesTailJudged(t *testing.T) {
 		}
 	}
 	for input, wants := range map[string][]string{
-		"show rib candidates prefix 10.0.0.0/24": {"prefix selector was retired", "\nfix: show rib candidates | limit prefix 10.0.0.0/24"},
-		"show rib candidates prefix foo":         {"prefix selector was retired", "\nfix: show rib candidates | limit prefix <pfx>"},
-		"show rib candidates prefix":             {"prefix selector was retired", "\nfix: show rib candidates | limit prefix <pfx>"},
+		"show rib candidates prefix 10.0.0.0/24": {"show rib candidates declares no argument or view that takes them", "\nfix: show rib candidates | limit prefix 10.0.0.0/24"},
+		"show rib candidates prefix foo":         {"show rib candidates declares no argument or view that takes them", "\nfix: show rib candidates | limit prefix 10.0.0.0/24"},
+		"show rib candidates prefix":             {"A prefix is an IPv4 or IPv6 address", "\nfix: show rib candidates | limit prefix 10.0.0.0/24"},
 		"show rib candidates 10.0.0.1":           {"A prefix is an IPv4 or IPv6 address", "\nfix: show rib candidates | limit prefix 10.0.0.0/24"},
 		"show rib candidates | limit prefix 10.0.0.1": {
 			"invalid IP prefix in | limit prefix", "\nfix: show rib candidates | limit prefix 10.0.0.0/24",

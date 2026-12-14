@@ -62,20 +62,23 @@ func TestRefuseUndeclaredFlags(t *testing.T) {
 		t.Errorf("fix = %q, want the path's help", refusal.Fix())
 	}
 
-	// A rendering flag is refused by name with the pipe that renders its
-	// format as the fix (ai/rules/cli.md: no rendering flag exists), its
-	// `=value` spelling included.
-	for flag, format := range map[string]string{"--json": "json", "--yaml=1": "yaml", "--text": "text", "--table": "table"} {
+	// A flag that once rendered a format gets the same ordinary refusal, its
+	// `=value` spelling included: the flag by name, the path's help as the
+	// fix, and no pipe named in its place.
+	for _, flag := range []string{"--json", "--yaml=1", "--text", "--table"} {
 		rendering := RefuseUndeclaredFlags(tailCommand, []string{"edge1", flag})
 		if rendering == nil {
-			t.Fatalf("rendering flag %s was accepted; want a refusal naming it", flag)
+			t.Fatalf("flag %s was accepted; want a refusal naming it", flag)
 		}
 		name, _, _ := strings.Cut(flag, "=")
 		if rendering.Problem() != `unexpected flag "`+name+`"` {
 			t.Errorf("%s: problem = %q, want the flag by name", flag, rendering.Problem())
 		}
-		if rendering.Fix() != tailCommand+" | "+format {
-			t.Errorf("%s: fix = %q, want %q", flag, rendering.Fix(), tailCommand+" | "+format)
+		if rendering.Why() != tailCommand+" declares no flag "+name+", so no handler would read it" {
+			t.Errorf("%s: why = %q, want the path and the flag it does not declare", flag, rendering.Why())
+		}
+		if rendering.Fix() != `show command help "`+tailCommand+`"` {
+			t.Errorf("%s: fix = %q, want the path's help", flag, rendering.Fix())
 		}
 	}
 

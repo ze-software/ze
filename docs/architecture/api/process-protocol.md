@@ -608,11 +608,24 @@ section.
 <!-- source: internal/component/pki/register_local_ca_projection.go -- init -->
 <!-- source: internal/component/plugin/server/startup.go -- deliverConfigRPCWithCoordinator -->
 
-A requested section with projected references carries a read-only `resolved`
-JSON string alongside `root` and `data`. Ze builds both from the same active
-snapshot. A build failure stops delivery before the configure callback.
+A requested section with projected references carries an optional read-only
+`resolved` JSON string alongside `root` and `data`. Ze builds both from the
+same active snapshot. A build failure stops delivery before the configure
+callback.
+
+**ConfigSection fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `root` | `string` | Config root name (e.g., `"bgp"`) |
+| `data` | `string` | JSON-encoded config data for this root |
+| `resolved` | `string` | Optional (`omitempty`). Complete JSON array of projected reference values for a projected root (`[]` clears all previous values); omitted for roots without a projection contract |
+
 See [Stage 2](../../plugin-development/protocol.md#stage-2-config-engine-to-plugin)
+and [Using Policy Address Groups](../../plugin-development/schema.md#using-policy-address-groups)
 for the record format and refusal rules.
+<!-- source: pkg/plugin/rpc/types.go -- ConfigSection -->
+<!-- source: internal/core/ipc/yang/ze-plugin-callback.yang -- rpc configure -->
 <!-- source: internal/component/config/plugin_verify.go -- BuildEndpointSections -->
 <!-- source: internal/component/plugin/server/startup.go -- deliverConfigRPCWithRefresh -->
 
@@ -1731,16 +1744,15 @@ refusal (`command.ViewChildClash`) names the command, the word and the fix.
 <!-- source: internal/component/command/view_child.go -- ViewChildClash, RegisterCommandPath, childNamedLikeView, viewNamedLikeChild -->
 <!-- source: internal/component/plugin/server/startup.go -- validatePipeDecls -->
 
-**Default Selector and Retired Spelling Declaration (Stage 1):**
+**Default Selector Declaration (Stage 1):**
 
-Each entry of the `commands` list carries three optional members the dispatcher
+Each entry of the `commands` list carries two optional members the dispatcher
 reads to judge the words typed after the command.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `commands[].default-selector` | string | What one word typed after the command stands for: a key of the command's `\| limit` operation, or `first` for the count of `\| first <n>` |
 | `commands[].default-selector-choices` | {key, kind}[] | In place of `default-selector`, the `\| limit` keys one word may be the value of, in order: the word becomes the value of the first choice whose kind accepts it, and a word no choice accepts is refused. `kind` is optional: absent, the key's own kind from `key-values` judges the word; present, a registered value kind narrower than the key's judges it first, and the key's own kind then judges its answer. Example: `[{"key":"covering"},{"key":"exact"}]` runs `10.1.1.1` as `\| limit covering 10.1.1.1` and `10.0.0.0/8` as `\| limit exact 10.0.0.0/8` when `key-values` types `covering` as `ip-address` and `exact` as `ip-prefix`. It is the declaration an in-process owner makes with `command.SelectByFirstAccepting` |
-| `commands[].retired-spellings` | {pattern, why, replacement}[] | Spellings the command no longer accepts, at most 64. A pattern word is a literal, a typed placeholder `<name>` that the replacement places in the value of a `\| limit` key, or `*` for any one word. `why` and `replacement` are one line each, at most 256 bytes |
 
 The `command-declarations` check (`validateCommandDeclarations`, which calls
 `rpc.ValidateCommandDeclarations`) refuses a selector naming neither a key of
@@ -1753,11 +1765,7 @@ no kind in `key-values` (an untyped key would take every word and leave the
 choices after it unjudged), a choice `kind` that is not a lowercase token of 1
 to 64 bytes, and a choice `kind` no package in this build registers (the last
 judged by the engine, `validateCommandDeclarations`; the rest by
-`validateSelectorChoices`), a malformed pattern or replacement, a
-first word `*`, two patterns of one shape, a placeholder the replacement does
-not place in a `\| limit` value, a placeholder bound to a key the command's
-`\| limit` operation does not declare, and a placeholder bound to a key with no
-kind in `key-values`. A keyed `\| limit` operation that sends no `key-values`
+`validateSelectorChoices`). A keyed `\| limit` operation that sends no `key-values`
 at all, and a command with `\| limit` keys that sends no `default-selector`,
 are still accepted while the in-tree plugins type their keys.
 
@@ -1765,7 +1773,7 @@ are still accepted while the in-tree plugins type their keys.
 `command.RegisterPluginCommandDeclarations`, which also records the plugin's
 command paths for the view check above. Every path that takes the shapes back
 calls `command.UnregisterPluginCommandDeclarations` beside it.
-<!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations, ParseRetiredSpelling, RetiredSpellingDecl, KeyValueDecl, SelectorChoiceDecl, validateSelectorChoices -->
+<!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations, KeyValueDecl, SelectorChoiceDecl, validateSelectorChoices -->
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl.DefaultSelectorChoices -->
 <!-- source: internal/component/plugin/server/startup.go -- validateCommandDeclarations, registerPluginShapes, pipeKeyKinds -->
 <!-- source: internal/component/command/command_scope.go -- RegisterPluginCommandDeclarations, UnregisterPluginCommandDeclarations, declaredSelector -->
@@ -1795,19 +1803,14 @@ unavailable. Tab omits them and typing one returns
 **Help Text Declaration (Stage 1):**
 
 The `name` in each `commands` entry identifies a `ze:command` node in the
-plugin's `-cmd` module. Stage 1 refuses a retired key in that entry even
-when its value is empty. The refusal names the plugin, command, key and
-the YANG statement to use.
+plugin's `-cmd` module, which carries the command's help and arguments:
+`ze:help` gives the summary for completion and listings, `description` the
+explanation on its help page, `ze:hidden true` hides a node and its
+descendants from discovery, and the leaves define the arguments and their
+types. A command entry carries no other key for these: Stage 1 refuses a key
+it does not know as it refuses any unknown key of a declaration.
 <!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
 <!-- source: internal/component/plugin/server/stage1_commands.go -- refuseNodelessCommands -->
-
-| Retired key in `commands[]` | Source on the node |
-|-----------------------------|--------------------|
-| `short-help`, `help` | `ze:help` gives the summary for completion and listings |
-| `description` | `description` gives the explanation on the command's help page |
-| `hidden` | `ze:hidden true` hides a node and its descendants from discovery |
-| `args` | The leaves define the arguments and their types |
-<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
 
 The `help-texts` check requires a nonblank summary on every external command
 node and each container on its path that no compiled-in module defines.
@@ -4799,14 +4802,10 @@ registry.
 
 A `records` entry is one learned source: its `origin` and the origin's
 `rank` (a lower rank lists first), the `interface` and `unit` that learned
-it (both empty for the host's `/etc/resolv.conf`), the `addresses` in the
-order the source sent them, and the time it was `received`. An `expires`
-member, when present, is the end of the record's validity; when absent, the
-record is valid until its source withdraws it. A `fallback` member set to
-true (the host's `/etc/resolv.conf`) marks a record the received class lists
-only while no other record lists an address; a plugin that selects from
-`records` itself applies the same rule, as `dnssource.ReceivedAddresses`
-does. `router` is the router's
+it, the `addresses` in the order the source sent them, and the time it was
+`received`. An `expires` member, when present, is the end of the record's
+validity; when absent, the record is valid until its source withdraws it.
+`router` is the router's
 list (`sources` and `mode`, with `default` true while the built-in default
 applies, and `received-interfaces` when `received-interface` narrows the
 received class), the classes that supplied a server (`used`), and the
@@ -6162,12 +6161,18 @@ diffs carry only changes that remain visible after that projection.
 <!-- source: internal/component/plugin/server/reload_tx.go -- marshalOperationRoot -->
 <!-- source: internal/component/plugin/server/reload_compensation.go -- restoreReload -->
 
-**Phase 1: Verify** -- engine sends candidate config to all plugins for validation:
+**Phase 1: Verify** -- engine sends candidate config (`[]ConfigSection`) to all
+affected plugins for validation. For a projected root, `ConfigSection.Resolved`
+(`resolved`, `omitempty`) carries the candidate snapshot's complete projected
+JSON array (including `[]` to clear); on rollback or compensation, Ze rebuilds
+`resolved` from the previous snapshot:
 
 ```
 #10 ze-plugin-callback:config-verify {"sections":[{"root":"bgp","data":"{...}"}]}
 #10 ok {"status":"ok"}
 ```
+<!-- source: pkg/plugin/rpc/types.go -- ConfigVerifyInput, ConfigSection -->
+<!-- source: internal/component/config/plugin_verify.go -- BuildReloadSections -->
 
 If any plugin rejects, the reload is aborted.
 
@@ -6198,7 +6203,7 @@ its roots and the restart that applies the change at startup:
 | `added` | `string` | JSON-encoded added config |
 | `removed` | `string` | JSON-encoded removed config |
 | `changed` | `string` | JSON-encoded changed config |
-| `resolved` | `string` | Complete JSON array for projected roots. `[]` clears previous answers |
+| `resolved` | `string` | Optional (`omitempty`). Complete JSON array replacing projected values for a projected root (`[]` clears previous answers); omitted for non-projected roots |
 
 A dependency can change only the answers. In that case the recipient gets
 a diff with `root` and `resolved` alone. The dependency gives no access to

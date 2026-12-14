@@ -73,8 +73,7 @@ func TestISISProxyNilDispatcher(t *testing.T) {
 
 // TestISISCommandWordsJudgedByDispatcher drives the real declarations of every
 // `show isis*` and `clear isis*` command (no leaf, the views of pipeDecls, the
-// default selectors, the retired spelling of `show isis
-// database`) through command.CanonicalLine, the judgment the dispatcher and
+// default selectors) through command.CanonicalLine, the judgment the dispatcher and
 // ForwardToPlugin both run (command.ValidateModelArgs) before a proxy or the
 // engine is asked. The proxies and the engine read no word themselves.
 //
@@ -133,16 +132,16 @@ func TestISISCommandWordsJudgedByDispatcher(t *testing.T) {
 	assert.NotContains(t, leftover.Fix(), "extra")
 	assert.NotContains(t, leftover.Fix(), "stray")
 
+	// The former `show isis database detail` is a word the LSP-ID default
+	// selector refuses, and gets the refusal any such word gets.
 	_, err = command.CanonicalLine("show isis database detail")
-	retired, isRefusal := errors.AsType[*opererr.Error](err)
+	former, isRefusal := errors.AsType[*opererr.Error](err)
 	require.True(t, isRefusal, "show isis database detail: want an operator refusal, got %v", err)
-	assert.Equal(t, `"show isis database detail" is a retired spelling`, retired.Problem())
-	assert.Equal(t, whyRetiredDatabaseDetail, retired.Why())
-	assert.Equal(t, cmdShowDatabase+" | depth 2", retired.Fix())
+	assert.Contains(t, former.Problem(), "which show isis database does not take")
+	assert.NotContains(t, former.Fix(), "depth", "the refusal names no replacement view")
 
-	// `detail` followed by another word matches no declared spelling, since a
-	// spelling matches the whole tail, and is refused as words the command
-	// does not take.
+	// `detail` followed by another word is refused as words the command does
+	// not take.
 	_, err = command.CanonicalLine("show isis database detail extra")
 	stray, isRefusal := errors.AsType[*opererr.Error](err)
 	require.True(t, isRefusal, "show isis database detail extra: want an operator refusal, got %v", err)

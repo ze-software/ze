@@ -37,8 +37,7 @@ func registerShowKernelLog() {
 }
 
 // handleShowSystemKernelLog answers `show system kernel-log`. A word typed
-// after the command is its `| limit level` value or a retired spelling, both
-// judged and rewritten by the dispatcher (show_kernel_log.go), so the handler
+// after the command is its `| limit level` value, judged and rewritten by the dispatcher (show_kernel_log.go), so the handler
 // reads only pipes.
 func handleShowSystemKernelLog(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	count, maxLevel, refusal, fault := parseKernelLogPipeOps(validated.PipeOperations())

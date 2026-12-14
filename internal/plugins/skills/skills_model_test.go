@@ -212,33 +212,34 @@ func TestShowSkillFullSpellingsThroughTheModel(t *testing.T) {
 	}
 }
 
-// TestShowSkillFullFlagTakesNoValue: VALIDATES the retired spellings of the
-// expanded document on the model route: the word `full`, alone or before a
-// name, is refused by the tail judgment of ValidateModelArgs with the
-// `| recursive` fix (the name filled in when typed), the declared retired
-// spelling of register.go; the flag `--full`, which the judgment leaves out of
-// the command's grammar, is refused by the local route before the handler
-// runs, with the same fix, from its declaration as a retired spelling of one
-// word (command.RefuseUndeclaredFlags); `| recursive` without `| limit name`
-// is refused. PREVENTS: `full` read as a skill's name by the default `name`
-// selector, or the expanded document asked for without a skill. Method:
-// command.ValidateModelArgs, the local route ServeLocal for the flag, then the
-// handler for what the judgment lets through.
-func TestShowSkillFullFlagTakesNoValue(t *testing.T) {
-	for retired, fix := range map[string]string{
-		leafFull:         showSkillRecFix,
-		leafFull + " ze": "show skill | limit name ze | recursive",
-	} {
-		_, err := command.ValidateModelArgs(cmdShowSkill, strings.Fields(retired), nil)
-		refusal, ok := errors.AsType[*opererr.Error](err)
-		require.True(t, ok, "retired %q: ValidateModelArgs = %v, want an operator refusal", retired, err)
-		assert.Equal(t, fix, refusal.Fix(), "retired %q should point to | recursive", retired)
-	}
+// TestShowSkillFullWordAndFlag: VALIDATES on the model route that the word
+// `full` is the default `name` selector's value and is answered as an unknown
+// skill, that `full ze` is two words the command does not take, refused by
+// the tail judgment of ValidateModelArgs with the `| limit name` fix, that the
+// flag `--full`, which the judgment leaves out of the command's grammar, gets
+// the ordinary undeclared-flag refusal on the local route before the handler
+// runs (command.RefuseUndeclaredFlags), and that `| recursive` without
+// `| limit name` is refused. A former spelling gets the ordinary refusal (the
+// 2026-12-13 row of docs/architecture/api/commands.md). PREVENTS: the expanded
+// document answered for a word or a flag, or asked for without a skill.
+// Method: command.ValidateModelArgs, the local route ServeLocal for the word
+// and the flag, then the handler for what the judgment lets through.
+func TestShowSkillFullWordAndFlag(t *testing.T) {
+	_, err := command.ValidateModelArgs(cmdShowSkill, []string{"full", "ze"}, nil)
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "full ze: ValidateModelArgs = %v, want an operator refusal", err)
+	assert.Contains(t, refusal.Why(), cmdShowSkill+" declares no argument or view that takes them", "full ze")
+	assert.Contains(t, refusal.Fix(), "| limit name", "full ze should point to | limit name")
 
-	code, answer, written := serveLocalCaptured(t, cmdShowSkill+" "+flagFull)
-	assert.Equal(t, 1, code, "retired %q should be refused", flagFull)
-	assert.Empty(t, answer, "retired %q answered", flagFull)
-	assert.Contains(t, written, "fix: "+showSkillRecFix, "retired %q should point to | recursive", flagFull)
+	code, answer, written := serveLocalCaptured(t, cmdShowSkill+" full")
+	assert.Equal(t, 1, code, "show skill full should answer the unknown skill full")
+	assert.Empty(t, answer, "show skill full answered")
+	assert.Contains(t, written, "unknown skill: full", "show skill full is the skill named full")
+
+	code, answer, written = serveLocalCaptured(t, cmdShowSkill+" --full")
+	assert.Equal(t, 1, code, "--full should be refused")
+	assert.Empty(t, answer, "--full answered")
+	assert.Contains(t, written, `fix: show command help "`+cmdShowSkill+`"`, "--full gets the command's help")
 
 	validatedRec, err := command.ValidateModelArgs(cmdShowSkill, nil, nil)
 	require.NoError(t, err)

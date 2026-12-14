@@ -88,16 +88,12 @@ func commandRefusalRows(snapshot *server.DoctorSnapshot) []diagnostic.Diagnostic
 
 // commandRefusalRow is the row for one refused command.
 func commandRefusalRow(name string, refusal *process.CommandRefusal) diagnostic.Diagnostic {
-	kind := "command"
-	if refusal.Alias {
-		kind = "deprecated alias"
-	}
 	var message, fix textbuf.Buffer
-	message.Str("plugin ").Str(name).Str(" declared the ").Str(kind).Str(" `").Str(refusal.Command).
+	message.Str("plugin ").Str(name).Str(" declared the command `").Str(refusal.Command).
 		Str("` and it was not registered: ").Str(refusal.Reason)
 	switch refusal.Owner {
 	case "":
-		fix.Str("run a version of plugin ").Str(name).Str(" whose ").Str(kind).Str(" names are valid")
+		fix.Str("run a version of plugin ").Str(name).Str(" whose command names are valid")
 	case server.CommandOwnerBuiltin:
 		fix.Str("`").Str(refusal.Command).Str("` is a ze builtin: remove plugin ").Str(name).
 			Str(" from the config, or run a version of it that does not declare the name")

@@ -6,9 +6,9 @@
 // areas, namespaces and verbs directly along the typed prefix over Commands and
 // ActionsOf (matching the derived tree without materializing unrelated areas),
 // then reads the action's own table for what follows the verb, because the
-// table, not the tree, knows repeat, pair and retired (D-Q3): a keyword already
-// given is not offered again unless it repeats, a retired keyword is never
-// offered, and an enum's values are offered only after their keyword.
+// table, not the tree, knows repeat and pair (D-Q3): a keyword already given
+// is not offered again unless it repeats, and an enum's values are offered
+// only after their keyword.
 
 package leroot
 
@@ -29,9 +29,7 @@ var ErrUnknownWord = errors.New("le has no such command")
 // Complete answers the candidates for the last of words, which is the word
 // being typed and may be empty; every word before it is complete. A typed word
 // le does not know is ErrUnknownWord, naming it: the shell then offers nothing,
-// and a caller can tell that from a place where nothing may follow. Typed
-// words that open with a retired spelling answer a *RetiredError, the refusal
-// dispatch gives for the same words. Every word
+// and a caller can tell that from a place where nothing may follow. Every word
 // after a pass-through area answers no candidate, because its program reads
 // them.
 //
@@ -53,12 +51,6 @@ func Complete(words []string) ([]leaction.Candidate, error) {
 		return Complete(rest)
 	}
 	typed, partial := words[:len(words)-1], words[len(words)-1]
-	// A retired spelling typed whole is refused as dispatch refuses it, naming
-	// the line that does the work now, so Tab teaches what a run would: after
-	// a help word, and before a pipe chain, as dispatch reads them.
-	if retired := retiredLine(leaction.Program(), typed); retired != nil {
-		return nil, retired
-	}
 	commands := Commands()
 	if len(typed) == 0 {
 		return withPrefix(append(directChildren(commands, nil), launcherCandidates()...), partial), nil
@@ -262,9 +254,6 @@ func afterVerb(row leaction.Row, rest []string, partial string) ([]leaction.Cand
 		if parameter.Keyword == "" {
 			continue // the positional, offered above
 		}
-		if parameter.Retired != "" {
-			continue // the parser refuses it, naming its successor
-		}
 		if used[parameter.Keyword] && !parameter.Repeat {
 			continue
 		}
@@ -283,11 +272,10 @@ func positionalOf(row leaction.Row) (leaction.Parameter, bool) {
 	return leaction.Parameter{}, false
 }
 
-// keywordOf answers the live keyword spelled word. A retired keyword is not
-// live: the parser refuses it, naming its successor.
+// keywordOf answers the keyword spelled word.
 func keywordOf(row leaction.Row, word string) (leaction.Parameter, bool) {
 	for _, parameter := range row.Parameters {
-		if parameter.Keyword == word && parameter.Retired == "" {
+		if parameter.Keyword == word {
 			return parameter, true
 		}
 	}

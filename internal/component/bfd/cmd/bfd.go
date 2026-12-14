@@ -55,12 +55,6 @@ const (
 	fieldCount             = "count"
 	fixShowBFDLimitAddress = "show bfd | limit address <peer>"
 	fixShowBFDProfile      = "show bfd profile | limit name <name>"
-
-	// fillShowBFDLimitAddress is the replacement of a retired spelling whose
-	// <address> placeholder the dispatcher fills with the accepted address.
-	fillShowBFDLimitAddress = "show bfd | limit address <address>"
-	whyBFDSessionRetired    = "show bfd session address was retired: narrow to one peer with | limit address <peer>"
-	whyBFDAddressRetired    = "show bfd address was retired: narrow to one peer with | limit address <peer>"
 )
 
 type showBFDView uint8
@@ -113,21 +107,10 @@ func init() {
 			Argument:    command.ArgNone,
 		},
 	)
-	// One word after `show bfd` is a peer address; the retired `sessions`,
-	// `session address <peer>` and `address <peer>` spellings keep their hints.
-	// The dispatcher judges both (docs/architecture/api/commands.md,
-	// "Per-command declarations"), so no handler reads a positional word.
+	// One word after `show bfd` is a peer address. The dispatcher judges it
+	// (docs/architecture/api/commands.md, "Per-command declarations"), so no
+	// handler reads a positional word.
 	command.RegisterDefaultSelector([]string{cmdShowBFD}, command.SelectByKey(limitKeyAddress))
-	command.RegisterRetiredSpellings([]string{cmdShowBFD},
-		command.RetiredSpelling{Pattern: fieldSessions, Why: "show bfd sessions was retired: bare show bfd lists all BFD sessions", Replacement: cmdShowBFD},
-		command.RetiredSpelling{Pattern: "session", Why: whyBFDSessionRetired, Replacement: fixShowBFDLimitAddress},
-		command.RetiredSpelling{Pattern: "session address", Why: whyBFDSessionRetired, Replacement: fixShowBFDLimitAddress},
-		command.RetiredSpelling{Pattern: "session address <address>", Why: whyBFDSessionRetired, Replacement: fillShowBFDLimitAddress},
-		command.RetiredSpelling{Pattern: "session address *", Why: whyBFDSessionRetired, Replacement: fixShowBFDLimitAddress},
-		command.RetiredSpelling{Pattern: limitKeyAddress, Why: whyBFDAddressRetired, Replacement: fixShowBFDLimitAddress},
-		command.RetiredSpelling{Pattern: "address <address>", Why: whyBFDAddressRetired, Replacement: fillShowBFDLimitAddress},
-		command.RetiredSpelling{Pattern: "address *", Why: whyBFDAddressRetired, Replacement: fixShowBFDLimitAddress},
-	)
 
 	command.RegisterShape([]string{cmdShowBFDProfile}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowBFDProfile},

@@ -45,12 +45,6 @@ type DispatchLine struct {
 // line is then answered unjudged, for the route that resolves it to refuse as
 // unknown, and Path is empty.
 //
-// Respelled is true when the Consumed words name the command under another
-// spelling, a plugin's deprecated alias: the reader then writes Path's words in
-// their place, so the line is read, judged, partitioned, accounted and
-// authorized as the command that runs, whose declarations the alias does not
-// carry. A selector value typed inside a command is no other spelling.
-//
 // HoldsArgDefs is true when the resolver answers ArgDefs, the leaves the route
 // that runs the command validates its arguments against (the daemon
 // dispatcher's Command.ArgDefs for a builtin): the tail is then judged against
@@ -76,7 +70,6 @@ type CommandResolution struct {
 	Path         string
 	Consumed     int
 	Known        bool
-	Respelled    bool
 	HoldsArgDefs bool
 	ArgDefs      []ArgDef
 	HeadBound    []string
@@ -118,9 +111,8 @@ func ReadDispatchLine(input string) (DispatchLine, error) {
 // resolve, the resolver of the route that runs the line, so the words judged
 // are the tail of the command that route runs: a child command it holds wins
 // over a word of its parent, and a selector value typed inside the command
-// belongs to the command, never to its tail, and a deprecated alias is read
-// as the command it names (CommandResolution.Respelled). resolve is called
-// once, on the words as typed, and never kept.
+// belongs to the command, never to its tail. resolve is called once, on the
+// words as typed, and never kept.
 func ReadDispatchLineWith(input string, resolve CommandResolver) (DispatchLine, error) {
 	line, scanErr, err := readDispatchLine(input, resolve)
 	if scanErr != nil {

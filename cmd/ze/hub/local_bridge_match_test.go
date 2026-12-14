@@ -332,7 +332,7 @@ type matchSpelling struct {
 // The path is rewritten only at the four places that refusal names the
 // command: the start of the quoted typed line (`error: "<path> ...`), the
 // path in `, which <path> does not take`, the line that opens
-// `<path> declares no argument, view or retired spelling`, and the start of
+// `<path> declares no argument or view that takes them`, and the start of
 // the fix (`fix: <path>`). Every other byte must match as printed, so a
 // refusal of another form (the usage text `doctor` prints for an unexpected
 // argument) is compared unchanged, and a daemon refusal that names the
@@ -346,7 +346,7 @@ func matchRefusalOnDaemon(refusal string, spelling matchSpelling) string {
 	for i, line := range lines {
 		line = matchRewriteLead(line, `error: "`, local, daemon)
 		line = strings.Replace(line, ", which "+local+" does not take", ", which "+daemon+" does not take", 1)
-		line = matchRewriteLead(line, "", local+" declares no argument, view or retired spelling", daemon+" declares no argument, view or retired spelling")
+		line = matchRewriteLead(line, "", local+" declares no argument or view that takes them", daemon+" declares no argument or view that takes them")
 		lines[i] = matchRewriteLead(line, "fix: ", local, daemon)
 	}
 	return strings.Join(lines, "\n")

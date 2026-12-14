@@ -369,9 +369,8 @@ short form of it:
 
 An ID is a decimal number from 1 to 65535, because RFC 2661 reserves 0. A
 login that CQM does not track is refused, and the refusal names the logins
-that CQM tracks. The retired spellings `show l2tp tunnels`,
-`show l2tp sessions` and `show l2tp observer all` are refused, and each
-refusal gives the command to type.
+that CQM tracks. Any other word typed after one of these commands is refused,
+and the refusal gives the command to type.
 <!-- source: internal/component/l2tp/cmd/l2tp.go -- registerL2TPDisplayMetadata, idCommands, loginCommands, checkL2TPID, unknownLoginResponse -->
 
 A bare session ID is useful only when it identifies one original. If the ID

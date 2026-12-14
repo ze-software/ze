@@ -43,15 +43,8 @@ func init() {
 		KeyKinds:    map[string]string{limitKeyName: command.ValueKindName},
 	})
 	// One word after the command is the source address (`show traffic feature
-	// 203.0.113.1` runs as `| limit name 203.0.113.1`). The `name <address>`
-	// spelling the handler once answered stays a declared retired spelling, so
-	// `name` is never taken as an address.
+	// 203.0.113.1` runs as `| limit name 203.0.113.1`).
 	command.RegisterDefaultSelector([]string{cmdShowTrafficFeature}, command.SelectByKey(limitKeyName))
-	retiredWhy := cmdShowTrafficFeature + " narrows traffic feature signals by source address through the limit pipe operation"
-	command.RegisterRetiredSpellings([]string{cmdShowTrafficFeature},
-		command.RetiredSpelling{Pattern: limitKeyName, Why: retiredWhy, Replacement: fixShowTrafficFeatureLimit},
-		command.RetiredSpelling{Pattern: limitKeyName + " <address>", Why: retiredWhy, Replacement: fixShowTrafficFeatureLimit},
-	)
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{

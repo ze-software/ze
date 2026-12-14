@@ -525,23 +525,19 @@ needs: the module carries the help and the arguments.
 |-------|------|----------|---------|
 | `Name` | string | Yes | Command path (for example, `"show acme-monitor status"`). The first word MUST be one of the canonical verbs (`show`, `request`, `clear`, ...): the engine refuses any other name at registration |
 | `Completable` | bool | No | Whether the command supports tab completion |
-| `DeprecatedNames` | []string | No | Older spellings that still reach the command |
 | `Failures` | []CommandFailureDecl | No | Operational failures with a message, an optional explanation and a fix |
 | `Timeout` | int | No | Time to wait for the answer in seconds, from 1 to 3600. Omit it or set it to zero for the 30-second default |
 | `Shape` | string | No | What the answer holds: `doc`, `map`, `tab` or `blob` |
 | `Columns` | []string | No | The answer's keys, in the order a person reads them. Needs a `Shape` that has rows |
 | `AddressFields` | []string | No | The keys whose value holds an IP address or a prefix. Needs a `Shape` |
 | `Examples` | []CommandExampleDecl | No | Canonical example invocations (`Command` without a leading `ze ` prefix and single-line `Summary`), at most 16 entries per command |
-| `DefaultSelector` | string | Yes, when the command's `limit` operation has `Keys`, unless `DefaultSelectorChoices` is set | What one word typed after the command stands for: one of those keys, or `first` for the count of `\| first <n>`. Wire key `default-selector`. See "Typing Your `limit` Keys, the One-Word Spelling and Retired Spellings" |
+| `DefaultSelector` | string | Yes, when the command's `limit` operation has `Keys`, unless `DefaultSelectorChoices` is set | What one word typed after the command stands for: one of those keys, or `first` for the count of `\| first <n>`. Wire key `default-selector`. See "Typing Your `limit` Keys and the One-Word Spelling" |
 | `DefaultSelectorChoices` | []SelectorChoiceDecl | No | In place of `DefaultSelector`, two or more keys one word may be the value of, each `{Key, Kind}`, tried in order. Wire key `default-selector-choices`. Same section |
-| `RetiredSpellings` | []RetiredSpellingDecl | No | Spellings the command no longer accepts, each `{Pattern, Why, Replacement}`, at most 64. Wire key `retired-spellings`. Same section |
 
-If you used an earlier SDK, move `ShortHelp` to `ze:help` and `Description`
-to `description` on the command node. Replace `Hidden: true` with
-`ze:hidden true` and define each argument from `Args` as a typed leaf.
-Remove those fields from the Go declaration. Stage 1 refuses the wire keys
-`short-help`, `help`, `description`, `hidden` and `args` even if their
-values are empty.
+A command's help, visibility and arguments live on its command node
+(`ze:help`, `description`, `ze:hidden true`, and a typed leaf for each
+argument), never in `CommandDecl`. Stage 1 decodes the declaration strictly,
+so a key it does not know is refused as an unknown key, naming the key.
 <!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
 
 ## Declaring What Your Answer Holds
@@ -672,7 +668,7 @@ err := p.Run(ctx, &sdk.Registration{
 | `Expansion` | string | Yes, for an alias | The operator chain the name stands for. An entry that states `Argument` instead is a pipe operation (below); an entry with both, or neither, is refused by name |
 | `Argument` | string | Yes, for an operation | What the words after the name may be; see "Declaring a Pipe Operation for Your Command" |
 | `Keys` | []string | No (`Argument: "text"` only) | Key tokens accepted as the first word of a keyed operation (`\| limit <key> <value>`): 1-16 unique lowercase ASCII tokens (`[a-z][a-z0-9-]*`, 1-64 bytes). Enables Tab completion and key validation |
-| `KeyValues` | []KeyValueDecl | Yes, where `Keys` is | The value kind of each key, `{Key, Kind}`: the check Ze runs on the value before your handler is asked. When present it types every key of `Keys`. Wire key `key-values`. See "Typing Your `limit` Keys, the One-Word Spelling and Retired Spellings" |
+| `KeyValues` | []KeyValueDecl | Yes, where `Keys` is | The value kind of each key, `{Key, Kind}`: the check Ze runs on the value before your handler is asked. When present it types every key of `Keys`. Wire key `key-values`. See "Typing Your `limit` Keys and the One-Word Spelling" |
 | `ReplacesAnswer` | bool | No | Set `ReplacesAnswer: true` when your custom operation returns a view such as totals. Your handler receives operations through that view. Ze runs later generic operators on its answer. Stage 1 refuses this setting on an alias, `limit` or a generic override. Wire key `replaces-answer`. |
 
 Three rules decide whether your command CAN have an alias.
@@ -778,9 +774,9 @@ entries from `pipe []sdk.PipeOperation` in `OnExecuteCommand`.
 <!-- source: internal/component/command/pipe_filter.go -- PipeDepth, PipeGetPaths, HasPipeOperation, PipeKeyValues -->
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, CheckOverrideAnswer -->
 
-## Typing Your `limit` Keys, the One-Word Spelling and Retired Spellings
+## Typing Your `limit` Keys and the One-Word Spelling
 
-A command with a keyed `limit` operation declares three more things (the
+A command with a keyed `limit` operation declares two more things (the
 one-word spelling takes one of two forms), so Ze
 judges every word typed after the command and your handler judges none:
 
@@ -789,7 +785,6 @@ judges every word typed after the command and your handler judges none:
 | `KeyValues` | the `limit` entry of `Pipes` | `key-values` | The value kind of each key |
 | `DefaultSelector` | the command's entry of `Commands` | `default-selector` | What one word typed after the command stands for |
 | `DefaultSelectorChoices` | the command's entry of `Commands` | `default-selector-choices` | In place of `DefaultSelector`, the keys one word may stand for, tried in order |
-| `RetiredSpellings` | the command's entry of `Commands` | `retired-spellings` | The spellings the command no longer accepts, and what replaces each |
 
 The command is the path of a `ze:command` node in the `-cmd` module the same
 registration sends in `Schemas`, as every declared command is.
@@ -798,11 +793,6 @@ registration sends in `Schemas`, as every declared command is.
 Commands: []sdk.CommandDecl{{
     Name:            "show my-plugin sessions", // a ze:command node of the -cmd module in Schemas
     DefaultSelector: "peer", // `show my-plugin sessions edge1` runs as `| limit peer edge1`
-    RetiredSpellings: []rpc.RetiredSpellingDecl{{
-        Pattern:     "peer <sel>",
-        Why:         "show my-plugin sessions selects a peer with | limit peer",
-        Replacement: "show my-plugin sessions | limit peer <sel>",
-    }},
 }},
 Pipes: []sdk.PipeDecl{{
     Command:   "show my-plugin sessions",
@@ -812,7 +802,7 @@ Pipes: []sdk.PipeDecl{{
     KeyValues: []rpc.KeyValueDecl{{Key: "peer", Kind: "name"}},
 }},
 ```
-<!-- source: internal/plugins/vrrp/cmd_show.go -- commandDecls, pipeDecls: an in-tree plugin declaring all three -->
+<!-- source: internal/plugins/vrrp/cmd_show.go -- commandDecls, pipeDecls: an in-tree plugin declaring both -->
 
 ### The value kind of each key
 
@@ -840,9 +830,9 @@ the count of `| first <n>`, and Ze rewrites the line into its pipe form before
 your handler is asked: `show my-plugin sessions edge1` reaches your handler as
 `show my-plugin sessions | limit peer edge1`, judged by the key's kind. The
 word is judged in this order: a child command you registered under that name,
-then a view of the command (one of its pipe operations or aliases), then a
-retired spelling (below), then the selector's value, so a one-word retired
-spelling is never read as a value. Two words are refused with the `| limit`
+then a view of the command (one of its pipe operations or aliases), then the
+selector's value. Any other word is refused, as every word a command does not
+take is. Two words are refused with the `| limit`
 form as the fix.
 
 A selector naming neither a key nor `first`, or one on a command whose
@@ -888,40 +878,6 @@ registers.
 <!-- source: pkg/plugin/rpc/command_declarations.go -- DefaultSelectorFirst, validateDefaultSelector, validateSelectorChoices, SelectorChoiceDecl -->
 <!-- source: internal/component/plugin/server/startup.go -- validateCommandDeclarations -->
 <!-- source: internal/component/command/command_scope.go -- RegisterPluginCommandDeclarations, declaredSelector, SelectByFirstAccepting -->
-
-### Retired spellings
-
-When a spelling of your command has moved to a pipe, declare it in
-`RetiredSpellings`, and Ze refuses it with the replacement as the fix. Your
-handler writes no refusal of its own. Each entry has three parts:
-
-| Part | What it is |
-|------|------------|
-| `Pattern` | The words typed after the command. A word is a literal (`peer`), a typed placeholder (`<sel>`), or `*` for any one word |
-| `Why` | The sentence the refusal gives. One line, at most 256 bytes |
-| `Replacement` | The line that replaces the spelling, given as the fix. One line, at most 256 bytes |
-
-A pattern matches the whole tail typed after the command, never its first
-words alone, and when two patterns match, the more specific one wins: a
-literal beats a placeholder, which beats `*`. A placeholder MUST sit in the
-value of exactly one `| limit <key> <value>` of the replacement, and that key
-MUST have a kind in `KeyValues`. Ze copies the typed word into the fix only
-when that kind accepts it. Any other word gets the same refusal with the
-replacement as written, its `<sel>` uncopied, so a malformed word is never
-echoed as if it were valid. Angle text in the replacement that names no
-placeholder of the pattern is printed as written.
-
-Stage 1 refuses:
-
-- more than 64 entries
-- an empty, overlong or multi-line `Why` or `Replacement`
-- a pattern whose first word is `*`
-- two patterns of one shape (the same literals, placeholders bound to the same
-  keys, and `*` in the same places)
-- a placeholder named twice, or placed in no `| limit` value or in two keys
-- a placeholder bound to a key your `limit` operation does not declare, or to
-  one with no kind
-<!-- source: pkg/plugin/rpc/command_declarations.go -- RetiredSpellingDecl, ParseRetiredSpelling, RetiredForm.LiteralsMatch, RetiredForm.Fill, validateRetiredSpellings -->
 
 ## Complex Responses
 

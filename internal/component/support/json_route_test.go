@@ -31,14 +31,16 @@ func printArchiveJSON(validated command.ValidatedArgs) int {
 	return 0
 }
 
-// VALIDATES: the retired `--json` flag is refused by name on the local route,
-// with the pipe that renders the manifest as JSON as its fix, before the
-// handler runs and so before anything is collected: the route refuses a flag
-// the path does not declare (command.RefuseUndeclaredFlags).
-// PREVENTS: `--json` read as an unknown flag whose fix names no pipe.
+// VALIDATES: `--json` is refused by name on the local route, with the
+// ordinary refusal of a flag the path does not declare
+// (command.RefuseUndeclaredFlags): the command's help as the fix and no pipe
+// named in its place, before the handler runs and so before anything is
+// collected.
+// PREVENTS: `--json` reaching the handler, which collects an archive, or
+// answered with a spelling that replaced it.
 // Method: Answer served under its path for this test (the registration lives
 // in internal/plugins/support), through command.ServeLocal.
-func TestArchiveRefusesTheRetiredJSONFlag(t *testing.T) {
+func TestArchiveRefusesTheJSONFlag(t *testing.T) {
 	ran := false
 	t.Cleanup(command.AddLocalDataForTest(archivePath, func(validated command.ValidatedArgs) command.LocalAnswer {
 		ran = true
@@ -59,5 +61,6 @@ func TestArchiveRefusesTheRetiredJSONFlag(t *testing.T) {
 	require.Empty(t, answer)
 	require.False(t, ran, "a refused flag reached the handler, which collects an archive")
 	require.Contains(t, string(stderr), `unexpected flag "--json"`)
-	require.Contains(t, string(stderr), "fix: request support archive | json")
+	require.Contains(t, string(stderr), `fix: show command help "request support archive"`)
+	require.NotContains(t, string(stderr), "request support archive | json")
 }

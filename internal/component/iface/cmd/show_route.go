@@ -23,11 +23,6 @@ const (
 
 	pipeOpFirst    = "first"
 	limitKeyPrefix = "prefix"
-
-	// showRouteLimitRetiredWhy and fixShowRouteFirst answer the retired
-	// `show route limit <n>`: the row cap is the `| first` pipe operation.
-	showRouteLimitRetiredWhy = "the row cap of show route moved to the first pipe operation"
-	fixShowRouteFirst        = cmdShowRoute + " | " + pipeOpFirst + " <n>"
 )
 
 // defaultRouteLimit caps the number of entries returned by `show route`
@@ -66,13 +61,6 @@ func init() {
 	// (`show route 10.0.0.0/8` runs as `show route | limit prefix 10.0.0.0/8`);
 	// the dispatcher rewrites it and refuses any other word.
 	command.RegisterDefaultSelector([]string{cmdShowRoute}, command.SelectByKey(limitKeyPrefix))
-	// The retired positional row cap `limit <n>` (`show route limit 5`), which
-	// the handler once refused, is declared so the dispatcher answers it with
-	// the pipe that replaced it. The count is never copied into the fix: it
-	// binds no `| limit` key, and `| first` judges it.
-	command.RegisterRetiredSpellings([]string{cmdShowRoute},
-		command.RetiredSpelling{Pattern: pipeOpLimit + " *", Why: showRouteLimitRetiredWhy, Replacement: fixShowRouteFirst},
-	)
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
@@ -86,9 +74,8 @@ func init() {
 // Narrow to one CIDR prefix (or `"default"`) via `| limit prefix <cidr>` and
 // cap rows via `| first <n>`. It reads pipes only: before this runs, the
 // dispatcher rewrites one word typed after the command into `| limit prefix`,
-// answers the retired `limit <n>` with `| first <n>`, refuses any other word,
-// and judges the prefix by its route-prefix kind; a flag such as the retired
-// `--limit` never reaches it either, because the daemon dispatcher refuses
+// refuses any other word, and judges the prefix by its route-prefix kind; a
+// flag such as `--limit` never reaches it either, because the daemon dispatcher refuses
 // every flag (flagRefusal in internal/component/plugin/server).
 func handleShowRoute(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	ops := validated.PipeOperations()

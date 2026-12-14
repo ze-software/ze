@@ -9,9 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/registry"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/textbuf"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // FlagShaped reports whether a token is a flag rather than a value.
@@ -86,35 +84,14 @@ var helpFlags = map[string]bool{
 	"-h":     true,
 }
 
-// renderingFlagFormats maps each retired rendering flag to the pipe operation
-// that renders the answer in its format. A rendering flag MUST NOT exist on
-// any command (ai/rules/cli.md): rendering is the pipe layer's job, so the
-// refusal of one names the pipe form.
-var renderingFlagFormats = map[string]string{
-	"--json":  pipeNameJSON,
-	"--yaml":  pipeNameYAML,
-	"--text":  pipeNameText,
-	"--table": pipeNameTable,
-}
-
 // undeclaredFlagRefusal is the refusal of word, a flag path does not declare,
-// named without the value written after `=`. A flag path declares as a
-// retired spelling of one word (`show version --extended`) is fixed with that
-// spelling's replacement and why; a rendering flag with the pipe operation
-// that renders its format (`show interface | json`); any other with the
-// path's help.
+// named without the value written after `=`, with the path's help as the fix.
+// Every undeclared flag gets this one refusal: none is recognized by name to
+// be answered with a spelling that replaced it.
 func undeclaredFlagRefusal(path, word string) *opererr.Error {
 	name, _, _ := strings.Cut(word, "=")
 	var problem, why, fix textbuf.Buffer
 	problem.Str("unexpected flag ").Quoted(name)
-	if retired, declared := retiredFlag(path, name); declared {
-		return opererr.New(problem.String(), retired.Why, redact.Command(retired.Fix))
-	}
-	if format, rendering := renderingFlagFormats[name]; rendering {
-		why.Str(path).Str(" takes no rendering flag: the pipe renders every answer")
-		fix.Str(path).Str(" | ").Str(format)
-		return opererr.New(problem.String(), why.String(), fix.String())
-	}
 	why.Str(path).Str(" declares no flag ").Str(name).Str(", so no handler would read it")
 	fix.Str(`show command help "`).Str(path).Byte('"')
 	return opererr.New(problem.String(), why.String(), fix.String())
@@ -125,38 +102,6 @@ func undeclaredFlagRefusal(path, word string) *opererr.Error {
 func holdsUndeclaredFlag(path string, words []string) bool {
 	_, found := firstUndeclaredFlag(path, words)
 	return found
-}
-
-// retiredFlag answers the retired spelling path declares
-// (RegisterRetiredSpellings) whose whole pattern is name, one literal word,
-// and false when it declares none. The retired spelling registry is the one
-// place a command states what replaced a spelling it no longer accepts, so a
-// flag that a view replaced is declared there beside the word spellings, and
-// its refusal names the replacement rather than the path's help. Only a
-// literal pattern is read: a placeholder or any-word pattern of one word
-// stands for a value, never for a flag.
-func retiredFlag(path, name string) (RetiredOutcome, bool) {
-	set, found := retiredSpellingRegistry.get(path)
-	// refuse-by-default: guards undeclaredFlagRefusal -- a path that declares no retired spelling retires no flag, so the flag is refused with the generic fix.
-	if !found {
-		return RetiredOutcome{}, false
-	}
-	literal := strings.ToLower(name)
-	for i := range set.entries {
-		words := set.entries[i].form.Words
-		if len(words) != 1 {
-			continue
-		}
-		if words[0].Kind != rpc.PatternWordLiteral {
-			continue
-		}
-		if words[0].Text != literal {
-			continue
-		}
-		outcome := MatchRetiredSpelling(path, []string{name})
-		return outcome, outcome.Matched
-	}
-	return RetiredOutcome{}, false
 }
 
 // firstUndeclaredFlag answers the first flag-shaped word of words that path

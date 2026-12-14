@@ -305,45 +305,36 @@ package's run to this one test, which fails with one line per fault.
 <!-- source: internal/le/main_test.go -- TestMain -->
 <!-- source: internal/le/le/action/valuehelp.go -- ValueCandidates -->
 
-**A retired name is refused, naming the command that replaced it.** The
-subject-first rename (`spec-le-subject-first-command-tree`) moved every le
-command to `le <subject> <action>`, and `spec-le-cli-usability` renames more.
-The leaf package `internal/le/le/retired` declares the rename map once: each
-row maps a retired command, or one retired action of a command, to the command
-and action that replace it, and a second table lists the retired programs,
-build tags, harness file names and harness variables. Two readers use it.
-`Dispatch` matches the typed words against the map before anything resolves or
-parses them, the longest matching row winning, and refuses a match with exit 2
-and one line: `error: le <old> was renamed: run le <new> <the words typed
-after it>`. `le help <old>` and completion after the old words answer the same
-refusal through the same match, and the line named is followed through any
-later rename to the one le holds now. A retired name is never registered, so it is absent from
-`./le '|' json` and from the help page, and a test refuses a row whose old
-words are still a live command or action, so the refusal can never shadow one.
-`le doc check retired-commands` reads the
-map and names the file and line of every tracked line that still names an old
-form, outside the declared historical records and exceptions. The owned
+**le keeps no compatibility layer for a former spelling.** A former command or
+keyword is a word le does not hold: typed, it is refused as any unknown word
+is, and nothing names what replaced it. The leaf package
+`internal/le/le/retired` declares once the tooling names le retired that are
+not commands: build tags, harness file names and harness variables, each with
+what a caller writes instead. `le doc check retired-commands` reads it and
+names the file and line of every tracked line that still names one, outside
+the declared historical records and exceptions. The owned
 journal rows section of a `spec-*.md` under `plan/` is skipped too, from its
 heading to the next one, because its rows copy journal text verbatim. So is a
 reseal note in a Go file, from its `// Re-sealed ` line to a bare `//` or the
 end of the comment, because it records the spelling a sealed source carried
-at a past re-seal; the rest of that file is swept. A command is
-found as `le <old>` after any path prefix, and as a Go argv of literals whose
+at a past re-seal; the rest of that file is swept. The same walk, with the
+same records, owned rows, reseal notes and exceptions skipped, also judges
+every le command a line cites against what le holds (AC-25 of
+spec-le-cli-usability). A citation is a code span or a string opening with
+`le` (alone, after a path such as `./le`, or as `ze le`) and closed on the
+line with nothing but command words, placeholders and a pipe inside, an
+undelimited `./le` or `$ le` line outside Go, or a Go argv of literals whose
 program is the literal `"le"`, a variable named `le`, or a helper named for le
-(`runLE(nil, "<old>")`). The same walk, with the same records, owned rows,
-reseal notes and exceptions skipped, also judges every le command a line
-cites against what le holds (AC-25 of spec-le-cli-usability). A citation is a
-code span or a string opening with `le` (alone, after a path such as `./le`,
-or as `ze le`) and closed on the line with nothing but command words,
-placeholders and a pipe inside, an undelimited `./le` or `$ le` line outside
-Go, or one of the argv forms above. `leroot.JudgeCitation` resolves its words
+(`runLE(nil, "<command>")`). `leroot.JudgeCitation` resolves its words
 with dispatch's own resolver and judges the area or the namespace, then the
 first word after the area as dispatch reads it (`leaction.List.AtVerb`): a
 verb the table holds, or, where the table supplies the verb (a verbless
 action, or the action an area declares `Default`), that action's first
 keyword or value, judged by the action's own parser (`List.OpensWith`). A
-later keyword or value is never judged; a retired spelling is left to its
-rename row. A line that hands le an unknown word on purpose is declared, line
+later keyword or value is never judged. A former spelling of a command is
+judged like any other citation: le does not hold it, so the line is refused
+with the resolver's own reason, which names nothing that replaced it. A line
+that hands le an unknown word on purpose is declared, line
 by line, in `citationExceptions`. The citation judgement skips two kinds of
 file, declared in `citationUnjudgedRules`: test code (`*_test.go`,
 `internal/test/`, `test/**/*.ci`), because a test that runs a command le does
@@ -356,12 +347,11 @@ the same tracked-file walk and historical records, declares the retired
 data-plane selector values once, and refuses every whole-word occurrence of a
 retired value in a tracked file outside its declared class and line exceptions,
 running beside `retired-commands` as a stage of the full verify.
-<!-- source: internal/le/le/retired/retired.go -- Renames, Match -->
+<!-- source: internal/le/le/retired/retired.go -- Retirements -->
 <!-- source: internal/le/le/root/citation.go -- JudgeCitation -->
 <!-- source: internal/le/le/action/leaction.go -- AtVerb -->
 <!-- source: internal/le/le/action/parameter.go -- OpensWith -->
-<!-- source: internal/le/doc/check/commandcitation.go -- citationsOf, citationExceptions, citationUnjudgedRules -->
-<!-- source: internal/le/le/root/dispatch.go -- refuseRetired -->
+<!-- source: internal/le/doc/check/commandcitation.go -- citationsOf, citationExceptions, citationUnjudgedRules, unheldCitations -->
 <!-- source: internal/le/doc/check/retired.go -- sweepRetired, newRetiredRecordMatcher -->
 <!-- source: internal/le/doc/check/retired.go -- retiredOwnedRowsAfter -->
 <!-- source: internal/le/doc/check/retired_selector.go -- sweepRetiredSelectors -->
@@ -467,13 +457,14 @@ path, revision, spec, label, area, words, argv), a one-line help, and for an
 enum or a list its values. An `argv` keyword ends the line: every word after
 it, an option included, is the program it runs, as `le job run ... command
 <argv...>` takes it. It can also declare a value source for completion, a pair
-(`rename <old> <new>`), or the spelling that retired it, which is refused by
-name and never rendered. An action may take one positional value, in the first
+(`rename <old> <new>`). A word the action does not declare, a former keyword
+included, is refused naming every spelling the action takes, and nothing names
+a replacement. An action may take one positional value, in the first
 slot after its verb and of a kind other than string. A positional `argv` is the
 whole line after the verb and the action's only parameter: `le commit push
 "<owner authorisation>"` reads the owner's words as typed, a leading dash
 included. The manifest publishes
-the kind, help, requiredness, repetition and values of every live keyword.
+the kind, help, requiredness, repetition and values of every keyword.
 `leroot.Tree` derives a read-only `command.Node` tree from the same registry
 for completion, help, the menu and `le help ai`: a switch maps to `ArgFlag`, an
 enum to `ArgEnum`, a uint to `ArgUint` and every other kind to `ArgString`.
@@ -2885,7 +2876,7 @@ DNS queries to all Ze components. It is cross-cutting infrastructure, not a plug
 | **TTL** | Respects response TTL, caps at configured max, honors TTL=0 (RFC 1035: do not cache) |
 | **Config** | YANG under `system/name-server` (servers) and `system/dns` (timeout, cache-size, cache-ttl, resolv-conf-path) |
 | **Servers** | An ordered list, asked in turn: a server that gives no answer passes the query to the next. An empty list fails closed with `no DNS server configured` |
-| **Server source** | The router's selection in `system.Resolvers`: configured `name-server` first, else the learned records (DHCPv4, DHCPv6, PPPoE IPCP, then the host's `/etc/resolv.conf`). The hub's `newResolvers` watches it and calls `SetServers` on each change. The resolver reads no resolv.conf itself |
+| **Server source** | The router's selection in `system.Resolvers`: configured `name-server` first, else the learned records (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS). The hub's `newResolvers` watches it and calls `SetServers` on each change. Ze itself never reads or uses `resolv.conf` on any platform; `resolv-conf-path` is an opt-in output writer for other programs off the appliance |
 | **Selection rule** | `internal/core/dnssource`: the record shape, the source classes and `Select`, shared by every consumer of resolver addresses. The registry publishes each change as the `system-dns` `snapshot` event |
 | **Concurrency** | Thread-safe. Server list swapped atomically (a query in flight keeps the list it started with), mutex on cache |
 

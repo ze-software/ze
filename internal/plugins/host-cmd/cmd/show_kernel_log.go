@@ -33,18 +33,6 @@ const (
 	kernelLogLevelLenMax = 64
 )
 
-// The fixes of the retired spellings of `show system kernel-log`. The fill
-// form copies a level the kind accepted into `<level>`; the usage forms name
-// what to type without copying the word, which the kind did not accept.
-const (
-	kernelLogRetiredLevelWhy   = "syslog level filtering moved to the limit pipe operator"
-	kernelLogRetiredCountWhy   = "message count bounding moved to the first pipe operator"
-	kernelLogFillLevel         = cmdShowKernelLog + " | " + kernelLogPipeLimit + " " + kernelLogLimitKeyLvl + " <level>"
-	kernelLogUsageLevel        = cmdShowKernelLog + " | " + kernelLogPipeLimit + " " + kernelLogLimitKeyLvl + " <kernel-level>"
-	kernelLogUsageCount        = cmdShowKernelLog + " | " + kernelLogPipeFirst + " <n>"
-	kernelLogRetiredLevelTyped = kernelLogLimitKeyLvl + " <level>"
-)
-
 // kmsgLevelNames is the kernel's own syslog level vocabulary, indexed by the
 // priority number a /dev/kmsg record carries, so the position is what Go
 // holds and the pipe filter accepts. It is declared on every OS because the
@@ -84,16 +72,6 @@ func registerKernelLogMetadata() {
 	)
 	// `show system kernel-log err` runs as `show system kernel-log | limit level err`.
 	command.RegisterDefaultSelector([]string{cmdShowKernelLog}, command.SelectByKey(kernelLogLimitKeyLvl))
-	// The retired path arguments `level <lvl>` and `count <n>`. A level the
-	// kind accepts is filled into the fix; any other word, or none, gets the
-	// usage fix. The count value is never copied: `| first` judges it.
-	command.RegisterRetiredSpellings([]string{cmdShowKernelLog},
-		command.RetiredSpelling{Pattern: kernelLogRetiredLevelTyped, Why: kernelLogRetiredLevelWhy, Replacement: kernelLogFillLevel},
-		command.RetiredSpelling{Pattern: kernelLogLimitKeyLvl + " *", Why: kernelLogRetiredLevelWhy, Replacement: kernelLogUsageLevel},
-		command.RetiredSpelling{Pattern: kernelLogLimitKeyLvl, Why: kernelLogRetiredLevelWhy, Replacement: kernelLogUsageLevel},
-		command.RetiredSpelling{Pattern: kernelLogRetiredCount + " *", Why: kernelLogRetiredCountWhy, Replacement: kernelLogUsageCount},
-		command.RetiredSpelling{Pattern: kernelLogRetiredCount, Why: kernelLogRetiredCountWhy, Replacement: kernelLogUsageCount},
-	)
 }
 
 // kernelLogLevelIndex answers the priority index of a kernel level name, or

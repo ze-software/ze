@@ -44,16 +44,13 @@ func canonicalRefusal(t *testing.T, line string) *opererr.Error {
 // registerPipeFilters make, before any handler runs: a lone view word runs as
 // its view, one word that is an IP form is an address (`| limit longest-match`), a
 // prefix (`| limit exact`) or the start of one (`| limit prefix`), any other
-// word is refused with the `| limit` key it was meant for, each retired
-// spelling is refused with the fix forwardRibRoutes gave before, the old scope
-// words `in` and `out` are refused with the views that replaced them, and two
-// words get the generic refusal. The handler no longer reads a word (AC-9,
-// AC-11).
+// word is refused with the `| limit` key it was meant for, a former spelling
+// of the command gets the refusal any word gets, and two words get the
+// generic refusal. The handler no longer reads a word (AC-9, AC-11).
 //
 // VALIDATES: the IP-only default selector (commands.md, the 2026-12-12 row),
-// its refusal and fix, the view words, the retired spellings with their typed
-// `protocol <protocol>` placeholder, the `in` and `out` spellings winning over
-// the default selector, and the generic refusal.
+// its refusal and fix, the view words, the ordinary refusal of a former
+// spelling (the 2026-12-13 row), and the generic refusal.
 // PREVENTS: a word after show bgp rib reaching forwardRibRoutes, a peer name
 // read as prefix text that answers no rows, a typed word no check accepted
 // being copied into a fix, or `show bgp rib in` answering no rows.
@@ -141,39 +138,31 @@ func TestShowBGPRIBTailIsJudgedByTheDispatcher(t *testing.T) {
 		assert.Equal(t, "show bgp rib rpf", canonical)
 	})
 
-	t.Run("retired spellings keep their fix", func(t *testing.T) {
-		// A word the typed `protocol <proto>` pattern's kind refused meets the
-		// any-word pattern, whose why is followed by what that kind expected
-		// (commands.md, the Arguments step of the dispatcher).
-		protocolKind, registered := command.LookupValueKind(valueKindRouteProtocol)
-		require.True(t, registered, "the route-protocol kind is registered")
-		whyRefusedProtocol := whyRetiredProtocol + "; " + command.KindWhy(protocolKind)
-		require.Contains(t, whyRefusedProtocol, tailTestProtocol, "the kind's why names the registered protocols")
-		for _, tc := range []struct{ line, why, fix string }{
-			{"show bgp rib best status", whyRetiredBestStatus, "show bgp rib | best | status"},
-			{"show bgp rib protocol", whyRetiredProtocol, "show bgp rib | limit protocol <proto>"},
-			{"show bgp rib protocol " + tailTestProtocol, whyRetiredProtocol, "show bgp rib | limit protocol " + tailTestProtocol},
-			{"show bgp rib protocol foo", whyRefusedProtocol, "show bgp rib | limit protocol <proto>"},
-			{"show bgp rib commands", whyRetiredHelp, `show command help "show bgp rib"`},
-			{"show bgp rib events", whyRetiredHelp, `show command help "show bgp rib"`},
-			{"show bgp rib help", whyRetiredHelp, `show command help "show bgp rib"`},
-			// The old scope words: the retired spelling wins over the default
-			// selector, which would refuse them as words that are not IP
-			// forms, and names the view that replaced it.
-			{"show bgp rib in", whyRetiredIn, "show bgp rib | received"},
-			{"show bgp rib IN", whyRetiredIn, "show bgp rib | received"},
-			{"show bgp rib in | count", whyRetiredIn, "show bgp rib | received"},
-			{"show bgp rib out", whyRetiredOut, "show bgp rib | advertised"},
-			{"show bgp rib out | count", whyRetiredOut, "show bgp rib | advertised"},
+	t.Run("former spellings get the ordinary refusal", func(t *testing.T) {
+		// No word is recognised as a former spelling of the command: a word
+		// that is not an IP form, and two words, get the leftover-word
+		// refusal, and a view word typed inside a longer line the refusal of
+		// a pipe operation typed as an argument (commands.md, the 2026-12-13
+		// row on former command spellings).
+		for _, line := range []string{
+			"show bgp rib protocol",
+			"show bgp rib protocol " + tailTestProtocol,
+			"show bgp rib protocol foo",
+			"show bgp rib commands",
+			"show bgp rib events",
+			"show bgp rib help",
+			"show bgp rib in",
+			"show bgp rib IN",
+			"show bgp rib in | count",
+			"show bgp rib out",
+			"show bgp rib out | count",
 		} {
-			refusal := canonicalRefusal(t, tc.line)
-			assert.Equal(t, tc.why, refusal.Why(), "%q", tc.line)
-			assert.Equal(t, tc.fix, refusal.Fix(), "%q", tc.line)
+			refusal := canonicalRefusal(t, line)
+			assert.Contains(t, refusal.Problem(), "which show bgp rib does not take", "%q", line)
 		}
-		assert.Equal(t, `"show bgp rib in" is a retired spelling`, canonicalRefusal(t, "show bgp rib in").Problem())
-		assert.Equal(t, `"show bgp rib out" is a retired spelling`, canonicalRefusal(t, "show bgp rib out").Problem())
-		assert.NotContains(t, canonicalRefusal(t, "show bgp rib protocol foo").Fix(), "foo",
-			"a protocol the route-protocol kind refuses is not copied into the fix")
+		refusal := canonicalRefusal(t, "show bgp rib best status")
+		assert.Equal(t, "best is a pipe operation of show bgp rib, not an argument", refusal.Problem())
+		assert.Equal(t, "show bgp rib | best | status", refusal.Fix())
 	})
 
 	t.Run("two words get the generic refusal", func(t *testing.T) {

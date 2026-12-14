@@ -458,13 +458,12 @@ func TestCommandDiscoveryTracksProxyProvider(t *testing.T) {
 }
 
 // VALIDATES: only an exact registration owns a proxy in a frozen dispatcher.
-// PREVENTS: a different command's deprecated alias supplying argument values
-// under the proxy's authorization, even when the operator changes case.
-func TestFrozenProxyIgnoresOtherCommandAlias(t *testing.T) {
+// PREVENTS: a different plugin command supplying argument values, help or a
+// timeout under the proxy's path, even when the operator changes case.
+func TestFrozenProxyIgnoresOtherCommand(t *testing.T) {
 	const path = "show proxy-target"
 	const mixed = "ShOw PrOxY-TaRgEt"
 	const other = "show alternate-target"
-	const alias = "show old-target"
 	d := NewDispatcher()
 	ctx := &CommandContext{Server: &Server{dispatcher: d}, RequestContext: t.Context()}
 	require.NoError(t, d.RegisterWithOptions(path, noopHandler, "Show target", RegisterOptions{PluginProxy: true}))
@@ -473,8 +472,6 @@ func TestFrozenProxyIgnoresOtherCommandAlias(t *testing.T) {
 	results := reg.Register(proc, []CommandDef{{Name: other, Completable: true, Timeout: 13 * time.Second}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, "registration: %s", results[0].Error)
-	require.NoError(t, reg.registerDeprecated(proc, path, other))
-	require.NoError(t, reg.registerDeprecated(proc, alias, other))
 	reg.Freeze()
 
 	help, err := lookupCommandHelp(ctx, mixed, fieldCommand)
@@ -497,9 +494,10 @@ func TestFrozenProxyIgnoresOtherCommandAlias(t *testing.T) {
 	assert.Equal(t, sourceBuiltin, matches[0].Source)
 	assert.False(t, matches[0].Completable)
 
-	// The stopped plugin makes a forwarded query observable. An alias with
-	// no builtin on its path must still reach that provider.
-	_, err = handleArgComplete(ctx, alias, nil, "")
+	// The stopped plugin makes a forwarded query observable: the other
+	// command, with no builtin on its path, reaches that provider, while the
+	// proxy's path does not.
+	_, err = handleArgComplete(ctx, other, nil, "")
 	require.ErrorContains(t, err, "plugin is stopped: "+proc.Name())
 	reply, err := handleArgComplete(ctx, mixed, nil, "")
 	require.NoError(t, err)

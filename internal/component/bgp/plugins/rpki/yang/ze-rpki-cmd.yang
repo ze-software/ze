@@ -32,8 +32,7 @@ dispatcher judges its prefix and origin AS and refuses a word typed after them."
                 description "Shows the RPKI validation counters, the effective origin and ASPA actions,
 the RTR cache server sessions and the ROA and ASPA counts. One word typed after the
 command is the prefix it narrows to, run as | limit prefix <prefix>, or one of its views
-such as | status, | summary, | cache, | roas or | aspas; a retired spelling is refused
-with its pipe form, and any other word is refused.";
+such as | status, | summary, | cache, | roas or | aspas; any other word is refused.";
                 ze:help "Show RPKI validation counters, actions and RTR cache servers.";
             }
         }

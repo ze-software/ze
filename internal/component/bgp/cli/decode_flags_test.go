@@ -1,8 +1,8 @@
 // VALIDATES: the flags `show bgp decode` and `show bgp encode` read are
 //            declared once in the flag registry, under the local-data path and
-//            the root spelling alike, with the value each takes; and the
-//            retired rendering flag `--json` is refused by name, its fix the
-//            pipe that renders the answer.
+//            the root spelling alike, with the value each takes; and
+//            `--json`, which they do not declare, gets the ordinary refusal of
+//            an undeclared flag, its fix the command's help.
 // PREVENTS: a local route that refuses undeclared flags refusing a flag the
 //           handler reads, a value-taking flag whose value the tail judgment
 //           reads as a word of the command, and `ze bgp decode --json`
@@ -48,17 +48,18 @@ func TestBGPToolFlagsAreDeclaredOnBothPaths(t *testing.T) {
 				require.False(t, flag.TakesValue(), "%s %s takes no value", path, name)
 			}
 			_, declared := registry.CommandFlag(path, "--json")
-			require.False(t, declared, "%s declares the retired rendering flag --json", path)
+			require.False(t, declared, "%s declares the rendering flag --json", path)
 		}
 	}
 }
 
-func TestBGPDecodeRetiredJSONFlagNamesThePipe(t *testing.T) {
+func TestBGPDecodeJSONFlagGetsTheOrdinaryRefusal(t *testing.T) {
 	stdout, stderr, code := run(t, func() int { return cmdDecode([]string{"--json", keepaliveHex}) })
 	require.Equal(t, 1, code)
 	require.Empty(t, stdout, "nothing is decoded for a refused line")
 	require.Contains(t, stderr, `unexpected flag "--json"`)
-	require.Contains(t, stderr, "show bgp decode | json")
+	require.Contains(t, stderr, `fix: show command help "show bgp decode"`)
+	require.NotContains(t, stderr, "show bgp decode | json", "the refusal names a spelling in place of the flag")
 
 	// A declared flag still reaches the decoder, and a help request its page.
 	_, _, code = run(t, func() int { return cmdDecode([]string{"--keepalive", keepaliveHex}) })

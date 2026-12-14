@@ -21,7 +21,7 @@ var registerProbe sync.Once
 
 // probeArea registers one area whose action carries every shape the callback
 // must apply from the table: a positional, a switch, an enum, a repeating
-// keyword, a pair and a retired keyword.
+// keyword and a pair.
 func probeArea() {
 	registerProbe.Do(func() {
 		area := leaction.New("completionprobe", leaction.Action{
@@ -32,7 +32,6 @@ func probeArea() {
 				{Keyword: "step", Kind: leaction.KindEnum, Value: "step", Values: []string{"build", "test"}, ValueHelp: map[string]string{"build": "build only", "test": "test only"}, Requirement: leaction.Optional, Help: "the step"},
 				{Keyword: "file", Kind: leaction.KindPath, Value: "path", Requirement: leaction.Optional, Repeat: true, Help: "a file"},
 				{Keyword: "hunks", Kind: leaction.KindPath, Value: "path", Pair: "patch", Requirement: leaction.Optional, Help: "a patch"},
-				{Keyword: "old", Retired: "file"},
 			},
 			AnswerArgs: func(leaction.Arguments) (any, int) { return nil, 0 },
 		})
@@ -59,7 +58,7 @@ func values(words ...string) []string {
 }
 
 // VALIDATES: AC-33 -- the callback offers what the table allows next: a
-// keyword once unless it repeats, never a retired keyword, an enum's values
+// keyword once unless it repeats, never an undeclared word, an enum's values
 // only after its keyword, the positional's values only in the first slot, and
 // nothing for the second value of a pair.
 // PREVENTS: completion offering a line the parser refuses, which the tree's
@@ -105,8 +104,8 @@ func TestCompletionCallbackHonoursRepeatAndRetired(t *testing.T) {
 	if got, err := leroot.Complete([]string{"spec", "nosuch", ""}); !errors.Is(err, leroot.ErrUnknownWord) || len(got) != 0 {
 		t.Errorf("after an unknown verb: got %v, %v, want nothing and ErrUnknownWord", got, err)
 	}
-	// The real commit table: subject is not offered once given, and none of
-	// the three retired create keywords is ever offered.
+	// The real commit table: subject is not offered once given, and no word
+	// the create table does not declare is ever offered.
 	create := values("commit", "create", "subject", "x", "")
 	for _, refused := range []string{"subject", "push", "unverified", "missing-full-verify-ok"} {
 		if slices.Contains(create, refused) {

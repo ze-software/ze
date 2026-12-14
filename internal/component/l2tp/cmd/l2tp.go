@@ -54,18 +54,6 @@ const (
 	cmdShowL2TPTunnelHistory  = "show l2tp tunnel history"
 )
 
-// The retired plural paths, folded into bare `show l2tp tunnel` and
-// `show l2tp session`. No node declares them: `show l2tp` declares each word as
-// a retired spelling, and the dispatcher refuses it with the singular subject
-// before any handler runs.
-const (
-	cmdShowL2TPSessions = "show l2tp sessions"
-	cmdShowL2TPTunnels  = "show l2tp tunnels"
-
-	retiredWordSessions = "sessions"
-	retiredWordTunnels  = "tunnels"
-)
-
 // valueKindID types every `| limit id` this package declares: a local tunnel
 // or session ID.
 const valueKindID = "l2tp-id"
@@ -169,7 +157,7 @@ var loginCommands = []string{cmdShowL2TPCQM, cmdShowL2TPEcho}
 
 // registerL2TPDisplayMetadata declares what the dispatcher judges before a
 // handler runs: the ID kind, each command's default selector
-// (`show l2tp session 7` runs as `| limit id 7`), and the retired spellings.
+// (`show l2tp session 7` runs as `| limit id 7`).
 // `show l2tp statistics` is the `| statistics` view of `show l2tp`, which the
 // dispatcher runs as that view.
 func registerL2TPDisplayMetadata() {
@@ -193,23 +181,6 @@ func registerL2TPDisplayMetadata() {
 	})
 	command.RegisterDefaultSelector(idCommands, command.SelectByKey(limitKeyID))
 	command.RegisterDefaultSelector(loginCommands, command.SelectByKey(limitKeyLogin))
-	command.RegisterRetiredSpellings([]string{cmdShowL2TP},
-		command.RetiredSpelling{
-			Pattern:     retiredWordTunnels,
-			Why:         "show l2tp tunnel lists every tunnel bare and answers one with | limit id <id>",
-			Replacement: cmdShowL2TPTunnel,
-		},
-		command.RetiredSpelling{
-			Pattern:     retiredWordSessions,
-			Why:         "show l2tp session lists every session bare and answers one with | limit id <id>",
-			Replacement: cmdShowL2TPSession,
-		},
-	)
-	command.RegisterRetiredSpellings([]string{cmdShowL2TPObserver}, command.RetiredSpelling{
-		Pattern:     argAll,
-		Why:         "bare show l2tp observer returns the summary of all current event rings",
-		Replacement: cmdShowL2TPObserver,
-	})
 
 	command.RegisterChildBoundary(cmdShowL2TP)
 	command.RegisterChildBoundary(cmdShowL2TPTunnel)

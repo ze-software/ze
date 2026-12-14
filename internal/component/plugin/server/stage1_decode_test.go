@@ -16,12 +16,13 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// refusedDeclaration is one Stage 1 declaration the decoder refuses, and the
-// parts of the operator error it must answer.
+// refusedDeclaration is one Stage 1 declaration the decoder refuses, the
+// parts of the operator error it must answer, and the parts it must not.
 type refusedDeclaration struct {
 	name   string
 	params string
 	want   []string
+	absent []string
 }
 
 // refusedDeclarations are the declarations both decoder entries refuse. Each
@@ -29,11 +30,11 @@ type refusedDeclaration struct {
 // version check's.
 var refusedDeclarations = []refusedDeclaration{
 	{
-		name:   "the retired schema key",
+		name:   "a former top-level key",
 		params: `{"protocol-version":1,"schema":{"module":"acme-conf","namespace":"urn:acme","yang-text":"module acme-conf {}"}}`,
 		want: []string{
-			`sent its YANG module under "schema", a key ze no longer reads`,
-			`fix: send "schemas":[{"module":...,"namespace":...,"yang-text":...}] in place of "schema":{...}`,
+			"sent a Stage 1 declaration that carries a key ze does not know",
+			`unknown field "schema"`,
 			rpc.DeclarationSection,
 		},
 	},
@@ -55,35 +56,90 @@ var refusedDeclarations = []refusedDeclaration{
 		},
 	},
 	{
-		name:   "retired command key help",
+		name:   "former command key help",
 		params: `{"protocol-version":1,"commands":[{"name":"show x","help":""}]}`,
-		want:   []string{`retired key "help"`, `command "show x"`, `declare ze:help`, "-cmd module"},
+		want: []string{
+			"sent a Stage 1 declaration that carries a key ze does not know",
+			`unknown field "help"`,
+			"fix: remove the key, or spell it as docs/plugin-development/protocol.md lists the keys",
+			rpc.DeclarationSection,
+		},
+		absent: []string{"retired key", "-cmd module"},
 	},
 	{
-		name:   "retired command key short-help",
+		name:   "former command key short-help",
 		params: `{"protocol-version":1,"commands":[{"name":"show x","short-help":"Old summary"}]}`,
-		want:   []string{`retired key "short-help"`, `command "show x"`, `declare ze:help`, "-cmd module"},
+		want: []string{
+			"sent a Stage 1 declaration that carries a key ze does not know",
+			`unknown field "short-help"`,
+			"fix: remove the key, or spell it as docs/plugin-development/protocol.md lists the keys",
+			rpc.DeclarationSection,
+		},
+		absent: []string{"retired key", "-cmd module"},
 	},
 	{
-		name:   "retired command key description",
+		name:   "former command key description",
 		params: `{"protocol-version":1,"commands":[{"name":"show x","description":"Old explanation"}]}`,
-		want:   []string{`retired key "description"`, `command "show x"`, `declare description`, "-cmd module"},
+		want: []string{
+			"sent a Stage 1 declaration that carries a key ze does not know",
+			`unknown field "description"`,
+			"fix: remove the key, or spell it as docs/plugin-development/protocol.md lists the keys",
+			rpc.DeclarationSection,
+		},
+		absent: []string{"retired key", "-cmd module"},
 	},
 	{
-		name:   "retired command key hidden",
+		name:   "former command key hidden",
 		params: `{"protocol-version":1,"commands":[{"name":"show x","hidden":false}]}`,
-		want:   []string{`retired key "hidden"`, `command "show x"`, `declare ze:hidden`, "-cmd module"},
+		want: []string{
+			"sent a Stage 1 declaration that carries a key ze does not know",
+			`unknown field "hidden"`,
+			"fix: remove the key, or spell it as docs/plugin-development/protocol.md lists the keys",
+			rpc.DeclarationSection,
+		},
+		absent: []string{"retired key", "-cmd module"},
 	},
 	{
-		name:   "retired command key args",
+		name:   "former command key args",
 		params: `{"protocol-version":1,"commands":[{"name":"show x","args":["target"]}]}`,
-		want:   []string{`retired key "args"`, `command "show x"`, `declare argument leaves`, "-cmd module"},
+		want: []string{
+			"sent a Stage 1 declaration that carries a key ze does not know",
+			`unknown field "args"`,
+			"fix: remove the key, or spell it as docs/plugin-development/protocol.md lists the keys",
+			rpc.DeclarationSection,
+		},
+		absent: []string{"retired key", "-cmd module"},
+	},
+	{
+		// AC-119: the member that declared a command's former spellings is
+		// deleted, so the strict decode refuses it as any unknown key.
+		name:   "former command key retired-spellings",
+		params: `{"protocol-version":1,"commands":[{"name":"show x","retired-spellings":[{"pattern":"old","why":"gone","fix":"show x"}]}]}`,
+		want: []string{
+			"sent a Stage 1 declaration that carries a key ze does not know",
+			`unknown field "retired-spellings"`,
+			"fix: remove the key, or spell it as docs/plugin-development/protocol.md lists the keys",
+			rpc.DeclarationSection,
+		},
+		absent: []string{"retired key", "-cmd module"},
+	},
+	{
+		// AC-119: the deprecated-command-alias member is deleted whole.
+		name:   "former command key deprecated-names",
+		params: `{"protocol-version":1,"commands":[{"name":"show x","deprecated-names":["show old-x"]}]}`,
+		want: []string{
+			"sent a Stage 1 declaration that carries a key ze does not know",
+			`unknown field "deprecated-names"`,
+			"fix: remove the key, or spell it as docs/plugin-development/protocol.md lists the keys",
+			rpc.DeclarationSection,
+		},
+		absent: []string{"retired key", "-cmd module", "show old-x"},
 	},
 }
 
 // TestStage1HandshakeRefusesUndecodableDeclaration proves the startup
-// handshake refuses a declaration that carries the retired "schema" key or
-// any other key ze does not know: the handshake fails with the operator
+// handshake refuses a declaration that carries a key ze does not know, a
+// former key ("schema") among them: the handshake fails with the operator
 // error naming the plugin and the fix, the plugin reads that same text as its
 // Stage 1 answer, and no stage hook runs, so the sink publishes no module.
 //
@@ -114,6 +170,9 @@ func TestStage1HandshakeRefusesUndecodableDeclaration(t *testing.T) {
 			assert.Contains(t, err.Error(), `plugin "widget"`)
 			for _, want := range tc.want {
 				assert.Contains(t, err.Error(), want)
+			}
+			for _, absent := range tc.absent {
+				assert.NotContains(t, err.Error(), absent, "the refusal names no replacement")
 			}
 			assert.NotContains(t, err.Error(), "declared no protocol version", "the decoder refuses it, not the version check")
 
@@ -163,6 +222,9 @@ func TestEarlyStage1RefusesUndecodableDeclaration(t *testing.T) {
 			assert.Contains(t, declarations[0].Err.Error(), `plugin "acme"`)
 			for _, want := range tc.want {
 				assert.Contains(t, declarations[0].Err.Error(), want)
+			}
+			for _, absent := range tc.absent {
+				assert.NotContains(t, declarations[0].Err.Error(), absent, "the refusal names no replacement")
 			}
 			assert.NotContains(t, declarations[0].Err.Error(), "sent no declaration", "the declaration was read; its key was refused")
 			assert.Empty(t, declarations[0].Schemas, "a refused declaration publishes no module")

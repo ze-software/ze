@@ -124,23 +124,23 @@ func TestShowVersionLocalAnswersTheDaemonPayload(t *testing.T) {
 	}
 }
 
-// TestShowVersionRetiredExtendedFlagNamesTheView asks whether `ze show
-// version --extended` is refused by name on the local route, before the
-// handler runs, with the view that replaced it.
+// TestShowVersionUndeclaredFlagRefusedBeforeTheHandler asks whether `ze show
+// version --extended`, a flag show version does not declare, is refused by
+// name on the local route before the handler runs.
 //
-// VALIDATES: the retired flag, declared as a retired spelling of show version
-// (registerShowVersion), answers nothing on stdout, exit 1, and a refusal on
-// stderr naming the flag, its why and the fix `show version | extensive`,
+// VALIDATES: the flag answers nothing on stdout, exit 1, and the ordinary
+// undeclared-flag refusal on stderr naming the flag, the why that show version
+// declares no such flag and the fix `show command help "show version"`,
 // through the handler LookupLocal serves and InvokeLocal, the `ze <verb>`
-// route (command.RefuseUndeclaredFlags).
-// PREVENTS: the flag being read again (a second spelling of the view), or
-// refused with the command's help, a fix that does not reach the build
-// details.
-func TestShowVersionRetiredExtendedFlagNamesTheView(t *testing.T) {
+// route (command.RefuseUndeclaredFlags). A former flag gets this refusal like
+// any other (the 2026-12-13 row of docs/architecture/api/commands.md).
+// PREVENTS: the flag being read again (a second spelling of the
+// `| extensive` view), or reaching the handler and printing the version.
+func TestShowVersionUndeclaredFlagRefusedBeforeTheHandler(t *testing.T) {
 	replaced := command.ReplaceArgDefSourceForTest(func(string) ([]command.ArgDef, error) { return nil, nil })
 	t.Cleanup(func() { command.ReplaceArgDefSourceForTest(replaced) })
 
-	words := []string{"show", "version", flagVersionExtendedRetired}
+	words := []string{"show", "version", "--extended"}
 	handler, rest, err := command.LookupLocal(words, func(string) (bool, error) { return false, nil })
 	if err != nil {
 		t.Fatal(err)
@@ -184,11 +184,11 @@ func TestShowVersionRetiredExtendedFlagNamesTheView(t *testing.T) {
 	if !strings.Contains(string(stderr), `unexpected flag "--extended"`) {
 		t.Errorf("stderr %q does not name the flag", stderr)
 	}
-	if !strings.Contains(string(stderr), versionExtendedRetiredWhy) {
-		t.Errorf("stderr %q does not say why the flag is retired", stderr)
+	if !strings.Contains(string(stderr), "show version declares no flag --extended, so no handler would read it") {
+		t.Errorf("stderr %q does not say show version declares no such flag", stderr)
 	}
-	if !strings.Contains(string(stderr), "fix: show version | extensive") {
-		t.Errorf("stderr %q does not name the fix show version | extensive", stderr)
+	if !strings.Contains(string(stderr), `fix: show command help "show version"`) {
+		t.Errorf("stderr %q does not name the command's help as the fix", stderr)
 	}
 }
 

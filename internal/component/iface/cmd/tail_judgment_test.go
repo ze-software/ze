@@ -18,7 +18,7 @@ import (
 
 // These drive the dispatcher's one judgment of the words after a command
 // (command.CanonicalLine) over the declarations this package's init()
-// registers: the default selectors, the retired `brief`, and the value kinds of
+// registers: the default selectors and the value kinds of
 // the `| limit` keys. The handlers read pipes only, so a word typed after the
 // command is proven here, where it is now judged (AC-9, AC-11, AC-13 of
 // spec-cli-command-rationalization-families).
@@ -75,49 +75,56 @@ func TestIfaceDefaultSelectorRewritesTheWord(t *testing.T) {
 	}
 }
 
-// TestIfaceViewWordAndRetiredBrief asks whether the retired subcommands of
-// `show interface` reach their replacements: `errors`, `counters` and
-// `summary` are views and run as their pipes, and `brief`, which names no
-// view, is refused with `| summary` as its fix and never taken as a name.
+// TestIfaceViewWordAndNameWord asks whether the one word after `show
+// interface` runs a view when it names one (`errors`, `counters`, `summary`)
+// and is otherwise the value of the default `name` selector: `brief`, which
+// names no view, is an interface name like any other word, with no answer
+// naming a former spelling.
 //
-// VALIDATES: AC-3 and AC-9 (a view word runs its view), AC-11 (a one-word
-// retired spelling the handler answered is a declared literal pattern).
-// PREVENTS: `show interface brief` answered as an interface named brief.
-func TestIfaceViewWordAndRetiredBrief(t *testing.T) {
+// VALIDATES: AC-3 and AC-9 (a view word runs its view, any other word is the
+// selector's value); the 2026-12-13 row of commands.md (a former spelling is
+// recognized nowhere).
+// PREVENTS: a view word read as an interface name, or a word that names no
+// view answered by anything other than the `| limit name` rewrite.
+func TestIfaceViewWordAndNameWord(t *testing.T) {
 	recordIfacePaths(t)
 	for _, view := range []string{pipeOpErrors, pipeOpCounters, pipeOpSummary} {
 		assert.Equal(t, "show interface | "+view, canonicalLine(t, "show interface "+view))
 	}
-	refusal := refusedLine(t, "show interface brief")
-	assert.Contains(t, refusal, "brief was retired")
-	assert.Contains(t, refusal, "\nfix: show interface | summary")
+	assert.Equal(t, "show interface | limit name brief", canonicalLine(t, "show interface brief"))
+	assert.Equal(t, "show interface | limit name brief | json", canonicalLine(t, "show interface brief | json"))
 }
 
 // TestIfaceLeftoverWordsRefused asks whether a word the default key's kind
 // refuses, and two or more words, are refused by the dispatcher with the pipe
-// form as the fix and what the kind expected as the why, and whether the
-// retired `show route limit <n>` gets its declared `| first <n>` fix.
+// form as the fix and what the kind expected as the why, and whether `show
+// route limit 5`, whose first word is the keyed pipe operation `| limit` of
+// `show route` followed by no key it declares, gets the leftover-word refusal
+// rather than a pipe-form fix the partition would refuse.
 //
 // VALIDATES: AC-9 (two words refused with the `| limit` fix), AC-10 (the why
-// says what the type expected), AC-3 and AC-11 (`show route`'s row cap is
-// `| first <n>`; a retired spelling's any-word form copies no word).
+// says what the type expected); AC-120 (a keyed operation typed as an
+// argument without a key is refused with a fix that runs); the 2026-12-13 row
+// of commands.md (a former spelling gets the ordinary refusal, which names no
+// former spelling).
 // PREVENTS: a stray word answering every route or neighbor; `show route
-// limit 5` answered with a fix that is itself refused.
+// limit 5` taken as words of the command, dropped unseen, or answered with
+// the fix `show route | limit 5`, which is itself refused.
 func TestIfaceLeftoverWordsRefused(t *testing.T) {
 	recordIfacePaths(t)
 	refusal := refusedLine(t, "show route 10.0.0.0")
 	assert.Contains(t, refusal, "A route prefix is an IP prefix")
 	assert.Contains(t, refusal, "\nfix: show route | limit prefix 10.0.0.0/8")
 
-	// The retired positional row cap is a declared retired spelling: its fix
-	// is the `| first` pipe that replaced it, never `| limit`, which is not a
-	// row cap and would be refused in turn. The count is not copied.
+	// `limit` is a keyed pipe operation of `show route`; `5` is no key it
+	// declares, so the words are leftover and the fix is the default
+	// selector's pipe form with the prefix kind's example.
 	_, err := command.CanonicalLine("show route limit 5")
 	refused, operatorError := errors.AsType[*opererr.Error](err)
 	require.True(t, operatorError, "CanonicalLine(show route limit 5) answered %v, not an operator error", err)
-	assert.Equal(t, `"show route limit 5" is a retired spelling`, refused.Problem())
-	assert.Equal(t, "the row cap of show route moved to the first pipe operation", refused.Why())
-	assert.Equal(t, "show route | first <n>", refused.Fix())
+	assert.Equal(t, `"show route limit 5" holds the words limit 5, which show route does not take`, refused.Problem())
+	assert.Equal(t, "show route declares no argument or view that takes them; one word after it is the value of its default selector, never two or more", refused.Why())
+	assert.Equal(t, "show route | limit prefix 10.0.0.0/8", refused.Fix())
 
 	// A flag is no word of the command's grammar: CanonicalLine leaves it, and
 	// the line, unchanged for the daemon dispatcher, which refuses every flag
@@ -173,7 +180,7 @@ func TestIfaceStrayWordsRefusedBeforeTheHandler(t *testing.T) {
 	assert.NotContains(t, refusal.Fix(), "eth0")
 }
 
-// TestShowRouteDashLimitRefusedByTheDispatcher asks whether the retired
+// TestShowRouteDashLimitRefusedByTheDispatcher asks whether the undeclared
 // `--limit` flag, which CanonicalLine leaves for the daemon, is refused by the
 // daemon dispatcher before the `show route` handler runs, with a problem
 // naming the flag, a why and a fix that is a command.

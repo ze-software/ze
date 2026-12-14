@@ -1048,48 +1048,6 @@ func TestPositionalParameterRules(t *testing.T) {
 	}
 }
 
-// VALIDATES: D-Q3 Retired -- a retired keyword is refused naming its
-// successor, and no listing, usage line or spelling renders it.
-// PREVENTS: an old spelling answered "takes no argument keyword", which leaves
-// the reader to guess the new one, and a retired keyword offered by help.
-func TestRetiredKeywordIsRefusedNamingItsSuccessor(t *testing.T) {
-	ran := false
-	area := New("commit", Action{
-		Verb: "create", Why: "write a commit script",
-		Parameters: []Parameter{
-			{Keyword: "subject", Kind: KindString, Value: "text", Requirement: Required, Help: "the subject line"},
-			{Keyword: "push", Retired: "le commit push"},
-		},
-		AnswerArgs: func(Arguments) (any, int) { ran = true; return nil, 0 },
-	})
-
-	var code int
-	stderr := captureStderr(t, func() { _, code = area.Answer([]string{"create", "subject", "x", "push"}) })
-	if code != 2 {
-		t.Errorf("a retired keyword answered %d, want the usage code 2", code)
-	}
-	if ran {
-		t.Error("the action ran with a retired keyword on its line")
-	}
-	if !strings.Contains(stderr, "push") || !strings.Contains(stderr, "le commit push") {
-		t.Errorf("the refusal does not name the keyword and its successor:\n%s", stderr)
-	}
-
-	list := area.Actions()
-	usage := usageText(t, list, "create")
-	if strings.Contains(usage, "push") {
-		t.Errorf("usage renders the retired keyword:\n%s", usage)
-	}
-	for _, parameter := range list.Actions[0].Parameters {
-		if parameter.Keyword == "push" {
-			t.Error("the listing publishes the retired keyword")
-		}
-	}
-	if spelled := spellings("le commit create", area.actions[0].Parameters); strings.Contains(spelled, "push") {
-		t.Errorf("the spellings offer the retired keyword: %s", spelled)
-	}
-}
-
 // VALIDATES: D-Q3 pair arity -- a pair keyword takes two values, usage renders
 // both value names from the declaration, and every pair given is kept.
 // PREVENTS: a hand-written usage string for a two-value keyword, and a second

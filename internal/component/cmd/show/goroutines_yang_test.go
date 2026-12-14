@@ -106,21 +106,23 @@ func TestGoroutinesSummaryPipe(t *testing.T) {
 	}
 }
 
-// VALIDATES: a mode word typed after the command (`show system goroutines
-// blocked`) is refused by the dispatcher as a retired spelling, giving
-// `| limit mode` as its fix, while any other word is the value of the default
-// key `plugin`. Moved from the handler's own refusal of the positional word.
-// PREVENTS: the retired positional form answering the summary, or being taken
-// as a plugin name, so the operator never learns the pipe form.
-func TestGoroutinesRefusesPositionalMode(t *testing.T) {
+// VALIDATES: one word typed after the command is the value of the default key
+// `plugin`, whatever it spells: a mode word (`show system goroutines blocked`)
+// gets no handling of its own, and the plugin-name kind accepts it, so the
+// dispatcher rewrites it to `| limit plugin <word>` like any plugin name. The
+// mode is reached only through `| limit mode <word>`.
+// PREVENTS: a declared former spelling surviving for the positional mode word
+// (no backwards compatibility, docs/architecture/api/commands.md, Design
+// decisions, 2026-12-13), and a plugin name refused or answered as the summary.
+func TestGoroutinesWordAfterCommandIsAPluginName(t *testing.T) {
 	for _, mode := range []string{goroutineModeBlocked, goroutineModeFull} {
 		line := "show system goroutines " + mode
-		_, err := command.CanonicalLine(line)
-		if err == nil {
-			t.Fatalf("%s was accepted, want a retired-spelling refusal", line)
+		got, err := command.CanonicalLine(line)
+		if err != nil {
+			t.Fatalf("%s: %v, want the default key plugin to take the word", line, err)
 		}
-		if !strings.Contains(err.Error(), "show system goroutines | limit mode "+mode) {
-			t.Errorf("the refusal of %s does not give | limit mode as its fix: %q", line, err.Error())
+		if want := "show system goroutines | limit plugin " + mode; got != want {
+			t.Errorf("%s = %q, want %q", line, got, want)
 		}
 	}
 	got, err := command.CanonicalLine("show system goroutines bgp-rib")

@@ -2156,11 +2156,10 @@ remains owned by that original resource until its recovery is confirmed.
 | `plugin-capability-restore` | runtime | `doctor-plugin-capabilities-not-restored` (error) | the latest failed `restoreCapabilities` after a refused reload, kept until a reload commits | `ze request reload` |
 | `audit-record` | runtime | `doctor-audit-record-failed` (error) | the published audit log's last failed write (`audit.PublishedWriteFailure`): file, error, time, count, last surface; cleared by a write that lands | `ls -ld <dir> && df -h <dir>`, then make it writable |
 
-Two command events go through `recent-events`: a parent an ensure-exists chain
+One command event goes through `recent-events`: a parent an ensure-exists chain
 created and could not delete again (`doctor-command-ensure-rollback-failed`,
 error, the subject the parent's command path, the fix the delete command with
-the same selectors), and the first use per session of a deprecated command
-name (`doctor-command-deprecated-used`, warning, the fix the new name). The
+the same selectors). The
 `stop-cleanup-late` entries are written by `Server.stopTransaction` when the
 config transaction does not unwind within its grace, and by `Server.cleanup`
 for every engine `ProcessManager.CleanupLate` names.
@@ -2169,7 +2168,7 @@ for every engine `ProcessManager.CleanupLate` names.
 <!-- source: internal/plugins/fib/dummy/register_doctor_codes.go -- holdsRoutesCodeMeta, invalidChangeCodeMeta -->
 <!-- source: internal/component/plugin/doctor/check_reload_records.go -- removalUnrecoveredRows, capabilitiesNotRestoredRows -->
 <!-- source: internal/component/plugin/server/doctor_reload_records.go -- PluginReloadRecords -->
-<!-- source: internal/component/plugin/server/command_events.go -- ensureRollbackFailed, deprecatedUsed -->
+<!-- source: internal/component/plugin/server/command_events.go -- ensureRollbackFailed -->
 <!-- source: internal/component/plugin/server/stop_cleanup_late.go -- stopTransactionLate, recordLateEngines -->
 <!-- source: internal/component/doctor/checks_audit.go -- checkAuditRecordFailed -->
 
@@ -2355,7 +2354,7 @@ check answers one warning saying it could not read the plugin state.
 
 | Check | Code | Reports | Recorded by | Fix |
 |-------|------|---------|-------------|-----|
-| `plugin-commands` | `doctor-plugin-command-not-registered` (warning) | each command or deprecated alias the registry refused, with the plugin that owns the name, or `builtin` | `registerProcessCommands` | remove or rename one of the two plugins, or the plugin that shadows a builtin |
+| `plugin-commands` | `doctor-plugin-command-not-registered` (warning) | each command the registry refused, with the plugin that owns the name, or `builtin` | `registerProcessCommands` | remove or rename one of the two plugins, or the plugin that shadows a builtin |
 | `plugin-subscriptions` | `doctor-plugin-subscription-dropped` (error) | each dropped subscription block: unknown namespace, no default namespace, or ready parameters that did not parse | `resolveSubscriptionNamespace`, the sinks' `readyParamsRefused` | a plugin version that subscribes in a registered namespace, then the restart |
 | `plugin-delivery-agreement` | `doctor-plugin-delivery-disagreement` (warning) | each finding of `deliveryDisagreements(nil)` | computed at the snapshot | the `bus` filter change (`DeliveryDisagreement.Fix`) |
 | `plugin-claims` | `doctor-plugin-claim-unbacked` (error) | each exclusive role with no claimant running, naming the claimants | computed at the snapshot | `ze request plugin restart <claimant>` |

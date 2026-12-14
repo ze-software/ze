@@ -66,32 +66,3 @@ func TestEnsureRollbackFailureRaisesEvent(t *testing.T) {
 	require.Contains(t, found.Message, "netlink error: device busy")
 	require.Equal(t, "ze interface delete name", found.Fix)
 }
-
-// TestDeprecatedCommandRaisesEventOnce proves a deprecated command name is
-// reported on the bus once per name per session, with the new name as its
-// fix. Method: warnDeprecated twice for one name, once for another.
-//
-// VALIDATES: AC-31.
-// PREVENTS: a script on a name the next release removes, with no doctor row.
-func TestDeprecatedCommandRaisesEventOnce(t *testing.T) {
-	report.ResetForTest()
-	t.Cleanup(report.ResetForTest)
-	r := &CommandRegistry{}
-
-	r.warnDeprecated("bgp peer list", "show bgp peer")
-	r.warnDeprecated("BGP peer list", "show bgp peer")
-	r.warnDeprecated("rib show", "show rib")
-
-	var raised []report.Issue
-	for _, issue := range report.Warnings() {
-		if issue.Code == CodeDoctorCommandDeprecatedUsed {
-			raised = append(raised, issue)
-		}
-	}
-	require.Len(t, raised, 2, "want one event per old name: %v", raised)
-	fixes := map[string]string{}
-	for _, issue := range raised {
-		fixes[issue.Subject] = issue.Fix
-	}
-	require.Equal(t, map[string]string{"bgp peer list": "show bgp peer", "rib show": "show rib"}, fixes)
-}

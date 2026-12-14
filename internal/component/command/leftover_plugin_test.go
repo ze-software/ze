@@ -11,7 +11,7 @@ import (
 
 // TestPluginCommandWithNoDefinitionsRefusesAStrayWord asks whether a command a
 // plugin declares at Stage 1, with no model node (so the model answers no
-// definition for it), no view, no default selector and no retired spelling,
+// definition for it), no view and no default selector,
 // refuses a word typed after it, once the line names it.
 //
 // VALIDATES: AC-10, a word left over after a command's declared grammar is

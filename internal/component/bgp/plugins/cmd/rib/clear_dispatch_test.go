@@ -109,7 +109,7 @@ func assertLeftoverRefusal(t *testing.T, d *pluginserver.Dispatcher, line, path,
 	refusal, isOperatorError := errors.AsType[*opererr.Error](err)
 	require.True(t, isOperatorError, "the refusal must be an operator error: %v", err)
 	assert.Equal(t, `"`+line+`" holds the word `+refused+", which "+path+" does not take", refusal.Problem())
-	assert.Equal(t, path+" declares no argument, view or retired spelling that takes them"+whyTail, refusal.Why())
+	assert.Equal(t, path+" declares no argument or view that takes them"+whyTail, refusal.Why())
 	assert.Equal(t, fix, refusal.Fix())
 	assert.True(t, strings.HasSuffix(err.Error(), "\nfix: "+fix), "the fix must be the last line: %q", err.Error())
 }

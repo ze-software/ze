@@ -557,12 +557,11 @@ func stageOneDeclaration() sdk.Registration {
 	return sdk.Registration{
 		Families: []rpc.FamilyDecl{{Name: "ipv4/unicast", Mode: "both", AFI: 1, SAFI: 1}},
 		Commands: []rpc.CommandDecl{{
-			Name:            "show declaration witness",
-			Completable:     true,
-			DeprecatedNames: []string{"show witness declaration"},
-			Shape:           "tab",
-			Columns:         []string{"name", "state"},
-			AddressFields:   []string{"peer"},
+			Name:          "show declaration witness",
+			Completable:   true,
+			Shape:         "tab",
+			Columns:       []string{"name", "state"},
+			AddressFields: []string{"peer"},
 		}},
 		Pipes: []rpc.PipeDecl{{
 			Command:     "show declaration witness",

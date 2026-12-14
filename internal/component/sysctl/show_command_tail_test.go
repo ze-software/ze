@@ -1,5 +1,5 @@
 // Design: docs/architecture/cli/output-and-pipes.md -- show sysctl subjects narrowed with | limit
-// Related: show_command.go -- answerSysctlKeys, answerSysctlProfiles, the retired spellings and default selectors
+// Related: show_command.go -- answerSysctlKeys, answerSysctlProfiles, the default selectors
 // Related: register_value_kind.go -- the sysctl-key value kind
 
 package sysctl
@@ -57,17 +57,18 @@ func registerSysctlDeclarations(t *testing.T) {
 // TestShowSysctlTailJudged asks whether the words typed after the sysctl show
 // commands, and their `| limit` values, are judged by the dispatcher from the
 // sysctl declarations alone: one word after `show sysctl keys` or `show
-// sysctl profiles` runs as its `| limit`, the retired `show sysctl key` and
-// `show sysctl profile` are answered with the pipe that replaced each, any
-// other word after `show sysctl` is refused, and a key of the wrong form is
-// refused with the kind's words. `set sysctl`, which declares no selector,
-// keeps its words as arguments.
+// sysctl profiles` runs as its `| limit`, the former `show sysctl key` and
+// `show sysctl profile` get the ordinary refusal of words `show sysctl` does
+// not take, as any other word after `show sysctl` does, and a key of the
+// wrong form is refused with the kind's words. `set sysctl`, which declares
+// no selector, keeps its words as arguments.
 //
-// VALIDATES: AC-9 (default selectors `key` and `profile`), AC-11 (retired
-// spellings answered by the dispatcher), AC-13 (a slash key and a dotted
-// interface word still accepted).
-// PREVENTS: a positional read or refusal in the handler, a retired word
-// passing through to `show sysctl`, a typed word copied into a retired fix.
+// VALIDATES: AC-9 (default selectors `key` and `profile`), AC-10 (a word
+// left over is refused; no former spelling keeps a refusal of its own, the
+// 2026-12-13 row of docs/architecture/api/commands.md), AC-13 (a slash key
+// and a dotted interface word still accepted).
+// PREVENTS: a positional read or refusal in the handler, or a word passing
+// through to `show sysctl`.
 func TestShowSysctlTailJudged(t *testing.T) {
 	registerSysctlDeclarations(t)
 	for input, want := range map[string]string{
@@ -89,10 +90,10 @@ func TestShowSysctlTailJudged(t *testing.T) {
 		}
 	}
 	for input, wants := range map[string][]string{
-		"show sysctl key net.ipv4.ip_forward": {"show sysctl key was retired", "\nfix: show sysctl keys | limit key <key>"},
-		"show sysctl key":                     {"show sysctl key was retired", "\nfix: show sysctl keys | limit key <key>"},
-		"show sysctl profile dsr":             {"show sysctl profile was retired", "\nfix: show sysctl profiles | limit profile <name>"},
-		"show sysctl profile":                 {"show sysctl profile was retired", "\nfix: show sysctl profiles | limit profile <name>"},
+		"show sysctl key net.ipv4.ip_forward": {"show sysctl declares no argument or view that takes them", "\nfix: "},
+		"show sysctl key":                     {"show sysctl declares no argument or view that takes them", "\nfix: "},
+		"show sysctl profile dsr":             {"show sysctl declares no argument or view that takes them", "\nfix: "},
+		"show sysctl profile":                 {"show sysctl declares no argument or view that takes them", "\nfix: "},
 		"show sysctl foo":                     {"\nfix: "},
 		"show sysctl keys | limit key net..ipv4": {
 			"invalid sysctl key in | limit key", sysctlKeyForm, "\nfix: show sysctl keys | limit key net.ipv4.conf.all.forwarding",

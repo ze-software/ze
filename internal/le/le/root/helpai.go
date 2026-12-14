@@ -52,9 +52,9 @@ var aiSections = []struct {
 // for the agent reference rather than the page of an ai command: `ai` alone,
 // or `ai` before a section, an option, a pipe, or any word that is the first
 // word of no command under the ai namespace. The reference then refuses that
-// word, naming its sections and the ai commands (answerHelpAI). Dispatch,
-// retiredLine and JudgeCitation all decide through it, so a run, Tab and a
-// citation read one line the same way.
+// word, naming its sections and the ai commands (answerHelpAI). Dispatch and
+// JudgeCitation both decide through it, so a run and a citation read one line
+// the same way.
 func asksAIReference(words []string) bool {
 	if len(words) == 0 {
 		return false
@@ -214,14 +214,10 @@ func fillCommands(ref *reference.Reference, program string) {
 }
 
 // actionOf projects one action row, the vocabulary verb it declares it
-// performs, and its live parameters. A retired keyword is refused, never
-// offered, so it is not part of the grammar a reader learns.
+// performs, and its parameters.
 func actionOf(row leaction.Row) reference.Action {
 	action := reference.Action{Verb: row.Verb, Does: row.Does, ShortHelp: row.Summary, Description: row.Why, Writes: row.Writes, NoSlot: row.NoSlot}
 	for _, parameter := range row.Parameters {
-		if parameter.Retired != "" {
-			continue
-		}
 		action.Parameters = append(action.Parameters, reference.Parameter{
 			Keyword:   parameter.Keyword,
 			Value:     parameter.Value,

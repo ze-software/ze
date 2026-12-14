@@ -15,15 +15,16 @@ func rawDeclarationLine(params string) string {
 	return "#1 " + rpc.MethodDeclareRegistration + " " + params + "\n"
 }
 
-// TestRunFailsTheDecodeRowForTheRetiredSchemaKey proves the checker reads a
+// TestRunFailsTheDecodeRowForAnUnknownKey proves the checker reads a
 // declaration as the daemon does: a declaration that carries its module under
-// the retired "schema" key fails the decode row with the daemon's refusal,
-// which names the plugin and the "schemas" form to send, and the Stage 1 rows
-// after it are not judged, never passed. The same module under "schemas"
-// passes both, so the refusal is tied to the key and not to the module.
+// "schema", a key ze does not know, fails the decode row with the daemon's
+// ordinary unknown-key refusal, which names the plugin and the key, and the
+// Stage 1 rows after it are not judged, never passed. The same module under
+// "schemas" passes both, so the refusal is tied to the key and not to the
+// module.
 //
 // Method: a shell program that prints the line, run through Run.
-func TestRunFailsTheDecodeRowForTheRetiredSchemaKey(t *testing.T) {
+func TestRunFailsTheDecodeRowForAnUnknownKey(t *testing.T) {
 	const module = `{"module":"acme-conf","namespace":"urn:acme","yang-text":"module acme-conf {}"}`
 	stage1Checks := []string{"protocol-version", "help-texts", "command-names"}
 
@@ -33,8 +34,8 @@ func TestRunFailsTheDecodeRowForTheRetiredSchemaKey(t *testing.T) {
 		row := rowNamed(t, report, "declaration-decodes")
 		require.Equal(t, VerdictFail, row.Verdict, "reason %q", row.Reason)
 		assert.Equal(t, stageDeclare, row.Stage)
-		assert.Contains(t, row.Reason, `plugin "conformance-subject" sent its YANG module under "schema", a key ze no longer reads`)
-		assert.Contains(t, row.Reason, `send "schemas":[{"module":...,"namespace":...,"yang-text":...}] in place of "schema":{...}`)
+		assert.Contains(t, row.Reason, `plugin "conformance-subject" sent a Stage 1 declaration that carries a key ze does not know`)
+		assert.Contains(t, row.Reason, `unknown field "schema"`)
 		assert.NotEmpty(t, row.Fix, "a failed row names the change that fixes it")
 		for _, check := range stage1Checks {
 			later := rowNamed(t, report, check)

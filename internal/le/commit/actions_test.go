@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -26,12 +25,13 @@ func createAnswerForTest(root string, args leaction.Arguments) (any, int) {
 
 // TestCommitCreateHelpRendersEveryLiveKeyword validates AC-6: `le commit create
 // --help` renders every live keyword from the table, subject required and the
-// path and body keywords repeatable, and none of the three retired ones, and
-// it answers 0 because the reader asked a question. Method: read the listing's
-// create row, then render the page the help word prints.
+// path and body keywords repeatable, and none of the former keywords create no
+// longer declares, and it answers 0 because the reader asked a question.
+// Method: read the listing's create row, then render the page the help word
+// prints.
 //
-// MUTATION: drop Retired from push and it is listed; drop Repeat from body and
-// its row says it is given once.
+// MUTATION: declare push on create again and it is listed; drop Repeat from
+// body and its row says it is given once.
 func TestCommitCreateHelpRendersEveryLiveKeyword(t *testing.T) {
 	list := Actions()
 	index := slices.IndexFunc(list.Actions, func(row leaction.Row) bool { return row.Verb == "create" })
@@ -82,33 +82,14 @@ func TestCommitCreateHelpRendersEveryLiveKeyword(t *testing.T) {
 	}
 }
 
-// TestTheRetiredRedAdmissionsNameTheBody proves the two admissions the deleted
-// structural red check took are refused by name, with their value, and that the
-// refusal names the replacement: the reds go in the body. Method: one create
-// line per keyword through Answer, which must answer the usage code and print
-// a refusal naming the keyword and `body`.
-func TestTheRetiredRedAdmissionsNameTheBody(t *testing.T) {
-	for _, keyword := range []string{"structural-red-ok", "broken-head-fix"} {
-		t.Run(keyword, func(t *testing.T) {
-			_, err := parseCreate([]string{"subject", "s", "file", "a", keyword, "a reason"})
-			if err == nil {
-				t.Fatalf("create accepted %q, whose gate is deleted", keyword)
-			}
-			if !strings.Contains(err.Error(), strconv.Quote(keyword)) || !strings.Contains(err.Error(), "use body") {
-				t.Fatalf("the refusal %q does not name %q and its replacement body", err, keyword)
-			}
-		})
-	}
-}
-
-// TestCommitRefusesWhatItsTableRefuses validates AC-17 for commit: a retired
-// verb is refused naming its replacement, and the table's own refusals (an
-// unknown keyword, a retired keyword, a value missing, a word after push's
-// authorisation) answer 2, the code commit answered for each before its grammar
-// moved onto the table. Method: drive Answer, the entry point, and read codes.
+// TestCommitRefusesWhatItsTableRefuses validates AC-17 for commit: the table's
+// own refusals (an unknown verb, a former verb, an unknown keyword, a former
+// keyword, a value missing, a word after push's authorisation) answer 2, the
+// code commit answered for each before its grammar moved onto the table.
+// Method: drive Answer, the entry point, and read codes.
 func TestCommitRefusesWhatItsTableRefuses(t *testing.T) {
 	for _, line := range [][]string{
-		{"debt-list"},
+		{"debt-list"}, // a former verb gets the table's unknown-verb refusal
 		{"no-such-verb"},
 		{"create", "subject", "s", "mystery"},
 		{"create", "subject", "s", "unverified"},

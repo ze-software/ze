@@ -58,8 +58,8 @@ func registerIRRShapes() {
 
 // forwardShowIRR forwards `show bgp irr` to the plugin. It reads no word typed
 // after the command: the dispatcher has rewritten one word into
-// `| limit peer <word>` or a view, or refused it with its fix, before this
-// handler runs (commandDecls, DefaultSelector and RetiredSpellings).
+// `| limit peer <word>` or a view, or refused it, before this
+// handler runs (commandDecls, DefaultSelector).
 func forwardShowIRR(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRR, nil, ctx.PeerSelector())
 }

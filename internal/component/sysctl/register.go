@@ -357,7 +357,7 @@ func runSysctlPlugin(conn net.Conn) int {
 	p.OnExecuteCommand(func(_, command string, args []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
 		switch command {
 		// The dispatcher judged every word typed after a show command
-		// (commandDecls: default selector, retired spellings) and the value
+		// (commandDecls: default selector) and the value
 		// of its `| limit` key (pipeDecls: value kinds) before this runs, so
 		// no handler here reads a positional word.
 		case cmdShowSysctl:
@@ -614,9 +614,7 @@ func commandDecls() []sdk.CommandDecl {
 			Shape:   shapeTab,
 			Columns: []string{"key", "value", "source", "persistent"},
 			// `show sysctl` has no `| limit` key, so it declares no default
-			// selector: the dispatcher answers the retired `key` and
-			// `profile` words with their pipe form and refuses any other.
-			RetiredSpellings: showSysctlRetiredSpellings(),
+			// selector: the dispatcher refuses any word typed after it.
 		},
 		{
 			Name:    cmdShowSysctlKeys,

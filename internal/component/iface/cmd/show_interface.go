@@ -145,15 +145,8 @@ func init() {
 	// One word after either command is the interface it narrows to
 	// (`show interface eth0` runs as `show interface | limit name eth0`); the
 	// dispatcher rewrites it, so no handler here reads a positional word.
-	// `errors` and `counters` are views and run as `| errors` and `| counters`;
-	// `brief` names none, so it is declared retired with the view that replaced
-	// it, and never taken as an interface name.
+	// `errors` and `counters` are views and run as `| errors` and `| counters`.
 	command.RegisterDefaultSelector([]string{cmdShowInterface, cmdShowInterfaceRate}, command.SelectByKey(fieldName))
-	command.RegisterRetiredSpellings([]string{cmdShowInterface}, command.RetiredSpelling{
-		Pattern:     "brief",
-		Why:         "brief was retired; the compact one-line view of each interface is the | summary pipe",
-		Replacement: "show interface | summary",
-	})
 
 	command.RegisterShape([]string{cmdShowInterfacePPPoEClient}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowInterfacePPPoEClient},

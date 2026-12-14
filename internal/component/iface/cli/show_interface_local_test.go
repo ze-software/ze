@@ -165,17 +165,20 @@ func TestShowInterfaceLocalTwoWordsRefused(t *testing.T) {
 	assert.Contains(t, stderr, "fix: show interface | limit name name1")
 }
 
-// TestShowInterfaceLocalWordAfterFlagRefused asks whether the retired
-// rendering flag `--json`, alone, before a word or after one, is refused by
-// name before the backend is loaded, with the pipe that renders JSON as its
-// fix, and whether a word typed beside it is never read as an interface name.
+// TestShowInterfaceLocalWordAfterFlagRefused asks whether the flag `--json`,
+// alone, before a word or after one, is refused by name before the backend is
+// loaded, with the command's help as its fix, and whether a word typed beside
+// it is never read as an interface name.
 //
 // VALIDATES: item 17 of the rationalization (ai/rules/cli.md: no rendering
-// flag exists): `--json` is refused by name with the fix `show interface |
-// json`, whatever words surround it; `brief` alone keeps the judgment's own
-// refusal (retired, fix `| summary`).
-// PREVENTS: cmdShow looking up an interface called brief, or `--json` read as
-// a rendering flag again.
+// flag exists): `--json` is refused by name with the fix `show command help
+// "show interface"` and no pipe named in its place, whatever words surround
+// it. `brief` alone is the value of the default selector like any other word:
+// the judgment hands the handler `| limit name brief` and no token
+// (TestShowInterfaceLocalBriefIsAnInterfaceName checks the answer the real
+// handler then gives on Linux).
+// PREVENTS: a word beside `--json` read as an interface name, `--json` read
+// as a rendering flag again, or `brief` recognized as a former spelling.
 func TestShowInterfaceLocalWordAfterFlagRefused(t *testing.T) {
 	noArgDefs(t)
 
@@ -184,14 +187,13 @@ func TestShowInterfaceLocalWordAfterFlagRefused(t *testing.T) {
 		assert.Equal(t, 1, code, "show interface %q", args)
 		assert.Empty(t, stdout, "show interface %q", args)
 		assert.Contains(t, stderr, `unexpected flag "--json"`, "show interface %q", args)
-		assert.Contains(t, stderr, "fix: show interface | json", "show interface %q", args)
+		assert.Contains(t, stderr, `fix: show command help "show interface"`, "show interface %q", args)
+		assert.NotContains(t, stderr, "show interface | json", "show interface %q", args)
 	}
 
-	code, stdout, stderr := invokeShowInterface(t, "brief")
-	assert.Equal(t, 1, code)
-	assert.Empty(t, stdout)
-	assert.Contains(t, stderr, "brief was retired")
-	assert.Contains(t, stderr, "fix: show interface | summary")
+	judged := judgedShowInterface(t, "brief")
+	assert.Equal(t, []command.PipeOperation{{Name: ifacepkg.ShowInterfaceOpLimit, Args: []string{ifacepkg.ShowInterfaceKeyName, "brief"}}}, judged.PipeOperations())
+	assert.Empty(t, judged.Tokens())
 }
 
 // TestShowInterfaceLocalUnknownFlagRefused asks whether a flag `show

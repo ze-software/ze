@@ -33,17 +33,12 @@ const (
 	valueKindSessionID = "pppoe-session-id"
 )
 
-// The retired plural path, folded into bare `show pppoe session`. No node
-// declares it: `show pppoe` declares the word as a retired spelling, and the
-// dispatcher refuses it with the singular subject before any handler runs.
-const retiredWordSessions = "sessions"
-
 // The response payload keys that the column orders below name too.
 const (
 	keyInterface   = "interface"
 	keyInterfaces  = "interfaces"
 	keyMaxSessions = "max-sessions"
-	// keySessions holds the text of retiredWordSessions and names something
+	// keySessions holds the word `sessions` and names something
 	// else: the session count of an interface row, not a word an operator types.
 	keySessions = "sessions"
 )
@@ -88,11 +83,6 @@ func registerPPPoEDisplayMetadata() {
 		Example: "1",
 		Form: "A PPPoE session ID is a decimal number from 1 to 65535: RFC 2516 uses 0 " +
 			"before a session ID is assigned, so 0 names no session",
-	})
-	command.RegisterRetiredSpellings([]string{cmdShowPPPoE}, command.RetiredSpelling{
-		Pattern:     retiredWordSessions,
-		Why:         "show pppoe session lists every session bare and answers one with | limit id <id>",
-		Replacement: cmdShowPPPoESession,
 	})
 	command.RegisterDefaultSelector([]string{cmdShowPPPoESession}, command.SelectByKey(limitKeyID))
 

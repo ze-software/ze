@@ -47,8 +47,8 @@ var actions = []leaction.Action{
 	{
 		Verb:    "retired-commands",
 		Does:    doesCheck,
-		Summary: "refuse a line naming a retired or unheld le command",
-		Why: "no tracked line names a form the subject-first rename retired, " +
+		Summary: "refuse retired tags and harness names, and unheld le cites",
+		Why: "no tracked line names a retired build tag, harness file name or harness variable, " +
 			"or cites an le command le does not hold: its area, namespace and first verb",
 		Answer: atRoot(runRetiredCheck),
 	},

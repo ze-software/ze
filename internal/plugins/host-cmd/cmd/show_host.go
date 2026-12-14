@@ -24,15 +24,6 @@ const (
 	hostPipeGet       = "get"
 	hostPipeDepth     = "depth"
 	hostPipeRecursive = "recursive"
-
-	// The retired `show host` words that name no view of it. The section
-	// words (`cpu`, `nics`, ...) are views, which the dispatcher runs.
-	hostRetiredAll    = "all"
-	hostRetiredAllWhy = "bare show host returns the hardware overview directly, and | recursive expands every section"
-	hostRetiredAllFix = cmdShowHost + " | " + hostPipeRecursive
-	hostRetiredNIC    = "nic"
-	hostRetiredNICWhy = "hardware sections are selected after a pipe on show host, using the plural branch name nics"
-	hostRetiredNICFix = cmdShowHost + " | nics"
 )
 
 var (
@@ -63,6 +54,8 @@ func setShowHostDetectorForTest(det host.SectionDetector) func() {
 
 func registerShowHost() {
 	command.RegisterChildBoundary(cmdShowHost)
+	// `show host` has no `| limit` key, so it declares no default selector, and
+	// the dispatcher refuses any word left after it on every route.
 	command.RegisterShape([]string{cmdShowHost}, command.ShapeDoc)
 	command.RegisterColumns([]string{cmdShowHost},
 		command.ColumnOrder{"host", "platform", "kernel", "cpu", "memory"},
@@ -137,13 +130,6 @@ func registerShowHost() {
 			Expansion:   "get platform",
 		},
 	)
-	// `show host` has no `| limit` key, so it declares no default selector.
-	// Its retired spellings are answered by the dispatcher on every route,
-	// and any other word left after it is refused there too.
-	command.RegisterRetiredSpellings([]string{cmdShowHost},
-		command.RetiredSpelling{Pattern: hostRetiredAll, Why: hostRetiredAllWhy, Replacement: hostRetiredAllFix},
-		command.RetiredSpelling{Pattern: hostRetiredNIC, Why: hostRetiredNICWhy, Replacement: hostRetiredNICFix},
-	)
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
@@ -156,8 +142,7 @@ func registerShowHost() {
 func handleShowHost(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	// The handler reads the pipe operations alone. The line reader runs a
 	// word typed after `show host` that names a view as its pipe form and
-	// refuses any other word (the retired spellings and the leftover-word
-	// refusal), except beside a client flag the command does not declare: it
+	// refuses any other word (the leftover-word refusal), except beside a client flag the command does not declare: it
 	// then keeps the tail as typed (command.judgeTail), and every route
 	// refuses that flag by name before a handler runs: the dispatcher and the
 	// RPC wrapper route R4 (Server.wrapHandler) refuse every flag, and the

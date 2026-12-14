@@ -21,7 +21,7 @@ import (
 // captureLeftoverWhy is the why the dispatcher gives every word show capture
 // leaves after its protocol and tunnel-id leaves and does not take
 // (leftoverRefusal in internal/component/command/tail_judgment.go).
-const captureLeftoverWhy = "show capture declares no argument, view or retired spelling that takes them"
+const captureLeftoverWhy = "show capture declares no argument or view that takes them"
 
 // captureSelectorFix is the fix the dispatcher gives a leftover word after
 // `show capture l2tp 5`: the command with the protocol and tunnel-id leaves

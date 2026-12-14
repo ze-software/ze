@@ -7,9 +7,9 @@ import (
 )
 
 // TestDeclarationCarriesAListOfModules: the Stage 1 declaration carries every
-// module a plugin brings under `schemas`, in order, and the retired `schema`
-// object is refused. Method: marshal a declaration of two modules, then decode
-// a line in the old shape.
+// module a plugin brings under `schemas`, in order, and a `schema` object is
+// refused as the unknown key it is. Method: marshal a declaration of two
+// modules, then decode a line in the old shape.
 //
 // VALIDATES: the wire of the command step of spec-plugin-external-yang-at-startup:
 // one entry for each module, with its module, namespace and yang-text keys.
@@ -53,7 +53,7 @@ func TestDeclarationCarriesAListOfModules(t *testing.T) {
 	if len(old.Schemas) != 0 {
 		t.Fatalf("the old schema object was read as %+v; the protocol keeps no fallback", old.Schemas)
 	}
-	if !strings.Contains(err.Error(), `under "schema"`) || !strings.Contains(err.Error(), `"schemas"`) {
-		t.Fatalf("the refusal of the old shape does not name schema and schemas:\n%v", err)
+	if !strings.Contains(err.Error(), `unknown field "schema"`) {
+		t.Fatalf("the refusal of the old shape does not name the schema key:\n%v", err)
 	}
 }

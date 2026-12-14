@@ -779,9 +779,8 @@ type CommandExampleDecl struct {
 //
 // The node alone declares the command's help, visibility and arguments.
 type CommandDecl struct {
-	Name            string   `json:"name"`
-	Completable     bool     `json:"completable,omitempty"`
-	DeprecatedNames []string `json:"deprecated-names,omitempty"`
+	Name        string `json:"name"`
+	Completable bool   `json:"completable,omitempty"`
 
 	// Shape is the wire spelling of what the answer holds: "doc" for one
 	// document or one value, "map" for rows that carry their own keys, "tab"
@@ -839,12 +838,6 @@ type CommandDecl struct {
 	// than two choices, and with a key that is undeclared, named twice or
 	// untyped in key-values.
 	DefaultSelectorChoices []SelectorChoiceDecl `json:"default-selector-choices,omitempty"`
-
-	// RetiredSpellings lists the spellings the command no longer accepts, each
-	// with the sentence its refusal gives and the line that replaces it. The
-	// dispatcher matches the words left over after the command against them and
-	// words its refusal from the matching entry; no plugin code runs to word it.
-	RetiredSpellings []RetiredSpellingDecl `json:"retired-spellings,omitempty"`
 }
 
 // CommandTimeoutCeilingSeconds is the largest bound a plugin command may

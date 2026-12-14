@@ -16,7 +16,6 @@
 package server
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -34,17 +33,8 @@ const serverRecordMax = 16
 // builtin command.
 const CommandOwnerBuiltin = "builtin"
 
-// commandOwnedError is a deprecated alias refused because another holder
-// owns the name. Error keeps the registry's refusal text.
-type commandOwnedError struct {
-	message string
-	owner   string
-}
-
-func (e *commandOwnedError) Error() string { return e.message }
-
-// registerProcessCommands registers the commands and deprecated aliases a
-// plugin declared, and records each refusal on the plugin's process, naming
+// registerProcessCommands registers the commands a plugin declared, and
+// records each refusal on the plugin's process, naming
 // the owner of a name already held, for the doctor (AC-13). Each command is
 // listed with the help texts and the hidden flag of its node, which Register
 // reads from the registry's bound tree.
@@ -74,22 +64,6 @@ func registerProcessCommands(r *CommandRegistry, proc *process.Process, reg *plu
 			"owner", result.Owner, "error", result.Error,
 			"code", CodeDoctorPluginCommandNotRegistered)
 		proc.RecordCommandRefusal(process.CommandRefusal{Command: result.Name, Owner: result.Owner, Reason: result.Error})
-	}
-	for canonicalName, oldNames := range reg.CommandDeprecatedNames {
-		for _, oldName := range oldNames {
-			err := r.registerDeprecated(proc, oldName, canonicalName)
-			if err == nil {
-				logger().Debug("deprecated alias registered", "plugin", proc.Name(), "old", oldName, "new", canonicalName)
-				continue
-			}
-			owner := ""
-			if owned, ok := errors.AsType[*commandOwnedError](err); ok {
-				owner = owned.owner
-			}
-			logger().Warn("deprecated alias rejected", "plugin", proc.Name(), "old", oldName, "new", canonicalName,
-				"owner", owner, "error", err, "code", CodeDoctorPluginCommandNotRegistered)
-			proc.RecordCommandRefusal(process.CommandRefusal{Command: oldName, Alias: true, Owner: owner, Reason: err.Error()})
-		}
 	}
 }
 

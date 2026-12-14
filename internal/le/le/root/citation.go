@@ -15,12 +15,6 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// ErrCitationRetired marks a cited line that opens with a retired spelling.
-// The retired-name sweep reports that line itself, naming the successor, so a
-// caller that already holds that report skips it rather than reporting it
-// twice.
-var ErrCitationRetired = errors.New("the line names a retired spelling")
-
 // JudgeCitation answers whether le holds what a cited line names: the area,
 // or the namespace, and the first word after the area, read from the verb the
 // way dispatch reads it (leaction.List.AtVerb). words
@@ -49,11 +43,6 @@ func JudgeCitation(words []string) error {
 		if asksAIReference(words) {
 			return nil
 		}
-	}
-	// A retired spelling is refused before anything resolves it, as dispatch
-	// refuses it (retiredLine).
-	if retiredSpelling("le", "", words) != nil {
-		return ErrCitationRetired
 	}
 	name, handler, rest := resolve(words)
 	if token, after, nested := nestedNamespace(name, rest); nested {

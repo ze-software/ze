@@ -20,8 +20,6 @@ const (
 	CodeDoctorManagedConfigFetchUndelivered = "doctor-managed-config-fetch-undelivered"
 	// CodeDoctorCommandEnsureRollbackFailed is the doctor diagnostic code "doctor-command-ensure-rollback-failed".
 	CodeDoctorCommandEnsureRollbackFailed = "doctor-command-ensure-rollback-failed"
-	// CodeDoctorCommandDeprecatedUsed is the doctor diagnostic code "doctor-command-deprecated-used".
-	CodeDoctorCommandDeprecatedUsed = "doctor-command-deprecated-used"
 	// CodeDoctorCommandHandlerHung is the doctor diagnostic code "doctor-command-handler-hung".
 	CodeDoctorCommandHandlerHung = "doctor-command-handler-hung"
 	// CodeDoctorConfigReloadRefused is the doctor diagnostic code "doctor-config-reload-refused".
@@ -147,13 +145,6 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Examples: []string{exampleShowDoctor, exampleShowErrors, "ze show diagnostic doctor-command-ensure-rollback-failed"},
 	},
 	{
-		Code:  CodeDoctorCommandDeprecatedUsed,
-		Title: "Deprecated command name used",
-		Description: "A client ran a command by a deprecated name. It still runs, as an alias of the current name, which the event names. " +
-			"Change the script or client to use the current name.",
-		Examples: []string{exampleShowDoctor, exampleShowErrors, "ze show diagnostic doctor-command-deprecated-used"},
-	},
-	{
 		Code:  CodeDoctorCommandHandlerHung,
 		Title: "Command handler timed out",
 		Description: "A builtin command handler did not return before its execution deadline, so the dispatcher returned a timeout error to the caller instead of wedging the session. " +
@@ -199,7 +190,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  CodeDoctorPluginCommandNotRegistered,
 		Title: "Plugin command not registered",
-		Description: "A running plugin declared a command, or a deprecated alias of one, whose name another plugin already owns, so the command was refused and its name reaches the other plugin's handler. " +
+		Description: "A running plugin declared a command whose name another plugin already owns, so the command was refused and its name reaches the other plugin's handler. " +
 			"The row names both plugins and the command. Remove or rename the command in one of them.",
 		Examples: []string{exampleShowDoctor, "ze show diagnostic doctor-plugin-command-not-registered"},
 	},

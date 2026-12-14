@@ -15,9 +15,7 @@ module ze-cli-commit-cmd {
             ze:rpc "ze-bgp-api:commit";
             description "Actions: start (begin a commit), end (finalize), eor (signal end of
 RIB), rollback (undo), show (inspect), withdraw (queue a route withdrawal), list
-(show all commits). Grammar: request commit <action> [<name>] [route <prefix>].
-The older order request commit <name> <action> is still accepted, and its answer
-carries a deprecated key naming the current spelling.";
+(show all commits). Grammar: request commit <action> [<name>] [route <prefix>].";
             ze:help "Group route changes into named atomic commits.";
             leaf action {
                 type enumeration {

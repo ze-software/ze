@@ -4,7 +4,6 @@ package commit
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -139,18 +138,6 @@ var declaredTrailers = []struct {
 	{specdesign.DesignApprovedTrailer, "create from Thomas's approval record (./le spec design approve), the record that carries it to a later text (./le spec design carry), or his away admission", true},
 }
 
-// retiredVerbs maps each verb the derived debt removed to what replaced it. It
-// feeds only the refusal: none of these verbs dispatches.
-var retiredVerbs = map[string]string{
-	"debt-list":      "run ./le commit " + keywordDebtStatus + " instead",
-	"debt-clear":     noVerifyOwed,
-	"debt-discharge": `run ./le commit create ... attest <commit> "<owner words>" instead`,
-}
-
-// noVerifyOwed answers a retired word that once cleared or skipped a local
-// verify: no agent runs ./le verify, and nothing replaces it.
-const noVerifyOwed = "nothing replaces it: no commit or push owes a local verify, and GitHub CI verifies the pushed commit"
-
 // messageResult is a validated message preview.
 type messageResult struct {
 	Message string `json:"text"`
@@ -162,17 +149,11 @@ type sessionResult struct {
 }
 
 // Answer delegates approval lines to their registered sub-area's table.
-// Other commit-workflow lines use the parent table. A removed verb is refused
-// with its replacement before the table answers that it has no such action.
+// Other commit-workflow lines use the parent table.
 func Answer(args []string) (any, int) {
 	if len(args) != 0 {
 		if args[0] == actionApprovalCheck {
 			return ApprovalAnswer(args[1:])
-		}
-		if replacement, retired := retiredVerbs[args[0]]; retired {
-			leaction.ReportError(errors.New("commit verb " + strconv.Quote(args[0]) +
-				" was removed: " + replacement))
-			return nil, 2
 		}
 	}
 	return table().Answer(args)
@@ -525,20 +506,9 @@ var createParameters = []leaction.Parameter{
 	{Keyword: keywordDecisionChange, Kind: leaction.KindString, Value: "owner words", Requirement: leaction.Optional,
 		Help: "Thomas's words for a changed decision row"},
 	{Keyword: keywordDryRun, Kind: leaction.KindSwitch, Help: "print the message and the script and write neither"},
-	{Keyword: keywordPush, Retired: `./le commit push "<owner authorisation>"`},
-	{Keyword: "unverified", Retired: noVerifyOwed},
-	{Keyword: "missing-full-verify-ok", Retired: noVerifyOwed},
-	// A red prevents a release, never a commit (ai/META-DECISIONS.md, "Ze is
-	// pre-release"), so no gate is left for these two to admit a commit past.
-	{Keyword: "structural-red-ok", Retired: redsInTheBody},
-	{Keyword: "broken-head-fix", Retired: redsInTheBody},
 }
 
-// redsInTheBody is what replaced the two admissions the structural red check
-// took: the commit names each red its author knows of in its body.
-const redsInTheBody = `body "<each red you know of and its cause>"`
-
-// keywordPolicy is what one live create keyword means to an attestation.
+// keywordPolicy is what one create keyword means to an attestation.
 type keywordPolicy struct {
 	// Given reports whether Options carries the keyword, for a refusal that
 	// judges Options rather than argv: Create is callable as Go. Every live

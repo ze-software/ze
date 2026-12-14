@@ -169,8 +169,8 @@ func TestBgpSummary_FilterByFamily(t *testing.T) {
 }
 
 // TestBgpSummary_FamilyPath exercises address-family narrowing through the
-// dispatcher on `show bgp | limit family <afi/safi>` and verifies the retired
-// `show bgp family <afi> <safi>` path refuses with its replacement.
+// dispatcher on `show bgp | limit family <afi/safi>` and verifies the former
+// `show bgp family <afi> <safi>` path gets the ordinary leftover-word refusal.
 func TestBgpSummary_FamilyPath(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
@@ -190,11 +190,13 @@ func TestBgpSummary_FamilyPath(t *testing.T) {
 	summary := dispatchedDataMap(t, resp)
 	assert.Equal(t, "ipv4/unicast", summary["family"])
 
-	retiredResp, retiredErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp family ipv4 unicast")
-	assertRetiredSpelling(t, retiredErr)
-	require.NotNil(t, retiredResp)
-	assert.Equal(t, plugin.StatusError, retiredResp.Status)
-	assert.Contains(t, retiredResp.Error, "show bgp | limit family ipv4/unicast")
+	// Three words after `show bgp` are never the default selector's value.
+	const former = "show bgp family ipv4 unicast"
+	formerResp, formerErr := ctx.Server.Dispatcher().Dispatch(ctx, former)
+	assertLeftoverWords(t, formerErr, former)
+	require.NotNil(t, formerResp)
+	assert.Equal(t, plugin.StatusError, formerResp.Status)
+	assert.Contains(t, formerResp.Error, "fix: "+leftoverFix)
 }
 
 // TestBgpSummary_UnknownFamilyRejects verifies the dispatcher refuses an
@@ -1262,11 +1264,10 @@ func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 		{command: "show bgp adj-rib-in status"},
 		// None of these words is a child command. `status`, `summary` and
 		// `cache` are views `show bgp rpki` runs, and `status` one `show bgp rs`
-		// runs; `aspa`, `roa` and `show bgp rs peers` are retired spellings the
-		// dispatcher refuses with their fix (rpkiRetiredSpellings in
-		// rpki/rpki_command.go, the rs commandDecls in rs/server.go). Each line
-		// is its command's, so it resolves that command's own order, never
-		// `show bgp`'s.
+		// runs; `aspa`, `roa` and the `peers` of `show bgp rs peers` are words
+		// those commands do not take, which the dispatcher refuses with the
+		// ordinary leftover-word refusal. Each line is its command's, so it
+		// resolves that command's own order, never `show bgp`'s.
 		{command: "show bgp rpki aspa", orders: rpkiOrders},
 		{command: "show bgp rpki cache", orders: rpkiOrders},
 		{command: "show bgp rpki roa", orders: rpkiOrders},

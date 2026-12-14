@@ -81,8 +81,7 @@ var heavyAreas struct {
 // It answers false for every line that starts no work: a help question
 // (`help <area>`, a trailing help word as asksForUsage reads it, or a
 // trailing help word of a pass-through area, whose program prints its own
-// help), a retired spelling and an unknown word, which dispatch refuses, a
-// namespace, which prints its members, and the bare name of an area whose
+// help), an unknown word, which dispatch refuses, a namespace, which prints its members, and the bare name of an area whose
 // table holds rows and no default action, which prints its listing.
 //
 // It reads the shared registry, so it MUST be called after every area's init
@@ -147,8 +146,8 @@ type typedLine struct {
 // renderer's (splitChain), and the area is the longest registered command
 // among the leading words (resolve). It answers false for a line that
 // reaches no area's handler: no word at all, a help question (`help <area>`,
-// or a help word as asksForUsage reads it), a retired spelling and an unknown
-// word, which dispatch refuses, and a namespace, which prints its members.
+// or a help word as asksForUsage reads it), an unknown word, which dispatch
+// refuses, and a namespace, which prints its members.
 func resolveLine(words []string) (typedLine, bool) {
 	launched := withoutLauncherWords(words)
 	own, _ := splitChain(launched)
@@ -156,9 +155,6 @@ func resolveLine(words []string) (typedLine, bool) {
 		return typedLine{}, false
 	}
 	if isHelpArg(own[0]) {
-		return typedLine{}, false
-	}
-	if retiredSpelling("le", "", own) != nil {
 		return typedLine{}, false
 	}
 	name, handler, rest := resolve(own)

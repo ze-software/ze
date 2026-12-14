@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/transaction"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -133,11 +135,15 @@ const (
 	actionList     = "list"
 )
 
-// commitActionKeywords is the set of valid commit action keywords.
-var commitActionKeywords = map[string]bool{
-	actionList: true, actionStart: true, actionEnd: true, actionEOR: true,
-	actionRollback: true, actionShow: true, actionWithdraw: true,
+// commitActions are the commit action keywords, in the order the YANG
+// enumeration of the action leaf declares them (ze-cli-commit-cmd).
+var commitActions = []string{
+	actionList, actionStart, actionEnd, actionEOR, actionRollback, actionShow, actionWithdraw,
 }
+
+// commitActionFix is the fix of a first word that is no commit action: the
+// help of request commit, which lists its actions and their grammar.
+const commitActionFix = `show command help "request commit"`
 
 // leafRoute is the keyword-only leaf of request commit that carries the prefix
 // withdraw queues (ze-cli-commit-cmd).
@@ -147,7 +153,7 @@ const leafRoute = "route"
 // bound (ze-cli-commit-cmd): the action and name leaves, which take the words
 // no keyword took, in the order typed, and the route leaf after its keyword.
 //
-// Canonical grammar (action before identifier):
+// Grammar (action before identifier):
 //
 //	commit list                          - list active commits
 //	commit start <name>                  - start named commit
@@ -156,10 +162,6 @@ const leafRoute = "route"
 //	commit rollback <name>               - discard queued routes
 //	commit show <name>                   - show queued count
 //	commit withdraw <name> route <pfx>   - withdraw a route
-//
-// Deprecated grammar (accepted with deprecation warning):
-//
-//	commit <name> start|end|eor|rollback|show|withdraw ...
 func handleCommit(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	words := validated.PositionalTokens()
 	if len(words) == 0 {
@@ -194,48 +196,46 @@ func handleCommit(ctx *pluginserver.CommandContext, validated command.ValidatedA
 	if call.action == actionWithdraw && !routeTyped {
 		return commitRouteRefusal(call.name)
 	}
-	return dispatchCommitAction(ctx, call.action, call.name, route, call.deprecated)
+	return dispatchCommitAction(ctx, call.action, call.name, route)
 }
 
-// commitCall is the action and name the words no keyword took spell, in
-// either order the grammar accepts.
+// commitCall is the action and name the words no keyword took spell.
 type commitCall struct {
-	action     string
-	name       string // empty when no name was typed
-	deprecated bool   // typed in the older <name> <action> order
+	action string
+	name   string // empty when no name was typed
 }
 
 // commitCallOf reads the action and name leaves from the words no keyword
-// took. The action comes first, or second after the name in the deprecated
-// order. A word past those two is a word the grammar does not declare, and is
-// refused.
+// took, the action first and the name after it. A first word that is no
+// action, and a word past those two, are words the grammar does not declare,
+// and are refused.
 func commitCallOf(words []string) (commitCall, *plugin.Response, error) {
 	var call commitCall
-	switch {
-	case commitActionKeywords[words[0]]:
-		call.action, words = words[0], words[1:]
-		if len(words) > 0 {
-			call.name, words = words[0], words[1:]
-		}
-	case len(words) < 2:
-		return call, &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "usage: commit start|end|eor|rollback|show|withdraw <name>",
-		}, fmt.Errorf("missing action for commit %q", words[0])
-	case !commitActionKeywords[words[1]]:
-		var tb textbuf.Buffer
-		return call, &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  tb.Str("unknown commit action: ").Str(words[1]).String(),
-		}, fmt.Errorf("unknown commit action: %s", words[1])
-	default:
-		call.name, call.action, call.deprecated, words = words[0], words[1], true, words[2:]
+	if !slices.Contains(commitActions, words[0]) {
+		resp, err := commitActionRefusal(words[0])
+		return call, resp, err
+	}
+	call.action, words = words[0], words[1:]
+	if len(words) > 0 {
+		call.name, words = words[0], words[1:]
 	}
 	if len(words) > 0 {
 		resp, err := commitWordRefusal(words[0], call.action)
 		return call, resp, err
 	}
 	return call, nil, nil
+}
+
+// commitActionRefusal refuses a first word that is none of the commit
+// actions, naming the actions the grammar takes there. Its fix is the
+// command's help, a line the operator can run as written, and is built from
+// no word the operator typed.
+func commitActionRefusal(word string) (*plugin.Response, error) {
+	var problem, why textbuf.Buffer
+	problem.Str("unknown commit action ").Quoted(word)
+	why.Str("request commit takes its action first, one of: ").Str(strings.Join(commitActions, ", "))
+	refusal := opererr.New(problem.String(), why.String(), commitActionFix)
+	return plugin.OperatorErrorResponse(refusal), refusal
 }
 
 // commitWordRefusal refuses a word that action does not take, naming the
@@ -286,32 +286,20 @@ func commitGrammarOf(action string) string {
 
 // dispatchCommitAction routes a commit action to the right handler. route is
 // the prefix withdraw queues, and is read by withdraw alone.
-func dispatchCommitAction(ctx *pluginserver.CommandContext, action, name, route string, deprecated bool) (*plugin.Response, error) {
-	withDeprecation := func(resp *plugin.Response, err error) (*plugin.Response, error) {
-		if !deprecated || resp == nil || resp.Status != plugin.StatusDone {
-			return resp, err
-		}
-		var tb textbuf.Buffer
-		newForm := tb.Str("commit ").Str(action).Byte(' ').Str(name).String()
-		if data, ok := resp.Data.(plugin.Map); ok {
-			data["deprecated"] = tb.Reset().Str("use: ").Str(newForm).String()
-		}
-		return resp, err
-	}
-
+func dispatchCommitAction(ctx *pluginserver.CommandContext, action, name, route string) (*plugin.Response, error) {
 	switch action {
 	case actionStart:
-		return withDeprecation(handleNamedCommitStart(ctx, name))
+		return handleNamedCommitStart(ctx, name)
 	case actionEnd:
-		return withDeprecation(handleNamedCommitEnd(ctx, name, false))
+		return handleNamedCommitEnd(ctx, name, false)
 	case actionEOR:
-		return withDeprecation(handleNamedCommitEnd(ctx, name, true))
+		return handleNamedCommitEnd(ctx, name, true)
 	case actionRollback:
-		return withDeprecation(handleNamedCommitRollback(ctx, name))
+		return handleNamedCommitRollback(ctx, name)
 	case actionShow:
-		return withDeprecation(handleNamedCommitShow(ctx, name))
+		return handleNamedCommitShow(ctx, name)
 	case actionWithdraw:
-		return withDeprecation(handleNamedCommitWithdraw(ctx, name, route))
+		return handleNamedCommitWithdraw(ctx, name, route)
 	default:
 		var tb textbuf.Buffer
 		return &plugin.Response{

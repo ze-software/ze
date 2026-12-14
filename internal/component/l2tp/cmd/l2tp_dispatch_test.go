@@ -142,22 +142,26 @@ func TestL2TPUnjudgedLimitIDIsInternalFault(t *testing.T) {
 }
 
 // VALIDATES: AC-9 and AC-11, two words are refused with the `| limit` fix
-// (the retired `show l2tp tunnel id 100`), and the retired plural paths and
-// `show l2tp observer all` are retired spellings refused by the dispatcher
-// with their fix. Moved from TestL2TPRetiredPluralPathsAreRefused and the
-// "retired path selectors are refused" handler subtests.
-// PREVENTS: a retired spelling answering, or reaching a handler as a word.
-func TestL2TPDispatcherRefusesRetiredSpellings(t *testing.T) {
+// (`show l2tp tunnel id 100`), and the former plural paths and
+// `show l2tp observer all` are words those commands do not take, refused by
+// the dispatcher with the ordinary refusal. Moved from
+// TestL2TPRetiredPluralPathsAreRefused and the "retired path selectors are
+// refused" handler subtests.
+// PREVENTS: a former spelling answering, or reaching a handler as a word.
+func TestL2TPDispatcherRefusesFormerSpellings(t *testing.T) {
 	require.Contains(t, l2tpRefusal(t, "show l2tp tunnel id 100").Fix(), "| limit id")
 	require.Contains(t, l2tpRefusal(t, "show l2tp tunnel history id 100").Fix(), "| limit id")
+	// The fix is the ordinary refusal's: the command's view when it has one
+	// (`show l2tp` has `| statistics`), else its default selector with the
+	// value kind's example (`show l2tp observer | limit id 1`).
 	for line, fix := range map[string]string{
-		"show l2tp " + retiredWordTunnels:  cmdShowL2TPTunnel,
-		"show l2tp " + retiredWordSessions: cmdShowL2TPSession,
-		"show l2tp observer " + argAll:     cmdShowL2TPObserver,
+		"show l2tp tunnels":            cmdShowL2TP + " | statistics",
+		"show l2tp sessions":           cmdShowL2TP + " | statistics",
+		"show l2tp observer " + argAll: cmdShowL2TPObserver + " | limit id 1",
 	} {
 		refusal := l2tpRefusal(t, line)
 		require.Contains(t, refusal.Problem(), line, "problem of %q names the typed path", line)
-		require.Contains(t, refusal.Problem(), "is a retired spelling", "problem of %q", line)
+		require.Contains(t, refusal.Problem(), "does not take", "problem of %q", line)
 		require.Equal(t, fix, refusal.Fix(), "fix of %q", line)
 	}
 }
@@ -216,8 +220,8 @@ func TestL2TPPositionalIDBesidePipeIsTwoIDs(t *testing.T) {
 // `show l2tp cqm all` (words the handler refused before the change) are the
 // login `summary` and the login `all`, which the owner refuses naming the
 // logins CQM tracks.
-// PREVENTS: a retired word answering no rows, or answering the summary.
-func TestL2TPCQMRetiredWordsAreUnknownLogins(t *testing.T) {
+// PREVENTS: a former word answering no rows, or answering the summary.
+func TestL2TPCQMFormerWordsAreUnknownLogins(t *testing.T) {
 	publishFake(t, &fakeService{
 		loginSummaries: []l2tppkg.LoginSummary{{Login: "alice"}},
 		loginSamples:   func(string) []l2tppkg.CQMBucket { return nil },

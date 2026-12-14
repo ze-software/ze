@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -23,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/syncutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -1202,23 +1204,31 @@ func TestValidateHelpDecls(t *testing.T) {
 	}
 }
 
-// TestValidateHelpDeclsRefusesTheRetiredKey checks the exact Stage 1 decoder
-// the daemon runs before its declaration checks. A retired key is refused
-// even if empty or sent alongside the other spelling of the summary.
+// TestStage1DecoderRefusesTheFormerHelpKeys checks the exact Stage 1 decoder
+// the daemon runs before its declaration checks. A command key ze does not
+// know, `help` or `short-help`, is refused even if empty or sent alongside
+// the other, with the ordinary unknown-key refusal.
 //
-// VALIDATES: AC-97. The error identifies the command, key and replacement.
-// PREVENTS: a plugin's retired summary disappearing without a refusal.
-func TestValidateHelpDeclsRefusesTheRetiredKey(t *testing.T) {
-	for _, payload := range []string{
-		`{"name":"show x","help":"Show x."}`,
-		`{"name":"show x","help":""}`,
-		`{"name":"show x","short-help":"Show x.","help":"Show x."}`,
+// VALIDATES: AC-97 and AC-119. The refusal is the operator error every
+// unknown key gets: its problem names the plugin, the decode error names the
+// first such key, and nothing names a YANG statement as its replacement.
+// PREVENTS: a plugin's summary key disappearing without a refusal, or the
+// refusal answering a former key with the spelling that replaced it.
+func TestStage1DecoderRefusesTheFormerHelpKeys(t *testing.T) {
+	for _, tc := range []struct {
+		payload, key string
+	}{
+		{`{"name":"show x","help":"Show x."}`, "help"},
+		{`{"name":"show x","help":""}`, "help"},
+		{`{"name":"show x","short-help":"Show x.","help":"Show x."}`, "short-help"},
 	} {
-		_, err := rpc.DecodeDeclaration(helpSubject, []byte(`{"protocol-version":1,"commands":[`+payload+`]}`))
-		require.Error(t, err, "the retired key was accepted")
-		assert.Contains(t, err.Error(), `"help"`, "the refusal must name the retired key")
-		assert.Contains(t, err.Error(), "ze:help", "the refusal must name its replacement")
-		assert.Contains(t, err.Error(), "show x", "the refusal must name the command")
+		_, err := rpc.DecodeDeclaration(helpSubject, []byte(`{"protocol-version":1,"commands":[`+tc.payload+`]}`))
+		require.Error(t, err, "%s: the unknown key was accepted", tc.payload)
+		refusal, isOperatorError := errors.AsType[*opererr.Error](err)
+		require.True(t, isOperatorError, "%s: refused with %T: %v", tc.payload, err, err)
+		assert.Equal(t, `plugin "`+helpSubject+`" sent a Stage 1 declaration that carries a key ze does not know`, refusal.Problem(), tc.payload)
+		assert.Contains(t, err.Error(), `unknown field "`+tc.key+`"`, "%s: the refusal must name the key", tc.payload)
+		assert.NotContains(t, err.Error(), "ze:help", "%s: the refusal names no replacement", tc.payload)
 	}
 }
 

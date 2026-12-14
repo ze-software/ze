@@ -141,24 +141,6 @@ func pipeDecls() []sdk.PipeDecl {
 	}
 }
 
-// showSysctlRetiredSpellings declares the retired `show sysctl key <key>` and
-// `show sysctl profile <name>`, which reach `show sysctl` as words. The
-// dispatcher answers each with the pipe that replaced it and refuses any other
-// word after `show sysctl`; a word is never copied into the fix, because
-// `show sysctl` has no `| limit` key to type it.
-func showSysctlRetiredSpellings() []rpc.RetiredSpellingDecl {
-	const (
-		whyKey     = "show sysctl key was retired; one key's detail is show sysctl keys narrowed with | limit key"
-		whyProfile = "show sysctl profile was retired; one profile's detail is show sysctl profiles narrowed with | limit profile"
-	)
-	return []rpc.RetiredSpellingDecl{
-		{Pattern: limitKeyKey, Why: whyKey, Replacement: fixShowSysctlKey},
-		{Pattern: limitKeyKey + " *", Why: whyKey, Replacement: fixShowSysctlKey},
-		{Pattern: limitKeyProfile, Why: whyProfile, Replacement: fixShowSysctlProfile},
-		{Pattern: limitKeyProfile + " *", Why: whyProfile, Replacement: fixShowSysctlProfile},
-	}
-}
-
 // unknownSysctlProfile refuses `| limit profile <name>` for a profile the
 // registry does not hold, listing the ones it holds: a name kind's owner
 // refuses a name it does not hold, so an unknown profile never answers an

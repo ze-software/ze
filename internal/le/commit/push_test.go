@@ -359,16 +359,19 @@ func TestDebtWarningListsAtMostFiveItems(t *testing.T) {
 	}
 }
 
-// TestRemovedKeywordsNameReplacement validates AC-21: each keyword the
-// derived debt removed from create is refused naming its replacement.
-func TestRemovedKeywordsNameReplacement(t *testing.T) {
-	for keyword, replacement := range map[string]string{
-		"unverified": "GitHub CI verifies the pushed commit", "missing-full-verify-ok": "GitHub CI verifies the pushed commit",
-		"push": `./le commit push "<owner authorisation>"`,
-	} {
+// TestRemovedKeywordsAreUnknownWords validates AC-21: a keyword create no
+// longer declares is refused like any word it never declared, naming the word
+// and listing every keyword create takes, so the line is never accepted with
+// the word dropped or read as a value.
+func TestRemovedKeywordsAreUnknownWords(t *testing.T) {
+	for _, keyword := range []string{"unverified", "missing-full-verify-ok", "push"} {
 		_, err := parseCreate([]string{"subject", "s", keyword})
-		if err == nil || !strings.Contains(err.Error(), replacement) {
-			t.Fatalf("create %s: %v, want the refusal naming %s", keyword, err, replacement)
+		if err == nil {
+			t.Fatalf("create accepted %q, which it does not declare", keyword)
+		}
+		if !strings.Contains(err.Error(), `takes no argument keyword "`+keyword+`"`) ||
+			!strings.Contains(err.Error(), "use one of:") || !strings.Contains(err.Error(), "subject") {
+			t.Fatalf("create %s: %q, want the unknown-keyword refusal naming %q and listing the live keywords", keyword, err, keyword)
 		}
 	}
 	// The table names the value the line left out, the attestation's second.

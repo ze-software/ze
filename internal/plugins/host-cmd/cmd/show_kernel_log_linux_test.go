@@ -169,9 +169,9 @@ func TestParseKernelLogArgsBounds(t *testing.T) {
 			}
 		})
 	}
-	// The retired positional spellings (`count <n>`, `level <lvl>`) are judged
-	// by the dispatcher (TestKernelLogDispatcherRetiredSpellings), and so is a
-	// stray word (TestKernelLogDispatcherRefusesLeftoverWord).
+	// The words typed after the command (`count <n>` and `level <lvl>`
+	// included) are judged by the dispatcher (show_kernel_log_dispatch_test.go,
+	// TestKernelLogDispatcherRefusesLeftoverWord among them).
 }
 
 // drainKmsg must RETURN once the descriptor has no more records queued.

@@ -19,7 +19,7 @@ import (
 // docs/architecture/doctor-and-health-checks.md, "Event codes"): a payload or
 // state only a defect produces, a refused plugin request, an answer or a
 // queue that never reached its plugin, a config parent left behind, a
-// deprecated command name, a managed client never told of a change, a
+// managed client never told of a change, a
 // managed client whose config-fetch answer could not be sent over a live
 // connection, a managed configuration hash chain that did not converge after
 // resync, a configuration reload the server refused, a restarted external
@@ -35,7 +35,6 @@ var serverEventCodes = []diagnostic.EventCode{
 	{Code: CodeDoctorPluginAnswerUndelivered},
 	{Code: CodeDoctorPluginDrainIncomplete},
 	{Code: CodeDoctorCommandEnsureRollbackFailed},
-	{Code: CodeDoctorCommandDeprecatedUsed},
 	{Code: CodeDoctorCommandHandlerHung},
 	{Code: CodeDoctorManagedClientNotifyDropped},
 	{Code: CodeDoctorManagedConfigFetchUndelivered},

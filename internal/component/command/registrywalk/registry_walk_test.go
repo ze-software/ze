@@ -541,9 +541,9 @@ func takesFreeText(defs []command.ArgDef) bool {
 // A command that declares a rest-of-line leaf takes free text whole and is not
 // probed. On a command with a default selector, one leftover word is its
 // shorthand, so two are typed; two words are refused with the `| limit` fix
-// (AC-9). A plugin command's default selector and retired spellings reach the
-// registries at Stage 1 too, so its line is judged as on a command that
-// declares neither; its census line says `plugin`.
+// (AC-9). A plugin command's default selector reaches the registries at
+// Stage 1 too, so its line is judged as on a command that declares none; its
+// census line says `plugin`.
 //
 // VALIDATES: AC-10, every word left over after a command's declared grammar and
 // after the view-word or default-selector rewrite is refused, with a problem,
@@ -551,7 +551,7 @@ func takesFreeText(defs []command.ArgDef) bool {
 // PREVENTS: a command that passes undeclared words through to its handler,
 // which reads or drops them unjudged: an escape in the tail judgment
 // (tail_judgment.go judgeTailWords, leftoverRefusal) for a command that
-// declares no default selector or retired spellings, or a handler reading an
+// declares no default selector, or a handler reading an
 // argument its command's model does not declare.
 func TestRegistryWalkStrayWord(t *testing.T) {
 	walk := readRegistryWalk(t)

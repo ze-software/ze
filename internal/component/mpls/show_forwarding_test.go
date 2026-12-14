@@ -68,23 +68,20 @@ func requireForwardingRefusal(t *testing.T, line string) *opererr.Error {
 
 // VALIDATES: the words typed after `show mpls forwarding` are judged by the
 // dispatcher (command.CanonicalLine) before the handler runs. The model
-// declares no leaf on the command, so the retired positional row cap (`limit`
-// and `limit 5`) is answered by its declared retired spelling, whose fix is
-// `show mpls forwarding | first <n>` with the typed count never copied in,
-// and any other word is refused as a word the command does not take, quoting
-// the line, with the command alone as the fix (it has no view and no
-// `| limit` key to name).
+// declares no leaf on the command, so every word typed after it, the former
+// positional row cap (`limit` and `limit 5`) included, is refused as a word
+// the command does not take, quoting the line, with the command alone as the
+// fix (it has no view and no `| limit` key to name).
 // PREVENTS: a word after `show mpls forwarding` reaching the handler, which
 // reads only `| first`, so the whole table would answer a question the
-// operator did not ask; or the retired `limit` losing its `| first <n>` hint.
+// operator did not ask.
 // Replaces the handler's own refusals, which the dispatcher made unreachable.
 func TestShowMPLSForwardingWordsJudgedByTheDispatcher(t *testing.T) {
 	for _, line := range []string{cmdShowMPLSForwarding + " limit", cmdShowMPLSForwarding + " limit 5"} {
 		refusal := requireForwardingRefusal(t, line)
-		assert.Contains(t, refusal.Problem(), "is a retired spelling", line)
+		assert.Contains(t, refusal.Problem(), "does not take", line)
 		assert.Contains(t, refusal.Problem(), line, "the problem quotes the line as typed")
-		assert.Equal(t, showMPLSForwardingLimitRetiredWhy, refusal.Why(), line)
-		assert.Equal(t, "show mpls forwarding | first <n>", refusal.Fix(), line)
+		assert.Equal(t, cmdShowMPLSForwarding, refusal.Fix(), line)
 	}
 
 	line := cmdShowMPLSForwarding + " bogus"

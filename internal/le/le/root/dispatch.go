@@ -23,7 +23,6 @@ import (
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
-	leretired "github.com/ze-software/ze/internal/le/le/retired"
 )
 
 // isHelpArg reports whether the word asks for usage rather than naming a
@@ -177,11 +176,6 @@ func DispatchWithStartup(program string, args []string, startup func()) int {
 		if asksAIReference(args[1:]) {
 			return helpAI(program, args[2:])
 		}
-		// A retired spelling asked about is refused as dispatch refuses it,
-		// naming the help question, spelled as typed, that answers it now.
-		if retired := retiredLine(program, args); retired != nil {
-			return refuseRetired(retired)
-		}
 		return helpAsked(program, args[1:])
 	}
 	return dispatchLine(program, args, false, startup)
@@ -192,13 +186,6 @@ func DispatchWithStartup(program string, args []string, startup func()) int {
 // (fillLine); fromMenu says the reader built the line at the menu, so it is
 // echoed even when nothing was missing.
 func dispatchLine(program string, args []string, fromMenu bool, startup func()) int {
-	// A retired spelling is refused before anything resolves or parses it,
-	// naming the line that does the work now (D-retired). The rename map is
-	// the one leretired declares, which the documentation sweep also reads.
-	if retired := retiredLine(program, args); retired != nil {
-		start(startup)
-		return refuseRetired(retired)
-	}
 	name, handler, toolArgs := resolve(args)
 	if token, rest, nested := nestedNamespace(name, toolArgs); nested {
 		start(startup)
@@ -273,78 +260,6 @@ func nestedNamespace(name string, rest []string) (string, []string, bool) {
 		return "", nil, false
 	}
 	return token, rest[1:], true
-}
-
-// RetiredError is the refusal of a line whose own words open with a retired
-// spelling: the old words and the line that does the same work now, each
-// spelled after the program and Lead. Dispatch, `le help` and completion all
-// refuse through retiredSpelling, so the three cannot name different lines.
-type RetiredError struct {
-	// Program is the name le was started as: "le" or "ze le".
-	Program string
-	// Lead is the help word typed before the command of a help question, as
-	// typed, and empty for a line that runs.
-	Lead string
-	// Old is the retired words as the rename map spells them.
-	Old []string
-	// Successor is the line that does the work now, the caller's own
-	// trailing words carried on.
-	Successor []string
-}
-
-// Error says the old spelling was renamed, and the exact line to run instead.
-func (e *RetiredError) Error() string {
-	var tb textbuf.Buffer
-	tb.Str(e.Program).Byte(' ')
-	if e.Lead != "" {
-		tb.Str(e.Lead).Byte(' ')
-	}
-	tb.Join(e.Old, " ").Str(" was renamed: run ").Str(e.Program).Byte(' ')
-	if e.Lead != "" {
-		tb.Str(e.Lead).Byte(' ')
-	}
-	return tb.Join(e.Successor, " ").String()
-}
-
-// retiredLine answers the refusal of a typed line that opens with a retired
-// spelling, and nil when it does not. A leading help word is the question's,
-// so the spelling is matched after it and the refusal names the help
-// question; `ai` after the help word that asks for the agent reference
-// (asksAIReference) names no command, so nothing is matched there. The pipe
-// chain is the renderer's, so only the words before it are matched. Dispatch
-// and completion both answer through it, so Tab and a run refuse the same
-// line the same way.
-func retiredLine(program string, args []string) *RetiredError {
-	lead := ""
-	if len(args) > 1 && isHelpArg(args[0]) {
-		if asksAIReference(args[1:]) {
-			return nil
-		}
-		lead, args = args[0], args[1:]
-	}
-	own, _ := splitChain(args)
-	return retiredSpelling(program, lead, own)
-}
-
-// retiredSpelling answers the refusal of own, the words of a line before any
-// pipe, when they open with a retired spelling (D-retired), and nil when they
-// do not. The rename map is the one leretired declares, which the
-// documentation sweep also reads.
-func retiredSpelling(program, lead string, own []string) *RetiredError {
-	row, ok := leretired.Match(own)
-	// refuse-by-default: guards retiredLine -- a line no row names is not retired; Match scans an in-memory table and has no failure that could hide a row
-	if !ok {
-		return nil
-	}
-	return &RetiredError{Program: program, Lead: lead, Old: row.Old(), Successor: row.Successor(own)}
-}
-
-// refuseRetired writes the refusal and answers the usage code: the caller
-// typed a line le does not accept, and nothing ran.
-func refuseRetired(retired *RetiredError) int {
-	var tb textbuf.Buffer
-	tb.Str("error: ").Str(retired.Error()).Byte('\n').StdErr() //nolint:errcheck // CLI output
-	return 2
 }
 
 // helpAsked answers `le help <command>...`: it resolves the words the reader

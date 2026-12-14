@@ -16,7 +16,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -112,9 +111,8 @@ func selectsOrigin(filter rpkiLimitFilter, origin uint32) bool {
 // serializing full VRP or ASPA tables.
 //
 // It reads no word typed after the command: the dispatcher rewrites one word
-// into `| limit prefix <word>` or a view, refuses a retired spelling with its
-// fix, and refuses any other word, before the command reaches this plugin
-// (commandDecls, DefaultSelector and RetiredSpellings).
+// into `| limit prefix <word>` or a view, and refuses any other word, before
+// the command reaches this plugin (commandDecls, DefaultSelector).
 func (rp *rPKIPlugin) showRPKICommand(pipes []sdk.PipeOperation) (string, any, error) {
 	filter, err := parseRPKILimits(pipes)
 	if err != nil {
@@ -288,32 +286,6 @@ func rpkiGetPaths(pipes []sdk.PipeOperation) []string {
 		paths = append(paths, op.Args[0])
 	}
 	return paths
-}
-
-// The why sentences of the retired `roa` and `aspa` spellings.
-const (
-	whyRetiredROA  = "ROA table queries moved onto show bgp rpki with | roas and | limit prefix / | limit asn"
-	whyRetiredASPA = "ASPA table queries moved onto show bgp rpki with | aspas and | limit asn"
-)
-
-// rpkiRetiredSpellings declares the spellings `show bgp rpki` no longer
-// accepts, which the dispatcher refuses with their fix before the command
-// runs (docs/architecture/api/commands.md, "Per-command declarations"). A
-// typed placeholder fills the fix only when the bound key's kind accepts the
-// word: `roa 192.0.2.0/24` fills `| limit prefix`, `roa 64500` fills
-// `| limit asn`, and any other word meets `roa *`, whose fix carries usage
-// text and never the word. `status`, `summary` and `cache` are views of the
-// command and run, so they have no entry.
-func rpkiRetiredSpellings() []rpc.RetiredSpellingDecl {
-	return []rpc.RetiredSpellingDecl{
-		{Pattern: "roa", Why: whyRetiredROA, Replacement: commandShowRPKI + " | roas"},
-		{Pattern: "roa <prefix>", Why: whyRetiredROA, Replacement: commandShowRPKI + " | roas | limit prefix <prefix>"},
-		{Pattern: "roa <asn>", Why: whyRetiredROA, Replacement: commandShowRPKI + " | roas | limit asn <asn>"},
-		{Pattern: "roa *", Why: whyRetiredROA, Replacement: commandShowRPKI + " | roas | limit prefix <pfx>"},
-		{Pattern: "aspa", Why: whyRetiredASPA, Replacement: commandShowRPKI + " | aspas"},
-		{Pattern: "aspa <asn>", Why: whyRetiredASPA, Replacement: commandShowRPKI + " | aspas | limit asn <asn>"},
-		{Pattern: "aspa *", Why: whyRetiredASPA, Replacement: commandShowRPKI + " | aspas | limit asn <asn>"},
-	}
 }
 
 // refuseUnknownRPKICommand answers a command this plugin does not serve. The

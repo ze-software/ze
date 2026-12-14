@@ -157,20 +157,18 @@ func TestHelpAiJSONListsEveryAreaWithTypedParameters(t *testing.T) {
 			t.Errorf("%s passes its words on, and help ai does not say where", area.Name)
 		}
 		for actionIndex, row := range area.Actions {
-			live := 0
-			for _, parameter := range row.Parameters {
-				if parameter.Retired != "" {
-					continue
-				}
-				got := command.Actions[actionIndex].Parameters[live]
-				live++
+			listed := command.Actions[actionIndex].Parameters
+			if len(listed) != len(row.Parameters) {
+				t.Errorf("%s %s: help ai lists %d keywords, the table declares %d",
+					area.Name, row.Verb, len(listed), len(row.Parameters))
+				continue
+			}
+			for parameterIndex, parameter := range row.Parameters {
+				got := listed[parameterIndex]
 				if got.Keyword != parameter.Keyword || got.Kind != parameter.Kind.String() || got.Repeat != parameter.Repeat ||
 					got.Help != parameter.Help || strings.Join(got.Values, ",") != strings.Join(parameter.Values, ",") {
 					t.Errorf("%s %s: parameter %+v does not carry %+v", area.Name, row.Verb, got, parameter)
 				}
-			}
-			if live != len(command.Actions[actionIndex].Parameters) {
-				t.Errorf("%s %s: help ai lists a retired keyword", area.Name, row.Verb)
 			}
 		}
 		sawProbe = sawProbe || area.Name == "treeprobe area"

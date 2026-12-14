@@ -1,10 +1,10 @@
-# Test: ze start refuses an external plugin that sends its module under the retired "schema" key
+# Test: ze start refuses an external plugin that sends its module under the former "schema" key
 #
 # Question: when an external plugin's Stage 1 declaration carries its YANG
 # module under "schema", the key the declaration used before it carried a list
 # under "schemas", and the config holds a section under that module's root,
-# does `ze start` refuse the start, naming the plugin, the key and the
-# "schemas" form to send, and exit with a failure?
+# does `ze start` refuse the start, naming the plugin and the key as one ze does not
+# know, and exit with a failure?
 # Why not a unit test: TestStage1HandshakeRefusesUndecodableDeclaration and
 # TestEarlyStage1RefusesUndecodableDeclaration
 # (internal/component/plugin/server/stage1_decode_test.go) prove both decoder
@@ -16,12 +16,13 @@
 #
 # The plugin is Python 3 speaking the documented protocol with no SDK, as
 # test/plugin/filter-wire-text-contract-refused.ci does: a Go plugin cannot
-# send the retired key, because the SDK's declaration has no field for it. It
+# send the former key, because the SDK's declaration has no field for it. It
 # prints only that it sent its declaration, so every assertion on the refusal
 # reads ze's own output.
 #
 # VALIDATES: spec-plugin-external-yang-at-startup, the Stage 1 module list:
-#   the retired key is refused with its fix, and never read as no module.
+#   the former key gets the ordinary unknown-key refusal, and is never read
+#   as no module.
 # PREVENTS: a plugin written to the old protocol starting without its module,
 #   its config section then refused for a reason nobody can find.
 
@@ -91,8 +92,8 @@ cmd=foreground:seq=1:exec=ze start ze.conf:timeout=30s
 expect=exit:code=1
 expect=stderr:contains=OLDKEY stage1 sent
 expect=stderr:contains=a config section that only plugin "acme-shell" defines is an unknown keyword to ze
-expect=stderr:contains=plugin "acme-shell" sent its YANG module under "schema", a key ze no longer reads
-expect=stderr:contains=send "schemas":[{"module":...,"namespace":...,"yang-text":...}] in place of "schema":{...}
+expect=stderr:contains=plugin "acme-shell" sent a Stage 1 declaration that carries a key ze does not know
+expect=stderr:contains=unknown field "schema"
 expect=stderr:contains=Stage 1: Registration (Plugin to Engine)
 reject=stderr:contains=OLDKEY stage1 answer ok
 reject=stderr:contains=Ze running.

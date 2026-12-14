@@ -1,7 +1,7 @@
 // Design: docs/architecture/ospf/ospf-13-cli-diag-interop.md -- `show ospf ...` under the
 // top-level show grammar.
 // Related: register.go -- runOSPFEngine registers the matching CommandDecl/PipeDecl sets.
-// Related: cmd_pipes.go -- Stage 4 pipe handling, named envelopes, and retired-path refusals.
+// Related: cmd_pipes.go -- Stage 4 pipe handling and named envelopes.
 // Related: yang/ze-ospf-cmd.yang -- the owner command tree binding these wire methods.
 //
 // The OSPF introspection data lives in the engine plugin process, reachable via the
@@ -193,7 +193,7 @@ func ospfViewForwarder(pluginCommand string) pluginserver.Handler {
 // arguments are refused with an actionable replacement command.
 func forwardToOSPF(ctx *pluginserver.CommandContext, cmd string, args []string) (*plugin.Response, error) {
 	if len(args) > 0 {
-		return plugin.OperatorErrorResponse(refuseRetiredOSPFArgs(cmd, args)), nil
+		return plugin.OperatorErrorResponse(refuseOSPFArgs(cmd, args)), nil
 	}
 	d := ctx.Dispatcher()
 	if d == nil {

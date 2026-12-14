@@ -689,11 +689,6 @@ func commandDecls() []sdk.CommandDecl {
 			Columns: []string{
 				colLSPID, colLevel, "sequence", "lifetime", "checksum", "overload", "own",
 			},
-			// The retired `show isis database detail`, refused by the
-			// dispatcher with this why and the pipe form that replaced it.
-			RetiredSpellings: []rpc.RetiredSpellingDecl{
-				{Pattern: retiredWordDetail, Why: whyRetiredDatabaseDetail, Replacement: cmdShowDatabase + " | " + pipeOpDepth + " 2"},
-			},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowDatabase, Summary: "Show IS-IS link-state database headers"},
 				{Command: cmdShowDatabase + " | depth 2", Summary: "Show IS-IS LSPs with decoded TLVs"},

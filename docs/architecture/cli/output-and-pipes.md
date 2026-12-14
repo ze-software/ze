@@ -37,17 +37,14 @@ them for HTML by default; the pipe layer turns that off in its one encoder.
 
 A command tree fragments when authors invent a new subcommand for each view or
 nested field. That pattern produces dozens of sibling paths that read the same
-state (`show bgp peer`, `show bgp peer history`, `show bgp peer rib`,
-`show bgp health`, `show bgp rpki status`, `show bgp rpki summary`,
-`show bgp rpki cache`, `show bgp rpki roa`, `show bgp rpki aspa`, and ten
-`show host` leaves). Ze had all of these, and every one is now retired onto a
-pipe over its subject.
+state: one per peer view, one per RPKI table, one per host section. Ze keeps
+one subject per state and makes each view a pipe over it.
 
 Fragmentation hurts operators and code in four ways:
 
 - Operators must memorize whether a modifier sits before `|`
-  (the retired `show ospf neighbor detail`) or after `|` (`show bgp | summary`).
-- Views cannot compose. A separate `show bgp health` subcommand cannot combine
+  (a `detail` subcommand) or after `|` (`show bgp | summary`).
+- Views cannot compose. A separate health subcommand cannot combine
   with peer narrowing or custom column selection.
 - Sibling handlers drift in shape and key names. One handler can emit `peers`
   as a list with `address`, while a sibling emits `peers` as an IP-keyed map.
@@ -63,10 +60,10 @@ nested data tree per subject** (`plan/records/ruling-cli-structured-tree-and-pip
 
 - `show bgp` owns speaker totals and `peers[]`, where each peer holds its
   identity, state, counters, `capabilities`, `statistics`, `timers`, `messages`,
-  and `history`. `show bgp peer*` subcommands are retired.
+  and `history`.
 - `show bgp rpki` owns validation settings, session and record totals,
-  `cache-servers[]`, `roas[]`, and `aspas[]`. All five RPKI subcommands become
-  pipes over `show bgp rpki`.
+  `cache-servers[]`, `roas[]`, and `aspas[]`, each reached by a pipe over
+  `show bgp rpki`.
 - `show bgp rib` owns route tables, direction views, best-path views, and
   summaries under uniform `| limit <key> <value>` filters.
 - `show host` owns host overview fields alongside `cpu`, `memory`, `nics`,

@@ -36,12 +36,13 @@ func buildBatchedWithdrawTokens(prefixCount int) []string {
 }
 
 // TestLongerCommandPathDetectsDeeperPluginAndSubsystemCommands verifies that
-// bounding longerCommandPath by maxCommandTokens still detects deeper plugin,
-// deprecated-alias, and subsystem commands below a shorter builtin parent.
+// bounding longerCommandPath by maxCommandTokens still detects deeper plugin
+// and subsystem commands below a shorter builtin parent.
 //
 // VALIDATES: longerCommandPath returns true for deeper plugin commands
-// (`show bgp rpki status`), deprecated plugin aliases, and subsystem commands
-// both before and after Freeze, while returning false for non-command tails.
+// (`show bgp rpki status`) and subsystem commands both before and after
+// Freeze, while returning false for non-command tails and for a deeper path
+// no plugin registered.
 // PREVENTS: max-token bounding hiding deeper plugin or subsystem commands so a
 // short builtin parent (`show bgp`) swallows them.
 func TestLongerCommandPathDetectsDeeperPluginAndSubsystemCommands(t *testing.T) {
@@ -54,7 +55,6 @@ func TestLongerCommandPathDetectsDeeperPluginAndSubsystemCommands(t *testing.T) 
 	})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, results[0].Error)
-	require.NoError(t, d.Registry().registerDeprecated(proc, "show bgp rpki legacy status", testCmdShowBGPRPKIStatus))
 
 	d.Subsystems().Register(SubsystemConfig{
 		Name:     "trace-sub",
@@ -65,8 +65,8 @@ func TestLongerCommandPathDetectsDeeperPluginAndSubsystemCommands(t *testing.T) 
 		t.Helper()
 		assert.True(t, d.longerCommandPath(strings.Fields(testCmdShowBGPRPKIStatus), 2),
 			"%s: deeper plugin command must be detected", phase)
-		assert.True(t, d.longerCommandPath(strings.Fields("show bgp rpki legacy status"), 2),
-			"%s: deeper deprecated plugin alias must be detected", phase)
+		assert.False(t, d.longerCommandPath(strings.Fields("show bgp rpki legacy status"), 2),
+			"%s: a deeper path no plugin registered must not match", phase)
 		assert.True(t, d.longerCommandPath(strings.Fields("show bgp trace detail"), 2),
 			"%s: deeper subsystem command must be detected", phase)
 		assert.False(t, d.longerCommandPath(strings.Fields("show bgp ipv4 unicast"), 2),
@@ -130,8 +130,8 @@ func TestLongerCommandPathBatchedUpdateNearZeroAllocs(t *testing.T) {
 }
 
 // TestMaxCommandTokensTracksAddAndRemove verifies that maxCommandTokens updates
-// across builtins, plugin commands, deprecated aliases, and subsystems when
-// entries are added, replaced, and removed.
+// across builtins, plugin commands, and subsystems when entries are added,
+// replaced, and removed.
 //
 // VALIDATES: maxCommandTokens rises on registration and falls back accurately
 // on Unregister, unregisterAll, Replace, and SubsystemManager.Unregister, both
@@ -156,20 +156,16 @@ func TestMaxCommandTokensTracksAddAndRemove(t *testing.T) {
 	assert.Equal(t, 6, d.Registry().maxCommandTokens())
 	assert.Equal(t, 6, d.maxCommandTokens())
 
-	require.NoError(t, d.Registry().registerDeprecated(proc, "show bgp rpki old legacy roa table", testCmdShowBGPRPKIStatus))
-	assert.Equal(t, 7, d.Registry().maxCommandTokens())
-	assert.Equal(t, 7, d.maxCommandTokens())
-
 	d.Registry().Freeze()
 	d.Subsystems().Freeze()
-	assert.Equal(t, 7, d.Registry().maxCommandTokens())
+	assert.Equal(t, 6, d.Registry().maxCommandTokens())
 
-	// Removing the 6-token command keeps max at 7 because the 7-token alias still
-	// resolves to the 4-token canonical command.
+	// Removing the 6-token command falls back to the 4-token one left.
 	d.Registry().Unregister(proc, []string{"show bgp rpki roa detail list"})
-	assert.Equal(t, 7, d.Registry().maxCommandTokens())
+	assert.Equal(t, 4, d.Registry().maxCommandTokens())
+	assert.Equal(t, 4, d.maxCommandTokens())
 
-	// Removing the canonical target makes the deprecated alias inactive.
+	// Removing the last plugin command leaves the builtin's bound.
 	d.Registry().Unregister(proc, []string{testCmdShowBGPRPKIStatus})
 	assert.Equal(t, 0, d.Registry().maxCommandTokens())
 	assert.Equal(t, 2, d.maxCommandTokens())

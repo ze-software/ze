@@ -20,7 +20,6 @@ func describedRow() leaction.Row {
 			{Keyword: "step", Kind: leaction.KindEnum, Value: "step", Values: []string{"build", "test"},
 				ValueHelp:   map[string]string{"build": "build only", "test": "test only"},
 				Requirement: leaction.Optional, Help: "the step to run"},
-			{Keyword: "old", Retired: "step"},
 		},
 	}
 }
@@ -32,8 +31,7 @@ func describedRow() leaction.Row {
 // and the stop names the item and what to fill in. AC-55 (D-P7-short-long)
 // adds the short and long texts: an area with no Description, an action with
 // no Summary, and a summary, Help or ValueHelp line over 60 characters or over
-// one line each stop le too. A fully described area
-// passes, and a retired keyword, which carries nothing, is not asked for help.
+// one line each stop le too. A fully described area passes.
 // Method: each probe registers its own table under its own name and runs the
 // check over that one area, so no case depends on what another test
 // registered or on run order.

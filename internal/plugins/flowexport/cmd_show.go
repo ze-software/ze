@@ -30,9 +30,6 @@ const (
 	fieldDstAddr           = "dst-addr"
 	fixShowFlowExportLimit = "show flow export | limit name <name>"
 	fixShowFlowRecentLimit = "show flow recent | limit dst <cidr>"
-
-	whyFlowExportNameRetired = "show flow export name was retired: narrow flow-export collectors through the limit pipe operation"
-	whyFlowRecentDstRetired  = "show flow recent dst was retired: narrow recent flows by destination prefix through the limit pipe operation"
 )
 
 func init() {
@@ -51,14 +48,9 @@ func init() {
 		Keys:        []string{limitKeyName},
 		KeyKinds:    map[string]string{limitKeyName: command.ValueKindName},
 	})
-	// One word after the command is a collector name, and the retired
-	// `name <name>` spelling keeps its hint: the dispatcher judges both
+	// One word after the command is a collector name, judged by the dispatcher
 	// (docs/architecture/api/commands.md, "Per-command declarations").
 	command.RegisterDefaultSelector([]string{cmdShowFlowExport}, command.SelectByKey(limitKeyName))
-	command.RegisterRetiredSpellings([]string{cmdShowFlowExport},
-		command.RetiredSpelling{Pattern: limitKeyName, Why: whyFlowExportNameRetired, Replacement: fixShowFlowExportLimit},
-		command.RetiredSpelling{Pattern: "name <name>", Why: whyFlowExportNameRetired, Replacement: fixShowFlowExportLimit},
-	)
 
 	command.RegisterShape([]string{cmdShowFlowRecent}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowFlowRecent},
@@ -76,11 +68,6 @@ func init() {
 		KeyKinds:    map[string]string{limitKeyDst: command.ValueKindPrefixOrAddress},
 	})
 	command.RegisterDefaultSelector([]string{cmdShowFlowRecent}, command.SelectByKey(limitKeyDst))
-	command.RegisterRetiredSpellings([]string{cmdShowFlowRecent},
-		command.RetiredSpelling{Pattern: limitKeyDst, Why: whyFlowRecentDstRetired, Replacement: fixShowFlowRecentLimit},
-		command.RetiredSpelling{Pattern: "dst <dst>", Why: whyFlowRecentDstRetired, Replacement: "show flow recent | limit dst <dst>"},
-		command.RetiredSpelling{Pattern: "dst *", Why: whyFlowRecentDstRetired, Replacement: fixShowFlowRecentLimit},
-	)
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{

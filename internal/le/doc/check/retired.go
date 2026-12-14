@@ -1,21 +1,20 @@
 // Design: docs/architecture/core-design.md -- native documentation verifier actions
 // Related: repository.go -- the tracked-file walk this sweep shares with links
 // Related: retired_selector.go -- the retired selector value sweep sharing retiredRecords
-// Related: ../../le/retired/retired.go -- the rename map the sweep reads
+// Related: ../../le/retired/retired.go -- the retired tooling names the sweep reads
 //
-// The retired-name sweep finds every tracked line that still names a form le
-// retired (spec-le-subject-first-command-tree, spec-le-cli-usability).
-// It reads the one rename map package leretired declares, which dispatch also
-// reads to refuse a typed old spelling, and holds no list of its own. The same
+// The retired-name sweep finds every tracked line that still names a build
+// tag, a harness file name or a harness variable le retired. It reads the one
+// declaration package leretired holds, and holds no list of its own. The same
 // walk judges every le command a line cites against what le holds
 // (commandcitation.go, AC-25 of spec-le-cli-usability), so a citation of a
-// command le never had, or lost without a rename row, is refused too. The
-// declared historical records in retiredRecords (files and directories) are
-// shared with retired_selector.go so both sweeps skip the same history from
-// one declaration. It is a gate: a line that names an old
-// form, or cites a command le does not hold, outside the declared records and
-// exceptions makes it exit 1, and it runs as a stage of the full verify
-// (internal/le/verify/engine/stages.go).
+// command le does not hold, a former spelling of one included, is refused
+// too. The declared historical records in retiredRecords (files and
+// directories) are shared with retired_selector.go so both sweeps skip the
+// same history from one declaration. It is a gate: a line that names one of
+// those names, or cites a command le does not hold, outside the declared
+// records and exceptions makes it exit 1, and it runs as a stage of the full
+// verify (internal/le/verify/engine/stages.go).
 
 package doccheck
 
@@ -29,18 +28,13 @@ import (
 	specjournal "github.com/ze-software/ze/internal/le/spec/journal"
 )
 
-// retiredDeclarations are the files that declare the rename map, the sweep and
-// their tests. They name every old form by necessity, so they are not callers.
-// The map's own test drives real rows of the map, `le test harness` among them,
-// so its messages spell old forms. The two leroot tests name old forms to prove
-// each one is refused naming its successor.
+// retiredDeclarations are the files that declare the retired names, the sweep
+// and its test. They name every retired name by necessity, so they are not
+// callers.
 var retiredDeclarations = [...]string{
 	"internal/le/le/retired/retired.go",
-	"internal/le/le/retired/retired_test.go",
 	"internal/le/doc/check/retired.go",
 	"internal/le/doc/check/retired_test.go",
-	"internal/le/le/root/retired_test.go",
-	"internal/le/le/root/retired_dispatch_test.go",
 }
 
 // retiredRecord is one source of history the sweeps skip because it records
@@ -111,139 +105,7 @@ type retiredException struct {
 // retiredExceptions are the declared exceptions of AC-16. Each names the file,
 // the old spelling it may keep, the lines that keep it, and why the spelling
 // there is not the retired name.
-// discordChannelWhy is the reason shared by the files that name the Discord
-// channel.
-const discordChannelWhy = "the Discord channel named ze-test, not the harness binary"
-
-// retiredHookNegativeWhy is the reason of the hook test that proves a text
-// search naming a retired harness binary is not refused as a raw test run.
-const retiredHookNegativeWhy = "the hook test feeds the retired name to prove the deleted harness admission refuses nothing"
-
 var retiredExceptions = [...]retiredException{
-	{
-		file:  "internal/test/fixture/register_le_evidence_answers.go",
-		old:   "le evidence",
-		lines: []string{"// register_le_evidence_answers.go registers the le evidence and deployment"},
-		why:   "the evidence-answers scenario's description, not a command invocation",
-	},
-	{
-		file: "plan/post-release/engineering/spec-structure-checkin.md",
-		old:  "le functional",
-		lines: []string{
-			"- a le functional test for the command, beside the consistency fixture",
-			"the scoped package tests under `./le job run`, the le functional test,",
-		},
-		why: "functional describes the kind of test the spec requires, not a command spelling",
-	},
-	{
-		file:  "plan/post-release/features/spec-firewall-vpp-apply-before-connect.md",
-		old:   "le deployment",
-		lines: []string{"(the row's `./le deployment vpp-test` is a retired name for it)"},
-		why:   "the spec identifies the old spelling quoted by its journal row beside its current replacement",
-	},
-	{
-		file:  "internal/le/one_off_proof_test.go",
-		old:   "le verify status write",
-		lines: []string{"// write` to `update`, `le verify status write` to `record` and the `le test"},
-		why:   "the regression test records the defective rename its map assertions prevent",
-	},
-	{
-		file:  "internal/le/heavytool/lewords_test.go",
-		old:   retiredZeTest,
-		lines: []string{`{"/x/ze-test le exec go test", "exec go test", true},`},
-		why:   "the recognizer intentionally accepts the le personality under any ze-prefixed executable name",
-	},
-	{
-		file:  "internal/le/weekly/answer_test.go",
-		old:   retiredZeTest,
-		lines: []string{`{"source", "/posts/report.md", "channel", "ze-test", "confirm", "force", "date-stamp"},`},
-		why:   discordChannelWhy,
-	},
-	{
-		file:  "plan/post-release/engineering/spec-le-session-clean-preserves-active-harnesses.md",
-		old:   retiredZeTest,
-		lines: []string{"Planned. Read `ze-test` before authoring"},
-		why:   "the ze-test skill required before authoring a functional test, not the retired binary",
-	},
-	{
-		file:  retiredHookBashTestFile,
-		old:   retiredLeTest,
-		lines: []string{`[]string{"./le job run label le-test quiet command ./le test functional gating\n"}},`},
-		why:   "le-test is the job label; the actual command is le test functional",
-	},
-	{
-		file:  "internal/le/job/overview.go",
-		old:   retiredLeTest,
-		lines: []string{"LeTestProcesses Reading `json:\"le-test-processes\"`"},
-		why:   "the JSON key of the measured le test process count, not an executable name",
-	},
-	{
-		file:  "internal/le/job/overview_test.go",
-		old:   retiredLeTest,
-		lines: []string{`"le-test-processes":      3,`},
-		why:   "the expected JSON measurement key, not an executable name",
-	},
-	{
-		file:  "internal/le/test/redwalk/probe/probe.go",
-		old:   retiredLeTest,
-		lines: []string{"// (test/ui/le-test-redwalk.ci): one function and the test that guards it."},
-		why:   "the retained functional-test filename, not the retired harness",
-	},
-	{
-		file: "plan/post-release/engineering/spec-test-cost-ranking-mac-validation.md",
-		old:  retiredLeTest,
-		lines: []string{
-			"`test/ui/le-test-cost.ci`",
-			"`./le test ui --pattern le-test-cost`",
-		},
-		why: "the functional-test filename or selection pattern, not an executable name",
-	},
-	{
-		file:  "docs/architecture/testing/interop.md",
-		old:   retiredZePeer,
-		lines: []string{"A `ze-peer.conf` starts a second Ze daemon, the peer `ze-peer`, where no"},
-		why:   "the configured name of a second Ze daemon, not the retired runner exec head",
-	},
-	{
-		file:  "internal/test/peer/stop_reading_test.go",
-		old:   retiredZePeer,
-		lines: []string{`t.Fatal("ze-peer did not claim option=stop-reading")`},
-		why:   "the peer option parser's diagnostic, not a command invocation",
-	},
-	{
-		file: "plan/post-release/engineering/spec-dropped-error-10-dev-tooling.md",
-		old:  retiredZePeer,
-		lines: []string{
-			"The runner's own parse of a `ze-peer` `expect=` line fails;",
-			"→ Constraint: `ze-peer` owns its peer block;",
-			"if `ze-peer` were not to refuse the same line,",
-			"| `ze-peer` expectation parser |",
-			"| Runner ↔ `ze-peer` |",
-			"A-1 | `ze-peer` refuses an `expect=` line",
-			"but `ze-peer` does |",
-		},
-		why: "the spec's dated observations and assumptions about the peer parser, not rerun commands",
-	},
-	{
-		file:  "test/reload/reload-add-peer-role-capability.ci",
-		old:   retiredZePeer,
-		lines: []string{"# ze announces Role customer; ze-peer would mirror it, so peer-b answers with"},
-		why:   "the peer's protocol behavior; the fixture runs through the current harness",
-	},
-	{
-		file:  "test/reload/reload-softver-removed-restarts.ci",
-		old:   retiredZePeer,
-		lines: []string{"# Initial config: peer1 advertises software-version; ze-peer mirrors it."},
-		why:   "the peer's protocol behavior; the fixture runs through the current harness",
-	},
-	{file: retiredHookBashTestFile, old: retiredZeTest, lines: []string{"\"ze-test bgp plugin 42\","}, why: retiredHookNegativeWhy},
-	{file: retiredHookBashTestFile, old: retiredLeTest, lines: []string{"\"grep -n 'le-test bgp' internal/le/hookruntime/bash.go\","}, why: retiredHookNegativeWhy},
-	{
-		file:  "internal/le/weekly/answer.go",
-		old:   retiredZeTest,
-		lines: []string{"Requirement: leaction.Optional, Help: \"the channel to post to; ze-test is the rehearsal channel\"},"},
-		why:   "the publication channel named ze-test, not the harness binary",
-	},
 	{
 		file:  "internal/component/firewall/validate_test.go",
 		old:   retiredZeTestTag,
@@ -261,30 +123,6 @@ var retiredExceptions = [...]retiredException{
 		old:   retiredZeTestTag,
 		lines: []string{"add table ip ze_test` in an isolated namespace |"},
 		why:   "retired-selector exception quoting the nftables table named ze_test, not the build tag",
-	},
-	{
-		file:  "internal/component/bgp/reactor/filter_flowspec.go",
-		old:   "le rules",
-		lines: []string{"// prefix/ge/le rules without discarding the rest of an accepted FlowSpec NLRI."},
-		why:   "the FlowSpec prefix operators ge/le, not the le command",
-	},
-	{
-		file:  "website/changes/discord/STYLE.md",
-		old:   retiredZeTest,
-		lines: []string{"ze-test confirm` for a rehearsal. The command splits at section boundaries"},
-		why:   discordChannelWhy,
-	},
-	{
-		file:  "internal/le/le/action/leaction_test.go",
-		old:   "le qemu",
-		lines: []string{"want := \"le qemu run - boot a guest\\n\\n  boot a guest\\n\\nUsage:\\n\" +", "\"  le qemu run command <command> [timeout <duration>] [share <path>]... [keep-alive]\\n\" +", "if want := \"error: argument keyword \\\"timeout\\\" was provided more than once\\nusage: le qemu run \"; !strings.HasPrefix(refusal, want) {", "if !strings.HasPrefix(page, \"le qemu run - boot a guest\\n\") {"},
-		why:   "the usage line of a fixture area named qemu, not the qemu command",
-	},
-	{
-		file:  "internal/le/site/terminaldemo/terminaldemo_test.go",
-		old:   "ze-terminal-pty",
-		lines: []string{"if strings.Contains(strings.Join(recorder.Args, \" \"), \"ze-terminal-pty\") {", "t.Errorf(\"the demo build still builds ze-terminal-pty: %q\", recorder.Args)", "// PREVENTS: the container entrypoint or a validator still exec'ing ze-terminal-pty, which the demo build no longer writes."},
-		why:   "a test that proves the demo build no longer builds or runs the retired recorder",
 	},
 	{
 		file:  retiredGuestLeTestFile,
@@ -342,149 +180,38 @@ var retiredExceptions = [...]retiredException{
 	},
 	{
 		file:  retiredHostLoadTestFile,
-		old:   retiredLeTest,
-		lines: []string{"{\"/usr/bin/le-test ospf\", false},"},
-		why:   retiredHarnessRefusedWhy,
-	},
-	{
-		file:  retiredHostLoadTestFile,
 		old:   "bin/le-test",
 		lines: []string{"{\"/usr/bin/le-test ospf\", false},"},
 		why:   retiredHarnessRefusedWhy,
-	},
-	{
-		file:  "cmd/ze/login_test.go",
-		old:   retiredLeTest,
-		lines: []string{"{\"le-test does not trigger\", \"le-test\", false},"},
-		why:   retiredHarnessRefusedWhy,
-	},
-	{
-		file:  retiredPerfTestFile,
-		old:   retiredZePerf,
-		lines: []string{"// selection of the retired ze-perf-run, and every perf verb answers as the", "// ze-perf run, report and track, with the trailing words and the exit code.", "// track --check keeps the exit code ze-perf track --check gave.", "t.Fatal(\"`perf compare <absent file>` exited 0, so the file never reached ze-perf report\")"},
-		why:   retiredParityWhy,
-	},
-	{
-		file:  retiredPerfTestFile,
-		old:   "ze-perf-run",
-		lines: []string{"// selection of the retired ze-perf-run, and every perf verb answers as the"},
-		why:   retiredParityWhy,
-	},
-	{
-		file:  "internal/le/perf/bench_test.go",
-		old:   retiredZePerf,
-		lines: []string{"// VALIDATES: the retired ze-perf-bench, ze-perf-history-record and", "// PREVENTS: a benchmark action that looks for a host ze-perf, one that measures", "// way the ze-perf run subcommand emits a JSON document.", "// TestHistoryRecordAppendsOneCompactLinePerResult is the ze-perf-history-record"},
-		why:   retiredParityWhy,
-	},
-	{
-		file:  "internal/le/mrt/mrt_test.go",
-		old:   "ze-analyze",
-		lines: []string{"// PREVENTS: a subcommand that ze-analyze ran and le does not, and a listing"},
-		why:   retiredParityWhy,
 	},
 	{file: retiredOwnershipTestFile, old: retiredZeTestTag, lines: []string{"\"a retired ze_test tag\":  {\"//go:build ze_test\\n\\npackage main\\n\\nfunc f() { registry.MustRegisterRootHandler(\\\"bgp\\\", nil, m) }\\n\", 1},"}, why: retiredTagRefusedWhy},
 	{file: retiredOwnershipTestFile, old: "ze_chaos", lines: []string{"// is allowlisted. No build tag exempts the file: the ze_chaos variant that once", "\"a retired ze_chaos tag\": {\"//go:build ze_chaos\\n\\npackage main\\n\\nfunc f() { registry.MustRegisterRootHandler(\\\"bgp\\\", nil, m) }\\n\", 1},"}, why: retiredTagRefusedWhy},
 	{file: retiredHarnessEnvTestFile, old: retiredLeTestBin, lines: []string{"// Method: NewRunner with a stale LE_TEST_BIN exported, then read lePath and", "t.Setenv(\"LE_TEST_BIN\", \"/stale/harness\")"}, why: retiredVariableIgnoredWhy},
 	{file: retiredHarnessEnvTestFile, old: "ze.test.no.build", lines: []string{"if env.IsRegistered(\"ze.test.no.build\") {", "t.Fatal(\"ze.test.no.build is still registered\")", "t.Setenv(\"ZE_TEST_NO_BUILD\", tc.retired)"}, why: retiredVariableIgnoredWhy},
-	{file: retiredHarnessEnvTestFile, old: retiredLeTest, lines: []string{"// VALIDATES: AC-37, the head `le`; AC-43, heads `le-test`, `ze-test` and", retiredHarnessHeadsLine, "for _, head := range []string{\"le-test\", \"ze-test\", \"ze-peer\"} {"}, why: retiredHarnessRefusedWhy},
-	{file: retiredHarnessEnvTestFile, old: retiredZeTest, lines: []string{"// VALIDATES: AC-37, the head `le`; AC-43, heads `le-test`, `ze-test` and", retiredHarnessHeadsLine, "for _, head := range []string{\"le-test\", \"ze-test\", \"ze-peer\"} {"}, why: retiredHarnessRefusedWhy},
-	{file: retiredHarnessEnvTestFile, old: retiredZePeer, lines: []string{"// `ze-peer` are left to a PATH lookup.", retiredHarnessHeadsLine}, why: retiredHarnessRefusedWhy},
-	{file: retiredParsingTestFile, old: retiredLeTest, lines: []string{"{\"le-test fixture storage/empty-tree\", \"le-test fixture storage/empty-tree\"},"}, why: retiredHarnessRefusedWhy},
-	{file: retiredParsingTestFile, old: retiredZeTest, lines: []string{"{\"ze-test fixture storage/empty-tree\", \"ze-test fixture storage/empty-tree\"},"}, why: retiredHarnessRefusedWhy},
-	{file: "internal/test/runner/peer_contract_test.go", old: retiredZePeer, lines: []string{"// that the retired head `ze-peer` no longer takes the peer role (AC-43)."}, why: retiredHarnessRefusedWhy},
-	{file: retiredPerfRunnerTestFile, old: retiredZePerf, lines: []string{"// bin/ze-perf path. The Docker argv is read where the wrapper renders it.", "if strings.Contains(word, filepath.Join(\"bin\", \"ze-perf\")) {", "t.Errorf(\"a command names a bin/ze-perf path: %q\", argv)"}, why: retiredPerfPathWhy},
 	{file: retiredPerfRunnerTestFile, old: "bin/ze-perf", lines: []string{"// bin/ze-perf path. The Docker argv is read where the wrapper renders it.", "t.Errorf(\"a command names a bin/ze-perf path: %q\", argv)"}, why: retiredPerfPathWhy},
-	{file: retiredWikiIndexFile, old: retiredZeTest, lines: []string{"\"summary\": \"ze-test is the test harness for Ze.\""}, why: retiredWikiIndexWhy},
-	{file: retiredWikiIndexFile, old: retiredZeChaos, lines: []string{"\"summary\": \"A chaos scenario in Ze is a configuration of ze-chaos: the number of mock peers, the address families they negotiate, the duration, the chaos seed and rate, and any explicit fault triggers.\"", "\"summary\": \"The chaos dashboard is a live web UI for ze-chaos.\"", "\"summary\": \"Property verification is the part of ze-chaos that turns \\\"did the run finish without crashing\\\" into something useful.\""}, why: retiredWikiIndexWhy},
-	{file: retiredWikiIndexFile, old: retiredZePerf, lines: []string{"\"summary\": \"ze-perf is a BGP propagation latency benchmark tool.\""}, why: retiredWikiIndexWhy},
-	{
-		file:  "internal/test/fixture/ui_fixture_le_checks_answers.go",
-		old:   "le tracked",
-		lines: []string{"trackedResult, err := runLE(nil, checkTestSensitivity, \"tracked\", \"|\", \"json\")"},
-		why:   "the tracked action of `le test sensitivity`, passed after the command constant, not the retired command",
-	},
-	{
-		file:  "internal/le/cli/grammar/cligrammar_test.go",
-		old:   "le dash-stdio",
-		lines: []string{"if namesLeFinding(result, \"dash-stdio\") {"},
-		why:   "a synthetic probe root the grammar test feeds its own gate, and namesLeFinding runs no le",
-	},
-	{
-		file:  retiredRunningCommandsFile,
-		old:   "le verify lock",
-		lines: []string{"`error: le verify lock was renamed: run le job run`"},
-		why:   "the page quotes the refusal le prints for the retired spelling, not an instruction to run it",
-	},
-	{
-		file:  retiredRunningCommandsFile,
-		old:   "le spec session",
-		lines: []string{"so `le spec session claim spec x`"},
-		why:   retiredTwoHopWhy,
-	},
-	{
-		file:  retiredRunningCommandsFile,
-		old:   "le spec session claim",
-		lines: []string{"so `le spec session claim spec x`"},
-		why:   retiredTwoHopWhy,
-	},
-	{
-		file:  "internal/test/fixture/ui_fixture_le_launcher_words.go",
-		old:   "le rollback newest",
-		lines: []string{`tb.Str("refused: ./le rollback newest, ./le rollback newest now,`},
-		why:   "the fixture's report names the retired verb it feeds the launcher to prove the refusal",
-	},
 }
 
 // retiredGuestKeyLoopLine is the guest-le test's loop over the four retired
 // harness variables, which four rows declare.
 const retiredGuestKeyLoopLine = "for _, key := range []string{\"le.qemu.test.bin\", \"ze.qemu.test.bin\", \"le.test.bin\", \"ze.test.bin\"} {"
 
-// retiredHarnessHeadsLine is the harness-env test's loop over the retired
-// heads, which three rows declare.
-const retiredHarnessHeadsLine = "for _, head := range []string{\"le-test\", \"ze-test\", \"ze-peer\", \"lean\", \"sh\", \"./le\"} {"
-
-// retiredTwoHopWhy is the reason of the page that shows a retired spelling
-// whose successor was itself retired, to say the refusal names the final one.
-const retiredTwoHopWhy = "the page quotes a twice-renamed spelling to show the refusal follows the renames to their end"
-
-// The retired names that several exceptions declare.
-const (
-	retiredZeTest    = "ze-test"
-	retiredLeTest    = "le-test"
-	retiredZeTestTag = "ze_test"
-	retiredZePerf    = "ze-perf"
-	retiredZeChaos   = "ze-chaos"
-	retiredZePeer    = "ze-peer"
-)
+// retiredZeTestTag is the retired build tag that several exceptions declare.
+const retiredZeTestTag = "ze_test"
 
 // Files that declare more than one exception, and the variable names that
 // several of them declare.
 const (
 	retiredLeTestBin           = "le.test.bin"
 	retiredZeTestBin           = "ze.test.bin"
-	retiredHookBashTestFile    = "internal/le/hookruntime/bash_test.go"
 	retiredGuestLeTestFile     = "internal/le/test/qemu/guestle_run_test.go"
 	retiredQEMUKnobsTestFile   = "internal/le/test/qemu/alltests_knobs_test.go"
 	retiredStressReproTestFile = "internal/le/test/stressrepro/stressrepro_test.go"
 	retiredHostLoadTestFile    = "internal/core/hostload/hostload_test.go"
-	retiredPerfTestFile        = "internal/le/perf/perf_test.go"
 	retiredOwnershipTestFile   = "internal/le/cli/ownership/commandownership_test.go"
 	retiredHarnessEnvTestFile  = "internal/test/runner/harness_env_test.go"
-	retiredParsingTestFile     = "internal/test/runner/parsing_test.go"
 	retiredPerfRunnerTestFile  = "internal/test/perfrunner/run_test.go"
-	retiredWikiIndexFile       = "website/data/wiki.json"
-	retiredRunningCommandsFile = "docs/contributing/running-commands.md"
 )
 
-// retiredWikiIndexWhy is the reason of the wiki search index. `le site wiki
-// update` derives it from the separate wiki repository, whose pages still name
-// the retired programs, so the fix lands in that repository and the index
-// follows on its next refresh.
-const retiredWikiIndexWhy = "derived by le site wiki update from the separate wiki repository, which still names the retired programs"
-
-// Its producer, internal/le/test/health render.go, already writes `le test
-// health`; the page is stale until regenerated, and another session holds
-// uncommitted edits to it.
 // retiredTagRefusedWhy is the reason of the ownership test that feeds a
 // retired build tag to prove it no longer exempts a root handler.
 const retiredTagRefusedWhy = "a test sample that proves a retired build tag no longer exempts a root handler"
@@ -497,13 +224,9 @@ const retiredPerfPathWhy = "a test that proves no perf runner command names the 
 // retired variable to prove nothing reads it.
 const retiredVariableIgnoredWhy = "a test that exports the retired variable to prove nothing reads it"
 
-// retiredHarnessRefusedWhy is the reason shared by the tests that feed the
-// retired harness name to a matcher to prove it no longer matches.
+// retiredHarnessRefusedWhy is the reason of the test that feeds the retired
+// harness file to a matcher to prove it no longer matches.
 const retiredHarnessRefusedWhy = "a test sample that proves the retired harness name no longer matches"
-
-// retiredParityWhy is the reason shared by the tests that prove an le command
-// does what the retired program did (AC-25).
-const retiredParityWhy = "a parity test that names the retired program the le command replaced"
 
 // retiredWord is one spelling that contains a retired name and names something
 // else wherever it appears. The sweep blanks it out of a line before matching.
@@ -514,26 +237,6 @@ type retiredWord struct {
 
 // retiredWords are the declared spellings of AC-16 that are not file-bound.
 var retiredWords = [...]retiredWord{
-	{
-		match: regexp.MustCompile(`(^|[\s` + "`" + `'"(])/ze-test(?:$|[^A-Za-z0-9_-])`),
-		why:   "the /ze-test skill, not the harness binary",
-	},
-	{
-		match: regexp.MustCompile(`ze-test-client(?:$|[^A-Za-z0-9_-])`),
-		why:   "the EAP identity ze-test-client, not the harness binary",
-	},
-	{
-		match: regexp.MustCompile(`ze-test-all(?:$|[^A-Za-z0-9_-])`),
-		why:   "the retired make target ze-test-all, not the harness binary",
-	},
-	{
-		match: regexp.MustCompile(`ze-perf-bench(?:$|[^A-Za-z0-9_-])`),
-		why:   "the retired make target ze-perf-bench, not the perf program",
-	},
-	{
-		match: regexp.MustCompile(`ze-chaos-mcp(?:$|[^A-Za-z0-9_-])`),
-		why:   "the MCP server name ze-chaos-mcp that the chaos orchestrator reports, not the program",
-	},
 	{
 		match: regexp.MustCompile(`(^|\s)package ze_test(?:$|\s)`),
 		why:   "the external test package of pkg/ze, which Go names ze_test, not the build tag",
@@ -692,8 +395,8 @@ func retiredExempt(rel, old, line string) bool {
 	return false
 }
 
-// retiredPattern is one row of the rename map, compiled into what a tracked
-// line would carry if it still named the row's old form.
+// retiredPattern is one retired name, compiled into what a tracked line would
+// carry if it still named it.
 type retiredPattern struct {
 	kind        string
 	old         string
@@ -721,62 +424,17 @@ func normalizeRetired(text string) string {
 	return string(folded)
 }
 
-// Word edges. A command word, a program and a file end at anything that cannot
-// continue a name. A build tag ends at anything that cannot continue a Go
-// identifier, so `ze_chaos_` metric names and the key spelling
-// `ze_test_bgp_port` are not the tag.
+// Word edges. A file ends at anything that cannot continue a name. A build tag
+// ends at anything that cannot continue a Go identifier, so `ze_chaos_` metric
+// names and the key spelling `ze_test_bgp_port` are not the tag.
 const (
 	edgeBefore     = `(?:^|[^A-Za-z0-9_])`
-	edgeBeforeLe   = `(?:^|[^A-Za-z0-9_.-])`
 	edgeAfterName  = `(?:$|[^A-Za-z0-9_-])`
 	edgeAfterIdent = `(?:$|[^A-Za-z0-9_])`
 )
 
-// leCallee is a Go function named for le: `le`, a name that starts with `le`
-// and an upper-case letter (`leSTERun`), or a name that carries `Le` or `LE`
-// after a lower-case letter (`runLE`, `uiLeDocvalidAnswersRunCommand`). The
-// ui fixtures run le through such helpers, and the helper supplies the
-// program, so the argv it is handed starts at the command.
-const leCallee = `(?:le|[A-Za-z0-9_]*[a-z](?:Le|LE))(?:[A-Z0-9_][A-Za-z0-9_]*)?\(`
-
-// commandPattern compiles the forms a caller names a retired command in:
-// `le <old>` after any path or program prefix (`./le`, `ze le`,
-// `$CLAUDE_PROJECT_DIR/le`), and a Go argv whose command words are literals
-// and whose program is the literal `"le"`, a variable named `le`
-// (`run(ctx, le, "<w1>")`), or a helper named for le whose first literal
-// argument is the command (`runLE(nil, "<w1>")`). A literal in any other call
-// is not read as an argv: `filepath.Join(root, "qemu")` names a directory.
-func commandPattern(row leretired.Rename) retiredPattern {
-	old := row.Old()
-	quoted := make([]string, 0, len(old))
-	longest := ""
-	for _, word := range old {
-		quoted = append(quoted, regexp.QuoteMeta(word))
-		if len(word) > len(longest) {
-			longest = word
-		}
-	}
-
-	var tb textbuf.Buffer
-	argv := tb.Byte('"').Join(quoted, `",[ \t]*"`).Byte('"').String()
-	tb.Reset()
-	tb.Str(edgeBeforeLe).Str(`le[ \t]+`).Join(quoted, `[ \t]+`).Str(edgeAfterName).
-		Byte('|').Str(edgeBefore).Str(`(?:"le"|le),[ \t]*`).Str(argv).
-		Byte('|').Str(edgeBefore).Str(leCallee).Str(`(?:[^()"]*,[ \t]*)?`).Str(argv)
-	expression := tb.String()
-	tb.Reset()
-
-	return retiredPattern{
-		kind:        retiredKindCommand,
-		old:         tb.Str("le ").Join(old, " ").String(),
-		replacement: strings.Join(append([]string{"le"}, row.New()...), " "),
-		needle:      normalizeRetired(longest),
-		match:       regexp.MustCompile(expression),
-	}
-}
-
-// namePattern compiles the form a retired program, build tag, file or
-// variable is written in.
+// namePattern compiles the form a retired build tag, file or variable is
+// written in.
 func namePattern(retired leretired.Retirement) retiredPattern {
 	var tb textbuf.Buffer
 	switch retired.Kind {
@@ -797,14 +455,6 @@ func namePattern(retired leretired.Retirement) retiredPattern {
 		if !strings.HasSuffix(retired.Old, "-") {
 			tb.Str(edgeAfterName)
 		}
-	case leretired.RetiredProgram:
-		if retired.ProgramPositionOnly {
-			programPosition(&tb, regexp.QuoteMeta(retired.Old))
-			break
-		}
-		// A program name continues into its file names, `ze-test-linux-amd64`
-		// among them, so only a letter or digit ends the match.
-		tb.Str(edgeBefore).Str(regexp.QuoteMeta(retired.Old)).Str(edgeAfterIdent)
 	case leretired.RetiredKindUnspecified:
 		panic("BUG: doccheck.namePattern: a retired name declares no kind; see leretired.Retirements")
 	default:
@@ -819,67 +469,24 @@ func namePattern(retired leretired.Retirement) retiredPattern {
 	}
 }
 
-// programPosition writes the expression for a program name that is matched
-// only where it is a program:
-//
-//   - run as the first word of a command: at the line start, after a shell
-//     separator, after `$(` or a backtick, or as a `.ci` `exec=` value, with
-//     any path before it;
-//   - the first word of a quoted command string followed by an argument, as a
-//     plugin `run "<name> fixture ..."` or a usage line carries it;
-//   - a Go argv element followed by another literal argv element, as
-//     `"<name>", "peer"` is passed to a process starter;
-//   - built as `cmd/<name>`, shipped as `bin/<name>` or `<name>-linux-<arch>`,
-//     or copied or run by a Dockerfile line;
-//   - named in prose as the program: `<name>` followed by binary, harness,
-//     personality, executable or runner.
-//
-// The same word as a whole string literal, a hostname in a config string, a
-// NAS id or a module name is not the program. The variables the program reads
-// are rows of their own.
-func programPosition(tb *textbuf.Buffer, name string) {
-	const (
-		command = `(?:^[ \t]*(?:\$[ \t]+)?|[;|&(` + "`" + `][ \t]*|\$\([ \t]*|exec=)`
-		path    = `(?:[^\s"'` + "`" + `;|&()]*/)?`
-		argvEnd = `(?:$|[ \t"'` + "`" + `)])`
-		quoted  = `["'][ \t]*`
-		argWord = `[ \t]+[A-Za-z]`
-		argvGo  = `",[ \t]*"`
-		shipped = "(?:cmd|bin)/"
-		docker  = `(?:^[ \t]*(?:COPY|RUN|ADD)[ \t](?:.*[^A-Za-z0-9_.-])?)`
-		prose   = `[ \t]+(?:binary|binaries|harness|personality|executable|runner)\b`
-	)
-	tb.Str(command).Str(path).Str(name).Str(argvEnd).
-		Byte('|').Str(quoted).Str(path).Str(name).Str(argWord).
-		Byte('|').Byte('"').Str(name).Str(argvGo).
-		Byte('|').Str(edgeBefore).Str(shipped).Str(name).Str(edgeAfterIdent).
-		Byte('|').Str(edgeBefore).Str(name).Str("-linux-").
-		Byte('|').Str(docker).Str(name).Str(edgeAfterIdent).
-		Byte('|').Str(edgeBefore).Str(name).Str(prose)
-}
-
-// retiredPatterns compiles the whole rename map, commands first, in the order
-// package leretired declares it.
+// retiredPatterns compiles every retired name, in the order package leretired
+// declares it.
 func retiredPatterns() []retiredPattern {
-	rows := leretired.Renames()
 	names := leretired.Retirements()
-	patterns := make([]retiredPattern, 0, len(rows)+len(names))
-	for _, row := range rows {
-		patterns = append(patterns, commandPattern(row))
-	}
+	patterns := make([]retiredPattern, 0, len(names))
 	for _, name := range names {
 		patterns = append(patterns, namePattern(name))
 	}
 	return patterns
 }
 
-// RetiredMatch is one tracked line that names a retired form.
+// RetiredMatch is one tracked line that names a retired name.
 type RetiredMatch struct {
 	File string `json:"file"`
 	Line int    `json:"line"`
 }
 
-// RetiredRow is one row of the rename map and every line that still names it.
+// RetiredRow is one retired name and every line that still names it.
 type RetiredRow struct {
 	Kind        string         `json:"kind"`
 	Old         string         `json:"old"`
@@ -888,8 +495,8 @@ type RetiredRow struct {
 }
 
 // retiredReport is the answer of `le doc check retired-commands`: every
-// row of the rename map, with the lines that still name it, and every cited
-// le command le does not hold.
+// retired name, with the lines that still name it, and every cited le command
+// le does not hold.
 type retiredReport struct {
 	Rows       []RetiredRow     `json:"rows"`
 	Lines      int              `json:"lines"`
@@ -917,15 +524,15 @@ func (r retiredReport) Text() string {
 	for _, rel := range r.Unreadable {
 		out.Str("unreadable: ").Str(rel).Byte('\n')
 	}
-	out.Int(int64(r.Lines)).Str(" tracked line(s) name a retired form\n")
+	out.Int(int64(r.Lines)).Str(" tracked line(s) name a retired name\n")
 	out.Int(int64(len(r.Unheld))).Str(" cited le command(s) le does not hold\n")
 	return out.String()
 }
 
-// sweepRetired reads every tracked file and answers, per rename-map row, the
-// lines that name the row's old form, and every cited le command le does not
-// hold. Both read the same lines, so the history records, the owned journal
-// rows and the reseal notes skip a citation exactly as they skip an old form.
+// sweepRetired reads every tracked file and answers, per retired name, the
+// lines that name it, and every cited le command le does not hold. Both read
+// the same lines, so the history records, the owned journal rows and the
+// reseal notes skip a citation exactly as they skip a retired name.
 func sweepRetired(root string) (retiredReport, error) {
 	recordMatch := newRetiredRecordMatcher()
 	files, err := trackedFiles(root)
@@ -955,7 +562,7 @@ func sweepRetired(root string) (retiredReport, error) {
 			}
 		}
 		// A needle is checked on the line before its expression runs: most
-		// lines of a file that names an old form somewhere name none. Every
+		// lines of a file that names a retired name somewhere name none. Every
 		// line is still read for a citation (commandCitationCandidate).
 		ownsRows := retiredOwnsRows(rel)
 		inOwnedRows := false
@@ -1015,9 +622,10 @@ func sweepRetired(root string) (retiredReport, error) {
 
 // runRetiredCheck is `le doc check retired-commands`, the gate AC-16 of
 // spec-le-subject-first-command-tree and AC-25 of spec-le-cli-usability name.
-// Every line that still names a retired form, or cites an le command le does
-// not hold, makes it answer 1, and the report names each file and line. A file it could not read makes the answer incomplete, and that is said
-// with 2 rather than hidden behind a verdict the sweep cannot support.
+// Every line that still names a retired name, or cites an le command le does
+// not hold, makes it answer 1, and the report names each file and line. A
+// file it could not read makes the answer incomplete, and that is said with 2
+// rather than hidden behind a verdict the sweep cannot support.
 func runRetiredCheck(root string) (any, int) {
 	report, err := sweepRetired(root)
 	if err != nil {

@@ -224,38 +224,46 @@ func TestShowIPsecPeer_MissingArg(t *testing.T) {
 	require.Error(t, line.ResidualRefusal())
 	assert.Contains(t, line.ResidualRefusal().Error(), "limit")
 
-	// The retired `show vpn ipsec peer <name>` is a retired spelling the
-	// dispatcher refuses before the handler runs, its fix the pipe form with
-	// the peer filled in (AC-9, AC-11); moved from a handler call carrying the
-	// words as tokens.
+	// `show vpn ipsec peer <name>` is two words where the default selector
+	// takes one, so the dispatcher refuses them before the handler runs with
+	// the ordinary refusal and the `| limit peer` form (AC-9, AC-10; no former
+	// spelling keeps a refusal of its own, the 2026-12-13 row of
+	// docs/architecture/api/commands.md); moved from a handler call carrying
+	// the words as tokens.
 	_, err = command.CanonicalLine("show vpn ipsec peer mgmt-peer")
 	require.Error(t, err)
 	refusal, ok := errors.AsType[*opererr.Error](err)
 	require.True(t, ok, "refusal is not an operator error: %v", err)
-	assert.Contains(t, refusal.Problem(), "is a retired spelling")
-	assert.Equal(t, "show vpn ipsec | limit peer mgmt-peer", refusal.Fix())
+	assert.Contains(t, refusal.Why(), "show vpn ipsec declares no argument or view that takes them")
+	assert.Equal(t, "show vpn ipsec | limit peer name1", refusal.Fix())
 }
 
 // VALIDATES: AC-9 and AC-11 on `show vpn ipsec`: one word is the value of
-// `| limit peer`, `status` and `summary` run their views, the retired `sa` and
-// bare `peer` are refused naming their pipe form, and the name kind refuses
-// an empty peer and one over 255 bytes, which showVPNIPsecPeerDetail refused
-// before the change.
-// PREVENTS: a retired subcommand answering, a view word read as a peer, or a
-// peer name the handler refused before reaching it now.
+// `| limit peer`, `sa` and `peer` included, `status` and `summary` run their
+// views, two words are refused with the `| limit peer` form, and the name
+// kind refuses an empty peer and one over 255 bytes, which
+// showVPNIPsecPeerDetail refused before the change.
+// PREVENTS: a word keeping a meaning of its own beside the selector, a view
+// word read as a peer, or a peer name the handler refused before reaching it
+// now.
 func TestShowVPNIPsecDispatcherJudgesWords(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
 		{"show vpn ipsec site-b", "show vpn ipsec | limit peer site-b"},
 		{"show vpn ipsec status", "show vpn ipsec | status"},
 		{"show vpn ipsec summary", "show vpn ipsec | summary"},
+		// A word that names no view is the default selector's value, the
+		// words of the former subcommands included: no former spelling
+		// keeps a meaning of its own.
+		{"show vpn ipsec sa", "show vpn ipsec | limit peer sa"},
+		{"show vpn ipsec peer", "show vpn ipsec | limit peer peer"},
 	} {
 		got, err := command.CanonicalLine(tc.input)
 		require.NoError(t, err, "CanonicalLine(%q)", tc.input)
 		assert.Equal(t, tc.want, got, "CanonicalLine(%q)", tc.input)
 	}
 	for line, fix := range map[string]string{
-		"show vpn ipsec sa":   cmdShowVPNIPsec,
-		"show vpn ipsec peer": fixShowVPNIPsecLimit,
+		// Two words where the default selector takes one.
+		"show vpn ipsec peer east":                                "show vpn ipsec | limit peer name1",
 		"show vpn ipsec | limit peer " + strings.Repeat("p", 256): "show vpn ipsec | limit peer name1",
 		// An empty peer is refused by the name kind, as the value of its key.
 		`show vpn ipsec | limit peer ""`: "show vpn ipsec | limit peer name1",
@@ -310,7 +318,7 @@ func TestShowIPsecPeer_NotFound(t *testing.T) {
 
 // VALIDATES: `show vpn ipsec` registers `| limit peer <name>`, `| status`, and
 // `| summary`, lists all active SAs bare, narrows server-side to one peer on
-// `| limit peer`, and refuses unknown keys and retired positional forms.
+// `| limit peer`, and refuses an unknown key.
 // PREVENTS: Class K display-selector regressions on IPsec display.
 func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	filters := command.PipeFiltersForCommand(cmdShowVPNIPsec)

@@ -38,12 +38,6 @@ const (
 
 	fixShowVPNIPsecLimit  = "show vpn ipsec | limit peer <name>"
 	fixShowVPNIPsecStatus = "show vpn ipsec | status"
-	// whyShowVPNIPsecLimitPeer is the reason of every retired spelling that
-	// selected one peer by words after the path.
-	whyShowVPNIPsecLimitPeer = "show vpn ipsec narrows its Security Associations to one peer through | limit peer"
-	// fixShowVPNIPsecLimitPeer is the replacement of a retired spelling that
-	// typed the peer: `<peer>` is its placeholder, filled with the typed name.
-	fixShowVPNIPsecLimitPeer = "show vpn ipsec | limit peer <peer>"
 
 	jsonKeyPeerName = "peer-name"
 	jsonKeySAs      = "sas"
@@ -109,35 +103,9 @@ func init() {
 // registerShowVPNIPsecSelector declares what the dispatcher judges before
 // handleShowVPNIPsec runs: one word is the value of `| limit peer`
 // (`show vpn ipsec site-b` runs as `| limit peer site-b`), `status` and
-// `summary` run their views, and the retired subcommands `sa`, `peer`,
-// `peer <name>` and `peer name <name>` are refused naming their pipe form.
-// `peer name <name>` was the spelling the YANG `peer` container's `name` leaf
-// took until the commands moved onto pipes, so it keeps its own declaration
-// and its fix names the peer typed.
+// `summary` run their views.
 func registerShowVPNIPsecSelector() {
 	command.RegisterDefaultSelector([]string{cmdShowVPNIPsec}, command.SelectByKey(limitKeyPeer))
-	command.RegisterRetiredSpellings([]string{cmdShowVPNIPsec},
-		command.RetiredSpelling{
-			Pattern:     "sa",
-			Why:         "bare show vpn ipsec lists the IKE and Child Security Associations of every peer",
-			Replacement: cmdShowVPNIPsec,
-		},
-		command.RetiredSpelling{
-			Pattern:     limitKeyPeer,
-			Why:         whyShowVPNIPsecLimitPeer,
-			Replacement: fixShowVPNIPsecLimit,
-		},
-		command.RetiredSpelling{
-			Pattern:     "peer <peer>",
-			Why:         whyShowVPNIPsecLimitPeer,
-			Replacement: fixShowVPNIPsecLimitPeer,
-		},
-		command.RetiredSpelling{
-			Pattern:     "peer name <peer>",
-			Why:         whyShowVPNIPsecLimitPeer,
-			Replacement: fixShowVPNIPsecLimitPeer,
-		},
-	)
 }
 
 // handleShowVPNIPsec answers every SA, one peer's SAs under `| limit peer`, or

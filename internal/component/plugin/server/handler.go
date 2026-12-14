@@ -225,8 +225,7 @@ func UnregisterStreamingHandler(prefix string) {
 // ReadStreamLine reads a typed streaming line, its pipe chain included, as
 // Dispatch reads a one-shot line: with this dispatcher's resolver
 // (lineCommand), so the words after the command it runs are judged, a view
-// word or a default-selector value is rewritten into its pipe stage, and a
-// deprecated alias is read as the command it names
+// word or a default-selector value is rewritten into its pipe stage
 // (command.ReadStreamLineWith, rendering stating who presents the events).
 //
 // Every stream route inside the daemon that holds the dispatcher reads the

@@ -115,32 +115,33 @@ func TestKernelLogDispatcherRefusesLeftoverWord(t *testing.T) {
 	require.Equal(t, kernelLogLeftoverFix, refusal.Fix(), "fix of the leftover word")
 }
 
-// VALIDATES: AC-9 and AC-11, the retired path arguments `level <lvl>` and
-// `count <n>` are refused by the dispatcher with the pipe that replaced
-// them: a level the kind accepts is copied into the fix, any other word or
-// none gets the usage fix, and a count is never copied (`| first` judges it).
-// Moved from the refuseKernelLogPositionalArgs cases of
-// TestParseKernelLogArgsBounds.
-// PREVENTS: a retired spelling read as a level, or a fix carrying a word the
+// VALIDATES: AC-9 and AC-10, the former path words `level <lvl>` and
+// `count <n>`, alone or with their value, get the ordinary refusal of words
+// the command does not take, whose fix is the `| limit level` form with the
+// kind's example: no former spelling keeps a refusal of its own (the
+// 2026-12-13 row of docs/architecture/api/commands.md). Moved from the
+// refuseKernelLogPositionalArgs cases of TestParseKernelLogArgsBounds.
+// PREVENTS: a former path word read as a level, or a fix carrying a word the
 // kind refused.
-func TestKernelLogDispatcherRetiredSpellings(t *testing.T) {
-	for _, tc := range []struct{ line, fix, why string }{
-		{"show system kernel-log level err", "show system kernel-log | limit level err", kernelLogRetiredLevelWhy},
-		{"show system kernel-log level 3", "show system kernel-log | limit level err", kernelLogRetiredLevelWhy},
-		{"show system kernel-log level bogus", kernelLogUsageLevel, kernelLogRetiredLevelWhy},
-		{"show system kernel-log level", kernelLogUsageLevel, kernelLogRetiredLevelWhy},
-		{"show system kernel-log count 5", kernelLogUsageCount, kernelLogRetiredCountWhy},
-		{"show system kernel-log count", kernelLogUsageCount, kernelLogRetiredCountWhy},
+func TestKernelLogDispatcherRefusesFormerPathWords(t *testing.T) {
+	const why = "show system kernel-log declares no argument or view that takes them"
+	for _, line := range []string{
+		"show system kernel-log level err",
+		"show system kernel-log level 3",
+		"show system kernel-log level bogus",
+		"show system kernel-log level",
+		"show system kernel-log count 5",
+		"show system kernel-log count",
 	} {
-		refusal := kernelLogRefusal(t, tc.line)
-		require.Contains(t, refusal.Why(), tc.why, "why of %q", tc.line)
-		require.Contains(t, refusal.Fix(), tc.fix, "fix of %q", tc.line)
-		require.False(t, strings.Contains(refusal.Fix(), "bogus"), "fix of %q copies a refused word", tc.line)
+		refusal := kernelLogRefusal(t, line)
+		require.Contains(t, refusal.Why(), why, "why of %q", line)
+		require.Equal(t, kernelLogLeftoverFix, refusal.Fix(), "fix of %q", line)
+		require.False(t, strings.Contains(refusal.Fix(), "bogus"), "fix of %q copies a refused word", line)
 	}
 
-	// Two retired spellings on one line match no single pattern; the words
-	// are still refused as leftover words, never passed to the handler, and
-	// the fix is the pipe form with usage text.
+	// Both former path words on one line are refused as leftover words,
+	// never passed to the handler, and the fix is the pipe form with usage
+	// text.
 	refusal := kernelLogRefusal(t, "show system kernel-log count 5 level warning")
 	require.Contains(t, refusal.Problem(), "count", "problem of the two-spelling line")
 	require.Contains(t, refusal.Problem(), "warning", "problem of the two-spelling line")

@@ -31,43 +31,36 @@ func commitArgs(t *testing.T, words ...string) command.ValidatedArgs {
 // TestCommitReadsTheDeclaredLeaves proves every line shape the grammar
 // accepts reaches its action through the action, name and route leaves.
 //
-// VALIDATES: the canonical order, the deprecated <name> <action> order (whose
-// answer names the current spelling), and route after withdraw in either
-// order each run their action.
+// VALIDATES: the action-first order, with route after withdraw before or
+// after the action and name, runs its action.
 // PREVENTS: the handler reading words the model did not bind, so a shape the
 // declared grammar accepts is refused or a shape it refuses runs.
 func TestCommitReadsTheDeclaredLeaves(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
 
-	for _, step := range []struct {
-		words      []string
-		deprecated bool
-	}{
-		{[]string{"start", "shape"}, false},
-		{[]string{"withdraw", "shape", "route", "10.0.0.0/24"}, false},
-		{[]string{"shape", "withdraw", "route", "10.0.1.0/24"}, true},
-		{[]string{"route", "10.0.2.0/24", "withdraw", "shape"}, false},
-		{[]string{"show", "shape"}, false},
-		{[]string{"shape", "show"}, true},
-		{[]string{"list"}, false},
-		{[]string{"rollback", "shape"}, false},
+	for _, words := range [][]string{
+		{"start", "shape"},
+		{"withdraw", "shape", "route", "10.0.0.0/24"},
+		{"route", "10.0.2.0/24", "withdraw", "shape"},
+		{"show", "shape"},
+		{"list"},
+		{"rollback", "shape"},
 	} {
-		resp, err := handleCommit(ctx, commitArgs(t, step.words...))
-		require.NoError(t, err, "%q", step.words)
-		require.Equal(t, plugin.StatusDone, resp.Status, "%q: %s", step.words, resp.Error)
-		data, ok := resp.Data.(plugin.Map)
-		require.True(t, ok, "%q answered %T", step.words, resp.Data)
-		_, deprecated := data["deprecated"]
-		assert.Equal(t, step.deprecated, deprecated, "%q: the deprecated order alone names the current spelling", step.words)
+		resp, err := handleCommit(ctx, commitArgs(t, words...))
+		require.NoError(t, err, "%q", words)
+		require.Equal(t, plugin.StatusDone, resp.Status, "%q: %s", words, resp.Error)
+		_, ok := resp.Data.(plugin.Map)
+		require.True(t, ok, "%q answered %T", words, resp.Data)
 	}
 }
 
 // TestCommitRefusesWordsItDoesNotDeclare proves a word the grammar does not
 // declare is refused rather than dropped, and nothing is queued.
 //
-// VALIDATES: a third bare word, a name after list and a route after an action
-// other than withdraw are each refused with a problem naming the word, a why
-// and the action's own grammar as the fix.
+// VALIDATES: a third bare word, a name after list, a route after an action
+// other than withdraw, and a first word that is no action (the name typed
+// before the action) are each refused with a problem naming the word, a why
+// and the grammar as the fix.
 // PREVENTS: `request commit start a b` opening commit a and dropping b, or
 // `request commit end a route 10.0.0.0/24` sending the commit while the route
 // the operator typed is ignored.
@@ -83,7 +76,8 @@ func TestCommitRefusesWordsItDoesNotDeclare(t *testing.T) {
 		fix     string
 	}{
 		{[]string{"show", "held", "extra"}, `unexpected word "extra" after commit show`, "request commit show <name>"},
-		{[]string{"held", "show", "extra"}, `unexpected word "extra" after commit show`, "request commit show <name>"},
+		{[]string{"held", "show", "extra"}, `unknown commit action "held"`, `show command help "request commit"`},
+		{[]string{"held", "show"}, `unknown commit action "held"`, `show command help "request commit"`},
 		{[]string{"list", "held"}, `unexpected word "held" after commit list`, "request commit list"},
 		{[]string{"end", "held", "route", "10.0.0.0/24"}, `unexpected word "route" after commit end`, "request commit end <name>"},
 	} {

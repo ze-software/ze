@@ -635,47 +635,6 @@ module ze-plugin-engine {
                          and a selector on a command whose | limit operation declares no keys.";
                     ze:help "Key of | limit, or first, that one word after the command fills.";
                 }
-                list retired-spellings {
-                    ordered-by user;
-                    max-elements 64;
-                    description
-                        "Spellings the command no longer accepts. The dispatcher matches the
-                         words left over after the command against each pattern, the whole
-                         tail word for word, the most specific pattern winning, and refuses
-                         the line with the entry's why and its filled replacement as the fix.
-                         A pattern word is a literal, a typed placeholder <name> placed in the
-                         value of a | limit key of the replacement, or * for any one word.";
-                    ze:help "Retired spellings and the line that replaces each.";
-                    leaf pattern {
-                        type string {
-                            length "1..256";
-                        }
-                        mandatory true;
-                        description
-                            "The words typed after the command. The first word is never *, and
-                             two patterns of one shape are refused.";
-                        ze:help "Words typed after the command, such as family <afi> <safi>.";
-                    }
-                    leaf why {
-                        type string {
-                            length "1..256";
-                        }
-                        mandatory true;
-                        description
-                            "The sentence the refusal gives. One line, no control character.";
-                        ze:help "Why the spelling is retired.";
-                    }
-                    leaf replacement {
-                        type string {
-                            length "1..256";
-                        }
-                        mandatory true;
-                        description
-                            "The line the refusal names as its fix. Angle text naming no
-                             placeholder of the pattern is usage text, printed as written.";
-                        ze:help "The line that replaces the spelling.";
-                    }
-                }
             }
             leaf-list wants-config {
                 type string;

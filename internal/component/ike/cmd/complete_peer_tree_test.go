@@ -86,12 +86,14 @@ func TestPeerNameTabReachesLiveState(t *testing.T) {
 
 // TestShowIPsecPeerBothSpellings proves `show vpn ipsec` answers all SAs bare
 // and narrows to one peer with `| limit peer <name>`, while the dispatcher
-// refuses the retired subcommand spelling `show vpn ipsec peer name east`.
+// refuses the words `show vpn ipsec peer name east`.
 //
 // VALIDATES: `show vpn ipsec` (bare) and `show vpn ipsec | limit peer east`
-// both answer for east, and `peer name east` is refused as a retired spelling
-// whose fix is `show vpn ipsec | limit peer east`.
-// PREVENTS: retired positional selectors continuing to dispatch or bypassing `| limit`.
+// both answer for east, and `peer name east` gets the ordinary refusal of
+// words the command does not take, whose fix is the `| limit peer` form: no
+// former spelling keeps a refusal of its own (the 2026-12-13 row of
+// docs/architecture/api/commands.md).
+// PREVENTS: positional selectors continuing to dispatch or bypassing `| limit`.
 func TestShowIPsecPeerBothSpellings(t *testing.T) {
 	table := engine.NewSATable()
 	sa := &engine.SA{PeerName: "east", State: engine.StateEstablished}
@@ -128,14 +130,13 @@ func TestShowIPsecPeerBothSpellings(t *testing.T) {
 	}
 	require.Equal(t, "east", data["peer-name"])
 
-	// The dispatcher judges the words before any handler runs (AC-9, AC-11):
-	// `peer name <name>`, the spelling of the YANG `peer` container's `name`
-	// leaf before the commands moved onto pipes, is a declared retired
-	// spelling whose fix is the pipe form with the typed peer filled in.
+	// The dispatcher judges the words before any handler runs (AC-9, AC-10):
+	// `peer name <name>` is three words where the default selector takes
+	// one, refused with the `| limit peer` form and the name kind's example.
 	_, err = d.Dispatch(&pluginserver.CommandContext{}, "show vpn ipsec peer name east")
 	require.Error(t, err)
 	refusal, ok := errors.AsType[*opererr.Error](err)
 	require.True(t, ok, "refusal is not an operator error: %v", err)
-	require.Contains(t, refusal.Problem(), "is a retired spelling")
-	require.Equal(t, "show vpn ipsec | limit peer east", refusal.Fix())
+	require.Contains(t, refusal.Why(), "show vpn ipsec declares no argument or view that takes them")
+	require.Equal(t, "show vpn ipsec | limit peer name1", refusal.Fix())
 }

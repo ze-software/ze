@@ -192,7 +192,7 @@ func refuseUndeclaredOperation(name, operation string) error {
 // be read. The engine's line reader already runs a declared operation's name
 // typed alone as its view and refuses one inside a longer line
 // (command.CanonicalLine), rewrites a default-selector word into its `| limit`
-// and refuses a retired spelling with the fix `bgp/plugins/cmd/rib` declares,
+// as `bgp/plugins/cmd/rib` declares it,
 // so no word reaches here on the dispatcher's route; this answers a caller that
 // skipped it, on every route into the plugin.
 func refuseRouteReadArguments(path string, args []string) (pipelineRefusal, bool) {

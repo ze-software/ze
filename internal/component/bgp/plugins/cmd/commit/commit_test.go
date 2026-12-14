@@ -37,12 +37,12 @@ func TestHandlerCommitStartAndShow(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
 
 	// Start a commit.
-	resp, err := handleCommit(ctx, commandtest.Args("test-commit", "start"))
+	resp, err := handleCommit(ctx, commandtest.Args("start", "test-commit"))
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 
 	// Show the commit.
-	resp, err = handleCommit(ctx, commandtest.Args("test-commit", "show"))
+	resp, err = handleCommit(ctx, commandtest.Args("show", "test-commit"))
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 
@@ -59,11 +59,11 @@ func TestHandlerCommitStartAndShow(t *testing.T) {
 func TestHandlerCommitStartAndEnd(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
 
-	resp, err := handleCommit(ctx, commandtest.Args("test-commit", "start"))
+	resp, err := handleCommit(ctx, commandtest.Args("start", "test-commit"))
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 
-	resp, err = handleCommit(ctx, commandtest.Args("test-commit", "end"))
+	resp, err = handleCommit(ctx, commandtest.Args("end", "test-commit"))
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 
@@ -80,10 +80,10 @@ func TestHandlerCommitStartAndEnd(t *testing.T) {
 func TestHandlerCommitStartAndEOR(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
 
-	_, err := handleCommit(ctx, commandtest.Args("test-commit", "start"))
+	_, err := handleCommit(ctx, commandtest.Args("start", "test-commit"))
 	require.NoError(t, err)
 
-	resp, err := handleCommit(ctx, commandtest.Args("test-commit", "eor"))
+	resp, err := handleCommit(ctx, commandtest.Args("eor", "test-commit"))
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 
@@ -99,10 +99,10 @@ func TestHandlerCommitStartAndEOR(t *testing.T) {
 func TestHandlerCommitRollback(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
 
-	_, err := handleCommit(ctx, commandtest.Args("test-commit", "start"))
+	_, err := handleCommit(ctx, commandtest.Args("start", "test-commit"))
 	require.NoError(t, err)
 
-	resp, err := handleCommit(ctx, commandtest.Args("test-commit", "rollback"))
+	resp, err := handleCommit(ctx, commandtest.Args("rollback", "test-commit"))
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 
@@ -118,9 +118,12 @@ func TestHandlerCommitRollback(t *testing.T) {
 func TestHandlerCommitUnknownAction(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
 
-	resp, err := handleCommit(ctx, commandtest.Args("test-commit", "bogus"))
+	resp, err := handleCommit(ctx, commandtest.Args("bogus", "test-commit"))
 	require.Error(t, err)
 	assert.Equal(t, "error", resp.Status)
+	refusal, isOperatorError := errors.AsType[*opererr.Error](err)
+	require.True(t, isOperatorError, "refused with %T: %v", err, err)
+	assert.Equal(t, `unknown commit action "bogus"`, refusal.Problem())
 	assert.Contains(t, resp.Error, "unknown commit action")
 }
 
@@ -134,6 +137,9 @@ func TestHandlerCommitMissingName(t *testing.T) {
 	resp, err := handleCommit(ctx, commandtest.Args("test-commit"))
 	require.Error(t, err)
 	assert.Equal(t, "error", resp.Status)
+	refusal, isOperatorError := errors.AsType[*opererr.Error](err)
+	require.True(t, isOperatorError, "refused with %T: %v", err, err)
+	assert.Equal(t, `unknown commit action "test-commit"`, refusal.Problem())
 }
 
 // TestHandlerCommitNilReactor verifies commit errors without reactor.
@@ -145,7 +151,7 @@ func TestHandlerCommitNilReactor(t *testing.T) {
 
 	// "list" checks CommitManager (on Server), not reactor directly.
 	// "start" checks reactor via RequireReactor.
-	resp, err := handleCommit(ctx, commandtest.Args("test-commit", "start"))
+	resp, err := handleCommit(ctx, commandtest.Args("start", "test-commit"))
 	require.Error(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 }
@@ -158,11 +164,11 @@ func TestHandlerCommitWithdrawRoute(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
 
 	// Start a commit.
-	_, err := handleCommit(ctx, commandtest.Args("test-commit", "start"))
+	_, err := handleCommit(ctx, commandtest.Args("start", "test-commit"))
 	require.NoError(t, err)
 
 	// Withdraw a route.
-	resp, err := handleCommit(ctx, commitArgs(t, "test-commit", "withdraw", "route", "10.0.0.0/24"))
+	resp, err := handleCommit(ctx, commitArgs(t, "withdraw", "test-commit", "route", "10.0.0.0/24"))
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 
@@ -179,10 +185,10 @@ func TestHandlerCommitWithdrawRoute(t *testing.T) {
 func TestHandlerCommitWithdrawIPv6(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
 
-	_, err := handleCommit(ctx, commandtest.Args("test-commit", "start"))
+	_, err := handleCommit(ctx, commandtest.Args("start", "test-commit"))
 	require.NoError(t, err)
 
-	resp, err := handleCommit(ctx, commitArgs(t, "test-commit", "withdraw", "route", "2001:db8::/32"))
+	resp, err := handleCommit(ctx, commitArgs(t, "withdraw", "test-commit", "route", "2001:db8::/32"))
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
 
@@ -198,10 +204,10 @@ func TestHandlerCommitWithdrawIPv6(t *testing.T) {
 func TestHandlerCommitWithdrawInvalidPrefix(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
 
-	_, err := handleCommit(ctx, commandtest.Args("test-commit", "start"))
+	_, err := handleCommit(ctx, commandtest.Args("start", "test-commit"))
 	require.NoError(t, err)
 
-	resp, err := handleCommit(ctx, commitArgs(t, "test-commit", "withdraw", "route", "not-a-prefix"))
+	resp, err := handleCommit(ctx, commitArgs(t, "withdraw", "test-commit", "route", "not-a-prefix"))
 	require.Error(t, err)
 	assert.Equal(t, "error", resp.Status)
 }
@@ -215,13 +221,13 @@ func TestHandlerCommitWithdrawInvalidPrefix(t *testing.T) {
 func TestHandlerCommitWithdrawMissingPrefix(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
 
-	_, err := handleCommit(ctx, commandtest.Args("test-commit", "start"))
+	_, err := handleCommit(ctx, commandtest.Args("start", "test-commit"))
 	require.NoError(t, err)
 
-	_, err = command.ValidateModelArgs(cmdRequestCommit, []string{"test-commit", "withdraw", "route"}, nil)
+	_, err = command.ValidateModelArgs(cmdRequestCommit, []string{"withdraw", "test-commit", "route"}, nil)
 	require.Error(t, err, "the route keyword with no prefix never reaches the handler")
 
-	resp, err := handleCommit(ctx, commitArgs(t, "test-commit", "withdraw"))
+	resp, err := handleCommit(ctx, commitArgs(t, "withdraw", "test-commit"))
 	require.Error(t, err)
 	assert.Equal(t, "error", resp.Status)
 	refusal, isOperatorError := errors.AsType[*opererr.Error](err)
@@ -239,7 +245,7 @@ func TestHandlerCommitWithdrawMissingPrefix(t *testing.T) {
 func TestHandlerCommitListAfterStart(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
 
-	_, err := handleCommit(ctx, commandtest.Args("my-commit", "start"))
+	_, err := handleCommit(ctx, commandtest.Args("start", "my-commit"))
 	require.NoError(t, err)
 
 	resp, err := handleCommit(ctx, commandtest.Args("list"))
@@ -257,7 +263,7 @@ func TestHandlerCommitListAfterStart(t *testing.T) {
 func TestHandlerCommitShowNotFound(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
 
-	resp, err := handleCommit(ctx, commandtest.Args("nonexistent", "show"))
+	resp, err := handleCommit(ctx, commandtest.Args("show", "nonexistent"))
 	require.Error(t, err)
 	assert.Equal(t, "error", resp.Status)
 }
@@ -269,33 +275,49 @@ func TestCommit_ActionFirst(t *testing.T) {
 	resp, err := handleCommit(ctx, commandtest.Args("start", "my-commit"))
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
-	data, ok := resp.Data.(plugin.Map)
-	require.True(t, ok)
-	_, hasDeprecated := data["deprecated"]
-	assert.False(t, hasDeprecated, "canonical grammar should not have deprecation")
 
 	resp, err = handleCommit(ctx, commandtest.Args("show", "my-commit"))
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
-	data, ok = resp.Data.(plugin.Map)
+	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
-	_, hasDeprecated = data["deprecated"]
-	assert.False(t, hasDeprecated)
 	assert.Equal(t, "my-commit", data["commit"])
 }
 
-// TestCommit_DeprecatedNameFirst verifies old name-first grammar adds deprecation.
-func TestCommit_DeprecatedNameFirst(t *testing.T) {
+// TestCommitRefusesNameFirst proves a line typed with the name before the
+// action is refused as a first word that is no action, and runs nothing.
+//
+// VALIDATES: `my-commit start`, `my-commit show` and `my-commit withdraw
+// route <prefix>` are each refused with the operator error whose problem
+// names the first word as an unknown commit action, whose why lists the
+// actions, and whose fix is the help of request commit, built from no
+// word the operator typed; no commit is opened.
+// PREVENTS: a word order the grammar does not declare running its action, or
+// a refusal that answers it with a spelling assembled from the typed words.
+func TestCommitRefusesNameFirst(t *testing.T) {
 	ctx := newTestContext(&mockReactor{})
 
-	resp, err := handleCommit(ctx, commandtest.Args("my-commit", "start"))
+	for _, words := range [][]string{
+		{"my-commit", "start"},
+		{"my-commit", "show"},
+		{"my-commit", "withdraw", "route", "10.0.0.0/24"},
+	} {
+		resp, err := handleCommit(ctx, commitArgs(t, words...))
+		require.Error(t, err, "%q", words)
+		assert.Equal(t, plugin.StatusError, resp.Status, "%q", words)
+		refusal, isOperatorError := errors.AsType[*opererr.Error](err)
+		require.True(t, isOperatorError, "%q refused with %T: %v", words, err, err)
+		assert.Equal(t, `unknown commit action "my-commit"`, refusal.Problem())
+		assert.Equal(t, "request commit takes its action first, one of: list, start, end, eor, rollback, show, withdraw", refusal.Why())
+		assert.Equal(t, `show command help "request commit"`, refusal.Fix())
+		assert.Equal(t, refusal.Error(), resp.Error, "%q", words)
+	}
+
+	resp, err := handleCommit(ctx, commandtest.Args("list"))
 	require.NoError(t, err)
-	assert.Equal(t, "done", resp.Status)
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
-	dep, hasDeprecated := data["deprecated"]
-	assert.True(t, hasDeprecated, "deprecated grammar should have deprecation warning")
-	assert.Contains(t, dep, "commit start my-commit")
+	assert.Equal(t, 0, data["count"], "a refused line opened no commit")
 }
 
 // TestCommit_ActionFirstWithdraw verifies canonical withdraw grammar.
@@ -311,6 +333,4 @@ func TestCommit_ActionFirstWithdraw(t *testing.T) {
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
 	assert.Equal(t, "10.0.0.0/24", data["prefix"])
-	_, hasDeprecated := data["deprecated"]
-	assert.False(t, hasDeprecated)
 }

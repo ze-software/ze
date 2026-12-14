@@ -4,15 +4,15 @@
 //
 // A tracked line that cites an le command is judged against what le holds
 // (spec-le-cli-usability, AC-25): the area, or the namespace, and the first
-// verb after it. The sweep finds the citation in the three forms
-// commandPattern compiles for a retired form, and asks dispatch's own
-// resolver whether le holds it, so a page cannot keep a command le never had
-// or lost without a rename row.
+// verb after it. The sweep finds the citation in the forms citationStart
+// declares, and asks dispatch's own resolver whether le holds it, so a page
+// cannot keep a command le never had or no longer holds. A former spelling
+// gets the same refusal as any other word le does not hold, and nothing
+// names what replaced it.
 
 package doccheck
 
 import (
-	"errors"
 	"regexp"
 	"strings"
 
@@ -37,6 +37,17 @@ var citationStart = regexp.MustCompile(edgeBeforeLe + "(?:[`\"']|\\$[ \t]+)" + c
 // citationProgram is le as a cited command's program, alone or as the `ze le`
 // personality, followed by the blank before its first word.
 const citationProgram = `(?:ze[ \t]+)?le[ \t]+`
+
+// edgeBeforeLe is what may stand before a cited `le`: anything that cannot
+// continue a name or a path segment, or the line start.
+const edgeBeforeLe = `(?:^|[^A-Za-z0-9_.-])`
+
+// leCallee is a Go function named for le: `le`, a name that starts with `le`
+// and an upper-case letter (`leSTERun`), or a name that carries `Le` or `LE`
+// after a lower-case letter (`runLE`, `uiLeDocvalidAnswersRunCommand`). The
+// ui fixtures run le through such helpers, and the helper supplies the
+// program, so the argv it is handed starts at the command.
+const leCallee = `(?:le|[A-Za-z0-9_]*[a-z](?:Le|LE))(?:[A-Z0-9_][A-Za-z0-9_]*)?\(`
 
 // citationWord is the shape of a command word: a keyword, a verb, a value
 // written as one word, a launcher word with its value. A placeholder
@@ -69,8 +80,8 @@ type citationUnjudgedPath struct {
 
 // citationUnjudgedRule is one declared kind of file whose lines the
 // unheld-citation judgement does not read, with the reason. The retired-name
-// sweep still reads them: a retired spelling there is still a caller of a
-// name that is gone, and its row names the successor.
+// sweep still reads them for a retired build tag, harness file or harness
+// variable.
 type citationUnjudgedRule struct {
 	paths []citationUnjudgedPath
 	why   string
@@ -498,9 +509,9 @@ func citationExempt(rel, line string) bool {
 	return false
 }
 
-// unheldCitations answers the citations of one line that le does not
-// hold. A citation of a retired spelling is the retired-name sweep's own
-// finding, which names the successor, so it is not reported a second time.
+// unheldCitations answers the citations of one line that le does not hold,
+// each with the reason leroot.JudgeCitation gives. A former spelling of a
+// command is one of them, refused for the word le does not hold.
 func unheldCitations(rel string, lineNo int, line string) []UnheldCitation {
 	if citationUnjudged(rel) {
 		return nil
@@ -516,9 +527,6 @@ func unheldCitations(rel string, lineNo int, line string) []UnheldCitation {
 	for _, words := range cited {
 		err := leroot.JudgeCitation(words)
 		if err == nil {
-			continue
-		}
-		if errors.Is(err, leroot.ErrCitationRetired) {
 			continue
 		}
 		var tb textbuf.Buffer

@@ -43,6 +43,28 @@ func decodeInterfaceRows(t *testing.T, raw string) []map[string]any {
 	return envelope.Interfaces
 }
 
+// TestShowInterfaceLocalBriefIsAnInterfaceName asks what the real local
+// handler answers for `ze show interface brief` now that `brief` is no former
+// spelling: an interface name like any other word, looked up on the host.
+//
+// VALIDATES: AC-119: the local route answers exit 1, nothing on stdout, the
+// unknown-interface refusal naming `brief`, and a fix in the `| limit name`
+// form (the interface it names is the host's first, so the line is matched
+// up to it); the text names no former spelling and no replacement for one.
+// PREVENTS: `brief` recognized as a former spelling and answered with the
+// view that replaced it.
+func TestShowInterfaceLocalBriefIsAnInterfaceName(t *testing.T) {
+	noArgDefs(t)
+	restoreKernelBackend(t)
+	code, stdout, stderr := invokeShowInterface(t, "brief")
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, `error: show interface: unknown interface "brief"`)
+	assert.Contains(t, stderr, "\nfix: show interface | limit name ")
+	assert.NotContains(t, stderr, "retired")
+	assert.NotContains(t, stderr, "| summary")
+}
+
 // VALIDATES: AC-14's replacement for `ze interface show --json` lists the
 // interfaces as a JSON array when no selector contributes pipe metadata.
 // PREVENTS: the advertised fix printing plain text or an empty list.

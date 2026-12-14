@@ -56,9 +56,9 @@ func TestHandleShowRoute_DispatchShape(t *testing.T) {
 }
 
 // The prefix of `| limit prefix` is judged by its route-prefix kind before the
-// handler runs, and a word typed after the command (the retired `limit <n>`
-// included) by the dispatcher's CanonicalLine: tail_judgment_test.go proves
-// both. A flag such as the retired `--limit` passes CanonicalLine unchanged
+// handler runs, and a word typed after the command (`limit <n>` included) by
+// the dispatcher's CanonicalLine: tail_judgment_test.go proves both. A flag
+// such as `--limit` passes CanonicalLine unchanged
 // and is refused by the daemon dispatcher before the handler runs:
 // TestShowRouteDashLimitRefusedByTheDispatcher proves it.
 

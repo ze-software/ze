@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -191,24 +192,26 @@ func TestVRRPStage4PayloadContractAndPipes(t *testing.T) {
 
 	// AC-9 and AC-11: the dispatcher judges the words after `show vrrp` from
 	// the declarations, before the proxy runs. A view word runs its view, one
-	// word is the parent interface of the default key, and the retired
-	// `interface` spelling is refused with its pipe form.
+	// word is the parent interface of the default key, the word `interface`
+	// included (no former spelling keeps a meaning of its own: the 2026-12-13
+	// row of docs/architecture/api/commands.md), and two words are refused
+	// with the `| limit name` form.
 	for _, tc := range []struct{ input, want string }{
-		{"show vrrp statistics", fixShowVRRPStatistics},
+		{"show vrrp statistics", "show vrrp | statistics"},
 		{"show vrrp eth0", "show vrrp | limit name eth0"},
+		{"show vrrp interface", "show vrrp | limit name interface"},
 	} {
 		got, err := command.CanonicalLine(tc.input)
 		require.NoError(t, err, tc.input)
 		require.Equal(t, tc.want, got, tc.input)
 	}
 	for _, tc := range []struct{ input, wantFix string }{
-		{"show vrrp interface", fixShowVRRPLimit},
-		{"show vrrp interface eth0", "show vrrp | limit name eth0"},
+		{"show vrrp interface eth0", "show vrrp | limit name "},
 	} {
 		_, err := command.CanonicalLine(tc.input)
 		refusal, ok := errors.AsType[*opererr.Error](err)
 		require.True(t, ok, "%s: want an operator refusal, got %v", tc.input, err)
-		require.Equal(t, tc.wantFix, refusal.Fix(), tc.input)
+		require.True(t, strings.HasPrefix(refusal.Fix(), tc.wantFix), "%s: fix %q, want the %q form", tc.input, refusal.Fix(), tc.wantFix)
 	}
 	_, err = command.CanonicalLine("show vrrp eth0 eth1")
 	refusal, ok := errors.AsType[*opererr.Error](err)

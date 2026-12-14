@@ -2297,8 +2297,6 @@ Answer shape: `doc`
 Actions: start (begin a commit), end (finalize), eor (signal end of
 RIB), rollback (undo), show (inspect), withdraw (queue a route withdrawal), list
 (show all commits). Grammar: request commit \<action\> \[\<name\>\] \[route \<prefix\>\].
-The older order request commit \<name\> \<action\> is still accepted, and its answer
-carries a deprecated key naming the current spelling.
 
 Mode: daemon | Wire: `ze-bgp:commit`
 Usage: `request commit <list|start|end|eor|rollback|show|withdraw> [name <name>] [route <route>]`

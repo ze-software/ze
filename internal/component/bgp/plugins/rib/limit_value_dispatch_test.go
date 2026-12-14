@@ -18,7 +18,7 @@ import (
 	// The BGP value kinds the `| limit` keys of show bgp rib name.
 	bgpplugin "github.com/ze-software/ze/internal/component/bgp/plugin"
 	// The RIB command plugin declares show bgp rib's pipe filters, key kinds,
-	// default selector and retired spellings from init().
+	// default selector from init().
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/rib"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/opererr"

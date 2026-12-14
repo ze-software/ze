@@ -949,8 +949,7 @@ func commandDecls() []sdk.CommandDecl {
 			Columns: irrEntryColumns,
 			// One word after the command is a peer: `show bgp irr 192.0.2.1`
 			// answers as `show bgp irr | limit peer 192.0.2.1`.
-			DefaultSelector:  limitKeyPeer,
-			RetiredSpellings: irrRetiredSpellings(),
+			DefaultSelector: limitKeyPeer,
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowIRR, Summary: "Show IRR filter enforcement status for all enrolled ASNs"},
 				{Command: cmdShowIRR + " | status", Summary: "Show IRR filter health rollups and entries"},
