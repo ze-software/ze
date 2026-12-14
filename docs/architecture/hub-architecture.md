@@ -247,8 +247,7 @@ Configuration changes go through two phases:
 The [startup ruling](../../plan/records/ruling-essential-services-hold-boot.md#startup-order-2026-12-13)
 sets the [configuration apply order](config/apply-ordering.md#management-and-routing)
 on boot, recovery and live commits. Plugin processes may start in any
-order their dependencies allow. Skip unchanged work. Implementation is
-tracked in the [boot spec](../../plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing).
+order their dependencies allow. Skip unchanged work.
 
 | Order | Configuration | When Ze may proceed |
 |-------|-------------|---------------------|
@@ -266,17 +265,13 @@ from the first connection. If its configured source list cannot be built,
 keeps SSH down, including the ephemeral listener. Report the failed service.
 The [VPP firewall](../../plan/post-release/features/spec-firewall-vpp-apply-before-connect.md#owner-decisions-2026-11-24)
 keeps its own links down until their ACLs are installed. A pending backend
-is distinct from a mandatory firewall plugin failing startup.
+is distinct from a failed plugin startup. SSH needs no firewall plugin.
 <!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirement 15 -->
 
-The hub owns SSH throughout. A router with no BGP configuration and a
-router with BGP use the same management startup path. For example, if BGP
-fails at startup, the operator can still log in over the management
-interface, inspect `ze show doctor` and correct the configuration. Starting
-BGP after that correction must leave the session connected. A required
-management failure still prevents operation, as described in
-[Plugin failure decisions](core-design.md#plugin-failure-decisions).
-<!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirements 7 through 13 -->
+The hub owns SSH throughout. Applying BGP configuration must leave an
+existing SSH session connected. [Plugin failure handling](core-design.md#plugin-failure-decisions)
+remains unchanged.
+<!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirement 13 -->
 
 [Routing priority](../../plan/records/ruling-essential-services-hold-boot.md#routing-priority-2026-12-13)
 comes from `rib distance` in the configuration file. Apply changes to the eligible

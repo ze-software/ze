@@ -1113,23 +1113,14 @@ Ze engine communicates with plugins via newline-framed YANG RPC over a single bi
 
 ### Plugin failure decisions
 
-Follow the [hub startup order](hub-architecture.md#management-before-routing)
-on every boot. Interfaces come first, configured SSH follows, and routing
-protocols start in priority order. The hub owns SSH independently of BGP.
-<!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirement 13 -->
+Follow the [configuration apply order](hub-architecture.md#management-before-routing).
+The [current ruling](../../plan/records/ruling-essential-services-hold-boot.md#current-scope-2026-12-14)
+withdraws the two plugin proposals of 2026-11-30. Keep the existing failure paths.
 
-The [boot ruling](../../plan/records/ruling-essential-services-hold-boot.md)
-defines the post-release startup design. The point of failure determines
-which decision applies.
-
-- **Plugin startup (C-7 and C-11).** Read the operator's override first,
-  then the plugin's declared default. The ruling sets the default to `yes`
-  and allows a plugin to declare `no`. The [declaration design](../../plan/post-release/features/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md#choices-for-thomas)
-  applies that default to an omitted field, including older external declarations.
-  If a required plugin fails at boot, keep only management and its firewall
-  available for repairs. Exit 1 if a required management plugin fails.
-  The current `optionalOnlyStartups` covers compiled plugins only.
-  See the [boot design](../../plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#choices-for-thomas).
+- **Plugin startup.** A failed configuration-path or explicit startup phase
+  fails daemon startup. The existing optional dependency handling stays in
+  place. A build without a firewall can serve SSH when none is configured.
+  SSH performs its own admission checks.
 - **One invalid additional service (C-5).** If the plugin starts, isolate
   the invalid service or entry, report the fix and serve the valid entries.
   A refused reload leaves the previous configuration in use. The
@@ -1137,14 +1128,14 @@ which decision applies.
   authorize pruning essential configuration to make a plugin start.
 - **Running plugin exits (C-3).** The [failure policy](api/process-protocol.md#5-stage-startup-protocol)
   still decides whether to restart, ignore the exit or stop ze. A `fatal`
-  exit stops ze even with `mandatory no`. See [requirement 3](../../plan/records/ruling-optional-plugin-boot-failure.md).
+  exit stops ze. See [requirement 3](../../plan/records/ruling-optional-plugin-boot-failure.md).
 - **Rollback reports `broken` (C-10).** Keep the existing
   [recovery contract](config/transaction-protocol.md#broken-plugin-recovery).
   Try one restart. If ordinary startup of that replacement fails, ze stays
   up and reports the stopped plugin. The operator can correct the cause
   and run `ze request plugin restart <name>`. There is no automatic loop.
 
-<!-- source: pkg/plugin/rpc/types.go -- DeclareRegistrationInput -->
+<!-- source: internal/component/plugin/server/startup.go -- runPluginStartup -->
 <!-- source: internal/component/plugin/server/startup_optional.go -- optionalOnlyStartups -->
 <!-- source: internal/component/config/service_blocks.go -- groupScopedFailures, excludeInvalidServiceBlocks -->
 <!-- source: cmd/ze/hub/service_not_started.go -- excludedBlockReport, serviceBlockRefusal -->
@@ -4805,6 +4796,7 @@ AC-11).
 | The two rows of 2026-11-26 above hold for the additional services only. The essential services, which are the interfaces, the firewall, the FIB, the RIB, the IGPs (OSPF, IS-IS), BGP, static routes and every BGP filter, hold the boot: when one fails at boot, ze does not start in service. The firewall therefore registers no service block, its refusal of its configuration at Stage 2 fails the start, and a data-plane mismatch whose start-time exclusion would leave it out, or prune a node under its roots, refuses the start with the commit verdict (`registry.Registration.HoldsBoot`). In Thomas's words (voice-transcribed): "What would happen to a router where the firewall plugin do not start - hacked! ... interface and firewall must always run. The routing also. Every other service could be missing and it would not prevent the engineer to fix it"; asked which services "the routing" covers, "FIB, RIB, IGP and BGP"; asked about static routes and the BGP filters, "static routes: yes - RPKI: no, BGP filtering: yes". Which plugin holds the boot by default, and how the operator changes it, is the `mandatory` section of the row below. | Starting ze in service with an essential service left out, or with part of its configuration pruned, because that configuration failed at boot. A service block, or a start-time exclusion, that drops the firewall's configuration. | plan/records/ruling-essential-services-hold-boot.md | 2026-11-29 |
 | Each plugin registers its own implied entry in `plugin { mandatory { } }`. The operator's explicit value wins. All current plugins default to `yes`. A plugin may declare `no`. At boot a failed `yes` plugin prevents entry into service. A failed `no` plugin stays down and the log and `ze doctor` report the fix. Even `firewall no` is accepted, with a doctor warning about the risk. Each essential plugin declares that warning itself. See [Plugin failure decisions](#plugin-failure-decisions). | A central list of defaults or warnings. Refusing an operator's override for an essential plugin. Treating a boot override as permission to ignore a runtime failure. | plan/records/ruling-essential-services-hold-boot.md | 2026-11-30 |
 | When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management plane running: `sysctl`, `interface`, `iface-dhcp` when the config takes an address by DHCP, and `firewall`, each known by a management-plane declaration in its own registration, while the CLI and the SSH server are the hub's own. The plugins the boot had already started that are not management-plane plugins are stopped, no further plugin is started, ze does not enter service, and the failure is logged and reported by `ze show doctor` with its fixes; a commit of the corrected config brings ze into service without a restart, wherever a commit can apply the correction (an external plugin's schema is joined only at start, so its failure needs a restart). ze exits 1 only when one of the management-plane plugins itself fails, since the management plane cannot then be served as written. Thomas was asked what "does not start in service" means when a mandatory plugin fails at boot, exit 1 or run with the management plane only, and answered (voice-transcribed): "if we can bring the management and its firewall: do". The reason is the one of the 2026-11-26 row: with the management plane and its firewall up, the engineer reaches the box over SSH, filtered as the config writes, and corrects it. | Exiting at boot because a `yes` plugin outside the management plane failed. Leaving a started non-management plugin running, or starting one, while a `yes` plugin's boot failure stands. Running on after a `yes` management-plane plugin failed at boot. A central list naming the management-plane plugins. Entering service while a `yes` plugin's boot failure stands. | 081d7ffaab | 2026-11-30 |
+| Keep existing plugin failure handling. This supersedes both plugin proposals of 2026-11-30 above. Configuration apply order is independent of process startup. | Requiring new declarations or a management-only recovery mode for policy groups, source lists or configuration ordering. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-14 |
 | The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without the reactor lock `r.mu`. The reactor publishes a read-only peer list, an atomic pointer to an immutable slice of its peers, which every site that adds a peer to `r.peers` or removes one replaces while it holds `r.mu` for writing. The subscriber loads that list and takes only each peer's own `p.mu`. A peer added after the load is safe: it starts with its watermark raised to the next message id and has sent nothing. A test checks that the published list always equals `r.peers`. Thomas was asked "How should the reactor reach its peers without its lock?", with (A) this published list, (B) the three writers that hold `r.mu` across a session write (`sendRouteRefreshContext`, `SoftClearPeer`, `announceEOR` without the forward pool) releasing it before they write, and (C) a change to the SDK's emit, and answered "A" (voice-transcribed). The reason is a deadlock: a refresh holds `r.mu` as reader while its write waits on a forked filter plugin's `filter-update`, a reload queues on `r.mu` as writer, the same commit's `config-apply` in that plugin emits the notice, and a subscriber that waits on `r.mu` stays behind the writer until `rpc.FilterUpdateTimeout` expires and the member's `on-error` rejects an unrelated route. | Taking `r.mu`, for reading or writing, anywhere on the subscriber's path, `Reactor.Peers` included. A site that adds a peer to `r.peers` or removes one without replacing the published list under the same `r.mu` hold. Changing a published slice in place. Breaking the cycle instead by releasing `r.mu` in the writers that hold it across a session write, or by changing the SDK's emit. | plan/records/ruling-filter-definition-subscriber-peer-list.md | 2026-11-30 |
 | An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is reported for the affected peers. Ze remains in service when the BGP engine itself is running. | Treating a peer configuration failure as an essential BGP engine boot failure, or silently omitting the affected peers from doctor. | plan/records/ruling-bgp-peer-failures-and-retry.md | 2026-12-01 |
 | An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment, including a neighbour held at startup whose configuration was corrected. This covers changes to the IP connection, negotiated capabilities and message encoding. A neighbour that can apply its change live keeps its session. | Leaving a corrected neighbour stopped until a daemon restart, starting peers from a tentative correction, or restarting an unrelated established neighbour. | plan/records/ruling-bgp-peer-failures-and-retry.md | 2026-12-01 |

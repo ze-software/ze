@@ -56,23 +56,11 @@ rule: it goes in the spec or commit it applies to.
   (a new capability, more doctor checks, process or tooling) is filed under
   `plan/post-release/` in the category it belongs to, and may still be
   implemented before the release (2026-12-04).
-- At boot, every plugin is mandatory unless the operator says otherwise.
-  Each plugin registers its name in `plugin { mandatory { } }` with a
-  default it declares in its own registration (every plugin Ze has today
-  declares `yes`), shown only under `| implied`. A mandatory plugin that
-  fails at start stops ze from starting in service, and the same failure on a
-  reload refuses the reload. An operator who writes `no` for a plugin makes
-  it optional: when it fails at start it is left out, ze starts without it,
-  and the log and `ze doctor` report it with its fix, so the engineer can
-  reach the box and correct it. The operator may write `no` for any plugin;
-  while a plugin of an essential service (the interfaces, the firewall, the
-  FIB, the RIB, the IGPs, BGP, static routes and every BGP filter) is set to
-  `no`, `ze doctor` warns, and each such plugin declares in its
-  registration that it is warned about.
-- How ze behaves when a plugin fails (the mandatory value above, a reload
-  refused for it, recovery, the doctor's report of it) is post-release
-  work. In the first release a plugin that fails may stop ze with no
-  recovery, and no first-release work is spent on it.
+- Keep existing plugin failure handling. Do not introduce mandatory plugin
+  declarations or a management-only recovery mode. Apply interface configuration
+  first, then SSH independently of the firewall and BGP, then eligible routing
+  changes by configured RIB distance, one second apart. This orders configuration
+  changes, not process launches.
 - Production is Linux, and no other operating system (macOS, the BSDs,
   DragonFly, WASI, Windows) is a release target. A check, test or defect
   that exists only on a non-Linux system waits until after the first

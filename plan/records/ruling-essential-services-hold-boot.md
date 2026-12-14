@@ -4,6 +4,18 @@
 - **Owner:** Thomas Mangin
 - **Context:** Two rulings disagreed about a plugin written in the config that fails at boot: `plan/records/ruling-ze-always-starts.md` (ze always starts) and choice A of `plan/records/ruling-optional-plugin-boot-failure.md` (a block the config writes that fails stops ze). The main session recommended that ze always start and leave any failed plugin out.
 
+## Current scope, 2026-12-14
+
+Thomas confirmed existing plugin failure handling is sufficient. Requirements
+7 through 12 and the management-only recovery proposal are withdrawn. The
+earlier discussion below is historical. Keep the current handling of invalid
+service blocks, plugin failures and reloads. No plugin declaration or recovery
+mode is a prerequisite for policy groups, service access or configuration order.
+
+[Configuration apply order](../../docs/architecture/config/apply-ordering.md#management-and-routing)
+remains in scope under requirements 13 through 16. See the
+[current plugin behavior](../../docs/architecture/core-design.md#plugin-failure-decisions).
+
 ## Decision
 
 His words, as voice-transcribed:
@@ -59,8 +71,7 @@ Thomas, on SSH and BGP:
     Apply routing configuration next, in routing priority order. BGP does
     not own SSH startup, authentication or the lifetime of the listener.
 
-See [the hub startup order](../../docs/architecture/hub-architecture.md#management-before-routing)
-and the [boot spec](../post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing).
+See [the hub startup order](../../docs/architecture/hub-architecture.md#management-before-routing).
 
 ## Routing priority, 2026-12-13
 
@@ -71,8 +82,7 @@ Asked whether startup priority follows `rib distance`, Thomas answered
     the lowest configured `rib distance` first. For omitted distances,
     use the same schema defaults as route selection.
 
-See [the startup order](../../docs/architecture/hub-architecture.md#management-before-routing)
-and [AC-36 in the boot spec](../post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing).
+See [the startup order](../../docs/architecture/hub-architecture.md#management-before-routing).
 
 ## SSH while VPP is pending, 2026-12-13
 
@@ -89,8 +99,7 @@ has configured none, start SSH as usual. If a selected plugin fails to
 start, the [plugin startup policy](../../internal/component/plugin/server/startup.go)
 handles the failure. SSH adds no separate check.
 
-See [AC-36 in the boot spec](../post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing),
-[hub startup](../../docs/architecture/hub-architecture.md#management-before-routing)
+See [hub startup](../../docs/architecture/hub-architecture.md#management-before-routing)
 and [VPP firewall readiness](../post-release/features/spec-firewall-vpp-apply-before-connect.md#owner-decisions-2026-11-24).
 
 ## Stagger routing starts, 2026-12-13
@@ -104,5 +113,4 @@ before another protocol offers competing routes, reducing replacements.
     14. Independent protocols may initialize concurrently. Do not wait for a
     route, a peer, convergence or the previous protocol's readiness.
 
-See [hub startup](../../docs/architecture/hub-architecture.md#management-before-routing)
-and [the boot spec](../post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing).
+See [hub startup](../../docs/architecture/hub-architecture.md#management-before-routing).
