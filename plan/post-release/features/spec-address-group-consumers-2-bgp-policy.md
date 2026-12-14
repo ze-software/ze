@@ -8,7 +8,7 @@
 | Subsystem | bgp |
 | Release reason | Extends a post-release capability: `policy address-group` reaches the BGP, route-policy, MRT, CoPP and looking-glass address matches. |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-policy-address-group.md` |
+| Depends | `spec-policy-address-group` (closed in 8baed458a8) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-12-14 |
@@ -17,7 +17,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-This design applies the rulings in `plan/records/ruling-policy-address-group-everywhere.md` and the shared contracts in `plan/post-release/features/spec-policy-address-group.md`. An operator defines `policy { address-group branches { cidr [ 10.20.0.0/16 2001:db8:20::/48 ]; } }` once. The same `@branches` can select dynamic peers, trusted sources, routes and labels. The policy registry owns the definitions. A BGP prefix-list continues to match routes. Each entry that names a group applies its own length bounds to each prefix in both families.
+This design applies the rulings in `plan/records/ruling-policy-address-group-everywhere.md` and the shared contracts in `spec-policy-address-group` (closed in 8baed458a8). An operator defines `policy { address-group branches { cidr [ 10.20.0.0/16 2001:db8:20::/48 ]; } }` once. The same `@branches` can select dynamic peers, trusted sources, routes and labels. The policy registry owns the definitions. A BGP prefix-list continues to match routes. Each entry that names a group applies its own length bounds to each prefix in both families.
 
 Every position below uses the foundation's `address-member` type from `ze-policy-conf`. None declares a reader for live member sources. The reference check refuses a group fed by `dns` or `url` here, even if data is cached. These positions require the same membership through validation and application of a configuration. They never turn an unresolved name into an empty result. Port, interface, mark and MAC groups are distinct types and cannot satisfy an address reference.
 
@@ -67,7 +67,7 @@ For each exclusion report the concrete path, cause and fix in the startup log an
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `plan/post-release/features/spec-policy-address-group.md` - the foundation
+- [ ] `spec-policy-address-group` (closed in 8baed458a8) - the foundation
   → Constraint: one type, one resolution; an unknown name is an error, never an empty list; the source distinguishes empty definitions, explicit nobody and absent lists
 - [ ] `ai/doors/system.md`, `internal/component/bgp/README.md`, `internal/component/plugin/README.md` - process boundary, gates
   → Constraint: a BGP plugin can run forked: it sees a group only in a delivered `policy` section; `ze_bgp` code may not be imported by always-on code, so the range reader stays in the config component

@@ -8,7 +8,7 @@
 | Subsystem | forwarding |
 | Release reason | Extends a post-release capability: policy groups reach the firewall terms, policy routes and WireGuard peers, and the firewall's own named sets go. |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-policy-address-group.md` |
+| Depends | `spec-policy-address-group` (closed in 8baed458a8) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-12-14 |
@@ -33,7 +33,7 @@ Thomas's rulings that govern this spec are recorded in `plan/records/ruling-poli
 | Ninth (2026-12-12) | An address group's members are written `cidr [ ... ]` (prefixes, hosts, or the lone `none`) and `dns [ ... ]` |
 | Tenth (2026-12-12) | "we allow an empty @name with other things .. having it pre-configured allow to only have to edit it when required": a defined empty group may stand beside other members, contributes nothing, and the operator later edits only the group |
 
-The foundation (`plan/post-release/features/spec-policy-address-group.md`, rewritten 2026-12-12) owns, and this spec does not redo:
+The foundation (`spec-policy-address-group` (closed in 8baed458a8), rewritten 2026-12-12) owns, and this spec does not redo:
 
 | Foundation piece | What a consumer here relies on |
 |------------------|--------------------------------|
@@ -86,7 +86,7 @@ Not consumers here, each with its reason:
   → Decision: a defined empty group beside other members contributes zero members; alone it fails; an unknown name always fails; `none` stays explicit nobody (tenth ruling)
   → Decision: a blocking rule naming `[ none ]` or a group holding `none` is accepted and blocks nobody (sixth, seventh)
   → Decision: every set type moves; the firewall chooses interval, timeout, dynamic and constant itself (eighth)
-- [ ] `plan/post-release/features/spec-policy-address-group.md`, Scope split and definition lookup
+- [ ] `spec-policy-address-group` (closed in 8baed458a8), Scope split and definition lookup
   → Constraint: every consumer uses the foundation lookup over the delivered policy section. No consumer parses references independently.
   → Constraint: the shared type, not the consumer, refuses an unknown name and a list made only of empty groups; a consumer meets only resolved lists
   → Constraint: commit-only is the default; a leaf here carries no reader extension, so a `dns` or `url` group named here is refused at commit by the foundation

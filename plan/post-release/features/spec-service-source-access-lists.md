@@ -8,7 +8,7 @@
 | Subsystem | mgmt-security |
 | Release reason | Adds a capability absent from the supported release: per-service source address allow and deny lists for every client-facing service. |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-policy-address-group.md` |
+| Depends | `spec-policy-address-group` (closed in 8baed458a8) |
 | Phase | 1/8 |
 | Handoff | - |
 | Updated | 2026-12-14 |
@@ -96,7 +96,7 @@ prefix-list entry name a group. The work was split three ways:
 
 | Part | Spec | What it owns |
 |------|------|--------------|
-| (a) | `plan/post-release/features/spec-policy-address-group.md` (the foundation) | `policy { address-group <name> }` with its member sources (`cidr [ ... ]`, `dns [ ... ]`, `url <url>`), the shared definition lookup in `internal/core/policygroup` (forwarding adds the other four group kinds), the one member rule, the `@name` syntax, the shared address-member type that carries the group reference, the reference check that judges a value against its sibling values, the member-source registry for stored data, the leaf context that remote-group uses to check reader support, deletion-in-use refusal, delivery |
+| (a) | `spec-policy-address-group` (closed in 8baed458a8) (the foundation) | `policy { address-group <name> }` with its member sources (`cidr [ ... ]`, `dns [ ... ]`, `url <url>`), the shared definition lookup in `internal/core/policygroup` (forwarding adds the other four group kinds), the one member rule, the `@name` syntax, the shared address-member type that carries the group reference, the reference check that judges a value against its sibling values, the member-source registry for stored data, the leaf context that remote-group uses to check reader support, deletion-in-use refusal, delivery |
 | (b) | this spec | the per-service `allow-from` and `deny-from` lists, the one source check, each service's enforcement, WireGuard's lists through the firewall. It is (a)'s first consumer: its two leaf-lists take (a)'s shared type, and it parses no member, resolves no group and judges no empty or `none` value with code of its own |
 | (c) | consumer specs | every other address-matching leaf (firewall terms, BGP prefix-list entries, the rest of the census), per the rulings |
 

@@ -8,7 +8,7 @@
 | Subsystem | services |
 | Release reason | Extends a post-release capability: `policy address-group` reaches the detection plugins, GeoDNS, RSVP-TE and IPsec address matches. |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-policy-address-group.md` |
+| Depends | `spec-policy-address-group` (closed in 8baed458a8) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-12-14 |
@@ -17,7 +17,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-The foundation, `plan/post-release/features/spec-policy-address-group.md`, owns
+The foundation, `spec-policy-address-group` (closed in 8baed458a8), owns
 the policy registry, the shared YANG type `address-member`, the reference
 walk and the member checks. This design applies the rulings in
 `plan/records/ruling-policy-address-group-everywhere.md` to these matches.
@@ -67,7 +67,7 @@ The acceptance tests cover both literal and group paths.
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `plan/post-release/features/spec-policy-address-group.md` - the foundation
+- [ ] `spec-policy-address-group` (closed in 8baed458a8) - the foundation
   → Constraint: one type, one resolution; unknown names are errors; the reference walk rejects a list of only empty groups and distinguishes an explicit match for nobody
 - [ ] `ai/doors/system.md`, `internal/plugins/anomaly/README.md` - forked plugins, silent skips
   → Constraint: every plugin must declare `ConfigReads: policy` and consume only delivered JSON sections; `geodns`, `rsvpte` and `ike` run forked in the daemon today, while `anomaly-shape` and `ddos-detect` still bind the in-process `ze.EventBus` (`ConfigureEventBus`) until the event-bus process-boundary spec lands, so their section-delivery isolation is proven by JSON `[]sdk.ConfigSection` unit tests rather than forked daemon `.ci` runs; the DDoS detector's own comment says plugins see only their own subtree today

@@ -7,7 +7,7 @@
 | Subsystem | forwarding |
 | Release reason | Adds a capability absent from the supported release: an address group whose members are downloaded from a URL, and moves the DNS-fed list into the same owner; existing supported behavior and its obligations remain required. |
 | Scope | config |
-| Depends | `plan/post-release/features/spec-policy-address-group.md`, `plan/post-release/features/spec-address-group-consumers-1-forwarding.md`, `plan/release/fixes/spec-config-restore-filter-inputs.md` |
+| Depends | `spec-policy-address-group` (closed in 8baed458a8), `plan/post-release/features/spec-address-group-consumers-1-forwarding.md`, `plan/release/fixes/spec-config-restore-filter-inputs.md` |
 | Phase | - |
 | Updated | 2026-12-14 |
 
@@ -34,7 +34,7 @@ A downloaded list is therefore an address group whose members come from a
 URL, and a list whose members are what DNS names resolve to is one whose
 members come from those names. Both are member sources of
 `policy address-group`, beside the foundation's written `cidr` members
-(`plan/post-release/features/spec-policy-address-group.md`).
+(`spec-policy-address-group` (closed in 8baed458a8)).
 
 Goal:
 
@@ -171,7 +171,7 @@ Searched in the doors, `docs/architecture/` (irr-owner, firewall-irr, firewall-d
 | Firewall domain-group plugin | `internal/component/firewall/plugins/domain` | DNS source, cache, schedule, change log, restore, doctor, enricher, commands, and a direct `RegisterTables`/`ApplyAll` path | Replaced: its DNS machinery moves into the owner plugin under `policy address-group`; its direct firewall path is deleted, and the firewall reads the stored dataset instead |
 | Provided sets and held-back tables | `firewall/registry.go` `dropTablesMissingAProvidedSet`; `firewall/config.go` `domainSetMatch`, `providedV6Twin`, `expandProvidedTermV6`; `provided_sets.go` | A rule naming a set another owner fills is held back until it arrives; the domain arm builds the IPv6 twin | Domain arm replaced: the firewall declares a sourced group's sets in its own parsed table (consumers-1's static-group lowering); a table naming a sourced group with nothing stored is held back by the firewall itself with the same WARN, report-bus issue and doctor code. The IRR arm is unchanged |
 | Static group lowering in firewall terms | `plan/post-release/features/spec-address-group-consumers-1-forwarding.md` Data Flow step 3 | A term naming `@group` lowers to one named interval set per table and family | Extends: for a sourced group the elements come from the stored dataset instead of config, and are recomputed at each notice. Mixed static lists keep their anonymous 65,536 limit. Lists with any live source use the named union below. |
-| `policy-address-group` reference source and the shared member type | `plan/post-release/features/spec-policy-address-group.md` (Delivery, reference source, `internal/core/policygroup` resolution) | `@name` completion and commit checks; per-family resolution, an error for an unknown name | Extends: resolution of a sourced group takes its prefixes from a stored dataset and answers an error when none is stored; the source refuses a sourced group for a leaf that does not declare it reads them |
+| `policy-address-group` reference source and the shared member type | `spec-policy-address-group` (closed in 8baed458a8) (Delivery, reference source, `internal/core/policygroup` resolution) | `@name` completion and commit checks; per-family resolution, an error for an unknown name | Extends: resolution of a sourced group takes its prefixes from a stored dataset and answers an error when none is stored; the source refuses a sourced group for a leaf that does not declare it reads them |
 | Hub DNS resolver over RPC | `docs/architecture/firewall/firewall-domain-group.md` "One resolver, reached over an RPC" | The domain plugin resolves through `resolve-dns` | Extends unchanged: the owner sends `resolve:dns` |
 | Show enricher registry | `firewall-domain-group.md` "The name beside the address" | The plugin attaches the DNS name to each address of `show firewall ruleset` | Extends: the owner declares the enricher under its own key, for DNS and URL sources |
 | Config restore of filter inputs | `docs/architecture/storage-backends.md` Design decisions; IRR owner `live_restore.go`; domain `live_restore.go` | Restore stages saved filter inputs; the firewall switches complete rules and sets | Extends: the owner's datasets are filter inputs; restore follows the IRR owner's fence and rebase |
