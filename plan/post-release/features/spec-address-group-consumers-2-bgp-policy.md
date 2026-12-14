@@ -11,7 +11,7 @@
 | Depends | `plan/post-release/features/spec-policy-address-group.md` |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-13 |
+| Updated | 2026-12-14 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -147,13 +147,15 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `docs/architecture/api/process-protocol.md` | 5-Stage Startup Protocol | `internal/component/bgp/reactor` | "Import-policy edits remain next-update-only" | agrees | AC-14 keeps earlier import decisions until the next UPDATE. Only committed export changes trigger reconciliation. |
+| `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "The three ordering decisions of 2026-12-13 govern configuration apply order" | agrees | Group lookup takes place before the affected configuration is applied. It does not order plugin launches. |
 | `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Start interfaces first, then configured SSH independently of BGP" | agrees | Management access starts before routing even when a routing reader uses a policy group. |
 | `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Start eligible routing protocols in ascending order" | agrees | Resolving a group adds no priority override to routing startup. |
 | `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Start configured SSH without waiting for VPP firewall programming" | agrees | Group validation does not put a VPP readiness check in the SSH path. |
 | `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Stagger eligible routing protocol starts by one second" | agrees | The group reader does not serialize independent protocol startups. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "All firewall tables referencing a dynamic policy group" | agrees | BGP policy reads configured prefixes and cannot consume packet-learned membership. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "Refresh the shared expiry of a learned address" | agrees | This consumer does not insert learned addresses. Looking up a group never refreshes a learned deadline. |
-| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | BGP policy consumes validated groups when BGP starts. SSH has no BGP dependency. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Keep existing plugin failure handling" | agrees | Group validation changes neither plugin selection nor the outcome of startup failures. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | Superseded on 2026-12-14. Group resolution requires no additional plugin registration for failure handling. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/copp` | "Static policy groups hold values without per-entry expiry." | agrees | CoPP reads static values with no timer. BGP prefix bounds apply to each expanded value. |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/policy` | "A BGP prefix-list entry may name an address group" | agrees | M15 is this row: each member becomes an entry with the written `ge`/`le`, or its exact length; both families yield entries; the prefix-list stays the route filter and the group stays a list |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/policy` | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | Same shape: group names reach the engine only through the registered source |
@@ -173,7 +175,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/core-design.md` | Design decisions | derived | "Explicit next-hop addresses in" | agrees | Different subject: `set next-hop` takes one address, not a group |
 | `docs/architecture/core-design.md` | Design decisions | derived | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and" | agrees | Different subject |
 | `docs/architecture/core-design.md` | Design decisions | derived | "The rule of 2026-11-23 above, that a configuration which" | agrees | Different subject |
-| `docs/architecture/core-design.md` | Design decisions | derived | "When a plugin whose `mandatory` value is `yes` fails" | agrees | Different subject |
+| `docs/architecture/core-design.md` | Design decisions | derived | "When a plugin whose `mandatory` value is `yes` fails" | agrees | Superseded on 2026-12-14. Existing service blocks and startup refusals remain in force. |
 | `docs/architecture/core-design.md` | Design decisions | derived | "The reactor's subscriber of `bgp:filter-definition-changed`" | agrees | Keep the export notice's lock rules. In-process conditions are rebuilt from the candidate policy tree independently of the notice |
 | `docs/architecture/core-design.md` | Design decisions | derived | "A firewall term's `source-address` and `destination-address` are leaf-lists, so" | agrees | Different consumer; the leaf-lists here are edited one member at a time too |
 | `docs/architecture/core-design.md` | Design decisions | derived | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib`" | agrees | Different subject |
