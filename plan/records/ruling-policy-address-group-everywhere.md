@@ -161,3 +161,32 @@ B. The address expires at second 110.
 
 See [firewall ownership](../../docs/architecture/firewall/table-ownership-and-shutdown-flush.md#sliding-expiry)
 and [the dynamic group spec](../post-release/features/spec-firewall-dynamic-address-group.md#sliding-expiry).
+
+## Dynamic group Linux nf_tables limits and reload preservation, 2026-12-14
+
+Presented with three Linux `nf_tables` constraints and the open rebuild question
+from decision 12, Thomas selected the recommended option for each:
+
+13. **Refuse `invert yes` on `dynamic` groups at commit.** Linux `nf_tables`
+    negated set lookup (`NFT_LOOKUP_F_INV`) matches every packet on an empty
+    set and provides no packet-path expression to test `set->nelems > 0`
+    atomically against live expiries, which conflicts with decision 10a's rule
+    that empty source data must never match everyone. Keep `invert yes` on
+    `cidr`, `dns`, `url` and `country`, and refuse `invert yes` on `dynamic`
+    groups at commit with the Linux limit and fix.
+14. **Restrict each `dynamic` group to one firewall table.** Linux `nf_tables`
+    sets belong strictly to one kernel table (`struct nft_table`). Rather than
+    collapsing multiple logical tables into one kernel `inet` table, each
+    `dynamic` address group may be referenced by at most one firewall table;
+    operators put chains that share a learned set in one `inet` table. This
+    narrows decision 11 under the Linux `nf_tables` constraint while keeping
+    decision 12's sliding expiry across every chain in that table.
+15. **Preserve learned entries across unrelated firewall reloads.** Unrelated
+    firewall reloads update chains and rules in place without deleting the
+    table or its dynamic sets, preserving learned entries and remaining
+    timeouts. Because Linux makes `set->size` immutable after creation,
+    changing a dynamic group's own `size` or `family` recreates and flushes
+    that set.
+
+See [YANG config design](../../docs/architecture/config/yang-config-design.md#design-decisions)
+and [firewall ownership](../../docs/architecture/firewall/table-ownership-and-shutdown-flush.md#design-decisions).

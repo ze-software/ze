@@ -67,11 +67,12 @@ listener settings, then routing configuration. Skip unchanged work. A move
 still restores affected bindings even when their configuration is unchanged.
 
 Follow the [hub order](../hub-architecture.md#management-before-routing)
-when several routing protocols have changes. Measure the one-second gap
-between the beginnings of their configuration applies. Processes can
-already be running. Verification, rollback and plugin failure rules stay
+when several routing protocols have changes (using `rib distance ebgp` when any
+eBGP peer is configured, else `rib distance ibgp`, for BGP). Measure the
+one-second gap between the beginnings of their configuration applies. Processes
+can already be running. Verification, rollback and plugin failure rules stay
 in force.
-<!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirements 13 through 16 -->
+<!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirements 13 through 17 -->
 
 ### When an address is disturbed
 
@@ -164,8 +165,13 @@ value installs an empty registry that still accepts registrations.
 
 ## What is not built
 
-The three entries below are the distance between the design above and the code.
+The four entries below are the distance between the design above and the code.
 The rest of this page describes the code.
+
+**Management-before-routing apply order is not built yet.** On boot,
+`cmd/ze/hub/main.go` still branches on `hasBGPBlock` so BGP's reactor hook
+starts SSH when BGP is configured; neither boot nor live commits yet order
+routing protocols by `rib distance` with a one-second stagger.
 
 **Phase 2 reaches a binder that decomposes.** BGP is the only one. What it does
 for BGP is in "Phases 2 and 5, for BGP" below. For every other binder it does

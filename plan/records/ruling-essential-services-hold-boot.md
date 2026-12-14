@@ -114,3 +114,15 @@ before another protocol offers competing routes, reducing replacements.
     route, a peer, convergence or the previous protocol's readiness.
 
 See [hub startup](../../docs/architecture/hub-architecture.md#management-before-routing).
+
+## BGP distance for configuration apply order, 2026-12-14
+
+Because `rib distance` defines separate `ebgp` (default 20) and `ibgp` (default
+200) leaves, Thomas chose to order BGP by the lowest peer class configured:
+
+17. Order BGP in the routing configuration apply sequence by `rib distance ebgp`
+    (default 20) when the configuration carries any eBGP peer, and by
+    `rib distance ibgp` (default 200) when it carries only iBGP peers.
+
+See [hub startup](../../docs/architecture/hub-architecture.md#management-before-routing)
+and [configuration apply order](../../docs/architecture/config/apply-ordering.md#management-and-routing).

@@ -137,10 +137,14 @@ would double the query load upstream and give the two copies different views of
 the same TTL.
 
 A plugin can call `resolve-dns` from `OnStarted`. Before `Engine.Start` launches
-plugins, the hub installs both handlers and supplies the router's selected
-servers to the shared resolver. It holds writes to `resolv.conf` until the
-engine starts and the PID file succeeds. On any exit the hub stops the plugin
-server before removing the resolver watch and closing the cache.
+plugins, the hub installs both handlers and calls `Prepare` to supply the
+router's configured and learned servers to the shared resolver in memory without
+reading `/etc/resolv.conf` or writing any `resolv.conf` file. Once the engine
+starts and the PID file succeeds, the hub calls `Configure` (which off the
+appliance reads the host `/etc/resolv.conf` fallback and writes
+`resolv-conf-path` when configured; the appliance operates without
+`resolv.conf`). On any exit the hub stops the plugin server before removing the
+resolver watch and closing the cache.
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
 <!-- source: internal/component/config/system/resolv.go -- Prepare, Configure, flush -->
 
@@ -284,7 +288,9 @@ remains unchanged.
 [Routing priority](../../plan/records/ruling-essential-services-hold-boot.md#routing-priority-2026-12-13)
 comes from `rib distance` in the configuration file. Apply changes to the eligible
 protocol with the lowest distance first. For omitted values, use the same
-YANG defaults as route selection. With both protocols ready, Ze normally
+YANG defaults as route selection. For BGP, use `rib distance ebgp` (default 20)
+when any eBGP peer is configured, and `rib distance ibgp` (default 200) when
+only iBGP peers are configured. With both protocols ready, Ze normally
 configures OSPF (110) before IS-IS (115). This example puts IS-IS first
 and also gives its routes preference over OSPF routes for the same prefix.
 
@@ -1763,6 +1769,7 @@ Phase 1: Hub Foundation ──────► Phase 2: Config Parsing
 | Start configured SSH without waiting for VPP firewall programming. Enforce service access rules from the first connection. | Blocking SSH on VPP readiness or bypassing a blocked SSH service. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
 | Stagger eligible routing protocol starts by one second, starting the first immediately. | Waiting for an independent protocol to finish startup or install routes before launching the next. Treating the gap as a timeout. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-13 |
 | The three ordering decisions of 2026-12-13 govern configuration apply order on boot, recovery and live commits. Apply interfaces, then SSH, then eligible routing changes by configured RIB distance. Measure one second between the beginnings of successive protocol applies. | Ordering process launches instead of applying configuration in order. Delaying unrelated plugins or skipping the stops needed before an address move. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-14 |
+| Order BGP in the routing configuration apply sequence by `rib distance ebgp` (default 20) when any eBGP peer is configured, and by `rib distance ibgp` (default 200) when only iBGP peers are configured. | Always applying BGP at a fixed distance that ignores whether eBGP peers exist in the configuration. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-14 |
 
 ## Related Documents
 

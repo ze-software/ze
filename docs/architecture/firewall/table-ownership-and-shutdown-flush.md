@@ -20,29 +20,36 @@ that clears what a build before Rule 2 was enforced left in the kernel.
 | Static policy groups hold values without per-entry expiry. This applies when policy groups replace firewall table sets. | Adding a firewall-only timeout to a static member or silently converting a timed entry to permanent membership | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-12 |
 | All firewall tables referencing a dynamic policy group share its learned addresses. | Learning a separate membership in each table or requiring a local insertion rule in a reader. | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-13 |
 | Refresh the shared expiry of a learned address on each successful insertion. | Expiring a refreshed address at its original deadline or extending its lifetime on a read-only match. | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-13 |
+| The 2026-12-13 cross-table row above is narrowed under the Linux `nf_tables` limit: restrict each `dynamic` address group to at most one firewall table, keeping Ze's 1:1 kernel table model. Chains sharing a dynamic group sit in one `inet` table. | Referencing the same `dynamic` group from two firewall tables or collapsing separate logical tables into one kernel table. | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-14 |
+| Preserve learned `dynamic` group entries and remaining timeouts across unrelated firewall reloads via in-place chain and rule updates; flush and recreate a dynamic set only when its own `size` or `family` changes. | Wiping learned dynamic entries on an unrelated firewall reload or pretending Linux can resize a live `nf_tables` set in place. | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-14 |
 
 ## Shared learned membership
 
-Under the [owner ruling](../../../plan/records/ruling-policy-address-group-everywhere.md#shared-learned-membership-2026-12-13),
-a packet that adds its source to `@recent` in table A makes that address
-available to a subsequent lookup in table B. Table B can be read-only.
-The [dynamic group design](../../../plan/post-release/features/spec-firewall-dynamic-address-group.md#shared-learned-membership)
-requires a backend to demonstrate that behavior. Today `lowerSet` assigns
-a set to a specific table. Giving separate sets the same name does not
-implement sharing.
+Under [decision 14](../../../plan/records/ruling-policy-address-group-everywhere.md#dynamic-group-linux-nf_tables-limits-and-reload-preservation-2026-12-14)
+(narrowing [decision 11](../../../plan/records/ruling-policy-address-group-everywhere.md#shared-learned-membership-2026-12-13)
+under the Linux `nf_tables` table-scoped set limit), a `dynamic` address group
+may be referenced by at most one firewall table. Within that table, every chain
+shares one kernel set: a packet added by an insertion chain is immediately
+visible to any read-only match chain in the same table. Referencing the same
+`dynamic` group from two firewall tables is refused at commit, with the fix to
+place the sharing chains in one `inet` table.
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet -->
 
 ## Sliding expiry
 
 [Decision 12](../../../plan/records/ruling-policy-address-group-everywhere.md#sliding-expiry-2026-12-13)
-gives a learned address one deadline across all referring tables. With a
+and [decision 15](../../../plan/records/ruling-policy-address-group-everywhere.md#dynamic-group-linux-nf_tables-limits-and-reload-preservation-2026-12-14)
+give each learned address one sliding deadline in its table's set. With a
 60-second timeout, an insertion at second 0 and a second insertion at
 second 50 keep the address live until second 110. A lookup at second 90
-does not extend it. Other addresses keep their own deadlines.
+does not extend it. Unrelated firewall reloads update chains and rules in
+place so learned entries keep their remaining timeouts; changing the group's
+own `size` or `family` recreates and flushes the set.
 
 The [packet experiment](#packet-learning-at-capacity) found that plain
 `add` does not renew the timeout. The [dynamic group design](../../../plan/post-release/features/spec-firewall-dynamic-address-group.md#sliding-expiry)
-therefore requires the backend to prove renewal before enabling learning.
+therefore requires the backend to use `update` (`NFT_DYNSET_OP_UPDATE`) and
+prove renewal before enabling learning.
 <!-- source: plan/records/ruling-policy-address-group-everywhere.md -- decision 12 -->
 
 ## Facts
