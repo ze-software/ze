@@ -616,7 +616,7 @@ N-A: no wire protocol changes. The firewall and policy routes program the local 
 | 3 | CLI command added/changed? | No | - |
 | 4 | API/RPC added/changed? | No | - |
 | 5 | Plugin added/changed? | Yes | `docs/architecture/policyroute/policy-routing.md` and `docs/guide/firewall.md` explain the policy read and the removal of table-local definitions. |
-| 6 | Has a user guide page? | Yes | `docs/guide/firewall.md`, `docs/guide/policy-routing.md`, `docs/guide/wireguard.md`, `docs/guide/ospf.md` |
+| 6 | Has a user guide page? | Yes | `docs/guide/firewall.md`, `docs/guide/policy-routing.md`, `docs/features/interfaces.md` (WireGuard), `docs/guide/migrating-from-vyos.md` (WireGuard peer examples), `docs/guide/ospf.md` |
 | 7 | Wire format changed? | No | - |
 | 8 | Plugin SDK/protocol changed? | No | - |
 | 9 | RFC behavior changed? | No | - |
