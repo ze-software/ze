@@ -1,4 +1,5 @@
 // Design: docs/features/dns-resolver.md -- where a local `ze resolve` command finds its servers
+// Design: docs/architecture/resolve.md -- offline resolve never reads resolv.conf
 // Related: cmd_dns.go -- ze resolve dns
 // Related: cmd_cymru.go -- ze resolve cymru
 

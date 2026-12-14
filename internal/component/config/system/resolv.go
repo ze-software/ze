@@ -1,4 +1,5 @@
 // Design: docs/features/dns-resolver.md -- the router's resolvers: resolv.conf and Ze's own lookups
+// Design: docs/architecture/resolve.md -- Ze never reads or uses resolv.conf; opt-in writer off appliance
 // Related: resolv_linux.go -- the file write on Linux
 // Related: system.go -- ExtractSystemConfig, the static name-servers and the path
 

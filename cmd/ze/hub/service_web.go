@@ -1,6 +1,7 @@
 //go:build ze_web
 
 // Design: ai/rules/plugins.md -- compile-out-able web service
+// Design: docs/architecture/resolve.md -- web-only mode DNS resolver setup without resolv.conf
 // Overview: main_servers.go -- shared hub server helpers
 package hub
 

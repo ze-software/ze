@@ -1,4 +1,5 @@
 // Design: docs/features/dns-resolver.md -- resolv.conf generation on non-appliance Linux
+// Design: docs/architecture/resolve.md -- opt-in resolv.conf output writer for other programs off appliance
 // Overview: resolv.go -- Resolvers, the per-source record this file renders
 
 //go:build linux && !ze_appliance

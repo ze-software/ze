@@ -1,4 +1,5 @@
 // Design: docs/features/ai-first.md — system readiness checks for agent tooling
+// Design: docs/architecture/resolve.md -- skip resolv-conf-path writability probe on gokrazy
 // Related: doctor.go — readiness check runner and output contract
 // Related: checks_platform.go — platformMismatch helper used by checkNTPPersistPath
 

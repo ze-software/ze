@@ -1,4 +1,5 @@
 // Design: docs/architecture/config/syntax.md — system identity config extraction
+// Design: docs/architecture/resolve.md -- system DNS config defaults (resolv-conf-path empty)
 
 package system
 

@@ -1,4 +1,5 @@
 // Design: docs/features/ai-first.md -- the readiness checks this component owns
+// Design: docs/architecture/resolve.md -- platform coherence check for resolv-conf-path
 // Overview: register.go -- the init() that installs every entry below
 // Related: system.go -- ExtractSystemConfig, the parse of the leaves these checks read
 // Related: resolv.go -- Resolvers, the writer of the path the resolv.conf check judges

@@ -1,4 +1,5 @@
 // Design: docs/architecture/hub-architecture.md -- hub CLI entry point
+// Design: docs/architecture/resolve.md -- startup DNS Prepare before plugins start
 // Detail: service_mcp.go -- MCP server factory (//go:build ze_mcp)
 // Detail: api.go -- REST/gRPC API server startup
 // Detail: infra_setup.go -- infrastructure server setup hook

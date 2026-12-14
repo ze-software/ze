@@ -1,4 +1,5 @@
 // Design: docs/architecture/hub-architecture.md -- Host-level system config application
+// Design: docs/architecture/resolve.md -- hub DNS resolver wiring and reload
 // Related: main.go -- orchestration, main_servers.go -- server setup
 
 package hub

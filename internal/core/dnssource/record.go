@@ -1,4 +1,5 @@
 // Design: docs/features/dns-resolver.md -- where Ze's resolver servers come from
+// Design: docs/architecture/resolve.md -- learned DNS records without host resolv.conf
 // Related: select.go -- the selection rule that reads these records
 
 package dnssource

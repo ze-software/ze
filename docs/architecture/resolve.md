@@ -97,7 +97,7 @@ in `internal/component/bgp/plugins/cmd/peer/prefix_update.go`).
 - **Staleness is fixed at 180 days.** Six months is a defensible interval for
   every operator, and a configurable threshold is one more knob to explain.
 
-`show bgp | limit peer <selector> | extensive` reports `prefix-updated` and
+`show bgp peer | limit peer <selector> | extensive` reports `prefix-updated` and
 `prefix-stale`, the `ze_bgp_prefix_ratio` and `ze_bgp_prefix_stale` gauges
 follow the same data, and startup logs a warning per peer with stale data.
 
@@ -449,4 +449,38 @@ DNS resolver configuration comes from YANG (`ze-system-conf.yang`):
 source precedence), and `system/dns` with leaves: `resolv-conf-path`,
 `timeout`, `cache-size`, `cache-ttl`, and `dnssec-validation`.
 
+Ze itself never reads or uses `/etc/resolv.conf` on any platform. The router's
+in-memory resolver registry (`system.Resolvers`) derives servers exclusively
+from configured `system/name-server` entries and dynamically learned sources
+(DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS), and offline `ze resolve dns` / `ze
+resolve cymru` require an explicit `--server` / `--dns-server` flag. With no
+server configured or learned, queries fail closed (`no DNS server configured`).
+
+`system/dns/resolv-conf-path` defaults to `""` (writing disabled everywhere)
+and exists solely as an opt-in output writer for other programs on
+non-appliance Linux hosts (`linux && !ze_appliance`). Writing is compiled out
+on the appliance build (`ze_appliance`). Before plugins start, `Prepare`
+publishes configured and learned servers to in-memory watchers without touching
+`resolv.conf`; `Configure` runs after engine startup and PID creation succeed.
+`ze doctor` accepts an unset or empty `resolv-conf-path` on `gokrazy`, warns
+with `doctor-config-platform-mismatch` on any non-empty value on `gokrazy`, and
+skips `resolv-conf-path` writability probing on `gokrazy`.
+
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system DNS config -->
+<!-- source: internal/component/config/system/system.go -- ExtractSystemConfig, default ResolvConfPath -->
+<!-- source: internal/component/config/system/resolv.go -- Resolvers, Prepare, Configure, flush -->
+<!-- source: internal/component/config/system/resolv_linux.go -- resolvConfSupported, writeResolvFile -->
+<!-- source: internal/component/config/system/resolv_other.go -- resolvConfSupported, non-Linux and appliance stub -->
+<!-- source: internal/component/config/system/doctor.go -- checkResolvConfPath, effectiveResolvConfPath -->
+<!-- source: internal/component/doctor/checks_storage.go -- checkWritableDestinations -->
+<!-- source: internal/component/resolve/cli/local_servers.go -- localServers -->
+<!-- source: internal/core/dnssource/record.go -- Record, ReceivedAddresses, liveAddresses -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig, startup Prepare and Configure -->
+<!-- source: cmd/ze/hub/main_system.go -- newResolvers, applyResolvConf -->
+<!-- source: cmd/ze/hub/service_web.go -- runWebOnly -->
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| Ze itself never reads or uses `resolv.conf` on any platform: it obtains DNS servers exclusively from configured `name-server` entries and dynamically learned sources (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS) through the in-memory registry (or explicit `--server` / `--dns-server` for offline `ze resolve`). `system dns resolv-conf-path` exists solely as an opt-in output writer for other programs on non-appliance Linux hosts, defaults to empty (disabled), is compiled out on the appliance (`ze_appliance`), and startup preparation performs no file read or write. | Reading `/etc/resolv.conf` anywhere in Ze, registering a `host` `resolv.conf` fallback origin, writing any `resolv.conf` file on the appliance build (`ze_appliance`), defaulting `resolv-conf-path` to `/tmp/resolv.conf`, or reading or writing `resolv.conf` during `Resolvers.Prepare`. | plan/records/ruling-appliance-no-resolv-conf.md | 2026-12-14 |

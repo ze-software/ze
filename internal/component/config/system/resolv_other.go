@@ -1,4 +1,5 @@
 // Design: docs/features/dns-resolver.md -- resolv.conf stub off Linux and on the appliance
+// Design: docs/architecture/resolve.md -- resolv.conf writing compiled out off Linux and on the appliance
 // Overview: resolv.go -- Resolvers, the per-source record
 
 //go:build !linux || ze_appliance
