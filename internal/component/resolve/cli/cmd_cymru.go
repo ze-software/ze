@@ -74,7 +74,7 @@ func cymruUsage() {
 	p := helpfmt.Page{
 		Command:   "ze resolve cymru",
 		ShortHelp: "Team Cymru ASN-to-name resolution",
-		Usage:     []string{"ze resolve cymru [--dns-server <host>] asn-name <asn>"},
+		Usage:     []string{"ze resolve cymru --dns-server <host> asn-name <asn>"},
 		Sections: []helpfmt.HelpSection{
 			{Title: usageSectionOperations, Entries: []helpfmt.HelpEntry{
 				{Name: "asn-name <asn>", Desc: "Resolve ASN to organization name"},
@@ -84,7 +84,7 @@ func cymruUsage() {
 			}},
 		},
 		Examples: []string{
-			"ze resolve cymru asn-name 13335",
+			"ze resolve cymru --dns-server 8.8.8.8 asn-name 13335",
 			"ze resolve cymru --dns-server 8.8.8.8 asn-name 65001",
 		},
 	}

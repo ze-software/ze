@@ -86,7 +86,7 @@ func dnsUsage() {
 	p := helpfmt.Page{
 		Command:   "ze resolve dns",
 		ShortHelp: "DNS record queries",
-		Usage:     []string{"ze resolve dns [--server <host>] <operation> <hostname|address>"},
+		Usage:     []string{"ze resolve dns --server <host> <operation> <hostname|address>"},
 		Sections: []helpfmt.HelpSection{
 			{Title: usageSectionOperations, Entries: []helpfmt.HelpEntry{
 				{Name: "a <hostname>", Desc: "IPv4 address records"},
@@ -100,11 +100,10 @@ func dnsUsage() {
 			}},
 		},
 		Examples: []string{
-			"ze resolve dns a example.com",
-			"ze resolve dns aaaa example.com",
-			"ze resolve dns txt example.com",
-			"ze resolve dns ptr 8.8.8.8",
 			"ze resolve dns --server 8.8.8.8 a example.com",
+			"ze resolve dns --server 8.8.8.8 aaaa example.com",
+			"ze resolve dns --server 8.8.8.8 txt example.com",
+			"ze resolve dns --server 8.8.8.8 ptr 8.8.8.8",
 		},
 	}
 	p.WriteErr()

@@ -8,13 +8,20 @@ package system
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// resolvConfSupported is true on non-appliance Linux builds: Ze may write
+// resolv-conf-path for other programs when configured explicitly. Ze itself
+// never reads or uses resolv.conf.
+const resolvConfSupported = true
+
 // writeResolvFile writes servers to path, one "nameserver" line each, and an
-// empty list as the header alone. The write is atomic (write tmp + rename),
-// so no reader sees a partial file. Only Resolvers.flush calls it.
+// empty list as the header alone. It writes to a private staging file in the
+// same directory, syncs it, and renames it into place so no reader sees a
+// partial file. Only Resolvers.flush calls it.
 func writeResolvFile(path string, servers []string) error {
 	var b textbuf.Buffer
 	b.Reset()
@@ -23,12 +30,37 @@ func writeResolvFile(path string, servers []string) error {
 		b.Str("nameserver ").Str(s).Byte('\n')
 	}
 
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b.Bytes(), 0o644); err != nil { //nolint:gosec // resolv.conf is world-readable by convention
-		return fmt.Errorf("write %s: %w", tmp, err)
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".resolv.conf.*")
+	if err != nil {
+		return fmt.Errorf("stage %s: %w", path, err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		return fmt.Errorf("rename %s -> %s: %w", tmp, path, err)
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath) //nolint:errcheck // best-effort cleanup of failed staging file
+		}
+	}()
+
+	if _, err := tmp.Write(b.Bytes()); err != nil {
+		_ = tmp.Close() //nolint:errcheck // write already failed; return the write error
+		return fmt.Errorf("write %s: %w", tmpPath, err)
 	}
+	if err := tmp.Chmod(0o644); err != nil { //nolint:gosec // resolv.conf is world-readable by convention
+		_ = tmp.Close() //nolint:errcheck // chmod already failed; return the chmod error
+		return fmt.Errorf("chmod %s: %w", tmpPath, err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close() //nolint:errcheck // sync already failed; return the sync error
+		return fmt.Errorf("sync %s: %w", tmpPath, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close %s: %w", tmpPath, err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return fmt.Errorf("rename %s -> %s: %w", tmpPath, path, err)
+	}
+	cleanup = false
 	return nil
 }

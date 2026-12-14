@@ -276,6 +276,7 @@ func TestCheckResolvConfMismatchSystemd(t *testing.T) {
 	diags := checkResolvConfPath(diagnostic.DoctorCheckContext{Tree: resolvConfTree("/tmp/resolv.conf"), Platform: testPlatform(host.PlatformSystemd)})
 
 	requireDiag(t, diags, codeConfigPlatformMismatch, diagnostic.SeverityWarning)
+	assert.Equal(t, "set system dns resolv-conf-path /etc/resolv.conf", diags[0].Fix)
 }
 
 func TestCheckResolvConfMismatchGokrazy(t *testing.T) {
@@ -284,6 +285,7 @@ func TestCheckResolvConfMismatchGokrazy(t *testing.T) {
 	diags := checkResolvConfPath(diagnostic.DoctorCheckContext{Tree: resolvConfTree("/etc/resolv.conf"), Platform: testPlatform(host.PlatformGokrazy)})
 
 	requireDiag(t, diags, codeConfigPlatformMismatch, diagnostic.SeverityWarning)
+	assert.Equal(t, "delete system dns resolv-conf-path", diags[0].Fix)
 }
 
 func TestCheckResolvConfMatchGokrazy(t *testing.T) {
@@ -298,6 +300,7 @@ func TestCheckResolvConfMatchGokrazy(t *testing.T) {
 	requireDiag(t, diags, codeConfigPlatformMismatch, diagnostic.SeverityWarning)
 	assert.Equal(t, "", diags[0].Expected)
 	assert.Equal(t, "/tmp/resolv.conf", diags[0].Actual)
+	assert.Equal(t, "delete system dns resolv-conf-path", diags[0].Fix)
 }
 
 func TestCheckResolvConfNilPlatform(t *testing.T) {

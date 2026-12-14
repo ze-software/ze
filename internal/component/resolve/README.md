@@ -12,7 +12,7 @@ Owns Ze's external data resolution services: the shared `Resolvers` container, g
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration and boundary contracts |
 | `docs/architecture/irr-owner.md` | Ownership split between `resolve/irr/store` and the `irr` plugin for durable datasets, bindings, and consumers |
-| `docs/features/dns-resolver.md` | Router DNS server selection (`system.ProcessResolvers`) and local CLI server fallback |
+| `docs/features/dns-resolver.md` | Router DNS server selection (`system.ProcessResolvers`) and offline CLI server selection |
 | `docs/architecture/dns/secure-transports.md` | DNS transport and DNSSEC validation behavior |
 | `docs/architecture/bgp/peeringdb-prefix-update.md` | How `update bgp peer <selector> prefix` consumes `resolve/peeringdb` through the config editor |
 | `docs/architecture/firewall/firewall-irr.md` | Firewall IRR prefix-list consumption of stored IRR datasets |

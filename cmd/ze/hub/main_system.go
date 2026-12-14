@@ -177,18 +177,19 @@ func publishNameServers(tree *zeconfig.Tree) {
 	system.PublishNameServers(system.ExtractSystemConfig(tree).NameServers)
 }
 
-// applyResolvConf rewrites resolv.conf from the reloaded tree (reload path).
-// A session commit that changes system name-server must reach the resolver
-// without a daemon restart ("commit = apply + propagate"). Best-effort like
-// the other reload-time system effects; no-op on non-Linux.
+// applyResolvConf updates the router's DNS resolver selection from the
+// reloaded tree and rewrites resolv-conf-path when configured on non-appliance
+// Linux hosts (reload path). A session commit that changes system name-server
+// must reach the resolver without a daemon restart ("commit = apply +
+// propagate"). Best-effort like the other reload-time system effects.
 func applyResolvConf(parsedTree *zeconfig.Tree) {
 	if parsedTree == nil {
 		return
 	}
 	sc := system.ExtractSystemConfig(parsedTree)
-	// Removing every name-server hands resolv.conf back to the DHCP leases.
+	// Removing every name-server hands selection back to dynamically learned leases.
 	if err := system.ProcessResolvers().Configure(sc.ResolvConfPath, sc.NameServers, sc.DNSSource); err != nil {
-		slogutil.Logger("hub").Warn("resolv.conf write failed (reload)", "path", sc.ResolvConfPath, "err", err)
+		slogutil.Logger("hub").Warn("DNS resolver configuration failed (reload)", "code", "doctor-write-destination", "path", sc.ResolvConfPath, "err", err)
 	}
 }
 

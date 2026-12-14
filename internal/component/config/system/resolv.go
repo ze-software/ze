@@ -341,10 +341,11 @@ func (r *Resolvers) now() time.Time {
 // validity ended, then publishes the change as SetLease does.
 func (r *Resolvers) expire() {
 	r.mu.Lock()
+	path := r.path
 	err := r.refresh()
 	r.mu.Unlock()
 	if err != nil {
-		slogutil.Logger("resolv").Warn("resolv.conf write failed after a lease expired", "path", r.path, "err", err)
+		slogutil.Logger("resolv").Warn("resolv.conf write failed after a lease expired", "path", path, "err", err)
 	}
 	r.deliver()
 }
@@ -380,7 +381,7 @@ func (r *Resolvers) armExpiryLocked(now time.Time) {
 	r.expiry.Reset(wait)
 }
 
-// Servers answers the servers resolv.conf lists for the recorded sources.
+// Servers answers the router's currently selected DNS servers.
 func (r *Resolvers) Servers() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

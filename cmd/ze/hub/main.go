@@ -1577,7 +1577,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		resolverErr = system.ProcessResolvers().Configure(sc.ResolvConfPath, sc.NameServers, sc.DNSSource)
 	}
 	if resolverErr != nil {
-		slogutil.Logger("hub").Warn("resolv.conf write failed", "path", sc.ResolvConfPath, "err", resolverErr)
+		slogutil.Logger("hub").Warn("DNS resolver configuration failed", "code", "doctor-write-destination", "path", sc.ResolvConfPath, "err", resolverErr)
 	}
 
 	applyHostTuning(&sc)

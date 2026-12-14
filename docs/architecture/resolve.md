@@ -344,8 +344,8 @@ No running daemon required.
 
 | Command | Flags | Output |
 |---------|-------|--------|
-| `ze resolve dns [--server <host>] <a\|aaaa\|txt\|ptr> <name>` | `--server` | One record per line |
-| `ze resolve cymru [--dns-server <host>] asn-name <asn>` | `--dns-server` | Org name |
+| `ze resolve dns --server <host> <a\|aaaa\|txt\|ptr> <name>` | `--server` (required) | One record per line |
+| `ze resolve cymru --dns-server <host> asn-name <asn>` | `--dns-server` (required) | Org name |
 | `ze resolve peeringdb [--url <url>] max-prefix <asn>` | `--url` | `ipv4: N` / `ipv6: N` |
 | `ze resolve peeringdb [--url <url>] as-set <asn>` | `--url` | One AS-SET per line |
 | `ze resolve irr [--server <host>] as-set <name>` | `--server` | One `AS<N>` per line |

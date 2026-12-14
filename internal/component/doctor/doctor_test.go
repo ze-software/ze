@@ -927,6 +927,30 @@ func TestDoctorWritableDestinations_DNSResolvConf(t *testing.T) {
 	assert.True(t, found, "expected DNS resolv-conf-path diagnostic")
 }
 
+// TestDoctorWritableDestinations_DNSResolvConfSkippedOnGokrazy verifies that
+// checkWritableDestinations skips probing resolv-conf-path on gokrazy because
+// the appliance never writes resolv.conf.
+//
+// VALIDATES: plan/records/ruling-appliance-no-resolv-conf.md -- gokrazy does
+// not probe resolv-conf-path writability.
+// PREVENTS: false doctor-write-destination errors on the appliance.
+func TestDoctorWritableDestinations_DNSResolvConfSkippedOnGokrazy(t *testing.T) {
+	origProbeWritable := probeWritable
+	defer func() { probeWritable = origProbeWritable }()
+	probeWritable = func(string) error { return errors.New("permission denied") }
+
+	tree := config.NewTree()
+	system := tree.GetOrCreateContainer("system")
+	dns := system.GetOrCreateContainer("dns")
+	dns.Set("resolv-conf-path", "/nonexistent/resolv.conf")
+
+	diags := checkWritableDestinations(tree, &host.PlatformInfo{Type: host.PlatformGokrazy})
+	for i := range diags {
+		assert.False(t, diags[i].Code == "doctor-write-destination" && strings.Contains(diags[i].Message, "DNS resolv-conf-path"),
+			"unexpected DNS resolv-conf-path write diagnostic on gokrazy: %+v", diags[i])
+	}
+}
+
 func TestDoctorWritableDestinations_ArchiveFile(t *testing.T) {
 	origProbeWritable := probeWritable
 	defer func() { probeWritable = origProbeWritable }()

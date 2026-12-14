@@ -89,9 +89,9 @@ func usage() {
 			}},
 		},
 		Examples: []string{
-			"ze resolve dns a example.com",
-			"ze resolve dns ptr 8.8.8.8",
-			"ze resolve cymru asn-name 13335",
+			"ze resolve dns --server 8.8.8.8 a example.com",
+			"ze resolve dns --server 8.8.8.8 ptr 8.8.8.8",
+			"ze resolve cymru --dns-server 8.8.8.8 asn-name 13335",
 			"ze resolve peeringdb max-prefix 13335",
 			"ze resolve irr as-set AS-CLOUDFLARE",
 			"ze resolve rir 15169",

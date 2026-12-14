@@ -679,6 +679,7 @@ func checkResolvConfPath(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnos
 			"DNS resolv-conf-path is unused on gokrazy; the appliance operates without resolv.conf",
 			"",
 			path,
+			"delete system dns resolv-conf-path",
 		)}
 	case host.PlatformSystemd, host.PlatformPlainLinux:
 		if path == gokrazyResolvConfPath {
@@ -686,6 +687,7 @@ func checkResolvConfPath(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnos
 				"DNS resolv-conf-path uses /tmp/resolv.conf on "+ctx.Platform.Type.String(),
 				linuxResolvConfPath,
 				path,
+				"set system dns resolv-conf-path /etc/resolv.conf",
 			)}
 		}
 	default:
@@ -708,8 +710,8 @@ func effectiveResolvConfPath(tree *config.Tree) string {
 }
 
 // platformMismatch builds the resolv.conf finding: the path the config names
-// against the one the platform expects.
-func platformMismatch(message, expected, actual string) diagnostic.Diagnostic {
+// against the one the platform expects, with the exact command that fixes it.
+func platformMismatch(message, expected, actual, fix string) diagnostic.Diagnostic {
 	return diagnostic.Diagnostic{
 		Code:     codeConfigPlatformMismatch,
 		Severity: diagnostic.SeverityWarning,
@@ -717,5 +719,6 @@ func platformMismatch(message, expected, actual string) diagnostic.Diagnostic {
 		Path:     "system/dns/resolv-conf-path",
 		Expected: expected,
 		Actual:   actual,
+		Fix:      fix,
 	}
 }

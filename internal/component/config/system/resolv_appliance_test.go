@@ -1,5 +1,5 @@
 // Design: docs/features/dns-resolver.md -- the appliance operates without resolv.conf
-// Related: resolv_platform_appliance.go -- appliance resolver constants
+// Related: resolv_other.go -- appliance resolv.conf disable constant and stub
 
 //go:build ze_appliance
 

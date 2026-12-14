@@ -41,7 +41,7 @@ module ze-system-conf {
                          resolver asks these servers, whenever any is set.
                          When environment mtu reference-address is not set, show mtu
                          measures the first server as its reference address.";
-            ze:help "Static DNS name servers, written to resolv.conf and used by ze internal resolver.";
+            ze:help "Static DNS name servers used by Ze's internal resolver and optional resolv.conf output.";
         }
 
         uses zt:dns-source {
