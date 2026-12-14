@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-28 |
+| Updated | 2026-12-14 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -30,8 +30,6 @@ applies to the [hub startup sequence](../../../docs/architecture/hub-architectur
 Keep VPP links down until their ACLs are installed. The hub starts SSH on
 reachable management interfaces while VPP is pending. The [service access
 rules](spec-service-source-access-lists.md) apply from the first connection.
-The [boot spec](spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing)
-covers SSH admission during that interval in AC-36.
 
 ## Task
 
