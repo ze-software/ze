@@ -81,7 +81,14 @@ Asked whether SSH waits for firewall programming, Thomas answered
     its service access rules from the first connection. Do not wait for
     VPP firewall programming. The VPP link readiness rule still applies.
 
-See [hub startup](../../docs/architecture/hub-architecture.md#management-before-routing)
+Thomas confirmed on 2026-12-14 that SSH has no firewall prerequisite on
+normal boot or recovery. If the build omits the firewall and the operator
+has configured none, start SSH as usual. If a selected plugin fails to
+start, the [plugin startup policy](../../internal/component/plugin/server/startup.go)
+handles the failure. SSH adds no separate check.
+
+See [AC-36 in the boot spec](../post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md#management-before-routing),
+[hub startup](../../docs/architecture/hub-architecture.md#management-before-routing)
 and [VPP firewall readiness](../post-release/features/spec-firewall-vpp-apply-before-connect.md#owner-decisions-2026-11-24).
 
 ## Stagger routing starts, 2026-12-13
