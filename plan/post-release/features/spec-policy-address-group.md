@@ -194,19 +194,19 @@ Each sibling carries rulings 6 to 10 where applicable.
 - [ ] `ai/doors/system.md` - process boundary, registration over enumeration
   → Constraint: forked consumers need delivered configuration, either the compiled-in read section or the host-projected result on the external section
   → Constraint: a central list of the leaves that accept groups is the defect; a leaf gains groups by its type alone, so no per-leaf registration exists, which is also what lets an external module's leaf work
-- [ ] `ai/doors/config-yang.md` - schema, reference walk, delivery
-  → Constraint: "an extension on a typedef does not reach the leaves that use it" (Traps): true of every extension today; this spec makes the typedef chain carry a typedef's extensions and has the reference readers consult it, so the trap stays true only of `ze:validate`
+- [ ] `docs/architecture/config/yang-config-design.md` - schema, reference walk, delivery
+  → Constraint: reference readers must follow the typedef chain to find inherited reference extensions. Keep `ze:validate` local to the leaf.
   → Constraint: `ze config validate` never calls a live `OnConfigVerify`, and the in-process verifier does not run at daemon start; the member checks therefore ride on the reference walk, which runs at all four doors, and no policy verifier is added
   → Constraint: `ConfigReads` roots never auto-load a plugin and are delivered at commit and SIGHUP (`joinConfigReads`); an external plugin's own YANG is joined at `ze start` and with no daemon through query mode, so the walk sees its leaves
-- [ ] `ai/doors/core.md` - core leaf placement
-  → Constraint: a core leaf imports neither components nor plugins; "Copy the core-leaf registry shape" (`internal/core/ipsecinventory`): the member-source registry registers from the owner's `init()` and answers `ErrNotRegistered` for an unknown node rather than an empty answer; the policy registry is reached through a function the caller passes, never an import
-- [ ] `ai/doors/forwarding.md` - the firewall's parser and its kernel-set limits
+- [ ] `internal/core/README.md` - core leaf placement
+  → Constraint: a core leaf imports neither components nor plugins; follow the registry pattern in `internal/core/ipsecinventory`: the member-source registry registers from the owner's `init()` and answers `ErrNotRegistered` for an unknown node rather than an empty answer; the policy registry is reached through a function the caller passes, never an import
+- [ ] `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` - the firewall's parser and its kernel-set limits
   → Constraint: the firewall keeps its own limits (128 members, one family per match, no covered member, no member beside a `@set`) and its order of checks; only the classification of one member and the builders of its refusals move
   → Constraint: the firewall table registry is process-local; the kernel set a group becomes is built by the firewall in process (consumers-1), never by the policy component
-- [ ] `ai/doors/plugin-infra.md` - external plugins
+- [ ] `docs/architecture/plugin/plugin-system.md` - external plugins
   → Constraint: a compiled-in and an external plugin differ only in how they reach the bus; a rule that needs a Go `init()` per leaf cannot serve an external plugin, so the design carries none
   → Constraint: an external plugin's roots arrive by its Stage 1 declaration (`wants-config`), not by `Registration.ConfigReads`
-- [ ] `ai/doors/hub-engine.md` - the start report
+- [ ] `docs/architecture/hub-architecture.md` - the start report
   → Constraint: what `ze config validate` accepts is what boots; a left-out group's report must carry a fix validate confirms
 - [ ] `docs/architecture/config/yang-config-design.md`, section 9 "Value Typing", and `## Design decisions`
   → Decision: "Use the shared typedef. Do not re-express the same constraint a second way." `zt:address` is the literal; `policy:address-member` and the firewall's `ip-prefix` both build on it
@@ -516,11 +516,11 @@ The derived pages and their decision rows are checked against the affected direc
 | Boundary | How | Verified |
 |----------|-----|----------|
 | Config start exclusion ↔ hub report | `ExcludedBlock` names the definition that caused it; the hub builds the words | Yes (`main.go`, `service_not_started.go` read) |
-| Resolution ↔ member sources | the member-source registry of the core leaf, built here, filled by `spec-firewall-remote-group.md`'s owner from `init()` | Shape read (`ai/doors/core.md`, `ipsecinventory`); registry is new |
+| Resolution ↔ member sources | the member-source registry of the core leaf, built here, filled by `spec-firewall-remote-group.md`'s owner from `init()` | Shape read (`internal/core/README.md`, `ipsecinventory`); registry is new |
 | Config engine ↔ policy component | one registered reference source; the engine names no group | Yes (`RegisterReferenceSource` read) |
 | Engine ↔ compiled-in forked consumer | the `policy` section over the plugin protocol (`ConfigReads`) | Yes (`joinConfigReads` read) |
 | Engine ↔ external plugin | Joined schema and host answers on the owned section and diff | Producers traced, new transport exercised by AC-26 |
-| Compiled-in tiers ↔ the member rule | a core leaf import | Placement only (`ai/doors/core.md`) |
+| Compiled-in tiers ↔ the member rule | a core leaf import | Placement only (`internal/core/README.md`) |
 
 ### Changed-Wire Census
 
@@ -784,7 +784,7 @@ The derived pages and their decision rows are checked against the affected direc
 | 9 | RFC behavior changed? | No | - |
 | 10 | Test infrastructure changed? | No | - |
 | 11 | Affects daemon comparison? | Yes | `docs/guide/migrating-from-vyos.md`: a VyOS `address-group` or `network-group` gains `policy address-group` as its target once the firewall consumer lands (consumers-1's phase; named here so the page is not missed) |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/core-design.md` 14b (the classification and refusal builders move to the core leaf, phase 1); `ai/doors/config-yang.md` trap on typedef extensions, true now only of `ze:validate` (phase 2); `ai/doors/core.md` names `internal/core/policygroup` beside `ipsecinventory` as a core-leaf registry (phase 1); `docs/architecture/config/yang-config-design.md` section 4 gains the definition block and the left-out definitions at start (phase 5) |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/core-design.md` 14b (the classification and refusal builders move to the core leaf, phase 1); `internal/component/config/README.md` guidance on typedef extensions, true now only of `ze:validate` (phase 2); `internal/core/README.md` names `internal/core/policygroup` beside `ipsecinventory` as a core-leaf registry (phase 1); `docs/architecture/config/yang-config-design.md` section 4 gains the definition block and the left-out definitions at start (phase 5) |
 | 13 | Route metadata keys? | No | - |
 | 14 | Prometheus counters? | No | - |
 | 15 | Registered inventory changed? | Yes | one reference source and one scoped tree validator; the generated inventories refreshed |
