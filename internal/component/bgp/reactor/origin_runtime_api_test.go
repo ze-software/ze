@@ -412,6 +412,18 @@ func TestOriginRuntimeActualProviderExpiryAndRestartPreserveOnlySuccessor(t *tes
 			_, err = f.writer.api.WithdrawNLRIBatchResult(expired, selector.ParseDefault(f.writer.peer.addrString), oldBatch, owner.Sender())
 			require.Error(t, err, "unavailable captured provider is not a remote cleanup acknowledgment")
 			originRuntimeExpectCounts(t, f.writer.api.r.originReceipts, 0, 0, 0, 0)
+			// After runtime cleanup the supervisor records the stop under the
+			// transaction lock. The operator restart requires that lock free.
+			require.Eventually(t, func() bool {
+				stop, down := f.host.ProcessManager().Stopped(f.name)
+				if !down {
+					return false
+				}
+				if stop.Cause != process.StopPolicyExit {
+					return false
+				}
+				return f.host.ConfigTransactionDone() == nil
+			}, 5*time.Second, time.Millisecond, "provider exit must retire and release its transaction before restart")
 			response, err := f.host.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: f.host}, "request plugin restart "+f.name)
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, response.Status, response)

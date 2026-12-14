@@ -246,9 +246,16 @@ has while recording the newer read sequence under `Peer.scopePublishMu`
 fan-out, configuration reload, and session establishment alike. The table is
 never read per UPDATE.
 
+Before a dynamic peer starts, a group correction can replace its entire
+settings record while the watch publishes its scope. Inside
+`Peer.scopePublishMu`, `storeLinkScopeLocked` takes the peer's read lock
+only to copy the address. It releases that lock before scanning prefixes.
+Callers must release the settings lock before entering the publication
+section so that both paths take the locks in the same order.
+
 <!-- source: internal/component/bgp/reactor/reactor_iface.go -- readLinkTables, refreshPeerLinkScopes, refreshPeerLinkScopesMu -->
 <!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- refreshForwardFactsIfLiveSeq, advanceScopeTableSeq -->
-<!-- source: internal/component/bgp/reactor/link_scope.go -- linkScope, chooseNewerLinkTablesLocked -->
+<!-- source: internal/component/bgp/reactor/link_scope.go -- linkScope, chooseNewerLinkTablesLocked, storeLinkScopeLocked -->
 <!-- source: internal/component/bgp/reactor/link_scope_neighbors.go -- readNeighborView, neighborView.equal -->
 
 **Every neighbor snapshot carries the state of the watch it was read under.**

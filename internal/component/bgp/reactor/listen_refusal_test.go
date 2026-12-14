@@ -89,6 +89,11 @@ func TestStartListenerRefusalNamesAddressPortOwnerAndCapability(t *testing.T) {
 
 	err := r.StartWithContext(context.Background())
 	require.Error(t, err, "a start whose listener the kernel refused MUST fail")
+	// abortStartup cancels the table watches. Join them before another
+	// test replaces the reactor logger.
+	waitCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	require.NoError(t, r.Wait(waitCtx), "table watches outlived the failed startup")
 	assertCapabilityRefusal(t, err)
 	assert.False(t, r.Running(), "a start whose listener failed MUST NOT mark the reactor running")
 }

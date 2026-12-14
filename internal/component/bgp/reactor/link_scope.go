@@ -486,7 +486,12 @@ func (p *Peer) chooseNewerLinkTablesLocked(connected []netip.Prefix, neighbors n
 // storeLinkScopeLocked constructs and publishes a new immutable linkScope for p
 // from connected, neighbors, and tableSeq. Caller MUST hold p.scopePublishMu.
 func (p *Peer) storeLinkScopeLocked(connected []netip.Prefix, neighbors neighborView, tableSeq uint64) *linkScope {
-	scope := newLinkScopeWith(connected, neighbors, p.settings.Address)
+	// Correcting a waiting dynamic peer copies all settings under p.mu,
+	// even when the address stays the same.
+	p.mu.RLock()
+	peerAddr := p.settings.Address
+	p.mu.RUnlock()
+	scope := newLinkScopeWith(connected, neighbors, peerAddr)
 	scope.tableSeq = tableSeq
 	scope.clock = p.clock
 	scope.unreadWarned = &p.neighborTableUnreadWarned

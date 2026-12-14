@@ -804,9 +804,9 @@ type Peer struct {
 	llScope atomic.Pointer[linkScope]
 	// scopePublishMu serializes link-scope and forwarding-facts publication for
 	// this peer across the watch fan-out, config reload, and session
-	// establishment so an older table read never replaces a newer one. Leaf lock
-	// apart from p.mu.RLock inside buildForwardFacts; every caller releases p.mu
-	// before taking it.
+	// establishment so an older table read never replaces a newer one.
+	// Publication takes p.mu.RLock to read the peer address, forwarding
+	// settings and session. Callers MUST release p.mu before taking scopePublishMu.
 	scopePublishMu sync.Mutex
 	// scopeTableSeq is the highest linkTableSeq published for this peer under
 	// scopePublishMu, including equal-table skips that kept the existing pointer.
@@ -919,8 +919,12 @@ func NewPeer(settings *PeerSettings) *Peer {
 
 // Settings returns the configured peer settings.
 //
-// The returned pointer is shared, and eight fields on the pointed-to struct are written
-// after construction, always under p.mu. resolveDynamicPeerSettings (reactor_dynamic.go)
+// The returned pointer is shared. A reload can replace the entire settings
+// value of a dynamic peer waiting for its first start under r.mu and p.mu.
+// Concurrent readers of any field during this correction MUST hold either
+// lock or use settingsSnapshot.
+//
+// After start, resolveDynamicPeerSettings (reactor_dynamic.go)
 // writes PeerAS, ImportPolicy and ExportPolicy when a dynamic peer's session
 // establishes; applyHotSwappableSettings (peer_settings_apply.go) writes ImportPolicy,
 // ExportPolicy, PrefixUpdated, StaticRoutes, Description and a non-strict BFD opt-in
@@ -930,8 +934,7 @@ func NewPeer(settings *PeerSettings) *Peer {
 // through PeerAS()/ImportPolicy()/ExportPolicy()/oldestPrefixUpdated()/
 // ConfiguredCapabilities()/staticRoutes()/bfdSettings()/Description(), not off this
 // pointer, or it races the write. Bus is written under r.mu and p.mu and read under
-// either (hotSwappableSettings). Every other PeerSettings field is set at
-// construction and never mutated, so reading it off this pointer is race-free.
+// either (hotSwappableSettings).
 //
 // A caller that needs the WHOLE struct rather than one field uses settingsSnapshot.
 // There is no goroutine that owns every write to this struct, so no caller can be
@@ -2524,7 +2527,7 @@ func (p *Peer) StartWithContext(ctx context.Context) {
 // It counts across connection cycles, not within one: the FSM §8.2.2 handlers
 // raise it on every teardown the RFC gives a "increments the
 // ConnectRetryCounter" clause and zero it on an operator start or stop. Read
-// by Stats (peer_stats.go), which carries it to `show bgp | limit peer <ip> | extensive`
+// by Stats (peer_stats.go), which carries it to `show bgp peer | limit peer <ip> | extensive`
 // and to the ze_bgp_connect_retry_counter gauge.
 func (p *Peer) ConnectRetryCounter() uint32 {
 	return p.connectRetryCounter.Load()
