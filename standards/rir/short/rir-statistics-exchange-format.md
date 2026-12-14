@@ -30,7 +30,8 @@ Sections 3.3 and 3.4 define pipe-separated registry, country, resource type,
 starting value, extent, date and status, followed by extension fields.
 The extended record adds an opaque identifier which need not persist.
 The country describes the holder's legal base. The address user can be
-elsewhere. AP, EU and UK can occur alongside ISO country codes.
+elsewhere. AP, EU and UK can occur alongside ISO country codes, and the
+country field can be empty on `available` and `reserved` records.
 
 For an IPv4 record the extent counts addresses, including ranges that cannot
 be expressed by one prefix. For IPv6 it gives a prefix length. Allocated
