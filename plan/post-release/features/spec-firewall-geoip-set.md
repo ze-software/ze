@@ -179,6 +179,10 @@ licence, for data the RIR files already give).
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "A configured object whose name is the word of a child command" | agrees | The group name is selected through the pipe. No child command overrides a configured name. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "is an IP form and only an IP form" | agrees | No change to the BGP RIB command. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config/yang` | "is pre-processing: it narrows the command's own data" | agrees | The standard pipe processes the group selection before the view. |
+| `docs/architecture/resolve.md` | Design decisions | `internal/component/resolve/irr` | "Ze itself never reads or uses `resolv.conf` on any platform" | agrees | Country-group RIR fetching uses configured/default HTTPS URLs or local `file` imports and never reads `resolv.conf`. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "The BGP peers are their own subject, `show bgp peer`, singular as every command is" | agrees | Different subject; `show policy address-group` keeps singular subject naming. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "`show bgp peer` answers the peer rows themselves, a list, not the overview record" | agrees | Different subject; BGP peer row answers are unrelated to `show policy address-group`. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "`show bgp \| summary` answers the BGP summary as the summary command of the other NOSes does" | agrees | Different subject; BGP summary and peer view splits are unrelated to `show policy address-group`. |
 
 ## Design: RIR statistics source
 

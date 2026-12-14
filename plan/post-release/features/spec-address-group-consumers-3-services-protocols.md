@@ -148,7 +148,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "All firewall tables referencing a dynamic policy group" | agrees | Service and protocol readers require configured prefixes. They do not acquire the firewall packet-set capability. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "Refresh the shared expiry of a learned address" | agrees | This consumer does not insert learned addresses. Looking up a group never refreshes a learned deadline. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived | "The 2026-12-13 cross-table row above is narrowed under the Linux `nf_tables` limit: restrict each `dynamic` address group to at most one firewall table, keeping Ze's 1:1 kernel table model." | agrees | Service and protocol consumers here read static `cidr` groups and refuse `dynamic` groups at commit; the single-table dynamic rule is unaffected. |
-| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived | "Preserve learned `dynamic` group entries and remaining timeouts across unrelated firewall reloads via in-place chain and rule updates; flush and recreate a dynamic set only when its own `size` or `family` changes." | agrees | None of these consumers owns dynamic firewall sets; if the Decision 7 spike uses static nftables sets for local IPsec SPD, they carry no learned entries. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived | "Preserve learned `dynamic` group entries and remaining timeouts across unrelated firewall reloads via in-place chain and rule updates; flush and recreate a dynamic set only when its own `size` or `family` changes." | agrees | None of these consumers owns dynamic firewall sets; the Decision 7 kernel spike selected flat XFRM pair projection rather than nftables sets for local IPsec SPD. |
 | `docs/architecture/le-tooling.md` | Design decisions | `internal/le/interoplab/ipsec` | "For Codex CLI, use the in-process adapter and verified reads" | agrees | IPsec interop fixtures leave the adapter and its read checks unchanged. |
 | `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Keep existing plugin failure handling" | agrees | Group validation changes neither plugin selection nor the outcome of startup failures. |
 | `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | Superseded on 2026-12-14. Group resolution requires no additional plugin registration for failure handling. |
@@ -203,7 +203,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Equal-length matches on both service lists deny access" | agrees | The same service decision resolves equal matches for sockets and WireGuard. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "A management access change that would lock out the committing session requires a confirmed commit with automatic rollback" | agrees | The management commit guard checks its own source before publication. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Protect the entire `policy` root against data-plane pruning at startup" | agrees | The policy owner holds boot for its full root. Definition errors retain their narrower scope. |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Investigate chained set lookups and XFRM marks before setting any expansion limit on local IPsec bypass or discard policies" | agrees | The protocol consumer must compare enforcement paths before proposing a local bound. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Investigate chained set lookups and XFRM marks before setting any expansion limit on local IPsec bypass or discard policies" | agrees | Investigated via a live Linux `7.3.0-ze` netns spike (cited Facts row): chained nftables set lookups + `XFRMA_MARK` failed exact equivalence on three independent kernel behaviors, so this spec adopts flat XFRM pair projection with a proposed 256-pair per-entry ceiling (Choice C-1). |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "An address group has at most one membership source among `cidr`, `dns`, `url`, `country` and `dynamic`" | agrees | The source registry enforces exclusivity. Consumers union list members and intersect distinct conditions. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "An address group `url` accepts HTTP and HTTPS without a scheme warning" | agrees | The URL worker accepts both schemes silently and verifies HTTPS. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | shared policy contract | "Use the group-level `invert yes` modifier for the complement of membership" | agrees | The policy definition owns a single modifier applied after the source union. |
@@ -252,6 +252,9 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/api/commands.md` | Design decisions | `internal/plugins/rsvpte` | "A configured object whose name is the word of a child command" | agrees | No command, selector grammar or output shape changes |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/plugins/rsvpte` | "is an IP form and only an IP form" | agrees | No command, selector grammar or output shape changes |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/plugins/rsvpte` | "is pre-processing: it narrows the command's own data" | agrees | No command, selector grammar or output shape changes |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "The BGP peers are their own subject, `show bgp peer`, singular as every command is" | agrees | No command, selector grammar or output shape changes |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "`show bgp peer` answers the peer rows themselves, a list, not the overview record" | agrees | No command, selector grammar or output shape changes |
+| `docs/architecture/api/commands.md` | Design decisions | derived | "`show bgp \| summary` answers the BGP summary as the summary command of the other NOSes does" | agrees | No command, selector grammar or output shape changes |
 | `standards/rfc/short/rfc7296.md` | Compliance Checklist | `internal/component/ike/engine` | "[RFC7296-2.9-1] [MUST] When the responder chooses a subset of the traffic proposed by the initiator, it narrows the Traffic Selectors to some subset of the initiator's proposal (provided the set does not become the null set). (§2.9)" | agrees | Preserve order and narrow through the existing subset selection |
 | `standards/rfc/short/rfc7296.md` | Compliance Checklist | `internal/component/ike/engine` | "[RFC7296-2.9-2] [MUST] If the responder's policy allows it to accept the first selector of TSi and TSr, then the responder MUST narrow the Traffic Selectors to a subset that includes the initiator's first choices (§2.9)" | agrees | Preserve order and narrow through the existing subset selection |
 | `standards/rfc/short/rfc7296.md` | Compliance Checklist | `internal/component/ike/engine` | "[RFC7296-3.13.1-1] [MUST] For protocols for which port is undefined (including protocol 0), or if all ports are allowed, this field MUST be zero. (§3.13.1)" | agrees | The existing port encoder handles every expanded pair |
@@ -264,6 +267,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/guide/ipsec.md` | Traffic selectors and narrowing | `internal/component/ike/engine` | "When the list is absent the peer accepts whatever the remote endpoint proposes." | agrees | A list resolving to nobody must never look absent |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Decisions | `internal/component/ike/engine` | "an answer expanding past `answerPairsMax` (64) policies is refused" | agrees | Bound the configured pair set as well and never relax the answer check |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike/engine` | "In strongSwan 6.1.0 tunnel mode, charon proposes the configured selector list on each side. For an incoming list it intersects every configured selector with every supplied selector and removes duplicates. Two disjoint matching subnets can therefore survive on the same side of one Child SA." | agrees | The scenarios exercise both roles with two disjoint subnets on one side |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike/engine` | "On Linux `7.3.0-ze`, chained `nftables` set lookups (`inet` 8×9 interval sets) + `XFRMA_MARK` fails exact equivalence for local IPsec SPD policies on three independent kernel behaviors: (a) on IPv6 local OUT under `unmatched discard` (prio `0xffffffff`) or an overlapping unmarked OUT `BLOCK` (prio `500`), Linux's initial route+XFRM lookup hits `BLOCK` (`-EPERM`, `XfrmOutPolBlock+1`) before `NF_INET_LOCAL_OUT` (`type route hook output priority -150`) runs (`nft_mark_pkts=0`), so a higher-priority marked `BYPASS` (prio `100`) never runs; (b) on IPv4 local OUT under `unmatched allow`, a marked `DISCARD` (prio `100`) fails to drop the packet even though `output` marks it (`nft_mark_pkts=1`, `writeErr=nil`, `received=true`); (c) on inbound (IN) and forwarded transit (FWD/OUT), `policyroute`'s `inet ze_pr` executes full-32-bit `meta mark set 0x50001` (`Mask 0xFFFFFFFF`), clobbering the XFRM mark and causing catch-all `BLOCK` drops in both directions (`XfrmInPolBlock+1` IN, `+2` FWD). Flat XFRM pair projection passes every equivalence check (IPv4 and IPv6 local OUT+IN under `unmatched discard`, bidirectional forwarded transit, local OUT priority interleaving prio 100 bypass over prio 500 discard, ICMP type/code masks `type=8/0xffff code=0/0xffff`, partial-install rollback of 50/72 pairs in 2.34 ms with 0 errors) at measured kernel timings: 8×9 (72 pairs, 288 policies) install 3.82 ms / list 0.44 ms / remove 3.66 ms; 16×16 `invert yes` (256 pairs, 1,024 policies) install 13.94 ms / list 6.23 ms / remove 15.51 ms; 32×32 (1,024 pairs, 4,096 policies) install 60.27 ms / list 8.74 ms / remove 113.41 ms." | agrees | Chained nftables + XFRM marks is rejected on measured Linux `7.3.0-ze` evidence; this spec adopts flat XFRM pair projection with a proposed 256-pair per-entry ceiling (Choice C-1). |
 | `docs/architecture/dns/geodns.md` | State snapshot | `internal/plugins/geodns` | "published as one atomic snapshot" | agrees | Publish all expanded source entries and the matcher in the same generation |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
@@ -403,33 +407,46 @@ Preflight body and header sizes against remaining capacity and the
 16-bit payload length before encoding the protected chain. A failed
 proposal never falls through to the absent-policy branch.
 
-For a local bypass or discard policy (Decision 7), execute a pre-implementation
-Linux kernel spike (Phase 1 / before committing to an SPD lowering backend)
-comparing two concrete approaches:
+For a local bypass or discard policy (Decision 7), the Linux `7.3.0-ze`
+network-namespace kernel spike recorded in `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`
+(`## Facts`, 2026-12-14) settled the backend choice:
 
-1. **Chained nftables set lookups + XFRM marks:** Match the local side against
-   a set, jump to a regular chain for the remote side set, and set a reserved
-   mark that XFRM uses for bypass or discard in IN, OUT and FWD directions.
-2. **Flat XFRM pair projection with an explicit pair ceiling:** Materialize
-   distinct same-family pairs directly into XFRM policies subject to a verified
-   upper bound (essential for `invert yes` safety, since complementing scattered
-   prefixes on both sides can expand multiplicatively and exhaust kernel XFRM
-   state if unbounded).
+1. **Chained nftables set lookups + `XFRMA_MARK` rejected:** Failed exact
+   equivalence on three independent Linux `7.3.0-ze` kernel behaviors:
+   (a) on IPv6 local OUT under `unmatched discard` (prio `0xffffffff`) or an
+   overlapping unmarked OUT `BLOCK` (prio `500`), Linux's initial route+XFRM
+   lookup hits `BLOCK` (`-EPERM`, `XfrmOutPolBlock+1`) before
+   `NF_INET_LOCAL_OUT` (`type route hook output priority -150`) ever runs
+   (`nft_mark_pkts=0`), so a higher-priority marked `BYPASS` (prio `100`)
+   never runs; (b) on IPv4 local OUT under `unmatched allow`, a marked
+   `DISCARD` (prio `100`) failed to drop the packet even though `output`
+   marked it (`nft_mark_pkts=1`, `writeErr=nil`, `received=true`); and
+   (c) on inbound (IN) and forwarded transit (FWD/OUT), `policyroute`'s
+   `inet ze_pr` executes full-32-bit `meta mark set 0x50001` (`Mask 0xFFFFFFFF`),
+   clobbering the XFRM mark and causing catch-all `BLOCK` drops in both
+   directions (`XfrmInPolBlock+1` IN, `+2` FWD).
+2. **Flat XFRM pair projection adopted:** Passed every equivalence check
+   (IPv4 and IPv6 local OUT+IN under `unmatched discard`, bidirectional
+   forwarded transit, local OUT priority interleaving prio 100 bypass over
+   prio 500 discard, ICMP type/code masks `type=8/0xffff code=0/0xffff`, and
+   partial-install rollback of 50/72 pairs in 2.34 ms with 0 errors) at measured
+   kernel speeds of 3.82 ms install / 0.44 ms list / 3.66 ms remove for 8 × 9
+   (72 pairs, 288 policies), 13.94 ms install / 6.23 ms list / 15.51 ms remove
+   for 16 × 16 `invert yes` (256 pairs, 1,024 policies), and 60.27 ms install /
+   8.74 ms list / 113.41 ms remove for 32 × 32 (1,024 pairs, 4,096 policies).
 
-Run the spike on the 8 × 9 comparison case (72 pairs) plus an `invert yes`
-case. Verify hook order, conflicting marks, masks, priorities, IPv4 and IPv6,
-ICMP error overlap, forwarded traffic, unmatched traffic, replacement and
-rollback. Demonstrate actual XFRM bypass or discard and unchanged protected
-traffic (an nftables accept alone does not establish XFRM bypass). **Adoption
-criteria:** adopt chained nftables + XFRM marks ONLY if the spike proves exact
-equivalence across all directions, families, conflict checks, mark isolation
-and rollback; otherwise adopt flat XFRM pair projection below with an explicit
-pair ceiling brought to Thomas for approval and enforced at verify before
-materializing the cross product. Keep the negotiated peer 64-pair limit
-independent in either case.
+This spec therefore adopts **flat XFRM pair projection** with a proposed
+explicit per-entry ceiling of **256 pairs** (1,024 kernel policies across
+OUT/IN/FWD/gate; 13.94 ms install; covers 8 × 9 and realistic 16 × 16
+`invert yes` expansions while bounding multiplicative complement blowup and
+staying independent of the 64-pair negotiated peer `answerPairsMax` cap),
+surfaced in Choice C-1 for Thomas to confirm 256 or pick another ceiling when
+approving. Enforce the per-entry pair ceiling at verify/validation before
+materializing the cross product (division before multiplication across
+families, matching the peer budget check), naming the SPD entry, contributing
+groups, the approved pair capacity and a concrete edit.
 
-The following pair projection is the reference for that experiment and
-a fallback subject to the investigation. Keep one entry in the name map.
+Keep one entry in the name map.
 The original `SPDPolicy.validate` applies to each concrete pair after
 checking required sides and shared settings on the written entry.
 `spdEntryPolicies` projects each pair through the existing direction,
@@ -549,7 +566,7 @@ doctor calls, `ts_narrow.go` and the strongSwan configuration below.
 | AC-15 | For each of five blocks, a missing name, an invalid member of a referenced group and a consumer-specific failure where applicable | At start exclude only that service and report the real cause and fix through log and doctor (verifying scoped tree validators defer shared member/reference errors to `referenceFailures` so `ExcludedBlock.LeftOut` cause propagation works). Commit, validate and reload refuse the same input. Prove daemon forked-mode `.ci` delivery for `geodns`, `rsvpte` and `ike`; because `anomaly-shape` and `ddos-detect` cannot run forked in the daemon until the event-bus process-boundary spec lands, prove their serialized JSON `[]sdk.ConfigSection` delivery (both section orders, missing policy, root removal and group-only rollback after later apply failure) via unit tests | An unrelated service stays up. A policy-only file starts no consumer |
 | AC-16 | Configured peers with 8 × 8, 5 × 13 and 9 × 8 pairs, two entries totaling 65 distinct pairs, 64 plus a duplicate, two families totaling 64, a literal-only excess, and an oversized product | Accept exactly the closed sets at or below 64, preserve first choice, reject past 64 before materializing the product. Reject an incomplete same-family cross product even below capacity. Disjoint families do not create holes | The responder still narrows a received proposal within its existing limit |
 | AC-17 | Direct TSi and TSr writer tests at counts 0, 1, 255, 256 and a protected message too large for the remaining buffer | Decode both valid counts unchanged. Invalid inputs return a failure without writing or sending a partial message. No wrap or panic | Unrelated payload formats |
-| AC-18 | Run the Decision 7 Linux kernel spike comparing chained nftables set lookups + XFRM marks against flat XFRM projection with a pair ceiling on 8 × 9 local combinations and an `invert yes` expansion. Include overlap, ICMP masks, mark contention and injected failure. | Require equivalent policy behavior, bidirectional and forwarded packet evidence (proving actual XFRM bypass/discard, not merely nftables accept), conflict checks before mutation and clean rollback. Report divergence on failed undo. Adopt chained lookups only if exact equivalence holds; otherwise adopt flat XFRM projection with an explicit pair ceiling brought for approval (independent of the peer 64-pair cap). | Preserve unrelated policies. |
+| AC-18 | Flat XFRM pair projection for local SPD policies (Decision 7 outcome): 8 × 9 (72 pairs), 16 × 16 `invert yes` (256 pairs, proposed C-1 ceiling), 257 pairs (above ceiling), overlap, ICMP masks and injected partial-install failure | Accept 72 and 256 pairs (1,024 kernel policies across OUT/IN/FWD/gate) independently of the 64-pair peer `answerPairsMax` cap; refuse 257 pairs before materializing the cross product naming the SPD entry, contributing groups, capacity and a concrete edit. Enforce conflict and ICMP checks before mutation, clean partial-install rollback, and divergence reporting on failed undo. | Preserve unrelated policies. |
 | AC-19 | `address-group empty-v4 { cidr [ 0.0.0.0/0 ]; invert yes; }` and `address-group empty-v6 { cidr [ ::/0 ]; invert yes; }` in DDoS and GeoDNS keys, RSVP-TE conditions, and IPsec SPD / traffic selectors | Produce no key matches in DDoS and GeoDNS. In IPv4-only RSVP-TE, `@empty-v4` (`HasIPv4 == true`) falls through while `@empty-v6` (`HasIPv4 == false`) is refused per Decision 3. In IPsec SPD and traffic selectors, check family compatibility (`HasIPv4`/`HasIPv6`) before empty-complement inertness: pairing `@empty-v6` with an IPv4-only peer prefix is refused as family mismatch, whereas a family-compatible `@empty-v4` SPD entry withdraws its projections and a compatible peer selector contributes zero pairs (refusing a written peer list with zero total pairs). | Unrelated entries remain active. |
 
 ## End-to-End User Stories
@@ -579,14 +596,14 @@ doctor calls, `ts_narrow.go` and the strongSwan configuration below.
 | `TestPeerPairBudget`, `TestConfiguredSelectorClosure` | AC-16 including large inputs and duplicates across entries | |
 | `TestPayloadTSCount`, `TestCheckedTSMessage`, `TestProtectedTSCapacity` | AC-17, including sentinels around the output buffer | |
 | `TestEmptyComplementConsumers`, `TestIPv6EmptyComplementFamilyRefusal` | AC-19 including reload from nonempty values, RSVP-TE `HasIPv4` check, and IPsec SPD/selector family-before-inertness check | |
-| `TestSPDChainedLookupEquivalence`, `TestSPDGroupPartialInstall`, `TestSPDGroupUndo` | AC-18 using the backend fault fixture | |
+| `TestSPDPairCeilingAndInvertExpansion`, `TestSPDGroupPartialInstall`, `TestSPDGroupUndo` | AC-18 including 8 × 9 (72 pairs), 16 × 16 `invert yes` (256 pairs), 257-pair refusal before materializing, and the backend fault fixture | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
 |-------|-------|------------|---------------|---------------|
 | Configured transport pairs | 1 | 1 | 0 | 2 |
 | Configured tunnel pairs per peer | 1-64 | 1 and 64 | 0 | 65 |
-| Local SPD comparison | Investigation pending | 8 × 9 | No compatible pair | No approved numeric ceiling |
+| Local SPD pairs per entry (proposed C-1) | 1-256 (independent of 64-pair peer cap) | 1, 72 (8 × 9) and 256 (16 × 16 `invert yes`) | 0 (no compatible pair when nonempty) | 257 (refused before materializing) |
 | TSi and TSr count separately | 1-255 | 1 and 255 | 0 | 256 |
 | Remaining buffer for a valid protected payload requiring N bytes | N or more | N and N+1 | N-1 | no upper threshold |
 
@@ -752,19 +769,16 @@ refused. Amend that paragraph with the implementation.
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | Local bypass and discard expansion (Decision 7) | Pre-implementation Linux kernel spike comparing chained nftables set lookups + XFRM marks vs flat XFRM pair projection with an explicit pair ceiling (for `invert yes` safety). | Spike approved 2026-12-12, decision 7; implementer runs the spike first (Phase 1) and adopts chained lookups only on proven exact equivalence, otherwise flat XFRM with an explicit approved pair ceiling. |
+| C-1 | Local IPsec SPD per-entry pair ceiling (Decision 7) | The Linux `7.3.0-ze` netns spike proved chained nftables set lookups + `XFRMA_MARK` fails exact equivalence on three independent kernel behaviors (IPv6 local OUT hits `BLOCK` before `NF_INET_LOCAL_OUT`, IPv4 local OUT marked `DISCARD` fails to drop under `unmatched allow`, and `policyroute` full-32-bit `meta mark set` clobbers the mark on IN and FWD/OUT), while flat XFRM pair projection passed every check (8 × 9 in 3.82 ms; 16 × 16 `invert yes` = 256 pairs / 1,024 policies in 13.94 ms; 32 × 32 = 1,024 pairs / 4,096 policies in 60.27 ms; rollback in 2.34 ms). Confirm **256 pairs per SPD entry** (covers 8 × 9 and realistic 16 × 16 `invert yes` expansions while staying independent of the 64-pair negotiated peer `answerPairsMax` cap) or pick another explicit ceiling. | Pending Thomas's confirmation on the proposed 256-pair ceiling when approving this spec (Decision 7 spike completed 2026-12-14). |
 
 ## Implementation Steps
 
-1. **Phase: Wiring & Decision 7 Kernel Spike** (AC-14, AC-15, AC-18 spike). Run the
-   Decision 7 Linux kernel spike first (chained nftables set lookups + XFRM
-   marks vs flat XFRM projection with a pair ceiling on 8 × 9 and `invert yes`)
-   and record which backend meets the exact-equivalence adoption criteria. In
-   parallel, start with failing service and delivery tests, declare `policy`
-   reads, scoped blocks and scoped tree validators (deferring shared
-   member/reference errors to `referenceFailures`), and cover daemon forked mode
-   for `geodns`/`rsvpte`/`ike` plus JSON section-delivery unit tests for
-   `anomaly-shape`/`ddos-detect`, strict refusals and transaction rollback.
+1. **Phase: Wiring** (AC-14, AC-15). Start with failing service and delivery
+   tests, declare `policy` reads, scoped blocks and scoped tree validators
+   (deferring shared member/reference errors to `referenceFailures`), and cover
+   daemon forked mode for `geodns`/`rsvpte`/`ike` plus JSON section-delivery
+   unit tests for `anomaly-shape`/`ddos-detect`, strict refusals and
+   transaction rollback.
 2. **Phase: Detection and DNS** (AC-1 to AC-5, AC-13 to AC-15, AC-19).
    Resolve complete lists, handle `EmptyComplements`, and preserve the settings
    associated with each key.
@@ -774,10 +788,12 @@ refused. Amend that paragraph with the implementation.
    `EmptyComplements`, and preserve the boundary tests in A-4.
 4. **Phase: IPsec config** (AC-7, AC-8, AC-11 to AC-16, AC-18, AC-19).
    Share the lookup with doctor. Enforce family compatibility (`HasIPv4`/`HasIPv6`)
-   ahead of `EmptyComplements` inertness, exercise exception fetches, required
-   sides, bounded expansion and validation before any kernel or network activity.
+   ahead of `EmptyComplements` inertness, enforce both the 64-pair peer cap and
+   the approved per-entry local SPD pair ceiling (proposed 256, Choice C-1)
+   before materializing cross products, exercise exception fetches, required
+   sides and validation before any kernel or network activity.
 5. **Phase: IKE engine and interop** (AC-8 to AC-10 and AC-15 to AC-19).
-   Implement the SPD backend selected by the Phase 1 spike, check projections
+   Implement flat XFRM pair projection for local SPD entries, check projections
    and undo, count and size guards, empty complements, then the negotiated
    sets against the pinned lab peer in both roles.
 
@@ -830,7 +846,7 @@ Each phase edits the pages its change makes wrong before the next starts.
 
 ## Known Limitations
 - These consumers read committed prefixes. They decline groups with `dns` or `url` sources because they have no live membership reader.
-- A previously unbounded literal peer configuration above 64 distinct pairs now fails explicitly at validation. Decision 7 leaves the local SPD budget open.
+- A previously unbounded literal peer configuration above 64 distinct pairs now fails explicitly at validation. Local SPD entries use flat XFRM pair projection with a proposed 256-pair per-entry ceiling (1,024 kernel policies; Choice C-1), independent of the 64-pair negotiated peer cap, because chained nftables set lookups + `XFRMA_MARK` failed exact equivalence on Linux `7.3.0-ze`.
 
 ## Checklist
 
