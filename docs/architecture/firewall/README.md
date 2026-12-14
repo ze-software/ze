@@ -8,12 +8,13 @@ The firewall subsystem translates operator configuration and plugin-owned filter
 
 Ze splits the firewall along dependency direction so neither the firewall engine nor any table producer imports a dataplane backend directly:
 
-- **`internal/component/firewall` (component)** owns the abstract data model (`Table`, `Chain`, `Term`, `Match`, `Action`, `Set`, `Flowtable`), the YANG schema (`yang/`), configuration parsing (`ParseFirewallConfig`), verify-time structural and NAT validation (`ValidateTables`, `validate_nft_nat.go`), the 5-stage SDK plugin engine (`runEngine`), the multi-owner table registry (`RegisterTables`, `ApplyAll`, `FlushAllTables`), table name reservations (`MustReserveTableNames`), commit observers, applied-state snapshots (`LastApplied`), read-only packet tracing (`EvaluatePacket`), drift auditing (`AuditTables`), and firewall-scoped plugins (`plugins/irr`, `plugins/domain`).
+- **`internal/component/firewall` (component)** owns the abstract data model (`Table`, `Chain`, `Term`, `Match`, `Action`, `Set`, `Flowtable`), the YANG schema (`yang/`), configuration parsing (`ParseFirewallConfig`), verify-time structural and NAT validation (`ValidateTables`, `validate_nft_nat.go`), the 5-stage SDK plugin engine (`runEngine`), the multi-owner table registry (`RegisterTables`, `ApplyAll`, `FlushAllTables`), table name reservations (`MustReserveTableNames`), commit observers, applied-state snapshots (`LastApplied`), read-only packet tracing (`EvaluatePacket`), drift auditing (`AuditTables`), and firewall-scoped plugins (`plugins/irr`, `plugins/domain`, `plugins/wireguard`).
 - **`internal/plugins/firewall` (backend plugins)** holds concrete `firewall.Backend` implementations under `nft` (Linux nftables, registered as `"kernel"`) and `vpp` (VPP ACL, NAT44-ED, and classify tables, registered as `"vpp"` behind the `ze_vpp` build tag). The first release ships the Linux kernel nftables dataplane; the VPP backend works behind `ze_vpp` and is not supported in the first release.
 
 Each backend registers its factory and optional verifier from `init()` in its own `register.go`, discovered via the generated composition root `internal/component/plugin/all/`.
 <!-- source: internal/component/firewall/model.go -- Table, Chain, Term, Match, Action, Set, Flowtable -->
 <!-- source: internal/component/firewall/register.go -- init -->
+<!-- source: internal/component/firewall/plugins/wireguard/yang/ze-firewall-wireguard-conf.yang -- augment /iface:interface/iface:wireguard -->
 <!-- source: internal/plugins/firewall/nft/register.go -- backendName, init -->
 <!-- source: internal/plugins/firewall/vpp/register.go -- init -->
 

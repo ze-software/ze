@@ -10,16 +10,19 @@ import (
 )
 
 // Entry maps a client-IP prefix to an opaque label (longest prefix wins). The
-// label's meaning (a host-set name, a pool ID, ...) is entirely the
-// consumer's; the matcher only does longest-prefix selection.
+// label's meaning (for example, a GeoDNS host-set name) is entirely the
+// consumer's; the matcher only does longest-prefix label selection, never
+// source access control (internal/core/sourceaccess owns service allow/deny
+// lists).
 type Entry struct {
 	Prefix netip.Prefix
 	Label  string
 }
 
 // Matcher resolves a client IP to a label by longest-prefix match over the
-// configured entries. Many entries may share one label; a 0.0.0.0/0 or ::/0
-// entry acts as a family-scoped catch-all default.
+// configured entries (used by GeoDNS for host-set selection and RFC 7871 scope,
+// not for service source access lists). Many entries may share one label; a
+// 0.0.0.0/0 or ::/0 entry acts as a family-scoped catch-all default.
 type Matcher struct {
 	entries []Entry // sorted by prefix length descending (most specific first)
 }

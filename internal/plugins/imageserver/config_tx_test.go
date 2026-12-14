@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -58,11 +59,11 @@ func newTestImageConfigTxRefusing(t *testing.T) (*sdk.ConfigTx[imageConfig], *im
 		}
 		return "127.0.0.1", nil
 	}
-	imageServeTarget = func(cfg imageConfig, _ string, target listenTarget) (*http.Server, error) {
+	imageServeTarget = func(cfg imageConfig, _ string, target listenTarget, _ *sourceaccess.Counters) (*http.Server, *sourceaccess.Listener, error) {
 		if refused[target.iface] {
-			return nil, errors.New("address already in use")
+			return nil, nil, errors.New("address already in use")
 		}
-		return &http.Server{Addr: cfg.ImageDirectory}, nil
+		return &http.Server{Addr: cfg.ImageDirectory}, nil, nil
 	}
 
 	srv := &imageServer{log: slog.New(slog.DiscardHandler)}

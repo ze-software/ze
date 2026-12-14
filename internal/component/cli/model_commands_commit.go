@@ -14,9 +14,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -321,8 +323,26 @@ func (m *Model) cmdCommit() (commandResult, error) {
 	if m.fileCommitHasNothingPending() {
 		return commandResult{statusMessage: contract.NothingToCommit(contract.CommitRequest{Action: contract.CommitNow})}, nil
 	}
+	if err := m.checkFileCommitLockout(false); err != nil {
+		return commandResult{}, err
+	}
 
 	return m.commitSaveAndReload()
+}
+
+func (m *Model) checkFileCommitLockout(confirmed bool) error {
+	origin := m.effectiveCommitOrigin(confirmed)
+	if origin.LocalVerified {
+		return nil
+	}
+	if origin.Confirmed {
+		return nil
+	}
+	prevMap, candMap, err := m.editor.LockoutConfigMaps()
+	if err != nil {
+		return config.CheckCommitLockoutContent(origin, m.editor.schema, m.editor.OriginalContent(), m.editor.WorkingContent())
+	}
+	return sourceaccess.CheckCommitLockout(origin, prevMap, candMap)
 }
 
 // fileCommitHasNothingPending answers whether a file-mode commit would apply
@@ -365,6 +385,9 @@ func (m *Model) cmdCommitForce() (commandResult, error) {
 	}
 	if m.fileCommitHasNothingPending() {
 		return commandResult{statusMessage: contract.NothingToCommit(contract.CommitRequest{Action: contract.CommitNow, Force: true})}, nil
+	}
+	if err := m.checkFileCommitLockout(false); err != nil {
+		return commandResult{}, err
 	}
 
 	committed, err := m.commitSaveAndReload()
@@ -495,16 +518,17 @@ func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, boo
 		err          error
 	)
 	transactional := m.editor.HasReloadNotifier()
-	// Force also overrides LIVE and STALE conflicts (AC-32).
+	origin := m.effectiveCommitOrigin(req.Action == contract.CommitConfirmed)
+	// Force also overrides LIVE and STALE conflicts (AC-32), never lockout checks.
 	switch {
 	case transactional && force:
-		commitResult, content, err = m.editor.CommitSessionCandidateForce(time.Now())
+		commitResult, content, err = m.editor.CommitSessionCandidateForceWithOrigin(time.Now(), origin)
 	case transactional:
-		commitResult, content, err = m.editor.CommitSessionCandidate(time.Now())
+		commitResult, content, err = m.editor.CommitSessionCandidateWithOrigin(time.Now(), origin)
 	case force:
-		commitResult, err = m.editor.CommitSessionForce()
+		commitResult, err = m.editor.CommitSessionForceWithOrigin(origin)
 	default:
-		commitResult, err = m.editor.CommitSession()
+		commitResult, err = m.editor.CommitSessionWithOrigin(origin)
 	}
 	if err != nil {
 		return commandResult{}, false, err

@@ -10,6 +10,7 @@ package all
 
 import (
 	_ "github.com/ze-software/ze/internal/component/ike/cmd"
+	_ "github.com/ze-software/ze/internal/component/ike/engine"
 	_ "github.com/ze-software/ze/internal/component/ike/ipsec/yang"
 	_ "github.com/ze-software/ze/internal/component/ike/yang"
 )

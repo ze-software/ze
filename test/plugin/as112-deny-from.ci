@@ -1,0 +1,84 @@
+# Test: With AS112 configured with `deny-from [ 0.0.0.0/0 ::/0 ]`, does a remote
+#       source get silently dropped and counted while `request as112 healthcheck`
+#       and on-box loopback/anycast queries still succeed?
+# Why a unit test cannot decide it: proves the real daemon wiring across config
+# delivery (`ConfigReads: policy`), iface anycast address registration on `lo`,
+# port-53 UDP listener bind, real kernel source-address routing for a remote
+# non-loopback client vs loopback/anycast, `request as112 healthcheck`, and
+# `show as112` reporting `deny-from` and `refused-denied`.
+# VALIDATES: spec-service-source-access-lists AC-14, AC-23, AC-24.
+# PREVENTS: deny-from blocking on-box healthcheck probes, or remote queries
+# escaping silent drop or refusal accounting.
+
+option=needs-linux:caps=net-bind,net-admin
+option=netns-link:name=zeas112c0:address=198.51.100.2/24
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface { }
+service {
+	as112 {
+		enabled true
+		deny-from [ 0.0.0.0/0 ::/0 ]
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Wait for AS112 to bind port 53 and confirm loopback is always admitted.
+cmd=foreground:seq=3:exec=le dns query --server 127.0.0.1:53 --source 127.0.0.1 --name 1.0.10.in-addr.arpa --type PTR --wait 25s
+expect=stdout:contains=rcode NXDOMAIN
+
+# On-box healthcheck on default loopback succeeds despite deny-from all.
+cmd=foreground:seq=4:exec=ze cli -c "request as112 healthcheck | json":exit=0
+expect=stdout:contains="healthy": true
+
+# Wait for iface to land 192.175.48.1/32 on lo and confirm own anycast source is admitted.
+cmd=foreground:seq=5:exec=le dns query --server 192.175.48.1:53 --source 192.175.48.1 --name 1.0.10.in-addr.arpa --type PTR --wait 10s
+expect=stdout:contains=rcode NXDOMAIN
+
+# On-box healthcheck targeting the real anycast address succeeds despite deny-from all.
+cmd=foreground:seq=6:exec=ze cli -c "request as112 healthcheck target 192.175.48.1 | json":exit=0
+expect=stdout:contains="healthy": true
+
+# Remote (non-loopback, non-anycast) source is silently dropped: no reply arrives.
+cmd=foreground:seq=7:exec=le dns query --server 192.175.48.1:53 --source 198.51.100.2 --name 1.0.10.in-addr.arpa --type PTR:exit=1
+
+# show as112 reports deny-from count and proves the dropped remote query reached AS112.
+cmd=foreground:seq=8:exec=ze cli -c "show as112 | json":exit=0
+expect=stdout:contains="enabled": true
+expect=stdout:contains="allow-from": 0
+expect=stdout:contains="deny-from": 2
+expect=stdout:contains="refused-denied": 1
+expect=stdout:contains="refused-not-allowed": 0
+
+cmd=stop:seq=9:name=daemon:signal=term

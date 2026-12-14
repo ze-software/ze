@@ -1,6 +1,7 @@
 // Design: docs/architecture/pki/tls-listeners.md -- doctor check registration for the web component
 // Related: doctor.go -- checkWebTLSCertificate, the reference check registered here
 // Related: doctor_material.go -- checkWebTLSMaterial, the stored-pair check registered here
+// Related: metrics.go -- registerWebMetrics registers the source access refusal counter
 //
 // The web component is not a plugin, so it registers through the component-style
 // path (diagnostic.RegisterDoctorCheck) rather than a plugin Registration's
@@ -11,15 +12,11 @@
 package web
 
 import (
-	"github.com/ze-software/ze/internal/component/config"
+	_ "github.com/ze-software/ze/internal/component/web/serviceblock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
 func init() {
-	if err := config.RegisterServiceBlock("environment/web", "web server"); err != nil {
-		panic("BUG: web: service block registration: " + err.Error())
-	}
-
 	check := diagnostic.DoctorCheck{
 		Name:         "web-tls-certificate",
 		Phase:        diagnostic.DoctorPhasePostConfig,
@@ -40,4 +37,5 @@ func init() {
 	if err := diagnostic.RegisterDoctorCheck(webTLSMaterialDoctorCheck); err != nil {
 		panic("BUG: web: stored TLS pair doctor check registration: " + err.Error())
 	}
+	registerWebMetrics()
 }

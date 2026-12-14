@@ -37,6 +37,8 @@ type SSHExtractedConfig struct {
 	HostCertPath string
 	IdleTimeout  uint32
 	MaxSessions  int
+	AllowFrom    []string
+	DenyFrom     []string
 	HasConfig    bool // true if SSH block was present in config
 }
 

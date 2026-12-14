@@ -17,7 +17,10 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/pppconfig"
+	zepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 var (
@@ -167,6 +170,11 @@ type Parameters struct {
 	// `relay-realm` blocks exist; with none, a PPPoE session is terminated
 	// locally exactly as before.
 	RelayRealms []RealmRelayBinding
+
+	// SourceAccess gates inbound datagrams on the listening UDP sockets
+	// (`environment l2tp allow-from` and `deny-from`). Nil on a struct
+	// literal constructed without ExtractParameters means unrestricted.
+	SourceAccess *sourceaccess.Policy
 }
 
 // Remote is a configured L2TP dial target: a remote LNS/LAC endpoint ze
@@ -208,6 +216,10 @@ type RealmRelayBinding struct {
 // Returns a zero-value Parameters (Enabled=false) if no `l2tp {}` block is
 // present.
 func ExtractParameters(tree *config.Tree) (Parameters, error) {
+	return extractParameters(tree, true)
+}
+
+func extractParameters(tree *config.Tree, checkSourceAccess bool) (Parameters, error) {
 	if tree == nil {
 		return Parameters{}, nil
 	}
@@ -451,26 +463,47 @@ func ExtractParameters(tree *config.Tree) (Parameters, error) {
 		return Parameters{}, err
 	}
 
-	// Listener endpoints from environment { l2tp { server ... } }.
+	// Listener endpoints and source access lists from environment { l2tp { ... } }.
+	var l2tpEnv *config.Tree
 	if envC := tree.GetContainer("environment"); envC != nil {
-		if l2tpEnv := envC.GetContainer("l2tp"); l2tpEnv != nil {
-			servers := l2tpEnv.GetListOrdered("server")
-			for _, s := range servers {
-				ip := DefaultListenIP
-				port := strconv.Itoa(DefaultListenPort)
-				if v, ok := s.Value.Get("ip"); ok && v != "" {
-					ip = v
-				}
-				if v, ok := s.Value.Get("port"); ok && v != "" {
-					port = v
-				}
-				addr, err := parseListen(ip, port)
-				if err != nil {
-					return Parameters{}, fmt.Errorf("l2tp server %q: %w; run 'set environment l2tp server %s port 1701'", s.Key, err, s.Key)
-				}
-				p.ListenAddrs = append(p.ListenAddrs, addr)
-				p.ListenNames = append(p.ListenNames, s.Key)
+		l2tpEnv = envC.GetContainer("l2tp")
+	}
+	if l2tpEnv != nil {
+		servers := l2tpEnv.GetListOrdered("server")
+		for _, s := range servers {
+			ip := DefaultListenIP
+			port := strconv.Itoa(DefaultListenPort)
+			if v, ok := s.Value.Get("ip"); ok && v != "" {
+				ip = v
 			}
+			if v, ok := s.Value.Get("port"); ok && v != "" {
+				port = v
+			}
+			addr, err := parseListen(ip, port)
+			if err != nil {
+				return Parameters{}, fmt.Errorf("l2tp server %q: %w; run 'set environment l2tp server %s port 1701'", s.Key, err, s.Key)
+			}
+			p.ListenAddrs = append(p.ListenAddrs, addr)
+			p.ListenNames = append(p.ListenNames, s.Key)
+		}
+	}
+	if checkSourceAccess {
+		var allow, deny []string
+		if l2tpEnv != nil {
+			envMap := l2tpEnv.ToPluginMap()
+			allow = sourceaccess.Members(envMap, "allow-from")
+			deny = sourceaccess.Members(envMap, "deny-from")
+		}
+		if allow != nil || deny != nil {
+			policyMap := map[string]any{}
+			if policyRoot := tree.GetContainer(zepolicy.RootName); policyRoot != nil {
+				policyMap = policyRoot.ToPluginMap()
+			}
+			access, err := sourceaccess.Build("environment l2tp", allow, deny, policygroup.FromSection(policyMap))
+			if err != nil {
+				return Parameters{}, err
+			}
+			p.SourceAccess = access
 		}
 	}
 	if err := validateDialSources(&p); err != nil {

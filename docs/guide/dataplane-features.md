@@ -65,6 +65,7 @@ match `interface backend`.
 | `anomaly-shape` | `anomaly shape` | `firewall backend` | config root present | anomaly shaping registers firewall tables |
 | `copp` | `control-plane-protection` | `firewall backend` | config root present | control-plane protection registers firewall tables |
 | `ddos-local` | `ddos local` | `firewall backend` | config root present | local DDoS mitigation registers firewall tables |
+| `firewall-wireguard` | `interface wireguard` | `firewall backend` | predicate matches config | WireGuard source access lists register firewall tables |
 | `flowspec-firewall` | `flowspec-firewall` | `firewall backend` | plugin selected in config or `--plugin` | flowspec-firewall registers firewall tables |
 
 ## Fixed-Plane and Host-Side Features

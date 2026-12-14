@@ -8,6 +8,10 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/tftp"
 )
 
@@ -29,15 +33,20 @@ type tftpConfig struct {
 	// Timeout is the retransmission interval, in seconds, of a transfer whose
 	// client requested no RFC 2349 timeout.
 	Timeout int
+	// Access gates incoming TFTP requests against allow-from and deny-from.
+	Access *sourceaccess.Policy
 }
 
 func parseConfig(data string) (tftpConfig, error) {
-	var cfg tftpConfig
-
 	var root map[string]any
 	if err := json.Unmarshal([]byte(data), &root); err != nil {
-		return cfg, fmt.Errorf("tftp-server config: unmarshal: %w", err)
+		return tftpConfig{}, fmt.Errorf("tftp-server config: unmarshal: %w", err)
 	}
+	return parseConfigMap(root, policygroup.FromSection(configvalue.Section(policy.RootName, root)))
+}
+
+func parseConfigMap(root map[string]any, groups policygroup.Lookup) (tftpConfig, error) {
+	var cfg tftpConfig
 
 	svcMap, ok := root["service"].(map[string]any)
 	if !ok {
@@ -93,6 +102,14 @@ func parseConfig(data string) (tftpConfig, error) {
 		tftp.TimeoutMin, tftp.TimeoutMax); err != nil {
 		return cfg, err
 	}
+
+	allow := sourceaccess.Members(tftpMap, "allow-from")
+	deny := sourceaccess.Members(tftpMap, "deny-from")
+	access, err := sourceaccess.Build("service tftp-server", allow, deny, groups)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.Access = access
 
 	return cfg, nil
 }

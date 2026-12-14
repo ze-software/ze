@@ -2,7 +2,6 @@ package as112
 
 import (
 	"net"
-	"net/netip"
 	"sync"
 	"testing"
 
@@ -142,7 +141,7 @@ func TestAllowFrom_DropsOutOfRange(t *testing.T) {
 	setMetricsRegistry(rec)
 	t.Cleanup(func() { setMetricsRegistry(metrics.NopRegistry{}) })
 
-	cfg := as112Config{Enabled: true, AllowFrom: mustPrefixes(t, "10.0.0.0/8")}
+	cfg := as112Config{Enabled: true, Access: mustAccess(t, []string{"10.0.0.0/8"}, nil)}
 	storeState(buildState(cfg, 1))
 
 	r := new(dns.Msg)
@@ -177,7 +176,7 @@ func TestRequestTotal_CountsAllowFromDenials(t *testing.T) {
 	setMetricsRegistry(rec)
 	t.Cleanup(func() { setMetricsRegistry(metrics.NopRegistry{}) })
 
-	cfg := as112Config{Enabled: true, AllowFrom: mustPrefixes(t, "10.0.0.0/8")}
+	cfg := as112Config{Enabled: true, Access: mustAccess(t, []string{"10.0.0.0/8"}, nil)}
 	storeState(buildState(cfg, 1))
 
 	r := new(dns.Msg)
@@ -245,7 +244,7 @@ func TestOnListenerChange_SetsListenerUpGauge(t *testing.T) {
 // allow-from does not include it (H1/M4 carve-out for the healthcheck probe).
 func TestAllowFrom_LoopbackAlwaysPermitted(t *testing.T) {
 	resetAS112State(t)
-	cfg := as112Config{Enabled: true, AllowFrom: mustPrefixes(t, "203.0.113.0/24")}
+	cfg := as112Config{Enabled: true, Access: mustAccess(t, []string{"203.0.113.0/24"}, nil)}
 	storeState(buildState(cfg, 1))
 
 	r := new(dns.Msg)
@@ -264,11 +263,11 @@ func TestAllowFrom_LoopbackAlwaysPermitted(t *testing.T) {
 // address rather than loopback, since a loopback-only probe would report UP
 // even when the anycast path itself is unreachable. Whether the kernel
 // presents 127.0.0.1 or the destination anycast address as the query's
-// source is architecture/routing-dependent and unverified here -- isOnBox
-// must recognize EITHER so the carve-out holds regardless.
+// source is architecture/routing-dependent and unverified here -- the on-box
+// always-admitted set must recognize EITHER so the carve-out holds regardless.
 func TestAllowFrom_AnycastAddressSelfQueryAlwaysPermitted(t *testing.T) {
 	resetAS112State(t)
-	cfg := as112Config{Enabled: true, AllowFrom: mustPrefixes(t, "203.0.113.0/24")}
+	cfg := as112Config{Enabled: true, Access: mustAccess(t, []string{"203.0.113.0/24"}, nil)}
 	storeState(buildState(cfg, 1))
 
 	r := new(dns.Msg)
@@ -288,19 +287,6 @@ func TestAllowFrom_AnycastAddressSelfQueryAlwaysPermitted(t *testing.T) {
 			}
 		})
 	}
-}
-
-func mustPrefixes(t *testing.T, cidrs ...string) []netip.Prefix {
-	t.Helper()
-	out := make([]netip.Prefix, 0, len(cidrs))
-	for _, c := range cidrs {
-		p, err := netip.ParsePrefix(c)
-		if err != nil {
-			t.Fatalf("parse prefix %q: %v", c, err)
-		}
-		out = append(out, p)
-	}
-	return out
 }
 
 func resetAS112State(t *testing.T) {

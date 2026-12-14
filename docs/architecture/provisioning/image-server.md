@@ -45,11 +45,15 @@ ZeFS database.
 
 ## Config reload
 
-A reload that changes nothing under `service image-server` leaves the server
+A reload that changes nothing under `service image-server` (and nothing in any
+`policy address-group` its source access lists reference) leaves the server
 alone: `sdk.ConfigTx` finds the parsed config equal to the running one and
-installs nothing. A reload that changes it first builds the zefs database in a
-new temporary directory, then closes every HTTP server and starts new ones for
-the new config, and logs `imageserver: config applied`. `http.Server.Close`
+installs nothing. A reload that changes only `allow-from`, `deny-from`, or a
+referenced address group swaps the `sourceaccess.Policy` atomically on every
+running HTTP listener without rebinding sockets or interrupting downloads in
+flight. A reload that changes any other setting first builds the zefs database
+in a new temporary directory, then closes every HTTP server and starts new ones
+for the new config, and logs `imageserver: config applied`. `http.Server.Close`
 closes the active connections as well, so a download in flight is cut and the
 client has to fetch it again. The old zefs directory is removed once the new
 servers serve.

@@ -73,8 +73,10 @@ service { dns-resolver { enabled true; listener lan { ip 127.0.0.1; } allow-from
 // survive startup exclusion and strict validation alike.
 func TestStartDropsBlockOfUnresolvableList(t *testing.T) {
 	for member, fix := range map[string]string{
-		"@missing":    "set policy address-group missing cidr <prefix>",
-		"127.0.0.5/8": "set service dns-resolver allow-from 127.0.0.0/8",
+		"@missing":      "set policy address-group missing cidr <prefix>",
+		"127.0.0.5/8":   "set service dns-resolver allow-from 127.0.0.0/8",
+		"banana":        "delete service dns-resolver allow-from banana",
+		`"bad address"`: `delete service dns-resolver allow-from "bad address"`,
 	} {
 		input := "service { dns-resolver { enabled true; listener lan { ip 127.0.0.1; } allow-from [ " + member + " ]; } }"
 		path := filepath.Join(t.TempDir(), "resolver.conf")

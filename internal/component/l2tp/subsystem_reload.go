@@ -15,6 +15,9 @@ import (
 
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/pppconfig"
+	zepolicy "github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -33,9 +36,11 @@ var (
 // policy:
 //
 //   - shared-secret, hello-interval, max-tunnels, max-sessions,
-//     auth-method, allow-no-auth, proxy-lcp: hot-apply. Takes effect on new tunnels,
-//     new sessions, or new admission decisions. Live tunnels are not
-//     re-keyed or re-timed.
+//     auth-method, allow-no-auth, proxy-lcp, environment/l2tp allow-from and
+//     deny-from (and referenced policy address-groups): hot-apply. Source
+//     access policies swap atomically on every bound listener without
+//     rebinding; established tunnels already adopted onto connected kernel
+//     sockets keep flowing. Live tunnels are not re-keyed or re-timed.
 //   - enabled flip (true<->false): rejected with WARN. Operator must
 //     restart.
 //   - environment/l2tp/server/* listener endpoints: rejected with WARN.
@@ -290,6 +295,19 @@ func (s *Subsystem) Reload(_ context.Context, cfg ze.ConfigProvider) error {
 		applied++
 	}
 
+	// Hot-apply: source access policy (allow-from, deny-from, and referenced
+	// policy address-groups). Atomically swapped on every listening socket
+	// without rebinding; established tunnels keep their connected sockets.
+	if !sourceAccessEqual(prev.SourceAccess, next.SourceAccess) {
+		s.params.SourceAccess = next.SourceAccess
+		for _, ln := range s.listeners {
+			ln.setSourceAccess(next.SourceAccess)
+		}
+		s.logger.Info("l2tp reload: source access policy updated",
+			"restricted", next.SourceAccess != nil)
+		applied++
+	}
+
 	if applied == 0 && rejected == 0 {
 		s.logger.Debug("l2tp reload: no changes detected")
 	}
@@ -498,7 +516,11 @@ func extractFromProvider(cfg ze.ConfigProvider) (Parameters, error) {
 	if err != nil {
 		return Parameters{}, fmt.Errorf("get environment root: %w", err)
 	}
-	if err := appendListenersFromEnv(&p, env); err != nil {
+	policyRoot, err := cfg.Get(zepolicy.RootName)
+	if err != nil {
+		return Parameters{}, fmt.Errorf("get policy root: %w", err)
+	}
+	if err := appendListenersFromEnv(&p, env, policyRoot); err != nil {
 		return Parameters{}, err
 	}
 	return p, nil
@@ -606,13 +628,29 @@ func configuredListen(p *Parameters, server string) (netip.AddrPort, bool) {
 	return netip.AddrPort{}, false
 }
 
-// appendListenersFromEnv reads environment/l2tp/server entries out of
-// the environment root and appends each to p.ListenAddrs.
-func appendListenersFromEnv(p *Parameters, env map[string]any) error {
-	if len(env) == 0 {
-		return nil
+// appendListenersFromEnv reads environment/l2tp/server entries and the
+// environment/l2tp source access policy out of the environment and policy roots.
+func appendListenersFromEnv(p *Parameters, env, policyRoot map[string]any) error {
+	var l2tpEnv map[string]any
+	if len(env) > 0 {
+		l2tpEnv, _ = env["l2tp"].(map[string]any)
 	}
-	l2tpEnv, _ := env["l2tp"].(map[string]any)
+	if policyRoot == nil {
+		policyRoot = map[string]any{}
+	}
+	var allow, deny []string
+	if l2tpEnv != nil {
+		allow = sourceaccess.Members(l2tpEnv, "allow-from")
+		deny = sourceaccess.Members(l2tpEnv, "deny-from")
+	}
+	if allow != nil || deny != nil {
+		access, err := sourceaccess.Build("environment l2tp", allow, deny, policygroup.FromSection(policyRoot))
+		if err != nil {
+			return err
+		}
+		p.SourceAccess = access
+	}
+
 	if len(l2tpEnv) == 0 {
 		return nil
 	}
@@ -671,6 +709,34 @@ func relaysEqual(a, b []RelayBinding) bool {
 		}
 	}
 	return true
+}
+
+// sourceAccessEqual reports whether two compiled source access policies admit
+// and deny the exact same address regions (including nil for unrestricted).
+func sourceAccessEqual(a, b *sourceaccess.Policy) bool {
+	if a == b {
+		return true
+	}
+	if a == nil {
+		return false
+	}
+	if b == nil {
+		return false
+	}
+	ra, okA := a.Regions()
+	if !okA {
+		return false
+	}
+	rb, okB := b.Regions()
+	if !okB {
+		return false
+	}
+	return ra.AllowWritten == rb.AllowWritten &&
+		ra.DenyWritten == rb.DenyWritten &&
+		slices.Equal(ra.IPv4.Allow, rb.IPv4.Allow) &&
+		slices.Equal(ra.IPv4.Deny, rb.IPv4.Deny) &&
+		slices.Equal(ra.IPv6.Allow, rb.IPv6.Allow) &&
+		slices.Equal(ra.IPv6.Deny, rb.IPv6.Deny)
 }
 
 // listenAddrsEqual returns true when both slices contain the same set

@@ -65,6 +65,7 @@ func restBuildImpl(in *apiBuildInputs, sh *apiShared) (apiServerHandle, error) {
 		Authentication: sh.Authentication,
 		CORSOrigin:     cfg.RESTCORSOrigin,
 		AuditRecorder:  in.Recorder,
+		SourceAccess:   in.RESTSourceAccess,
 	}, sh.Engine, sh.Sessions, lazySpec)
 	if err != nil {
 		return apiServerHandle{}, fmt.Errorf("create REST API: %w", err)

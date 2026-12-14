@@ -4,6 +4,7 @@
 package tftpserver
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,7 +16,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -65,24 +70,44 @@ func (l *tftpWarnLimiter) allow() bool {
 	}
 }
 
-// parseTFTPSections reads and checks the service section of one delivery.
+// parseTFTPSections reads service and policy sections in either order.
 // present is false when the delivery carries no service section. It changes
 // no state, so it is also the static verifier (verifyTFTPConfig).
 func parseTFTPSections(sections []sdk.ConfigSection) (tftpConfig, bool, error) {
+	var service map[string]any
+	var groups policygroup.Lookup
+	var present bool
 	for _, s := range sections {
-		if s.Root != configRootService {
+		if s.Root != configRootService && s.Root != policy.RootName {
 			continue
 		}
-		cfg, err := parseConfig(s.Data)
-		if err != nil {
-			return tftpConfig{}, true, fmt.Errorf("tftpserver: %w", err)
+		var root map[string]any
+		if err := json.Unmarshal([]byte(s.Data), &root); err != nil {
+			return tftpConfig{}, true, fmt.Errorf("tftpserver: decode %s: %w", s.Root, err)
 		}
-		if err := verifyConfig(cfg); err != nil {
-			return tftpConfig{}, true, err
+		if s.Root == configRootService {
+			service = root
+			present = true
+			continue
 		}
-		return cfg, true, nil
+		section := configvalue.Section(policy.RootName, root)
+		if section == nil {
+			// The engine delivers {} when the last policy was removed.
+			section = map[string]any{}
+		}
+		groups = policygroup.FromSection(section)
 	}
-	return tftpConfig{}, false, nil
+	if !present {
+		return tftpConfig{}, false, nil
+	}
+	cfg, err := parseConfigMap(service, groups)
+	if err != nil {
+		return tftpConfig{}, true, fmt.Errorf("tftpserver: %w", err)
+	}
+	if err := verifyConfig(cfg); err != nil {
+		return tftpConfig{}, true, err
+	}
+	return cfg, true, nil
 }
 
 // tftpListen is the per-device listener factory and tftpBindDeviceFor resolves
@@ -113,8 +138,11 @@ type tftpServer struct {
 	generation *transferGeneration
 	// limits holds the transfer limits of the running config, which each
 	// listener reads when a request arrives. An install that changes only
-	// them swaps this value and keeps the listeners and the transfers.
+	// limits or source access swaps these values and keeps the listeners and
+	// in-flight transfers.
 	limits        atomic.Pointer[transferLimits]
+	access        atomic.Pointer[sourceaccess.Policy]
+	counters      sourceaccess.Counters
 	log           *slog.Logger
 	issues        *issuequeue.Queue
 	resolveWarned map[string]struct{}
@@ -130,9 +158,10 @@ func limitsOf(cfg tftpConfig) *transferLimits {
 	}
 }
 
-// onlyLimitsChange reports whether cfg differs from the running config in the
-// transfer limits alone, while every interface of the running config is
-// served: the listeners, the root directory and the semaphore then stay.
+// onlyLimitsChange reports whether cfg differs from the running config only in
+// hot-swappable per-request settings (transfer limits or source access lists),
+// while every interface of the running config is served: the listeners, the
+// root directory, the semaphore, and in-flight transfers then stay.
 func (s *tftpServer) onlyLimitsChange(cfg tftpConfig) bool {
 	running := s.running
 	if !running.Enabled {
@@ -153,6 +182,14 @@ func (s *tftpServer) onlyLimitsChange(cfg tftpConfig) bool {
 	return slices.Equal(running.ListenInterfaces, cfg.ListenInterfaces)
 }
 
+// accessPolicyOf returns cfg.Access or an open policy when cfg.Access is nil.
+func accessPolicyOf(cfg tftpConfig) *sourceaccess.Policy {
+	if cfg.Access != nil {
+		return cfg.Access
+	}
+	return openSourceAccessPolicy()
+}
+
 // install makes cfg the running config, or returns an error and leaves the
 // running config serving. The listeners are closed and bound again with a
 // new transfer semaphore and generation; a request that arrives during the
@@ -168,13 +205,14 @@ func (s *tftpServer) onlyLimitsChange(cfg tftpConfig) bool {
 // transaction's rollback installs the running config again or restarts the
 // plugin.
 //
-// An install that changes only the transfer limits (timeout, max-windowsize)
-// stores them and keeps the listeners, the semaphore and the generation: no
-// transfer is cut, a transfer in flight keeps the limits it started with, and
-// the next request takes the new ones.
+// An install that changes only hot-swappable per-request settings (timeout,
+// max-windowsize, or source access lists) stores them and keeps the listeners,
+// the semaphore and the generation: no transfer is cut, a transfer in flight
+// keeps the limits it started with, and the next request takes the new ones.
 func (s *tftpServer) install(cfg tftpConfig) error {
 	if s.onlyLimitsChange(cfg) {
 		s.limits.Store(limitsOf(cfg))
+		s.access.Store(accessPolicyOf(cfg))
 		s.running = cfg
 		s.log.Info("tftpserver: config applied",
 			"timeout", cfg.Timeout, "max-windowsize", cfg.MaxWindowsize)
@@ -183,9 +221,10 @@ func (s *tftpServer) install(cfg tftpConfig) error {
 	served := s.listeners
 	s.closeListeners()
 	s.limits.Store(limitsOf(cfg))
+	s.access.Store(accessPolicyOf(cfg))
 	generation := newTransferGeneration()
 	sem := make(chan struct{}, cfg.MaxTransfers)
-	listeners, warnedIfaces, err := bindTFTP(generation, cfg, sem, &s.limits, s.log, s.issues, &s.dialLimiter, &s.readLimiter, !s.boot)
+	listeners, warnedIfaces, err := bindTFTP(generation, cfg, sem, &s.limits, &s.access, &s.counters, s.log, s.issues, &s.dialLimiter, &s.readLimiter, !s.boot)
 	if err != nil {
 		if len(warnedIfaces) > 0 {
 			if s.resolveWarned == nil {
@@ -197,6 +236,7 @@ func (s *tftpServer) install(cfg tftpConfig) error {
 		}
 		generation.end(s.log)
 		s.limits.Store(limitsOf(s.running))
+		s.access.Store(accessPolicyOf(s.running))
 		return s.restore(served, err)
 	}
 	s.reconcileResolveWarnings(warnedIfaces)
@@ -240,7 +280,7 @@ func (s *tftpServer) restore(served []tftpListener, cause error) error {
 			continue
 		}
 		s.listeners = append(s.listeners, tftpListener{iface: previous.iface, conn: conn})
-		go serveLimitedWithIssues(s.generation, conn, s.running.RootDirectory, s.sem, &s.limits, s.log, s.issues, &s.dialLimiter, &s.readLimiter)
+		go serveLimitedWithIssues(s.generation, conn, s.running.RootDirectory, s.sem, &s.limits, &s.access, &s.counters, s.log, s.issues, &s.dialLimiter, &s.readLimiter)
 	}
 	s.reconcileResolveWarnings(warnedIfaces)
 	if len(lost) == 0 {
@@ -327,7 +367,7 @@ func listenInterface(ifName string, log *slog.Logger, issues *issuequeue.Queue) 
 // serve. A device ze's own `interface {}` config creates exists by then,
 // because the server starts after the interface plugin (StartAfter in init);
 // a device that appears later is served only after the next reload.
-func bindTFTP(generation *transferGeneration, cfg tftpConfig, sem chan struct{}, limits *atomic.Pointer[transferLimits], log *slog.Logger, issues *issuequeue.Queue, dialLimiter, readLimiter *tftpWarnLimiter, strict bool) ([]tftpListener, map[string]struct{}, error) {
+func bindTFTP(generation *transferGeneration, cfg tftpConfig, sem chan struct{}, limits *atomic.Pointer[transferLimits], access *atomic.Pointer[sourceaccess.Policy], counters *sourceaccess.Counters, log *slog.Logger, issues *issuequeue.Queue, dialLimiter, readLimiter *tftpWarnLimiter, strict bool) ([]tftpListener, map[string]struct{}, error) {
 	if !cfg.Enabled {
 		return nil, nil, nil
 	}
@@ -359,7 +399,7 @@ func bindTFTP(generation *transferGeneration, cfg tftpConfig, sem chan struct{},
 		return nil, warnedIfaces, nil
 	}
 	for _, ln := range listeners {
-		go serveLimitedWithIssues(generation, ln.conn, cfg.RootDirectory, sem, limits, log, issues, dialLimiter, readLimiter)
+		go serveLimitedWithIssues(generation, ln.conn, cfg.RootDirectory, sem, limits, access, counters, log, issues, dialLimiter, readLimiter)
 	}
 	log.Info("tftpserver: started",
 		"root-directory", cfg.RootDirectory,

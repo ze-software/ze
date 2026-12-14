@@ -23,6 +23,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -829,13 +830,16 @@ func ValidateHubAuditConfig(cfg HubAuditConfig) error {
 }
 
 // HubConfig holds bus hub transport, metric history, alarm, and audit configuration.
-// Extracted from: bus { hub { server ...; client ...; history { ... }; alarms { ... }; audit { ... } } }.
+// Extracted from: bus { hub { server ...; client ...; allow-from ...; deny-from ...; history { ... }; alarms { ... }; audit { ... } } }.
 type HubConfig struct {
-	Servers []HubServerConfig // Named server blocks (listeners)
-	Clients []HubClientConfig // Hub-level client blocks (outbound)
-	History HubHistoryConfig  // Managed device sample interval, retention, and storage budgets
-	Alarms  HubAlarmsConfig   // Managed device alarm thresholds, delays, and history retention
-	Audit   HubAuditConfig    // Managed fleet audit log retention ceiling
+	Servers      []HubServerConfig    // Named server blocks (listeners)
+	Clients      []HubClientConfig    // Hub-level client blocks (outbound)
+	AllowFrom    []string             // Source-access allow-from members (nil = absent, empty non-nil = written empty)
+	DenyFrom     []string             // Source-access deny-from members (nil = absent, empty non-nil = written empty)
+	SourceAccess *sourceaccess.Policy // Optional initial source-access policy installed before acceptor Start
+	History      HubHistoryConfig     // Managed device sample interval, retention, and storage budgets
+	Alarms       HubAlarmsConfig      // Managed device alarm thresholds, delays, and history retention
+	Audit        HubAuditConfig       // Managed fleet audit log retention ceiling
 }
 
 // RespawnRequest is what a plugin block's `respawn` leaf asks for. The leaf is

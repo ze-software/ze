@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -171,7 +172,16 @@ func (e *APIEngine) Execute(ctx context.Context, req *ExecuteRequest) (*ExecResu
 		}, ErrUnauthorized
 	}
 
-	resp, err := e.executor(ctx, req.Caller, input)
+	execCtx := sourceaccess.WithCommitOrigin(
+		ctx,
+		sourceaccess.RemoteCommitOrigin(
+			sourceaccess.SurfaceFromAudit(req.Caller.Surface),
+			req.Caller.RemoteAddr,
+			false,
+			false,
+		),
+	)
+	resp, err := e.executor(execCtx, req.Caller, input)
 	if err != nil {
 		return &ExecResult{
 			Status: StatusError,

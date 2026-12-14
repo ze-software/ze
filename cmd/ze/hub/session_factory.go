@@ -32,6 +32,7 @@ import (
 	zessh "github.com/ze-software/ze/internal/component/ssh"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // buildSessionModelFactory creates a SessionModelFactory that produces bubbletea
@@ -57,8 +58,9 @@ func buildSSHSessionModels(srv *zessh.Server, params infra.HookParams, recorder 
 		// then carries the name (`config commit client-edge.conf`); the
 		// daemon's own config asks for the bare strings.
 		namedConfig := ""
+		daemonOwnConfig := true
 		if request.ConfigName != "" {
-			daemonOwnConfig := request.ConfigName == filepath.Base(configPath)
+			daemonOwnConfig = request.ConfigName == filepath.Base(configPath)
 			if !daemonOwnConfig {
 				configPath = request.ConfigName
 				commitReload = nil
@@ -154,6 +156,14 @@ func buildSSHSessionModels(srv *zessh.Server, params infra.HookParams, recorder 
 				m, modelErr := cli.NewModel(ed, cli.FilesystemAuthorityDaemon)
 				if modelErr == nil {
 					m.SetAuditRecorder(recorder, audit.SSH, username, remoteAddr)
+					// Only commits to the daemon's own config reload this SSH
+					// listener; editing another stored or managed client config
+					// cannot lock out this hub's SSH session.
+					if daemonOwnConfig {
+						m.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, remoteAddr, false, true))
+					} else {
+						m.SetCommitOrigin(sourceaccess.LocalCommitOrigin())
+					}
 					m.SetConfigAuthorizer(sessionConfigAuthorizer(username, remoteAddr, authorizer), namedConfig)
 					m.SetCommandCompleter(cmdCompleter)
 					m.SetLineResolver(srv.LineResolver())

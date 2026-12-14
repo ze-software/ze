@@ -2,8 +2,10 @@
 
 `internal/core/dnsserver` holds the DNS primitives that more than one DNS plugin
 needs: listener lifecycle, client-IP selection, the authoritative answer shape,
-and a CIDR longest-prefix matcher. geodns and as112 build on its authoritative
-wrapper, and the LAN resolver on its recursive one.
+and a CIDR longest-prefix label matcher (used by GeoDNS for host-set labels and
+RFC 7871 scope; service source access lists live in `internal/core/sourceaccess`).
+geodns and as112 build on its authoritative wrapper, and the LAN resolver on its
+recursive one.
 
 <!-- source: internal/core/dnsserver/manager.go -- Manager, New, Stop -->
 <!-- source: internal/core/dnsserver/secure.go -- ApplyWithSecure, reconcile -->
@@ -275,9 +277,12 @@ listeners are not capped by this option.
 
 ## Vocabulary stays out of core
 
-The matcher entry is `Entry{Prefix, Label}`. geodns calls its own labels
-"host-set" and keeps that word in the plugin. The core package holds the
-longest-prefix mechanism and none of the caller's vocabulary.
+The matcher entry is `Entry{Prefix, Label}`. geodns uses `Matcher` for its
+host-set label mapping and RFC 7871 scope computation, and keeps the word
+"host-set" in the plugin. The core package holds the longest-prefix label
+mechanism and none of the caller's vocabulary; source access control
+(`allow-from` / `deny-from`) lives in `internal/core/sourceaccess`, not in
+`Matcher`.
 
 <!-- source: internal/core/dnsserver/matcher.go -- Entry, Matcher, Lookup -->
 

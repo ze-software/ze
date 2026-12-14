@@ -27,10 +27,13 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -87,6 +90,9 @@ type receiverConfig struct {
 	Enabled     string                    `json:"enabled"`
 	Servers     map[string]listenerConfig `json:"server"`
 	MaxSessions string                    `json:"max-sessions"`
+	allowRaw    []string
+	denyRaw     []string
+	access      *sourceaccess.Policy
 }
 
 type listenerConfig struct {
@@ -239,6 +245,7 @@ type bmpPlugin struct {
 	listeners       map[string]net.Listener
 	listenerErrors  map[string]listenerHealthError
 	receiverRefused map[string]uint64
+	accessCounters  sourceaccess.Counters
 	sessions        sync.WaitGroup
 
 	// maxSessions is the `max-sessions` leaf, read by acceptLoop on each
@@ -444,15 +451,16 @@ func runBMPPlugin(conn net.Conn) int {
 	defer closeLog(p, "plugin")
 
 	bp := &bmpPlugin{
-		plugin:      p,
-		state:       newBMPState(),
-		openCache:   make(map[string]*openPair),
-		notifyCache: make(map[string]*notifyPDU),
-		peerUps:     make(map[string]*peerUpState),
-		dedupState:  make(map[string]map[uint64]struct{}),
-		dedupCount:  make(map[string]uint32),
-		dedupHasher: fnv.New64a(),
-		stopCh:      make(chan struct{}),
+		plugin:         p,
+		state:          newBMPState(),
+		accessCounters: sourceaccess.Counters{Report: incSourceRefusedMetric},
+		openCache:      make(map[string]*openPair),
+		notifyCache:    make(map[string]*notifyPDU),
+		peerUps:        make(map[string]*peerUpState),
+		dedupState:     make(map[string]map[uint64]struct{}),
+		dedupCount:     make(map[string]uint32),
+		dedupHasher:    fnv.New64a(),
+		stopCh:         make(chan struct{}),
 	}
 
 	defer func() {
@@ -529,11 +537,14 @@ func (bp *bmpPlugin) registerCallbacks() {
 	currentSender := defaultSenderConfig()
 	var pendingSender, replacedSender *senderConfig
 
-	// The same three for the RECEIVER, which reloads on the `environment` root.
+	// The same three for the RECEIVER, which reloads on the `environment` root
+	// and resolves `@address-group` references against the delivered `policy` root.
 	// currentReceiver starts empty because the plugin boots with no listener
 	// bound, so a rollback to it closes whatever the rolled-back apply opened.
 	currentReceiver := &receiverConfig{}
 	var pendingReceiver, replacedReceiver *receiverConfig
+	currentGroups := policygroup.Lookup{}
+	var pendingGroups, replacedGroups *policygroup.Lookup
 	currentSystem := &systemNameConfig{}
 	var pendingSystem, replacedSystem *systemNameConfig
 
@@ -566,23 +577,30 @@ func (bp *bmpPlugin) registerCallbacks() {
 		if err := validateLocRIBRuntimeConfig(sections); err != nil {
 			return err
 		}
-		// Identity must be installed before a collector starts, regardless of
-		// the order the engine delivers the configuration roots.
+		// Policy address-groups and system identity must be parsed before
+		// receiver listeners or collectors start, regardless of root order.
 		for _, section := range sections {
-			if section.Root != configRootSystem {
-				continue
+			switch section.Root {
+			case policy.RootName:
+				groups, err := parsePolicyLookup(section.Data)
+				if err != nil {
+					logger().Error("bmp: policy config parse failed", "code", diagnostic.CodeConfigPluginVerify, "error", err)
+					return err
+				}
+				currentGroups = groups
+			case configRootSystem:
+				config, err := parseSystemNameConfig(section.Data)
+				if err != nil {
+					return err
+				}
+				currentSystem = config
+				bp.setSystemName(config)
 			}
-			config, err := parseSystemNameConfig(section.Data)
-			if err != nil {
-				return err
-			}
-			currentSystem = config
-			bp.setSystemName(config)
 		}
 		for _, section := range sections {
 			switch section.Root {
 			case configRootEnvironment:
-				rcv, err := parseReceiverConfig(section.Data)
+				rcv, err := parseReceiverConfig(section.Data, currentGroups)
 				if err != nil {
 					logger().Error("bmp: receiver config parse failed", "code", diagnostic.CodeConfigPluginVerify, "error", err)
 					return err
@@ -628,11 +646,28 @@ func (bp *bmpPlugin) registerCallbacks() {
 		replacedSender = nil
 		pendingReceiver = nil
 		replacedReceiver = nil
+		pendingGroups = nil
+		replacedGroups = nil
 		pendingSystem = nil
 		replacedSystem = nil
 		// RFC 9069 Section 5.4: reject before publishing any pending candidate.
 		if err := validateLocRIBRuntimeConfig(sections); err != nil {
 			return err
+		}
+		// Resolve any delivered policy section first so receiver source-access
+		// lists compile against the candidate address-groups regardless of section order.
+		effectiveGroups := currentGroups
+		for _, section := range sections {
+			if section.Root != policy.RootName {
+				continue
+			}
+			groups, err := parsePolicyLookup(section.Data)
+			if err != nil {
+				logger().Error("bmp: policy config parse failed", "code", diagnostic.CodeConfigPluginVerify, "error", err)
+				return err
+			}
+			pendingGroups = &groups
+			effectiveGroups = groups
 		}
 		for _, section := range sections {
 			switch section.Root {
@@ -650,13 +685,21 @@ func (bp *bmpPlugin) registerCallbacks() {
 				}
 				pendingSender = snd
 			case configRootEnvironment:
-				rcv, err := parseReceiverConfig(section.Data)
+				rcv, err := parseReceiverConfig(section.Data, effectiveGroups)
 				if err != nil {
 					logger().Error("bmp: receiver config parse failed", "code", diagnostic.CodeConfigPluginVerify, "error", err)
 					return err
 				}
 				pendingReceiver = rcv
 			}
+		}
+		if pendingReceiver == nil && pendingGroups != nil {
+			rcv, err := rebuildReceiverAccess(currentReceiver, effectiveGroups)
+			if err != nil {
+				logger().Error("bmp: receiver source access rebuild failed", "code", diagnostic.CodeConfigPluginVerify, "error", err)
+				return err
+			}
+			pendingReceiver = rcv
 		}
 		return nil
 	})
@@ -678,6 +721,12 @@ func (bp *bmpPlugin) registerCallbacks() {
 			replacedReceiver = currentReceiver
 			currentReceiver = pendingReceiver
 			pendingReceiver = nil
+		}
+		if pendingGroups != nil {
+			prev := currentGroups
+			replacedGroups = &prev
+			currentGroups = *pendingGroups
+			pendingGroups = nil
 		}
 		if pendingSystem != nil {
 			replacedSystem = currentSystem
@@ -711,6 +760,10 @@ func (bp *bmpPlugin) registerCallbacks() {
 			}
 			currentReceiver = replacedReceiver
 			replacedReceiver = nil
+		}
+		if replacedGroups != nil {
+			currentGroups = *replacedGroups
+			replacedGroups = nil
 		}
 		if replacedSystem != nil {
 			currentSystem = replacedSystem

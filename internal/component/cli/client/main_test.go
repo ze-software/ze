@@ -359,8 +359,10 @@ func TestCommandTree(t *testing.T) {
 		t.Fatal("show bgp command missing")
 		return
 	}
-	if _, ok := show.Children["bgp"].Children["peer"]; ok {
-		t.Error("show bgp must not carry retired peer subcommand")
+	// The BGP peers are their own subject below the show bgp branch
+	// (docs/architecture/api/commands.md, Design decisions, 2026-12-14).
+	if _, ok := show.Children["bgp"].Children["peer"]; !ok {
+		t.Error("show bgp peer command missing")
 	}
 
 	// Check RIB subcommands (proxy handlers forwarding to bgp-rib plugin).
@@ -972,11 +974,11 @@ func TestFetchPeerSelectorsAsksForTheDispatcherJSON(t *testing.T) {
 	peerCache = peerSelectorCache{} // the TTL cache is package state; start cold.
 	t.Cleanup(func() { peerCache = peerSelectorCache{} })
 
-	client, sent := rawOnlyJSONClient(`{"peers":[{"address":"192.0.2.1","peer":"transit-a"}]}`)
+	client, sent := rawOnlyJSONClient(`[{"address":"192.0.2.1","name":"transit-a"}]`)
 
 	suggestions := fetchPeerSelectors(client)
-	if len(*sent) != 1 || (*sent)[0] != "show bgp | raw" {
-		t.Fatalf("fetchPeerSelectors sent %q, want [\"show bgp | raw\"]", *sent)
+	if len(*sent) != 1 || (*sent)[0] != "show bgp peer | raw" {
+		t.Fatalf("fetchPeerSelectors sent %q, want [\"show bgp peer | raw\"]", *sent)
 	}
 	var texts []string
 	for _, s := range suggestions {

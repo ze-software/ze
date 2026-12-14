@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/configupload"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -129,6 +130,13 @@ func (o *configMutationOwner) Upload(ctx context.Context, content []byte) error 
 	expected, err := storage.ReadConfigSource(runtime.store, runtime.path)
 	if err != nil {
 		return opererr.New("configuration upload could not read the accepted source", "No replacement was staged; check the device storage", "ze doctor")
+	}
+	origin, ok := sourceaccess.CommitOriginFromContext(ctx)
+	if !ok {
+		origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceUnspecified, "", false, false)
+	}
+	if lockErr := zeconfig.CheckCommitLockoutContent(origin, nil, string(expected), string(content)); lockErr != nil {
+		return lockErr
 	}
 	if err := runtime.commit(ctx, expected, content); err != nil {
 		// A managed device refuses the change at staging. That refusal names

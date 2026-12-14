@@ -2,13 +2,14 @@
 
 Producers across components and plugins register firewall tables or sets with
 one shared registry: the firewall engine (including conntrack helpers), copp,
-policy-routes, ddos-local, firewall-irr, firewall-domain, the FlowSpec bridge,
-the anomaly-shape responder, GTSM, the IKE tunnel-source guard, and the VRRP
-accept, owner and backup filters (with `iface-rpf` reserving its table name
-without registering tables). All of them run in process. This document holds
-the rules that keep their tables verified, visible, reconciled and removed, the
-traps a test plugin met while proving the last one, and the one-time removal
-that clears what a build before Rule 2 was enforced left in the kernel.
+policy-routes, ddos-local, firewall-irr, firewall-domain, firewall-wireguard,
+the FlowSpec bridge, the anomaly-shape responder, GTSM, the IKE tunnel-source
+guard, and the VRRP accept, owner and backup filters (with `iface-rpf`
+reserving its table name without registering tables). All of them run in
+process. This document holds the rules that keep their tables verified,
+visible, reconciled and removed, the traps a test plugin met while proving the
+last one, and the one-time removal that clears what a build before Rule 2 was
+enforced left in the kernel.
 
 <!-- source: internal/component/firewall/registry.go -- ApplyAll, FlushAllTables -->
 <!-- source: internal/component/firewall/backend.go -- LoadBackend, loadBackendLocked -->
@@ -163,6 +164,7 @@ rules quietly.
 | ddos-local | `ze_ddos-local` | `ze_ddos-local` | `tableName` |
 | firewall-irr | `firewall-irr` | `ze_irr_iface`, and sets into config names via `tableNamePrefix` | `ifaceTableName` |
 | firewall-domain | `firewall-domain` | sets into config names only | `DomainGroupSetNames` |
+| firewall-wireguard | `firewall-wireguard` | `ze_wireguard_source_access` | `tableName` |
 | FlowSpec bridge | `flowspec` | `ze_flowspec` | `tableName` |
 | anomaly-shape | `anomaly-shape` | `ze_anomaly-shape`, `ze_anomaly-shape6` | `tableNameV4`, `tableNameV6` |
 | gtsm | `gtsm` | `ze_gtsm` | `filterTableName` |
@@ -174,6 +176,11 @@ rules quietly.
 
 <!-- source: internal/component/firewall/registry.go -- RegisterTables -->
 <!-- source: internal/component/firewall/conntrack_helpers.go -- conntrackHelperTableInet -->
+<!-- source: internal/component/firewall/plugins/wireguard/table.go -- tableName, buildTables, buildTablesFromTree -->
+<!-- source: internal/component/firewall/plugins/wireguard/register_tables.go -- init -->
+<!-- source: internal/component/firewall/plugins/wireguard/register.go -- init, runWireguardPlugin -->
+<!-- source: internal/component/firewall/plugins/wireguard/doctor.go -- checkWireguardAccessTable -->
+<!-- source: internal/component/firewall/plugins/wireguard/yang/ze-firewall-wireguard-conf.yang -- augment /iface:interface/iface:wireguard -->
 <!-- source: internal/component/ike/engine/source_guard.go -- sourceGuardTableName -->
 <!-- source: internal/plugins/vrrp/ownerfilter.go -- ownerFilterARPTableName -->
 <!-- source: internal/plugins/vrrp/acceptfilter.go -- acceptFilterTableName -->

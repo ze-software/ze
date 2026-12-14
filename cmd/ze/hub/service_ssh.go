@@ -181,6 +181,7 @@ func sshBuildImpl(in *sshBuildInputs) sshServer {
 		Authenticator: in.Authenticator,
 		Authorizer:    in.Authorizer,
 		AuditRecorder: in.Recorder,
+		SourceAccess:  in.SourceAccess,
 	}
 	cfg.ConfigDir = params.ConfigDir
 	if cfg.ConfigDir == "" {
@@ -344,6 +345,7 @@ func sshBuildStandaloneImpl(in *sshStandaloneInputs) func() {
 		ConfigDir:     in.ConfigDir,
 		Storage:       in.Storage,
 		ConfigPath:    in.ConfigPath,
+		SourceAccess:  in.SourceAccess,
 	}
 
 	srv, sshErr := zessh.NewServer(cfg)

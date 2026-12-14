@@ -1,0 +1,120 @@
+# Test: When `l2tp auth radius allow-from` names an unknown group at start, does
+#       the children-block drop only the CoA settings while L2TP keeps serving?
+# Question: On a config whose `l2tp auth radius` carries `coa-port $PORT2` and
+#           `allow-from [ @missing ]` beside a working L2TP listener on `$PORT`,
+#           does `ze start` report `doctor-service-not-started`, leave nothing
+#           answering on UDP `$PORT2`, and keep L2TP answering SCCRP on `$PORT`?
+# Why a unit test cannot decide it: proves the live children-block exclusion on
+# `l2tp/auth/radius` drops `coa-port` and the lists without taking down L2TP or
+# RADIUS authentication.
+# VALIDATES: spec-service-source-access-lists AC-35 (CoA children block).
+# PREVENTS: CoA list failure either leaving CoA open with no list or taking down L2TP.
+
+option=timeout:value=90s
+option=env:var=ze.l2tp.skip-kernel-probe:value=true
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+tmpfs=coa-dropped.conf:refused=config-yang-reference:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+	l2tp {
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+l2tp {
+	enabled true;
+	shared-secret s3cr3t;
+	auth {
+		radius {
+			coa-port $PORT2;
+			allow-from [ @missing ];
+			server radius1 {
+				address 127.0.0.1;
+				port 11812;
+				shared-key testing123;
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=probe.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import hashlib
+import hmac
+import socket
+import struct
+import sys
+import time
+
+l2tp_port = int(sys.argv[1])
+coa_port = int(sys.argv[2])
+
+# 1. L2TP must still answer SCCRP to 127.0.0.1.
+def build_sccrq():
+    def avp(attr_type, val):
+        length = 6 + len(val)
+        return struct.pack("!HHH", 0x8000 | length, 0, attr_type) + val
+    avps = b"".join([
+        avp(0, struct.pack("!H", 1)),
+        avp(2, struct.pack("!H", 0x0100)),
+        avp(3, struct.pack("!I", 3)),
+        avp(7, b"lac-probe"),
+        avp(9, struct.pack("!H", 101)),
+    ])
+    return struct.pack("!HHHHHH", 0xC802, 12 + len(avps), 0, 0, 0, 0) + avps
+
+u1 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+u1.settimeout(5.0)
+u1.sendto(build_sccrq(), ("127.0.0.1", l2tp_port))
+reply, _ = u1.recvfrom(2048)
+u1.close()
+if len(reply) < 20 or struct.unpack("!H", reply[18:20])[0] != 2:
+    raise SystemExit(f"expected L2TP SCCRP on {l2tp_port}, got {reply!r}")
+
+# 2. CoA port must not be bound (binding it ourselves succeeds, or a connected UDP probe gets ECONNREFUSED).
+probe_bind = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+try:
+    probe_bind.bind(("0.0.0.0", coa_port))
+except OSError as exc:
+    raise SystemExit(f"expected CoA UDP port {coa_port} to be unbound, but bind failed: {exc}")
+finally:
+    probe_bind.close()
+
+print("OK: CoA dropped while L2TP stayed up and answered SCCRP")
+EOF_PROBE
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start coa-dropped.conf:ready=Ze running.
+expect=stderr:contains=code=doctor-service-not-started
+expect=stderr:contains=l2tp auth radius allow-from names @missing
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=3:exec=ze doctor:exit=1
+expect=stdout:contains=[doctor-service-not-started]
+expect=stdout:contains=l2tp auth radius allow-from names @missing
+reject=stdout:contains=doctor-runtime-not-checked
+
+cmd=foreground:seq=4:exec=python3 probe.py $PORT $PORT2:exit=0
+expect=stdout:contains=OK: CoA dropped while L2TP stayed up and answered SCCRP
+
+cmd=stop:seq=5:name=daemon:signal=term

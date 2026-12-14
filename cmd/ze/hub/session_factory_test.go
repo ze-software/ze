@@ -21,7 +21,9 @@ import (
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	_ "github.com/ze-software/ze/internal/component/policy"
 	zessh "github.com/ze-software/ze/internal/component/ssh"
+	_ "github.com/ze-software/ze/internal/component/ssh/yang"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -577,6 +579,58 @@ func TestSessionEditorScopesRunningPasswordSource(t *testing.T) {
 			t.Cleanup(func() { _ = model.Close() })
 			model = typeSessionLine(t, &model, "show system authentication user lab")
 			assert.Equal(t, tc.consult, called)
+		})
+	}
+}
+
+// VALIDATES: AC-19 -- an SSH session editing the hub's own config enforces the
+// management commit lockout guard against the SSH peer address, whereas editing
+// another stored or managed client config on the hub does not apply this hub's
+// SSH lockout guard because committing it never reloads this hub's SSH listener.
+// PREVENTS: hub operators being blocked from restricting SSH access on a
+// managed client config whose allowed source differs from the hub's SSH peer.
+func TestSessionEditorScopesCommitLockoutToDaemonOwnConfig(t *testing.T) {
+	const baseCfg = "bgp {\n\trouter-id 10.0.0.1\n\tsession {\n\t\tasn {\n\t\t\tlocal 65000\n\t\t}\n\t}\n}\n"
+	server, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name          string
+		configName    string
+		targetFile    string
+		expectRefused bool
+	}{
+		{name: "daemon own default", configName: "", targetFile: "router.conf", expectRefused: true},
+		{name: "daemon own by name", configName: "router.conf", targetFile: "router.conf", expectRefused: true},
+		{name: "other stored config", configName: "other.conf", targetFile: "other.conf", expectRefused: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newTestStore(t)
+			for _, path := range []string{"router.conf", "other.conf"} {
+				_, restoreErr := storage.RestoreConfig(store, path, []byte(baseCfg))
+				require.NoError(t, restoreErr)
+			}
+			factory := buildSessionModelFactory(server, infra.HookParams{
+				ConfigPath: "router.conf",
+				Store:      store,
+			}, nil, nil)
+			created, createErr := factory(t.Context(), "operator", "198.51.100.7:54321",
+				&infraBootAuthorizer{allow: true}, zessh.SessionRequest{ConfigName: tc.configName, Mode: "edit"})
+			require.NoError(t, createErr)
+			model, ok := created.(cli.Model)
+			require.True(t, ok)
+			t.Cleanup(func() { _ = model.Close() })
+
+			model = typeSessionLine(t, &model, "set environment ssh allow-from 192.0.2.1")
+			model = typeSessionLine(t, &model, "commit now")
+
+			active, readErr := storage.ReadActiveConfig(store, tc.targetFile)
+			require.NoError(t, readErr)
+			if tc.expectRefused {
+				assert.NotContains(t, string(active), "192.0.2.1", "own config must refuse locking out the SSH peer")
+				assert.Contains(t, model.View().Content, "198.51.100.7")
+			} else {
+				assert.Contains(t, string(active), "192.0.2.1", "non-daemon config must not apply this hub's SSH lockout guard")
+			}
 		})
 	}
 }

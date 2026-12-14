@@ -13,11 +13,18 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 func artifactRestoreConfig(ctx *pluginserver.CommandContext, owner *artifact.Owner, args command.ValidatedArgs) (*plugin.Response, error) {
 	id := artifactValue(args, "artifact")
 	restoreCtx := ctx.Context()
+	if _, hasOrigin := sourceaccess.CommitOriginFromContext(restoreCtx); !hasOrigin {
+		restoreCtx = sourceaccess.WithCommitOrigin(
+			restoreCtx,
+			sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceFromAudit(ctx.Surface), ctx.RemoteAddr, false, false),
+		)
+	}
 	sourceName := artifactValue(args, "name")
 	response := storagecli.RestoreSelectedConfigFromSource(restoreCtx, artifactValue(args, "client"), func(deviceName string) (storage.RestoreSelection, error) {
 		var selected storage.RestoreSelection

@@ -1,0 +1,97 @@
+# Test: Does the BMP collector with allow-from [ 127.0.0.1 ] accept a BMP
+#       session from 127.0.0.1 and close 127.0.0.2 at Accept?
+# Question: When `environment bmp` configures `allow-from [ 127.0.0.1 ]`, does a
+#           monitored router from 127.0.0.1 open a BMP session and deliver an
+#           Initiation message, while a client from 127.0.0.2 is closed at
+#           Accept without starting a BMP session?
+# Why a unit test cannot decide it: proves the real daemon wiring from YANG and
+# config delivery to the live `bgp-bmp` plugin receiver listener.
+# VALIDATES: spec-service-source-access-lists AC-11 (BMP collector).
+# PREVENTS: BMP collector accepting connections from refused routers.
+
+option=timeout:value=60s
+option=env:var=ze.log.bgp.bmp:value=info
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=bmp.conf:terminator=EOF_CONF
+environment {
+	bmp {
+		enabled true;
+		allow-from [ 127.0.0.1 ];
+		server default {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65000; } }
+}
+EOF_CONF
+
+tmpfs=probe.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import socket
+import struct
+import sys
+
+port = int(sys.argv[1])
+
+# Build RFC 7854 Section 4.3 BMP v3 Initiation message with mandatory
+# sysDescr (type=1) and sysName (type=2) Information TLVs.
+sys_descr = b"ze-source-access-probe"
+sys_name = b"admitted-router"
+tlvs = (
+    struct.pack("!HH", 1, len(sys_descr)) + sys_descr
+    + struct.pack("!HH", 2, len(sys_name)) + sys_name
+)
+init_msg = struct.pack("!BIB", 3, 6 + len(tlvs), 4) + tlvs
+# Build RFC 7854 BMP v3 Termination message (type=5, reason=0 administratively closed).
+term_tlv = struct.pack("!HHH", 1, 2, 0)
+term_msg = struct.pack("!BIB", 3, 6 + len(term_tlv), 5) + term_tlv
+
+# Admitted source: sends valid Initiation and stays open until we send Termination.
+s1 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s1.settimeout(5.0)
+s1.bind(("127.0.0.1", 0))
+s1.connect(("127.0.0.1", port))
+s1.sendall(init_msg)
+s1.sendall(term_msg)
+s1.shutdown(socket.SHUT_WR)
+try:
+    s1.recv(64)
+except ConnectionResetError as exc:
+    raise SystemExit(f"expected clean close for admitted 127.0.0.1, got reset: {exc}")
+finally:
+    s1.close()
+
+# Refused source: closed at Accept with zero bytes.
+s2 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s2.settimeout(5.0)
+s2.bind(("127.0.0.2", 0))
+s2.connect(("127.0.0.1", port))
+try:
+    data = s2.recv(64)
+except ConnectionResetError:
+    data = b""
+finally:
+    s2.close()
+if data != b"":
+    raise SystemExit(f"expected immediate close with 0 bytes for 127.0.0.2, got {data!r}")
+
+print("OK: BMP collector admitted 127.0.0.1 Initiation and closed 127.0.0.2")
+EOF_PROBE
+
+cmd=background:seq=1:name=daemon:exec=ze --plugin ze.bgp-bmp start bmp.conf:ready=bmp: receiver listening
+expect=stderr:contains=bmp: initiation
+expect=stderr:contains=admitted-router
+reject=stderr:contains=BMP message decode failed
+reject=stderr:pattern=bmp: session started.*127\.0\.0\.2
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=2:exec=python3 probe.py $PORT:exit=0
+expect=stdout:contains=OK: BMP collector admitted 127.0.0.1 Initiation and closed 127.0.0.2
+
+cmd=stop:seq=3:name=daemon:signal=term

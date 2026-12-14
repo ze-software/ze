@@ -9,6 +9,10 @@ module ze-as112-cmd {
          as112 plugin because both handlers read the as112 server's live state.
          See ai/rules/plugin-self-containment.md.";
 
+    revision 2026-12-14 {
+        description "Report both source access lists and refusal counts by reason.";
+    }
+
     revision 2026-07-01 {
         description "Initial revision";
     }
@@ -20,8 +24,8 @@ module ze-as112-cmd {
         container as112 {
             config false;
             ze:command "ze-as112:show-as112";
-            description "Enabled, address-family, hostname/facility/location, allow-from count,
-served zone count, and the current SOA serial.";
+            description "Enabled, address-family, hostname/facility/location, allow-from and
+deny-from counts, source refusal counts, served zone count, and the current SOA serial.";
             ze:help "AS112 node status.";
         }
     }

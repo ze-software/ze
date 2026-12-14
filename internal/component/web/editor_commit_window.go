@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/confirm"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -54,23 +55,39 @@ type webCommitAnswer struct {
 	hasWarnings bool // message includes advisories on the applied subcommand
 }
 
-// runCommit runs one parsed commit subcommand for username. Every subcommand
-// but verify goes through cli.WindowCommit, the path the SSH session editor
-// takes, so the window's owner rules apply to a web user unchanged. A commit
-// is judged by the SSH editor's validation and refused with its words
-// (cli.CommitRefusal): a warning blocks unless force, an error always does.
-// The commit is in flight for WindowNotices until its answer has updated
-// username's watch, so the notices never misreport the user's own commit.
-// operator is the editor position the commit was typed at, the one its
-// refusal's fixes are framed for (cli.CommitRefusal); a caller that holds no
-// position (the commit modal, CommitNow) passes nil and gets the root form.
-func (m *EditorManager) runCommit(username string, req contract.CommitRequest, operator []string) (webCommitAnswer, error) {
+// runCommit runs one parsed commit subcommand for username at the config root
+// with no HTTP peer address. Callers serving an HTTP request use runCommitFrom
+// so the management commit lockout guard receives r.RemoteAddr.
+func (m *EditorManager) runCommit(username string, req contract.CommitRequest) (webCommitAnswer, error) {
+	return m.runCommitFrom(username, req, nil, "")
+}
+
+// runCommitFrom runs one parsed commit subcommand for username carrying the
+// current committing HTTP request's trusted peer address (r.RemoteAddr, never
+// a client header or creator address). Every subcommand but verify goes
+// through cli.WindowCommit, the path the SSH session editor takes, so the
+// window's owner rules apply to a web user unchanged. A commit is judged by
+// the SSH editor's validation and refused with its words (cli.CommitRefusal):
+// a warning blocks unless force, an error always does. The commit is in flight
+// for WindowNotices until its answer has updated username's watch, so the
+// notices never misreport the user's own commit. operator is the editor
+// position the commit was typed at, the one its refusal's fixes are framed for
+// (cli.CommitRefusal); a caller that holds no position (the commit modal,
+// CommitNow) passes nil and gets the root form.
+func (m *EditorManager) runCommitFrom(username string, req contract.CommitRequest, operator []string, remoteAddr string) (webCommitAnswer, error) {
 	if req.Action == contract.CommitVerify {
 		return m.verifyCommit(username)
 	}
 	m.beginWindowCommit(username)
 	defer m.endWindowCommit(username)
-	commit := cli.WindowCommit{Window: m.daemonWindow(), User: username, Store: m.store, ConfigPath: m.configPath}
+	window := m.daemonWindow()
+	commit := cli.WindowCommit{Window: window, User: username, Store: m.store, ConfigPath: m.configPath}
+	origin := sourceaccess.RemoteCommitOrigin(
+		sourceaccess.SurfaceWeb,
+		remoteAddr,
+		req.Action == contract.CommitConfirmed,
+		window != nil && m.store != nil,
+	)
 	forced := contract.ForcedCommand(req)
 	var refusal string
 	var skipped int
@@ -88,7 +105,7 @@ func (m *EditorManager) runCommit(username string, req contract.CommitRequest, o
 	}
 	var result *contract.CommitResult
 	err := commit.Run(req, func() error {
-		answer, err := m.commit(username, req.Force, check)
+		answer, err := m.commitWithOrigin(username, req.Force, origin, check)
 		result = answer
 		if err != nil {
 			return err
@@ -144,7 +161,7 @@ func (m *EditorManager) runCommit(username string, req contract.CommitRequest, o
 // are the root form.
 func (m *EditorManager) CommitNow(username string) (string, error) {
 	req := contract.CommitRequest{Action: contract.CommitNow}
-	answer, err := m.runCommit(username, req, nil)
+	answer, err := m.runCommit(username, req)
 	if err != nil {
 		return "", err
 	}

@@ -59,21 +59,34 @@ and ::1:5300 when the operator configures no listener.
 
 ## State snapshot
 
-`resolverState` holds the parsed config, the matcher and the SOA serial. It is
-published as one atomic snapshot. The server and `show geodns` read the same
-snapshot, so operator output never disagrees with what the server answers.
+`resolverState` holds the parsed config, the compiled `sourceaccess.Policy`, the
+geo-label matcher and the SOA serial. It is published as one atomic snapshot.
+The server and `show geodns` read the same snapshot, so operator output never
+disagrees with what the server answers.
 
 <!-- source: internal/plugins/geodns/state.go -- resolverState, storeState, loadState -->
 <!-- source: internal/plugins/geodns/source.go -- buildMatcher -->
+<!-- source: internal/plugins/geodns/source_access.go -- buildGeoDNSAccess -->
 
 ## Server
 
 One `"."` mux handler reads the snapshot on each request. The handler holds no
-state, so a host-data reload swaps the snapshot with no rebind. Only a change
-of the endpoint set stops and rebinds the listeners, tracked by a signature
-over each ip:port.
+state, so a host-data or source-access reload swaps the snapshot with no rebind.
+Only a change of the endpoint set stops and rebinds the listeners, tracked by a
+signature over each ip:port. During a reload that reconciles listeners,
+`sourceaccess.Compose` serves the intersection of the running and candidate
+source access policies.
 
-<!-- source: internal/plugins/geodns/server.go -- geodnsServer, apply, stopAll -->
+`service geodns` uses `policy:source-access` (`allow-from` and `deny-from`,
+reading `policy` via `ConfigReads` for `@group` references). `answerQuery`
+checks the transport packet source (`dnsserver.RemoteAddr`) against
+`sourceaccess.Counters.Admit` right after the enabled check, before EDNS0
+client-subnet parsing, zone lookup, or geo-label selection. A refused source
+receives RCODE `REFUSED` (AA clear, no ECS option echoed) and increments
+`ze_geodns_source_refused_total{reason="denied"|"not-allowed"}`. `dnsserver.Matcher`
+remains solely for geo host-set labels and RFC 7871 scope calculation.
+
+<!-- source: internal/plugins/geodns/server.go -- geodnsServer, answerQuery, geodnsAccessCounters, stopAll -->
 <!-- source: internal/core/dnsserver/manager.go -- endpointSig -->
 
 The response code says where the query name sits, and `ns1..nsN.<zone>` glue is

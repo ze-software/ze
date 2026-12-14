@@ -32,6 +32,7 @@ import (
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/resolve"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -621,6 +622,7 @@ func runBackupModel(ed *cli.Editor) int {
 		tb.Str("error: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // Terminal error report.
 		return exitError
 	}
+	m.SetCommitOrigin(sourceaccess.LocalCommitOrigin())
 	m.SetCommandCompleter(cli.NewCommandCompleter(cmdTree))
 	return runEditorProgram(&m)
 }
@@ -711,6 +713,7 @@ func runEditor(ed *cli.Editor, configPath, user string) int {
 		tb.Str("error: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // Terminal error report.
 		return exitError
 	}
+	m.SetCommitOrigin(sourceaccess.LocalCommitOrigin())
 	m.SetCommandCompleter(cli.NewCommandCompleter(cmdTree))
 	if credsErr == nil {
 		wireSSHCommandExecutor(&m, creds, os.Getenv("USER"), net.JoinHostPort(creds.Host, creds.Port))

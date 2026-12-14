@@ -18,13 +18,18 @@ import (
 	"slices"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/configtext"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 const (
 	listenerPhaseBind   = "bind"
 	listenerPhaseAccept = "accept"
+	bmpSourceAccessPath = "environment bmp"
 )
 
 // listenerHealthError records a bind failure or unexpected accept-loop exit for
@@ -43,17 +48,83 @@ type listenerBindFailure struct {
 	err        error
 }
 
+// parsePolicyLookup decodes a delivered policy config section into an
+// address-group lookup table. An empty section clears all groups.
+func parsePolicyLookup(data string) (policygroup.Lookup, error) {
+	var root map[string]any
+	if err := json.Unmarshal([]byte(data), &root); err != nil {
+		return policygroup.Lookup{}, fmt.Errorf("bmp policy config: %w", err)
+	}
+	sec := configvalue.Section(policy.RootName, root)
+	if sec == nil {
+		sec = map[string]any{}
+	}
+	return policygroup.FromSection(sec), nil
+}
+
+// openBMPPolicy returns an unrestricted source-access policy for BMP listeners
+// without operator allow-from or deny-from lists.
+func openBMPPolicy() *sourceaccess.Policy {
+	pol, err := sourceaccess.Build(bmpSourceAccessPath, nil, nil, policygroup.Lookup{})
+	if err != nil {
+		panic("BUG: bmp: open source access policy failed: " + err.Error())
+	}
+	return pol
+}
+
+func receiverAccessPolicy(cfg *receiverConfig) *sourceaccess.Policy {
+	if cfg == nil {
+		return openBMPPolicy()
+	}
+	if cfg.access == nil {
+		return openBMPPolicy()
+	}
+	return cfg.access
+}
+
+func rebuildReceiverAccess(base *receiverConfig, groups policygroup.Lookup) (*receiverConfig, error) {
+	if base == nil {
+		return &receiverConfig{access: openBMPPolicy()}, nil
+	}
+	pol, err := sourceaccess.Build(bmpSourceAccessPath, base.allowRaw, base.denyRaw, groups)
+	if err != nil {
+		return nil, err
+	}
+	cloned := *base
+	cloned.Servers = maps.Clone(base.Servers)
+	cloned.access = pol
+	return &cloned, nil
+}
+
 // parseReceiverConfig extracts BMP receiver config from the environment section JSON.
 // The JSON is {"environment": {"bmp": {...}}} (wrapped by ExtractConfigSubtree).
-func parseReceiverConfig(data string) (*receiverConfig, error) {
+func parseReceiverConfig(data string, groups policygroup.Lookup) (*receiverConfig, error) {
 	var sec environmentSection
 	if err := json.Unmarshal([]byte(data), &sec); err != nil {
 		return nil, fmt.Errorf("bmp receiver config: %w", err)
 	}
-	if sec.Environment == nil || sec.Environment.BMP == nil {
-		return &receiverConfig{}, nil
+	if sec.Environment == nil {
+		return &receiverConfig{access: openBMPPolicy()}, nil
 	}
-	return sec.Environment.BMP, nil
+	if sec.Environment.BMP == nil {
+		return &receiverConfig{access: openBMPPolicy()}, nil
+	}
+	var root map[string]any
+	if err := json.Unmarshal([]byte(data), &root); err != nil {
+		return nil, fmt.Errorf("bmp receiver config: %w", err)
+	}
+	bmpBlock := configvalue.Section(configPathReceiver, root)
+	allow := sourceaccess.Members(bmpBlock, "allow-from")
+	deny := sourceaccess.Members(bmpBlock, "deny-from")
+	pol, err := sourceaccess.Build(bmpSourceAccessPath, allow, deny, groups)
+	if err != nil {
+		return nil, err
+	}
+	rcv := sec.Environment.BMP
+	rcv.allowRaw = allow
+	rcv.denyRaw = deny
+	rcv.access = pol
+	return rcv, nil
 }
 
 // wantedListeners maps each configured endpoint to its server name. The name
@@ -94,11 +165,16 @@ func wantedListeners(cfg *receiverConfig) map[string]string {
 // accept, so a cap-only change still needs no rebind.
 func (bp *bmpPlugin) applyReceiverConfig(cfg *receiverConfig) error {
 	wanted := wantedListeners(cfg)
+	pol := receiverAccessPolicy(cfg)
 
 	bp.mu.Lock()
 	defer bp.mu.Unlock()
 
-	staged, bindFail, err := bindReceiverListeners(wanted, bp.listeners)
+	if bp.accessCounters.Report == nil {
+		bp.accessCounters.Report = incSourceRefusedMetric
+	}
+
+	staged, bindFail, err := bindReceiverListeners(wanted, bp.listeners, pol, &bp.accessCounters)
 	if err != nil {
 		if bindFail != nil {
 			if bp.listenerErrors == nil {
@@ -111,6 +187,17 @@ func (bp *bmpPlugin) applyReceiverConfig(cfg *receiverConfig) error {
 			}
 		}
 		return err
+	}
+	// Atomically install the new source-access policy on retained listeners
+	// after all new binds succeed so a bind failure leaves the previous policy
+	// intact and a list-only reload never rebinds or drops established sessions.
+	for addr, ln := range bp.listeners {
+		if _, keep := wanted[addr]; !keep {
+			continue
+		}
+		if sa, ok := ln.(*sourceaccess.Listener); ok {
+			sa.SetPolicy(pol)
+		}
 	}
 	if cfg != nil {
 		newCap := uint32(parseUint16(cfg.MaxSessions, 100))
@@ -157,7 +244,7 @@ func (bp *bmpPlugin) applyReceiverConfig(cfg *receiverConfig) error {
 // none of these sockets has been published or started an accept task.
 //
 // The caller MUST hold bp.mu while passing its current listener map.
-func bindReceiverListeners(wanted map[string]string, current map[string]net.Listener) (map[string]net.Listener, *listenerBindFailure, error) {
+func bindReceiverListeners(wanted map[string]string, current map[string]net.Listener, policy *sourceaccess.Policy, counts *sourceaccess.Counters) (map[string]net.Listener, *listenerBindFailure, error) {
 	added := make([]string, 0, len(wanted))
 	for addr := range wanted {
 		if _, kept := current[addr]; !kept {
@@ -168,7 +255,7 @@ func bindReceiverListeners(wanted map[string]string, current map[string]net.List
 	staged := make(map[string]net.Listener, len(added))
 	var lc net.ListenConfig
 	for _, addr := range added {
-		ln, err := lc.Listen(context.Background(), "tcp", addr)
+		rawLn, err := lc.Listen(context.Background(), "tcp", addr)
 		if err != nil {
 			for _, bound := range staged {
 				closeLog(bound, "staged-listener")
@@ -181,16 +268,18 @@ func bindReceiverListeners(wanted map[string]string, current map[string]net.List
 				"error", err,
 				"fix", fix,
 			)
-			return nil, &listenerBindFailure{
+			fail := &listenerBindFailure{
 				address:    addr,
 				serverName: wanted[addr],
 				err:        err,
-			}, opererr.Wrap(err,
+			}
+			bindErr := opererr.Wrap(err,
 				fmt.Sprintf("BMP receiver server %q cannot listen on %s", wanted[addr], addr),
 				"Every requested listener must bind; the listeners active before this attempt remain unchanged",
 				fix)
+			return nil, fail, bindErr
 		}
-		staged[addr] = ln
+		staged[addr] = sourceaccess.NewListener(rawLn, policy, counts)
 	}
 	return staged, nil, nil
 }

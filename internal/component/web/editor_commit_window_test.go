@@ -171,7 +171,7 @@ func TestWebCommitConfirmedDeadlineNotRecordedIsApplied(t *testing.T) {
 
 	require.NoError(t, mgr.SetValue("alice", []string{"bgp"}, "router-id", "10.0.0.2"))
 	req := contract.CommitRequest{Action: contract.CommitConfirmed, Seconds: 60}
-	answer, err := mgr.runCommit("alice", req, nil)
+	answer, err := mgr.runCommit("alice", req)
 	require.NoError(t, err, "a commit that applied is not answered as a failure")
 	assert.True(t, answer.applied, "the answer is the applied one")
 	assert.Contains(t, answer.message, terminalOutputCommitSuccessful)
@@ -309,7 +309,7 @@ func TestWebReviewCommitObeysDaemonWindow(t *testing.T) {
 // handleCommitPost makes. A validation refusal comes back as an error, the way
 // the handler shows it.
 func commitNow(mgr *EditorManager, user string) (webCommitAnswer, error) {
-	answer, err := mgr.runCommit(user, contract.CommitRequest{Action: contract.CommitNow}, nil)
+	answer, err := mgr.runCommit(user, contract.CommitRequest{Action: contract.CommitNow})
 	if err == nil && answer.refusal != "" {
 		return answer, errors.New(answer.refusal)
 	}

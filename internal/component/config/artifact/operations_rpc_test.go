@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // TestArtifactFullRestoreUsesTheOuterOwner proves the uploaded source becomes
@@ -72,7 +73,8 @@ func TestArtifactFullRestoreUsesTheOuterOwner(t *testing.T) {
 
 func artifactOperationCall(t *testing.T, fixture policyHTTP, line string) *plugin.Response {
 	t.Helper()
-	response, err := fixture.dispatch(t.Context(), plugin.CallerIdentity{Username: "alice"}, line)
+	ctx := sourceaccess.WithCommitOrigin(t.Context(), sourceaccess.LocalCommitOrigin())
+	response, err := fixture.dispatch(ctx, plugin.CallerIdentity{Username: "alice"}, line)
 	require.NoError(t, err)
 	require.NotNil(t, response)
 	return response

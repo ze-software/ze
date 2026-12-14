@@ -275,6 +275,8 @@ telemetry {
 |------|---------|-------------|
 | `enabled` | false | Enable Prometheus HTTP endpoint |
 | `server` | `127.0.0.1:9273` | Listener list. Explicit `0.0.0.0` binds all interfaces |
+| `allow-from` | unset | Allowed scraper hosts, prefixes, `@group` references, or lone `none` ([Service source access lists](source-access-lists.md)) |
+| `deny-from` | unset | Denied scraper hosts, prefixes, `@group` references, or lone `none` (longest-prefix wins; deny wins ties) |
 | `path` | `/metrics` | HTTP metrics path |
 | `basic-auth/enabled` | false | Require HTTP Basic Authentication for metrics and health endpoints |
 | `basic-auth/realm` | `ze prometheus` | Basic Auth realm |
@@ -516,15 +518,54 @@ hidden path is and which chain hid it: `show rib candidates | limit prefix <pref
 | `ze_rib_policy_rejected_total` | counter | `source`, `chain` (`source` or `central`) | Rejections. Every route a protocol offers that a chain rejects counts once; a reload counts a stored path again only when its verdict changes |
 <!-- source: internal/core/rib/locrib/policy_metrics.go -- SetPolicyMetricsRegistry, accountStored, accountRemoved -->
 
-### LAN DNS resolver source refusals
+### Service Source Access Refusal Metrics
 
-`ze_dns_resolver_source_refused_total` counts each source refusal once.
-The `reason` label is `denied` when a deny prefix wins, or `not-allowed`
-when no allow prefix matches or the client address is unreadable.
-`ze_dns_resolver_refused_total{reason="acl"}` counts both cases together.
+Every socket service with `allow-from` and `deny-from` exports a counter vector
+labeled by `reason` (`denied` when a `deny-from` prefix wins or ties, or
+`not-allowed` when no `allow-from` prefix matches or the peer address is
+unreadable). Refusals are counted rather than logged at warn or error level per
+connection so floods do not saturate logs. WireGuard source-access drops are
+enforced in the firewall and counted on each term in
+`show firewall ruleset | limit name wireguard_source_access`.
 
-<!-- source: internal/plugins/dnsresolver/metrics.go -- buildMetrics, countSourceRefusal -->
+| Service | Metric | Labels | Notes |
+|---------|--------|--------|-------|
+| SSH | `ze_ssh_source_refused_total` | `reason` | Closed before SSH banner |
+| Web UI | `ze_web_source_refused_total` | `reason` | Closed before TLS |
+| REST API | `ze_rest_source_refused_total` | `reason` | Closed before HTTP |
+| gRPC API | `ze_grpc_source_refused_total` | `reason` | Closed before HTTP/2 |
+| gNMI | `ze_gnmi_source_refused_total` | `reason` | Closed before HTTP/2 |
+| MCP | `ze_mcp_source_refused_total` | `reason` | Closed before HTTP |
+| Looking glass | `ze_lg_source_refused_total` | `reason` | Closed before TLS |
+| Prometheus exporter | `ze_prometheus_source_refused_total` | `reason` | Closed before HTTP |
+| Plugin hub | `ze_plugin_hub_source_refused_total` | `reason` | Closed before TLS (forked plugins always admitted) |
+| BMP collector | `ze_bmp_source_refused_total` | `reason` | Closed before BMP session |
+| Image server | `ze_image_server_source_refused_total` | `reason` | Closed before HTTP |
+| TFTP server | `ze_tftp_server_source_refused_total` | `reason` | Answered TFTP `ERROR 2` |
+| L2TP | `ze_l2tp_source_refused_total` | `reason` | Silently dropped on listening UDP socket |
+| RADIUS CoA / DM | `ze_radius_coa_source_refused_total` | `reason` | Silently discarded (RFC 5176 Section 6.1) |
+| AS112 | `ze_as112_source_refused_total` | `reason` | Silently dropped (HTTP `403` on DoH) |
+| GeoDNS | `ze_geodns_source_refused_total` | `reason` | Answered `RCODE REFUSED` |
+| LAN DNS resolver | `ze_dns_resolver_source_refused_total` | `reason` | Answered `RCODE REFUSED`; `ze_dns_resolver_refused_total{reason="acl"}` counts both reasons together |
+
 <!-- source: internal/core/sourceaccess/policy.go -- Counters.Admit -->
+<!-- source: internal/component/ssh/metrics.go -- countSSHSourceRefusal -->
+<!-- source: internal/component/web/metrics.go -- countWebSourceRefusal -->
+<!-- source: internal/component/api/rest/metrics.go -- countRESTSourceRefusal -->
+<!-- source: internal/component/api/grpc/metrics.go -- countGRPCSourceRefusal -->
+<!-- source: internal/component/gnmi/metrics.go -- initGNMIMetrics, sourceRefusedTotal -->
+<!-- source: internal/component/mcp/metrics.go -- CountSourceRefusal -->
+<!-- source: internal/component/lg/metrics.go -- countLGSourceRefusal -->
+<!-- source: internal/component/telemetry/exporter/server.go -- ze_prometheus_source_refused_total -->
+<!-- source: internal/component/plugin/ipc/source_access.go -- SetHubAccessMetrics -->
+<!-- source: internal/component/bgp/plugins/bmp/metrics.go -- metricBMPSourceRefused -->
+<!-- source: internal/plugins/imageserver/metrics.go -- metricImageServerSourceRefused -->
+<!-- source: internal/plugins/tftpserver/metrics.go -- ze_tftp_server_source_refused_total -->
+<!-- source: internal/component/l2tp/reader_metrics.go -- countSourceRefusal -->
+<!-- source: internal/component/l2tp/plugins/authradius/metrics.go -- coaSourceRefused -->
+<!-- source: internal/plugins/as112/metrics.go -- sourceRefused -->
+<!-- source: internal/plugins/geodns/metrics.go -- sourceRefused -->
+<!-- source: internal/plugins/dnsresolver/metrics.go -- buildMetrics, countSourceRefusal -->
 
 ### AAA Login-Service and Management Login Refusal Metrics
 

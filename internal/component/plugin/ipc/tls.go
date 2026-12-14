@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/selfcert"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -410,8 +411,9 @@ func StartListeners(addrs []string, getCertificate func(*tls.ClientHelloInfo) (*
 	}
 
 	var listeners []net.Listener
+	var lc net.ListenConfig
 	for _, addr := range addrs {
-		ln, err := tls.Listen("tcp", addr, tlsConf)
+		rawLn, err := lc.Listen(context.Background(), "tcp", addr)
 		if err != nil {
 			// Clean up already-started listeners.
 			for _, prev := range listeners {
@@ -419,7 +421,16 @@ func StartListeners(addrs []string, getCertificate func(*tls.ClientHelloInfo) (*
 			}
 			return nil, fmt.Errorf("listen %s: %w", addr, err)
 		}
-		listeners = append(listeners, ln)
+		// Wrap the raw TCP socket with sourceaccess.NewListener BEFORE TLS so
+		// refused sources are closed before any TLS handshake begins.
+		counts := &sourceaccess.Counters{Report: countHubSourceRefusal}
+		saLn := sourceaccess.NewListener(rawLn, openHubPolicy(), counts)
+		tlsLn := tls.NewListener(saLn, tlsConf)
+		listeners = append(listeners, &sourceAccessTLSListener{
+			Listener: tlsLn,
+			access:   saLn,
+			counts:   counts,
+		})
 	}
 
 	return listeners, nil
@@ -433,6 +444,8 @@ const maxPendingConns = 32
 // the hub config and shares it with all external processes.
 type PluginAcceptor struct {
 	listener     net.Listener
+	access       *sourceaccess.Listener
+	accessCounts *sourceaccess.Counters
 	secret       string
 	secretLookup func(name string) (string, bool) // Per-client secret lookup (nil = shared secret only)
 	pluginTokens map[string]string                // Per-plugin tokens: name -> random token
@@ -451,8 +464,21 @@ type PluginAcceptor struct {
 // against it.
 func NewPluginAcceptor(listener net.Listener, secret string, rootPEM []byte) *PluginAcceptor {
 	ctx, cancel := context.WithCancel(context.Background())
+	var access *sourceaccess.Listener
+	var counts *sourceaccess.Counters
+	switch wrapped := listener.(type) {
+	case *sourceAccessTLSListener:
+		access = wrapped.access
+		counts = wrapped.counts
+	default:
+		counts = &sourceaccess.Counters{Report: countHubSourceRefusal}
+		access = sourceaccess.NewListener(listener, openHubPolicy(), counts)
+		listener = access
+	}
 	return &PluginAcceptor{
 		listener:     listener,
+		access:       access,
+		accessCounts: counts,
 		secret:       secret,
 		pluginTokens: make(map[string]string),
 		rootPEM:      rootPEM,
@@ -460,6 +486,20 @@ func NewPluginAcceptor(listener net.Listener, secret string, rootPEM []byte) *Pl
 		ctx:          ctx,
 		cancel:       cancel,
 	}
+}
+
+// SetSourceAccess atomically replaces the acceptor's source-access policy
+// without rebinding the listener or closing established plugin connections.
+// Passing nil fails closed (refuses every subsequent connection). Safe for
+// concurrent use.
+func (pa *PluginAcceptor) SetSourceAccess(policy *sourceaccess.Policy) {
+	pa.access.SetPolicy(policy)
+}
+
+// sourceAccessCounters returns the acceptor's source-access refusal counters.
+// Safe for concurrent use.
+func (pa *PluginAcceptor) sourceAccessCounters() *sourceaccess.Counters {
+	return pa.accessCounts
 }
 
 // SetSecretLookup sets a per-client secret lookup function.

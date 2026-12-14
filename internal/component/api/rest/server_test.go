@@ -56,7 +56,7 @@ func testAuthentication(token string, authenticate func(string) (string, bool), 
 func testEngine() *api.APIEngine {
 	exec := func(_ context.Context, _ api.CallerIdentity, command string) (*plugin.Response, error) {
 		switch command {
-		case "show bgp":
+		case "show bgp peer":
 			return plugin.NewResponse(api.StatusDone, plugin.RawJSON(`{"peer-count":3}`)), nil
 		case "show version":
 			return plugin.NewResponse(api.StatusDone, plugin.RawJSON(`{"version":"1.0"}`)), nil
@@ -66,7 +66,7 @@ func testEngine() *api.APIEngine {
 	}
 	cmds := func() ([]api.CommandMeta, error) {
 		return []api.CommandMeta{
-			{Name: "show bgp", ShortHelp: "Show BGP summary", ReadOnly: true},
+			{Name: "show bgp peer", ShortHelp: "Show BGP summary", ReadOnly: true},
 			{Name: "show status", ShortHelp: "Show process status", ReadOnly: true},
 			{Name: "bgp monitor", ShortHelp: "Monitor BGP events", ReadOnly: true},
 			{Name: "show bgp rib", ShortHelp: "Show routes", ReadOnly: true, Params: []api.ParamMeta{
@@ -218,6 +218,9 @@ func (e *fakeEditor) MarkCommittedContent(content string) error {
 func (e *fakeEditor) RestoreOriginalContent(string) error { return nil }
 func (e *fakeEditor) Discard() error                      { e.values = make(map[string]string); return nil }
 func (e *fakeEditor) OriginalContent() string             { return "# original\n" }
+func (e *fakeEditor) LockoutConfigMaps() (map[string]any, map[string]any, error) {
+	return nil, nil, nil
+}
 func (e *fakeEditor) WorkingContent() string {
 	if len(e.values) == 0 {
 		return "# config\n"
@@ -267,7 +270,7 @@ func TestRESTListCommands(t *testing.T) {
 // PREVENTS: execute endpoint broken.
 func TestRESTExecute(t *testing.T) {
 	srv := testServer(t)
-	r := do(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp"}`)
+	r := do(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp peer"}`)
 	assert.Equal(t, http.StatusOK, r.Status)
 
 	// the envelope's Data is now the marker interface ResponseData
@@ -337,7 +340,7 @@ func TestExecutePropagatesRequestContextAndRemoteAddr(t *testing.T) {
 			return plugin.NewResponse(api.StatusDone, plugin.Map{"result": "ok", "message": command}), nil
 		},
 		func() ([]api.CommandMeta, error) {
-			return []api.CommandMeta{{Name: "show bgp", ReadOnly: true}}, nil
+			return []api.CommandMeta{{Name: "show bgp peer", ReadOnly: true}}, nil
 		},
 		func(_, _ string) bool { return true },
 		nil,
@@ -349,7 +352,7 @@ func TestExecutePropagatesRequestContextAndRemoteAddr(t *testing.T) {
 	srv, err := NewRESTServer(RESTConfig{ListenAddrs: []string{"127.0.0.1:0"}}, engine, nil, func() []byte { return openAPI })
 	require.NoError(t, err)
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/execute", strings.NewReader(`{"command":"show bgp"}`))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/execute", strings.NewReader(`{"command":"show bgp peer"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.RemoteAddr = "198.51.100.10:4444"
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, "trace-id"))
@@ -373,18 +376,18 @@ func TestRESTExecuteUnauthorized(t *testing.T) {
 	require.NoError(t, err)
 
 	// No Authorization header.
-	r := do(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp"}`)
+	r := do(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp peer"}`)
 	assert.Equal(t, http.StatusUnauthorized, r.Status)
 
 	// Wrong token.
-	r = doWithHeader(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp"}`, map[string]string{
+	r = doWithHeader(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp peer"}`, map[string]string{
 		"Authorization": "Bearer wrong",
 		"Content-Type":  "application/json",
 	})
 	assert.Equal(t, http.StatusUnauthorized, r.Status)
 
 	// Correct token.
-	r = doWithHeader(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp"}`, map[string]string{
+	r = doWithHeader(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp peer"}`, map[string]string{
 		"Authorization": "Bearer secret",
 		"Content-Type":  "application/json",
 	})
@@ -406,7 +409,7 @@ func TestRESTAuthFailureAuditRecord(t *testing.T) {
 		AuditRecorder: recorder,
 	}, engine, nil, func() []byte { return openAPI })
 	require.NoError(t, err)
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/execute", strings.NewReader(`{"command":"show bgp"}`))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/execute", strings.NewReader(`{"command":"show bgp peer"}`))
 	req.Header.Set("Authorization", "Bearer alice:wrong")
 	req.Header.Set("Content-Type", "application/json")
 	req.RemoteAddr = "192.0.2.10:4444"
@@ -428,7 +431,7 @@ func TestRESTAuthFailureAuditRecord(t *testing.T) {
 func TestRESTNoAuthReadOnly(t *testing.T) {
 	srv := testServer(t)
 
-	read := do(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp"}`)
+	read := do(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp peer"}`)
 	assert.Equal(t, http.StatusOK, read.Status)
 
 	write := do(t, srv, "POST", "/api/v1/execute", `{"command":"request reload"}`)
@@ -541,7 +544,7 @@ func TestRESTPeersConvenience(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(peerResp.Body), &peerResult))
 	assert.Equal(t, "done", peerResult.Status)
-	assert.Equal(t, "show bgp | limit peer edge1 | extensive", peerResult.Data.Message)
+	assert.Equal(t, "show bgp peer | limit peer edge1", peerResult.Data.Message)
 }
 
 // VALIDATES: AC-5 -- Config session create + set + commit.
@@ -898,7 +901,7 @@ func TestRESTCommandKeysAreKebabCase(t *testing.T) {
 	var list []map[string]any
 	require.NoError(t, json.Unmarshal([]byte(r.Body), &list))
 	require.NotEmpty(t, list)
-	assert.Equal(t, "show bgp", list[0]["name"])
+	assert.Equal(t, "show bgp peer", list[0]["name"])
 	assert.Equal(t, "Show BGP summary", list[0]["short-help"])
 	assert.Equal(t, true, list[0]["read-only"])
 
@@ -948,7 +951,7 @@ func TestRESTExecuteWithParams(t *testing.T) {
 // PREVENTS: command injection via param keys.
 func TestRESTExecuteParamKeyInjection(t *testing.T) {
 	srv := testServer(t)
-	r := do(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp","params":{"bad key":"value"}}`)
+	r := do(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp peer","params":{"bad key":"value"}}`)
 	assert.Equal(t, http.StatusBadRequest, r.Status)
 	assert.Contains(t, r.Body, "whitespace")
 }
@@ -957,7 +960,7 @@ func TestRESTExecuteParamKeyInjection(t *testing.T) {
 // PREVENTS: command injection via param values.
 func TestRESTExecuteParamValueInjection(t *testing.T) {
 	srv := testServer(t)
-	r := do(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp","params":{"family":"ipv4 unicast"}}`)
+	r := do(t, srv, "POST", "/api/v1/execute", `{"command":"show bgp peer","params":{"family":"ipv4 unicast"}}`)
 	assert.Equal(t, http.StatusBadRequest, r.Status)
 	assert.Contains(t, r.Body, "whitespace")
 }
@@ -1263,7 +1266,7 @@ func TestRESTNotFoundNamesTheRouteServed(t *testing.T) {
 		{
 			name: "unknown command", method: "GET", url: "/api/v1/commands/nonexistent/cmd",
 			problem: `no command is registered at "nonexistent cmd"`, why: `no command starts with "nonexistent"`,
-			fix: "GET /api/v1/commands", fixAnswer: `"show bgp"`,
+			fix: "GET /api/v1/commands", fixAnswer: `"show bgp peer"`,
 		},
 		{
 			name: "unknown command under a known word", method: "GET", url: "/api/v1/commands/show/nothing",
@@ -1515,7 +1518,7 @@ func TestRESTServer_MultiListener(t *testing.T) {
 		require.NoError(t, resp.Body.Close())
 		require.NoError(t, readErr)
 		assert.Equal(t, http.StatusOK, resp.StatusCode, "listener %d (%s)", i, addr)
-		assert.Contains(t, string(body), "show bgp", "listener %d (%s)", i, addr)
+		assert.Contains(t, string(body), "show bgp peer", "listener %d (%s)", i, addr)
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

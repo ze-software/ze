@@ -14,6 +14,7 @@ import (
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -204,6 +205,19 @@ func managedAuthorityFailure(err error) *opererr.Error {
 		"ze show pki local-ca pem")
 }
 
+// SetSourceAccess atomically swaps the source-access policy on every active
+// managed listener without rebinding sockets or closing established sessions,
+// and retains it for any listener bound by a subsequent ApplyManagedListeners.
+// Safe for concurrent use.
+func (s *ManagedServer) SetSourceAccess(policy *sourceaccess.Policy) {
+	s.mu.Lock()
+	s.sourceAccess.Store(policy)
+	for _, bound := range s.listeners {
+		pluginipc.SetListenerSourceAccess(bound.listener, policy)
+	}
+	s.mu.Unlock()
+}
+
 // ApplyManagedListeners installs the prepared configuration after promotion.
 func (s *ManagedServer) ApplyManagedListeners(plan *ManagedListenerPlan) {
 	s.lifecycleMu.Lock()
@@ -363,6 +377,7 @@ func (s *ManagedServer) ApplyManagedListeners(plan *ManagedListenerPlan) {
 		certFix = problem.Fix()
 	}
 	active := make([]*managedBound, 0, len(plan.listens))
+	var added []*managedBound
 	for _, key := range order {
 		listen := next[key]
 		if bound := kept[key]; bound != nil {
@@ -383,12 +398,23 @@ func (s *ManagedServer) ApplyManagedListeners(plan *ManagedListenerPlan) {
 		for _, ln := range lns {
 			bound := &managedBound{key: key, listener: ln, clients: listen.Clients}
 			active = append(active, bound)
-			s.wg.Go(func() { s.acceptLoop(bound) })
+			added = append(added, bound)
 		}
 	}
+	// Publish s.listeners and install the current source-access policy under
+	// s.mu BEFORE starting acceptLoop on newly bound listeners so concurrent
+	// SetSourceAccess calls serialize cleanly with listener publication and
+	// a nil policy consistently fails closed on every listener.
 	s.mu.Lock()
 	s.listeners = active
+	policy := s.sourceAccess.Load()
+	for _, bound := range active {
+		pluginipc.SetListenerSourceAccess(bound.listener, policy)
+	}
 	s.mu.Unlock()
+	for _, bound := range added {
+		s.wg.Go(func() { s.acceptLoop(bound) })
+	}
 }
 
 func (d *managedDevice) hasSessionHistory() bool {

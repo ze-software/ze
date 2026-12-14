@@ -1,6 +1,9 @@
 package as112
 
-import "testing"
+import (
+	"net/netip"
+	"testing"
+)
 
 // VALIDATES: buildState/loadState/storeState round-trip.
 func TestState_RoundTrip(t *testing.T) {
@@ -15,10 +18,13 @@ func TestState_RoundTrip(t *testing.T) {
 	}
 }
 
-// VALIDATES: an empty allow-from list produces a nil matcher (answer-all).
-func TestState_EmptyAllowFromNilMatcher(t *testing.T) {
-	st := buildState(as112Config{}, 1)
-	if st.matcher != nil {
-		t.Fatal("matcher != nil for empty AllowFrom, want nil")
+// VALIDATES: an absent source access list produces an open policy (answer-all).
+func TestState_AbsentAccessListsAdmitAll(t *testing.T) {
+	st := buildState(defaultConfig(), 1)
+	if st.access == nil {
+		t.Fatal("access == nil for defaultConfig, want compiled open policy")
+	}
+	if !st.access.Allows(netip.MustParseAddr("203.0.113.1")) {
+		t.Fatal("default open policy refused 203.0.113.1, want admitted")
 	}
 }

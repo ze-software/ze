@@ -9,16 +9,22 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	tftpyang "github.com/ze-software/ze/internal/plugins/tftpserver/yang"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-const configRootService = "service"
+const (
+	configRootService = "service"
+	tftpServiceBlock  = "service/tftp-server"
+)
 
 var loggerPtr atomic.Pointer[slog.Logger]
 
@@ -36,6 +42,7 @@ func init() {
 		Features:                "yang",
 		YANG:                    tftpyang.ZeTFTPServerConf,
 		ConfigRoots:             []string{configRootService},
+		ConfigReads:             []string{policy.RootName},
 		StartAfter:              []string{"interface"},
 		InProcessConfigVerifier: verifyTFTPConfig,
 		RunEngine:               runTFTPServerPlugin,
@@ -47,7 +54,13 @@ func init() {
 			loggerPtr.Store(l)
 		}
 	}
-	reg.ConfigureMetrics = func(metricsRegistry metrics.Registry) { tftpGuard.SetMetricsRegistry(metricsRegistry) }
+	reg.ConfigureMetrics = func(metricsRegistry metrics.Registry) {
+		tftpGuard.SetMetricsRegistry(metricsRegistry)
+		setMetricsRegistry(metricsRegistry)
+	}
+	if err := config.RegisterServiceBlock(tftpServiceBlock, "tftp-server"); err != nil {
+		panic("BUG: tftpserver: service block registration failed: " + err.Error())
+	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: tftpserver: registration failed: " + err.Error())
 	}
@@ -83,7 +96,10 @@ func runTFTPServerPlugin(conn net.Conn) int {
 		}
 	}()
 
-	srv := &tftpServer{log: log}
+	srv := &tftpServer{
+		log:      log,
+		counters: sourceaccess.Counters{Report: countSourceRefusal},
+	}
 	tx := sdk.NewConfigTx(tftpConfig{}, parseTFTPSections, srv.install)
 	tx.Register(p)
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {

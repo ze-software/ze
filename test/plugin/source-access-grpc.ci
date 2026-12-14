@@ -1,0 +1,71 @@
+# Test: Does the gRPC API with allow-from [ 127.0.0.1 ] send its HTTP/2 SETTINGS
+#       frame to 127.0.0.1 and close 127.0.0.2 with zero bytes?
+# Question: When `environment api-server grpc` configures `allow-from [ 127.0.0.1 ]`,
+#           does a client from 127.0.0.1 receive the HTTP/2 SETTINGS frame while
+#           a client from 127.0.0.2 is closed at Accept before any HTTP/2 frame?
+# Why a unit test cannot decide it: proves the real daemon wiring from YANG
+# through hub API extraction to the live gRPC listener wrapper.
+# VALIDATES: spec-service-source-access-lists AC-11 (gRPC).
+# PREVENTS: gRPC negotiating HTTP/2 with a refused source.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=grpc.conf:terminator=EOF_CONF
+environment {
+	api-server {
+		token "source-access-grpc-token";
+		grpc {
+			enabled true;
+			allow-from [ 127.0.0.1 ];
+			server main { ip 127.0.0.1; port $PORT; }
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=probe.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import socket
+import sys
+
+port = int(sys.argv[1])
+H2_PREFACE = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" + b"\x00\x00\x00\x04\x00\x00\x00\x00\x00"
+
+# Admitted source: receives HTTP/2 SETTINGS frame (type 0x04 at byte index 3).
+s1 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s1.settimeout(5.0)
+s1.bind(("127.0.0.1", 0))
+s1.connect(("127.0.0.1", port))
+s1.sendall(H2_PREFACE)
+hdr = s1.recv(9)
+s1.close()
+if len(hdr) < 4 or hdr[3] != 0x04:
+    raise SystemExit(f"expected HTTP/2 SETTINGS frame from 127.0.0.1, got {hdr!r}")
+
+# Refused source: closed at Accept with zero bytes.
+s2 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s2.settimeout(5.0)
+s2.bind(("127.0.0.2", 0))
+s2.connect(("127.0.0.1", port))
+try:
+    s2.sendall(H2_PREFACE)
+    data = s2.recv(64)
+except (ConnectionResetError, BrokenPipeError):
+    data = b""
+finally:
+    s2.close()
+if data != b"":
+    raise SystemExit(f"expected 0 bytes for refused source 127.0.0.2, got {data!r}")
+
+print("OK: gRPC admitted 127.0.0.1 with HTTP/2 SETTINGS and closed 127.0.0.2")
+EOF_PROBE
+
+cmd=background:seq=1:name=daemon:exec=ze start grpc.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=2:exec=python3 probe.py $PORT:exit=0
+expect=stdout:contains=OK: gRPC admitted 127.0.0.1 with HTTP/2 SETTINGS and closed 127.0.0.2
+
+cmd=stop:seq=3:name=daemon:signal=term

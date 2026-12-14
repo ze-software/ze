@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/tftp"
 )
@@ -270,25 +272,48 @@ func serve(generation *transferGeneration, conn *net.UDPConn, rootDir string, se
 	serveLimited(generation, conn, rootDir, sem, defaultLimits(), log)
 }
 
+var openSourceAccessPolicy = sync.OnceValue(func() *sourceaccess.Policy {
+	p, err := sourceaccess.Build("service tftp-server", nil, nil, policygroup.Lookup{})
+	if err != nil {
+		panic("BUG: tftpserver: default open source access policy: " + err.Error())
+	}
+	return p
+})
+
+func defaultAccess() *atomic.Pointer[sourceaccess.Policy] {
+	var access atomic.Pointer[sourceaccess.Policy]
+	access.Store(openSourceAccessPolicy())
+	return &access
+}
+
 // serveLimited answers the requests that reach conn until conn is closed.
 // Every transfer it starts joins generation, takes the limits stored in limits
 // when its request arrives, and runs until it ends or generation ends.
 func serveLimited(generation *transferGeneration, conn *net.UDPConn, rootDir string, sem chan struct{}, limits *atomic.Pointer[transferLimits], log *slog.Logger) {
-	serveLimitedWithIssues(generation, conn, rootDir, sem, limits, log, nil, nil, nil)
+	serveLimitedWithIssues(generation, conn, rootDir, sem, limits, defaultAccess(), &sourceaccess.Counters{}, log, nil, nil, nil)
 }
 
-func serveLimitedWithIssues(generation *transferGeneration, conn *net.UDPConn, rootDir string, sem chan struct{}, limits *atomic.Pointer[transferLimits], log *slog.Logger, issues *issuequeue.Queue, dialLimiter, readLimiter *tftpWarnLimiter) {
+func serveLimitedWithIssues(generation *transferGeneration, conn *net.UDPConn, rootDir string, sem chan struct{}, limits *atomic.Pointer[transferLimits], access *atomic.Pointer[sourceaccess.Policy], counters *sourceaccess.Counters, log *slog.Logger, issues *issuequeue.Queue, dialLimiter, readLimiter *tftpWarnLimiter) {
 	// RFC 2347: RRQ with options can be up to 512 octets.
 	buf := make([]byte, 516)
-	for serveRequests(generation, conn, rootDir, sem, limits, buf, log, issues, dialLimiter, readLimiter) {
+	for serveRequests(generation, conn, rootDir, sem, limits, access, counters, buf, log, issues, dialLimiter, readLimiter) {
 		// The pass ended on a contained panic; the next one reads on.
+	}
+}
+
+func sendTFTPError(conn *net.UDPConn, clientAddr *net.UDPAddr, code uint16, msg string, log *slog.Logger) {
+	// refuse-by-default: guards serveRequests -- best-effort RFC 1350 ERROR packet; never retransmitted
+	if _, wErr := conn.WriteToUDP(tftp.BuildError(code, msg), clientAddr); wErr != nil {
+		if log != nil {
+			log.Debug("tftpserver: error response failed", "error", wErr)
+		}
 	}
 }
 
 // serveRequests is the request task: it answers requests until conn closes,
 // answering false, or until a panic ends the pass, answering true. The client
 // whose request was being handled is then sent an ERROR, RFC 1350 Section 2.
-func serveRequests(generation *transferGeneration, conn *net.UDPConn, rootDir string, sem chan struct{}, limits *atomic.Pointer[transferLimits], buf []byte, log *slog.Logger, issues *issuequeue.Queue, dialLimiter, readLimiter *tftpWarnLimiter) (again bool) {
+func serveRequests(generation *transferGeneration, conn *net.UDPConn, rootDir string, sem chan struct{}, limits *atomic.Pointer[transferLimits], access *atomic.Pointer[sourceaccess.Policy], counters *sourceaccess.Counters, buf []byte, log *slog.Logger, issues *issuequeue.Queue, dialLimiter, readLimiter *tftpWarnLimiter) (again bool) {
 	var clientAddr *net.UDPAddr // the sender of the request being handled
 	describe := func() taskguard.Context {
 		return taskguard.Context{Unit: "request from " + clientAddr.String()}
@@ -317,13 +342,23 @@ func serveRequests(generation *transferGeneration, conn *net.UDPConn, rootDir st
 		opcode := binary.BigEndian.Uint16(pkt[:2])
 		switch opcode {
 		case tftp.OpRRQ:
+			if !counters.Admit(access.Load(), clientAddr.AddrPort().Addr()) {
+				if log != nil {
+					log.Debug("tftpserver: refused read request from source", "client", clientAddr.String())
+				}
+				sendTFTPError(conn, clientAddr, tftp.CodeAccessViolation, "access denied", log)
+				continue
+			}
 			handleRRQ(generation, conn, pkt, clientAddr, rootDir, sem, limits.Load(), log, issues, dialLimiter, readLimiter)
 		case tftp.OpWRQ:
-			resp := tftp.BuildError(tftp.CodeIllegalOperation, "write not supported")
-			// refuse-by-default: guards handleRRQ -- best-effort RFC 1350 ERROR packet to rejected client; never retransmitted
-			if _, wErr := conn.WriteToUDP(resp, clientAddr); wErr != nil {
-				log.Debug("tftpserver: write error response failed", "error", wErr)
+			if !counters.Admit(access.Load(), clientAddr.AddrPort().Addr()) {
+				if log != nil {
+					log.Debug("tftpserver: refused write request from source", "client", clientAddr.String())
+				}
+				sendTFTPError(conn, clientAddr, tftp.CodeAccessViolation, "access denied", log)
+				continue
 			}
+			sendTFTPError(conn, clientAddr, tftp.CodeIllegalOperation, "write not supported", log)
 		}
 	}
 }
@@ -566,6 +601,7 @@ func sendAndWaitACK(conn *net.UDPConn, data []byte, block uint16, ackBuf []byte,
 		// The read deadline bounds this loop: every Read returns by it.
 		for {
 			ackN, err := conn.Read(ackBuf)
+			// refuse-by-default: guards runTransfer -- false ends the transfer on socket failure, while timeout breaks to retransmit.
 			if err != nil {
 				var netErr net.Error
 				if errors.As(err, &netErr) && netErr.Timeout() {

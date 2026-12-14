@@ -1,0 +1,82 @@
+# Test: Does an SSH plain commit that locks out 127.0.0.1 fail with the fix,
+#       including via a group-only edit, while `commit confirmed` succeeds?
+# Question: From an SSH editing session connected from 127.0.0.1:
+#   1. Does a plain `commit now` removing 127.0.0.1 from `policy address-group ops`
+#      (which `environment ssh allow-from [ @ops ]` references) get refused naming
+#      127.0.0.1, ssh, and `commit confirmed`?
+#   2. Does a plain `commit now` setting `environment ssh allow-from [ 192.0.2.1 ]`
+#      get refused with the same lockout guard?
+#   3. Does `commit confirmed 60` succeed and allow `commit abort` rollback?
+# Why a unit test cannot decide it: proves the live SSH transport identity flows
+# from the accepted SSH socket through the session editor into CheckCommitLockout
+# and confirmed-commit handling.
+# VALIDATES: spec-service-source-access-lists AC-19.
+# PREVENTS: an operator locking themselves out over SSH via a plain commit or a
+#           group-only edit, or blocking confirmed commits.
+
+option=timeout:value=90s
+option=storage:value=disk
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=lockout.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+policy {
+	address-group ops {
+		cidr [ 127.0.0.1 192.0.2.1 ];
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		allow-from [ @ops ];
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+EOF_CONF
+
+tmpfs=lockout.script:terminator=EOF_SCRIPT
+# 1. Group-only edit removing 127.0.0.1 must be refused on plain commit.
+send delete policy address-group ops cidr 127.0.0.1
+send commit now
+wait this commit would refuse your own address 127.0.0.1 on ssh
+wait this session could not reconnect
+wait commit confirmed <seconds>
+
+# 2. Confirmed commit accepts the change, and commit abort rolls it back.
+send commit confirmed 60
+wait Confirm within
+send commit abort
+wait rolled back
+
+# 3. Direct allow-from change excluding 127.0.0.1 is also refused on plain commit.
+send delete environment ssh allow-from @ops
+send set environment ssh allow-from 192.0.2.1
+send commit now
+wait this commit would refuse your own address 127.0.0.1 on ssh
+wait add 127.0.0.1 to environment ssh allow-from
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start lockout.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=3:exec=le test fixture plugin/session-editor $PORT lockout.conf lockout.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=stop:seq=4:name=daemon:signal=term

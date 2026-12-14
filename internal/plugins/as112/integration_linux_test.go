@@ -194,7 +194,7 @@ func TestIntegration_SOAOverWire(t *testing.T) {
 // spoofing; this integration test's job is to prove the loopback carve-out
 // specifically holds over a real wire query, not a fabricated Peer.
 func TestIntegration_LoopbackAlwaysPermittedOverWire(t *testing.T) {
-	cfg := as112Config{Enabled: true, AllowFrom: []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}}
+	cfg := as112Config{Enabled: true, Access: mustAccess(t, []string{"203.0.113.0/24"}, nil)}
 	addr, cleanup := bindLoopback53(t, cfg)
 	defer cleanup()
 

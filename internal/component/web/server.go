@@ -1,6 +1,7 @@
 // Design: docs/architecture/web-interface.md -- Web server infrastructure
 // Related: doctor.go -- the doctor check over this listener's TLS material
 // Related: auth.go -- securityHeaders, the wrapper this server puts over its mux
+// Related: metrics.go -- source access refusal metrics and default policy
 
 // Package web provides the HTTPS web interface for ze.
 //
@@ -31,6 +32,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 var (
@@ -63,6 +65,10 @@ type WebConfig struct {
 	// Logger is the structured logger for the web server.
 	// If nil, the package-level web logger is used.
 	Logger *slog.Logger
+
+	// SourceAccess is the source-address policy enforced at TCP accept, before
+	// TLS handshake. Nil admits every source.
+	SourceAccess *sourceaccess.Policy
 }
 
 // WebServer is the HTTPS web server.
@@ -80,14 +86,16 @@ type WebServer struct {
 	// bound holds the actual listen addresses once ListenAndServe has bound
 	// them. For port 0 this differs from configured. Populated under mu.
 	bound []string
-	// listeners maps each bound address to its net.Listener. Populated by
-	// ListenAndServe, updated by Reconfigure. Protected by mu.
-	listeners map[string]net.Listener
-	mu        sync.RWMutex  // protects bound, listeners, and stopped
-	ready     chan struct{} // closed once every listener is bound
-	stopped   bool          // set by Shutdown; Reconfigure checks this
-	logger    *slog.Logger
-	server    *http.Server
+	// listeners maps each bound address to its source-access-wrapped listener.
+	// Populated by ListenAndServe, updated by Reconfigure. Protected by mu.
+	listeners    map[string]*sourceaccess.Listener
+	sourceAccess atomic.Pointer[sourceaccess.Policy]
+	accessCounts sourceaccess.Counters
+	mu           sync.RWMutex  // protects bound, listeners, and stopped
+	ready        chan struct{} // closed once every listener is bound
+	stopped      bool          // set by Shutdown; Reconfigure checks this
+	logger       *slog.Logger
+	server       *http.Server
 	// cert is the certificate every handshake serves. tls.Config.GetCertificate
 	// reads it per handshake rather than per listener, so UpdateTLSCertificate
 	// rotates the served material without touching a bound listener. Never nil
@@ -133,7 +141,7 @@ func NewWebServer(cfg WebConfig) (*WebServer, error) {
 		mux:        mux,
 		tlsConfig:  tlsCfg,
 		configured: configured,
-		listeners:  make(map[string]net.Listener),
+		listeners:  make(map[string]*sourceaccess.Listener),
 		ready:      make(chan struct{}),
 		logger:     log,
 		server: &http.Server{
@@ -159,6 +167,8 @@ func NewWebServer(cfg WebConfig) (*WebServer, error) {
 	srv.cert.Store(&tlsCfg.Certificates[0])
 	tlsCfg.Certificates = nil
 	tlsCfg.GetCertificate = srv.getCertificate
+	srv.accessCounts.Report = countWebSourceRefusal
+	srv.sourceAccess.Store(normalizeWebSourceAccess(cfg.SourceAccess))
 
 	return srv, nil
 }
@@ -199,6 +209,30 @@ func (s *WebServer) UpdateTLSCertificate(certPEM, keyPEM []byte) error {
 	return nil
 }
 
+// currentSourceAccess returns the active source-address policy, defaulting to
+// an unrestricted policy if none was stored.
+func (s *WebServer) currentSourceAccess() *sourceaccess.Policy {
+	if p := s.sourceAccess.Load(); p != nil {
+		return p
+	}
+	p := normalizeWebSourceAccess(nil)
+	s.sourceAccess.Store(p)
+	return p
+}
+
+// SetSourceAccess replaces the source-address policy on every bound web
+// listener without rebinding or closing established connections. A nil policy
+// admits every source. Safe for concurrent use.
+func (s *WebServer) SetSourceAccess(p *sourceaccess.Policy) {
+	policy := normalizeWebSourceAccess(p)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sourceAccess.Store(policy)
+	for _, ln := range s.listeners {
+		ln.SetPolicy(policy)
+	}
+}
+
 // HandleFunc registers a handler function for the given pattern on the server's mux.
 // Patterns follow net/http ServeMux conventions (e.g., "GET /api/status").
 func (s *WebServer) HandleFunc(pattern string, handler http.HandlerFunc) {
@@ -232,15 +266,16 @@ func (s *WebServer) OwnHandler(handler http.Handler) {
 func (s *WebServer) ListenAndServe(ctx context.Context) error {
 	var lc net.ListenConfig
 
-	lnSlice := make([]net.Listener, 0, len(s.configured))
-	lnMap := make(map[string]net.Listener, len(s.configured))
+	lnSlice := make([]*sourceaccess.Listener, 0, len(s.configured))
+	lnMap := make(map[string]*sourceaccess.Listener, len(s.configured))
 	bound := make([]string, 0, len(s.configured))
 	for _, addr := range s.configured {
-		ln, err := listenAddr(ctx, &lc, addr)
+		raw, err := listenAddr(ctx, &lc, addr)
 		if err != nil {
 			closeAllListeners(lnSlice, s.logger)
 			return fmt.Errorf("web server bind %s: %w", addr, err)
 		}
+		ln := sourceaccess.NewListener(raw, s.currentSourceAccess(), &s.accessCounts)
 		resolvedAddr := ln.Addr().String()
 		lnSlice = append(lnSlice, ln)
 		lnMap[resolvedAddr] = ln
@@ -248,6 +283,10 @@ func (s *WebServer) ListenAndServe(ctx context.Context) error {
 	}
 
 	s.mu.Lock()
+	policy := s.currentSourceAccess()
+	for _, ln := range lnSlice {
+		ln.SetPolicy(policy)
+	}
 	s.bound = bound
 	s.listeners = lnMap
 	s.mu.Unlock()
@@ -263,10 +302,12 @@ func (s *WebServer) ListenAndServe(ctx context.Context) error {
 
 // serveAll starts a Serve goroutine for each listener and blocks until all exit.
 // Returns the first non-shutdown serve error, or nil.
-func (s *WebServer) serveAll(lns []net.Listener) error {
+func (s *WebServer) serveAll(lns []*sourceaccess.Listener) error {
 	errCh := make(chan error, len(lns))
 	var wg sync.WaitGroup
 	for _, ln := range lns {
+		// Wrap the source-access listener with TLS so refused sources are
+		// closed at TCP accept before any TLS handshake begins.
 		tlsLn := tls.NewListener(ln, s.tlsConfig)
 		wg.Add(1)
 		go func(tlsLn net.Listener) {
@@ -355,15 +396,17 @@ func (s *WebServer) Reconfigure(ctx context.Context, newAddrs []string) error {
 	// Bind all new addresses first. On failure, close only newly-bound
 	// listeners and return error (original listeners untouched).
 	var lc net.ListenConfig
-	newLns := make([]net.Listener, 0, len(toAdd))
+	policy := s.currentSourceAccess()
+	newLns := make([]*sourceaccess.Listener, 0, len(toAdd))
 	// Maps configured address to its resolved address (differs for port 0).
 	resolved := make(map[string]string, len(toAdd))
 	for _, addr := range toAdd {
-		ln, err := listenAddr(ctx, &lc, addr)
+		raw, err := listenAddr(ctx, &lc, addr)
 		if err != nil {
 			closeAllListeners(newLns, s.logger)
 			return fmt.Errorf("web server reconfigure bind %s: %w", addr, err)
 		}
+		ln := sourceaccess.NewListener(raw, policy, &s.accessCounts)
 		newLns = append(newLns, ln)
 		resolved[addr] = ln.Addr().String()
 	}
@@ -424,7 +467,7 @@ func isClosedConnError(err error) bool {
 
 // closeAllListeners closes every listener in the slice, logging any errors.
 // Used on the bind-failure path to release the partially-acquired set.
-func closeAllListeners(listeners []net.Listener, log *slog.Logger) {
+func closeAllListeners(listeners []*sourceaccess.Listener, log *slog.Logger) {
 	for _, ln := range listeners {
 		if closeErr := ln.Close(); closeErr != nil {
 			log.Warn("web server: close partial listener", "error", closeErr)

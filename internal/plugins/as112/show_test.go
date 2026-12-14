@@ -29,6 +29,12 @@ func TestShowAS112_MatchesServerSnapshot(t *testing.T) {
 	if data["soa-serial"] != uint32(7) {
 		t.Fatalf("soa-serial = %v, want 7", data["soa-serial"])
 	}
+	if data["allow-from"] != 0 {
+		t.Fatalf("allow-from = %v, want 0", data["allow-from"])
+	}
+	if data["deny-from"] != 0 {
+		t.Fatalf("deny-from = %v, want 0", data["deny-from"])
+	}
 }
 
 // VALIDATES: show as112 before any config is applied reports disabled, not a

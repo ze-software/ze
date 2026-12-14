@@ -14,8 +14,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // ErrSessionForbidden is returned when a user tries to access another user's session.
@@ -267,6 +269,9 @@ func (m *ConfigSessionManager) Commit(req *ConfigCommitRequest) error {
 			return fmt.Errorf("commit validation: %w", validateErr)
 		}
 	}
+	if lockErr := checkConfigSessionLockout(req.Origin, session.Editor, previous, candidate); lockErr != nil {
+		return lockErr
+	}
 	m.mu.RLock()
 	onCommit := m.onCommit
 	confirmWindow := m.confirmWindow
@@ -288,6 +293,21 @@ func (m *ConfigSessionManager) Commit(req *ConfigCommitRequest) error {
 	}
 	m.mu.Unlock()
 	return nil
+}
+
+// checkConfigSessionLockout runs the management commit lockout guard before a
+// config session writes or publishes its candidate. Editors that already hold
+// parsed trees expose them via config.LockoutMapProvider; other editors fall
+// back to parsing previous and candidate text against the YANG schema.
+func checkConfigSessionLockout(origin sourceaccess.CommitOrigin, editor ConfigEditor, previous, candidate string) error {
+	if provider, ok := editor.(config.LockoutMapProvider); ok {
+		prevMap, candMap, err := provider.LockoutConfigMaps()
+		if err != nil {
+			return err
+		}
+		return sourceaccess.CheckCommitLockout(origin, prevMap, candMap)
+	}
+	return config.CheckCommitLockoutContent(origin, nil, previous, candidate)
 }
 
 // commitSession writes the session's candidate: staged and applied by the

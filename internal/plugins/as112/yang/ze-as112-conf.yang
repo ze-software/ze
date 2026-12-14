@@ -2,6 +2,7 @@ module ze-as112-conf {
     namespace "urn:ze:as112:conf";
     prefix as112;
 
+    import ze-policy-conf { prefix policy; }
     import ze-service-conf { prefix svc; }
     import ze-types { prefix zt; }
     import ze-extensions { prefix ze; }
@@ -12,6 +13,10 @@ module ze-as112-conf {
          the EMPTY.AS112.ARPA DNAME-redirection sink (RFC 7535). The four
          anycast host addresses and every served zone are fixed -- no
          operator-typed IP address anywhere in this module.";
+
+    revision 2026-12-14 {
+        description "Use the shared source access lists for all AS112 listeners.";
+    }
 
     revision 2026-07-05 {
         description
@@ -27,8 +32,8 @@ module ze-as112-conf {
     augment "/svc:service" {
         container as112 {
             description "The container holds the enable switch, the address family, the
-                         node identification strings, the access list, the BGP settings
-                         and the secure listeners.";
+                         node identification strings, the source access lists, the BGP
+                         settings and the secure listeners.";
             ze:help "AS112 anycast DNS node.";
 
             leaf enabled {
@@ -94,22 +99,33 @@ module ze-as112-conf {
                     "City and country in the HOSTNAME.AS112.NET/ARPA TXT answers.";
             }
 
-            leaf-list allow-from {
-                type zt:ip-prefix;
-                description
-                    "An empty list, which is the default, answers every source and
-                     matches the standard AS112 public-sink behavior. With one
-                     prefix or more, the node answers a query only when its source
-                     IP is inside one of those prefixes. It drops every other query
-                     and sends no response.
-                     A loopback source and an on-box source are always permitted,
-                     whatever this list holds, so the 'request as112 healthcheck'
-                     probe is never blocked.
-                     A set list makes the node non-public. That is correct for a
-                     local-use mirror, and wrong for an AS112 contributor the whole
-                     internet reaches.";
-                ze:help
-                    "Client-source access list of the queries the node answers.";
+            uses policy:source-access {
+                refine allow-from {
+                    description
+                        "An absent list, which is the default, answers every source
+                         unless a deny-from rule matches, matching the standard AS112
+                         public-sink behavior. With allow-from set, only sources the
+                         access lists admit are answered; refused queries are silently
+                         dropped with no response (HTTP 403 on DoH). The longest
+                         matching prefix across both lists wins, and a tie denies
+                         access.
+                         Loopback and the node's own four anycast addresses are always
+                         permitted, whatever these lists hold, so the 'request as112
+                         healthcheck' probe is never blocked.
+                         Restricting sources makes the node non-public. That is
+                         correct for a local-use mirror, and wrong for an AS112
+                         contributor the whole internet reaches.";
+                }
+                refine deny-from {
+                    description
+                        "Deny queries from these hosts, prefixes or @groups; refused
+                         queries are silently dropped with no response (HTTP 403 on
+                         DoH). A more specific allow-from prefix wins, and a tie
+                         denies access.
+                         Loopback and the node's own four anycast addresses are always
+                         permitted, even under deny-from [ 0.0.0.0/0 ::/0 ], so the
+                         'request as112 healthcheck' probe is never blocked.";
+                }
             }
 
             leaf asn {
@@ -250,9 +266,9 @@ module ze-as112-conf {
                     default false;
                     description "The default is false. Ze binds DoH on every IP the cleartext
                                  listeners use, on listen-port, at path. The listener drives the
-                                 same handler as cleartext DNS, so allow-from answers a DoH
-                                 client exactly as it answers a UDP client. A query the handler
-                                 refuses gets HTTP 403.";
+                                 same handler as cleartext DNS, so allow-from and deny-from
+                                 answer a DoH client exactly as they answer a UDP client. A
+                                 query the handler refuses gets HTTP 403.";
                     ze:help "Enable the DNS-over-HTTPS listener (RFC 8484).";
                 }
 

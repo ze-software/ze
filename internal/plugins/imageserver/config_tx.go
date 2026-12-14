@@ -4,6 +4,7 @@
 package imageserver
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,7 +13,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -42,24 +47,44 @@ var (
 	removeAllFn   = os.RemoveAll
 )
 
-// parseImageSections reads and checks the service section of one delivery.
+// parseImageSections reads service and policy sections in either order.
 // present is false when the delivery carries no service section. It changes
 // no state, so it is also the static verifier (verifyImageConfig).
 func parseImageSections(sections []sdk.ConfigSection) (imageConfig, bool, error) {
+	var service map[string]any
+	var groups policygroup.Lookup
+	var present bool
 	for _, s := range sections {
-		if s.Root != configRootService {
+		if s.Root != configRootService && s.Root != policy.RootName {
 			continue
 		}
-		cfg, err := parseConfig(s.Data)
-		if err != nil {
-			return imageConfig{}, true, fmt.Errorf("imageserver: %w", err)
+		var root map[string]any
+		if err := json.Unmarshal([]byte(s.Data), &root); err != nil {
+			return imageConfig{}, true, fmt.Errorf("imageserver: decode %s: %w", s.Root, err)
 		}
-		if err := verifyConfig(cfg); err != nil {
-			return imageConfig{}, true, err
+		if s.Root == configRootService {
+			service = root
+			present = true
+			continue
 		}
-		return cfg, true, nil
+		section := configvalue.Section(policy.RootName, root)
+		if section == nil {
+			// The engine delivers {} when the last policy was removed.
+			section = map[string]any{}
+		}
+		groups = policygroup.FromSection(section)
 	}
-	return imageConfig{}, false, nil
+	if !present {
+		return imageConfig{}, false, nil
+	}
+	cfg, err := parseConfigMap(service, groups)
+	if err != nil {
+		return imageConfig{}, true, fmt.Errorf("imageserver: %w", err)
+	}
+	if err := verifyConfig(cfg); err != nil {
+		return imageConfig{}, true, err
+	}
+	return cfg, true, nil
 }
 
 // imageServer is the running image server: one HTTP server per bound
@@ -73,12 +98,34 @@ type imageServer struct {
 	running imageConfig
 	// boot is true only while the Stage 2 configure installs, whose binds
 	// are not strict (bindImage).
-	boot        bool
-	httpServers []imageListener
-	zefsDir     string
-	zefsPath    string
-	log         *slog.Logger
-	issues      *issuequeue.Queue
+	boot           bool
+	httpServers    []imageListener
+	accessCounters sourceaccess.Counters
+	zefsDir        string
+	zefsPath       string
+	log            *slog.Logger
+	issues         *issuequeue.Queue
+}
+
+// onlySourceAccessChange reports whether cfg differs from the running config
+// solely in its source-access policy while every expected listener is already
+// serving, so install can atomically swap the policy without rebinding or
+// cutting active HTTP downloads.
+func (s *imageServer) onlySourceAccessChange(cfg imageConfig) bool {
+	if s.boot {
+		return false
+	}
+	if !s.running.Enabled {
+		return false
+	}
+	if !cfg.Enabled {
+		return false
+	}
+	expectedListeners := max(len(s.running.ListenInterfaces), 1)
+	if len(s.httpServers) != expectedListeners {
+		return false
+	}
+	return s.running.equalWithoutAccess(cfg)
 }
 
 // install makes cfg the running config, or returns an error and leaves the
@@ -94,6 +141,20 @@ type imageServer struct {
 // the error wraps sdk.ErrRunningConfigLost (restore), so the transaction's
 // rollback installs the running config again or restarts the plugin.
 func (s *imageServer) install(cfg imageConfig) error {
+	if s.accessCounters.Report == nil {
+		s.accessCounters.Report = countSourceRefusal
+	}
+	if s.onlySourceAccessChange(cfg) {
+		pol := imagePolicy(cfg)
+		for _, srv := range s.httpServers {
+			if srv.access != nil {
+				srv.access.SetPolicy(pol)
+			}
+		}
+		s.running = cfg
+		s.log.Info("imageserver: source access policy updated", "listeners", len(s.httpServers))
+		return nil
+	}
 	zefsDir, zefsPath, err := prepareZefs(cfg, s.log, s.issues)
 	if err != nil && s.boot {
 		// Boot has no previous config to keep: report and serve nothing,
@@ -106,7 +167,7 @@ func (s *imageServer) install(cfg imageConfig) error {
 	}
 	served := s.httpServers
 	s.closeServers()
-	servers, err := bindImage(cfg, zefsPath, s.log, !s.boot)
+	servers, err := bindImage(cfg, zefsPath, &s.accessCounters, s.log, !s.boot)
 	if err != nil {
 		removeZefsDir(zefsDir, s.log, s.issues)
 		return s.restore(served, err)
@@ -155,12 +216,12 @@ func (s *imageServer) configureAtBoot(tx *sdk.ConfigTx[imageConfig], sections []
 func (s *imageServer) restore(served []imageListener, cause error) error {
 	var lost []error
 	for _, previous := range served {
-		srv, err := imageServeTarget(s.running, s.zefsPath, previous.target)
+		srv, access, err := imageServeTarget(s.running, s.zefsPath, previous.target, &s.accessCounters)
 		if err != nil {
 			lost = append(lost, lostImageTarget(previous.target, s.running.ListenPort, err))
 			continue
 		}
-		s.httpServers = append(s.httpServers, imageListener{Server: srv, target: previous.target})
+		s.httpServers = append(s.httpServers, imageListener{Server: srv, access: access, target: previous.target})
 	}
 	if len(lost) == 0 {
 		return cause

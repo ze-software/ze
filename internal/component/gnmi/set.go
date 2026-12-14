@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -184,9 +185,14 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 		SessionID: sessionID,
 	})
 
+	remoteAddr := peerRemoteAddr(ctx)
+	if remoteAddr == "" {
+		remoteAddr = caller.RemoteAddr
+	}
 	commitErr := s.sessions.Commit(&api.ConfigCommitRequest{
 		Username:  caller.Username,
 		SessionID: sessionID,
+		Origin:    sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGNMI, remoteAddr, false, false),
 	})
 	if commitErr != nil {
 		s.recordError("Set", codes.Aborted)
@@ -194,10 +200,6 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 	}
 	committed = true
 
-	remoteAddr := caller.RemoteAddr
-	if remoteAddr == "" {
-		remoteAddr = peerRemoteAddr(ctx)
-	}
 	auditEntry := audit.Entry{
 		Actor:      caller.Username,
 		RemoteAddr: remoteAddr,

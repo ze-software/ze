@@ -2,8 +2,10 @@ package bmp
 
 import (
 	bmpyang "github.com/ze-software/ze/internal/component/bgp/plugins/bmp/yang"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -51,6 +53,10 @@ func bmpBusReceives() []rpc.MessageReceiveDecl {
 const bmpPluginName = "bgp-bmp"
 
 func init() {
+	if err := config.RegisterServiceBlock(configPathReceiver, "bmp-collector"); err != nil {
+		panic("BUG: bgp-bmp: service block registration: " + err.Error())
+	}
+
 	reg := registry.Registration{
 		Name:        bmpPluginName,
 		Description: "BMP receiver and sender (RFC 7854, 8671)",
@@ -60,10 +66,13 @@ func init() {
 		// ConfigRoots decides auto-load. The sender is claimed at `bgp bmp` and
 		// the receiver at `environment bmp`, so a bare `bgp` block, an unrelated
 		// `environment` block (api-server, log), or `system` alone must not start
-		// BMP. Once loaded, bmp.go requests the full `bgp`, `environment`, and
-		// `system` roots through WantsConfig for router identity, receiver
-		// settings, and Initiation identity.
+		// BMP. ConfigReads delivers `policy` for `@address-group` references on
+		// the receiver's source-access lists without auto-loading BMP for policy
+		// alone. Once loaded, bmp.go requests `bgp`, `environment`, and `system`
+		// through WantsConfig for router identity, receiver settings, and
+		// Initiation identity.
 		ConfigRoots: []string{configPathSender, configPathReceiver},
+		ConfigReads: []string{policy.RootName},
 		RunEngine:   runBMPPlugin,
 		Commands:    commandDecls(),
 		Pipes:       pipeDecls(),

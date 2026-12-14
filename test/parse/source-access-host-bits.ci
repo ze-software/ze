@@ -1,0 +1,55 @@
+# Test: Are host bits set in a prefix and non-address tokens refused on service
+#       source access lists, while bare host addresses are accepted?
+# Question: Does `ze config validate` refuse `10.0.0.1/24` with the fix to
+#           replace it by `10.0.0.0/24`, refuse `banana` as not an address or
+#           prefix, and accept bare host `10.0.0.1` and canonical IPv6 hosts on
+#           service `allow-from` and `deny-from`?
+# Why a unit test cannot decide it: proves the real CLI validation walk over the
+# installed YANG `policy:source-access` grouping and `policy-address-group`
+# reference source end to end.
+# VALIDATES: spec-service-source-access-lists AC-9.
+# PREVENTS: silently masking host bits on `allow-from`/`deny-from` or accepting
+#           malformed address tokens.
+
+stdin=host-bits:refused=config-yang-reference:terminator=EOF_HOST_BITS
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port 2222; }
+		allow-from [ 10.0.0.1/24 ];
+	}
+}
+EOF_HOST_BITS
+
+stdin=bare-hosts:terminator=EOF_BARE_HOSTS
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port 2222; }
+		allow-from [ 10.0.0.1 2001:db8::1 ];
+		deny-from [ 192.0.2.66 ];
+	}
+}
+EOF_BARE_HOSTS
+
+stdin=malformed:refused=config-yang-reference:terminator=EOF_MALFORMED
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port 2222; }
+		allow-from [ banana ];
+	}
+}
+EOF_MALFORMED
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=host-bits:exit=1
+expect=stdout:contains=environment ssh allow-from "10.0.0.1/24" has host bits set
+expect=stdout:contains=10.0.0.0/24
+expect=stdout:contains=delete environment ssh allow-from 10.0.0.1/24, then set environment ssh allow-from 10.0.0.0/24
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=bare-hosts:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=malformed:exit=1
+expect=stdout:contains=environment ssh allow-from member "banana" is not an IPv4 or IPv6 address or prefix
+expect=stdout:contains=delete environment ssh allow-from banana

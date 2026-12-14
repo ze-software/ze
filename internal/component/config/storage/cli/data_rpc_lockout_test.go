@@ -1,0 +1,165 @@
+// Design: docs/architecture/hub-architecture.md -- Management commit lockout guard for daemon data RPCs
+// Related: data_rpc.go -- checkDaemonConfigLockout and commandCommitOrigin
+
+package cli
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/storage"
+	zePlugin "github.com/ze-software/ze/internal/component/plugin"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	_ "github.com/ze-software/ze/internal/component/policy"
+	_ "github.com/ze-software/ze/internal/component/ssh/yang"
+	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
+)
+
+const (
+	lockoutRPCBaseConfig = "environment {\n\tssh {\n\t\tallow-from [ 198.51.100.0/24 ];\n\t}\n}\n"
+	lockoutRPCDenyConfig = "environment {\n\tssh {\n\t\tallow-from [ 192.0.2.1 ];\n\t}\n}\n"
+	lockoutRPCSafeConfig = "environment {\n\tssh {\n\t\tallow-from [ 198.51.100.7 ];\n\t}\n}\n"
+)
+
+// VALIDATES: AC-19 -- update data config from an SSH peer refuses a config that
+// would lock out that SSH peer before staging or reloading, while allowing a
+// config that still admits the peer and allowing verified local console imports.
+// PREVENTS: remote command bridges (ze data import / update data config)
+// bypassing the management commit lockout guard.
+func TestUpdateDataConfigRefusesOwnSSHSource(t *testing.T) {
+	var store storage.Storage
+	var configPath string
+	reloaded := false
+	store, configPath = dataRPCStore(t, func(context.Context) error {
+		reloaded = true
+		return storage.PromoteCandidate(store, configPath)
+	})
+	_, err := storage.RestoreConfig(store, configPath, []byte(lockoutRPCBaseConfig))
+	require.NoError(t, err)
+
+	sshCtx := &pluginserver.CommandContext{
+		RequestContext: t.Context(),
+		Surface:        audit.SSH,
+		RemoteAddr:     "198.51.100.7:54321",
+	}
+
+	// Self-locking config is refused before staging or reload.
+	resp, err := handleDataConfigUpdate(sshCtx, configArgs(t, importOwnName, lockoutRPCDenyConfig))
+	require.NoError(t, err)
+	require.Equal(t, zePlugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, "198.51.100.7")
+	assert.Contains(t, resp.Error, "ssh")
+	assert.Contains(t, resp.Error, "from an SSH or web session")
+	assert.False(t, reloaded, "refused import must not stage or reload")
+	requireActive(t, store, configPath, lockoutRPCBaseConfig)
+
+	// Safe config including the SSH peer succeeds.
+	resp, err = handleDataConfigUpdate(sshCtx, configArgs(t, importOwnName, lockoutRPCSafeConfig))
+	require.NoError(t, err)
+	require.Equal(t, zePlugin.StatusDone, resp.Status)
+	assert.True(t, reloaded)
+	requireActive(t, store, configPath, lockoutRPCSafeConfig)
+
+	// Verified local console can still import any config.
+	localCtx := &pluginserver.CommandContext{
+		RequestContext: sourceaccess.WithCommitOrigin(t.Context(), sourceaccess.LocalCommitOrigin()),
+	}
+	resp, err = handleDataConfigUpdate(localCtx, configArgs(t, importOwnName, lockoutRPCDenyConfig))
+	require.NoError(t, err)
+	require.Equal(t, zePlugin.StatusDone, resp.Status)
+	requireActive(t, store, configPath, lockoutRPCDenyConfig)
+}
+
+// VALIDATES: AC-19 -- request data config rollback refuses rolling back to a
+// revision that would lock out the committing SSH peer before staging or reload.
+// PREVENTS: indexed rollback bypassing the management commit lockout guard.
+func TestRollbackDaemonConfigRefusesOwnSSHSource(t *testing.T) {
+	var store storage.Storage
+	var configPath string
+	reloaded := false
+	store, configPath = dataRPCStore(t, func(context.Context) error {
+		reloaded = true
+		return storage.PromoteCandidate(store, configPath)
+	})
+	// Revision 1 is dataRPCStore's active config; historical revision 2 locks out 198.51.100.7.
+	require.NoError(t, store.WriteVersion(configPath, []byte(lockoutRPCDenyConfig), time.Now().Add(-time.Hour)))
+
+	target := dataRPC.Load()
+	require.NotNil(t, target)
+
+	sshCtx := &pluginserver.CommandContext{
+		RequestContext: t.Context(),
+		Surface:        audit.SSH,
+		RemoteAddr:     "198.51.100.7:54321",
+	}
+	resp := rollbackDaemonConfig(sshCtx, target, importOwnName, 2)
+	require.Equal(t, zePlugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, "198.51.100.7")
+	assert.Contains(t, resp.Error, "ssh")
+	assert.False(t, reloaded, "refused rollback must not reload")
+	requireActive(t, store, configPath, importActiveText)
+}
+
+// VALIDATES: AC-19 -- an unparseable candidate or running configuration on a
+// remote daemon config import, rollback, or restore fails closed with an
+// opererr rather than bypassing the management lockout check.
+// PREVENTS: malformed config text slipping past checkDaemonConfigLockout.
+func TestDaemonConfigLockoutFailsClosedOnUnparseableConfig(t *testing.T) {
+	t.Run("unparseable candidate from SSH peer is refused before reload", func(t *testing.T) {
+		var store storage.Storage
+		var configPath string
+		reloaded := false
+		store, configPath = dataRPCStore(t, func(context.Context) error {
+			reloaded = true
+			return storage.PromoteCandidate(store, configPath)
+		})
+		_, err := storage.RestoreConfig(store, configPath, []byte(lockoutRPCBaseConfig))
+		require.NoError(t, err)
+
+		sshCtx := &pluginserver.CommandContext{
+			RequestContext: t.Context(),
+			Surface:        audit.SSH,
+			RemoteAddr:     "198.51.100.7:54321",
+		}
+		resp, err := handleDataConfigUpdate(sshCtx, configArgs(t, importOwnName, "environment { ssh {"))
+		require.NoError(t, err)
+		require.Equal(t, zePlugin.StatusError, resp.Status)
+		assert.Contains(t, resp.Error, "could not be parsed")
+		assert.Contains(t, resp.Error, "ze config validate")
+		assert.Contains(t, resp.Error, "commit confirmed")
+		assert.False(t, reloaded, "unparseable candidate must fail closed before staging or reload")
+		requireActive(t, store, configPath, lockoutRPCBaseConfig)
+	})
+
+	t.Run("unparseable running config with missing remote identity is refused", func(t *testing.T) {
+		var store storage.Storage
+		var configPath string
+		reloaded := false
+		store, configPath = dataRPCStore(t, func(context.Context) error {
+			reloaded = true
+			return storage.PromoteCandidate(store, configPath)
+		})
+		const brokenRunning = "environment { ssh {"
+		_, err := storage.RestoreConfig(store, configPath, []byte(brokenRunning))
+		require.NoError(t, err)
+
+		sshNoAddr := &pluginserver.CommandContext{
+			RequestContext: t.Context(),
+			Surface:        audit.SSH,
+			RemoteAddr:     "",
+		}
+		// Unrelated candidate would be allowed if previous parse failure fell back to nil.
+		resp, err := handleDataConfigUpdate(sshNoAddr, configArgs(t, importOwnName, "bgp {\n\trouter-id 10.0.0.1;\n}\n"))
+		require.NoError(t, err)
+		require.Equal(t, zePlugin.StatusError, resp.Status)
+		assert.Contains(t, resp.Error, "could not be parsed")
+		assert.Contains(t, resp.Error, "ze config validate")
+		assert.False(t, reloaded, "unparseable running config with missing remote identity must fail closed")
+		requireActive(t, store, configPath, brokenRunning)
+	})
+}

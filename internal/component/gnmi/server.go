@@ -7,6 +7,7 @@
 // Related: path.go -- gNMI path translation
 // Related: errors.go -- sentinel errors
 // Related: tls.go -- loadTLSCredentials, the TLS material Serve refuses to serve without
+// Related: metrics.go -- gNMI Prometheus counters and default source access policy
 
 package gnmi
 
@@ -16,6 +17,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
@@ -32,6 +34,7 @@ import (
 	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 var (
@@ -73,6 +76,9 @@ type Config struct {
 	LocalUsers    func() ([]aaa.UserCredential, error)
 	Authorizer    aaa.Authorizer
 	RateLimiter   *authlimit.Limiter
+	// SourceAccess is the source-address policy enforced at TCP accept, before
+	// TLS handshake, authentication, and rate limiting. Nil admits every source.
+	SourceAccess *sourceaccess.Policy
 }
 
 // tlsNamed reports whether the config names any TLS material, so the
@@ -133,7 +139,10 @@ type Server struct {
 	now                    func() time.Time
 	streamRevocationPeriod time.Duration
 	srv                    *grpc.Server
-	listener               net.Listener
+	listener               *sourceaccess.Listener
+	sourceAccess           atomic.Pointer[sourceaccess.Policy]
+	accessCounts           sourceaccess.Counters
+	sourceRefused          atomic.Pointer[metrics.CounterVec]
 	mu                     sync.Mutex
 	stopped                bool
 	metrics                *gnmiMetrics
@@ -204,7 +213,7 @@ func NewServer(cfg Config, tree func() *zeconfig.Tree, sessions *api.ConfigSessi
 	if limiter == nil {
 		limiter = authlimit.NewDefault()
 	}
-	return &Server{
+	s := &Server{
 		config:                 cfg,
 		tree:                   tree,
 		sessions:               sessions,
@@ -215,6 +224,9 @@ func NewServer(cfg Config, tree func() *zeconfig.Tree, sessions *api.ConfigSessi
 		now:                    time.Now,
 		streamRevocationPeriod: defaultStreamRevocationInterval,
 	}
+	s.accessCounts.Report = s.countSourceRefusal
+	s.sourceAccess.Store(normalizeGNMISourceAccess(cfg.SourceAccess))
+	return s
 }
 
 // SetMetricsRegistry enables Prometheus instrumentation for gNMI RPCs and
@@ -223,7 +235,38 @@ func NewServer(cfg Config, tree func() *zeconfig.Tree, sessions *api.ConfigSessi
 func (s *Server) SetMetricsRegistry(reg metrics.Registry) {
 	if reg != nil {
 		s.metrics = initGNMIMetrics(reg)
+		s.sourceRefused.Store(&s.metrics.sourceRefusedTotal)
 		rpcGuard.SetMetricsRegistry(reg)
+	}
+}
+
+func (s *Server) countSourceRefusal(reason string) {
+	counter := s.sourceRefused.Load()
+	if counter == nil {
+		return
+	}
+	(*counter).With(reason).Inc()
+}
+
+func (s *Server) currentSourceAccess() *sourceaccess.Policy {
+	if p := s.sourceAccess.Load(); p != nil {
+		return p
+	}
+	p := normalizeGNMISourceAccess(nil)
+	s.sourceAccess.Store(p)
+	return p
+}
+
+// SetSourceAccess replaces the source-address policy on the bound gNMI
+// listener without rebinding or closing established RPC streams. A nil policy
+// admits every source. Safe for concurrent use.
+func (s *Server) SetSourceAccess(p *sourceaccess.Policy) {
+	policy := normalizeGNMISourceAccess(p)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sourceAccess.Store(policy)
+	if s.listener != nil {
+		s.listener.SetPolicy(policy)
 	}
 }
 
@@ -262,11 +305,12 @@ func (s *Server) Serve(ctx context.Context) error {
 	gpb.RegisterGNMIServer(s.srv, s)
 
 	var lc net.ListenConfig
-	lis, err := lc.Listen(ctx, "tcp", s.config.ListenAddr)
+	raw, err := lc.Listen(ctx, "tcp", s.config.ListenAddr)
 	if err != nil {
 		return fmt.Errorf("gnmi: listen %s: %w", s.config.ListenAddr, err)
 	}
 	s.mu.Lock()
+	lis := sourceaccess.NewListener(raw, s.currentSourceAccess(), &s.accessCounts)
 	s.listener = lis
 	s.mu.Unlock()
 

@@ -1,0 +1,76 @@
+# Test: Does the Prometheus exporter with allow-from [ 127.0.0.1 ] serve /metrics
+#       to 127.0.0.1 and close 127.0.0.2 before HTTP, counting the refusal?
+# Question: When `telemetry prometheus` configures `allow-from [ 127.0.0.1 ]`,
+#           does a scraper from 127.0.0.1 receive HTTP 200 `/metrics`, does a
+#           client from 127.0.0.2 get closed with zero bytes, and does
+#           `ze_prometheus_source_refused_total{reason="not-allowed"}` increment?
+# Why a unit test cannot decide it: proves the real daemon wiring from YANG
+# through the exporter's Accept wrapper and live metrics scrape end to end.
+# VALIDATES: spec-service-source-access-lists AC-11 (Prometheus exporter), AC-24.
+# PREVENTS: Prometheus exporter serving metrics to refused scrapers or omitting refusal counts.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=prom.conf:terminator=EOF_CONF
+telemetry {
+	prometheus {
+		enabled true;
+		allow-from [ 127.0.0.1 ];
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+EOF_CONF
+
+tmpfs=probe.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import socket
+import sys
+
+port = int(sys.argv[1])
+
+def scrape(bind_ip):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(5.0)
+    s.bind((bind_ip, 0))
+    s.connect(("127.0.0.1", port))
+    chunks = []
+    try:
+        s.sendall(b"GET /metrics HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        while True:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    except (ConnectionResetError, BrokenPipeError):
+        pass
+    finally:
+        s.close()
+    return b"".join(chunks)
+
+# First: admitted source scrapes /metrics cleanly.
+resp1 = scrape("127.0.0.1")
+if b"HTTP/1.1 200" not in resp1:
+    raise SystemExit(f"expected HTTP/1.1 200 from 127.0.0.1, got {resp1[:200]!r}")
+
+# Second: refused source is closed with zero bytes.
+resp2 = scrape("127.0.0.2")
+if resp2 != b"":
+    raise SystemExit(f"expected 0 bytes for refused source 127.0.0.2, got {resp2[:200]!r}")
+
+# Third: admitted source observes the refusal counter incremented.
+resp3 = scrape("127.0.0.1").decode("utf-8", errors="replace")
+if 'ze_prometheus_source_refused_total{reason="not-allowed"} 1' not in resp3:
+    raise SystemExit("expected ze_prometheus_source_refused_total{reason=\"not-allowed\"} 1 in /metrics")
+
+print("OK: Prometheus admitted 127.0.0.1, closed 127.0.0.2, and counted the refusal")
+EOF_PROBE
+
+cmd=background:seq=1:name=daemon:exec=ze start prom.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=2:exec=python3 probe.py $PORT:exit=0
+expect=stdout:contains=OK: Prometheus admitted 127.0.0.1, closed 127.0.0.2, and counted the refusal
+
+cmd=stop:seq=3:name=daemon:signal=term

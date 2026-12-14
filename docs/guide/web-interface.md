@@ -72,6 +72,14 @@ environment {
 ```
 <!-- source: internal/component/web/yang/ze-web-conf.yang -- web container, server list -->
 
+Add `allow-from` and `deny-from` under `environment web` to restrict which
+client addresses may reach the web UI; refused connections close at `Accept`
+before TLS and increment `ze_web_source_refused_total`, and a plain commit from
+the web UI that would exclude the committing client's address is refused unless
+`commit confirmed` is used. See [Service source access lists](source-access-lists.md).
+<!-- source: internal/component/web/yang/ze-web-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/web/metrics.go -- countWebSourceRefusal -->
+
 ### When the web server cannot start
 
 Ze always starts so you can still reach the router to fix its configuration. When the web configuration cannot be served, only the web server or the breaching address stays down. Ze and its other services keep running, and Ze logs an error with the fix and reports it in `ze doctor`.

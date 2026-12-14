@@ -12,7 +12,7 @@ import (
 )
 
 // execBody is the smallest request the execute route accepts.
-const execBody = `{"command":"show bgp"}`
+const execBody = `{"command":"show bgp peer"}`
 
 func authTestServer(t *testing.T, cfg RESTConfig) *RESTServer {
 	t.Helper()

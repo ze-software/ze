@@ -317,6 +317,7 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_dhcp_reply_write_errors_total` | CounterVec | interface | dhcpserver: one per failed UDP reply write on the listen interface. The first failure each minute also logs WARN and raises `doctor-dhcp-reply-write-failed` <!-- source: internal/plugins/dhcpserver/register.go -- configureMetrics, replyWriteErrorsCounter, serveRequests --> |
 | `ze_dns_source_records` | GaugeVec | origin | system-dns registry (`config/system` `Resolvers.SetMetrics`): the learned resolver records each origin holds, zero once its leases are withdrawn |
 | `ze_dns_source_selection_changes_total` | CounterVec | consumer | system-dns registry: one per change of a consumer's published dns-source selection after its first, the router's under consumer `system` |
+| `ze_<service>_source_refused_total` | CounterVec | reason | service source access lists (`ssh`, `web`, `rest`, `grpc`, `gnmi`, `mcp`, `lg`, `prometheus`, `plugin_hub`, `bmp`, `image_server`, `tftp_server`, `l2tp`, `radius_coa`, `as112`, `geodns`, `dns_resolver`): one per connection, query, or datagram refused (`reason=denied` or `not-allowed`) <!-- source: internal/core/sourceaccess/policy.go -- Counters.Admit --> |
 
 The three iface link-event counters answer the same question from different
 points on the path, and none of them reports a lost final state. A rising

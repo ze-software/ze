@@ -5,6 +5,7 @@
 package cli
 
 import (
+	"errors"
 	"path/filepath"
 	"strconv"
 
@@ -14,6 +15,7 @@ import (
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 const configRollbackUsage = "request data config rollback name <name> revision <N>"
@@ -79,12 +81,14 @@ func handleDataConfigRollback(ctx *pluginserver.CommandContext, args command.Val
 }
 
 func rollbackDaemonConfig(ctx *pluginserver.CommandContext, target *DataRPCTarget, name string, revision int) *zePlugin.Response {
+	rollbackCtx := sourceaccess.WithCommitOrigin(ctx.Context(), commandCommitOrigin(ctx))
 	var window *confirm.Window
 	if target.Window != nil {
 		window = target.Window()
 	}
 	var selected storage.VersionInfo
 	var stamp string
+	var lockoutErr error
 	err := confirm.WriteOutside(window, func() error {
 		// The live worker excludes window opens during this stored-record
 		// check, giving the same ownership guarantee as an offline writer.
@@ -93,12 +97,21 @@ func rollbackDaemonConfig(ctx *pluginserver.CommandContext, target *DataRPCTarge
 			if readErr != nil {
 				return readErr
 			}
+			if lockErr := checkDaemonConfigLockout(rollbackCtx, target, data); lockErr != nil {
+				lockoutErr = lockErr
+				return lockErr
+			}
 			selected = version
 			var reloadErr error
-			stamp, reloadErr = restoreDaemonConfig(ctx.Context(), target, data)
+			stamp, reloadErr = restoreDaemonConfig(rollbackCtx, target, data)
 			return reloadErr
 		})
 	})
+	if lockoutErr != nil {
+		if opErr, ok := errors.AsType[*opererr.Error](lockoutErr); ok {
+			return zePlugin.OperatorErrorResponse(opErr)
+		}
+	}
 	if err != nil {
 		return configRollbackRefusal("the running configuration rollback could not finish", err)
 	}

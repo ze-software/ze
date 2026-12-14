@@ -2,11 +2,16 @@ module ze-l2tp-auth-radius-conf {
     namespace "urn:ze:l2tp:auth:radius:conf";
     prefix l2tp-auth-radius;
     import ze-l2tp-conf { prefix l2tp; }
+    import ze-policy-conf { prefix policy; }
     import ze-extensions { prefix ze; }
     import ze-types { prefix zt; }
 
     description
         "RADIUS authentication and accounting for L2TP PPP sessions.";
+
+    revision 2026-12-14 {
+        description "Add source access lists for the RADIUS CoA and Disconnect listener.";
+    }
 
     augment "/l2tp:l2tp/l2tp:auth" {
         container radius {
@@ -99,6 +104,18 @@ class of attack (CVE-2024-3596), which forges a RADIUS UDP packet with a chosen-
 MD5 collision against the authenticator. A client that sends no attribute gets no
 answer while this leaf is true.";
                 ze:help "Discard a CoA-Request or a Disconnect-Request that carries no Message-Authenticator.";
+            }
+            uses policy:source-access {
+                refine allow-from {
+                    description "Allow RADIUS CoA and Disconnect requests from these hosts, prefixes or @groups.
+                                 This list only narrows the configured RADIUS servers and never widens them
+                                 (RFC 5176 Section 6.1). Write none alone to discard every CoA request.";
+                }
+                refine deny-from {
+                    description "Deny RADIUS CoA and Disconnect requests from these hosts, prefixes or @groups.
+                                 A denied server's requests are silently discarded (RFC 5176 Section 6.1).
+                                 Write none alone to deny nobody.";
+                }
             }
             container attributes {
                 description "Ze sends every attribute it can build, which is what a billing

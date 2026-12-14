@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
+	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
@@ -24,6 +25,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -209,7 +211,7 @@ func handleDataRestore(ctx *pluginserver.CommandContext, validated command.Valid
 		}
 		return response, err
 	}
-	restoreCtx := ctx.Context()
+	restoreCtx := sourceaccess.WithCommitOrigin(ctx.Context(), commandCommitOrigin(ctx))
 	response := restoreSelectedConfigFromSource(restoreCtx, target, parsed.client, func(deviceName string) (storage.RestoreSelection, error) {
 		return ReadSelectedRestoreSource(restoreCtx, parsed.path, parsed.sourceName, deviceName)
 	})
@@ -285,6 +287,12 @@ func restoreSelectedConfigFromSource(ctx context.Context, target *DataRPCTarget,
 				"Stop Ze and restore the configuration together with the inputs that its filters need.",
 				"ze data restore <backup-file> config name <source-name>"))
 		}
+	}
+	if lockErr := checkDaemonConfigLockout(ctx, target, selected.Data()); lockErr != nil {
+		if opErr, ok := errors.AsType[*opererr.Error](lockErr); ok {
+			return zePlugin.OperatorErrorResponse(opErr)
+		}
+		return dataRefusal(fmt.Errorf("request data restore: %w", lockErr))
 	}
 	var window *confirm.Window
 	if target.Window != nil {
@@ -593,6 +601,63 @@ func removeKeyError(key string, err error) *opererr.Error {
 
 // dataRefusal is the error answer the backup and restore RPCs give, carrying
 // the reason.
+// commandCommitOrigin resolves the trusted transport identity for a daemon
+// command bridge RPC. None of these RPCs support confirmed commits, so the
+// returned origin always has Confirmed and SupportsConfirm set to false unless
+// the caller is a positively verified local console.
+func commandCommitOrigin(ctx *pluginserver.CommandContext) sourceaccess.CommitOrigin {
+	if ctx == nil {
+		return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceUnspecified, "", false, false)
+	}
+	if origin, ok := sourceaccess.CommitOriginFromContext(ctx.Context()); ok {
+		if origin.LocalVerified {
+			return origin
+		}
+		if origin.Surface != sourceaccess.SurfaceUnspecified {
+			return origin.WithConfirmed(false).WithSupportsConfirm(false)
+		}
+		if origin.RemoteAddr.IsValid() {
+			return origin.WithConfirmed(false).WithSupportsConfirm(false)
+		}
+	}
+	return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceFromAudit(ctx.Surface), ctx.RemoteAddr, false, false)
+}
+
+// checkDaemonConfigLockout runs the management commit lockout guard before a
+// daemon config restore, import, or rollback stages or reloads candidate.
+// Unparseable candidate or running config text fails closed with an operator
+// error rather than bypassing the lockout check.
+func checkDaemonConfigLockout(ctx context.Context, target *DataRPCTarget, candidate []byte) error {
+	origin, ok := sourceaccess.CommitOriginFromContext(ctx)
+	if !ok {
+		origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceUnspecified, "", false, false)
+	}
+	if origin.LocalVerified {
+		return nil
+	}
+	if origin.Confirmed {
+		return nil
+	}
+	var previous []byte
+	if target != nil && target.Store != nil {
+		if data, err := storage.ReadActiveConfig(target.Store, target.ConfigPath); err == nil {
+			previous = data
+		}
+	}
+	err := zeconfig.CheckCommitLockoutContent(origin, nil, string(previous), string(candidate))
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, zeconfig.ErrLockoutConfigParse) {
+		return opererr.Wrap(err,
+			"cannot verify remote management access against the candidate or running configuration because it could not be parsed",
+			"a remote commit, rollback, or restore cannot bypass the management lockout check when configuration parsing fails",
+			"validate the configuration with ze config validate, or apply the change with commit confirmed over SSH or the web editor",
+		)
+	}
+	return err
+}
+
 func dataRefusal(err error) *zePlugin.Response {
 	return &zePlugin.Response{Status: zePlugin.StatusError, Error: err.Error()}
 }

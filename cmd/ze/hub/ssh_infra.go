@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // sshServer is the always-on view of a built SSH server: its address and the
@@ -48,6 +49,7 @@ type sshBuildInputs struct {
 	EphemeralFile string
 	Params        infra.HookParams
 	ConfigOwner   *configMutationOwner
+	SourceAccess  *sourceaccess.Policy
 	Log           *slog.Logger
 }
 
@@ -83,9 +85,10 @@ type sshStandaloneInputs struct {
 	Dispatch      plugin.CommandDispatcher
 	// APIServer owns the dispatcher Dispatch runs on. Interactive live
 	// views need it to authorize and account the line before opening.
-	APIServer   *pluginserver.Server
-	ConfigOwner *configMutationOwner
-	Log         *slog.Logger
+	APIServer    *pluginserver.Server
+	ConfigOwner  *configMutationOwner
+	SourceAccess *sourceaccess.Policy
+	Log          *slog.Logger
 	// Migrator receives the started server, so a reload that changes the SSH
 	// listener list moves it. Nil leaves the server out of the migration.
 	Migrator *listenerMigrator

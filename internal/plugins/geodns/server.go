@@ -17,8 +17,13 @@ import (
 
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	"github.com/ze-software/ze/internal/core/dnsserver"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+// geodnsAccessCounters counts source access refusals across policy reloads and
+// reports each refusal to ze_geodns_source_refused_total by reason.
+var geodnsAccessCounters = sourceaccess.Counters{Report: countSourceRefusal}
 
 // computeSerial produces the 32-bit SOA serial for a config generation.
 //   - auto-epoch: max(Unix seconds, prev+1) — strictly increases at any rate,
@@ -347,6 +352,13 @@ func answerQuery(msg, r *dns.Msg, p dnsserver.Peer) bool {
 		return true
 	}
 
+	packetSrc := dnsserver.RemoteAddr(p)
+	if !geodnsAccessCounters.Admit(st.access, packetSrc) {
+		msg.SetRcode(r, dns.RcodeRefused)
+		m.requestTotal.With(zoneLabel, qLabel).Inc()
+		return true
+	}
+
 	if len(r.Question) > 0 {
 		if z := matchZone(r.Question[0].Name, st.cfg.Zones); z != "" {
 			zoneLabel = z
@@ -362,7 +374,7 @@ func answerQuery(msg, r *dns.Msg, p dnsserver.Peer) bool {
 	// owns is a no-data answer, because no source prefix matches the zero Addr and
 	// so no host set is selected. Returning early instead answered every name,
 	// in-zone or not, with an empty NOERROR the harness then stamped AA on.
-	client, err := dnsserver.ClientIP(r, dnsserver.RemoteAddr(p), st.cfg.ClientIPSource)
+	client, err := dnsserver.ClientIP(r, packetSrc, st.cfg.ClientIPSource)
 	if err != nil {
 		// RFC 7871 Section 7.2.1: "A query with a wrongly formatted option (e.g.,
 		// an unknown FAMILY) MUST be rejected and a FORMERR response MUST be

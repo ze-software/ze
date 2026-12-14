@@ -7,13 +7,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/dnsserver"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 // maxHostnameLen is the DNS label length limit (spec Boundary Tests table).
@@ -76,7 +78,7 @@ type as112Config struct {
 	Hostname      string
 	Facility      string
 	Location      string
-	AllowFrom     []netip.Prefix
+	Access        as112Access
 	// ASN is the origin AS the redistributed covering prefixes carry as a
 	// single-ASN AS_PATH (default as112DefaultASN). Used only by the
 	// redistribute producer, never by the DNS server.
@@ -98,17 +100,33 @@ type as112Config struct {
 
 const configRootService = "service"
 
-// parseConfig unmarshals the JSON config section and validates every field.
-// It is the single source of truth for both the offline verifier and the
-// engine's OnConfigure. An empty/missing service.as112 container yields a
-// zero (disabled) config.
-func parseConfig(data string) (as112Config, error) {
-	cfg := as112Config{AddressFamily: addressFamilyBoth, ASN: as112DefaultASN, Watchdog: true, Secure: dnsserver.DefaultSecureConfig()}
+// defaultConfig is what an absent section runs: disabled, with the YANG
+// defaults and an unrestricted source access policy (with on-box exceptions).
+func defaultConfig() as112Config {
+	return as112Config{
+		AddressFamily: addressFamilyBoth,
+		Access:        defaultAS112Access(),
+		ASN:           as112DefaultASN,
+		Watchdog:      true,
+		Secure:        dnsserver.DefaultSecureConfig(),
+	}
+}
 
+// parseConfig reads a single combined JSON snapshot (used by doctor and unit
+// tests). A running plugin receives service and policy as separate sections in
+// parseAS112Sections.
+func parseConfig(data string) (as112Config, error) {
 	var root map[string]any
 	if err := json.Unmarshal([]byte(data), &root); err != nil {
-		return cfg, fmt.Errorf("as112 config: unmarshal: %w", err)
+		return defaultConfig(), fmt.Errorf("as112 config: unmarshal: %w", err)
 	}
+	return parseAS112(root, policygroup.FromSection(configvalue.Section(policy.RootName, root)))
+}
+
+// parseAS112 validates every field of service.as112 against groups. An
+// empty/missing service.as112 container yields defaultConfig (disabled).
+func parseAS112(root map[string]any, groups policygroup.Lookup) (as112Config, error) {
+	cfg := defaultConfig()
 	svc, ok := asMap(root, configRootService)
 	if !ok {
 		return cfg, nil
@@ -150,13 +168,11 @@ func parseConfig(data string) (as112Config, error) {
 		cfg.Location = v
 	}
 
-	for _, s := range asStringList(a, "allow-from") {
-		p, err := netip.ParsePrefix(s)
-		if err != nil {
-			return cfg, fmt.Errorf("as112: allow-from %q invalid: %w", s, err)
-		}
-		cfg.AllowFrom = append(cfg.AllowFrom, p.Masked())
+	access, err := buildAS112Access(a, groups)
+	if err != nil {
+		return cfg, err
 	}
+	cfg.Access = access
 
 	// asn: origin AS for the redistribute path. The default (as112DefaultASN) is
 	// applied above; a present value must be a valid 4-byte ASN (0 is reserved).

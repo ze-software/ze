@@ -28,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 var activeGNMINotifier *zegnmi.ChangeNotifier
@@ -35,6 +36,18 @@ var activeGNMINotifier *zegnmi.ChangeNotifier
 type builtGNMIServer struct {
 	srv    *zegnmi.Server
 	cancel context.CancelFunc
+}
+
+var _ sourceAccessUpdatable = (*builtGNMIServer)(nil)
+
+func (s *builtGNMIServer) SetSourceAccess(p *sourceaccess.Policy) {
+	if s == nil {
+		return
+	}
+	if s.srv == nil {
+		return
+	}
+	s.srv.SetSourceAccess(p)
 }
 
 func (s *builtGNMIServer) Stop() {
@@ -85,6 +98,23 @@ func gnmiBuildImpl(in *gnmiBuildInputs) gnmiServer {
 		authorizer = liveAAABundleAuthorizer{}
 	}
 
+	sourceAccess := in.SourceAccess
+	if sourceAccess == nil {
+		gnmiSettings, _ := zeconfig.ExtractGNMISettings(in.Tree)
+		var policyErr error
+		sourceAccess, policyErr = sourceaccess.Build(
+			"environment gnmi",
+			gnmiSettings.AllowFrom,
+			gnmiSettings.DenyFrom,
+			zeconfig.PolicyLookup(in.Tree),
+		)
+		// refuse-by-default: guards runYANGConfig -- returning nil leaves gNMI unstarted on a source-access policy build failure
+		if policyErr != nil {
+			reportServiceNotStarted(slogutil.Logger("hub.gnmi"), os.Stderr, notStarted(serviceNameGNMI, blockUnservable(serviceNameGNMI, "environment gnmi", in.ConfigPath, policyErr)))
+			return nil
+		}
+	}
+
 	// The server reads the TLS files itself, before it listens, and refuses to
 	// serve when they cannot be read or parsed (zegnmi tls.go). Reading them
 	// here left an empty PEM on a read error, and the server then served clear
@@ -100,6 +130,7 @@ func gnmiBuildImpl(in *gnmiBuildInputs) gnmiServer {
 		LocalUsers:    localUsers,
 		Authorizer:    authorizer,
 		RateLimiter:   authlimit.NewDefault(),
+		SourceAccess:  sourceAccess,
 	}
 
 	gnmiCtx, gnmiCancel := context.WithCancel(context.Background())

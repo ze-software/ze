@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -296,6 +297,10 @@ type Model struct {
 	auditSurface    string
 	auditUsername   string
 	auditRemoteAddr string
+
+	// Trusted commit transport identity for management lockout protection (AC-19).
+	commitOrigin    sourceaccess.CommitOrigin
+	commitOriginSet bool
 
 	// Lifecycle confirmation state
 	confirmStop    bool // True if waiting for y/n to confirm stop
@@ -1370,12 +1375,43 @@ func (m *Model) SetLoginWarnings(warnings []LoginWarning) {
 	m.syncViewportHeight()
 }
 
+// SetCommitOrigin binds the trusted transport identity for pre-commit
+// management lockout checks (AC-19). Remote sessions pass the committing
+// socket's surface and peer address; only positively verified local console
+// callers pass sourceaccess.LocalCommitOrigin().
+func (m *Model) SetCommitOrigin(origin sourceaccess.CommitOrigin) {
+	m.commitOrigin = origin
+	m.commitOriginSet = true
+}
+
+// effectiveCommitOrigin returns the trusted CommitOrigin for the current commit
+// request, setting Confirmed and SupportsConfirm from this model's capabilities.
+func (m *Model) effectiveCommitOrigin(confirmed bool) sourceaccess.CommitOrigin {
+	origin := m.commitOrigin
+	origin.Confirmed = confirmed
+	if m.editor != nil {
+		if m.editor.HasSession() {
+			origin.SupportsConfirm = m.editor.daemonWindow() != nil && m.editor.store != nil
+		} else {
+			origin.SupportsConfirm = m.editor.HasHistory()
+		}
+	}
+	return origin
+}
+
 // SetAuditRecorder sets the audit sink and caller metadata for config mutations.
+// When SetCommitOrigin has not been called explicitly, a remote surface or peer
+// address also populates the commit lockout origin.
 func (m *Model) SetAuditRecorder(recorder audit.Recorder, surface, username, remoteAddr string) {
 	m.auditRecorder = recorder
 	m.auditSurface = surface
 	m.auditUsername = username
 	m.auditRemoteAddr = remoteAddr
+	if !m.commitOriginSet {
+		if surface != "" || remoteAddr != "" {
+			m.commitOrigin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceFromAudit(surface), remoteAddr, false, true)
+		}
+	}
 }
 
 func (m *Model) recordConfigCommit(detail string) {

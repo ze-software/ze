@@ -2,6 +2,7 @@
 // Design: docs/architecture/api/commands.md -- the exec channel sends the typed line and renders the residual chain
 // Detail: session.go -- per-session unified CLI model creation
 // Detail: model_lifetime.go -- sealed per-run model join and per-channel closer ownership
+// Related: metrics.go -- source access refusal metrics and default policy
 
 package ssh
 
@@ -43,6 +44,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/paths"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/ze"
@@ -206,6 +208,9 @@ type Config struct {
 	Authorizer    aaa.Authorizer      // binds public-key authentication to one session
 	AuditRecorder audit.Recorder      // records failed authentication attempts when set
 	Executor      CommandExecutor     // injected by daemon, not from config
+	// SourceAccess is the source-address policy enforced at TCP accept, before
+	// sending the SSH banner. Nil admits every source.
+	SourceAccess *sourceaccess.Policy
 }
 
 // commandReboot is the existing SSH exec control for a host reboot.
@@ -228,6 +233,8 @@ type Server struct {
 	listener                 net.Listener                // bound listener (for address resolution)
 	extraListeners           []net.Listener              // additional listeners for multi-address binding
 	addresses                []string                    // configured address of listener, then of each extra listener, in order
+	sourceAccess             atomic.Pointer[sourceaccess.Policy]
+	accessCounts             sourceaccess.Counters
 	logger                   *slog.Logger
 	activeSessions           atomic.Int32
 	executorFactory          CommandExecutorFactory   // set after reactor starts; creates per-session executors
@@ -293,12 +300,15 @@ func NewServer(cfg Config) (*Server, error) {
 		cfg.IdleTimeout = defaultIdleTimeout
 	}
 
-	return &Server{
+	srv := &Server{
 		config:           cfg,
 		defaultedHostKey: defaultedHostKey,
 		logger:           slog.Default().With("subsystem", componentSSH),
 		modelDrainLimit:  modelDrainLimitDefault,
-	}, nil
+	}
+	srv.accessCounts.Report = countSSHSourceRefusal
+	srv.sourceAccess.Store(normalizeSourceAccess(cfg.SourceAccess))
+	return srv, nil
 }
 
 func (s *Server) recordAuthFailure(username, remote string) {
@@ -602,8 +612,11 @@ func (s *Server) Start(ctx context.Context, _ ze.EventBus, _ ze.ConfigProvider) 
 	// Bind every configured address before serving any, so Start answers all
 	// or none: a set the kernel only half accepts is an error, never a server
 	// that runs on part of its config.
+	if s.accessCounts.Report == nil {
+		s.accessCounts.Report = countSSHSourceRefusal
+	}
 	addrs := s.configuredAddresses()
-	bound, err := bindListeners(ctx, addrs)
+	bound, err := s.bindListeners(ctx, addrs)
 	if err != nil {
 		return err
 	}
@@ -627,19 +640,50 @@ func (s *Server) configuredAddresses() []string {
 	return []string{s.config.Listen}
 }
 
+// currentSourceAccess returns the active source-address policy, defaulting to
+// an unrestricted policy if none was stored.
+func (s *Server) currentSourceAccess() *sourceaccess.Policy {
+	if p := s.sourceAccess.Load(); p != nil {
+		return p
+	}
+	p := normalizeSourceAccess(nil)
+	s.sourceAccess.Store(p)
+	return p
+}
+
+// SetSourceAccess replaces the source-address policy on every bound SSH
+// listener without rebinding or closing established sessions. A nil policy
+// admits every source. Safe for concurrent use.
+func (s *Server) SetSourceAccess(p *sourceaccess.Policy) {
+	policy := normalizeSourceAccess(p)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sourceAccess.Store(policy)
+	if al, ok := s.listener.(*sourceaccess.Listener); ok {
+		al.SetPolicy(policy)
+	}
+	for _, ln := range s.extraListeners {
+		if al, ok := ln.(*sourceaccess.Listener); ok {
+			al.SetPolicy(policy)
+		}
+	}
+}
+
 // bindListeners binds every address, or none. On the first failure it closes
 // the listeners already bound and answers an error naming the address, so a
-// caller never holds a partial set.
-func bindListeners(ctx context.Context, addrs []string) ([]net.Listener, error) {
+// caller never holds a partial set. Each raw TCP listener is wrapped in a
+// sourceaccess.Listener so refused sources are closed before the SSH banner.
+func (s *Server) bindListeners(ctx context.Context, addrs []string) ([]net.Listener, error) {
 	var lc net.ListenConfig
+	policy := s.currentSourceAccess()
 	bound := make([]net.Listener, 0, len(addrs))
 	for _, addr := range addrs {
-		ln, err := lc.Listen(ctx, "tcp", addr)
+		raw, err := lc.Listen(ctx, "tcp", addr)
 		if err != nil {
 			closeListeners(bound)
 			return nil, fmt.Errorf("bind SSH server on %s: %w", addr, err)
 		}
-		bound = append(bound, ln)
+		bound = append(bound, sourceaccess.NewListener(raw, policy, &s.accessCounts))
 	}
 	return bound, nil
 }
@@ -723,7 +767,7 @@ func (s *Server) Reconfigure(ctx context.Context, newAddrs []string) error {
 		}
 	}
 
-	bound, err := bindListeners(ctx, added)
+	bound, err := s.bindListeners(ctx, added)
 	if err != nil {
 		return err
 	}
@@ -1091,7 +1135,12 @@ func (s *Server) execMiddleware() wish.Middleware {
 					sess.Exit(1)                                                                             //nolint:errcheck // best-effort
 					return
 				}
-				executor := factory(sess.Context(), sess.User(), sess.RemoteAddr().String(), getSessionAuthorizer(sess))
+				remoteAddr := sshRemoteAddr(sess.RemoteAddr())
+				execCtx := sourceaccess.WithCommitOrigin(
+					sess.Context(),
+					sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, remoteAddr, false, false),
+				)
+				executor := factory(execCtx, sess.User(), remoteAddr, getSessionAuthorizer(sess))
 				rendered, err := executor("plugin protocol")
 				if errors.Is(err, pluginserver.ErrUnauthorized) {
 					fmt.Fprintf(sess.Stderr(), "error: %v\n", err) //nolint:errcheck // best-effort
@@ -1171,7 +1220,12 @@ func (s *Server) execMiddleware() wish.Middleware {
 				defer frame.release()
 			}
 
-			executor := factory(sess.Context(), sess.User(), sess.RemoteAddr().String(), getSessionAuthorizer(sess))
+			remoteAddr := sshRemoteAddr(sess.RemoteAddr())
+			execCtx := sourceaccess.WithCommitOrigin(
+				sess.Context(),
+				sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, remoteAddr, false, false),
+			)
+			executor := factory(execCtx, sess.User(), remoteAddr, getSessionAuthorizer(sess))
 			result, err := executor(input)
 			if err != nil {
 				if result != nil {
@@ -1251,14 +1305,18 @@ func (s *Server) teaHandler(sess ssh.Session) (tea.Model, []tea.ProgramOption) {
 		return nil, nil
 	}
 	username := sess.User()
-	remoteAddr := sess.RemoteAddr().String()
+	remoteAddr := sshRemoteAddr(sess.RemoteAddr())
 	request, err := parseSessionRequest(sess.Environ())
 	if err != nil {
 		writeExecError(sess, err)
 		_ = sess.Exit(1)
 		return nil, nil
 	}
-	model, err := s.createSessionModel(sess.Context(), username, remoteAddr, getSessionAuthorizer(sess), request)
+	sessCtx := sourceaccess.WithCommitOrigin(
+		sess.Context(),
+		sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, remoteAddr, false, true),
+	)
+	model, err := s.createSessionModel(sessCtx, username, remoteAddr, getSessionAuthorizer(sess), request)
 	if err != nil {
 		writeExecError(sess, err)
 		_ = sess.Exit(1)
@@ -1274,6 +1332,15 @@ func (s *Server) teaHandler(sess ssh.Session) (tea.Model, []tea.ProgramOption) {
 	// handler that exits active SSH TUI sessions as soon as SIGTERM arrives,
 	// before the stop drain completes.
 	return model, []tea.ProgramOption{tea.WithoutSignalHandler()}
+}
+
+// sshRemoteAddr returns the string form of an SSH peer address, or empty when
+// the session carries no remote address.
+func sshRemoteAddr(addr net.Addr) string {
+	if addr == nil {
+		return ""
+	}
+	return addr.String()
 }
 
 // sessionCloseMiddleware captures the stable generation assembled by Start

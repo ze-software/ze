@@ -12,10 +12,17 @@
 package hub
 
 import (
+	"io"
+	"log/slog"
+
 	"github.com/ze-software/ze/internal/component/telemetry/exporter"
 	"github.com/ze-software/ze/internal/core/metrics"
 )
 
 func init() {
-	metrics.StartExporter = exporter.Start
+	metrics.StartExporter = func(tree map[string]any, logger *slog.Logger) (*metrics.PrometheusRegistry, io.Closer) {
+		reg, closer := exporter.Start(tree, logger)
+		recordActiveTelemetryExporter(closer)
+		return reg, closer
+	}
 }

@@ -68,6 +68,8 @@ func ExtractSSHConfig(tree *config.Tree) SSHExtractedConfig {
 			cfg.MaxSessions = n
 		}
 	}
+	cfg.AllowFrom = config.SourceAccessMembers(sshContainer, "allow-from")
+	cfg.DenyFrom = config.SourceAccessMembers(sshContainer, "deny-from")
 
 	return cfg
 }

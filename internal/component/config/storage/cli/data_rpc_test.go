@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -52,7 +53,9 @@ func dataArtifact(t *testing.T, name, text string) string {
 
 func dataCall(t *testing.T, handler pluginserver.Handler, args ...string) *zePlugin.Response {
 	t.Helper()
-	response, err := handler(&pluginserver.CommandContext{}, commandtest.Args(args...))
+	response, err := handler(&pluginserver.CommandContext{
+		RequestContext: sourceaccess.WithCommitOrigin(t.Context(), sourceaccess.LocalCommitOrigin()),
+	}, commandtest.Args(args...))
 	require.NoError(t, err)
 	return response
 }

@@ -120,6 +120,9 @@ func (e *configSessionEditor) MarkCommittedContent(content string) error {
 func (e *configSessionEditor) RestoreOriginalContent(string) error { return nil }
 func (e *configSessionEditor) Discard() error                      { e.values = make(map[string]string); return nil }
 func (e *configSessionEditor) OriginalContent() string             { return "# original\n" }
+func (e *configSessionEditor) LockoutConfigMaps() (map[string]any, map[string]any, error) {
+	return nil, nil, nil
+}
 func (e *configSessionEditor) WorkingContent() string {
 	if len(e.values) == 0 {
 		return "# config\n"

@@ -249,6 +249,18 @@ ZE_SSH_KNOWN_HOSTS="$HOME/.ssh/known_hosts" ZE_SSH_PASSWORD='your-password' \
 <!-- source: internal/component/cli/sshclient/host_keys.go -- knownHostsPath, knownHostKeyCallback, knownHostKeyError -->
 <!-- source: internal/component/cli/sshclient/client.go -- hostKeyCallback, resolveHostPort -->
 
+### SSH source access lists
+
+Add `allow-from` and `deny-from` under `environment ssh` to restrict which
+client addresses may open SSH sessions. Refused clients are closed at `Accept`
+before the SSH banner (`ze_ssh_source_refused_total`), list edits apply live
+without rebinding or dropping open sessions, and a plain commit that would lock
+out your own SSH source address is refused unless you use `commit confirmed`.
+See [Service source access lists](source-access-lists.md).
+<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/ssh/metrics.go -- countSSHSourceRefusal -->
+<!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout -->
+
 ## Signals
 
 ### Via SSH (preferred)

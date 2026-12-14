@@ -20,6 +20,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/l2tp/plugins/shaper"
 	_ "github.com/ze-software/ze/internal/component/l2tp/plugins/shaper/yang"
 	_ "github.com/ze-software/ze/internal/component/l2tp/ppp/yang"
+	_ "github.com/ze-software/ze/internal/component/l2tp/pppoe"
 	_ "github.com/ze-software/ze/internal/component/l2tp/pppoe/cmd"
 	_ "github.com/ze-software/ze/internal/component/l2tp/pppoe/cmd/yang"
 	_ "github.com/ze-software/ze/internal/component/l2tp/pppoe/yang"

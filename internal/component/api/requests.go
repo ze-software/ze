@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // ExecuteRequest is the domain request for command execution. Pipe is the
@@ -66,6 +67,7 @@ type ConfigDiffRequest struct {
 type ConfigCommitRequest struct {
 	Username  string
 	SessionID string
+	Origin    sourceaccess.CommitOrigin
 }
 
 // ConfigDiscardRequest is the domain request for discarding a session.

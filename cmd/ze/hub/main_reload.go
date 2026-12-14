@@ -1,5 +1,6 @@
 // Design: docs/architecture/hub-architecture.md -- SIGHUP config reload orchestration
 // Related: main.go -- runYANGConfig starts reload goroutine
+// Related: source_access.go -- compiles and composes source access policies for reload
 
 package hub
 
@@ -881,9 +882,18 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 
 	// Preflight looking-glass listener addresses, candidate certificate
 	// material (against the parsed candidate PKI config without touching the
-	// installed store), and per-endpoint transport verdict BEFORE zepki.Load or
-	// ReloadConfigWithSelection so a refused reload preserves accepted PKI,
-	// addresses, and protocols intact (AC-21).
+	// installed store), per-endpoint transport verdict, and every surface's
+	// source-access policy BEFORE zepki.Load or ReloadConfigWithSelection so a
+	// refused reload preserves accepted PKI, addresses, policies, and
+	// protocols intact (AC-17, AC-21).
+	var candidateSourceAccess *hubSourceAccessPolicies
+	if lm != nil && parsedTree != nil {
+		var saErr error
+		candidateSourceAccess, saErr = buildHubSourceAccessPolicies(parsedTree, lm.pluginHubListenHost())
+		if saErr != nil {
+			return withUnwind(fmt.Errorf("reload: %w", saErr), unwindStep{unwindCandidateCleanup, clearCandidate()})
+		}
+	}
 	lgConfig, lgConfigErr := lgListenerConfigFrom(parsedTree)
 	if lgConfigErr != nil {
 		return withUnwind(fmt.Errorf("reload: %w", lgConfigErr), unwindStep{unwindCandidateCleanup, clearCandidate()})
@@ -1099,6 +1109,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 	// store is back when it runs and the names resolve to the running config's
 	// material.
 	restoreCertificates := func() error { return nil }
+	restoreSourceAccess := func() {}
 	reloadApplied := false
 	defer func() {
 		if reloadApplied {
@@ -1123,6 +1134,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			}
 			return
 		}
+		restoreSourceAccess()
 		restoreIdentity()
 	}()
 	// The store is already installed (above). Push the certificate the reloaded
@@ -1166,6 +1178,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 				unwindStep{unwindRollback, rollbackErr}, unwindStep{unwindCandidateCleanup, clearCandidate()})
 		}
 
+		restoreSourceAccess = lm.stageSourceAccessForMigration(candidateSourceAccess)
 		undo, err := lm.reloadListeners(reloadCtx, parsedTree)
 		restoreListeners = undo
 		if err != nil {
@@ -1206,6 +1219,9 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			}
 		}
 		if lm != nil {
+			if candidateSourceAccess != nil {
+				lm.applySourceAccess(candidateSourceAccess)
+			}
 			if srv := lm.managedServer(); srv != nil {
 				srv.ApplyManagedListeners(managedPlan)
 			}
@@ -1238,6 +1254,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 					restoreLGNextHopRanges()
 					certificateErr, listenerErr := restoreCertificates(), restoreListeners()
 					if listenerErr == nil {
+						restoreSourceAccess()
 						restoreIdentity()
 					}
 					failure := errors.Join(rollbackErr, certificateErr, listenerErr, acceptReload(false))

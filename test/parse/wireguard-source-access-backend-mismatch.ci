@@ -1,0 +1,62 @@
+# Test: Does `ze config validate` refuse a WireGuard source access list when
+#       `interface backend vpp` disagrees with the firewall backend?
+# Question: Does `ze config validate` refuse `interface wireguard wg0` carrying
+#           `allow-from` when `interface backend vpp` is paired with explicit
+#           `firewall backend kernel` or with an omitted `firewall` block
+#           (whose default backend is `kernel`), naming `interface wireguard`
+#           and the fix `set firewall backend vpp`?
+# Why a unit test cannot decide it: proves the real CLI validation path links
+# `firewall-wireguard`'s YANG augment, nested root, and predicate DataPlaneFeature
+# into the data-plane verdict.
+# VALIDATES: spec-service-source-access-lists AC-28 (offline validate).
+# PREVENTS: accepting a WireGuard source access list that no firewall backend on
+#           the active interface data plane can enforce.
+
+stdin=explicit-kernel:refused=config-plugin-verify:terminator=EOF_EXPLICIT
+interface {
+	backend vpp;
+	wireguard wg0 {
+		listen-port 51820;
+		private-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
+		allow-from [ 192.0.2.0/24 ];
+	}
+}
+firewall {
+	backend kernel;
+}
+EOF_EXPLICIT
+
+stdin=implicit-kernel:refused=config-plugin-verify:terminator=EOF_IMPLICIT
+interface {
+	backend vpp;
+	wireguard wg0 {
+		listen-port 51820;
+		private-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
+		allow-from [ 192.0.2.0/24 ];
+	}
+}
+EOF_IMPLICIT
+
+stdin=kernel-matched:terminator=EOF_MATCHED
+interface {
+	backend kernel;
+	wireguard wg0 {
+		listen-port 51820;
+		private-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
+		allow-from [ 192.0.2.0/24 ];
+	}
+}
+EOF_MATCHED
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=explicit-kernel:exit=1
+expect=stdout:contains=interface wireguard
+expect=stdout:contains=WireGuard source access lists register firewall tables
+expect=stdout:contains=set firewall backend vpp
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=implicit-kernel:exit=1
+expect=stdout:contains=interface wireguard
+expect=stdout:contains=WireGuard source access lists register firewall tables
+expect=stdout:contains=set firewall backend vpp
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=kernel-matched:exit=0
+expect=stdout:contains=configuration valid

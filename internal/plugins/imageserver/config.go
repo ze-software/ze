@@ -6,14 +6,31 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
+	"sync"
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/rescueauth"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
-const defaultListenPort = 80
+const (
+	defaultListenPort     = 80
+	imageSourceAccessPath = "service image-server"
+)
+
+var openImagePolicy = sync.OnceValue(func() *sourceaccess.Policy {
+	pol, err := sourceaccess.Build(imageSourceAccessPath, nil, nil, policygroup.Lookup{})
+	if err != nil {
+		panic("BUG: imageserver: open source access policy failed: " + err.Error())
+	}
+	return pol
+})
 
 type imageConfig struct {
 	Enabled          bool
@@ -24,15 +41,55 @@ type imageConfig struct {
 	SSHUsername      string
 	SSHPasswordHash  string
 	RescueAuth       string
+	Access           *sourceaccess.Policy
+}
+
+func (c imageConfig) equalWithoutAccess(other imageConfig) bool {
+	if c.Enabled != other.Enabled {
+		return false
+	}
+	if c.ListenPort != other.ListenPort {
+		return false
+	}
+	if c.ImageDirectory != other.ImageDirectory {
+		return false
+	}
+	if c.BootDirectory != other.BootDirectory {
+		return false
+	}
+	if c.SSHUsername != other.SSHUsername {
+		return false
+	}
+	if c.SSHPasswordHash != other.SSHPasswordHash {
+		return false
+	}
+	if c.RescueAuth != other.RescueAuth {
+		return false
+	}
+	return slices.Equal(c.ListenInterfaces, other.ListenInterfaces)
+}
+
+func imagePolicy(cfg imageConfig) *sourceaccess.Policy {
+	if cfg.Access != nil {
+		return cfg.Access
+	}
+	return openImagePolicy()
 }
 
 func parseConfig(data string) (imageConfig, error) {
-	var cfg imageConfig
-
 	var root map[string]any
 	if err := json.Unmarshal([]byte(data), &root); err != nil {
-		return cfg, fmt.Errorf("image-server config: unmarshal: %w", err)
+		return imageConfig{}, fmt.Errorf("image-server config: unmarshal: %w", err)
 	}
+	var groups policygroup.Lookup
+	if policySec := configvalue.Section(policy.RootName, root); policySec != nil {
+		groups = policygroup.FromSection(policySec)
+	}
+	return parseConfigMap(root, groups)
+}
+
+func parseConfigMap(root map[string]any, groups policygroup.Lookup) (imageConfig, error) {
+	var cfg imageConfig
 
 	svcMap, ok := root["service"].(map[string]any)
 	if !ok {
@@ -87,6 +144,14 @@ func parseConfig(data string) (imageConfig, error) {
 	if v, ok := imgMap["rescue-auth"].(string); ok {
 		cfg.RescueAuth = v
 	}
+
+	allow := sourceaccess.Members(imgMap, "allow-from")
+	deny := sourceaccess.Members(imgMap, "deny-from")
+	access, err := sourceaccess.Build(imageSourceAccessPath, allow, deny, groups)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.Access = access
 
 	return cfg, nil
 }

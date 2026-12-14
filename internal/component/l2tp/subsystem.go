@@ -273,6 +273,7 @@ func (s *Subsystem) Start(ctx context.Context, bus ze.EventBus, _ ze.ConfigProvi
 	// state so a retry is safe.
 	for index, addr := range s.params.ListenAddrs {
 		ln := newUDPListener(addr, s.logger)
+		ln.setSourceAccess(s.params.SourceAccess)
 		if err := ln.Start(ctx); err != nil {
 			s.unwindLocked()
 			return fmt.Errorf("l2tp: bind %s: %w", addr, err)

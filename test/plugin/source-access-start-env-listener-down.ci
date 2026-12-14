@@ -1,0 +1,116 @@
+# Test: When `environment web` and `environment api-server rest` are dropped at
+#       start because their allow-from names an unknown group, do `ze.web.listen`
+#       and `ze.api-server.rest.enabled` stay down and report
+#       `doctor-service-not-started` while SSH still answers?
+# Question: On a config with `environment web { allow-from [ @missing ]; }` and
+#           `environment api-server rest { allow-from [ @missing ]; }` started
+#           with `ze.web.listen=127.0.0.1:$PORT` and `ze.api-server.rest.enabled=1`,
+#           does `ze start` keep nothing listening on the web or REST ports,
+#           emit `doctor-service-not-started` naming both blocks, and keep SSH
+#           serving on `$PORT3`?
+# Why a unit test cannot decide it: proves the real hub startup path gates
+# environment-started web and REST listeners against `ExcludedBlocks`.
+# VALIDATES: spec-service-source-access-lists AC-33.
+# PREVENTS: an environment variable starting a dropped surface with no source
+#           access list.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.web.listen:value=127.0.0.1:$PORT
+option=env:var=ze.api-server.rest.enabled:value=1
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+tmpfs=env-dropped.conf:refused=config-yang-reference:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+	web {
+		enabled true;
+		allow-from [ @missing ];
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+	api-server {
+		token "source-access-rest-dropped-token";
+		rest {
+			enabled true;
+			allow-from [ @missing ];
+			server main { ip 127.0.0.1; port $PORT2; }
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=probe.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import socket
+import sys
+
+web_port = int(sys.argv[1])
+rest_port = int(sys.argv[2])
+ssh_port = int(sys.argv[3])
+
+# SSH must still serve its banner.
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.settimeout(5.0)
+s.connect(("127.0.0.1", ssh_port))
+banner = s.recv(256)
+s.close()
+if not banner.startswith(b"SSH-2.0-"):
+    raise SystemExit(f"expected SSH banner on {ssh_port}, got {banner!r}")
+
+# Both web and REST ports must refuse connections despite env vars.
+for name, port in (("web", web_port), ("REST", rest_port)):
+    w = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    w.settimeout(2.0)
+    try:
+        w.connect(("127.0.0.1", port))
+        w.close()
+        raise SystemExit(f"expected nothing listening on dropped {name} port {port}, but connect succeeded")
+    except ConnectionRefusedError:
+        pass
+    finally:
+        w.close()
+
+print("OK: dropped web and REST blocks stayed down despite env vars while SSH answered")
+EOF_PROBE
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start env-dropped.conf:ready=Ze running.
+expect=stderr:contains=code=doctor-service-not-started
+expect=stderr:contains=environment web
+expect=stderr:contains=environment web allow-from names @missing
+expect=stderr:contains=environment api-server rest
+expect=stderr:contains=environment api-server rest allow-from names @missing
+reject=stderr:contains=web server listening
+reject=stderr:contains=REST API server starting
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=3:exec=ze doctor:exit=1
+expect=stdout:contains=[doctor-service-not-started]
+expect=stdout:contains=environment web
+expect=stdout:contains=environment web allow-from names @missing
+expect=stdout:contains=environment api-server rest
+expect=stdout:contains=environment api-server rest allow-from names @missing
+reject=stdout:contains=doctor-runtime-not-checked
+
+cmd=foreground:seq=4:exec=python3 probe.py $PORT $PORT2 $PORT3:exit=0
+expect=stdout:contains=OK: dropped web and REST blocks stayed down despite env vars while SSH answered
+
+cmd=stop:seq=5:name=daemon:signal=term

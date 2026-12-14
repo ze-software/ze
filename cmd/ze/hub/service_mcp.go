@@ -29,13 +29,16 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	zemcp "github.com/ze-software/ze/internal/component/mcp"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/selfcert"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // mcpService adapts *mcpServerHandle to the Service interface. The handle
@@ -45,6 +48,8 @@ type mcpService struct {
 }
 
 func (mcpService) Name() string { return "mcp" }
+
+var _ sourceAccessUpdatable = mcpService{}
 
 // buildMCPService builds and starts the MCP HTTP server from deps. It returns a
 // nil Service (not an error) when MCP is not configured or fails to start --
@@ -69,7 +74,7 @@ func buildMCPService(deps *serviceDeps) (Service, error) {
 		tlsKey = m.Config.TLS.Key
 	}
 
-	handle := startMCPServer(m.Addrs, m.Dispatch, mcpCommandLister(m.Commands), mcpStreamCfg, tlsCert, tlsKey)
+	handle := startMCPServer(m.Addrs, m.Dispatch, mcpCommandLister(m.Commands), mcpStreamCfg, tlsCert, tlsKey, m.SourceAccess)
 	if handle == nil {
 		// startMCPServer already logged the reason; non-fatal skip.
 		return nil, nil //nolint:nilnil // start failure is a logged, non-fatal skip
@@ -180,14 +185,46 @@ func parseTaskSupportLevel(s string) zemcp.TaskSupportLevel {
 // so the shutdown path can close both. http.Server.Shutdown drains the TCP
 // listener. And handler.Close drains the task registry's GC goroutine.
 type mcpServerHandle struct {
-	Server    *http.Server
-	Handler   *zemcp.Streamable
-	useTLS    bool
-	authMode  zemcp.AuthMode
-	listeners map[string]net.Listener
-	bound     []string
-	mu        sync.RWMutex
-	stopped   bool
+	Server       *http.Server
+	Handler      *zemcp.Streamable
+	useTLS       bool
+	authMode     zemcp.AuthMode
+	listeners    map[string]*sourceaccess.Listener
+	sourceAccess atomic.Pointer[sourceaccess.Policy]
+	accessCounts sourceaccess.Counters
+	bound        []string
+	mu           sync.RWMutex
+	stopped      bool
+}
+
+func normalizeMCPSourceAccess(p *sourceaccess.Policy) *sourceaccess.Policy {
+	if p != nil {
+		return p
+	}
+	open, err := sourceaccess.Build("environment mcp", nil, nil, policygroup.Lookup{})
+	if err != nil {
+		panic("BUG: mcp: default open source access policy failed: " + err.Error())
+	}
+	return open
+}
+
+func (h *mcpServerHandle) currentSourceAccess() *sourceaccess.Policy {
+	return normalizeMCPSourceAccess(h.sourceAccess.Load())
+}
+
+// SetSourceAccess replaces the source-address access policy enforced by every
+// bound MCP listener without rebinding or closing established connections.
+func (h *mcpServerHandle) SetSourceAccess(p *sourceaccess.Policy) {
+	if h == nil {
+		return
+	}
+	policy := normalizeMCPSourceAccess(p)
+	h.sourceAccess.Store(policy)
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, ln := range h.listeners {
+		ln.SetPolicy(policy)
+	}
 }
 
 // effectiveMCPAuthMode mirrors NewStreamable's mode inference so startup and
@@ -255,14 +292,20 @@ func checkMCPMigrationExposure(mode zemcp.AuthMode, useTLS bool, addrs []string)
 // Speaks the MCP 2026-07-28 Streamable HTTP profile: POST-only and stateless,
 // with per-request metadata, headers and authentication, and no handshake,
 // session or server-to-client stream.
-func startMCPServer(addrs []string, dispatch zemcp.CommandDispatcher, commands zemcp.CommandLister, mcpCfg zemcp.StreamableConfig, tlsCert, tlsKey string) *mcpServerHandle {
+func startMCPServer(addrs []string, dispatch zemcp.CommandDispatcher, commands zemcp.CommandLister, mcpCfg zemcp.StreamableConfig, tlsCert, tlsKey string, sourceAccess ...*sourceaccess.Policy) *mcpServerHandle {
 	if len(addrs) == 0 {
 		fmt.Fprintln(os.Stderr, "warning: MCP server disabled: no listen addresses")
 		return nil
 	}
 
+	var configuredPolicy *sourceaccess.Policy
+	if len(sourceAccess) > 0 {
+		configuredPolicy = sourceAccess[0]
+	}
+
 	useTLS := tlsCert != "" || tlsKey != ""
 	mode := effectiveMCPAuthMode(mcpCfg)
+	policy := normalizeMCPSourceAccess(configuredPolicy)
 
 	// Caller populates auth + token fields; we fill the dispatcher + command
 	// lister because they come from the reactor, not from YANG.
@@ -293,12 +336,21 @@ func startMCPServer(addrs []string, dispatch zemcp.CommandDispatcher, commands z
 		srv.TLSConfig = tlsConf
 	}
 
+	handle := &mcpServerHandle{
+		Server:       srv,
+		Handler:      handler,
+		useTLS:       useTLS,
+		authMode:     mode,
+		accessCounts: sourceaccess.Counters{Report: zemcp.CountSourceRefusal},
+	}
+	handle.sourceAccess.Store(policy)
+
 	var lc net.ListenConfig
-	lnSlice := make([]net.Listener, 0, len(addrs))
-	lnMap := make(map[string]net.Listener, len(addrs))
+	lnSlice := make([]*sourceaccess.Listener, 0, len(addrs))
+	lnMap := make(map[string]*sourceaccess.Listener, len(addrs))
 	bound := make([]string, 0, len(addrs))
 	for _, addr := range addrs {
-		ln, err := lc.Listen(context.Background(), "tcp", addr)
+		rawLn, err := lc.Listen(context.Background(), "tcp", addr)
 		if err != nil {
 			for _, prev := range lnSlice {
 				if closeErr := prev.Close(); closeErr != nil {
@@ -309,11 +361,14 @@ func startMCPServer(addrs []string, dispatch zemcp.CommandDispatcher, commands z
 			handler.Close()
 			return nil
 		}
-		resolvedAddr := ln.Addr().String()
-		lnSlice = append(lnSlice, ln)
-		lnMap[resolvedAddr] = ln
+		wrapped := sourceaccess.NewListener(rawLn, policy, &handle.accessCounts)
+		resolvedAddr := wrapped.Addr().String()
+		lnSlice = append(lnSlice, wrapped)
+		lnMap[resolvedAddr] = wrapped
 		bound = append(bound, resolvedAddr)
 	}
+	handle.listeners = lnMap
+	handle.bound = bound
 
 	scheme := "http"
 	if useTLS {
@@ -324,14 +379,7 @@ func startMCPServer(addrs []string, dispatch zemcp.CommandDispatcher, commands z
 		fmt.Fprintf(os.Stderr, "MCP server listening on %s://%s/\n", scheme, ln.Addr().String())
 	}
 
-	return &mcpServerHandle{
-		Server:    srv,
-		Handler:   handler,
-		useTLS:    useTLS,
-		authMode:  mode,
-		listeners: lnMap,
-		bound:     bound,
-	}
+	return handle
 }
 
 // loadMCPTLSConfig parses the cert + key file pair and returns a tls.Config
@@ -430,10 +478,11 @@ func (h *mcpServerHandle) Reconfigure(ctx context.Context, newAddrs []string) er
 	}
 
 	var lc net.ListenConfig
-	newLns := make([]net.Listener, 0, len(toAdd))
+	policy := h.currentSourceAccess()
+	newLns := make([]*sourceaccess.Listener, 0, len(toAdd))
 	resolved := make(map[string]string, len(toAdd))
 	for _, addr := range toAdd {
-		ln, err := lc.Listen(ctx, "tcp", addr)
+		rawLn, err := lc.Listen(ctx, "tcp", addr)
 		if err != nil {
 			for _, prev := range newLns {
 				if closeErr := prev.Close(); closeErr != nil {
@@ -442,8 +491,9 @@ func (h *mcpServerHandle) Reconfigure(ctx context.Context, newAddrs []string) er
 			}
 			return fmt.Errorf("MCP reconfigure bind %s: %w", addr, err)
 		}
-		newLns = append(newLns, ln)
-		resolved[addr] = ln.Addr().String()
+		wrapped := sourceaccess.NewListener(rawLn, policy, &h.accessCounts)
+		newLns = append(newLns, wrapped)
+		resolved[addr] = wrapped.Addr().String()
 	}
 
 	for _, ln := range newLns {

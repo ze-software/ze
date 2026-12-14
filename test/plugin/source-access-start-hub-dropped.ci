@@ -1,0 +1,119 @@
+# Test: When `bus hub allow-from` names an unknown group at start, does the
+#       children-block drop only the configured hub server and lists while
+#       keeping `bus hub client` and Ze's own forked plugin running?
+# Question: On a config whose `bus hub` carries `server local`, `client test-remote`,
+#           and `allow-from [ @missing ]` beside an external plugin endpoint,
+#           does `ze start` report `doctor-service-not-started` naming `bus hub`,
+#           leave `$PORT` unbound, preserve `client test-remote` in running config,
+#           and still start the forked plugin over the automatic loopback transport?
+# Why a unit test cannot decide it: proves the live children-block exclusion on
+# `bus/hub` drops configured server listeners while preserving `client` entries
+# and letting `ensureAcceptor` bring up the auto-generated local hub for forked plugins.
+# VALIDATES: spec-service-source-access-lists AC-35 (plugin hub children block).
+# PREVENTS: `bus hub` list failure either leaving the configured hub server open
+#           with no list, dropping sibling `client` entries, or breaking forked plugins.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+tmpfs=hub-dropped.conf:refused=config-yang-reference:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+bus {
+	hub {
+		allow-from [ @missing ];
+		server local {
+			ip 127.0.0.1;
+			port $PORT;
+			secret "hub-dropped-test-secret-00000001";
+		}
+		client test-remote {
+			host 127.0.0.1;
+			port $PORT2;
+			secret "hub-client-test-secret-000000001";
+		}
+	}
+	endpoint hub-acceptor-probe {
+		external {
+			run "le test fixture plugin/hub-external-plugin-acceptor";
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=probe.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import json
+import socket
+import subprocess
+import sys
+
+hub_port = int(sys.argv[1])
+
+# 1. Running config JSON must preserve `bus.hub.client.test-remote` while
+#    dropping `bus.hub.server` and `bus.hub.allow-from`.
+raw = subprocess.check_output(
+    ["ze", "cli", "-c", "show config running | json"],
+    text=True,
+)
+doc = json.loads(raw)
+hub = doc.get("bus", {}).get("hub", {})
+clients = hub.get("client", {})
+if "test-remote" not in clients:
+    raise SystemExit(f"expected bus.hub.client.test-remote preserved in running config, got bus.hub={hub!r}")
+if "server" in hub:
+    raise SystemExit(f"expected bus.hub.server dropped by children block, got bus.hub={hub!r}")
+if "allow-from" in hub:
+    raise SystemExit(f"expected bus.hub.allow-from dropped by children block, got bus.hub={hub!r}")
+
+# 2. Configured hub server port must not be bound.
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.settimeout(2.0)
+try:
+    s.connect(("127.0.0.1", hub_port))
+    s.close()
+    raise SystemExit(f"expected configured hub port {hub_port} to be unbound, but connect succeeded")
+except ConnectionRefusedError:
+    pass
+finally:
+    s.close()
+
+print("OK: configured hub server stayed down, bus.hub.client.test-remote survived, and forked plugin ran")
+EOF_PROBE
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start hub-dropped.conf:ready=hub-external-plugin reached stage running
+expect=stderr:contains=code=doctor-service-not-started
+expect=stderr:contains=bus hub allow-from names @missing
+expect=stderr:contains=hub-external-plugin reached stage running
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=3:exec=ze doctor:exit=1
+expect=stdout:contains=[doctor-service-not-started]
+expect=stdout:contains=bus hub allow-from names @missing
+reject=stdout:contains=doctor-runtime-not-checked
+
+cmd=foreground:seq=4:exec=python3 probe.py $PORT:exit=0
+expect=stdout:contains=OK: configured hub server stayed down, bus.hub.client.test-remote survived, and forked plugin ran
+
+cmd=stop:seq=5:name=daemon:signal=term

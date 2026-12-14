@@ -18,14 +18,12 @@ import (
 // (metrics.go) because UDPListener can be started independently of Subsystem.
 const listenerMetricsHookName = "l2tp-listener"
 
-// listenerMetrics holds the Prometheus counter readLoop publishes for a read
-// error it swallows and retries. One instance serves every UDPListener in
-// the process, so a failure on any bound listener accumulates on one
-// series; a subscriber daemon binds at most one listener per configured
-// listen address, and the failure this counter names is a property of the
-// socket, not of any one peer.
+// listenerMetrics holds the Prometheus counters readLoop publishes for read
+// errors and source-access refusals. One instance serves every UDPListener in
+// the process, so counts on any bound listener accumulate on one series.
 type listenerMetrics struct {
 	readErrorsTotal metrics.Counter
+	sourceRefused   metrics.CounterVec
 }
 
 // listenerMetricsPtr holds the active metric set. It is nil until a
@@ -35,11 +33,14 @@ type listenerMetrics struct {
 // registry exists yet.
 var listenerMetricsPtr atomic.Pointer[listenerMetrics]
 
-// initListenerMetrics creates the l2tp listener's Prometheus counter from reg.
+// initListenerMetrics creates the l2tp listener's Prometheus counters from reg.
 func initListenerMetrics(reg metrics.Registry) *listenerMetrics {
 	return &listenerMetrics{
 		readErrorsTotal: reg.Counter("ze_l2tp_listener_read_errors_total",
 			"UDP read errors readLoop swallowed and retried, after the socket-closed case is ruled out."),
+		sourceRefused: reg.CounterVec("ze_l2tp_source_refused_total",
+			"L2TP UDP datagrams refused by source access policy, by reason (denied or not-allowed).",
+			[]string{"reason"}),
 	}
 }
 
@@ -75,4 +76,15 @@ func countReadError() {
 		return
 	}
 	m.readErrorsTotal.Inc()
+}
+
+// countSourceRefusal increments ze_l2tp_source_refused_total for reason
+// ("denied" or "not-allowed"). Safe for concurrent use; a no-op until a
+// metrics registry is bound.
+func countSourceRefusal(reason string) {
+	m := listenerMetricsPtr.Load()
+	if m == nil {
+		return
+	}
+	m.sourceRefused.With(reason).Inc()
 }

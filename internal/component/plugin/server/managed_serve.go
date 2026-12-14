@@ -36,8 +36,10 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/fleet"
@@ -162,6 +164,11 @@ type ManagedServerConfig struct {
 	// Audit configures hub-side fleet audit log retention ceiling. The zero
 	// value uses plugin.DefaultHubAuditConfig().
 	Audit plugin.HubAuditConfig
+
+	// SourceAccess is the initial bus hub source-access policy installed on
+	// every managed listener before accept begins. nil leaves listeners open
+	// until SetSourceAccess installs a policy.
+	SourceAccess *sourceaccess.Policy
 }
 
 // managedLeafCommonName names the managed listener in the subject of the leaf
@@ -172,6 +179,14 @@ const managedLeafCommonName = "ze-managed-hub"
 // managedLoopbackHost is where a co-located client reaches the managed
 // listener, so every issued leaf carries it whatever else is bound.
 const managedLoopbackHost = "127.0.0.1"
+
+var openManagedPolicy = sync.OnceValue(func() *sourceaccess.Policy {
+	pol, err := sourceaccess.Build("bus hub", nil, nil, policygroup.Lookup{})
+	if err != nil {
+		panic("BUG: managed server: open source access policy failed: " + err.Error())
+	}
+	return pol
+})
 
 // ManagedServer authenticates managed fleet clients (per-client secret), answers
 // config-fetch/config-ack/config-held/ping and registered fleet reports over MuxConn,
@@ -237,12 +252,13 @@ type ManagedServer struct {
 	mChainMismatches   metrics.Counter    // ze_managed_chain_mismatches_total
 	mChainResyncs      metrics.CounterVec // ze_managed_chain_resyncs_total{method,result}
 
-	lifecycleMu sync.Mutex // Serializes applying socket changes with shutdown.
-	listeners   []*managedBound
-	ctx         context.Context
-	cancel      context.CancelFunc
-	wg          sync.WaitGroup
-	stopOnce    sync.Once
+	lifecycleMu  sync.Mutex // Serializes applying socket changes with shutdown.
+	listeners    []*managedBound
+	sourceAccess atomic.Pointer[sourceaccess.Policy]
+	ctx          context.Context
+	cancel       context.CancelFunc
+	wg           sync.WaitGroup
+	stopOnce     sync.Once
 }
 
 // managedListenerKey identifies a configured bind request. Multiple port-zero
@@ -301,6 +317,7 @@ func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) { //nolin
 		reg = metrics.NopRegistry{}
 	} else {
 		managedPanics().guard.SetMetricsRegistry(reg)
+		pluginipc.SetHubAccessMetrics(reg)
 	}
 	if cfg.Clock == nil {
 		cfg.Clock = clock.RealClock{}
@@ -362,6 +379,11 @@ func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) { //nolin
 		mChainResyncs: reg.CounterVec("ze_managed_chain_resyncs_total",
 			"Managed configuration hash chain resync outcomes observed by the hub, by method (diff|full|reanchor) and result (ok|failed).",
 			[]string{managedMetricMethod, managedMetricResult}),
+	}
+	if cfg.SourceAccess != nil {
+		srv.sourceAccess.Store(cfg.SourceAccess)
+	} else {
+		srv.sourceAccess.Store(openManagedPolicy())
 	}
 	srv.alarms = NewManagedAlarmStore(ManagedAlarmStoreConfig{
 		Config: alarmsCfg,

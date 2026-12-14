@@ -4,29 +4,54 @@
 package geodns
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/dnsserver"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// parseGeoDNSSections reads the service section of one delivery. present is
+// parseGeoDNSSections reads service and policy in either order. present is
 // false when the delivery carries no service section. It changes no state.
 func parseGeoDNSSections(sections []sdk.ConfigSection) (geodnsConfig, bool, error) {
+	var service map[string]any
+	var groups policygroup.Lookup
+	var present bool
 	for _, s := range sections {
-		if s.Root != configRootService {
+		if requested := s.Root == configRootService || s.Root == policy.RootName; !requested {
 			continue
 		}
-		cfg, err := parseConfig(s.Data)
-		if err != nil {
-			return geodnsConfig{}, true, fmt.Errorf("geodns: %w", err)
+		var root map[string]any
+		if err := json.Unmarshal([]byte(s.Data), &root); err != nil {
+			return geodnsConfig{}, true, fmt.Errorf("geodns: decode %s: %w", s.Root, err)
 		}
-		return cfg, true, nil
+		if s.Root == configRootService {
+			service = root
+			present = true
+			continue
+		}
+		section := configvalue.Section(policy.RootName, root)
+		if section == nil {
+			// The engine delivers {} when the last policy was removed.
+			section = map[string]any{}
+		}
+		groups = policygroup.FromSection(section)
 	}
-	return geodnsConfig{}, false, nil
+	if !present {
+		return geodnsConfig{}, false, nil
+	}
+	cfg, err := parseGeoDNS(service, groups)
+	if err != nil {
+		return geodnsConfig{}, true, fmt.Errorf("geodns: %w", err)
+	}
+	return cfg, true, nil
 }
 
 // registerGeoDNSConfigTx binds tx to the plugin's configure, verify, apply and
@@ -88,15 +113,24 @@ func (in *geodnsInstaller) install(cfg geodnsConfig) error {
 	if prev != nil {
 		prevSerial = prev.serial
 	}
-	st := buildState(cfg)
-	st.serial = computeSerial(cfg.SOA, prevSerial, time.Now())
-	storeState(st)
-	policy := dnsserver.BindStrict
+	next := buildState(cfg)
+	next.serial = computeSerial(cfg.SOA, prevSerial, time.Now())
+
 	if in.boot {
-		policy = dnsserver.BindLenient
-	}
-	if aerr := in.mgr.reconcile(cfg, policy); aerr != nil {
-		if !in.boot {
+		storeState(next)
+		if aerr := in.mgr.reconcile(cfg, dnsserver.BindLenient); aerr != nil {
+			in.log.Error("geodns: listener setup failed", "error", aerr)
+		}
+	} else {
+		// While a reload reconciles listeners, serve the intersection of the
+		// running and candidate source access policies so a refused reload
+		// never widens access even transiently.
+		if prev != nil {
+			window := *prev
+			window.access = sourceaccess.Compose(prev.access, next.access)
+			storeState(&window)
+		}
+		if aerr := in.mgr.reconcile(cfg, dnsserver.BindStrict); aerr != nil {
 			storeState(prev)
 			gmetrics().reloadTotal.With("error").Inc()
 			if errors.Is(aerr, dnsserver.ErrPreviousListenersLost) {
@@ -106,12 +140,15 @@ func (in *geodnsInstaller) install(cfg geodnsConfig) error {
 			}
 			return fmt.Errorf("geodns: %w", aerr)
 		}
-		in.log.Error("geodns: listener setup failed", "error", aerr)
+		storeState(next)
 	}
 	gmetrics().reloadTotal.With("success").Inc()
+	allowCount, denyCount := cfg.Access.counts()
 	in.log.Info("geodns: config applied",
 		"enabled", cfg.Enabled,
 		"listeners", len(cfg.Listeners),
+		"allow-from", allowCount,
+		"deny-from", denyCount,
 		"zones", len(cfg.Zones),
 		"host-sets", len(cfg.HostSets),
 		"sources", len(cfg.Sources))

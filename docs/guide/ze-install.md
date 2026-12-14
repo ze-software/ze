@@ -859,6 +859,16 @@ URL as the bootfile instead of the TFTP binary. This two-stage chainload
 custom-embedded iPXE builds.
 <!-- source: internal/plugins/dhcpserver/handler.go -- isIPXE -->
 
+Both `service tftp-server` and `service image-server` accept `allow-from` and
+`deny-from` from `policy:source-access` to restrict which provisioning clients
+may fetch boot files or disk images (refused TFTP clients receive TFTP `ERROR 2`,
+refused HTTP image-server connections close at `Accept`; counted in
+`ze_tftp_server_source_refused_total` and
+`ze_image_server_source_refused_total`). See
+[Service source access lists](source-access-lists.md).
+<!-- source: internal/plugins/tftpserver/yang/ze-tftp-server-conf.yang -- uses policy:source-access -->
+<!-- source: internal/plugins/imageserver/yang/ze-image-server-conf.yang -- uses policy:source-access -->
+
 The image server generates `boot.ipxe` dynamically at `/install/boot/boot.ipxe`
 with the correct `ze.server`, `ze.image` (lexicographically last `.img` file),
 and `ze.port` (when not 80). A static `boot.ipxe` file in the boot directory

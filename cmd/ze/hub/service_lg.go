@@ -68,6 +68,9 @@ func (s lgService) selfSignedSource() (certStore selfcert.CertStore, listenAddr 
 // the registration hook (register_lg.go) as the only place that noticed.
 var _ nextHopRangesUpdatable = lgService{}
 
+// The reload migrator swaps the looking glass source access policy atomically.
+var _ sourceAccessUpdatable = lgService{}
+
 // buildLGService is the looking-glass factory: startLGService reporting to the
 // daemon's log and terminal.
 func buildLGService(deps *serviceDeps) (Service, error) {
@@ -148,6 +151,7 @@ func startLGService(deps *serviceDeps, log *slog.Logger, console io.Writer) (Ser
 		// The names an operator gave to next-hop ranges. A reload replaces
 		// them through lgService.UpdateNextHopRanges (listener_migrate.go).
 		NextHopRanges: deps.LGNextHopRanges,
+		SourceAccess:  deps.LGSourceAccess,
 		// The unified dispatcher is passed through directly; the lg server
 		// renders each typed response at its edge with the authenticated caller.
 		// It also names AS numbers, by asking the resolve component's

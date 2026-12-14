@@ -27,14 +27,17 @@ func handleShowAS112(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*
 	}
 
 	data := plugin.Map{
-		"enabled":        st.cfg.Enabled,
-		"address-family": st.cfg.AddressFamily,
-		"hostname":       st.cfg.Hostname,
-		"facility":       st.cfg.Facility,
-		"location":       st.cfg.Location,
-		"allow-from":     len(st.cfg.AllowFrom),
-		"zones":          len(servedZones()),
-		"soa-serial":     st.serial,
+		"enabled":             st.cfg.Enabled,
+		"address-family":      st.cfg.AddressFamily,
+		"hostname":            st.cfg.Hostname,
+		"facility":            st.cfg.Facility,
+		"location":            st.cfg.Location,
+		"allow-from":          st.cfg.Access.allowCount,
+		"deny-from":           st.cfg.Access.denyCount,
+		"refused-denied":      as112AccessCounters.Denied(),
+		"refused-not-allowed": as112AccessCounters.NotAllowed(),
+		"zones":               len(servedZones()),
+		"soa-serial":          st.serial,
 	}
 	addRegistryStatus(data)
 

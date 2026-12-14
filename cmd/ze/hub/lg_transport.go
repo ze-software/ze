@@ -21,6 +21,7 @@ import (
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -42,10 +43,11 @@ type lgListener struct {
 type lgListenerConfig struct {
 	// listeners is empty when the config starts no looking glass. A running
 	// one then keeps its listeners and their protocol.
-	listeners []lgListener
-	certName  string
-	authMode  string
-	secret    string
+	listeners    []lgListener
+	certName     string
+	authMode     string
+	secret       string
+	sourceAccess *sourceaccess.Policy
 }
 
 // lgListenerConfigFrom reads what tree asks of the looking-glass listeners

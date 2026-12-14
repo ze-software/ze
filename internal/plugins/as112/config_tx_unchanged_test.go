@@ -25,7 +25,7 @@ func newTestAS112ConfigTx(t *testing.T) *sdk.ConfigTx[as112Config] {
 		inst.mgr.stopAll()
 		stateP.Store(nil)
 	})
-	return sdk.NewConfigTx(as112Config{}, parseAS112Sections, inst.install)
+	return sdk.NewConfigTx(defaultConfig(), parseAS112Sections, inst.install)
 }
 
 // TestConfigTxUnchangedSubtreeIsNoop proves AC-5 for as112: a reload that

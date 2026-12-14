@@ -5,37 +5,29 @@ package as112
 import (
 	"sync/atomic"
 
-	"github.com/ze-software/ze/internal/core/dnsserver"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // as112State is the immutable snapshot the engine publishes on each config
 // generation. The server and the show handler read it without locking;
 // reload swaps the pointer atomically so a query never sees a torn state.
 type as112State struct {
-	cfg     as112Config
-	matcher *dnsserver.Matcher // allow-from prefixes; nil/empty means answer all
-	serial  uint32
+	cfg    as112Config
+	access *sourceaccess.Policy
+	serial uint32
 }
 
 var stateP atomic.Pointer[as112State]
 
-// allowFromLabel is the single label every allow-from entry maps to; the
-// matcher only needs to answer "is this IP in ANY configured prefix", not
-// select between multiple named groups (unlike a host-set selector).
-const allowFromLabel = "allow"
-
-// buildState builds a published snapshot: the validated config plus the
-// compiled allow-from matcher.
+// buildState builds a published snapshot: the validated config, its compiled
+// source access policy, and the SOA serial.
 func buildState(cfg as112Config, serial uint32) *as112State {
-	entries := make([]dnsserver.Entry, 0, len(cfg.AllowFrom))
-	for _, p := range cfg.AllowFrom {
-		entries = append(entries, dnsserver.Entry{Prefix: p, Label: allowFromLabel})
+	pol := cfg.Access.policy
+	// refuse-by-default: guards answerQuery -- parseAS112 always sets Access.policy; only in-package tests constructing bare as112Config literals omit it, where AS112's default is open with on-box exceptions
+	if pol == nil {
+		pol = as112OpenPolicy
 	}
-	var matcher *dnsserver.Matcher
-	if len(entries) > 0 {
-		matcher = dnsserver.BuildMatcher(entries)
-	}
-	return &as112State{cfg: cfg, matcher: matcher, serial: serial}
+	return &as112State{cfg: cfg, access: pol, serial: serial}
 }
 
 func loadState() *as112State { return stateP.Load() }

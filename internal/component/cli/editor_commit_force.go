@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -25,14 +26,26 @@ import (
 // theirs is touched, and that user's editor is told who discarded what. A STALE
 // conflict involves no other user's pending change, so it discards nothing.
 func (e *Editor) CommitSessionForce() (*CommitResult, error) {
-	return e.commitSession(true)
+	return e.commitSession(true, sourceaccess.LocalCommitOrigin())
+}
+
+// CommitSessionForceWithOrigin is CommitSessionForce checked against the
+// management commit lockout guard for origin.
+func (e *Editor) CommitSessionForceWithOrigin(origin sourceaccess.CommitOrigin) (*CommitResult, error) {
+	return e.commitSession(true, origin)
 }
 
 // CommitSessionCandidateForce is CommitSessionCandidate with force. The
 // overridden changes are discarded when MarkCommittedContent confirms the
 // daemon took the candidate.
 func (e *Editor) CommitSessionCandidateForce(stamp time.Time) (*CommitResult, string, error) {
-	return e.commitSessionCandidate(stamp, true)
+	return e.commitSessionCandidate(stamp, true, sourceaccess.LocalCommitOrigin())
+}
+
+// CommitSessionCandidateForceWithOrigin is CommitSessionCandidateForce checked
+// against the management commit lockout guard for origin.
+func (e *Editor) CommitSessionCandidateForceWithOrigin(stamp time.Time, origin sourceaccess.CommitOrigin) (*CommitResult, string, error) {
+	return e.commitSessionCandidate(stamp, true, origin)
 }
 
 // DiscardNoticePath returns the file that tells user what a forced commit by

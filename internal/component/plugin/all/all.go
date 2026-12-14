@@ -29,6 +29,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/doctor/yang"
 	_ "github.com/ze-software/ze/internal/component/firewall/plugins/domain/yang"
 	_ "github.com/ze-software/ze/internal/component/firewall/plugins/irr/yang"
+	_ "github.com/ze-software/ze/internal/component/firewall/plugins/wireguard/yang"
 	_ "github.com/ze-software/ze/internal/component/firewall/yang"
 	_ "github.com/ze-software/ze/internal/component/hub/yang"
 	_ "github.com/ze-software/ze/internal/component/iface/yang"
@@ -84,6 +85,7 @@ import (
 	// Plugin packages — plugin + schema registration.
 	_ "github.com/ze-software/ze/internal/component/firewall/plugins/domain"
 	_ "github.com/ze-software/ze/internal/component/firewall/plugins/irr"
+	_ "github.com/ze-software/ze/internal/component/firewall/plugins/wireguard"
 	_ "github.com/ze-software/ze/internal/component/iface"
 	_ "github.com/ze-software/ze/internal/component/iface/cli"
 	_ "github.com/ze-software/ze/internal/component/policy"
@@ -168,4 +170,8 @@ import (
 	_ "github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/cli"
 	_ "github.com/ze-software/ze/internal/component/resolve/cli"
+
+	// Service block packages -- config.RegisterServiceBlock / RegisterServiceChildren registration.
+	_ "github.com/ze-software/ze/internal/component/config/system"
+	_ "github.com/ze-software/ze/internal/component/plugin/server"
 )

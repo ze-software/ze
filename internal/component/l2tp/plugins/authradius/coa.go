@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp"
@@ -20,6 +21,8 @@ import (
 	"github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/internal/component/traffic"
 	coreCos "github.com/ze-software/ze/internal/core/cos"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/ze"
@@ -32,6 +35,8 @@ import (
 type coaListener struct {
 	conn     *net.UDPConn
 	cfg      coaListenerConfig
+	access   atomic.Pointer[sourceaccess.Policy]
+	counters sourceaccess.Counters
 	done     chan struct{}
 	replayMu sync.Mutex
 	replay   map[coaReplayKey]coaReplayEntry
@@ -46,6 +51,7 @@ type coaListenerConfig struct {
 	Bus            ze.EventBus
 	Dispatch       coaCommandDispatch
 	AllowedSources []net.IP
+	SourceAccess   *sourceaccess.Policy
 
 	// CoARequireMessageAuthenticator is the `coa-require-message-authenticator` leaf
 	// (yang/ze-l2tp-auth-radius-conf.yang). False is the RFC 5176 Section 3.4
@@ -76,7 +82,44 @@ type coaReplayEntry struct {
 
 const coaReplayWindow = 5 * time.Minute
 
+// buildCoAServerPolicy compiles the configured Dynamic Authorization Client
+// addresses into a sourceaccess.Policy. Each IP becomes a /32 or /128 entry;
+// an empty list compiles "none" so every source is refused (RFC 5176 §6.1).
+func buildCoAServerPolicy(allowed []net.IP) (*sourceaccess.Policy, error) {
+	members := make([]string, 0, len(allowed))
+	for _, ip := range allowed {
+		addr, ok := netip.AddrFromSlice(ip)
+		if !ok {
+			continue
+		}
+		addr = addr.Unmap()
+		members = append(members, netip.PrefixFrom(addr, addr.BitLen()).String())
+	}
+	if len(members) == 0 {
+		members = []string{"none"}
+	}
+	return sourceaccess.Build("l2tp auth radius", members, nil, policygroup.Lookup{})
+}
+
+// composeCoAPolicy intersects the configured RADIUS servers policy with the
+// operator's allow-from/deny-from policy so an operator list can only narrow
+// trusted CoA sources and never widen them (RFC 5176 Sections 2.3 and 6.1).
+func composeCoAPolicy(allowed []net.IP, operator *sourceaccess.Policy) (*sourceaccess.Policy, error) {
+	serversPolicy, err := buildCoAServerPolicy(allowed)
+	if err != nil {
+		return nil, err
+	}
+	if operator == nil {
+		return serversPolicy, nil
+	}
+	return sourceaccess.Compose(serversPolicy, operator), nil
+}
+
 func newCoAListener(cfg coaListenerConfig) (*coaListener, error) {
+	accessPolicy, err := composeCoAPolicy(cfg.AllowedSources, cfg.SourceAccess)
+	if err != nil {
+		return nil, fmt.Errorf("coa: source access policy: %w", err)
+	}
 	var bAddr textbuf.Buffer
 	addr, err := net.ResolveUDPAddr("udp4", bAddr.Reset().Byte(':').Int(int64(cfg.Port)).String())
 	if err != nil {
@@ -87,13 +130,26 @@ func newCoAListener(cfg coaListenerConfig) (*coaListener, error) {
 		return nil, fmt.Errorf("coa: listen: %w", err)
 	}
 	cl := &coaListener{
-		conn:   conn,
-		cfg:    cfg,
-		done:   make(chan struct{}),
-		replay: make(map[coaReplayKey]coaReplayEntry),
+		conn:     conn,
+		cfg:      cfg,
+		counters: sourceaccess.Counters{Report: countCoASourceRefusal},
+		done:     make(chan struct{}),
+		replay:   make(map[coaReplayKey]coaReplayEntry),
 	}
+	cl.access.Store(accessPolicy)
 	go cl.serve()
 	return cl, nil
+}
+
+// setSourceAccess atomically replaces the composed source access policy
+// without rebinding the UDP socket. Safe for concurrent use.
+func (cl *coaListener) setSourceAccess(allowed []net.IP, operator *sourceaccess.Policy) error {
+	accessPolicy, err := composeCoAPolicy(allowed, operator)
+	if err != nil {
+		return err
+	}
+	cl.access.Store(accessPolicy)
+	return nil
 }
 
 func (cl *coaListener) Close() error {
@@ -166,9 +222,10 @@ func (cl *coaListener) admitRequest(data []byte, from *net.UDPAddr) *radius.Pack
 	// RFC 5176 Section 2.3: "The Dynamic Authorization Server MUST use the source
 	// IP address of the RADIUS UDP packet to decide which shared secret to use,
 	// so that requests can be proxied." Ze narrows that to the configured Dynamic
-	// Authorization Clients: a source with no secret has no way to authenticate.
-	if !cl.isAllowedSource(from.IP) {
-		logger().Debug("coa: source not in allowed list, discarding", "from", from)
+	// Authorization Clients composed with the operator's source access lists: a
+	// source with no secret has no way to authenticate.
+	if !cl.admitSource(from) {
+		logger().Debug("coa: source refused by access policy, discarding", "from", from)
 		return nil
 	}
 
@@ -365,29 +422,23 @@ func (cl *coaListener) secretForSource(ip net.IP) []byte {
 	return cl.cfg.DefaultSecret
 }
 
-// isAllowedSource answers whether a packet's source is a configured Dynamic
-// Authorization Client.
+// admitSource checks whether a packet's source is admitted by the composed
+// policy of configured Dynamic Authorization Clients and operator source
+// access lists, counting refusals by reason.
 //
 // RFC 5176 Section 6.1: "A Dynamic Authorization Server MUST silently discard
 // Disconnect-Request or CoA-Request packets from untrusted sources."
 //
-// An EMPTY list answers no, and that is the whole of this function's care. The
-// list is `serverIPs(cfg.Servers)` and the listener starts only when
-// `len(cfg.Servers) > 0` (registerCallbacks, register.go), so empty never means
-// "the operator configured nothing". It means every configured server is a
-// hostname and none of them resolved: `resolveCoAHost` logs the failure and
-// returns nil. Reading that empty list as "allow everyone" turned a DNS outage
-// into an open CoA port, where `secretForSource` then hands `DefaultSecret` to
-// any source that asks. A zero value that reads as a valid answer is the defect
-// class in plan/journal/zero-value-as-valid-answer.md, and a guard whose empty
-// input means yes is the one ai/rules/evidence.md names.
-func (cl *coaListener) isAllowedSource(ip net.IP) bool {
-	for _, allowed := range cl.cfg.AllowedSources {
-		if allowed.Equal(ip) {
-			return true
-		}
+// An empty server list builds "none" so every source is refused (fail-closed):
+// when every configured server is a hostname and none resolves, resolveCoAHost
+// logs the failure and returns nil, and Compose with "none" discards every
+// packet even if the operator wrote an allow-from list.
+func (cl *coaListener) admitSource(from *net.UDPAddr) bool {
+	var src netip.Addr
+	if from != nil {
+		src = from.AddrPort().Addr()
 	}
-	return false
+	return cl.counters.Admit(cl.access.Load(), src)
 }
 
 func (cl *coaListener) handleCoA(pkt *radius.Packet, from *net.UDPAddr) {
@@ -937,6 +988,7 @@ func (cl *coaListener) cachedReplay(source netip.AddrPort, pkt *radius.Packet) [
 	defer cl.replayMu.Unlock()
 	cl.pruneReplayLocked(now)
 	entry, ok := cl.replay[key]
+	// refuse-by-default: guards answerRequest -- nil tells the caller the packet is not a cached duplicate, so normal CoA handling runs.
 	if !ok {
 		return nil
 	}

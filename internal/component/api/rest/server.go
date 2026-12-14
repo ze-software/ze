@@ -1,5 +1,6 @@
 // Design: docs/architecture/api/architecture.md -- REST API transport
 // Related: auth.go -- the per-request credential gate and the reload seam that replaces it
+// Related: metrics.go -- source access refusal metrics and default policy
 //
 // Package rest provides an HTTP server that exposes the shared API engine
 // as a RESTful JSON API. All logic lives in the engine; this package is a
@@ -29,6 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -47,7 +49,7 @@ const fieldStatus = "status"
 // convenience routes. Used by parity tests to detect drift from the
 // live command registry.
 var ConvenienceCommands = []string{
-	"show bgp",
+	"show bgp peer",
 	"show version",
 	"show status",
 	"request reload",
@@ -61,6 +63,9 @@ type RESTConfig struct {
 	Authentication api.AuthenticationProvider // Live accepted request-authentication generation.
 	CORSOrigin     string
 	AuditRecorder  audit.Recorder
+	// SourceAccess is the source-address policy enforced at TCP accept.
+	// Nil admits every source.
+	SourceAccess *sourceaccess.Policy
 }
 
 // OpenAPIProvider returns the OpenAPI spec bytes.
@@ -88,11 +93,13 @@ type RESTServer struct {
 	configured []string
 	// bound holds the actual listen addresses once ListenAndServe has bound
 	// them. Populated under mu.
-	bound     []string
-	listeners map[string]net.Listener // bound addr -> listener
-	mu        sync.RWMutex
-	ready     atomic.Bool
-	stopped   bool // set by Shutdown; Reconfigure checks this
+	bound        []string
+	listeners    map[string]*sourceaccess.Listener // bound addr -> listener
+	sourceAccess atomic.Pointer[sourceaccess.Policy]
+	accessCounts sourceaccess.Counters
+	mu           sync.RWMutex
+	ready        atomic.Bool
+	stopped      bool // set by Shutdown; Reconfigure checks this
 }
 
 // NewRESTServer creates a REST API server.
@@ -127,8 +134,10 @@ func NewRESTServer(cfg RESTConfig, engine *api.APIEngine, sessions *api.ConfigSe
 		corsOrigin:     cfg.CORSOrigin,
 		auditRecorder:  cfg.AuditRecorder,
 		configured:     append([]string(nil), cfg.ListenAddrs...),
-		listeners:      make(map[string]net.Listener),
+		listeners:      make(map[string]*sourceaccess.Listener),
 	}
+	s.accessCounts.Report = countRESTSourceRefusal
+	s.sourceAccess.Store(normalizeRESTSourceAccess(cfg.SourceAccess))
 
 	mux := http.NewServeMux()
 	s.registerRoutes(mux)
@@ -178,14 +187,38 @@ func (s *RESTServer) Start(ctx context.Context) (<-chan error, error) {
 	return errCh, nil
 }
 
+// currentSourceAccess returns the active source-address policy, defaulting to
+// an unrestricted policy if none was stored.
+func (s *RESTServer) currentSourceAccess() *sourceaccess.Policy {
+	if p := s.sourceAccess.Load(); p != nil {
+		return p
+	}
+	p := normalizeRESTSourceAccess(nil)
+	s.sourceAccess.Store(p)
+	return p
+}
+
+// SetSourceAccess replaces the source-address policy on every bound REST
+// listener without rebinding or closing established connections. A nil policy
+// admits every source. Safe for concurrent use.
+func (s *RESTServer) SetSourceAccess(p *sourceaccess.Policy) {
+	policy := normalizeRESTSourceAccess(p)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sourceAccess.Store(policy)
+	for _, ln := range s.listeners {
+		ln.SetPolicy(policy)
+	}
+}
+
 func (s *RESTServer) listen(ctx context.Context) ([]net.Listener, error) {
 	var lc net.ListenConfig
 
 	lnSlice := make([]net.Listener, 0, len(s.configured))
-	lnMap := make(map[string]net.Listener, len(s.configured))
+	lnMap := make(map[string]*sourceaccess.Listener, len(s.configured))
 	bound := make([]string, 0, len(s.configured))
 	for _, addr := range s.configured {
-		ln, err := lc.Listen(ctx, "tcp", addr)
+		raw, err := lc.Listen(ctx, "tcp", addr)
 		if err != nil {
 			for _, prev := range lnSlice {
 				if closeErr := prev.Close(); closeErr != nil {
@@ -194,6 +227,7 @@ func (s *RESTServer) listen(ctx context.Context) ([]net.Listener, error) {
 			}
 			return nil, fmt.Errorf("listen %s: %w", addr, err)
 		}
+		ln := sourceaccess.NewListener(raw, s.currentSourceAccess(), &s.accessCounts)
 		resolvedAddr := ln.Addr().String()
 		lnSlice = append(lnSlice, ln)
 		lnMap[resolvedAddr] = ln
@@ -201,6 +235,10 @@ func (s *RESTServer) listen(ctx context.Context) ([]net.Listener, error) {
 	}
 
 	s.mu.Lock()
+	policy := s.currentSourceAccess()
+	for _, ln := range lnMap {
+		ln.SetPolicy(policy)
+	}
 	s.bound = bound
 	s.listeners = lnMap
 	s.mu.Unlock()
@@ -280,10 +318,11 @@ func (s *RESTServer) Reconfigure(ctx context.Context, newAddrs []string) error {
 	}
 
 	var lc net.ListenConfig
-	newLns := make([]net.Listener, 0, len(toAdd))
+	policy := s.currentSourceAccess()
+	newLns := make([]*sourceaccess.Listener, 0, len(toAdd))
 	resolved := make(map[string]string, len(toAdd))
 	for _, addr := range toAdd {
-		ln, err := lc.Listen(ctx, "tcp", addr)
+		raw, err := lc.Listen(ctx, "tcp", addr)
 		if err != nil {
 			for _, prev := range newLns {
 				if closeErr := prev.Close(); closeErr != nil {
@@ -292,6 +331,7 @@ func (s *RESTServer) Reconfigure(ctx context.Context, newAddrs []string) error {
 			}
 			return fmt.Errorf("REST reconfigure bind %s: %w", addr, err)
 		}
+		ln := sourceaccess.NewListener(raw, policy, &s.accessCounts)
 		newLns = append(newLns, ln)
 		resolved[addr] = ln.Addr().String()
 	}
@@ -399,7 +439,7 @@ func (s *RESTServer) registerRoutes(mux *http.ServeMux) {
 
 	// Convenience routes (map to Execute).
 	// Commands listed in ConvenienceCommands for parity testing.
-	mux.HandleFunc("GET /api/v1/peers", s.withAuth(s.handleConvenience("show bgp")))
+	mux.HandleFunc("GET /api/v1/peers", s.withAuth(s.handleConvenience("show bgp peer")))
 	mux.HandleFunc("GET /api/v1/peers/", s.withAuth(s.handlePeerByName))
 	mux.HandleFunc("DELETE /api/v1/peers/", s.withAuth(s.handlePeerAction("teardown")))
 	mux.HandleFunc("POST /api/v1/peers/", s.withAuth(s.handlePeerRefresh))
@@ -530,10 +570,12 @@ func (s *RESTServer) handlePeerByName(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// `show bgp peer` answers the peer rows, a list, and every row carries its
+	// detail fields, so the selected peer's row is answered as the list holds
+	// it, its configured name under "name".
 	var tb textbuf.Buffer
-	tb.Str("show bgp | limit peer ")
+	tb.Str("show bgp peer | limit peer ")
 	command.WriteInvocationValue(&tb, name)
-	tb.Str(" | extensive")
 	result, execErr := s.engine.Execute(r.Context(), &api.ExecuteRequest{Caller: s.callerIdentity(r), Command: tb.String()})
 	if errors.Is(execErr, api.ErrUnauthorized) {
 		writeError(w, http.StatusForbidden, result.Error)
@@ -897,7 +939,9 @@ func (s *RESTServer) handleConfigCommit(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	detail, _ := s.sessions.Diff(fromRESTConfigDiffRequest(caller.Username, id))
-	if err := s.sessions.Commit(fromRESTConfigCommitRequest(caller.Username, id)); err != nil {
+	commitReq := fromRESTConfigCommitRequest(caller.Username, id)
+	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, r.RemoteAddr, false, false)
+	if err := s.sessions.Commit(commitReq); err != nil {
 		writeSessionError(w, err)
 		return
 	}

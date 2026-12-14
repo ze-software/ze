@@ -38,6 +38,7 @@ import (
 	internalresolve "github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -77,6 +78,8 @@ func newWebService(server *zeweb.WebServer, broker *zeweb.EventBroker, editors *
 }
 
 func (*webService) Name() string { return "web" }
+
+var _ sourceAccessUpdatable = (*webService)(nil)
 
 // Shutdown owns one component-lifecycle cleanup worker. It MUST join handlers
 // before draining histories and MUST complete before the caller releases their
@@ -151,7 +154,10 @@ func buildWebService(deps *serviceDeps) (Service, error) {
 		deps.LocalUsersLive,
 		deps.WebArgumentTree,
 		deps.OperationalCommand,
-		deps.Streams,
+		webStartExtras{
+			streams:      deps.Streams,
+			sourceAccess: deps.WebSourceAccess,
+		},
 	)
 	if webSrv == nil {
 		return nil, nil //nolint:nilnil // startWebServer preserves prior best-effort skip behavior
@@ -323,7 +329,17 @@ func wireEventRingToBroker(ring *pluginserver.EventRing, broker *zeweb.EventBrok
 //
 // powerUsers is the caller's zefs snapshot, used to NAME those accounts for the
 // UI. It never decides who may log in; localUsersLive already carries them.
-func startWebServer(store storage.Storage, configPath string, listenAddrs []string, insecureWeb bool, certName string, dispatch zeweb.CommandDispatcher, lineResolver command.CommandResolver, resolvers *resolve.Resolvers, authorizer aaa.Authorizer, recorder audit.Recorder, configOwner *configMutationOwner, powerUsers []authz.UserConfig, localUsersLive func() ([]authz.UserConfig, error), argumentTree func(*command.Node, command.ArgumentQuery) *command.Node, registered func(string) bool, streams ...plugin.CommandStreamHandlers) (*zeweb.WebServer, *zeweb.EventBroker, *zeweb.EditorManager) {
+// webStartExtras carries optional daemon-only wiring for startWebServer.
+type webStartExtras struct {
+	streams      plugin.CommandStreamHandlers
+	sourceAccess *sourceaccess.Policy
+}
+
+func startWebServer(store storage.Storage, configPath string, listenAddrs []string, insecureWeb bool, certName string, dispatch zeweb.CommandDispatcher, lineResolver command.CommandResolver, resolvers *resolve.Resolvers, authorizer aaa.Authorizer, recorder audit.Recorder, configOwner *configMutationOwner, powerUsers []authz.UserConfig, localUsersLive func() ([]authz.UserConfig, error), argumentTree func(*command.Node, command.ArgumentQuery) *command.Node, registered func(string) bool, extras ...webStartExtras) (*zeweb.WebServer, *zeweb.EventBroker, *zeweb.EditorManager) {
+	var extra webStartExtras
+	if len(extras) > 0 {
+		extra = extras[0]
+	}
 	if insecureWeb {
 		authorizer = nil
 	}
@@ -394,9 +410,10 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	renderer.SetDecorators(decorators)
 
 	srv, err := zeweb.NewWebServer(zeweb.WebConfig{
-		ListenAddrs: listenAddrs,
-		CertPEM:     certPEM,
-		KeyPEM:      keyPEM,
+		ListenAddrs:  listenAddrs,
+		CertPEM:      certPEM,
+		KeyPEM:       keyPEM,
+		SourceAccess: extra.sourceAccess,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: web server disabled: %v\n", err)
@@ -599,10 +616,7 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	// CLI handlers: command execution, autocomplete, terminal mode.
 	cliHandler := zeweb.HandleCLICommandWithAuthorizerAndAudit(editorMgr, schema, renderer, authorizer, recorder, dispatch)
 	terminalHandler := zeweb.HandleCLITerminalWithDispatchAuthorizerAndAudit(editorMgr, schema, tree, dispatch, authorizer, recorder, registered)
-	var streamHandlers plugin.CommandStreamHandlers
-	if len(streams) > 0 {
-		streamHandlers = streams[0]
-	}
+	streamHandlers := extra.streams
 	views := zeweb.NewCLIViewTransport(streamHandlers.Admit, webViewBinding(dispatch, lineResolver))
 	streamHandler := views.Handler(editorMgr, terminalHandler, streamHandlers.Dispatch, registered)
 	modeHandler := zeweb.HandleCLIModeToggle(editorMgr, schema, renderer)

@@ -102,10 +102,14 @@ entry before committing again. The refusal names the endpoint and prints the
 exact repair command.
 <!-- source: internal/component/bgp/plugins/bmp/receiver.go -- applyReceiverConfig, bindReceiverListeners -->
 
-BMP uses unauthenticated, unencrypted TCP. Listener addresses and firewall rules
-should restrict access to the monitoring network. RFC 7854 Section 11 recommends
-IPsec tunnel protection where transport security is needed; BMP configuration
-does not itself configure IPsec.
+BMP uses unauthenticated, unencrypted TCP. Listener addresses, per-service
+`allow-from`/`deny-from` [source access lists](source-access-lists.md) under
+`environment bmp` (closed at `Accept`, counted in `ze_bmp_source_refused_total`),
+and firewall rules should restrict access to the monitoring network. RFC 7854
+Section 11 recommends IPsec tunnel protection where transport security is
+needed; BMP configuration does not itself configure IPsec.
+<!-- source: internal/component/bgp/plugins/bmp/yang/ze-bmp-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/bgp/plugins/bmp/metrics.go -- metricBMPSourceRefused -->
 
 ### Sender
 

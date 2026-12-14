@@ -1,0 +1,25 @@
+module ze-firewall-wireguard-conf {
+    namespace "urn:ze:firewall:wireguard:conf";
+    prefix fwwg;
+
+    import ze-iface-conf { prefix iface; }
+    import ze-policy-conf { prefix policy; }
+
+    description "Firewall-enforced source address allow and deny lists for WireGuard
+                 interfaces. Augments each WireGuard interface with the shared
+                 policy:source-access grouping so the leaves exist only when the
+                 firewall WireGuard plugin is linked. Configured lists are lowered
+                 into a reserved firewall table matching the interface's UDP
+                 listen-port without connection-state exemptions.";
+
+    revision 2026-12-14 {
+        description "Initial revision";
+    }
+
+    augment "/iface:interface/iface:wireguard" {
+        description "Source address access lists enforced by the firewall on this
+                     WireGuard interface's UDP listen-port. Requires an explicit
+                     nonzero listen-port when either list is configured.";
+        uses policy:source-access;
+    }
+}

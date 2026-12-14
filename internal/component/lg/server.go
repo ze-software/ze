@@ -4,6 +4,7 @@
 // Detail: handler_graph.go -- AS path topology graph handler
 // Detail: render.go -- templ component rendering
 // Detail: embed.go -- Embedded assets
+// Related: metrics.go -- source access refusal metrics and default policy
 
 // Package lg provides the looking glass HTTP server for Ze.
 //
@@ -57,6 +58,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/version"
 )
 
@@ -156,6 +158,10 @@ type LGConfig struct {
 	// Logger is the structured logger for the LG server.
 	// If nil, the package-level lg logger is used.
 	Logger *slog.Logger
+
+	// SourceAccess is the source-address policy enforced at TCP accept, before
+	// TLS handshake and HTTP parsing. Nil admits every source.
+	SourceAccess *sourceaccess.Policy
 }
 
 // ListenAddr is one address the looking glass binds, and the protocol it serves
@@ -177,16 +183,18 @@ type ListenAddr struct {
 //
 // Safe for concurrent use.
 type transportListener struct {
-	net.Listener
+	*sourceaccess.Listener
 	// tlsCfg is the server's one TLS configuration. Its certificate is read
 	// per handshake (LGServer.getCertificate).
 	tlsCfg   *tls.Config
 	serveTLS atomic.Bool
 }
 
-// Accept waits for the next connection and wraps it in TLS when this listener
-// serves HTTPS. The accept error is returned as the listener gave it:
-// http.Server reads its type to tell a closed listener from a transient fault.
+// Accept waits for the next admitted connection and wraps it in TLS when this
+// listener serves HTTPS. Refused sources are closed inside sourceaccess.Listener
+// before any TLS wrapper is created. The accept error is returned as the
+// listener gave it: http.Server reads its type to tell a closed listener from a
+// transient fault.
 func (l *transportListener) Accept() (net.Conn, error) {
 	conn, err := l.Listener.Accept()
 	if err != nil {
@@ -211,8 +219,10 @@ type LGServer struct {
 	configured []ListenAddr
 	// bound holds the actual listen addresses once ListenAndServe has bound
 	// them. Populated under mu.
-	bound     []string
-	listeners map[string]*transportListener // bound addr -> listener
+	bound        []string
+	listeners    map[string]*transportListener // bound addr -> listener
+	sourceAccess atomic.Pointer[sourceaccess.Policy]
+	accessCounts sourceaccess.Counters
 	// transport is the protocol a configuration gives an address: true for
 	// TLS. Reconfigure reads it when it binds an address and refuses one it
 	// holds no entry for, so a listener a reload adds, or a rollback puts
@@ -387,6 +397,8 @@ func NewLGServer(cfg LGConfig) (*LGServer, error) {
 	s.server.Handler = securityHeaders(errorfragment.Middleware(s.authMiddleware(s.routeRFC8522(mux))))
 
 	s.nextHopRanges.Store(ranges)
+	s.accessCounts.Report = countLGSourceRefusal
+	s.sourceAccess.Store(normalizeLGSourceAccess(cfg.SourceAccess))
 
 	// The certificate sits behind a per-handshake lookup, and the configuration
 	// holds no fixed Certificates list. crypto/tls serves that list ahead of
@@ -526,6 +538,30 @@ func (s *LGServer) UpdateTLSCertificate(certPEM, keyPEM []byte) error {
 	return nil
 }
 
+// currentSourceAccess returns the active source-address policy, defaulting to
+// an unrestricted policy if none was stored.
+func (s *LGServer) currentSourceAccess() *sourceaccess.Policy {
+	if p := s.sourceAccess.Load(); p != nil {
+		return p
+	}
+	p := normalizeLGSourceAccess(nil)
+	s.sourceAccess.Store(p)
+	return p
+}
+
+// SetSourceAccess replaces the source-address policy on every bound looking
+// glass listener without rebinding or closing established connections. A nil
+// policy admits every source. Safe for concurrent use.
+func (s *LGServer) SetSourceAccess(p *sourceaccess.Policy) {
+	policy := normalizeLGSourceAccess(p)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sourceAccess.Store(policy)
+	for _, ln := range s.listeners {
+		ln.SetPolicy(policy)
+	}
+}
+
 // registerRoutes sets up the mux with all LG route handlers.
 func (s *LGServer) registerRoutes() error {
 	// Embedded asset serving.
@@ -642,6 +678,10 @@ func (s *LGServer) ListenAndServe(ctx context.Context) error {
 	}
 
 	s.mu.Lock()
+	policy := s.currentSourceAccess()
+	for _, ln := range lnSlice {
+		ln.SetPolicy(policy)
+	}
 	s.bound = bound
 	s.listeners = lnMap
 	s.mu.Unlock()
@@ -659,9 +699,11 @@ func (s *LGServer) ListenAndServe(ctx context.Context) error {
 	return s.serveAll(lnSlice)
 }
 
-// newTransportListener wraps a bound listener with the protocol it serves.
+// newTransportListener wraps a raw TCP listener with source-access enforcement
+// ahead of TLS so refused sources are closed before any TLS handshake begins.
 func (s *LGServer) newTransportListener(ln net.Listener, serveTLS bool) *transportListener {
-	served := &transportListener{Listener: ln, tlsCfg: s.tlsCfg}
+	accessLn := sourceaccess.NewListener(ln, s.currentSourceAccess(), &s.accessCounts)
+	served := &transportListener{Listener: accessLn, tlsCfg: s.tlsCfg}
 	served.serveTLS.Store(serveTLS)
 	return served
 }

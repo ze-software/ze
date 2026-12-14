@@ -148,7 +148,7 @@ func newCommitNotificationBrowser(t *testing.T, graphicalHandler bool) (*downloa
 		// Isolate the existing consumer from the unfixed graphical response.
 		// The message, commit and OOB renderer are production implementations.
 		mux.HandleFunc("POST /config/commit", func(w http.ResponseWriter, r *http.Request) {
-			answer, err := mgr.runCommit(GetUsernameFromRequest(r), contract.CommitRequest{Action: contract.CommitNow}, nil)
+			answer, err := mgr.runCommit(GetUsernameFromRequest(r), contract.CommitRequest{Action: contract.CommitNow})
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return

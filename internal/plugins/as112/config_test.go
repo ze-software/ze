@@ -79,8 +79,11 @@ func TestParseConfig_AllowFromParses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseConfig: unexpected error: %v", err)
 	}
-	if len(cfg.AllowFrom) != 2 {
-		t.Fatalf("AllowFrom = %v, want 2 entries", cfg.AllowFrom)
+	if cfg.Access.allowCount != 2 {
+		t.Fatalf("Access.allowCount = %d, want 2", cfg.Access.allowCount)
+	}
+	if cfg.Access.policy == nil {
+		t.Fatal("Access.policy = nil, want compiled policy")
 	}
 }
 

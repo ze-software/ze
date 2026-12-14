@@ -9,6 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/dnsserver"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -37,6 +38,7 @@ func init() {
 		Features:                "yang",
 		YANG:                    geodnsyang.ZeGeodnsConf,
 		ConfigRoots:             []string{configRootService},
+		ConfigReads:             []string{policy.RootName},
 		InProcessConfigVerifier: verifyGeoDNSConfig,
 		RunEngine:               runGeoDNSPlugin,
 	}
@@ -137,7 +139,7 @@ func runGeoDNSPlugin(conn net.Conn) int {
 	mgr := newServerManager(log)
 
 	inst := &geodnsInstaller{mgr: mgr, log: log}
-	registerGeoDNSConfigTx(p, sdk.NewConfigTx(geodnsConfig{}, parseGeoDNSSections, inst.install), inst)
+	registerGeoDNSConfigTx(p, sdk.NewConfigTx(defaultConfig(), parseGeoDNSSections, inst.install), inst)
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()

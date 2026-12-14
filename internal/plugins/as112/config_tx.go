@@ -4,30 +4,55 @@
 package as112
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/dnsserver"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// parseAS112Sections reads the service section of one delivery. present is
+// parseAS112Sections reads service and policy in either order. present is
 // false when the delivery carries no service section. It changes no state.
 func parseAS112Sections(sections []sdk.ConfigSection) (as112Config, bool, error) {
+	var service map[string]any
+	var groups policygroup.Lookup
+	var present bool
 	for _, s := range sections {
-		if s.Root != configRootService {
+		if requested := s.Root == configRootService || s.Root == policy.RootName; !requested {
 			continue
 		}
-		cfg, err := parseConfig(s.Data)
-		if err != nil {
-			return as112Config{}, true, fmt.Errorf("as112: %w", err)
+		var root map[string]any
+		if err := json.Unmarshal([]byte(s.Data), &root); err != nil {
+			return as112Config{}, true, fmt.Errorf("as112: decode %s: %w", s.Root, err)
 		}
-		return cfg, true, nil
+		if s.Root == configRootService {
+			service = root
+			present = true
+			continue
+		}
+		section := configvalue.Section(policy.RootName, root)
+		if section == nil {
+			// The engine delivers {} when the last policy was removed.
+			section = map[string]any{}
+		}
+		groups = policygroup.FromSection(section)
 	}
-	return as112Config{}, false, nil
+	if !present {
+		return as112Config{}, false, nil
+	}
+	cfg, err := parseAS112(service, groups)
+	if err != nil {
+		return as112Config{}, true, fmt.Errorf("as112: %w", err)
+	}
+	return cfg, true, nil
 }
 
 // registerAS112ConfigTx binds tx to the plugin's configure, verify, apply and
@@ -116,18 +141,27 @@ func (in *as112Installer) install(cfg as112Config) error {
 		prevSerial = prev.serial
 	}
 	serial := computeSerial(prevSerial, time.Now())
-	storeState(buildState(cfg, serial))
+	next := buildState(cfg, serial)
 
-	policy := dnsserver.BindStrict
 	if in.boot {
-		policy = dnsserver.BindLenient
-	}
-	if aerr := in.mgr.applyConfig(cfg, policy); aerr != nil {
-		if !in.boot {
+		storeState(next)
+		if aerr := in.mgr.applyConfig(cfg, dnsserver.BindLenient); aerr != nil {
+			in.log.Error("as112: listener setup failed", "error", aerr)
+		}
+	} else {
+		// While a reload reconciles listeners, serve the intersection of the
+		// running and candidate source access policies so a refused reload
+		// never widens access even transiently.
+		if prev != nil {
+			window := *prev
+			window.access = sourceaccess.Compose(prev.access, next.access)
+			storeState(&window)
+		}
+		if aerr := in.mgr.applyConfig(cfg, dnsserver.BindStrict); aerr != nil {
 			ametrics().reloadTotal.With("error").Inc()
 			return in.refuse(prev, aerr)
 		}
-		in.log.Error("as112: listener setup failed", "error", aerr)
+		storeState(next)
 	}
 	// The runtime serving state (anycast listener up/down) is driven
 	// separately via prod.onServingChanged from the DNS server's listener
@@ -137,6 +171,7 @@ func (in *as112Installer) install(cfg as112Config) error {
 	in.running = cfg
 	ametrics().reloadTotal.With("success").Inc()
 	in.log.Info("as112: config applied", "enabled", cfg.Enabled, "address-family", cfg.AddressFamily,
+		"allow-from", cfg.Access.allowCount, "deny-from", cfg.Access.denyCount,
 		"dot", cfg.Secure.DoTEnabled, "doh", cfg.Secure.DoHEnabled)
 	return nil
 }

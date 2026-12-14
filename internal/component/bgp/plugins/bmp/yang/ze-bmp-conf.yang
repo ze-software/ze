@@ -4,12 +4,17 @@ module ze-bmp-conf {
 
     import ze-hub-conf { prefix hub; }
     import ze-bgp-conf { prefix bgp; }
+    import ze-policy-conf { prefix policy; }
     import ze-types { prefix zt; }
     import ze-extensions { prefix ze; }
 
     description "BMP (BGP Monitoring Protocol, RFC 7854) configuration for Ze.
                  Receiver listener lives under environment (like web, ssh, lg).
                  Sender and protocol options live under bgp.";
+
+    revision 2026-12-14 {
+        description "Add shared source access lists to the BMP receiver under environment bmp.";
+    }
 
     revision 2026-04-12 {
         description "Initial revision";
@@ -61,6 +66,8 @@ module ze-bmp-conf {
                     }
                 }
             }
+
+            uses policy:source-access;
 
             leaf max-sessions {
                 type uint16 {

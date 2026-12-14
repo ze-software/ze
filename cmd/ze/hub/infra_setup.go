@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 	coreenv "github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -107,7 +109,8 @@ func setupInfraHook(owner *pluginserver.Server, recorder audit.Recorder, mutatio
 		if stopped {
 			return
 		}
-		sshSrv := infraSetup(params, recorder, mutations, liveUsers)
+		sshExcluded := lm != nil && lm.isSSHExcluded()
+		sshSrv := infraSetup(params, recorder, mutations, liveUsers, sshExcluded)
 		if sshSrv == nil {
 			return
 		}
@@ -137,23 +140,44 @@ func setupInfraHook(owner *pluginserver.Server, recorder audit.Recorder, mutatio
 // candidate backends before reload acceptance.
 // It returns the optional SSH server handle after wiring that same bundle
 // through the compile-out seam.
-func infraSetup(params infra.HookParams, recorder audit.Recorder, mutations *configMutationOwner, liveUsers func() ([]aaa.UserCredential, error)) sshServer {
+func infraSetup(params infra.HookParams, recorder audit.Recorder, mutations *configMutationOwner, liveUsers func() ([]aaa.UserCredential, error), sshExcludedArg ...bool) sshServer {
 	log := slogutil.Logger("hub.infra")
 	r := params.Reactor
+	sshExcluded := len(sshExcludedArg) > 0 && sshExcludedArg[0]
 
 	// ssh server handle; built via the seam below (nil when ssh is compiled out).
 	var sshSrv sshServer
 	sshCfg := params.SSHConfig
-	hasSSHConfig := sshCfg.HasConfig
+	hasSSHConfig := sshCfg.HasConfig && !sshExcluded
 
 	// Ephemeral mode: config edit starts daemon with ze.ssh.ephemeral.
-	ephemeralFile := coreenv.Get("ze.ssh.ephemeral")
-	if !hasSSHConfig && ephemeralFile != "" {
+	// A dropped environment/ssh block keeps SSH down even when ephemeral mode
+	// is requested in the environment.
+	ephemeralFile := ""
+	if !sshExcluded {
+		ephemeralFile = coreenv.Get("ze.ssh.ephemeral")
+	}
+	if !sshExcluded && !hasSSHConfig && ephemeralFile != "" {
 		sshCfg = infra.SSHExtractedConfig{
 			Listen:    "127.0.0.1:0",
 			HasConfig: true,
 		}
 		hasSSHConfig = true
+	}
+
+	var sshSourceAccess *sourceaccess.Policy
+	if hasSSHConfig {
+		var policyErr error
+		sshSourceAccess, policyErr = sourceaccess.Build(
+			"environment ssh",
+			sshCfg.AllowFrom,
+			sshCfg.DenyFrom,
+			zeconfig.PolicyLookup(params.ConfigTree),
+		)
+		if policyErr != nil {
+			reportServiceNotStarted(log, os.Stderr, notStarted(serviceNameSSH, blockUnservable(serviceNameSSH, "environment ssh", params.ConfigPath, policyErr)))
+			hasSSHConfig = false
+		}
 	}
 
 	// Resolve the accepted generation once. Its snapshot is the common
@@ -242,6 +266,7 @@ func infraSetup(params infra.HookParams, recorder audit.Recorder, mutations *con
 			EphemeralFile: ephemeralFile,
 			Params:        params,
 			ConfigOwner:   mutations,
+			SourceAccess:  sshSourceAccess,
 			Log:           log,
 		})
 	}

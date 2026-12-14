@@ -16,6 +16,7 @@ import (
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -87,7 +88,8 @@ func TestConfigRollbackRPCStagesTheRunningSourceThroughReload(t *testing.T) {
 	source, sourcePath = store, path
 	require.NoError(t, store.WriteVersion(path, []byte("historical runtime config"), time.Now().Add(-time.Hour)))
 	response, err := configRollbackDispatcher(t).Dispatch(&pluginserver.CommandContext{
-		Username: "rollback-operator", Sender: zePlugin.OperatorSender(), RequestContext: context.Background(),
+		Username: "rollback-operator", Sender: zePlugin.OperatorSender(),
+		RequestContext: sourceaccess.WithCommitOrigin(context.Background(), sourceaccess.LocalCommitOrigin()),
 	}, "request data config rollback name "+filepath.Base(path)+" revision 2")
 	require.NoError(t, err)
 	require.Equal(t, zePlugin.StatusDone, response.Status, response.Error)

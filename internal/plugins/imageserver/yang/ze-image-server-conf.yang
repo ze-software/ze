@@ -2,10 +2,15 @@ module ze-image-server-conf {
     namespace "urn:ze:image-server:conf";
     prefix imgsrv;
 
+    import ze-policy-conf { prefix policy; }
     import ze-service-conf { prefix svc; }
     import ze-extensions { prefix ze; }
 
     description "Image server configuration for Ze provisioning";
+
+    revision 2026-12-14 {
+        description "Add shared source access lists under service image-server.";
+    }
 
     revision 2026-01-01 {
         description "Initial revision";
@@ -52,6 +57,8 @@ module ze-image-server-conf {
                              named, Ze binds the port on every address of the host.";
                 ze:help "HTTP listen port";
             }
+
+            uses policy:source-access;
 
             leaf image-directory {
                 type string;

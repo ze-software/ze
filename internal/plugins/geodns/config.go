@@ -12,7 +12,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/dnsserver"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -196,8 +199,9 @@ type listenerEndpoint struct {
 // geodnsConfig is the parsed, validated configuration.
 type geodnsConfig struct {
 	Enabled        bool
-	Listeners      []listenerEndpoint
 	DefaultTTL     uint32
+	Listeners      []listenerEndpoint
+	Access         *geodnsAccess
 	ClientIPSource string
 	Zones          []string
 	Nameservers    []netip.Addr
@@ -210,23 +214,35 @@ type geodnsConfig struct {
 	Secure dnsserver.SecureConfig
 }
 
-// parseConfig unmarshals the JSON config section and validates every field. It
-// is the single source of truth for both the offline verifier and the engine's
-// OnConfigure, so a config that parses here is loadable. An empty/missing
-// service.geodns container yields a zero (disabled) config.
-func parseConfig(data string) (geodnsConfig, error) {
-	var cfg geodnsConfig
-	cfg.DefaultTTL = defaultTTLSeconds
-	cfg.ClientIPSource = defaultClientIPSource
-	cfg.HostSets = map[string]*hostSet{}
-	cfg.SOA = soaConfig{Contact: "hostmaster", SerialMode: serialModeAutoEpoch, Refresh: 3600, Retry: 600, Expire: 300, Minimum: 300}
-	cfg.Secure = dnsserver.DefaultSecureConfig()
+// defaultConfig is what an absent section runs: disabled, with the YANG
+// defaults and an unrestricted source access policy.
+func defaultConfig() geodnsConfig {
+	return geodnsConfig{
+		Access:         defaultGeoDNSAccess(),
+		DefaultTTL:     defaultTTLSeconds,
+		ClientIPSource: defaultClientIPSource,
+		HostSets:       map[string]*hostSet{},
+		SOA:            soaConfig{Contact: "hostmaster", SerialMode: serialModeAutoEpoch, Refresh: 3600, Retry: 600, Expire: 300, Minimum: 300},
+		Secure:         dnsserver.DefaultSecureConfig(),
+	}
+}
 
+// parseConfig reads a single combined JSON snapshot (used by doctor and unit
+// tests). A running plugin receives service and policy as separate sections in
+// parseGeoDNSSections.
+func parseConfig(data string) (geodnsConfig, error) {
 	var root map[string]any
 	if err := json.Unmarshal([]byte(data), &root); err != nil {
-		return cfg, fmt.Errorf("geodns config: unmarshal: %w", err)
+		return defaultConfig(), fmt.Errorf("geodns config: unmarshal: %w", err)
 	}
-	svc, ok := asMap(root, "service")
+	return parseGeoDNS(root, policygroup.FromSection(configvalue.Section(policy.RootName, root)))
+}
+
+// parseGeoDNS validates every field of service.geodns against groups. An
+// empty/missing service.geodns container yields defaultConfig (disabled).
+func parseGeoDNS(root map[string]any, groups policygroup.Lookup) (geodnsConfig, error) {
+	cfg := defaultConfig()
+	svc, ok := asMap(root, configRootService)
 	if !ok {
 		return cfg, nil
 	}
@@ -251,6 +267,12 @@ func parseConfig(data string) (geodnsConfig, error) {
 		return cfg, err
 	}
 	cfg.Listeners = listeners
+
+	access, err := buildGeoDNSAccess(g, groups)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.Access = access
 
 	if v, ok := asString(g, "default-ttl"); ok {
 		ttl, err := parseTTL(v)

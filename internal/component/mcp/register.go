@@ -1,5 +1,6 @@
 // Design: docs/architecture/mcp/overview.md -- doctor check registration for the mcp component
 // Related: doctor.go -- checkMCPTLSMaterial, the check registered here
+// Related: metrics.go -- registerMCPMetrics registers the source access refusal counter
 //
 // The mcp component is not a plugin, so it registers through the component
 // path (diagnostic.RegisterDoctorCheck) rather than a plugin Registration's
@@ -26,4 +27,5 @@ func init() {
 	if err := diagnostic.RegisterDoctorCheck(mcpTLSDoctorCheck); err != nil {
 		panic("BUG: mcp doctor check registration refused: " + err.Error())
 	}
+	registerMCPMetrics()
 }

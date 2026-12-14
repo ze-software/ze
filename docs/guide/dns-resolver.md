@@ -48,6 +48,29 @@ service {
 }
 ```
 
+To share a client range across services and block one compromised host inside
+it, reference a `policy address-group` in `allow-from` and list the excluded
+host in `deny-from`:
+
+```
+policy {
+	address-group lan {
+		cidr [ 192.168.1.0/24 2001:db8:1::/64 ]
+	}
+}
+service {
+	dns-resolver {
+		enabled true
+		listener lan { ip 192.168.1.1 }
+		allow-from [ @lan ]
+		deny-from [ 192.168.1.66 ]
+		forward { server 192.0.2.53 }
+	}
+}
+```
+<!-- source: internal/plugins/dnsresolver/yang/ze-dns-resolver-conf.yang -- uses policy:source-access -->
+<!-- source: internal/plugins/dnsresolver/source_access.go -- buildResolverAccess -->
+
 `ze config validate` accepts this config. Each listener binds UDP and TCP on
 port 53 of its address. The address does not have to be up yet: on Linux the
 resolver listens on it before the host holds it, and answers once it does, so

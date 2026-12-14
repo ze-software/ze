@@ -30,5 +30,6 @@ Owns Ze's compile-out-able (`ze_web`) HTTPS web server and HTMX UI: TLS certific
 - `fleetui` -- Opt-in (`ze_fleet_ui`) fleet manager shell, page/fragment registries, estate tree, tables, alarms, rollouts, and device views
 - `fleetui/sample` -- Deterministic in-memory sample fleet estate data source for UI review and demo builds (`zem-demo`)
 - `fleetui/sample/register` -- `ze_fleet_ui_sample`-gated registration wiring the sample estate as the active fleet data source
+- `serviceblock` -- Leaf registration of the `environment/web` startup service block for the composition root
 - `testing` -- Headless browser `.wb` test parser, runner, render observer, capture, and expectation checker
 - `yang` -- Compiled `ze-web-conf.yang` schema registration

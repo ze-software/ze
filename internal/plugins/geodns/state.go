@@ -8,6 +8,7 @@ import (
 	"github.com/miekg/dns"
 
 	"github.com/ze-software/ze/internal/core/dnsserver"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // resolverState is the immutable snapshot the engine publishes on each config
@@ -16,6 +17,7 @@ import (
 // state. Mirrors the ntp plugin's published-state pattern.
 type resolverState struct {
 	cfg     geodnsConfig
+	access  *sourceaccess.Policy
 	matcher *dnsserver.Matcher
 	// names is every domain name the configuration gives existence to, in the
 	// lower-cased trailing-dot form fqdn produces. It is the set nameExists
@@ -30,11 +32,11 @@ type resolverState struct {
 // stateP holds the current published snapshot (nil until the first configure).
 var stateP atomic.Pointer[resolverState]
 
-// buildState builds a resolver snapshot: the validated config, the
-// longest-prefix matcher over its sources, and the set of names the config
-// gives existence to.
+// buildState builds a resolver snapshot: the validated config, its compiled
+// source access policy, the longest-prefix matcher over its geo sources, and
+// the set of names the config gives existence to.
 func buildState(cfg geodnsConfig) *resolverState {
-	return &resolverState{cfg: cfg, matcher: buildMatcher(cfg.Sources), names: buildNames(cfg)}
+	return &resolverState{cfg: cfg, access: cfg.Access.compiled(), matcher: buildMatcher(cfg.Sources), names: buildNames(cfg)}
 }
 
 // buildNames collects every name the configuration gives existence to: each

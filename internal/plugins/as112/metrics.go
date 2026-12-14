@@ -25,6 +25,7 @@ type as112Metrics struct {
 	listenerUp    metrics.GaugeVec   // labels: protocol, address
 	reloadTotal   metrics.CounterVec // labels: result
 	deniedTotal   metrics.CounterVec // labels: reason
+	sourceRefused metrics.CounterVec // labels: reason
 }
 
 var as112MetricsPtr atomic.Pointer[as112Metrics]
@@ -37,7 +38,8 @@ func buildMetrics(reg metrics.Registry) *as112Metrics {
 		latency:       reg.Histogram("ze_as112_dns_request_latency_milliseconds", "Time to handle a DNS request, in milliseconds.", latencyBuckets),
 		listenerUp:    reg.GaugeVec("ze_as112_listener_up", "1 while a listener socket is bound, by protocol and listen address.", []string{"protocol", "address"}),
 		reloadTotal:   reg.CounterVec("ze_as112_config_reload_total", "Config generations applied by the engine, by result.", []string{"result"}),
-		deniedTotal:   reg.CounterVec("ze_as112_dns_denied_total", "Queries dropped because the client source was not in allow-from, by reason.", []string{"reason"}),
+		deniedTotal:   reg.CounterVec("ze_as112_dns_denied_total", "Queries dropped because the client source was refused by allow-from or deny-from, by reason.", []string{"reason"}),
+		sourceRefused: reg.CounterVec("ze_as112_source_refused_total", "Source access refusals by winning deny prefix or missing allow match.", []string{"reason"}),
 	}
 }
 
@@ -53,6 +55,10 @@ func ametrics() *as112Metrics {
 	}
 	as112MetricsPtr.CompareAndSwap(nil, buildMetrics(metrics.NopRegistry{}))
 	return as112MetricsPtr.Load()
+}
+
+func countSourceRefusal(reason string) {
+	ametrics().sourceRefused.With(reason).Inc()
 }
 
 // qtypeLabel maps a query type to a bounded label, collapsing anything

@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
@@ -54,6 +55,13 @@ type Manager struct {
 
 	// Hub config for TLS acceptor (external plugins).
 	hubConfig *parent.HubConfig
+
+	// Source-access policy applied to the hub acceptor (installed before Start
+	// when the acceptor is created and swapped atomically on reload without
+	// rebinding). sourceAccessSet distinguishes an explicit SetSourceAccess(nil)
+	// fail-closed install from an unset policy.
+	sourceAccess    *sourceaccess.Policy
+	sourceAccessSet bool
 
 	// The certificate authority the TLS acceptor takes its leaf from, and whose
 	// root every plugin process validates that leaf against. Injected because
@@ -110,7 +118,40 @@ func NewManager() *Manager {
 // SetHubConfig sets the TLS transport config for external plugins.
 // Must be called before StartAll if external plugins are configured.
 func (m *Manager) SetHubConfig(cfg *parent.HubConfig) {
+	m.mu.Lock()
 	m.hubConfig = cfg
+	m.mu.Unlock()
+}
+
+// SetSourceAccess installs policy on the hub acceptor and swaps it atomically
+// on reload without rebinding or closing established plugin connections.
+// Callers MUST build policy with pluginipc.BuildHubAcceptorSourceAccess so
+// Ze's own forked plugins stay admitted. Safe for concurrent use.
+func (m *Manager) SetSourceAccess(policy *sourceaccess.Policy) {
+	m.mu.Lock()
+	m.sourceAccess = policy
+	m.sourceAccessSet = true
+	acceptor := m.acceptor
+	m.mu.Unlock()
+	if acceptor != nil {
+		acceptor.SetSourceAccess(policy)
+	}
+}
+
+// SourceAccessListenHost returns the host address the hub acceptor binds
+// (Servers[0].Host when configured, or empty for the auto-generated loopback
+// hub) so callers can pass it to pluginipc.BuildHubAcceptorSourceAccess. Safe
+// for concurrent use.
+func (m *Manager) SourceAccessListenHost() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.hubConfig == nil {
+		return ""
+	}
+	if len(m.hubConfig.Servers) == 0 {
+		return ""
+	}
+	return m.hubConfig.Servers[0].Host
 }
 
 // SetHubAuthority sets the certificate authority the TLS acceptor takes its
@@ -143,6 +184,7 @@ func (m *Manager) PrepareDeclaredTransport(configs []parent.PluginConfig) error 
 // SetMetricsRegistry stores the registry and forwards it to an existing
 // ProcessManager. The registry can become available after processes start.
 func (m *Manager) SetMetricsRegistry(reg metrics.Registry) {
+	pluginipc.SetHubAccessMetrics(reg)
 	m.mu.Lock()
 	m.metricsRegistry = reg
 	pm := m.procManager
@@ -489,7 +531,26 @@ func (m *Manager) ensureAcceptor(configs []parent.PluginConfig) error {
 	// parent.NewHubAcceptor. Only the policy above is engine-local.
 	// clock.RealClock{} is the option written out at the call site: it decides
 	// when the served leaf is reissued, and a daemon runs on wall time.
-	acceptor, err := parent.NewHubAcceptor(m.hubConfig, m.hubAuthority, clock.RealClock{})
+	//
+	// Thread m.sourceAccess into HubConfig before calling NewHubAcceptor so
+	// NewHubAcceptor installs the policy BEFORE acceptor.Start() begins
+	// accepting connections (zero open window). An explicit SetSourceAccess(nil)
+	// passes a non-nil zero *sourceaccess.Policy{} so NewHubAcceptor still
+	// installs fail-closed before Start.
+	hubCfg := m.hubConfig
+	if m.sourceAccessSet {
+		var cfgCopy parent.HubConfig
+		if m.hubConfig != nil {
+			cfgCopy = *m.hubConfig
+		}
+		if m.sourceAccess != nil {
+			cfgCopy.SourceAccess = m.sourceAccess
+		} else {
+			cfgCopy.SourceAccess = &sourceaccess.Policy{}
+		}
+		hubCfg = &cfgCopy
+	}
+	acceptor, err := parent.NewHubAcceptor(hubCfg, m.hubAuthority, clock.RealClock{})
 	if err != nil {
 		return m.refuseAcceptor(err, hasForked)
 	}

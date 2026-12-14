@@ -1,7 +1,7 @@
 // Design: docs/architecture/command-ownership.md -- the generated composition root
 //
 // Package pluginimports generates internal/component/plugin/all, the product's
-// composition root, from what the tree REGISTERS. It scans for the five kinds
+// composition root, from what the tree REGISTERS. It scans for the six kinds
 // of package whose init() has to run for a feature to exist:
 //
 //   - a plugin: any register.go under a plugin search root
@@ -12,6 +12,9 @@
 //   - an event namespace: a file calling .RegisterNamespace(
 //   - a CLI command owner: a file calling a command or command/registry
 //     registrar, resolved through its imports
+//   - a service-block owner: a file under internal/component/ calling
+//     config.RegisterServiceBlock or config.RegisterServiceChildren, resolved
+//     through its imports
 //
 // A package feature-gates.txt gates leaves the universal all.go for a generated
 // all_<tag>.go carrying that tag's //go:build line, so a build without the tag
@@ -626,6 +629,19 @@ var commandRegistrars = map[string][]string{
 	},
 }
 
+// serviceBlockRegistrars names the config registrars that bind a component's
+// startup exclusion block. A component that calls one of them without being a
+// plugin or RPC owner (the hub's gated surfaces: SSH, web, REST, gRPC, MCP,
+// looking glass, Prometheus exporter) must be blank-imported by plugin/all
+// under its feature tag so schema and startup-exclusion checks run against the
+// same registered blocks the daemon links.
+var serviceBlockRegistrars = map[string][]string{
+	"internal/component/config": {
+		"RegisterServiceBlock",
+		"RegisterServiceChildren",
+	},
+}
+
 // callsCommandRegistrar reports whether pathname holds a CALL to a command
 // registrar, resolved through the file's imports, rather than a comment, a
 // string, or a same-named function of another package.
@@ -634,6 +650,21 @@ var commandRegistrars = map[string][]string{
 // gives: answering false is indistinguishable from a file that registers
 // nothing, and it drops the command from the composition root.
 func callsCommandRegistrar(pathname, module string) (bool, error) {
+	return callsRegisteredFuncs(pathname, module, commandRegistrars)
+}
+
+// callsServiceBlockRegistrar reports whether pathname holds a call to
+// config.RegisterServiceBlock or config.RegisterServiceChildren, resolved
+// through the file's imports. The config package itself does not import
+// itself, so its own definitions never match.
+func callsServiceBlockRegistrar(pathname, module string) (bool, error) {
+	return callsRegisteredFuncs(pathname, module, serviceBlockRegistrars)
+}
+
+// callsRegisteredFuncs reports whether pathname calls any function listed in
+// registrars (keyed by module-relative declaring package path), resolved
+// through the file's imports.
+func callsRegisteredFuncs(pathname, module string, registrars map[string][]string) (bool, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, pathname, nil, parser.SkipObjectResolution)
 	if err != nil {
@@ -650,8 +681,11 @@ func callsCommandRegistrar(pathname, module string) (bool, error) {
 			return false, unquoteErr
 		}
 		rel, below := strings.CutPrefix(imported, module+"/")
-		names, declares := commandRegistrars[rel]
-		if !below || !declares {
+		if !below {
+			continue
+		}
+		names, declares := registrars[rel]
+		if !declares {
 			continue
 		}
 		local := path.Base(rel)
@@ -666,15 +700,20 @@ func callsCommandRegistrar(pathname, module string) (bool, error) {
 			qualified[local] = names
 		}
 	}
-	if len(qualified) == 0 && len(unqualified) == 0 {
-		return false, nil
+	if len(qualified) == 0 {
+		if len(unqualified) == 0 {
+			return false, nil
+		}
 	}
 
 	calls := false
 	ast.Inspect(file, func(n ast.Node) bool {
+		if calls {
+			return false
+		}
 		call, isCall := n.(*ast.CallExpr)
-		if calls || !isCall {
-			return !calls
+		if !isCall {
+			return true
 		}
 		switch fun := call.Fun.(type) {
 		case *ast.SelectorExpr:
@@ -902,6 +941,80 @@ func discoverRootHandlers(root, module string, cycling map[string]bool) ([]strin
 	return found, nil
 }
 
+// discoverServiceBlocks finds production packages under internal/component/
+// that call config.RegisterServiceBlock or config.RegisterServiceChildren.
+// Packages that reach plugin/all or carry codegen:skip are excluded. Feature-
+// gated components land in their own all_<tag>.go via filterTagged.
+func discoverServiceBlocks(root, module string, cycling map[string]bool) ([]string, error) {
+	dir := filepath.Join(root, rpcRoot)
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+
+	var found []string
+	seen := map[string]bool{}
+
+	err := filepath.WalkDir(dir, func(pathname string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if isTestTree(discoveryPath(root, pathname)) {
+			return nil
+		}
+		name := d.Name()
+		if !strings.HasSuffix(name, ".go") {
+			return nil
+		}
+		if strings.HasSuffix(name, "_test.go") {
+			return nil
+		}
+		if isSchemaRegistrationDir(filepath.Base(filepath.Dir(pathname))) {
+			return nil
+		}
+
+		calls, readErr := callsServiceBlockRegistrar(pathname, module)
+		if readErr != nil {
+			return readErr
+		}
+		if !calls {
+			return nil
+		}
+
+		imp, relErr := importPathOf(root, module, pathname)
+		if relErr != nil {
+			return relErr
+		}
+		if cycling[imp] {
+			return nil
+		}
+		if seen[imp] {
+			return nil
+		}
+		seen[imp] = true
+
+		skips, skipErr := pkgSkipsCodegen(filepath.Dir(pathname))
+		if skipErr != nil {
+			return skipErr
+		}
+		if skips {
+			return nil
+		}
+		found = append(found, imp)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	slices.Sort(found)
+
+	return found, nil
+}
+
 // imports is everything the composition root must blank-import, split into the
 // universal file and the per-tag groups.
 type imports struct {
@@ -915,6 +1028,10 @@ type imports struct {
 	// a command with internal/component/command/registry and which nothing else
 	// imports.
 	RootHandlers []string
+	// ServiceBlocks are component packages whose init() registers a startup
+	// service block with config.RegisterServiceBlock or
+	// config.RegisterServiceChildren.
+	ServiceBlocks []string
 	// ByTag holds the gated imports, keyed by the build tag that gates them.
 	ByTag map[string][]string
 	// Tags is the manifest, which the constraint of a nested package reads.
@@ -962,6 +1079,10 @@ func derive(root string) (imports, error) {
 	if err != nil {
 		return imports{}, err
 	}
+	serviceBlocks, err := discoverServiceBlocks(root, module, cycling)
+	if err != nil {
+		return imports{}, err
+	}
 
 	// One package can answer two discoveries: internal/component/ping/cmd both
 	// registers RPCs and owns a CLI command. The blank import is the same line
@@ -973,17 +1094,19 @@ func derive(root string) (imports, error) {
 	rpcs = firstNaming(named, rpcs)
 	namespaces = firstNaming(named, namespaces)
 	rootHandlers = firstNaming(named, rootHandlers)
+	serviceBlocks = firstNaming(named, serviceBlocks)
 
 	byTag := map[string][]string{}
 
 	return imports{
-		Plugins:      filterTagged(tags, plugins, byTag),
-		Schemas:      filterTagged(tags, schemas, byTag),
-		RPCs:         filterTagged(tags, rpcs, byTag),
-		Namespaces:   filterTagged(tags, namespaces, byTag),
-		RootHandlers: filterTagged(tags, rootHandlers, byTag),
-		ByTag:        byTag,
-		Tags:         tags,
+		Plugins:       filterTagged(tags, plugins, byTag),
+		Schemas:       filterTagged(tags, schemas, byTag),
+		RPCs:          filterTagged(tags, rpcs, byTag),
+		Namespaces:    filterTagged(tags, namespaces, byTag),
+		RootHandlers:  filterTagged(tags, rootHandlers, byTag),
+		ServiceBlocks: filterTagged(tags, serviceBlocks, byTag),
+		ByTag:         byTag,
+		Tags:          tags,
 	}, nil
 }
 
@@ -1033,6 +1156,13 @@ func allSource(in imports) []byte {
 	if len(in.RootHandlers) > 0 {
 		b.Str("\n\t// CLI command packages -- command/registry registration.\n")
 		for _, imp := range in.RootHandlers {
+			b.Str("\t_ \"").Str(imp).Str("\"\n")
+		}
+	}
+
+	if len(in.ServiceBlocks) > 0 {
+		b.Str("\n\t// Service block packages -- config.RegisterServiceBlock / RegisterServiceChildren registration.\n")
+		for _, imp := range in.ServiceBlocks {
 			b.Str("\t_ \"").Str(imp).Str("\"\n")
 		}
 	}
@@ -1331,12 +1461,13 @@ func expectedNames(owed []generated) map[string]bool {
 // counts answers what the verdict reports about one derivation.
 func counts(in imports) Counts {
 	return Counts{
-		Plugins:      len(in.Plugins),
-		Schemas:      len(in.Schemas),
-		RPCs:         len(in.RPCs),
-		Namespaces:   len(in.Namespaces),
-		RootHandlers: len(in.RootHandlers),
-		GatedGroups:  len(in.ByTag),
+		Plugins:       len(in.Plugins),
+		Schemas:       len(in.Schemas),
+		RPCs:          len(in.RPCs),
+		Namespaces:    len(in.Namespaces),
+		RootHandlers:  len(in.RootHandlers),
+		ServiceBlocks: len(in.ServiceBlocks),
+		GatedGroups:   len(in.ByTag),
 	}
 }
 

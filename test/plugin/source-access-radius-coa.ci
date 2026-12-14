@@ -1,0 +1,146 @@
+# Test: Does RADIUS CoA narrow configured servers via allow-from/deny-from
+#       without ever widening access to an unconfigured server?
+# Question: When `l2tp auth radius` configures servers 127.0.0.1 and 127.0.0.2
+#           with `allow-from [ 127.0.0.1 127.0.0.3 ]` and `deny-from [ 127.0.0.2 ]`,
+#           does CoA answer Disconnect-NAK (code 42) to 127.0.0.1, silently
+#           discard 127.0.0.2 (denied configured server), and silently discard
+#           127.0.0.3 (allowed by operator list but not a configured server)?
+# Why a unit test cannot decide it: proves the real daemon wiring from YANG and
+# `l2tp auth radius` config delivery through the live UDP CoA listener.
+# VALIDATES: spec-service-source-access-lists AC-18 (RADIUS CoA), AC-24.
+# PREVENTS: RADIUS CoA answering a denied server or widening RFC 5176 trust to
+#           an unconfigured source listed in allow-from.
+
+option=timeout:value=60s
+option=env:var=ze.l2tp.skip-kernel-probe:value=true
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=coa.conf:terminator=EOF_CONF
+l2tp {
+	enabled true;
+	shared-secret s3cr3t;
+	auth {
+		radius {
+			coa-port $PORT2;
+			allow-from [ 127.0.0.1 127.0.0.3 ];
+			deny-from [ 127.0.0.2 ];
+			server radius1 {
+				address 127.0.0.1;
+				port 11812;
+				shared-key testing123;
+			}
+			server radius2 {
+				address 127.0.0.2;
+				port 11812;
+				shared-key testing123;
+			}
+		}
+	}
+}
+environment {
+	l2tp {
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+telemetry {
+	prometheus {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+EOF_CONF
+
+tmpfs=probe.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import hashlib
+import hmac
+import socket
+import struct
+import sys
+import time
+
+coa_port = int(sys.argv[1])
+prom_port = int(sys.argv[2])
+secret = b"testing123"
+
+def attr(kind, val):
+    return bytes([kind, 2 + len(val)]) + val
+
+def build_disconnect_req(ident):
+    attrs = attr(44, b"no-such-session") + attr(55, struct.pack("!I", int(time.time())))
+    ma_attr = attr(80, b"\x00" * 16)
+    total = 20 + len(attrs) + len(ma_attr)
+    pkt = bytearray(struct.pack("!BBH", 40, ident, total) + (b"\x00" * 16) + attrs + ma_attr)
+    ma = hmac.new(secret, pkt, hashlib.md5).digest()
+    pkt[-16:] = ma
+    ra = hashlib.md5(bytes(pkt[:4]) + (b"\x00" * 16) + bytes(pkt[20:]) + secret).digest()
+    pkt[4:20] = ra
+    return bytes(pkt)
+
+def scrape_metrics():
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(5.0)
+    s.connect(("127.0.0.1", prom_port))
+    s.sendall(b"GET /metrics HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+    chunks = []
+    while True:
+        chunk = s.recv(4096)
+        if not chunk:
+            break
+        chunks.append(chunk)
+    s.close()
+    return b"".join(chunks).decode("utf-8", errors="replace")
+
+# 1. Denied configured server (127.0.0.2): silently discarded.
+u2 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+u2.settimeout(1.0)
+u2.bind(("127.0.0.2", 0))
+u2.sendto(build_disconnect_req(2), ("127.0.0.1", coa_port))
+try:
+    r2, _ = u2.recvfrom(2048)
+    raise SystemExit(f"expected silent discard for denied server 127.0.0.2, got {r2!r}")
+except socket.timeout:
+    pass
+finally:
+    u2.close()
+
+# 2. Unconfigured server listed in allow-from (127.0.0.3): still silently discarded (RFC 5176).
+u3 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+u3.settimeout(1.0)
+u3.bind(("127.0.0.3", 0))
+u3.sendto(build_disconnect_req(3), ("127.0.0.1", coa_port))
+try:
+    r3, _ = u3.recvfrom(2048)
+    raise SystemExit(f"expected silent discard for unconfigured source 127.0.0.3, got {r3!r}")
+except socket.timeout:
+    pass
+finally:
+    u3.close()
+
+# 3. Admitted configured server (127.0.0.1): answered with Disconnect-NAK (code 42).
+u1 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+u1.settimeout(5.0)
+u1.bind(("127.0.0.1", 0))
+u1.sendto(build_disconnect_req(1), ("127.0.0.1", coa_port))
+r1, _ = u1.recvfrom(2048)
+u1.close()
+if len(r1) < 20 or r1[0] != 42:
+    raise SystemExit(f"expected Disconnect-NAK (code 42) for 127.0.0.1, got {r1!r}")
+
+metrics = scrape_metrics()
+if 'ze_radius_coa_source_refused_total{reason="denied"} 1' not in metrics:
+    raise SystemExit("expected ze_radius_coa_source_refused_total{reason=\"denied\"} 1")
+if 'ze_radius_coa_source_refused_total{reason="not-allowed"} 1' not in metrics:
+    raise SystemExit("expected ze_radius_coa_source_refused_total{reason=\"not-allowed\"} 1")
+
+print("OK: RADIUS CoA answered 127.0.0.1 and silently discarded denied 127.0.0.2 and unconfigured 127.0.0.3")
+EOF_PROBE
+
+cmd=background:seq=1:name=daemon:exec=ze start coa.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=2:exec=python3 probe.py $PORT2 $PORT3:exit=0
+expect=stdout:contains=OK: RADIUS CoA answered 127.0.0.1 and silently discarded denied 127.0.0.2 and unconfigured 127.0.0.3
+
+cmd=stop:seq=3:name=daemon:signal=term

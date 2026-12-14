@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -363,7 +364,7 @@ func executeTerminalConfigMode(ctx context.Context, schema *config.Schema, viewT
 		result.outputComplete = true
 		return result
 	case verbCommit:
-		answer, err := runWebCommit(mgr, username, cmd.Args, cmd.Operator)
+		answer, err := runWebCommitFrom(mgr, username, cmd.Args, cmd.Operator, remoteAddr)
 		result.output = terminalCommitOutput(answer, err)
 		result.auditSuccess = answer.applied
 		if err != nil {
@@ -463,9 +464,13 @@ func executeTerminalOperationalResult(ctx context.Context, dispatch CommandDispa
 		var tb textbuf.Buffer
 		return tb.Str("pipe error: ").Str(pipeErr).String(), nil, nil, false, errors.New(pipeErr)
 	}
-	rendered, executionErr := dispatch.JSON(ctx, plugin.CallerIdentity{
-		Username: username, RemoteAddr: remoteAddr, Authorizer: plugin.CallerAuthorizer(ctx),
-		RendersResidualChain: true,
+	dispatchCtx := sourceaccess.WithCommitOrigin(
+		ctx,
+		sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, remoteAddr, false, false),
+	)
+	rendered, executionErr := dispatch.JSON(dispatchCtx, plugin.CallerIdentity{
+		Username: username, RemoteAddr: remoteAddr, Surface: audit.Web,
+		Authorizer: plugin.CallerAuthorizer(ctx), RendersResidualChain: true,
 	}, input)
 	if executionErr != nil {
 		output := "error: " + executionErr.Error()
@@ -799,11 +804,16 @@ func terminalCommitOutput(answer webCommitAnswer, err error) string {
 // runWebCommit parses and runs one commit subcommand for the terminal, its
 // refusal's fixes framed for operator, the position the commit was typed at.
 func runWebCommit(mgr *EditorManager, username string, args, operator []string) (webCommitAnswer, error) {
+	return runWebCommitFrom(mgr, username, args, operator, "")
+}
+
+// runWebCommitFrom is runWebCommit carrying the committing request's peer address.
+func runWebCommitFrom(mgr *EditorManager, username string, args, operator []string, remoteAddr string) (webCommitAnswer, error) {
 	req, err := webCommitRequest(args)
 	if err != nil {
 		return webCommitAnswer{}, err
 	}
-	return mgr.runCommit(username, req, operator)
+	return mgr.runCommitFrom(username, req, operator, remoteAddr)
 }
 
 // errDiscardPipe refuses `discard ... | <filter>`: discard prints no output a

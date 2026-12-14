@@ -1,0 +1,78 @@
+# Test: Does the web server with allow-from [ 127.0.0.1 ] serve 127.0.0.1 over
+#       TLS and close 127.0.0.2 before the TLS handshake?
+# Question: When `environment web` configures `allow-from [ 127.0.0.1 ]`, does a
+#           client from 127.0.0.1 complete TLS and receive an HTTP response while
+#           a client from 127.0.0.2 is closed at Accept before TLS ServerHello?
+# Why a unit test cannot decide it: proves the real daemon wiring from YANG
+# through hub config extraction to the pre-TLS sourceaccess wrapper in web.
+# VALIDATES: spec-service-source-access-lists AC-11 (web).
+# PREVENTS: web performing TLS handshakes or serving HTTP to refused sources.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=web.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	web {
+		enabled true;
+		allow-from [ 127.0.0.1 ];
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+EOF_CONF
+
+tmpfs=probe.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import socket
+import ssl
+import sys
+
+port = int(sys.argv[1])
+
+ctx = ssl.create_default_context()
+ctx.check_hostname = False
+ctx.verify_mode = ssl.CERT_NONE
+
+# Admitted source: TLS handshake succeeds and HTTP responds.
+raw1 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+raw1.settimeout(5.0)
+raw1.bind(("127.0.0.1", 0))
+raw1.connect(("127.0.0.1", port))
+with ctx.wrap_socket(raw1, server_hostname="127.0.0.1") as tls1:
+    tls1.sendall(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+    resp = tls1.recv(256)
+if not resp.startswith(b"HTTP/1."):
+    raise SystemExit(f"expected HTTP/1.x response from 127.0.0.1, got {resp!r}")
+
+# Refused source: closed before TLS handshake produces any bytes.
+raw2 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+raw2.settimeout(5.0)
+raw2.bind(("127.0.0.2", 0))
+raw2.connect(("127.0.0.1", port))
+try:
+    with ctx.wrap_socket(raw2, server_hostname="127.0.0.1") as tls2:
+        tls2.recv(64)
+        raise SystemExit("expected TLS failure for refused source 127.0.0.2, but handshake succeeded")
+except (ssl.SSLError, ConnectionResetError, EOFError, BrokenPipeError, OSError):
+    pass
+finally:
+    raw2.close()
+
+print("OK: web admitted 127.0.0.1 over TLS and closed 127.0.0.2 before TLS")
+EOF_PROBE
+
+cmd=background:seq=1:name=daemon:exec=ze start web.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=2:exec=python3 probe.py $PORT:exit=0
+expect=stdout:contains=OK: web admitted 127.0.0.1 over TLS and closed 127.0.0.2 before TLS
+
+cmd=stop:seq=3:name=daemon:signal=term

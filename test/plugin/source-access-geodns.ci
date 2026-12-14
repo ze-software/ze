@@ -1,0 +1,55 @@
+# Test: Does GeoDNS with `deny-from [ 127.0.0.2 ]` answer 127.0.0.2 with RCODE
+#       REFUSED (AA clear) over UDP and TCP while still answering 127.0.0.1 with
+#       its geo-selected record?
+# Why a unit test cannot decide it: proves the real daemon wiring from YANG
+# schema (`uses policy:source-access`) through config delivery to the GeoDNS
+# listener sockets on UDP and TCP.
+# VALIDATES: spec-service-source-access-lists AC-15 through UDP and TCP.
+# PREVENTS: GeoDNS answering a denied source or failing to wire source access
+# lists ahead of zone/geo lookup.
+
+option=timeout:value=45s
+
+stdin=geodns:terminator=EOF_CONF
+service {
+	geodns {
+		enabled true
+		listener loopback {
+			ip 127.0.0.1
+			port $PORT
+		}
+		deny-from [ 127.0.0.2 ]
+		zone geo.test.
+		nameserver 127.0.0.1
+		host-set local {
+			host app.geo.test. {
+				address 198.51.100.42
+			}
+			host denied.geo.test. {
+				address 198.51.100.43
+			}
+		}
+		source 127.0.0.0/8 {
+			host-set local
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze -:stdin=geodns
+
+cmd=foreground:seq=2:exec=le dns query --server 127.0.0.1:$PORT --source 127.0.0.2 --name denied.geo.test --type A --wait 25s
+expect=stdout:contains=rcode REFUSED
+reject=stdout:contains=198.51.100.43
+
+cmd=foreground:seq=3:exec=le dns query --server 127.0.0.1:$PORT --source 127.0.0.2 --name denied.geo.test --type A --tcp
+expect=stdout:contains=rcode REFUSED
+reject=stdout:contains=198.51.100.43
+
+cmd=foreground:seq=4:exec=le dns query --server 127.0.0.1:$PORT --source 127.0.0.1 --name app.geo.test --type A
+expect=stdout:contains=rcode NOERROR
+expect=stdout:contains=198.51.100.42
+
+cmd=foreground:seq=5:exec=le dns query --server 127.0.0.1:$PORT --source 127.0.0.1 --name app.geo.test --type A --tcp
+expect=stdout:contains=rcode NOERROR
+expect=stdout:contains=198.51.100.42

@@ -30,6 +30,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // resolveAPIListeners resolves each API transport's enable flag, effective
@@ -65,57 +66,74 @@ func resolveAPIListeners(tree *zeconfig.Tree) (zeconfig.APIConfig, bool, error) 
 // transport will bind. A start never binds the addresses the config names in
 // place of a variable that outranks them.
 func planAPIListeners(tree *zeconfig.Tree) (cfg zeconfig.APIConfig, ok bool, down []serviceNotStarted) {
+	return planAPIListenersForStart(tree, nil)
+}
+
+// planAPIListenersForStart resolves REST and gRPC listener startup while
+// respecting excludedBlocks from LoadConfigForStart. When a transport's config
+// block was dropped at start, environment variables never reopen that listener.
+func planAPIListenersForStart(tree *zeconfig.Tree, excludedBlocks map[string]bool) (cfg zeconfig.APIConfig, ok bool, down []serviceNotStarted) {
 	// Two questions, deliberately asked separately (see ExtractAPISettings).
 	//
-	// SETTINGS (token, cors-origin, the gRPC TLS pair, and the addresses each
-	// transport names) apply whenever the block exists, whatever said START.
-	// Gating them on `enabled` discarded the operator's instruction when
-	// ze.api-server.rest.enabled or ze.api-server.grpc.enabled started the
-	// transport: the daemon then refused to boot naming the token the operator
-	// had written, bound the 0.0.0.0 default over the loopback address the
-	// block named, or served gRPC in clear while that token crossed the wire
-	// (ai/rules/protocol.md).
+	// SETTINGS (token, cors-origin, the gRPC TLS pair, source access lists,
+	// and the addresses each transport names) apply whenever the block exists,
+	// whatever said START. Gating them on `enabled` discarded the operator's
+	// instruction when ze.api-server.rest.enabled or ze.api-server.grpc.enabled
+	// started the transport: the daemon then refused to boot naming the token
+	// the operator had written, bound the 0.0.0.0 default over the loopback
+	// address the block named, or served gRPC in clear while that token crossed
+	// the wire (ai/rules/protocol.md).
 	cfg, _ = zeconfig.ExtractAPISettings(tree)
 
-	// START comes only from a transport that asks for a listener, so a block
-	// whose rest{} says nothing still means "config does not start REST".
-	// cfg.RESTOn / cfg.GRPCOn carry the config half of that answer, and the
-	// two enable variables below the environment half.
-	if env.IsEnabled("ze.api-server.rest.enabled") && !cfg.RESTOn {
-		cfg.RESTOn = true
-		// No rest{} block at all, so nothing named an address: bind the same
-		// default extractAPIServerList synthesizes for a transport that names
-		// no server.
-		if len(cfg.REST) == 0 {
-			cfg.REST = []zeconfig.APIListenConfig{{Host: "0.0.0.0", Port: "8081"}}
+	if excludedBlocks[blockPathREST] {
+		cfg.RESTOn = false
+		cfg.REST = nil
+	} else {
+		// START comes only from a transport that asks for a listener, so a block
+		// whose rest{} says nothing still means "config does not start REST".
+		// cfg.RESTOn carries the config half of that answer, and the enable
+		// variable below the environment half.
+		if env.IsEnabled("ze.api-server.rest.enabled") && !cfg.RESTOn {
+			cfg.RESTOn = true
+			// No rest{} block at all, so nothing named an address: bind the same
+			// default extractAPIServerList synthesizes for a transport that names
+			// no server.
+			if len(cfg.REST) == 0 {
+				cfg.REST = []zeconfig.APIListenConfig{{Host: "0.0.0.0", Port: "8081"}}
+			}
 		}
-	}
-	if listen := env.Get("ze.api-server.rest.listen"); listen != "" && cfg.RESTOn {
-		host, port, problem := splitListenHostPort(serviceNameREST, "ze.api-server.rest.listen", listen, "0.0.0.0:8081")
-		if problem == nil {
-			// Env-var override replaces the config-provided list with one entry.
-			cfg.REST = []zeconfig.APIListenConfig{{Host: host, Port: port}}
-		} else {
-			down = append(down, notStarted(serviceNameREST, problem))
-			cfg.RESTOn = false
-			cfg.REST = nil
+		if listen := env.Get("ze.api-server.rest.listen"); listen != "" && cfg.RESTOn {
+			host, port, problem := splitListenHostPort(serviceNameREST, "ze.api-server.rest.listen", listen, "0.0.0.0:8081")
+			if problem == nil {
+				// Env-var override replaces the config-provided list with one entry.
+				cfg.REST = []zeconfig.APIListenConfig{{Host: host, Port: port}}
+			} else {
+				down = append(down, notStarted(serviceNameREST, problem))
+				cfg.RESTOn = false
+				cfg.REST = nil
+			}
 		}
 	}
 
-	if env.IsEnabled("ze.api-server.grpc.enabled") && !cfg.GRPCOn {
-		cfg.GRPCOn = true
-		if len(cfg.GRPC) == 0 {
-			cfg.GRPC = []zeconfig.APIListenConfig{{Host: "0.0.0.0", Port: "50051"}}
+	if excludedBlocks[blockPathGRPC] {
+		cfg.GRPCOn = false
+		cfg.GRPC = nil
+	} else {
+		if env.IsEnabled("ze.api-server.grpc.enabled") && !cfg.GRPCOn {
+			cfg.GRPCOn = true
+			if len(cfg.GRPC) == 0 {
+				cfg.GRPC = []zeconfig.APIListenConfig{{Host: "0.0.0.0", Port: "50051"}}
+			}
 		}
-	}
-	if listen := env.Get("ze.api-server.grpc.listen"); listen != "" && cfg.GRPCOn {
-		host, port, problem := splitListenHostPort(serviceNameGRPC, "ze.api-server.grpc.listen", listen, "0.0.0.0:50051")
-		if problem == nil {
-			cfg.GRPC = []zeconfig.APIListenConfig{{Host: host, Port: port}}
-		} else {
-			down = append(down, notStarted(serviceNameGRPC, problem))
-			cfg.GRPCOn = false
-			cfg.GRPC = nil
+		if listen := env.Get("ze.api-server.grpc.listen"); listen != "" && cfg.GRPCOn {
+			host, port, problem := splitListenHostPort(serviceNameGRPC, "ze.api-server.grpc.listen", listen, "0.0.0.0:50051")
+			if problem == nil {
+				cfg.GRPC = []zeconfig.APIListenConfig{{Host: host, Port: port}}
+			} else {
+				down = append(down, notStarted(serviceNameGRPC, problem))
+				cfg.GRPCOn = false
+				cfg.GRPC = nil
+			}
 		}
 	}
 
@@ -148,9 +166,11 @@ type apiBuildInputs struct {
 
 	// Authentication returns one accepted API credential and authorization
 	// generation per request. Reload swaps its backing state atomically.
-	Authentication api.AuthenticationProvider
-	ReloadHook     func() error
-	Recorder       audit.Recorder
+	Authentication   api.AuthenticationProvider
+	ReloadHook       func() error
+	Recorder         audit.Recorder
+	RESTSourceAccess *sourceaccess.Policy
+	GRPCSourceAccess *sourceaccess.Policy
 }
 
 // apiShared is the engine, config session manager, and accepted authentication

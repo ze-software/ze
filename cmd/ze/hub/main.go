@@ -6,6 +6,7 @@
 // Related: main_reload.go -- SIGHUP config reload
 // Related: main_servers.go -- web, LG, SSH server startup
 // Related: main_system.go -- host tuning, resolvers, telemetry
+// Related: source_access.go -- service source access startup plans and policy wiring
 //
 // Package hub provides the ze hub subcommand.
 package hub
@@ -47,6 +48,7 @@ import (
 	"github.com/ze-software/ze/internal/component/managed"
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
+	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	pluginmgr "github.com/ze-software/ze/internal/component/plugin/manager"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -62,6 +64,7 @@ import (
 	"github.com/ze-software/ze/internal/core/report"
 	internalresolve "github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/core/watchdog"
@@ -610,7 +613,11 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 				return earlyCAErr
 			}
 			pm.SetHubAuthority(localCAAuthority(caRoot))
-			pm.SetHubConfig(&firstPass.Hub)
+			earlyHubCfg, earlyHubPolicy := planEarlyHubTransport(firstPass, string(data))
+			pm.SetHubConfig(earlyHubCfg)
+			if earlyHubPolicy != nil {
+				pm.SetSourceAccess(earlyHubPolicy)
+			}
 			return pm.PrepareDeclaredTransport(firstPass.External)
 		})
 		if len(firstPass.External) > 0 {
@@ -877,185 +884,54 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 
 	// Resolve web/LG/MCP listen addresses. Precedence per service:
 	//   env var (compound ip:port[,ip:port]) > CLI flag > config file > off
-	// Each service collects a []string of addresses; every binder is
-	// multi-listener and binds the full slice.
-	var (
-		webAddrs []string
-		mcpAddrs []string
-	)
-	// Names the PKI store entry the HTTPS listener serves. Env first; the config
-	// file fills it in below only when the environment left it blank, matching
-	// the precedence every other web setting uses.
-	webCertificate := env.Get("ze.web.certificate")
-	if webListenAddr != "" {
-		webAddrs = []string{webListenAddr}
-		webEnabled = true
+	// Resolve web and MCP startup from CLI flags, environment overrides,
+	// config blocks, and excludedBlocks. A dropped block stays down regardless
+	// of flags or env vars (AC-33), and a running listener reads allow-from and
+	// deny-from even when enabled is unset (AC-20).
+	webPlan := planWebStartup(loadResult.Tree, excludedBlocks, webListenAddr, webEnabled, insecureWeb, configPath)
+	for _, down := range webPlan.down {
+		reportServiceNotStarted(slogutil.Logger("hub.web"), os.Stderr, down)
 	}
+	webEnabled = webPlan.enabled
+	webAddrs := webPlan.addrs
+	insecureWeb = webPlan.insecure
+	webCertificate := webPlan.certificate
+	webAuthFollowsConfig := webPlan.authFollowsConfig
 
-	// An address variable that does not parse (ze.web.listen here,
-	// ze.mcp.listen below) leaves its service down and ze running: no
-	// service's configuration stops the daemon, because an operator who cannot
-	// reach it cannot correct it (docs/architecture/core-design.md, "Design
-	// decisions"). The problem is kept until the config block has been read,
-	// and applied after it, so that the block cannot start on its own
-	// addresses a service whose variable outranks them.
-	var webListenProblem, mcpListenProblem *opererr.Error
-	if listen := env.Get("ze.web.listen"); listen != "" && len(webAddrs) == 0 {
-		endpoints, parseErr := zeconfig.ParseCompoundListen(listen)
-		if parseErr == nil {
-			webAddrs = make([]string, 0, len(endpoints))
-			for _, ep := range endpoints {
-				webAddrs = append(webAddrs, ep.String())
-			}
-			webEnabled = true
-		} else {
-			webListenProblem = listenUnreadable(serviceNameWeb, "ze.web.listen", listen, "0.0.0.0:3443", parseErr)
-		}
+	mcpPlan := planMCPStartup(loadResult.Tree, excludedBlocks, mcpAddr, mcpToken, configPath)
+	for _, down := range mcpPlan.down {
+		reportServiceNotStarted(slogutil.Logger("hub.mcp"), os.Stderr, down)
 	}
-	if env.IsEnabled("ze.web.enabled") && !webEnabled {
-		webEnabled = true
-	}
-	if env.IsEnabled("ze.web.insecure") && !insecureWeb {
-		insecureWeb = true
-	}
-	if mcpAddr != "" {
-		mcpAddrs = []string{mcpAddr}
-	}
-	if listen := env.Get("ze.mcp.listen"); listen != "" && len(mcpAddrs) == 0 {
-		endpoints, parseErr := zeconfig.ParseCompoundListen(listen)
-		if parseErr == nil {
-			mcpAddrs = make([]string, 0, len(endpoints))
-			for _, ep := range endpoints {
-				mcpAddrs = append(mcpAddrs, ep.String())
-			}
-		} else {
-			mcpListenProblem = listenUnreadable(serviceNameMCP, "ze.mcp.listen", listen, "127.0.0.1:8080", parseErr)
-		}
-	}
-	if env.IsEnabled("ze.mcp.enabled") && len(mcpAddrs) == 0 {
-		mcpAddrs = []string{"127.0.0.1:8080"}
-	}
-	if secret := env.Get("ze.mcp.secret"); secret != "" && mcpToken == "" {
-		mcpToken = secret
-	}
+	mcpAddrs := mcpPlan.addrs
+	mcpToken = mcpPlan.token
+	mcpTokenBase := mcpPlan.tokenBase
+	mcpCfg := mcpPlan.cfg
+	mcpCfgOK := mcpPlan.cfgOK
+	mcpListenOK := mcpPlan.listenOK
+	mcpFollowsConfig := mcpPlan.followsConfig
 
-	// Config file fills in whatever the env vars and CLI flags left blank.
-	// ExtractXxx returns cfg.Servers with at least one entry when the block
-	// is enabled in YANG; every entry flows through to the binder below.
-	//
-	// ADDRESSES come only from a config block that asks for a listener, so
-	// `enabled false` still means "config does not start the web server".
-	// webAuthFollowsConfig records WHICH input decided the web authentication
-	// switch, so a SIGHUP reload can re-answer the same question. The flag and
-	// the environment variable are fixed for the life of the process; only the
-	// config leaf can change under a reload, and it decides only when it decided
-	// here (see the auth reloader registered after the boot guard).
-	webAuthFollowsConfig := false
-	if webCfg, ok := zeconfig.ExtractWebConfig(loadResult.Tree); ok {
-		if len(webAddrs) == 0 {
-			webAddrs = endpointsToAddrs(webCfg.Servers)
-			insecureWeb = webCfg.Insecure
-			webAuthFollowsConfig = true
-		}
-		webEnabled = true
-	}
-	// SETTINGS (certificate, and the address the block names) apply whenever the
-	// block exists, whatever supplied the address. Gating this on `enabled`
-	// discarded the operator's certificate choice when --web, ze.web.listen, or
-	// ze.web.enabled started the server, leaving a self-signed certificate on a
-	// listener the operator believed was serving their own chain.
-	if webSettings, ok := zeconfig.ExtractWebSettings(loadResult.Tree); ok {
-		// Only when something else already said START: a dormant block must not
-		// supply an address, because webEnabled is what starts the web server.
-		// Without this, ze.web.enabled bound the 0.0.0.0:3443 default over the
-		// loopback address the block named (resolveWebListeners below), and with
-		// ze.web.insecure set the daemon refused to boot over an address the
-		// operator had never written.
-		//
-		// Insecure is deliberately NOT taken here. It removes authentication, so
-		// reading it outside the enable gate would let a dormant block disarm a
-		// listener an env var started -- the opposite of what this split fixes
-		// for every other setting.
-		if webEnabled && len(webAddrs) == 0 {
-			webAddrs = endpointsToAddrs(webSettings.Servers)
-		}
-		if webCertificate == "" {
-			webCertificate = webSettings.Certificate
-		}
-		// Say so when that exclusion changes the outcome. The operator wrote
-		// `insecure true` and the web server starts authenticated anyway, which
-		// is silent divergence unless the daemon names the leaf it dropped.
-		// webAuthFollowsConfig is exactly "the block decided the switch", so it
-		// is false both for a dormant block and for an enabled block whose
-		// address a flag or an environment variable supplied first.
-		if webEnabled && webSettings.Insecure && !insecureWeb && !webAuthFollowsConfig {
-			slogutil.Logger("hub.web").Warn(
-				"environment.web insecure not honored: this leaf removes authentication. The block decides web authentication only when it starts the server and names the listen address",
-				"leaf", "environment.web.insecure",
-				"remedy", "set ze.web.insecure=1, or write enabled true in the block and let it name the server address",
-			)
-		}
-	}
-	// ze.web.listen did not parse: the web server is not started, whatever the
-	// block or ze.web.enabled said above, and is reported with its fix.
-	if webListenProblem != nil {
-		reportServiceNotStarted(slogutil.Logger("hub.web"), os.Stderr, notStarted(serviceNameWeb, webListenProblem))
-		webEnabled = false
-	}
-	// Two questions, deliberately asked separately (see ExtractMCPSettings).
-	//
-	// ADDRESSES come only from a config block that asks for a listener, so
-	// `enabled false` still means "config does not start MCP".
-	// A flag or an environment variable that supplied an address owns MCP
-	// enablement for the life of the process (see mgmtAuthInputs).
-	mcpFollowsConfig := len(mcpAddrs) == 0
-	mcpListenCfg, mcpListenOK := zeconfig.ExtractMCPConfig(loadResult.Tree)
-	if mcpListenOK {
-		if len(mcpAddrs) == 0 {
-			mcpAddrs = endpointsToAddrs(mcpListenCfg.Servers)
-		}
-	}
-	// ze.mcp.listen did not parse: MCP is not started, whatever the block or
-	// ze.mcp.enabled supplied above, and is reported with its fix. The variable
-	// supplied the address, so it owns MCP enablement for the life of the
-	// process, as a variable that parses does.
-	if mcpListenProblem != nil {
-		reportServiceNotStarted(slogutil.Logger("hub.mcp"), os.Stderr, notStarted(serviceNameMCP, mcpListenProblem))
-		mcpAddrs = nil
-		mcpFollowsConfig = false
-	}
-	// SETTINGS (auth-mode, secret, identities, oauth, tls) apply whenever the
-	// block exists, whatever supplied the address. Gating these on `enabled`
-	// silently discarded the operator's authentication instruction when the
-	// listener came from `--mcp <port>` or ze.mcp.listen, leaving an accept-all
-	// server (ai/rules/protocol.md).
-	// The flag and environment half of the MCP secret, captured before the config
-	// block fills it in. A reload re-answers the config half against the same
-	// base, so the precedence has one implementation (mgmt_auth_reload.go).
-	mcpTokenBase := mcpToken
-	mcpCfg, mcpCfgOK := zeconfig.ExtractMCPSettings(loadResult.Tree)
-	if mcpCfgOK {
-		mcpCfg = mcpEffectiveSettings(mcpCfg, mcpTokenBase)
-		mcpToken = mcpCfg.Secret
-	}
 	// The looking-glass listeners, effective auth-mode/secret, and certificate.
 	// An excluded environment/looking-glass block stays down even when an
 	// environment override asks for a listener; an env-only bad mode or secret
 	// is isolated here via reportServiceNotStarted without stopping ze.
 	var lgConfig lgListenerConfig
-	if !excludedBlocks["environment/looking-glass"] {
+	if !excludedBlocks[blockPathLG] {
 		effLG, lgConfigErr := zeconfig.ResolveEffectiveLG(loadResult.Tree)
 		if lgConfigErr != nil {
 			reportLGNotStarted(slogutil.Logger("lg.server"), os.Stderr, lgConfigErr)
 		} else if effLG.Active {
 			if refusals := effLG.ModeRefusals(); len(refusals) > 0 {
-				reportServiceNotStarted(slogutil.Logger("lg.server"), os.Stderr, notStarted("looking glass", refusals[0]))
+				reportServiceNotStarted(slogutil.Logger("lg.server"), os.Stderr, notStarted(serviceNameLG, refusals[0]))
+			} else if lgPolicy, lgPolicyErr := sourceaccess.Build("environment looking-glass", effLG.AllowFrom, effLG.DenyFrom, zeconfig.PolicyLookup(loadResult.Tree)); lgPolicyErr != nil {
+				reportServiceNotStarted(slogutil.Logger("lg.server"), os.Stderr,
+					notStarted(serviceNameLG, blockUnservable(serviceNameLG, "environment looking-glass", configPath, lgPolicyErr)))
 			} else {
 				lgConfig = lgListenerConfig{
-					listeners: lgListenersOf(effLG.Servers),
-					certName:  effLG.Certificate,
-					authMode:  effLG.AuthMode,
-					secret:    effLG.Secret,
+					listeners:    lgListenersOf(effLG.Servers),
+					certName:     effLG.Certificate,
+					authMode:     effLG.AuthMode,
+					secret:       effLG.Secret,
+					sourceAccess: lgPolicy,
 				}
 			}
 		}
@@ -1144,11 +1020,16 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		logStartupFailure("resolve boot users", bootUsersErr)
 		return 1
 	}
-	// One transport at a time: a REST or gRPC listen variable that does not
-	// parse leaves that transport down and reported, the other transport
-	// resolves, and ze runs (planAPIListeners, api_infra.go).
-	apiCfg, apiCfgOK, apiDown := planAPIListeners(loadResult.Tree)
+	// One transport at a time: a dropped block or an unreadable REST or gRPC
+	// listen variable leaves that transport down and reported, the other
+	// transport resolves, and ze runs (planAPIListenersForStart, api_infra.go).
+	apiCfg, _, apiDown := planAPIListenersForStart(loadResult.Tree, excludedBlocks)
+	restSourceAccess, grpcSourceAccess, apiPolicyDown := buildAPISourceAccess(loadResult.Tree, &apiCfg, configPath)
+	apiCfgOK := apiCfg.RESTOn || apiCfg.GRPCOn
 	for _, down := range apiDown {
+		reportServiceNotStarted(slogutil.Logger("hub.api"), os.Stderr, down)
+	}
+	for _, down := range apiPolicyDown {
 		reportServiceNotStarted(slogutil.Logger("hub.api"), os.Stderr, down)
 	}
 	apiTokenEnv := env.Get("ze.api-server.token")
@@ -1223,11 +1104,33 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		return true
 	})
 
-	// Wire hub config into process manager for external plugin startup.
+	// Wire hub config into process manager for external plugin startup, with
+	// its source access policy installed before the acceptor binds.
 	if len(hubConfig.Servers) > 1 {
 		slog.Warn("plugin hub: only first server listener is used, extra listeners ignored", "configured", len(hubConfig.Servers))
 	}
+	hubListenHost := ""
+	if len(hubConfig.Servers) > 0 {
+		hubListenHost = hubConfig.Servers[0].Host
+	}
+	acceptorPolicy, acceptorPolicyErr := pluginipc.BuildHubAcceptorSourceAccess(
+		hubListenHost,
+		hubConfig.AllowFrom,
+		hubConfig.DenyFrom,
+		zeconfig.PolicyLookup(loadResult.Tree),
+	)
+	if acceptorPolicyErr != nil {
+		refusal := opererr.Wrap(acceptorPolicyErr,
+			"plugin hub source access configuration is invalid",
+			"the configured plugin hub cannot enforce its access lists; correct the named settings or remove allow-from and deny-from",
+			"ze config validate")
+		fmt.Fprintln(os.Stderr, "startup failed:", refusal)
+		logStartupFailure("plugin hub source access", refusal)
+		return 1
+	}
+	hubConfig.SourceAccess = acceptorPolicy
 	pm.SetHubConfig(&hubConfig)
+	pm.SetSourceAccess(acceptorPolicy)
 
 	// The explicit plugins, as the plugin server takes them. A declared
 	// external plugin forked before the full parse was built by this same
@@ -1313,6 +1216,10 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// The reload gate judges the looking-glass entries of a config against the
 	// store this daemon runs with, also when no looking glass runs.
 	lm.setDaemonStore(store != nil)
+	lm.setPluginHub(pm)
+	lm.setSSHExcluded(excludedBlocks[blockPathSSH])
+	lm.setActiveSourceAccess(buildBootHubSourceAccessPolicies(loadResult.Tree, hubListenHost))
+	defer clearActiveTelemetryExporter(nil)
 	setupInfraHook(apiServer, auditLog, sessionMutations, liveAcceptedLocalUsers, lm)
 	apiServer.SetProcessSpawner(pm)
 	apiServer.Dispatcher().SetAuditRecorder(auditLog)
@@ -1416,6 +1323,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// Install the registry before plugins construct their metric handles.
 	if _, hasTelemetry := configTree["telemetry"]; hasTelemetry && !hasBGPBlock {
 		if st := startStandaloneTelemetry(loadResult.Tree); st != nil {
+			lm.setPrometheus(st.closer)
 			defer st.Close()
 		}
 	}
@@ -1627,14 +1535,15 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 
 	// Start SSH directly when configured without BGP. The shared boot snapshot
 	// and already-installed no-BGP AAA authenticator cross the compile-out seam;
-	// SSH does not own either producer.
-	sshCfg := infra.ExtractSSHConfig(loadResult.Tree)
-	ephemeralFile := env.Get("ze.ssh.ephemeral")
-	if !sshCfg.HasConfig && !hasBGPBlock && ephemeralFile != "" {
-		sshCfg = infra.SSHExtractedConfig{
-			Listen:    "127.0.0.1:0",
-			HasConfig: true,
-		}
+	// SSH does not own either producer. A dropped environment/ssh block keeps
+	// both configured SSH and the ze.ssh.ephemeral fallback down (AC-33).
+	sshCfg, sshSourceAccess, sshDown := planSSHStartup(loadResult.Tree, excludedBlocks[blockPathSSH], !hasBGPBlock, configPath)
+	if sshDown != nil {
+		reportServiceNotStarted(slogutil.Logger("hub.ssh"), os.Stderr, *sshDown)
+	}
+	ephemeralFile := ""
+	if !excludedBlocks[blockPathSSH] {
+		ephemeralFile = env.Get("ze.ssh.ephemeral")
 	}
 	if sshCfg.HasConfig && !hasBGPBlock && sshBuildStandalone != nil {
 		configDir := loadResult.ConfigDir
@@ -1655,6 +1564,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			Dispatch:      sshDispatch,
 			APIServer:     apiServer,
 			ConfigOwner:   sessionMutations,
+			SourceAccess:  sshSourceAccess,
 			Log:           slogutil.Logger("hub.ssh"),
 			Migrator:      lm,
 		}
@@ -1750,19 +1660,27 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		}
 		mcpAddrs = allowed
 	}
-	gnmiAllowed := !excludedBlocks["environment/gnmi"]
+	gnmiAllowed := !excludedBlocks[blockPathGNMI]
+	var gnmiSourceAccess *sourceaccess.Policy
 	if gnmiBuild != nil && gnmiAllowed {
 		if gnmiCfg, gnmiEnabled := zeconfig.ResolveGNMIConfig(loadResult.Tree); gnmiEnabled {
 			if modeRefusals := gnmiCfg.ModeRefusals(); len(modeRefusals) > 0 {
-				reportServiceNotStarted(slogutil.Logger("hub.gnmi"), os.Stderr, notStarted("gNMI server", modeRefusals[0]))
+				reportServiceNotStarted(slogutil.Logger("hub.gnmi"), os.Stderr, notStarted(serviceNameGNMI, modeRefusals[0]))
 				gnmiAllowed = false
-			} else if decl, ok := gnmiMgmtListener(loadResult.Tree); ok {
-				allowed, down := filterMgmtListener(decl)
-				for _, d := range down {
-					reportServiceNotStarted(slogutil.Logger("hub.gnmi"), os.Stderr, d)
-				}
-				if len(allowed) == 0 {
-					gnmiAllowed = false
+			} else if policy, policyErr := sourceaccess.Build("environment gnmi", gnmiCfg.AllowFrom, gnmiCfg.DenyFrom, zeconfig.PolicyLookup(loadResult.Tree)); policyErr != nil {
+				reportServiceNotStarted(slogutil.Logger("hub.gnmi"), os.Stderr,
+					notStarted(serviceNameGNMI, blockUnservable(serviceNameGNMI, "environment gnmi", configPath, policyErr)))
+				gnmiAllowed = false
+			} else {
+				gnmiSourceAccess = policy
+				if decl, ok := gnmiMgmtListener(loadResult.Tree); ok {
+					allowed, down := filterMgmtListener(decl)
+					for _, d := range down {
+						reportServiceNotStarted(slogutil.Logger("hub.gnmi"), os.Stderr, d)
+					}
+					if len(allowed) == 0 {
+						gnmiAllowed = false
+					}
 				}
 			}
 		}
@@ -1856,13 +1774,15 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		// config resolution above and the shared engine/sessions stay always-on.
 		if restBuild != nil || grpcBuild != nil {
 			apiIn := &apiBuildInputs{
-				Config:         apiCfg,
-				Server:         apiServer,
-				Store:          store,
-				ConfigPath:     configPath,
-				Authentication: liveAcceptedAPIAuthentication,
-				ReloadHook:     reloadAfterCommit,
-				Recorder:       auditLog,
+				Config:           apiCfg,
+				Server:           apiServer,
+				Store:            store,
+				ConfigPath:       configPath,
+				Authentication:   liveAcceptedAPIAuthentication,
+				ReloadHook:       reloadAfterCommit,
+				Recorder:         auditLog,
+				RESTSourceAccess: restSourceAccess,
+				GRPCSourceAccess: grpcSourceAccess,
 			}
 			shared := buildAPIShared(apiIn)
 			if restBuild != nil {
@@ -1907,11 +1827,13 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			ConfigPath:        configPath,
 			ReloadAfterCommit: reloadAfterCommit,
 			Recorder:          auditLog,
+			SourceAccess:      gnmiSourceAccess,
 		})
 		if gnmiSrv != nil {
 			gnmiBootCfg, _ := zeconfig.ResolveGNMIConfig(loadResult.Tree)
 			_, gnmiConfigEnabled := zeconfig.ExtractGNMIConfig(loadResult.Tree)
 			lm.setGNMIAuthBase(gnmiBootCfg, !env.IsEnabled("ze.gnmi.enabled"), gnmiConfigEnabled)
+			lm.setGNMI(gnmiSrv)
 		}
 	}
 
@@ -1980,10 +1902,12 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		LGSecret:        lgConfig.secret,
 		LGCertificate:   lgCertificate,
 		LGNextHopRanges: lgNextHopRanges,
+		LGSourceAccess:  lgConfig.sourceAccess,
 		WebEnabled:      webEnabled,
 		WebAddrs:        webAddrs,
 		InsecureWeb:     insecureWeb,
 		WebCertificate:  webCertificate,
+		WebSourceAccess: webPlan.sourceAccess,
 		Authorizer:      liveAAABundleAuthorizer{},
 		Recorder:        auditLog,
 		ConfigOwner:     sessionMutations,
@@ -2011,6 +1935,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			Commands:         commandMetaSource(apiServer),
 			Recorder:         auditLog,
 			LoginServiceGate: checkAcceptedLocalLoginService,
+			SourceAccess:     mcpPlan.sourceAccess,
 		},
 	})
 	for _, svc := range builtServices {
@@ -2030,7 +1955,14 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// including when it has no clients. Only serving blocks need a listener
 	// and certificate. A live config restore uses this server to find a served
 	// client, and live reloads update its listeners and certificate through lm.
-	if managedServer := startManagedServer(managedCtx, store, &hubConfig, authority, caErr); managedServer != nil {
+	managedSourceAccess, managedPolicyErr := sourceaccess.Build("bus hub", hubConfig.AllowFrom, hubConfig.DenyFrom, zeconfig.PolicyLookup(loadResult.Tree))
+	var managedServer *pluginserver.ManagedServer
+	if managedPolicyErr != nil {
+		managedServerStartupFailed(blockUnservable("managed config server", "bus hub", configPath, managedPolicyErr))
+	} else {
+		managedServer = startManagedServerWithSourceAccess(managedCtx, store, &hubConfig, authority, caErr, managedSourceAccess)
+	}
+	if managedServer != nil {
 		// The hub MUST join this server before returning the borrowed store.
 		defer managedServer.Stop()
 		lm.setManaged(managedServer)
@@ -2246,6 +2178,7 @@ func flightRecorderEnabled() bool {
 
 func (st *standaloneTelemetry) Close() {
 	if st.closer != nil {
+		clearActiveTelemetryExporter(st.closer)
 		_ = st.closer.Close()
 	}
 }

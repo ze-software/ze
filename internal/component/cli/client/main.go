@@ -40,6 +40,7 @@ import (
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -88,7 +89,7 @@ func usage() {
 		Examples: []string{
 			"ze cli                           Interactive BGP CLI",
 			"ze cli bgp                       Interactive BGP CLI (explicit)",
-			`ze cli -c "show bgp"             Execute command and exit`,
+			`ze cli -c "show bgp peer"        Execute command and exit`,
 			`ze cli -c "show version"         One-shot command`,
 		},
 	}
@@ -188,6 +189,7 @@ func newAttachedModel(dispatch CommandFunc, executor unicli.CommandExecutor, ed 
 			m = unicli.NewCommandModel(unicli.FilesystemAuthorityOperatorLocal)
 		}
 	}
+	m.SetCommitOrigin(sourceaccess.LocalCommitOrigin())
 	m.SetCommandExecutor(executor)
 	m.SetRegisteredOperational(registered)
 	m.SetStartMode(unicli.ModeOperational)
@@ -197,6 +199,8 @@ func newAttachedModel(dispatch CommandFunc, executor unicli.CommandExecutor, ed 
 	m.SetCommandCompleter(unicli.NewCommandCompleter(cmdTree))
 	injectViewFactories(&m, func() (func() (string, error), error) {
 		return func() (string, error) {
+			// The dashboard reads the speaker figures beside the "peers" rows
+			// (parseDashboardSnapshot), which bare `show bgp` answers.
 			output, err := dispatch("show bgp")
 			if output.TransportComplete != nil {
 				defer output.TransportComplete()
@@ -699,7 +703,7 @@ func writeLocalDiagnostic(answer string) {
 // implementation deciding the format of every surface.
 //
 // A format operator the command already names is the operator's own choice,
-// and it outranks the flag. `show bgp | json compact` is that shape.
+// and it outranks the flag. `show bgp peer | json compact` is that shape.
 // The flag says what to do when the command asks for nothing, and nothing more.
 // Without that precedence a `--format yaml` re-renders the JSON the pipe just
 // produced. Every consumer that asked for JSON on the command line then got
@@ -1306,8 +1310,9 @@ func fetchPeerSelectorsFromDispatch(dispatch CommandFunc) []cmd.Suggestion {
 		return peerCache.suggestions
 	}
 
-	// `show bgp` answers every peer with its address and optional configured name.
-	output, err := dispatch("show bgp")
+	// `show bgp peer` answers the peer rows as a list, each with its address
+	// and, when it has one, its configured name under "name".
+	output, err := dispatch("show bgp peer")
 	if err != nil {
 		return nil
 	}
@@ -1315,18 +1320,13 @@ func fetchPeerSelectorsFromDispatch(dispatch CommandFunc) []cmd.Suggestion {
 		defer output.TransportComplete()
 	}
 
-	var data struct {
-		Peers []struct {
-			Address string `json:"address"`
-			Peer    string `json:"peer"`
-		} `json:"peers"`
-	}
-	if json.Unmarshal([]byte(output.Text), &data) != nil {
+	var rows []peerSelectorRow
+	if json.Unmarshal([]byte(output.Text), &rows) != nil {
 		return nil
 	}
 
 	var suggestions []cmd.Suggestion
-	for _, info := range data.Peers {
+	for _, info := range rows {
 		if info.Address != "" {
 			suggestions = append(suggestions, cmd.Suggestion{
 				Text:        info.Address,
@@ -1334,9 +1334,9 @@ func fetchPeerSelectorsFromDispatch(dispatch CommandFunc) []cmd.Suggestion {
 				Type:        cmd.SuggestionSelector,
 			})
 		}
-		if info.Peer != "" {
+		if info.Name != "" {
 			suggestions = append(suggestions, cmd.Suggestion{
-				Text:        info.Peer,
+				Text:        info.Name,
 				Description: func() string { var tb textbuf.Buffer; return tb.Str("peer (").Str(info.Address).Byte(')').String() }(),
 				Type:        cmd.SuggestionSelector,
 			})
@@ -1349,6 +1349,14 @@ func fetchPeerSelectorsFromDispatch(dispatch CommandFunc) []cmd.Suggestion {
 	}
 
 	return suggestions
+}
+
+// peerSelectorRow is the part of a `show bgp peer` row that peer completion
+// reads: the peer's IP address and its configured name, empty for a peer
+// configured with none.
+type peerSelectorRow struct {
+	Address string `json:"address"`
+	Name    string `json:"name"`
 }
 
 // peerSelectorCache holds cached peer selector suggestions with a TTL.
@@ -1370,24 +1378,19 @@ func fetchPeerSelectors(client *cliClient) []cmd.Suggestion {
 		return peerCache.suggestions
 	}
 
-	// See fetchPeerSelectorsFromDispatch: bare `show bgp`.
-	output, err := client.sendCommandRaw("show bgp")
+	// See fetchPeerSelectorsFromDispatch: the `show bgp peer` row list.
+	output, err := client.sendCommandRaw("show bgp peer")
 	if err != nil {
 		return nil
 	}
 
-	var data struct {
-		Peers []struct {
-			Address string `json:"address"`
-			Peer    string `json:"peer"`
-		} `json:"peers"`
-	}
-	if json.Unmarshal([]byte(output), &data) != nil {
+	var rows []peerSelectorRow
+	if json.Unmarshal([]byte(output), &rows) != nil {
 		return nil
 	}
 
 	var suggestions []cmd.Suggestion
-	for _, info := range data.Peers {
+	for _, info := range rows {
 		if info.Address != "" {
 			suggestions = append(suggestions, cmd.Suggestion{
 				Text:        info.Address,
@@ -1395,9 +1398,9 @@ func fetchPeerSelectors(client *cliClient) []cmd.Suggestion {
 				Type:        cmd.SuggestionSelector,
 			})
 		}
-		if info.Peer != "" {
+		if info.Name != "" {
 			suggestions = append(suggestions, cmd.Suggestion{
-				Text:        info.Peer,
+				Text:        info.Name,
 				Description: func() string { var tb textbuf.Buffer; return tb.Str("peer (").Str(info.Address).Byte(')').String() }(),
 				Type:        cmd.SuggestionSelector,
 			})

@@ -1,0 +1,113 @@
+# Test: Does L2TP with allow-from [ 127.0.0.1 ] answer SCCRQ from 127.0.0.1
+#       with SCCRP and silently drop SCCRQ from 127.0.0.2 while incrementing
+#       ze_l2tp_source_refused_total?
+# Question: When `environment l2tp` configures `allow-from [ 127.0.0.1 ]`, does
+#           an L2TPv2 SCCRQ from 127.0.0.1 receive an SCCRP, while an SCCRQ from
+#           127.0.0.2 receives no reply and increments the L2TP refusal counter?
+# Why a unit test cannot decide it: proves the real daemon wiring from YANG
+# through `environment l2tp` to the live UDP control listener and metrics export.
+# VALIDATES: spec-service-source-access-lists AC-18 (L2TP), AC-24.
+# PREVENTS: L2TP answering tunnel setup from refused peers or omitting refusal counts.
+
+option=timeout:value=60s
+option=env:var=ze.l2tp.skip-kernel-probe:value=true
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=l2tp.conf:terminator=EOF_CONF
+l2tp {
+	enabled true;
+}
+environment {
+	l2tp {
+		allow-from [ 127.0.0.1 ];
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+telemetry {
+	prometheus {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+EOF_CONF
+
+tmpfs=probe.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import socket
+import struct
+import sys
+
+l2tp_port = int(sys.argv[1])
+prom_port = int(sys.argv[2])
+
+def build_sccrq():
+    def avp(attr_type, val):
+        length = 6 + len(val)
+        return struct.pack("!HHH", 0x8000 | length, 0, attr_type) + val
+    avps = b"".join([
+        avp(0, struct.pack("!H", 1)),       # Message Type = SCCRQ (1)
+        avp(2, struct.pack("!H", 0x0100)),  # Protocol Version 1.0
+        avp(3, struct.pack("!I", 3)),       # Framing Capabilities
+        avp(7, b"lac-probe"),               # Host Name
+        avp(9, struct.pack("!H", 100)),     # Assigned Tunnel ID
+    ])
+    total = 12 + len(avps)
+    return struct.pack("!HHHHHH", 0xC802, total, 0, 0, 0, 0) + avps
+
+def scrape_metrics():
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(5.0)
+    s.connect(("127.0.0.1", prom_port))
+    s.sendall(b"GET /metrics HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+    chunks = []
+    while True:
+        chunk = s.recv(4096)
+        if not chunk:
+            break
+        chunks.append(chunk)
+    s.close()
+    return b"".join(chunks).decode("utf-8", errors="replace")
+
+pkt = build_sccrq()
+
+# Refused source: must receive no reply, and refusal counter must increment.
+u2 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+u2.settimeout(1.0)
+u2.bind(("127.0.0.2", 0))
+u2.sendto(pkt, ("127.0.0.1", l2tp_port))
+try:
+    reply2, _ = u2.recvfrom(2048)
+    raise SystemExit(f"expected silent drop for 127.0.0.2, got {reply2!r}")
+except socket.timeout:
+    pass
+finally:
+    u2.close()
+
+# Admitted source: must receive SCCRP (first AVP message type = 2).
+u1 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+u1.settimeout(5.0)
+u1.bind(("127.0.0.1", 0))
+u1.sendto(pkt, ("127.0.0.1", l2tp_port))
+reply1, _ = u1.recvfrom(2048)
+u1.close()
+if len(reply1) < 20:
+    raise SystemExit(f"short L2TP reply from 127.0.0.1: {reply1!r}")
+msg_type = struct.unpack("!H", reply1[18:20])[0]
+if msg_type != 2:
+    raise SystemExit(f"expected SCCRP (message type 2) from 127.0.0.1, got {msg_type}")
+
+metrics = scrape_metrics()
+if 'ze_l2tp_source_refused_total{reason="not-allowed"} 1' not in metrics:
+    raise SystemExit("expected ze_l2tp_source_refused_total{reason=\"not-allowed\"} 1 in /metrics")
+
+print("OK: L2TP answered SCCRP to 127.0.0.1 and silently dropped 127.0.0.2")
+EOF_PROBE
+
+cmd=background:seq=1:name=daemon:exec=ze start l2tp.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=2:exec=python3 probe.py $PORT $PORT2:exit=0
+expect=stdout:contains=OK: L2TP answered SCCRP to 127.0.0.1 and silently dropped 127.0.0.2
+
+cmd=stop:seq=3:name=daemon:signal=term

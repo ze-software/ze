@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/dnsserver"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -131,6 +132,7 @@ func init() {
 		Features:    "yang",
 		YANG:        as112yang.ZeAs112Conf,
 		ConfigRoots: []string{configRootService},
+		ConfigReads: []string{policy.RootName},
 		// StartAfter, never a load: as112 answers the BGP redistribute
 		// orchestrator's late-join replay request, and a build or config without
 		// BGP simply never asks (./le plugin coupling check).
@@ -290,7 +292,7 @@ func runAS112Plugin(conn net.Conn) int {
 	}()
 
 	inst := newAS112Installer(prod, mgr, log)
-	tx := sdk.NewConfigTx(as112Config{}, parseAS112Sections, inst.install)
+	tx := sdk.NewConfigTx(defaultConfig(), parseAS112Sections, inst.install)
 	registerAS112ConfigTx(p, tx, inst)
 	p.OnConfigure(countAS112Error(func(sections []sdk.ConfigSection) error {
 		if !initialized {

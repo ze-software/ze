@@ -123,6 +123,14 @@ after Opened gets a new deadline. Replies within one negotiation do not extend
 that deadline.
 <!-- source: internal/component/l2tp/ppp/session_run.go -- updateLCPConvergence, lcpNegotiating -->
 
+`environment l2tp` accepts `allow-from` and `deny-from` from
+`policy:source-access` to filter incoming tunnel-opening UDP datagrams
+(`ze_l2tp_source_refused_total`; refused packets are silently dropped while
+established tunnels on connected kernel sockets continue unaffected). See
+[Service source access lists](source-access-lists.md).
+<!-- source: internal/component/l2tp/yang/ze-l2tp-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/l2tp/reader_metrics.go -- countSourceRefusal -->
+
 <!-- source: internal/component/l2tp/config.go -- ExtractParameters -->
 
 ## Initiator: dial targets and outgoing calls
@@ -951,7 +959,13 @@ RADIUS client plugin providing:
 - **Accounting** -- Start, Stop, and Interim-Update records (RFC 2866),
   reporting the subscriber address as Framed-IP-Address
 - **CoA/DM** -- Change of Authorization and Disconnect-Message listener
-  (RFC 5176) for RADIUS-initiated session changes and disconnects
+  (RFC 5176) for RADIUS-initiated session changes and disconnects. Add
+  `allow-from` and `deny-from` under `l2tp auth radius` to narrow which
+  configured RADIUS servers may send CoA/DM packets (`ze_radius_coa_source_refused_total`;
+  operator lists narrow configured servers and never widen RFC 5176 trust to
+  unconfigured sources). See [Service source access lists](source-access-lists.md).
+<!-- source: internal/component/l2tp/plugins/authradius/yang/ze-l2tp-auth-radius-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/l2tp/plugins/authradius/metrics.go -- coaSourceRefused -->
 
 Configure `l2tp-auth-radius` as an internal plugin. It refuses external startup
 because authentication and accounting require the engine's process-local state.

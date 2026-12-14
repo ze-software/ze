@@ -1,0 +1,77 @@
+# Test: Does an env-started listener whose `enabled` leaf is unset still
+#       enforce `allow-from` written in its config block?
+# Question: When `environment web` omits `enabled true` and is started via
+#           `ze.web.enabled=1`, does the web listener still enforce
+#           `allow-from [ 127.0.0.1 ]` by serving 127.0.0.1 and closing 127.0.0.2?
+# Why a unit test cannot decide it: proves the live hub startup path reads
+# `allow-from` from a dormant `environment web` block when started by env var.
+# VALIDATES: spec-service-source-access-lists AC-20.
+# PREVENTS: an `enabled` gate dropping `allow-from`/`deny-from` for an
+#           environment-started listener.
+
+option=timeout:value=60s
+option=env:var=ze.web.enabled:value=1
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=env-web.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	web {
+		# enabled is deliberately unset; ze.web.enabled=1 starts the listener.
+		allow-from [ 127.0.0.1 ];
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+EOF_CONF
+
+tmpfs=probe.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import socket
+import ssl
+import sys
+
+port = int(sys.argv[1])
+ctx = ssl.create_default_context()
+ctx.check_hostname = False
+ctx.verify_mode = ssl.CERT_NONE
+
+raw1 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+raw1.settimeout(5.0)
+raw1.bind(("127.0.0.1", 0))
+raw1.connect(("127.0.0.1", port))
+with ctx.wrap_socket(raw1, server_hostname="127.0.0.1") as tls1:
+    tls1.sendall(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+    resp = tls1.recv(256)
+if not resp.startswith(b"HTTP/1."):
+    raise SystemExit(f"expected HTTP response from 127.0.0.1, got {resp!r}")
+
+raw2 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+raw2.settimeout(5.0)
+raw2.bind(("127.0.0.2", 0))
+raw2.connect(("127.0.0.1", port))
+try:
+    with ctx.wrap_socket(raw2, server_hostname="127.0.0.1") as tls2:
+        tls2.recv(64)
+        raise SystemExit("expected TLS failure for refused source 127.0.0.2, but handshake succeeded")
+except (ssl.SSLError, ConnectionResetError, EOFError, BrokenPipeError, OSError):
+    pass
+finally:
+    raw2.close()
+
+print("OK: env-started web listener enforced allow-from from dormant config block")
+EOF_PROBE
+
+cmd=background:seq=1:name=daemon:exec=ze start env-web.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=2:exec=python3 probe.py $PORT:exit=0
+expect=stdout:contains=OK: env-started web listener enforced allow-from from dormant config block
+
+cmd=stop:seq=3:name=daemon:signal=term

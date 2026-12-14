@@ -1,0 +1,168 @@
+# Test: Does editing `policy address-group` update a running listener without
+#       rebind and keep an already-established TCP connection up?
+# Question: When Prometheus exporter configures `allow-from [ @noc ]` with
+#           `noc` holding `127.0.0.1` and `127.0.0.2`, an HTTP/1.1 keep-alive
+#           connection from `127.0.0.2` is opened, and a live commit removes
+#           `127.0.0.2` from `policy address-group noc`:
+#   1. Does a new TCP connection from `127.0.0.2` get closed at Accept?
+#   2. Does the already-established keep-alive connection from `127.0.0.2`
+#      continue serving a second HTTP request (no rebind, no teardown)?
+#   3. Does a new TCP connection from `127.0.0.1` continue receiving HTTP 200?
+# Why a unit test cannot decide it: proves live config reload of `policy`
+# triggers atomic `SetPolicy` on a running listener without rebinding its socket.
+# VALIDATES: spec-service-source-access-lists AC-17.
+# PREVENTS: group edits failing to update running listeners, or rebinding and
+#           dropping established TCP sessions on a list change.
+
+option=timeout:value=90s
+option=storage:value=disk
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=reload.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+policy {
+	address-group noc {
+		cidr [ 127.0.0.1 127.0.0.2 ];
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+telemetry {
+	prometheus {
+		enabled true;
+		allow-from [ @noc ];
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+EOF_CONF
+
+tmpfs=edit.script:terminator=EOF_SCRIPT
+send delete policy address-group noc cidr 127.0.0.2
+send commit now
+wait Session committed:
+kill
+EOF_SCRIPT
+
+tmpfs=holder.py:mode=755:terminator=EOF_HOLDER
+#!/usr/bin/env python3
+import http.client
+import os
+import sys
+
+prom_port = int(sys.argv[1])
+
+class BoundHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host, port, source_ip):
+        super().__init__(host, port, timeout=10.0, source_address=(source_ip, 0))
+
+os.mkfifo("trigger.fifo")
+os.mkfifo("result.fifo")
+
+# 1. Open persistent HTTP/1.1 keep-alive connection from 127.0.0.2 BEFORE reload.
+keep = BoundHTTPConnection("127.0.0.1", prom_port, "127.0.0.2")
+keep.request("GET", "/metrics", headers={"Connection": "keep-alive"})
+r1 = keep.getresponse()
+body1 = r1.read()
+if r1.status != 200 or not body1:
+    raise SystemExit(f"expected initial HTTP 200 from 127.0.0.2, got {r1.status}")
+
+# Signal runner that the keep-alive connection is established.
+print("HOLDING_CONN", flush=True)
+
+# Block until verify.py signals that the group edit has committed.
+with open("trigger.fifo", "r", encoding="utf-8") as trig:
+    trig.read()
+
+# 2. Send a second HTTP request over the SAME already-established TCP socket.
+try:
+    keep.request("GET", "/metrics", headers={"Connection": "close"})
+    r2 = keep.getresponse()
+    body2 = r2.read()
+    keep.close()
+    verdict = "OK" if (r2.status == 200 and body2) else f"FAIL: status={r2.status}"
+except Exception as exc:
+    verdict = f"FAIL: {exc}"
+
+with open("result.fifo", "w", encoding="utf-8") as out:
+    out.write(verdict)
+EOF_HOLDER
+
+tmpfs=verify.py:mode=755:terminator=EOF_VERIFY
+#!/usr/bin/env python3
+import http.client
+import socket
+import sys
+
+prom_port = int(sys.argv[1])
+
+class BoundHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host, port, source_ip):
+        super().__init__(host, port, timeout=5.0, source_address=(source_ip, 0))
+
+# 1. A NEW TCP connection from 127.0.0.2 must now be closed at Accept with 0 bytes.
+s_new = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s_new.settimeout(5.0)
+s_new.bind(("127.0.0.2", 0))
+s_new.connect(("127.0.0.1", prom_port))
+try:
+    s_new.sendall(b"GET /metrics HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+    got_new = s_new.recv(256)
+except (ConnectionResetError, BrokenPipeError):
+    got_new = b""
+finally:
+    s_new.close()
+if got_new != b"":
+    raise SystemExit(f"expected new connection from 127.0.0.2 to close with 0 bytes, got {got_new!r}")
+
+# 2. Wake holder.py and assert the established connection from 127.0.0.2 survived.
+with open("trigger.fifo", "w", encoding="utf-8") as trig:
+    trig.write("go\n")
+with open("result.fifo", "r", encoding="utf-8") as res:
+    verdict = res.read().strip()
+if verdict != "OK":
+    raise SystemExit(f"established connection from 127.0.0.2 failed after reload: {verdict}")
+
+# 3. A new connection from 127.0.0.1 must still succeed.
+ok_conn = BoundHTTPConnection("127.0.0.1", prom_port, "127.0.0.1")
+ok_conn.request("GET", "/metrics", headers={"Connection": "close"})
+r3 = ok_conn.getresponse()
+r3.read()
+ok_conn.close()
+if r3.status != 200:
+    raise SystemExit(f"expected 127.0.0.1 to stay admitted after reload, got {r3.status}")
+
+print("OK: group edit updated running listener without rebind and kept established connection up")
+EOF_VERIFY
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start reload.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=background:seq=3:name=holder:exec=python3 holder.py $PORT2:ready=HOLDING_CONN
+
+cmd=foreground:seq=4:exec=le test fixture plugin/session-editor $PORT reload.conf edit.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=foreground:seq=5:exec=python3 verify.py $PORT2:exit=0
+expect=stdout:contains=OK: group edit updated running listener without rebind and kept established connection up
+
+cmd=stop:seq=6:name=daemon:signal=term

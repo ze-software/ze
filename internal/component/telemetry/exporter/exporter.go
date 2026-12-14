@@ -11,7 +11,10 @@ import (
 
 	"github.com/ze-software/ze/internal/component/telemetry/collector"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
+
+const codeDoctorServiceNotStarted = "doctor-service-not-started"
 
 // Start parses the telemetry config from tree and, if telemetry is enabled,
 // creates a PrometheusRegistry, starts the Prometheus HTTP exporter, registered
@@ -30,12 +33,19 @@ func Start(tree map[string]any, log *slog.Logger) (*metrics.PrometheusRegistry, 
 		return nil, nil
 	}
 
+	policy, err := buildTelemetrySourceAccess(tree, &cfg)
+	if err != nil {
+		log.Warn("metrics server failed to start", "code", codeDoctorServiceNotStarted, "error", err)
+		return nil, nil
+	}
+	cfg.SourceAccess = policy
+
 	reg := metrics.NewPrometheusRegistry()
 	// Phase 6: expose Go runtime (go_*) and process (process_*) metrics.
 	reg.RegisterRuntimeCollectors()
 	srv := &server{}
 	if err := srv.start(reg, cfg); err != nil {
-		log.Warn("metrics server failed to start", "error", err)
+		log.Warn("metrics server failed to start", "code", codeDoctorServiceNotStarted, "error", err)
 		return nil, nil
 	}
 
@@ -70,6 +80,13 @@ type exporterCloser struct {
 	srv      *server
 	mgr      *collector.Manager
 	stopPush func()
+}
+
+// SetSourceAccess replaces the source-address policy on every bound Prometheus
+// listener without rebinding or closing open connections. A nil policy admits
+// every source. Safe for concurrent use.
+func (c *exporterCloser) SetSourceAccess(p *sourceaccess.Policy) {
+	c.srv.SetSourceAccess(p)
 }
 
 func (c *exporterCloser) Close() error {

@@ -56,6 +56,10 @@ only it uses. The client is described in
   the `timeout` leaf (default 5 seconds). tftp-hpa's `negotiate_timeout`
   declines the same way; dnsmasq clamps to 255 instead, which Ze does not
   copy.
+- **Source access lists.** `allow-from` and `deny-from` on
+  `service tftp-server` gate every incoming RRQ and WRQ before opening any file.
+  A refused source receives TFTP ERROR 2 (Access violation) and increments
+  `ze_tftp_server_source_refused_total{reason=...}`.
 - **A channel semaphore bounds concurrency.** The `select` with a `default` arm
   rejects instantly instead of blocking, which a wait group or an atomic counter
   would not give.
@@ -67,15 +71,16 @@ only it uses. The client is described in
 
 ## Config reload
 
-A reload that changes only `timeout` or `max-windowsize`, while every
+A reload that changes only `timeout`, `max-windowsize`, `allow-from`,
+`deny-from`, or a referenced `policy address-group`, while every
 `listen-interface` is bound, keeps the listeners, the semaphore and every
 transfer in flight. With an interface left unbound at boot it takes the full
 path below, which tries that interface again; while that interface is still
-missing the strict bind refuses the reload, the limits change included, and
-the running listeners and transfers go on. Each request takes the values
-running when it arrives, so a transfer keeps the timeout and window it
-started with, and the next request gets the new ones.
-<!-- source: internal/plugins/tftpserver/config_tx.go -- tftpServer.install, tftpServer.onlyLimitsChange, limitsOf -->
+missing the strict bind refuses the reload, the limits or access change
+included, and the running listeners and transfers go on. Each request takes
+the values running when it arrives, so a transfer keeps the timeout and window
+it started with, and the next request gets the new ones.
+<!-- source: internal/plugins/tftpserver/config_tx.go -- tftpServer.install, tftpServer.onlyLimitsChange, limitsOf, accessPolicyOf -->
 
 A reload that changes nothing under `service tftp-server` leaves the server
 alone: `sdk.ConfigTx` finds the parsed config equal to the running one and

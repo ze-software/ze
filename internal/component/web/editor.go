@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -363,12 +364,33 @@ func (m *EditorManager) RenameListEntry(username string, parentPath []string, li
 	return us.editor.RenameListEntry(parentPath, listName, oldKey, dst)
 }
 
-// commit is Commit, and with force a LIVE or STALE conflict applies instead
-// of refusing: the editor discards the other users' overridden changes and
-// leaves them a notice (cli.Editor.CommitSessionForce, AC-32). check, when
-// set, judges the user's editor under the same lock the commit holds, so the
-// view it judged is the view that commits; its error refuses the commit.
-func (m *EditorManager) commit(username string, force bool, check func(contract.Editor) error) (*contract.CommitResult, error) {
+// editorHasPendingChanges reports whether ed has any uncommitted draft changes.
+func editorHasPendingChanges(ed contract.Editor) bool {
+	if sid := ed.SessionID(); sid != "" {
+		if len(ed.PendingChanges(sid)) > 0 {
+			return true
+		}
+	}
+	return ed.Dirty()
+}
+
+// originCommitEditor is implemented by *cli.Editor so web commits pass the
+// committing request's transport identity into the pre-commit lockout guard.
+type originCommitEditor interface {
+	CommitSessionWithOrigin(origin sourceaccess.CommitOrigin) (*contract.CommitResult, error)
+	CommitSessionForceWithOrigin(origin sourceaccess.CommitOrigin) (*contract.CommitResult, error)
+	CommitSessionCandidateWithOrigin(now time.Time, origin sourceaccess.CommitOrigin) (*contract.CommitResult, string, error)
+	CommitSessionCandidateForceWithOrigin(now time.Time, origin sourceaccess.CommitOrigin) (*contract.CommitResult, string, error)
+}
+
+// commitWithOrigin commits username's session with the committing request's
+// trusted transport identity for the management commit lockout guard. With
+// force a LIVE or STALE conflict applies instead of refusing: the editor
+// discards the other users' overridden changes and leaves them a notice
+// (cli.Editor.CommitSessionForce, AC-32). check, when set, judges the user's
+// editor under the same lock the commit holds, so the view it judged is the
+// view that commits; its error refuses the commit.
+func (m *EditorManager) commitWithOrigin(username string, force bool, origin sourceaccess.CommitOrigin, check func(contract.Editor) error) (*contract.CommitResult, error) {
 	us, err := m.GetOrCreate(username)
 	if err != nil {
 		return nil, err
@@ -383,20 +405,45 @@ func (m *EditorManager) commit(username string, force bool, check func(contract.
 		}
 	}
 
+	originEd, hasOrigin := us.editor.(originCommitEditor)
+	if !hasOrigin {
+		if editorHasPendingChanges(us.editor) {
+			if lockErr := config.CheckCommitLockoutContent(origin, m.schema, us.editor.OriginalContent(), us.editor.WorkingContent()); lockErr != nil {
+				return nil, lockErr
+			}
+		}
+	}
+
 	m.mu.RLock()
 	hook := m.commitHook
 	m.mu.RUnlock()
 	if hook == nil {
+		if hasOrigin {
+			if force {
+				return originEd.CommitSessionForceWithOrigin(origin)
+			}
+			return originEd.CommitSessionWithOrigin(origin)
+		}
 		if force {
 			return us.editor.CommitSessionForce()
 		}
 		return us.editor.CommitSession()
 	}
-	commitCandidate := us.editor.CommitSessionCandidate
-	if force {
-		commitCandidate = us.editor.CommitSessionCandidateForce
+	var result *contract.CommitResult
+	var content string
+	if hasOrigin {
+		if force {
+			result, content, err = originEd.CommitSessionCandidateForceWithOrigin(time.Now(), origin)
+		} else {
+			result, content, err = originEd.CommitSessionCandidateWithOrigin(time.Now(), origin)
+		}
+	} else {
+		commitCandidate := us.editor.CommitSessionCandidate
+		if force {
+			commitCandidate = us.editor.CommitSessionCandidateForce
+		}
+		result, content, err = commitCandidate(time.Now())
 	}
-	result, content, err := commitCandidate(time.Now())
 	if err != nil || result == nil || len(result.Conflicts) > 0 || result.Applied == 0 {
 		return result, err
 	}

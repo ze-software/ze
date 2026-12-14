@@ -12,7 +12,10 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -102,6 +105,31 @@ func HandleConfigUpload(mgr *EditorManager, validate func(content, path string) 
 				http.Error(w, tb.Str("config validation failed:\n").Err(verr).String(), http.StatusBadRequest)
 				return
 			}
+		}
+
+		previous, prevErr := mgr.committedConfig()
+		if prevErr != nil {
+			readRefusal := opererr.Wrap(prevErr,
+				"failed to read the current running configuration",
+				"Ze could not verify management source access before accepting the uploaded configuration",
+				"ze show doctor",
+			)
+			http.Error(w, readRefusal.Error(), http.StatusInternalServerError)
+			return
+		}
+		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, r.RemoteAddr, false, false)
+		if lockErr := config.CheckCommitLockoutContent(origin, mgr.schema, string(previous), content); lockErr != nil {
+			if opErr, ok := errors.AsType[*opererr.Error](lockErr); ok {
+				http.Error(w, opErr.Error(), http.StatusBadRequest)
+				return
+			}
+			lockRefusal := opererr.Wrap(lockErr,
+				"cannot verify management source access for uploaded configuration",
+				"Ze could not inspect the uploaded configuration for management access lockout",
+				"run ze config validate on the uploaded configuration before uploading it again",
+			)
+			http.Error(w, lockRefusal.Error(), http.StatusBadRequest)
+			return
 		}
 
 		if applyErr := mgr.applyCommittedContent(content); applyErr != nil {

@@ -1,4 +1,5 @@
 // Design: docs/architecture/api/architecture.md -- gRPC API transport
+// Related: metrics.go -- source access refusal metrics and default policy
 //
 // Package grpc provides a gRPC server that exposes the shared API engine
 // via protobuf services. All logic lives in the engine; this package is a
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -33,6 +35,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 var logger = slogutil.Logger("api.grpc")
@@ -96,6 +99,9 @@ type GRPCConfig struct {
 	TLSCert        string
 	TLSKey         string
 	AuditRecorder  audit.Recorder
+	// SourceAccess is the source-address policy enforced at TCP accept, before
+	// TLS handshake and gRPC framing. Nil admits every source.
+	SourceAccess *sourceaccess.Policy
 }
 
 // GRPCServer is the gRPC API server.
@@ -122,10 +128,12 @@ type GRPCServer struct {
 	// configured holds the addresses passed in by the caller, in original order.
 	configured []string
 	// bound holds the actual listen addresses once Serve has bound them.
-	bound     []string
-	listeners map[string]net.Listener // bound addr -> listener
-	mu        sync.RWMutex
-	stopped   bool // set by Stop; Reconfigure checks this
+	bound        []string
+	listeners    map[string]*sourceaccess.Listener // bound addr -> listener
+	sourceAccess atomic.Pointer[sourceaccess.Policy]
+	accessCounts sourceaccess.Counters
+	mu           sync.RWMutex
+	stopped      bool // set by Stop; Reconfigure checks this
 }
 
 // NewGRPCServer creates a gRPC API server with auth interceptor and reflection.
@@ -164,8 +172,10 @@ func NewGRPCServer(cfg GRPCConfig, engine *api.APIEngine, sessions *api.ConfigSe
 		auditRecorder:  cfg.AuditRecorder,
 		tlsConfigured:  hasTLS,
 		configured:     append([]string(nil), cfg.ListenAddrs...),
-		listeners:      make(map[string]net.Listener),
+		listeners:      make(map[string]*sourceaccess.Listener),
 	}
+	s.accessCounts.Report = countGRPCSourceRefusal
+	s.sourceAccess.Store(normalizeGRPCSourceAccess(cfg.SourceAccess))
 
 	opts := []grpc.ServerOption{
 		grpc.ChainUnaryInterceptor(s.authUnaryInterceptor),
@@ -227,14 +237,38 @@ func (s *GRPCServer) Start(ctx context.Context) (<-chan error, error) {
 	return errCh, nil
 }
 
+// currentSourceAccess returns the active source-address policy, defaulting to
+// an unrestricted policy if none was stored.
+func (s *GRPCServer) currentSourceAccess() *sourceaccess.Policy {
+	if p := s.sourceAccess.Load(); p != nil {
+		return p
+	}
+	p := normalizeGRPCSourceAccess(nil)
+	s.sourceAccess.Store(p)
+	return p
+}
+
+// SetSourceAccess replaces the source-address policy on every bound gRPC
+// listener without rebinding or closing established connections. A nil policy
+// admits every source. Safe for concurrent use.
+func (s *GRPCServer) SetSourceAccess(p *sourceaccess.Policy) {
+	policy := normalizeGRPCSourceAccess(p)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sourceAccess.Store(policy)
+	for _, ln := range s.listeners {
+		ln.SetPolicy(policy)
+	}
+}
+
 func (s *GRPCServer) listen(ctx context.Context) ([]net.Listener, error) {
 	var lc net.ListenConfig
 
 	lnSlice := make([]net.Listener, 0, len(s.configured))
-	lnMap := make(map[string]net.Listener, len(s.configured))
+	lnMap := make(map[string]*sourceaccess.Listener, len(s.configured))
 	bound := make([]string, 0, len(s.configured))
 	for _, addr := range s.configured {
-		ln, err := lc.Listen(ctx, "tcp", addr)
+		raw, err := lc.Listen(ctx, "tcp", addr)
 		if err != nil {
 			for _, prev := range lnSlice {
 				if closeErr := prev.Close(); closeErr != nil {
@@ -243,6 +277,7 @@ func (s *GRPCServer) listen(ctx context.Context) ([]net.Listener, error) {
 			}
 			return nil, fmt.Errorf("listen %s: %w", addr, err)
 		}
+		ln := sourceaccess.NewListener(raw, s.currentSourceAccess(), &s.accessCounts)
 		resolvedAddr := ln.Addr().String()
 		lnSlice = append(lnSlice, ln)
 		lnMap[resolvedAddr] = ln
@@ -250,6 +285,10 @@ func (s *GRPCServer) listen(ctx context.Context) ([]net.Listener, error) {
 	}
 
 	s.mu.Lock()
+	policy := s.currentSourceAccess()
+	for _, ln := range lnMap {
+		ln.SetPolicy(policy)
+	}
 	s.bound = bound
 	s.listeners = lnMap
 	s.mu.Unlock()
@@ -326,10 +365,11 @@ func (s *GRPCServer) Reconfigure(ctx context.Context, newAddrs []string) error {
 	}
 
 	var lc net.ListenConfig
-	newLns := make([]net.Listener, 0, len(toAdd))
+	policy := s.currentSourceAccess()
+	newLns := make([]*sourceaccess.Listener, 0, len(toAdd))
 	resolved := make(map[string]string, len(toAdd))
 	for _, addr := range toAdd {
-		ln, err := lc.Listen(ctx, "tcp", addr)
+		raw, err := lc.Listen(ctx, "tcp", addr)
 		if err != nil {
 			for _, prev := range newLns {
 				if closeErr := prev.Close(); closeErr != nil {
@@ -338,6 +378,7 @@ func (s *GRPCServer) Reconfigure(ctx context.Context, newAddrs []string) error {
 			}
 			return fmt.Errorf("gRPC reconfigure bind %s: %w", addr, err)
 		}
+		ln := sourceaccess.NewListener(raw, policy, &s.accessCounts)
 		newLns = append(newLns, ln)
 		resolved[addr] = ln.Addr().String()
 	}
@@ -827,8 +868,11 @@ func (s *zeConfigServiceImpl) CommitSession(ctx context.Context, req *zepb.Commi
 		return nil, err
 	}
 	caller := callerIdentityFromContext(ctx)
+	remoteAddr := grpcPeerAddr(ctx, caller.RemoteAddr)
 	detail, _ := s.sessions.Diff(fromProtoSessionRequest(&zepb.SessionRequest{SessionId: req.GetSessionId()}, caller.Username))
-	if err := s.sessions.Commit(fromProtoCommitRequest(req, caller.Username)); err != nil {
+	commitReq := fromProtoCommitRequest(req, caller.Username)
+	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, remoteAddr, false, false)
+	if err := s.sessions.Commit(commitReq); err != nil {
 		return nil, sessionStatusError(err)
 	}
 	s.recordAudit(audit.Entry{
@@ -872,6 +916,17 @@ func (s *zeConfigServiceImpl) recordAudit(entry audit.Entry) {
 	if err := s.auditRecorder.Record(entry); err != nil {
 		logger.Warn("gRPC audit record failed", "code", "doctor-audit-record-failed", "action", entry.Action, "actor", entry.Actor, "error", err)
 	}
+}
+
+// grpcPeerAddr returns the committing RPC's live peer address from gRPC
+// transport context, falling back to fallback when ctx carries no peer.
+func grpcPeerAddr(ctx context.Context, fallback string) string {
+	if p, ok := peer.FromContext(ctx); ok {
+		if p.Addr != nil {
+			return p.Addr.String()
+		}
+	}
+	return fallback
 }
 
 // sessionStatusError maps config session errors to gRPC status codes.

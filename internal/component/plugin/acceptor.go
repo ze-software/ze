@@ -107,6 +107,11 @@ func NewHubAcceptor(cfg *HubConfig, ca Authority, clk clock.Clock) (*ipc.PluginA
 	}
 
 	acceptor := ipc.NewPluginAcceptor(listeners[0], server.Secret, rootPEM)
+	if cfg != nil && cfg.SourceAccess != nil {
+		// Install the initial source-access policy BEFORE Start begins
+		// accepting connections so there is no open window at startup.
+		acceptor.SetSourceAccess(cfg.SourceAccess)
+	}
 
 	// Wire per-client secrets if the server block has any.
 	if len(server.Clients) > 0 {

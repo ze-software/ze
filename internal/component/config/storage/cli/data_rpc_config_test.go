@@ -18,6 +18,7 @@ import (
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/redact"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -66,10 +67,14 @@ func looseConfigArgs(t *testing.T, name, content string) command.ValidatedArgs {
 	return validated
 }
 
-// configCall runs the config import handler on validated.
+// configCall runs the config import handler on validated as a verified local
+// console so synthetic non-YANG storage-layer fixtures do not trip remote
+// lockout parsing checks.
 func configCall(t *testing.T, validated command.ValidatedArgs) *zePlugin.Response {
 	t.Helper()
-	response, err := handleDataConfigUpdate(&pluginserver.CommandContext{}, validated)
+	response, err := handleDataConfigUpdate(&pluginserver.CommandContext{
+		RequestContext: sourceaccess.WithCommitOrigin(t.Context(), sourceaccess.LocalCommitOrigin()),
+	}, validated)
 	require.NoError(t, err)
 	return response
 }

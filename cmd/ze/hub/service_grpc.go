@@ -45,6 +45,7 @@ func grpcBuildImpl(in *apiBuildInputs, sh *apiShared) (apiServerHandle, error) {
 		TLSCert:        cfg.GRPCTLSCert,
 		TLSKey:         cfg.GRPCTLSKey,
 		AuditRecorder:  in.Recorder,
+		SourceAccess:   in.GRPCSourceAccess,
 	}, sh.Engine, sh.Sessions)
 	if err != nil {
 		return apiServerHandle{}, fmt.Errorf("create gRPC API: %w", err)

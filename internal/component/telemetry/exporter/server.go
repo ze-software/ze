@@ -24,11 +24,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/health"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/passhash"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // endpoint is one parsed "address:port" listen entry for the metrics server.
@@ -53,6 +56,9 @@ type telemetryConfig struct {
 	BasicAuth         basicAuthConfig
 	Netdata           netdataConfig
 	DeprecatedAliases []string
+	AllowFrom         []string
+	DenyFrom          []string
+	SourceAccess      *sourceaccess.Policy
 }
 
 // basicAuthConfig holds optional HTTP Basic Authentication settings for the
@@ -96,7 +102,44 @@ const (
 // start binds every entry in the supplied endpoint slice; close closes all of
 // them because they are registered with the same *http.Server.
 type server struct {
-	httpServer *http.Server
+	httpServer   *http.Server
+	mu           sync.Mutex
+	listeners    []*sourceaccess.Listener
+	sourceAccess atomic.Pointer[sourceaccess.Policy]
+	accessCounts sourceaccess.Counters
+}
+
+func normalizeTelemetrySourceAccess(p *sourceaccess.Policy) *sourceaccess.Policy {
+	if p != nil {
+		return p
+	}
+	open, err := sourceaccess.Build("telemetry prometheus", nil, nil, policygroup.Lookup{})
+	if err != nil {
+		panic("BUG: exporter: default open source access policy failed: " + err.Error())
+	}
+	return open
+}
+
+func (s *server) currentSourceAccess() *sourceaccess.Policy {
+	if p := s.sourceAccess.Load(); p != nil {
+		return p
+	}
+	p := normalizeTelemetrySourceAccess(nil)
+	s.sourceAccess.Store(p)
+	return p
+}
+
+// SetSourceAccess replaces the source-address policy on every bound Prometheus
+// HTTP listener without rebinding or closing open connections. A nil policy
+// admits every source. Safe for concurrent use.
+func (s *server) SetSourceAccess(p *sourceaccess.Policy) {
+	policy := normalizeTelemetrySourceAccess(p)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sourceAccess.Store(policy)
+	for _, ln := range s.listeners {
+		ln.SetPolicy(policy)
+	}
 }
 
 // start binds every endpoint in cfg and begins serving Prometheus metrics
@@ -127,6 +170,18 @@ func (s *server) start(registry *metrics.PrometheusRegistry, cfg telemetryConfig
 		handler = basicAuthMiddleware(cfg.BasicAuth, handler)
 	}
 
+	if registry != nil {
+		sourceRefused := registry.CounterVec(
+			"ze_prometheus_source_refused_total",
+			"Prometheus exporter source access refusals, by reason (denied or not-allowed).",
+			[]string{"reason"},
+		)
+		s.accessCounts.Report = func(reason string) {
+			sourceRefused.With(reason).Inc()
+		}
+	}
+	s.sourceAccess.Store(normalizeTelemetrySourceAccess(cfg.SourceAccess))
+
 	s.httpServer = &http.Server{
 		// Addr is informational; multi-listener serving uses Serve(ln).
 		Addr:              cfg.Endpoints[0].joinHostPort(),
@@ -135,9 +190,9 @@ func (s *server) start(registry *metrics.PrometheusRegistry, cfg telemetryConfig
 	}
 
 	var lc net.ListenConfig
-	listeners := make([]net.Listener, 0, len(cfg.Endpoints))
+	listeners := make([]*sourceaccess.Listener, 0, len(cfg.Endpoints))
 	for _, ep := range cfg.Endpoints {
-		ln, err := lc.Listen(context.Background(), "tcp", ep.joinHostPort())
+		raw, err := lc.Listen(context.Background(), "tcp", ep.joinHostPort())
 		if err != nil {
 			for _, prev := range listeners {
 				if closeErr := prev.Close(); closeErr != nil {
@@ -148,8 +203,16 @@ func (s *server) start(registry *metrics.PrometheusRegistry, cfg telemetryConfig
 			s.httpServer = nil
 			return fmt.Errorf("metrics server listen %s: %w", ep.joinHostPort(), err)
 		}
-		listeners = append(listeners, ln)
+		listeners = append(listeners, sourceaccess.NewListener(raw, s.currentSourceAccess(), &s.accessCounts))
 	}
+
+	s.mu.Lock()
+	policy := s.currentSourceAccess()
+	for _, ln := range listeners {
+		ln.SetPolicy(policy)
+	}
+	s.listeners = listeners
+	s.mu.Unlock()
 
 	// Lifecycle goroutine per listener. Every listener is registered with
 	// the same *http.Server so close() closes all of them.
@@ -259,6 +322,8 @@ func extractTelemetryConfig(tree map[string]any) telemetryConfig {
 
 	cfg.BasicAuth = extractBasicAuthConfig(prom)
 	cfg.Netdata, cfg.DeprecatedAliases = extractNetdataConfig(prom)
+	cfg.AllowFrom = sourceaccess.Members(prom, "allow-from")
+	cfg.DenyFrom = sourceaccess.Members(prom, "deny-from")
 
 	// Read every server list entry in alphabetical key order. ToMap() loses
 	// the original insertion order, so alphabetical is the best deterministic
@@ -294,6 +359,14 @@ func extractTelemetryConfig(tree map[string]any) telemetryConfig {
 	}
 
 	return cfg
+}
+
+func buildTelemetrySourceAccess(tree map[string]any, cfg *telemetryConfig) (*sourceaccess.Policy, error) {
+	policySection := map[string]any{}
+	if raw, ok := tree["policy"].(map[string]any); ok {
+		policySection = raw
+	}
+	return sourceaccess.Build("telemetry prometheus", cfg.AllowFrom, cfg.DenyFrom, policygroup.FromSection(policySection))
 }
 
 func extractBasicAuthConfig(prom map[string]any) basicAuthConfig {

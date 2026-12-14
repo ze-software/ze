@@ -15,21 +15,32 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/version"
 	imgyang "github.com/ze-software/ze/internal/plugins/imageserver/yang"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-const configRootService = "service"
+const (
+	configRootService      = "service"
+	configPathImageServer  = "service/image-server"
+	imageServerServiceName = "image-server"
+)
 
 var loggerPtr atomic.Pointer[slog.Logger]
 
 func init() {
 	loggerPtr.Store(slogutil.DiscardLogger())
+
+	if err := config.RegisterServiceBlock(configPathImageServer, imageServerServiceName); err != nil {
+		panic("BUG: imageserver: service block registration: " + err.Error())
+	}
 
 	// StartAfter: the server binds each listen-interface in its Stage 2
 	// configure, and the interface plugin creates the VLANs, bridges and dummies
@@ -42,9 +53,11 @@ func init() {
 		Features:                "yang",
 		YANG:                    imgyang.ZeImageServerConf,
 		ConfigRoots:             []string{configRootService},
+		ConfigReads:             []string{policy.RootName},
 		StartAfter:              []string{"interface"},
 		InProcessConfigVerifier: verifyImageConfig,
 		RunEngine:               runImageServerPlugin,
+		ConfigureMetrics:        setMetricsRegistry,
 	}
 	reg.CLIHandler = func(_ []string) int { return 1 }
 	reg.ConfigureEngineLogger = func(loggerName string) {
@@ -88,7 +101,10 @@ func runImageServerPlugin(conn net.Conn) int {
 		}
 	}()
 
-	srv := &imageServer{log: log}
+	srv := &imageServer{
+		log:            log,
+		accessCounters: sourceaccess.Counters{Report: countSourceRefusal},
+	}
 	tx := sdk.NewConfigTx(imageConfig{}, parseImageSections, srv.install)
 	tx.Register(p)
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
@@ -143,7 +159,7 @@ var (
 // `interface {}` config creates exists by then, because the server starts
 // after the interface plugin (StartAfter in init); an address or a device
 // that appears later is served only after the next reload.
-func bindImage(cfg imageConfig, zefsPath string, log *slog.Logger, strict bool) ([]imageListener, error) {
+func bindImage(cfg imageConfig, zefsPath string, counts *sourceaccess.Counters, log *slog.Logger, strict bool) ([]imageListener, error) {
 	if !cfg.Enabled {
 		return nil, nil
 	}
@@ -151,7 +167,7 @@ func bindImage(cfg imageConfig, zefsPath string, log *slog.Logger, strict bool) 
 	if err != nil {
 		return nil, err
 	}
-	servers, err := startTargets(cfg, zefsPath, targets, log, strict)
+	servers, err := startTargetsWithCounters(cfg, zefsPath, targets, counts, log, strict)
 	if err != nil {
 		return nil, err
 	}
@@ -193,10 +209,11 @@ func listenTargets(names []string, log *slog.Logger, strict bool) ([]listenTarge
 	return targets, nil
 }
 
-// imageListener is one bound HTTP server and the target it serves, which a
-// refused reload binds again.
+// imageListener is one bound HTTP server, its source-access listener gate,
+// and the target it serves, which a refused reload binds again.
 type imageListener struct {
 	*http.Server
+	access *sourceaccess.Listener
 	target listenTarget
 }
 
@@ -207,9 +224,13 @@ type imageListener struct {
 // The caller MUST call Close on every returned server to stop its serve
 // goroutine.
 func startTargets(cfg imageConfig, zefsPath string, targets []listenTarget, log *slog.Logger, strict bool) ([]imageListener, error) {
+	return startTargetsWithCounters(cfg, zefsPath, targets, nil, log, strict)
+}
+
+func startTargetsWithCounters(cfg imageConfig, zefsPath string, targets []listenTarget, counts *sourceaccess.Counters, log *slog.Logger, strict bool) ([]imageListener, error) {
 	servers := make([]imageListener, 0, len(targets))
 	for _, target := range targets {
-		srv, err := imageServeTarget(cfg, zefsPath, target)
+		srv, access, err := imageServeTarget(cfg, zefsPath, target, counts)
 		if err != nil && strict {
 			for _, bound := range servers {
 				closeLogged(bound, log, "http server")
@@ -222,7 +243,7 @@ func startTargets(cfg imageConfig, zefsPath string, targets []listenTarget, log 
 			continue
 		}
 		log.Info("imageserver: listening", "interface", target.iface, "addr", srv.Addr)
-		servers = append(servers, imageListener{Server: srv, target: target})
+		servers = append(servers, imageListener{Server: srv, access: access, target: target})
 	}
 	return servers, nil
 }
@@ -246,7 +267,7 @@ func unboundImageInterface(name string, err error) error {
 // this listener serves names the address the client reached rather than another
 // interface's. The caller MUST call Close on the returned server to stop the
 // goroutine.
-func serveTarget(cfg imageConfig, zefsPath string, target listenTarget) (*http.Server, error) {
+func serveTarget(cfg imageConfig, zefsPath string, target listenTarget, counts *sourceaccess.Counters) (*http.Server, *sourceaccess.Listener, error) {
 	addr := listenAddr(target.ip, cfg.ListenPort)
 	srv := &http.Server{
 		Addr:              addr,
@@ -264,20 +285,24 @@ func serveTarget(cfg imageConfig, zefsPath string, target listenTarget) (*http.S
 	var lc net.ListenConfig
 	ln, err := lc.Listen(context.Background(), "tcp", addr)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	if counts == nil {
+		counts = &sourceaccess.Counters{Report: countSourceRefusal}
+	}
+	saLn := sourceaccess.NewListener(ln, imagePolicy(cfg), counts)
 
 	// Serve, not ListenAndServe, so Addr is free to carry the address the
 	// kernel gave us. It differs from the requested one when the port is 0.
-	srv.Addr = ln.Addr().String()
+	srv.Addr = saLn.Addr().String()
 
 	go func() {
-		if serveErr := srv.Serve(ln); serveErr != nil && serveErr != http.ErrServerClosed {
+		if serveErr := srv.Serve(saLn); serveErr != nil && serveErr != http.ErrServerClosed {
 			loggerPtr.Load().Error("imageserver: serve error", "addr", srv.Addr, "error", serveErr)
 		}
 	}()
 
-	return srv, nil
+	return srv, saLn, nil
 }
 
 // listenAddr joins a bind address and a port. An empty ip yields ":port", which

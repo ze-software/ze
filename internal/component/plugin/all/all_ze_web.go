@@ -9,5 +9,6 @@
 package all
 
 import (
+	_ "github.com/ze-software/ze/internal/component/web/serviceblock"
 	_ "github.com/ze-software/ze/internal/component/web/yang"
 )

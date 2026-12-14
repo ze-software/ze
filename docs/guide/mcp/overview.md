@@ -48,6 +48,14 @@ The MCP server defaults to loopback. `bind-remote true` enables a configured
 non-loopback address, with authentication required. See
 [remote-access.md](remote-access.md) for native TLS and tunnel deployments.
 
+`environment mcp` also accepts `allow-from` and `deny-from` from
+`policy:source-access` to filter client connections at `Accept` before HTTP
+(`ze_mcp_source_refused_total`), including when started via environment
+variables. Source access lists never relax authentication or TLS rules. See
+[Service source access lists](../source-access-lists.md).
+<!-- source: internal/component/mcp/yang/ze-mcp-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/mcp/metrics.go -- CountSourceRefusal -->
+
 ## Authentication
 
 <!-- source: internal/component/mcp/auth.go -- AuthMode enum + Identity -->

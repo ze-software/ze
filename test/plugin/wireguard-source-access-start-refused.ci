@@ -1,0 +1,39 @@
+# Test: Does `ze start` refuse to boot when `interface backend vpp` is paired
+#       with a WireGuard source access list and no `firewall` block?
+# Question: When a startup config writes `interface backend vpp`, omits any
+#           `firewall` block (so firewall backend defaults to `kernel`), and
+#           sets `interface wireguard wg0 allow-from [ 192.0.2.0/24 ]`, does
+#           `ze start` exit 1 with the exact commit data-plane verdict rather
+#           than pruning the lists and bringing wg0 up unfiltered?
+# Why a unit test cannot decide it: proves `firewall-wireguard`'s `HoldsBoot`
+# registration stops `LoadConfigForStart` during real daemon startup.
+# VALIDATES: spec-service-source-access-lists AC-28, AC-31.
+# PREVENTS: start-time data-plane exclusion silently stripping WireGuard source
+#           access lists while booting the WireGuard interface unfiltered.
+
+option=timeout:value=45s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=wg-mismatch.conf:refused=config-plugin-verify:terminator=EOF_CONF
+vpp {
+	plugins {
+		wireguard true;
+	}
+}
+interface {
+	backend vpp;
+	wireguard wg0 {
+		listen-port 51820;
+		private-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
+		allow-from [ 192.0.2.0/24 ];
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze start wg-mismatch.conf:timeout=20s
+expect=exit:code=1
+expect=stderr:contains=interface wireguard
+expect=stderr:contains=WireGuard source access lists register firewall tables
+expect=stderr:contains=set firewall backend vpp
+reject=stderr:contains=Ze running.

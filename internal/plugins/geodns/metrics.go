@@ -24,6 +24,7 @@ type geodnsMetrics struct {
 	latency       metrics.Histogram
 	listenerUp    metrics.GaugeVec   // labels: protocol, address (server-config)
 	reloadTotal   metrics.CounterVec // labels: result
+	sourceRefused metrics.CounterVec // labels: reason
 }
 
 // geodnsMetricsPtr is swapped from a lazy Nop default to the host registry's
@@ -39,6 +40,7 @@ func buildMetrics(reg metrics.Registry) *geodnsMetrics {
 		latency:       reg.Histogram("ze_geodns_dns_request_latency_milliseconds", "Time to handle a DNS request, in milliseconds.", latencyBuckets),
 		listenerUp:    reg.GaugeVec("ze_geodns_listener_up", "1 while a listener socket is bound, by protocol and listen address.", []string{"protocol", "address"}),
 		reloadTotal:   reg.CounterVec("ze_geodns_config_reload_total", "Config generations applied by the engine, by result.", []string{"result"}),
+		sourceRefused: reg.CounterVec("ze_geodns_source_refused_total", "Source access refusals by winning deny prefix or missing allow match.", []string{"reason"}),
 	}
 }
 
@@ -54,6 +56,10 @@ func gmetrics() *geodnsMetrics {
 	}
 	geodnsMetricsPtr.CompareAndSwap(nil, buildMetrics(metrics.NopRegistry{}))
 	return geodnsMetricsPtr.Load()
+}
+
+func countSourceRefusal(reason string) {
+	gmetrics().sourceRefused.With(reason).Inc()
 }
 
 // qtypeLabel maps a query type to a bounded label, collapsing anything outside

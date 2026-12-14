@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // SubsystemHandler runs one channel synchronously. It must honor ctx, must not
@@ -73,8 +74,13 @@ func (s *Server) serveSubsystem(sess ssh.Session, handler SubsystemHandler) {
 	owner := subsystemChannelOwner{ctx: ctx, transport: transport, channel: sess, finished: make(chan struct{}), joined: make(chan struct{})}
 	go owner.run()
 	defer owner.finish()
+	remoteAddr := sshRemoteAddr(sess.RemoteAddr())
+	ctx = sourceaccess.WithCommitOrigin(
+		ctx,
+		sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, remoteAddr, false, false),
+	)
 	err := handler(ctx, sess, plugin.CallerIdentity{
-		Username: sess.User(), RemoteAddr: sess.RemoteAddr().String(),
+		Username: sess.User(), RemoteAddr: remoteAddr,
 		Authorizer: getSessionAuthorizer(sess), Surface: componentSSH,
 	})
 	if err != nil {

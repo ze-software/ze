@@ -106,10 +106,17 @@ the hub:
   `pki`) presents the new certificate from the next handshake without closing
   sessions already open; an undefined certificate name refuses the reload and
   keeps the running configuration.
+- Changing `bus hub allow-from` or `deny-from` (or a referenced
+  `policy address-group`) swaps the source-access policy atomically on the
+  running hub listeners without rebinding or closing open sessions
+  (`ze_plugin_hub_source_refused_total`); Ze's own forked plugins on loopback
+  remain always admitted. See [Service source access lists](source-access-lists.md).
 
 <!-- source: cmd/ze/hub/managed_server.go -- startManagedServer, prepareManagedReload -->
 <!-- source: cmd/ze/hub/main_reload.go -- runReloadContext -->
 <!-- source: internal/component/plugin/server/managed_apply.go -- PrepareManagedListeners, ApplyManagedListeners -->
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/plugin/ipc/source_access.go -- forkedPluginSources, SetListenerSourceAccess -->
 
 Start the hub with `ze start`. A managed listener with no configured
 `certificate` uses this daemon's local CA. Export that CA's public certificate

@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/migration"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -23,14 +24,20 @@ import (
 // First saves (change file → draft), then applies draft to config.conf.
 // Returns a CommitResult with conflicts (if any) or the number of applied changes.
 func (e *Editor) CommitSession() (*CommitResult, error) {
-	return e.commitSession(false)
+	return e.commitSession(false, sourceaccess.LocalCommitOrigin())
+}
+
+// CommitSessionWithOrigin commits the current session's changes after checking
+// the management commit lockout guard for origin before backup or publication.
+func (e *Editor) CommitSessionWithOrigin(origin sourceaccess.CommitOrigin) (*CommitResult, error) {
+	return e.commitSession(false, origin)
 }
 
 // commitSession is CommitSession, and with force CommitSessionForce: a LIVE or
 // STALE conflict then applies instead of refusing (AC-32).
 //
 //nolint:cyclop // commit protocol has inherently many steps
-func (e *Editor) commitSession(force bool) (*CommitResult, error) {
+func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*CommitResult, error) {
 	if e.session == nil {
 		return nil, errNoSessionSet
 	}
@@ -134,6 +141,11 @@ func (e *Editor) commitSession(force bool) (*CommitResult, error) {
 		return &CommitResult{Conflicts: conflicts}, nil
 	}
 
+	var previousMap map[string]any
+	if !origin.LocalVerified && !origin.Confirmed {
+		previousMap = committedTree.ToMap()
+	}
+
 	// No conflicts, or force overrides them: apply my changes to committed tree.
 	applyEntries := func() error {
 		_, err := e.applyCommitEntries(committedTree, myEntries)
@@ -168,6 +180,11 @@ func (e *Editor) commitSession(force bool) (*CommitResult, error) {
 
 	if err := e.validateStagedTree(committedTree); err != nil {
 		return nil, err
+	}
+	if !origin.LocalVerified && !origin.Confirmed {
+		if err := sourceaccess.CheckCommitLockout(origin, previousMap, committedTree.ToMap()); err != nil {
+			return nil, err
+		}
 	}
 
 	// Create backup before overwriting config.conf. It runs after the checks
@@ -235,7 +252,14 @@ func (e *Editor) publishCommitted(guard storage.WriteGuard, committed []byte) er
 // draft/change files are left intact until MarkCommittedContent confirms the
 // daemon promoted the candidate.
 func (e *Editor) CommitSessionCandidate(stamp time.Time) (*CommitResult, string, error) {
-	return e.commitSessionCandidate(stamp, false)
+	return e.commitSessionCandidate(stamp, false, sourceaccess.LocalCommitOrigin())
+}
+
+// CommitSessionCandidateWithOrigin merges the current session's changes into a
+// staged candidate version after checking the management commit lockout guard
+// for origin before writing the candidate.
+func (e *Editor) CommitSessionCandidateWithOrigin(stamp time.Time, origin sourceaccess.CommitOrigin) (*CommitResult, string, error) {
+	return e.commitSessionCandidate(stamp, false, origin)
 }
 
 // commitSessionCandidate is CommitSessionCandidate, and with force
@@ -244,7 +268,7 @@ func (e *Editor) CommitSessionCandidate(stamp time.Time) (*CommitResult, string,
 // that fails discards nothing.
 //
 //nolint:cyclop,funlen // Mirrors CommitSession's conflict and merge protocol.
-func (e *Editor) commitSessionCandidate(stamp time.Time, force bool) (*CommitResult, string, error) {
+func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sourceaccess.CommitOrigin) (*CommitResult, string, error) {
 	if e.session == nil {
 		return nil, "", errNoSessionSet
 	}
@@ -349,6 +373,11 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool) (*CommitRes
 		return &CommitResult{Conflicts: conflicts}, "", nil
 	}
 
+	var previousMap map[string]any
+	if !origin.LocalVerified && !origin.Confirmed {
+		previousMap = committedTree.ToMap()
+	}
+
 	applyEntries := func() error {
 		_, err := e.applyCommitEntries(committedTree, myEntries)
 		return err
@@ -370,6 +399,11 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool) (*CommitRes
 
 	if err := e.validateStagedTree(committedTree); err != nil {
 		return nil, "", err
+	}
+	if !origin.LocalVerified && !origin.Confirmed {
+		if err := sourceaccess.CheckCommitLockout(origin, previousMap, committedTree.ToMap()); err != nil {
+			return nil, "", err
+		}
 	}
 
 	commitMeta, err := buildCommitMeta(existingMeta, draftMeta, myEntries, myOps, e.session.User, stamp, e.schema)
@@ -461,6 +495,25 @@ func (e *Editor) VerifySession() error {
 		return errVerifyNoTree
 	}
 	return e.validateStagedTree(e.tree)
+}
+
+// LockoutConfigMaps returns the previous committed and current candidate config
+// maps for the management commit lockout guard (config.LockoutMapProvider).
+func (e *Editor) LockoutConfigMaps() (previous, candidate map[string]any, err error) {
+	if !e.treeValid {
+		return nil, nil, errVerifyNoTree
+	}
+	if e.tree == nil {
+		return nil, nil, errVerifyNoTree
+	}
+	candidate = e.tree.ToMap()
+	if strings.TrimSpace(e.originalContent) != "" {
+		prevTree, _, parseErr := parseConfigWithFormat(e.originalContent, e.schema)
+		if parseErr == nil && prevTree != nil {
+			previous = prevTree.ToMap()
+		}
+	}
+	return previous, candidate, nil
 }
 
 func (e *Editor) cleanupCommittedSession() error {

@@ -1,5 +1,6 @@
 // Design: docs/architecture/api/architecture.md -- doctor check registration for the gRPC transport
 // Related: doctor.go -- checkGRPCTLSMaterial, the check registered here
+// Related: metrics.go -- registerGRPCMetrics registers the source access refusal counter
 //
 // The gRPC transport is not a plugin, so it registers through the component
 // path (diagnostic.RegisterDoctorCheck) rather than a plugin Registration's
@@ -26,4 +27,5 @@ func init() {
 	if err := diagnostic.RegisterDoctorCheck(grpcTLSDoctorCheck); err != nil {
 		panic("BUG: api-grpc doctor check registration refused: " + err.Error())
 	}
+	registerGRPCMetrics()
 }

@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/syntax.md -- environment service config extraction
 // Related: constants.go -- configTrue used for boolean checks
+// Related: source_access.go -- SourceAccessMembers used for allow-from and deny-from extraction
 
 package config
 
@@ -118,6 +119,8 @@ type WebListenConfig struct {
 	// listener. Empty selects the self-signed certificate. A non-empty name
 	// that does not resolve is a startup/reload error, never a fallback.
 	Certificate string
+	AllowFrom   []string // Source-access allow-from members (nil = absent)
+	DenyFrom    []string // Source-access deny-from members (nil = absent)
 }
 
 // ExtractWebSettings returns the environment.web settings whenever the block
@@ -185,6 +188,9 @@ func extractWebBlock(tree *Tree) (WebListenConfig, bool, bool) {
 		cfg.Certificate = v
 	}
 
+	cfg.AllowFrom = SourceAccessMembers(web, sourceAccessAllowLeaf)
+	cfg.DenyFrom = SourceAccessMembers(web, sourceAccessDenyLeaf)
+
 	if v, ok := web.Get("ui-mode"); ok && v != "" && env.Get("ze.web.ui-mode") == "" {
 		_ = env.Set("ze.web.ui-mode", v)
 	}
@@ -243,6 +249,8 @@ type MCPListenConfig struct {
 	Identities []MCPIdentity
 	OAuth      MCPOAuthConfig
 	TLS        MCPTLSConfig
+	AllowFrom  []string // Source-access allow-from members (nil = absent)
+	DenyFrom   []string // Source-access deny-from members (nil = absent)
 }
 
 // anyEndpointNonLoopback reports whether at least one endpoint binds to a
@@ -551,6 +559,9 @@ func extractMCPBlock(tree *Tree) (MCPListenConfig, bool, bool) {
 		}
 	}
 
+	cfg.AllowFrom = SourceAccessMembers(mcp, sourceAccessAllowLeaf)
+	cfg.DenyFrom = SourceAccessMembers(mcp, sourceAccessDenyLeaf)
+
 	// Loopback clamp applies unless bind-remote is true.
 	if !cfg.BindRemote {
 		for i := range cfg.Servers {
@@ -615,6 +626,8 @@ type LGListenConfig struct {
 	// that serves HTTPS. Empty selects the self-signed certificate. A non-empty
 	// name that does not resolve is a startup/reload error, never a fallback.
 	Certificate string
+	AllowFrom   []string // Source-access allow-from members (nil = absent)
+	DenyFrom    []string // Source-access deny-from members (nil = absent)
 }
 
 // ModeRefusals validates the looking-glass authentication mode and companion
@@ -807,6 +820,9 @@ func extractLGBlock(tree *Tree) (LGListenConfig, bool, bool) {
 		cfg.Certificate = v
 	}
 
+	cfg.AllowFrom = SourceAccessMembers(lg, sourceAccessAllowLeaf)
+	cfg.DenyFrom = SourceAccessMembers(lg, sourceAccessDenyLeaf)
+
 	return cfg, enabled, true
 }
 
@@ -826,6 +842,8 @@ type GNMIListenConfig struct {
 		Cert string
 		Key  string
 	}
+	AllowFrom []string // Source-access allow-from members (nil = absent)
+	DenyFrom  []string // Source-access deny-from members (nil = absent)
 }
 
 // EffectiveAuthMode returns the effective gNMI authentication mode, defaulting
@@ -1006,6 +1024,8 @@ func ResolveGNMIConfig(tree *Tree) (GNMIListenConfig, bool) {
 		if cfg.Secret == "" {
 			cfg.Secret = settings.Secret
 		}
+		cfg.AllowFrom = settings.AllowFrom
+		cfg.DenyFrom = settings.DenyFrom
 	}
 
 	if listen := env.Get("ze.gnmi.listen"); listen != "" {
@@ -1109,6 +1129,9 @@ func extractGNMIBlock(tree *Tree) (GNMIListenConfig, bool, bool) {
 		}
 	}
 
+	cfg.AllowFrom = SourceAccessMembers(gnmi, sourceAccessAllowLeaf)
+	cfg.DenyFrom = SourceAccessMembers(gnmi, sourceAccessDenyLeaf)
+
 	return cfg, enabled, true
 }
 
@@ -1136,9 +1159,11 @@ func ExtractHubConfig(tree *Tree) (plugin.HubConfig, error) {
 		return plugin.HubConfig{}, err
 	}
 	hub := plugin.HubConfig{
-		History: plugin.DefaultHubHistoryConfig(),
-		Alarms:  plugin.DefaultHubAlarmsConfig(),
-		Audit:   plugin.DefaultHubAuditConfig(),
+		AllowFrom: SourceAccessMembers(hubContainer, sourceAccessAllowLeaf),
+		DenyFrom:  SourceAccessMembers(hubContainer, sourceAccessDenyLeaf),
+		History:   plugin.DefaultHubHistoryConfig(),
+		Alarms:    plugin.DefaultHubAlarmsConfig(),
+		Audit:     plugin.DefaultHubAuditConfig(),
 	}
 
 	for _, entry := range hubContainer.GetListOrdered("server") {
@@ -1584,12 +1609,16 @@ type APIConfig struct {
 
 	RESTOn         bool
 	REST           []APIListenConfig
-	RESTCORSOrigin string // REST-only: allowed CORS origin
+	RESTCORSOrigin string   // REST-only: allowed CORS origin
+	RESTAllowFrom  []string // REST source-access allow-from members (nil = absent)
+	RESTDenyFrom   []string // REST source-access deny-from members (nil = absent)
 
-	GRPCOn      bool
-	GRPC        []APIListenConfig
-	GRPCTLSCert string // gRPC-only: TLS certificate path
-	GRPCTLSKey  string // gRPC-only: TLS key path
+	GRPCOn        bool
+	GRPC          []APIListenConfig
+	GRPCTLSCert   string   // gRPC-only: TLS certificate path
+	GRPCTLSKey    string   // gRPC-only: TLS key path
+	GRPCAllowFrom []string // gRPC source-access allow-from members (nil = absent)
+	GRPCDenyFrom  []string // gRPC source-access deny-from members (nil = absent)
 }
 
 // ExtractAPISettings returns the authentication and transport settings of an
@@ -1665,6 +1694,8 @@ func extractAPIBlock(tree *Tree) (APIConfig, bool, bool) {
 		if v, ok := rest.Get("cors-origin"); ok {
 			cfg.RESTCORSOrigin = v
 		}
+		cfg.RESTAllowFrom = SourceAccessMembers(rest, sourceAccessAllowLeaf)
+		cfg.RESTDenyFrom = SourceAccessMembers(rest, sourceAccessDenyLeaf)
 	}
 
 	if grpcBlock := apiBlock.GetContainer("grpc"); grpcBlock != nil {
@@ -1677,6 +1708,8 @@ func extractAPIBlock(tree *Tree) (APIConfig, bool, bool) {
 		if v, ok := grpcBlock.Get("tls-key"); ok {
 			cfg.GRPCTLSKey = v
 		}
+		cfg.GRPCAllowFrom = SourceAccessMembers(grpcBlock, sourceAccessAllowLeaf)
+		cfg.GRPCDenyFrom = SourceAccessMembers(grpcBlock, sourceAccessDenyLeaf)
 	}
 
 	return cfg, cfg.RESTOn || cfg.GRPCOn, true

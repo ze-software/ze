@@ -199,6 +199,8 @@ type EffectiveLGConfig struct {
 	AuthMode    string
 	Secret      string
 	Certificate string
+	AllowFrom   []string
+	DenyFrom    []string
 }
 
 // ModeRefusals validates the effective authentication mode and companion secret
@@ -269,6 +271,8 @@ func ResolveEffectiveLG(tree *Tree) (EffectiveLGConfig, error) {
 		if out.Certificate == "" {
 			out.Certificate = settings.Certificate
 		}
+		out.AllowFrom = settings.AllowFrom
+		out.DenyFrom = settings.DenyFrom
 	}
 
 	if listen := env.Get("ze.looking-glass.listen"); listen != "" {

@@ -40,8 +40,9 @@ still starts after VPP when a `vpp {}` block runs it. In a build without
 
 `firewall backend` must match `interface backend` whenever a `firewall` block is
 configured, `firewall backend` is set explicitly, or a firewall table producer
-(`control-plane-protection`, `ddos-local`, `anomaly-shape`, or
-`flowspec-firewall`, including via `--plugin`) is active:
+(`control-plane-protection`, `ddos-local`, `anomaly-shape`,
+`flowspec-firewall` including via `--plugin`, or `firewall-wireguard` when a
+WireGuard interface configures `allow-from`/`deny-from`) is active:
 
 - Under `interface backend vpp`, leaving `firewall backend` at `kernel` is
   refused at `ze config validate`, commit, reload, and daemon start, with
@@ -242,6 +243,26 @@ block removes its terms; the table goes with the last GTSM peer. The full list o
 [table ownership](../architecture/firewall/table-ownership-and-shutdown-flush.md).
 <!-- source: internal/component/gtsm/gtsm.go -- FilterTables, peerTerms -->
 
+WireGuard source access lists (`interface wireguard <name> allow-from` and
+`deny-from`, owned by the `firewall-wireguard` plugin) publish the reserved
+`inet` input-hook table `ze_wireguard_source_access` (`policy accept`). Because
+the kernel or VPP holds the WireGuard UDP socket rather than Ze, the plugin
+lowers disjoint winning allow and deny regions per address family into
+per-interface interval sets and terms matching UDP to that interface's explicit
+`listen-port`: counted drop from `wg_<name>_deny_v4`/`_v6`, accept from
+`wg_<name>_allow_v4`/`_v6`, and counted default drop (`wg_<name>_default_drop`)
+whenever `allow-from` is written. Terms carry no connection-state match so a
+newly denied peer is dropped even with an active flow. Inspect the table with
+`show firewall ruleset | limit name wireguard_source_access`; removing the last
+list withdraws the table. `ze doctor` checks kernel readback through
+`wireguard-source-access-table` (`doctor-wireguard-access-missing`), and a
+data-plane mismatch between `interface backend` and `firewall backend` refuses
+commit, reload, validation, and startup. See
+[Service source access lists](source-access-lists.md#wireguard-source-access-through-the-firewall).
+<!-- source: internal/component/firewall/plugins/wireguard/table.go -- tableName, buildTables -->
+<!-- source: internal/component/firewall/plugins/wireguard/register_tables.go -- init -->
+<!-- source: internal/component/firewall/plugins/wireguard/doctor.go -- checkWireguardAccessTable, doctorWireguardAccessMissingCode -->
+
 ### Table Families
 
 `inet` (dual-stack), `ip`, `ip6`, `arp`, `bridge`, `netdev`.
@@ -259,7 +280,8 @@ IP header"; move the term to a table of family `ip`, `ip6` or `inet`.
 A table name a feature installs is reserved for that feature, in every
 family, whether or not the feature is configured. A table of yours whose
 kernel name (`ze_` + its name) is one of them, such as `vrrp`,
-`vrrp_owner_arp`, `vrrp_owner_nd`, `copp` or `iface_rpf`, is refused at
+`vrrp_owner_arp`, `vrrp_owner_nd`, `copp`, `iface_rpf` or
+`wireguard_source_access`, is refused at
 verify with the owner that holds it: two owners in one kernel table would
 overwrite each other's chains. Rename the table. The reserved set depends on the
 features your build includes, because a feature compiled out of the build

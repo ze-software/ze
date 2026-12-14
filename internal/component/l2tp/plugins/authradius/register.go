@@ -6,6 +6,7 @@
 package l2tpauthradius
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	txevents "github.com/ze-software/ze/internal/component/config/transaction/events"
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/l2tp/plugins/authradius/yang"
@@ -21,10 +23,13 @@ import (
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/component/radius"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -60,6 +65,7 @@ func init() {
 		Features:                "yang",
 		YANG:                    yang.ZeL2TPAuthRadiusConf,
 		ConfigRoots:             []string{configRootL2TP},
+		ConfigReads:             []string{policy.RootName},
 		InProcessConfigVerifier: verifyRadiusAuthConfig,
 		Sends:                   authRadiusSends(),
 		RunEngine:               runPlugin,
@@ -96,6 +102,10 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: " + Name + ": registration failed: " + err.Error())
 	}
+	if err := config.RegisterServiceChildren("l2tp/auth/radius", "radius-coa",
+		"coa-port", "coa-require-message-authenticator", "allow-from", "deny-from"); err != nil {
+		panic("BUG: " + Name + ": service children registration failed: " + err.Error())
+	}
 	// A skipped framed route is raised on the report bus (extract.go
 	// reportFramedRouteSkipped), so recent-events declares and reports it.
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorRADIUSFramedRouteSkipped}); err != nil {
@@ -109,16 +119,65 @@ func init() {
 	}
 }
 
-func verifyRadiusAuthConfig(sections []sdk.ConfigSection) error {
+// parseRadiusSections reads l2tp and policy sections in either order.
+// present is false when the delivery carries no l2tp section.
+func parseRadiusSections(sections []sdk.ConfigSection) (*radiusConfig, bool, error) {
+	var l2tpTree map[string]any
+	var groups policygroup.Lookup
+	var present bool
 	for _, sec := range sections {
-		if sec.Root != configRootL2TP {
+		if sec.Root != configRootL2TP && sec.Root != policy.RootName {
 			continue
 		}
-		if _, err := parseConfigFromJSON(sec.Data); err != nil && !errors.Is(err, errNoRADIUSConfig) {
-			return err
+		if sec.Root == configRootL2TP {
+			present = true
+			if sec.Data == "" {
+				l2tpTree = nil
+				continue
+			}
+			var tree map[string]any
+			if err := json.Unmarshal([]byte(sec.Data), &tree); err != nil {
+				return nil, true, fmt.Errorf("%s: invalid config JSON: %w", Name, err)
+			}
+			l2tpTree = tree
+			continue
 		}
+		var root map[string]any
+		if sec.Data != "" {
+			if err := json.Unmarshal([]byte(sec.Data), &root); err != nil {
+				return nil, true, fmt.Errorf("%s: decode %s: %w", Name, sec.Root, err)
+			}
+		}
+		section := configvalue.Section(policy.RootName, root)
+		if section == nil {
+			// The engine delivers {} when the last policy was removed.
+			section = map[string]any{}
+		}
+		groups = policygroup.FromSection(section)
 	}
-	return nil
+	if !present {
+		return nil, false, nil
+	}
+	if l2tpTree == nil {
+		return nil, true, errNoRADIUSConfig
+	}
+	cfg, err := parseConfigFromTreeWithGroups(l2tpTree, groups)
+	if err != nil {
+		return nil, true, err
+	}
+	return cfg, true, nil
+}
+
+func verifyRadiusAuthConfig(sections []sdk.ConfigSection) error {
+	_, present, err := parseRadiusSections(sections)
+	// refuse-by-default: guards init -- when no l2tp section is delivered there is no RADIUS config to reject.
+	if !present {
+		return nil
+	}
+	if errors.Is(err, errNoRADIUSConfig) {
+		return nil
+	}
+	return err
 }
 
 func runPlugin(conn net.Conn) int {
@@ -252,16 +311,16 @@ func runPlugin(conn net.Conn) int {
 		retirements.Wait()
 	}()
 	parseSections := func(sections []sdk.ConfigSection) (*radiusConfig, error) {
-		cfg := current
-		for _, sec := range sections {
-			if sec.Root != configRootL2TP {
-				continue
+		cfg, present, err := parseRadiusSections(sections)
+		// refuse-by-default: guards runPlugin -- a delivery that omits the l2tp root keeps the running RADIUS config unchanged.
+		if !present {
+			if current == nil {
+				return nil, errNoRADIUSConfig
 			}
-			var err error
-			cfg, err = parseConfigFromJSON(sec.Data)
-			if err != nil && !errors.Is(err, errNoRADIUSConfig) {
-				return nil, err
-			}
+			return current, nil
+		}
+		if err != nil {
+			return nil, err
 		}
 		return cfg, nil
 	}
@@ -285,6 +344,9 @@ func runPlugin(conn net.Conn) int {
 		defer transactionMu.Unlock()
 		pending, verified = nil, false
 		cfg, err := parseSections(sections)
+		if errors.Is(err, errNoRADIUSConfig) {
+			cfg, err = nil, nil
+		}
 		if err != nil {
 			return err
 		}
@@ -295,6 +357,9 @@ func runPlugin(conn net.Conn) int {
 		transactionMu.Lock()
 		defer transactionMu.Unlock()
 		cfg, err := parseSections(sections)
+		if errors.Is(err, errNoRADIUSConfig) {
+			cfg, err = nil, nil
+		}
 		if err != nil {
 			return err
 		}
@@ -452,43 +517,94 @@ func activateRadiusConfig(cfg *radiusConfig, dispatch coaCommandDispatch) error 
 	eventBusMu.Lock()
 	bus := storedBus
 	eventBusMu.Unlock()
-	if activeCoA != nil {
-		if closeErr := activeCoA.Close(); closeErr != nil {
-			logger().Warn("l2tp-auth-radius: CoA listener close failed", "error", closeErr)
-		}
-		activeCoA = nil
-	}
-	if cfg.CoAPort > 0 && len(cfg.Servers) > 0 {
-		startCoAListener(cfg, bus, dispatch)
-	}
+	reconcileCoAListener(cfg, bus, dispatch)
 	return nil
 }
 
-// startCoAListener starts the RFC 5176 CoA/Disconnect listener and records it in
-// activeCoA. The caller holds the same lock every other writer of activeCoA
-// holds.
-func startCoAListener(cfg *radiusConfig, bus ze.EventBus, dispatch coaCommandDispatch) {
+// reconcileCoAListener updates the running CoA listener in place when only the
+// source access policy changed, avoiding a socket rebind; otherwise it closes
+// any previous listener and starts a new one when CoA is enabled.
+func reconcileCoAListener(cfg *radiusConfig, bus ze.EventBus, dispatch coaCommandDispatch) {
+	if cfg.CoAPort <= 0 {
+		closeCoAListener()
+		return
+	}
+	if len(cfg.Servers) == 0 {
+		closeCoAListener()
+		return
+	}
 	// RFC 5176 Section 6.1: "A Dynamic Authorization Server MUST silently discard
 	// Disconnect-Request or CoA-Request packets from untrusted sources." The
 	// trusted sources are the configured RADIUS servers. When not one of their
-	// addresses resolves there is no trusted client, so isAllowedSource (coa.go)
+	// addresses resolves there is no trusted client, so admitSource (coa.go)
 	// would answer no to every packet. Binding the port anyway would give the
 	// operator a listener that can never serve anybody, with nothing above Debug
 	// to say why, so the reason is named here instead.
 	allowed := serverIPs(cfg.Servers)
 	if len(allowed) == 0 {
+		closeCoAListener()
 		logger().Warn("l2tp-auth-radius: CoA listener not started: no RADIUS server address resolved, so no dynamic authorization client is trusted",
 			"servers", len(cfg.Servers), "port", cfg.CoAPort)
 		return
 	}
+	secrets := serverSecrets(cfg.Servers)
+	if activeCoA != nil && canUpdateCoAInPlace(activeCoA, cfg, secrets, bus) {
+		if err := activeCoA.setSourceAccess(allowed, cfg.SourceAccess); err != nil {
+			logger().Warn("l2tp-auth-radius: CoA source access update failed", "code", codeDoctorRADIUSCoAApply, "error", err)
+			return
+		}
+		logger().Info("l2tp-auth-radius: CoA source access policy updated",
+			"port", cfg.CoAPort, "trusted-sources", len(allowed))
+		return
+	}
+	closeCoAListener()
+	startCoAListener(cfg, allowed, secrets, bus, dispatch)
+}
 
+func canUpdateCoAInPlace(cl *coaListener, cfg *radiusConfig, secrets map[string][]byte, bus ze.EventBus) bool {
+	if cl.cfg.Port != cfg.CoAPort {
+		return false
+	}
+	if cl.cfg.CoARequireMessageAuthenticator != cfg.CoARequireMessageAuthenticator {
+		return false
+	}
+	if cl.cfg.Bus != bus {
+		return false
+	}
+	if !bytes.Equal(cl.cfg.DefaultSecret, cfg.Servers[0].SharedKey) {
+		return false
+	}
+	return secretsEqual(cl.cfg.Secrets, secrets)
+}
+
+func secretsEqual(a, b map[string][]byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, va := range a {
+		vb, ok := b[k]
+		if !ok {
+			return false
+		}
+		if !bytes.Equal(va, vb) {
+			return false
+		}
+	}
+	return true
+}
+
+// startCoAListener starts the RFC 5176 CoA/Disconnect listener and records it in
+// activeCoA. The caller holds the same lock every other writer of activeCoA
+// holds.
+func startCoAListener(cfg *radiusConfig, allowed []net.IP, secrets map[string][]byte, bus ze.EventBus, dispatch coaCommandDispatch) {
 	cl, coaErr := newCoAListener(coaListenerConfig{
 		Port:                           cfg.CoAPort,
-		Secrets:                        serverSecrets(cfg.Servers),
+		Secrets:                        secrets,
 		DefaultSecret:                  cfg.Servers[0].SharedKey,
 		Bus:                            bus,
 		Dispatch:                       dispatch,
 		AllowedSources:                 allowed,
+		SourceAccess:                   cfg.SourceAccess,
 		CoARequireMessageAuthenticator: cfg.CoARequireMessageAuthenticator,
 	})
 	if coaErr != nil {
@@ -558,13 +674,14 @@ func serverIPs(servers []radius.Server) []net.IP {
 // the resolvable subset and apply is never blocked on a dead resolver.
 //
 // That degradation is fail-closed at every size INCLUDING zero, which is a
-// property of isAllowedSource (coa.go) rather than of this function. Until
-// 2026-08-31 this comment claimed fail-closed while the guard read an empty
-// list as "allow every source", so an outage that left no hostname resolvable
-// opened the CoA port instead of shutting it. The claim is true now because
-// the guard was corrected, not because the wording was.
+// property of buildCoAServerPolicy and admitSource (coa.go) rather than of
+// this function. Until 2026-08-31 this comment claimed fail-closed while the
+// guard read an empty list as "allow every source", so an outage that left no
+// hostname resolvable opened the CoA port instead of shutting it. The claim is
+// true now because the guard was corrected, not because the wording was.
 func resolveCoAHost(ctx context.Context, host string) []net.IP {
 	addrs, err := lookupIPAddr(ctx, host)
+	// refuse-by-default: guards serverIPs -- returning nil drops the unresolved host from the trusted set, and buildCoAServerPolicy fails closed when empty.
 	if err != nil {
 		logger().Warn("l2tp-auth-radius: CoA server hostname unresolved, skipping from source filter",
 			"host", host, "error", err)
@@ -591,19 +708,4 @@ func serverSecrets(servers []radius.Server) map[string][]byte {
 		}
 	}
 	return secrets
-}
-
-// parseConfigFromJSON parses YANG-delivered JSON config.
-// JSON shape: {"auth":{"radius":{"server":[{...}]}}}.
-func parseConfigFromJSON(data string) (*radiusConfig, error) {
-	if data == "" {
-		return nil, errNoRADIUSConfig
-	}
-
-	var tree map[string]any
-	if err := json.Unmarshal([]byte(data), &tree); err != nil {
-		return nil, fmt.Errorf("%s: invalid config JSON: %w", Name, err)
-	}
-
-	return parseConfigFromTree(tree)
 }

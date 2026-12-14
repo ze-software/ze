@@ -1,0 +1,70 @@
+# Test: Does the REST API with allow-from [ 127.0.0.1 ] answer 127.0.0.1 and
+#       close 127.0.0.2 before any HTTP bytes?
+# Question: When `environment api-server rest` configures `allow-from [ 127.0.0.1 ]`,
+#           does an HTTP client from 127.0.0.1 receive an HTTP response while a
+#           client from 127.0.0.2 is closed at Accept with zero bytes?
+# Why a unit test cannot decide it: proves the real daemon wiring from YANG
+# through hub API extraction to the live REST listener wrapper.
+# VALIDATES: spec-service-source-access-lists AC-11 (REST).
+# PREVENTS: REST serving HTTP or checking tokens for a refused source.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=rest.conf:terminator=EOF_CONF
+environment {
+	api-server {
+		token "source-access-rest-token";
+		rest {
+			enabled true;
+			allow-from [ 127.0.0.1 ];
+			server main { ip 127.0.0.1; port $PORT; }
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=probe.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import socket
+import sys
+
+port = int(sys.argv[1])
+
+# Admitted source: receives an HTTP status line.
+s1 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s1.settimeout(5.0)
+s1.bind(("127.0.0.1", 0))
+s1.connect(("127.0.0.1", port))
+s1.sendall(b"GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+resp = s1.recv(256)
+s1.close()
+if not resp.startswith(b"HTTP/1."):
+    raise SystemExit(f"expected HTTP response from 127.0.0.1, got {resp!r}")
+
+# Refused source: closed at Accept with zero bytes.
+s2 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s2.settimeout(5.0)
+s2.bind(("127.0.0.2", 0))
+s2.connect(("127.0.0.1", port))
+try:
+    s2.sendall(b"GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+    data = s2.recv(256)
+except (ConnectionResetError, BrokenPipeError):
+    data = b""
+finally:
+    s2.close()
+if data != b"":
+    raise SystemExit(f"expected 0 bytes for refused source 127.0.0.2, got {data!r}")
+
+print("OK: REST admitted 127.0.0.1 and closed 127.0.0.2 before HTTP")
+EOF_PROBE
+
+cmd=background:seq=1:name=daemon:exec=ze start rest.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=2:exec=python3 probe.py $PORT:exit=0
+expect=stdout:contains=OK: REST admitted 127.0.0.1 and closed 127.0.0.2 before HTTP
+
+cmd=stop:seq=3:name=daemon:signal=term

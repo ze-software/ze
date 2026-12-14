@@ -1,0 +1,74 @@
+# Test: Does the image server with allow-from [ 127.0.0.1 ] serve a disk image
+#       to 127.0.0.1 and close 127.0.0.2 before HTTP?
+# Question: When `service image-server` configures `allow-from [ 127.0.0.1 ]`,
+#           does an HTTP client from 127.0.0.1 download `/install/image/test.img`
+#           while a client from 127.0.0.2 is closed at Accept with zero bytes?
+# Why a unit test cannot decide it: proves the real daemon wiring from YANG and
+# `policy` section delivery to the live `imageserver` plugin listener.
+# VALIDATES: spec-service-source-access-lists AC-11 (image server).
+# PREVENTS: image server serving provisioning files to refused clients.
+
+option=timeout:value=60s
+option=env:var=ze.log.imageserver:value=info
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=img-dir/test.img:terminator=EOF_IMG
+source-access-image-payload
+EOF_IMG
+
+tmpfs=img.conf:terminator=EOF_CONF
+service {
+	image-server {
+		enabled true;
+		listen-port $PORT;
+		image-directory img-dir;
+		allow-from [ 127.0.0.1 ];
+	}
+}
+EOF_CONF
+
+tmpfs=probe.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import socket
+import sys
+
+port = int(sys.argv[1])
+
+def fetch(bind_ip):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(5.0)
+    s.bind((bind_ip, 0))
+    s.connect(("127.0.0.1", port))
+    chunks = []
+    try:
+        s.sendall(b"GET /install/image/test.img HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        while True:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    except (ConnectionResetError, BrokenPipeError):
+        pass
+    finally:
+        s.close()
+    return b"".join(chunks)
+
+resp1 = fetch("127.0.0.1")
+if b"HTTP/1.1 200" not in resp1 or b"source-access-image-payload" not in resp1:
+    raise SystemExit(f"expected HTTP 200 with payload from 127.0.0.1, got {resp1!r}")
+
+resp2 = fetch("127.0.0.2")
+if resp2 != b"":
+    raise SystemExit(f"expected 0 bytes for refused source 127.0.0.2, got {resp2!r}")
+
+print("OK: image-server served 127.0.0.1 and closed 127.0.0.2 before HTTP")
+EOF_PROBE
+
+cmd=background:seq=1:name=daemon:exec=ze start img.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=2:exec=python3 probe.py $PORT:exit=0
+expect=stdout:contains=OK: image-server served 127.0.0.1 and closed 127.0.0.2 before HTTP
+
+cmd=stop:seq=3:name=daemon:signal=term

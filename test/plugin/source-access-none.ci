@@ -1,0 +1,167 @@
+# Test: Do explicit `none` and `@quarantine` (`cidr [ none ]`) behave properly
+#       on allow-from and deny-from, alone and beside real members?
+# Question: In one live daemon:
+#   - `looking-glass` with `allow-from [ none ]` closes both 127.0.0.1 and 127.0.0.2;
+#   - `ssh` with `deny-from [ none ]` admits both 127.0.0.1 and 127.0.0.2;
+#   - `rest` with `allow-from [ @quarantine 127.0.0.1 ]` (`quarantine` holding
+#     `cidr [ none ]`) admits 127.0.0.1 and closes 127.0.0.2;
+#   - `ssh` with `deny-from [ @quarantine ]` admits both 127.0.0.1 and 127.0.0.2.
+# Why a unit test cannot decide it: proves explicit `none` and `@group` holding
+# `none` pass through YANG parsing, reference checks, policy build, and live
+# listeners end to end.
+# VALIDATES: spec-service-source-access-lists AC-37, AC-38.
+# PREVENTS: treating `allow-from [ none ]` as open or refusing `deny-from [ none ]`
+#           or `@quarantine` beside a real member.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=none.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+policy {
+	address-group quarantine {
+		cidr [ none ];
+	}
+}
+environment {
+	looking-glass {
+		enabled true;
+		auth-mode open;
+		allow-from [ none ];
+		server main { ip 127.0.0.1; port $PORT; tls false; }
+	}
+	ssh {
+		enabled true;
+		deny-from [ none ];
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+	api-server {
+		token "source-access-none-token";
+		rest {
+			enabled true;
+			allow-from [ @quarantine 127.0.0.1 ];
+			server main { ip 127.0.0.1; port $PORT3; }
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=probe.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import socket
+import sys
+
+lg_port = int(sys.argv[1])
+ssh_port = int(sys.argv[2])
+rest_port = int(sys.argv[3])
+
+def http_get(bind_ip, port, path):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(5.0)
+    s.bind((bind_ip, 0))
+    s.connect(("127.0.0.1", port))
+    try:
+        s.sendall(f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n".encode())
+        return s.recv(256)
+    except (ConnectionResetError, BrokenPipeError):
+        return b""
+    finally:
+        s.close()
+
+def ssh_banner(bind_ip, port):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(5.0)
+    s.bind((bind_ip, 0))
+    s.connect(("127.0.0.1", port))
+    try:
+        return s.recv(256)
+    except ConnectionResetError:
+        return b""
+    finally:
+        s.close()
+
+# 1. Looking glass allow-from [ none ]: closes both 127.0.0.1 and 127.0.0.2.
+for src in ("127.0.0.1", "127.0.0.2"):
+    got = http_get(src, lg_port, "/")
+    if got != b"":
+        raise SystemExit(f"expected LG allow-from [ none ] to close {src}, got {got!r}")
+
+# 2. SSH deny-from [ none ]: admits both 127.0.0.1 and 127.0.0.2.
+for src in ("127.0.0.1", "127.0.0.2"):
+    b = ssh_banner(src, ssh_port)
+    if not b.startswith(b"SSH-2.0-"):
+        raise SystemExit(f"expected SSH deny-from [ none ] to admit {src}, got {b!r}")
+
+# 3. REST allow-from [ @quarantine 127.0.0.1 ]: admits 127.0.0.1 and closes 127.0.0.2.
+r1 = http_get("127.0.0.1", rest_port, "/api/v1/health")
+if not r1.startswith(b"HTTP/1."):
+    raise SystemExit(f"expected REST to admit 127.0.0.1 beside @quarantine, got {r1!r}")
+r2 = http_get("127.0.0.2", rest_port, "/api/v1/health")
+if r2 != b"":
+    raise SystemExit(f"expected REST to close 127.0.0.2, got {r2!r}")
+
+print("OK: explicit none and @quarantine behaved identically to AC-37 and AC-38")
+EOF_PROBE
+
+cmd=background:seq=1:name=daemon:exec=ze start none.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=2:exec=python3 probe.py $PORT $PORT2 $PORT3:exit=0
+expect=stdout:contains=OK: explicit none and @quarantine behaved identically to AC-37 and AC-38
+
+cmd=stop:seq=3:name=daemon:signal=term
+
+tmpfs=quarantine-deny.conf:terminator=EOF_QDENY
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+policy {
+	address-group quarantine {
+		cidr [ none ];
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		deny-from [ @quarantine ];
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+EOF_QDENY
+
+tmpfs=probe-qdeny.py:mode=755:terminator=EOF_PQDENY
+#!/usr/bin/env python3
+import socket
+import sys
+
+ssh_port = int(sys.argv[1])
+for src in ("127.0.0.1", "127.0.0.2"):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(5.0)
+    s.bind((src, 0))
+    s.connect(("127.0.0.1", ssh_port))
+    b = s.recv(256)
+    s.close()
+    if not b.startswith(b"SSH-2.0-"):
+        raise SystemExit(f"expected SSH deny-from [ @quarantine ] to admit {src}, got {b!r}")
+print("OK: SSH deny-from [ @quarantine ] admitted both 127.0.0.1 and 127.0.0.2")
+EOF_PQDENY
+
+cmd=background:seq=4:name=daemon2:exec=ze start quarantine-deny.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=5:exec=python3 probe-qdeny.py $PORT2:exit=0
+expect=stdout:contains=OK: SSH deny-from [ @quarantine ] admitted both 127.0.0.1 and 127.0.0.2
+
+cmd=stop:seq=6:name=daemon2:signal=term

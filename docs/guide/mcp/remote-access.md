@@ -349,3 +349,9 @@ and a partial TLS configuration is never ignored.
   Rejected bearer credentials do not become audit actor names.
 - JWKS refresh is rate-limited to 30 s minimum interval; an unknown-kid
   spray cannot trigger a JWKS-fetch flood against the AS.
+- Add `allow-from` and `deny-from` under `environment mcp` to restrict which
+  client addresses may connect to a remote MCP listener at `Accept` before
+  HTTP (`ze_mcp_source_refused_total`); source lists supplement authentication
+  and TLS and never replace them. See
+  [Service source access lists](../source-access-lists.md).
+<!-- source: internal/component/mcp/yang/ze-mcp-conf.yang -- uses policy:source-access -->

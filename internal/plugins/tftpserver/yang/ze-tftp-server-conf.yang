@@ -2,10 +2,15 @@ module ze-tftp-server-conf {
     namespace "urn:ze:tftp-server:conf";
     prefix tftpsrv;
 
+    import ze-policy-conf { prefix policy; }
     import ze-service-conf { prefix svc; }
     import ze-extensions { prefix ze; }
 
     description "TFTP server configuration for Ze (RFC 1350)";
+
+    revision 2026-12-14 {
+        description "Add source access lists for TFTP requests.";
+    }
 
     revision 2026-10-31 {
         description "Add max-windowsize (RFC 7440) and timeout (RFC 2349).";
@@ -41,6 +46,21 @@ module ze-tftp-server-conf {
                              interface name is resolved to its kernel device first. An interface
                              that fails to bind is logged, and the others keep their socket.";
                 ze:help "Interfaces to serve TFTP on";
+            }
+
+            uses policy:source-access {
+                refine allow-from {
+                    description "Allow TFTP requests from these hosts, prefixes or @groups. Write
+                                 none alone to admit nobody. Without this list, a source is allowed
+                                 unless it matches a deny rule. Refused clients receive TFTP
+                                 ERROR 2 (Access violation).";
+                }
+                refine deny-from {
+                    description "Deny TFTP requests from these hosts, prefixes or @groups. Write
+                                 none alone to deny nobody. A more specific allow prefix wins, and
+                                 a tie denies access. Refused clients receive TFTP ERROR 2 (Access
+                                 violation).";
+                }
             }
 
             leaf root-directory {

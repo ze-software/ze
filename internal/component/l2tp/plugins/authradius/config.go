@@ -13,8 +13,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/internal/core/configorder"
+	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -49,12 +53,21 @@ type radiusConfig struct {
 	// deployment holds back, each with the packet kinds it is held back from.
 	// A nil map is the deployment that named none, and it holds nothing back.
 	Exclusions attributeExclusions
+
+	// SourceAccess is the operator's `allow-from` and `deny-from` policy for
+	// the CoA listener. Composed with the configured RADIUS servers policy so
+	// it can only narrow, never widen, trusted CoA sources (RFC 5176 §6.1).
+	SourceAccess *sourceaccess.Policy
 }
 
 // errNoRADIUSConfig is returned when the config tree has no auth.radius block.
 var errNoRADIUSConfig = fmt.Errorf("%s: no auth.radius block in config", Name)
 
 func parseConfigFromTree(tree map[string]any) (*radiusConfig, error) {
+	return parseConfigFromTreeWithGroups(tree, policygroup.FromSection(configvalue.Section(policy.RootName, tree)))
+}
+
+func parseConfigFromTreeWithGroups(tree map[string]any, groups policygroup.Lookup) (*radiusConfig, error) {
 	l2tpBlock, ok := tree[configRootL2TP].(map[string]any)
 	if !ok {
 		return nil, errNoRADIUSConfig
@@ -165,6 +178,14 @@ func parseConfigFromTree(tree map[string]any) (*radiusConfig, error) {
 		return nil, fmt.Errorf("%s: coa-require-message-authenticator: %w", Name, err)
 	}
 	cfg.CoARequireMessageAuthenticator = requireMA
+
+	allow := sourceaccess.Members(radiusBlock, "allow-from")
+	deny := sourceaccess.Members(radiusBlock, "deny-from")
+	sourceAccess, err := sourceaccess.Build("l2tp auth radius", allow, deny, groups)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", Name, err)
+	}
+	cfg.SourceAccess = sourceAccess
 
 	// The `server` list is `ordered-by user` (yang/ze-l2tp-auth-radius-conf.yang)
 	// because the configured order IS the failover order: Servers[0] is tried

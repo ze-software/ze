@@ -1,0 +1,77 @@
+# Test: Does TFTP with allow-from [ 127.0.0.1 ] serve a file to 127.0.0.1 and
+#       answer 127.0.0.2 with TFTP ERROR 2 (Access violation)?
+# Question: When `service tftp-server` configures `allow-from [ 127.0.0.1 ]`,
+#           does an RRQ from 127.0.0.1 receive DATA block 1 with the file body
+#           while an RRQ from 127.0.0.2 receives TFTP ERROR opcode 5, code 2?
+# Why a unit test cannot decide it: proves the real daemon wiring from YANG and
+# `policy` section delivery to the live Linux UDP/69 TFTP socket handler.
+# VALIDATES: spec-service-source-access-lists AC-18 (TFTP).
+# PREVENTS: TFTP serving files to refused clients or dropping without ERROR 2.
+
+option=needs-linux:caps=net-admin,net-raw,net-bind
+option=timeout:value=60s
+option=env:var=ze.log.tftpserver:value=info
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=tftp-root/hello.txt:terminator=EOF_FILE
+source-access-tftp-payload
+EOF_FILE
+
+tmpfs=tftp.conf:terminator=EOF_CONF
+service {
+	tftp-server {
+		enabled true;
+		listen-interface lo;
+		root-directory tftp-root;
+		allow-from [ 127.0.0.1 ];
+	}
+}
+EOF_CONF
+
+tmpfs=probe.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import socket
+import struct
+
+rrq = b"\x00\x01hello.txt\x00octet\x00"
+
+# Admitted source: must receive DATA (opcode=3, block=1) containing payload.
+u1 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+u1.settimeout(5.0)
+u1.bind(("127.0.0.1", 0))
+u1.sendto(rrq, ("127.0.0.1", 69))
+data1, srv1 = u1.recvfrom(1024)
+if len(data1) < 4:
+    u1.close()
+    raise SystemExit(f"short TFTP reply to 127.0.0.1: {data1!r}")
+op1, blk1 = struct.unpack("!HH", data1[:4])
+if op1 != 3 or blk1 != 1 or b"source-access-tftp-payload" not in data1[4:]:
+    u1.close()
+    raise SystemExit(f"expected TFTP DATA block 1 with payload for 127.0.0.1, got op={op1} blk={blk1} body={data1[4:]!r}")
+u1.sendto(struct.pack("!HH", 4, 1), srv1)  # ACK block 1 cleanly
+u1.close()
+
+# Refused source: must receive TFTP ERROR (opcode=5, error code=2 Access violation).
+u2 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+u2.settimeout(5.0)
+u2.bind(("127.0.0.2", 0))
+u2.sendto(rrq, ("127.0.0.1", 69))
+data2, _ = u2.recvfrom(1024)
+u2.close()
+if len(data2) < 4:
+    raise SystemExit(f"short TFTP reply to 127.0.0.2: {data2!r}")
+op2, code2 = struct.unpack("!HH", data2[:4])
+if op2 != 5 or code2 != 2:
+    raise SystemExit(f"expected TFTP ERROR 2 for 127.0.0.2, got op={op2} code={code2} raw={data2!r}")
+
+print("OK: TFTP served 127.0.0.1 and answered 127.0.0.2 with ERROR 2")
+EOF_PROBE
+
+cmd=background:seq=1:name=daemon:exec=ze start tftp.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=2:exec=python3 probe.py:exit=0
+expect=stdout:contains=OK: TFTP served 127.0.0.1 and answered 127.0.0.2 with ERROR 2
+
+cmd=stop:seq=3:name=daemon:signal=term

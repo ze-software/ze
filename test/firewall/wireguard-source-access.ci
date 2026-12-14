@@ -1,0 +1,89 @@
+# Test: Does configuring allow-from and deny-from on interface wireguard wg0
+#       produce the reserved firewall table in `show firewall ruleset`, and does
+#       removing the lists withdraw the table?
+# Question: When `interface wireguard wg0` carries `listen-port 51820`,
+#           `allow-from [ @noc 192.0.2.0/24 ]`, and `deny-from [ 192.0.2.66 ]`
+#           with no operator `firewall {}` block, does `show firewall ruleset`
+#           show table `wireguard_source_access` (`ze_wireguard_source_access` in
+#           nftables) with its deny, allow, and default-drop terms on UDP 51820,
+#           and does deleting both lists remove the table cleanly?
+# Why a unit test cannot decide it: proves the live firewall-wireguard plugin
+# lifecycle, kernel nftables programming, read-back through `show firewall ruleset`,
+# and live commit withdrawal end to end.
+# VALIDATES: spec-service-source-access-lists AC-26, AC-30.
+# PREVENTS: WireGuard source access lists failing to install or failing to
+#           withdraw the reserved `ze_wireguard_source_access` table.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.firewall.wireguard:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+tmpfs=wg.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+policy {
+	address-group noc {
+		cidr [ 198.51.100.0/24 ];
+	}
+}
+interface {
+	backend kernel;
+	wireguard wg0 {
+		listen-port 51820;
+		private-key "aHZkc2ZqaHZra2hkZnZoamtkc2Zoa2RoaGRma2poZmg=";
+		allow-from [ @noc 192.0.2.0/24 ];
+		deny-from [ 192.0.2.66 ];
+	}
+}
+EOF_CONF
+
+tmpfs=withdraw.script:terminator=EOF_SCRIPT
+send delete interface wireguard wg0 allow-from
+send delete interface wireguard wg0 deny-from
+send commit now
+wait Session committed:
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start wg.conf:ready=Ze running.
+expect=stderr:contains=wireguard source-access table applied
+expect=stderr:contains=wireguard source-access table withdrawn
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=3:exec=ze cli -c "show firewall ruleset | json":exit=0
+expect=stdout:contains=wireguard_source_access
+expect=stdout:contains=wg_wg0_deny_v4
+expect=stdout:contains=wg_wg0_allow_v4
+expect=stdout:contains=wg_wg0_default_drop
+expect=stdout:contains=51820
+
+cmd=foreground:seq=4:exec=le test fixture plugin/session-editor $PORT3 wg.conf withdraw.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=foreground:seq=5:exec=ze cli -c "show firewall ruleset | json":exit=0
+reject=stdout:contains=wireguard_source_access
+reject=stdout:contains=wg_wg0_default_drop
+
+cmd=stop:seq=6:name=daemon:signal=term

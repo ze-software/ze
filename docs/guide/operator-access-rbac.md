@@ -260,6 +260,15 @@ export XDG_RUNTIME_DIR=/run/ze
 
 Use `admin` to recover from a broken profile, then correct the config in zefs, validate it, and reload.
 
+To also restrict management access by client source IP or shared
+`policy address-group`, configure `allow-from` and `deny-from` on
+`environment ssh` (and the web, REST, gRPC, gNMI, and MCP containers). Source
+access lists run before login and never replace RBAC or authentication; plain
+commits that would lock out your own session are refused unless confirmed with
+`commit confirmed`. See [Service source access lists](source-access-lists.md).
+<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- uses policy:source-access -->
+<!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout -->
+
 ## 8. Remove an operator
 
 Delete the user from `system.authentication.user` and reload. The removal takes

@@ -555,3 +555,10 @@ The looking glass is always read-only and requires an explicit `auth-mode` (`ope
 An HTTPS endpoint uses TLS 1.2 minimum. The looking glass reads its own
 `certificate` leaf, resolved against the same PKI store the web UI reads, and
 serves a self-signed certificate when that leaf is unset.
+
+Add `allow-from` and `deny-from` under `environment looking-glass` to restrict
+which client addresses may connect; refused clients are closed at `Accept`
+before TLS and counted in `ze_lg_source_refused_total`. Policy edits swap live
+without rebinding. See [Service source access lists](source-access-lists.md).
+<!-- source: internal/component/lg/yang/ze-lg-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/lg/metrics.go -- countLGSourceRefusal -->

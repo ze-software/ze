@@ -1,5 +1,6 @@
 // Design: docs/architecture/system-architecture.md -- doctor check registration for the ssh component
 // Related: doctor.go -- checkSSHHostKey, the check registered here
+// Related: metrics.go -- registerSSHMetrics registers the source access refusal counter
 //
 // The ssh component is not a plugin, so it registers through the component
 // path (diagnostic.RegisterDoctorCheck) rather than a plugin Registration's
@@ -10,10 +11,14 @@
 package ssh
 
 import (
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
 func init() {
+	if err := config.RegisterServiceBlock("environment/ssh", "SSH server"); err != nil {
+		panic("BUG: ssh: service block registration: " + err.Error())
+	}
 	// A refusal is a programmer error in the declaration beside it -- a
 	// duplicate name, a phase that does not exist, a code without the doctor
 	// prefix -- and none of them can be reached from a config or a peer, so it
@@ -24,4 +29,5 @@ func init() {
 	if err := diagnostic.RegisterDoctorCheck(sshLoginModeDoctorCheck); err != nil {
 		panic("BUG: ssh login mode doctor check registration refused: " + err.Error())
 	}
+	registerSSHMetrics()
 }

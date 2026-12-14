@@ -147,7 +147,9 @@ func handleCommitPost(w http.ResponseWriter, r *http.Request, mgr *EditorManager
 		return
 	}
 	// The modal holds no editor position, so a refusal's fixes are the root form.
-	answer, err := mgr.runCommit(username, contract.CommitRequest{Action: contract.CommitNow}, nil)
+	// Always pass the current committing request's socket peer address, never a
+	// forwarded header or the address that opened the editor session.
+	answer, err := mgr.runCommitFrom(username, contract.CommitRequest{Action: contract.CommitNow}, nil, r.RemoteAddr)
 	if err != nil {
 		writeCommitFailure(w, r, mgr, renderer, username, err.Error())
 		return

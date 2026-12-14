@@ -121,6 +121,9 @@ func (e *fakeEditor) MarkCommittedContent(content string) error {
 func (e *fakeEditor) RestoreOriginalContent(string) error { return nil }
 func (e *fakeEditor) Discard() error                      { e.values = make(map[string]string); return nil }
 func (e *fakeEditor) OriginalContent() string             { return "# original\n" }
+func (e *fakeEditor) LockoutConfigMaps() (map[string]any, map[string]any, error) {
+	return nil, nil, nil
+}
 func (e *fakeEditor) WorkingContent() string {
 	if len(e.values) == 0 {
 		return "# config\n"

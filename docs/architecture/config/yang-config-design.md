@@ -1243,33 +1243,60 @@ An empty placeholder or `none` cannot be inverted.
 
 ### Service source access lists
 
-The [service spec](../../../plan/post-release/features/spec-service-source-access-lists.md)
-applies the [source access decisions](#design-decisions) to services.
-`Members` preserves the difference between an absent list and a written
-empty list. `Build` resolves static groups and inserts deny prefixes last.
-The longest matching prefix wins across both lists. On an exact tie the
-deny replaces the allow. With no match, a written allow list excludes the
-source. Service exceptions are checked first.
+All 18 client-facing services apply the [source access decisions](#design-decisions)
+through one shared YANG grouping (`policy:source-access`, carrying `allow-from`
+and `deny-from` of type `policy:address-member`) and one core leaf
+(`internal/core/sourceaccess`). `Members` preserves the difference between an
+absent list and a written empty list. `Build` resolves static groups and
+inserts deny prefixes last. The longest matching prefix wins across both lists.
+On an exact tie the deny replaces the allow. With no match, a written allow
+list excludes the source. Service exceptions (AS112 on-box healthcheck
+addresses and the plugin hub's forked-plugin loopback addresses) are checked
+first, and `Compose` intersects policies where a second constraint applies
+(RADIUS CoA configured servers and the DNS resolver's reload window).
 <!-- source: internal/component/policy/yang/ze-policy-conf.yang -- source-access -->
 <!-- source: internal/core/policygroup/resolve.go -- ResolveStatic -->
-<!-- source: internal/core/sourceaccess/policy.go -- Members, Build, checkLists.lookup -->
+<!-- source: internal/core/sourceaccess/policy.go -- Members, Build, Compose, checkLists.lookup -->
 <!-- source: internal/core/sourceaccess/policy_test.go -- TestPolicyLongestMatchAndDenyTies, TestBuildOnlyUsesStaticSources, TestComposeIsIntersection -->
 <!-- test: internal/core/sourceaccess/policy_test.go TestPolicyLongestMatchAndDenyTies -->
 
-The connection wrapper checks each new connection. Replacing the policy
-does not rebind the socket. The [DNS resolver](../dns/lan-resolver.md#request-path)
-instead checks each query before cache lookup. It requires an allow list
-that supplies an address. During a reload, `Compose` requires both policies
-to admit the source. See the [operator example](../../guide/source-access-lists.md).
-<!-- source: internal/core/sourceaccess/listener.go -- Listener.Accept, Listener.SetPolicy -->
-<!-- source: internal/core/sourceaccess/listener_test.go -- TestListenerSwapsPolicyWithoutRebind -->
-<!-- source: internal/core/sourceaccess/policy.go -- Compose -->
+TCP services wrap their `net.Listener` with `sourceaccess.NewListener` so
+refused clients are closed at `Accept` before TLS or protocol banners, and
+`Listener.SetPolicy` swaps policies atomically on reload without rebinding or
+closing established connections. UDP and DNS services ask `Counters.Admit` per
+datagram or query and preserve their protocol refusals (`RCODE REFUSED`, HTTP
+`403` on DoH, TFTP `ERROR 2`, silent discard on AS112, L2TP, and RADIUS CoA).
+Every remote management commit (SSH, web, REST, gRPC, gNMI, MCP) passes its
+trusted socket identity through `CheckCommitLockout` and refuses a plain commit
+that would exclude the committing session unless `commit confirmed` is used.
+WireGuard has no Ze socket, so the `firewall-wireguard` plugin augments
+`interface wireguard` with `policy:source-access`, lowers the disjoint winning
+regions (`BuildRegions`) into the reserved `ze_wireguard_source_access` table,
+and holds boot (`HoldsBoot`) so data-plane mismatches refuse startup rather
+than leaving WireGuard unfiltered.
+<!-- source: internal/core/sourceaccess/listener.go -- NewListener, Listener.Accept, Listener.SetPolicy -->
+<!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout -->
+<!-- source: internal/core/sourceaccess/regions.go -- BuildRegions -->
+<!-- source: internal/component/firewall/plugins/wireguard/table.go -- tableName, buildTables -->
+<!-- source: internal/component/firewall/plugins/wireguard/register.go -- init -->
 <!-- source: internal/plugins/dnsresolver/source_access.go -- buildResolverAccess, requireAddress -->
 <!-- source: internal/plugins/dnsresolver/server.go -- resolver.admit -->
-<!-- source: internal/plugins/dnsresolver/source_access_test.go -- TestResolverRequiresAnAllowedAddress -->
-<!-- source: internal/plugins/dnsresolver/reload_window_test.go -- TestReloadWindowThroughInstall -->
 <!-- test: internal/core/sourceaccess/listener_test.go TestListenerSwapsPolicyWithoutRebind -->
 <!-- test: internal/plugins/dnsresolver/reload_window_test.go TestReloadWindowThroughInstall -->
+
+At startup, `LoadConfigForStart` excludes any socket service whose source
+access list fails reference or scoped tree validation under its registered
+service block (`RegisterServiceBlock` or `RegisterServiceChildren` for shared
+containers such as `bus/hub` and `l2tp/auth/radius`), reporting
+`doctor-service-not-started` while keeping other services and sibling container
+settings running. `ServiceBlockRemoves` and schema tests prove every
+`ze:listener` service with endpoint leaves carries `policy:source-access` and
+that every socket service's lists sit under a registered block that removes its
+listener alongside its lists. See the [operator guide](../../guide/source-access-lists.md).
+<!-- source: internal/component/config/service_blocks.go -- RegisterServiceBlock, RegisterServiceChildren, ServiceBlockRemoves -->
+<!-- source: internal/component/config/infra/source_access_schema_test.go -- TestEveryListenerServiceCarriesSourceAccess, TestEveryServiceListSitsUnderABlockHoldingItsListener -->
+<!-- test: internal/component/config/infra/source_access_schema_test.go TestEveryListenerServiceCarriesSourceAccess -->
+<!-- test: internal/component/config/infra/source_access_schema_test.go TestEveryServiceListSitsUnderABlockHoldingItsListener -->
 
 ### External reference projections
 
@@ -2252,14 +2279,22 @@ that may be a name. The two field names encode that difference on purpose.
 | `list` + `ze:listener` + `uses zt:listener` | Named multi-instance listeners, such as the plugin hub server |
 | `container` + `ze:listener` + a manual ip/port pair | Only when the ip type differs from the standard one. BGP peer-local is the documented exception: a union with an `auto` enum |
 
-The LAN DNS resolver uses the `source-access` grouping in its service
-container. Its `allow-from` and `deny-from` leaf-lists inherit the reference
-check from `address-member`. The resolver checks each query against both
-lists. Its own validation also requires an enabled resolver to admit at
-least one address. See [Service source access lists](../../guide/source-access-lists.md).
+Every client-facing inbound service container uses `policy:source-access`
+beside its listener list or bind leaves (`allow-from` and `deny-from`, both
+inheriting reference validation from `policy:address-member`). A schema check
+over `DiscoverListenerServices` (`TestEveryListenerServiceCarriesSourceAccess`)
+refuses any `ze:listener` service with endpoint leaves that omits the grouping,
+and `TestEveryServiceListSitsUnderABlockHoldingItsListener` verifies through
+`ServiceBlockRemoves` that every socket service's lists sit under a registered
+startup-exclusion block that removes the service's listener together with its
+lists. WireGuard (`interface wireguard`, which carries `listen-port` with no
+Ze-owned socket) receives the grouping by augment from `firewall-wireguard`.
+See [Service source access lists](../../guide/source-access-lists.md).
 
 <!-- source: internal/component/policy/yang/ze-policy-conf.yang -- source-access, address-member -->
-<!-- source: internal/plugins/dnsresolver/yang/ze-dns-resolver-conf.yang -- dns-resolver -->
+<!-- source: internal/component/config/listener.go -- DiscoverListenerServices -->
+<!-- source: internal/component/config/service_blocks.go -- ServiceBlockRemoves -->
+<!-- source: internal/component/config/infra/source_access_schema_test.go -- TestEveryListenerServiceCarriesSourceAccess, TestEveryServiceListSitsUnderABlockHoldingItsListener -->
 
 ## 12. Structure, Toggles, Defaults and Layout
 

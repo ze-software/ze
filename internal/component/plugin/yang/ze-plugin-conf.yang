@@ -2,10 +2,15 @@ module ze-plugin-conf {
     namespace "urn:ze:plugin:conf";
     prefix plug;
 
+    import ze-policy-conf { prefix policy; }
     import ze-types { prefix zt; }
     import ze-extensions { prefix ze; }
 
     description "Message bus, endpoint, participant filter, and hub transport configuration for Ze.";
+
+    revision 2026-12-14 {
+        description "Add shared source access lists under bus hub.";
+    }
 
     revision 2026-11-24 {
         description "Replace container plugin with container bus (ze:first-pass) and reusable grouping participant-bus.";
@@ -412,6 +417,8 @@ module ze-plugin-conf {
                 connect, such as the plugin CLI or a remote managed client. Declare a client block when this daemon
                 takes its config from a remote hub.";
             ze:help "Plugin transport and auth configuration";
+
+            uses policy:source-access;
 
             list server {
                 key "name";

@@ -12,11 +12,14 @@ import (
 	"net/netip"
 	"os"
 	"sync"
+	"sync/atomic"
 	"syscall"
 
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/core/pacer"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // rxPoolSize is the number of in-flight receive slots. 64 was chosen over
@@ -53,8 +56,10 @@ const tunnelRxPoolSize = 8
 // Caller MUST call Stop after Start; Start is not idempotent. RX is safe
 // for concurrent read only by a single consumer (the reactor).
 type UDPListener struct {
-	bind   netip.AddrPort
-	logger *slog.Logger
+	bind     netip.AddrPort
+	logger   *slog.Logger
+	access   atomic.Pointer[sourceaccess.Policy]
+	counters sourceaccess.Counters
 
 	mu      sync.Mutex
 	conn    *net.UDPConn
@@ -81,13 +86,38 @@ var (
 	errListenerRestart        = errors.New("l2tp: UDP listener was stopped and cannot restart")
 )
 
+var openSourceAccessPolicy = sync.OnceValue(func() *sourceaccess.Policy {
+	p, err := sourceaccess.Build("environment l2tp", nil, nil, policygroup.Lookup{})
+	if err != nil {
+		panic("BUG: l2tp: default open source access policy: " + err.Error())
+	}
+	return p
+})
+
 // newUDPListener constructs a listener bound to the given address. Start
 // must be called before RX yields any packets.
 func newUDPListener(bind netip.AddrPort, logger *slog.Logger) *UDPListener {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &UDPListener{bind: bind, logger: logger}
+	u := &UDPListener{
+		bind:     bind,
+		logger:   logger,
+		counters: sourceaccess.Counters{Report: countSourceRefusal},
+	}
+	u.access.Store(openSourceAccessPolicy())
+	return u
+}
+
+// setSourceAccess atomically installs the source access policy checked on
+// every datagram arriving on the listening UDP socket. A nil policy restores
+// unrestricted admission. Established tunnels already adopted onto connected
+// kernel sockets are unaffected. Safe for concurrent use.
+func (u *UDPListener) setSourceAccess(p *sourceaccess.Policy) {
+	if p == nil {
+		p = openSourceAccessPolicy()
+	}
+	u.access.Store(p)
 }
 
 // Start binds the UDP socket and launches the read goroutine. Bind errors
@@ -156,7 +186,7 @@ func (u *UDPListener) Start(ctx context.Context) error {
 	registerListenerMetrics()
 
 	u.wg.Add(1)
-	go u.readLoop()
+	go u.readLoop(context.WithoutCancel(ctx))
 	return nil
 }
 
@@ -455,7 +485,7 @@ func (u *UDPListener) tunnelReadLoop(tid uint16, conn *net.UDPConn) {
 // Allocation discipline: the backing array, free-slot channel, and
 // per-slot release closures are created ONCE at goroutine start. No
 // per-packet heap allocation.
-func (u *UDPListener) readLoop() {
+func (u *UDPListener) readLoop(logCtx context.Context) {
 	defer u.wg.Done()
 	defer close(u.rx)
 
@@ -504,6 +534,14 @@ func (u *UDPListener) readLoop() {
 			continue
 		}
 		u.pacer.Succeed()
+
+		if !u.counters.Admit(u.access.Load(), raddr.Addr()) {
+			if u.logger.Enabled(logCtx, slog.LevelDebug) {
+				u.logger.Debug("l2tp: refused datagram from source", "source", raddr.Addr().String())
+			}
+			freeCh <- idx
+			continue
+		}
 
 		pkt := rxPacket{
 			from:    raddr,

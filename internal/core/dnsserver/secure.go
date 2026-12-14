@@ -3,7 +3,7 @@
 // RFC: standards/rfc/short/rfc7858.md -- DoT transport; standards/rfc/short/rfc8484.md -- DoH transport
 //
 // DoT and DoH reuse the SAME dns.Handler as the cleartext UDP/TCP listeners, so
-// answer policy (as112 allow-from, geodns client-IP selection, the
+// answer policy (source access lists, geodns client-IP selection, the
 // authoritative-answer/recursion-refusal guard) is identical across all four
 // transports. Only the wire transport differs: DoT is a TLS-wrapped TCP
 // dns.Server (RFC 7766 length-prefixed framing, provided by miekg/dns); DoH is
@@ -607,9 +607,10 @@ func (m *Manager) dohHandler(localAddr net.Addr) http.HandlerFunc {
 		rw := &dohResponseWriter{remote: httpRemoteAddr(req.RemoteAddr), local: localAddr}
 		m.handler.ServeDNS(rw, reqMsg)
 		if rw.msg == nil {
-			// The handler declined to answer (e.g. as112 allow-from denied the
-			// source). Cleartext DNS silently drops; DoH is request/response over
-			// HTTP, so the honest mapping of "received but refused" is 403.
+			// The handler declined to answer (for example, as112's source access
+			// lists refused the source). Cleartext DNS silently drops; DoH is
+			// request/response over HTTP, so the honest mapping of "received but
+			// refused" is 403.
 			http.Error(w, "query refused", http.StatusForbidden)
 			return
 		}

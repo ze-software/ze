@@ -495,6 +495,14 @@ addresses (`0.0.0.0`, `::`, or `:port`), empty addresses, DNS names, and even
 the name `localhost` are treated as non-loopback because the guard fails closed
 when it cannot prove an address is local.
 
+Per-service [source access lists](source-access-lists.md) (`allow-from` and
+`deny-from`) are an additional transport gate checked at `Accept` before TLS
+or login, never a replacement for authentication or TLS. Adding `allow-from` to
+a non-loopback management listener never relaxes the exposure guard above; the
+same authentication and TLS rules still apply.
+<!-- source: internal/core/network/exposure.go -- Exposure.Plan -->
+<!-- source: internal/core/sourceaccess/listener.go -- Listener.Accept -->
+
 An unsafe web, MCP, REST, or gRPC listener migration on reload is rejected
 before any listener changes; the service keeps its previous addresses. The
 Looking Glass requires an explicit `auth-mode`: `auth-mode open` is an

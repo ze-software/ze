@@ -25,7 +25,7 @@ func newTestGeoDNSConfigTx(t *testing.T) *sdk.ConfigTx[geodnsConfig] {
 		inst.mgr.stopAll()
 		stateP.Store(nil)
 	})
-	return sdk.NewConfigTx(geodnsConfig{}, parseGeoDNSSections, inst.install)
+	return sdk.NewConfigTx(defaultConfig(), parseGeoDNSSections, inst.install)
 }
 
 // TestConfigTxUnchangedSubtreeIsNoop proves AC-5 for geodns: a reload that

@@ -1,5 +1,6 @@
 // Design: docs/architecture/web-interface.md -- Graceful listener migration on config reload
 // Related: main_reload.go -- doReload calls listenerMigrator.reloadListeners
+// Related: source_access.go -- builds and composes per-surface source access policies
 
 package hub
 
@@ -20,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // The migrator's name for each management surface. The boot classification
@@ -195,6 +197,15 @@ type listenerMigrator struct {
 	// authReloaders resolves each service's configured authentication from a
 	// reloaded config tree.
 	authReloaders map[string]authReloader
+
+	// Source-access live swap handles for services outside the Reconfigurable
+	// listener set, plus the active compiled policy bundle for rollback.
+	gnmi               sourceAccessUpdatable
+	prometheus         sourceAccessUpdatable
+	pluginHub          pluginHubSourceAccessTarget
+	sshExcluded        bool
+	sourceAccessMu     sync.Mutex
+	activeSourceAccess *hubSourceAccessPolicies
 }
 
 // setManaged publishes the hub's managed-config server for live reloads.
@@ -205,6 +216,145 @@ func (m *listenerMigrator) setManaged(srv *pluginserver.ManagedServer) {
 // managedServer returns the hub's running managed-config server, or nil.
 func (m *listenerMigrator) managedServer() *pluginserver.ManagedServer {
 	return m.managed.Load()
+}
+
+// setGNMI records the running gNMI server handle when it supports live source
+// access policy swaps.
+func (m *listenerMigrator) setGNMI(srv gnmiServer) {
+	u, _ := srv.(sourceAccessUpdatable)
+	m.sourceAccessMu.Lock()
+	m.gnmi = u
+	m.sourceAccessMu.Unlock()
+}
+
+// setPrometheus records the running Prometheus exporter closer when it supports
+// live source access policy swaps.
+func (m *listenerMigrator) setPrometheus(closer any) {
+	u, _ := closer.(sourceAccessUpdatable)
+	m.sourceAccessMu.Lock()
+	m.prometheus = u
+	m.sourceAccessMu.Unlock()
+}
+
+// setPluginHub records the plugin manager that owns the hub plugin acceptor so
+// reloads rebuild and swap its source access policy without rebinding.
+func (m *listenerMigrator) setPluginHub(target pluginHubSourceAccessTarget) {
+	m.sourceAccessMu.Lock()
+	m.pluginHub = target
+	m.sourceAccessMu.Unlock()
+}
+
+// setSSHExcluded records whether LoadConfigForStart dropped environment/ssh so
+// the BGP infrastructure hook keeps SSH (and ze.ssh.ephemeral) down.
+func (m *listenerMigrator) setSSHExcluded(excluded bool) {
+	m.sourceAccessMu.Lock()
+	m.sshExcluded = excluded
+	m.sourceAccessMu.Unlock()
+}
+
+func (m *listenerMigrator) isSSHExcluded() bool {
+	m.sourceAccessMu.Lock()
+	defer m.sourceAccessMu.Unlock()
+	return m.sshExcluded
+}
+
+// setActiveSourceAccess records the initial compiled source access policies
+// active at daemon start so a rolled-back reload can restore them.
+func (m *listenerMigrator) setActiveSourceAccess(policies *hubSourceAccessPolicies) {
+	m.sourceAccessMu.Lock()
+	m.activeSourceAccess = policies
+	m.sourceAccessMu.Unlock()
+}
+
+// pluginHubListenHost returns the plugin acceptor listen host for rebuilding
+// the hub acceptor policy on reload.
+func (m *listenerMigrator) pluginHubListenHost() string {
+	m.sourceAccessMu.Lock()
+	target := m.pluginHub
+	m.sourceAccessMu.Unlock()
+	// refuse-by-default: guards buildHubSourceAccessPolicies -- an unset hub target yields no extra listen-host exception beyond 127.0.0.1/32 and ::1/128
+	if target == nil {
+		return ""
+	}
+	return target.SourceAccessListenHost()
+}
+
+// stageSourceAccessForMigration installs the composed (prior AND candidate)
+// policies across running management surfaces before listener migration so
+// listeners never briefly open beyond the intersection of old and new lists,
+// and returns a restore function that reverts to prior on reload failure.
+func (m *listenerMigrator) stageSourceAccessForMigration(candidate *hubSourceAccessPolicies) func() {
+	if candidate == nil {
+		return func() {}
+	}
+	m.sourceAccessMu.Lock()
+	prior := m.activeSourceAccess
+	m.sourceAccessMu.Unlock()
+	composed := composeHubSourceAccessPolicies(prior, candidate)
+	m.installSourceAccessPolicies(composed)
+	return func() {
+		if prior != nil {
+			m.installSourceAccessPolicies(prior)
+		}
+	}
+}
+
+// applySourceAccess commits candidate source access policies atomically to
+// every running surface without rebinding or closing established sessions.
+func (m *listenerMigrator) applySourceAccess(candidate *hubSourceAccessPolicies) {
+	if candidate == nil {
+		return
+	}
+	m.sourceAccessMu.Lock()
+	m.activeSourceAccess = candidate
+	m.sourceAccessMu.Unlock()
+	m.installSourceAccessPolicies(candidate)
+}
+
+func (m *listenerMigrator) installSourceAccessPolicies(policies *hubSourceAccessPolicies) {
+	if policies == nil {
+		return
+	}
+	applySourceAccessPolicy(m.sshHandle(), policies.ssh)
+	applySourceAccessPolicy(m.web, policies.web)
+	applySourceAccessPolicy(m.rest, policies.rest)
+	applySourceAccessPolicy(m.grpc, policies.grpc)
+	applySourceAccessPolicy(m.mcp, policies.mcp)
+	applySourceAccessPolicy(m.lg, policies.lg)
+
+	m.sourceAccessMu.Lock()
+	gnmiTarget := m.gnmi
+	promTarget := m.prometheus
+	pluginTarget := m.pluginHub
+	m.sourceAccessMu.Unlock()
+
+	if gnmiTarget != nil && policies.gnmi != nil {
+		gnmiTarget.SetSourceAccess(policies.gnmi)
+	}
+	if promTarget == nil {
+		promTarget = activeTelemetrySourceAccess()
+	}
+	if promTarget != nil && policies.prometheus != nil {
+		promTarget.SetSourceAccess(policies.prometheus)
+	}
+	if pluginTarget != nil && policies.pluginHub != nil {
+		pluginTarget.SetSourceAccess(policies.pluginHub)
+	}
+	if managedSrv := m.managedServer(); managedSrv != nil && policies.managed != nil {
+		managedSrv.SetSourceAccess(policies.managed)
+	}
+}
+
+func applySourceAccessPolicy(target any, policy *sourceaccess.Policy) {
+	if target == nil {
+		return
+	}
+	if policy == nil {
+		return
+	}
+	if updatable, ok := target.(sourceAccessUpdatable); ok {
+		updatable.SetSourceAccess(policy)
+	}
 }
 
 // markAuthenticated records that the boot guard classified the named service as

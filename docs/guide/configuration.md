@@ -252,6 +252,24 @@ in it. You cannot invert an empty group or a group that holds `none`.
 <!-- source: internal/core/policygroup/source.go -- inspect -->
 <!-- source: internal/core/policygroup/resolve.go -- expand -->
 
+### Service source access lists
+
+Every client-facing service container accepts `allow-from` and `deny-from`
+from the shared `policy:source-access` grouping: SSH, web UI, REST, gRPC,
+gNMI, MCP, looking glass, Prometheus exporter, plugin hub, BMP collector,
+image server, LAN DNS resolver, AS112, GeoDNS, L2TP, TFTP server, RADIUS
+CoA/DM, and WireGuard (`interface wireguard <name>`, when the
+`firewall-wireguard` plugin is linked). Both leaves accept bare hosts,
+canonical CIDR prefixes, lone `none`, and static `@name` references to
+`policy address-group`. Longest-prefix wins with deny resolving ties,
+commits swap policies live without rebinding sockets, and remote management
+commits refuse self-lockout unless confirmed with `commit confirmed`.
+See [Service source access lists](source-access-lists.md) for the full
+service table, startup behavior, and WireGuard firewall lowering.
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- source-access -->
+<!-- source: internal/core/sourceaccess/policy.go -- Build, checkLists.lookup -->
+<!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout -->
+
 ## Loc-RIB Import Filters
 
 `isis`, `ospf`, `static` and `connected` each accept a

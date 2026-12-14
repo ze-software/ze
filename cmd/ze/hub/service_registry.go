@@ -28,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/component/resolve"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // Service is one optional daemon service built through the construction
@@ -85,6 +86,8 @@ type serviceDeps struct {
 	// or not the config says `enabled true`. A standard-library type, so no lg
 	// type crosses this boundary. Nil names nothing.
 	LGNextHopRanges map[netip.Prefix]string
+	// LGSourceAccess is the compiled looking-glass source-address access list.
+	LGSourceAccess *sourceaccess.Policy
 
 	// Web resolved bindings. These stay generic: no internal/component/web type
 	// crosses the always-on registry boundary.
@@ -94,10 +97,11 @@ type serviceDeps struct {
 	// WebCertificate names an entry in the PKI store to serve on HTTPS. Empty
 	// selects the self-signed certificate. A plain string (no pki type crosses
 	// this boundary); the factory resolves it through pki.ServerTLSMaterial.
-	WebCertificate string
-	Authorizer     aaa.Authorizer
-	Recorder       audit.Recorder
-	ConfigOwner    *configMutationOwner
+	WebCertificate  string
+	WebSourceAccess *sourceaccess.Policy
+	Authorizer      aaa.Authorizer
+	Recorder        audit.Recorder
+	ConfigOwner     *configMutationOwner
 	// PowerUsers is the zefs break-glass account, read once by the hub. Those
 	// credentials live in the blob store, so no reload changes them and a
 	// snapshot is correct. It reaches the factory rather than being re-read
@@ -148,6 +152,7 @@ type mcpServiceDeps struct {
 	Commands         func() ([]commandMeta, error)
 	Recorder         audit.Recorder
 	LoginServiceGate func(username, service string) error
+	SourceAccess     *sourceaccess.Policy
 }
 
 // serviceFactory builds (and starts) one service from deps. It returns a nil

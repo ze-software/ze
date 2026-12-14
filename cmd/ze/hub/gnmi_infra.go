@@ -14,6 +14,7 @@ import (
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // acceptedConfigTree holds the latest accepted parsed configuration tree so
@@ -72,6 +73,7 @@ type gnmiBuildInputs struct {
 	Authenticate      aaa.Authenticator
 	LocalUsers        func() ([]aaa.UserCredential, error)
 	Authorizer        aaa.Authorizer
+	SourceAccess      *sourceaccess.Policy
 }
 
 // gnmiBuild builds and starts gNMI, returning an opaque handle. Nil means

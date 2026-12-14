@@ -116,6 +116,15 @@ const startExcludeTestSchemaYANG = `module ze-test-dataplane-start-exclude-conf 
             leaf vrid { type uint8; }
         }
     }
+
+    augment "/iface:interface/iface:wireguard" {
+        leaf-list allow-from {
+            type string;
+        }
+        leaf-list deny-from {
+            type string;
+        }
+    }
 }`
 
 func setupStartExcludeTest(t *testing.T) {
@@ -825,5 +834,132 @@ interface {
 		_, err := LoadConfigForStart(cfg, "test.conf", nil)
 		require.Error(t, err, "re-check must fail closed when feature stays active after exclusion")
 		require.Contains(t, err.Error(), "vpn ipsec")
+	})
+}
+
+func registerTestWireguardFirewall(t *testing.T) {
+	t.Helper()
+	err := registry.Register(registry.Registration{
+		Name:        "firewall-wireguard",
+		Description: "test firewall-enforced WireGuard source access",
+		ConfigRoots: []string{"interface/wireguard"},
+		HoldsBoot:   true,
+		DataPlaneFeatures: []registry.DataPlaneFeature{{
+			ConfigPath:      "interface wireguard",
+			Why:             "WireGuard source access lists register firewall tables",
+			FollowsSelector: "firewall",
+			InUseKind:       registry.DataPlaneInUsePredicate,
+			InUse: func(tree map[string]any) registry.DataPlaneFeatureUse {
+				iface := configvalue.Section("interface", tree)
+				if iface == nil {
+					return registry.DataPlaneFeatureUse{}
+				}
+				for _, entry := range configvalue.ListEntries(iface["wireguard"]) {
+					_, hasAllow := entry.Fields["allow-from"]
+					_, hasDeny := entry.Fields["deny-from"]
+					if hasAllow {
+						return registry.DataPlaneFeatureUse{
+							InUse:      true,
+							ConfigPath: "interface wireguard " + entry.Key + " allow-from",
+							SecondFix:  "delete interface wireguard " + entry.Key + " allow-from",
+						}
+					}
+					if hasDeny {
+						return registry.DataPlaneFeatureUse{
+							InUse:      true,
+							ConfigPath: "interface wireguard " + entry.Key + " deny-from",
+							SecondFix:  "delete interface wireguard " + entry.Key + " deny-from",
+						}
+					}
+				}
+				return registry.DataPlaneFeatureUse{}
+			},
+			DisablePaths: []string{
+				"interface/wireguard[*]/allow-from",
+				"interface/wireguard[*]/deny-from",
+			},
+		}},
+		RunEngine:  func(net.Conn) int { return 0 },
+		CLIHandler: func([]string) int { return 0 },
+	})
+	require.NoError(t, err)
+}
+
+func TestStartRefusesWireguardListExclusion(t *testing.T) {
+	// VALIDATES: AC-31 — because firewall-wireguard declares HoldsBoot on
+	// interface/wireguard with DisablePaths covering allow-from and deny-from,
+	// LoadConfigForStart refuses to start with the commit verdict's exact error
+	// when a WireGuard interface configures allow-from or deny-from on a
+	// mismatched data plane (interface backend vpp, no firewall block). When
+	// wg0 has no source access list, a mismatch under another non-boot-holding
+	// root is still pruned and start succeeds.
+	// PREVENTS: ze starting with WireGuard source access silently stripped, or
+	// HoldsBoot on interface/wireguard blocking unrelated data-plane exclusions
+	// when WireGuard lists are absent.
+	for _, listLeaf := range []string{"allow-from", "deny-from"} {
+		t.Run("refuses start with "+listLeaf+" on mismatched plane", func(t *testing.T) {
+			setupStartExcludeTest(t)
+			registerTestWireguardFirewall(t)
+
+			cfg := `
+interface {
+	backend vpp;
+	wireguard wg0 {
+		private-key "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+		listen-port 51820;
+		` + listLeaf + ` [ 198.51.100.0/24 ];
+	}
+}
+`
+			_, loadErr := LoadConfig(cfg, "test.conf", nil)
+			require.Error(t, loadErr, "LoadConfig must refuse mismatched WireGuard list")
+			require.Contains(t, loadErr.Error(), "set firewall backend vpp")
+			require.Contains(t, loadErr.Error(), "wg0")
+
+			result, err := LoadConfigForStart(cfg, "test.conf", nil)
+			require.Error(t, err, "LoadConfigForStart must refuse when firewall-wireguard holds boot")
+			require.Nil(t, result)
+			require.Equal(t, loadErr.Error(), err.Error(), "start must return the commit verdict's exact error")
+		})
+	}
+
+	t.Run("no wireguard list still prunes unrelated mismatch", func(t *testing.T) {
+		setupStartExcludeTest(t)
+		registerTestWireguardFirewall(t)
+
+		require.NoError(t, registry.Register(registry.Registration{
+			Name:        "ike",
+			Description: "test IKE/IPsec plugin",
+			ConfigRoots: []string{"vpn"},
+			DataPlaneFeatures: []registry.DataPlaneFeature{{
+				ConfigPath: "vpn ipsec",
+				Why:        "IPsec programs kernel XFRM only",
+				Planes:     []string{"kernel"},
+				InUseKind:  registry.DataPlaneInUseConfigRoot,
+			}},
+			RunEngine:  func(net.Conn) int { return 0 },
+			CLIHandler: func([]string) int { return 0 },
+		}))
+
+		const cfg = `
+interface {
+	backend vpp;
+	wireguard wg0 {
+		private-key "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+		listen-port 51820;
+	}
+}
+vpn {
+	ipsec {
+		enabled true;
+	}
+}
+`
+		result, err := LoadConfigForStart(cfg, "test.conf", nil)
+		require.NoError(t, err)
+		require.Nil(t, result.Tree.GetContainer("vpn"), "unrelated mismatch must still be pruned")
+		require.NotNil(t, result.Tree.GetContainer("interface").GetList("wireguard")["wg0"], "wg0 must survive")
+		require.Len(t, result.ExcludedDataPlane, 1)
+		require.Contains(t, result.ExcludedDataPlane[0].Problem, "vpn ipsec")
 	})
 }

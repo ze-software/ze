@@ -3,11 +3,16 @@ module ze-l2tp-conf {
     prefix l2tp;
 
     import ze-hub-conf { prefix hub; }
+    import ze-policy-conf { prefix policy; }
     import ze-types { prefix zt; }
     import ze-extensions { prefix ze; }
     import ze-ppp-lcp { prefix plcp; }
 
     description "L2TPv2 (RFC 2661) subsystem configuration for Ze";
+
+    revision 2026-12-14 {
+        description "Add source access lists for L2TP listeners.";
+    }
 
     revision 2026-04-15 {
         description "Split config: protocol settings at root l2tp{}, listeners under environment{l2tp{}}.";
@@ -403,11 +408,14 @@ module ze-l2tp-conf {
 
     augment "/hub:environment" {
         container l2tp {
-            description "The container holds the UDP endpoints the L2TP subsystem listens on, and
-                nothing about a tunnel. A change to an endpoint is restart-only. The reload logs
-                that it ignored the change and asks for a restart, and Ze keeps the socket it
-                holds.";
-            ze:help "L2TP listener endpoints";
+            description "The container holds the UDP endpoints the L2TP subsystem listens on and
+                the source access lists that gate inbound datagrams on those sockets. Endpoint
+                changes are restart-only (reload logs and keeps the bound sockets). Source access
+                list changes hot-apply atomically without rebinding; established tunnels keep
+                flowing.";
+            ze:help "L2TP listener endpoints and source access lists.";
+
+            uses policy:source-access;
 
             list server {
                 key "name";

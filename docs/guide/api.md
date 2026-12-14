@@ -117,6 +117,19 @@ single-token or NONE mode, add a config user or run `ze init`. To keep shared
 credentials, set `ze.api-server.token`.
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig API auth mode output -->
 
+### Source access lists
+
+Both `environment api-server rest` and `environment api-server grpc` accept
+`allow-from` and `deny-from` from `policy:source-access` to filter clients at
+`Accept` before HTTP or HTTP/2 framing (`ze_rest_source_refused_total`,
+`ze_grpc_source_refused_total`). Source access lists do not replace token or
+per-user authentication, and a plain commit over REST or gRPC that would
+exclude the committing client's address is refused. See
+[Service source access lists](source-access-lists.md).
+<!-- source: internal/component/api/rest/yang/ze-rest-conf.yang -- uses policy:source-access -->
+<!-- source: internal/component/api/grpc/yang/ze-grpc-conf.yang -- uses policy:source-access -->
+<!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout -->
+
 ## REST Endpoints
 
 ### Command execution

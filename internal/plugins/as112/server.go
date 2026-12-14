@@ -1,5 +1,5 @@
 // Design: docs/architecture/dns/as112.md -- as112 DNS server (answer policy,
-// allow-from enforcement, thin harness wiring)
+// source access enforcement, thin harness wiring)
 // RFC: standards/rfc/short/rfc1035.md -- DNS messages, SOA, NS
 // RFC: standards/rfc/short/rfc7534.md -- Section 3.5 authoritative-only, recursion disabled
 
@@ -16,74 +16,18 @@ import (
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	"github.com/ze-software/ze/internal/core/dnsserver"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
-// ownAnycastAddrs are the four fixed anycast host addresses this plugin
-// binds (register.go's hostAddresses/serverEndpoints constants), computed
-// once at package init.
-var ownAnycastAddrs = [4]netip.Addr{
-	netip.MustParseAddr(anycastV4DirectDelegationAddr),
-	netip.MustParseAddr(anycastV4DNAMERedirectionAddr),
-	netip.MustParseAddr(anycastV6DirectDelegationAddr),
-	netip.MustParseAddr(anycastV6DNAMERedirectionAddr),
-}
-
-// isOnBox reports whether ip is the local host -- the H1/M4 carve-out (spec
-// Task section, "CRITICAL interaction with H1/M4"): the healthcheck probe
-// (finding M4) always queries from the local host, so it must never be
-// blocked by allow-from, regardless of configuration. Finding H1 has the
-// probe deliberately target a real anycast service address rather than
-// loopback (a loopback-only probe would report UP even when the anycast
-// path itself is unreachable), so a self-directed query may arrive with
-// either 127.0.0.1/::1 or the destination anycast address itself as its
-// source -- which one the kernel presents for a same-box query to an
-// address bound on `lo` is routing/architecture-dependent and not something
-// this plugin controls, so both cases must be recognized as on-box.
-//
-// KNOWN LIMITATION: unlike loopback (never valid as a UDP source over the
-// wire, so any packet claiming to be from 127.0.0.0/8 or ::1 has already
-// been dropped or is genuinely local), the four anycast addresses in
-// ownAnycastAddrs are ordinary public, globally-known IPs. A remote sender
-// can trivially forge one as its UDP source; this carve-out cannot
-// distinguish that from a genuine local self-query. This does not enable
-// exfiltration (the reply is sent to the real, global anycast address, not
-// the spoofed sender), but it does mean an operator relying on `allow-from`
-// for strict access control should be aware a forged-source query claiming
-// to originate from the node's own anycast address bypasses it. Closing
-// this gap fully would need interface-level source verification (e.g.
-// reject a query claiming an on-box source unless it actually arrived via
-// loopback), which this harness does not currently have.
-func isOnBox(ip netip.Addr) bool {
-	if ip.IsLoopback() {
-		return true
-	}
-	for _, a := range ownAnycastAddrs {
-		if ip == a {
-			return true
-		}
-	}
-	return false
-}
-
-// allowed reports whether client may be answered: always true when
-// allow-from is empty (default public-sink behavior) or the client is
-// on-box; otherwise true only if client matches a configured prefix.
-func allowed(matcher *dnsserver.Matcher, client netip.Addr) bool {
-	if matcher == nil {
-		return true
-	}
-	if isOnBox(client) {
-		return true
-	}
-	_, ok := matcher.Lookup(client)
-	return ok
-}
+// as112AccessCounters counts source access refusals across policy reloads and
+// reports each refusal to ze_as112_source_refused_total by reason.
+var as112AccessCounters = sourceaccess.Counters{Report: countSourceRefusal}
 
 // answerQuery is as112's dnsserver.AnswerFunc. The harness has already
 // shaped msg (SetReply/Authoritative/Compress/no-recursion, RFC 1035) and
-// owns the single wire write; as112 supplies the enabled check, the
-// allow-from access-list enforcement, and the static zone-answer policy,
-// then returns whether the harness should send msg.
+// owns the single wire write; as112 supplies the enabled check, the shared
+// source access check, and the static zone-answer policy, then returns whether
+// the harness should send msg.
 func answerQuery(msg, r *dns.Msg, p dnsserver.Peer) bool {
 	start := time.Now()
 	m := ametrics()
@@ -113,11 +57,11 @@ func answerQuery(msg, r *dns.Msg, p dnsserver.Peer) bool {
 	}
 
 	client := dnsserver.RemoteAddr(p)
-	if !allowed(st.matcher, client) {
+	if !as112AccessCounters.Admit(st.access, client) {
 		// requestTotal counts every received request per its own registered
-		// description, including ones dropped by allow-from -- a denied
-		// query is still a request received, just not answered (mirrors the
-		// disabled-service branch above, which counts both request and
+		// description, including ones dropped by source access lists -- a
+		// refused query is still a request received, just not answered (mirrors
+		// the disabled-service branch above, which counts both request and
 		// response even though it also refuses to serve).
 		m.requestTotal.With(zoneLabel, qLabel).Inc()
 		m.deniedTotal.With("source-not-allowed").Inc()

@@ -15,6 +15,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 var managedServerLog = slogutil.LazyLogger("hub.managed-server")
@@ -67,6 +68,10 @@ func prepareManagedReload(tree *zeconfig.Tree, srv *pluginserver.ManagedServer) 
 // It is independent of the outbound managed client
 // (RunManagedClient): a hub can serve clients, be a managed client, or both.
 func startManagedServer(ctx context.Context, store storage.Storage, hubConfig *zePlugin.HubConfig, authority zePlugin.Authority, authorityErr error) *pluginserver.ManagedServer {
+	return startManagedServerWithSourceAccess(ctx, store, hubConfig, authority, authorityErr, nil)
+}
+
+func startManagedServerWithSourceAccess(ctx context.Context, store storage.Storage, hubConfig *zePlugin.HubConfig, authority zePlugin.Authority, authorityErr error, sourceAccess *sourceaccess.Policy) *pluginserver.ManagedServer {
 	if hubConfig == nil || store == nil {
 		return nil
 	}
@@ -98,10 +103,11 @@ func startManagedServer(ctx context.Context, store storage.Storage, hubConfig *z
 		// The plugin acceptor binds the first server block (hubAcceptorServer),
 		// so a managed address colliding with it is the collision the local
 		// hub-managed-listener check reports, not an unbound listener.
-		Acceptor: acceptor,
-		History:  hubConfig.History,
-		Alarms:   hubConfig.Alarms,
-		Audit:    hubConfig.Audit,
+		Acceptor:     acceptor,
+		History:      hubConfig.History,
+		Alarms:       hubConfig.Alarms,
+		Audit:        hubConfig.Audit,
+		SourceAccess: sourceAccess,
 	})
 	// refuse-by-default: guards runYANGConfig -- a construction failure leaves no server to start, publish or pass to the fleet commands
 	if err != nil {
