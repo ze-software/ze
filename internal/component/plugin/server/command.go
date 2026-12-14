@@ -46,7 +46,12 @@ var (
 	errAmbiguousPeerSelector = errors.New("selector matches more than one peer")
 )
 
-// ErrUnknownCommand is returned when a command is not recognized.
+// ErrUnknownCommand is the cause every refusal of a line no command serves
+// wraps: the unknown-command refusal (unknownCommandRefusal) and a plugin
+// command whose plugin does not run (forwardRefusal, externalCommandRefusal).
+// Callers branch on it with errors.Is; its text "unknown command" is also the
+// first words of the unknown-command refusal, which a plugin that receives
+// the refusal as text matches across the process boundary.
 var ErrUnknownCommand = errors.New("unknown command")
 
 // ErrEmptyCommand is returned when the command is empty.
@@ -2432,7 +2437,7 @@ func (d *Dispatcher) dispatchPlugin(ctx *CommandContext, input, lowerInput, peer
 		// detail is, so a mistyped `update data key <k> content <base64>` or a
 		// password never reaches the log in clear.
 		logger().Debug("dispatchPlugin: no match", "input", config.DisplayCommand(lowerInput), "registry_count", len(all), "registered", textbuf.Join(names, ", "))
-		return nil, ErrUnknownCommand
+		return nil, d.unknownCommandRefusal(input)
 	}
 
 	// Extract remaining args

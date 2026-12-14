@@ -373,17 +373,6 @@ func zeDispatch(args []string) int {
 		arg = cmdHelp
 	}
 
-	// `ze run` was removed (Phase 6: cmd/ze/run): every verb now dispatches
-	// directly. Keep a deprecation stub so callers of the old wrapper get
-	// migration hints instead of a bare "unknown command: run".
-	if arg == "run" {
-		fmt.Fprintf(os.Stderr, "error: 'ze run' has been replaced by direct verb dispatch\n")
-		fmt.Fprintf(os.Stderr, "hint: use 'ze show <command>' for read-only commands\n")
-		fmt.Fprintf(os.Stderr, "hint: use 'ze set/delete/update <command>' for mutations\n")
-		fmt.Fprintf(os.Stderr, "hint: run 'ze help' for available verbs\n")
-		return 1
-	}
-
 	helpPath, node, err := declaredCommandHelp(args)
 	if err != nil {
 		return reportDispatchError(err)
@@ -439,18 +428,32 @@ func zeDispatch(args []string) int {
 		return invokeRootLocalHandler(handler, args, remaining)
 	}
 
-	fmt.Fprintf(os.Stderr, "unknown command: %s\n", arg)
 	known, err := knownCommands()
 	if err != nil {
 		return reportDispatchError(err)
 	}
-	if suggestion := suggest.Command(arg, known); suggestion != "" {
-		fmt.Fprintf(os.Stderr, "hint: did you mean '%s'?\n", suggestion)
-	}
-	if err := zeUsage(); err != nil {
-		return reportDispatchError(err)
-	}
+	var text textbuf.Buffer
+	text.Str("error: ").Err(unknownRootWord(arg, known)).Byte('\n').StdErr() //nolint:errcheck // one-shot diagnostic to stderr
 	return 1
+}
+
+// zeHelpFix is the fix of the refusal of a first word no verb or command of
+// this binary takes: `ze help` lists every verb and command it takes.
+const zeHelpFix = "ze help"
+
+// unknownRootWord answers the refusal of arg, a first word no verb or command
+// of this binary takes, among known, the verbs and root commands it does take
+// (knownCommands). The why names the nearest of them when suggest.Command
+// finds one, as evidence of what may have been meant; the fix is `ze help`
+// alone, because a near spelling is a guess and the help lists them all.
+func unknownRootWord(arg string, known []string) *opererr.Error {
+	var problem, why textbuf.Buffer
+	problem.Str("unknown command: ").Str(arg)
+	why.Str("no verb or command of this binary is named ").Quoted(arg)
+	if suggestion := suggest.Command(arg, known); suggestion != "" {
+		why.Str("; the nearest one is ").Quoted(suggestion)
+	}
+	return opererr.New(problem.String(), why.String(), zeHelpFix)
 }
 
 // reportDispatchError writes an error that stops dispatch to stderr and returns
@@ -754,7 +757,7 @@ func dispatchHelp(args []string) int {
 		return 0
 	case len(args) > 0 && command.FlagShaped(args[0]):
 		// `ze help` takes its subject as a word, so a flag in its place asks
-		// a question no subject answers, such as the retired `ze help --ai`.
+		// a question no subject answers.
 		return refuseHelpFlag(args[0])
 	default:
 		if err := zeUsage(); err != nil {

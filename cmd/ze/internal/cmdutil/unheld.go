@@ -100,12 +100,21 @@ func (r unheldRoute) answer(res Resolution, args []string, cmdName string) int {
 }
 
 // refuseUnknown writes the refusal of a path nothing holds and answers exit 1.
-// With no daemon message it is byte for byte the refusal `ze <verb>` gave an
-// unknown path before a running ze was asked: the path, the nearest command of
-// this binary's tree, and the help command. message is the running ze's text
-// for the path, shown when it says more than "unknown command".
+// message is the running ze's text for the path. When it is an operator error
+// (the dispatcher's unknown-command refusal: the words typed, why no command
+// takes them, and the help that lists what does), it is the refusal, shown
+// once, so the operator reads one problem line and its fix last. With no
+// daemon message it is byte for byte the refusal `ze <verb>` gave an unknown
+// path before a running ze was asked: the path, the nearest command of this
+// binary's tree, and the help command; any other daemon text follows it as a
+// hint when it says more than "unknown command".
 func (r unheldRoute) refuseUnknown(res Resolution, args []string, cmdName, message string) int {
 	var text textbuf.Buffer
+	if _, err := opererr.FromRendered(message); err == nil {
+		text.Str("error: ").Str(message).Byte('\n')
+		r.stderr.Write(text.Bytes()) //nolint:errcheck // one-shot diagnostic to stderr
+		return 1
+	}
 	text.Str("error: unknown command: ").Join(args, " ").Byte('\n')
 	if message != "" && message != pluginserver.ErrUnknownCommand.Error() {
 		text.Str("hint: the running ze answered: ").Str(message).Byte('\n')

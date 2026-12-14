@@ -162,6 +162,30 @@ func TestUnheldPathTheRunningZeDoesNotKnow(t *testing.T) {
 	}
 }
 
+// VALIDATES: AC-5: when the running ze refuses the path with an operator error
+// (problem, why, fix), that refusal is the shell's refusal, shown once, exit
+// 1: one problem line, the why, and the fix alone on the last line.
+// PREVENTS: the shell's own "unknown command: <path>" printed above the ze's
+// problem, two problem lines for one mistake, or a hint written after the fix.
+func TestUnheldPathTheRunningZeRefusalIsShownOnce(t *testing.T) {
+	args := []string{"show", "zzqqxxwv", "status"}
+	res := unheldResolution(t, args)
+	var calls []unheldCall
+	var stderr bytes.Buffer
+	refusal := "unknown command \"show zzqqxxwv status\"\n" +
+		"no registered command takes these words: \"show\" takes no word \"zzqqxxwv\": unknown command\n" +
+		"fix: show command help \"show\""
+
+	code := reachedRoute(t, &calls, 0, refusal, &stderr).answer(res, args, "show")
+
+	if code != 1 {
+		t.Errorf("exit = %d, want 1", code)
+	}
+	if got, want := stderr.String(), "error: "+refusal+"\n"; got != want {
+		t.Errorf("refusal = %q, want the running ze's refusal once: %q", got, want)
+	}
+}
+
 // VALIDATES: with no ze answering and a stored config that declares no
 // external plugin, the refusal is byte for byte the one an unknown path had.
 // PREVENTS: every typo of `ze <verb>` gaining a daemon message.

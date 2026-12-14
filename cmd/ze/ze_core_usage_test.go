@@ -160,3 +160,45 @@ func requireRootUsageRow(t *testing.T, rows []rootUsageRow, want rootUsageRow) {
 			want.name, want.section, want.desc, count)
 	}
 }
+
+// VALIDATES: AC-5: `ze nosuchverb` is refused with an operator error: the
+// problem keeps `unknown command` and names the word, the why says no verb or
+// command of this binary is named that, and the fix `ze help` is alone on the
+// last line; a word near a verb names that verb in the why, never as the fix.
+// PREVENTS: the root refusal with no why, a did-you-mean and the whole usage
+// written after it, so the operator's next command is not the last line.
+func TestUnknownRootWordIsAnOperatorError(t *testing.T) {
+	ensureLocalCommandsRegistered()
+	dispatchDefaultFlags(t)
+
+	code := 0
+	out := captureStderr(t, func() { code = zeDispatch([]string{"nosuchverb"}) })
+	if code != 1 {
+		t.Errorf("ze nosuchverb = exit %d, want 1", code)
+	}
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("want problem, why and fix, one per line, got %d lines: %q", len(lines), out)
+	}
+	if lines[0] != "error: unknown command: nosuchverb" {
+		t.Errorf("problem = %q, want %q", lines[0], "error: unknown command: nosuchverb")
+	}
+	if !strings.HasPrefix(lines[1], `no verb or command of this binary is named "nosuchverb"`) {
+		t.Errorf("why = %q, want it to say no verb or command is named \"nosuchverb\"", lines[1])
+	}
+	if lines[2] != "fix: ze help" {
+		t.Errorf("fix = %q, want %q alone on the last line", lines[2], "fix: ze help")
+	}
+
+	known, err := knownCommands()
+	if err != nil {
+		t.Fatal(err)
+	}
+	near := unknownRootWord("shwo", known)
+	if !strings.Contains(near.Why(), `the nearest one is "show"`) {
+		t.Errorf("why of `ze shwo` = %q, want it to name the near verb show", near.Why())
+	}
+	if near.Fix() != "ze help" {
+		t.Errorf("fix of `ze shwo` = %q, want ze help, never the near spelling", near.Fix())
+	}
+}

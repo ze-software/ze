@@ -417,8 +417,7 @@ A command verb (`show`, `set`, `clear`, `request` and the rest of
 `command.Verbs`) completes the same way: `ze completion words <verb> [path...]`
 walks the command tree rooted at that verb, so `ze clear <TAB>` offers what
 `ze clear` can run. A root registered under a verb's spelling (`resolve`) keeps
-the word, as it does in dispatch. `run` is not a completion subject: `ze run`
-was replaced by direct verb dispatch and only prints where to go instead.
+the word, as it does in dispatch.
 bash, zsh and nushell reach a typed verb through the same default arm as a
 root. fish has a rule for `show` only, and no script offers a verb other than
 `show` as a first word.

@@ -133,8 +133,7 @@ func HelpResponse(ctx *CommandContext) (*plugin.Response, error) {
 			"request reboot - Gracefully shutdown then reboot the system",
 			"request halt - Dump goroutine stacks and terminate",
 			"show status - Show process status",
-			"show bgp | peers - List peers",
-			"show bgp - BGP overview and peer table",
+			"show bgp peer - BGP speaker overview and peer table",
 			"system help - Show available commands",
 			"system version software - Show ze version",
 			"system version api - Show IPC protocol version",
@@ -658,7 +657,12 @@ const cmdSystemCommandList = "system command list"
 // The builtin still supplies help when the plugin has no registration.
 // The kind parameter is used in error messages (e.g., "command", "bgp rib command").
 //
-// A name neither registry holds answers an operator error. Its first line stays
+// A name neither registry holds that is a strict word prefix of visible
+// commands (`show`, `show bgp` when no command is registered under it) answers
+// the commands below it (commandPrefixHelp): it is the help the unknown-command
+// refusal names as its fix (unknownCommandRefusal), so that fix answers.
+//
+// Any other name answers an operator error. Its first line stays
 // "unknown <kind>: <name>", the text ze-system-cmd.yang states for the help
 // command, and its fix line is the command that lists the names it accepts
 // (ai/rules/user-facing-errors.md).
@@ -690,6 +694,11 @@ func lookupCommandHelp(ctx *CommandContext, name, kind string) (*plugin.Response
 					Timeout:     cmd.Timeout.String(),
 				}), nil
 			}
+
+			prefix := strings.ToLower(strings.TrimSpace(name))
+			if forms := commandsBelow(d.visibleCommandNames(), prefix); len(forms) > 0 {
+				return commandPrefixHelp(prefix, forms), nil
+			}
 		}
 	}
 
@@ -699,6 +708,20 @@ func lookupCommandHelp(ctx *CommandContext, name, kind string) (*plugin.Response
 		"No built-in command and no plugin command has this name, so the daemon has no help to show for it.",
 		cmdSystemCommandList)
 	return plugin.OperatorErrorResponse(refusal), refusal
+}
+
+// commandPrefixHelp answers the help of prefix, a strict word prefix of the
+// visible commands forms, which no registry holds as a command: the prefix
+// under `command`, and every visible command below it under `commands`,
+// sorted.
+func commandPrefixHelp(prefix string, forms []string) *plugin.Response {
+	return &plugin.Response{
+		Status: plugin.StatusDone,
+		Data: plugin.Map{
+			fieldCommand:  prefix,
+			fieldCommands: forms,
+		},
+	}
 }
 
 // handleSystemCommandComplete returns completions for partial input.

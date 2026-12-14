@@ -140,7 +140,8 @@ with 'unknown command: <name>'.";
                     ze:rest-of-line;
                     description "The full command name, as command list prints it: every word after help, or
 after the keyword name, joined by one space. No word in it is read as a keyword.
-A name in neither registry fails with unknown command.";
+A name that is a strict prefix of visible commands answers every visible command
+below it. Any other name in neither registry fails with unknown command.";
                     ze:help "Command name";
                 }
             }
