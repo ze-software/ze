@@ -4,8 +4,9 @@
 //
 // docsread.go holds the per-agent markdown read ledger recorders and the
 // pre-edit, Bash, and subagent checks enforcing that agents read the enclosing
-// subsystem README.md, its dedicated primary design document, and declared
-// // Design: pages before editing, planning, or delegating work.
+// subsystem README.md and its dedicated primary design document before
+// editing, planning, or delegating work, and a code file's declared // Design:
+// pages before editing it.
 package hookruntime
 
 import (
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -147,9 +149,10 @@ func writeDocsCovered(ctx context) *verdict {
 }
 
 // ze point: documentation/directives/read-the-doc-before-you-search-or-delegate
-// writeDocsRead verifies that the caller read the required subsystem README.md,
-// dedicated primary design document, and declared // Design: pages before
-// editing code or writing a plan under plan/. While
+// writeDocsRead verifies that the caller read the required subsystem README.md
+// and dedicated primary design document before editing code or writing a plan
+// under plan/, and, for a code edit, the edited file's declared // Design:
+// pages too. While
 // ai/doc-coverage-baseline.txt is non-empty it warns (exit 1); once empty or
 // absent it blocks (exit 2).
 func writeDocsRead(ctx context) *verdict {
@@ -205,9 +208,14 @@ func checkCodeDocsRead(ctx context, checkout documentCheckout, rel string) *verd
 	return &verdict{mode.code, formatCodeUnreadMessage(checkout, rel, unread, advisory, mode)}
 }
 
-// checkPlanDocsRead enforces required subsystem README.md and primary design
-// doc reads for repository paths introduced by a Write, Edit, or MultiEdit
-// under plan/. For spec files (specpath.IsSpec), only declared change paths
+// checkPlanDocsRead enforces subsystem README.md and primary design doc reads
+// for repository paths introduced by a Write, Edit, or MultiEdit under plan/.
+// Each path owes subsystemEntryPages, the reading ai/META-DECISIONS.md asks of
+// a spec author: the // Design: pages its files declare are the code edit's
+// demand on whoever edits them, and a spec naming a package or a file it read
+// as evidence would otherwise owe every page of that package whole. Those
+// pages are listed as advisory in the refusal. For spec files
+// (specpath.IsSpec), only declared change paths
 // from `## Subsystems changed`, `## Files to Modify`, and `## Files to Create`
 // of the resulting spec text are checked; `## Current Behavior` and prose owe
 // nothing (matching writeSpecDoorsRead). Non-spec plan files scan newly added
@@ -244,7 +252,8 @@ func checkPlanDocsRead(ctx context, checkout documentCheckout, rel string) *verd
 			return docsGateErrorVerdict(checkout.root, "could not resolve required design docs for "+checkout.name(refPath)+": "+covErr.Error(),
 				"Repair the unreadable README or header, then try again.")
 		}
-		if len(cov.RequiredPages) == 0 {
+		required := subsystemEntryPages(cov)
+		if len(required) == 0 {
 			continue
 		}
 		if !ledgerLoaded {
@@ -260,14 +269,14 @@ func checkPlanDocsRead(ctx context, checkout documentCheckout, rel string) *verd
 			ledger = loaded
 			ledgerLoaded = true
 		}
-		unread := collectUnreadPages(ctx, checkout, ledger, cov.RequiredPages)
+		unread := collectUnreadPages(ctx, checkout, ledger, required)
 		if len(unread) == 0 {
 			continue
 		}
 		groups = append(groups, docsPathUnread{
 			path:     refPath,
 			unread:   unread,
-			advisory: collectAdvisoryPages(cov.AnchorPages, cov.RequiredPages),
+			advisory: collectAdvisoryPages(slices.Concat(cov.DeclaredPages, cov.AnchorPages), required),
 		})
 	}
 	if len(groups) == 0 {
@@ -827,22 +836,24 @@ func briefRequiredPages(root, refPath string, cov docindex.PathCoverage) ([]stri
 	info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(refPath)))
 	if statErr == nil {
 		if info.IsDir() {
-			return directoryBriefPages(cov), nil
+			return subsystemEntryPages(cov), nil
 		}
 		return cov.RequiredPages, nil
 	}
 	if errors.Is(statErr, fs.ErrNotExist) {
-		return directoryBriefPages(cov), nil
+		return subsystemEntryPages(cov), nil
 	}
 	return nil, statErr
 }
 
-// directoryBriefPages returns the subsystem README.md and primary design doc
+// subsystemEntryPages returns the subsystem README.md and primary design doc
 // of cov when the primary design doc is known, or cov.RequiredPages when it is
 // not. The primary design doc is only ever set from a parsed README.md, so a
 // known primary implies a known README.md, and a README.md that declares no
-// primary design doc keeps every Design page of the package.
-func directoryBriefPages(cov docindex.PathCoverage) []string {
+// primary design doc keeps every Design page of the package. It is what a plan
+// edit owes for every path it names (checkPlanDocsRead) and what a subagent
+// brief owes for a named directory or missing path (briefRequiredPages).
+func subsystemEntryPages(cov docindex.PathCoverage) []string {
 	// Without a primary design doc the reduced set would drop every Design page.
 	if cov.PrimaryDesignDoc == "" {
 		return cov.RequiredPages

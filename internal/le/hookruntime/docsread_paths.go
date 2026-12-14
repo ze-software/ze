@@ -506,11 +506,16 @@ func collectUnreadPages(ctx context, checkout documentCheckout, ledger map[strin
 	return unread
 }
 
-// collectAdvisoryPages returns anchor pages not already listed in required.
-func collectAdvisoryPages(anchors, required []string) []string {
+// collectAdvisoryPages returns the candidate pages not already listed in
+// required, each once, in first-seen order. A code edit passes its anchor
+// pages; a plan edit passes the declared // Design: pages and the anchor pages.
+func collectAdvisoryPages(candidates, required []string) []string {
 	var advisory []string
-	for _, page := range anchors {
+	for _, page := range candidates {
 		if slices.Contains(required, page) {
+			continue
+		}
+		if slices.Contains(advisory, page) {
 			continue
 		}
 		advisory = append(advisory, page)
@@ -890,7 +895,9 @@ func formatCodeUnreadMessage(checkout documentCheckout, rel string, unread, advi
 }
 
 // formatPlanUnreadMessage builds one grouped STE verdict listing unread
-// required pages under each repository path named in a plan Write or Edit.
+// required pages (subsystem README.md and primary design doc) under each
+// repository path named in a plan Write or Edit, followed by that path's
+// declared // Design: and anchor pages as optional reading.
 func formatPlanUnreadMessage(checkout documentCheckout, rel string, groups []docsPathUnread, mode docsGateOutcome) string {
 	var tb textbuf.Buffer
 	tb.Str(docsHeaderLine(mode.code, mode.label+" you did not read the subsystem index or design doc for paths named in "+checkout.name(rel)+".")).Byte('\n')
@@ -900,6 +907,12 @@ func formatPlanUnreadMessage(checkout documentCheckout, rel string, groups []doc
 		tb.Str("    ").Str(checkout.name(group.path)).Str(":\n")
 		for _, page := range group.unread {
 			tb.Str("      - ").Str(checkout.name(page)).Byte('\n')
+		}
+		if len(group.advisory) > 0 {
+			tb.Str("      Advisory cross-cutting pages (optional):\n")
+			for _, page := range group.advisory {
+				tb.Str("        - ").Str(checkout.name(page)).Byte('\n')
+			}
 		}
 	}
 	if mode.switchNote != "" {

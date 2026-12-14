@@ -1,9 +1,11 @@
 // Related: docsread.go -- subsystem README and design-doc read gates
 //
 // VALIDATES: writeDocsCovered, writeDocsRead, and agentDocsRead enforce
-// subsystem README.md, dedicated primary design doc, and // Design: reads on
-// code edits, plan writes/edits (new_string only, skipping remove lines), and
+// subsystem README.md and dedicated primary design doc reads on code edits,
+// plan writes/edits (new_string only, skipping remove lines), and
 // Claude/Antigravity subagent spawns (both spawner read and prompt citation),
+// plus the edited file's // Design: reads on code edits (a plan lists them as
+// advisory),
 // switch globally from WARN (exit 1) to BLOCKED (exit 2) when
 // ai/doc-coverage-baseline.txt empties, fail closed on missing session id, and
 // emit zero ANSI escapes when NO_COLOR is set or stderr is non-TTY.
@@ -698,10 +700,15 @@ func TestWriteDocsReadJudgesPlanPathsAndNewStringOnly(t *testing.T) {
 // VALIDATES: a code path named only under ## Current Behavior or prose in a
 // spec-*.md file owes nothing in writeDocsRead, while a subsystem directory
 // under ## Subsystems changed or a file under ## Files to Modify owes its
-// subsystem README.md, primary design doc, and // Design: pages (both unread
-// refused and read allowed), including on Edit against an existing spec.
-// PREVENTS: writeDocsRead scanning spec Current Behavior or prose and
-// contradicting ai/META-DECISIONS.md and TestSpecDoorGateOwesOnlyTheDerivedPages.
+// subsystem README.md and primary design doc (refused while either is unread,
+// allowed once both are), including on Edit against an existing spec. The
+// // Design: pages the named files declare are listed as advisory and never
+// owed by the spec edit, while a code edit of the same file still owes them.
+// PREVENTS: writeDocsRead scanning spec Current Behavior or prose, and a spec
+// that names a package becoming uneditable because it owes every page the
+// package's files declare, contradicting ai/META-DECISIONS.md ("A design is
+// never written without the constraints it must keep") and
+// TestSpecDoorGateOwesOnlyTheDerivedPages.
 func TestWriteDocsReadJudgesSpecDeclaredPathsOnly(t *testing.T) {
 	const (
 		sessionID     = "sess-docsread-spec"
@@ -755,19 +762,22 @@ func TestWriteDocsReadJudgesSpecDeclaredPathsOnly(t *testing.T) {
 		t.Fatalf("spec naming paths only in Current Behavior/prose: code=%d, want 0 (message=%q)", code, message)
 	}
 
-	// Subsystems changed owes beta's README, primary design doc, and // Design: pages, not Current Behavior's alpha.
+	// Subsystems changed owes beta's README and primary design doc, not Current Behavior's alpha.
+	// beta's declared // Design: page is listed as advisory, never as owed.
 	subsystemsSpec := "# Spec: scope\n\n## Current Behavior\n\n- `" + alphaFile + "` - read only\n\n" +
 		"## Subsystems changed\n\n- `" + betaDir + "` - change beta\n"
-	code, message = probeSpec(sessionID, toolWrite, map[string]any{
+	subsystemsWrite := map[string]any{
 		toolInputFilePath: specAbs,
 		"content":         subsystemsSpec,
-	})
+	}
+	code, message = probeSpec(sessionID, toolWrite, subsystemsWrite)
 	if code != 2 {
 		t.Fatalf("spec with unread Subsystems changed: code=%d, want 2 (message=%q)", code, message)
 	}
-	for _, want := range []string{betaDir, betaReadme, betaPrimary, betaExtra} {
-		if !strings.Contains(message, want) {
-			t.Errorf("Subsystems changed refusal missing %q:\n%s", want, message)
+	owed := requireOwedThenAdvisory(t, "Subsystems changed refusal", message, betaExtra)
+	for _, want := range []string{betaDir, betaReadme, betaPrimary} {
+		if !strings.Contains(owed, want) {
+			t.Errorf("Subsystems changed refusal does not owe %q:\n%s", want, message)
 		}
 	}
 	for _, unwanted := range []string{alphaReadme, alphaPrimary, alphaExtra} {
@@ -776,16 +786,32 @@ func TestWriteDocsReadJudgesSpecDeclaredPathsOnly(t *testing.T) {
 		}
 	}
 
-	markDocsRead(t, root, sessionID, "", betaReadme, betaPrimary, betaExtra)
-	code, message = probeSpec(sessionID, toolWrite, map[string]any{
-		toolInputFilePath: specAbs,
-		"content":         subsystemsSpec,
-	})
-	if code != 0 {
-		t.Fatalf("spec with Subsystems changed after reads: code=%d, want 0 (message=%q)", code, message)
+	// Either entry page left unread still refuses the spec, naming the one missing.
+	markDocsRead(t, root, "sess-docsread-spec-readme-only", "", betaReadme)
+	code, message = probeSpec("sess-docsread-spec-readme-only", toolWrite, subsystemsWrite)
+	if code != 2 {
+		t.Fatalf("spec with unread primary design doc: code=%d, want 2 (message=%q)", code, message)
+	}
+	if !strings.Contains(requireOwedThenAdvisory(t, "primary-unread refusal", message, betaExtra), betaPrimary) {
+		t.Errorf("primary-unread refusal does not owe %q:\n%s", betaPrimary, message)
+	}
+	markDocsRead(t, root, "sess-docsread-spec-primary-only", "", betaPrimary)
+	code, message = probeSpec("sess-docsread-spec-primary-only", toolWrite, subsystemsWrite)
+	if code != 2 {
+		t.Fatalf("spec with unread README: code=%d, want 2 (message=%q)", code, message)
+	}
+	if !strings.Contains(requireOwedThenAdvisory(t, "README-unread refusal", message, betaExtra), betaReadme) {
+		t.Errorf("README-unread refusal does not owe %q:\n%s", betaReadme, message)
 	}
 
-	// Files to Modify owes alpha's README, primary design doc, and // Design: pages.
+	// README and primary design doc read, beta's declared page unread: the spec passes.
+	markDocsRead(t, root, sessionID, "", betaReadme, betaPrimary)
+	code, message = probeSpec(sessionID, toolWrite, subsystemsWrite)
+	if code != 0 {
+		t.Fatalf("spec with Subsystems changed after README and primary reads: code=%d, want 0 (message=%q)", code, message)
+	}
+
+	// Files to Modify owes alpha's README and primary design doc; alpha.go's declared page is advisory.
 	filesSpec := "# Spec: scope\n\n## Current Behavior\n\n- `" + betaFile + "` - read only\n\n" +
 		"## Files to Modify\n\n- `" + alphaFile + "` - change alpha\n"
 	code, message = probeSpec(sessionID, toolWrite, map[string]any{
@@ -795,19 +821,39 @@ func TestWriteDocsReadJudgesSpecDeclaredPathsOnly(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("spec with unread Files to Modify: code=%d, want 2 (message=%q)", code, message)
 	}
-	for _, want := range []string{alphaFile, alphaReadme, alphaPrimary, alphaExtra} {
-		if !strings.Contains(message, want) {
-			t.Errorf("Files to Modify refusal missing %q:\n%s", want, message)
+	owed = requireOwedThenAdvisory(t, "Files to Modify refusal", message, alphaExtra)
+	for _, want := range []string{alphaFile, alphaReadme, alphaPrimary} {
+		if !strings.Contains(owed, want) {
+			t.Errorf("Files to Modify refusal does not owe %q:\n%s", want, message)
 		}
 	}
 
-	markDocsRead(t, root, sessionID, "", alphaReadme, alphaPrimary, alphaExtra)
+	markDocsRead(t, root, sessionID, "", alphaReadme, alphaPrimary)
 	code, message = probeSpec(sessionID, toolWrite, map[string]any{
 		toolInputFilePath: specAbs,
 		"content":         filesSpec,
 	})
 	if code != 0 {
-		t.Fatalf("spec with Files to Modify after reads: code=%d, want 0 (message=%q)", code, message)
+		t.Fatalf("spec with Files to Modify after README and primary reads: code=%d, want 0 (message=%q)", code, message)
+	}
+
+	// A code edit of the same file still owes its declared // Design: page.
+	codeEdit := map[string]any{
+		toolInputFilePath: filepath.Join(root, filepath.FromSlash(alphaFile)),
+		"old_string":      "package alpha\n",
+		"new_string":      "package alpha\n\nconst edited = true\n",
+	}
+	code, message = probeSpec(sessionID, toolEdit, codeEdit)
+	if code != 2 {
+		t.Fatalf("code edit of %s with its declared page unread: code=%d, want 2 (message=%q)", alphaFile, code, message)
+	}
+	if !strings.Contains(message, alphaExtra) {
+		t.Errorf("code edit refusal does not owe %q:\n%s", alphaExtra, message)
+	}
+	markDocsRead(t, root, sessionID, "", alphaExtra)
+	code, message = probeSpec(sessionID, toolEdit, codeEdit)
+	if code != 0 {
+		t.Fatalf("code edit of %s after its declared page is read: code=%d, want 0 (message=%q)", alphaFile, code, message)
 	}
 
 	// Edit against an existing spec evaluates the resulting spec's declared sections, ignoring paths added in Current Behavior.
@@ -821,9 +867,10 @@ func TestWriteDocsReadJudgesSpecDeclaredPathsOnly(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("spec Edit with unread Subsystems changed: code=%d, want 2 (message=%q)", code, message)
 	}
-	for _, want := range []string{alphaDir, alphaReadme, alphaPrimary, alphaExtra} {
-		if !strings.Contains(message, want) {
-			t.Errorf("spec Edit refusal missing %q:\n%s", want, message)
+	owed = requireOwedThenAdvisory(t, "spec Edit refusal", message, alphaExtra)
+	for _, want := range []string{alphaDir, alphaReadme, alphaPrimary} {
+		if !strings.Contains(owed, want) {
+			t.Errorf("spec Edit refusal does not owe %q:\n%s", want, message)
 		}
 	}
 	for _, unwanted := range []string{betaReadme, betaPrimary, betaExtra} {
@@ -831,6 +878,24 @@ func TestWriteDocsReadJudgesSpecDeclaredPathsOnly(t *testing.T) {
 			t.Errorf("spec Edit refusal unexpectedly owed Current Behavior doc %q:\n%s", unwanted, message)
 		}
 	}
+}
+
+// requireOwedThenAdvisory splits a plan refusal at its advisory heading,
+// fails the test unless declared is listed after the heading and not before
+// it, and returns the part before it: the pages the refusal owes.
+func requireOwedThenAdvisory(t *testing.T, what, message, declared string) string {
+	t.Helper()
+	owed, advisory, found := strings.Cut(message, "Advisory cross-cutting pages (optional):")
+	if !found {
+		t.Fatalf("%s lists no advisory pages, want %q among them:\n%s", what, declared, message)
+	}
+	if strings.Contains(owed, declared) {
+		t.Errorf("%s owes the declared // Design: page %q, want it advisory only:\n%s", what, declared, message)
+	}
+	if !strings.Contains(advisory, declared) {
+		t.Errorf("%s does not list %q as advisory:\n%s", what, declared, message)
+	}
+	return owed
 }
 
 func TestAgentDocsReadClaudeAndAntigravity(t *testing.T) {
