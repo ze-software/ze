@@ -2,16 +2,24 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | deferred |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | daemon |
-| Release reason | A registration field that decides nothing must not stay in the tree: a plugin author who sets `FatalOnConfigError` after child 1 would believe a refused configuration stops ze by that flag, when the operator's `mandatory` value is the only decider. |
+| Release reason | Withdrawn. No implementation or approval pending. |
 | RFC gaps | - |
-| Depends | spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot |
-| Phase | Child 5 of `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`. Remove the unused declaration after child 1 replaces its reader. |
+| Depends | - |
+| Phase | Withdrawn by owner. Historical design only. |
 | Handoff | - |
 | Updated | 2026-12-14 |
+
+## Withdrawn on 2026-12-14
+
+The [owner’s ruling](../../records/ruling-essential-services-hold-boot.md#current-scope-2026-12-14)
+withdraws this proposal. Do not implement it or require it for another spec.
+The text below preserves the earlier design for reference. The separate
+[configuration apply order](../../../docs/architecture/config/apply-ordering.md#management-and-routing)
+remains in force with existing plugin failure handling.
 
 ## Task
 
