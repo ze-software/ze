@@ -2,16 +2,24 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | deferred |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | daemon |
-| Release reason | The operator's `plugin { mandatory { } }` value falls back on what each plugin declares. Until a plugin can declare its default and the essential service it provides, in its registration and in its Stage 1 declaration, children 1, 2 and 3 of this set have nothing to read, and a router's boot rule cannot be implemented. |
+| Release reason | Withdrawn. No implementation or approval pending. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | Child 4 of the set `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`, split from child 1 on 2026-11-30. Design written from requirements 7 and 12 of the ruling of 2026-11-29. The judge refused the text of digest 91fffa7c5a05 on four items, answered in a third session of 2026-11-30: the query answer of a carried plugin (`answerQuery`, AC-32, census, `internal/component/plugin/cli`), the refusal of an unknown word at all four readers (AC-21, three test-only directories), R-6 and this row, and the example of C-7. Children 1 (653f36474a) and 3 (10ecd88df5) already name this child for the refusal and the fields. A fourth session of 2026-11-30 read the anchored sections of 40 of the 44 pages the four new directories derive and wrote their rows, and completed AC-22's list of child 3's words with `route-filter`, which child 3 (a6ef5249a1) has the `policy` plugin declare. A fifth session of 2026-11-30 read the anchored sections of the four pages left (`docs/architecture/cli/command-completion.md`, `docs/architecture/testing/runner-architecture.md`, `docs/architecture/web-interface.md` and `docs/architecture/fleet-config.md`) and wrote their rows, all `silent`; `./le spec design check` then printed only the judge line. The umbrella no longer names `TestStage1RefusesUnknownMandatoryWord` (dbcc3c430e). The judge refused the text of digest 358e445457f6 on three items, answered in a sixth session of 2026-11-30: this row, R-6 and the AC preamble (child 1's AC-33); the unbounded quote of a refused word, answered by moving the bound of declared text (`clampDeclared`, `validateDeclaredText`, today in the plugin server) into `pkg/plugin/rpc`, where the decoder reuses it (Existing Mechanisms, AC-21, AC-22); and the reader comments that say "a key ze does not know", now comment edits of their packages (Subsystems changed). The move makes a comment of `internal/component/command` false (`PluginShapesFromDecls`: "clampDeclared lives in plugin/server"), so that package joins Subsystems changed; the same session wrote the rows of the five pages it adds, of `process-protocol.md` "Filter Insertion" (whose anchors the move repoints) and of the bounded-text point of `ai/rules/plugins.md`. Owed next: the judge, then Thomas for design approval |
+| Phase | Withdrawn by owner. Historical design only. |
 | Handoff | - |
-| Updated | 2026-12-13 |
+| Updated | 2026-12-14 |
+
+## Withdrawn on 2026-12-14
+
+The [owner’s ruling](../../records/ruling-essential-services-hold-boot.md#current-scope-2026-12-14)
+withdraws this proposal. Do not implement it or require it for another spec.
+The text below preserves the earlier design for reference. The separate
+[configuration apply order](../../../docs/architecture/config/apply-ordering.md#management-and-routing)
+remains in force with existing plugin failure handling.
 
 ## Task
 
