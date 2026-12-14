@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Priority | P3 |
 | Subsystem | forwarding |
 | Release reason | Packet-triggered set population is an extension; the existing set flag repair has already landed. |

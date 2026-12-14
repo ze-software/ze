@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Priority | P3 |
 | Subsystem | forwarding |
 | Release reason | Adds a capability absent from the supported release: an address group whose members are downloaded from a URL, and moves the DNS-fed list into the same owner; existing supported behavior and its obligations remain required. |
