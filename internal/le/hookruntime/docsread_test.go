@@ -992,6 +992,178 @@ func TestAgentDocsReadClaudeAndAntigravity(t *testing.T) {
 	})
 }
 
+// VALIDATES: a subagent brief naming a directory, or a path not yet on disk,
+// owes only the subsystem README.md and primary design doc; one naming an
+// existing file still owes that file's declared // Design: pages; a directory
+// with no README.md and no primary design doc keeps the full required set.
+// PREVENTS: the spawn gate demanding every per-file Design page of a package
+// before delegation, and a guarded directory losing its guard.
+func TestAgentDocsReadBriefOwesEntryPagesForDirectories(t *testing.T) {
+	const (
+		subDir     = "internal/component/sample"
+		primaryRel = "docs/architecture/component/sample.md"
+		wireRel    = "docs/architecture/component/sample-wire.md"
+		stateRel   = "docs/architecture/component/sample-state.md"
+		wireGo     = subDir + "/wire.go"
+		stateGo    = subDir + "/state.go"
+	)
+	seed := func(t *testing.T) (root, readmeRel string) {
+		t.Helper()
+		root = t.TempDir()
+		readmeRel = seedCoveredSubsystemFixture(t, root, subDir, primaryRel, "")
+		writeFixtureFile(t, root, wireRel, "# Sample wire\n\nWire format.\n")
+		writeFixtureFile(t, root, stateRel, "# Sample state\n\nState machine.\n")
+		writeFixtureFile(t, root, wireGo, "// Design: "+wireRel+" -- sample wire\n\npackage sample\n")
+		writeFixtureFile(t, root, stateGo, "// Design: "+stateRel+" -- sample state\n\npackage sample\n")
+		return root, readmeRel
+	}
+	spawn := func(t *testing.T, root, session, prompt string) (int, string) {
+		t.Helper()
+		code, _, msg := runHook(t, root, hookPretoolAgent, map[string]any{
+			"session_id": session,
+			"tool_name":  toolAgent,
+			"tool_input": map[string]any{"prompt": prompt},
+		})
+		return code, msg
+	}
+
+	t.Run("directory owes only README and primary design doc", func(t *testing.T) {
+		const session = "sess-brief-dir"
+		root, readmeRel := seed(t)
+
+		code, msg := spawn(t, root, session, "Work in `"+subDir+"/`.")
+		if code != 2 {
+			t.Fatalf("unread directory brief: code=%d, want 2 (msg=%q)", code, msg)
+		}
+		for _, want := range []string{readmeRel, primaryRel} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("unread directory brief missing %q:\n%s", want, msg)
+			}
+		}
+		for _, perFile := range []string{wireRel, stateRel} {
+			if strings.Contains(msg, perFile) {
+				t.Errorf("directory brief demanded per-file Design page %q:\n%s", perFile, msg)
+			}
+		}
+
+		markDocsRead(t, root, session, "", readmeRel, primaryRel)
+		cited := "Read `" + readmeRel + "` and `" + primaryRel + "`, then work in `" + subDir + "/`."
+		if code, msg = spawn(t, root, session, cited); code != 0 {
+			t.Fatalf("directory brief with README and primary read and cited: code=%d, want 0 (msg=%q)", code, msg)
+		}
+	})
+
+	t.Run("path not on disk owes only README and primary design doc", func(t *testing.T) {
+		const session = "sess-brief-new"
+		root, readmeRel := seed(t)
+
+		code, msg := spawn(t, root, session, "Create `"+subDir+"/codec.go`.")
+		if code != 2 {
+			t.Fatalf("unread new-file brief: code=%d, want 2 (msg=%q)", code, msg)
+		}
+		for _, want := range []string{readmeRel, primaryRel} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("unread new-file brief missing %q:\n%s", want, msg)
+			}
+		}
+		for _, perFile := range []string{wireRel, stateRel} {
+			if strings.Contains(msg, perFile) {
+				t.Errorf("new-file brief demanded per-file Design page %q:\n%s", perFile, msg)
+			}
+		}
+
+		markDocsRead(t, root, session, "", readmeRel, primaryRel)
+		cited := "Read `" + readmeRel + "` and `" + primaryRel + "`, then create `" + subDir + "/codec.go`."
+		if code, msg = spawn(t, root, session, cited); code != 0 {
+			t.Fatalf("new-file brief with README and primary read and cited: code=%d, want 0 (msg=%q)", code, msg)
+		}
+	})
+
+	t.Run("README without primary design doc keeps the full set", func(t *testing.T) {
+		const session = "sess-brief-noprimary"
+		root := t.TempDir()
+		readmeRel := subDir + "/README.md"
+		writeFixtureFile(t, root, readmeRel,
+			"# Subsystem (`"+subDir+"`)\n\nOwns "+subDir+" behavior.\n\n"+
+				"## Packages here\n\n- `"+subDir+"` -- subsystem package\n")
+		writeFixtureFile(t, root, wireRel, "# Sample wire\n\nWire format.\n")
+		writeFixtureFile(t, root, stateRel, "# Sample state\n\nState machine.\n")
+		writeFixtureFile(t, root, wireGo, "// Design: "+wireRel+" -- sample wire\n\npackage sample\n")
+		writeFixtureFile(t, root, stateGo, "// Design: "+stateRel+" -- sample state\n\npackage sample\n")
+
+		markDocsRead(t, root, session, "", readmeRel)
+		readmeOnly := "Read `" + readmeRel + "`, then work in `" + subDir + "/`."
+		code, msg := spawn(t, root, session, readmeOnly)
+		if code != 2 {
+			t.Fatalf("primary-less directory brief citing only README: code=%d, want 2 (msg=%q)", code, msg)
+		}
+		for _, want := range []string{wireRel, stateRel} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("primary-less directory brief missing %q:\n%s", want, msg)
+			}
+		}
+
+		markDocsRead(t, root, session, "", wireRel, stateRel)
+		cited := "Read `" + readmeRel + "`, `" + wireRel + "` and `" + stateRel + "`, then work in `" + subDir + "/`."
+		if code, msg = spawn(t, root, session, cited); code != 0 {
+			t.Fatalf("primary-less directory brief with every page read and cited: code=%d, want 0 (msg=%q)", code, msg)
+		}
+	})
+
+	t.Run("existing file owes its declared Design pages", func(t *testing.T) {
+		const session = "sess-brief-file"
+		root, readmeRel := seed(t)
+		markDocsRead(t, root, session, "", readmeRel, primaryRel)
+
+		entryOnly := "Read `" + readmeRel + "` and `" + primaryRel + "`, then edit `" + wireGo + "`."
+		code, msg := spawn(t, root, session, entryOnly)
+		if code != 2 {
+			t.Fatalf("file brief without its Design page: code=%d, want 2 (msg=%q)", code, msg)
+		}
+		for _, want := range []string{"Unread by spawner:", "Not named in brief prompt:", wireRel} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("file brief without its Design page missing %q:\n%s", want, msg)
+			}
+		}
+		if strings.Contains(msg, stateRel) {
+			t.Errorf("file brief demanded a sibling file's Design page %q:\n%s", stateRel, msg)
+		}
+
+		markDocsRead(t, root, session, "", wireRel)
+		cited := "Read `" + readmeRel + "`, `" + primaryRel + "` and `" + wireRel + "`, then edit `" + wireGo + "`."
+		if code, msg = spawn(t, root, session, cited); code != 0 {
+			t.Fatalf("file brief with every page read and cited: code=%d, want 0 (msg=%q)", code, msg)
+		}
+	})
+
+	t.Run("directory without README falls back to the full set", func(t *testing.T) {
+		const (
+			session     = "sess-brief-orphan"
+			orphanDir   = "internal/component/orphan"
+			orphanGo    = orphanDir + "/orphan.go"
+			orphanPage  = "docs/architecture/component/orphan.md"
+			orphanBrief = "Work in `" + orphanDir + "/`."
+		)
+		root := t.TempDir()
+		writeFixtureFile(t, root, orphanPage, "# Orphan\n\nNo README points here.\n")
+		writeFixtureFile(t, root, orphanGo, "// Design: "+orphanPage+" -- orphan\n\npackage orphan\n")
+
+		code, msg := spawn(t, root, session, orphanBrief)
+		if code != 2 {
+			t.Fatalf("README-less directory brief: code=%d, want 2 (msg=%q)", code, msg)
+		}
+		if !strings.Contains(msg, orphanPage) {
+			t.Errorf("README-less directory brief missing %q:\n%s", orphanPage, msg)
+		}
+
+		markDocsRead(t, root, session, "", orphanPage)
+		cited := "Read `" + orphanPage + "`, then work in `" + orphanDir + "/`."
+		if code, msg = spawn(t, root, session, cited); code != 0 {
+			t.Fatalf("README-less directory brief with its page read and cited: code=%d, want 0 (msg=%q)", code, msg)
+		}
+	})
+}
+
 func TestDocsGateMessagesHonorNoColor(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	const (

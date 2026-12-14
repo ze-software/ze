@@ -299,14 +299,14 @@ command, and auto mode voided the call").
 
 ## PreToolUse: Documentation read and coverage (`internal/le/hookruntime/docsread.go`)
 
-<!-- source: internal/le/hookruntime/docsread.go -- writeDocsCovered, writeDocsRead, bashDocRead, agentDocsRead -->
+<!-- source: internal/le/hookruntime/docsread.go -- writeDocsCovered, writeDocsRead, bashDocRead, agentDocsRead, briefRequiredPages -->
 
 | Check | Enforces | What it refuses |
 |---|---|---|
 | `writeDocsCovered` | `documentation.md` | A code write whose subsystem lacks `README.md` or a dedicated primary design document under `docs/architecture/`, or whose file has no covering page (warns while `ai/doc-coverage-baseline.txt` is non-empty, blocks once empty). |
 | `writeDocsRead` | `documentation.md` | A code edit or `plan/` edit before the context has read the required subsystem `README.md`, dedicated primary design document, and declared `// Design:` pages. |
 | `bashDocRead` | `documentation.md` | Never refuses. Records plain Bash prints (`cat`, `sed -n`, `head`, `tail`) of tracked Markdown files into the context's per-agent doc-read ledger. |
-| `agentDocsRead` | `documentation.md` | A subagent spawn (`Task\|Agent` on Claude Code, `invoke_subagent` on Antigravity) naming repository paths whose required subsystem `README.md` or primary design docs the spawner did not read or did not cite in the brief prompt. |
+| `agentDocsRead` | `documentation.md` | A subagent spawn (`Task\|Agent` on Claude Code, `invoke_subagent` on Antigravity) naming repository paths whose required pages the spawner did not read or did not cite in the brief prompt. A named directory, or a path not yet on disk, requires only its subsystem `README.md` and primary design doc; a named existing file keeps every required page `./le doc coverage path` lists (`briefRequiredPages`). A directory or missing path whose primary design doc is unknown, because it has no `README.md` or its `README.md` declares none, keeps every required page too. The per-file pages of a whole package are the edit gates' demand on the agent that edits there. |
 
 ## PreToolUse: Bash and Write/Edit, the editing agent's budget (`internal/le/hookruntime/budget.go`)
 
