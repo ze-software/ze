@@ -67,8 +67,8 @@ its own, for four reasons. The 2026-09-02 directive put both sources in one
 plugin owned by this spec. The seam this spec builds replaces the domain
 plugin's way of reaching the firewall, a direct `firewall.RegisterTables` and
 `ApplyAll` call from the plugin (`domain.go` `applyTables`), which works only
-while the plugin runs in the daemon's process ("The firewall table registry is
-process-local", `ai/doors/forwarding.md`); keeping that path beside the seam is
+while the plugin runs in the daemon's process (see
+`docs/architecture/firewall/table-ownership-and-shutdown-flush.md`); keeping that path beside the seam is
 layering. The cache, the last-good rule, the schedule, the change log, the
 restore and the show, update and clear commands are the same machinery for
 both. And the URL source needs every one of them.
@@ -98,14 +98,14 @@ does not mean `none`.
 - [ ] `ai/doors/system.md` - process boundary, registration
   → Constraint: "Code that only works internal is broken." The seam reaches the firewall through the daemon's store and a declared notice, never through a Go call into the firewall from the owner
   → Constraint: a member source registers itself; the policy component and the config engine name neither `url` nor `dns`
-- [ ] `ai/doors/forwarding.md` - Boundaries
-  → Constraint: "The firewall table registry is process-local." Only the firewall, which owns the registry, programs the group's sets; the owner programs nothing
-- [ ] `ai/doors/core.md` - core leaf, state store, events
+- [ ] `internal/component/firewall/README.md` - table ownership
+  → Constraint: The registry is local to the daemon. Only the firewall, which owns the registry, programs the group's sets; the owner programs nothing
+- [ ] `internal/core/README.md` - core leaf, state store, events
   → Constraint: `internal/core/policygroup` imports the standard library and core only; the dataset codec, the bound, the notice and the reader live there because the owner, the firewall and the IRR store all import it
   → Constraint: a plugin's state goes through the SDK state RPCs with grants registered by its own package (`statestore.RegisterPluginKeys`); a read-only grant lets a consumer read the owner's keys while the owner is stopped
-- [ ] `ai/doors/config-yang.md` - reference walk, delivery, `ze config validate`
+- [ ] `docs/architecture/config/yang-config-design.md` - reference walk, delivery, `ze config validate`
   → Constraint: `ze config validate` never calls a live `OnConfigVerify`; the G-4 refusal lives in the reference walk, the one-source rule in the scoped group validator
-- [ ] `ai/doors/system-plugins.md` - edge plugin placement
+- [ ] `internal/plugins/irr/README.md` - edge plugin placement
   → Decision: the owner is an edge plugin under `internal/plugins/addressgroup`, like the IRR owner `internal/plugins/irr`: nothing imports it
 - [ ] `docs/architecture/irr-owner.md` - "Where it sits", "Stored keys and notices", "What a consumer reads"
   → Decision: the seam is this page's design applied to groups: the owner fetches, schedules and stores; the consumer never fetches, reads the stored copy, and pulls on a notice; a lost notice is recovered by a generation gap
@@ -428,7 +428,7 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 | A-4 | The DNS source's behavior is independent of the firewall | `domain.go` reaches the firewall only in `applyTables`, `sets.go` and the enricher | Part of the domain code needs the firewall model and stays a firewall consumer concern | the move itself: the owner imports no firewall package (`./le arch tier check`) | unvalidated |
 | A-5 | A publisher serves a validator a conditional request can use | Facts row on `firewall-domain-group.md`, verified 2026-12-11: Spamhaus DROP sends `Last-Modified`, the FireHOL list `ETag` | A publisher with neither costs a full download each interval, which is still correct | the Facts row; the interop scenario against nginx | validated (Facts row) |
 | A-6 | 500,000 prefixes per family encode within the value bound | `IRRDatasetValueMax` comment: 11,000,000 bytes for both families at that bound, inside the 16 MiB RPC message | A full list cannot be stored | `TestDatasetAtBoundFitsValueMax` | unvalidated |
-| A-7 | `ze config validate` runs the reference walk and in-process verifiers but no live `OnConfigVerify` | `ai/doors/config-yang.md` Traps | The G-4 refusal would differ offline | `test/parse/address-group-source-not-a-reader.ci` run through `ze config validate` | observed on the page |
+| A-7 | `ze config validate` runs the reference walk and in-process verifiers but no live `OnConfigVerify` | `docs/architecture/config/yang-config-design.md` offline validation | The G-4 refusal would differ offline | `test/parse/address-group-source-not-a-reader.ci` run through `ze config validate` | observed on the page |
 | A-8 | Management-plane-only mode will stop the owner and keep the firewall | core-design row of 2026-11-30; no management-plane declaration exists in code (session state, 2026-12-11), owned by `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md` and `-4-mandatory-declaration.md` | Nothing changes for this design: it needs only that the firewall reads the store with the owner stopped, which AC-13 proves | those specs' census lists the firewall as a management-plane plugin and not the owner | unvalidated |
 | A-9 | A source identity in the pointer is enough to tell a changed source | The IRR dataset key carries its server for the same reason (`irr-owner.md` "The dataset value") | The firewall would enforce an old source's members after a change | `TestReaderSourceMismatchIsNotStored`, AC-27 | unvalidated |
 
