@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-14 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -512,3 +512,41 @@ Pending implementation and independent `/ze-review` + `/ze-review-spec`.
 Deferred by spec-bgp-summary-route-counts (Known Limitations).
 
 Surface a per-peer pre-policy received count, distinct from accepted. This is the inherited requirement; per the 2026-11-24 owner decision, it is satisfied without default per-peer NLRI-key RAM by populating pre-policy `routes-received` when `count installed` identity tracking is enabled (or post-release filtered-route storage).
+
+## Disposition
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-14 |
+| Checked at | 9cb9c64f76 (working tree carrying the in-progress `show bgp peer` work) |
+| Verdict | SUPERSEDED, by the release spec that now owns the count, not by landed code |
+| Owner ruling | `plan/records/ruling-cli-structured-tree-and-pipes.md`, last section, and the fourth 2026-12-14 row of `docs/architecture/api/commands.md` `## Design decisions`: every peer keeps the exact route set for every family, whatever its `count` setting; this overturns this spec's 2026-11-24 opt-in contract |
+| Owning spec | `plan/release/features/spec-cli-command-rationalization-show-bgp-peer.md`, AC-7: `routes-received` on every peer row and compact row, the size of the maximum-prefix route set (`prefixCounts`, `shortSets`, `sets`), published per family without a lock, summed over the scoped families |
+| AC-1 | Carried by AC-7: re-announcement and unknown withdrawal move nothing, a refused UPDATE rolls back every set. The M = N case is met at HEAD: `RIBManager.statusWithPrefixCounts` keeps a zero row for every up peer (`r.peerUp`), so `routes-accepted` reads 0, not absent |
+| AC-2 | Overturned by the ruling (no opt-in, no zero-default RAM); its race-detector proof is in AC-7's test list |
+| AC-3 | Availability half met in the working tree: `routeCountsAvailable` (`internal/component/lg/handler_api.go`) probes `routes-accepted`. The `routes_received = N` half is NOT covered: AC-7's census row says "AC-7 does not change the birdwatcher mapping", and `transformProtocols` sets `received := imported` |
+| AC-4 | Carried by AC-7's per-family publication and scoped sum; the mixed-mode fallback is moot because every family keeps the set |
+| `routes-received-source` | Moot: `routes-received` is always pre-policy under the ruling |
+
+This spec asked for a pre-policy received count only for families configured
+`count installed`, so a default peer would pay no route-set memory. On
+2026-12-14 Thomas reversed that: every peer keeps the exact set, about 15 MB per
+full-table peer. The release spec's AC-7 now carries the count, and it keeps it
+with the maximum-prefix code this spec meant to reuse. Its opt-in parts (the
+nil table under `count offered`, `routes-received-source`, the mixed-mode
+fallback) have no ground left, and AC-1 and AC-4 are restated in AC-7. Nothing
+has landed yet, so the evidence is the ruling and AC-7's text, not a function at
+HEAD. That is why the verdict names a spec rather than a commit.
+
+One criterion of this spec is left uncovered. AC-3 asks the birdwatcher API to
+report `routes_received` as the pre-policy count. AC-7 deliberately keeps the
+current mapping, where `routes_received` repeats `routes_imported`. Once AC-7
+lands, two places become wrong: the reason `docs/architecture/api/birdwatcher-compat.md`
+Section 7.3 gives ("Ze ... keeps no pre-policy count"), and the matching comment
+in `transformProtocols`. The documentation rule makes a page that a change
+makes wrong part of that change. So this item belongs in the release spec's
+AC-7, not in `plan/post-release/features/spec-bgp-peer-active-and-offered-counts.md`,
+which owns only the active count and `routes-offered`. The item is: map
+`routes_received` from the row's `routes-received`, and update Sections 3.2,
+7.3 and 8 of that page. Removing this spec is Thomas's decision, after AC-7 has
+taken that item.

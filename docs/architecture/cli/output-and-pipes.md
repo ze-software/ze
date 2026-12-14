@@ -15,7 +15,7 @@ An operator uses `show` commands during outages and daily maintenance. Two goals
 govern every design choice on this surface:
 
 1. **The bare command prints what an operator needs by default.** Running
-   `show bgp`, `show bgp rpki`, `show interface`, or `show host` with no pipe
+   `show bgp peer`, `show bgp rpki`, `show interface`, or `show host` with no pipe
    MUST print a clean, screen-fitting overview. Pipes exist for narrowing,
    comparing, drilling deeper, and scripting, never to repair unreadable default
    output.
@@ -58,9 +58,14 @@ The target architecture replaces fragmented views with **one rich, logically
 nested data tree per subject** (`plan/records/ruling-cli-structured-tree-and-pipes.md`,
 2026-12-07). Each subject owns its full operational state tree:
 
-- `show bgp` owns speaker totals and `peers[]`, where each peer holds its
-  identity, state, counters, `capabilities`, `statistics`, `timers`, `messages`,
-  and `history`.
+- `show bgp` owns the speaker figures and totals beside `peers[]`, every
+  configured peer's row, and declares `| summary` (the speaker header above a
+  compact table of every configured peer) and `| status` (the health check).
+  `show bgp peer` answers the peer rows themselves, a list, so pipes act on the
+  rows; each row holds its identity (`address`, and the configured peer under
+  `name`), state, counters, `capabilities`, `statistics`, `timers`,
+  `messages`, and the lazy `history` and `session-facts`. `| capabilities`
+  and `| statistics` are short names for a `| select` over the row.
 - `show bgp rpki` owns validation settings, session and record totals,
   `cache-servers[]`, `roas[]`, and `aspas[]`, each reached by a pipe over
   `show bgp rpki`.
@@ -76,7 +81,7 @@ rules for every `show` and `monitor` command:
 
 | Rule | Requirement | Why |
 |------|-------------|-----|
-| **Named envelope** | Wrap rows in a top-level object with a named list key (`{"peers": [...]}`). Never return a bare array. | Aggregates and summary scalars sit beside the list key and row readers keep working. |
+| **Named envelope** | Wrap rows in a top-level object with a named list key (`{"peers": [...]}`). Return a bare array only when the subject is the row list itself and holds no aggregate: `show bgp peer` answers its peer rows as a list (`docs/architecture/api/commands.md`, Design decisions, the second 2026-12-14 row), so the command declares answer-shape `tab` and every element is a row object. | Aggregates and summary scalars sit beside the list key and row readers keep working. A subject that is the list has no aggregate to carry, and its pipes act on the rows with nothing to re-root. |
 | **List of rows with identity field** | Store collections as JSON arrays where each item carries its own identity field (`address`, `name`, `id`, `prefix`). Never use a map keyed by identity. | Row operators (`\| where`, `\| sort`, `\| select`, `\| limit`) address fields by name and stream cleanly. |
 | **Siblings for aggregates** | Place summary totals (`peers-configured`, `peers-established`, `vrp-count`) as top-level scalar siblings beside the list key. | `\| text` and `\| table` render scalars above and the list full-width below. `\| summary` selects totals cleanly. |
 | **One vocabulary per subject** | Use the same kebab-case field name across every view of a subject. Never rename `address` to `peer`, `description` to `group`, or `next-hop` to `nexthop`. | A pipe chain written for one view works identically on every narrowed or expanded view of that subject. |
@@ -86,12 +91,13 @@ rules for every `show` and `monitor` command:
 <!-- source: internal/component/command/pipe_table_layout.go -- tableStyle.renderTableMatrix, tableStyle.renderAutoFitMatrix, tableStyle.renderTransposedMatrix, tableStyle.renderVerticalBlocks, summarizeMap, summarizeSlice -->
 <!-- source: internal/component/command/answer_shape.go -- RegisterShape, RegisterAddressFields -->
 <!-- source: internal/component/command/column_order.go -- RegisterColumns -->
+<!-- source: internal/component/command/commandtest/payload_contract.go -- bareRowListRefusal -->
 
 Order declared columns in the sequence an operator reads a row:
 
-1. **Identity** (`peer`, `address`, `name`, `prefix`, `id`)
+1. **Identity** (`address`, `name`, `prefix`, `id`)
 2. **Health and state** (`state`, `status`, `uptime`, `state-reason`, `last-error`)
-3. **Primary operational numbers** (`remote-as`, `routes-received`, `routes-sent`, `rx-packets`, `tx-packets`)
+3. **Primary operational numbers** (`remote-as`, `routes-accepted`, `routes-sent`, `rx-packets`, `tx-packets`)
 4. **Secondary diagnostic fields** (timers, flags, internal counters)
 
 ## Depth-limited rendering, nested summaries, and lazy evaluation
@@ -146,7 +152,7 @@ leaf as `~ path: old -> new`, where the summary would print the pair as
 ### Lazy server-side evaluation for heavy collections
 
 Heavy child collections (such as `roas` in `show bgp rpki` or full FSM history
-in `show bgp`) MUST NOT serialize hundreds of thousands of rows when the
+in `show bgp peer`) MUST NOT serialize hundreds of thousands of rows when the
 operator runs the bare command. The handler reads the parsed command-owned pipe
 operations before it builds the response:
 
@@ -193,6 +199,44 @@ Operators override auto-fit with three explicit presentation pipes:
 
 <!-- source: internal/component/command/pipe_table.go -- tableStyle.renderRecord, tableStyle.renderList -->
 <!-- source: internal/component/command/pipe_table_layout.go -- tableStyle.renderTableMatrix, tableStyle.renderAutoFitMatrix, tableStyle.renderTransposedMatrix, tableStyle.renderVerticalBlocks, summarizeMap, summarizeSlice -->
+
+## A cell shows the word the data holds
+
+A human rendering may combine several fields into one cell, but it does not
+respell a state name. A state name in `| text` or `| table` is the same
+lower-case word the answer's field holds, so an operator can filter on exactly
+what they read.
+
+The state cell of `show bgp | summary` is the case in point. It takes the
+Junos `State|#Active/Received/Accepted/Damped` form, and Junos capitalises the
+state names (`Active`, `Idle`). Ze writes them in lower case, as the peer row's
+`state` field holds them:
+
+```text
+Peer        AS     ...  State
+edge1       65001  ...  -/10/8/0
+edge2       65002  ...  disabled
+edge3       65003  ...  active
+```
+
+`edge3` reads `active`, and `show bgp peer | where state == active` selects
+it; a cell reading `Active` would name a value no filter matches. A session
+that is not established shows its state name, with a reason in brackets when
+there is one (`idle (<reason>)`). An administratively disabled peer reads
+`disabled`. An established one shows its active, received, accepted and damped
+route counts. Structured formats (`| json`, `| yaml`, `| ndjson`, `| raw`)
+carry the separate fields, never the combined cell
+(`docs/architecture/api/commands.md`, Design decisions, the fourth 2026-12-14
+row).
+
+The cell is not built yet: today `show bgp | summary` prints `state`,
+`peer-state` and `administrative-down` as separate columns, and no peer row
+carries `routes-received`, the routes a peer holds before import policy, which
+the BGP engine's peer session will count from the exact route set its
+maximum-prefix code keeps
+(`plan/release/features/spec-cli-command-rationalization-show-bgp-peer.md`,
+AC-7). Ze does not count a peer's active routes yet, so the active position of
+the cell reads `-`.
 
 ## The pipe language: Nushell, but simpler
 
@@ -245,7 +289,7 @@ the exact same syntax and answer shape.
 ### Why `| select` and `| get` are two operators
 
 `| select <fields...>` keeps specific columns inside each row and preserves
-the table structure (`show bgp | peers | select peer address state uptime`).
+the table structure (`show bgp peer | select name address state uptime`).
 `| get <field>` descends into one nested object or list and makes that branch
 the new root (`show bgp rpki | get roas | limit prefix 203.0.113.0/24`). Keeping
 the two operations separate prevents ambiguity when a record holds both scalar
@@ -315,7 +359,8 @@ Follow these rules whenever you add or change a `show` or `monitor` command:
    without horizontal wrapping.
 3. **Use the uniform envelope.** Emit a top-level object with scalar summary
    fields beside a named JSON array of row objects, each carrying its identity
-   as a field.
+   as a field. A subject that is the row list itself, with no aggregate,
+   answers the bare array of rows (the "Named envelope" rule above).
 4. **Declare all metadata in registration.** Declare `answer-shape`, human-first
    `column-orders`, `address-fields` for IP addresses, `limit` keys
    (`PipeFilter.Keys`), and any short branch aliases. An answer with host
@@ -340,7 +385,7 @@ Every operational family follows this model. The three grammar debt ledgers
 that `./le cli grammar` reads (`displayMetadataDebt`, `displayPathDebt` and
 `pipeNamingDebt`) hold no entry, BGP or otherwise: no `show` command is
 excused from a named envelope, declared display metadata, the
-subject-then-pipe grammar, or keyed `| limit <key> <value>` narrowing.
+subject-then-pipe grammar, or keyed `| limit <key> <value>` narrowing. An
 exception is a grammar violation, never a ledger row.
 <!-- source: internal/le/cli/grammar/displaydebt.go -- displayMetadataDebt, displayPathDebt, pipeNamingDebt -->
 

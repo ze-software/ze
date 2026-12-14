@@ -213,3 +213,125 @@ The reading taken, the main session's and not his words: before the first releas
 This supersedes the last point of the 2026-12-09 section on a word that names a view (other retired spellings keep a refusal with a hint), the 2026-12-10 section on a retired spelling filling a word into its fix, and the point of the 2026-12-10 `| limit family` section that keeps the short forms as migration hints: the short forms `ipv4`, `ipv6` and `l2vpn` are accepted nowhere and named by no message.
 
 The decision is the 2026-12-13 row on former command spellings in the `## Design decisions` table of `docs/architecture/api/commands.md`, which replaces the 2026-12-10 row on a retired spelling filling a word into its fix, and the 2026-12-10 row on `| limit family` of `show bgp` and `show bgp rib` no longer keeps the short forms as hints.
+
+## 2026-12-14: the BGP peers are their own subject, `show bgp peer`
+
+Until this day `show bgp` carried both its child subjects (`rib`, `rpki`, `rs`, `irr`) and the peers, selected by a word typed after it through its default `peer` key, so a peer name competed with a child command. Asked whether to move the peers off `show bgp`, Thomas asked (typed):
+
+> should we move the peer things under show bgp session to not have a mix of command and peer under show bgp ??
+
+then:
+
+> or sessions ?
+
+then:
+
+> session(s) or peer(s) ?
+
+Offered `show bgp peer`, singular as every command is, he answered (typed):
+
+> ok please move the command and tests
+
+then:
+
+> do not move rib as rib is moving to show rib so let's not do the work twice if possible (unless it complexify the change)
+
+The reading taken, the main session's and not his words: the peers move to the command `show bgp peer`, one word after it is the peer selector, and it carries the peer views and keys `show bgp` carried; the `| peers` view, redundant on a subject that is the peer list, goes; `show bgp rib` is not moved. The view list and the removal of `| peers` are that reading.
+
+The decision is the first 2026-12-14 row, on the BGP peers as their own subject, in the `## Design decisions` table of `docs/architecture/api/commands.md`.
+
+## 2026-12-14: `show bgp peer` answers the peer rows, the configured name is `name`, and bare `show bgp` answers the whole BGP data
+
+The main session had moved the overview record (the speaker figures with the peer rows inside it) to `show bgp peer`. Thomas wrote (typed):
+
+> but the command show bgp peer should be the content of peers not the overall, so slect should work on the data and "peer" is the wrong name it should be "name"
+
+To the main session's stated reading of that sentence he answered (typed):
+
+> 1. my reading
+
+and on what bare `show bgp` answers (typed):
+
+> show bgp can get the whole data ..
+
+The reading taken, the main session's and not his words: `show bgp peer` answers the peer rows themselves, a list, so pipes act on the rows; the field holding the configured peer name is `name` on every peer-row answer of the five commands the 2026-11-24 row on `peer` and `address` names, `address` and the `| limit peer` key unchanged; bare `show bgp` answers the whole BGP data, the speaker figures and the rest of the tree, with no peer word. Where the per-peer views live was left open that day, and is settled by the next section.
+
+The decision is the second 2026-12-14 row, on `show bgp peer` answering the peer rows, in the `## Design decisions` table of `docs/architecture/api/commands.md`.
+
+## 2026-12-14: `show bgp | summary` answers the BGP summary, and the per-peer views are split
+
+The main session asked where the per-peer views (`| capabilities`, `| statistics`, `| history`, `| session-facts`, `| status`, `| summary`, `| extensive`) live. Asked "A (recommended): `show bgp | summary`, as on every other NOS, or B: `show bgp peer | summary`", Thomas answered (typed):
+
+> yes, show bgp | summary like other NOS
+
+Asked whether to cut the compact peer table to the ten or so columns the other NOSes show, he answered (typed):
+
+> more info is good
+
+and confirmed the reading "keep the extra fields" with "yes". Asked "`| capabilities` and `| statistics` become short names for a `| select` over the row; `| history` and `| session-facts` stay real views that work out data for the selected peers; the `| status` health check moves to bare `show bgp`; `| extensive` goes.", he answered (typed):
+
+> yes, that split is fine
+
+The reading taken, the main session's and not his words: `show bgp | summary` answers the speaker header (the router id, the local AS, the table version, the RIB entries, and the peers configured, established and down) above a compact table of every configured peer, which keeps every field it carries and gains the administrative-down marking, the flap count and the last error; BGP's own `| summary` and `| status` views are declared on bare `show bgp` and not on `show bgp peer`; `| capabilities` is `| select name address state capabilities` and `| statistics` is `| select name address remote-as state up-down statistics` over the peer row, with one producer of a peer's capabilities; `| history` and `| session-facts` compute only for the selected peers; `| status` counts over every configured peer, the administratively down peers apart from the failed ones; `| extensive` goes. Placing BGP's declared views refuses no generic operation: the generic `| summary` and `| status`, which work on any answer (the 2026-11-30 row), still answer on `show bgp peer` over its rows as over any command's rows.
+
+The decision is the third 2026-12-14 row, on `show bgp | summary`, in the `## Design decisions` table of `docs/architecture/api/commands.md`.
+
+## 2026-12-14: the state cell of `show bgp | summary` takes the Junos form
+
+Asked whether to match the output of Junos "in term of fields" (voice-transcribed), the main session read it as the state cell and offered three options: "A (recommended): Keep the current compact table. The state cell takes the Junos form: the state name when the session is down, and the active/received/accepted/damped counts when it is up. Damped shows 0. The RIB gains a per-peer active-path count and a received count taken before import policy." / "B: Cut the compact table down to exactly Junos's columns, and its header to Junos's header." / "C: Do A, but only with the fields Ze has today". Thomas answered (typed):
+
+> A
+
+The reading taken, the main session's and not his words: in `| text` and `| table`, the state cell of each peer of `show bgp | summary` is the Junos `State|#Active/Received/Accepted/Damped` cell: the session state name when the session is not established (`Idle`, `Connect`, `Active`, ...), with a reason in parentheses as Junos writes `Idle (<reason>)`; and, when established, the active, received, accepted and damped route counts of that peer, damped always 0 because Ze does no route flap damping. The compact table keeps its other fields (the earlier "more info is good" stands). Structured formats keep the separate fields, and gain the two per-peer counts the RIB must now produce: the routes of that peer that are the best path, and the routes received from it before import policy. The Junos facts are the 2026-12-14 `## Facts` row on `show bgp summary` in `docs/architecture/api/commands.md`.
+
+The Junos page does not say how an administratively disabled peer is shown. Asked, Thomas answered (typed):
+
+> how a disabled peer is shown: disabled
+
+The reading taken: the state cell of an administratively disabled peer reads `disabled`, the word alone.
+
+Asked whether the state names are capitalised as Junos writes them (`Disabled`, `Active`) or lower case as Ze's `state` field writes them (`disabled`, `active`), Thomas answered (typed):
+
+> lower
+
+The reading taken: every state name in the cell is lower case and is the same word the `state` field holds, so `show bgp peer | where state == active` matches what the summary shows.
+
+Asked where Ze counts the routes a peer sent before import policy (the received count), with four mechanisms offered, Thomas answered (typed):
+
+> we should provide both counts pre and post filtering
+
+The reading taken, the main session's and not his words: every peer row of `show bgp peer`, and every compact row of `show bgp | summary`, carries both the count before import policy (`routes-received`) and the count after it (`routes-accepted`). His words choose no mechanism; the main session chose to count the denied routes in the RIB from the import-denial withdrawals the reactor already sends, because the row above has the RIB produce the counts and this costs nothing for an accepted route.
+
+Asked whether the outgoing side also gets the same pair, the routes Ze would send a peer before export policy beside the routes it sent after it (`routes-sent`), with "no, for now" recommended, Thomas answered (typed):
+
+> Do you also want the same pair for routes going out: yes
+
+The reading taken: every peer row of `show bgp peer` and every compact row of `show bgp | summary` also carries the outgoing pair, the count before export policy and `routes-sent` after it, both produced by the RIB. The state cell keeps the four Junos numbers of the incoming side.
+
+Asked where Ze counts the routes it would send a peer before export policy (`routes-offered`), with three options: A, the RIB counts from the answers the reactor already returns for each route it offers, the reactor marking its export refusals on the routes that skip the RIB; B, the RIB listens to the RFC 8671 pre-policy event; C, the reactor counts; and A recommended, Thomas answered (typed):
+
+> A
+
+Shown that counting in the RIB needed marked withdrawals and a new engine-to-RIB message, Thomas answered (typed):
+
+> keep a counter on the peer do not use the rib - too complex
+
+Asked which counts the peer keeps and whether it remembers each route so a re-announcement does not count twice, he answered (typed):
+
+> give only the number pre-filtering
+
+then:
+
+> we will deal with the other number another time
+
+Shown the reading that the peer keeps only the count before import policy, with the count before export policy (`routes-offered`) and the active count left for later, Thomas answered (typed):
+
+> correct and you can report update received
+
+Shown that an exact count of the routes a peer holds must remember each route, so that a re-announcement does not count twice and a withdrawal of a route never sent subtracts nothing; that the engine's maximum-prefix code already keeps such a set for a family configured with `count installed`, at an estimated 10 to 20 bytes per IPv4 route; and asked whether every peer keeps that exact set, Thomas answered (typed), quoting the recommendation:
+
+> I recommend that every peer keeps the exact set, so the cell always shows the true count. It costs about 15 MB per full-table peer and uses code that already exists: ok
+
+The reading taken, the main session's and not his words: this replaces the RIB mechanisms above, his "A", and the outgoing pair. The BGP engine's peer session keeps one new count, `routes-received`: the number of routes the peer holds before import policy, taken as the size of the exact route set the maximum-prefix code keeps, now kept for every family of every peer whatever its `count` setting. The prefix limit's enforcement keeps its configured `count` mode. The count before export policy (`routes-offered`) and the active count wait for later work; until the active count exists the cell shows `-` in its place. The counts after policy stay what Ze already reports, the RIB's `routes-accepted` and `routes-sent`. "You can report update received" is read as leaving the existing count of UPDATE messages received (`updates-received`) reported as it is; it is not the route count.
+
+The decision is the fourth 2026-12-14 row, on the state cell of `show bgp | summary`, in the `## Design decisions` table of `docs/architecture/api/commands.md`.
