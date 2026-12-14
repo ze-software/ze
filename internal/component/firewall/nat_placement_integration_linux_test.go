@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	_ "github.com/ze-software/ze/internal/plugins/firewall/nft" // Registers the real backend.
 	"github.com/ze-software/ze/internal/test/userns"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -58,7 +59,7 @@ func TestNftNATPlacementIntegration(t *testing.T) {
 			}
 			require.NoError(t, err)
 
-			configured, err := firewall.ParseFirewallConfig(test.data)
+			configured, err := firewall.ParseFirewallConfig(test.data, policygroup.FromSection(map[string]any{}))
 			require.NoError(t, err)
 			require.Len(t, configured, 1)
 			require.Equal(t, "ze_placement", configured[0].Name)

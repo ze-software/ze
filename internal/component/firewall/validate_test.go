@@ -4,6 +4,8 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 // makeTable builds a minimal valid Table for tests that only care about
@@ -590,17 +592,26 @@ func TestValidateTablesStillRefusesUnknownSet(t *testing.T) {
 		t.Fatalf("an undeclared set must be refused, got %v", err)
 	}
 
-	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"t":{"when":{"source-address":"@irr_v4_AS13335"},"then":{"drop":""}}}}}}}}}`
-	tables, perr := ParseFirewallConfig(data)
-	if perr != nil {
-		t.Fatalf("ParseFirewallConfig: %v", perr)
+	// A hand-written MatchInSet carrying an IRR-looking set name with ProvidedType
+	// unset must still be refused by ValidateTables (no name-prefix exemption), and
+	// expandProvidedTermV6 must leave it untwinned.
+	irrLookalike := makeTable(FamilyInet)
+	irrLookalike.Chains[0].Terms[0].Matches = []Match{
+		MatchInSet{SetName: "irr_v4_AS13335", MatchField: SetFieldSourceAddr},
 	}
-	if got := len(tables[0].Chains[0].Terms); got != 1 {
-		t.Fatalf("a hand-written set name must not be expanded to a v6 twin, got %d terms", got)
+	if twin := expandProvidedTermV6(irrLookalike.Chains[0].Terms[0]); twin != nil {
+		t.Fatalf("a hand-written set name must not be expanded to a v6 twin, got %+v", twin)
 	}
-	err = ValidateTables(tables)
+	err = ValidateTables([]Table{irrLookalike})
 	if err == nil || !strings.Contains(err.Error(), `match references unknown set "irr_v4_AS13335"`) {
 		t.Fatalf("a hand-written set name in the IRR namespace must still be refused, got %v", err)
+	}
+
+	// Via ParseFirewallConfig, an unknown @irr_v4_AS13335 reference is refused
+	// immediately by policy group resolution.
+	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"t":{"when":{"source-address":"@irr_v4_AS13335"},"then":{"drop":""}}}}}}}}}`
+	if _, perr := ParseFirewallConfig(data, policygroup.FromSection(map[string]any{})); perr == nil {
+		t.Fatal("ParseFirewallConfig accepted unknown @irr_v4_AS13335 group")
 	}
 }
 

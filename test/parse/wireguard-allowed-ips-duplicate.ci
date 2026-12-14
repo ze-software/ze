@@ -1,0 +1,76 @@
+# Test: Does `ze config validate` refuse two WireGuard peers on the same
+#       interface reaching the same resolved prefix (including via a policy
+#       address-group), while allowing the same prefix on different WireGuard
+#       interfaces and distinct more-specific prefixes on the same interface?
+# Question: Through `ze config validate`:
+#   1. When peer `p1` writes `10.1.0.0/24` and peer `p2` on the same `wg0`
+#      names `@branch` (which contains `10.1.0.0/24`), does validation fail
+#      naming `wg0`, `p1`, `p2`, `10.1.0.0/24`, and a removal fix?
+#   2. When `p1` on `wg0` and `p2` on `wg1` both reach `10.1.0.0/24`, and when
+#      `p3` on `wg0` carries a more-specific `10.1.0.0/25`, does validation
+#      accept the configuration?
+# Why a unit test cannot decide it: proves the full `ze config validate`
+# pipeline (YANG parse, policy delivery, and interface verifier) enforces
+# per-interface duplicate-prefix checks without rejecting cross-interface reuse.
+# VALIDATES: spec-address-group-consumers-1-forwarding AC-13.
+# PREVENTS: silent kernel cryptokey-routing conflict between peers on one
+#           WireGuard interface or false rejections across interfaces.
+
+stdin=duplicate:refused=config-plugin-verify:terminator=EOF_DUP
+policy {
+	address-group branch {
+		cidr [ 10.1.0.0/24 2001:db8:1::/48 ];
+	}
+}
+interface {
+	wireguard wg0 {
+		private-key "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+		peer p1 {
+			public-key "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=";
+			allowed-ips [ 10.1.0.0/24 ];
+		}
+		peer p2 {
+			public-key "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=";
+			allowed-ips [ @branch ];
+		}
+	}
+}
+EOF_DUP
+
+stdin=allowed:terminator=EOF_ALLOWED
+policy {
+	address-group branch {
+		cidr [ 10.1.0.0/24 2001:db8:1::/48 ];
+	}
+}
+interface {
+	wireguard wg0 {
+		private-key "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+		peer p1 {
+			public-key "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=";
+			allowed-ips [ 10.1.0.0/24 ];
+		}
+		peer p3 {
+			public-key "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=";
+			allowed-ips [ 10.1.0.0/25 ];
+		}
+	}
+	wireguard wg1 {
+		private-key "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU=";
+		peer p2 {
+			public-key "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=";
+			allowed-ips [ @branch ];
+		}
+	}
+}
+EOF_ALLOWED
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=duplicate:exit=1
+expect=stdout:contains=wg0
+expect=stdout:contains=p1
+expect=stdout:contains=p2
+expect=stdout:contains=10.1.0.0/24
+expect=stdout:contains=delete interface wireguard wg0 peer p2 allowed-ips @branch
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=allowed:exit=0
+expect=stdout:contains=configuration valid

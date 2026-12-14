@@ -42,8 +42,8 @@ func ParseAddressList(leaf string, members []string) ([]netip.Prefix, error) {
 		problem := tb.Str(leaf).Str(" lists ").Int(int64(len(members))).Str(" members").String()
 		why := tb.Reset().Str("One address match holds at most ").Int(maxAddressPrefixes).
 			Str(" members, because each member becomes one interval of the set the kernel programs.").String()
-		fix := tb.Reset().Str("delete ").Str(leaf).Str(", then set ").Str(leaf).
-			Str(" @<set-name>, naming a set of type ipv4 or ipv6 with flags-interval that holds the members").String()
+		fix := tb.Reset().Str("define policy address-group <name> cidr [ ... ], then delete ").Str(leaf).
+			Str(" and set ").Str(leaf).Str(" @<name>").String()
 		return nil, opererr.New(problem, why, fix)
 	}
 	prefixes := make([]netip.Prefix, len(members))

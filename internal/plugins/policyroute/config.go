@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -52,18 +53,17 @@ const (
 )
 
 func parsePolicyConfig(jsonData string) ([]PolicyRoute, error) {
+	if strings.TrimSpace(jsonData) == "" {
+		return nil, nil
+	}
 	var tree map[string]any
 	if err := json.Unmarshal([]byte(jsonData), &tree); err != nil {
 		return nil, fmt.Errorf("unmarshal policy config: %w", err)
 	}
 
-	policyTree, ok := tree["policy"].(map[string]any)
-	if !ok {
-		return nil, nil
-	}
-
-	routeMap, ok := policyTree["route"].(map[string]any)
-	if !ok {
+	routeMap := configvalue.Section(configRoot, tree)
+	// refuse-by-default: guards parsePolicySections -- an empty policy/route section or policy block with no route list legitimately parses to zero routes
+	if routeMap == nil {
 		return nil, nil
 	}
 
@@ -183,24 +183,28 @@ func parsePolicyRule(name string, m map[string]any) (PolicyRule, error) {
 // every firewall owner's ruleset unapplied in the kernel.
 func parsePolicyMatch(m map[string]any) (PolicyMatch, error) {
 	var pm PolicyMatch
-	if v, ok := m["source-address"].(string); ok {
-		pm.SourceAddress = v
+	if v, ok := m[leafSourceAddr]; ok {
+		pm.SourceAddressPresent = true
+		pm.SourceAddresses = configvalue.LeafList(v)
 	}
-	if v, ok := m["destination-address"].(string); ok {
-		pm.DestinationAddress = v
+	if v, ok := m[leafDestAddr]; ok {
+		pm.DestinationAddressPresent = true
+		pm.DestinationAddresses = configvalue.LeafList(v)
 	}
-	if v, ok := m["source-port"].(string); ok {
+	if v, ok := m[leafSourcePort].(string); ok {
 		pm.SourcePort = v
 	}
-	if v, ok := m["destination-port"].(string); ok {
+	if v, ok := m[leafDestPort].(string); ok {
 		pm.DestinationPort = v
 	}
-	if v, ok := m["protocol"].(string); ok && v != "" {
-		if _, known := firewall.ProtocolNumber(v); !known {
-			return PolicyMatch{}, fmt.Errorf("protocol: %q is not a protocol the firewall can match; accepted values are %s",
-				v, strings.Join(firewall.ProtocolNames(), ", "))
+	if v, ok := m["protocol"].(string); ok {
+		if v != "" {
+			if _, known := firewall.ProtocolNumber(v); !known {
+				return PolicyMatch{}, fmt.Errorf("protocol: %q is not a protocol the firewall can match; accepted values are %s",
+					v, strings.Join(firewall.ProtocolNames(), ", "))
+			}
+			pm.Protocol = v
 		}
-		pm.Protocol = v
 	}
 	if v, ok := m["tcp-flags"].(string); ok {
 		pm.TCPFlags = v

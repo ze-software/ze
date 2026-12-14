@@ -8,7 +8,6 @@ import (
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
-	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/rtproto"
 )
 
@@ -30,11 +29,23 @@ func (rm *linuxRuleManager) close() {
 	}
 }
 
-// applyIPRules installs the fwmark rules. The encoding, and why it starts from
-// netlink.NewRule(), lives in internal/core/iprule (Mark.Rule).
-func (rm *linuxRuleManager) applyIPRules(rules []iprule.Mark) error {
+func encodeIPRule(r ipRuleSpec) (*netlink.Rule, error) {
+	rule, err := r.markRule().Rule()
+	if err != nil {
+		return nil, err
+	}
+	if r.IsV6 {
+		rule.Family = unix.AF_INET6
+	}
+	return rule, nil
+}
+
+// applyIPRules installs the fwmark rules for each required address family. The
+// base encoding, and why it starts from netlink.NewRule(), lives in
+// internal/core/iprule (Mark.Rule).
+func (rm *linuxRuleManager) applyIPRules(rules []ipRuleSpec) error {
 	for _, r := range rules {
-		rule, err := r.Rule()
+		rule, err := encodeIPRule(r)
 		if err != nil {
 			return fmt.Errorf("ip rule add (mark 0x%x table %d): %w", r.Mark, r.Table, err)
 		}
@@ -45,9 +56,9 @@ func (rm *linuxRuleManager) applyIPRules(rules []iprule.Mark) error {
 	return nil
 }
 
-func (rm *linuxRuleManager) removeIPRules(rules []iprule.Mark) {
+func (rm *linuxRuleManager) removeIPRules(rules []ipRuleSpec) {
 	for _, r := range rules {
-		rule, err := r.Rule()
+		rule, err := encodeIPRule(r)
 		if err != nil {
 			// Cleanup is best-effort, but say so: a rule we could not encode
 			// was never installed, so there is nothing to delete.

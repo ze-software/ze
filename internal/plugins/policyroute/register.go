@@ -21,10 +21,16 @@ import (
 // nested root auto-loads policy routing only when `policy route` is
 // configured, never for a policy block holding only filter lists, and its
 // section still arrives as {"policy": {"route": ...}} (ExtractConfigSubtree).
-const configRoot = "policy/route"
+const (
+	configRoot       = "policy/route"
+	configRootPolicy = "policy"
+)
 
 func init() {
 	config.MustRegisterMisplacedBlock([]string{"policy", "route", "rule"}, "from", "when")
+	if err := config.RegisterServiceBlock("policy/route[*]", "policy route"); err != nil {
+		panic("BUG: policy-routes: service block registration failed: " + err.Error())
+	}
 
 	reg := registry.Registration{
 		Name:        "policy-routes",
@@ -32,11 +38,8 @@ func init() {
 		Features:    "yang",
 		YANG:        policyrouteyang.ZePolicyrouteConf,
 		ConfigRoots: []string{configRoot},
-		// A @set reference names a set a firewall table declares, so the
-		// verifier and the transaction need the firewall section beside the
-		// policies, and a firewall edit that changes the set reaches this
-		// plugin to re-copy it (sets.go, parsePolicySections).
-		ConfigReads:  []string{firewall.ConfigRoot},
+		// Read policy so policy group definitions arrive beside policy/route.
+		ConfigReads:  []string{configRootPolicy},
 		Dependencies: []string{"firewall"},
 		DataPlaneFeatures: []registry.DataPlaneFeature{{
 			ConfigPath: "policy route",
@@ -188,8 +191,8 @@ func runPolicyRoutePlugin(conn net.Conn) int {
 	var currentResult *translationResult
 	var pending pendingPolicies
 
-	// A verify stages on every delivery, a firewall-only one included. The
-	// firewall root is a read root, so a delivery that lacks policy/route
+	// A verify stages on every delivery, a policy-only one included. The
+	// policy root is a read root, so a delivery that lacks policy/route
 	// means the configuration holds no policy route (parsePolicySections),
 	// and the apply that follows still owes the transaction its answer.
 	// verifyPolicySections also runs the translation, so a refusal only
@@ -294,9 +297,9 @@ func runPolicyRoutePlugin(conn net.Conn) int {
 // applyPolicies installs policies over what oldResult installed.
 //
 // It touches nothing when the policies equal the installed ones
-// (policiesUnchanged). The firewall root is a read root of this plugin, so
-// every firewall commit reaches here, and most of them change no set a policy
-// names: reinstalling would rewrite ze_pr and the ip rules for nothing.
+// (policiesUnchanged). The policy root is a read root of this plugin, so
+// every policy commit reaches here, and most of them change no group a policy
+// route names: reinstalling would rewrite ze_pr and the ip rules for nothing.
 //
 // Otherwise the nftables table goes first, then the ip rules and auto routes
 // move by difference (replaceRules): what the new result adds is installed

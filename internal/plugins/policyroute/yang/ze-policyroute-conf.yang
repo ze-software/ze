@@ -12,6 +12,10 @@ module ze-policyroute-conf {
          based on L3/L4 match criteria. Implemented via nftables
          packet marking and ip rule table selection.";
 
+    revision 2026-12-14 {
+        description "Switch source-address and destination-address to ordered leaf-lists of policy:address-member and switch port matches to policy:port-member.";
+    }
+
     revision 2026-04-23 {
         description "Initial revision.";
     }
@@ -110,65 +114,57 @@ module ze-policyroute-conf {
                     ze:help
                         "Packet match criteria.";
 
-                    leaf source-address {
-                        type string;
-                        ze:validate "ipv4-prefix|ipv6-prefix|set-ref";
-                        description "A value that starts with @ names an ipv4 or ipv6 set
-                                     that exactly one firewall table declares. Ze copies
-                                     that set into the policy-routing table and matches
-                                     the source address of the packet against its
-                                     elements. Any other value MUST carry
-                                     a prefix length, because Ze parses it as a prefix.
-                                     10.0.0.1 is refused at commit, and 10.0.0.1/32
-                                     matches one host.";
+                    leaf-list source-address {
+                        type policy:address-member;
+                        ordered-by user;
+                        description "Each member is an IPv4 or IPv6 prefix, a bare host address, a @name
+                                     policy address-group reference, or the lone keyword none to match
+                                     nobody. One member is written source-address 10.0.0.0/8; and several
+                                     are written source-address [ 10.0.0.0/8 @noc ];. Bare host addresses
+                                     are normalized to /32 or /128. A lone @name builds one shared named
+                                     interval set per applicable family in ze_pr; a mixed list expands up
+                                     to 65,536 prefixes per family into an anonymous interval set. A
+                                     dual-family group emits IPv4 terms followed by adjacent IPv6 twin
+                                     terms named <policy>-<rule>_v6.";
                         ze:help
-                            "Source IP prefix or @set reference.";
+                            "Source prefixes, hosts, @address-group references, or none.";
                     }
 
-                    leaf destination-address {
-                        type string;
-                        ze:validate "ipv4-prefix|ipv6-prefix|set-ref";
-                        description "A value that starts with @ names an ipv4 or ipv6 set
-                                     that exactly one firewall table declares. Ze copies
-                                     that set into the policy-routing table and matches
-                                     the destination address of the packet against its
-                                     elements. Any other value
-                                     MUST carry a prefix length, because Ze parses it as
-                                     a prefix. 10.0.0.1 is refused at commit, and
-                                     10.0.0.1/32 matches one host.";
+                    leaf-list destination-address {
+                        type policy:address-member;
+                        ordered-by user;
+                        description "The members take the same forms and follow the same rules and
+                                     refusals as source-address: IPv4 or IPv6 prefixes, bare host
+                                     addresses, @name policy address-group references, or the lone
+                                     keyword none. A lone @name builds one shared named interval set
+                                     per applicable family in ze_pr; a mixed list expands into an
+                                     anonymous interval set. A dual-family group emits IPv4 terms
+                                     followed by adjacent IPv6 twin terms named <policy>-<rule>_v6.";
                         ze:help
-                            "Destination IP prefix or @set reference.";
+                            "Destination prefixes, hosts, @address-group references, or none.";
                     }
 
                     leaf source-port {
-                        type string;
-                        ze:validate "port-spec";
-                        description "A value that starts with @ names an inet-service set
-                                     that exactly one firewall table declares. Ze copies
-                                     that set into the policy-routing table and matches
-                                     the source port of the packet against its elements.
-                                     Otherwise Ze accepts one port, a range written with
-                                     a hyphen, or a comma-separated list of both, and it
-                                     holds at most 128 entries. Two entries that overlap
-                                     or touch are refused at commit, and so is port 0. Ze
-                                     compiles more than one entry into an anonymous
-                                     nftables interval set.";
+                        type policy:port-member;
+                        description "One port, a range such as 80-90, a comma-separated list such as
+                                     22,80,443 (up to 128 entries), or @name referencing a policy
+                                     port-group. Verify refuses port 0, inverted ranges, and overlapping
+                                     or adjacent literal entries. Several literal entries compile into an
+                                     anonymous nftables interval set; a @name reference builds one shared
+                                     named set in ze_pr.";
                         ze:help
-                            "Source port, port range or @set reference.";
+                            "Source port, port range, list, or @port-group.";
                     }
 
                     leaf destination-port {
-                        type string;
-                        ze:validate "port-spec";
-                        description "The syntax is the syntax of source-port: @ and the
-                                     name of an inet-service set that exactly one
-                                     firewall table declares, or one port, a range
-                                     written with a hyphen, or a comma-separated list of
-                                     both, at most 128 entries. Ze reads the destination
-                                     port at offset 2 of the transport header, so write
-                                     the protocol leaf beside it.";
+                        type policy:port-member;
+                        description "The syntax matches source-port: one port, a range written with a
+                                     hyphen, a comma-separated list of up to 128 entries, or @name
+                                     referencing a policy port-group. Ze reads the destination port at
+                                     offset 2 of the transport header, so write the protocol leaf beside
+                                     it.";
                         ze:help
-                            "Destination port, port range or @set reference.";
+                            "Destination port, port range, list, or @port-group.";
                     }
 
                     leaf protocol {

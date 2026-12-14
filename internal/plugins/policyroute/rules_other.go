@@ -6,8 +6,6 @@ package policyroute
 
 import (
 	"errors"
-
-	"github.com/ze-software/ze/internal/core/iprule"
 )
 
 var (
@@ -29,10 +27,10 @@ func (rm *linuxRuleManager) applyAutoRoutes(_ []autoRouteSpec) error {
 	return errPolicyrouteNotSupportedOnThisPlatform
 }
 
-func (rm *linuxRuleManager) applyIPRules(_ []iprule.Mark) error {
+func (rm *linuxRuleManager) applyIPRules(_ []ipRuleSpec) error {
 	return errPolicyrouteNotSupportedOnThisPlatform
 }
 
-func (rm *linuxRuleManager) removeIPRules(_ []iprule.Mark) {}
+func (rm *linuxRuleManager) removeIPRules(_ []ipRuleSpec) {}
 
 func (rm *linuxRuleManager) removeAutoRoutes(_ []autoRouteSpec) {}

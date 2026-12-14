@@ -1,0 +1,139 @@
+# Test: At daemon startup, does a bad policy-route group reference isolate only
+#       the bad policy route while a valid sibling policy route starts cleanly,
+#       and is a bad unused typed group definition isolated per entry?
+# Question: When a startup config contains a valid `address-group good_net`, a
+#           malformed `address-group broken_net` (`10.0.0.1/8`), an unused
+#           malformed `mark-group broken_mark` (`0x10/0xff`), a valid
+#           `policy route good` referencing `@good_net`, and a `policy route bad`
+#           referencing `@broken_net`, does `ze start` stay up, report
+#           `doctor-service-not-started` for `policy route bad` (retaining the
+#           original host-bits cause) and for `mark group broken_mark`, install
+#           `good` in `ze_pr`, leave `bad` out, and leave the file on disk
+#           untouched so `ze config validate` still refuses it?
+# Why a unit test cannot decide it: proves the real daemon startup loader,
+# doctor report publication, and policy-routes plugin apply work together over
+# excluded definition and service blocks.
+# VALIDATES: spec-address-group-consumers-1-forwarding AC-20.
+# PREVENTS: one malformed group definition or one bad policy route preventing
+#           the daemon or valid sibling policy routes from starting, or losing
+#           the root-cause diagnostic.
+
+option=needs-linux:caps=net-admin
+option=exclusive:group=policy-route-nft
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.policy.routes:value=info
+option=env:var=ze.log.firewall:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+tmpfs=start-scope.conf:refused=config-yang-reference:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+firewall {
+	backend kernel;
+}
+policy {
+	address-group good_net {
+		cidr [ 198.51.100.0/24 ];
+	}
+	address-group broken_net {
+		cidr [ 10.0.0.1/8 ];
+	}
+	mark-group good_mark {
+		mark [ 0x10 ];
+	}
+	mark-group broken_mark {
+		mark [ 0x10/0xff ];
+	}
+	route good {
+		interface eth0;
+		rule steer {
+			when { source-address @good_net; }
+			then { table 100; }
+		}
+	}
+	route bad {
+		interface eth0;
+		rule broken {
+			when { source-address @broken_net; }
+			then { table 101; }
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=check-ze-pr.sh:terminator=EOF_CHECK
+set -eu
+out=$(nft -n list table inet ze_pr)
+printf '%s\n' "$out"
+printf '%s\n' "$out" | grep -q "set pg4_good_net"
+printf '%s\n' "$out" | grep -q "198.51.100.0/24"
+printf '%s\n' "$out" | grep -q "ip saddr @pg4_good_net"
+if printf '%s\n' "$out" | grep -q "broken_net"; then
+	echo "FAIL: excluded policy route bad leaked broken_net into ze_pr" >&2
+	exit 1
+fi
+rules=$(ip rule show)
+printf '%s\n' "$rules" | grep -q "lookup 100"
+if printf '%s\n' "$rules" | grep -q "lookup 101"; then
+	echo "FAIL: excluded policy route bad installed ip rule for table 101" >&2
+	exit 1
+fi
+echo "START_ISOLATION_OK"
+EOF_CHECK
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start start-scope.conf:ready=Ze running.
+expect=stderr:contains=code=doctor-service-not-started
+expect=stderr:contains=policy route bad
+expect=stderr:contains=names @broken_net, the address group this start left out
+expect=stderr:contains=has host bits set
+expect=stderr:contains=mark group broken_mark
+expect=stderr:contains=includes a mask
+expect=stderr:contains=policy routes applied
+reject=stderr:contains=no address group broken_net is defined
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=3:exec=ze doctor:exit=1
+expect=stdout:contains=[doctor-service-not-started]
+expect=stdout:contains=policy route bad
+expect=stdout:contains=names @broken_net, the address group this start left out
+expect=stdout:contains=has host bits set
+expect=stdout:contains=mark group broken_mark
+expect=stdout:contains=includes a mask
+reject=stdout:contains=policy route good
+reject=stdout:contains=mark group good_mark
+reject=stdout:contains=no address group broken_net is defined
+
+cmd=foreground:seq=4:exec=ze cli -c "show policy routes | json":exit=0
+expect=stdout:contains="name": "good"
+reject=stdout:contains="name": "bad"
+
+cmd=foreground:seq=5:exec=sh check-ze-pr.sh:exit=0
+expect=stdout:contains=START_ISOLATION_OK
+
+cmd=stop:seq=6:name=daemon:signal=term
+
+# Exclusion must leave the config file on disk intact for strict validation.
+cmd=foreground:seq=7:exec=ze config validate start-scope.conf:exit=1
+expect=stdout:contains=has host bits set
+expect=stdout:contains=includes a mask

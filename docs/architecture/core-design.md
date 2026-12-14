@@ -2983,42 +2983,49 @@ changing the operator's input. A bare host address with no prefix length
 (`10.44.0.15` or `2001:db8::1`) is accepted on every config write path and
 stored and presented as its host prefix (`/32` or `/128`) by
 `NormalizeLeafListMember`. Offline validation, startup and reload verify reach
-the same parser before apply. Canonical networks, host routes and `@set`
-references keep their existing behavior.
+the same parser before apply. Operator-declared `firewall table <t> set <name>`
+blocks are removed; `@<name>` references resolve against `policy` typed groups
+(`address-group`, `port-group`, `interface-group`) delivered through
+`ConfigReads: ["policy"]`.
 <!-- source: internal/component/firewall/config.go -- parseAddressMatch -->
+<!-- source: internal/component/firewall/policy_group.go -- GroupSetName -->
 <!-- source: internal/component/config/setparser.go -- NormalizeLeafListMember -->
 <!-- source: internal/component/firewall/engine.go -- VerifyConfig, parseConfigSections, runEngine -->
 
-Both leaves are `ordered-by user` leaf-lists of up to 128 members, so the
-editor adds, removes and places one member at a time, and a single member is
-still written bare. `parseWhenBlock` reads the members with
-`configvalue.LeafList`, which takes the bare string one member arrives as and
-the slice several arrive as, and `MatchSourceAddress` and
-`MatchDestinationAddress` carry them as `Prefixes` in the operator's order.
-The file parser, the set parser and the editor's member verbs (`set`, `delete`,
-`insert`, `deactivate`, `activate`) pass each member through
-`NormalizeLeafListMember`, so a bare host member is stored as its `/32` or
-`/128` and a verb that names the bare host finds it. A set leaf-list keeps one
-copy of each member, so an exact repeat collapses before the firewall reads it.
-`ParseAddressList` refuses a leaf with no member, a `@set` reference beside
-other members, members mixing IPv4 and IPv6, a member with host bits set and a
-member repeated or inside another member, each with the editor commands that
-repair it as its fix: delete the member (and set its network, for host bits),
-or copy the term and delete the other family's members, or the set reference,
-from each copy. For a match
-a producer builds directly, `ValidateTables` refuses an empty or mixed-family
-list, and a literal of the wrong family for its table: an IPv6 prefix in an
-`ip` table or an IPv4 prefix in an `ip6` table, since no nfproto guard is
-emitted there and the compare would read a header the table never sees. The
-kernel backend lowers one prefix to a masked compare and several to one
-anonymous interval set, through the same interval emitter as a named
-interval set; the VPP verifier refuses a list, because a VPP ACL rule holds one
-prefix per side. Display surfaces (`show firewall`, the web page, the trace
-text) and error messages join a list with `DisplayListSeparator`, a comma and
-a space. `ParseAddressList` delegates per-member classification, host-bits
-refusal building, and covered-member detection to `internal/core/policygroup`
-so firewall terms and `policy address-group` definitions enforce one rule and
-render identical diagnostics.
+Both address leaves use `policy:address-member` as `ordered-by user` leaf-lists
+of up to 128 written members, so the editor adds, removes and places one member
+at a time, and a single member is still written bare. `parseWhenBlock` reads the
+members with `configvalue.LeafList`, which takes the bare string one member
+arrives as and the slice several arrive as, and `MatchSourceAddress` and
+`MatchDestinationAddress` carry literal prefixes in the operator's order or
+resolved named/anonymous sets when `@group` references appear. The file parser,
+the set parser and the editor's member verbs (`set`, `delete`, `insert`,
+`deactivate`, `activate`) pass each member through `NormalizeLeafListMember`, so
+a bare host member is stored as its `/32` or `/128` and a verb that names the
+bare host finds it. A set leaf-list keeps one copy of each member, so an exact
+repeat collapses before the firewall reads it. A sole `@group` lowers to
+table-local generated sets (`pg4_`, `pg6_`, `pgp_`, `pgi_`, or `pgh_` SHA-256
+fallback above 255 bytes) shared across terms in the table; a mixed list of
+groups and literals expands to an anonymous constant interval set per family (or
+a masked compare for a single prefix), capped at 65,536 expanded members per
+family; explicit `none` or an empty complement lowers to a named empty set
+(`pg4__empty`/`pg6__empty`) rather than dropping the predicate. For literal
+subsets, `ParseAddressList` still refuses a leaf with no member, members mixing
+IPv4 and IPv6, a member with host bits set, and a member repeated or inside
+another member, each with the editor commands that repair it as its fix. For a
+match a producer builds directly, `ValidateTables` refuses an empty or
+mixed-family list, and a literal of the wrong family for its table: an IPv6
+prefix in an `ip` table or an IPv4 prefix in an `ip6` table, since no nfproto
+guard is emitted there and the compare would read a header the table never sees.
+The kernel backend lowers one prefix to a masked compare and several to one
+anonymous interval set, through the same interval emitter as a named interval
+set; the VPP verifier refuses a list or a named group set, because a VPP ACL
+rule holds one prefix per side. Display surfaces (`show firewall`, the web page,
+the trace text) and error messages join a list with `DisplayListSeparator`, a
+comma and a space. `ParseAddressList` delegates per-member classification,
+host-bits refusal building, and covered-member detection to
+`internal/core/policygroup` so firewall terms and `policy address-group`
+definitions enforce one rule and render identical diagnostics.
 <!-- source: internal/component/firewall/address_list.go -- ParseAddressList, splitTermFix -->
 <!-- source: internal/core/policygroup/member.go -- Classify, HostBitsError, Covered, Redundant -->
 <!-- source: internal/component/config/setparser.go -- NormalizeLeafListMember, normalizeLeafListMembers -->

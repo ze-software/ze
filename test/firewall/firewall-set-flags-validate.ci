@@ -1,36 +1,24 @@
-# Test: Do `ze config validate` and `ze start` both refuse invalid firewall set
-# flag/element combinations, naming the fault and its fix?
-# QUESTION: does the installed `ze config validate` CLI refuse CIDR without
-# `flags-interval`, element `timeout` without `flags-timeout`, and
-# `flags-constant` combined with `flags-dynamic` or `flags-timeout` with exit 1
-# and an actionable fix, and does `ze -` booting an invalid firewall set config
-# refuse to start with exit 1, naming the element, the missing flag and the
-# fix, and without applying any firewall table? A unit test calls
-# `VerifyConfig` and `configureAtStart` directly; only the real `ze` binary
-# proves the CLI exit codes and that the boot refuses end to end.
-# VALIDATES: spec-firewall-dynamic-set-config-fidelity AC-2, and the
-#            2026-11-29 ruling (plan/records/ruling-essential-services-hold-boot.md):
-#            the firewall is an essential service, so its failure at boot
-#            stops ze from starting in service. That ruling supersedes the
-#            `Ze always starts` reading of AC-3 this test used to assert,
-#            where ze ran on with no firewall.
-# PREVENTS: invalid firewall set flags/elements slipping past offline
-# validation, or ze starting in service with no firewall.
+# Test: Do `ze config validate` and `ze start` both refuse removed firewall
+# table sets and invalid/unknown policy-group references, naming the fault and
+# its fix, and stopping daemon boot without applying any firewall table?
+# QUESTION: does `ze config validate` refuse the removed `firewall table * set`
+# syntax, an unknown `@group` reference on a firewall term, a comma-separated
+# port list inside `policy port-group`, and a wildcard inside
+# `policy interface-group` with exit 1 and actionable diagnostics, and does
+# `ze -` booting a firewall term naming an unknown `@group` refuse to start
+# with exit 1, naming the leaf, the group, and the fix, without applying any
+# firewall table?
+# VALIDATES: spec-address-group-consumers-1-forwarding AC-9, AC-15, AC-18, AC-19
+#            and the 2026-11-29 ruling (plan/records/ruling-essential-services-hold-boot.md):
+#            the firewall is an essential service, so its failure at boot stops
+#            ze from starting in service. Model-level `Set.Validate()` flag
+#            combinations remain covered in `firewall-set-element-timeout.ci`
+#            and unit tests (AC-18 / C-1).
+# PREVENTS: removed table-set syntax or invalid/unknown policy-group configs
+#           slipping past offline validation, or ze starting in service with no
+#           firewall.
 
-stdin=cidr-no-interval:refused=config-plugin-verify:terminator=EOF_CIDR
-firewall {
-	backend kernel;
-	table wan {
-		family inet;
-		set hosts {
-			type ipv4;
-			element 192.0.2.0/24 {}
-		}
-	}
-}
-EOF_CIDR
-
-stdin=timeout-no-flag:refused=config-plugin-verify:terminator=EOF_TIMEOUT
+stdin=removed-table-set:refused=config-parse:terminator=EOF_REMOVED_SET
 firewall {
 	backend kernel;
 	table wan {
@@ -41,64 +29,71 @@ firewall {
 		}
 	}
 }
-EOF_TIMEOUT
+EOF_REMOVED_SET
 
-stdin=const-dynamic:refused=config-plugin-verify:terminator=EOF_CONST_DYN
+stdin=unknown-group:refused=config-yang-reference:terminator=EOF_UNKNOWN_GROUP
 firewall {
 	backend kernel;
 	table wan {
 		family inet;
-		set conflicting {
-			type ipv4;
-			flags-constant;
-			flags-dynamic;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term block-missing {
+				when { source-address @missing; }
+				then { drop; }
+			}
 		}
 	}
 }
-EOF_CONST_DYN
+EOF_UNKNOWN_GROUP
 
-stdin=const-timeout:refused=config-plugin-verify:terminator=EOF_CONST_TO
-firewall {
-	backend kernel;
-	table wan {
-		family inet;
-		set conflicting {
-			type ipv4;
-			flags-constant;
-			flags-timeout;
-		}
+stdin=invalid-port-group:refused=config-yang-reference:terminator=EOF_INVALID_PORT
+policy {
+	port-group bad {
+		port [ 80,443 ];
 	}
 }
-EOF_CONST_TO
+EOF_INVALID_PORT
 
-cmd=foreground:seq=1:exec=ze config validate -:stdin=cidr-no-interval
-expect=exit:code=1
-expect=stdout:contains=192.0.2.0/24
-expect=stdout:contains=flags-interval
+stdin=invalid-iface-group:refused=config-yang-reference:terminator=EOF_INVALID_IFACE
+policy {
+	interface-group bad {
+		interface [ eth* ];
+	}
+}
+EOF_INVALID_IFACE
 
-cmd=foreground:seq=2:exec=ze config validate -:stdin=timeout-no-flag
+cmd=foreground:seq=1:exec=ze config validate -:stdin=removed-table-set:exit=1
 expect=exit:code=1
-expect=stdout:contains=10.0.0.1
-expect=stdout:contains=flags-timeout
+expect=stdout:contains=unknown field in table: set
 
-cmd=foreground:seq=3:exec=ze config validate -:stdin=const-dynamic
+cmd=foreground:seq=2:exec=ze config validate -:stdin=unknown-group:exit=1
 expect=exit:code=1
-expect=stdout:contains=flags-constant
-expect=stdout:contains=flags-dynamic
+expect=stdout:contains=firewall table wan chain input term block-missing when source-address names @missing
+expect=stdout:contains=no address group missing is defined.
+expect=stdout:contains=fix: set policy address-group missing cidr <prefix>, or delete firewall table wan chain input term block-missing when source-address @missing
 
-cmd=foreground:seq=4:exec=ze config validate -:stdin=const-timeout
+cmd=foreground:seq=3:exec=ze config validate -:stdin=invalid-port-group:exit=1
 expect=exit:code=1
-expect=stdout:contains=flags-constant
-expect=stdout:contains=flags-timeout
+expect=stdout:contains=policy port-group bad port member "80,443" uses a comma-separated port list
+expect=stdout:contains=fix:
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=invalid-iface-group:exit=1
+expect=exit:code=1
+expect=stdout:contains=policy interface-group bad interface member "eth*" contains a '*' wildcard
+expect=stdout:contains=fix:
 
 option=env:var=ze.log.firewall:value=info
 
-cmd=foreground:seq=5:exec=ze -:stdin=timeout-no-flag:timeout=20s
+cmd=foreground:seq=5:exec=ze -:stdin=unknown-group:timeout=20s
 expect=exit:code=1
-expect=stderr:contains=config-path plugin startup failed: plugin firewall failed during startup at stage Config
-expect=stderr:contains=10.0.0.1
-expect=stderr:contains=sets timeout 3600s without flags-timeout
-expect=stderr:contains=fix:
+expect=stderr:contains=error: load config:
+expect=stderr:contains=firewall table wan chain input term block-missing when source-address names @missing
+expect=stderr:contains=no address group missing is defined.
+expect=stderr:contains=fix: set policy address-group missing cidr <prefix>, or delete firewall table wan chain input term block-missing when source-address @missing
 reject=stderr:contains=firewall config applied
 reject=stderr:contains=leaving firewall unstarted
 reject=stdout:pattern=Ze running\.

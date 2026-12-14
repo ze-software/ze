@@ -1,0 +1,55 @@
+# Test: Does `ze config validate` refuse the removed `firewall table <t> set`
+#       list at its path while accepting the `policy address-group` replacement?
+# Question: Does a config declaring `firewall table t set x { type ipv4;
+#           element 192.0.2.1 {} }` fail offline validation with exit 1 at the
+#           removed `set` field inside `table`, while the equivalent
+#           `policy address-group x` plus `@x` validates with exit 0?
+# Why a unit test cannot decide it: proves the compiled YANG schema loaded by
+# `ze config validate` has removed `list set` from `firewall table` with no
+# alias or fallback path remaining.
+# VALIDATES: spec-address-group-consumers-1-forwarding AC-9.
+# PREVENTS: keeping a legacy `firewall table <t> set` parser or YANG list
+#           beside policy groups.
+
+stdin=removed:refused=config-parse:terminator=EOF_REMOVED
+firewall {
+	backend kernel;
+	table t {
+		family inet;
+		set x {
+			type ipv4;
+			element 192.0.2.1 {}
+		}
+	}
+}
+EOF_REMOVED
+
+stdin=replacement:terminator=EOF_REPLACEMENT
+policy {
+	address-group x {
+		cidr [ 192.0.2.1 ];
+	}
+}
+firewall {
+	backend kernel;
+	table t {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term allow-x {
+				when { source-address @x; }
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_REPLACEMENT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=removed:exit=1
+expect=stdout:contains=unknown field in table: set
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=replacement:exit=0
+expect=stdout:contains=configuration valid

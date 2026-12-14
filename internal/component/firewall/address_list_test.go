@@ -230,6 +230,12 @@ func TestParseAddressListEntryCap(t *testing.T) {
 	if !strings.Contains(operator.Fix(), "@") {
 		t.Errorf("fix = %q, want a named-set reference", operator.Fix())
 	}
+	if !strings.Contains(operator.Fix(), "policy address-group") {
+		t.Errorf("fix = %q, want policy address-group guidance", operator.Fix())
+	}
+	if strings.Contains(operator.Fix(), "flags-interval") {
+		t.Errorf("fix = %q, must not cite removed flags-interval table set", operator.Fix())
+	}
 }
 
 // VALIDATES: a member that is no address is refused with an operator error

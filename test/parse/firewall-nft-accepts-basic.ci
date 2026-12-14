@@ -1,11 +1,17 @@
-# Test: basic firewall config with chain, term, set, and anonymous port list
-# parses and validates under the default kernel backend.
-# VALIDATES: firewall component reactor is wired (fw-8 Gap 4); YANG schema
+# Test: basic firewall config with chain, term, policy address-group, and
+# anonymous port list parses and validates under the default kernel backend.
+# VALIDATES: firewall component reactor is wired (fw-8 Gap 4) and
+#            spec-address-group-consumers-1-forwarding AC-17; YANG schema
 #            loads; parser accepts comma-list ports, icmp-type, NAT exclude,
-#            named sets with static elements; cross-reference checks resolve.
+#            policy address-groups; cross-reference checks resolve.
 # PREVENTS: a regression where the firewall config path stops reaching the
 #           engine, or a schema change leaves valid operator input rejected.
 stdin=config:terminator=EOF_CONF
+policy {
+	address-group blocked-hosts {
+		cidr [ 10.0.0.0/8 192.168.1.0/24 ];
+	}
+}
 firewall {
 	backend kernel;
 	table wan {
@@ -57,12 +63,6 @@ firewall {
 					drop;
 				}
 			}
-		}
-		set blocked-hosts {
-			type ipv4;
-			flags-interval;
-			element 10.0.0.0/8 {}
-			element 192.168.1.0/24 {}
 		}
 	}
 }

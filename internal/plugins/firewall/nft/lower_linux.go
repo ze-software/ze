@@ -44,6 +44,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 var (
@@ -264,36 +265,51 @@ type loweredInterval struct {
 // set carries HasTimeout, so omitting it silently drops every per-element
 // timeout on the way to the kernel.
 //
-// EVERY flag the config can express is lowered here, for the same reason. The
-// operator writes `flags-constant` or `flags-dynamic`, parseSet reads it into
-// Set.Flags (internal/component/firewall/config.go), the web page renders it
-// back, and readback_linux.go recognizes it on a set the kernel already holds.
-// A flag that is parsed, displayed and read back but never programmed is a
-// setting that does nothing and says nothing: the operator has no way to learn
-// that the kernel never received it.
+// EVERY flag the model can express is lowered here, for the same reason.
+// Internal producers and policy group builders populate Set.Flags, the web
+// page renders them back, and readback_linux.go recognizes them on a set the
+// kernel already holds. A flag that is set, displayed and read back but never
+// programmed is a setting that does nothing and says nothing.
 //
-// Operator-configured IPv4 and IPv6 `flags-interval` sets carry CIDR strings
-// and bare host addresses in Set.Elements so CLI and web views stay readable;
-// lowerSet expands them into numerically sorted half-open [start, exclusiveEnd)
-// elements with IntervalEnd. Pre-expanded interval sets from copp
-// (RawIntervals: true) and firewall-irr (carrying IntervalEnd markers) pass
-// through verbatim.
+// IPv4 and IPv6 interval sets carry CIDR strings and bare host addresses in
+// Set.Elements so CLI and web views stay readable; lowerSet expands them into
+// numerically sorted half-open [start, exclusiveEnd) elements with IntervalEnd.
+// Named inet-service interval sets (from policy port-groups carrying ranges)
+// similarly expand inclusive port and lo-hi range strings into half-open
+// [Lo, Hi+1) elements via portRangeSetElements. Pre-expanded interval sets
+// from copp (RawIntervals: true) and firewall-irr (carrying IntervalEnd
+// markers) pass through verbatim.
 func lowerSet(t *nftables.Table, s *firewall.Set) (*nftables.Set, []nftables.SetElement, error) {
 	keyType, err := lowerSetType(s.Type)
 	if err != nil {
 		return nil, nil, err
 	}
+	var keyByteOrder binaryutil.ByteOrder
+	switch s.Type {
+	case firewall.SetTypeIfname, firewall.SetTypeMark:
+		keyByteOrder = binaryutil.NativeEndian
+	case firewall.SetTypeIPv4, firewall.SetTypeIPv6, firewall.SetTypeEther, firewall.SetTypeInetService:
+		// Network byte order (zero value / BigEndian default).
+	}
 	nftSet := &nftables.Set{
-		Name:       s.Name,
-		Table:      t,
-		KeyType:    keyType,
-		Interval:   s.Flags&firewall.SetFlagInterval != 0,
-		HasTimeout: s.Flags&firewall.SetFlagTimeout != 0,
-		Constant:   s.Flags&firewall.SetFlagConstant != 0,
-		Dynamic:    s.Flags&firewall.SetFlagDynamic != 0,
+		Name:         s.Name,
+		Table:        t,
+		KeyType:      keyType,
+		KeyByteOrder: keyByteOrder,
+		Interval:     s.Flags&firewall.SetFlagInterval != 0,
+		HasTimeout:   s.Flags&firewall.SetFlagTimeout != 0,
+		Constant:     s.Flags&firewall.SetFlagConstant != 0,
+		Dynamic:      s.Flags&firewall.SetFlagDynamic != 0,
 	}
 	if shouldExpandAddressIntervals(s) {
 		elements, err := lowerAddressIntervalElements(s.Type, s.Elements)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nftSet, elements, nil
+	}
+	if shouldExpandPortIntervals(s) {
+		elements, err := lowerPortIntervalElements(s.Elements)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -314,6 +330,42 @@ func lowerSet(t *nftables.Table, s *firewall.Set) (*nftables.Set, []nftables.Set
 		elements = append(elements, el)
 	}
 	return nftSet, elements, nil
+}
+
+// shouldExpandPortIntervals reports whether lowerSet must expand inclusive
+// port and lo-hi range strings on a named inet-service interval set into
+// sorted half-open [Lo, Hi+1) elements via portRangeSetElements.
+func shouldExpandPortIntervals(s *firewall.Set) bool {
+	if s.Flags&firewall.SetFlagInterval == 0 {
+		return false
+	}
+	if s.Type != firewall.SetTypeInetService {
+		return false
+	}
+	if s.RawIntervals {
+		return false
+	}
+	return !hasIntervalEnd(s.Elements)
+}
+
+func lowerPortIntervalElements(elems []firewall.SetElement) ([]nftables.SetElement, error) {
+	if len(elems) == 0 {
+		return nil, nil
+	}
+	raw := make([]policygroup.PortRange, 0, len(elems))
+	for _, e := range elems {
+		r, err := policygroup.ParsePortEntry("port", e.Value)
+		if err != nil {
+			return nil, fmt.Errorf("element %q: %w", e.Value, err)
+		}
+		raw = append(raw, r)
+	}
+	merged := policygroup.CoalescePortRanges(raw)
+	ranges := make([]firewall.PortRange, len(merged))
+	for i, r := range merged {
+		ranges[i] = firewall.PortRange{Lo: r.Lo, Hi: r.Hi}
+	}
+	return portRangeSetElements(ranges), nil
 }
 
 // shouldExpandAddressIntervals reports whether lowerSet must expand CIDR

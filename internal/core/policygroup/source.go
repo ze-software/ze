@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/yang-config-design.md -- Address group membership
 // Related: resolve.go -- static and live readers
+// Related: typed.go -- typed policy group validation and resolution over Lookup
 
 package policygroup
 

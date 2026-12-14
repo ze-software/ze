@@ -16,6 +16,7 @@ import (
 	"github.com/vishvananda/netns"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/test/userns"
 )
 
@@ -76,7 +77,7 @@ func TestLocalDestinationDNATLeavesTransitAlone(t *testing.T) {
 		b := newNftIntegrationBackend(t)
 		apply := func(from string) {
 			t.Helper()
-			tables, err := firewall.ParseFirewallConfig(localDNATConfig(from))
+			tables, err := firewall.ParseFirewallConfig(localDNATConfig(from), policygroup.FromSection(map[string]any{}))
 			if err != nil {
 				t.Fatalf("parse the translation: %v", err)
 			}

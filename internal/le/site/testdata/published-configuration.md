@@ -2665,7 +2665,7 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
     - **source-as-set** `string`: AS-SET whose IRR-resolved prefixes are the allowed source addresses.
       The prefixes the IRR resolves for this AS-SET form the allowed source-address set of the interface. The match needs a stored prefix list. A config commit is refused when nothing is stored.
 - **table <name>** `list`: Named firewall table
-  The kernel table is ze_<name>. Ze changes and deletes only a table that carries the ze_ prefix, so a table another tool wrote stays untouched. The chains, the named sets and the flowtables of one table reference each other by name, and no reference crosses a table.
+  The kernel table is ze_<name>. Ze changes and deletes only a table that carries the ze_ prefix, so a table another tool wrote stays untouched. The chains and the flowtables of one table reference each other by name, and no reference crosses a table.
   - **chain <name>** `list`: Named chain within table
     A chain that carries a type or a hook is a base chain, and the kernel attaches it to that hook. A chain with neither is a regular chain, and only a jump or a goto from another chain of the same table reaches it.
     - **hook** `chain-hook`: Netfilter hook point (base chains only)
@@ -2683,60 +2683,8 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
       - `drop`: Drop by default
     - **priority** `int32`: Chain priority (base chains only)
       The chain with the lower number runs first at the same hook. Verify accepts -400 to 400 and refuses a number outside that range, which catches a typo such as 500 for 50. The well-known nftables values all fit: raw -300, mangle -150, filter 0, security 50, nat prerouting -100 and nat postrouting 100. An absent leaf means 0.
-    - **term <name>** `list`: Named rule (from/then structure)
+    - **term <name>** `list`: Named rule (when/then structure)
       The list is ordered-by user, and the backend writes one kernel rule for each term in that order. A term MUST carry at least one action, and verify refuses one that carries none.
-      - **from** `container`: Match criteria
-        Every match in this container MUST hold at the same time for the term to act, because they lower into one kernel rule. A from block that declares no match matches every packet the chain sees.
-        - **connection-mark** `mark-value`: Connection mark value with an optional mask.
-          The mark lives on the conntrack entry, so every packet of one flow reads the same value in both directions. The mark leaf beside it reads the per-packet mark instead, which starts at 0 for each packet. The match is conntrack-driven, and it needs a backend that integrates with the kernel nf_conntrack module.
-        - **connection-state** `connection-state`: Connection tracking state(s) the rule matches.
-          Connection tracking state(s). The kernel backend uses nf_conntrack for all four states; the vpp backend maps established and related to PERMIT_REFLECT and refuses new and invalid.
-        - **destination-address** `ip-prefix`: Destination IP prefix or @set-name
-          The value takes the same two forms the source-address leaf takes. A network prefix must use its network address; a value with host bits set is refused with the corrected destination-address statement. Host routes use /32 or /128. Ze reads the IPv4 destination at network-header offset 16 and the IPv6 destination at offset 24. An inet table therefore carries an nfproto guard in front of the match, so an IPv4 rule never reads IPv6 bytes.
-        - **destination-as-set** `string`: Match the destination address against the IRR-resolved prefixes of this AS-SET.
-          The stored-list rule is the one source-as-set states. The match needs a prefix list the irr plugin stored, so run 'update irr as-set <name>' first. A config commit is refused when nothing is stored.
-        - **destination-asn** `asn`: Match the destination address against the IRR-resolved prefixes of this ASN.
-          The stored-list rule is the one source-asn states. The match needs a prefix list the irr plugin stored, so run 'update irr asn <N>' first. A config commit is refused when nothing is stored.
-        - **destination-domain-group** `string`: Match the destination address against the addresses of this domain group.
-          The cache rule is the one source-domain-group states. The match needs the group's names to have resolved at least once, so a commit is refused when they have not: run 'update firewall domain-group <name>' first.
-        - **destination-local** `empty`: Match a destination address this router holds
-          The term matches a packet whose destination address is one this router holds on any of its interfaces, as the kernel's local routing table answers when the packet is seen, so an address added after the commit matches too. A packet routed through the router to another host does not match. A destination translation that carries this match captures only traffic addressed to the router, never transit traffic to the same port. Ze reads the leaf as a presence flag, so it takes no value. The kernel backend lowers it to fib daddr type local. It is valid in a table of family ip or ip6. Verify refuses it in a table of family inet, arp, bridge or netdev, and the vpp backend refuses it.
-        - **destination-port** `port-spec`: Destination port, range, or list
-          The value takes the same four forms the source-port leaf takes. The match reads the transport header at a fixed offset and carries no protocol guard of its own. Name the protocol leaf in the same from block, or the term reads those two bytes out of any protocol the chain sees.
-        - **dscp** `dscp-value`: DSCP value
-          The value is a number 0 to 63, or a symbolic name such as ef, af41 or cs6. The match is IPv4-only. Verify refuses it in a table of family ip6, arp, bridge or netdev, and names the family it read.
-        - **icmp-type** `string`: ICMPv4 type, as an nftables symbolic name or a byte value 0..255.
-          ICMPv4 type. It accepts symbolic names from nftables, such as echo-request, echo-reply, destination-unreachable and time-exceeded. It also accepts a numeric byte value 0..255.
-        - **icmpv6-type** `string`: ICMPv6 type, as an nftables symbolic name or a byte value 0..255.
-          ICMPv6 type. It accepts symbolic names from nftables, such as echo-request, nd-neighbor-solicit and packet-too-big. It also accepts a numeric byte value 0..255.
-        - **input-interface** `string`: Input interface name, with a trailing asterisk for a prefix match.
-          Input interface name. A trailing asterisk, for example 'l2tp*', matches any interface whose name begins with the given prefix.
-        - **mark** `mark-value`: Packet mark value/mask
-          The value is decimal or 0x-prefixed, and an optional /mask follows in the same form. An absent mask means 0xffffffff, so the whole 32-bit mark MUST be equal. With a mask, Ze ANDs the packet mark with it before the compare, so the other bits do not matter. The mark lives for one packet.
-        - **output-interface** `string`: Output interface name, with a trailing asterisk for a prefix match.
-          Output interface name. A trailing asterisk, for example 'veth*', matches any interface whose name begins with the given prefix.
-        - **protocol** `protocol-name`: L4 protocol
-          The names are tcp, udp, icmp, icmpv6, sctp, gre, esp, ah, ospf and vrrp. The match reads the kernel meta field l4proto rather than an IP header byte, so one term serves IPv4 and IPv6 alike.
-          - `ah`: Match IPsec AH, IP protocol 51.
-          - `esp`: Match IPsec ESP, IP protocol 50.
-          - `gre`: Match GRE, IP protocol 47.
-          - `icmp`: Match ICMP, IP protocol 1.
-          - `icmpv6`: Match ICMPv6, IP protocol 58.
-          - `ospf`: Match OSPF, IP protocol 89.
-          - `sctp`: Match SCTP, IP protocol 132.
-          - `tcp`: Match TCP, IP protocol 6.
-          - `udp`: Match UDP, IP protocol 17.
-          - `vrrp`: Match VRRP, IP protocol 112.
-        - **source-address** `ip-prefix`: Source IP prefix or @set-name
-          A prefix carries its length, so write 10.0.0.0/24 or 10.0.0.1/32. A bare address is refused. A network prefix must use its network address: 10.0.0.1/24 is refused with the corrected statement source-address 10.0.0.0/24. Host routes use /32 or /128. The form @name matches against a named set of the same table, and that set MUST be of type ipv4 or ipv6. Ze reads the IPv4 source at network-header offset 12 and the IPv6 source at offset 8.
-        - **source-as-set** `string`: Match the source address against the IRR-resolved prefixes of this AS-SET.
-          The match needs a prefix list the irr plugin stored, so run 'update irr as-set <name>' first. A config commit is refused when nothing is stored.
-        - **source-asn** `asn`: Match the source address against the IRR-resolved prefixes of this ASN.
-          The match needs a prefix list the irr plugin stored, so run 'update irr asn <N>' first. A config commit is refused when nothing is stored.
-        - **source-domain-group** `string`: Match the source address against the addresses of this domain group.
-          Names a domain-group defined under firewall. The match needs the group's names to have resolved at least once, so a commit is refused when they have not: run 'update firewall domain-group <name>' first.
-        - **source-port** `port-spec`: Source port, range, or list
-          The value is one port, a range such as 80-90, a comma list such as 22,80,443, or @name for a named set of type inet-service. Verify refuses a port of 0, an inverted range, an overlapping pair and more than 128 comma entries. Several ranges lower to one anonymous interval set in the kernel.
       - **then** `container`: Actions and modifiers
         The term MUST carry at least one action here, and verify refuses one that carries none. Ze writes the modifiers first and the NAT and verdict actions after them. A counter or a log in the same term therefore runs before the packet is accepted or dropped.
         - **accept** `container`: Accept the packet
@@ -2818,6 +2766,64 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
           Ze clamps the TCP MSS option to the MTU of the route the packet takes, less the fixed IP and TCP headers: 40 bytes for IPv4 and 60 for IPv6, so a 1492-byte PPPoE route gives 1452 or 1432. The kernel also takes the MTU of the route back to the source when it is smaller. An MSS already at or below that value is left alone, so the clamp never raises it. The kernel computes the route MSS only at the forward, output and postrouting hooks, so verify refuses the leaf in a chain of another hook, or in a regular chain such a chain reaches by jump or goto. The table MUST be of family ip, ip6 or inet, and the leaf cannot be combined with tcp-mss-set in one term.
         - **tcp-mss-set** `uint16`: Clamp the TCP MSS to at most this value (a smaller MSS is kept)
           The value is an upper bound on the TCP MSS option. A larger MSS is lowered to the value, and an MSS already at or below it is left alone, so the clamp never raises the segment size a host offered. A packet with no MSS option is not changed, and only a SYN carries one. The value is 1 to 65535, and verify refuses 0. The table MUST be of family ip, ip6 or inet, because arp, bridge and netdev carry no TCP header to change. A clamp repairs a path whose smallest link cannot carry the segment size the two ends agreed.
+      - **when** `container`: Match criteria
+        Every match in this container MUST hold at the same time for the term to act, because they lower into one kernel rule. A when block that declares no match matches every packet the chain sees.
+        - **connection-mark** `mark-value`: Connection mark value with an optional mask.
+          The mark lives on the conntrack entry, so every packet of one flow reads the same value in both directions. The mark leaf beside it reads the per-packet mark instead, which starts at 0 for each packet. The match is conntrack-driven, and it needs a backend that integrates with the kernel nf_conntrack module.
+        - **connection-state** `connection-state`: Connection tracking state(s) the rule matches.
+          Connection tracking state(s). The kernel backend uses nf_conntrack for all four states; the vpp backend maps established and related to PERMIT_REFLECT and refuses new and invalid.
+        - **destination-address** `address-member[]`: Destination prefixes, hosts, @address-group references, or none.
+          The members take the same forms, and follow the same rules and refusals, as the members of the source-address leaf-list: prefixes, bare hosts, @name policy address-group references, or none alone. Verify refuses host bits, more than 128 written members, mixed-family literals, and redundant literal members. In an inet table, a group covering both families emits the IPv4 term and an adjacent <term>_v6 twin. Ze reads the IPv4 destination at network-header offset 16 and the IPv6 destination at offset 24. An inet table carries an nfproto guard in front of the match, so an IPv4 rule never reads IPv6 bytes.
+          - `none`: Match nobody. Use this value alone.
+        - **destination-as-set** `string`: Match the destination address against the IRR-resolved prefixes of this AS-SET.
+          The stored-list rule is the one source-as-set states. The match needs a prefix list the irr plugin stored, so run 'update irr as-set <name>' first. A config commit is refused when nothing is stored.
+        - **destination-asn** `asn`: Match the destination address against the IRR-resolved prefixes of this ASN.
+          The stored-list rule is the one source-asn states. The match needs a prefix list the irr plugin stored, so run 'update irr asn <N>' first. A config commit is refused when nothing is stored.
+        - **destination-domain-group** `string`: Match the destination address against the addresses of this domain group.
+          The cache rule is the one source-domain-group states. The match needs the group's names to have resolved at least once, so a commit is refused when they have not: run 'update firewall domain-group <name>' first.
+        - **destination-local** `empty`: Match a destination address this router holds
+          The term matches a packet whose destination address is one this router holds on any of its interfaces, as the kernel's local routing table answers when the packet is seen, so an address added after the commit matches too. A packet routed through the router to another host does not match. A destination translation that carries this match captures only traffic addressed to the router, never transit traffic to the same port. Ze reads the leaf as a presence flag, so it takes no value. The kernel backend lowers it to fib daddr type local. It is valid in a table of family ip or ip6. Verify refuses it in a table of family inet, arp, bridge or netdev, and the vpp backend refuses it.
+        - **destination-port** `port-member`: Destination port, range, list, or @port-group.
+          The value takes the same four forms as source-port: a port, range, comma list, or @name for a policy port-group. The match reads the transport header at a fixed offset and carries no protocol guard of its own. Name the protocol leaf in the same when block, or the term reads those two bytes out of any protocol the chain sees.
+        - **dscp** `dscp-value`: DSCP value
+          The value is a number 0 to 63, or a symbolic name such as ef, af41 or cs6. The match is IPv4-only. Verify refuses it in a table of family ip6, arp, bridge or netdev, and names the family it read.
+        - **hop-limit** `uint8`: Exact IPv6 hop limit (0-255).
+          Exact IPv6 Hop Limit header byte (0 to 255), read at IPv6 network-header offset 7 (RFC 8200 Section 3). Valid in ip6 and inet tables; in inet, the kernel backend prepends a meta nfproto ipv6 guard. Verify refuses it in ip, arp, bridge and netdev tables, and the vpp backend refuses it.
+        - **icmp-type** `string`: ICMPv4 type, as an nftables symbolic name or a byte value 0..255.
+          ICMPv4 type. It accepts symbolic names from nftables, such as echo-request, echo-reply, destination-unreachable and time-exceeded. It also accepts a numeric byte value 0..255.
+        - **icmpv6-type** `string`: ICMPv6 type, as an nftables symbolic name or a byte value 0..255.
+          ICMPv6 type. It accepts symbolic names from nftables, such as echo-request, nd-neighbor-solicit and packet-too-big. It also accepts a numeric byte value 0..255.
+        - **input-interface** `interface-member`: Input interface name, prefix wildcard ('eth*'), or @interface-group.
+          Input interface name, trailing '*' prefix wildcard (for example 'l2tp*'), or @name referencing a policy interface-group.
+        - **mark** `mark-value`: Packet mark value/mask
+          The value is decimal or 0x-prefixed, and an optional /mask follows in the same form. An absent mask means 0xffffffff, so the whole 32-bit mark MUST be equal. With a mask, Ze ANDs the packet mark with it before the compare, so the other bits do not matter. The mark lives for one packet.
+        - **output-interface** `interface-member`: Output interface name, prefix wildcard ('veth*'), or @interface-group.
+          Output interface name, trailing '*' prefix wildcard (for example 'veth*'), or @name referencing a policy interface-group.
+        - **protocol** `protocol-name`: L4 protocol
+          The names are tcp, udp, icmp, icmpv6, sctp, gre, esp, ah, ospf and vrrp. The match reads the kernel meta field l4proto rather than an IP header byte, so one term serves IPv4 and IPv6 alike.
+          - `ah`: Match IPsec AH, IP protocol 51.
+          - `esp`: Match IPsec ESP, IP protocol 50.
+          - `gre`: Match GRE, IP protocol 47.
+          - `icmp`: Match ICMP, IP protocol 1.
+          - `icmpv6`: Match ICMPv6, IP protocol 58.
+          - `ospf`: Match OSPF, IP protocol 89.
+          - `sctp`: Match SCTP, IP protocol 132.
+          - `tcp`: Match TCP, IP protocol 6.
+          - `udp`: Match UDP, IP protocol 17.
+          - `vrrp`: Match VRRP, IP protocol 112.
+        - **source-address** `address-member[]`: Source prefixes, hosts, @address-group references, or none.
+          Each member is a prefix, a bare host address, a @name policy address-group reference, or the lone keyword none to match nobody. One member is written source-address 10.0.0.0/8; and several are written source-address [ 10.0.0.0/8 @noc ];. In the editor, set adds one member, delete removes one, and insert places one. A network prefix carries its length and must use its network address: a member 10.0.0.1/24 is refused with the fix that deletes it and sets 10.0.0.0/24. A bare host address such as 10.0.0.1 or 2001:db8::1 is stored and presented as 10.0.0.1/32 or 2001:db8::1/128. Verify refuses more than 128 written members, mixed-family literals, and redundant literal members. A lone @name builds one shared named interval set per applicable family in this table; a mixed list expands up to 65,536 prefixes per family into an anonymous interval set. In an inet table, a group covering IPv4 and IPv6 emits the IPv4 term and an adjacent IPv6 twin term named <term>_v6. Ze reads the IPv4 source at network-header offset 12 and the IPv6 source at offset 8.
+          - `none`: Match nobody. Use this value alone.
+        - **source-as-set** `string`: Match the source address against the IRR-resolved prefixes of this AS-SET.
+          The match needs a prefix list the irr plugin stored, so run 'update irr as-set <name>' first. A config commit is refused when nothing is stored.
+        - **source-asn** `asn`: Match the source address against the IRR-resolved prefixes of this ASN.
+          The match needs a prefix list the irr plugin stored, so run 'update irr asn <N>' first. A config commit is refused when nothing is stored.
+        - **source-domain-group** `string`: Match the source address against the addresses of this domain group.
+          Names a domain-group defined under firewall. The match needs the group's names to have resolved at least once, so a commit is refused when they have not: run 'update firewall domain-group <name>' first.
+        - **source-port** `port-member`: Source port, range, list, or @port-group.
+          The value is one port, a range such as 80-90, a comma list such as 22,80,443, or @name for a policy port-group. Verify refuses a port of 0, an inverted range, an overlapping or adjacent literal pair, and more than 128 comma entries. Several literal ranges lower to one anonymous interval set in the kernel; a @name reference builds one shared named set in this table.
+        - **tcp-flags** `tcp-flags`: Comma-separated TCP flags to match (fin, syn, rst, psh, ack, urg).
+          Comma-separated TCP header flags that MUST be set in the packet (fin, syn, rst, psh, ack, urg). Ze builds the mask from the same list, so flags omitted from the leaf are not checked. The kernel backend guards the match with meta l4proto tcp so a term omitting protocol tcp only inspects TCP headers. The vpp backend maps it to TCP ACL flag masks. Valid in ip, ip6 and inet tables. Verify refuses it in arp tables.
     - **type** `chain-type`: Chain type (base chains only)
       A base chain MUST carry a type, and verify refuses one that does not. The value filter selects packet filtering, nat selects network address translation, and route selects the routing decision override. Each lowers to the nftables chain type of the same name.
       - `filter`: Packet filtering
@@ -2846,28 +2852,6 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
       - `prerouting`: Prerouting hook
     - **priority** `int32`: Flowtable priority at the ingress hook.
       Ze passes the number to the kernel with no range check, so the -400 to 400 range that a base chain takes does not apply here. The leaf is mandatory, so a flowtable states its priority even when it is the only one.
-  - **set <name>** `list`: Named set
-    A term matches against the set with @name in place of an address or a port. Ze applies the sets of a table before its chains, so a term can reference a set the same commit creates. A reference never crosses a table.
-    - **element <value>** `list`: Static set elements, whose value form follows the set type.
-      Static set elements. The value form is interpreted per set type. ipv4 and ipv6 accept addresses, or prefixes when flags-interval is set. inet-service accepts port numbers. mark accepts a numeric or 0x-prefixed value. ether accepts aa:bb:cc:dd:ee:ff. ifname accepts an interface name.
-      - **timeout** `uint32`: Per-element timeout in seconds, where 0 means no timeout.
-        The kernel deletes the element when the timeout runs out. The enclosing set MUST carry flags-timeout, and the timeout reaches the kernel only under that flag.
-    - **flags-constant** `container`: Immutable after creation
-      Ze programs the kernel set with the constant flag. The elements of a ze set come from config, and Ze writes no rule that adds one at runtime.
-    - **flags-dynamic** `container`: Dynamically populated
-      Ze programs the kernel set with the dynamic flag. Ze writes no rule that adds an element, so the elements still come from config.
-    - **flags-interval** `container`: Enable interval ranges
-      Ze programs the kernel set with the interval flag. An element written in config still carries one value: Ze drops the length of a prefix written there and programs the bare address. The irr plugin is what fills an interval set with ranges today.
-    - **flags-timeout** `container`: Enable per-element timeouts
-      The flag MUST be set for a per-element timeout to reach the kernel. The netlink library writes the element timeout attribute only when the parent set carries the flag, so a timeout under a set without it is dropped on the way down.
-    - **type** `set-type`: Element data type
-      The type decides the element form and which match can read the set. An address match reads an ipv4 or ipv6 set, and a port match reads an inet-service set. Verify refuses any other pairing. No match keyword reads an ether, mark or ifname set today, so Ze creates that set and no term uses it.
-      - `ether`: Ethernet addresses
-      - `ifname`: Interface names
-      - `inet-service`: TCP/UDP ports
-      - `ipv4`: IPv4 addresses
-      - `ipv6`: IPv6 addresses
-      - `mark`: Packet marks
 
 ## flow-export
 
@@ -4475,8 +4459,9 @@ This container merges profile references into ze-iface-conf. Removing the cos pl
     When this leaf is omitted, ze uses the logical name as the OS device name, so every interface whose name already matches its kernel device resolves unchanged. Set the leaf to alias a readable interface name to a different kernel device. The iface resolver then maps the logical name to this OS device. ze init records the discovered OS name here.
   - **peer <name>** `list`: WireGuard peer, identified by its public key.
     Each peer has its own set of allowed-ips, which define the traffic that is routed through the tunnel.
-    - **allowed-ips** `string[]`: CIDR prefixes routed into the tunnel for this peer.
-      An inbound packet from this peer must have a source address inside one of these prefixes. That check is cryptokey routing.
+    - **allowed-ips** `address-member[]`: Prefixes, hosts, @address-group references, or none routed for this peer.
+      Each member is an IPv4 or IPv6 network prefix, a bare host address, a @name policy address-group reference, or the lone keyword none to allow no traffic for this peer. An inbound packet from this peer must have a source address inside one of the resolved prefixes (cryptokey routing). Network prefixes must have host bits cleared; bare host addresses become /32 or /128. Two peers on the same WireGuard interface cannot carry the same resolved prefix.
+      - `none`: Match nobody. Use this value alone.
     - **disable** `empty`: Administratively disable this peer.
       Ze removes the peer from the kernel peer set on reload, and the peer stays in the config.
     - **endpoint** `container`: Remote UDP endpoint for this peer.
@@ -6296,6 +6281,15 @@ Route policy filters and policy routing.
 
 Each filter type is a list that its plugin adds through an augment and marks ze:filter. An entry of such a list is a named filter instance, and an import or export chain references it by name. One name belongs to one filter type only. Policy routing adds its route list here too; a route entry is never a filter.
 
+- **address-group <name>** `list`: Name a group of IPv4 and IPv6 addresses and prefixes.
+  Use @name in an address list to include the group's members. You can reserve an empty group beside other members and fill it later.
+  - **cidr** `address-member[]`: List addresses and prefixes or write none to match nobody.
+    Give bare host addresses or network prefixes. Ze stores each host with a prefix length of 32 or 128. Write none alone to match nobody. Groups cannot include other groups.
+    - `none`: Match nobody. Use this value alone.
+  - **invert** `enumeration`: Match the complement of this group in each family it contains.
+    Invert membership within each address family present in this group. A family with no members still matches nobody. You cannot invert an empty group or one that holds none.
+    - `no`: Match addresses inside this group.
+    - `yes`: Match addresses outside this group.
 - **as-path-length <name>** `list`: Named AS-path length filter instance.
   Ze rejects a route whose AS-path length falls outside the configured min..max range. Both min and max are optional, and an omitted bound is open.
   - **max** `uint16`: Maximum allowed AS-path length (inclusive). Routes with longer paths are rejected.
@@ -6335,12 +6329,24 @@ Each filter type is a list that its plugin adds through an augment and marks ze:
     - `tear-down`: Close the session with a BGP NOTIFICATION when a received UPDATE carries the family.
   - **family** `address-family`: Address family to match, for example ipv4/flowspec.
     Ze treats an UPDATE with no MP_REACH attribute and no MP_UNREACH attribute as ipv4/unicast.
+- **interface-group <name>** `list`: Name a group of exact Linux interface names.
+  Use @name on an interface match leaf to include the group's interfaces. You can reserve an empty group and add members later before referencing it.
+  - **interface** `interface-member[]`: List exact Linux interface names (1 to 15 bytes, no wildcard).
+    Give one exact Linux interface name (1 to 15 bytes) per entry. Wildcards with '*' are refused here. Groups cannot include other groups.
 - **loop-detection <name>** `list`: Named loop detection filter instance.
   The instance configures AS loop detection and cluster-list loop detection, for each peer that references it.
   - **allow-own-as** `uint8`: Own-AS occurrences permitted in AS_PATH before ze rejects the route.
     The default is 0, which rejects the route on the first occurrence (RFC 4271 Section 9).
   - **cluster-id** `ipv4-address`: Override Router ID for CLUSTER_LIST loop detection.
     When this leaf is unset, ze uses the BGP Router ID (RFC 4456 Section 7).
+- **mac-group <name>** `list`: Name a group of Ethernet MAC addresses.
+  Define a named list of Ethernet MAC addresses under policy. You can reserve an empty group and populate it before any match references it.
+  - **mac** `mac-member[]`: List Ethernet MAC addresses as six colon-separated hex octets.
+    Give one Ethernet MAC address as six colon-separated pairs of hexadecimal digits. Groups cannot include other groups.
+- **mark-group <name>** `list`: Name a group of 32-bit packet marks.
+  Define a named list of unsigned 32-bit packet marks under policy. You can reserve an empty group and populate it before any match references it.
+  - **mark** `mark-member[]`: List unsigned 32-bit marks in decimal or 0x hex without a mask.
+    Give one unsigned 32-bit mark from 0 to 4294967295 in decimal or 0x hexadecimal form. Masks with '/' are refused here. Groups cannot include other groups.
 - **match <name>** `list`: Named route match filter instance.
   With action accept, a route that meets every condition the instance names passes on to the next filter and any other route is rejected; with action reject, a route that meets them is rejected and any other passes on. An instance is checked against only the conditions it names, so one naming prefix-list and tag attaches to static, OSPF and the rib chain, and is refused on IS-IS, whose routes carry no tag.
   - **action** `enumeration`: Accept or reject the routes this instance matches
@@ -6472,6 +6478,10 @@ Each filter type is a list that its plugin adds through an augment and marks ze:
       - `incomplete`: The route came from another source, such as redistribution.
     - **tag** `uint32`: Set the tag of a Loc-RIB route.
       Ze replaces the route's tag in the Loc-RIB with this value. A Loc-RIB import chain only: the instance is refused on a BGP chain.
+- **port-group <name>** `list`: Name a group of TCP or UDP ports and port ranges.
+  Use @name on a port match leaf to include the group's ports and ranges. You can reserve an empty group and add members later before referencing it.
+  - **port** `port-member[]`: List single ports or inclusive ranges (1 to 65535).
+    Give one decimal port from 1 to 65535 or one inclusive range lo-hi per entry. Comma-separated lists are refused here. Groups cannot include other groups.
 - **prefix-list <name>** `list`: Named prefix-list filter instance.
   Each list holds an ordered set of match entries. Ze evaluates the entries in order, and the first match wins. A route prefix that matches no entry is denied.
   - **entry <prefix>** `list`: Ordered match entry. First match wins per route prefix.
@@ -6513,30 +6523,6 @@ Each filter type is a list that its plugin adds through an augment and marks ze:
     Name one interface, or several. The entries are an OR: Ze installs one nftables rule for each entry, and a packet that arrives on any one of them matches. A trailing * matches by prefix, so the entry l2tp* matches l2tp0 and l2tp1. Each entry keeps its own wildcard state, so one list holds eth0 and l2tp* together. With no interface named, the policy matches every ingress interface.
   - **rule <name>** `list`: Ordered list of match/action rules.
     Ze sorts the rules by the order leaf, lowest first, and it breaks a tie by name. The position of a rule in the config file does not decide its position in the chain. A rule with no order leaf takes 0 and runs first. Each rule becomes one nftables term for each interface the policy names, and one term when it names none. The terms of one rule stay together, so the order leaf still decides which rule the kernel reads first.
-    - **from** `container`: Packet match criteria.
-      Ze puts every leaf of this block into one nftables rule, so a packet MUST match all of them. An empty from block matches every packet on the interfaces of the policy. Write the protocol leaf beside a port leaf. Ze reads a port from the transport header at a fixed offset and adds no protocol guard. A port leaf alone also reads those two bytes of another L4 header.
-      - **destination-address** `string`: Destination IP prefix or @set reference.
-        A value that starts with @ names an ipv4 or ipv6 set that exactly one firewall table declares. Ze copies that set into the policy-routing table and matches the destination address of the packet against its elements. Any other value MUST carry a prefix length, because Ze parses it as a prefix. 10.0.0.1 is refused at commit, and 10.0.0.1/32 matches one host.
-      - **destination-port** `string`: Destination port, port range or @set reference.
-        The syntax is the syntax of source-port: @ and the name of an inet-service set that exactly one firewall table declares, or one port, a range written with a hyphen, or a comma-separated list of both, at most 128 entries. Ze reads the destination port at offset 2 of the transport header, so write the protocol leaf beside it.
-      - **protocol** `protocol-name`: L4 protocol to match.
-        The value set is the one every firewall backend can lower, so a spelling outside it is refused at commit rather than at the next firewall reconcile.
-        - `ah`: Match IPsec AH, IP protocol 51.
-        - `esp`: Match IPsec ESP, IP protocol 50.
-        - `gre`: Match GRE, IP protocol 47.
-        - `icmp`: Match ICMP, IP protocol 1.
-        - `icmpv6`: Match ICMPv6, IP protocol 58.
-        - `ospf`: Match OSPF, IP protocol 89.
-        - `sctp`: Match SCTP, IP protocol 132.
-        - `tcp`: Match TCP, IP protocol 6.
-        - `udp`: Match UDP, IP protocol 17.
-        - `vrrp`: Match VRRP, IP protocol 112.
-      - **source-address** `string`: Source IP prefix or @set reference.
-        A value that starts with @ names an ipv4 or ipv6 set that exactly one firewall table declares. Ze copies that set into the policy-routing table and matches the source address of the packet against its elements. Any other value MUST carry a prefix length, because Ze parses it as a prefix. 10.0.0.1 is refused at commit, and 10.0.0.1/32 matches one host.
-      - **source-port** `string`: Source port, port range or @set reference.
-        A value that starts with @ names an inet-service set that exactly one firewall table declares. Ze copies that set into the policy-routing table and matches the source port of the packet against its elements. Otherwise Ze accepts one port, a range written with a hyphen, or a comma-separated list of both, and it holds at most 128 entries. Two entries that overlap or touch are refused at commit, and so is port 0. Ze compiles more than one entry into an anonymous nftables interval set.
-      - **tcp-flags** `string`: Comma-separated TCP flags to match (fin, syn, rst, psh, ack, urg).
-        Every flag you list MUST be set in the packet. Ze builds the nftables mask from the same list, so a flag you do not list is not read and its value does not matter. Write syn,ack to match a packet that carries both. A name outside the six is refused at commit, and an empty list is refused too.
     - **order** `uint32`: Evaluation order of this rule, lower values first.
       Evaluation order (lower values first). Rules with equal order are sorted by name. If omitted, defaults to 0.
     - **then** `container`: Action for matching packets.
@@ -6551,6 +6537,32 @@ Each filter type is a list that its plugin adds through an augment and marks ze:
         Ze routes each matching packet through the kernel routing table with this number. Range 1000-2999 is reserved for ze internal use, which covers the VRF tables and the policy-routing tables Ze allocates.
       - **tcp-mss** `uint16`: Clamp the TCP MSS to at most this many bytes (a smaller MSS is kept).
         The value is an upper bound on the TCP MSS option, kind 2, of every matching packet. A larger MSS is lowered to the value, and an MSS already at or below it is left alone, so the clamp never raises the segment size a host offered. A packet that carries no MSS option is not changed, and only a SYN carries one, so match tcp-flags syn. The range is 1 to 65535, and 0 is refused at commit. This action is not terminal, so it combines with accept, drop, table, or next-hop in the same rule.
+    - **when** `container`: Packet match criteria.
+      Ze puts every leaf of this block into one nftables rule, so a packet MUST match all of them. An empty when block matches every packet on the interfaces of the policy. Write the protocol leaf beside a port leaf. Ze reads a port from the transport header at a fixed offset and adds no protocol guard. A port leaf alone also reads those two bytes of another L4 header.
+      - **destination-address** `address-member[]`: Destination prefixes, hosts, @address-group references, or none.
+        The members take the same forms and follow the same rules and refusals as source-address: IPv4 or IPv6 prefixes, bare host addresses, @name policy address-group references, or the lone keyword none. A lone @name builds one shared named interval set per applicable family in ze_pr; a mixed list expands into an anonymous interval set. A dual-family group emits IPv4 terms followed by adjacent IPv6 twin terms named <policy>-<rule>_v6.
+        - `none`: Match nobody. Use this value alone.
+      - **destination-port** `port-member`: Destination port, port range, list, or @port-group.
+        The syntax matches source-port: one port, a range written with a hyphen, a comma-separated list of up to 128 entries, or @name referencing a policy port-group. Ze reads the destination port at offset 2 of the transport header, so write the protocol leaf beside it.
+      - **protocol** `protocol-name`: L4 protocol to match.
+        The value set is the one every firewall backend can lower, so a spelling outside it is refused at commit rather than at the next firewall reconcile.
+        - `ah`: Match IPsec AH, IP protocol 51.
+        - `esp`: Match IPsec ESP, IP protocol 50.
+        - `gre`: Match GRE, IP protocol 47.
+        - `icmp`: Match ICMP, IP protocol 1.
+        - `icmpv6`: Match ICMPv6, IP protocol 58.
+        - `ospf`: Match OSPF, IP protocol 89.
+        - `sctp`: Match SCTP, IP protocol 132.
+        - `tcp`: Match TCP, IP protocol 6.
+        - `udp`: Match UDP, IP protocol 17.
+        - `vrrp`: Match VRRP, IP protocol 112.
+      - **source-address** `address-member[]`: Source prefixes, hosts, @address-group references, or none.
+        Each member is an IPv4 or IPv6 prefix, a bare host address, a @name policy address-group reference, or the lone keyword none to match nobody. One member is written source-address 10.0.0.0/8; and several are written source-address [ 10.0.0.0/8 @noc ];. Bare host addresses are normalized to /32 or /128. A lone @name builds one shared named interval set per applicable family in ze_pr; a mixed list expands up to 65,536 prefixes per family into an anonymous interval set. A dual-family group emits IPv4 terms followed by adjacent IPv6 twin terms named <policy>-<rule>_v6.
+        - `none`: Match nobody. Use this value alone.
+      - **source-port** `port-member`: Source port, port range, list, or @port-group.
+        One port, a range such as 80-90, a comma-separated list such as 22,80,443 (up to 128 entries), or @name referencing a policy port-group. Verify refuses port 0, inverted ranges, and overlapping or adjacent literal entries. Several literal entries compile into an anonymous nftables interval set; a @name reference builds one shared named set in ze_pr.
+      - **tcp-flags** `string`: Comma-separated TCP flags to match (fin, syn, rst, psh, ack, urg).
+        Every flag you list MUST be set in the packet. Ze builds the nftables mask from the same list, so a flag you do not list is not read and its value does not matter. Write syn,ack to match a packet that carries both. A name outside the six is refused at commit, and an empty list is refused too.
 
 ## pppoe
 
@@ -7545,7 +7557,7 @@ The container holds the system-wide settings. This module attaches the local use
   - **spread** `uint32`: Maximum random delay in seconds before the download starts.
     Ze waits for the delay after it detects a new version, so that many routers do not download at the same second. 0 disables the spread.
   - **url** `string`: HTTPS URL that serves a JSON object with a 'version' field.
-    One answer is {"version":"26.05.17"}. Ze compares that value against its own release version, in lexicographic order.
+    One answer is {"version":"26.20.71"}. Ze compares that value against its own release version, in lexicographic order.
 
 ## telemetry
 

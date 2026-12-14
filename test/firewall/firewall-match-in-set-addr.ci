@@ -1,13 +1,10 @@
-# Test: A `@setname` match on source-address programs a real nftables
-# Lookup expression against the set registered on the table.
-# VALIDATES: spec-fw-10 AC-1 -- MatchInSet{SetFieldSourceAddr} is
-#            lowered by lower_linux.go's lowerMatchInSet into
-#            Payload(Network,12,4) + Lookup{SetID,SetName}. Before
-#            spec-fw-10, lowerMatch had no case for MatchInSet; the
-#            backend Apply aborted with "unsupported match type" so
-#            the feature was dead on the operator's side despite the
-#            parser accepting the config.
-# PREVENTS: a regression where `source-address "@blocked"` silently
+# Test: A `@group` match on source-address programs a real nftables
+# Lookup expression against the generated policy address-group set on the table.
+# VALIDATES: spec-fw-10 AC-1 and spec-address-group-consumers-1-forwarding AC-17 --
+#            MatchInSet{SetFieldSourceAddr} is lowered by lower_linux.go's
+#            lowerMatchInSet into Payload(Network,12,4) + Lookup{SetID,SetName}
+#            for the table-local `pg4_<name>` set built from `policy address-group`.
+# PREVENTS: a regression where `source-address @blocked` silently
 #           falls back to accepting traffic.
 #
 # Requires CAP_NET_ADMIN.
@@ -15,22 +12,22 @@
 option=needs-linux:caps=net-admin
 
 stdin=ze-bgp:terminator=EOF_CONF
+policy {
+	address-group blocked {
+		cidr [ 10.0.0.1 10.0.0.2 ];
+	}
+}
 firewall {
 	backend kernel;
 	table fw10_005 {
 		family inet;
-		set blocked {
-			type ipv4;
-			element 10.0.0.1 {}
-			element 10.0.0.2 {}
-		}
 		chain input {
 			type filter;
 			hook input;
 			priority 0;
 			policy accept;
 			term block-known {
-				when { source-address "@blocked"; }
+				when { source-address @blocked; }
 				then { drop; }
 			}
 		}
@@ -44,13 +41,15 @@ cmd=background:seq=1:exec=ze -:stdin=ze-bgp
 expect=stderr:contains=firewall config applied
 cmd=foreground:seq=2:exec=le test fixture firewall/firewall-match-in-set-addr:timeout=10s
 expect=exit:code=0
-expect=stdout:contains=set blocked
+expect=stdout:contains=set pg4_blocked
+expect=stdout:contains=10.0.0.1
+expect=stdout:contains=10.0.0.2
 # The set lookup carries the same `meta nfproto ipv4` guard as a literal
-# prefix match, so nftables recovers the field and renders `ip saddr @blocked`.
-# Without that guard the rule prints raw as `@nh,96,32 @blocked`, and it also
+# prefix match, so nftables recovers the field and renders `ip saddr @pg4_blocked`.
+# Without that guard the rule prints raw as `@nh,96,32 @pg4_blocked`, and it also
 # matches IPv6 packets, because an inet chain applies the raw network-header
 # offset to both families.
 # ze places an anonymous counter at the term's match/action boundary
 # (withCounter, internal/plugins/firewall/nft/lower_linux.go), so nftables prints it
 # between the match and the verdict.
-expect=stdout:pattern=ip saddr @blocked counter packets [0-9]+ bytes [0-9]+ drop
+expect=stdout:pattern=ip saddr @pg4_blocked counter packets [0-9]+ bytes [0-9]+ drop

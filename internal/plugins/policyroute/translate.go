@@ -1,4 +1,5 @@
 // Design: docs/architecture/policyroute/policy-routing.md -- config to nftables/ip-rule translation
+// Related: sets.go -- resolves policy groups into ResolvedPolicyMatch before translation
 
 package policyroute
 
@@ -10,13 +11,34 @@ import (
 
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/core/iprule"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const policyRoutingTable = "ze_pr"
 
+// ipRuleSpec pairs a fwmark rule with its address family (AF_INET or AF_INET6).
+type ipRuleSpec struct {
+	Priority int
+	Mark     uint32
+	Mask     uint32
+	Table    uint32
+	IsV6     bool
+}
+
+func (r ipRuleSpec) markRule() iprule.Mark {
+	return iprule.Mark{
+		Priority: r.Priority,
+		Mark:     r.Mark,
+		Mask:     r.Mask,
+		Table:    r.Table,
+	}
+}
+
 type translationResult struct {
 	Tables     []firewall.Table
-	IPRules    []iprule.Mark
+	IPRules    []ipRuleSpec
 	AutoRoutes []autoRouteSpec
 }
 
@@ -26,6 +48,16 @@ type autoRouteSpec struct {
 }
 
 func (a *allocator) translate(policies []PolicyRoute) (*translationResult, error) {
+	work, err := ensureResolvedPolicies(policies)
+	if err != nil {
+		return nil, err
+	}
+
+	sets, err := referencedSets(work)
+	if err != nil {
+		return nil, err
+	}
+
 	result := &translationResult{}
 	basePriority := 100
 
@@ -46,10 +78,10 @@ func (a *allocator) translate(policies []PolicyRoute) (*translationResult, error
 		Policy:   firewall.PolicyAccept,
 	}
 
-	for _, policy := range policies {
-		terms, rules, autoRoutes, err := a.translatePolicy(policy, &basePriority)
+	for i := range work {
+		terms, rules, autoRoutes, err := a.translatePolicy(&work[i], &basePriority)
 		if err != nil {
-			return nil, fmt.Errorf("policy %q: %w", policy.Name, err)
+			return nil, fmt.Errorf("policy %q: %w", work[i].Name, err)
 		}
 		chain.Terms = append(chain.Terms, terms...)
 		result.IPRules = append(result.IPRules, rules...)
@@ -61,65 +93,128 @@ func (a *allocator) translate(policies []PolicyRoute) (*translationResult, error
 			Name:   policyRoutingTable,
 			Family: firewall.FamilyInet,
 			Chains: []firewall.Chain{chain},
-			Sets:   referencedSets(policies),
+			Sets:   sets,
 		}}
 	}
 
 	return result, nil
 }
 
-// referencedSets returns one copy of every firewall set the policies' rules
-// match, in the order the rules first name them.
-//
-// The copy is the whole set: its type, its flags and its elements. nftables
-// resolves a set only inside the table that holds the rule, so the ze_pr chain
-// cannot read the set in the firewall table that declares it, and a term that
-// names it there fails the apply. Each translate takes the copy afresh from the
-// staged policies, whose sets resolveSetReferences read from the same commit's
-// firewall section, so the two kernel sets hold the same elements after every
-// commit.
-func referencedSets(policies []PolicyRoute) []firewall.Set {
-	var sets []firewall.Set
-	seen := make(map[string]bool)
-	add := func(set *firewall.Set) {
-		if set == nil {
-			return
-		}
-		if seen[set.Name] {
-			return
-		}
-		seen[set.Name] = true
-		sets = append(sets, *set)
-	}
+// ensureResolvedPolicies returns policies with every rule's Match.Resolved
+// populated. Production deliveries arrive resolved from parsePolicySections;
+// callers constructing PolicyRoute values directly resolve against an
+// undelivered lookup so literal rules work while unresolved @group references
+// fail closed.
+func ensureResolvedPolicies(policies []PolicyRoute) ([]PolicyRoute, error) {
+	needsResolve := false
 	for i := range policies {
 		for j := range policies[i].Rules {
-			match := &policies[i].Rules[j].Match
-			add(match.SourceSet)
-			add(match.DestinationSet)
-			add(match.SourcePortSet)
-			add(match.DestinationPortSet)
+			if !policies[i].Rules[j].Match.Resolved.Resolved {
+				needsResolve = true
+				break
+			}
+		}
+		if needsResolve {
+			break
 		}
 	}
-	return sets
+	if !needsResolve {
+		return policies, nil
+	}
+	work := make([]PolicyRoute, len(policies))
+	for i := range policies {
+		work[i] = policies[i]
+		work[i].Rules = slices.Clone(policies[i].Rules)
+		for j := range work[i].Rules {
+			if work[i].Rules[j].Match.Resolved.Resolved {
+				continue
+			}
+			resolved, err := resolvePolicyRuleMatch(&work[i].Rules[j], policygroup.Lookup{})
+			if err != nil {
+				return nil, fmt.Errorf("policy %q: rule %q: %w", work[i].Name, work[i].Rules[j].Name, err)
+			}
+			work[i].Rules[j].Match.Resolved = resolved
+		}
+	}
+	return work, nil
 }
 
-func (a *allocator) translatePolicy(policy PolicyRoute, basePriority *int) ([]firewall.Term, []iprule.Mark, []autoRouteSpec, error) {
+// referencedSets deduplicates every policy-group and empty-address set
+// referenced by policies into one table set slice for ze_pr, refusing any
+// generated-name collision between distinct origins.
+func referencedSets(policies []PolicyRoute) ([]firewall.Set, error) {
+	collector := firewall.NewTableSetCollector()
+	for i := range policies {
+		for j := range policies[i].Rules {
+			for _, set := range policies[i].Rules[j].Match.Resolved.Sets {
+				if err := collector.Add(set, setOrigin(set)); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	return collector.Sets(), nil
+}
+
+func setOrigin(s firewall.Set) string {
+	var tb textbuf.Buffer
+	if s.GroupName == "" {
+		return tb.Str("empty address match (").Str(s.Type.String()).Byte(')').String()
+	}
+	if s.Type == firewall.SetTypeInetService {
+		return tb.Str("policy port-group ").Str(s.GroupName).String()
+	}
+	return tb.Str("policy address-group ").Str(s.GroupName).Str(" (").Str(s.Type.String()).Byte(')').String()
+}
+
+func (a *allocator) translatePolicy(policy *PolicyRoute, basePriority *int) ([]firewall.Term, []ipRuleSpec, []autoRouteSpec, error) {
 	var terms []firewall.Term
-	var ipRules []iprule.Mark
+	var ipRules []ipRuleSpec
 	var autoRoutes []autoRouteSpec
 
+	explicitRules := make(map[string]bool, len(policy.Rules))
 	for i := range policy.Rules {
-		matches, err := buildPolicyMatch(policy.Rules[i].Match)
+		explicitRules[policy.Rules[i].Name] = true
+	}
+
+	for i := range policy.Rules {
+		rule := &policy.Rules[i]
+		nonAddr, err := buildNonAddressMatches(&rule.Match)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("rule %q: %w", policy.Rules[i].Name, err)
+			return nil, nil, nil, fmt.Errorf("rule %q: %w", rule.Name, err)
 		}
 
-		actions, ruleSpecs, routeSpecs, err := a.buildActions(policy.Name, policy.Rules[i], basePriority)
-		if err != nil {
-			return nil, nil, nil, fmt.Errorf("rule %q: %w", policy.Rules[i].Name, err)
+		res := &rule.Match.Resolved
+		base := policy.Name + "-" + rule.Name
+		dualFamily := res.HasAddr && res.SurviveV4 && res.SurviveV6
+		if dualFamily {
+			twinRule := rule.Name + "_v6"
+			if explicitRules[twinRule] {
+				return nil, nil, nil, twinRuleCollisionError(policy.Name, rule.Name, twinRule)
+			}
 		}
 
-		terms = append(terms, ruleTerms(policy, policy.Rules[i].Name, matches, actions)...)
+		needV4, needV6 := ruleIPRuleFamilies(res)
+		actions, ruleSpecs, routeSpecs, err := a.buildActions(policy.Name, rule, needV4, needV6, basePriority)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("rule %q: %w", rule.Name, err)
+		}
+
+		switch {
+		case !res.HasAddr:
+			terms = append(terms, ruleTerms(policy, base, nonAddr, actions)...)
+		case dualFamily:
+			v4Matches := append(slices.Clone(res.V4Addr), nonAddr...)
+			v6Matches := append(slices.Clone(res.V6Addr), nonAddr...)
+			terms = append(terms, ruleTerms(policy, base, v4Matches, actions)...)
+			terms = append(terms, ruleTerms(policy, base+"_v6", v6Matches, slices.Clone(actions))...)
+		case res.SurviveV4:
+			v4Matches := append(slices.Clone(res.V4Addr), nonAddr...)
+			terms = append(terms, ruleTerms(policy, base, v4Matches, actions)...)
+		default:
+			v6Matches := append(slices.Clone(res.V6Addr), nonAddr...)
+			terms = append(terms, ruleTerms(policy, base, v6Matches, actions)...)
+		}
 
 		ipRules = append(ipRules, ruleSpecs...)
 		autoRoutes = append(autoRoutes, routeSpecs...)
@@ -128,9 +223,28 @@ func (a *allocator) translatePolicy(policy PolicyRoute, basePriority *int) ([]fi
 	return terms, ipRules, autoRoutes, nil
 }
 
-// ruleTerms returns the terms one rule of a policy installs: one term for each
-// interface the policy names, and one term carrying no interface match where it
-// names none.
+// ruleIPRuleFamilies reports which address families need an ip rule for one
+// policy rule. Rules with no address predicate keep a single IPv4 rule; rules
+// with address predicates install rules for every surviving family.
+func ruleIPRuleFamilies(res *ResolvedPolicyMatch) (needV4, needV6 bool) {
+	if !res.HasAddr {
+		return true, false
+	}
+	return res.SurviveV4, res.SurviveV6
+}
+
+func twinRuleCollisionError(policyName, sourceRule, twinRule string) error {
+	var tb textbuf.Buffer
+	problem := tb.Str("generated IPv6 twin rule ").Quoted(twinRule).Str(" collides with another rule in policy route ").Str(policyName).String()
+	why := "Dual-stack rules in ze_pr synthesize a <rule>_v6 twin beside <rule>."
+	fix := tb.Reset().Str("rename policy route ").Str(policyName).Str(" rule ").Str(sourceRule).
+		Str(" or rule ").Str(twinRule).String()
+	return opererr.New(problem, why, fix)
+}
+
+// ruleTerms returns the terms one rule (or one family twin of a rule) installs:
+// one term for each interface the policy names, and one term carrying no
+// interface match where it names none.
 //
 // The interface leaf-list is an OR, because a packet arrives on exactly one
 // interface and carries one name. nftables ANDs the matches inside a rule and
@@ -152,9 +266,7 @@ func (a *allocator) translatePolicy(policy PolicyRoute, basePriority *int) ([]fi
 // actions slice would alias, and no reader can see from a term that its
 // neighbor holds the same backing array; the single term of the no-interface
 // branch has nobody to alias with, so it takes the caller's slice as it is.
-func ruleTerms(policy PolicyRoute, ruleName string, ruleMatches []firewall.Match, actions []firewall.Action) []firewall.Term {
-	base := policy.Name + "-" + ruleName
-
+func ruleTerms(policy *PolicyRoute, base string, ruleMatches []firewall.Match, actions []firewall.Action) []firewall.Term {
 	if len(policy.Interfaces) == 0 {
 		return []firewall.Term{{Name: base, Matches: ruleMatches, Actions: actions}}
 	}
@@ -203,43 +315,19 @@ func termName(base string, index, count int) string {
 	return base + "-" + strconv.Itoa(index+1)
 }
 
-func buildPolicyMatch(pm PolicyMatch) ([]firewall.Match, error) {
+func buildNonAddressMatches(pm *PolicyMatch) ([]firewall.Match, error) {
 	var matches []firewall.Match
-
-	if pm.SourceAddress != "" {
-		m, err := parseAddressMatch(pm.SourceAddress, pm.SourceSet, true)
-		if err != nil {
-			return nil, fmt.Errorf("source address: %w", err)
-		}
-		matches = append(matches, m)
-	}
-
-	if pm.DestinationAddress != "" {
-		m, err := parseAddressMatch(pm.DestinationAddress, pm.DestinationSet, false)
-		if err != nil {
-			return nil, fmt.Errorf("destination address: %w", err)
-		}
-		matches = append(matches, m)
-	}
 
 	if pm.Protocol != "" {
 		matches = append(matches, firewall.MatchProtocol{Protocol: pm.Protocol})
 	}
 
-	if pm.DestinationPort != "" {
-		m, err := parsePortMatch(pm.DestinationPort, pm.DestinationPortSet, false)
-		if err != nil {
-			return nil, fmt.Errorf("destination port: %w", err)
-		}
-		matches = append(matches, m)
+	if pm.Resolved.DestPort != nil {
+		matches = append(matches, pm.Resolved.DestPort)
 	}
 
-	if pm.SourcePort != "" {
-		m, err := parsePortMatch(pm.SourcePort, pm.SourcePortSet, true)
-		if err != nil {
-			return nil, fmt.Errorf("source port: %w", err)
-		}
-		matches = append(matches, m)
+	if pm.Resolved.SourcePort != nil {
+		matches = append(matches, pm.Resolved.SourcePort)
 	}
 
 	if pm.TCPFlags != "" {
@@ -253,60 +341,9 @@ func buildPolicyMatch(pm PolicyMatch) ([]firewall.Match, error) {
 	return matches, nil
 }
 
-// parseAddressMatch builds the match for one address leaf. A @name value needs
-// the set resolveSetReferences attached (set): without it the match would name
-// a set the ze_pr table does not carry, which the verify never checked and the
-// apply refuses, so it is refused here instead.
-func parseAddressMatch(v string, set *firewall.Set, isSource bool) (firewall.Match, error) {
-	if isSetReference(v) {
-		setName := v[1:]
-		if set == nil {
-			return nil, fmt.Errorf("set %q was never resolved against the firewall configuration", setName)
-		}
-		field := firewall.SetFieldSourceAddr
-		if !isSource {
-			field = firewall.SetFieldDestAddr
-		}
-		return firewall.MatchInSet{SetName: setName, MatchField: field}, nil
-	}
-	prefix, err := netip.ParsePrefix(v)
-	if err != nil {
-		return nil, fmt.Errorf("invalid prefix %q: %w", v, err)
-	}
-	if isSource {
-		return firewall.MatchSourceAddress{Prefixes: []netip.Prefix{prefix}}, nil
-	}
-	return firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{prefix}}, nil
-}
-
-// parsePortMatch builds the match for one port leaf, with the same @name rule
-// as parseAddressMatch: a set reference needs the set resolveSetReferences
-// attached.
-func parsePortMatch(v string, set *firewall.Set, isSource bool) (firewall.Match, error) {
-	if isSetReference(v) {
-		setName := v[1:]
-		if set == nil {
-			return nil, fmt.Errorf("set %q was never resolved against the firewall configuration", setName)
-		}
-		field := firewall.SetFieldSourcePort
-		if !isSource {
-			field = firewall.SetFieldDestPort
-		}
-		return firewall.MatchInSet{SetName: setName, MatchField: field}, nil
-	}
-	ranges, err := firewall.ParsePortSpec(v)
-	if err != nil {
-		return nil, err
-	}
-	if isSource {
-		return firewall.MatchSourcePort{Ranges: ranges}, nil
-	}
-	return firewall.MatchDestinationPort{Ranges: ranges}, nil
-}
-
-func (a *allocator) buildActions(policyName string, rule PolicyRule, basePriority *int) ([]firewall.Action, []iprule.Mark, []autoRouteSpec, error) {
+func (a *allocator) buildActions(policyName string, rule *PolicyRule, needV4, needV6 bool, basePriority *int) ([]firewall.Action, []ipRuleSpec, []autoRouteSpec, error) {
 	var actions []firewall.Action
-	var ipRules []iprule.Mark
+	var ipRules []ipRuleSpec
 	var autoRoutes []autoRouteSpec
 
 	if rule.Action.TCPMSS > 0 {
@@ -328,12 +365,24 @@ func (a *allocator) buildActions(policyName string, rule PolicyRule, basePriorit
 			return nil, nil, nil, err
 		}
 		actions = append(actions, firewall.SetMark{Value: mark, Mask: 0xFFFFFFFF})
-		ipRules = append(ipRules, iprule.Mark{
-			Mark:     mark,
-			Mask:     0xFFFFFFFF,
-			Table:    rule.Action.Table,
-			Priority: *basePriority,
-		})
+		if needV4 {
+			ipRules = append(ipRules, ipRuleSpec{
+				Priority: *basePriority,
+				Mark:     mark,
+				Mask:     0xFFFFFFFF,
+				Table:    rule.Action.Table,
+				IsV6:     false,
+			})
+		}
+		if needV6 {
+			ipRules = append(ipRules, ipRuleSpec{
+				Priority: *basePriority,
+				Mark:     mark,
+				Mask:     0xFFFFFFFF,
+				Table:    rule.Action.Table,
+				IsV6:     true,
+			})
+		}
 		*basePriority++
 
 	case ActionNextHop:
@@ -346,11 +395,12 @@ func (a *allocator) buildActions(policyName string, rule PolicyRule, basePriorit
 			return nil, nil, nil, err
 		}
 		actions = append(actions, firewall.SetMark{Value: mark, Mask: 0xFFFFFFFF})
-		ipRules = append(ipRules, iprule.Mark{
+		ipRules = append(ipRules, ipRuleSpec{
+			Priority: *basePriority,
 			Mark:     mark,
 			Mask:     0xFFFFFFFF,
 			Table:    tbl,
-			Priority: *basePriority,
+			IsV6:     rule.Action.NextHop.Is6(),
 		})
 		*basePriority++
 		if isNew {

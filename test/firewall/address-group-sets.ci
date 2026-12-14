@@ -1,0 +1,308 @@
+# Test: Does the daemon program kernel nftables sets and dual-family twin terms
+#       for policy address, port, and interface groups, keep `@quarantine`
+#       (`none`) and literal `[ none ]` at zero drops before reload, and drop
+#       both IPv4 and IPv6 loopback traffic with counter hits after populating
+#       `quarantine`?
+# Question: Through a running daemon on Linux with CAP_NET_ADMIN:
+#   1. Does an `inet` table referencing `@noc` (dual-family), `@quarantine`
+#      (`none`), literal `[ none ]`, `@web` (`80 443 8080-8090`), and `@uplinks`
+#      (`eth0 eth1`) install `pg4_noc`, `pg6_noc`, `pgp_web`, `pgi_uplinks`,
+#      `pg4__empty`, `pg6__empty`, and `<term>_v6` twin terms?
+#   2. Before reload, do IPv4 (`127.0.0.2`) and IPv6 (`::1`) UDP probes reach
+#      the listeners while both `@pg4__empty` and `@pg6__empty` drop counters
+#      remain 0?
+#   3. After a group-only commit populates `quarantine` with `127.0.0.2` and
+#      `::1`, are both senders dropped with nonzero counter hits in both
+#      families while `127.0.0.1` still passes and `drop-literal-none` stays 0?
+# Why a unit test cannot decide it: only a real daemon and Linux kernel prove
+# nftables accepts the generated interval sets, empty interval sets match no
+# packets in either family, and a live group-only commit enforces drops in both
+# families.
+# VALIDATES: spec-address-group-consumers-1-forwarding AC-1, AC-5, and AC-8.
+# PREVENTS: malformed kernel set flags, empty sets matching all traffic, broken
+#           port-range interval encoding, or stale kernel state on group reload.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.firewall:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+tmpfs=groups.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+policy {
+	address-group noc {
+		cidr [ 198.51.100.0/24 192.0.2.7 2001:db8:100::/48 ];
+	}
+	address-group quarantine {
+		cidr [ none ];
+	}
+	port-group web {
+		port [ 80 443 8080-8090 ];
+	}
+	interface-group uplinks {
+		interface [ eth0 eth1 ];
+	}
+}
+firewall {
+	backend kernel;
+	table ag_sets {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term allow-noc {
+				when { source-address @noc; }
+				then { accept; }
+			}
+			term drop-quarantine {
+				when {
+					protocol udp;
+					destination-port $PORT2;
+					source-address @quarantine;
+				}
+				then { drop; }
+			}
+			term drop-literal-none {
+				when {
+					protocol udp;
+					destination-port $PORT2;
+					source-address [ none ];
+				}
+				then { drop; }
+			}
+			term allow-web {
+				when {
+					protocol tcp;
+					destination-port @web;
+				}
+				then { accept; }
+			}
+			term allow-uplinks {
+				when {
+					input-interface @uplinks;
+				}
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=populate-quarantine.script:terminator=EOF_POPULATE
+send delete policy address-group quarantine cidr none
+send set policy address-group quarantine cidr 127.0.0.2
+send set policy address-group quarantine cidr ::1
+send commit now
+wait Session committed:
+kill
+EOF_POPULATE
+
+tmpfs=check-phase1.sh:terminator=EOF_CHECK1
+set -eu
+out=$(nft -n list table inet ze_ag_sets)
+printf '%s\n' "$out"
+
+check_set_block() {
+	set_name="$1"
+	printf '%s\n' "$out" | awk -v name="$set_name" '
+		$1 == "set" && $2 == name && $3 == "{" { inside = 1; found = 1; next }
+		inside && $1 == "}" { inside = 0 }
+		inside { print }
+		END { if (!found) { printf "FAIL: set %s not found\n", name > "/dev/stderr"; exit 1 } }
+	'
+}
+
+must_grep() {
+	label="$1"
+	haystack="$2"
+	needle="$3"
+	if ! printf '%s\n' "$haystack" | grep -qF "$needle"; then
+		printf 'FAIL: %s missing %s\n--- block ---\n%s\n' "$label" "$needle" "$haystack" >&2
+		exit 1
+	fi
+}
+
+pg4_noc=$(check_set_block pg4_noc)
+must_grep pg4_noc "$pg4_noc" "flags interval"
+if printf '%s\n' "$pg4_noc" | grep -Eq "timeout|dynamic|constant"; then
+	echo "FAIL: pg4_noc carried forbidden flag" >&2
+	exit 1
+fi
+must_grep pg4_noc "$pg4_noc" "198.51.100.0/24"
+must_grep pg4_noc "$pg4_noc" "192.0.2.7"
+
+pg6_noc=$(check_set_block pg6_noc)
+must_grep pg6_noc "$pg6_noc" "flags interval"
+if printf '%s\n' "$pg6_noc" | grep -Eq "timeout|dynamic|constant"; then
+	echo "FAIL: pg6_noc carried forbidden flag" >&2
+	exit 1
+fi
+must_grep pg6_noc "$pg6_noc" "2001:db8:100::/48"
+
+pgp_web=$(check_set_block pgp_web)
+must_grep pgp_web "$pgp_web" "flags interval"
+must_grep pgp_web "$pgp_web" "80"
+must_grep pgp_web "$pgp_web" "443"
+must_grep pgp_web "$pgp_web" "8080-8090"
+
+pgi_uplinks=$(check_set_block pgi_uplinks)
+must_grep pgi_uplinks "$pgi_uplinks" '"eth0"'
+must_grep pgi_uplinks "$pgi_uplinks" '"eth1"'
+
+pg4_empty=$(check_set_block pg4__empty)
+must_grep pg4__empty "$pg4_empty" "flags interval"
+if printf '%s\n' "$pg4_empty" | grep -q "elements ="; then
+	echo "FAIL: pg4__empty is not empty" >&2
+	exit 1
+fi
+
+pg6_empty=$(check_set_block pg6__empty)
+must_grep pg6__empty "$pg6_empty" "flags interval"
+if printf '%s\n' "$pg6_empty" | grep -q "elements ="; then
+	echo "FAIL: pg6__empty is not empty" >&2
+	exit 1
+fi
+
+must_grep rules "$out" "ip saddr @pg4_noc"
+must_grep rules "$out" "ip6 saddr @pg6_noc"
+must_grep rules "$out" "dport @pgp_web"
+must_grep rules "$out" "iifname @pgi_uplinks"
+
+# Both drop-quarantine and drop-literal-none use pg4__empty and pg6__empty,
+# and every empty-set drop rule must have 0 packet hits after both probes.
+printf '%s\n' "$out" | awk '
+	/@pg4__empty/ && /drop/ {
+		v4++
+		for (i = 1; i < NF; i++) if ($i == "packets" && $(i+1) + 0 != 0) bad = 1
+	}
+	/@pg6__empty/ && /drop/ {
+		v6++
+		for (i = 1; i < NF; i++) if ($i == "packets" && $(i+1) + 0 != 0) bad = 1
+	}
+	END {
+		if (bad || v4 < 2 || v6 < 2) {
+			printf "FAIL: expected >=2 zero-counter drop rules per family, got v4=%d v6=%d bad=%d\n", v4, v6, bad > "/dev/stderr"
+			exit 1
+		}
+	}
+'
+echo "PHASE1_OK"
+EOF_CHECK1
+
+tmpfs=check-phase2.sh:terminator=EOF_CHECK2
+set -eu
+out=$(nft -n list table inet ze_ag_sets)
+printf '%s\n' "$out"
+
+check_set_block() {
+	set_name="$1"
+	printf '%s\n' "$out" | awk -v name="$set_name" '
+		$1 == "set" && $2 == name && $3 == "{" { inside = 1; found = 1; next }
+		inside && $1 == "}" { inside = 0 }
+		inside { print }
+		END { if (!found) exit 1 }
+	'
+}
+
+pg4_q=$(check_set_block pg4_quarantine)
+printf '%s\n' "$pg4_q" | grep -q "127.0.0.2"
+
+pg6_q=$(check_set_block pg6_quarantine)
+printf '%s\n' "$pg6_q" | grep -q "::1"
+
+printf '%s\n' "$out" | awk '
+	/@pg4_quarantine/ && /drop/ {
+		for (i = 1; i < NF; i++) if ($i == "packets") v4 = $(i+1) + 0
+	}
+	/@pg6_quarantine/ && /drop/ {
+		for (i = 1; i < NF; i++) if ($i == "packets") v6 = $(i+1) + 0
+	}
+	/@pg4__empty/ && /drop/ {
+		empty_v4++
+		for (i = 1; i < NF; i++) if ($i == "packets" && $(i+1) + 0 != 0) empty_bad = 1
+	}
+	/@pg6__empty/ && /drop/ {
+		empty_v6++
+		for (i = 1; i < NF; i++) if ($i == "packets" && $(i+1) + 0 != 0) empty_bad = 1
+	}
+	END {
+		if (v4 < 1 || v6 < 1) {
+			printf "FAIL: expected nonzero quarantine drop counters in both families, got v4=%d v6=%d\n", v4, v6 > "/dev/stderr"
+			exit 1
+		}
+		if (empty_bad || empty_v4 < 1 || empty_v6 < 1) {
+			printf "FAIL: expected drop-literal-none empty-set counters at 0, got v4=%d v6=%d bad=%d\n", empty_v4, empty_v6, empty_bad > "/dev/stderr"
+			exit 1
+		}
+		printf "PHASE2_OK: v4_drops=%d v6_drops=%d\n", v4, v6
+	}
+'
+EOF_CHECK2
+
+cmd=foreground:seq=1:exec=ip link set lo up:exit=0
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:name=dns4:exec=le mock dns --address 127.0.0.1 --port $PORT2:ready=le mock dns: listening on port
+cmd=background:seq=4:name=dns6:exec=le mock dns --address ::1 --port $PORT2:ready=le mock dns: listening on port
+cmd=background:seq=5:name=daemon:exec=ze start groups.conf:ready=Ze running.
+expect=stderr:contains=firewall config applied
+reject=stderr:pattern=panic
+
+# Phase 1: probes succeed in both families while quarantine holds `none`.
+cmd=foreground:seq=6:exec=le dns query --server 127.0.0.1:$PORT2 --source 127.0.0.2 --name web.example.test --type A --wait 5s:exit=0
+expect=stdout:contains=rcode NOERROR
+cmd=foreground:seq=7:exec=le dns query --server [::1]:$PORT2 --source ::1 --name web.example.test --type AAAA --wait 5s:exit=0
+expect=stdout:contains=rcode NOERROR
+
+# Verify sets, flags, zero drop counters on empty sets, and IPv6 twin terms.
+cmd=foreground:seq=8:exec=sh check-phase1.sh:exit=0
+expect=stdout:contains=PHASE1_OK
+cmd=foreground:seq=9:exec=ze cli -c "show firewall ruleset | limit name ag_sets | json":exit=0
+expect=stdout:contains=allow-noc
+expect=stdout:contains=allow-noc_v6
+expect=stdout:contains=drop-quarantine
+expect=stdout:contains=drop-quarantine_v6
+expect=stdout:contains=drop-literal-none
+expect=stdout:contains=drop-literal-none_v6
+
+# Phase 2: populate quarantine with both loopback senders via live commit.
+cmd=foreground:seq=10:exec=le test fixture plugin/session-editor $PORT3 groups.conf populate-quarantine.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+# Both senders are now dropped; 127.0.0.1 control still passes.
+cmd=foreground:seq=11:exec=le dns query --server 127.0.0.1:$PORT2 --source 127.0.0.2 --name web.example.test --type A:exit=1
+expect=stderr:contains=no reply from
+cmd=foreground:seq=12:exec=le dns query --server 127.0.0.1:$PORT2 --source 127.0.0.1 --name web.example.test --type A:exit=0
+expect=stdout:contains=rcode NOERROR
+cmd=foreground:seq=13:exec=le dns query --server [::1]:$PORT2 --source ::1 --name web.example.test --type AAAA:exit=1
+expect=stderr:contains=no reply from
+
+# Verify populated sets and nonzero drop counters in both families.
+cmd=foreground:seq=14:exec=sh check-phase2.sh:exit=0
+expect=stdout:contains=PHASE2_OK
+
+cmd=stop:seq=15:name=daemon:signal=term
+cmd=stop:seq=16:name=dns4:signal=term
+cmd=stop:seq=17:name=dns6:signal=term

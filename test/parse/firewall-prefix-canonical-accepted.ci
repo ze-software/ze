@@ -1,11 +1,20 @@
 # Test: can an operator still validate canonical network and host prefixes,
-# default routes and named-set references after the host-bit refusal?
+# default routes and policy address-group references after the host-bit refusal?
 # A unit test cannot establish the installed command and registered verifier
 # still accept these actual YANG configuration spellings.
-# VALIDATES: spec-firewall-prefix-normalize AC-3, AC-5.
-# PREVENTS: a blanket refusal of literal address matches or named sets.
+# VALIDATES: spec-firewall-prefix-normalize AC-3, AC-5 and
+#            spec-address-group-consumers-1-forwarding AC-17.
+# PREVENTS: a blanket refusal of literal address matches or policy address-group references.
 
 stdin=config:terminator=EOF_CONFIG
+policy {
+    address-group trusted-v4 {
+        cidr [ 192.0.2.0/24 ];
+    }
+    address-group trusted-v6 {
+        cidr [ 2001:db8::/32 ];
+    }
+}
 firewall {
     backend kernel;
     table wan {
@@ -43,16 +52,6 @@ firewall {
                 when { destination-address @trusted-v6; }
                 then { accept; }
             }
-        }
-        set trusted-v4 {
-            type ipv4;
-            flags-interval;
-            element 192.0.2.0/24 {}
-        }
-        set trusted-v6 {
-            type ipv6;
-            flags-interval;
-            element 2001:db8::/32 {}
         }
     }
 }

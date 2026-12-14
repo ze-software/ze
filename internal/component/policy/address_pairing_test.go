@@ -114,6 +114,9 @@ func missingAddressBlocks(regs []*registry.Registration, paths map[string][]stri
 		if reg.HoldsBoot {
 			roots = append(roots, reg.ConfigRoots...)
 		}
+		if len(reg.BootHoldRoots) > 0 {
+			roots = append(roots, reg.BootHoldRoots...)
+		}
 	}
 	for _, leaves := range paths {
 		for _, path := range leaves {
@@ -140,6 +143,8 @@ func TestEveryAddressMemberLeafHasBlock(t *testing.T) {
 	require.Equal(t, []string{"pairing/allow"}, missingAddressBlocks(regs, paths))
 	holder := &registry.Registration{Name: "holder", ConfigRoots: []string{"pairing"}, HoldsBoot: true}
 	require.Empty(t, missingAddressBlocks(append(regs, holder), paths))
+	narrow := &registry.Registration{Name: "narrow", ConfigRoots: []string{"pairing"}, BootHoldRoots: []string{"pairing"}}
+	require.Empty(t, missingAddressBlocks(append(regs, narrow), paths))
 	_, _, matched := config.MatchServiceBlock("policy/address-group[example]/cidr")
 	require.True(t, matched, "a bad definition must be isolated even when policy holds boot")
 }

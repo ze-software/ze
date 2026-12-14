@@ -738,6 +738,12 @@ func evalPortSetMatch(m MatchInSet, set *Set, query *TraceQuery) (matchOutcome, 
 	if port == 0 {
 		return matchMiss, missingReason
 	}
+	if set.RawIntervals {
+		return matchPortSetResult(portInRawIntervals(port, set.Elements), port, set.Name)
+	}
+	if hasIntervalEnd(set.Elements) {
+		return matchPortSetResult(portInRawIntervals(port, set.Elements), port, set.Name)
+	}
 	for _, elem := range set.Elements {
 		ranges, err := ParsePortSpec(elem.Value)
 		if err != nil {
@@ -747,8 +753,44 @@ func evalPortSetMatch(m MatchInSet, set *Set, query *TraceQuery) (matchOutcome, 
 			return matchHit, ""
 		}
 	}
+	return matchPortSetResult(false, port, set.Name)
+}
+
+func matchPortSetResult(matched bool, port uint16, setName string) (matchOutcome, string) {
+	if matched {
+		return matchHit, ""
+	}
 	var tb textbuf.Buffer
-	return matchMiss, tb.Str("port ").Uint16(port).Str(msgNotInSet).Quoted(set.Name).String()
+	return matchMiss, tb.Str("port ").Uint16(port).Str(msgNotInSet).Quoted(setName).String()
+}
+
+func portInRawIntervals(port uint16, elems []SetElement) bool {
+	inRange := false
+	var rangeStart uint16
+	for _, elem := range elems {
+		bound, err := strconv.ParseUint(strings.TrimSpace(elem.Value), 10, 16)
+		if err != nil {
+			continue
+		}
+		b := uint16(bound)
+		if elem.IntervalEnd {
+			if inRange {
+				if port >= rangeStart {
+					if port < b {
+						return true
+					}
+				}
+				inRange = false
+			}
+			continue
+		}
+		rangeStart = b
+		inRange = true
+	}
+	if inRange {
+		return port >= rangeStart
+	}
+	return false
 }
 
 func evalIfnameSetMatch(m MatchInSet, set *Set, query *TraceQuery) (matchOutcome, string) {

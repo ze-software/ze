@@ -90,6 +90,16 @@ const configRootInterface = "interface"
 // candidate, never against the installed registry.
 const configRootClassOfService = "class-of-service"
 
+// configRootPolicy is the top-level policy root. The interface component reads
+// it (ConfigReads) to resolve WireGuard allowed-ips group references against
+// the candidate without importing internal/component/policy.
+const configRootPolicy = "policy"
+
+// bootHoldRootWireguard protects interface/wireguard at daemon start without
+// setting HoldsBoot on the whole interface root, so VPP startup pruning of
+// kernel-only interface/.../dhcp and interface/tunnel/.../gre/ttl stays intact.
+const bootHoldRootWireguard = "interface/wireguard"
+
 // componentNameInterface is what this component calls ITSELF: its registry
 // entry, the owner recorded on every config operation it decomposes, and the
 // source it stamps on a sysctl default it emits. It spells the same word as
@@ -194,7 +204,8 @@ func init() {
 		Features:             "yang",
 		YANG:                 ifaceyang.ZeIfaceConf,
 		ConfigRoots:          []string{configRootInterface},
-		ConfigReads:          []string{configRootClassOfService},
+		ConfigReads:          []string{configRootClassOfService, configRootPolicy},
+		BootHoldRoots:        []string{bootHoldRootWireguard},
 		Dependencies:         []string{"sysctl"},
 		OptionalDependencies: []string{vppPlugin},
 		ConfigNeeds: []registry.ConfigNeed{{
@@ -258,6 +269,9 @@ func carriesInterfaceSection(sections []sdk.ConfigSection) bool {
 func parseAndVerifyIfaceSections(sections []sdk.ConfigSection) (*ifaceConfig, error) {
 	cfg, err := parseResolvedIfaceSections(sections)
 	if err != nil {
+		if _, isOp := errors.AsType[*opererr.Error](err); isOp {
+			return nil, err
+		}
 		return nil, fmt.Errorf("interface config: %w", err)
 	}
 	if cfg.Backend == "" {
@@ -812,6 +826,9 @@ func runEngine(conn net.Conn) int {
 		defer operationMu.Unlock()
 		cfg, err := parseResolvedIfaceSections(sections)
 		if err != nil {
+			if _, isOp := errors.AsType[*opererr.Error](err); isOp {
+				return err
+			}
 			return fmt.Errorf("interface config: %w", err)
 		}
 

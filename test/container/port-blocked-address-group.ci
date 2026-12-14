@@ -1,0 +1,404 @@
+# Test: Does the container port-blocked doctor check resolve policy address
+#       groups and interface groups on forward accept terms, and refuse to
+#       treat an accept term as allowing traffic when `destination-address`
+#       resolves to explicit `none` beside a matching bridge?
+# Question: For a container on `10.88.0.0/24` with a published port behind a
+#           forward drop chain:
+#   1. When `destination-address @containers` holds `10.88.0.0/24`, is the
+#      forwarded client answered and `doctor-container-port-blocked` absent?
+#   2. After a policy-only reload changes `@containers` to `10.99.0.0/24`, is
+#      the forwarded client blocked and `doctor-container-port-blocked` raised?
+#   3. When the forward accept terms combine `output-interface @bridges` (or
+#      `zcn-lan`) with `destination-address @quarantine` (`none`) or literal
+#      `[ none ]`, is the client blocked and `doctor-container-port-blocked`
+#      raised (no false clear from the matching bridge)?
+#   4. When the forward accept term matches `output-interface @bridges` alone,
+#      is the client answered and `doctor-container-port-blocked` cleared?
+# Why a unit test cannot decide it: proves the real container plugin receives
+# `policy` updates via `RegisterSiblingConfigRead`, agrees with live kernel
+# forwarding across all four policies, and updates `show doctor` on reload.
+# VALIDATES: spec-address-group-consumers-1-forwarding AC-11 and AC-21.
+# PREVENTS: `acceptOf` skipping `@group` references, missing policy-only reload
+#           delivery, or counting an unmatchable `none` term as accepting
+#           because its `output-interface` matched the container bridge.
+#
+# caps: sys-admin for the container and the namespace, net-admin for the
+# bridge, the links and the nft tables.
+
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=240s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+# Stage 1: @containers holds 10.88.0.0/24 -> forwarded traffic allowed, no finding.
+tmpfs=running.conf:terminator=EOF_STAGE1
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+policy {
+	address-group containers {
+		cidr [ 10.88.0.0/24 ];
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+	table wan {
+		family inet
+		chain forward {
+			type filter
+			hook forward
+			priority 0
+			policy drop
+			term replies {
+				when {
+					connection-state established,related
+				}
+				then {
+					accept
+				}
+			}
+			term allow-containers {
+				when {
+					protocol tcp
+					destination-port 7070
+					destination-address @containers
+				}
+				then {
+					accept
+				}
+			}
+		}
+	}
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance serving {
+		image probe
+		network lan {
+		}
+		port web {
+			public-port $PORT2
+			container-port 7070
+		}
+	}
+}
+EOF_STAGE1
+
+# Stage 2: policy-only edit changes @containers to 10.99.0.0/24 -> blocked + finding.
+tmpfs=wrong-group.conf:terminator=EOF_STAGE2
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+policy {
+	address-group containers {
+		cidr [ 10.99.0.0/24 ];
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+	table wan {
+		family inet
+		chain forward {
+			type filter
+			hook forward
+			priority 0
+			policy drop
+			term replies {
+				when {
+					connection-state established,related
+				}
+				then {
+					accept
+				}
+			}
+			term allow-containers {
+				when {
+					protocol tcp
+					destination-port 7070
+					destination-address @containers
+				}
+				then {
+					accept
+				}
+			}
+		}
+	}
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance serving {
+		image probe
+		network lan {
+		}
+		port web {
+			public-port $PORT2
+			container-port 7070
+		}
+	}
+}
+EOF_STAGE2
+
+# Stage 3: matching bridge (@bridges and literal zcn-lan) paired with explicit
+# none (@quarantine and literal [ none ]) -> still blocked + finding.
+tmpfs=none-beside-bridge.conf:terminator=EOF_STAGE3
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+policy {
+	address-group quarantine {
+		cidr [ none ];
+	}
+	interface-group bridges {
+		interface [ zcn-lan ];
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+	table wan {
+		family inet
+		chain forward {
+			type filter
+			hook forward
+			priority 0
+			policy drop
+			term replies {
+				when {
+					connection-state established,related
+				}
+				then {
+					accept
+				}
+			}
+			term allow-none-group {
+				when {
+					protocol tcp
+					destination-port 7070
+					output-interface @bridges
+					destination-address @quarantine
+				}
+				then {
+					accept
+				}
+			}
+			term allow-none-literal {
+				when {
+					protocol tcp
+					destination-port 7070
+					output-interface zcn-lan
+					destination-address [ none ]
+				}
+				then {
+					accept
+				}
+			}
+		}
+	}
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance serving {
+		image probe
+		network lan {
+		}
+		port web {
+			public-port $PORT2
+			container-port 7070
+		}
+	}
+}
+EOF_STAGE3
+
+# Stage 4: output-interface @bridges without unmatchable destination -> allowed, no finding.
+tmpfs=iface-group-ok.conf:terminator=EOF_STAGE4
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+policy {
+	interface-group bridges {
+		interface [ zcn-lan ];
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+	table wan {
+		family inet
+		chain forward {
+			type filter
+			hook forward
+			priority 0
+			policy drop
+			term replies {
+				when {
+					connection-state established,related
+				}
+				then {
+					accept
+				}
+			}
+			term allow-bridge-group {
+				when {
+					protocol tcp
+					destination-port 7070
+					output-interface @bridges
+				}
+				then {
+					accept
+				}
+			}
+		}
+	}
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance serving {
+		image probe
+		network lan {
+		}
+		port web {
+			public-port $PORT2
+			container-port 7070
+		}
+	}
+}
+EOF_STAGE4
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+
+# Outside client namespace and veth pair joined to the router.
+cmd=foreground:seq=2:exec=ip netns add zeag$PORT:exit=0
+cmd=foreground:seq=3:exec=ip link add zago$PORT type veth peer name zagi$PORT netns zeag$PORT:exit=0
+cmd=foreground:seq=4:exec=ip address add 172.31.252.1/24 dev zago$PORT:exit=0
+cmd=foreground:seq=5:exec=ip link set dev zago$PORT up:exit=0
+cmd=foreground:seq=6:exec=ip -n zeag$PORT address add 172.31.252.2/24 dev zagi$PORT:exit=0
+cmd=foreground:seq=7:exec=ip -n zeag$PORT link set dev zagi$PORT up:exit=0
+
+cmd=background:seq=8:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Barrier: container link and listener are up.
+cmd=foreground:seq=9:exec=ze-containerprobe networked /run/ze-container-test-$PORT serving 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+expect=stdout:contains=probe: eth0 holds 10.88.0.2/24
+reject=stdout:contains=probe: FAIL
+
+# Stage 1: @containers holds 10.88.0.0/24 -> no port-blocked finding and client answered.
+cmd=foreground:seq=10:exec=ze cli -c "show doctor | json":exit=0
+reject=stdout:contains=doctor-container-port-blocked
+cmd=foreground:seq=11:exec=ip netns exec zeag$PORT ze-containerprobe published 172.31.252.1 $PORT2:timeout=60s:exit=0
+expect=stdout:contains=probe: the container answered
+reject=stdout:contains=probe: FAIL
+
+# Stage 2: policy-only reload narrows @containers to 10.99.0.0/24 -> blocked + finding.
+cmd=foreground:seq=12:exec=ze-containerprobe adopt running.conf wrong-group.conf:timeout=90s:exit=0
+expect=stdout:contains=probe: the daemon reloaded its configuration
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=13:exec=ip netns exec zeag$PORT ze-containerprobe blocked 172.31.252.1 $PORT2:timeout=15s:exit=0
+expect=stdout:pattern=probe: the connection to 172\.31\.252\.1:[0-9]+ got no answer
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=14:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-container-port-blocked"
+expect=stdout:contains=container serving port web is published and the firewall policy blocks it: chain forward of firewall table wan is at the forward hook with policy drop
+expect=stdout:contains=output-interface zcn-lan or destination-address 10.88.0.2,
+expect=stdout:contains=set firewall table wan chain forward term container_serving_web when output-interface zcn-lan
+
+# Stage 3: @quarantine / [ none ] beside matching bridge -> still blocked + finding.
+cmd=foreground:seq=15:exec=ze-containerprobe adopt running.conf none-beside-bridge.conf:timeout=90s:exit=0
+expect=stdout:contains=probe: the daemon reloaded its configuration
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=16:exec=ip netns exec zeag$PORT ze-containerprobe blocked 172.31.252.1 $PORT2:timeout=15s:exit=0
+expect=stdout:pattern=probe: the connection to 172\.31\.252\.1:[0-9]+ got no answer
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=17:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-container-port-blocked"
+expect=stdout:contains=container serving port web is published and the firewall policy blocks it
+
+# Stage 4: output-interface @bridges alone -> finding clears and client answered.
+cmd=foreground:seq=18:exec=ze-containerprobe adopt running.conf iface-group-ok.conf:timeout=90s:exit=0
+expect=stdout:contains=probe: the daemon reloaded its configuration
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=19:exec=ip netns exec zeag$PORT ze-containerprobe published 172.31.252.1 $PORT2:timeout=60s:exit=0
+expect=stdout:contains=probe: the container answered
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=20:exec=ze cli -c "show doctor | json":exit=0
+reject=stdout:contains=doctor-container-port-blocked
+
+# Clean teardown.
+cmd=stop:seq=21:name=daemon:signal=term
+cmd=foreground:seq=22:exec=ze-containerprobe gone /run/ze-container-test-$PORT serving:timeout=50s:exit=0
+expect=stdout:contains=probe: its control group is gone
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=23:exec=ip netns delete zeag$PORT:exit=0

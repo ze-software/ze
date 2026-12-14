@@ -1,0 +1,48 @@
+# Test: Does `ze config validate` accept a dual-family policy address-group
+#       referenced alone, shared across two firewall terms, and mixed beside a
+#       literal prefix in an inet table?
+# Question: When `policy address-group noc` holds both IPv4 and IPv6 members,
+#           does offline validation accept `source-address @noc`, a second term
+#           sharing `destination-address @noc`, and a third term mixing
+#           `source-address [ @noc 203.0.113.0/24 ]`?
+# Why a unit test cannot decide it: proves the compiled YANG schema, reference
+# walk, and registered firewall verifier behind `ze config validate` accept all
+# three forms together from a real config file.
+# VALIDATES: spec-address-group-consumers-1-forwarding AC-1 and AC-2.
+# PREVENTS: rejecting dual-family @group references, shared references across
+#           terms, or a @group reference mixed beside a literal prefix.
+
+stdin=config:terminator=EOF_CONFIG
+policy {
+	address-group noc {
+		cidr [ 198.51.100.0/24 192.0.2.7 2001:db8:100::/48 ];
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term allow-noc-src {
+				when { source-address @noc; }
+				then { accept; }
+			}
+			term allow-noc-dst {
+				when { destination-address @noc; }
+				then { accept; }
+			}
+			term allow-noc-mixed {
+				when { source-address [ @noc 203.0.113.0/24 ]; }
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_CONFIG
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=config:exit=0
+expect=stdout:contains=configuration valid

@@ -11,13 +11,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
+	"slices"
 	"strconv"
+	"strings"
 
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/cos"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -345,10 +351,12 @@ type ipv6Settings struct {
 	DelegatedPrefixes []delegatedPrefixConfig
 }
 
-// parseIfaceSections finds the "interface" section and parses it. Returns a
-// default config if no interface section is present. Parse errors propagate
-// to the caller so OnConfigVerify can reject malformed input rather than
-// silently apply a default.
+// parseIfaceSections finds the "interface" section and parses it without
+// resolving cross-section references (class-of-service profiles or policy
+// address groups). Used by callers that receive only the interface root
+// (operation decomposition, unnumbered unit inspection). Returns a default
+// config if no interface section is present. Parse errors propagate to the
+// caller rather than silently applying a default.
 func parseIfaceSections(sections []sdk.ConfigSection) (*ifaceConfig, error) {
 	for _, s := range sections {
 		if s.Root != configRootInterface {
@@ -363,16 +371,35 @@ func parseIfaceSections(sections []sdk.ConfigSection) (*ifaceConfig, error) {
 	return &ifaceConfig{Backend: defaultBackendName}, nil
 }
 
-// parseResolvedIfaceSections parses the interface section, then resolves
-// every unit's class-of-service reference against the profiles of the
+// parseIfaceSectionsWithGroups finds the "interface" section and parses it,
+// resolving WireGuard peer allowed-ips against groups.
+func parseIfaceSectionsWithGroups(sections []sdk.ConfigSection, groups policygroup.Lookup) (*ifaceConfig, error) {
+	for _, s := range sections {
+		if s.Root != configRootInterface {
+			continue
+		}
+		cfg, err := parseIfaceConfigWithOptions(s.Data, groups, true)
+		if err != nil {
+			return nil, err
+		}
+		return cfg, nil
+	}
+	return &ifaceConfig{Backend: defaultBackendName}, nil
+}
+
+// parseResolvedIfaceSections parses the interface section with the delivered
+// policy address-group lookup for WireGuard allowed-ips, then resolves every
+// unit's class-of-service reference against the profiles of the
 // class-of-service section delivered beside it (the registration's
-// ConfigReads). It never reads the installed profiles: a verify resolves a
-// candidate, and a candidate's profiles are installed only at cos apply, which
-// no ordering puts before the interface apply. A delivery without that section
-// resolves against no profile, because the server delivers a read root whole
-// whenever the tree holds it (reloadConfigSections, buildPluginConfigSections).
+// ConfigReads). It never caches a previous transaction's policy lookup and
+// never reads installed CoS profiles: verify and apply always resolve against
+// the candidate sections of the current transaction.
 func parseResolvedIfaceSections(sections []sdk.ConfigSection) (*ifaceConfig, error) {
-	cfg, err := parseIfaceSections(sections)
+	groups, err := policyLookupFromSections(sections)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := parseIfaceSectionsWithGroups(sections, groups)
 	if err != nil {
 		return nil, err
 	}
@@ -384,6 +411,32 @@ func parseResolvedIfaceSections(sections []sdk.ConfigSection) (*ifaceConfig, err
 		return nil, err
 	}
 	return cfg, nil
+}
+
+// policyLookupFromSections extracts the delivered policy section from one
+// transaction's sections. It never reuses a previous transaction's lookup:
+// an omitted policy root returns an undelivered Lookup{} so literal-only
+// WireGuard peers work while any @group reference fails closed, and an empty
+// delivered policy section ("{}") returns an empty delivered lookup.
+func policyLookupFromSections(sections []sdk.ConfigSection) (policygroup.Lookup, error) {
+	for _, s := range sections {
+		if s.Root != configRootPolicy {
+			continue
+		}
+		if strings.TrimSpace(s.Data) == "" {
+			return policygroup.FromSection(map[string]any{}), nil
+		}
+		var root map[string]any
+		if err := json.Unmarshal([]byte(s.Data), &root); err != nil {
+			return policygroup.Lookup{}, fmt.Errorf("policy: %w", err)
+		}
+		section := configvalue.Section(configRootPolicy, root)
+		if section == nil {
+			section = map[string]any{}
+		}
+		return policygroup.FromSection(section), nil
+	}
+	return policygroup.Lookup{}, nil
 }
 
 // candidateCoSProfiles parses the profiles of the class-of-service section in
@@ -444,16 +497,22 @@ func resolveUnitsQoS(units []unitEntry, set map[string]cos.Profile) error {
 }
 
 // parseIfaceConfig parses the interface config section JSON into ifaceConfig.
-// A unit's class-of-service reference is kept unresolved: the caller that
-// holds the candidate profiles resolves it (parseResolvedIfaceSections).
+// Cross-section references (unit class-of-service profiles and WireGuard peer
+// policy address groups) are kept unresolved: the caller that holds the
+// candidate sibling sections resolves them (parseResolvedIfaceSections).
 // The JSON is wrapped: {"interface": {...}}.
 func parseIfaceConfig(data string) (*ifaceConfig, error) {
+	return parseIfaceConfigWithOptions(data, policygroup.Lookup{}, false)
+}
+
+func parseIfaceConfigWithOptions(data string, groups policygroup.Lookup, resolveWireguard bool) (*ifaceConfig, error) {
 	var root map[string]any
 	if err := json.Unmarshal([]byte(data), &root); err != nil {
 		return nil, fmt.Errorf("iface config: unmarshal: %w", err)
 	}
 
 	ifaceMap, ok := root[configRootInterface].(map[string]any)
+	// refuse-by-default: guards parseIfaceSectionsWithGroups -- an empty "{}" delivery means the interface block was removed, so returning the empty default config reconciles away previously managed links
 	if !ok {
 		return &ifaceConfig{Backend: defaultBackendName}, nil
 	}
@@ -564,13 +623,22 @@ func parseIfaceConfig(data string) (*ifaceConfig, error) {
 	}
 
 	if wgMap, ok := ifaceMap["wireguard"].(map[string]any); ok {
-		for name, v := range wgMap {
+		for _, name := range slices.Sorted(maps.Keys(wgMap)) {
 			if err := ValidateIfaceName(name); err != nil {
 				return nil, fmt.Errorf("wireguard: %w", err)
 			}
-			m, _ := v.(map[string]any)
-			entry, err := parseWireguardEntry(name, m)
+			m, _ := wgMap[name].(map[string]any)
+			var entry wireguardEntry
+			var err error
+			if resolveWireguard {
+				entry, err = parseWireguardEntry(name, m, groups)
+			} else {
+				entry, err = parseWireguardEntryUnresolved(name, m)
+			}
 			if err != nil {
+				if _, isOp := errors.AsType[*opererr.Error](err); isOp {
+					return nil, err
+				}
 				return nil, fmt.Errorf("wireguard %q: %w", name, err)
 			}
 			cfg.Wireguard = append(cfg.Wireguard, entry)
@@ -922,13 +990,41 @@ func parseTunnelLeaves(spec *TunnelSpec, caseMap map[string]any) error {
 	return nil
 }
 
+// wireguardPrefixOrigin tracks which configured allowed-ips token produced a
+// resolved canonical prefix on a WireGuard peer so duplicate-prefix refusals
+// can name the exact removal command.
+type wireguardPrefixOrigin struct {
+	token    string
+	inverted bool
+}
+
+// parseWireguardEntryUnresolved parses the common interface metadata and units
+// of a wireguard entry without resolving policy address groups on peer
+// allowed-ips. Used by operation decomposition and unnumbered-unit queries that
+// receive only the interface root without the sibling policy section.
+func parseWireguardEntryUnresolved(name string, m map[string]any) (wireguardEntry, error) {
+	iface, err := parseIfaceEntry("wireguard", name, m)
+	if err != nil {
+		return wireguardEntry{}, err
+	}
+	iface.MACAddress = ""
+	entry := wireguardEntry{ifaceEntry: iface}
+	entry.Spec.Name = name
+	if m == nil {
+		return entry, errEmptyWireguardEntry
+	}
+	return entry, nil
+}
+
 // parseWireguardEntry walks the JSON tree for one wireguard list entry and
 // produces a wireguardEntry. private-key is mandatory and must decode to a
 // valid 32-byte Curve25519 key via wgtypes.ParseKey; public-key on each peer
 // is likewise mandatory. Sensitive leaves (private-key, preshared-key) are
 // already plaintext at this layer -- the config parser's parseLeaf has
-// decoded any $9$ prefix before the tree reaches us.
-func parseWireguardEntry(name string, m map[string]any) (wireguardEntry, error) {
+// decoded any $9$ prefix before the tree reaches us. Peer allowed-ips are
+// resolved against groups (rejecting host bits, unknown groups, and identical
+// resolved prefixes shared by two peers on the same interface).
+func parseWireguardEntry(name string, m map[string]any, groups policygroup.Lookup) (wireguardEntry, error) {
 	iface, err := parseIfaceEntry("wireguard", name, m)
 	if err != nil {
 		return wireguardEntry{}, err
@@ -973,10 +1069,14 @@ func parseWireguardEntry(name string, m map[string]any) (wireguardEntry, error) 
 
 	if peerMap, ok := m["peer"].(map[string]any); ok {
 		seenPubKeys := make(map[string]string, len(peerMap))
-		for pname, pv := range peerMap {
-			pm, _ := pv.(map[string]any)
-			peer, err := parseWireguardPeer(pname, pm)
+		seenPrefix := make(map[string]string)
+		for _, pname := range slices.Sorted(maps.Keys(peerMap)) {
+			pm, _ := peerMap[pname].(map[string]any)
+			peer, origins, err := parseWireguardPeerWithOrigins(name, pname, pm, groups)
 			if err != nil {
+				if _, isOp := errors.AsType[*opererr.Error](err); isOp {
+					return entry, err
+				}
 				return entry, fmt.Errorf("peer %q: %w", pname, err)
 			}
 			pubKeyStr := peer.PublicKey.String()
@@ -984,6 +1084,12 @@ func parseWireguardEntry(name string, m map[string]any) (wireguardEntry, error) 
 				return entry, fmt.Errorf("peer %q: duplicate public-key (same as peer %q)", pname, prev)
 			}
 			seenPubKeys[pubKeyStr] = pname
+			for _, cidr := range peer.AllowedIPs {
+				if prevPeer, dup := seenPrefix[cidr]; dup {
+					return entry, wireguardDuplicatePrefixError(name, prevPeer, pname, cidr, origins[cidr])
+				}
+				seenPrefix[cidr] = pname
+			}
 			entry.Spec.Peers = append(entry.Spec.Peers, peer)
 		}
 	}
@@ -991,15 +1097,19 @@ func parseWireguardEntry(name string, m map[string]any) (wireguardEntry, error) 
 	return entry, nil
 }
 
-// parseWireguardPeer walks the JSON tree for one peer list entry.
+// parseWireguardPeerWithOrigins walks the JSON tree for one peer list entry.
 // public-key is mandatory; preshared-key, endpoint, allowed-ips, and
 // persistent-keepalive are optional. The disable leaf makes the peer
 // absent from the kernel peer set on reload while remaining in config.
-func parseWireguardPeer(name string, m map[string]any) (WireguardPeerSpec, error) {
-	peer := WireguardPeerSpec{Name: name}
+func parseWireguardPeerWithOrigins(
+	ifaceName, peerName string,
+	m map[string]any,
+	groups policygroup.Lookup,
+) (WireguardPeerSpec, map[string]wireguardPrefixOrigin, error) {
+	peer := WireguardPeerSpec{Name: peerName}
 
 	if m == nil {
-		return peer, errEmptyPeerEntry
+		return peer, nil, errEmptyPeerEntry
 	}
 
 	if _, ok := m["disable"]; ok {
@@ -1008,18 +1118,18 @@ func parseWireguardPeer(name string, m map[string]any) (WireguardPeerSpec, error
 
 	pubStr, ok := m["public-key"].(string)
 	if !ok || pubStr == "" {
-		return peer, errPublicKeyIsRequired
+		return peer, nil, errPublicKeyIsRequired
 	}
 	pub, err := wgtypes.ParseKey(pubStr)
 	if err != nil {
-		return peer, fmt.Errorf("public-key: %w", err)
+		return peer, nil, fmt.Errorf("public-key: %w", err)
 	}
 	peer.PublicKey = pub
 
 	if psStr, ok := m["preshared-key"].(string); ok && psStr != "" {
 		ps, err := wgtypes.ParseKey(psStr)
 		if err != nil {
-			return peer, fmt.Errorf("preshared-key: %w", err)
+			return peer, nil, fmt.Errorf("preshared-key: %w", err)
 		}
 		peer.PresharedKey = ps
 		peer.HasPresharedKey = true
@@ -1032,30 +1142,113 @@ func parseWireguardPeer(name string, m map[string]any) (WireguardPeerSpec, error
 		if portStr, ok := ep["port"].(string); ok && portStr != "" {
 			p, err := strconv.ParseUint(portStr, 10, 16)
 			if err != nil {
-				return peer, fmt.Errorf("endpoint port %q: %w", portStr, err)
+				return peer, nil, fmt.Errorf("endpoint port %q: %w", portStr, err)
 			}
 			peer.EndpointPort = uint16(p) //nolint:gosec // ParseUint bitSize=16 bounds value
 		}
 		// Endpoint requires both ip and port together.
 		if peer.EndpointIP != "" && peer.EndpointPort == 0 {
-			return peer, errEndpointHasIpButNoPort
+			return peer, nil, errEndpointHasIpButNoPort
 		}
 		if peer.EndpointIP == "" && peer.EndpointPort != 0 {
-			return peer, errEndpointHasPortButNoIp
+			return peer, nil, errEndpointHasPortButNoIp
 		}
 	}
 
-	peer.AllowedIPs = configvalue.LeafList(m["allowed-ips"])
+	var origins map[string]wireguardPrefixOrigin
+	if raw, present := m["allowed-ips"]; present {
+		var allowed []string
+		allowed, origins, err = resolveWireguardAllowedIPs(ifaceName, peerName, configvalue.LeafList(raw), groups)
+		if err != nil {
+			return peer, nil, err
+		}
+		peer.AllowedIPs = allowed
+	}
 
 	if kaStr, ok := m["persistent-keepalive"].(string); ok && kaStr != "" {
 		ka, err := strconv.ParseUint(kaStr, 10, 16)
 		if err != nil {
-			return peer, fmt.Errorf("persistent-keepalive %q: %w", kaStr, err)
+			return peer, nil, fmt.Errorf("persistent-keepalive %q: %w", kaStr, err)
 		}
 		peer.PersistentKeepalive = uint16(ka) //nolint:gosec // ParseUint bitSize=16 bounds value
 	}
 
-	return peer, nil
+	return peer, origins, nil
+}
+
+// resolveWireguardAllowedIPs expands a present allowed-ips list via the shared
+// static policygroup resolver. Distinct more-specific prefixes are preserved
+// (only exact duplicate canonical prefixes within the same peer are removed),
+// emitting IPv4 then IPv6 in deterministic order. Explicit none, a group
+// holding none, or an empty complement yields nil (clearing all allowed IPs on
+// the peer).
+func resolveWireguardAllowedIPs(
+	ifaceName, peerName string,
+	members []string,
+	groups policygroup.Lookup,
+) ([]string, map[string]wireguardPrefixOrigin, error) {
+	var tb textbuf.Buffer
+	leafPath := tb.Str("interface wireguard ").Str(ifaceName).Str(" peer ").Str(peerName).Str(" allowed-ips").String()
+	res, err := policygroup.ResolveStatic(leafPath, members, groups)
+	if err != nil {
+		return nil, nil, err
+	}
+	if res.LiteralNone {
+		return nil, nil, nil
+	}
+	if len(res.IPv4)+len(res.IPv6) == 0 {
+		return nil, nil, nil
+	}
+	total := len(res.IPv4) + len(res.IPv6)
+	allowed := make([]string, 0, total)
+	origins := make(map[string]wireguardPrefixOrigin, total)
+	seen := make(map[netip.Prefix]struct{}, total)
+	appendFamily := func(ipv6 bool) {
+		for i := range res.Values {
+			v := &res.Values[i]
+			prefixes := v.IPv4
+			if ipv6 {
+				prefixes = v.IPv6
+			}
+			for _, p := range prefixes {
+				if _, dup := seen[p]; dup {
+					continue
+				}
+				seen[p] = struct{}{}
+				cidr := p.String()
+				allowed = append(allowed, cidr)
+				origins[cidr] = wireguardPrefixOrigin{token: v.Token, inverted: v.Inverted}
+			}
+		}
+	}
+	appendFamily(false)
+	appendFamily(true)
+	return allowed, origins, nil
+}
+
+// wireguardDuplicatePrefixError refuses two peers on the same WireGuard
+// interface resolving to the same canonical prefix.
+func wireguardDuplicatePrefixError(
+	ifaceName, firstPeer, secondPeer, cidr string,
+	origin wireguardPrefixOrigin,
+) error {
+	var tb textbuf.Buffer
+	problem := tb.Str("interface wireguard ").Str(ifaceName).
+		Str(" assigns allowed-ips prefix ").Str(cidr).
+		Str(" to both peer ").Str(firstPeer).
+		Str(" and peer ").Str(secondPeer).String()
+	why := "WireGuard cryptokey routing maps each allowed prefix to at most one peer on the same interface."
+	tb.Reset().Str("delete interface wireguard ").Str(ifaceName).
+		Str(" peer ").Str(secondPeer).Str(" allowed-ips ")
+	if origin.token == "" {
+		tb.Str(cidr)
+	} else {
+		tb.Str(origin.token)
+	}
+	if groupName, isGroup := strings.CutPrefix(origin.token, "@"); isGroup && !origin.inverted {
+		tb.Str(", or delete policy address-group ").Str(groupName).Str(" cidr ").Str(cidr)
+	}
+	return opererr.New(problem, why, tb.String())
 }
 
 // RFC 2516 Section 4: PPPoE adds 6 bytes of header on top of Ethernet,

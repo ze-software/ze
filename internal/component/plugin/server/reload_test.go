@@ -1423,31 +1423,63 @@ func TestBuildDiffSectionsNestedDeclaredRoot(t *testing.T) {
 // segment boundaries and prefers the longest match.
 //
 // VALIDATES: "ddos/localhost/x" is not claimed by declared root "ddos/local";
-// an exact key match wins; the longest declared prefix wins over a shorter one.
+// an exact key match is included; both nested child and parent declared roots
+// receive matching keys; an unmatched key falls back to its top-level root.
 // PREVENTS: a plain strings.HasPrefix filing one plugin's keys into another
-// plugin's section (ddos/local vs a hypothetical ddos/localhost), and a parent
-// root swallowing a declared child's keys.
+// plugin's section (ddos/local vs a hypothetical ddos/localhost), or a nested
+// root starving its parent root.
 func TestGroupRootForSegmentBoundary(t *testing.T) {
 	t.Parallel()
 
 	declared := []string{"ddos/local", "ddos", "*"}
 	cases := []struct {
 		key  string
-		want string
+		want []string
 	}{
-		{"ddos/local/forward-mitigation", "ddos/local"},
-		{"ddos/local", "ddos/local"},
-		{"ddos/localhost/x", "ddos"},
-		{"ddos/detect/absolute-floor", "ddos"},
-		{"traffic/usage/enabled", "traffic"},
+		{"ddos/local/forward-mitigation", []string{"ddos/local", "ddos"}},
+		{"ddos/local", []string{"ddos/local", "ddos"}},
+		{"ddos/localhost/x", []string{"ddos"}},
+		{"ddos/detect/absolute-floor", []string{"ddos"}},
+		{"traffic/usage/enabled", []string{"traffic"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.key, func(t *testing.T) {
 			t.Parallel()
-			if got := groupRootFor(tc.key, declared); got != tc.want {
-				t.Errorf("groupRootFor(%q) = %q, want %q", tc.key, got, tc.want)
-			}
+			got := matchingDeclaredRoots(tc.key, declared)
+			assert.Equal(t, tc.want, got, "matchingDeclaredRoots(%q)", tc.key)
 		})
+	}
+}
+
+// VALIDATES: when both an ancestor root ("interface") and a nested child root
+// ("interface/wireguard") are declared by separate participants, a diff key
+// under the nested root is filed into both sections so neither participant is
+// starved by FilterDiffs.
+// PREVENTS: a nested-root plugin (such as firewall-wireguard declaring
+// interface/wireguard) swallowing WireGuard reloads before the parent
+// interface plugin sees them.
+func TestBuildDiffSectionsParentAndNestedBothDeclared(t *testing.T) {
+	t.Parallel()
+
+	diff := &config.ConfigDiff{
+		Changed: map[string]config.DiffPair{
+			"interface/wireguard/wg0/peer/p1/allowed-ips": {
+				Old: []any{"@branch"},
+				New: []any{"@quarantine"},
+			},
+		},
+	}
+	sectionMap := make(map[string]rpc.ConfigDiffSection)
+	for _, s := range buildDiffSections(diff, []string{"interface", "interface/wireguard"}) {
+		sectionMap[s.Root] = s
+	}
+
+	for _, wantRoot := range []string{"interface", "interface/wireguard"} {
+		sec, ok := sectionMap[wantRoot]
+		require.True(t, ok, "declared root %q must receive its diff section", wantRoot)
+		var changed map[string]any
+		require.NoError(t, json.Unmarshal([]byte(sec.Changed), &changed))
+		assert.Contains(t, changed, "interface/wireguard/wg0/peer/p1/allowed-ips")
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -60,7 +61,7 @@ func tablesReplaceHandler(_ *pluginserver.Server, _ context.Context, proc *proce
 	if err := refuseSectionWithoutTableMap(endpoint, input.Section); err != nil {
 		return nil, err
 	}
-	tables, err := ParseFirewallConfig(string(input.Section))
+	tables, err := ParseFirewallConfig(string(input.Section), policygroup.Lookup{})
 	if err != nil {
 		return nil, opererr.Wrap(err,
 			"Plugin "+endpoint+" contributed a firewall section that does not parse",

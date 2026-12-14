@@ -9,7 +9,7 @@
 #            pppoe-client named pppoe0 with a static default route through it,
 #            WireGuard with a PSK peer, an xfrm VTI with both families, IKEv2
 #            with X.509 and an explicit pfs-disable ESP group, filter tables
-#            for ip and ip6 with a set, conntrack helpers, DHCPv4 with a
+#            for ip and ip6 with a policy address-group, conntrack helpers, DHCPv4 with a
 #            reservation, the MSS clamp, masquerade, SSH on :: only, a user
 #            with a bcrypt hash and a key, gRPC over TLS and the Prometheus
 #            exporter with Netdata metrics.
@@ -106,6 +106,12 @@ sysctl {
 	}
 }
 
+policy {
+	address-group ADMIN {
+		cidr [ 192.0.2.10 192.0.2.11 ]
+	}
+}
+
 firewall {
 	backend kernel
 	global-options {
@@ -115,13 +121,6 @@ firewall {
 	}
 	table v4-input {
 		family ip
-		set ADMIN {
-			type ipv4
-			element 192.0.2.10 {
-			}
-			element 192.0.2.11 {
-			}
-		}
 		chain input {
 			type filter
 			hook input

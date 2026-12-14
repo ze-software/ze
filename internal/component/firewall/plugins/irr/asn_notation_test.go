@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 // asnConfig returns a one-term firewall config whose source-asn is spelled as
@@ -40,7 +41,7 @@ func asnConfig(spelling string) string {
 // the config's single MatchInSet.
 func matchedSetName(t *testing.T, config string) string {
 	t.Helper()
-	tables, err := firewall.ParseFirewallConfig(config)
+	tables, err := firewall.ParseFirewallConfig(config, policygroup.FromSection(map[string]any{}))
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}

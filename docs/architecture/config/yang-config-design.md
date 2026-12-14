@@ -1241,6 +1241,26 @@ An empty placeholder or `none` cannot be inverted.
 <!-- test: internal/core/policygroup/resolve_test.go TestAddressGroupInversion -->
 <!-- test: internal/component/policy/address_group_test.go TestAddressGroupInvertRequiresMembers -->
 
+The policy root defines four additional typed group lists beside
+`address-group`: `port-group` (`port`), `interface-group` (`interface`),
+`mark-group` (`mark`), and `mac-group` (`mac`). Their member typedefs
+(`port-member`, `interface-member`, `mark-member`, and `mac-member`) mirror
+`address-member`'s union pattern with `member-token` so malformed entries
+reach the reference walk and startup isolates them per definition block
+without aborting YANG lexical parsing. Each kind registers its own
+`ze:reference` source (`policy-port-group`, `policy-interface-group`,
+`policy-mark-group`, `policy-mac-group`), entry-tree validator, and definition
+block. Names are unique within their kind, completion offers only names of the
+leaf's kind (never `none`), and literal match-leaf checks allow comma-separated
+port lists and trailing `*` interface wildcards that group definitions refuse.
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- port-member, interface-member, mark-member, mac-member, port-group, interface-group, mark-group, mac-group -->
+<!-- source: internal/component/policy/typed_group.go -- portGroupReference, interfaceGroupReference, markGroupReference, macGroupReference, validatePortGroup, validateInterfaceGroup, validateMarkGroup, validateMACGroup -->
+<!-- source: internal/core/policygroup/typed.go -- ParsePortEntry, ParsePortMatchLiteral, CoalescePortRanges, CheckInterfaceEntry, CheckInterfaceMatchLiteral, ParseMarkEntry, ParseMACEntry, ValidateTypedGroup, ResolvePort, ResolveInterface, ResolveMarkGroup, ResolveMACGroup -->
+<!-- test: internal/component/policy/typed_group_test.go TestTypedPolicyGroups -->
+<!-- test: internal/component/policy/typed_group_test.go TestTypedGroupCompletion -->
+<!-- test: internal/component/policy/typed_group_test.go TestGroupDefinitionScope -->
+<!-- test: internal/component/policy/typed_group_test.go TestPortAndInterfaceGroupGrammarVsMatchLeaf -->
+
 ### Service source access lists
 
 All 18 client-facing services apply the [source access decisions](#design-decisions)

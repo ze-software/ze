@@ -981,11 +981,16 @@ type Term struct {
 // pre-expanded half-open boundary markers (such as CoPP's neighbor sets,
 // where a top-of-space range carries no closing IntervalEnd element) rather
 // than operator-configured CIDR strings or host addresses.
+//
+// GroupName records the policy group name (without leading @) when the set was
+// synthesized from a policy group reference, so diagnostics such as
+// firewall-set-overlap can name the group directly. Empty for non-group sets.
 type Set struct {
 	Name         string
 	Type         SetType
 	Flags        SetFlags
 	RawIntervals bool
+	GroupName    string
 	Elements     []SetElement
 }
 
@@ -1202,11 +1207,16 @@ func (s Set) validateCIDRElement(value string, isInterval bool) (setAddrInterval
 	}, nil
 }
 
+const (
+	familyNameIPv4 = "IPv4"
+	familyNameIPv6 = "IPv6"
+)
+
 func (s Set) addressFamilyName() string {
 	if s.Type == SetTypeIPv4 {
-		return "IPv4"
+		return familyNameIPv4
 	}
-	return "IPv6"
+	return familyNameIPv6
 }
 
 func (s Set) invalidAddrError(value string, cause error) error {

@@ -7,7 +7,7 @@
 | Subsystem | forwarding |
 | Release reason | Packet-triggered set population is an extension; the existing set flag repair has already landed. |
 | Scope | config |
-| Depends | `plan/post-release/features/spec-address-group-consumers-1-forwarding.md`, `plan/post-release/features/spec-firewall-remote-group.md` |
+| Depends | `spec-address-group-consumers-1-forwarding` (closed), `plan/post-release/features/spec-firewall-remote-group.md` |
 | Phase | - |
 | Updated | 2026-12-14 |
 

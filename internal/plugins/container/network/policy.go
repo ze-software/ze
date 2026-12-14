@@ -16,6 +16,8 @@ import (
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -75,22 +77,28 @@ type ForwardChain struct {
 // ForwardAccept is what the check reads of one accepting term: the two
 // matches the judgment is made on, and nothing else of the term.
 type ForwardAccept struct {
-	// OutputInterface is the term's output-interface match as the operator
-	// wrote it, a trailing asterisk included. It is empty when the term has
-	// no such match: that emptiness is the guard namesBridge reads.
+	// OutputInterface is a literal output-interface match (exact name or
+	// prefix before a trailing asterisk). Empty when the term has no literal
+	// output-interface match: that emptiness is the guard namesBridge reads.
 	OutputInterface string
-	// Destinations are the members of the term's destination-address
-	// leaf-list, in order. It is empty when the term has no such match, or
-	// names a set: that emptiness is the guard namesAddress reads.
+	// OutputInterfaces holds the exact interface names resolved from an
+	// @interface-group output-interface match, in definition order. Empty
+	// when the term has no grouped output-interface match.
+	OutputInterfaces []string
+	// Destinations holds the resolved prefixes of the term's
+	// destination-address match, in order. Empty when the term has no
+	// destination-address match: that emptiness is the guard namesAddress
+	// reads.
 	Destinations []netip.Prefix
 }
 
 // parseForwardChains reads the operator's firewall config for the chains the
 // port-blocked check judges, sorted by table then chain so two parses of one
-// config compare equal. It judges nothing else of the firewall config: the
-// firewall component verifies it. A term list whose order was not delivered
-// is refused, as the firewall component refuses it.
-func parseForwardChains(firewall map[string]any) ([]ForwardChain, error) {
+// config compare equal. It resolves policy group references over groups and
+// propagates missing or invalid definition errors. It judges nothing else of
+// the firewall config: the firewall component verifies it. A term list whose
+// order was not delivered is refused, as the firewall component refuses it.
+func parseForwardChains(firewall map[string]any, groups policygroup.Lookup) ([]ForwardChain, error) {
 	tables, held := firewall[sectionTableKey].(map[string]any)
 	if !held {
 		return nil, nil
@@ -101,7 +109,7 @@ func parseForwardChains(firewall map[string]any) ([]ForwardChain, error) {
 		if !isObject {
 			continue
 		}
-		found, err := tableForwardChains(table, fields)
+		found, err := tableForwardChains(table, fields, groups)
 		if err != nil {
 			return nil, err
 		}
@@ -111,7 +119,7 @@ func parseForwardChains(firewall map[string]any) ([]ForwardChain, error) {
 }
 
 // tableForwardChains answers the dropping forward chains of one table.
-func tableForwardChains(table string, fields map[string]any) ([]ForwardChain, error) {
+func tableForwardChains(table string, fields map[string]any, groups policygroup.Lookup) ([]ForwardChain, error) {
 	held, hasChains := fields[listChain].(map[string]any)
 	if !hasChains {
 		return nil, nil
@@ -126,13 +134,9 @@ func tableForwardChains(table string, fields map[string]any) ([]ForwardChain, er
 		if !dropsAtForward(chain) {
 			continue
 		}
-		accepts, err := forwardAccepts(chain)
+		accepts, err := forwardAccepts(table, name, chain, groups)
 		if err != nil {
-			return nil, opererr.Wrap(err,
-				"the terms of chain "+name+" of firewall table "+table+" cannot be read in their order",
-				"a published container port is judged against the accepting terms of each forward chain that drops",
-				"ze show config "+firewallRoot,
-			)
+			return nil, err
 		}
 		chains = append(chains, ForwardChain{Table: table, Chain: name, IPv4: ipv4, IPv6: ipv6, Accepts: accepts})
 	}
@@ -165,10 +169,14 @@ func dropsAtForward(chain map[string]any) bool {
 
 // forwardAccepts answers the accepting terms of chain that name an output
 // interface or a destination prefix.
-func forwardAccepts(chain map[string]any) ([]ForwardAccept, error) {
+func forwardAccepts(table, chainName string, chain map[string]any, groups policygroup.Lookup) ([]ForwardAccept, error) {
 	terms, err := configorder.Entries(chain, listTerm, leafName)
 	if err != nil {
-		return nil, err
+		return nil, opererr.Wrap(err,
+			"the terms of chain "+chainName+" of firewall table "+table+" cannot be read in their order",
+			"a published container port is judged against the accepting terms of each forward chain that drops",
+			"ze show config "+firewallRoot,
+		)
 	}
 	var accepts []ForwardAccept
 	for _, term := range terms {
@@ -183,7 +191,10 @@ func forwardAccepts(chain map[string]any) ([]ForwardAccept, error) {
 		if !hasWhen {
 			continue
 		}
-		accept, named := acceptOf(when)
+		accept, named, err := acceptOf(when, table, chainName, term.Key, groups)
+		if err != nil {
+			return nil, err
+		}
 		if named {
 			accepts = append(accepts, accept)
 		}
@@ -191,31 +202,83 @@ func forwardAccepts(chain map[string]any) ([]ForwardAccept, error) {
 	return accepts, nil
 }
 
-// acceptOf reads the two matches of a when block, and answers whether it
-// holds one the check can judge. A destination that names a set (@NAME) is
-// not judged: the check reads no set.
-func acceptOf(when map[string]any) (ForwardAccept, bool) {
+// acceptOf resolves the output-interface and destination-address matches of a
+// when block over groups, and answers whether the term holds a usable match
+// the check can count as accepting. Because nftables ANDs all conditions in a
+// when block, a term whose destination-address is present and resolves to zero
+// effective prefixes (literal none, a nobody group alone, or an empty
+// complement alone) matches no packets and is excluded even when
+// output-interface matches the container bridge. Missing or invalid group
+// definitions return an error.
+func acceptOf(when map[string]any, table, chain, term string, groups policygroup.Lookup) (ForwardAccept, bool, error) {
 	var accept ForwardAccept
 	named := false
-	if device, isWord := when[leafOutputInterface].(string); isWord && device != "" {
-		accept.OutputInterface = device
+	if raw, hasOut := when[leafOutputInterface]; hasOut {
+		device, isWord := raw.(string)
+		if !isWord {
+			return ForwardAccept{}, false, refuseNonStringOutputInterface(table, chain, term)
+		}
+		leafPath := termWhenLeafPath(table, chain, term, leafOutputInterface)
+		res, err := policygroup.ResolveInterface(leafPath, device, groups)
+		if err != nil {
+			return ForwardAccept{}, false, err
+		}
+		switch {
+		case res.IsGroup():
+			accept.OutputInterfaces = res.Names
+		case res.Wildcard:
+			accept.OutputInterface = res.Name + interfaceWildcard
+		default:
+			accept.OutputInterface = res.Name
+		}
 		named = true
 	}
-	// destination-address is a leaf-list: a bare string at one member, a
-	// slice at several (configvalue.LeafList). A @set member parses as no
-	// prefix and is skipped, since the check reads no set.
-	for _, written := range configvalue.LeafList(when[leafDestinationAddress]) {
-		if prefix, err := netip.ParsePrefix(written); err == nil {
-			accept.Destinations = append(accept.Destinations, prefix)
-			named = true
+	if raw, hasDest := when[leafDestinationAddress]; hasDest {
+		leafPath := termWhenLeafPath(table, chain, term, leafDestinationAddress)
+		res, err := policygroup.ResolveStatic(leafPath, configvalue.LeafList(raw), groups)
+		if err != nil {
+			return ForwardAccept{}, false, err
 		}
+		if res.LiteralNone {
+			return ForwardAccept{}, false, nil
+		}
+		if len(res.IPv4)+len(res.IPv6) == 0 {
+			return ForwardAccept{}, false, nil
+		}
+		accept.Destinations = make([]netip.Prefix, 0, len(res.IPv4)+len(res.IPv6))
+		accept.Destinations = append(accept.Destinations, res.IPv4...)
+		accept.Destinations = append(accept.Destinations, res.IPv6...)
+		named = true
 	}
-	return accept, named
+	return accept, named, nil
+}
+
+// termWhenLeafPath builds the operator config path of one leaf inside a
+// firewall term's when block, as policygroup errors display it.
+func termWhenLeafPath(table, chain, term, leaf string) string {
+	var tb textbuf.Buffer
+	return tb.Str(firewallRoot).Byte(' ').Str(sectionTableKey).Byte(' ').Str(table).
+		Byte(' ').Str(listChain).Byte(' ').Str(chain).
+		Byte(' ').Str(listTerm).Byte(' ').Str(term).
+		Byte(' ').Str(leafWhen).Byte(' ').Str(leaf).String()
+}
+
+func refuseNonStringOutputInterface(table, chain, term string) error {
+	path := termWhenLeafPath(table, chain, term, leafOutputInterface)
+	return opererr.New(
+		path+" is not an interface name string",
+		"the output-interface match must be a Linux interface name, a trailing '*' wildcard, or @interface-group",
+		"set "+path+" eth0",
+	)
 }
 
 // namesBridge answers whether the term's output-interface match names bridge:
-// the same name, or a prefix of it before a trailing asterisk.
+// an exact member of a resolved interface group, the same literal name, or a
+// prefix of it before a trailing asterisk.
 func (a ForwardAccept) namesBridge(bridge string) bool {
+	if slices.Contains(a.OutputInterfaces, bridge) {
+		return true
+	}
 	if a.OutputInterface == "" {
 		return false
 	}

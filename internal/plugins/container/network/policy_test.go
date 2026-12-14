@@ -2,11 +2,13 @@ package network
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -109,9 +111,6 @@ func TestPortBlockedFindings(t *testing.T) {
 			[]string{webPortNamed}},
 		{"a term that names the bridge and drops", webContainer,
 			forwardPolicy(policyDrop, `,"term":[{"name":"no-lan","when":{"output-interface":"zcn-lan"},"then":{"drop":{}}}]`),
-			[]string{webPortNamed}},
-		{"a destination that names a set is not judged", webContainer,
-			forwardPolicy(policyDrop, `,"term":[{"name":"to-set","when":{"destination-address":"@servers"},"then":{"accept":{}}}]`),
 			[]string{webPortNamed}},
 		{"a dropping chain of the other family", webContainer,
 			`{"table":{"wan6":{"family":"ip6","chain":{"forward":{"type":"filter","hook":"forward","priority":"0","policy":"drop"}}}}}`, nil},
@@ -294,5 +293,246 @@ func TestForwardChainsRefuseUnorderedTerms(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "the terms of chain forward of firewall table wan cannot be read in their order") {
 		t.Fatalf("the refusal %q does not name the chain and the table", err.Error())
+	}
+}
+
+// policySectionsWithGroups is a delivery with container, interface, firewall,
+// and policy bodies.
+func policySectionsWithGroups(container, firewall, policy string) []sdk.ConfigSection {
+	return append(policySections(container, firewall), sdk.ConfigSection{
+		Root: policyRoot,
+		Data: `{"policy":` + policy + `}`,
+	})
+}
+
+// portFindingsWithGroups parses the delivery with policy definitions, applies
+// it through a fresh manager on a fake engine, and answers the port-blocked
+// check.
+func portFindingsWithGroups(t *testing.T, container, firewall, policy string) (Config, []rpc.DoctorCheckDiagnostic) {
+	t.Helper()
+	cfg, err := parseSections(policySectionsWithGroups(container, firewall, policy))
+	if err != nil {
+		t.Fatalf("parse refused a valid config: %v", err)
+	}
+	m := newManager()
+	m.receive(newFakeEngine())
+	if err := m.apply(context.Background(), cfg); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	findings, err := m.answerPortBlocked()
+	if err != nil {
+		t.Fatalf("the check answered an error: %v", err)
+	}
+	return cfg, findings
+}
+
+// appContainer publishes port 80 of web on container network app (bridge
+// zcn-app, prefix 10.88.0.0/24, assigned address 10.88.0.2).
+const appContainer = `{"network":{"app":{"prefix":["10.88.0.0/24"]}},` +
+	`"instance":{"web":{"network":[{"name":"app"}],"port":{"http":{"public-port":"8080","container-port":"80"}}}}}`
+
+// TestAcceptOfGroup validates that acceptOf resolves policy address-groups and
+// interface-groups over the delivered policy section, recognizes matching
+// prefixes and bridges, reports port-blocked when the resolved group does not
+// cover the container, and propagates errors for missing groups.
+//
+// VALIDATES: AC-11 and AC-21 policy group resolution in container port-blocked.
+// PREVENTS: skipping @group references or ignoring missing group definitions.
+func TestAcceptOfGroup(t *testing.T) {
+	const termDestContainers = `,"term":[{"name":"to-containers","when":{"destination-address":"@containers"},"then":{"accept":{}}}]`
+	const termDestMixed = `,"term":[{"name":"to-mixed","when":{"destination-address":["@standby","@containers"]},"then":{"accept":{}}}]`
+	const termOutBridges = `,"term":[{"name":"to-bridges","when":{"output-interface":"@bridges"},"then":{"accept":{}}}]`
+
+	t.Run("address group covering container reports no finding", func(t *testing.T) {
+		policy := `{"address-group":{"containers":{"cidr":["10.88.0.0/24"]}}}`
+		_, findings := portFindingsWithGroups(t, webContainer, forwardPolicy(policyDrop, termDestContainers), policy)
+		if len(findings) != 0 {
+			t.Fatalf("got %d findings %+v, want none", len(findings), findings)
+		}
+	})
+
+	t.Run("address group holding bare host covering container reports no finding", func(t *testing.T) {
+		policy := `{"address-group":{"containers":{"cidr":["10.88.0.2"]}}}`
+		_, findings := portFindingsWithGroups(t, webContainer, forwardPolicy(policyDrop, termDestContainers), policy)
+		if len(findings) != 0 {
+			t.Fatalf("got %d findings %+v, want none", len(findings), findings)
+		}
+	})
+
+	t.Run("address group missing container reports port-blocked", func(t *testing.T) {
+		policy := `{"address-group":{"containers":{"cidr":["10.99.0.0/24"]}}}`
+		_, findings := portFindingsWithGroups(t, webContainer, forwardPolicy(policyDrop, termDestContainers), policy)
+		if len(findings) != 1 {
+			t.Fatalf("got %d findings %+v, want 1", len(findings), findings)
+		}
+		finding := findings[0]
+		if finding.Code != codePortBlocked {
+			t.Fatalf("finding code %q, want %q", finding.Code, codePortBlocked)
+		}
+		if !strings.Contains(finding.Message, webPortNamed) {
+			t.Fatalf("finding message %q does not name %q", finding.Message, webPortNamed)
+		}
+		if !strings.Contains(finding.Message, "chain forward of firewall table wan") {
+			t.Fatalf("finding message %q does not name chain forward of table wan", finding.Message)
+		}
+		if finding.Fix != webFixLines+"commit now" {
+			t.Fatalf("finding fix is\n%s\nwant\n%scommit now", finding.Fix, webFixLines)
+		}
+	})
+
+	t.Run("mixed list with empty standby group recognizes containers", func(t *testing.T) {
+		policy := `{"address-group":{"standby":{},"containers":{"cidr":["10.88.0.0/24"]}}}`
+		_, findings := portFindingsWithGroups(t, webContainer, forwardPolicy(policyDrop, termDestMixed), policy)
+		if len(findings) != 0 {
+			t.Fatalf("got %d findings %+v, want none", len(findings), findings)
+		}
+	})
+
+	t.Run("output-interface group containing bridge accepts port", func(t *testing.T) {
+		policy := `{"interface-group":{"bridges":{"interface":["eth0","zcn-app"]}}}`
+		_, findings := portFindingsWithGroups(t, appContainer, forwardPolicy(policyDrop, termOutBridges), policy)
+		if len(findings) != 0 {
+			t.Fatalf("got %d findings %+v, want none", len(findings), findings)
+		}
+	})
+
+	t.Run("output-interface group without bridge reports port-blocked", func(t *testing.T) {
+		policy := `{"interface-group":{"bridges":{"interface":["eth0","zcn-other"]}}}`
+		_, findings := portFindingsWithGroups(t, appContainer, forwardPolicy(policyDrop, termOutBridges), policy)
+		if len(findings) != 1 {
+			t.Fatalf("got %d findings %+v, want 1", len(findings), findings)
+		}
+		if !strings.Contains(findings[0].Message, webPortNamed) {
+			t.Fatalf("finding message %q does not name %q", findings[0].Message, webPortNamed)
+		}
+		if !strings.Contains(findings[0].Fix, "output-interface zcn-app") {
+			t.Fatalf("finding fix %q does not name bridge zcn-app", findings[0].Fix)
+		}
+	})
+
+	t.Run("policy-only group edit produces a new config", func(t *testing.T) {
+		before, err := parseSections(policySectionsWithGroups(webContainer, forwardPolicy(policyDrop, termDestContainers),
+			`{"address-group":{"containers":{"cidr":["10.99.0.0/24"]}}}`))
+		if err != nil {
+			t.Fatalf("parse before edit: %v", err)
+		}
+		after, err := parseSections(policySectionsWithGroups(webContainer, forwardPolicy(policyDrop, termDestContainers),
+			`{"address-group":{"containers":{"cidr":["10.88.0.0/24"]}}}`))
+		if err != nil {
+			t.Fatalf("parse after edit: %v", err)
+		}
+		if reflect.DeepEqual(before, after) {
+			t.Fatal("editing policy address-group produced an equal Config, so reload would not update port-blocked")
+		}
+	})
+
+	t.Run("unknown address group propagates error", func(t *testing.T) {
+		termMissing := `,"term":[{"name":"to-missing","when":{"destination-address":"@missing"},"then":{"accept":{}}}]`
+		_, err := parseSections(policySectionsWithGroups(webContainer, forwardPolicy(policyDrop, termMissing), `{}`))
+		if err == nil {
+			t.Fatal("missing address group was accepted")
+		}
+		if _, ok := errors.AsType[*opererr.Error](err); !ok {
+			t.Fatalf("error is not an opererr.Error: %v", err)
+		}
+		if !strings.Contains(err.Error(), "@missing") {
+			t.Fatalf("error %q does not name @missing", err.Error())
+		}
+	})
+
+	t.Run("missing policy delivery for group reference fails closed", func(t *testing.T) {
+		termMissing := `,"term":[{"name":"to-missing","when":{"destination-address":"@missing"},"then":{"accept":{}}}]`
+		_, err := parseSections(policySections(webContainer, forwardPolicy(policyDrop, termMissing)))
+		if err == nil {
+			t.Fatal("group reference without delivered policy section was accepted")
+		}
+		if _, ok := errors.AsType[*opererr.Error](err); !ok {
+			t.Fatalf("error is not an opererr.Error: %v", err)
+		}
+	})
+
+	t.Run("unknown interface group propagates error", func(t *testing.T) {
+		termMissing := `,"term":[{"name":"to-missing","when":{"output-interface":"@missing"},"then":{"accept":{}}}]`
+		_, err := parseSections(policySectionsWithGroups(appContainer, forwardPolicy(policyDrop, termMissing), `{}`))
+		if err == nil {
+			t.Fatal("missing interface group was accepted")
+		}
+		if _, ok := errors.AsType[*opererr.Error](err); !ok {
+			t.Fatalf("error is not an opererr.Error: %v", err)
+		}
+		if !strings.Contains(err.Error(), "@missing") {
+			t.Fatalf("error %q does not name @missing", err.Error())
+		}
+	})
+}
+
+// TestAcceptsRejectsUnmatchableDestinationBesideBridge validates that an
+// accepting forward term whose destination-address resolves to zero effective
+// prefixes (literal none, a nobody group, or an empty complement) is excluded
+// from ForwardChain.Accepts and never counted as accepting even when
+// output-interface on the same term matches the container bridge.
+//
+// VALIDATES: AC-11 and AC-21 strict AND-condition exclusion for unmatchable destination-address.
+// PREVENTS: suppressing port-blocked warnings when a bridge match sits beside an unmatchable destination.
+func TestAcceptsRejectsUnmatchableDestinationBesideBridge(t *testing.T) {
+	policy := `{"interface-group":{"bridges":{"interface":["zcn-app"]}},` +
+		`"address-group":{` +
+		`"quarantine":{"cidr":["none"]},` +
+		`"empty-comp":{"cidr":["0.0.0.0/0"],"invert":"yes"}` +
+		`}}`
+
+	bridgeModes := []struct {
+		name  string
+		outIf string
+	}{
+		{"literal bridge", `"zcn-app"`},
+		{"interface-group bridge", `"@bridges"`},
+	}
+
+	unmatchableCases := []struct {
+		name string
+		dest string
+	}{
+		{"literal none", `["none"]`},
+		{"nobody group quarantine", `"@quarantine"`},
+		{"empty complement group", `"@empty-comp"`},
+	}
+
+	for _, mode := range bridgeModes {
+		t.Run(mode.name+" positive control without destination-address", func(t *testing.T) {
+			terms := `,"term":[{"name":"to-app","when":{"output-interface":` + mode.outIf + `},"then":{"accept":{}}}]`
+			cfg, findings := portFindingsWithGroups(t, appContainer, forwardPolicy(policyDrop, terms), policy)
+			if len(cfg.Forward) != 1 || len(cfg.Forward[0].Accepts) != 1 {
+				t.Fatalf("forward accepts %+v, want 1 accept term", cfg.Forward)
+			}
+			if len(findings) != 0 {
+				t.Fatalf("positive control reported %d findings %+v, want none", len(findings), findings)
+			}
+		})
+
+		for _, tc := range unmatchableCases {
+			t.Run(mode.name+" beside "+tc.name, func(t *testing.T) {
+				terms := `,"term":[{"name":"to-none","when":{"output-interface":` + mode.outIf + `,"destination-address":` + tc.dest + `},"then":{"accept":{}}}]`
+				cfg, findings := portFindingsWithGroups(t, appContainer, forwardPolicy(policyDrop, terms), policy)
+				if len(cfg.Forward) != 1 {
+					t.Fatalf("got %d forward chains, want 1", len(cfg.Forward))
+				}
+				if len(cfg.Forward[0].Accepts) != 0 {
+					t.Fatalf("unmatchable term remained in ForwardChain.Accepts: %+v", cfg.Forward[0].Accepts)
+				}
+				if len(findings) != 1 {
+					t.Fatalf("got %d findings %+v, want 1 port-blocked finding", len(findings), findings)
+				}
+				if findings[0].Code != codePortBlocked {
+					t.Fatalf("finding code %q, want %q", findings[0].Code, codePortBlocked)
+				}
+				if !strings.Contains(findings[0].Message, webPortNamed) {
+					t.Fatalf("finding message %q does not name %q", findings[0].Message, webPortNamed)
+				}
+				if !strings.Contains(findings[0].Fix, "output-interface zcn-app") {
+					t.Fatalf("finding fix %q does not name zcn-app", findings[0].Fix)
+				}
+			})
+		}
 	}
 }

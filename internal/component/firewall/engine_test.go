@@ -219,9 +219,14 @@ func TestConfigureAtStartRefusesInvalidFirewallConfig(t *testing.T) {
 		return &countingBackend{onApply: func(_ []Table) { applyCalls++ }}, nil
 	}))
 
-	// Invalid set: element carries timeout without flags-timeout on the set.
-	data := `{"firewall":{"backend":"kernel","table":{"wan":{"family":"inet","set":{"blocked":{"type":"ipv4","element":{"10.0.0.1":{"timeout":"3600"}}}},"chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":{"block":{"when":{"source-address":"@blocked"},"then":{"drop":""}}}}}}}}}`
-	sections := []sdk.ConfigSection{{Root: ConfigRoot, Data: data}}
+	// Invalid firewall/policy combination: IPv6-only policy address-group
+	// referenced inside a family ip table.
+	policyData := `{"policy":{"address-group":{"blocked":{"cidr":["2001:db8::/32"]}}}}`
+	data := `{"firewall":{"backend":"kernel","table":{"wan":{"family":"ip","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":{"block":{"when":{"source-address":"@blocked"},"then":{"drop":""}}}}}}}}}`
+	sections := []sdk.ConfigSection{
+		{Root: ConfigRoot, Data: data},
+		{Root: configRootPolicy, Data: policyData},
+	}
 
 	var activeCfg atomic.Pointer[firewallConfig]
 	var logged bytes.Buffer
@@ -231,8 +236,8 @@ func TestConfigureAtStartRefusesInvalidFirewallConfig(t *testing.T) {
 	require.Error(t, err, "configureAtStart must refuse an invalid firewall config so the start fails")
 	startOpErr, isStartOpErr := errors.AsType[*opererr.Error](err)
 	require.True(t, isStartOpErr, "the start refusal must carry the operator error, got %T: %v", err, err)
-	assert.Contains(t, startOpErr.Problem(), "10.0.0.1", "the refusal must name the element that is wrong")
-	assert.Contains(t, err.Error(), "flags-timeout", "the refusal must name the missing flags-timeout")
+	assert.Contains(t, startOpErr.Problem(), "blocked", "the refusal must name the group that is wrong")
+	assert.Contains(t, err.Error(), "IPv4", "the refusal must name the missing address family")
 	assert.Contains(t, err.Error(), "fix: ", "the refusal must carry the fix")
 	assert.Equal(t, 0, applyCalls, "an invalid firewall config must not apply any partial or approximated tables")
 	assert.Nil(t, LastApplied(), "an invalid firewall config must not record applied tables")
@@ -241,21 +246,30 @@ func TestConfigureAtStartRefusesInvalidFirewallConfig(t *testing.T) {
 
 	// Offline validate and reload verify refuse the same config.
 	verifyErr := VerifyConfig(sections)
-	require.Error(t, verifyErr, "VerifyConfig must refuse invalid firewall set config")
+	require.Error(t, verifyErr, "VerifyConfig must refuse invalid firewall group family mismatch")
 	_, isOperErr := errors.AsType[*opererr.Error](verifyErr)
 	assert.True(t, isOperErr, "VerifyConfig error must wrap *opererr.Error, got %T: %v", verifyErr, verifyErr)
 	_, reloadErr := parseAndVerifyFirewallSections(sections, nil)
-	require.Error(t, reloadErr, "reload verify must refuse invalid firewall set config")
+	require.Error(t, reloadErr, "reload verify must refuse invalid firewall group family mismatch")
 	_, reloadIsOperErr := errors.AsType[*opererr.Error](reloadErr)
 	assert.True(t, reloadIsOperErr, "reload verify error must wrap *opererr.Error, got %T: %v", reloadErr, reloadErr)
 
-	// The corrected config (flags-timeout added) verifies cleanly, so the fix
-	// the refusal names is the one that clears it.
-	validData := `{"firewall":{"backend":"kernel","table":{"wan":{"family":"inet","set":{"blocked":{"type":"ipv4","flags-timeout":"","element":{"10.0.0.1":{"timeout":"3600"}}}},"chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":{"block":{"when":{"source-address":"@blocked"},"then":{"drop":""}}}}}}}}}`
-	validCfg, validErr := parseAndVerifyFirewallSections([]sdk.ConfigSection{{Root: ConfigRoot, Data: validData}}, nil)
+	// The corrected config (family ip6) verifies cleanly, so the fix the
+	// refusal names is the one that clears it.
+	validData := `{"firewall":{"backend":"kernel","table":{"wan":{"family":"ip6","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":{"block":{"when":{"source-address":"@blocked"},"then":{"drop":""}}}}}}}}}`
+	validSections := []sdk.ConfigSection{
+		{Root: ConfigRoot, Data: validData},
+		{Root: configRootPolicy, Data: policyData},
+	}
+	validCfg, validErr := parseAndVerifyFirewallSections(validSections, nil)
 	require.NoError(t, validErr, "the corrected config must verify cleanly")
 	assert.True(t, validCfg.Configured)
 	assert.Len(t, validCfg.Tables, 1)
+
+	// Missing policy delivery on reload must fail closed rather than reusing the
+	// previous transaction's policy definitions.
+	_, missingPolicyErr := parseAndVerifyFirewallSections([]sdk.ConfigSection{{Root: ConfigRoot, Data: validData}}, validCfg)
+	require.Error(t, missingPolicyErr, "missing policy section must fail closed instead of reusing previous transaction")
 
 	// A parseConfigSections failure at `ze start` (non-canonical source-address
 	// prefix with host bits set) refuses the start the same way.
@@ -272,16 +286,17 @@ func TestConfigureAtStartRefusesInvalidFirewallConfig(t *testing.T) {
 
 	// `ze doctor` (config-semantics -> config.ValidateSemantics -> firewall.VerifyConfig)
 	// reports the same fault under config-plugin-verify.
+	combined := `{"policy":{"address-group":{"blocked":{"cidr":["2001:db8::/32"]}}},"firewall":{"backend":"kernel","table":{"wan":{"family":"ip","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":{"block":{"when":{"source-address":"@blocked"},"then":{"drop":""}}}}}}}}}`
 	var raw map[string]any
-	require.NoError(t, json.Unmarshal([]byte(data), &raw))
+	require.NoError(t, json.Unmarshal([]byte(combined), &raw))
 	tree, err := config.TreeFromPluginMap(raw)
 	require.NoError(t, err)
 	var found []diagnostic.Diagnostic
 	for _, d := range config.ValidateSemantics(tree) {
-		if d.Code == diagnostic.CodeConfigPluginVerify && strings.Contains(d.Message, "flags-timeout") {
+		if d.Code == diagnostic.CodeConfigPluginVerify && strings.Contains(d.Message, "blocked") {
 			found = append(found, d)
 		}
 	}
-	require.Len(t, found, 1, "config.ValidateSemantics must emit one config-plugin-verify finding for the invalid set")
+	require.Len(t, found, 1, "config.ValidateSemantics must emit one config-plugin-verify finding for the invalid group family")
 	assert.Equal(t, diagnostic.SeverityError, found[0].Severity)
 }

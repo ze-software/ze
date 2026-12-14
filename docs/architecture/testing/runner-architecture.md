@@ -533,6 +533,13 @@ such tests running at once collide however the lease spans fall.
 <!-- source: internal/test/fixture/plugin_fixture_02.go -- as112DoH02, as112DoHAddress02 -->
 <!-- test: internal/test/fixture/plugin_fixture_12_rbac_test.go -- TestRBACWebFixtureTakesTheLeasedWebPort, TestRBACWebFixtureWaitsForTheReportedListener, TestAS112DoHFixtureTakesTheLeasedPort -->
 
+Kernel firewall set flag and element-timeout behavior (for internal producers
+and dynamic sets, after removal of operator `firewall table * set *` config) is
+exercised by the compiled `firewallSetElementTimeout` netfilter fixture, which
+verifies `firewall.Set.Validate()` flag/element refusals and programs a real
+timed nftables set element for `nft list set` readback.
+<!-- source: internal/test/fixture/netfilter_fixture_firewall.go -- firewallSetElementTimeout, verifyFirewallSetModelFlagRefusals -->
+
 These are same-host, same-user advisory leases for processes sharing `/tmp`,
 not universal socket reservations. They cannot exclude a nonparticipating
 process that binds after probing, or coordinate isolated lock filesystems.

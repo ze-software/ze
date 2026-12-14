@@ -252,6 +252,32 @@ in it. You cannot invert an empty group or a group that holds `none`.
 <!-- source: internal/core/policygroup/source.go -- inspect -->
 <!-- source: internal/core/policygroup/resolve.go -- expand -->
 
+### Typed policy groups
+
+Alongside `address-group`, `policy` defines four typed scalar groups, each with
+its own `@<name>` namespace and tab completion scoped to its kind:
+
+- `port-group <name> { port [ 80 443 8080-8090 ]; }` (`policy:port-member`) —
+  single decimal ports and inclusive ranges (`1-65535`), one per entry (no
+  comma-lists).
+- `interface-group <name> { interface [ eth0 eth1 ]; }`
+  (`policy:interface-member`) — exact Linux interface names (`1-15` bytes, no
+  trailing `*` wildcard).
+- `mark-group <name> { mark [ 100 0x200 ]; }` (`policy:mark-member`) —
+  unsigned 32-bit decimal or `0x` hex marks without masks (definition only; no
+  firewall match reads it yet).
+- `mac-group <name> { mac [ 00:11:22:33:44:55 ]; }` (`policy:mac-member`) —
+  six colon-separated hex octets (definition only; no firewall match reads it
+  yet).
+
+Operator-defined `firewall table <t> set <name>` blocks are removed; firewall
+terms, policy routes, container `port-blocked` checks, and WireGuard
+`allowed-ips` all reference these `policy` groups via `@<name>` (see the
+[Firewall guide](firewall.md#converting-from-firewall-table-t-set-name)).
+<!-- source: internal/component/policy/typed_group.go -- portGroupReference, interfaceGroupReference, markGroupReference, macGroupReference -->
+<!-- source: internal/core/policygroup/typed.go -- ResolvePort, ResolveInterface, KindPort, KindInterface, KindMark, KindMAC -->
+<!-- source: test/parse/typed-policy-groups.ci -- typed policy groups grammar, kind isolation, and deletion/emptying refusals -->
+
 ### Service source access lists
 
 Every client-facing service container accepts `allow-from` and `deny-from`

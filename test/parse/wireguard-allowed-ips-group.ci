@@ -1,0 +1,82 @@
+# Test: Does `ze config validate` accept policy address-group references,
+#       empty standby groups beside literals, bare host addresses, and clearing
+#       forms on WireGuard peer `allowed-ips`, while refusing host bits with
+#       the canonical network fix?
+# Question: Through `ze config validate`:
+#   1. Does a WireGuard interface accept `allowed-ips [ @branch 10.9.0.0/24 ]`
+#      (dual-family group), `allowed-ips [ @standby 10.20.0.0/24 ]` (empty
+#      standby group beside literal), bare host `10.0.0.1`, `[ none ]`,
+#      `@quarantine`, and `@empty-comp`?
+#   2. Does a WireGuard peer with host bits (`allowed-ips [ 10.0.0.1/24 ]`)
+#      fail validation naming the host-bits defect and the fix
+#      `set interface wireguard wg0 peer p1 allowed-ips 10.0.0.0/24`?
+# Why a unit test cannot decide it: proves the compiled `ze-iface-conf` YANG
+# schema (`policy:address-member`), reference walk, and registered interface
+# verifier behind `ze config validate` agree on real config files.
+# VALIDATES: spec-address-group-consumers-1-forwarding AC-12 and AC-13.
+# PREVENTS: rejecting valid @group/standby/host/none WireGuard allowed-ips
+#           configs or accepting non-canonical prefixes with host bits set.
+
+stdin=valid:terminator=EOF_VALID
+policy {
+	address-group branch {
+		cidr [ 10.1.0.0/24 2001:db8:1::/48 ];
+	}
+	address-group standby { }
+	address-group quarantine {
+		cidr [ none ];
+	}
+	address-group empty-comp {
+		cidr [ 0.0.0.0/0 ];
+		invert yes;
+	}
+}
+interface {
+	wireguard wg0 {
+		private-key "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+		peer p1 {
+			public-key "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=";
+			allowed-ips [ @branch 10.9.0.0/24 ];
+		}
+		peer p2 {
+			public-key "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=";
+			allowed-ips [ @standby 10.20.0.0/24 ];
+		}
+		peer p3 {
+			public-key "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=";
+			allowed-ips [ 10.0.0.1 ];
+		}
+		peer p4 {
+			public-key "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU=";
+			allowed-ips [ none ];
+		}
+		peer p5 {
+			public-key "BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY=";
+			allowed-ips [ @quarantine ];
+		}
+		peer p6 {
+			public-key "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
+			allowed-ips [ @empty-comp ];
+		}
+	}
+}
+EOF_VALID
+
+stdin=host-bits:refused=config-yang-reference:terminator=EOF_HOST_BITS
+interface {
+	wireguard wg0 {
+		private-key "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+		peer p1 {
+			public-key "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=";
+			allowed-ips [ 10.0.0.1/24 ];
+		}
+	}
+}
+EOF_HOST_BITS
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=valid:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=host-bits:exit=1
+expect=stdout:contains=has host bits set
+expect=stdout:contains=set interface wireguard wg0 peer p1 allowed-ips 10.0.0.0/24

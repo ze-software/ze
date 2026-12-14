@@ -1,29 +1,27 @@
 # Test: VyOS migration feedback additions work end-to-end through the real ze
-# binary: bare host IP normalization to /32 and /128, overlapping interval sets
-# accepted by validate and warned by ze doctor, named ifname sets in
-# input-interface/output-interface, exact IPv6 hop-limit matching, and VRRP
+# binary: bare host IP normalization to /32 and /128, overlapping address-group
+# prefixes accepted by validate and warned by ze doctor, named interface-groups
+# in input-interface/output-interface, exact IPv6 hop-limit matching, and VRRP
 # checksum-mismatch diagnostic metadata.
-# VALIDATES: GitHub issue #52 firewall and VRRP doctor additions.
+# VALIDATES: GitHub issue #52 firewall and VRRP doctor additions, and
+#            spec-address-group-consumers-1-forwarding AC-8, AC-14, AC-17.
 # PREVENTS: CLI/config/doctor regressions where unit tests pass while the real
-# binary rejects bare IPs, overlapping sets, @ifname sets, hop-limit, or omits
-# diagnostic metadata.
+# binary rejects bare IPs, overlapping groups, @interface-group refs, hop-limit,
+# or omits diagnostic metadata.
 
 tmpfs=vyos-firewall.conf:terminator=EOF_FW
+policy {
+    address-group nets {
+        cidr [ 10.0.0.0/8 10.1.0.0/16 ];
+    }
+    interface-group wan_ifaces {
+        interface [ eth0 eth1 ];
+    }
+}
 firewall {
     backend kernel;
     table wan {
         family inet;
-        set nets {
-            type ipv4;
-            flags-interval;
-            element 10.0.0.0/8 {}
-            element 10.1.0.0/16 {}
-        }
-        set wan_ifaces {
-            type ifname;
-            element eth0 {}
-            element eth1 {}
-        }
         chain input {
             type filter;
             hook input;
@@ -65,7 +63,7 @@ expect=exit:code=0
 
 cmd=foreground:seq=3:exec=ze doctor config vyos-firewall.conf | json:timeout=60s
 expect=stdout:contains=doctor-firewall-set-overlap
-expect=stdout:contains=delete firewall table wan set nets element 10.1.0.0/16
+expect=stdout:contains=delete policy address-group nets cidr 10.1.0.0/16
 
 cmd=foreground:seq=4:exec=ze show diagnostic doctor-firewall-set-overlap:exit=0
 expect=stdout:contains=doctor-firewall-set-overlap

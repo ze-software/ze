@@ -1,0 +1,92 @@
+# Test: Does `ze config validate` refuse an empty `@standby` address group alone
+#       on both drop and accept firewall terms, naming the leaf, `standby`, and
+#       the fix, while accepting `@standby` beside a real prefix?
+# Question: When `policy address-group standby {}` is empty, does offline
+#           validation refuse `source-address @standby` alone on both a `drop`
+#           term and an `accept` term with the exact leaf path and fix to add
+#           members or write `none`, while accepting `[ @standby 10.0.0.0/8 ]`?
+# Why a unit test cannot decide it: proves the CLI reference walk wired to the
+# installed `ze-firewall-conf` schema judges both drop and accept terms before
+# firewall verification runs.
+# VALIDATES: spec-address-group-consumers-1-forwarding AC-4.
+# PREVENTS: treating an empty address group alone as matching nobody or
+#           matching everything on a firewall term.
+
+stdin=drop-empty:refused=config-yang-reference:terminator=EOF_DROP_EMPTY
+policy {
+	address-group standby { }
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term block {
+				when { source-address @standby; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_DROP_EMPTY
+
+stdin=accept-empty:refused=config-yang-reference:terminator=EOF_ACCEPT_EMPTY
+policy {
+	address-group standby { }
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy drop;
+			term allow {
+				when { source-address @standby; }
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_ACCEPT_EMPTY
+
+stdin=beside-member:terminator=EOF_BESIDE
+policy {
+	address-group standby { }
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term block {
+				when { source-address [ @standby 10.0.0.0/8 ]; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_BESIDE
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=drop-empty:exit=1
+expect=stdout:contains=firewall table edge chain input term block when source-address names only empty address groups: @standby
+expect=stdout:contains=an empty address group adds no address, so the list would mean nothing on its own
+expect=stdout:contains=fix: set policy address-group standby cidr <prefix>, to give it members, or set policy address-group standby cidr none, to mean nobody, or add another member to firewall table edge chain input term block when source-address
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=accept-empty:exit=1
+expect=stdout:contains=firewall table edge chain input term allow when source-address names only empty address groups: @standby
+expect=stdout:contains=an empty address group adds no address, so the list would mean nothing on its own
+expect=stdout:contains=fix: set policy address-group standby cidr <prefix>, to give it members, or set policy address-group standby cidr none, to mean nobody, or add another member to firewall table edge chain input term allow when source-address
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=beside-member:exit=0
+expect=stdout:contains=configuration valid

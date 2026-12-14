@@ -408,6 +408,16 @@ type Registration struct {
 	// (internal/component/plugin/server/startup_optional.go, requiredRoots).
 	HoldsBoot bool
 
+	// BootHoldRoots declares narrow config subtrees under this plugin's
+	// ownership that hold the boot without setting HoldsBoot on the plugin's
+	// whole ConfigRoots. A start-time data-plane exclusion that would prune,
+	// disable or rewrite a node under any listed root refuses the start with
+	// the strict commit error, while sibling subtrees under ConfigRoots stay
+	// excludable. Used by interface for interface/wireguard so WireGuard
+	// allowed-ips holds boot without blocking VPP startup pruning of
+	// kernel-only interface/.../dhcp and interface/tunnel/.../gre/ttl.
+	BootHoldRoots []string
+
 	// PreservesForwardingState answers whether the routes this plugin installs
 	// stay in the forwarding plane after ze stops. It is handed the whole
 	// lowered configuration and reads its OWN config root out of it, because
@@ -724,6 +734,11 @@ func Register(reg Registration) error { //nolint:gocritic // hugeParam: Registra
 	for i, dc := range reg.DoctorChecks {
 		if err := validateDoctorCheckDef(reg.Name, i, dc); err != nil {
 			return err
+		}
+	}
+	for _, root := range reg.BootHoldRoots {
+		if strings.TrimPrefix(root, "/") == "" {
+			return fmt.Errorf("registry: plugin %q has empty boot-hold root", reg.Name)
 		}
 	}
 	if err := validateDataPlaneDecl(&reg); err != nil {

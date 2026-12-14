@@ -128,24 +128,30 @@ forward hook.
 The doctor check `container-port-blocked` reports a published port the policy
 blocks, as a warning under `doctor-container-port-blocked`. It runs in the
 plugin's process, internal and forked alike, and makes no engine call: the
-parse reads the `firewall` root beside the container root and keeps, in the
-network config, each base chain at the forward hook whose policy is drop,
-with the output interface and the destination prefix of each of its accepting
-terms. The apply records those chains beside the ports it translated, with
-the address each port is translated to, and the check judges that record.
+parse reads the `firewall` and `policy` roots beside the container root
+(`container.RegisterSiblingConfigRead`), resolves `@group` references on each
+accepting term through `policygroup`, and keeps, in the network config, each
+base chain at the forward hook whose policy is drop, with the resolved output
+interfaces and destination prefixes of each of its usable accepting terms. The
+apply records those chains beside the ports it translated, with the address
+each port is translated to, and the check judges that record.
 
 | Fact | Behaviour |
 |------|-----------|
-| What it reads | The committed firewall config, which the firewall component applies at the same commit. It does not read the kernel's ruleset, so a rule written with another tool is not seen |
-| When a port is reported | A dropping forward chain whose table carries the family of the port's target (`inet` both, `ip` IPv4, `ip6` IPv6) holds no accepting term that names the bridge as `output-interface` (the name, or a prefix before a trailing asterisk) or a `destination-address` prefix that holds the target |
-| What it does not judge | The rest of a term. It reports a port a term accepts by another match, and a destination that names a set; it does not see a drop term ahead of the accepting one, or a chain at the input or output hook |
+| What it reads | The committed `firewall` and `policy` config sections delivered together in the same transaction (`acceptOf` resolves `destination-address` via `policygroup.ResolveStatic` and `output-interface` via `policygroup.ResolveInterface`). Missing or invalid policy-group definitions propagate an error. It does not read the kernel's ruleset, so a rule written with another tool is not seen |
+| When a port is reported | A dropping forward chain whose table carries the family of the port's target (`inet` both, `ip` IPv4, `ip6` IPv6) holds no usable accepting term that names the bridge as `output-interface` (exact name, trailing-asterisk prefix, or resolved `@interface-group` member) or a resolved `destination-address` prefix (literal or `@address-group` member) that holds the target. Because nftables ANDs every match in a `when` block, a term whose present `destination-address` resolves to zero effective prefixes — explicit `none`, a group holding `none`, or an empty complement (`EmptyComplements`) — matches no packets and `acceptOf` excludes it from `ForwardChain.Accepts` even when `output-interface` matches the container bridge |
+| What it does not judge | The rest of a term (protocol, port, source address, or runtime-sourced address groups outside commit-only groups). It reports a port a term accepts by another match; it does not see a drop term ahead of the accepting one, or a chain at the input or output hook |
 | The finding | One per port entry and blocking chain: the container, the port entry, the chain and the table, the bridge and the address |
 | The fix | The accepting term as `set firewall table T chain C term container_INSTANCE_PORT ...` lines (protocol, destination port the container port, output interface the bridge, `then accept`) followed by `commit now`, to paste into `ze config edit` |
-| A policy commit | A commit that changes only the firewall section is delivered to the plugin with the container root, gives a network config that differs, and is applied, so the finding follows the policy |
+| A policy commit | A commit that changes only the `firewall` or `policy` section is delivered to the plugin with the container root, gives a network config that differs when resolved chains change, and is applied, so the finding follows both firewall rules and policy-group edits |
 | A disabled container | Has no translation and no finding |
 
-<!-- source: internal/plugins/container/network/policy.go -- parseForwardChains, ForwardChain, ForwardAccept, portPolicy, publishedPorts, acceptingTerm, answerPortBlocked -->
+<!-- source: internal/plugins/container/network/policy.go -- parseForwardChains, acceptOf, ForwardChain, ForwardAccept, portPolicy, publishedPorts, acceptingTerm, answerPortBlocked -->
+<!-- source: internal/plugins/container/network/register.go -- init -->
+<!-- source: internal/core/policygroup/resolve.go -- ResolveStatic -->
+<!-- source: internal/core/policygroup/typed.go -- ResolveInterface -->
 <!-- source: internal/test/containerprobe/policy.go -- blocked, adopt -->
+<!-- source: test/container/port-blocked-address-group.ci -- container port-blocked check with policy address-group, interface-group, none, and empty complement -->
 
 ### The forwarding defaults
 

@@ -1,0 +1,257 @@
+# Test: Does a live WireGuard interface program dual-family `policy address-group`
+#       allowed-ips into the kernel, clear all allowed addresses when a peer is
+#       replaced with `@quarantine` (`none`) or `@empty-comp` (`invert yes` of
+#       `0.0.0.0/0`), and update a sibling peer on a policy-only group commit?
+# Question: Through a running daemon on Linux with CAP_NET_ADMIN:
+#   1. With `p1` using `[ @branch 10.9.0.0/24 ]` (`branch` = IPv4 + IPv6) and
+#      `p2` using `[ @standby 10.20.0.0/24 ]` (`standby` empty), does kernel
+#      device readback (`ze interface scan --managed --config`, which reads the
+#      kernel netdev through wgctrl) show all three prefixes on `p1` and only
+#      `10.20.0.0/24` on `p2`?
+#   2. After replacing `p1`'s `allowed-ips` with `@quarantine` (`cidr [ none ]`),
+#      does kernel readback show zero allowed addresses left on `p1` while `p2`
+#      retains `10.20.0.0/24`?
+#   3. After restoring `@branch` on `p1` and then replacing `p1`'s `allowed-ips`
+#      with `@empty-comp` (`cidr [ 0.0.0.0/0 ]; invert yes;`), does kernel
+#      readback again show zero allowed addresses left on `p1` while `p2`
+#      retains `10.20.0.0/24`?
+#   4. After a policy-only commit adding `10.21.0.0/24` to `standby` (without
+#      editing `interface`), does kernel readback show `p2` holding both
+#      `10.20.0.0/24` and `10.21.0.0/24` while `p1` stays empty?
+# Why a unit test cannot decide it: proves live config transaction decomposition,
+# `ConfigReads: policy` reload delivery, `ConfigureWireguardDevice` kernel
+# programming with `ReplacePeers: true`, and actual kernel `wgctrl` readback.
+# VALIDATES: spec-address-group-consumers-1-forwarding AC-12, AC-20, and AC-21.
+# PREVENTS: stale allowed-ips remaining in the kernel when a WireGuard peer
+#           switches to `none` or an empty complement, or policy-only edits
+#           failing to reconcile WireGuard peers.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.interface:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+tmpfs=edit.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+policy {
+	address-group branch {
+		cidr [ 10.1.0.0/24 2001:db8:1::/48 ];
+	}
+	address-group standby { }
+	address-group quarantine {
+		cidr [ none ];
+	}
+	address-group empty-comp {
+		cidr [ 0.0.0.0/0 ];
+		invert yes;
+	}
+}
+interface {
+	wireguard wggrp0 {
+		listen-port 51825;
+		private-key "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+		peer p1 {
+			public-key "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=";
+			allowed-ips [ @branch 10.9.0.0/24 ];
+		}
+		peer p2 {
+			public-key "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=";
+			allowed-ips [ @standby 10.20.0.0/24 ];
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=to-quarantine.script:terminator=EOF_QUARANTINE
+send delete interface wireguard wggrp0 peer p1 allowed-ips @branch
+send delete interface wireguard wggrp0 peer p1 allowed-ips 10.9.0.0/24
+send set interface wireguard wggrp0 peer p1 allowed-ips @quarantine
+send commit now
+wait Session committed:
+kill
+EOF_QUARANTINE
+
+tmpfs=to-branch.script:terminator=EOF_BRANCH
+send delete interface wireguard wggrp0 peer p1 allowed-ips @quarantine
+send set interface wireguard wggrp0 peer p1 allowed-ips @branch
+send commit now
+wait Session committed:
+kill
+EOF_BRANCH
+
+tmpfs=to-empty-comp.script:terminator=EOF_EMPTY_COMP
+send delete interface wireguard wggrp0 peer p1 allowed-ips @branch
+send set interface wireguard wggrp0 peer p1 allowed-ips @empty-comp
+send commit now
+wait Session committed:
+kill
+EOF_EMPTY_COMP
+
+tmpfs=populate-standby.script:terminator=EOF_STANDBY
+send set policy address-group standby cidr 10.21.0.0/24
+send commit now
+wait Session committed:
+kill
+EOF_STANDBY
+
+tmpfs=check-wg.sh:terminator=EOF_CHECK
+set -eu
+phase="$1"
+out=$(ze interface scan --managed --config)
+printf '%s\n' "$out"
+
+# Extract the allowed-ips tokens (space-separated, or empty) for one peer by public key.
+peer_ips() {
+	want_key="$1"
+	printf '%s\n' "$out" | awk -v key="$want_key" '
+		/wireguard wggrp0 \{/ { in_wg = 1; next }
+		in_wg && /^    \}/ { in_wg = 0; next }
+		in_wg && /peer / { in_peer = 1; cur_key = ""; cur_ips = ""; next }
+		in_peer && /public-key/ {
+			gsub(/.*public-key "|";.*/, "", $0)
+			cur_key = $0
+			next
+		}
+		in_peer && /allowed-ips \[/ {
+			gsub(/.*allowed-ips \[ *| *\];.*/, "", $0)
+			cur_ips = $0
+			next
+		}
+		in_peer && /^        \}/ {
+			if (cur_key == key) {
+				found = 1
+				print cur_ips
+			}
+			in_peer = 0
+		}
+		END {
+			if (!found) {
+				printf "MISSING_PEER:%s\n", key > "/dev/stderr"
+				exit 2
+			}
+		}
+	'
+}
+
+P1_KEY="AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="
+P2_KEY="AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM="
+
+p1_ips=$(peer_ips "$P1_KEY")
+p2_ips=$(peer_ips "$P2_KEY")
+printf 'READBACK %s: p1=[%s] p2=[%s]\n' "$phase" "$p1_ips" "$p2_ips"
+
+assert_has() {
+	haystack="$1"
+	needle="$2"
+	label="$3"
+	case " $haystack " in
+		*" $needle "*) ;;
+		*) echo "FAIL $phase: $label missing $needle (got: [$haystack])" >&2; exit 1 ;;
+	esac
+}
+
+assert_empty() {
+	val="$1"
+	label="$2"
+	if [ -n "$val" ]; then
+		echo "FAIL $phase: $label expected empty allowed-ips, got [$val]" >&2
+		exit 1
+	fi
+}
+
+case "$phase" in
+phase1)
+	assert_has "$p1_ips" "10.1.0.0/24" "p1"
+	assert_has "$p1_ips" "10.9.0.0/24" "p1"
+	assert_has "$p1_ips" "2001:db8:1::/48" "p1"
+	if [ "$p2_ips" != "10.20.0.0/24" ]; then
+		echo "FAIL $phase: p2 expected exactly [10.20.0.0/24], got [$p2_ips]" >&2
+		exit 1
+	fi
+	echo "PHASE1_OK"
+	;;
+phase2)
+	assert_empty "$p1_ips" "p1 after @quarantine"
+	assert_has "$p2_ips" "10.20.0.0/24" "p2"
+	echo "PHASE2_OK"
+	;;
+phase3a)
+	assert_has "$p1_ips" "10.1.0.0/24" "p1 restored"
+	assert_has "$p1_ips" "2001:db8:1::/48" "p1 restored"
+	assert_has "$p2_ips" "10.20.0.0/24" "p2"
+	echo "PHASE3A_OK"
+	;;
+phase3b)
+	assert_empty "$p1_ips" "p1 after @empty-comp"
+	assert_has "$p2_ips" "10.20.0.0/24" "p2"
+	echo "PHASE3B_OK"
+	;;
+phase4)
+	assert_empty "$p1_ips" "p1 after standby edit"
+	assert_has "$p2_ips" "10.20.0.0/24" "p2"
+	assert_has "$p2_ips" "10.21.0.0/24" "p2"
+	echo "PHASE4_OK"
+	;;
+*)
+	echo "unknown phase: $phase" >&2
+	exit 2
+	;;
+esac
+EOF_CHECK
+
+cmd=foreground:seq=1:exec=ip link set lo up:exit=0
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:name=daemon:exec=ze start edit.conf:ready=Ze running.
+expect=stderr:contains=interface config applied
+reject=stderr:pattern=panic
+
+# Phase 1: initial dual-family @branch + literal on p1, @standby + literal on p2.
+cmd=foreground:seq=4:exec=sh check-wg.sh phase1:exit=0
+expect=stdout:contains=PHASE1_OK
+
+# Phase 2: replace p1 allowed-ips with @quarantine (cidr [ none ]) -> kernel readback empty.
+cmd=foreground:seq=5:exec=le test fixture plugin/session-editor $PORT3 edit.conf to-quarantine.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+cmd=foreground:seq=6:exec=sh check-wg.sh phase2:exit=0
+expect=stdout:contains=PHASE2_OK
+
+# Phase 3a: restore @branch on p1 -> both families present again before testing @empty-comp.
+cmd=foreground:seq=7:exec=le test fixture plugin/session-editor $PORT3 edit.conf to-branch.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+cmd=foreground:seq=8:exec=sh check-wg.sh phase3a:exit=0
+expect=stdout:contains=PHASE3A_OK
+
+# Phase 3b: replace p1 allowed-ips with @empty-comp (invert yes of 0.0.0.0/0) -> kernel readback empty.
+cmd=foreground:seq=9:exec=le test fixture plugin/session-editor $PORT3 edit.conf to-empty-comp.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+cmd=foreground:seq=10:exec=sh check-wg.sh phase3b:exit=0
+expect=stdout:contains=PHASE3B_OK
+
+# Phase 4: policy-only commit adds 10.21.0.0/24 to standby without editing interface -> p2 gains it.
+cmd=foreground:seq=11:exec=le test fixture plugin/session-editor $PORT3 edit.conf populate-standby.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+cmd=foreground:seq=12:exec=sh check-wg.sh phase4:exit=0
+expect=stdout:contains=PHASE4_OK
+
+cmd=stop:seq=13:name=daemon:signal=term

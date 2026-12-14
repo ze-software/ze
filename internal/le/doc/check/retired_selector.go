@@ -1387,6 +1387,12 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		why: selectorNftBinaryWhy,
 	},
 	{
+		file:  "internal/plugins/firewall/nft/integration_linux_test.go",
+		old:   selectorValNFT,
+		lines: []string{`if nftBin, err := exec.LookPath("nft"); err == nil {`},
+		why:   selectorNftBinaryWhy,
+	},
+	{
 		file:  "internal/plugins/iface/netlink/address_watch_linux.go",
 		old:   selectorValNetlink,
 		lines: []string{`"fix", "none if the watch starts again; if this repeats, raise net.core.rmem_max for an ENOBUFS error, and look for kernel messages with: dmesg | grep -i netlink")`},
@@ -1532,21 +1538,6 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 			"| `pluginserver.StreamingHandler` | `(ctx, *Server, io.Writer, username, args []string) error` | 5 handlers (`monitor vpn ipsec`, `monitor event`, `monitor traffic stat`, `monitor interface rate`, `monitor system netlink`) | `iface/cmd`, `trafficstat/cmd`, `ike/cmd`, `bgp/plugins/cmd/monitor`, `plugin/server` (declaration and registry), `cmd/ze/hub` (R8), `internal/component/ssh`, `internal/component/cli`, `internal/test/runner` | R8 | Step 1 |",
 		},
 		why: selectorMonitorNetlinkWhy,
-	},
-	{
-		file: "plan/post-release/features/spec-address-group-consumers-1-forwarding.md",
-		old:  selectorValNetlink,
-		lines: []string{
-			"the netlink and vpp backends",
-			"netlink integration test",
-		},
-		why: "the internal/plugins/iface/netlink and iface/vpp backend packages the spec cites as evidence, and the netlink package's integration test, not a selector value",
-	},
-	{
-		file:  "plan/post-release/features/spec-address-group-consumers-1-forwarding.md",
-		old:   selectorValNFT,
-		lines: []string{"the nft and VPP rulesets"},
-		why:   "the nftables ruleset the firewall programs in the Linux kernel, beside the VPP one, not a selector value",
 	},
 	{
 		file:  "plan/release/fixes/spec-iface-ethernet-speed-duplex.md",

@@ -7,6 +7,8 @@ package firewall
 import (
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 // localMatchConfig is a firewall config section of one table whose one term
@@ -34,7 +36,7 @@ func TestParseLocalDestinationMatch(t *testing.T) {
 		{"without the leaf", port, false},
 	}
 	for _, tc := range cases {
-		tables, err := ParseFirewallConfig(localMatchConfig("ip", tc.from))
+		tables, err := ParseFirewallConfig(localMatchConfig("ip", tc.from), policygroup.FromSection(map[string]any{}))
 		if err != nil {
 			t.Fatalf("%s: parse: %v", tc.name, err)
 		}
@@ -57,7 +59,7 @@ func TestParseLocalDestinationMatch(t *testing.T) {
 
 	// An inet table: the kernel has no fib lookup for it on Ze's kernel, so
 	// verify refuses the leaf there and says which families take it.
-	inet, err := ParseFirewallConfig(localMatchConfig("inet", port+`,"destination-local":""`))
+	inet, err := ParseFirewallConfig(localMatchConfig("inet", port+`,"destination-local":""`), policygroup.FromSection(map[string]any{}))
 	if err != nil {
 		t.Fatalf("inet: parse: %v", err)
 	}
@@ -73,7 +75,7 @@ func TestParseLocalDestinationMatch(t *testing.T) {
 	const bridgeConfig = `{"firewall":{"table":{"local":{"family":"bridge","chain":{"forward":{` +
 		`"type":"filter","hook":"forward","priority":"0","policy":"accept",` +
 		`"term":{"local":{"when":{"destination-local":""},"then":{"accept":""}}}}}}}}}`
-	bridge, err := ParseFirewallConfig(bridgeConfig)
+	bridge, err := ParseFirewallConfig(bridgeConfig, policygroup.FromSection(map[string]any{}))
 	if err != nil {
 		t.Fatalf("bridge: parse: %v", err)
 	}

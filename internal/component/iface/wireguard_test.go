@@ -1,6 +1,7 @@
 package iface
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -8,6 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
+
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // Fixed test keys. Using hardcoded base64 keeps tests deterministic and
@@ -46,7 +51,7 @@ func TestParseWireguardMinimal(t *testing.T) {
 		},
 	}
 
-	entry, err := parseWireguardEntry("wg0", m)
+	entry, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
 	require.NoError(t, err)
 
 	assert.Equal(t, "wg0", entry.Spec.Name)
@@ -88,7 +93,7 @@ func TestParseWireguardTwoPeers(t *testing.T) {
 		},
 	}
 
-	entry, err := parseWireguardEntry("wg0", m)
+	entry, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
 	require.NoError(t, err)
 	require.Len(t, entry.Spec.Peers, 2)
 
@@ -120,7 +125,7 @@ func TestParseWireguardMissingPrivateKey(t *testing.T) {
 		},
 	}
 
-	_, err := parseWireguardEntry("wg0", m)
+	_, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "private-key is required")
 }
@@ -141,7 +146,7 @@ func TestParseWireguardInvalidKeyLength(t *testing.T) {
 		},
 	}
 
-	_, err := parseWireguardEntry("wg0", m)
+	_, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "private-key:")
 	// wgtypes error says "incorrect key size"
@@ -162,7 +167,7 @@ func TestParseWireguardBadPublicKey(t *testing.T) {
 		},
 	}
 
-	_, err := parseWireguardEntry("wg0", m)
+	_, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "site2")
 	assert.Contains(t, err.Error(), "public-key")
@@ -184,7 +189,7 @@ func TestParseWireguardPersistentKeepalive(t *testing.T) {
 		},
 	}
 
-	entry, err := parseWireguardEntry("wg0", m)
+	entry, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
 	require.NoError(t, err)
 	require.Len(t, entry.Spec.Peers, 1)
 	assert.Equal(t, uint16(25), entry.Spec.Peers[0].PersistentKeepalive)
@@ -207,7 +212,7 @@ func TestParseWireguardPresharedKey(t *testing.T) {
 		},
 	}
 
-	entry, err := parseWireguardEntry("wg0", m)
+	entry, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
 	require.NoError(t, err)
 	require.Len(t, entry.Spec.Peers, 1)
 	peer := entry.Spec.Peers[0]
@@ -232,7 +237,7 @@ func TestParseWireguardDisableLeaf(t *testing.T) {
 		},
 	}
 
-	entry, err := parseWireguardEntry("wg0", m)
+	entry, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
 	require.NoError(t, err)
 	assert.True(t, entry.Disable)
 	require.Len(t, entry.Spec.Peers, 1)
@@ -261,7 +266,7 @@ func TestParseWireguardKeyRoundTripThroughParseKey(t *testing.T) {
 		},
 	}
 
-	entry, err := parseWireguardEntry("wg0", m)
+	entry, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
 	require.NoError(t, err)
 	assert.Equal(t, encoded, entry.Spec.PrivateKey.String())
 	assert.Equal(t, k, entry.Spec.PrivateKey)
@@ -284,7 +289,7 @@ func TestParseWireguardEndpointIPWithoutPort(t *testing.T) {
 			},
 		},
 	}
-	_, err := parseWireguardEntry("wg0", m)
+	_, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "endpoint has ip but no port")
 }
@@ -306,7 +311,7 @@ func TestParseWireguardEndpointPortWithoutIP(t *testing.T) {
 			},
 		},
 	}
-	_, err := parseWireguardEntry("wg0", m)
+	_, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "endpoint has port but no ip")
 }
@@ -324,7 +329,7 @@ func TestParseWireguardDuplicatePublicKey(t *testing.T) {
 			"site2": map[string]any{"public-key": testPubKey1B64},
 		},
 	}
-	_, err := parseWireguardEntry("wg0", m)
+	_, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "duplicate public-key")
 }
@@ -342,8 +347,297 @@ func TestParseWireguardMACIgnored(t *testing.T) {
 			"site1": map[string]any{"public-key": testPubKey1B64},
 		},
 	}
-	entry, err := parseWireguardEntry("wg0", m)
+	entry, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
 	require.NoError(t, err)
 	assert.Empty(t, entry.MACAddress,
 		"wireguard must not carry mac/address (cleared by parser)")
+}
+
+// VALIDATES: AC-12 — WireGuard allowed-ips expands @group members across both
+// families, ignores empty standby groups beside literals, converts bare host
+// addresses to /32 or /128, preserves distinct more-specific prefixes, and
+// resolves through parseResolvedIfaceSections while parseIfaceSections keeps
+// @group references unresolved for operation decomposition.
+// PREVENTS: dropping IPv6 prefixes from a group, failing on a standby group
+// beside a literal, collapsing distinct more-specific prefixes, or breaking
+// interface operation decomposition when policy is absent.
+func TestWireguardAllowedIPsGroup(t *testing.T) {
+	groups := policygroup.FromSection(map[string]any{
+		"address-group": map[string]any{
+			"branch": map[string]any{
+				"cidr": []any{"10.1.0.0/24", "2001:db8:1::/48"},
+			},
+			"standby": map[string]any{},
+		},
+	})
+
+	m := map[string]any{
+		"private-key": testPrivKeyB64,
+		"peer": map[string]any{
+			"p1": map[string]any{
+				"public-key":  testPubKey1B64,
+				"allowed-ips": []any{"@branch", "10.9.0.0/24", "10.0.0.1", "10.0.0.0/8", "10.1.0.0/16", "10.9.0.0/24"},
+			},
+			"p2": map[string]any{
+				"public-key":  testPubKey2B64,
+				"allowed-ips": []any{"@standby", "10.20.0.0/24"},
+			},
+		},
+	}
+
+	entry, err := parseWireguardEntry("wg0", m, groups)
+	require.NoError(t, err)
+	require.Len(t, entry.Spec.Peers, 2)
+
+	assert.Equal(t, "p1", entry.Spec.Peers[0].Name)
+	assert.Equal(t, []string{
+		"10.1.0.0/24",
+		"10.9.0.0/24",
+		"10.0.0.1/32",
+		"10.0.0.0/8",
+		"10.1.0.0/16",
+		"2001:db8:1::/48",
+	}, entry.Spec.Peers[0].AllowedIPs)
+
+	assert.Equal(t, "p2", entry.Spec.Peers[1].Name)
+	assert.Equal(t, []string{"10.20.0.0/24"}, entry.Spec.Peers[1].AllowedIPs)
+
+	const ifaceJSON = `{
+		"interface": {
+			"wireguard": {
+				"wg0": {
+					"private-key": "` + testPrivKeyB64 + `",
+					"peer": {
+						"p1": {
+							"public-key": "` + testPubKey1B64 + `",
+							"allowed-ips": ["@branch", "10.9.0.0/24"]
+						},
+						"p2": {
+							"public-key": "` + testPubKey2B64 + `",
+							"allowed-ips": ["@standby", "10.20.0.0/24"]
+						}
+					}
+				}
+			}
+		}
+	}`
+	const policyJSON = `{
+		"policy": {
+			"address-group": {
+				"branch": { "cidr": ["10.1.0.0/24", "2001:db8:1::/48"] },
+				"standby": {}
+			}
+		}
+	}`
+
+	resolved, err := parseResolvedIfaceSections([]sdk.ConfigSection{
+		{Root: configRootInterface, Data: ifaceJSON},
+		{Root: configRootPolicy, Data: policyJSON},
+	})
+	require.NoError(t, err)
+	require.Len(t, resolved.Wireguard, 1)
+	require.Len(t, resolved.Wireguard[0].Spec.Peers, 2)
+	assert.Equal(t, []string{"10.1.0.0/24", "10.9.0.0/24", "2001:db8:1::/48"}, resolved.Wireguard[0].Spec.Peers[0].AllowedIPs)
+	assert.Equal(t, []string{"10.20.0.0/24"}, resolved.Wireguard[0].Spec.Peers[1].AllowedIPs)
+
+	// Missing policy section fails closed on @group in parseResolvedIfaceSections.
+	_, err = parseResolvedIfaceSections([]sdk.ConfigSection{
+		{Root: configRootInterface, Data: ifaceJSON},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "policy")
+
+	// Unresolved parseIfaceSections (operation decomposition) accepts interface alone.
+	unresolved, err := parseIfaceSections([]sdk.ConfigSection{
+		{Root: configRootInterface, Data: ifaceJSON},
+	})
+	require.NoError(t, err)
+	require.Len(t, unresolved.Wireguard, 1)
+	assert.Equal(t, "wg0", unresolved.Wireguard[0].Name)
+}
+
+// VALIDATES: AC-21 — literal [ none ], @quarantine (cidr [ none ]), and
+// @empty-comp (cidr [ 0.0.0.0/0 ]; invert yes;) clear a peer's AllowedIPs to
+// empty and compare unequal to prior non-empty prefixes in wireguardPeerEqual
+// and wireguardAllowedIPsHeld.
+// PREVENTS: failing on valid clearing forms or leaving stale allowed IPs on a
+// peer after replacing its group with nobody or an empty complement.
+func TestWireguardAllowedIPsEmptyComplement(t *testing.T) {
+	groups := policygroup.FromSection(map[string]any{
+		"address-group": map[string]any{
+			"quarantine": map[string]any{
+				"cidr": []any{"none"},
+			},
+			"empty-comp": map[string]any{
+				"cidr":   []any{"0.0.0.0/0"},
+				"invert": "yes",
+			},
+		},
+	})
+
+	priorPeer := WireguardPeerSpec{
+		Name:       "p1",
+		PublicKey:  wireguardTestKey(2),
+		AllowedIPs: []string{"10.1.0.0/24", "2001:db8:1::/48"},
+	}
+
+	cases := []struct {
+		name    string
+		members []any
+	}{
+		{name: "literal none", members: []any{"none"}},
+		{name: "quarantine group holding none", members: []any{"@quarantine"}},
+		{name: "empty complement group", members: []any{"@empty-comp"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := map[string]any{
+				"private-key": testPrivKeyB64,
+				"peer": map[string]any{
+					"p1": map[string]any{
+						"public-key":  testPubKey1B64,
+						"allowed-ips": tc.members,
+					},
+					"p2": map[string]any{
+						"public-key":  testPubKey2B64,
+						"allowed-ips": []any{"10.20.0.0/24"},
+					},
+				},
+			}
+			entry, err := parseWireguardEntry("wg0", m, groups)
+			require.NoError(t, err)
+			require.Len(t, entry.Spec.Peers, 2)
+
+			p1 := entry.Spec.Peers[0]
+			assert.Empty(t, p1.AllowedIPs, "clearing form must produce empty AllowedIPs")
+			assert.Equal(t, []string{"10.20.0.0/24"}, entry.Spec.Peers[1].AllowedIPs, "sibling peer keeps its prefixes")
+
+			assert.False(t, wireguardPeerEqual(priorPeer, p1), "empty AllowedIPs must differ from prior non-empty peer")
+			assert.False(t, wireguardAllowedIPsHeld(priorPeer.AllowedIPs, p1.AllowedIPs), "held non-empty prefixes must trigger kernel write")
+			assert.True(t, wireguardAllowedIPsHeld(nil, p1.AllowedIPs), "empty held state matches cleared AllowedIPs")
+		})
+	}
+}
+
+// VALIDATES: AC-13 — two peers on the same WireGuard interface resolving to
+// the same canonical prefix (literal + @branch) are refused with an operator
+// error naming both peers, the interface, the prefix, and a removal fix; the
+// same prefix on two different interfaces (wg0 vs wg1) and a more-specific
+// prefix on a second peer stay allowed.
+// PREVENTS: silent kernel cryptokey-routing theft between peers on one
+// interface or false refusals across interfaces or distinct prefix lengths.
+func TestWireguardPrefixOnTwoPeersRefused(t *testing.T) {
+	groups := policygroup.FromSection(map[string]any{
+		"address-group": map[string]any{
+			"branch": map[string]any{
+				"cidr": []any{"10.1.0.0/24", "2001:db8:1::/48"},
+			},
+		},
+	})
+
+	conflict := map[string]any{
+		"private-key": testPrivKeyB64,
+		"peer": map[string]any{
+			"p1": map[string]any{
+				"public-key":  testPubKey1B64,
+				"allowed-ips": []any{"10.1.0.0/24"},
+			},
+			"p2": map[string]any{
+				"public-key":  testPubKey2B64,
+				"allowed-ips": []any{"@branch"},
+			},
+		},
+	}
+
+	_, err := parseWireguardEntry("wg0", conflict, groups)
+	require.Error(t, err)
+	opErr, isOp := errors.AsType[*opererr.Error](err)
+	require.True(t, isOp, "duplicate prefix refusal must be an operator error")
+	assert.Contains(t, opErr.Error(), "wg0")
+	assert.Contains(t, opErr.Error(), "p1")
+	assert.Contains(t, opErr.Error(), "p2")
+	assert.Contains(t, opErr.Error(), "10.1.0.0/24")
+	assert.Contains(t, opErr.Fix(), "delete interface wireguard wg0 peer p2 allowed-ips @branch")
+	assert.Contains(t, opErr.Fix(), "delete policy address-group branch cidr 10.1.0.0/24")
+
+	// Distinct more-specific prefix on a second peer of the same interface stays allowed.
+	moreSpecific := map[string]any{
+		"private-key": testPrivKeyB64,
+		"peer": map[string]any{
+			"p1": map[string]any{
+				"public-key":  testPubKey1B64,
+				"allowed-ips": []any{"10.1.0.0/24"},
+			},
+			"p2": map[string]any{
+				"public-key":  testPubKey2B64,
+				"allowed-ips": []any{"10.1.0.0/25"},
+			},
+		},
+	}
+	entry, err := parseWireguardEntry("wg0", moreSpecific, groups)
+	require.NoError(t, err)
+	require.Len(t, entry.Spec.Peers, 2)
+
+	// Same prefix on peers of different interfaces (wg0 vs wg1) stays allowed.
+	const twoIfacesJSON = `{
+		"interface": {
+			"wireguard": {
+				"wg0": {
+					"private-key": "` + testPrivKeyB64 + `",
+					"peer": {
+						"p1": {
+							"public-key": "` + testPubKey1B64 + `",
+							"allowed-ips": ["10.1.0.0/24"]
+						}
+					}
+				},
+				"wg1": {
+					"private-key": "` + testPrivKeyB64 + `",
+					"peer": {
+						"p2": {
+							"public-key": "` + testPubKey2B64 + `",
+							"allowed-ips": ["@branch"]
+						}
+					}
+				}
+			}
+		}
+	}`
+	const policyJSON = `{
+		"policy": {
+			"address-group": {
+				"branch": { "cidr": ["10.1.0.0/24"] }
+			}
+		}
+	}`
+	cfg, err := parseResolvedIfaceSections([]sdk.ConfigSection{
+		{Root: configRootInterface, Data: twoIfacesJSON},
+		{Root: configRootPolicy, Data: policyJSON},
+	})
+	require.NoError(t, err)
+	require.Len(t, cfg.Wireguard, 2)
+}
+
+// VALIDATES: AC-13 — a WireGuard peer allowed-ips prefix with host bits set
+// (10.0.0.1/24) is refused with an operator error whose fix names
+// set interface wireguard wg0 peer p1 allowed-ips 10.0.0.0/24.
+// PREVENTS: silently accepting non-canonical prefixes with host bits set.
+func TestWireguardAllowedIPsHostBits(t *testing.T) {
+	m := map[string]any{
+		"private-key": testPrivKeyB64,
+		"peer": map[string]any{
+			"p1": map[string]any{
+				"public-key":  testPubKey1B64,
+				"allowed-ips": []any{"10.0.0.1/24"},
+			},
+		},
+	}
+
+	_, err := parseWireguardEntry("wg0", m, policygroup.Lookup{})
+	require.Error(t, err)
+	opErr, isOp := errors.AsType[*opererr.Error](err)
+	require.True(t, isOp, "host-bits refusal must be an operator error")
+	assert.Contains(t, opErr.Error(), "has host bits set")
+	assert.Contains(t, opErr.Fix(), "set interface wireguard wg0 peer p1 allowed-ips 10.0.0.0/24")
 }

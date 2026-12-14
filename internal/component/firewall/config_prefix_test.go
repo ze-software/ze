@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -190,7 +191,7 @@ func TestParseAddressMatchKeepsUnsupportedFormsRejected(t *testing.T) {
 func TestParseFirewallConfigPrefixErrorContext(t *testing.T) {
 	for _, leaf := range []string{"source-address", "destination-address"} {
 		t.Run(leaf, func(t *testing.T) {
-			_, err := ParseFirewallConfig(prefixConfigInput(leaf, "10.10.10.1/30"))
+			_, err := ParseFirewallConfig(prefixConfigInput(leaf, "10.10.10.1/30"), policygroup.FromSection(map[string]any{}))
 			if err == nil {
 				t.Fatal("ParseFirewallConfig accepted a prefix with host bits")
 			}
@@ -219,7 +220,7 @@ func TestParseFirewallConfigPrefixErrorContext(t *testing.T) {
 func TestParseFirewallConfigCanonicalPrefix(t *testing.T) {
 	for _, leaf := range []string{"source-address", "destination-address"} {
 		t.Run(leaf, func(t *testing.T) {
-			tables, err := ParseFirewallConfig(prefixConfigInput(leaf, "10.10.10.0/30"))
+			tables, err := ParseFirewallConfig(prefixConfigInput(leaf, "10.10.10.0/30"), policygroup.FromSection(map[string]any{}))
 			if err != nil {
 				t.Fatalf("canonical contextual config refused: %v", err)
 			}

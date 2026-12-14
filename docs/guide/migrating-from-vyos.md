@@ -143,7 +143,7 @@ lands, its row changes.
 | `protocols static route <p> interface <n> distance <d>` | `static table default route <p>` with `distance <d>` and `next interface <n>` | a route through a `pppoe-client` waits for the session instead of failing | not read | - |
 | `protocols static route <p> next-hop <a>` | `static table default route <p> next hop <a>` | | not read | - |
 | `interfaces wireguard <n> port`, `private-key` | `interface wireguard <n> listen-port`, `private-key` (placeholder) | | not read | - |
-| `interfaces wireguard <n> peer <p> public-key`, `preshared-key`, `allowed-ips`, `persistent-keepalive` | `interface wireguard <n> peer <p>` with the same four leaves | `preshared-key` is a placeholder; `allowed-ips` is a bracket list | not read | - |
+| `interfaces wireguard <n> peer <p> public-key`, `preshared-key`, `allowed-ips`, `persistent-keepalive` | `interface wireguard <n> peer <p>` with the same four leaves | `preshared-key` is a placeholder; `allowed-ips` is a bracket list accepting canonical prefixes, bare hosts, `@<name>` references to `policy address-group`, or lone `none` (host bits on a prefix and duplicate prefixes across peers of one interface are refused) | not read | - |
 | `interfaces vti <n> address <a>` | `interface xfrm <n>` with `if-id <id>` and `unit 0` addresses | choose any `if-id` from 1 up, unique per xfrm interface | not read | - |
 
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- ethernet mac match, offload, bridge member, unit ipv4/ipv6 address, unit ipv6 delegated-prefix, unit ipv6 router-advertisement, pppoe-client, pppoe-client keepalive and reconnect, pppoe-client ipv6, grouping ipv6-host, wireguard, xfrm if-id -->
@@ -172,15 +172,15 @@ lands, its row changes.
 | `source address <host-ip>` or `destination address <host-ip>` (bare host IP without prefix length) | `source-address <host-ip>/32` (IPv4) or `<host-ip>/128` (IPv6) | Ze accepts a bare host address on input and stores and presents it back as `/32` or `/128`; host bits on an explicit CIDR prefix such as `10.10.10.1/30` are still refused | equivalent | - |
 | `state established`, `state related` | `connection-state established,related` | one comma list | equivalent | - |
 | `inbound-interface name <i>`, `outbound-interface name <i>` | `input-interface <i>`, `output-interface <i>` | a PPPoE client is matched by its configured name, as VyOS does. An ethernet is matched only while its kernel name is the configured name | conditional | iface-resolution-across-the-plugin-boundary |
-| `firewall group interface-group <g> interface <i>` | `set <g> type ifname` with one `element <i>` per interface, in every table that names the group; the term writes `input-interface @<g>` or `output-interface @<g>` | matches the same kernel-name condition as a literal interface match: an ethernet matches only while its kernel name is `<i>` | conditional | iface-resolution-across-the-plugin-boundary |
+| `firewall group interface-group <g> interface <i>` | `policy interface-group <g> interface [ <i> ... ]`; the term writes `input-interface @<g>` or `output-interface @<g>` | defined once under `policy` and shared across tables; matches the same kernel-name condition as a literal interface match: an ethernet matches only while its kernel name is `<i>` | conditional | iface-resolution-across-the-plugin-boundary |
 | `firewall ipv6 ... rule <N> hop-limit eq <M>` | `hop-limit <M>` in the term's `when` block (`ip6` or `inet` table) | exact IPv6 hop-limit match (`0..255`), kernel backend only | not read | - |
 | `default-action accept\|drop` | chain `policy accept\|drop` | | equivalent | - |
 | `default-action reject` | a final term `then reject`, chain `policy drop` | Ze's `policy` is accept or drop only | equivalent | - |
 | `default-log` | the final term of the chain carries `counter`, `log prefix "[<family>-<chain>-default-<A>]"` and the verdict of `default-action` (`drop`, `accept` or `reject`) in one `then` block | VyOS writes this rule itself; `<A>` is the first letter of the action in upper case. `log` does not decide the packet, so a term holding only `counter` and `log` lets it through to the chain policy, which never rejects | equivalent | - |
-| `firewall group address-group <g> address <a>` | `set <g> type ipv4` with one `element <a>` per address, in every table that names the group; the term writes `@<g>` | a set belongs to one table, so declare it in each table that uses it | equivalent | - |
-| `address-group` holding a range `<a>-<b>` | one element per address of the range | a set element in Ze config is one address | equivalent | - |
-| `firewall group network-group <g> network <p>` | `set <g> type ipv4` (or `ipv6`) with `flags-interval` and one `element <p>` per canonical prefix, in every table that names the group, and the term writes `@<g>` | Ze accepts overlapping prefixes and host addresses in a `flags-interval` set, coalesces them into sorted non-overlapping nftables intervals when programming the kernel, and warns in `ze doctor` (`doctor-firewall-set-overlap`), suggesting removal when one entry fully includes the other or replacement CIDR(s) when ranges partially overlap. Declare the set in each table that uses it, and keep prefixes canonical (no host bits set) | equivalent | - |
-| `firewall group port-group <g> port <x>` | the ports inline in the term: `destination-port 22,80,8000-8080` | a Ze `inet-service` set element is one port, and the inline list also takes ranges | equivalent | - |
+| `firewall group address-group <g> address <a>` | `policy address-group <g> cidr [ <a> ... ]`; the term writes `@<g>` | defined once under `policy` and shared across tables; bare hosts normalize to `/32` or `/128`, and one group may hold both IPv4 and IPv6 | equivalent | - |
+| `address-group` holding a range `<a>-<b>` | one entry per host or minimal covering canonical CIDRs in `policy address-group <g> cidr [ ... ]` | `cidr` accepts bare host addresses and canonical prefixes | equivalent | - |
+| `firewall group network-group <g> network <p>` | `policy address-group <g> cidr [ <p> ... ]`; the term writes `@<g>` | defined once under `policy`; the firewall builds per-table interval sets automatically (`pg4_<g>`, `pg6_<g>`), coalesces overlapping prefixes in the kernel, and warns once per group in `ze doctor` (`doctor-firewall-set-overlap`) with the exact `delete policy address-group <g> cidr ...` repair. Keep prefixes canonical (no host bits) | equivalent | - |
+| `firewall group port-group <g> port <x>` | `policy port-group <g> port [ <x> ... ]`; the term writes `source-port @<g>` or `destination-port @<g>` | defined once under `policy`; each entry is one decimal port (`1..65535`) or an inclusive range (`8000-8080`), and the firewall builds `pgp_<g>` automatically (adding `flags interval` when any entry is a range) | equivalent | - |
 | `firewall global-options all-ping`, `broadcast-ping`, `syn-cookies`, `receive-redirects`, `send-redirects`, `source-validation`, `log-martians`, `ipv6-receive-redirects`, `ipv6-src-route` | the same leaf under `firewall global-options` | | not read | - |
 | `firewall global-options ip-src-route disable` | `sysctl setting net.ipv4.conf.all.accept_source_route value 0` | Ze has no IPv4 source-route leaf | not read | - |
 | `nat source rule <N> outbound-interface name <i>`, `source address <p>`, `translation address masquerade` | `table <t> family ip`, `chain postrouting type nat hook postrouting priority 100 policy accept`, `term rule-<N> when output-interface <i> source-address <p> then masquerade` | `output-interface <i>` matches an ethernet only while its kernel name is the configured name | not read | iface-resolution-across-the-plugin-boundary |
@@ -191,12 +191,13 @@ lands, its row changes.
 | `system conntrack modules ftp\|h323\|pptp\|sip\|tftp` | `system conntrack module <m>`, one line each | Ze builds these helpers into its kernel and assigns only the listed ones, on the same ports as VyOS's `module_map` | equivalent | - |
 | `system conntrack modules nfs\|sqlnet` | none: dropped | no kernel module provides them and Ze has no user-space helper, so Ze refuses the names | behavior change | - |
 
-<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- table family, chain type/hook/priority/policy, term, when-block, then-block, dnat, hop-limit, set, global-options -->
-<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet, lowerAddressIntervalElements, lowerIfaceSetLookup, lowerIPv6HopLimitMatch -->
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list address-group, list port-group, list interface-group -->
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- table family, chain type/hook/priority/policy, term, when-block, then-block, dnat, hop-limit, global-options -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet, lowerAddressIntervalElements, portRangeSetElements, lowerIfaceSetLookup, lowerIPv6HopLimitMatch -->
 <!-- source: internal/component/firewall/model.go -- Set.Validate, Set.OverlappingIntervals -->
 <!-- source: internal/component/firewall/doctor_overlap.go -- checkOverlappingIntervalSets -->
 <!-- source: internal/component/firewall/register_doctor_codes.go -- codeDoctorFirewallSetOverlap -->
-<!-- source: internal/component/firewall/config.go -- parseAddressMatch, parseInterfaceMatch -->
+<!-- source: internal/component/firewall/policy_group.go -- ResolveAddressLeaf, ResolvePortMatch, ResolveInterfaceMatch -->
 <!-- source: internal/component/sysctl/yang/ze-sysctl-conf.yang -- setting value -->
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- conntrack module -->
 
@@ -218,7 +219,7 @@ lands, check on the router that each converted ethernet name is also its
 kernel name (`ip link show <n>`).
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerIfaceMatch -->
 
-A firewall term can match TCP header flags with `tcp-flags` in its `from`
+A firewall term can match TCP header flags with `tcp-flags` in its `when`
 block, for example `tcp-flags syn;` or `tcp-flags syn,ack;`. An MSS clamp
 needs no `tcp-flags` match: only a SYN carries the MSS option, and a packet
 without the option is not changed.
@@ -536,6 +537,17 @@ static {
         }
     }
 }
+policy {
+    address-group ADMIN {
+        cidr [ 192.0.2.10 192.0.2.11 ]
+    }
+    address-group TRUSTED {
+        cidr [ 192.0.2.0/24 198.51.100.0/24 ]
+    }
+    port-group MGMT {
+        port [ 22 9273 ]
+    }
+}
 firewall {
     table v4-input {
         family ip
@@ -544,6 +556,14 @@ firewall {
             hook input
             priority 0
             policy drop
+            term rule-20 {
+                when { protocol tcp; source-address @TRUSTED; destination-port @MGMT; }
+                then { accept; }
+            }
+            term rule-50 {
+                when { source-address @ADMIN; }
+                then { accept; }
+            }
             term default-action {
                 then {
                     counter
@@ -597,10 +617,12 @@ system {
 }
 ```
 
-<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- pppoe-client -->
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- pppoe-client, wireguard peer allowed-ips -->
 <!-- source: internal/plugins/static/yang/ze-static-conf.yang -- route distance, next interface -->
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- address-group, port-group -->
 <!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- tcp-mss-clamp-to-pmtu -->
 <!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- esp-group pfs -->
+<!-- source: test/parse/vyos-guide-example.ci -- converted VyOS migration configuration example -->
 
 ### Conversion record (excerpt)
 
@@ -608,7 +630,7 @@ system {
 |---|------|----|-------|------|
 | 10 | `set interfaces pppoe pppoe0 ip adjust-mss 'clamp-mss-to-pmtu'` | `firewall table wan-mss family inet chain mss term pppoe0-clamp then tcp-mss-clamp-to-pmtu` | conditional | one inet table, because the IPv6 value is the same; the condition holds, because Ze creates a `pppoe-client` device under its configured name |
 | 11 | `set interfaces pppoe pppoe0 ipv6 adjust-mss 'clamp-mss-to-pmtu'` | the same term as line 10 | conditional | the same condition as line 10 |
-| 31 | `set firewall group network-group TRUSTED network '192.0.2.0/24'` | `firewall table v4-input set TRUSTED type ipv4 flags-interval element 192.0.2.0/24` | equivalent | rule 20 matches `source-address @TRUSTED` |
+| 31 | `set firewall group network-group TRUSTED network '192.0.2.0/24'` | `policy address-group TRUSTED cidr [ 192.0.2.0/24 198.51.100.0/24 ]` | equivalent | rule 20 matches `source-address @TRUSTED` and `destination-port @MGMT` |
 | 35 | `set firewall ipv4 input filter default-action 'drop'` | `firewall table v4-input chain input policy drop`; `term default-action then drop` | equivalent | |
 | 36 | `set firewall ipv4 input filter default-log` | `firewall table v4-input chain input term default-action then { counter; log prefix "[ipv4-input-default-D]"; drop; }` | equivalent | the same term as line 35 |
 | 50 | `set firewall ipv4 input filter rule 50 protocol 'all'` | none | equivalent | no `protocol` match |

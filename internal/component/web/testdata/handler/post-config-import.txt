@@ -60,12 +60,6 @@ header: X-Ze-Version: <VERSION>
   				}
   			}
   		}
-  		set blocked {
-  			type ipv4
-  			element {
-  				10.0.0.1
-  			}
-  		}
   	}
   }
   interface {
@@ -76,6 +70,11 @@ header: X-Ze-Version: <VERSION>
   	}
   	bridge br0 {
   		mac address 02:00:00:00:00:03
+  	}
+  }
+  policy {
+  	address-group blocked {
+  		cidr 10.0.0.1/32
   	}
   }
   system {

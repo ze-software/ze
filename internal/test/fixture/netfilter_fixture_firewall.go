@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -529,20 +530,157 @@ func firewallLargeRulesetReload(ctx context.Context, _ []string) error {
 	return signalProcess(pid, syscall.SIGTERM)
 }
 
+// firewallSetElementTimeout verifies that the preserved kernel firewall.Set
+// model rejects invalid flag/element combinations via Set.Validate() and
+// programs a Flags: SetFlagTimeout set directly through
+// firewall.LoadBackend("kernel"), reading back 10.0.0.1 with its 3600s timeout
+// and expires timer and 10.0.0.2 without a timeout.
 func firewallSetElementTimeout(ctx context.Context, _ []string) error {
-	pid, err := waitDaemon(ctx, 200)
-	if err != nil {
+	if err := verifyFirewallSetModelFlagRefusals(); err != nil {
 		return err
 	}
-	var out string
-	if !Poll(ctx, 100, 50*time.Millisecond, func() bool {
-		out, err = netfilterCommandOutput(ctx, "nft", "list", "set", "inet", "ze_fw10_009", "transient")
-		return err == nil && strings.Contains(out, "10.0.0.1") && strings.Contains(out, addrPeerTwo)
-	}) {
-		return fmt.Errorf("set elements were not programmed")
+	fmt.Println("MODEL_FLAGS_OK")
+
+	const (
+		timeoutTableName = "ze_fw10_009"
+		timeoutSetName   = "transient"
+	)
+	tbl := firewall.Table{
+		Name:   timeoutTableName,
+		Family: firewall.FamilyInet,
+		Sets: []firewall.Set{
+			{
+				Name:  timeoutSetName,
+				Type:  firewall.SetTypeIPv4,
+				Flags: firewall.SetFlagTimeout,
+				Elements: []firewall.SetElement{
+					{Value: addrPeerOne, Timeout: 3600},
+					{Value: addrPeerTwo},
+				},
+			},
+		},
+		Chains: []firewall.Chain{
+			{
+				Name:     nftChainInput,
+				IsBase:   true,
+				Type:     firewall.ChainFilter,
+				Hook:     firewall.HookInput,
+				Priority: 0,
+				Policy:   firewall.PolicyAccept,
+				Terms: []firewall.Term{
+					{
+						Name: "block",
+						Matches: []firewall.Match{
+							firewall.MatchInSet{
+								SetName:    timeoutSetName,
+								MatchField: firewall.SetFieldSourceAddr,
+							},
+						},
+						Actions: []firewall.Action{firewall.Drop{}},
+					},
+				},
+			},
+		},
+	}
+	if err := firewall.ValidateTables([]firewall.Table{tbl}); err != nil {
+		return fmt.Errorf("valid timeout table failed ValidateTables: %w", err)
+	}
+	if err := firewall.LoadBackend("kernel"); err != nil {
+		return fmt.Errorf("load kernel firewall backend: %w", err)
+	}
+	defer func() {
+		if b := firewall.GetBackend(); b != nil {
+			_ = b.Apply(nil) //nolint:errcheck // fixture teardown flush
+		}
+		_ = firewall.CloseBackend() //nolint:errcheck // fixture teardown close
+	}()
+
+	backend := firewall.GetBackend()
+	if backend == nil {
+		return fmt.Errorf("kernel firewall backend unavailable after LoadBackend")
+	}
+	if err := backend.Apply([]firewall.Table{tbl}); err != nil {
+		return fmt.Errorf("apply transient timeout table: %w", err)
+	}
+
+	out, err := netfilterCommandOutput(ctx, "nft", "list", "set", nftFamilyInet, timeoutTableName, timeoutSetName)
+	if err != nil {
+		return fmt.Errorf("list set %s %s: %w", timeoutTableName, timeoutSetName, err)
+	}
+	if !strings.Contains(out, addrPeerOne+" timeout 1h") {
+		return fmt.Errorf("expected %s with timeout 1h in nft output; got:\n%s", addrPeerOne, out)
+	}
+	if !strings.Contains(out, "expires") {
+		return fmt.Errorf("expected expires timer for %s in nft output; got:\n%s", addrPeerOne, out)
+	}
+	if !strings.Contains(out, addrPeerTwo) {
+		return fmt.Errorf("expected untimed element %s in nft output; got:\n%s", addrPeerTwo, out)
+	}
+	if strings.Contains(out, addrPeerTwo+" timeout") {
+		return fmt.Errorf("expected %s without timeout in nft output; got:\n%s", addrPeerTwo, out)
 	}
 	fmt.Print(out)
-	return signalProcess(pid, syscall.SIGTERM)
+	return nil
+}
+
+// verifyFirewallSetModelFlagRefusals proves the preserved kernel firewall.Set
+// model still refuses mutually incompatible flags and unflagged element forms.
+func verifyFirewallSetModelFlagRefusals() error {
+	cases := []struct {
+		label string
+		set   firewall.Set
+		wants []string
+	}{
+		{
+			label: "constant+dynamic",
+			set: firewall.Set{
+				Name:  "conflicting",
+				Type:  firewall.SetTypeIPv4,
+				Flags: firewall.SetFlagConstant | firewall.SetFlagDynamic,
+			},
+			wants: []string{"flags-constant", "flags-dynamic", "fix:"},
+		},
+		{
+			label: "constant+timeout",
+			set: firewall.Set{
+				Name:  "conflicting",
+				Type:  firewall.SetTypeIPv4,
+				Flags: firewall.SetFlagConstant | firewall.SetFlagTimeout,
+			},
+			wants: []string{"flags-constant", "flags-timeout", "fix:"},
+		},
+		{
+			label: "element-timeout-without-flags-timeout",
+			set: firewall.Set{
+				Name:     "blocked",
+				Type:     firewall.SetTypeIPv4,
+				Elements: []firewall.SetElement{{Value: addrPeerOne, Timeout: 3600}},
+			},
+			wants: []string{addrPeerOne, "sets timeout 3600s without flags-timeout", "fix:"},
+		},
+		{
+			label: "cidr-without-flags-interval",
+			set: firewall.Set{
+				Name:     "hosts",
+				Type:     firewall.SetTypeIPv4,
+				Elements: []firewall.SetElement{{Value: "192.0.2.0/24"}},
+			},
+			wants: []string{"192.0.2.0/24", "flags-interval", "fix:"},
+		},
+	}
+	for _, tc := range cases {
+		err := tc.set.Validate()
+		if err == nil {
+			return fmt.Errorf("Set.Validate(%s) succeeded, want refusal", tc.label)
+		}
+		msg := err.Error()
+		for _, want := range tc.wants {
+			if !strings.Contains(msg, want) {
+				return fmt.Errorf("Set.Validate(%s) error %q missing %q", tc.label, msg, want)
+			}
+		}
+	}
+	return nil
 }
 
 func firewallPersist(ctx context.Context, table string, sig syscall.Signal, phase string) error {

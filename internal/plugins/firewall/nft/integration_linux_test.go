@@ -4,6 +4,7 @@ package firewallnft
 
 import (
 	"bytes"
+	"os/exec"
 	"runtime"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/test/kernelfeature"
 	"github.com/ze-software/ze/internal/test/msslab"
 	"github.com/ze-software/ze/internal/test/userns"
@@ -730,7 +732,7 @@ func TestTCPMSSSetClampsNeverRaises(t *testing.T) {
 			}
 		})
 
-		tables, err := firewall.ParseFirewallConfig(tcpMSSClampConfig)
+		tables, err := firewall.ParseFirewallConfig(tcpMSSClampConfig, policygroup.FromSection(map[string]any{}))
 		if err != nil {
 			t.Fatalf("parse the tcp-mss-set config: %v", err)
 		}
@@ -817,7 +819,7 @@ func TestTCPMSSClampToPMTU(t *testing.T) {
 			}
 		})
 
-		tables, err := firewall.ParseFirewallConfig(tcpMSSClampToPMTUConfig)
+		tables, err := firewall.ParseFirewallConfig(tcpMSSClampToPMTUConfig, policygroup.FromSection(map[string]any{}))
 		if err != nil {
 			t.Fatalf("parse the tcp-mss-clamp-to-pmtu config: %v", err)
 		}
@@ -1074,4 +1076,82 @@ func requireTCPFlagsRuleGuarded(t *testing.T, tableName, chainName, termName str
 		t.Fatalf("term %q not found in %q/%q", termName, tableName, chainName)
 	}
 	t.Fatalf("nft table %q is absent", tableName)
+}
+
+// VALIDATES: spec-address-group-consumers-1-forwarding AC-8 -- SetTypeIfname
+// sets carry host-endian KeyByteOrder so both nftables kernel readback and
+// `nft -n list table` render exact interface names ("eth0", "eth1") instead of
+// byte-swapped empty strings.
+// PREVENTS: missing KeyByteOrder on TypeIFName sets causing nftables CLI listing
+// to byte-swap the 16-byte IFNAMSIZ key so the NUL padding lands at byte 0.
+func TestNftIntegration_IfnameSetElements(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	withNftNetNS(t, func() {
+		desired := []firewall.Table{{
+			Name:   "ze_fw_ifname_set",
+			Family: firewall.FamilyInet,
+			Sets: []firewall.Set{{
+				Name: "pgi_uplinks",
+				Type: firewall.SetTypeIfname,
+				Elements: []firewall.SetElement{
+					{Value: "eth0"},
+					{Value: "eth1"},
+				},
+			}},
+			Chains: []firewall.Chain{{
+				Name:     "input",
+				IsBase:   true,
+				Type:     firewall.ChainFilter,
+				Hook:     firewall.HookInput,
+				Priority: 0,
+				Policy:   firewall.PolicyAccept,
+				Terms: []firewall.Term{{
+					Name:    "allow-uplinks",
+					Matches: []firewall.Match{firewall.MatchInSet{SetName: "pgi_uplinks", MatchField: firewall.SetFieldInputIface}},
+					Actions: []firewall.Action{firewall.Accept{}},
+				}},
+			}},
+		}}
+		if err := firewall.ValidateTables(desired); err != nil {
+			t.Fatalf("ValidateTables: %v", err)
+		}
+		b := newNftIntegrationBackend(t)
+		if err := b.Apply(desired); err != nil {
+			t.Fatalf("Apply ifname set table: %v", err)
+		}
+		readBack, err := b.ListTables()
+		if err != nil {
+			t.Fatalf("ListTables: %v", err)
+		}
+		var found bool
+		for _, tbl := range readBack {
+			if tbl.Name != "ze_fw_ifname_set" {
+				continue
+			}
+			for _, s := range tbl.Sets {
+				if s.Name == "pgi_uplinks" {
+					found = true
+					requireSetElementsPresent(t, "pgi_uplinks", s.Elements, []firewall.SetElement{
+						{Value: "eth0"},
+						{Value: "eth1"},
+					})
+				}
+			}
+		}
+		if !found {
+			t.Fatal("pgi_uplinks absent from ListTables")
+		}
+		if nftBin, err := exec.LookPath("nft"); err == nil {
+			out, err := exec.CommandContext(t.Context(), nftBin, "-n", "list", "table", "inet", "ze_fw_ifname_set").CombinedOutput()
+			if err != nil {
+				t.Fatalf("nft -n list table failed: %v\n%s", err, out)
+			}
+			text := string(out)
+			if !strings.Contains(text, `"eth0"`) || !strings.Contains(text, `"eth1"`) {
+				t.Fatalf("nft -n list table did not render eth0/eth1:\n%s", text)
+			}
+		}
+	})
 }

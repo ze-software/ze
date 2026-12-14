@@ -61,14 +61,15 @@ interface {
         }
     }
 }
+policy {
+    address-group blocked {
+        cidr [ 10.0.0.1 ];
+    }
+}
 firewall {
     backend kernel;
     table golden {
         family inet;
-        set blocked {
-            type ipv4;
-            element 10.0.0.1 {}
-        }
         chain input {
             type filter;
             hook input;

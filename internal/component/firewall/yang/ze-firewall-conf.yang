@@ -4,11 +4,16 @@ module ze-firewall-conf {
 
     import ze-types { prefix zt; }
     import ze-extensions { prefix ze; }
+    import ze-policy-conf { prefix policy; }
 
     description "Firewall configuration for Ze.
                  Tables use nftables structural concepts (table, chain, hook,
-                 priority, policy, set, flowtable) with readable keyword names.
+                 priority, policy, flowtable) with readable keyword names.
                  Table names in config are bare; ze_ prefix added by component.";
+
+    revision 2026-12-14 {
+        description "Remove table-local set list and switch address, port and interface matches to typed policy group references.";
+    }
 
     revision 2026-12-12 {
         description "Use the shared address type for literal address matches.";
@@ -58,18 +63,6 @@ module ze-firewall-conf {
             enum drop { ze:help "Drop by default"; }
         }
         description "Default policy for base chains";
-    }
-
-    typedef set-type {
-        type enumeration {
-            enum ipv4 { ze:help "IPv4 addresses"; }
-            enum ipv6 { ze:help "IPv6 addresses"; }
-            enum ether { ze:help "Ethernet addresses"; }
-            enum inet-service { ze:help "TCP/UDP ports"; }
-            enum mark { ze:help "Packet marks"; }
-            enum ifname { ze:help "Interface names"; }
-        }
-        description "Named set element data type";
     }
 
     typedef protocol-name {
@@ -129,23 +122,6 @@ module ze-firewall-conf {
         description "DSCP value: numeric (0-63) or symbolic (ef, af41, cs6, etc.)";
     }
 
-    typedef ip-prefix {
-        type union {
-            type zt:address;
-            type string {
-                pattern '@[a-zA-Z0-9][a-zA-Z0-9_-]*';
-            }
-        }
-        description "IPv4 or IPv6 prefix in CIDR notation, bare host address (stored as /32 or /128), or @set-name reference";
-    }
-
-    typedef port-spec {
-        type string {
-            pattern '[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*|@[a-zA-Z0-9][a-zA-Z0-9_-]*';
-        }
-        description "Port number, range (80-90), comma-separated list (80,443,8080-8090), or named-set reference (@set-name)";
-    }
-
     typedef mark-value {
         type string {
             pattern '0x[0-9a-fA-F]+(/0x[0-9a-fA-F]+)?|[0-9]+(/[0-9]+)?';
@@ -171,35 +147,33 @@ module ze-firewall-conf {
         description "Match criteria (when block in a term)";
 
         leaf-list source-address {
-            type ip-prefix;
+            type policy:address-member;
             ordered-by user;
-            description "Each member is a prefix, a bare host address or a @name set reference, and the
-                term matches a packet whose source falls in any member: one member is written
-                source-address 10.0.0.0/8; and several are written source-address [ 10.0.0.0/8
-                192.0.2.1 ];. In the editor, set adds one member, delete removes one, and insert
-                places one. A network prefix carries its length and must use its network address:
-                a member 10.0.0.1/24 is refused, with the fix that deletes it and sets 10.0.0.0/24.
-                A bare host address such as 10.0.0.1 or 2001:db8::1 is stored and presented as
-                10.0.0.1/32 or 2001:db8::1/128. Verify refuses more than 128 members, IPv4 and IPv6
-                members together (split the term into one term per family), and a member that
-                another member repeats or contains, each with its fix. Several members lower to one
-                anonymous interval set in the kernel; the vpp backend refuses more than one member.
-                A @name member matches against a named set of the same table, that set MUST be of
-                type ipv4 or ipv6, and it MUST be the only member. Ze reads the IPv4 source at
-                network-header offset 12 and the IPv6 source at offset 8.";
-            ze:help "Source IP prefixes or host addresses (up to 128, one family), or one @set-name";
+            description "Each member is a prefix, a bare host address, a @name policy address-group reference,
+                or the lone keyword none to match nobody. One member is written source-address 10.0.0.0/8;
+                and several are written source-address [ 10.0.0.0/8 @noc ];. In the editor, set adds one
+                member, delete removes one, and insert places one. A network prefix carries its length and
+                must use its network address: a member 10.0.0.1/24 is refused with the fix that deletes it
+                and sets 10.0.0.0/24. A bare host address such as 10.0.0.1 or 2001:db8::1 is stored and
+                presented as 10.0.0.1/32 or 2001:db8::1/128. Verify refuses more than 128 written members,
+                mixed-family literals, and redundant literal members. A lone @name builds one shared named
+                interval set per applicable family in this table; a mixed list expands up to 65,536 prefixes
+                per family into an anonymous interval set. In an inet table, a group covering IPv4 and IPv6
+                emits the IPv4 term and an adjacent IPv6 twin term named <term>_v6. Ze reads the IPv4 source
+                at network-header offset 12 and the IPv6 source at offset 8.";
+            ze:help "Source prefixes, hosts, @address-group references, or none.";
         }
         leaf-list destination-address {
-            type ip-prefix;
+            type policy:address-member;
             ordered-by user;
             description "The members take the same forms, and follow the same rules and refusals, as the
-                members of the source-address leaf-list: any member matches, a member with host bits
-                set is refused with the fix that deletes it and sets its network, a bare host address
-                is stored and presented as /32 or /128, at most 128 members of one family, and a
-                @name member only alone. Ze reads the IPv4 destination at network-header offset 16
-                and the IPv6 destination at offset 24. An inet table therefore carries an nfproto
-                guard in front of the match, so an IPv4 rule never reads IPv6 bytes.";
-            ze:help "Destination IP prefixes or host addresses (up to 128, one family), or one @set-name";
+                members of the source-address leaf-list: prefixes, bare hosts, @name policy address-group
+                references, or none alone. Verify refuses host bits, more than 128 written members,
+                mixed-family literals, and redundant literal members. In an inet table, a group covering
+                both families emits the IPv4 term and an adjacent <term>_v6 twin. Ze reads the IPv4
+                destination at network-header offset 16 and the IPv6 destination at offset 24. An inet
+                table carries an nfproto guard in front of the match, so an IPv4 rule never reads IPv6 bytes.";
+            ze:help "Destination prefixes, hosts, @address-group references, or none.";
         }
         leaf destination-local {
             type empty;
@@ -214,20 +188,21 @@ module ze-firewall-conf {
             ze:help "Match a destination address this router holds";
         }
         leaf source-port {
-            type port-spec;
+            type policy:port-member;
             description "The value is one port, a range such as 80-90, a comma list such as 22,80,443, or @name
-                for a named set of type inet-service. Verify refuses a port of 0, an inverted range, an
-                overlapping pair and more than 128 comma entries. Several ranges lower to one anonymous
-                interval set in the kernel.";
-            ze:help "Source port, range, or list";
+                for a policy port-group. Verify refuses a port of 0, an inverted range, an overlapping or
+                adjacent literal pair, and more than 128 comma entries. Several literal ranges lower to one
+                anonymous interval set in the kernel; a @name reference builds one shared named set in this
+                table.";
+            ze:help "Source port, range, list, or @port-group.";
         }
         leaf destination-port {
-            type port-spec;
-            description "The value takes the same four forms the source-port leaf takes. The match reads the
-                transport header at a fixed offset and carries no protocol guard of its own. Name the
-                protocol leaf in the same when block, or the term reads those two bytes out of any
-                protocol the chain sees.";
-            ze:help "Destination port, range, or list";
+            type policy:port-member;
+            description "The value takes the same four forms as source-port: a port, range, comma list, or @name
+                for a policy port-group. The match reads the transport header at a fixed offset and carries
+                no protocol guard of its own. Name the protocol leaf in the same when block, or the term
+                reads those two bytes out of any protocol the chain sees.";
+            ze:help "Destination port, range, list, or @port-group.";
         }
         leaf protocol {
             type protocol-name;
@@ -237,16 +212,16 @@ module ze-firewall-conf {
             ze:help "L4 protocol";
         }
         leaf input-interface {
-            type string;
-            description "Input interface name, prefix wildcard (for example 'l2tp*'), or @name referencing a named
-                set of type ifname declared in the same table.";
-            ze:help "Input interface name, prefix wildcard ('eth*'), or @ifname-set.";
+            type policy:interface-member;
+            description "Input interface name, trailing '*' prefix wildcard (for example 'l2tp*'), or @name
+                referencing a policy interface-group.";
+            ze:help "Input interface name, prefix wildcard ('eth*'), or @interface-group.";
         }
         leaf output-interface {
-            type string;
-            description "Output interface name, prefix wildcard (for example 'veth*'), or @name referencing a named
-                set of type ifname declared in the same table.";
-            ze:help "Output interface name, prefix wildcard ('veth*'), or @ifname-set.";
+            type policy:interface-member;
+            description "Output interface name, trailing '*' prefix wildcard (for example 'veth*'), or @name
+                referencing a policy interface-group.";
+            ze:help "Output interface name, prefix wildcard ('veth*'), or @interface-group.";
         }
         leaf connection-state {
             type connection-state;
@@ -787,9 +762,8 @@ module ze-firewall-conf {
         list table {
             key "name";
             description "The kernel table is ze_<name>. Ze changes and deletes only a table that carries the ze_
-                prefix, so a table another tool wrote stays untouched. The chains, the named sets and
-                the flowtables of one table reference each other by name, and no reference crosses a
-                table.";
+                prefix, so a table another tool wrote stays untouched. The chains and the flowtables of one
+                table reference each other by name, and no reference crosses a table.";
             ze:help "Named firewall table";
 
             leaf name {
@@ -903,101 +877,6 @@ module ze-firewall-conf {
                             after them. A counter or a log in the same term therefore runs before the
                             packet is accepted or dropped.";
                         ze:help "Actions and modifiers";
-                    }
-                }
-            }
-
-            list set {
-                key "name";
-                description "A term matches against the set with @name in place of an address, a port, or an
-                    interface name. Ze applies the sets of a table before its chains, so a term can
-                    reference a set the same commit creates. A reference never crosses a table.";
-                ze:help "Named set";
-
-                leaf name {
-                    type string {
-                        length "1..255";
-                        pattern '[a-zA-Z0-9][a-zA-Z0-9_-]*';
-                    }
-                    description "The name holds 1 to 255 characters and starts with a letter or a digit. A term
-                        writes @name to reference the set, and verify refuses a reference the table does
-                        not declare.";
-                    ze:help "Set name";
-                }
-
-                leaf type {
-                    type set-type;
-                    mandatory true;
-                    description "The type decides the element form and which match can read the set. An address
-                        match reads an ipv4 or ipv6 set, a port match reads an inet-service set, and
-                        input-interface or output-interface reads an ifname set. Verify refuses any
-                        other pairing. No match keyword reads an ether or mark set today, so Ze
-                        creates those sets and no term uses them.";
-                    ze:help "Element data type";
-                }
-
-                container flags-interval {
-                    presence "Enable interval ranges";
-                    description "Ze programs the kernel set with the interval flag. For ipv4 and ipv6 sets,
-                        Ze expands canonical CIDR prefixes and bare host addresses into sorted,
-                        non-overlapping half-open intervals in nftables, coalescing any overlapping
-                        elements into their union. ze doctor warns about overlapping elements with
-                        the command to remove redundant entries. Verify refuses a CIDR prefix when
-                        this flag is absent, a prefix with host bits set, or a wrong address family.";
-                    ze:help "Enable interval ranges";
-                }
-
-                container flags-timeout {
-                    presence "Enable per-element timeouts";
-                    description "Ze programs the kernel set with the timeout flag so elements can carry
-                        per-element timeouts. Verify refuses any element with a non-zero timeout when
-                        this flag is absent. Verify also refuses combining flags-timeout with
-                        flags-constant.";
-                    ze:help "Enable per-element timeouts";
-                }
-
-                container flags-constant {
-                    presence "Immutable after creation";
-                    description "Ze programs the kernel set with the constant flag so the kernel keeps the
-                        set immutable after creation. Verify refuses combining flags-constant with
-                        flags-dynamic or flags-timeout. The elements of a ze set come from config,
-                        and Ze writes no rule that adds one at runtime.";
-                    ze:help "Immutable after creation";
-                }
-
-                container flags-dynamic {
-                    presence "Dynamically populated";
-                    description "Ze programs the kernel set with the dynamic flag. Verify refuses combining
-                        flags-dynamic with flags-constant. Ze writes no packet-triggered rule that
-                        adds an element today, so the elements still come from config.";
-                    ze:help "Dynamically populated";
-                }
-
-                list element {
-                    key "value";
-                    ordered-by user;
-                    description "Static set elements. The value form follows the set type. ipv4 and ipv6
-                        accept bare addresses, or canonical CIDR prefixes when flags-interval is set.
-                        inet-service accepts port numbers. mark accepts a numeric or 0x-prefixed
-                        value. ether accepts aa:bb:cc:dd:ee:ff. ifname accepts an interface name.";
-                    ze:help "Static set elements, whose value form follows the set type.";
-
-                    leaf value {
-                        type string;
-                        description "The value is the key of the list, so it is unique inside one set. Ze sorts
-                            the elements by value before it programs them, so two loads of one config
-                            write the same order. An unknown leaf beside the value is refused, so a
-                            misspelled leaf name does not fall through.";
-                        ze:help "Element value (see list description for format).";
-                    }
-
-                    leaf timeout {
-                        type uint32;
-                        description "The kernel deletes the element when the timeout expires. The enclosing
-                            set MUST carry flags-timeout, and verify refuses a non-zero timeout when
-                            flags-timeout is absent. On a flags-interval set, Ze attaches the timeout
-                            to the interval start element.";
-                        ze:help "Per-element timeout in seconds, where 0 means no timeout.";
                     }
                 }
             }

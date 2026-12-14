@@ -18,7 +18,9 @@ import (
 	"sync/atomic"
 
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -28,9 +30,7 @@ var (
 	errFirewallConfigApplyNoBackendAvailable = errors.New("firewall config apply: no backend available")
 )
 
-// ConfigRoot is the YANG config root the firewall plugin owns. It is exported
-// for a plugin that reads the firewall section without owning it (policy
-// routing resolves its @set references there).
+// ConfigRoot is the YANG config root the firewall plugin owns.
 // The YANG container name and this constant MUST match.
 const ConfigRoot = "firewall"
 
@@ -76,6 +76,18 @@ func parseConfigSections(sections []sdk.ConfigSection, base *firewallConfig) (*f
 		}
 		fw.Helpers, fw.HelperTables = cfg.Helpers, cfg.HelperTables
 		cfg = fw
+	} else if base != nil && base.Configured {
+		groups, hasPolicy, err := policyLookupFromSections(sections)
+		if err != nil {
+			return nil, err
+		}
+		if hasPolicy {
+			tables, err := ParseFirewallConfig(base.RawData, groups)
+			if err != nil {
+				return nil, err
+			}
+			cfg.Tables = tables
+		}
 	}
 	modules, delivered, err := conntrackSectionModules(sections)
 	if err != nil {
@@ -112,12 +124,43 @@ func registerConfigTables(cfg *firewallConfig) error {
 	return nil
 }
 
+// policyLookupFromSections extracts the delivered policy section from one
+// transaction's sections. It never reuses a previous transaction's lookup:
+// an absent policy section (when the candidate config holds no policy block)
+// returns an empty delivered lookup so any @group reference fails closed with
+// an unknown-group diagnostic rather than reusing stale definitions.
+func policyLookupFromSections(sections []sdk.ConfigSection) (policygroup.Lookup, bool, error) {
+	for _, s := range sections {
+		if s.Root != configRootPolicy {
+			continue
+		}
+		if strings.TrimSpace(s.Data) == "" {
+			return policygroup.FromSection(map[string]any{}), true, nil
+		}
+		var root map[string]any
+		if err := json.Unmarshal([]byte(s.Data), &root); err != nil {
+			return policygroup.Lookup{}, true, fmt.Errorf("firewall config: decode policy: %w", err)
+		}
+		section := configvalue.Section(configRootPolicy, root)
+		if section == nil {
+			// The engine delivers {} when the last policy block was removed.
+			section = map[string]any{}
+		}
+		return policygroup.FromSection(section), true, nil
+	}
+	return policygroup.FromSection(map[string]any{}), false, nil
+}
+
 // parseFirewallSections extracts the firewall section from the SDK
 // payload and returns a firewallConfig. When no section is present the
 // returned config has an empty Tables slice and the default backend
 // name -- callers distinguish via hasFirewallSection.
 func parseFirewallSections(sections []sdk.ConfigSection) (*firewallConfig, error) {
 	cfg := &firewallConfig{Backend: defaultBackendName, FlushOnShutdown: true}
+	groups, _, err := policyLookupFromSections(sections)
+	if err != nil {
+		return nil, err
+	}
 	for _, s := range sections {
 		if s.Root != ConfigRoot {
 			continue
@@ -134,9 +177,9 @@ func parseFirewallSections(sections []sdk.ConfigSection) (*firewallConfig, error
 			return nil, err
 		}
 		cfg.FlushOnShutdown = flush
-		tables, err := ParseFirewallConfig(s.Data)
+		tables, err := ParseFirewallConfig(s.Data, groups)
 		if err != nil {
-			return nil, fmt.Errorf("firewall config: %w", err)
+			return nil, err
 		}
 		cfg.Tables = tables
 		cfg.RawData = s.Data

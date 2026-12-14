@@ -933,8 +933,37 @@ interface {
 
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list wireguard, ze:sensitive on private-key and peer preshared-key, ze:listener on the list entry -->
 <!-- source: internal/component/iface/wireguard.go -- WireguardSpec / WireguardPeerSpec types -->
-<!-- source: internal/component/iface/config.go -- parseWireguardEntry, parseWireguardPeer -->
+<!-- source: internal/component/iface/config.go -- parseWireguardEntry, parseWireguardPeerWithOrigins, resolveWireguardAllowedIPs -->
+<!-- source: internal/component/iface/register.go -- BootHoldRoots -->
 <!-- source: internal/component/iface/config_apply.go -- applyConfig, indexWireguardSpecs, wireguardSpecEqual -->
+
+### Allowed IPs and policy address groups
+
+Each peer's `allowed-ips` leaf-list uses `policy:address-member`, accepting
+canonical CIDR prefixes, bare hosts (normalized to `/32` or `/128`), lone
+`none`, and static `@<name>` references to `policy address-group` definitions
+delivered via `ConfigReads: ["policy"]`.
+
+- **Host bits refused:** a prefix with host bits set (such as `10.0.0.1/24`) is
+  refused at validation and commit with the exact repair command to set the
+  canonical network.
+- **No duplicate prefixes across peers:** after expanding all `@group`
+  references, two peers on the same WireGuard interface cannot carry the same
+  prefix (distinct more-specific prefixes on different peers remain allowed).
+- **Clearing allowed IPs:** setting `allowed-ips [ none ]`, referencing a group
+  holding `none`, or referencing an inverted group that evaluates to an empty
+  complement (`EmptyComplements`) alone replaces the peer's prefixes with an
+  empty allowed-IP list on the kernel device (`ReplacePeers: true`), rather than
+  retaining stale prefixes.
+- **Startup boot hold:** `interface` declares narrow
+  `BootHoldRoots: ["interface/wireguard"]` rather than a broad root-wide
+  `HoldsBoot`. A WireGuard peer referencing an unknown or invalid policy group
+  stops startup, while VPP startup pruning of kernel-only `interface/.../dhcp`
+  and `interface/tunnel/.../gre/ttl` remains unaffected.
+
+<!-- source: test/parse/wireguard-allowed-ips-group.ci -- WireGuard allowed-ips policy address-group resolution and host-bit refusal -->
+<!-- source: test/parse/wireguard-allowed-ips-duplicate.ci -- WireGuard duplicate prefix across peers refused after group expansion -->
+<!-- source: test/reload/wireguard-group-replace.ci -- WireGuard allowed-ips reload updates and clears kernel peer prefixes via policy group -->
 
 ### Key material and `$9$` encoding
 

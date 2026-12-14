@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -23,6 +24,7 @@ const (
 	containerRoot  = "container"
 	interfaceRoot  = "interface"
 	firewallRoot   = "firewall"
+	policyRoot     = "policy"
 	listNetwork    = "network"
 	listInstance   = "instance"
 	leafName       = "name"
@@ -124,15 +126,16 @@ type delivery struct {
 	container    map[string]any
 	interfaces   map[string]any
 	firewall     map[string]any
+	policy       policygroup.Lookup
 	hasInterface bool
 	hasFirewall  bool
 }
 
 // parseSections reads and judges the network part of the delivered config:
-// the container root, and the interface and firewall roots the package reads.
-// It is the network sibling's parse, so it runs at `ze config validate`, at a
-// reload's verify and at the boot configure, and changes no state. Every
-// refusal is an opererr.Error.
+// the container root, and the interface, firewall, and policy roots the
+// package reads. It is the network sibling's parse, so it runs at `ze config
+// validate`, at a reload's verify and at the boot configure, and changes no
+// state. Every refusal is an opererr.Error.
 func parseSections(sections []sdk.ConfigSection) (Config, error) {
 	read, err := readDelivery(sections)
 	if err != nil {
@@ -167,7 +170,7 @@ func parseSections(sections []sdk.ConfigSection) (Config, error) {
 	if err := checkPorts(cfg); err != nil {
 		return Config{}, err
 	}
-	forward, err := parseForwardChains(read.firewall)
+	forward, err := parseForwardChains(read.firewall, read.policy)
 	if err != nil {
 		return Config{}, err
 	}
@@ -175,8 +178,11 @@ func parseSections(sections []sdk.ConfigSection) (Config, error) {
 	return cfg, nil
 }
 
-// readDelivery unwraps the three roots. A root the delivery does not carry is
-// absent; a removed root arrives as an empty object and is absent too.
+// readDelivery unwraps the four roots. A root the delivery does not carry is
+// absent; a removed root arrives as an empty object and is absent too, except
+// policy, where an explicit empty delivery marks the section delivered with
+// no definitions so an unknown group reference reports an unknown name rather
+// than a missing delivery.
 func readDelivery(sections []sdk.ConfigSection) (delivery, error) {
 	var read delivery
 	for _, section := range sections {
@@ -201,6 +207,16 @@ func readDelivery(sections []sdk.ConfigSection) (delivery, error) {
 			}
 			read.firewall = body
 			read.hasFirewall = present
+		case policyRoot:
+			body, _, err := unwrapSection(section)
+			if err != nil {
+				return delivery{}, err
+			}
+			if body == nil {
+				// The engine delivers {} when the policy root was removed.
+				body = map[string]any{}
+			}
+			read.policy = policygroup.FromSection(body)
 		}
 	}
 	return read, nil

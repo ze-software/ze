@@ -20,7 +20,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeDoctorFirewallSetOverlap,
 		Title:       "Firewall interval set contains overlapping prefixes or addresses",
-		Description: "An operator-configured flags-interval ipv4 or ipv6 set contains elements whose address ranges overlap (for example 192.168.0.0/16 and 192.168.8.0/24). Ze accepts the configuration and coalesces overlapping ranges into non-overlapping half-open intervals when programming nftables, so the kernel matches the union of the configured elements. When one element fully includes the other, doctor suggests removing the redundant contained entry; when two ranges partially overlap, doctor proposes the minimal replacement CIDR prefix(es) covering their union.",
+		Description: "A policy address-group referenced by a firewall rule (or a firewall interval set) contains elements whose address ranges overlap (for example 192.168.0.0/16 and 192.168.8.0/24). Ze accepts the configuration and coalesces overlapping ranges into non-overlapping half-open intervals when programming nftables, so the kernel matches the union of the configured elements. When one element fully includes the other, doctor suggests removing the redundant contained entry from policy address-group; when two ranges partially overlap, doctor proposes the minimal replacement CIDR prefix(es) covering their union.",
 		Examples:    []string{"ze doctor", "ze show diagnostic doctor-firewall-set-overlap"},
 	},
 }

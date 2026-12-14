@@ -1,0 +1,163 @@
+# Test: Does `ze config validate` enforce the grammar, namespace separation,
+#       nesting refusal, wrong-kind diagnostics, and non-empty scalar reference
+#       rules across all four typed policy groups?
+# Question: Through the real CLI schema and reference walk:
+#   1. Are `port-group`, `interface-group`, `mark-group`, and `mac-group` all
+#      accepted, including reusing one name (`shared`) across different kinds?
+#   2. Are a malformed mark (with `/mask`), a malformed MAC (5 octets), and a
+#      nested `@ref` inside a typed group refused with path and fix?
+#   3. Is a wrong-kind reference (`destination-port @web` when `web` is an
+#      `address-group`) refused naming the expected kind and creation command?
+#   4. Is referencing an empty scalar group (`port-group web {}`) refused?
+# Why a unit test cannot decide it: proves all four YANG lists, member typedefs,
+# and registered reference sources are wired together in the installed `ze`
+# binary and validated offline by `ze config validate`.
+# VALIDATES: spec-address-group-consumers-1-forwarding AC-19.
+# PREVENTS: cross-kind namespace collisions, malformed mark/MAC definitions
+#           slipping through, nested group references, or silent empty scalar
+#           group matches.
+
+stdin=valid-all:terminator=EOF_VALID_ALL
+policy {
+	address-group shared {
+		cidr [ 198.51.100.0/24 ];
+	}
+	port-group shared {
+		port [ 80 443 8080-8090 ];
+	}
+	interface-group shared {
+		interface [ eth0 eth1 ];
+	}
+	mark-group shared {
+		mark [ 0x10 17 ];
+	}
+	mac-group shared {
+		mac [ aa:bb:cc:dd:ee:ff ];
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term match-shared {
+				when {
+					protocol tcp;
+					source-address @shared;
+					destination-port @shared;
+					input-interface @shared;
+				}
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_VALID_ALL
+
+stdin=bad-mark:refused=config-yang-reference:terminator=EOF_BAD_MARK
+policy {
+	mark-group vpn {
+		mark [ 0x10/0xff ];
+	}
+}
+EOF_BAD_MARK
+
+stdin=bad-mac:refused=config-yang-reference:terminator=EOF_BAD_MAC
+policy {
+	mac-group printers {
+		mac [ aa:bb:cc:dd:ee ];
+	}
+}
+EOF_BAD_MAC
+
+stdin=nested:refused=config-yang-reference:terminator=EOF_NESTED
+policy {
+	port-group base {
+		port [ 80 ];
+	}
+	port-group web {
+		port [ @base ];
+	}
+}
+EOF_NESTED
+
+stdin=wrong-kind:refused=config-yang-reference:terminator=EOF_WRONG_KIND
+policy {
+	address-group web {
+		cidr [ 198.51.100.0/24 ];
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term t1 {
+				when {
+					protocol tcp;
+					destination-port @web;
+				}
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_WRONG_KIND
+
+stdin=empty-scalar:refused=config-yang-reference:terminator=EOF_EMPTY_SCALAR
+policy {
+	port-group web { }
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term t1 {
+				when {
+					protocol tcp;
+					destination-port @web;
+				}
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_EMPTY_SCALAR
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=valid-all:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=bad-mark:exit=1
+expect=stdout:contains=policy mark-group vpn mark member "0x10/0xff" includes a mask
+expect=stdout:contains=fix: delete policy mark-group vpn mark 0x10/0xff, then set policy mark-group vpn mark 0x10
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=bad-mac:exit=1
+expect=stdout:contains=policy mac-group printers mac member "aa:bb:cc:dd:ee" is not a valid MAC address
+expect=stdout:contains=fix: delete policy mac-group printers mac aa:bb:cc:dd:ee, then set policy mac-group printers mac aa:bb:cc:dd:ee:ff
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=nested:exit=1
+expect=stdout:contains=policy port-group web port names @base
+expect=stdout:contains=Port groups cannot name other groups.
+expect=stdout:contains=fix: copy the members of base into policy port-group web port, or delete policy port-group web port @base
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=wrong-kind:exit=1
+expect=stdout:contains=firewall table edge chain input term t1 when destination-port names @web
+expect=stdout:contains=no port group web is defined (web is defined as an address-group, not a port-group).
+expect=stdout:contains=fix: set policy port-group web port <port>, or delete firewall table edge chain input term t1 when destination-port @web
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=empty-scalar:exit=1
+expect=stdout:contains=firewall table edge chain input term t1 when destination-port names empty port group @web
+expect=stdout:contains=fix: set policy port-group web port <port>, or delete firewall table edge chain input term t1 when destination-port @web

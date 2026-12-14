@@ -12,6 +12,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	_ "github.com/ze-software/ze/internal/component/firewall/yang"
+	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 // TestIfnameSetMatchConfigValidateAndExplain covers parsing `@set` on
@@ -27,19 +29,18 @@ func TestIfnameSetMatchConfigValidateAndExplain(t *testing.T) {
 		t.Fatalf("YANGSchema failed: %v", err)
 	}
 
-	const cfgText = `firewall {
+	const cfgText = `policy {
+    interface-group lan-ifs {
+        interface [ eth1 eth2 ];
+    }
+    interface-group wan-ifs {
+        interface [ pppoe0 ];
+    }
+}
+firewall {
     backend kernel;
     table edge {
         family inet;
-        set lan-ifs {
-            type ifname;
-            element eth1 {}
-            element eth2 {}
-        }
-        set wan-ifs {
-            type ifname;
-            element pppoe0 {}
-        }
         chain forward {
             type filter;
             hook forward;
@@ -62,7 +63,8 @@ func TestIfnameSetMatchConfigValidateAndExplain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
-	tables, err := ParseFirewallConfig(mustMarshalFirewallTree(t, tree))
+	policyMap := configvalue.Section(configRootPolicy, tree.ToPluginMap())
+	tables, err := ParseFirewallConfig(mustMarshalFirewallTree(t, tree), policygroup.FromSection(policyMap))
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig failed: %v", err)
 	}
@@ -73,8 +75,8 @@ func TestIfnameSetMatchConfigValidateAndExplain(t *testing.T) {
 	if len(matches) != 2 {
 		t.Fatalf("matches = %+v, want 2 MatchInSet entries", matches)
 	}
-	wantIn := MatchInSet{SetName: "lan-ifs", MatchField: SetFieldInputIface}
-	wantOut := MatchInSet{SetName: "wan-ifs", MatchField: SetFieldOutputIface}
+	wantIn := MatchInSet{SetName: "pgi_lan-ifs", MatchField: SetFieldInputIface}
+	wantOut := MatchInSet{SetName: "pgi_wan-ifs", MatchField: SetFieldOutputIface}
 	if matches[0] != wantIn {
 		t.Errorf("match[0] = %+v, want %+v", matches[0], wantIn)
 	}
@@ -202,7 +204,7 @@ func TestHopLimitMatchConfigAndValidate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
-	tables, err := ParseFirewallConfig(mustMarshalFirewallTree(t, tree))
+	tables, err := ParseFirewallConfig(mustMarshalFirewallTree(t, tree), policygroup.FromSection(map[string]any{}))
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig failed: %v", err)
 	}

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -1127,8 +1128,9 @@ type diffRootData struct {
 // grouping flat config keys by their top-level root ("bgp/peer/foo" -> "bgp").
 //
 // declaredRoots are the config roots the reload's participants actually declared.
-// A key is grouped under the LONGEST declared root that is a prefix of it, and
-// falls back to its top-level root when no declared root claims it.
+// A key is grouped under EVERY declared root that equals it or is a whole-segment
+// path prefix of it, and falls back to its top-level root when no declared root
+// claims it.
 //
 // The declared-root pass exists because the transaction orchestrator matches a
 // participant to its diff by EXACT map lookup -- filterDiffs does
@@ -1148,8 +1150,10 @@ type diffRootData struct {
 // test/plugin/ddos-transit-forward-drop.ci Phase B, where a SIGHUP flipping
 // `ddos { local { forward-mitigation false } }` left the old value mitigating.
 //
-// Longest-prefix (not first-match) is what keeps a parent and child root that are
-// both declared from stealing each other's keys.
+// Filing a key under every matching declared root (via matchingDeclaredRoots,
+// matching whole path segments) ensures that when both a parent root (such as
+// "interface") and a nested child root (such as "interface/wireguard") are
+// declared by separate participants, neither steals the other's reload diffs.
 func buildDiffSections(diff *config.ConfigDiff, declaredRoots []string) []rpc.ConfigDiffSection {
 	roots := make(map[string]*diffRootData)
 
@@ -1166,27 +1170,31 @@ func buildDiffSections(diff *config.ConfigDiff, declaredRoots []string) []rpc.Co
 		return r
 	}
 
-	groupFor := func(key string) string {
-		return groupRootFor(key, declaredRoots)
-	}
-
 	for k, v := range diff.Added {
-		r := ensure(groupFor(k))
-		r.added[k] = config.ActiveConfigValue(v)
+		active := config.ActiveConfigValue(v)
+		for _, root := range matchingDeclaredRoots(k, declaredRoots) {
+			ensure(root).added[k] = active
+		}
 	}
 	for k, v := range diff.Removed {
-		r := ensure(groupFor(k))
-		r.removed[k] = config.ActiveConfigValue(v)
+		active := config.ActiveConfigValue(v)
+		for _, root := range matchingDeclaredRoots(k, declaredRoots) {
+			ensure(root).removed[k] = active
+		}
 	}
 	for k, v := range diff.Changed {
 		if owner, private := inactiveDiffOwner(k, v); private {
 			if owner != "" {
-				ensure(groupFor(owner))
+				for _, root := range matchingDeclaredRoots(owner, declaredRoots) {
+					ensure(root)
+				}
 			}
 			continue
 		}
-		r := ensure(groupFor(k))
-		r.changed[k] = config.DiffPair{Old: config.ActiveConfigValue(v.Old), New: config.ActiveConfigValue(v.New)}
+		pair := config.DiffPair{Old: config.ActiveConfigValue(v.Old), New: config.ActiveConfigValue(v.New)}
+		for _, root := range matchingDeclaredRoots(k, declaredRoots) {
+			ensure(root).changed[k] = pair
+		}
 	}
 
 	// A key that is an ANCESTOR of a declared root ("traffic" for
@@ -1293,15 +1301,16 @@ func topLevelRoot(key string) string {
 	return root
 }
 
-// groupRootFor picks the diff-section root a config key belongs to: the LONGEST
-// declared root that equals the key or is a path-prefix of it, else the key's
-// top-level root.
+// matchingDeclaredRoots returns every declared root that equals key or is a
+// whole-segment path prefix of key, falling back to the key's top-level root
+// when no declared root matches.
 //
-// Matching is on whole path segments, so "ddos/localhost/x" is NOT claimed by a
-// declared "ddos/local" -- a plain strings.HasPrefix would file it there and hand
-// one plugin another's keys.
-func groupRootFor(key string, declaredRoots []string) string {
-	best := ""
+// Filing a key under every matching declared root (not only the longest) ensures
+// that a plugin owning a nested root (for example "interface/wireguard") never
+// starves the plugin owning its ancestor root ("interface") during reload: both
+// plugins' exact-match FilterDiffs lookups receive the diff.
+func matchingDeclaredRoots(key string, declaredRoots []string) []string {
+	var matched []string
 	for _, root := range declaredRoots {
 		if root == "" || root == wildcardConfigRoot {
 			continue
@@ -1309,12 +1318,12 @@ func groupRootFor(key string, declaredRoots []string) string {
 		if key != root && !strings.HasPrefix(key, root+config.PathSep) {
 			continue
 		}
-		if len(root) > len(best) {
-			best = root
+		if !slices.Contains(matched, root) {
+			matched = append(matched, root)
 		}
 	}
-	if best != "" {
-		return best
+	if len(matched) == 0 {
+		return []string{topLevelRoot(key)}
 	}
-	return topLevelRoot(key)
+	return matched
 }

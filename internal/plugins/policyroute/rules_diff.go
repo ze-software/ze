@@ -7,31 +7,31 @@ package policyroute
 import (
 	"reflect"
 	"slices"
-
-	"github.com/ze-software/ze/internal/core/iprule"
 )
 
 // ruleInstaller is the part of the rule manager replaceRules drives. The
 // kernel manager implements it (rules_linux.go); a test records the calls.
 type ruleInstaller interface {
 	applyAutoRoutes(routes []autoRouteSpec) error
-	applyIPRules(rules []iprule.Mark) error
-	removeIPRules(rules []iprule.Mark)
+	applyIPRules(rules []ipRuleSpec) error
+	removeIPRules(rules []ipRuleSpec)
 	removeAutoRoutes(routes []autoRouteSpec)
 }
 
 // policiesUnchanged reports whether installing next over the installed state
 // would change nothing. installed is nil until a first install succeeded, and
 // then nothing is installed to keep, so the answer is false. The policies
-// carry their resolved firewall sets (PolicyMatch.SourceSet and the others),
-// so a commit that changes a referenced set's elements is a change, and one
-// that changes only a set no policy names is not.
+// carry their resolved policy-group matches and sets (PolicyMatch.Resolved),
+// so a commit that changes a referenced group's membership is a change, and
+// one that changes only a group no policy route names is not.
 func policiesUnchanged(installed *translationResult, current, next []PolicyRoute) bool {
 	if installed == nil {
 		return false
 	}
-	if len(current) == 0 && len(next) == 0 {
-		return true
+	if len(current) == 0 {
+		if len(next) == 0 {
+			return true
+		}
 	}
 	return reflect.DeepEqual(current, next)
 }
@@ -45,7 +45,7 @@ func policiesUnchanged(installed *translationResult, current, next []PolicyRoute
 // is left as it was, so the caller reports the failure over an unchanged
 // kernel. old is nil on a first install.
 func replaceRules(rm ruleInstaller, old, next *translationResult) error {
-	var oldRules []iprule.Mark
+	var oldRules []ipRuleSpec
 	var oldRoutes []autoRouteSpec
 	if old != nil {
 		oldRules = old.IPRules

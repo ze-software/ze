@@ -284,17 +284,17 @@ func containsRule(rules []string, fragment string) bool {
 	return false
 }
 
-// policySetReference proves a policy route's @set reference reaches the
-// kernel as a set the ze_pr table itself carries, and that a commit changing
-// only the firewall set re-copies it.
+// policySetReference proves a policy route's @group reference reaches the
+// kernel as a generated set the ze_pr table itself carries, and that a commit
+// changing only the policy address-group updates it.
 //
-// Phase 1 waits for ze_pr to hold set bypass with the boot element and a rule
-// naming it. Phase 2 stages config2.conf, whose firewall set holds a different
-// element and whose policy section is unchanged, reloads, and waits for ze_pr
-// to hold the new element and not the old one. The reload changes the firewall
-// root alone, so phase 2 is red unless that change reaches policy routing.
+// Phase 1 waits for ze_pr to hold set pg4_bypass with the boot element and a
+// rule naming it. Phase 2 stages config2.conf, whose policy address-group holds
+// a different element and whose policy route is unchanged, reloads, and waits
+// for ze_pr to hold the new element and not the old one.
 func policySetReference(ctx context.Context, _ []string) error {
 	const (
+		setName       = "pg4_bypass"
 		bootElement   = "192.0.2.10"
 		reloadElement = "198.51.100.30"
 	)
@@ -316,15 +316,15 @@ func policySetReference(ctx context.Context, _ []string) error {
 		return out
 	}
 	holdsSetAndRule := func(dump string) bool {
-		return strings.Contains(dump, "set bypass") && strings.Contains(dump, "ip daddr @bypass")
+		return strings.Contains(dump, "set "+setName) && strings.Contains(dump, "ip daddr @"+setName)
 	}
 
 	before := waitTable(func(dump string) bool { return holdsSetAndRule(dump) && strings.Contains(dump, bootElement) })
 	if !holdsSetAndRule(before) {
-		return fmt.Errorf("phase 1 FAIL: ze_pr does not carry set bypass and a rule naming it; got:\n%s", before)
+		return fmt.Errorf("phase 1 FAIL: ze_pr does not carry set %s and a rule naming it; got:\n%s", setName, before)
 	}
 	if !strings.Contains(before, bootElement) {
-		return fmt.Errorf("phase 1 FAIL: ze_pr set bypass lacks the firewall set's element %s; got:\n%s", bootElement, before)
+		return fmt.Errorf("phase 1 FAIL: ze_pr set %s lacks the policy address-group element %s; got:\n%s", setName, bootElement, before)
 	}
 	fmt.Print(before)
 	fmt.Println("PHASE1_OK")
@@ -339,13 +339,13 @@ func policySetReference(ctx context.Context, _ []string) error {
 		return holdsSetAndRule(dump) && strings.Contains(dump, reloadElement) && !strings.Contains(dump, bootElement)
 	})
 	if !holdsSetAndRule(after) {
-		return fmt.Errorf("phase 2 FAIL: ze_pr lost set bypass or its rule after the reload; got:\n%s", after)
+		return fmt.Errorf("phase 2 FAIL: ze_pr lost set %s or its rule after the reload; got:\n%s", setName, after)
 	}
 	if !strings.Contains(after, reloadElement) {
-		return fmt.Errorf("phase 2 FAIL: ze_pr set bypass did not take the firewall set's new element %s; got:\n%s", reloadElement, after)
+		return fmt.Errorf("phase 2 FAIL: ze_pr set %s did not take the policy address-group new element %s; got:\n%s", setName, reloadElement, after)
 	}
 	if strings.Contains(after, bootElement) {
-		return fmt.Errorf("phase 2 FAIL: ze_pr set bypass still holds the removed element %s; got:\n%s", bootElement, after)
+		return fmt.Errorf("phase 2 FAIL: ze_pr set %s still holds the removed element %s; got:\n%s", setName, bootElement, after)
 	}
 	fmt.Println("PHASE2_OK")
 	return signalProcess(pid, syscall.SIGTERM)

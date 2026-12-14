@@ -1,14 +1,15 @@
-# Test: a policy route's @set reference programs the set in ze_pr, and a
-# firewall-only reload re-copies it.
-# VALIDATES: a `destination-address @bypass` rule naming a set a firewall table
-#            declares applies: ze_pr carries its own copy of set bypass, with
-#            the firewall set's element, and a rule `ip daddr @bypass`. A reload
-#            that changes only the firewall set's element replaces the copy's
+# Test: a policy route's @group reference programs the generated set in ze_pr,
+# and a reload changing only the policy address-group updates it.
+# VALIDATES: spec-address-group-consumers-1-forwarding AC-10, AC-17 -- a
+#            `destination-address @bypass` rule naming a `policy address-group`
+#            applies: ze_pr carries its own generated set `pg4_bypass`, with
+#            the group's element, and a rule `ip daddr @pg4_bypass`. A reload
+#            that changes only the policy address-group replaces the set's
 #            element, and the old element is gone.
 # PREVENTS: the policy-routing table carrying the chain and no set, which
 #           nftables refuses at apply ("unknown set"), because a set resolves
-#           only inside its own table; and a copy left stale after the firewall
-#           set changes.
+#           only inside its own table; and a copy left stale after the policy
+#           address-group changes.
 #
 # Requires CAP_NET_ADMIN. Shares ze_pr and the ip-rule table with the rest of
 # test/policy/: see policy-boot-apply.ci, ISOLATION.
@@ -18,15 +19,11 @@ option=needs-linux:caps=net-admin
 stdin=ze-bgp:terminator=EOF_CONF
 firewall {
 	backend kernel;
-	table edge {
-		family inet;
-		set bypass {
-			type ipv4;
-			element 192.0.2.10 {}
-		}
-	}
 }
 policy {
+	address-group bypass {
+		cidr [ 192.0.2.10 ];
+	}
 	route steer {
 		interface eth0;
 		rule bypass {
@@ -45,15 +42,11 @@ EOF_CONF
 tmpfs=config2.conf:terminator=EOF_CONF2
 firewall {
 	backend kernel;
-	table edge {
-		family inet;
-		set bypass {
-			type ipv4;
-			element 198.51.100.30 {}
-		}
-	}
 }
 policy {
+	address-group bypass {
+		cidr [ 198.51.100.30 ];
+	}
 	route steer {
 		interface eth0;
 		rule bypass {

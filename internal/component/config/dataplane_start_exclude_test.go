@@ -963,3 +963,88 @@ vpn {
 		require.Contains(t, result.ExcludedDataPlane[0].Problem, "vpn ipsec")
 	})
 }
+
+func TestLoadConfigForStartBootHoldRootsProtectsSubtreeOnly(t *testing.T) {
+	// VALIDATES: a registration declaring BootHoldRoots on interface/wireguard
+	// (with HoldsBoot false) prevents start-time pruning of nodes under
+	// interface/wireguard while leaving sibling kernel-only subtrees under
+	// interface (ethernet ipv4 dhcp and tunnel gre ttl) prunable on VPP.
+	// PREVENTS: narrow BootHoldRoots blocking VPP startup pruning of unrelated
+	// interface subtrees, or failing to protect its own subtree.
+	setupStartExcludeTest(t)
+
+	require.NoError(t, registry.Register(registry.Registration{
+		Name:          "interface-wg-hold",
+		Description:   "test narrow BootHoldRoots on interface/wireguard",
+		ConfigRoots:   []string{"interface"},
+		BootHoldRoots: []string{"interface/wireguard"},
+		RunEngine:     func(net.Conn) int { return 0 },
+		CLIHandler:    func([]string) int { return 0 },
+	}))
+
+	require.NoError(t, registry.RegisterDataPlaneFeature(registry.DataPlaneFeature{
+		Name:       "wg-kernel-only-probe",
+		ConfigPath: "interface wireguard",
+		Why:        "test feature touching interface/wireguard",
+		Planes:     []string{"kernel"},
+		InUseKind:  registry.DataPlaneInUsePredicate,
+		InUse: func(tree map[string]any) registry.DataPlaneFeatureUse {
+			iface := configvalue.Section("interface", tree)
+			if iface == nil || len(configvalue.ListEntries(iface["wireguard"])) == 0 {
+				return registry.DataPlaneFeatureUse{}
+			}
+			return registry.DataPlaneFeatureUse{InUse: true}
+		},
+		DisablePaths: []string{"interface/wireguard"},
+	}))
+
+	const wgCfg = `
+interface {
+	backend vpp;
+	wireguard wg0 {
+		private-key "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+	}
+}
+`
+	_, wgErr := LoadConfigForStart(wgCfg, "test.conf", nil)
+	require.Error(t, wgErr, "BootHoldRoots must refuse pruning under interface/wireguard")
+	require.Contains(t, wgErr.Error(), "interface wireguard")
+
+	const siblingCfg = `
+interface {
+	backend vpp;
+	ethernet eth0 {
+		mtu 1500;
+		unit 0 {
+			ipv4 {
+				dhcp {
+					enabled true;
+				}
+			}
+		}
+	}
+	tunnel tun0 {
+		encapsulation {
+			gre {
+				local {
+					ip 192.0.2.1;
+				}
+				remote {
+					ip 192.0.2.2;
+				}
+				ttl 64;
+			}
+		}
+	}
+}
+`
+	res, err := LoadConfigForStart(siblingCfg, "test.conf", nil)
+	require.NoError(t, err, "BootHoldRoots on interface/wireguard must not block pruning of dhcp or gre ttl")
+	require.Len(t, res.ExcludedDataPlane, 2)
+	ifaceRoot := res.Tree.GetContainer("interface")
+	require.NotNil(t, ifaceRoot)
+	eth0 := ifaceRoot.GetList("ethernet")["eth0"]
+	require.NotNil(t, eth0)
+	require.Nil(t, eth0.GetList("unit")["0"].GetContainer("ipv4").GetContainer("dhcp"))
+	require.Nil(t, ifaceRoot.GetList("tunnel")["tun0"])
+}

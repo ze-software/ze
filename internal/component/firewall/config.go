@@ -1,6 +1,7 @@
 // Design: docs/architecture/firewall/README.md -- Firewall config parsing
 // Related: model.go -- Data model types produced by parser
 // Related: backend.go -- Backend.Apply consumes parser output
+// Related: policy_group.go -- Policy group set lowering and family narrowing
 
 package firewall
 
@@ -12,7 +13,6 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -20,6 +20,8 @@ import (
 	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/dscp"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -41,10 +43,11 @@ var thenBlockKeys = struct{ Log string }{Log: "log"} //nolint:gochecknoglobals /
 // tableNamePrefix is prepended to config table names for kernel ownership.
 const tableNamePrefix = "ze_"
 
-// ParseFirewallConfig parses the firewall config section JSON into []Table.
+// ParseFirewallConfig parses the firewall config section JSON into []Table,
+// resolving @group references against the delivered policy groups lookup.
 // The JSON is wrapped: {"firewall": {"table": {...}}}.
 // Returns nil, nil if no firewall section is present.
-func ParseFirewallConfig(data string) ([]Table, error) {
+func ParseFirewallConfig(data string, groups policygroup.Lookup) ([]Table, error) {
 	var root map[string]any
 	if err := json.Unmarshal([]byte(data), &root); err != nil {
 		return nil, fmt.Errorf("firewall config: unmarshal: %w", err)
@@ -66,7 +69,7 @@ func ParseFirewallConfig(data string) ([]Table, error) {
 		if !ok {
 			continue
 		}
-		tbl, err := parseTable(name, tblMap)
+		tbl, err := parseTable(name, tblMap, groups)
 		if err != nil {
 			return nil, fmt.Errorf("firewall table %q: %w", name, err)
 		}
@@ -75,9 +78,18 @@ func ParseFirewallConfig(data string) ([]Table, error) {
 	return tables, nil
 }
 
-func parseTable(name string, m map[string]any) (Table, error) {
+func parseTable(name string, m map[string]any, groups policygroup.Lookup) (Table, error) {
 	if err := ValidateName(name); err != nil {
 		return Table{}, err
+	}
+
+	if _, hasSet := m["set"]; hasSet {
+		var tb textbuf.Buffer
+		return Table{}, opererr.New(
+			tb.Str("firewall table ").Str(name).Str(" set is removed").String(),
+			"Named sets are no longer declared inside a firewall table; policy groups supply reusable address, port, and interface lists across tables.",
+			tb.Reset().Str("move set definitions under policy address-group, policy port-group, or policy interface-group, and delete firewall table ").Str(name).Str(" set").String(),
+		)
 	}
 
 	familyStr, _ := m["family"].(string)
@@ -91,13 +103,15 @@ func parseTable(name string, m map[string]any) (Table, error) {
 		Family: family,
 	}
 
+	tableSets := NewTableSetCollector()
+
 	if chainMap, ok := m["chain"].(map[string]any); ok {
 		for cName, cv := range chainMap {
 			cm, ok := cv.(map[string]any)
 			if !ok {
 				continue
 			}
-			chain, err := parseChain(cName, cm)
+			chain, err := parseChain(name, family, cName, cm, tableSets, groups)
 			if err != nil {
 				return Table{}, fmt.Errorf("chain %q: %w", cName, err)
 			}
@@ -105,19 +119,7 @@ func parseTable(name string, m map[string]any) (Table, error) {
 		}
 	}
 
-	if setMap, ok := m["set"].(map[string]any); ok {
-		for sName, sv := range setMap {
-			sm, ok := sv.(map[string]any)
-			if !ok {
-				continue
-			}
-			s, err := parseSet(sName, sm)
-			if err != nil {
-				return Table{}, fmt.Errorf("set %q: %w", sName, err)
-			}
-			tbl.Sets = append(tbl.Sets, s)
-		}
-	}
+	tbl.Sets = tableSets.Sets()
 
 	if ftMap, ok := m["flowtable"].(map[string]any); ok {
 		for ftName, fv := range ftMap {
@@ -136,7 +138,7 @@ func parseTable(name string, m map[string]any) (Table, error) {
 	return tbl, nil
 }
 
-func parseChain(name string, m map[string]any) (Chain, error) {
+func parseChain(tableName string, tableFamily TableFamily, name string, m map[string]any, tableSets *TableSetCollector, groups policygroup.Lookup) (Chain, error) {
 	if err := ValidateName(name); err != nil {
 		return Chain{}, err
 	}
@@ -191,48 +193,197 @@ func parseChain(name string, m map[string]any) (Chain, error) {
 	if err != nil {
 		return Chain{}, err
 	}
+	explicitTerms := make(map[string]bool, len(terms))
 	for _, entry := range terms {
-		term, err := parseTerm(entry.Key, entry.Map)
+		explicitTerms[entry.Key] = true
+	}
+	seenTerms := make(map[string]bool, len(terms))
+	for _, entry := range terms {
+		emitted, err := parseTermForTable(tableName, tableFamily, entry.Key, entry.Map, tableSets, groups)
 		if err != nil {
 			return Chain{}, fmt.Errorf("term %q: %w", entry.Key, err)
 		}
-		chain.Terms = append(chain.Terms, term)
-		if v6 := expandProvidedTermV6(term); v6 != nil {
-			chain.Terms = append(chain.Terms, *v6)
+		for _, term := range emitted {
+			if term.Name != entry.Key {
+				if err := ValidateName(term.Name); err != nil {
+					var tb textbuf.Buffer
+					return Chain{}, opererr.Wrap(err,
+						tb.Str("generated IPv6 twin term name ").Quoted(term.Name).Str(" is invalid").String(),
+						"Dual-stack terms in an inet table synthesize a <name>_v6 twin term.",
+						tb.Reset().Str("shorten term ").Str(entry.Key).Str(" so ").Str(entry.Key).Str("_v6 fits within 255 characters").String(),
+					)
+				}
+				if explicitTerms[term.Name] {
+					return Chain{}, twinTermCollisionError(entry.Key, term.Name, name)
+				}
+				if seenTerms[term.Name] {
+					return Chain{}, twinTermCollisionError(entry.Key, term.Name, name)
+				}
+			}
+			seenTerms[term.Name] = true
+			chain.Terms = append(chain.Terms, term)
 		}
 	}
 
 	return chain, nil
 }
 
-func parseTerm(name string, m map[string]any) (Term, error) {
-	if err := ValidateName(name); err != nil {
-		return Term{}, err
-	}
+func twinTermCollisionError(sourceTerm, twinTerm, chainName string) error {
+	var tb textbuf.Buffer
+	return opererr.New(
+		tb.Str("generated IPv6 twin term ").Quoted(twinTerm).Str(" collides with another term in chain ").Str(chainName).String(),
+		"Dual-stack terms in an inet table synthesize a <name>_v6 twin term beside <name>.",
+		tb.Reset().Str("rename term ").Str(sourceTerm).Str(" or term ").Str(twinTerm).Str(" in chain ").Str(chainName).String(),
+	)
+}
 
-	term := Term{Name: name}
+func parseTermForTable(tableName string, tableFamily TableFamily, name string, m map[string]any, tableSets *TableSetCollector, groups policygroup.Lookup) ([]Term, error) {
+	if err := ValidateName(name); err != nil {
+		return nil, err
+	}
 
 	when, hasWhen, err := PacketMatchBlock(m)
 	if err != nil {
+		return nil, err
+	}
+
+	var actions []Action
+	if thenMap, ok := m["then"].(map[string]any); ok {
+		actions, err = parseThenBlock(thenMap)
+		if err != nil {
+			return nil, fmt.Errorf("then: %w", err)
+		}
+	}
+
+	// refuse-by-default: guards parseChain -- omitted when block matches every packet, as in PacketMatchBlock.
+	if !hasWhen {
+		return []Term{{Name: name, Actions: actions}}, nil
+	}
+
+	var srcLeaf, dstLeaf ResolvedAddressLeaf
+	if v, ok := when[leafSourceAddr]; ok {
+		srcLeaf, err = ResolveAddressLeaf(leafSourceAddr, configvalue.LeafList(v), groups)
+		if err != nil {
+			return nil, fmt.Errorf("when: source address: %w", err)
+		}
+	}
+	if v, ok := when[leafDestAddr]; ok {
+		dstLeaf, err = ResolveAddressLeaf(leafDestAddr, configvalue.LeafList(v), groups)
+		if err != nil {
+			return nil, fmt.Errorf("when: destination address: %w", err)
+		}
+	}
+
+	nonAddrMatches, err := parseNonAddressWhenBlock(when, groups, tableSets)
+	if err != nil {
+		return nil, fmt.Errorf("when: %w", err)
+	}
+
+	if !srcLeaf.Present && !dstLeaf.Present {
+		if err := reserveProvidedMatches(tableSets, nonAddrMatches); err != nil {
+			return nil, err
+		}
+		term := Term{Name: name, Matches: nonAddrMatches, Actions: actions}
+		if v6 := expandProvidedTermV6(term); v6 != nil {
+			if err := reserveProvidedMatches(tableSets, v6.Matches); err != nil {
+				return nil, err
+			}
+			return []Term{term, *v6}, nil
+		}
+		return []Term{term}, nil
+	}
+
+	base := TermFamilyConstraint(tableName, tableFamily, nonAddrMatches, actions)
+	surviveV4, surviveV6, err := ResolveTermAddressFamilies(base, srcLeaf, dstLeaf)
+	if err != nil {
+		return nil, fmt.Errorf("when: %w", err)
+	}
+
+	if surviveV4 && surviveV6 {
+		v4Term, err := buildAddressTerm(name, srcLeaf, dstLeaf, nonAddrMatches, actions, false, tableSets)
+		if err != nil {
+			return nil, fmt.Errorf("when: %w", err)
+		}
+		var tb textbuf.Buffer
+		v6Name := tb.Str(name).Str("_v6").String()
+		v6Term, err := buildAddressTerm(v6Name, srcLeaf, dstLeaf, nonAddrMatches, actions, true, tableSets)
+		if err != nil {
+			return nil, fmt.Errorf("when: %w", err)
+		}
+		return []Term{v4Term, v6Term}, nil
+	}
+
+	isV6 := surviveV6 && !surviveV4
+	term, err := buildAddressTerm(name, srcLeaf, dstLeaf, nonAddrMatches, actions, isV6, tableSets)
+	if err != nil {
+		return nil, fmt.Errorf("when: %w", err)
+	}
+	return []Term{term}, nil
+}
+
+func buildAddressTerm(termName string, srcLeaf, dstLeaf ResolvedAddressLeaf, nonAddrMatches []Match, actions []Action, isV6 bool, tableSets *TableSetCollector) (Term, error) {
+	matches := make([]Match, 0, len(nonAddrMatches)+2)
+	if srcLeaf.Present {
+		m, err := LowerAddressLeafForFamily(srcLeaf, true, isV6, tableSets)
+		if err != nil {
+			return Term{}, err
+		}
+		matches = append(matches, m)
+	}
+	if dstLeaf.Present {
+		m, err := LowerAddressLeafForFamily(dstLeaf, false, isV6, tableSets)
+		if err != nil {
+			return Term{}, err
+		}
+		matches = append(matches, m)
+	}
+	if isV6 {
+		matches = append(matches, rewriteProvidedMatchesV6(nonAddrMatches)...)
+	} else {
+		matches = append(matches, nonAddrMatches...)
+	}
+	if err := reserveProvidedMatches(tableSets, matches); err != nil {
 		return Term{}, err
 	}
-	if hasWhen {
-		matches, err := parseWhenBlock(when)
-		if err != nil {
-			return Term{}, fmt.Errorf("when: %w", err)
-		}
-		term.Matches = matches
-	}
+	return Term{Name: termName, Matches: matches, Actions: actions}, nil
+}
 
-	if thenMap, ok := m["then"].(map[string]any); ok {
-		actions, err := parseThenBlock(thenMap)
-		if err != nil {
-			return Term{}, fmt.Errorf("then: %w", err)
+func rewriteProvidedMatchesV6(matches []Match) []Match {
+	out := make([]Match, len(matches))
+	for i, m := range matches {
+		mis, ok := m.(MatchInSet)
+		if !ok {
+			out[i] = m
+			continue
 		}
-		term.Actions = actions
+		if mis.ProvidedType != SetTypeIPv4 {
+			out[i] = m
+			continue
+		}
+		v6Name, twinned := v6TwinName(mis.SetName)
+		if !twinned {
+			out[i] = m
+			continue
+		}
+		out[i] = MatchInSet{SetName: v6Name, MatchField: mis.MatchField, ProvidedType: SetTypeIPv6}
 	}
+	return out
+}
 
-	return term, nil
+func reserveProvidedMatches(tableSets *TableSetCollector, matches []Match) error {
+	for _, m := range matches {
+		mis, ok := m.(MatchInSet)
+		if !ok {
+			continue
+		}
+		if mis.ProvidedType == 0 {
+			continue
+		}
+		if err := tableSets.ReserveProvided(mis.SetName); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // PacketMatchBlock reads the optional conditions of a firewall term or policy
@@ -277,6 +428,16 @@ func parseWhenBlock(m map[string]any) ([]Match, error) {
 		matches = append(matches, match)
 	}
 
+	nonAddr, err := parseNonAddressWhenBlock(m, policygroup.Lookup{}, NewTableSetCollector())
+	if err != nil {
+		return nil, err
+	}
+	return append(matches, nonAddr...), nil
+}
+
+func parseNonAddressWhenBlock(m map[string]any, groups policygroup.Lookup, tableSets *TableSetCollector) ([]Match, error) {
+	var matches []Match
+
 	// An empty leaf: its presence is the whole value.
 	if _, ok := m["destination-local"]; ok {
 		matches = append(matches, MatchDestinationLocal{})
@@ -303,7 +464,7 @@ func parseWhenBlock(m map[string]any) ([]Match, error) {
 	}
 
 	if v, ok := m["source-port"].(string); ok {
-		match, err := parsePortMatch(v, true)
+		match, err := ResolvePortMatch("source-port", v, true, groups, tableSets)
 		if err != nil {
 			return nil, fmt.Errorf("source port: %w", err)
 		}
@@ -311,7 +472,7 @@ func parseWhenBlock(m map[string]any) ([]Match, error) {
 	}
 
 	if v, ok := m["destination-port"].(string); ok {
-		match, err := parsePortMatch(v, false)
+		match, err := ResolvePortMatch("destination-port", v, false, groups, tableSets)
 		if err != nil {
 			return nil, fmt.Errorf("destination port: %w", err)
 		}
@@ -323,7 +484,7 @@ func parseWhenBlock(m map[string]any) ([]Match, error) {
 	}
 
 	if v, ok := m["input-interface"].(string); ok {
-		match, err := parseInterfaceMatch(v, true)
+		match, err := ResolveInterfaceMatch("input-interface", v, true, groups, tableSets)
 		if err != nil {
 			return nil, fmt.Errorf("input-interface: %w", err)
 		}
@@ -331,7 +492,7 @@ func parseWhenBlock(m map[string]any) ([]Match, error) {
 	}
 
 	if v, ok := m["output-interface"].(string); ok {
-		match, err := parseInterfaceMatch(v, false)
+		match, err := ResolveInterfaceMatch("output-interface", v, false, groups, tableSets)
 		if err != nil {
 			return nil, fmt.Errorf("output-interface: %w", err)
 		}
@@ -756,7 +917,11 @@ func expandProvidedTermV6(term Term) *Term {
 	hasProvided := false
 	for _, m := range term.Matches {
 		mis, ok := m.(MatchInSet)
-		if !ok || mis.ProvidedType != SetTypeIPv4 {
+		if !ok {
+			v6Matches = append(v6Matches, m)
+			continue
+		}
+		if mis.ProvidedType != SetTypeIPv4 {
 			v6Matches = append(v6Matches, m)
 			continue
 		}
@@ -821,57 +986,6 @@ func parseAddressMatch(members []string, isSource bool) (Match, error) {
 	return MatchDestinationAddress{Prefixes: prefixes}, nil
 }
 
-// parsePortMatch mirrors parseAddressMatch for the port leaves: a bare
-// "@setname" becomes a MatchInSet against a port (inet-service) set;
-// any other form routes through parsePortSpec and becomes a MatchSourcePort
-// or MatchDestinationPort. The cross-reference to the declared set name is
-// checked at verify (ValidateTables), so a typo surfaces there rather than
-// here.
-func parsePortMatch(v string, isSource bool) (Match, error) {
-	if strings.HasPrefix(v, "@") {
-		setName := v[1:]
-		if err := ValidateName(setName); err != nil {
-			return nil, fmt.Errorf("invalid set name %q: %w", setName, err)
-		}
-		field := SetFieldSourcePort
-		if !isSource {
-			field = SetFieldDestPort
-		}
-		return MatchInSet{SetName: setName, MatchField: field}, nil
-	}
-	ranges, err := ParsePortSpec(v)
-	if err != nil {
-		return nil, err
-	}
-	if isSource {
-		return MatchSourcePort{Ranges: ranges}, nil
-	}
-	return MatchDestinationPort{Ranges: ranges}, nil
-}
-
-// parseInterfaceMatch mirrors parsePortMatch for the interface leaves: a bare
-// "@setname" becomes a MatchInSet against an ifname set; any other value
-// routes through parseInterfaceSpec and becomes MatchInputInterface or
-// MatchOutputInterface.
-func parseInterfaceMatch(v string, isInput bool) (Match, error) {
-	if strings.HasPrefix(v, "@") {
-		setName := v[1:]
-		if err := ValidateName(setName); err != nil {
-			return nil, fmt.Errorf("invalid set name %q: %w", setName, err)
-		}
-		field := SetFieldOutputIface
-		if isInput {
-			field = SetFieldInputIface
-		}
-		return MatchInSet{SetName: setName, MatchField: field}, nil
-	}
-	name, wildcard := parseInterfaceSpec(v)
-	if isInput {
-		return MatchInputInterface{Name: name, Wildcard: wildcard}, nil
-	}
-	return MatchOutputInterface{Name: name, Wildcard: wildcard}, nil
-}
-
 // maxPortRanges caps the number of comma-separated entries a single
 // port spec may carry. The YANG pattern accepts arbitrary repetition,
 // so without a cap an operator typo or a malicious input would translate
@@ -881,15 +995,13 @@ func parseInterfaceMatch(v string, isInput bool) (Match, error) {
 // allocation in lowerPortMatch to a predictable size.
 const maxPortRanges = 128
 
-// parsePortSpec accepts a YANG port-spec string ("22", "80-90", "22,80,443",
+// ParsePortSpec accepts a YANG port-spec string ("22", "80-90", "22,80,443",
 // or "5060-5061,16384-32767") and returns the canonical []PortRange sorted
 // by Lo with no overlapping or adjacent entries. Each range has Lo<=Hi;
 // single ports collapse to Lo==Hi. An empty spec, a range with Lo>Hi, a
 // port of 0, a list exceeding maxPortRanges entries, or overlapping /
 // adjacent ranges all reject at parse so the operator gets a clear
 // message instead of an opaque nftables kernel error at Apply.
-// ParsePortSpec accepts a YANG port-spec string ("22", "80-90", "22,80,443",
-// or "5060-5061,16384-32767") and returns the canonical []PortRange.
 func ParsePortSpec(v string) ([]PortRange, error) {
 	if v == "" {
 		return nil, errEmptyPortSpec
@@ -901,7 +1013,7 @@ func ParsePortSpec(v string) ([]PortRange, error) {
 			return nil, fmt.Errorf("empty entry in port spec %q", v)
 		}
 		if len(ranges) >= maxPortRanges {
-			return nil, fmt.Errorf("port spec %q has more than %d entries; split across multiple rules or use a named set", v, maxPortRanges)
+			return nil, fmt.Errorf("port spec %q has more than %d entries; split across multiple rules or use a policy port-group", v, maxPortRanges)
 		}
 		if loStr, hiStr, ok := strings.Cut(entry, "-"); ok {
 			lo, err := parsePortNumber(loStr)
@@ -1320,22 +1432,6 @@ func ParseTCPFlags(v string) (TCPFlags, TCPFlags, error) {
 	return flags, flags, nil
 }
 
-// parseInterfaceSpec strips a trailing `*` wildcard marker from an
-// interface name and reports whether the wildcard was present. Inputs
-// without `*` are returned unchanged with wildcard=false.
-//
-// The kernel represents interface names as 16-byte IFNAMSIZ-padded C
-// strings. Exact matches compare all 16 bytes; prefix matches compare
-// only the first len(stripped) bytes. The distinction is carried as
-// the Wildcard field on MatchInputInterface / MatchOutputInterface so
-// the lowerer can pick the right Cmp length.
-func parseInterfaceSpec(v string) (string, bool) {
-	if strings.HasSuffix(v, "*") {
-		return v[:len(v)-1], true
-	}
-	return v, false
-}
-
 // icmp4Types maps nftables-compatible symbolic ICMPv4 type names to their
 // numeric codes (IANA assignments, RFC 792). Unknown symbolic names
 // fall through to numeric parsing so configs can use `icmp-type 42`
@@ -1398,137 +1494,6 @@ func parseICMPv6Type(v string) (uint8, error) {
 		return 0, fmt.Errorf("unknown ICMPv6 type %q", v)
 	}
 	return uint8(n), nil
-}
-
-// setTypeFromString maps YANG set type names to SetType values.
-// enumeration: gated by TestParsedNamesMatchTheModel
-var setTypeFromString = map[string]SetType{
-	"ipv4":         SetTypeIPv4,
-	"ipv6":         SetTypeIPv6,
-	"ether":        SetTypeEther,
-	"inet-service": SetTypeInetService,
-	"mark":         SetTypeMark,
-	"ifname":       SetTypeIfname,
-}
-
-func parseSet(name string, m map[string]any) (Set, error) {
-	if err := ValidateName(name); err != nil {
-		return Set{}, err
-	}
-
-	s := Set{Name: name}
-
-	typeStr, _ := m["type"].(string)
-	st, ok := setTypeFromString[typeStr]
-	if !ok {
-		return Set{}, fmt.Errorf("invalid set type %q", typeStr)
-	}
-	s.Type = st
-
-	if _, ok := m["flags-interval"]; ok {
-		s.Flags |= SetFlagInterval
-	}
-	if _, ok := m["flags-timeout"]; ok {
-		s.Flags |= SetFlagTimeout
-	}
-	if _, ok := m["flags-constant"]; ok {
-		s.Flags |= SetFlagConstant
-	}
-	if _, ok := m["flags-dynamic"]; ok {
-		s.Flags |= SetFlagDynamic
-	}
-
-	if elems, ok := m["element"].(map[string]any); ok {
-		elements, err := parseSetElements(name, elems)
-		if err != nil {
-			return Set{}, err
-		}
-		s.Elements = elements
-	}
-
-	return s, nil
-}
-
-// maxSetElements caps the per-set element count. The kernel accepts
-// far more in principle, but the ze config surface is authored by
-// humans; a cap protects against a runaway config (machine-generated
-// or malicious) that would pre-allocate millions of SetElement slots
-// at parse time. Parallel to maxPortRanges.
-const maxSetElements = 65536
-
-// parseSetElements reads the YANG `list element` shape: a map keyed by
-// element value, each value a map holding per-element leaves (today:
-// "timeout" uint32 seconds). Unknown leaf keys reject so a typo like
-// `timout: 60` surfaces offline instead of silently dropping the
-// timeout at commit. Output is sorted by Value so reloads produce a
-// stable SetElement order (Go map iteration is randomized; without
-// sorting, `show firewall` and LastApplied would shuffle on every
-// parse).
-// Leaf keys a YANG `list element` entry carries.
-const (
-	leafElementTimeout = "timeout"
-	leafElementValue   = "value"
-)
-
-func parseSetElements(setName string, m map[string]any) ([]SetElement, error) {
-	if len(m) > maxSetElements {
-		return nil, fmt.Errorf("set %q: %d elements exceeds cap %d", setName, len(m), maxSetElements)
-	}
-	out := make([]SetElement, 0, len(m))
-	for value, raw := range m {
-		entry, ok := raw.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("set %q: element %q: not an object", setName, value)
-		}
-		el := SetElement{Value: value}
-		for k, v := range entry {
-			if k == leafElementTimeout {
-				n, err := parseElementTimeout(v)
-				if err != nil {
-					return nil, fmt.Errorf("set %q: element %q: %w", setName, value, err)
-				}
-				el.Timeout = n
-				continue
-			}
-			if k == leafElementValue {
-				// The key leaf is echoed in the entry body by some
-				// YANG serializers; accept and ignore when it matches
-				// the map key. Mismatch is a parser bug upstream.
-				if s, ok := v.(string); ok && s == value {
-					continue
-				}
-				return nil, fmt.Errorf("set %q: element %q: value leaf %v does not match key", setName, value, v)
-			}
-			return nil, fmt.Errorf("set %q: element %q: unknown leaf %q", setName, value, k)
-		}
-		out = append(out, el)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Value < out[j].Value })
-	return out, nil
-}
-
-// parseElementTimeout accepts the JSON number forms the YANG-to-JSON
-// layer produces (float64 from encoding/json, or a string for YANG's
-// uint32 serialized as a number-in-quotes). Rejects negative, non-integer,
-// or out-of-range values with a message naming the offending input.
-func parseElementTimeout(v any) (uint32, error) {
-	switch n := v.(type) {
-	case float64:
-		if n < 0 || n > 4294967295 {
-			return 0, fmt.Errorf("timeout %v out of range 0..4294967295", n)
-		}
-		if n != float64(uint32(n)) {
-			return 0, fmt.Errorf("timeout %v must be an integer", n)
-		}
-		return uint32(n), nil
-	case string:
-		u, err := strconv.ParseUint(n, 10, 32)
-		if err != nil {
-			return 0, fmt.Errorf("timeout %q: %w", n, err)
-		}
-		return uint32(u), nil
-	}
-	return 0, fmt.Errorf("timeout %v: expected number", v)
 }
 
 func parseFlowtable(name string, m map[string]any) (Flowtable, error) {

@@ -6,13 +6,18 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/configorder"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
+
+func emptyPolicyGroups() policygroup.Lookup {
+	return policygroup.FromSection(map[string]any{})
+}
 
 // VALIDATES: AC-11 "Config table name wan produces Table with Name ze_wan".
 // PREVENTS: missing ze_ prefix on table names.
 func TestTableNamePrefix(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet"}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -28,7 +33,7 @@ func TestTableNamePrefix(t *testing.T) {
 // PREVENTS: when-block keyword parsing broken.
 func TestParseFromDestinationPort(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"drop","term":{"allow-http":{"when":{"destination-port":"80"}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -53,7 +58,7 @@ func TestParseFromDestinationPort(t *testing.T) {
 // PREVENTS: source address parsing broken.
 func TestParseFromSourceAddress(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"block-rfc1918":{"when":{"source-address":"10.0.0.0/8"}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -72,7 +77,7 @@ func TestParseFromSourceAddress(t *testing.T) {
 // PREVENTS: connection state bitmask parsing broken.
 func TestParseFromConnState(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"allow-est":{"when":{"connection-state":"established,related"}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -91,7 +96,7 @@ func TestParseFromConnState(t *testing.T) {
 // PREVENTS: verdict action parsing broken.
 func TestParseThenVerdicts(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"rule1":{"then":{"accept":""}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -106,7 +111,7 @@ func TestParseThenVerdicts(t *testing.T) {
 
 func TestParseThenDrop(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"rule1":{"then":{"drop":""}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -118,7 +123,7 @@ func TestParseThenDrop(t *testing.T) {
 
 func TestParseThenReject(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"rule1":{"then":{"reject":{"with":"icmp","code":"3"}}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -140,7 +145,7 @@ func TestParseThenReject(t *testing.T) {
 // PREVENTS: an operator-written action dropped without an error.
 func TestParseThenBarePresenceActions(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"rule1":{"then":{"counter":"true","log":"true","reject":"true"}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -164,7 +169,7 @@ func TestParseThenBarePresenceActions(t *testing.T) {
 // PREVENTS: `reject icmp;` silently dropping the reject.
 func TestParseThenPresenceValueRefused(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"rule1":{"then":{"reject":"icmp"}}}}}}}}}`
-	_, err := ParseFirewallConfig(data)
+	_, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err == nil {
 		t.Fatal("ParseFirewallConfig accepted `reject icmp`, want a refusal")
 	}
@@ -177,7 +182,7 @@ func TestParseThenPresenceValueRefused(t *testing.T) {
 // PREVENTS: modifier parsing broken.
 func TestParseThenMarkSet(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"rule1":{"then":{"mark-set":{"value":"0x10"}}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -198,7 +203,7 @@ func TestParseThenMarkSet(t *testing.T) {
 // PREVENTS: rate limit parsing broken.
 func TestParseThenLimitRate(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"rule1":{"then":{"limit-rate":{"rate":"10/second","burst":"5"}}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -381,7 +386,7 @@ func TestParseRateSpecInvalid(t *testing.T) {
 // PREVENTS: log action parsing broken.
 func TestParseThenLog(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"rule1":{"then":{"log":{"prefix":"DROP: "}}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -414,7 +419,7 @@ func TestParseThenLog(t *testing.T) {
 // at warning because 0 was mistaken for "not set".
 func TestParseThenLogExplicitLevelZero(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"rule1":{"then":{"log":{"prefix":"EMERG: ","level":"0"}}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -436,7 +441,7 @@ func TestParseThenLogExplicitLevelZero(t *testing.T) {
 // can land as a pure YANG + regression-test pair.
 func TestParseThenLogGroupAndSnaplen(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"rule1":{"then":{"log":{"group":"7","snaplen":"128"}}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -478,7 +483,7 @@ func TestParseThenLogRejectsInvalidNumbers(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := ParseFirewallConfig(tt.data)
+			_, err := ParseFirewallConfig(tt.data, emptyPolicyGroups())
 			if err == nil {
 				t.Fatalf("expected error mentioning %q", tt.want)
 			}
@@ -489,16 +494,21 @@ func TestParseThenLogRejectsInvalidNumbers(t *testing.T) {
 	}
 }
 
-// VALIDATES: P0 -- a `set` block with static `elements` populates
-// `Set.Elements`, which the backend then feeds into nftables.AddSet.
-// Before this fix, YANG had no elements leaf-list, the parser did
-// not read any, and `ze firewall show group <name>` always listed
-// zero members.
-// PREVENTS: operator config with `elements = { ... }` silently
-// becoming an empty set at Apply.
+// VALIDATES: P0 -- a policy address-group referenced by a term populates
+// Set.Elements on the generated interval set, which the backend then feeds
+// into nftables.AddSet.
+// PREVENTS: operator config with `policy address-group` silently becoming an
+// empty set at Apply.
 func TestParseSetElements(t *testing.T) {
-	data := `{"firewall":{"table":{"wan":{"family":"inet","set":{"blocked":{"type":"ipv4","flags-interval":[null],"element":{"10.0.0.0/24":{},"192.168.1.5":{}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	groups := policygroup.FromSection(map[string]any{
+		"address-group": map[string]any{
+			"blocked": map[string]any{
+				"cidr": []any{"10.0.0.0/24", "192.168.1.5"},
+			},
+		},
+	})
+	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"block":{"when":{"source-address":"@blocked"},"then":{"drop":""}}}}}}}}}`
+	tables, err := ParseFirewallConfig(data, groups)
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -506,11 +516,12 @@ func TestParseSetElements(t *testing.T) {
 		t.Fatalf("tables/sets = %d/%d, want 1/1", len(tables), len(tables[0].Sets))
 	}
 	s := tables[0].Sets[0]
+	if s.Name != "pg4_blocked" {
+		t.Errorf("Set.Name = %q, want pg4_blocked", s.Name)
+	}
 	if len(s.Elements) != 2 {
 		t.Fatalf("Set.Elements len = %d, want 2", len(s.Elements))
 	}
-	// Map iteration is nondeterministic: collect values into a set-like
-	// structure and compare by membership.
 	got := map[string]uint32{}
 	for _, e := range s.Elements {
 		got[e.Value] = e.Timeout
@@ -518,8 +529,8 @@ func TestParseSetElements(t *testing.T) {
 	if _, ok := got["10.0.0.0/24"]; !ok {
 		t.Errorf("Elements missing 10.0.0.0/24, got %v", got)
 	}
-	if _, ok := got["192.168.1.5"]; !ok {
-		t.Errorf("Elements missing 192.168.1.5, got %v", got)
+	if _, ok := got["192.168.1.5/32"]; !ok {
+		t.Errorf("Elements missing 192.168.1.5/32, got %v", got)
 	}
 	for v, tmo := range got {
 		if tmo != 0 {
@@ -528,69 +539,75 @@ func TestParseSetElements(t *testing.T) {
 	}
 }
 
-// VALIDATES: gap-6 -- a per-element `timeout` leaf reaches the
-// SetElement.Timeout field so Apply can pass it to the kernel. Before
-// the YANG shape change, elements were a leaf-list of strings with no
-// way to attach metadata; `flags-timeout` on the set made the kernel
-// accept a default timeout but gave operators no way to express an
-// actual value.
-// PREVENTS: operator writing `element 10.0.0.1 { timeout 3600 }` and
-// getting a set entry that never expires.
+// VALIDATES: spec-address-group-consumers-1-forwarding AC-9, AC-18 -- removed
+// firewall table set declarations (including timed elements) are refused with
+// guidance directing the operator to policy groups, while the internal Set
+// model retains timed and untimed elements under SetFlagTimeout.
+// PREVENTS: stale table-local set blocks being silently ignored after removal
+// or Set.Validate losing element-timeout validation.
 func TestParseSetElementTimeout(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","set":{"blocked":{"type":"ipv4","flags-timeout":[null],"element":{"10.0.0.1":{"timeout":3600},"10.0.0.2":{}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
-	if err != nil {
-		t.Fatalf("ParseFirewallConfig: %v", err)
+	_, err := ParseFirewallConfig(data, emptyPolicyGroups())
+	if err == nil {
+		t.Fatalf("ParseFirewallConfig(removed set) = nil, want refusal")
 	}
-	s := tables[0].Sets[0]
-	if len(s.Elements) != 2 {
-		t.Fatalf("Elements len = %d, want 2", len(s.Elements))
+	opErr := requireOperErr(t, err)
+	if !strings.Contains(opErr.Fix(), "policy address-group") {
+		t.Errorf("fix = %q, want guidance pointing to policy address-group", opErr.Fix())
 	}
-	got := map[string]uint32{}
-	for _, e := range s.Elements {
-		got[e.Value] = e.Timeout
+
+	s := Set{
+		Name:  "blocked",
+		Type:  SetTypeIPv4,
+		Flags: SetFlagTimeout,
+		Elements: []SetElement{
+			{Value: "10.0.0.1", Timeout: 3600},
+			{Value: "10.0.0.2", Timeout: 0},
+		},
 	}
-	if got["10.0.0.1"] != 3600 {
-		t.Errorf("10.0.0.1 timeout = %d, want 3600", got["10.0.0.1"])
+	if err := s.Validate(); err != nil {
+		t.Fatalf("Set.Validate(timed + untimed): %v", err)
 	}
-	if got["10.0.0.2"] != 0 {
-		t.Errorf("10.0.0.2 timeout = %d, want 0 (no timeout)", got["10.0.0.2"])
+	if s.Elements[0].Timeout != 3600 {
+		t.Errorf("10.0.0.1 timeout = %d, want 3600", s.Elements[0].Timeout)
+	}
+	if s.Elements[1].Timeout != 0 {
+		t.Errorf("10.0.0.2 timeout = %d, want 0", s.Elements[1].Timeout)
+	}
+	s.Flags = 0
+	if err := s.Validate(); err == nil {
+		t.Errorf("Set.Validate(timed element without SetFlagTimeout) = nil, want error")
 	}
 }
 
-// VALIDATES: review-5 -- parseSetElements rejects element maps larger
-// than maxSetElements rather than pre-allocating an enormous slice.
-// A machine-generated or malicious config with millions of keys would
-// otherwise trigger a large upfront make() before we noticed the size.
+// VALIDATES: review-5 -- BuildAddressGroupSet rejects prefix slices larger than
+// maxSetElements rather than building an unbounded nftables set.
 func TestParseSetElementsCapExceeded(t *testing.T) {
-	// Build a map larger than the cap. Values are just distinct keys;
-	// the parser rejects on size before descending into the map body.
-	m := make(map[string]any, maxSetElements+1)
-	for i := range maxSetElements + 1 {
-		m[itoa(i)] = map[string]any{}
+	prefixes := make([]netip.Prefix, maxSetElements+1)
+	for i := range prefixes {
+		addr := netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)})
+		prefixes[i] = netip.PrefixFrom(addr, 32)
 	}
-	_, err := parseSetElements("big", m)
-	if err == nil || !strings.Contains(err.Error(), "exceeds cap") {
+	_, err := BuildAddressGroupSet("big", false, prefixes)
+	if err == nil || !strings.Contains(err.Error(), "65536") {
 		t.Fatalf("expected cap rejection, got %v", err)
 	}
 }
 
-// VALIDATES: review-7 -- parseSetElements returns elements in sorted
-// order so reload-with-unchanged-config produces a stable SetElement
-// slice (Go map iteration is randomized; LastApplied diffs and `show
-// firewall` output would otherwise shuffle).
+// VALIDATES: review-7 -- BuildAddressGroupSet returns elements in sorted
+// order so reload-with-unchanged-config produces a stable SetElement slice.
 func TestParseSetElementsOrdered(t *testing.T) {
-	input := map[string]any{
-		"10.0.0.3/32": map[string]any{},
-		"10.0.0.1/32": map[string]any{},
-		"10.0.0.2/32": map[string]any{},
+	input := []netip.Prefix{
+		netip.MustParsePrefix("10.0.0.3/32"),
+		netip.MustParsePrefix("10.0.0.1/32"),
+		netip.MustParsePrefix("10.0.0.2/32"),
 	}
-	out, err := parseSetElements("s", input)
+	s, err := BuildAddressGroupSet("s", false, input)
 	if err != nil {
-		t.Fatalf("parseSetElements: %v", err)
+		t.Fatalf("BuildAddressGroupSet: %v", err)
 	}
 	want := []string{"10.0.0.1/32", "10.0.0.2/32", "10.0.0.3/32"}
-	for i, e := range out {
+	for i, e := range s.Elements {
 		if e.Value != want[i] {
 			t.Errorf("Elements[%d] = %q, want %q", i, e.Value, want[i])
 		}
@@ -619,28 +636,25 @@ func TestParseRateSpecDigitCap(t *testing.T) {
 	}
 }
 
-// VALIDATES: gap-6 -- unknown leaves inside an element block reject
-// with a message naming the offending key.
-// PREVENTS: operator typo `timout` (missing `e`) silently dropping the
-// timeout at commit.
+// VALIDATES: removed firewall table set declarations reject cleanly.
+// PREVENTS: stale table set JSON passing silently.
 func TestParseSetElementUnknownLeaf(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","set":{"blocked":{"type":"ipv4","element":{"10.0.0.1":{"timout":60}}}}}}}}`
-	_, err := ParseFirewallConfig(data)
-	if err == nil || !strings.Contains(err.Error(), "unknown leaf") {
-		t.Fatalf("expected unknown-leaf error, got %v", err)
+	_, err := ParseFirewallConfig(data, emptyPolicyGroups())
+	if err == nil || !strings.Contains(err.Error(), "set is removed") {
+		t.Fatalf("expected removed-set error, got %v", err)
 	}
 }
 
-// VALIDATES: set without elements still parses (they remain an optional
-// leaf-list so dynamically-populated sets still work).
+// VALIDATES: explicit `none` lowers to an empty interval set with zero elements.
 func TestParseSetNoElements(t *testing.T) {
-	data := `{"firewall":{"table":{"wan":{"family":"inet","set":{"empty":{"type":"ipv4"}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	data := `{"firewall":{"table":{"wan":{"family":"ip","chain":{"input":{"term":{"block":{"when":{"source-address":"none"},"then":{"drop":""}}}}}}}}}`
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
-	if len(tables[0].Sets[0].Elements) != 0 {
-		t.Errorf("Elements = %v, want empty", tables[0].Sets[0].Elements)
+	if len(tables[0].Sets) != 1 || len(tables[0].Sets[0].Elements) != 0 {
+		t.Errorf("Sets = %+v, want 1 empty set", tables[0].Sets)
 	}
 }
 
@@ -706,7 +720,7 @@ func TestParseFromICMPType(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tables, err := ParseFirewallConfig(tt.data)
+			tables, err := ParseFirewallConfig(tt.data, emptyPolicyGroups())
 			if err != nil {
 				t.Fatalf("ParseFirewallConfig: %v", err)
 			}
@@ -726,7 +740,7 @@ func TestParseFromICMPType(t *testing.T) {
 // defaulting to zero (echo-reply).
 func TestParseFromICMPTypeUnknownRejects(t *testing.T) {
 	data := `{"firewall":{"table":{"t":{"family":"inet","chain":{"c":{"term":{"r":{"when":{"icmp-type":"bogus"}}}}}}}}}`
-	if _, err := ParseFirewallConfig(data); err == nil {
+	if _, err := ParseFirewallConfig(data, emptyPolicyGroups()); err == nil {
 		t.Error("unknown icmp type must reject")
 	}
 }
@@ -745,7 +759,7 @@ func TestParseFromICMPv6Type(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			data := `{"firewall":{"table":{"t":{"family":"inet","chain":{"c":{"term":{"r":{"when":{"icmpv6-type":"` + tt.spec + `"}}}}}}}}}`
-			tables, err := ParseFirewallConfig(data)
+			tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 			if err != nil {
 				t.Fatalf("ParseFirewallConfig: %v", err)
 			}
@@ -785,7 +799,7 @@ func TestParseFromInterfaceWildcard(t *testing.T) {
 				key = "output-interface"
 			}
 			data := `{"firewall":{"table":{"t":{"family":"inet","chain":{"c":{"term":{"r":{"when":{"` + key + `":"` + tt.spec + `"}}}}}}}}}`
-			tables, err := ParseFirewallConfig(data)
+			tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 			if err != nil {
 				t.Fatalf("ParseFirewallConfig: %v", err)
 			}
@@ -816,7 +830,7 @@ func TestParseFromInterfaceWildcard(t *testing.T) {
 // PREVENTS: LNS NAT exclude rules silently dropping through.
 func TestParseThenExclude(t *testing.T) {
 	data := `{"firewall":{"table":{"t":{"family":"inet","chain":{"c":{"term":{"r":{"then":{"exclude":[null]}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -827,10 +841,15 @@ func TestParseThenExclude(t *testing.T) {
 }
 
 // VALIDATES: AC-10 "Config term with source address @blocked".
-// PREVENTS: set reference parsing broken.
+// PREVENTS: address-group reference parsing broken.
 func TestParseFromSetReference(t *testing.T) {
+	groups := policygroup.FromSection(map[string]any{
+		"address-group": map[string]any{
+			"blocked": map[string]any{"cidr": []any{"198.51.100.0/24"}},
+		},
+	})
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"rule1":{"when":{"source-address":"@blocked"}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, groups)
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -839,21 +858,21 @@ func TestParseFromSetReference(t *testing.T) {
 	if !ok {
 		t.Fatalf("match type = %T, want MatchInSet", term.Matches[0])
 	}
-	if m.SetName != "blocked" || m.MatchField != SetFieldSourceAddr {
-		t.Errorf("MatchInSet = {%q %v}, want {blocked SetFieldSourceAddr}", m.SetName, m.MatchField)
+	if m.SetName != "pg4_blocked" || m.MatchField != SetFieldSourceAddr {
+		t.Errorf("MatchInSet = {%q %v}, want {pg4_blocked SetFieldSourceAddr}", m.SetName, m.MatchField)
 	}
 }
 
 // VALIDATES: gap-5 -- `source-port "@name"` parses into a MatchInSet
-// with MatchField=SetFieldSourcePort. The YANG port-spec accepts either
-// numeric forms or @name; the parser routes to parsePortMatch which
-// branches on the `@` prefix.
-// PREVENTS: an operator writing `source-port "@voip"` and having the
-// parser try to parsePortSpec it, producing an "empty port spec" or
-// "invalid port number" error that masks the real intent.
+// with MatchField=SetFieldSourcePort targeting pgp_<name>.
 func TestParseFromSourcePortSetReference(t *testing.T) {
+	groups := policygroup.FromSection(map[string]any{
+		"port-group": map[string]any{
+			"voip": map[string]any{"port": []any{"5060", "5061"}},
+		},
+	})
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"t":{"when":{"source-port":"@voip"}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, groups)
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -862,15 +881,20 @@ func TestParseFromSourcePortSetReference(t *testing.T) {
 	if !ok {
 		t.Fatalf("match type = %T, want MatchInSet", term.Matches[0])
 	}
-	if m.SetName != "voip" || m.MatchField != SetFieldSourcePort {
-		t.Errorf("MatchInSet = {%q %v}, want {voip SetFieldSourcePort}", m.SetName, m.MatchField)
+	if m.SetName != "pgp_voip" || m.MatchField != SetFieldSourcePort {
+		t.Errorf("MatchInSet = {%q %v}, want {pgp_voip SetFieldSourcePort}", m.SetName, m.MatchField)
 	}
 }
 
 // VALIDATES: gap-5 -- symmetric destination-port handling.
 func TestParseFromDestinationPortSetReference(t *testing.T) {
+	groups := policygroup.FromSection(map[string]any{
+		"port-group": map[string]any{
+			"web": map[string]any{"port": []any{"80", "443"}},
+		},
+	})
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"t":{"when":{"destination-port":"@web"}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, groups)
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -879,15 +903,12 @@ func TestParseFromDestinationPortSetReference(t *testing.T) {
 	if !ok {
 		t.Fatalf("match type = %T, want MatchInSet", term.Matches[0])
 	}
-	if m.SetName != "web" || m.MatchField != SetFieldDestPort {
-		t.Errorf("MatchInSet = {%q %v}, want {web SetFieldDestPort}", m.SetName, m.MatchField)
+	if m.SetName != "pgp_web" || m.MatchField != SetFieldDestPort {
+		t.Errorf("MatchInSet = {%q %v}, want {pgp_web SetFieldDestPort}", m.SetName, m.MatchField)
 	}
 }
 
-// VALIDATES: gap-5 -- the set-name inside @name must be a valid
-// identifier. An empty name (`@`) or one starting with `-` rejects at
-// parse so `ze config validate` surfaces the typo before the reference
-// check at verify.
+// VALIDATES: gap-5 -- the group-name inside @name must be a valid identifier.
 func TestParsePortMatchInvalidSetName(t *testing.T) {
 	tests := []struct {
 		name string
@@ -899,7 +920,7 @@ func TestParsePortMatchInvalidSetName(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := parsePortMatch(tt.spec, true); err == nil {
+			if _, err := ResolvePortMatch("source-port", tt.spec, true, emptyPolicyGroups(), NewTableSetCollector()); err == nil {
 				t.Fatalf("expected parse error for spec %q", tt.spec)
 			}
 		})
@@ -910,7 +931,7 @@ func TestParsePortMatchInvalidSetName(t *testing.T) {
 // PREVENTS: flow offload parsing broken.
 func TestParseThenFlowOffload(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"fwd":{"term":{"offload":{"then":{"flow-offload":{"flowtable":"ft0"}}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -928,7 +949,7 @@ func TestParseThenFlowOffload(t *testing.T) {
 // PREVENTS: base chain fields lost during parsing.
 func TestParseBaseChain(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"drop"}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -951,7 +972,7 @@ func TestParseBaseChain(t *testing.T) {
 // PREVENTS: invalid families accepted silently.
 func TestParseInvalidFamily(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"invalid"}}}}`
-	_, err := ParseFirewallConfig(data)
+	_, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err == nil {
 		t.Fatal("expected error for invalid family")
 	}
@@ -961,7 +982,7 @@ func TestParseInvalidFamily(t *testing.T) {
 // PREVENTS: crash on empty firewall section.
 func TestParseEmptyFirewall(t *testing.T) {
 	data := `{"firewall":{}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -974,7 +995,7 @@ func TestParseEmptyFirewall(t *testing.T) {
 // PREVENTS: crash when firewall section absent.
 func TestParseNoFirewallSection(t *testing.T) {
 	data := `{}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -987,7 +1008,7 @@ func TestParseNoFirewallSection(t *testing.T) {
 // PREVENTS: NAT action parsing broken.
 func TestParseThenSNAT(t *testing.T) {
 	data := `{"firewall":{"table":{"nat":{"family":"inet","chain":{"post":{"term":{"masq":{"then":{"masquerade":""}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -1018,7 +1039,7 @@ func TestParseMasqueradeWithPorts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tables, err := ParseFirewallConfig(tt.json)
+			tables, err := ParseFirewallConfig(tt.json, emptyPolicyGroups())
 			if err != nil {
 				t.Fatalf("ParseFirewallConfig: %v", err)
 			}
@@ -1048,7 +1069,7 @@ func TestParseMasqueradeWithFlags(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tables, err := ParseFirewallConfig(tt.json)
+			tables, err := ParseFirewallConfig(tt.json, emptyPolicyGroups())
 			if err != nil {
 				t.Fatalf("ParseFirewallConfig: %v", err)
 			}
@@ -1065,7 +1086,7 @@ func TestParseMasqueradeWithFlags(t *testing.T) {
 
 func TestParseMasqueradePortsAndFlagsMutuallyExclusive(t *testing.T) {
 	data := `{"firewall":{"table":{"nat":{"family":"inet","chain":{"post":{"term":{"masq":{"then":{"masquerade":{"port-range":"1024","random":""}}}}}}}}}}`
-	_, err := ParseFirewallConfig(data)
+	_, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err == nil {
 		t.Fatal("expected error for masquerade with both port-range and flags")
 	}
@@ -1073,7 +1094,7 @@ func TestParseMasqueradePortsAndFlagsMutuallyExclusive(t *testing.T) {
 
 func TestParseMasqueradeInvalidPort(t *testing.T) {
 	data := `{"firewall":{"table":{"nat":{"family":"inet","chain":{"post":{"term":{"masq":{"then":{"masquerade":{"port-range":"0"}}}}}}}}}}}`
-	_, err := ParseFirewallConfig(data)
+	_, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err == nil {
 		t.Fatal("expected error for masquerade port 0")
 	}
@@ -1081,7 +1102,7 @@ func TestParseMasqueradeInvalidPort(t *testing.T) {
 
 func TestParseMasqueradeInvertedRange(t *testing.T) {
 	data := `{"firewall":{"table":{"nat":{"family":"inet","chain":{"post":{"term":{"masq":{"then":{"masquerade":{"port-range":"65535-1024"}}}}}}}}}}}`
-	_, err := ParseFirewallConfig(data)
+	_, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err == nil {
 		t.Fatal("expected error for inverted port range")
 	}
@@ -1091,7 +1112,7 @@ func TestParseMasqueradeInvertedRange(t *testing.T) {
 // PREVENTS: protocol match parsing broken.
 func TestParseFromProtocol(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"rule1":{"when":{"protocol":"tcp"}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -1110,7 +1131,7 @@ func TestParseFromProtocol(t *testing.T) {
 // PREVENTS: counter action parsing broken.
 func TestParseThenCounter(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"rule1":{"then":{"counter":{"name":"my-counter"}}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -1129,7 +1150,7 @@ func TestParseThenCounter(t *testing.T) {
 // body fails to emit an action.
 func TestParseThenCounterAnonymous(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"rule1":{"then":{"counter":{},"accept":[null]}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -1152,7 +1173,7 @@ func TestParseThenCounterAnonymous(t *testing.T) {
 // Boundary: port range parsing.
 func TestParsePortRange(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"rule1":{"when":{"destination-port":"5060-5061"}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -1170,7 +1191,7 @@ func TestParsePortRange(t *testing.T) {
 // PREVENTS: silent truncation to the first entry.
 func TestParsePortList(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"voip":{"when":{"destination-port":"5060-5061,16384-32767"}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -1190,8 +1211,13 @@ func TestParsePortList(t *testing.T) {
 }
 
 func TestParseNamedSet(t *testing.T) {
-	data := `{"firewall":{"table":{"wan":{"family":"inet","set":{"blocked":{"type":"ipv4","flags-interval":""}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	groups := policygroup.FromSection(map[string]any{
+		"address-group": map[string]any{
+			"blocked": map[string]any{"cidr": []any{"198.51.100.0/24"}},
+		},
+	})
+	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"block":{"when":{"source-address":"@blocked"},"then":{"drop":""}}}}}}}}}`
+	tables, err := ParseFirewallConfig(data, groups)
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -1199,8 +1225,8 @@ func TestParseNamedSet(t *testing.T) {
 		t.Fatalf("got %d sets, want 1", len(tables[0].Sets))
 	}
 	s := tables[0].Sets[0]
-	if s.Name != "blocked" {
-		t.Errorf("Set.Name = %q, want %q", s.Name, "blocked")
+	if s.Name != "pg4_blocked" {
+		t.Errorf("Set.Name = %q, want %q", s.Name, "pg4_blocked")
 	}
 	if s.Type != SetTypeIPv4 {
 		t.Errorf("Set.Type = %v, want SetTypeIPv4", s.Type)
@@ -1213,7 +1239,7 @@ func TestParseNamedSet(t *testing.T) {
 // VALIDATES: tcp-mss-set parses to SetTCPMSS with the given size.
 func TestParseThenTCPMSSSet(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"fwd":{"term":{"clamp":{"then":{"tcp-mss-set":"1400"}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -1230,7 +1256,7 @@ func TestParseThenTCPMSSSet(t *testing.T) {
 // VALIDATES: tcp-mss-set rejects zero.
 func TestParseThenTCPMSSSetZeroRejects(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"fwd":{"term":{"clamp":{"then":{"tcp-mss-set":"0"}}}}}}}}}`
-	if _, err := ParseFirewallConfig(data); err == nil {
+	if _, err := ParseFirewallConfig(data, emptyPolicyGroups()); err == nil {
 		t.Fatal("tcp-mss-set 0 must reject")
 	}
 }
@@ -1238,7 +1264,7 @@ func TestParseThenTCPMSSSetZeroRejects(t *testing.T) {
 // VALIDATES: tcp-mss-set rejects non-numeric values.
 func TestParseThenTCPMSSSetInvalidRejects(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"fwd":{"term":{"clamp":{"then":{"tcp-mss-set":"abc"}}}}}}}}}`
-	if _, err := ParseFirewallConfig(data); err == nil {
+	if _, err := ParseFirewallConfig(data, emptyPolicyGroups()); err == nil {
 		t.Fatal("tcp-mss-set abc must reject")
 	}
 }
@@ -1251,7 +1277,7 @@ func TestParseThenTCPMSSSetInvalidRejects(t *testing.T) {
 // no MSS write and no error.
 func TestParseTCPMSSClampToPMTU(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"fwd":{"term":{"clamp":{"then":{"tcp-mss-clamp-to-pmtu":""}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -1260,7 +1286,7 @@ func TestParseTCPMSSClampToPMTU(t *testing.T) {
 	}
 
 	both := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"fwd":{"term":{"clamp":{"then":{"tcp-mss-set":"1400","tcp-mss-clamp-to-pmtu":""}}}}}}}}}`
-	tables, err = ParseFirewallConfig(both)
+	tables, err = ParseFirewallConfig(both, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig both: %v", err)
 	}
@@ -1297,7 +1323,7 @@ func TestParseTCPMSSClampToPMTU(t *testing.T) {
 
 func TestParseFlowtable(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","flowtable":{"ft0":{"hook":"ingress","priority":"-100","device":["eth0","eth1"]}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -1471,7 +1497,7 @@ func TestExtractGlobalOptionsNoFirewall(t *testing.T) {
 // PREVENTS: set name mismatch between config parser and IRR plugin.
 func TestParseFromSourceASN(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"t":{"when":{"source-asn":"13335"}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -1501,7 +1527,7 @@ func TestParseFromSourceASN(t *testing.T) {
 // VALIDATES: AC-7 destination-asn emits MatchInSet with SetFieldDestAddr.
 func TestParseFromDestinationASN(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"fwd":{"term":{"t":{"when":{"destination-asn":"64496"}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -1528,7 +1554,7 @@ func TestParseFromDestinationASN(t *testing.T) {
 // VALIDATES: AC-6 source-as-set emits v4+v6 terms.
 func TestParseFromSourceASSet(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"t":{"when":{"source-as-set":"AS-CLOUDFLARE"}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -1555,7 +1581,7 @@ func TestParseFromSourceASSet(t *testing.T) {
 // VALIDATES: term without IRR matches is NOT expanded.
 func TestParseFromNoIRRNoExpansion(t *testing.T) {
 	data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"term":{"t":{"when":{"source-address":"10.0.0.0/8"}}}}}}}}}`
-	tables, err := ParseFirewallConfig(data)
+	tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}
@@ -1590,7 +1616,7 @@ func TestParseAndValidateSourceASN(t *testing.T) {
 		t.Run(tt.leaf, func(t *testing.T) {
 			data := `{"firewall":{"table":{"wan":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"drop","term":{"t":{"when":{"` +
 				tt.leaf + `":"` + tt.value + `"},"then":{"drop":""}}}}}}}}}`
-			tables, err := ParseFirewallConfig(data)
+			tables, err := ParseFirewallConfig(data, emptyPolicyGroups())
 			if err != nil {
 				t.Fatalf("ParseFirewallConfig: %v", err)
 			}
@@ -1663,7 +1689,7 @@ func TestParseChainTermOrderFollowsTheOperator(t *testing.T) {
 		{"with the chain rewritten", `["m-log","z-accept","a-drop"]`, []string{"m-log", "z-accept", "a-drop"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tables, err := ParseFirewallConfig(chainConfig(threeTermsJSON, tc.order))
+			tables, err := ParseFirewallConfig(chainConfig(threeTermsJSON, tc.order), emptyPolicyGroups())
 			if err != nil {
 				t.Fatalf("ParseFirewallConfig: %v", err)
 			}
@@ -1694,7 +1720,7 @@ func TestParseChainTermOrderFollowsTheOperator(t *testing.T) {
 // answer to a missing order is an error rather than a sort.
 func TestParseChainRefusesTermsWithNoOrder(t *testing.T) {
 	_, err := ParseFirewallConfig(chainConfig(
-		`{"a-drop":{"when":{"destination-port":"80"}},"z-accept":{"when":{"destination-port":"22"}}}`, ""))
+		`{"a-drop":{"when":{"destination-port":"80"}},"z-accept":{"when":{"destination-port":"22"}}}`, ""), emptyPolicyGroups())
 	if err == nil {
 		t.Fatal("a two-term chain with no delivered order was accepted")
 	}
@@ -1715,7 +1741,7 @@ func TestParseChainRefusesTermsWithNoOrder(t *testing.T) {
 // ambiguous about.
 func TestParseChainSingleTermNeedsNoOrder(t *testing.T) {
 	tables, err := ParseFirewallConfig(chainConfig(
-		`{"a-drop":{"when":{"destination-port":"80"}}}`, ""))
+		`{"a-drop":{"when":{"destination-port":"80"}}}`, ""), emptyPolicyGroups())
 	if err != nil {
 		t.Fatalf("ParseFirewallConfig: %v", err)
 	}

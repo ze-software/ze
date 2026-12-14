@@ -1,6 +1,6 @@
 # Policy Routing Plugin (internal/plugins/policyroute)
 
-Implements policy-based routing (`policy { route <name> }`) by lowering policies into a single `ze_pr` nftables prerouting table for packet marking and programming corresponding Linux `ip rule` and auto-allocated routing tables (`internal/core/iprule`). Reads firewall set definitions via `ConfigReads` to copy `@set` references into `ze_pr`; does not own the shared firewall model or nftables backend (`internal/component/firewall/`, `internal/plugins/firewall/`).
+Implements policy-based routing (`policy { route <name> }`) by lowering policies into a single `ze_pr` nftables prerouting table for packet marking and programming corresponding Linux `ip rule` and auto-allocated routing tables (`internal/core/iprule`). Reads `policy` group definitions (`address-group`, `port-group`, `interface-group`, `mark-group`, `mac-group`) via `ConfigReads: ["policy"]` to lower `@<name>` references into shared `pg*_` kernel sets in `ze_pr`; does not own the shared firewall model or nftables backend (`internal/component/firewall/`, `internal/plugins/firewall/`).
 
 ## Primary design document (read first)
 
@@ -11,7 +11,7 @@ Implements policy-based routing (`policy { route <name> }`) by lowering policies
 | Document | Why |
 |----------|-----|
 | `ai/doors/system.md` | Platform-wide registration, process-boundary, and compile-tag (`ze_policyroute`) contracts |
-| `docs/architecture/policyroute/policy-routing.md` | Detailed `ze_pr` table construction, `@set` copying, mark/table allocation, and `ip rule` diffing |
+| `docs/architecture/policyroute/policy-routing.md` | Detailed `ze_pr` table construction, `policy` group lowering, mark/table allocation, and `ip rule` diffing |
 | `docs/architecture/policyroute/netlink-int-field-truncation.md` | Netlink `int` field truncation boundary for `uint32` table/rule values |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Multi-owner `ze_` table registration and shutdown flush rules |
 | `docs/architecture/doctor-and-health-checks.md` | Policy-routing doctor checks and diagnostic codes |
@@ -21,5 +21,5 @@ Implements policy-based routing (`policy { route <name> }`) by lowering policies
 
 ## Packages here
 
-- `.` -- Policy-routing plugin registration, config parsing/model, `@set` resolution, fwmark/auto-table allocator, nftables `ze_pr` translation, `ip rule` diff/apply, doctor checks, and `show` handlers.
+- `.` -- Policy-routing plugin registration, config parsing/model, `policy` group resolution, fwmark/auto-table allocator, nftables `ze_pr` translation, `ip rule` diff/apply, doctor checks, and `show` handlers.
 - `yang` -- Embedded compiled YANG command (`ze-policyroute-cmd.yang`) and configuration (`ze-policyroute-conf.yang`) schemas for policy routing.

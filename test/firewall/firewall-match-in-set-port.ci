@@ -1,12 +1,10 @@
-# Test: A `@setname` match on source-port programs an inet_service set
-# Lookup against the set registered on the table.
-# VALIDATES: spec-fw-10 AC-10 -- MatchInSet{SetFieldSourcePort} lowers
-#            to Payload(Transport,0,2) + Lookup on the inet_service
-#            set. Before spec-fw-10, the parser did not even accept
-#            `@` prefixes on port leaves; the YANG port-spec pattern
-#            was extended to include @name, and config.go now routes
-#            the value through parsePortMatch.
-# PREVENTS: a regression where `source-port "@voip-ports"` is parsed
+# Test: A `@group` match on source-port programs an inet_service set
+# Lookup against the generated policy port-group set on the table.
+# VALIDATES: spec-fw-10 AC-10 and spec-address-group-consumers-1-forwarding AC-8, AC-17 --
+#            MatchInSet{SetFieldSourcePort} lowers to Payload(Transport,0,2) +
+#            Lookup on the table-local `pgp_<name>` inet_service set built from
+#            `policy port-group`.
+# PREVENTS: a regression where `source-port @voip-ports` is parsed
 #           back into a MatchSourcePort with a bad Ranges slice.
 #
 # Requires CAP_NET_ADMIN.
@@ -14,22 +12,22 @@
 option=needs-linux:caps=net-admin
 
 stdin=ze-bgp:terminator=EOF_CONF
+policy {
+	port-group voip-ports {
+		port [ 5060 5061 ];
+	}
+}
 firewall {
 	backend kernel;
 	table fw10_008 {
 		family inet;
-		set voip-ports {
-			type inet-service;
-			element 5060 {}
-			element 5061 {}
-		}
 		chain input {
 			type filter;
 			hook input;
 			priority 0;
 			policy accept;
 			term voip-match {
-				when { source-port "@voip-ports"; }
+				when { source-port @voip-ports; }
 				then { accept; }
 			}
 		}
@@ -43,5 +41,7 @@ cmd=background:seq=1:exec=ze -:stdin=ze-bgp
 expect=stderr:contains=firewall config applied
 cmd=foreground:seq=2:exec=le test fixture firewall/firewall-match-in-set-port:timeout=10s
 expect=exit:code=0
-expect=stdout:contains=set voip-ports
-expect=stdout:contains=sport @voip-ports
+expect=stdout:contains=set pgp_voip-ports
+expect=stdout:contains=5060
+expect=stdout:contains=5061
+expect=stdout:contains=sport @pgp_voip-ports

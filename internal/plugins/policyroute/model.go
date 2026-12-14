@@ -30,24 +30,41 @@ type PolicyRule struct {
 	Action PolicyAction
 }
 
+// ResolvedPolicyMatch holds the resolved per-family matches and table sets for
+// one policy rule after resolving address and port policy groups against a
+// delivered policy section (sets.go).
+//
+// All fields are value types comparable by reflect.DeepEqual so
+// policiesUnchanged detects any group-membership change while skipping
+// reinstalls for unrelated policy edits.
+type ResolvedPolicyMatch struct {
+	Resolved   bool
+	HasAddr    bool
+	SurviveV4  bool
+	SurviveV6  bool
+	V4Addr     []firewall.Match
+	V6Addr     []firewall.Match
+	DestPort   firewall.Match
+	SourcePort firewall.Match
+	Sets       []firewall.Set
+}
+
 // PolicyMatch describes a packet match criterion.
 //
-// SourceSet, DestinationSet, SourcePortSet and DestinationPortSet hold the
-// firewall set an @name address or port leaf names, copied from the firewall
-// table that declares it (resolveSetReferences, sets.go). They stay nil for a
-// prefix or a port list, and translate refuses an @name whose set was never
-// resolved rather than emit a match on a set ze_pr lacks.
+// SourceAddresses and DestinationAddresses carry the ordered address leaf-list
+// members (prefixes, bare hosts, @address-group references, or none). Resolved
+// carries the lowered per-family matches and named/empty sets produced by
+// resolvePolicyGroups (sets.go).
 type PolicyMatch struct {
-	SourceAddress      string
-	DestinationAddress string
-	SourceSet          *firewall.Set
-	DestinationSet     *firewall.Set
-	SourcePort         string
-	DestinationPort    string
-	SourcePortSet      *firewall.Set
-	DestinationPortSet *firewall.Set
-	Protocol           string
-	TCPFlags           string
+	SourceAddresses           []string
+	DestinationAddresses      []string
+	SourceAddressPresent      bool
+	DestinationAddressPresent bool
+	SourcePort                string
+	DestinationPort           string
+	Protocol                  string
+	TCPFlags                  string
+	Resolved                  ResolvedPolicyMatch
 }
 
 // PolicyActionType identifies the action to take for matching packets.

@@ -1,13 +1,17 @@
 # Test: does the installed offline validator refuse an address leaf-list it
-# cannot program exactly, with the editor commands that repair it as its fix?
-# Three refusals: host bits in one member, IPv4 and IPv6 members together,
-# and a @set reference beside another member.
+# cannot program exactly (host bits, mixed-family literals, or an unknown @group
+# beside a literal), while accepting a defined policy address-group beside a
+# literal?
 # A unit test calls ParseAddressList alone; it cannot establish that the
-# registered verifier behind ze config validate reaches it for a real config
-# file, exits 1, and prints the operator's fix line.
-# VALIDATES: address leaf-list refusals through ze config validate.
+# registered verifier and reference walk behind ze config validate reach it for
+# a real config file, exit with the expected code, and print the operator's fix
+# line.
+# VALIDATES: address leaf-list refusals and mixed literal + @group acceptance
+#            through ze config validate and ze config fmt
+#            (spec-address-group-consumers-1-forwarding AC-16).
 # PREVENTS: a list silently matching a different network, one family of a
-# mixed list being dropped, or a set reference read as an address member.
+#           mixed literal list being dropped, an unknown @group passing beside
+#           a literal, or a defined @group beside a literal being refused.
 
 stdin=host-bits:refused=config-plugin-verify:terminator=EOF_HOST_BITS
 firewall {
@@ -39,7 +43,7 @@ firewall {
 }
 EOF_MIXED_FAMILY
 
-stdin=set-in-list:refused=config-plugin-verify:terminator=EOF_SET_IN_LIST
+stdin=unknown-group-in-list:refused=config-yang-reference:terminator=EOF_UNKNOWN_GROUP_IN_LIST
 firewall {
     backend kernel;
     table wan {
@@ -50,16 +54,31 @@ firewall {
                 then { accept; }
             }
         }
-        set trusted {
-            type ipv4;
-            flags-interval;
-            element 192.0.2.0/24 {}
+    }
+}
+EOF_UNKNOWN_GROUP_IN_LIST
+
+stdin=defined-group-in-list:terminator=EOF_DEFINED_GROUP_IN_LIST
+policy {
+    address-group trusted {
+        cidr [ 192.0.2.0/24 ];
+    }
+}
+firewall {
+    backend kernel;
+    table wan {
+        family inet;
+        chain input {
+            term trusted {
+                when { source-address [ 10.0.0.0/8 @trusted ]; }
+                then { accept; }
+            }
         }
     }
 }
-EOF_SET_IN_LIST
+EOF_DEFINED_GROUP_IN_LIST
 
-# Each command asserts its own exit with :exit=1: a file-level
+# Each command asserts its own exit with :exit=N: a file-level
 # expect=exit:code= reaches only the last quick-exit ze command
 # (RunCommand.ExitCode, internal/test/runner/record.go).
 
@@ -71,6 +90,14 @@ cmd=foreground:seq=2:exec=ze config validate -:stdin=mixed-family:exit=1
 expect=stdout:contains=destination-address mixes IPv4 and IPv6 members
 expect=stdout:contains=fix: copy this term, then in this term delete destination-address 2001:db8::/32, and in the copy delete destination-address 10.0.0.0/8
 
-cmd=foreground:seq=3:exec=ze config validate -:stdin=set-in-list:exit=1
-expect=stdout:contains=source-address lists the set reference @trusted beside other members
-expect=stdout:contains=fix: copy this term, then in this term delete source-address @trusted, and in the copy delete source-address 10.0.0.0/8
+cmd=foreground:seq=3:exec=ze config validate -:stdin=unknown-group-in-list:exit=1
+expect=stdout:contains=source-address names @trusted
+expect=stdout:contains=no address group trusted is defined.
+expect=stdout:contains=fix: set policy address-group trusted cidr <prefix>, or delete firewall table wan chain input term trusted when source-address @trusted
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=defined-group-in-list:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=5:exec=ze config fmt -:stdin=defined-group-in-list:exit=0
+expect=stdout:contains=source-address [ 10.0.0.0/8 @trusted ]
+expect=stdout:contains=192.0.2.0/24

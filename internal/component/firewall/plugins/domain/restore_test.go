@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 // VALIDATES: AC-2 keeps both empty sets and their expiry after startup and a failed refresh.
@@ -71,7 +72,7 @@ func registerRestoredDomainFilter(t *testing.T) {
 	tables, err := firewall.ParseFirewallConfig(`{"firewall":{"table":{"filter":{"family":"inet","chain":{"input":{
 		"type":"filter","hook":"input","priority":"0","policy":"drop",
 		"term":{"from-cdn":{"when":{"source-domain-group":"cdn"},"then":{"accept":""}}}
-	}}}}}}`)
+	}}}}}}`, policygroup.FromSection(map[string]any{}))
 	require.NoError(t, err)
 	require.NoError(t, firewall.RegisterTables(baseOwner, tables))
 	t.Cleanup(func() { require.NoError(t, firewall.RegisterTables(baseOwner, nil)) })

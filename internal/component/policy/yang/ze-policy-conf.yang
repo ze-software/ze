@@ -10,6 +10,10 @@ module ze-policy-conf {
          and policy routing. Each route policy filter type adds its list here through an
          augment and marks it ze:filter; policy routing adds its route list.";
 
+    revision 2026-12-14 {
+        description "Add port-group, interface-group, mark-group and mac-group lists and their member typedefs.";
+    }
+
     revision 2026-12-12 {
         description "Add address groups, the address-member type and service source access lists.";
     }
@@ -40,6 +44,50 @@ module ze-policy-conf {
         ze:reference "policy-address-group";
         description "An address, prefix, @group reference or the single value none.
                      A group's own cidr list cannot reference another group.";
+    }
+
+    typedef port-member {
+        type union {
+            type zt:port;
+            type member-token;
+        }
+        ze:reference "policy-port-group";
+        description "A TCP or UDP port, port range, comma-separated list on a match leaf, or @group reference.
+                     A port group's own port list accepts single ports or ranges and cannot reference another group.";
+    }
+
+    typedef interface-member {
+        type union {
+            type string {
+                length "1..15";
+            }
+            type member-token;
+        }
+        ze:reference "policy-interface-group";
+        description "A Linux interface name, a trailing '*' wildcard on a match leaf, or an @group reference.
+                     An interface group's own interface list holds exact names and cannot reference another group.";
+    }
+
+    typedef mark-member {
+        type union {
+            type uint32;
+            type member-token;
+        }
+        ze:reference "policy-mark-group";
+        description "An unsigned 32-bit packet mark in decimal or 0x hexadecimal form, or an @group reference.
+                     A mark group's own mark list holds literal marks without a mask and cannot reference another group.";
+    }
+
+    typedef mac-member {
+        type union {
+            type string {
+                pattern '[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}';
+            }
+            type member-token;
+        }
+        ze:reference "policy-mac-group";
+        description "A six-octet colon-separated hexadecimal MAC address or an @group reference.
+                     A MAC group's own mac list holds literal MAC addresses and cannot reference another group.";
     }
 
     grouping source-access {
@@ -178,8 +226,8 @@ module ze-policy-conf {
         description "Each filter type is a list that its plugin adds through an augment and marks
                      ze:filter. An entry of such a list is a named filter instance, and an import or
                      export chain references it by name. One name belongs to one filter type only.
-                     This root also holds address groups and policy routing entries.";
-        ze:help "Address groups, route policy filters and policy routing.";
+                     This root also holds named policy groups and policy routing entries.";
+        ze:help "Policy groups, route policy filters and policy routing.";
 
         list address-group {
             key "name";
@@ -210,6 +258,86 @@ module ze-policy-conf {
                              group. A family with no members still matches nobody.
                              You cannot invert an empty group or one that holds none.";
                 ze:help "Match the complement of this group in each family it contains.";
+            }
+        }
+
+        list port-group {
+            key "name";
+            description "Use @name on a port match leaf to include the group's ports and ranges.
+                         You can reserve an empty group and add members later before referencing it.";
+            ze:help "Name a group of TCP or UDP ports and port ranges.";
+            leaf name {
+                type string;
+                description "Start with an ASCII letter or digit. The remaining characters
+                             may also include hyphens and underscores. Omit the leading @.";
+                ze:help "Group name for use in a port match.";
+            }
+            leaf-list port {
+                type port-member;
+                ordered-by user;
+                description "Give one decimal port from 1 to 65535 or one inclusive range lo-hi per entry.
+                             Comma-separated lists are refused here. Groups cannot include other groups.";
+                ze:help "List single ports or inclusive ranges (1 to 65535).";
+            }
+        }
+
+        list interface-group {
+            key "name";
+            description "Use @name on an interface match leaf to include the group's interfaces.
+                         You can reserve an empty group and add members later before referencing it.";
+            ze:help "Name a group of exact Linux interface names.";
+            leaf name {
+                type string;
+                description "Start with an ASCII letter or digit. The remaining characters
+                             may also include hyphens and underscores. Omit the leading @.";
+                ze:help "Group name for use in an interface match.";
+            }
+            leaf-list interface {
+                type interface-member;
+                ordered-by user;
+                description "Give one exact Linux interface name (1 to 15 bytes) per entry.
+                             Wildcards with '*' are refused here. Groups cannot include other groups.";
+                ze:help "List exact Linux interface names (1 to 15 bytes, no wildcard).";
+            }
+        }
+
+        list mark-group {
+            key "name";
+            description "Define a named list of unsigned 32-bit packet marks under policy.
+                         You can reserve an empty group and populate it before any match references it.";
+            ze:help "Name a group of 32-bit packet marks.";
+            leaf name {
+                type string;
+                description "Start with an ASCII letter or digit. The remaining characters
+                             may also include hyphens and underscores. Omit the leading @.";
+                ze:help "Group name for use in a mark reference.";
+            }
+            leaf-list mark {
+                type mark-member;
+                ordered-by user;
+                description "Give one unsigned 32-bit mark from 0 to 4294967295 in decimal or 0x hexadecimal form.
+                             Masks with '/' are refused here. Groups cannot include other groups.";
+                ze:help "List unsigned 32-bit marks in decimal or 0x hex without a mask.";
+            }
+        }
+
+        list mac-group {
+            key "name";
+            description "Define a named list of Ethernet MAC addresses under policy.
+                         You can reserve an empty group and populate it before any match references it.";
+            ze:help "Name a group of Ethernet MAC addresses.";
+            leaf name {
+                type string;
+                description "Start with an ASCII letter or digit. The remaining characters
+                             may also include hyphens and underscores. Omit the leading @.";
+                ze:help "Group name for use in a MAC address reference.";
+            }
+            leaf-list mac {
+                type mac-member;
+                ordered-by user;
+                description "Give one Ethernet MAC address as six colon-separated pairs of hexadecimal digits.
+                             Groups cannot include other groups.";
+                ze:help "List Ethernet MAC addresses as six colon-separated hex octets.";
             }
         }
 

@@ -1,0 +1,72 @@
+# Test: Does `ze config validate` accept `@quarantine` holding `none`, literal
+#       `[ none ]`, and `[ @quarantine 10.0.0.0/8 ]` on firewall drop terms
+#       while still refusing literal `[ none 10.0.0.0/8 ]`?
+# Question: Do the YANG schema, reference walk, and firewall verifier accept
+#           explicit nobody (`@quarantine` and `[ none ]`) on drop terms and a
+#           nobody group beside a prefix (`[ @quarantine 10.0.0.0/8 ]`), while
+#           continuing to refuse literal `none` beside another member?
+# Why a unit test cannot decide it: proves the full `ze config validate` path
+# accepts explicit nobody on blocking firewall rules without loosening the
+# literal-none-alone guard.
+# VALIDATES: spec-address-group-consumers-1-forwarding AC-5 and AC-6.
+# PREVENTS: rejecting explicit `none` or a `none` group on drop rules, or
+#           silently accepting literal `none` mixed beside another member.
+
+stdin=accepted:terminator=EOF_ACCEPTED
+policy {
+	address-group quarantine {
+		cidr [ none ];
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-group-none {
+				when { source-address @quarantine; }
+				then { drop; }
+			}
+			term drop-literal-none {
+				when { source-address [ none ]; }
+				then { drop; }
+			}
+			term drop-mixed-none-group {
+				when { source-address [ @quarantine 10.0.0.0/8 ]; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_ACCEPTED
+
+stdin=literal-none-beside:refused=config-yang-reference:terminator=EOF_LITERAL_BESIDE
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-bad {
+				when { source-address [ none 10.0.0.0/8 ]; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_LITERAL_BESIDE
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=accepted:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=literal-none-beside:exit=1
+expect=stdout:contains=firewall table edge chain input term drop-bad when source-address lists none beside other members
+expect=stdout:contains=none stands alone because it matches nobody
+expect=stdout:contains=fix: delete firewall table edge chain input term drop-bad when source-address none

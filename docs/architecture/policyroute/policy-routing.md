@@ -3,20 +3,30 @@
 `internal/plugins/policyroute` steers traffic with nftables packet marking and
 `ip rule` table selection.
 
-Config shape: `policy { route <name> { interface; rule { from; then; } } }`. The
-`when` block carries source and destination address, ports, protocol, TCP flags
-and `@set` references. The `then` block carries at most one terminal action:
-accept, drop, `table N` or a next-hop IP. `tcp-mss N` may accompany a terminal
-action or stand alone; alone it adjusts MSS without adding a terminal action.
+Config shape: `policy { route <name> { interface; rule { when; then; } } }`. The
+`when` block carries ordered source and destination address leaf-lists
+(prefixes, bare hosts, `@address-group` references, or `none`), scalar source
+and destination ports (or `@port-group` references), protocol, and TCP flags.
+The `then` block carries at most one terminal action: accept, drop, `table N`,
+or a next-hop IP. `tcp-mss N` may accompany a terminal action or stand alone;
+alone it adjusts MSS without adding a terminal action.
+<!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- list route, list rule, container when, container then -->
+<!-- source: internal/plugins/policyroute/config.go -- parsePolicyMatch, parsePolicyAction -->
 
 ## Decisions
 
-### A plugin, not a component
+### A plugin with `policy/route[*]` service-block scoping
 
-<!-- source: internal/plugins/policyroute/register.go -- plugin registration and lifecycle -->
+<!-- source: internal/plugins/policyroute/register.go -- init, configRoot, configRootPolicy -->
 
-Policy routing registers as a plugin, like static routes. It depends on the
-firewall component for nftables backend access.
+Policy routing registers as a plugin, like static routes. It owns the nested
+root `policy/route` (so a `policy {}` block holding only filters or groups does
+not auto-load policy routing), reads `policy` through `ConfigReads`, and
+depends on the firewall component for nftables backend access. Its `init()`
+registers `policy/route[*]` as a service block (`config.RegisterServiceBlock`),
+so an invalid group reference inside one policy route excludes only that policy
+route at startup with its original cause and fix while other valid policy routes
+stay installed.
 
 ### One `ze_pr` table for every policy
 
@@ -40,70 +50,81 @@ nftables has.
 
 A term is named `<policy>-<rule>` when the policy names one interface or none.
 It is named `<policy>-<rule>-<N>` when the policy names several, where N is the
-interface's position in the leaf-list, counted from 1.
+interface's position in the leaf-list, counted from 1. When a rule's address
+match survives in both IPv4 and IPv6, translation emits the IPv4 per-interface
+terms under `<policy>-<rule>` immediately followed by the adjacent IPv6 twin
+terms under `<policy>-<rule>_v6` (and `<policy>-<rule>_v6-<N>` for multiple
+interfaces), refusing any collision with an explicit `<rule>_v6` rule name.
 
 The position rather than the interface name, because `mergeRuleCounters`
 (`internal/plugins/firewall/nft/backend_linux.go`) sums every kernel rule that
 shares a term name into one counter row. A shared name would report the group's
 total once for each interface.
 
-The terms of one rule stay together, in leaf-list order, where the single term
-sat. At most one of them can match a packet. Their relative order therefore
-decides nothing, and the `order` leaf keeps deciding which rule runs first.
+The terms of one rule stay together, in leaf-list order within each family,
+where the single term sat. At most one of them can match a packet. Their
+relative order therefore decides nothing, and the `order` leaf keeps deciding
+which rule runs first.
 
-### A `@set` reference is a copy of a firewall table's set
+### Policy group resolution in `ze_pr`
 
-<!-- source: internal/plugins/policyroute/sets.go -- parsePolicySections, verifyPolicySections, resolveSetReferences, firewallSetCatalog, checkSetType, undeclaredSetError -->
-<!-- source: internal/plugins/policyroute/translate.go -- referencedSets, parseAddressMatch, parsePortMatch -->
-<!-- source: internal/plugins/policyroute/register.go -- ConfigReads -->
-<!-- source: internal/component/firewall/provided_sets.go -- ProvidedSetOwner -->
+<!-- source: internal/plugins/policyroute/register.go -- init, configRootPolicy -->
+<!-- source: internal/plugins/policyroute/sets.go -- policyLookupFromSections, parsePolicySections, verifyPolicySections, resolvePolicyGroups, resolvePolicyRuleMatch, ruleFamilyConstraint, lowerRuleAddresses -->
+<!-- source: internal/plugins/policyroute/model.go -- PolicyMatch, ResolvedPolicyMatch -->
+<!-- source: internal/plugins/policyroute/translate.go -- referencedSets, translatePolicy, ruleIPRuleFamilies, buildActions -->
+<!-- source: internal/component/firewall/policy_group.go -- ResolveAddressLeaf, ResolveTermAddressFamilies, LowerAddressLeafForFamily, ResolvePortMatch, TableSetCollector, EmptyAddressSet -->
+<!-- source: internal/core/policygroup/source.go -- Lookup, FromSection -->
 
-An nftables set resolves only inside the table that holds the rule, so the
-`ze_pr` chain cannot read a set another table declares. Policy routing copies
-each set its rules name into `ze_pr`, with the set's type, flags and elements.
-An address leaf names an `ipv4` or `ipv6` set, and a port leaf an
-`inet-service` set.
+An nftables set resolves only inside the table that holds the rule, and
+operator-defined firewall table sets no longer exist. Policy routing therefore
+drops `firewall` from `ConfigReads` and reads `policy` directly
+(`ConfigReads: ["policy"]`) beside its own `policy/route` root. Whenever either
+root changes, the engine delivers both sections whole (for internal and forked
+plugins alike, and for `ze config validate`), and `policyLookupFromSections`
+constructs a fresh `policygroup.Lookup` from that transaction's `policy`
+section without ever reusing a prior transaction's lookup.
 
-The firewall section is a read root of the plugin (`ConfigReads`). The engine
-delivers it whole beside `policy route` whenever either root changes, and
-`ze config validate` delivers it to the verifier too. The verify resolves each
-`@name` on `source-address`, `destination-address`, `source-port` and
-`destination-port` against the sets the firewall tables declare, and refuses at
-commit a name no table declares, a name two tables declare, and a set the leaf
-cannot read. The type is checked by leaf: an address leaf takes only an `ipv4`
-or `ipv6` set, a port leaf only an `inet-service` set. A name built from the
-prefix of a set another plugin fills at run time (the IRR sets of
-`firewall-irr`, the domain-group sets of `firewall-domain`) is not declared in
-any table, so its refusal names that plugin and the firewall leaf that matches
-such a set (`firewall.ProvidedSetOwner`) instead of asking the operator to
-declare it.
+For each rule, `resolvePolicyRuleMatch` resolves `source-address` and
+`destination-address` leaf-lists (bare hosts, canonical prefixes, `@group`
+references, mixed lists, empty standby groups beside real members, or explicit
+`none`) and scalar `source-port`/`destination-port` leaves (`@port-group` or
+literal port specs) through `firewall`'s shared policy-group helpers
+(`ResolveAddressLeaf`, `ResolveTermAddressFamilies`,
+`LowerAddressLeafForFamily`, and `ResolvePortMatch`). A `next-hop` action
+narrows the rule's family constraint to that next-hop's address family.
+Nonempty groups with zero members in the narrowed family set are refused even
+beside usable members, and disjoint source/destination families are refused.
 
-The resolved set rides on the rule in one of four fields
-(`PolicyMatch.SourceSet`, `DestinationSet`, `SourcePortSet`,
-`DestinationPortSet`), and translate refuses an `@name` that carries none, so
-no apply can name a set `ze_pr` lacks. The verify (`verifyPolicySections`)
-also runs the translation the apply will run, on a fresh allocator that touches
-neither the plugin's state nor the kernel, so a refusal only translate gives (a
-port or `tcp-flags` value it cannot read, the mark or table ranges running out)
-surfaces at commit rather than at apply.
+Resolved per-family address matches, port matches, and generated sets ride on
+`PolicyMatch.Resolved` (`ResolvedPolicyMatch`). During translation,
+`referencedSets` deduplicates all generated sets into `ze_pr` through
+`firewall.TableSetCollector`, using the shared prefixes `pg4_` (IPv4 address
+group), `pg6_` (IPv6 address group), `pgp_` (port group), `pgh_` (SHA-256
+fallback above 255 bytes), and `pg4__empty`/`pg6__empty` for address leaves
+resolving to nobody or an empty complement, refusing any generated-name
+collision across distinct origins. For `table` actions, `ruleIPRuleFamilies`
+and `buildActions` install IPv4 and/or IPv6 `ip rule` entries for each
+surviving family (`AF_INET` and/or `AF_INET6`); rules with no address match
+keep a single IPv4 rule.
 
-The cost is two kernel copies of one set, kept equal because both are written
-from the same commit's firewall section. That forecloses a set whose elements
-come from anywhere but the configuration: a set another owner registers (IRR,
-domain groups) is not in the firewall section and is refused, and an element
-written into the kernel set by hand reaches one copy only.
+`verifyPolicySections` runs the same parse, group resolution, and translation
+as apply on a fresh allocator that touches neither plugin state nor the kernel,
+so any translation refusal (invalid `tcp-flags`, twin rule collision, set name
+collision, or mark/table exhaustion) surfaces at commit rather than at apply.
 
 ### A reinstall changes only what changed
 
 <!-- source: internal/plugins/policyroute/rules_diff.go -- policiesUnchanged, replaceRules -->
 <!-- source: internal/plugins/policyroute/register.go -- applyPolicies -->
 
-Because the firewall root is a read root, every firewall commit reaches the
-apply, and most of them change no set a policy names. The policies carry their
-resolved sets, so the apply compares them with the installed ones
-(`policiesUnchanged`) and touches nothing when they are equal: a commit that
-changes a set no policy names reinstalls nothing, while one that changes a
-referenced set's elements is a change. Before a first install succeeded there
+Because the `policy` root is a read root, every `policy` commit reaches the
+apply, and most of them change no group a policy route names. Each policy rule
+carries its resolved group matches and sets in `PolicyMatch.Resolved` (value
+types comparable by `reflect.DeepEqual`), so `policiesUnchanged` compares the
+new resolved policies with the installed ones and touches nothing when they are
+equal: a commit that edits an unrelated policy filter or unreferenced group
+reinstalls nothing, while one that changes a referenced group's membership
+reconciles `ze_pr` and the `ip rule`s. Before a first install succeeded there
 is nothing to keep, so the comparison never skips it.
 
 When something changed, the `ze_pr` table is registered and applied first, then
@@ -118,7 +139,7 @@ failure is reported over the state the transaction recorded.
 
 ### Reserved ranges by construction
 
-<!-- source: internal/plugins/policyroute/model.go -- mark and table ranges -->
+<!-- source: internal/plugins/policyroute/marks.go -- fwmarkBase, autoTableBase, autoTableMax -->
 
 The fwmark range is `0x50000` to `0x5FFFF`. The auto table range is 2000 to 2999.
 Allocation is sequential with dedup: the same next hop reuses a table.

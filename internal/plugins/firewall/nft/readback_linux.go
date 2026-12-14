@@ -7,7 +7,10 @@
 package firewallnft
 
 import (
+	"encoding/binary"
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +18,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // readTables walks every ze_* table in the kernel and reconstructs the
@@ -118,27 +122,112 @@ func (b *backend) fillSets(kt *nftables.Table, t *firewall.Table) error {
 		if err != nil {
 			return fmt.Errorf("firewallnft: get elements for set %q: %w", ks.Name, err)
 		}
-		for i := range elems {
-			el := &elems[i]
-			// Kernel timeout is a time.Duration; truncate to whole
-			// seconds for the ze model's uint32 field. Negative or
-			// sub-second values cannot occur (kernel represents
-			// timeouts in milliseconds and ze writes whole-second
-			// values), so the truncation is lossless for anything
-			// ze itself programmed.
-			var timeout uint32
-			if el.Timeout > 0 {
-				timeout = uint32(el.Timeout / time.Second)
+		if s.Type == firewall.SetTypeInetService && ks.Interval {
+			s.Elements = raisePortIntervalElements(elems)
+		} else {
+			for i := range elems {
+				el := &elems[i]
+				// Kernel timeout is a time.Duration; truncate to whole
+				// seconds for the ze model's uint32 field. Negative or
+				// sub-second values cannot occur (kernel represents
+				// timeouts in milliseconds and ze writes whole-second
+				// values), so the truncation is lossless for anything
+				// ze itself programmed.
+				var timeout uint32
+				if el.Timeout > 0 {
+					timeout = uint32(el.Timeout / time.Second)
+				}
+				s.Elements = append(s.Elements, firewall.SetElement{
+					Value:       decodeSetElementKey(s.Type, el.Key),
+					Timeout:     timeout,
+					IntervalEnd: el.IntervalEnd,
+				})
 			}
-			s.Elements = append(s.Elements, firewall.SetElement{
-				Value:       decodeSetElementKey(s.Type, el.Key),
-				Timeout:     timeout,
-				IntervalEnd: el.IntervalEnd,
-			})
 		}
 		t.Sets = append(t.Sets, s)
 	}
 	return nil
+}
+
+// raisePortIntervalElements reconstructs inclusive port and lo-hi range strings
+// ("80", "8080-8090", "60000-65535") from the half-open [Lo, Hi+1) elements
+// returned by the kernel for an inet-service interval set. Leading 0x0000
+// IntervalEnd sentinels emitted by nft_rbtree are skipped, and an unclosed
+// trailing start element represents a range reaching port 65535.
+func raisePortIntervalElements(elems []nftables.SetElement) []firewall.SetElement {
+	type portBound struct {
+		port    uint16
+		end     bool
+		timeout uint32
+	}
+	bounds := make([]portBound, 0, len(elems))
+	for i := range elems {
+		el := &elems[i]
+		if len(el.Key) != 2 {
+			continue
+		}
+		var timeout uint32
+		if el.Timeout > 0 {
+			timeout = uint32(el.Timeout / time.Second)
+		}
+		bounds = append(bounds, portBound{
+			port:    binary.BigEndian.Uint16(el.Key),
+			end:     el.IntervalEnd,
+			timeout: timeout,
+		})
+	}
+	if len(bounds) == 0 {
+		return nil
+	}
+	slices.SortFunc(bounds, func(a, b portBound) int {
+		if a.port != b.port {
+			if a.port < b.port {
+				return -1
+			}
+			return 1
+		}
+		if a.end == b.end {
+			return 0
+		}
+		if a.end {
+			return -1
+		}
+		return 1
+	})
+	var out []firewall.SetElement
+	var tb textbuf.Buffer
+	inRange := false
+	var start uint16
+	var startTimeout uint32
+	for _, b := range bounds {
+		if b.end {
+			if inRange {
+				if b.port > start {
+					out = append(out, formatInclusivePortElement(&tb, start, b.port-1, startTimeout))
+				}
+				inRange = false
+			}
+			continue
+		}
+		start = b.port
+		startTimeout = b.timeout
+		inRange = true
+	}
+	if inRange {
+		out = append(out, formatInclusivePortElement(&tb, start, math.MaxUint16, startTimeout))
+	}
+	return out
+}
+
+func formatInclusivePortElement(tb *textbuf.Buffer, lo, hi uint16, timeout uint32) firewall.SetElement {
+	tb.Reset().Uint16(lo)
+	if lo != hi {
+		tb.Byte('-').Uint16(hi)
+	}
+	return firewall.SetElement{
+		Value:   tb.String(),
+		Timeout: timeout,
+	}
 }
 
 func (b *backend) fillFlowtables(kt *nftables.Table, t *firewall.Table) error {

@@ -82,35 +82,38 @@ func excludeDataPlaneMismatches(
 	return filteredCLI, selection, excluded, nil
 }
 
-// bootHolder is a registration that declares HoldsBoot: the plugin name a
-// start-time exclusion may not strip, and the config roots under which it may
-// not prune, disable or rewrite a node.
+// bootHolder is a boot-holding declaration: either a full HoldsBoot plugin
+// registration (with its plugin name and ConfigRoots) or narrow BootHoldRoots
+// (with an empty name so only paths under those roots are protected and sibling
+// subtrees remain prunable).
 type bootHolder struct {
 	name  string
 	roots []string
 }
 
-// bootHolders answers every registration that declares HoldsBoot, read from
-// the registry so no list here names a plugin.
+// bootHolders answers every HoldsBoot registration and every BootHoldRoots
+// declaration, read from the registry so no list here names a plugin.
 func bootHolders() []bootHolder {
 	var holders []bootHolder
 	for _, reg := range registry.AllWithoutYANG() {
-		if !reg.HoldsBoot {
-			continue
+		if reg.HoldsBoot {
+			holders = append(holders, bootHolder{name: reg.Name, roots: reg.ConfigRoots})
 		}
-		holders = append(holders, bootHolder{name: reg.Name, roots: reg.ConfigRoots})
+		if len(reg.BootHoldRoots) > 0 {
+			holders = append(holders, bootHolder{roots: reg.BootHoldRoots})
+		}
 	}
 	return holders
 }
 
 // leavesOutBootHolder answers whether applying entry at start would strip a
 // plugin that holds the boot, or remove, disable or rewrite a node under one
-// of its config roots: ze would then start without all of that plugin's
+// of its boot-holding config roots: ze would then start without all of that
 // configuration, which an essential service never does
 // (plan/records/ruling-essential-services-hold-boot.md).
 func leavesOutBootHolder(entry *dataPlaneVerdictEntry, holders []bootHolder) bool {
 	for _, holder := range holders {
-		if entry.stripPlugin == holder.name {
+		if holder.name != "" && entry.stripPlugin == holder.name {
 			return true
 		}
 		for _, root := range holder.roots {

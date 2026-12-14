@@ -52,8 +52,9 @@ func getEventBusRef() ze.EventBus {
 // value is refused at validate, commit and boot, before LoadBackend would fail
 // at apply.
 const (
-	vppPlugin  = "vpp"
-	backendVPP = "vpp"
+	vppPlugin        = "vpp"
+	backendVPP       = "vpp"
+	configRootPolicy = "policy"
 )
 
 func init() { //nolint:gochecknoinits // plugin registration
@@ -78,6 +79,7 @@ func init() { //nolint:gochecknoinits // plugin registration
 		// `firewall {}` block, and the transaction verifies, applies and rolls
 		// back the helper tables with the firewall tables (engine.go).
 		ConfigRoots:          []string{ConfigRoot, configRootConntrack},
+		ConfigReads:          []string{configRootPolicy},
 		OptionalDependencies: []string{vppPlugin},
 		ConfigNeeds: []registry.ConfigNeed{{
 			Path:      []string{"firewall", "backend"},

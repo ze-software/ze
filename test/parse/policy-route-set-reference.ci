@@ -1,27 +1,22 @@
-# Test: ze config validate resolves a policy route's @set reference against the
-# sets the firewall tables declare.
+# Test: ze config validate resolves a policy route's @group references against
+# policy address-group and policy port-group definitions.
 #
-# VALIDATES: a policy route naming a set no firewall table declares is refused
-#            at validate, naming the set; one naming a set a firewall table
-#            declares is accepted; one naming a set two tables declare is
-#            refused, naming both tables; one naming a port set from an address
-#            leaf is refused, naming the type; one naming an inet-service set
+# VALIDATES: spec-address-group-consumers-1-forwarding AC-10, AC-17, AC-19 --
+#            a policy route naming an undefined address-group is refused at
+#            validate, naming the group and fix; one naming a defined
+#            address-group is accepted; one naming an address-group from
+#            destination-port is refused, naming the wrong kind and fix; one
+#            naming a port-group from source-address is refused, naming the
+#            missing address-group and fix; one naming a defined port-group
 #            from destination-port is accepted.
-# PREVENTS: a @set reference passing validate and failing when the rules are
-#           applied, because the policy-routing table did not carry the set.
+# PREVENTS: an unknown or wrong-kind @group reference passing validate and
+#           failing when policy-routing rules are applied.
 
-stdin=undeclared:terminator=EOF_UNDECLARED
-firewall {
-	backend kernel;
-	table edge {
-		family inet;
-		set other {
-			type ipv4;
-			element 192.0.2.10 {}
-		}
-	}
-}
+stdin=undeclared:refused=config-yang-reference:terminator=EOF_UNDECLARED
 policy {
+	address-group other {
+		cidr [ 192.0.2.10 ];
+	}
 	route steer {
 		interface eth0;
 		rule bypass {
@@ -37,17 +32,10 @@ policy {
 EOF_UNDECLARED
 
 stdin=declared:terminator=EOF_DECLARED
-firewall {
-	backend kernel;
-	table edge {
-		family inet;
-		set bypass {
-			type ipv4;
-			element 192.0.2.10 {}
-		}
-	}
-}
 policy {
+	address-group bypass {
+		cidr [ 192.0.2.10 ];
+	}
 	route steer {
 		interface eth0;
 		rule bypass {
@@ -62,30 +50,17 @@ policy {
 }
 EOF_DECLARED
 
-stdin=ambiguous:terminator=EOF_AMBIGUOUS
-firewall {
-	backend kernel;
-	table core {
-		family inet;
-		set bypass {
-			type ipv4;
-			element 198.51.100.30 {}
-		}
-	}
-	table edge {
-		family inet;
-		set bypass {
-			type ipv4;
-			element 192.0.2.10 {}
-		}
-	}
-}
+stdin=wrongkind-port:refused=config-yang-reference:terminator=EOF_WRONGKIND_PORT
 policy {
+	address-group bypass {
+		cidr [ 192.0.2.10 ];
+	}
 	route steer {
 		interface eth0;
 		rule bypass {
 			when {
-				destination-address @bypass;
+				protocol tcp;
+				destination-port @bypass;
 			}
 			then {
 				accept;
@@ -93,20 +68,13 @@ policy {
 		}
 	}
 }
-EOF_AMBIGUOUS
+EOF_WRONGKIND_PORT
 
-stdin=porttype:terminator=EOF_PORTTYPE
-firewall {
-	backend kernel;
-	table edge {
-		family inet;
-		set bypass {
-			type inet-service;
-			element 443 {}
-		}
-	}
-}
+stdin=porttype:refused=config-yang-reference:terminator=EOF_PORTTYPE
 policy {
+	port-group bypass {
+		port [ 443 ];
+	}
 	route steer {
 		interface eth0;
 		rule bypass {
@@ -122,18 +90,10 @@ policy {
 EOF_PORTTYPE
 
 stdin=portset:terminator=EOF_PORTSET
-firewall {
-	backend kernel;
-	table edge {
-		family inet;
-		set web {
-			type inet-service;
-			element 80 {}
-			element 443 {}
-		}
-	}
-}
 policy {
+	port-group web {
+		port [ 80 443 ];
+	}
 	route steer {
 		interface eth0;
 		rule web {
@@ -151,19 +111,25 @@ EOF_PORTSET
 
 cmd=foreground:seq=1:exec=ze config validate -:stdin=undeclared
 expect=exit:code=1
-expect=stdout:contains=no firewall table declares a set named "bypass"
+expect=stdout:contains=destination-address names @bypass
+expect=stdout:contains=no address group bypass is defined.
+expect=stdout:contains=fix: set policy address-group bypass cidr <prefix>, or delete policy route steer rule bypass when destination-address @bypass
 
 cmd=foreground:seq=2:exec=ze config validate -:stdin=declared
 expect=exit:code=0
 expect=stdout:contains=configuration valid
 
-cmd=foreground:seq=3:exec=ze config validate -:stdin=ambiguous
+cmd=foreground:seq=3:exec=ze config validate -:stdin=wrongkind-port
 expect=exit:code=1
-expect=stdout:contains=firewall tables core, edge each declare a set named "bypass"
+expect=stdout:contains=destination-port names @bypass
+expect=stdout:contains=no port group bypass is defined (bypass is defined as an address-group, not a port-group).
+expect=stdout:contains=fix: set policy port-group bypass port <port>, or delete policy route steer rule bypass when destination-port @bypass
 
 cmd=foreground:seq=4:exec=ze config validate -:stdin=porttype
 expect=exit:code=1
-expect=stdout:contains=an address match reads only an ipv4 or ipv6 set
+expect=stdout:contains=source-address names @bypass
+expect=stdout:contains=no address group bypass is defined.
+expect=stdout:contains=fix: set policy address-group bypass cidr <prefix>, or delete policy route steer rule bypass when source-address @bypass
 
 cmd=foreground:seq=5:exec=ze config validate -:stdin=portset
 expect=exit:code=0

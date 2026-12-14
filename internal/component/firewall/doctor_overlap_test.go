@@ -142,8 +142,8 @@ func TestOverlappingIntervalSetsAcceptedAndReported(t *testing.T) {
 
 // TestDoctorCheckOverlappingIntervalSets verifies that checkOverlappingIntervalSets
 // inspects a parsed config tree, warns with code doctor-firewall-set-overlap
-// and a delete command for the narrower element, and stays silent when sets
-// have no overlap.
+// naming policy address-group and a delete command for the narrower element,
+// and stays silent when referenced groups have no overlap.
 //
 // VALIDATES: checkOverlappingIntervalSets and diagnoseOverlappingIntervalSets.
 // PREVENTS: silent overlap hiding in config with no doctor warning or fix.
@@ -153,15 +153,14 @@ func TestDoctorCheckOverlappingIntervalSets(t *testing.T) {
 		t.Fatalf("YANGSchema failed: %v", err)
 	}
 
-	const overlappingCfg = `firewall {
+	const overlappingCfg = `policy {
+    address-group rfc1918 {
+        cidr [ 192.168.0.0/16 192.168.8.0/24 ];
+    }
+}
+firewall {
     table edge {
         family ip;
-        set rfc1918 {
-            type ipv4;
-            flags-interval;
-            element 192.168.0.0/16 {}
-            element 192.168.8.0/24 {}
-        }
         chain input {
             type filter;
             hook input;
@@ -193,24 +192,33 @@ func TestDoctorCheckOverlappingIntervalSets(t *testing.T) {
 	if d.Severity != diagnostic.SeverityWarning {
 		t.Errorf("severity = %v, want warning", d.Severity)
 	}
-	for _, want := range []string{"edge", "rfc1918", "192.168.0.0/16", "192.168.8.0/24"} {
+	for _, want := range []string{"policy address-group", "rfc1918", "192.168.0.0/16", "192.168.8.0/24"} {
 		if !strings.Contains(d.Message, want) {
 			t.Errorf("message %q missing %q", d.Message, want)
 		}
 	}
-	const wantFix = "delete firewall table edge set rfc1918 element 192.168.8.0/24"
+	const wantFix = "delete policy address-group rfc1918 cidr 192.168.8.0/24"
 	if d.Fix != wantFix {
 		t.Errorf("fix = %q, want %q", d.Fix, wantFix)
 	}
 
-	const cleanCfg = `firewall {
+	const cleanCfg = `policy {
+    address-group clean {
+        cidr [ 192.0.2.0/25 192.0.2.128/25 ];
+    }
+}
+firewall {
     table edge {
         family ip;
-        set clean {
-            type ipv4;
-            flags-interval;
-            element 192.0.2.0/25 {}
-            element 192.0.2.128/25 {}
+        chain input {
+            type filter;
+            hook input;
+            priority 0;
+            policy drop;
+            term allow {
+                when { source-address @clean; }
+                then { accept; }
+            }
         }
     }
 }
@@ -221,6 +229,137 @@ func TestDoctorCheckOverlappingIntervalSets(t *testing.T) {
 	}
 	if got := checkOverlappingIntervalSets(diagnostic.DoctorCheckContext{Tree: cleanTree}); len(got) != 0 {
 		t.Errorf("clean config produced unexpected diagnostics: %+v", got)
+	}
+}
+
+// TestOverlapNamesGroup proves doctor overlap reporting names policy
+// address-group <name> and emits a delete policy address-group fix both when
+// the group is used alone and when it appears only inside a mixed address list,
+// never emitting a stale "firewall table ... set" fix.
+//
+// VALIDATES: spec-address-group-consumers-1-forwarding AC-14.
+// PREVENTS: stale table-set fixes or missed overlaps for groups used only in mixed lists.
+func TestOverlapNamesGroup(t *testing.T) {
+	raw := map[string]any{
+		"policy": map[string]any{
+			"address-group": map[string]any{
+				"overlap-mixed": map[string]any{
+					"cidr": []any{"10.0.0.0/8", "10.1.0.0/16"},
+				},
+			},
+		},
+		"firewall": map[string]any{
+			"table": map[string]any{
+				"edge": map[string]any{
+					"family": "inet",
+					"chain": map[string]any{
+						"input": map[string]any{
+							"type":     "filter",
+							"hook":     "input",
+							"priority": "0",
+							"policy":   "drop",
+							"term": map[string]any{
+								"allow": map[string]any{
+									"when": map[string]any{
+										"source-address": []any{"@overlap-mixed", "192.0.2.1"},
+									},
+									"then": map[string]any{"accept": ""},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	tree, err := config.TreeFromPluginMap(raw)
+	if err != nil {
+		t.Fatalf("TreeFromPluginMap: %v", err)
+	}
+	diags := checkOverlappingIntervalSets(diagnostic.DoctorCheckContext{Tree: tree})
+	if len(diags) != 1 {
+		t.Fatalf("diagnostics = %+v, want 1 warning", diags)
+	}
+	d := diags[0]
+	if d.Code != codeDoctorFirewallSetOverlap {
+		t.Errorf("code = %q, want %q", d.Code, codeDoctorFirewallSetOverlap)
+	}
+	if !strings.Contains(d.Message, `policy address-group "overlap-mixed"`) {
+		t.Errorf("message = %q, want policy address-group \"overlap-mixed\"", d.Message)
+	}
+	if strings.Contains(d.Fix, "firewall table") {
+		t.Errorf("fix = %q, must not cite removed firewall table set syntax", d.Fix)
+	}
+	const wantFix = "delete policy address-group overlap-mixed cidr 10.1.0.0/16"
+	if d.Fix != wantFix {
+		t.Errorf("fix = %q, want %q", d.Fix, wantFix)
+	}
+}
+
+// TestOverlapDeduplicatedAcrossTables proves that referencing one overlapping
+// policy address-group from two separate firewall tables produces exactly one
+// doctor warning deduplicated by (group name, wider, narrower).
+//
+// VALIDATES: spec-address-group-consumers-1-forwarding AC-14.
+// PREVENTS: duplicate doctor warnings for every table sharing one address-group.
+func TestOverlapDeduplicatedAcrossTables(t *testing.T) {
+	raw := map[string]any{
+		"policy": map[string]any{
+			"address-group": map[string]any{
+				"shared-corp": map[string]any{
+					"cidr": []any{"192.168.0.0/16", "192.168.8.0/24"},
+				},
+			},
+		},
+		"firewall": map[string]any{
+			"table": map[string]any{
+				"wan": map[string]any{
+					"family": "inet",
+					"chain": map[string]any{
+						"input": map[string]any{
+							"type":     "filter",
+							"hook":     "input",
+							"priority": "0",
+							"policy":   "drop",
+							"term": map[string]any{
+								"t1": map[string]any{
+									"when": map[string]any{"source-address": "@shared-corp"},
+									"then": map[string]any{"accept": ""},
+								},
+							},
+						},
+					},
+				},
+				"lan": map[string]any{
+					"family": "ip",
+					"chain": map[string]any{
+						"forward": map[string]any{
+							"type":     "filter",
+							"hook":     "forward",
+							"priority": "0",
+							"policy":   "drop",
+							"term": map[string]any{
+								"t2": map[string]any{
+									"when": map[string]any{"destination-address": "@shared-corp"},
+									"then": map[string]any{"accept": ""},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	tree, err := config.TreeFromPluginMap(raw)
+	if err != nil {
+		t.Fatalf("TreeFromPluginMap: %v", err)
+	}
+	diags := checkOverlappingIntervalSets(diagnostic.DoctorCheckContext{Tree: tree})
+	if len(diags) != 1 {
+		t.Fatalf("diagnostics = %+v, want 1 deduplicated warning across both tables", diags)
+	}
+	if got, want := diags[0].Fix, "delete policy address-group shared-corp cidr 192.168.8.0/24"; got != want {
+		t.Errorf("fix = %q, want %q", got, want)
 	}
 }
 
@@ -256,9 +395,17 @@ func TestPartialOverlapProposesReplacementCIDRs(t *testing.T) {
 	if strings.HasPrefix(diag.Fix, "delete ") {
 		t.Fatalf("partial overlap must not suggest delete fix: %q", diag.Fix)
 	}
-	const wantFix = "replace elements 10.0.0.1-10.0.0.4 and 10.0.0.3-10.0.0.6 in firewall table edge set ranges with non-overlapping CIDR(s): 10.0.0.1/32, 10.0.0.2/31, 10.0.0.4/31, 10.0.0.6/32"
+	if strings.Contains(diag.Fix, "firewall table edge set ranges") {
+		t.Errorf("non-group overlap fix must not cite removed table-set CLI path: %q", diag.Fix)
+	}
+	const wantFix = "replace elements 10.0.0.1-10.0.0.4 and 10.0.0.3-10.0.0.6 in the source producing set ranges for firewall table edge with non-overlapping CIDR(s): 10.0.0.1/32, 10.0.0.2/31, 10.0.0.4/31, 10.0.0.6/32"
 	if diag.Fix != wantFix {
 		t.Errorf("partial overlap fix = %q, want %q", diag.Fix, wantFix)
+	}
+	pgDiag := formatPolicyGroupOverlapDiagnostic(&tb, "ranges", multiCIDR[0])
+	const wantPGFix = "replace elements 10.0.0.1-10.0.0.4 and 10.0.0.3-10.0.0.6 in policy address-group ranges cidr with non-overlapping CIDR(s): 10.0.0.1/32, 10.0.0.2/31, 10.0.0.4/31, 10.0.0.6/32"
+	if pgDiag.Fix != wantPGFix {
+		t.Errorf("policy group partial overlap fix = %q, want %q", pgDiag.Fix, wantPGFix)
 	}
 
 	// Partial IPv6 overlap: [2001:db8::..2] + [2001:db8::1..3] -> 2001:db8::/126.

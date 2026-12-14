@@ -33,6 +33,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/config/system/yang" // registers ze-system-conf.yang, which declares the module leaf-list
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/test/userns"
 )
 
@@ -169,7 +170,7 @@ func TestConntrackHelperNotAssignedWhenUnlisted(t *testing.T) {
 			t.Fatalf("the model declares no ftp helper (it declares %v), so the positive control cannot run", modules)
 		}
 		probes := helperProbes(t, modules)
-		tracking, err := firewall.ParseFirewallConfig(conntrackTrackingConfig)
+		tracking, err := firewall.ParseFirewallConfig(conntrackTrackingConfig, policygroup.FromSection(map[string]any{}))
 		if err != nil {
 			t.Fatalf("parse the tracking table: %v", err)
 		}
@@ -222,7 +223,7 @@ func TestConntrackHelperFTPThroughMasquerade(t *testing.T) {
 	}
 	withNftNetNS(t, func() {
 		lab := openFTPLab(t)
-		masquerade, err := firewall.ParseFirewallConfig(conntrackMasqueradeConfig)
+		masquerade, err := firewall.ParseFirewallConfig(conntrackMasqueradeConfig, policygroup.FromSection(map[string]any{}))
 		if err != nil {
 			t.Fatalf("parse the masquerade table: %v", err)
 		}

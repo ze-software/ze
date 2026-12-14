@@ -84,6 +84,36 @@ Send one datagram each to listeners on 127.0.0.1 and ::1. Both arrived.
 The counters read 0, 0, 2. Add each loopback address to its set and repeat.
 Neither datagram arrived. The cumulative counters read 1, 1, 2.
 
+## Per-table policy-group sets
+
+Operator-declared sets under `firewall table <t> set <name>` are removed; static
+reusable address, port, and interface lists live under `policy` instead. For
+each lone `@<name>` reference on an address, port, or interface match,
+`ParseFirewallConfig` builds a table-local `firewall.Set` directly inside the
+referencing table via `TableSetCollector` (and policy routing builds its own
+copies inside `ze_pr` using the same helpers), with no separate table-registry
+owner and no held-back table:
+
+- `pg4_<name>` (`ipv4_addr`, `flags interval`) and `pg6_<name>` (`ipv6_addr`,
+  `flags interval`) for `policy address-group`
+- `pgp_<name>` (`inet_service`, `flags interval` when any entry is a range) for
+  `policy port-group`
+- `pgi_<name>` (`ifname`) for `policy interface-group`
+- `pgh_<sha256-hex>` fallback when the prefixed name would exceed 255 bytes
+- `pg4__empty` and `pg6__empty` (`ipv4_addr`/`ipv6_addr`, `flags interval`, zero
+  elements) when a present address leaf resolves to nobody or an empty
+  complement
+
+Mixed address lists (groups beside literals or multiple groups) collapse per
+family into anonymous constant interval sets rather than generated named sets.
+The kernel-facing `firewall.Set` model retains its flags (`SetFlagInterval`,
+`SetFlagTimeout`, `SetFlagConstant`, `SetFlagDynamic`), validation
+(`Set.Validate`), and per-element timeout support for internal producers
+(CoPP, IRR, policy routes) and dynamic packet-filled sets.
+<!-- source: internal/component/firewall/policy_group.go -- GroupSetPrefixIPv4, GroupSetPrefixIPv6, GroupSetPrefixPort, GroupSetPrefixInterface, GroupSetPrefixHash, EmptySetNameIPv4, EmptySetNameIPv6, GroupSetName, TableSetCollector -->
+<!-- source: internal/component/firewall/config.go -- ParseFirewallConfig, parseTable -->
+<!-- source: internal/component/firewall/model.go -- Set, SetFlags, SetElement, Set.Validate -->
+
 ## Packet learning at capacity
 
 The following experiment tests the kernel behavior behind the proposed
