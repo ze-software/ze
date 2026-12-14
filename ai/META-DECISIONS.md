@@ -139,6 +139,11 @@ rule: it goes in the spec or commit it applies to.
 - No release, version, tag or user consumes `main`. A red test does not hold a
   commit: commit the work and name the red test and its cause in the body.
   Full rule: `ai/rules/pre-release.md`.
+- Ze is not in production and has no users. No configuration, authorization
+  profile, script or habit written for an earlier Ze exists to protect, so a
+  change never carries a migration, a compatibility answer, a warning or a
+  check for something written before it, and a design is never argued from
+  harm to an existing deployment.
 - Before the first release, the plugin protocol and SDK owe no backward
   compatibility to plugins built on an older SDK. A protocol change is made
   directly, every plugin in the tree is rebuilt with it, and no version gate,
