@@ -23,11 +23,18 @@ type Policy struct {
 }
 
 type checkLists struct {
-	matches      bart.Table[decision]
-	always       bart.Lite
-	allowWritten bool
-	denyWritten  bool
-	hasAddress   bool
+	matches       bart.Table[matchEntry]
+	invertedAllow bart.Lite
+	invertedDeny  bart.Lite
+	always        bart.Lite
+	allowWritten  bool
+	denyWritten   bool
+	hasAddress    bool
+}
+
+type matchEntry struct {
+	decision decision
+	bits     uint8
 }
 
 type decision uint8
@@ -77,10 +84,11 @@ func Build(path string, allow, deny []string, groups policygroup.Lookup, always 
 			return nil, err
 		}
 		c.insert(&r, admitted)
-		c.hasAddress = c.matches.Size() > 0
+		c.hasAddress = c.matches.Size() > 0 || c.invertedAllow.Size() > 0
 	}
-	// Inserting deny last replaces exactly the equal prefixes. BART
-	// keeps all more specific entries in their respective family tries.
+	// Inserting deny last replaces equal explicit prefixes in matches.
+	// Inverted groups go into separate allow/deny tables so their complement
+	// chunks match at /0 specificity rather than synthetic prefix lengths.
 	if c.denyWritten {
 		r, err := policygroup.ResolveStatic(tb.Reset().Str(path).Str(" deny-from").String(), deny, groups)
 		if err != nil {
@@ -103,11 +111,40 @@ func Build(path string, allow, deny []string, groups policygroup.Lookup, always 
 }
 
 func (c *checkLists) insert(r *policygroup.Resolution, result decision) {
-	for _, prefix := range r.IPv4 {
-		c.matches.Insert(prefix, result)
+	for i := range r.Values {
+		value := &r.Values[i]
+		if value.Inverted {
+			c.insertInverted(value, result)
+			continue
+		}
+		c.insertExplicit(value, result)
 	}
-	for _, prefix := range r.IPv6 {
-		c.matches.Insert(prefix, result)
+}
+
+func (c *checkLists) insertExplicit(value *policygroup.Contribution, result decision) {
+	for _, prefix := range value.IPv4 {
+		c.matches.Insert(prefix, matchEntry{decision: result, bits: uint8(prefix.Bits())})
+	}
+	for _, prefix := range value.IPv6 {
+		c.matches.Insert(prefix, matchEntry{decision: result, bits: uint8(prefix.Bits())})
+	}
+}
+
+func (c *checkLists) insertInverted(value *policygroup.Contribution, result decision) {
+	var target *bart.Lite
+	switch result {
+	case admitted:
+		target = &c.invertedAllow
+	case denied:
+		target = &c.invertedDeny
+	case unspecified, notAllowed:
+		panic("BUG: sourceaccess: unexpected inverted list decision")
+	}
+	for _, prefix := range value.IPv4 {
+		target.Insert(prefix)
+	}
+	for _, prefix := range value.IPv6 {
+		target.Insert(prefix)
 	}
 }
 
@@ -169,8 +206,23 @@ func (c *checkLists) lookup(src netip.Addr) decision {
 	if c.always.Lookup(src) {
 		return admitted
 	}
-	if result, ok := c.matches.Lookup(src); ok {
-		return result
+	entry, ok := c.matches.Lookup(src)
+	if ok && entry.bits > 0 {
+		return entry.decision
+	}
+	// Inverted groups match at /0 specificity alongside explicit default
+	// routes; equal-length ties at /0 are decided by deny.
+	if ok && entry.decision == denied {
+		return denied
+	}
+	if c.invertedDeny.Lookup(src) {
+		return denied
+	}
+	if ok && entry.decision == admitted {
+		return admitted
+	}
+	if c.invertedAllow.Lookup(src) {
+		return admitted
 	}
 	if c.allowWritten {
 		return notAllowed

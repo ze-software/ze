@@ -12,21 +12,35 @@ import (
 )
 
 const (
-	service = "service dns-resolver"
-	host    = "127.0.0.2"
-	other   = "127.0.0.1"
-	lan     = "127.0.0.0/8"
-	v6      = "2001:db8::1"
+	service   = "service dns-resolver"
+	host      = "127.0.0.2"
+	other     = "127.0.0.1"
+	lan       = "127.0.0.0/8"
+	v6        = "2001:db8::1"
+	not19202  = "@not-192-0-2"
+	outside   = "@outside"
+	notV6Sub  = "@not-v6-sub"
+	net19200  = "192.0.0.0/16"
+	addr19201 = "192.0.1.1"
+	addr19202 = "192.0.2.1"
+	addr10    = "10.0.0.1"
+	defaultV4 = "0.0.0.0/0"
+	v6Net48   = "2001:db8:2::/48"
+	v6In48    = "2001:db8:2:1::1"
+	v6In64    = "2001:db8:2::1"
+	v6Other   = "2001:db9::1"
 )
 
 func groups() policygroup.Lookup {
 	return policygroup.FromSection(map[string]any{"address-group": map[string]any{
-		"lan":     map[string]any{"cidr": []string{lan, "2001:db8::/32"}},
-		"remote":  map[string]any{"cidr": "192.0.2.1"},
-		"outside": map[string]any{"cidr": "128.0.0.0/1", "invert": "yes"},
-		"empty":   map[string]any{},
-		"nobody":  map[string]any{"cidr": "none"},
-		"whole":   map[string]any{"cidr": "0.0.0.0/0", "invert": "yes"},
+		"lan":         map[string]any{"cidr": []string{lan, "2001:db8::/32"}},
+		"remote":      map[string]any{"cidr": "192.0.2.1"},
+		"outside":     map[string]any{"cidr": "128.0.0.0/1", "invert": "yes"},
+		"not-192-0-2": map[string]any{"cidr": "192.0.2.0/24", "invert": "yes"},
+		"not-v6-sub":  map[string]any{"cidr": "2001:db8:2::/64", "invert": "yes"},
+		"empty":       map[string]any{},
+		"nobody":      map[string]any{"cidr": "none"},
+		"whole":       map[string]any{"cidr": "0.0.0.0/0", "invert": "yes"},
 	}})
 }
 
@@ -203,7 +217,7 @@ func TestComposeIsIntersection(t *testing.T) {
 	check(t, b, true, v6)
 }
 
-// VALIDATES: even the reload intersection allocates nothing per client.
+// VALIDATES: even a reload intersection with inverted groups allocates nothing per client.
 func TestLookupAllocatesNothing(t *testing.T) {
 	p := Compose(build(t, []string{"@lan"}, []string{other}), build(t, nil, []string{v6}))
 	src := netip.MustParseAddr(host)
@@ -213,6 +227,101 @@ func TestLookupAllocatesNothing(t *testing.T) {
 		}
 	}); got != 0 {
 		t.Fatalf("allocations per lookup = %v", got)
+	}
+	inv := Compose(
+		build(t, []string{not19202}, []string{net19200}),
+		build(t, []string{defaultV4}, []string{outside}),
+	)
+	admittedSrc := netip.MustParseAddr("198.51.100.1")
+	explicitDenySrc := netip.MustParseAddr(addr19201)
+	invertedDenySrc := netip.MustParseAddr(addr10)
+	if got := testing.AllocsPerRun(1000, func() {
+		if !inv.Allows(admittedSrc) {
+			t.Fatal("inverted allow refused")
+		}
+		if inv.Allows(explicitDenySrc) {
+			t.Fatal("explicit deny admitted")
+		}
+		if inv.Allows(invertedDenySrc) {
+			t.Fatal("inverted deny admitted")
+		}
+	}); got != 0 {
+		t.Fatalf("allocations per inverted lookup = %v", got)
+	}
+}
+
+// PREVENTS: synthetic complement chunks from an inverted allow group overriding an explicit deny.
+func TestPolicyInvertedAllowBeatenByExplicitDeny(t *testing.T) {
+	p := build(t, []string{not19202}, []string{net19200})
+	check(t, p, false, addr19201, addr19202)
+	check(t, p, true, addr10)
+	var c Counters
+	if c.Admit(p, netip.MustParseAddr(addr19201)) || c.Denied() != 1 || c.NotAllowed() != 0 {
+		t.Fatalf("explicit deny over inverted allow: denied=%d notAllowed=%d", c.Denied(), c.NotAllowed())
+	}
+}
+
+// PREVENTS: synthetic complement chunks from an inverted deny group overriding an explicit allow.
+func TestPolicyInvertedDenyBeatenByExplicitAllow(t *testing.T) {
+	p := build(t, []string{net19200}, []string{not19202})
+	check(t, p, true, addr19201, addr19202)
+	check(t, p, false, addr10)
+	var c Counters
+	if c.Admit(p, netip.MustParseAddr(addr10)) || c.Denied() != 1 || c.NotAllowed() != 0 {
+		t.Fatalf("inverted deny refusal: denied=%d notAllowed=%d", c.Denied(), c.NotAllowed())
+	}
+}
+
+// VALIDATES: inverted groups tie at /0 with each other and with literal default routes, and deny wins.
+func TestPolicyInvertedAndDefaultTiesDenied(t *testing.T) {
+	p := build(t, []string{not19202}, []string{outside})
+	check(t, p, false, addr10, addr19202)
+	check(t, p, true, "198.51.100.1")
+
+	p = build(t, []string{not19202}, []string{not19202})
+	check(t, p, false, addr10, addr19202)
+
+	p = build(t, []string{defaultV4}, []string{not19202})
+	check(t, p, false, addr10)
+	check(t, p, true, addr19202)
+	var c Counters
+	if c.Admit(p, netip.MustParseAddr(addr10)) || c.Denied() != 1 || c.NotAllowed() != 0 {
+		t.Fatalf("default allow vs inverted deny tie: denied=%d notAllowed=%d", c.Denied(), c.NotAllowed())
+	}
+
+	p = build(t, []string{not19202}, []string{defaultV4})
+	check(t, p, false, addr10, addr19202)
+}
+
+// VALIDATES: IPv6 inverted groups lose to explicit IPv6 prefixes and never cross address families.
+func TestPolicyInvertedIPv6AndFamilyIsolation(t *testing.T) {
+	p := build(t, []string{notV6Sub}, []string{v6Net48})
+	check(t, p, false, v6In48, v6In64, addr10)
+	check(t, p, true, v6Other)
+
+	p = build(t, []string{v6Net48}, []string{notV6Sub})
+	check(t, p, true, v6In48, v6In64)
+	check(t, p, false, v6Other, addr10)
+
+	p = build(t, []string{not19202}, nil)
+	check(t, p, false, v6)
+	check(t, p, true, addr10)
+
+	p = build(t, nil, []string{not19202})
+	check(t, p, true, v6, addr19202)
+	check(t, p, false, addr10)
+}
+
+// VALIDATES: a non-empty inverted allow supplies an address while an empty complement does not.
+func TestPolicyHasAllowedAddressWithInvertedGroup(t *testing.T) {
+	if !build(t, []string{outside}, nil).HasAllowedAddress() {
+		t.Fatal("@outside did not report an allowed address")
+	}
+	if !build(t, []string{not19202}, nil).HasAllowedAddress() {
+		t.Fatal("@not-192-0-2 did not report an allowed address")
+	}
+	if build(t, []string{"@whole"}, nil).HasAllowedAddress() {
+		t.Fatal("@whole unexpectedly reported an allowed address")
 	}
 }
 

@@ -166,6 +166,41 @@ func MatchServiceBlock(errPath string) (concretePath, service string, matched bo
 	return block.path, block.service, ok
 }
 
+// ServiceBlockRemoves reports whether a startup refusal at errPath matches a
+// registered block whose exclusion also removes targetPath from the in-memory
+// tree. Safe for concurrent use.
+func ServiceBlockRemoves(errPath, targetPath string) bool {
+	normalizedTarget := strings.TrimLeft(targetPath, PathSep)
+	if normalizedTarget == "" {
+		return false
+	}
+	block, matched := matchServiceBlock(errPath)
+	if !matched {
+		return false
+	}
+	return blockRemovesPath(block, normalizedTarget)
+}
+
+func blockRemovesPath(block serviceBlock, targetPath string) bool {
+	if !strings.HasPrefix(targetPath, block.path) {
+		return false
+	}
+	suffix := targetPath[len(block.path):]
+	if len(block.children) > 0 {
+		return coversChild(block.children, suffix)
+	}
+	if suffix == "" {
+		return true
+	}
+	if suffix[0] == '/' {
+		return true
+	}
+	if block.wildcard {
+		return false
+	}
+	return suffix[0] == '['
+}
+
 func matchServiceBlock(errPath string) (serviceBlock, bool) {
 	normalized := strings.TrimLeft(errPath, PathSep)
 	if normalized == "" {
