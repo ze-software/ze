@@ -183,6 +183,7 @@ licence, for data the RIR files already give).
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "The BGP peers are their own subject, `show bgp peer`, singular as every command is" | agrees | Different subject; `show policy address-group` keeps singular subject naming. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "`show bgp peer` answers the peer rows themselves, a list, not the overview record" | agrees | Different subject; BGP peer row answers are unrelated to `show policy address-group`. |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "`show bgp \| summary` answers the BGP summary as the summary command of the other NOSes does" | agrees | Different subject; BGP summary and peer view splits are unrelated to `show policy address-group`. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/firewall` | "the state cell of each peer of `show bgp \| summary` takes the Junos `State\|#Active/Received/Accepted/Damped` form" | agrees | Different subject; `show bgp \| summary` state-cell formatting is unrelated to `show policy address-group`. |
 
 ## Design: RIR statistics source
 
