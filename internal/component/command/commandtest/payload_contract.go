@@ -59,7 +59,8 @@ func AssertCommandPayloadContract(t testing.TB, commandPath string, rawJSON []by
 }
 
 // CheckCommandPayloadContract verifies that rawJSON emitted by commandPath
-// conforms to its declared answer-shape, named list envelope, lowercase
+// conforms to its declared answer-shape, named list envelope (or the bare row
+// list of a tab command whose subject is the list, bareRowListRefusal), lowercase
 // kebab-case keys, declared column-orders, address-fields, pipe alias
 // projections, and shipped pipe renderers (| text, | table, | json, | yaml,
 // | transpose).
@@ -114,20 +115,21 @@ func checkPayload(commandPath string, rawJSON []byte, resolvedOpts payloadContra
 		diagnostics = append(diagnostics, tb.String())
 	}
 
-	var root map[string]any
+	var info inspectedPayload
+	var keyDiagnostics []string
 	switch val := decoded.(type) {
 	case map[string]any:
-		root = val
+		info, keyDiagnostics = inspectPayload(val)
 	case []any:
-		diagnostics = append(diagnostics,
-			`bare top-level JSON array is forbidden: wrap rows in a named list envelope object such as {"items": [...]}`)
-		return diagnostics
+		refusal := bareRowListRefusal(declared, val)
+		if refusal != "" {
+			return append(diagnostics, refusal)
+		}
+		info, keyDiagnostics = inspectRowList(val)
 	default:
 		diagnostics = append(diagnostics, "top-level JSON value must be an object")
 		return diagnostics
 	}
-
-	info, keyDiagnostics := inspectPayload(root)
 	diagnostics = append(diagnostics, keyDiagnostics...)
 
 	if declared.ShapeDeclared {
@@ -184,13 +186,59 @@ func decodePayloadJSON(rawJSON []byte) (any, error) {
 	return decoded, nil
 }
 
+// bareRowListRefusal answers why a bare top-level JSON array is refused, or ""
+// when it is accepted. A command whose subject is the row list itself
+// (`show bgp peer` answers its peer rows, docs/architecture/cli/output-and-pipes.md,
+// "Named envelope") answers the rows as a bare array: it declares answer-shape
+// tab, and every element is a row object. Any other bare array is refused.
+func bareRowListRefusal(declared command.Declared, list []any) string {
+	const refusal = `a bare top-level JSON array is accepted only as the row list of a command declaring answer-shape tab, ` +
+		`each element a row object: wrap other rows in a named list envelope object such as {"items": [...]}`
+	if !declared.ShapeDeclared {
+		return refusal
+	}
+	if declared.Shape != command.ShapeTab {
+		return refusal
+	}
+	if _, allObjects := objectSlice(list); !allObjects {
+		return refusal
+	}
+	return ""
+}
+
+// inspectRowList inspects a bare row list as inspectPayload inspects a named
+// list envelope: the list is the answer's one row array, and no record holds it.
+func inspectRowList(list []any) (inspectedPayload, []string) {
+	emittedKeys, diagnostics := collectEmittedKeys(list)
+	rows, _ := objectSlice(list)
+	return inspectedPayload{
+		root:        map[string]any{},
+		rows:        rows,
+		emittedKeys: emittedKeys,
+		rowArrays:   1,
+	}, diagnostics
+}
+
 // inspectPayload walks root iteratively to collect all emitted keys, flag any
 // non-kebab-case keys, and gather top-level named arrays of row objects.
 func inspectPayload(root map[string]any) (inspectedPayload, []string) {
+	emittedKeys, diagnostics := collectEmittedKeys(root)
+	rows, rowArrays := collectTopLevelRows(root)
+	return inspectedPayload{
+		root:        root,
+		rows:        rows,
+		emittedKeys: emittedKeys,
+		rowArrays:   rowArrays,
+	}, diagnostics
+}
+
+// collectEmittedKeys walks start iteratively, collecting every object key at
+// any depth and flagging each key that is not lowercase kebab-case.
+func collectEmittedKeys(start any) (map[string]struct{}, []string) {
 	emittedKeys := make(map[string]struct{})
 	var diagnostics []string
 
-	stack := []jsonVisit{{path: "", value: root}}
+	stack := []jsonVisit{{path: "", value: start}}
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -223,14 +271,7 @@ func inspectPayload(root map[string]any) (inspectedPayload, []string) {
 			}
 		}
 	}
-
-	rows, rowArrays := collectTopLevelRows(root)
-	return inspectedPayload{
-		root:        root,
-		rows:        rows,
-		emittedKeys: emittedKeys,
-		rowArrays:   rowArrays,
-	}, diagnostics
+	return emittedKeys, diagnostics
 }
 
 func collectTopLevelRows(root map[string]any) (rows []map[string]any, rowArrays int) {

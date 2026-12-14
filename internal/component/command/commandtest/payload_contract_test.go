@@ -139,9 +139,14 @@ func TestAssertCommandPayloadContractOnRealCommandPayloads(t *testing.T) {
 	validPayload := []byte(`{"items":[{"name":"edge1","address":"192.0.2.1","state":"established"}]}`)
 	AssertCommandPayloadContract(t, cmdPath, validPayload)
 
-	bareArray := []byte(`[{"name":"edge1","address":"192.0.2.1","state":"established"}]`)
-	if diagnostics := CheckCommandPayloadContract(cmdPath, bareArray); len(diagnostics) == 0 {
-		t.Errorf("CheckCommandPayloadContract(%q, bare array) returned 0 diagnostics, want envelope violation", cmdPath)
+	// A tab command whose subject is the row list answers the rows bare, and
+	// they pass the same column, address and renderer checks.
+	bareRows := []byte(`[{"name":"edge1","address":"192.0.2.1","state":"established"}]`)
+	AssertCommandPayloadContract(t, cmdPath, bareRows)
+
+	bareScalars := []byte(`["edge1","192.0.2.1"]`)
+	if diagnostics := CheckCommandPayloadContract(cmdPath, bareScalars); len(diagnostics) == 0 {
+		t.Errorf("CheckCommandPayloadContract(%q, bare array of scalars) returned 0 diagnostics, want envelope violation", cmdPath)
 	}
 
 	// Direct in-tree registration with multi-order columns (outer record + row record),
@@ -291,15 +296,43 @@ func TestCheckCommandPayloadContractValidatesAllRules(t *testing.T) {
 		assertContainsDiagnostic(t, CheckCommandPayloadContract(cmd, []byte(`"plain-string"`)), "must be an object")
 	})
 
-	t.Run("bare top-level array rejected", func(t *testing.T) {
+	t.Run("bare top-level row list accepted on tab", func(t *testing.T) {
 		const cmd = "show commandtest-bare-array"
 		registerPluginShapeForTest(t, "ct-bare-array", command.PluginShape{
 			Command: cmd,
 			Shape:   command.ShapeTab,
 			Columns: command.ColumnOrder{"name"},
 		})
-		diags := CheckCommandPayloadContract(cmd, []byte(`[{"name":"edge-1"}]`))
-		assertContainsDiagnostic(t, diags, "bare top-level JSON array")
+		if diags := CheckCommandPayloadContract(cmd, []byte(`[{"name":"edge-1"}]`)); len(diags) > 0 {
+			t.Errorf("unexpected diagnostics for a bare row list on a tab command: %v", diags)
+		}
+		// The rows are still judged: a declared column no row carries is refused.
+		assertContainsDiagnostic(t, CheckCommandPayloadContract(cmd, []byte(`[{"address":"192.0.2.1"}]`), payloadContractOptions{SkipPipeRender: true}),
+			`declared column-orders key "name" is not emitted in payload`)
+	})
+
+	t.Run("bare top-level array of non-rows rejected on tab", func(t *testing.T) {
+		const cmd = "show commandtest-bare-scalars"
+		registerPluginShapeForTest(t, "ct-bare-scalars", command.PluginShape{
+			Command: cmd,
+			Shape:   command.ShapeTab,
+			Columns: command.ColumnOrder{"name"},
+		})
+		assertContainsDiagnostic(t, CheckCommandPayloadContract(cmd, []byte(`["edge-1"]`)), "bare top-level JSON array")
+	})
+
+	t.Run("bare top-level array rejected on doc", func(t *testing.T) {
+		const cmd = "show commandtest-bare-doc"
+		registerPluginShapeForTest(t, "ct-bare-doc", command.PluginShape{
+			Command: cmd,
+			Shape:   command.ShapeDoc,
+		})
+		assertContainsDiagnostic(t, CheckCommandPayloadContract(cmd, []byte(`[{"name":"edge-1"}]`)), "bare top-level JSON array")
+	})
+
+	t.Run("bare top-level array rejected without a declared shape", func(t *testing.T) {
+		assertContainsDiagnostic(t, CheckCommandPayloadContract("show commandtest-bare-undeclared", []byte(`[{"name":"edge-1"}]`)),
+			"bare top-level JSON array")
 	})
 
 	t.Run("undeclared answer-shape rejected", func(t *testing.T) {
