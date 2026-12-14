@@ -2,16 +2,24 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | deferred |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | daemon |
-| Release reason | The operator may let ze start without any plugin, the firewall included. A router that can come up without its firewall, its routing or its route filters because of one config line must say so every time the operator asks what is wrong, or the line is forgotten until the day the plugin fails. |
+| Release reason | Withdrawn. No implementation or approval pending. |
 | RFC gaps | - |
-| Depends | spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration, spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot |
-| Phase | Child 3 of `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`. This design implements requirement 12. Child 4 supplies the declaration fields and child 1 supplies the resolver. C-6 remains open. The earlier reviews of `e29dd0e92b5c` and `0b995a271a5b` led to the checks for external declarations, failed probes and table withdrawal below. The updated design needs independent review. |
+| Depends | - |
+| Phase | Withdrawn by owner. Historical design only. |
 | Handoff | - |
 | Updated | 2026-12-14 |
+
+## Withdrawn on 2026-12-14
+
+The [owner’s ruling](../../records/ruling-essential-services-hold-boot.md#current-scope-2026-12-14)
+withdraws this proposal. Do not implement it or require it for another spec.
+The text below preserves the earlier design for reference. The separate
+[configuration apply order](../../../docs/architecture/config/apply-ordering.md#management-and-routing)
+remains in force with existing plugin failure handling.
 
 ## Task
 
