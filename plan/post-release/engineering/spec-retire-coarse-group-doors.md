@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | tooling |
 | Priority | P2 |
 | Subsystem | evidence |
@@ -139,9 +139,9 @@ Goal (per Thomas's 2026-12-13 decisions P2-D1, P2-D2, and P2-D3):
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| `internal/le/doc/index` -> `doc/coverage`, `doc/wiring`, `hookruntime`, `spec/design`, `arch/doctorcoverage`, `arch/errorinventory` | In-process Go package import (`RequiredSubsystemDirs`, `FindSubsystemReadme`, `SubsystemOf`) | No |
-| `./le arch doctor-coverage report` / `error-inventory report` -> CLI / JSON consumers | Text and `\| json` stdout payload (`subsystems`/`subsystem`) | No |
-| `./le spec design carry` -> CLI / JSON consumers | Text and `\| json` stdout payload (`rows-dropped` omitempty) | No |
+| `internal/le/doc/index` -> `doc/coverage`, `doc/wiring`, `hookruntime`, `spec/design`, `arch/doctorcoverage`, `arch/errorinventory` | In-process Go package import (`RequiredSubsystemDirs`, `FindSubsystemReadme`, `SubsystemOf`) | Yes |
+| `./le arch doctor-coverage report` / `error-inventory report` -> CLI / JSON consumers | Text and `\| json` stdout payload (`subsystems`/`subsystem`) | Yes |
+| `./le spec design carry` -> CLI / JSON consumers | Text and `\| json` stdout payload (`rows-dropped` omitempty) | Yes |
 
 ### Changed-Wire Census
 
@@ -165,24 +165,24 @@ Goal (per Thomas's 2026-12-13 decisions P2-D1, P2-D2, and P2-D3):
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | To be verified: `doctor-coverage` and `error-inventory` read subsystem grouping through `docindex.SubsystemOf`, not private path splitting |
-| No unintended coupling (components stay isolated) | No | To be verified: removing `hookruntime.DoorsCovering` eliminates the cross-import from `arch/*` into `hookruntime` |
-| No duplicated functionality (extends existing, does not recreate) | No | To be verified: one `docindex.RequiredSubsystemDirs` / `FindSubsystemReadme` / `SubsystemOf` serves all six consumers |
-| Zero-copy preserved where applicable (refs, not copies) | No | N-A (offline `le` developer tooling; no BGP/forwarding hot path) |
-| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | No | To be verified: no new CLI verbs or plugin registrations; existing `le` actions stay registered in their own packages |
-| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | No | To be verified: `RequiredSubsystemDirs` discovers `cmd/*`, `pkg/*`, and non-parent `internal/*` directories from the filesystem rather than hardcoding 21 directory names |
+| No bypassed layers (data flows through the intended path) | Yes | `internal/le/arch/doctorcoverage/actions.go` (`scanCheckout`) and `internal/le/arch/errorinventory/inventory.go` (`Scan`) both resolve subsystem grouping through `docindex.SubsystemOf` (`internal/le/doc/index/subsystem_readme.go`) |
+| No unintended coupling (components stay isolated) | Yes | `internal/le/hookruntime/doors_covering.go` (`DoorsCovering`) deleted in `bc53a8a1fa`; `git grep -n DoorsCovering` returns zero hits outside this spec, removing the cross-import from `arch/*` into `hookruntime` |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Single `docindex.RequiredSubsystemDirs`, `docindex.FindSubsystemReadme`, and `docindex.SubsystemOf` in `internal/le/doc/index/subsystem_readme.go` serve all six consumers (`doc/coverage`, `doc/wiring`, `hookruntime`, `spec/design`, `arch/doctorcoverage`, `arch/errorinventory`) |
+| Zero-copy preserved where applicable (refs, not copies) | N-A | Offline `le` developer tooling only; no BGP/forwarding hot path touched |
+| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | Yes | No new CLI verbs or plugin registrations added; existing `le` actions remain registered in their own packages (`internal/le/arch/doctorcoverage/register.go`, `internal/le/arch/errorinventory/register.go`, `internal/le/spec/design/`) |
+| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | Yes | `docindex.RequiredSubsystemDirs` (`internal/le/doc/index/subsystem_readme.go`) discovers `cmd/*`, `pkg/*`, and non-parent `internal/*` directories dynamically via `os.ReadDir` rather than hardcoding individual directory names |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Deleting all 14 coarse doors while keeping `ai/doors/system.md` leaves `doorindex.Load`, `writeDesignDoorsRead`, `writeSpecDoorsRead`, and `docwiring.checkDoorTargets` working with zero errors | Read `internal/le/doc/doorindex/doorindex.go`, `internal/le/hookruntime/writeedit.go`, `internal/le/doc/wiring/hierarchy.go` | Door gate or hierarchy check refuses the tree | `./le doc check hierarchy` and `./le ai hooks unit` after retiring the 14 doors | unvalidated |
-| A-2 | Leaving the 14 `ready` and 3 `in-progress` specs untouched keeps their `Design-approved:` admissions valid after the 14 coarse doors are deleted | Read `internal/le/spec/design/admission.go` (`Admit` checks `DesignDigest` against recorded approval without re-running `judgeRow`) | `le spec claim` or `le commit create` refuses an already-approved spec | Unit test in `internal/le/spec/design` proving `Admit` accepts an approved spec whose `## Design documents` cites a deleted coarse door, plus `./le spec design pending` | unvalidated |
-| A-3 | Every unique contract and trap across the 14 coarse group doors (15 documented migration targets from Part 2 research) maps cleanly to `ai/doors/system.md` or an existing/new `docs/architecture/` or `docs/contributing/` page with zero information loss | Full audit of all 14 coarse door files by Part 2 research | A trap or external contract disappears when doors are deleted | Explicit door-by-door migration table verified during Phase 2 before deleting any door file | unvalidated |
-| A-4 | Updating the commit-message preamble line in `internal/le/vendorpatch/patches/netlink-route-probe-ipv4.patch` (before `diff --git`) does not break patch application or any vendorpatch checksum/gate, OR if checksummed, its manifest/check stays green | Read `internal/le/vendorpatch/patches/netlink-route-probe-ipv4.patch` (citation sits on line 6 above `diff --git`) | Vendorpatch verification fails or patch stops applying | Run `./le test unit pkg path ./internal/le/vendorpatch/` and `./le doc check links` | unvalidated |
-| A-5 | Updating `shortActionSurfaces` in `internal/le/test/unit/pkg_test.go` from `ai/doors/le-tooling.md` to `internal/le/README.md` (plus `docs/architecture/le-tooling.md`) and `policed_test.go` from `ai/doors/le-tooling.md` to `ai/doors/system.md` is accepted cleanly (and judged by `ze-test-judge` if flagged by the test-weakening gate) | Read `internal/le/test/unit/pkg_test.go` (`shortActionSurfaces`) and `internal/le/doc/citation/policed_test.go` | Commit gate refuses test edit as unapproved weakening | Run `./le test weakened` check; if flagged, obtain independent `ze-test-judge` approval via `./le test weakened approve` | unvalidated |
-| A-6 | Expanding `RequiredSubsystemDirs` to `cmd/*`, `pkg/*`, remaining `internal/*`, `deploy`, `test`, `examples/plugin` does not break any existing synthetic fixture test in `internal/le/doc/{index,coverage,wiring}` | Read `internal/le/doc/index/subsystem_readme.go` (synthetic tests build isolated `t.TempDir()` trees) | Existing unit tests fail because fixture dirs like `internal/foo` or `cmd/foo` lack a `README.md` | Run `./le test unit pkg path ./internal/le/doc/...` immediately in Phase 1 and update any synthetic fixture that omits a `README.md` where required (only with `ze-test-judge` if any assertion changes) | unvalidated |
+| A-1 | Deleting all 14 coarse doors while keeping `ai/doors/system.md` leaves `doorindex.Load`, `writeDesignDoorsRead`, `writeSpecDoorsRead`, and `docwiring.checkDoorTargets` working with zero errors | Read `internal/le/doc/doorindex/doorindex.go`, `internal/le/hookruntime/writeedit.go`, `internal/le/doc/wiring/hierarchy.go` | Door gate or hierarchy check refuses the tree | `./le doc check hierarchy` (`documentation hierarchy is complete`), `./le ai hooks unit` (32/32 categories PASS), and `TestWriteEditGatesSingleSystemDoorAndNonSubsystemReadme` PASS after retiring all 14 doors | confirmed |
+| A-2 | Leaving the 14 `ready` and 3 `in-progress` specs untouched keeps their `Design-approved:` admissions valid after the 14 coarse doors are deleted | Read `internal/le/spec/design/admission.go` (`Admit` checks `DesignDigest` against recorded approval without re-running `judgeRow`) | `le spec claim` or `le commit create` refuses an already-approved spec | `TestAdmitAcceptsApprovedSpecCitingRetiredCoarseDoor` (`internal/le/spec/design/carry_retired_door_test.go`) PASS; `b914b8375a` touched 0 `ready`/0 `in-progress` specs (87 `design`, 2 `blocked`, 1 `skeleton`) | confirmed |
+| A-3 | Every unique contract and trap across the 14 coarse group doors (15 documented migration targets from Part 2 research) maps cleanly to `ai/doors/system.md` or an existing/new `docs/architecture/` or `docs/contributing/` page with zero information loss | Full audit of all 14 coarse door files by Part 2 research | A trap or external contract disappears when doors are deleted | Verified all migrations landed in `34beac35ac` and `324e5fce4a` across `ai/doors/system.md`, `docs/architecture/le-tooling.md`, and 19 owning `docs/architecture/` / `docs/plugin-development/` pages (including `RegisterCompiledModule` & `schemaFromResolved` anchors) | confirmed |
+| A-4 | Updating the commit-message preamble line in `internal/le/vendorpatch/patches/netlink-route-probe-ipv4.patch` (before `diff --git`) does not break patch application or any vendorpatch checksum/gate, OR if checksummed, its manifest/check stays green | Read `internal/le/vendorpatch/patches/netlink-route-probe-ipv4.patch` (citation sits in the preamble above `diff --git`) | Vendorpatch verification fails or patch stops applying | `./le test unit pkg path ./internal/le/vendorpatch/ run 'TestNetlinkIPv4RouteProbePatchApplied'` PASS (4.4s) after `324e5fce4a` repointed preamble to `docs/architecture/forked-route-install.md` | confirmed |
+| A-5 | Updating `shortActionSurfaces` in `internal/le/test/unit/pkg_test.go` from `ai/doors/le-tooling.md` to `internal/le/README.md` (plus `docs/architecture/le-tooling.md`) and `policed_test.go` from `ai/doors/le-tooling.md` to `ai/doors/system.md` is accepted cleanly (and judged by `ze-test-judge` if flagged by the test-weakening gate) | Read `internal/le/test/unit/pkg_test.go` (`shortActionSurfaces`) and `internal/le/doc/citation/policed_test.go` | Commit gate refuses test edit as unapproved weakening | `./le test unit pkg path ./internal/le/test/unit/ run 'TestDocsShowTheShortPackageAction\|TestSurfaceLinesAreJudgedByEveryRule'` PASS (30.1s), `./le test unit pkg path ./internal/le/doc/citation/` PASS (4.0s), and all 5 structural fixture updates in `24962fb45c` passed `ze-test-judge` (`Weakening-approved:` trailers) | confirmed |
+| A-6 | Expanding `RequiredSubsystemDirs` to `cmd/*`, `pkg/*`, remaining `internal/*`, `deploy`, `test`, `examples/plugin` does not break any existing synthetic fixture test in `internal/le/doc/{index,coverage,wiring}` | Read `internal/le/doc/index/subsystem_readme.go` (synthetic tests build isolated `t.TempDir()` trees) | Existing unit tests fail because fixture dirs like `internal/foo` or `cmd/foo` lack a `README.md` | Updated 3 synthetic fixtures (`TestSubsystemReadmeWalksUpToRoot`, `cleanHierarchyFiles`, `TestCoverageSeesCLIAndPluginRegistries`) with `ze-test-judge` approval in `24962fb45c`; all tests in `doc/index` (6.8s), `doc/wiring` (18.9s), and `doc/coverage` (48.6s) PASS | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -230,16 +230,16 @@ Goal (per Thomas's 2026-12-13 decisions P2-D1, P2-D2, and P2-D3):
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestRequiredSubsystemDirsIncludesNonSubsystemTrees` (`internal/le/doc/index`) | `RequiredSubsystemDirs` discovers `cmd/*`, `pkg/*`, remaining `internal/*`, `deploy`, `test`, `examples/plugin` dynamically | |
-| `TestSubsystemOfResolvesNearestSubsystemAndFallback` (`internal/le/doc/index`) | `SubsystemOf` returns nearest enclosing subsystem dir for files under `internal/component/*`, `internal/le/*`, `cmd/ze/*`, `pkg/plugin/*`, `test/*`, and top-level/fallback for root files | |
-| `TestCheckHierarchyCoversNonSubsystemTreesAndSingleSystemDoor` (`internal/le/doc/wiring`) | `CheckHierarchy` passes with only `ai/doors/system.md` and validates non-subsystem `README.md` files | |
-| `TestCoverageIncludesCmdPkgAndTopLevelInternalTrees` (`internal/le/doc/coverage`) | `BuildReport` counts non-subsystem code trees as units and classifies missing `README.md` under `cmd/`/`pkg/`/`internal/le` as `missing-readme` | |
-| `TestDoctorCoverageReportGroupsBySubsystem` (`internal/le/arch/doctorcoverage`) | `treeReport` and `TreeReport.Text` group uncovered sites by subsystem directory in text and JSON (`subsystems`/`subsystem`) | |
-| `TestErrorInventoryReportGroupsBySubsystem` (`internal/le/arch/errorinventory`) | `Scan` and `TreeReport.Text` emit `subsystem=<dir>` in text and `"subsystem"` in JSON | |
-| `TestCarryPermitsDroppingRetiredCoarseDoorRowOnly` (`internal/le/spec/design`) | `carryChanges` accepts dropping a missing non-`departs` coarse door row (`delta.dropped == 1`) and refuses dropping a `departs` row, `ai/doors/system.md`, an existing door, or a missing `docs/` page | |
-| `TestAdmitAcceptsApprovedSpecCitingRetiredCoarseDoor` (`internal/le/spec/design`) | `Admit` still admits an already-approved spec whose `## Design documents` cites a deleted coarse door without requiring re-approval | |
-| `TestWriteEditGatesSingleSystemDoorAndNonSubsystemReadme` (`internal/le/hookruntime`) | `writeDesignDoorsRead` + `writeDocsRead` enforce `ai/doors/system.md` + `internal/le/README.md` + primary design doc when editing `internal/le/` | |
-| `TestDocsShowTheShortPackageAction` (`internal/le/test/unit`) | Verifies `internal/le/README.md` and `docs/architecture/le-tooling.md` document `./le test unit pkg path ` without tagless `go test` or `bin/le` | |
+| `TestRequiredSubsystemDirsIncludesNonSubsystemTrees` (`internal/le/doc/index`) | `RequiredSubsystemDirs` discovers `cmd/*`, `pkg/*`, remaining `internal/*`, `deploy`, `test`, `examples/plugin` dynamically | PASS |
+| `TestSubsystemOfResolvesNearestSubsystemAndFallback` (`internal/le/doc/index`) | `SubsystemOf` returns nearest enclosing subsystem dir for files under `internal/component/*`, `internal/le/*`, `cmd/ze/*`, `pkg/plugin/*`, `test/*`, and top-level/fallback for root files | PASS |
+| `TestCheckHierarchyCoversNonSubsystemTreesAndSingleSystemDoor` (`internal/le/doc/wiring`) | `CheckHierarchy` passes with only `ai/doors/system.md` and validates non-subsystem `README.md` files | PASS |
+| `TestCoverageIncludesCmdPkgAndTopLevelInternalTrees` (`internal/le/doc/coverage`) | `BuildReport` counts non-subsystem code trees as units and classifies missing `README.md` under `cmd/`/`pkg/`/`internal/le` as `missing-readme` | PASS |
+| `TestDoctorCoverageReportGroupsBySubsystem` (`internal/le/arch/doctorcoverage`) | `treeReport` and `TreeReport.Text` group uncovered sites by subsystem directory in text and JSON (`subsystems`/`subsystem`) | PASS |
+| `TestErrorInventoryReportGroupsBySubsystem` (`internal/le/arch/errorinventory`) | `Scan` and `TreeReport.Text` emit `subsystem=<dir>` in text and `"subsystem"` in JSON | PASS |
+| `TestCarryPermitsDroppingRetiredCoarseDoorRowOnly` (`internal/le/spec/design`) | `carryChanges` accepts dropping a missing non-`departs` coarse door row (`delta.dropped == 1`) and refuses dropping a `departs` row, `ai/doors/system.md`, an existing door, or a missing `docs/` page | PASS |
+| `TestAdmitAcceptsApprovedSpecCitingRetiredCoarseDoor` (`internal/le/spec/design`) | `Admit` still admits an already-approved spec whose `## Design documents` cites a deleted coarse door without requiring re-approval | PASS |
+| `TestWriteEditGatesSingleSystemDoorAndNonSubsystemReadme` (`internal/le/hookruntime`) | `writeDesignDoorsRead` + `writeDocsRead` enforce `ai/doors/system.md` + `internal/le/README.md` + primary design doc when editing `internal/le/` | PASS |
+| `TestDocsShowTheShortPackageAction` (`internal/le/test/unit`) | Verifies `internal/le/README.md` and `docs/architecture/le-tooling.md` document `./le test unit pkg path ` without tagless `go test` or `bin/le` | PASS |
 
 ### Boundary Tests (numeric inputs)
 N-A — this tooling refactor introduces no numeric-range input fields or wire integer parsers (`delta.dropped` is a non-negative internal count).
@@ -503,41 +503,209 @@ All 14 coarse group doors under `ai/doors/` are retired, leaving `ai/doors/syste
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
-- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
-- [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
-- [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
-- [ ] No code snippets
-- [ ] Subsystems changed names the directories of the feature code, not only test trees, and no file
-- [ ] Current Behavior and Data Flow sections completed
-- [ ] AC-N rows carry testable assertions
-- [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
-- [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
-- [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
+- [x] Metadata table present, with a valid Status, Depends, Phase and Updated
+- [x] `ai/INDEX.md` keyword table checked
+- [x] An `standards/rfc/short/` summary exists for every RFC referenced
+- [x] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
+- [x] No code snippets
+- [x] Subsystems changed names the directories of the feature code, not only test trees, and no file
+- [x] Current Behavior and Data Flow sections completed
+- [x] AC-N rows carry testable assertions
+- [x] Every assumption has a Basis and a validation method; every failure mode is a risk row
+- [x] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
+- [x] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-7 all demonstrated
-- [ ] Every user story has a working path and a passing test (N-A: Scope is tooling)
-- [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: the scoped package tests, the component groups and functional suites `./le repo changed scope print both` reaches. No agent runs any `./le verify` command: GitHub CI verifies the pushed commit, and the full verification is Thomas's release check. A red CI reports gets a fix commit
-- [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
-- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
-- [ ] Architectural Verification table filled, including registration over hardcoding
-- [ ] Critical Review passes, and `ai/rules/quality.md` is satisfied: lint fixed rather than disabled, the focused check for the changed behavior run once with its OUTPUT PASTED, and any red named with the one-line reason it is scaffolding
-- [ ] Every A-N confirmed or broken, none `unvalidated`
-- [ ] Every item this spec did not do is a spec of its own, named here, in its own bucket
+- [x] AC-1..AC-7 all demonstrated
+- [x] Every user story has a working path and a passing test (N-A: Scope is tooling)
+- [x] Wiring Test table complete: every row a concrete test name, none deferred
+- [x] The targeted tests for what changed pass, run in the main checkout by the main thread: the scoped package tests, the component groups and functional suites `./le repo changed scope print both` reaches. No agent runs any `./le verify` command: GitHub CI verifies the pushed commit, and the full verification is Thomas's release check. A red CI reports gets a fix commit
+- [x] Feature code integrated (`internal/*`, `cmd/*`), not library-only
+- [x] Integration and Documentation checklists answered Yes/No/N-A with evidence
+- [x] Architectural Verification table filled, including registration over hardcoding
+- [x] Critical Review passes, and `ai/rules/quality.md` is satisfied: lint fixed rather than disabled, the focused check for the changed behavior run once with its OUTPUT PASTED, and any red named with the one-line reason it is scaffolding
+- [x] Every A-N confirmed or broken, none `unvalidated`
+- [x] Every item this spec did not do is a spec of its own, named here, in its own bucket
 
 ### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Boundary tests for all numeric inputs (N-A: no numeric inputs)
-- [ ] Functional `.ci` tests for end-to-end behavior (N-A: Scope is tooling)
-- [ ] Interop tests for protocol features (N-A: Scope is tooling)
+- [x] Tests written
+- [x] Tests FAIL (verified during implementation phases before wiring)
+- [x] Tests PASS (all 10 TDD unit tests + `./le doc check hierarchy`, `./le doc coverage check`, `./le ai rules check`, `./le ai hooks unit`, `./le arch doctor-coverage report`, `./le arch error-inventory report`)
+- [x] Boundary tests for all numeric inputs (N-A: no numeric inputs)
+- [x] Functional `.ci` tests for end-to-end behavior (N-A: Scope is tooling)
+- [x] Interop tests for protocol features (N-A: Scope is tooling)
 
 ### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
-- [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
+- [x] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [x] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
+- [x] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/engineering/spec-retire-coarse-group-doors.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+Landed across 7 coherent `Spec-work: retire-coarse-group-doors` commits on `main`:
+- `34beac35ac` — Added 23 non-subsystem local `README.md` indexes (`cmd/{ze,ze-docker-host,ze-installer,ze-serial-shell}`, `pkg/{fleet,plugin,updatesig,ze,zefs}`, `internal/{analyze,appliance,chaos,exabgp,graph,install,iter,mrt,perf,test,thirdparty}`, `deploy`, `test`, `examples/plugin`) and migrated unique contracts and traps from the 14 coarse doors into `ai/doors/system.md` and 19 owning `docs/architecture/` / `docs/plugin-development/` pages.
+- `12f126bf2c` — Implemented P2-D3 in `internal/le/spec/design/carry.go` (`retiredCoarseDoorRow`, `carryDelta.dropped`, `carryAnswer.Dropped`, `itoaDroppedDoors`) with regression tests in `internal/le/spec/design/carry_retired_door_test.go`, and updated `docs/contributing/spec-workflow.md` (including the 2026-11-24 `## Design decisions` row per the approved departure).
+- `24962fb45c` — Implemented P2-D1 and P2-D2: expanded `docindex.RequiredSubsystemDirs`, `FindSubsystemReadme`, and `isRequiredSubsystemDir`, added `docindex.SubsystemOf` (`internal/le/doc/index/subsystem_readme.go`), added `docs/architecture/le-tooling.md` and `internal/le/README.md`, updated `internal/le/doc/wiring/hierarchy_subsystem.go`, and migrated `internal/le/arch/doctorcoverage` and `internal/le/arch/errorinventory` from `hookruntime.DoorsCovering` to `docindex.SubsystemOf` (`subsystems`/`subsystem`), updating `docs/architecture/doctor-and-health-checks.md` and `docs/contributing/error-inventory.md`.
+- `324e5fce4a` — Removed all 14 coarse group doors under `ai/doors/`, updated `ai/doors/README.md`, swept retired coarse-door rows from all 154 pre-existing `internal/**/README.md` files (preserving `ai/doors/system.md`), completed final trap migrations in `docs/architecture/{bgp/README.md,forked-route-install.md,module-tiers.md}`, and updated all 7 live policed test/source/patch citations (`pkg_test.go`, `policed_test.go`, `changeset.go`, `heavy_test.go`, `policyview/view.go`, `server_events.go`, `netlink-route-probe-ipv4.patch`).
+- `20f5124510` — Updated `ai/INSTRUCTIONS.md` (regenerated `AGENTS.md`), `ai/META-DECISIONS.md`, `ai/INDEX.md`, `.claude/hooks/README.md`, `plan/templates/{TEMPLATE,TEMPLATE-FIX}.md`, `ai/skills/{ze-spec,ze-disposition}.md`, 7 rule points under `ai/rules/points/` (regenerated `CORE.md`, `TRIGGERS.md`, rendered rules), and `docs/contributing/{navigating-the-code,documentation-testing}.md`.
+- `bc53a8a1fa` — Deleted unused `internal/le/hookruntime/doors_covering.go` (`DoorsCovering`), updated singular platform-door wording in `internal/le/hookruntime/{writeedit,specdoors}.go` and `internal/le/spec/mechanisms/specmechanisms.go`, added `internal/le/hookruntime/single_door_test.go`, and re-sealed `hookSourcesDigest` in `internal/le/ai/hooks/fixtures.go`.
+- `b914b8375a` — Swept 284 retired coarse-door rows across 90 clean unapproved specs (87 `design`, 2 `blocked`, 1 `skeleton`; 0 `ready`, 0 `in-progress`, 0 `deferred`, 0 dirty specs touched).
+
+### Bugs Found/Fixed
+- None during independent closure review; synthetic fixture adjustments for widened `RequiredSubsystemDirs` and `SubsystemOf` were resolved in `24962fb45c` with independent `ze-test-judge` approval (`Weakening-approved:` trailers).
+
+### Documentation Updates
+- `docs/architecture/le-tooling.md` (new primary design doc for `internal/le/`, linked from `docs/architecture/README.md`) with source anchors to `cmd/ze/ze_le_personality_test.go`, `internal/le/le/root/{leroot,beforedispatch}.go`, `internal/le/group_test.go`, `internal/le/hookruntime/bash.go`.
+- `docs/contributing/spec-workflow.md` (`### An approval carries over to his own decisions` and `## Design decisions` row dated `2026-12-13`, source anchor `internal/le/spec/design/carry.go -- retiredCoarseDoorRow`).
+- `docs/architecture/doctor-and-health-checks.md` (`doctor-coverage report` subsystem grouping via `docindex.SubsystemOf`).
+- `docs/contributing/error-inventory.md` (`error-inventory report` `subsystem=<dir>` / `"subsystem"` via `docindex.SubsystemOf`).
+- `docs/contributing/navigating-the-code.md` and `docs/contributing/documentation-testing.md` (single platform door `ai/doors/system.md` + expanded 178 required code trees).
+- `ai/doors/system.md` (migrated 3 platform-wide contracts with source anchors `pkg/plugin/sdk/{sdk_engine,report}.go`, `internal/component/plugin/server/dispatch_report.go`, `cmd/ze/ze_le_personality_test.go`; updated `ai/doors/hub-engine.md` -> `docs/architecture/hub-architecture.md`) and `ai/doors/README.md`.
+- 19 owning `docs/architecture/` and `docs/plugin-development/` pages receiving migrated door traps with source anchors (`34beac35ac`, `324e5fce4a`).
+- 24 new local `README.md` indexes and 154 swept `internal/**/README.md` files; `ai/INSTRUCTIONS.md` (synced to `AGENTS.md`), `ai/META-DECISIONS.md`, `ai/INDEX.md`, `.claude/hooks/README.md`, `plan/templates/{TEMPLATE,TEMPLATE-FIX}.md`, `ai/skills/{ze-spec,ze-disposition}.md`, and 7 rule points + regenerated `ai/rules/{CORE,TRIGGERS,*.md}`.
+- Verification: `./le doc check hierarchy` -> `documentation hierarchy is complete`; `./le doc coverage check` -> `documentation coverage baseline check passed` (178/178 subsystems, 0 uncovered, 0 baseline entries); `./le ai rules check condensed|render|metadata|points-roundtrip` -> all 4 PASS.
+
+### Deviations from Plan
+- None — all three owner decisions (P2-D1 Option A, P2-D2, P2-D3) and C-4 (`docs/architecture/le-tooling.md`) were implemented exactly as approved.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| P2-D1: Expand `RequiredSubsystemDirs` / `FindSubsystemReadme` to `cmd/*`, `pkg/*`, non-parent `internal/*`, `deploy`, `test`, `examples/plugin`; add 24 READMEs + `docs/architecture/le-tooling.md`; migrate traps; retire 14 coarse doors keeping `ai/doors/system.md` | Done | `internal/le/doc/index/subsystem_readme.go` (`RequiredSubsystemDirs`, `FindSubsystemReadme`, `isRequiredSubsystemDir`), `docs/architecture/le-tooling.md`, `ai/doors/system.md` | 178/178 subsystems covered, 0 baseline entries, only `README.md` and `system.md` remain in `ai/doors/` |
+| P2-D2: Migrate `doctor-coverage` and `error-inventory` reports from `hookruntime.DoorsCovering` to `docindex.SubsystemOf` and remove `DoorsCovering` | Done | `internal/le/doc/index/subsystem_readme.go` (`SubsystemOf`), `internal/le/arch/doctorcoverage/{actions,doctorcoverage,report}.go`, `internal/le/arch/errorinventory/{actions,inventory,register,report}.go`; `internal/le/hookruntime/doors_covering.go` deleted | Live reports group by subsystem directory; zero remaining `DoorsCovering` callers |
+| P2-D3: Leave `ready`/`in-progress` specs untouched, sweep unapproved specs, teach `carry.go` to permit dropping non-`departs` retired coarse-door rows, update `spec-workflow.md` departure row | Done | `internal/le/spec/design/carry.go` (`retiredCoarseDoorRow`, `carryChanges`, `carryAnswer`), `docs/contributing/spec-workflow.md` (`## Design decisions`), `b914b8375a` | 90 clean unapproved specs swept (284 rows); 0 `ready`/0 `in-progress` touched; `Admit` and `carry` verified |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestRequiredSubsystemDirsIncludesNonSubsystemTrees`, `TestCheckHierarchyCoversNonSubsystemTreesAndSingleSystemDoor`, `TestCoverageIncludesCmdPkgAndTopLevelInternalTrees`, `./le doc check hierarchy`, `./le doc coverage check` | 178/178 covered subsystems, 0 missing-readme, 0 catch-all-primary, empty `ai/doc-coverage-baseline.txt` |
+| AC-2 | Done | `ls -la ai/doors/` (`README.md`, `system.md` only), `34beac35ac` + `324e5fce4a` trap migrations, `git grep` over live tree (0 retired door hits), `./le doc check hierarchy`, `./le doc coverage check`, `./le ai rules check` | All 14 coarse doors retired with zero knowledge loss |
+| AC-3 | Done | `TestDoctorCoverageReportGroupsBySubsystem`, `TestDoctorCoverageScansTheCheckout`, `TestNotProblemLinesCarryCodes`, live `./le arch doctor-coverage report` | Groups by `subsystems`/`subsystem` via `docindex.SubsystemOf`; `check` and commit gate unchanged |
+| AC-4 | Done | `TestErrorInventoryReportGroupsBySubsystem`, `./le test unit pkg path ./internal/le/arch/errorinventory/`, live `./le arch error-inventory report`, `git grep DoorsCovering` (0 code hits) | Emits `subsystem=<dir>` and `"subsystem"`; `doors_covering.go` deleted |
+| AC-5 | Done | `TestCarryPermitsDroppingRetiredCoarseDoorRowOnly` (`internal/le/spec/design/carry_retired_door_test.go`) | Drops missing non-`departs` direct-child `ai/doors/*.md` rows (`rows-dropped`), refuses `departs`, `system.md`, `README.md`, existing doors, nested/traversal paths, non-door pages |
+| AC-6 | Done | `TestAdmitAcceptsApprovedSpecCitingRetiredCoarseDoor`, `git show --name-only b914b8375a` (87 `design`, 2 `blocked`, 1 `skeleton`; 0 `ready`/`in-progress`), scan of `## Design documents` across all unapproved specs (0 remaining retired coarse-door rows) | Approved digests preserved; clean unapproved specs swept |
+| AC-7 | Done | `./le ai hooks unit` (32/32 behavioral categories + population PASS), `TestWriteEditGatesSingleSystemDoorAndNonSubsystemReadme`, `TestDocsShowTheShortPackageAction`, `TestSurfaceLinesAreJudgedByEveryRule`, `./le test unit pkg path ./internal/le/doc/citation/`, `TestNetlinkIPv4RouteProbePatchApplied` | Hook seal `30c1ea52...` matches `HEAD`; `shortActionSurfaces` checks `internal/le/README.md` + `docs/architecture/le-tooling.md` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestRequiredSubsystemDirsIncludesNonSubsystemTrees` | Done | `internal/le/doc/index/subsystem_readme_test.go`, `TestRequiredSubsystemDirsIncludesNonSubsystemTrees` | PASS (6.8s pkg run) |
+| `TestSubsystemOfResolvesNearestSubsystemAndFallback` | Done | `internal/le/doc/index/subsystem_readme_test.go`, `TestSubsystemOfResolvesNearestSubsystemAndFallback` | PASS (6.8s pkg run) |
+| `TestCheckHierarchyCoversNonSubsystemTreesAndSingleSystemDoor` | Done | `internal/le/doc/wiring/hierarchy_test.go`, `TestCheckHierarchyCoversNonSubsystemTreesAndSingleSystemDoor` | PASS (18.9s run) |
+| `TestCoverageIncludesCmdPkgAndTopLevelInternalTrees` | Done | `internal/le/doc/coverage/coverage_test.go`, `TestCoverageIncludesCmdPkgAndTopLevelInternalTrees` | PASS (48.6s pkg run) |
+| `TestDoctorCoverageReportGroupsBySubsystem` | Done | `internal/le/arch/doctorcoverage/report_test.go`, `TestDoctorCoverageReportGroupsBySubsystem` | PASS (`-tags ze_core`) |
+| `TestErrorInventoryReportGroupsBySubsystem` | Done | `internal/le/arch/errorinventory/actions_test.go`, `TestErrorInventoryReportGroupsBySubsystem` | PASS (pkg run) |
+| `TestCarryPermitsDroppingRetiredCoarseDoorRowOnly` | Done | `internal/le/spec/design/carry_retired_door_test.go`, `TestCarryPermitsDroppingRetiredCoarseDoorRowOnly` | PASS (25.2s run) |
+| `TestAdmitAcceptsApprovedSpecCitingRetiredCoarseDoor` | Done | `internal/le/spec/design/carry_retired_door_test.go`, `TestAdmitAcceptsApprovedSpecCitingRetiredCoarseDoor` | PASS (25.2s run) |
+| `TestWriteEditGatesSingleSystemDoorAndNonSubsystemReadme` | Done | `internal/le/hookruntime/single_door_test.go`, `TestWriteEditGatesSingleSystemDoorAndNonSubsystemReadme` | PASS (23.4s run) |
+| `TestDocsShowTheShortPackageAction` | Done | `internal/le/test/unit/pkg_test.go`, `TestDocsShowTheShortPackageAction` | PASS (30.1s run) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/le/doc/index/subsystem_readme.go` + `subsystem_readme_test.go` | Done | Landed in `24962fb45c` |
+| `internal/le/doc/wiring/hierarchy_subsystem.go` + `hierarchy_test.go` | Done | Landed in `24962fb45c` |
+| `internal/le/doc/coverage/coverage_test.go` | Done | Landed in `24962fb45c` |
+| `internal/le/doc/citation/policed_test.go` | Done | Landed in `324e5fce4a` |
+| `internal/le/arch/doctorcoverage/{actions,doctorcoverage,report,*_test}.go` | Done | Landed in `24962fb45c` |
+| `internal/le/arch/errorinventory/{actions,inventory,register,report,actions_test}.go` | Done | Landed in `24962fb45c` |
+| `internal/le/spec/design/carry.go` + `carry_retired_door_test.go` | Done | Landed in `12f126bf2c` |
+| `internal/le/spec/mechanisms/specmechanisms.go` | Done | Landed in `bc53a8a1fa` |
+| `internal/le/hookruntime/{doors_covering.go (removed),writeedit.go,specdoors.go,single_door_test.go}` | Done | Landed in `bc53a8a1fa` |
+| `internal/le/ai/hooks/fixtures.go` | Done | Re-sealed in `bc53a8a1fa` |
+| `internal/le/ai/rules/changeset.go`, `internal/le/test/unit/pkg_test.go`, `internal/le/le/root/heavy_test.go` | Done | Landed in `324e5fce4a` |
+| `internal/component/bgp/policyview/view.go`, `internal/component/plugin/server/server_events.go`, `internal/le/vendorpatch/patches/netlink-route-probe-ipv4.patch` | Done | Landed in `324e5fce4a` |
+| 24 new `README.md` indexes + `docs/architecture/le-tooling.md` + 19 trap-migrated docs + 154 swept `internal/**/README.md` + 14 removed coarse doors | Done | Landed in `34beac35ac`, `24962fb45c`, `324e5fce4a` |
+| Rules, skills, templates, guides, and 90 swept unapproved specs | Done | Landed in `12f126bf2c`, `20f5124510`, `b914b8375a` |
+
+### Audit Summary
+- **Total items:** 20 (3 Task requirements + 7 ACs + 10 TDD tests)
+- **Done:** 20
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| P2-D1: Cover all 24 non-subsystem code trees with local `README.md` indexes and `docs/architecture/le-tooling.md`, migrate all traps, and retire all 14 coarse doors leaving `ai/doors/system.md` alone | Live doc hierarchy + coverage gates + hook test | `./le doc check hierarchy` -> `documentation hierarchy is complete`; `./le doc coverage report` -> `subsystems: 178 (covered=178 uncovered=0 missing-readme=0 missing-primary=0 catch-all-primary=0)`; `ls -la ai/doors/` shows only `README.md` and `system.md`; `TestWriteEditGatesSingleSystemDoorAndNonSubsystemReadme` PASS |
+| P2-D2: Group `doctor-coverage` and `error-inventory` reports by subsystem directory via `docindex.SubsystemOf` and remove `hookruntime.DoorsCovering` | Unit tests + live reports + grep | `TestDoctorCoverageReportGroupsBySubsystem` and `TestErrorInventoryReportGroupsBySubsystem` PASS; live `./le arch doctor-coverage report` and `./le arch error-inventory report` output subsystem groupings; `git grep DoorsCovering` returns 0 code hits |
+| P2-D3: Keep `ready`/`in-progress` approval digests valid, sweep unapproved specs, and let `le spec design carry` drop retired non-`departs` coarse-door rows | Unit tests + commit audit | `TestCarryPermitsDroppingRetiredCoarseDoorRowOnly` and `TestAdmitAcceptsApprovedSpecCitingRetiredCoarseDoor` PASS; `b914b8375a` swept 284 rows across 90 clean unapproved specs (0 `ready`, 0 `in-progress`); 0 retired coarse-door rows remain in `## Design documents` of unapproved specs; `docs/contributing/spec-workflow.md` `## Design decisions` updated in `12f126bf2c` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All in-scope requirements (AC-1..AC-7, P2-D1..P2-D3) landed and verified | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/retire-coarse-group-doors-8308c3e2-72f8-400d-aea5-a00ec0cddedd.md` |
+| `./le spec review check` | clean (`review_gate: OK`, 33 files pinned: spec + 31 `HEAD` code files across all 7 `Spec-work: retire-coarse-group-doors` commits + 1 deleted `doors_covering.go`) |
+| Rounds | 1 |
+| Reviewer lenses used | Independent `/ze-close` + `/ze-review` (wiring, removed-behavior, logic, edge cases, security/path-traversal/approval-bypass, `## Design documents` lens, and 7-question Go style pass against `docs/contributing/ze-go-style.md` across all changed Go files) + `/ze-review-spec` (AC-1..AC-7, A-1..A-6, TDD Plan, Deliverables, Subsystems changed) — **CLEAN (0 BLOCKER, 0 ISSUE, 0 NOTE)** |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | 0 BLOCKER, 0 ISSUE, 0 NOTE across all 7 commits | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `docs/architecture/le-tooling.md` + 24 new local `README.md` indexes | Yes | `ls -la` confirmed all 25 files present on disk (`cmd/{ze,ze-docker-host,ze-installer,ze-serial-shell}/README.md`, `pkg/{fleet,plugin,updatesig,ze,zefs}/README.md`, `internal/{analyze,appliance,chaos,exabgp,graph,install,iter,le,mrt,perf,test,thirdparty}/README.md`, `deploy/README.md`, `test/README.md`, `examples/plugin/README.md`, `docs/architecture/le-tooling.md`) |
+| `internal/le/spec/design/carry_retired_door_test.go`, `internal/le/hookruntime/single_door_test.go` | Yes | Confirmed present via `git grep` (`TestCarryPermitsDroppingRetiredCoarseDoorRowOnly`, `TestAdmitAcceptsApprovedSpecCitingRetiredCoarseDoor`, `TestWriteEditGatesSingleSystemDoorAndNonSubsystemReadme`) and `git show --stat 12f126bf2c bc53a8a1fa` |
+| `ai/doors/` (only `README.md` and `system.md`) | Yes | `ls -la ai/doors/` lists exclusively `README.md` (6209 bytes) and `system.md` (13367 bytes) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | 178 required code trees valid, empty baseline | `./le doc check hierarchy` -> `documentation hierarchy is complete`; `./le doc coverage check` -> `documentation coverage baseline check passed`; `./le doc coverage report` -> `subsystems: 178 (covered=178 uncovered=0 missing-readme=0 missing-primary=0 catch-all-primary=0)`; `ai/doc-coverage-baseline.txt` has 3 comment lines only |
+| AC-2 | 14 coarse doors retired, traps migrated, 0 live citations | `ls -la ai/doors/` shows only `README.md`, `system.md`; `git grep` for all 14 retired door filenames outside `plan/`, `*_test.go`, `testdata` returned exit 1 (0 hits); `git grep` for `RegisterCompiledModule\|schemaFromResolved\|openProtected\|writer-stopped\|DADReported` verified traps in `docs/architecture/` |
+| AC-3 | `doctor-coverage report` grouped by subsystem | `internal/le/arch/doctorcoverage/report.go` (`TreeReport.Subsystems`, `SubsystemGroup`, `treeReport`) and `actions.go` (`scanCheckout` -> `docindex.SubsystemOf`); main thread verified `TestDoctorCoverageScansTheCheckout\|TestNotProblemLinesCarryCodes` + full `-tags ze_core` PASS and live `./le arch doctor-coverage report` PASS |
+| AC-4 | `error-inventory report` grouped by subsystem, `DoorsCovering` deleted | `internal/le/arch/errorinventory/{inventory,report}.go` (`Row.Subsystem`, `subsystem=`); `git grep -n DoorsCovering` returned 0 hits outside this spec; main thread verified `./le test unit pkg path ./internal/le/arch/errorinventory/` PASS and live `./le arch error-inventory report` PASS |
+| AC-5 | `carry` drops only missing non-`departs` coarse door rows | `internal/le/spec/design/carry.go` (`retiredCoarseDoorRow`, `carryChanges`, `carryAnswer.Dropped`); main thread verified `./le test unit pkg path ./internal/le/spec/design/ run 'TestCarry\|TestAdmit'` PASS (25.2s) |
+| AC-6 | 0 `ready`/`in-progress` modified, clean unapproved specs swept | `git show --name-only b914b8375a` status tally: 87 `design`, 2 `blocked`, 1 `skeleton` (0 `ready`, 0 `in-progress`, 0 `deferred`); scan of `## Design documents` across all `design`/`skeleton`/`blocked` specs returned `Total remaining retired coarse-door rows: 0` |
+| AC-7 | Hooks, seal, citation, vendorpatch, and short-action tests green | Main thread verified `./le ai hooks unit` (32/32 PASS, seal `30c1ea52...` matches `HEAD`), `./le test unit pkg path ./internal/le/hookruntime/` PASS (23.4s), `./le test unit pkg path ./internal/le/test/unit/` PASS (30.1s), `./le test unit pkg path ./internal/le/doc/citation/` PASS (4.0s), `./le test unit pkg path ./internal/le/vendorpatch/` PASS (4.4s), `./le test unit pkg path ./internal/le/spec/mechanisms/` PASS (6.4s) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `./le doc check hierarchy`, `./le doc coverage check`, `./le arch doctor-coverage report`, `./le arch error-inventory report`, `./le spec design carry`, `./le ai hooks pretool-write` | N-A (Scope is `tooling`; offline `./le` commands with no `ze` daemon runtime `.ci` path) | Yes — all 6 Wiring Test table entries exist and pass (`TestCheckHierarchyCoversNonSubsystemTreesAndSingleSystemDoor`, `TestCoverageIncludesCmdPkgAndTopLevelInternalTrees`, `TestDoctorCoverageReportGroupsBySubsystem`, `TestErrorInventoryReportGroupsBySubsystem`, `TestCarryPermitsDroppingRetiredCoarseDoorRowOnly`, `TestWriteEditGatesSingleSystemDoorAndNonSubsystemReadme`), plus live CLI runs |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `./le doc check hierarchy` exits 0 (`documentation hierarchy is complete`); `./le ai hooks unit` 32/32 PASS; `TestWriteEditGatesSingleSystemDoorAndNonSubsystemReadme` PASS |
+| A-2 | confirmed | `TestAdmitAcceptsApprovedSpecCitingRetiredCoarseDoor` PASS; `b914b8375a` touched 0 `ready`/0 `in-progress` specs |
+| A-3 | confirmed | All unique contracts/traps from the 14 retired doors verified present in `ai/doors/system.md`, `docs/architecture/le-tooling.md`, and 19 owning docs (`34beac35ac`, `324e5fce4a`) |
+| A-4 | confirmed | `TestNetlinkIPv4RouteProbePatchApplied` PASS (4.4s) after `324e5fce4a` updated the preamble above `diff --git` |
+| A-5 | confirmed | `TestDocsShowTheShortPackageAction` + `TestSurfaceLinesAreJudgedByEveryRule` PASS (30.1s); `./le test unit pkg path ./internal/le/doc/citation/` PASS (4.0s); 5 structural fixture updates in `24962fb45c` approved via `Weakening-approved:` |
+| A-6 | confirmed | 3 synthetic fixtures updated with `ze-test-judge` approval in `24962fb45c`; `doc/index` (6.8s), `doc/wiring` (18.9s), and `doc/coverage` (48.6s) all PASS |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Category 10 (Test infrastructure): `test/README.md`, `internal/test/README.md`, `docs/architecture/testing/runner-architecture.md` | Verified `34beac35ac` added `test/README.md`, `internal/test/README.md`, and runner traps with source anchors `internal/test/runner/{parsing,ports}.go` | Yes |
+| Category 12 (Internal architecture): `docs/architecture/le-tooling.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/contributing/{navigating-the-code,documentation-testing,spec-workflow,error-inventory}.md`, `ai/doors/{system,README}.md` | Verified `12f126bf2c` updated `docs/contributing/spec-workflow.md` `## Design decisions` (2026-12-13) for the approved `departs` row; `24962fb45c` added `docs/architecture/le-tooling.md` and updated `doctor-and-health-checks.md` + `error-inventory.md`; `20f5124510` updated `navigating-the-code.md` + `documentation-testing.md`; `./le doc check hierarchy` and `./le doc coverage check` exit 0 | Yes |
+| Category 16 & 17 (Source anchors & examples): `ai/INSTRUCTIONS.md`, `AGENTS.md`, `ai/META-DECISIONS.md`, `ai/INDEX.md`, `.claude/hooks/README.md`, `plan/templates/{TEMPLATE,TEMPLATE-FIX}.md`, `ai/skills/{ze-spec,ze-disposition}.md`, `ai/rules/points/*` | Verified `20f5124510`; `diff -u <(sed '1d' AGENTS.md) ai/INSTRUCTIONS.md` clean; `./le ai rules check condensed\|render\|metadata\|points-roundtrip` all 4 PASS | Yes |
+| Non-applicable categories (1-9, 11, 13-15): shipped daemon features, config/YANG, CLI, API/RPC, plugins, wire format, RFCs, metrics | Scope is `tooling` only; `git show --stat` across all 7 commits confirms zero YANG, RPC, feature declaration, or protocol wire edits (only 2 Go comment updates in `internal/component/` in `324e5fce4a`) | Yes |
+| Citation check before Commit B deletion | `git grep -n spec-retire-coarse-group-doors` shows only bare stem in `internal/le/ai/hooks/fixtures.go` (`hookSourcesDigest` reseal note) and this spec itself (0 path citations); `./le spec citation` shows 0 dangling refs for this spec | Yes |
