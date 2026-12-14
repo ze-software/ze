@@ -11,7 +11,7 @@
 | Depends | `plan/post-release/features/spec-policy-address-group.md` |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-13 |
+| Updated | 2026-12-14 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -179,12 +179,14 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "The three ordering decisions of 2026-12-13 govern configuration apply order" | agrees | Group lookup takes place before the affected configuration is applied. It does not order plugin launches. |
 | `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Start interfaces first, then configured SSH independently of BGP" | agrees | Management access starts before routing even when a routing reader uses a policy group. |
 | `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Start eligible routing protocols in ascending order" | agrees | Resolving a group adds no priority override to routing startup. |
 | `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Start configured SSH without waiting for VPP firewall programming" | agrees | Group validation does not put a VPP readiness check in the SSH path. |
 | `docs/architecture/hub-architecture.md` | Design decisions | shared policy and firewall contracts | "Stagger eligible routing protocol starts by one second" | agrees | The group reader does not serialize independent protocol startups. |
 | `docs/architecture/vpp-host-tuning.md` | Design decisions | shared policy and firewall contracts | "When Ze does not believe the host has enough resources" | agrees | The VPP fixture tests forwarding. Group validation adds no host memory threshold. |
-| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | Forwarding rules resolve configured names independently of whether BGP starts. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Keep existing plugin failure handling" | agrees | Group validation changes neither plugin selection nor the outcome of startup failures. |
+| `docs/architecture/core-design.md` | Design decisions | shared policy and firewall contracts | "Each plugin registers its own implied entry" | agrees | Superseded on 2026-12-14. Group resolution requires no additional plugin registration for failure handling. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "All firewall tables referencing a dynamic policy group" | agrees | The forwarding backend lowers static addresses. Packet learning belongs to the dynamic source. |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | shared policy and firewall contracts | "Refresh the shared expiry of a learned address" | agrees | This consumer does not insert learned addresses. Looking up a group never refreshes a learned deadline. |
 | `docs/architecture/core-design.md` | Design decisions | derived | "A commit fails when it configures a feature that programs" | agrees | The existing plane checks run after resolution. A kernel-only policy route stays kernel-only, and the VPP verifier must reject unsupported matches before apply. |
@@ -201,7 +203,7 @@ The pages are DERIVED: `./le spec design documents spec plan/post-release/featur
 | `docs/architecture/core-design.md` | Design decisions | derived | "Ze always starts. The configuration of one service never makes" | agrees | The firewall and interfaces hold boot. A policy route failure is scoped to its registered block at start. Failed reloads preserve the running configuration. |
 | `docs/architecture/core-design.md` | Design decisions | derived | "The rule of 2026-11-23 above, that a configuration which holds" | agrees | The firewall and interfaces hold boot. A policy route failure is scoped to its registered block at start. Failed reloads preserve the running configuration. |
 | `docs/architecture/core-design.md` | Design decisions | derived | "The two rows of 2026-11-26 above hold for the additional" | agrees | The firewall and interfaces hold boot. A policy route failure is scoped to its registered block at start. Failed reloads preserve the running configuration. |
-| `docs/architecture/core-design.md` | Design decisions | derived | "When a plugin whose `mandatory` value is `yes` fails at" | agrees | The firewall and interfaces hold boot. A policy route failure is scoped to its registered block at start. Failed reloads preserve the running configuration. |
+| `docs/architecture/core-design.md` | Design decisions | derived | "When a plugin whose `mandatory` value is `yes` fails at" | agrees | Superseded on 2026-12-14. Existing service blocks and startup refusals remain in force. |
 | `docs/architecture/core-design.md` | Design decisions | derived | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without" | agrees | Changing a group updates its readers through config delivery. This design adds no BGP restart or notification path. |
 | `docs/architecture/core-design.md` | Design decisions | derived | "An incomplete BGP peer definition, an undecodable peer family or" | agrees | Changing a group updates its readers through config delivery. This design adds no BGP restart or notification path. |
 | `docs/architecture/core-design.md` | Design decisions | derived | "An accepted configuration commit retries every BGP neighbour whose effective" | agrees | Changing a group updates its readers through config delivery. This design adds no BGP restart or notification path. |
