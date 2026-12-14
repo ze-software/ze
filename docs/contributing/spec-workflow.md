@@ -117,25 +117,37 @@ it on return.
 
 `plan/templates/TEMPLATE.md` carries both sections, and `plan/templates/TEMPLATE-FIX.md` carries the compact form with both sections for narrow single-phase `plan/release/fixes/` work.
 
-<!-- source: internal/le/spec/design/check.go -- judgeRow, quoteProblems -->
+<!-- source: internal/le/spec/design/check.go -- judgeRow, quoteProblems, contractProblems, resolvePageSection -->
 A fact the design rests on (what a unit, a board or an upstream program does)
 is written first as a row of the `## Facts` section of its subject's design
 page (`docs/architecture/README.md`, "Page format"), and the spec cites it as a
 `## Design documents` row: Section `Facts`, the Fact cell whole as the binding
 statement, verdict `agrees`. A requirement of a contract summary under
-`standards/rfc/short/` is cited the same way, quoting its checklist line from the id on.
+`standards/<publisher>/short/*.md` (including `standards/rfc/short/*.md`,
+excluding `standards/reference/` and `standards/rfc/declined/`) is cited the
+same way, quoting its checklist line from the `[<PREFIX>-` requirement id on
+whenever the row names `Compliance Checklist` or the summary carries checklist
+rows; a non-IETF publisher summary with prose sections and no checklist rows
+may cite its prose sections verbatim. A tracked full standard text under
+`standards/rfc/full/*.txt`, `standards/rfc/drafts/*.txt`, or
+`standards/<publisher>/full/*.txt` is cited by numbered RFC/draft section
+heading or section number (`3`, `4.1`, `Appendix A`), by an explicit 1-based
+line range (`lines <start>-<end>`), or by `Whole` for unnumbered publisher
+texts, quoting the standard's words verbatim. Neither a contract summary row
+nor a full-text standard row may carry verdict `silent`.
 The native check requires an `agrees` or `departs` quotation to occur in its
 named section, including for a row the author added beyond the derivation.
 The author and independent judge must also check that a fact quotation is the
-whole Fact cell and that a contract quotation starts with the requirement ID.
+whole Fact cell and that a checklist contract quotation starts with the requirement ID.
 If a fact has status `unverified`, quote it under `### Choices for Thomas` for
 his decision. The judge reads those sections and checks that each fact or
 contract obligation the spec relies on has a corresponding source row.
 
-<!-- source: internal/le/spec/design/documents.go -- derive, designPage, addPageRows -->
+<!-- source: internal/le/spec/design/documents.go -- derive, designPage, addPageRows, owedStandard -->
+<!-- source: internal/le/standards/derive.go -- DeriveForFiles, GoverningStandard -->
 <!-- source: internal/le/spec/citation/anchors.go -- BulletPaths, SpecSourceFiles, SpecFileSectionPaths -->
 <!-- source: internal/le/spec/citation/subsystems.go -- IsSubsystemsHeading, SpecSubsystemBullets, SpecSubsystemDirs, SpecSubsystemSources -->
-<!-- source: internal/le/spec/design/specfile.go -- modifiedPages -->
+<!-- source: internal/le/spec/design/specfile.go -- modifiedPages, scopeValues -->
 A spec names the directories its change lands in, never the files: one bullet
 per directory under `## Subsystems changed`, the narrowest package or subtree
 that holds the change, with what changes there. The implementation finds the
@@ -181,12 +193,28 @@ and the check refuses it until the header is corrected. The rows of the
 `## Facts` section of those pages follow, each with its Status, as facts
 available to cite: none owes a row.
 
+When the declared subsystems or files carry governing standards — derived
+in-process from `RFC requirement:` test tags in eligible test carriers,
+normative `standards/` paths listed in each enclosing subsystem `README.md`
+(`## What to read before editing`), and transitive `updates` and `obsoletes`
+edges loaded live from `standards/rfc/full/` and `standards/rfc/drafts/` via
+`graph.LoadLineage` (so derivation never depends on gitignored
+`standards/rfc/graph.tsv`) — `./le spec design documents` also publishes them
+as `standards` in JSON (`publisher`, `stem`, optional `summary`, optional
+`full-text`, `relation` of `direct`, `obsoletes`, or `updates`, and
+`derived-from`) and prints a governing-standards summary block. Non-protocol
+specs with no derived standards omit `standards` and keep identical output.
+
 <!-- source: internal/le/spec/design/judge.go -- documentsReads, judgedSections, adviceHarness -->
 Last, it lists every read the judge owes before any verdict: one line per door
 and per page and section an `agrees` or `departs` row of the spec's
-`## Design documents` table names, then the `## Design decisions` section of
+`## Design documents` table names (including cited `.txt` standard sections,
+`lines S-E`, and `Whole`), then the `## Design decisions` section of
 each derived page that carries a decision row, whatever section the table's
-row on that page names. A `silent` row and a page with no row owe no read. Each line comes with
+row on that page names, and then — for `approve` — every uncited `updates` or
+`obsoletes` RFC of any cited RFC (`Compliance Checklist` when its summary has
+one, the summary's top-level sections when it has none, or `lines 1-200` /
+`Whole` of its full `.txt` when no summary exists). A `silent` row and a page with no row owe no read. Each line comes with
 the Read `offset` and `limit` that clear it, in the parts a large section
 needs. These are the lines the judge action prints when it refuses a section
 unread, in the same read tool's terms (`StartLine` and `EndLine` under
@@ -228,7 +256,7 @@ path before it is a file at the checkout root. Both readers of the bullets,
 the source files and the modified pages, take the list this way
 (`speccitation.BulletPaths`, through `speccitation.FileSectionPaths`).
 
-<!-- source: internal/le/spec/design/check.go -- checkSpec, missingRows, missingDecisionRows, judgeRow, agreedDecisionProblems, departedDecisionProblems, quoteProblems, silentProblems, presentationProblems -->
+<!-- source: internal/le/spec/design/check.go -- checkSpec, missingRows, missingStandards, missingDecisionRows, judgeRow, agreedDecisionProblems, departedDecisionProblems, quoteProblems, contractProblems, silentProblems, presentationProblems -->
 <!-- source: internal/le/spec/design/answers.go -- answerCheck -->
 `./le spec design check spec <path>` judges the table against that derivation
 and the presentation, and prints one line per problem with its fix:
@@ -236,6 +264,14 @@ and the presentation, and prints one line per problem with its fix:
 - a derived page that carries a decision row and has no row, followed by each
   decision row of that page, and a derived page the checkout does not hold. A
   derived page with no decision row owes no row;
+- when governing standards were derived for the spec and the spec's `Scope`
+  metadata cell is omitted or includes any scope outside strictly
+  `cli`/`tooling`/`docs` (such as `protocol`, `config`, or `plugin`), a table
+  that contains no `agrees` or `departs` row matching a derived governing
+  standard (summary or full text); strictly `cli`/`tooling`/`docs`-only specs
+  owe no standard row and no `silent` row;
+- an `agrees` or `departs` row citing an RFC whose transitive `obsoletes`
+  replacement in the corpus lacks an `agrees` or `departs` row of its own;
 - a decision row on a derived page the table already names that has no
   uniquely matching `agrees` or `departs` row on `Design decisions`;
 - a verdict other than the three, a page the checkout does not hold, or a
@@ -249,8 +285,9 @@ and the presentation, and prints one line per problem with its fix:
 - a `departs` row on `Design decisions` whose Binding statement does not equal
   one decision row's Decision cell whole, since Thomas's approval of the
   departure is matched to that row by it when the row later changes;
-- a `silent` row with no reason, on a page the spec modifies, or on a decision
-  row;
+- a `silent` row with no reason, on a page the spec modifies, on a decision
+  row, on a fact row, on a contract summary under `standards/<publisher>/short/*.md`,
+  or on a full-text standard under `standards/*/full/*.txt` or `standards/rfc/drafts/*.txt`;
 - a missing or empty presentation subsection, or a `departs` page that
   `### Documents departed from` does not name;
 - no current judge approval.
@@ -262,8 +299,9 @@ exits 2 when it cannot answer: a page or a record it cannot read.
 ### The judge
 
 <!-- source: internal/le/spec/design/judge.go -- judge, judgeSpec, resolveJudgeCaller, uncoveredRows, judgeApprovalProblem -->
-<!-- source: internal/le/spec/design/antigravity.go -- resolveAntigravityCaller, loadAntigravityReads, parseAntigravityRead -->
-<!-- source: internal/le/doc/readrecord/readrecord.go -- Stores, CheckoutKey, CheckoutLabel, CompleteSections, WholeDigest, SectionRead, ReadParts -->
+<!-- source: internal/le/spec/design/antigravity.go -- resolveAntigravityCaller, loadAntigravityReads, parseAntigravityRead, antigravityReads.sectionRead -->
+<!-- source: internal/le/doc/readrecord/readrecord.go -- Stores, CheckoutKey, CheckoutLabel, CompleteSections, WholeDigest, RecordRead, RecordTextRead, SectionRead, ReadParts -->
+<!-- source: internal/le/doc/readrecord/textsections.go -- TextSections, FindTextSection, LineRangeSection, WholeSection -->
 An agent that did not write the spec runs the `ze-design-judge` skill
 (`ai/skills/ze-design-judge.md`) and records its verdict itself:
 `./le spec design judge spec <path> verdict approve|refuse reason "<one
@@ -302,25 +340,34 @@ harness it runs under:
   it is judging. A door row requires a whole `read_file` whose normalized
   digest matches the current door on disk (`readrecord.WholeDigest`), and any
   other row requires a `read_file` that returned that section complete with its
-  current digest (`readrecord.CompleteSections`), confined to this checkout.
+  current digest (`readrecord.CompleteSections`), a matching whole-file digest,
+  or complete 1-based line ranges covering `[section.Start, section.Through]`
+  against the current file on disk (for plain-text `.txt` standards), confined
+  to this checkout.
   Contiguous `Partial read` byte-offset continuations covering `[0, byteTotal)`
   for the same line range and adjacent `Showing lines` ranges for the same file
   are stitched before hashing, so sections exceeding `read_file`'s 46,080-byte
   per-call limit can be verified without gaps.
 
-<!-- source: internal/le/spec/design/codex.go -- codexTranscriptPath, loadCodexReads -->
+<!-- source: internal/le/spec/design/codex.go -- codexTranscriptPath, loadCodexReads, codexReads.covered -->
 - **Codex** runs the judge from a fresh subagent without a `ZE_AGENT_ID`
   prefix. The judge looks up `CODEX_THREAD_ID` under `$CODEX_HOME/sessions`
   (default `~/.codex/sessions`) and records `codex+<thread-id>`. The rollout
   must identify a spawned thread in this checkout. Inherited reads do not
   count. Run each listed `cat` or `sed -n` command separately and return its
   output verbatim. The judge checks successful command results against the
-  text shown to the reviewer and the current file. It refuses a reviewer
+  text shown to the reviewer and the current file, accepting both whole `cat`
+  and stitched `sed -n` ranges covering `1..totalLines` for doors and whole
+  files as well as numbered or line-range `.txt` standard sections. It refuses a reviewer
   that patched the spec or whose shell commands show a write to it.
 
 Under each harness, the action refuses while the door or section of any
 `agrees` or `departs` row, or the `## Design decisions` section of a derived
-page with a decision row, is unread, and prints the range that clears each one (`offset` and `limit` for
+page with a decision row, is unread; for `approve`, it also refuses while any
+derived-but-uncited `updates` or `obsoletes` standard of a cited RFC is unread,
+while `refuse` stays unblocked by unread uncited updaters so a judge can refuse
+immediately upon spotting a contradiction or an RFC-settled choice. It prints
+the range that clears each one (`offset` and `limit` for
 Claude Code, `StartLine` and `EndLine` for Antigravity, shell commands for
 Codex), the same lines
 `./le spec design documents` printed before any verdict. A read that covers
@@ -400,8 +447,8 @@ only when all of this holds:
 |--------------------|-----------------|
 | `## Task`, `## Acceptance Criteria`, `## Design presentation` without `### Choices for Thomas`, the directories `## Subsystems changed` declares | Nothing: each is compared as the digest reads it, so a ticked checklist under `## Subsystems changed` carries |
 | `## Design documents` outside its table rows | Nothing |
-| A row of the approved table | It stays as approved; or only its Binding statement changes, the row is not `departs`, the section it names no longer holds the approved quote and holds the new one (a rename on the page); or it is dropped because it is an `agrees` or `silent` row naming a direct child `.md` page under `ai/doors/` (never `ai/doors/system.md` or `ai/doors/README.md`) that no longer exists on disk. Any other removed row (a `departs` row, `ai/doors/system.md`, an existing page, or any non-door path), or a row changed in any other cell, is refused |
-| A row the table gained | Its Section is `Design decisions`, its verdict is `agrees` or `silent`, and its page is one `./le spec design documents` derives for the spec (`check`, which runs first, requires every derived decision row to have a uniquely matching verdict row, and the judge still judges whether the verdict holds). Any other added row is refused, a `departs` row included |
+| A row of the approved table | It stays as approved; or only its Binding statement changes, the row is not `departs`, the section it names (including a cited plain-text standard section resolved by `resolvePageSection`) no longer holds the approved quote and holds the new one (a rename on the page); or it is dropped because it is an `agrees` or `silent` row naming a direct child `.md` page under `ai/doors/` (never `ai/doors/system.md` or `ai/doors/README.md`) that no longer exists on disk. Any other removed row (a `departs` row, `ai/doors/system.md`, an existing page, or any non-door path), or a row changed in any other cell, is refused |
+| A row the table gained | Its Section is `Design decisions`, its verdict is `agrees` or `silent`, and its page is one `./le spec design documents` derives for the spec (`check`, which runs first, requires every derived decision row to have a uniquely matching verdict row, and the judge still judges whether the verdict holds). Any other added row is refused, a `departs` row or an added governing-standard row included |
 
 The text he approved comes from the most recent of: the carried record's own
 copy, the copy `approve` kept, then each `Design-approved:` line reachable

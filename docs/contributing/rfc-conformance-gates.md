@@ -1866,7 +1866,18 @@ else one above the highest component it builds on.
 
 `./le rfc update` writes the edges to `standards/rfc/graph.tsv`, a derived file
 like the ledger family. `./le rfc check` parses the texts itself on every run
-(`graph.Load`), so no check reads a stale copy.
+(`graph.Load`), so no check reads a stale copy. Callers that need only the
+`updates` and `obsoletes` lineage (such as governing-standard derivation for
+specs, when gitignored `standards/rfc/graph.tsv` is absent) call
+`graph.LoadLineage`, which reads only the first `frontMatterLinesMax` lines of
+each text under `standards/rfc/full/` and `standards/rfc/drafts/` and skips
+reference-section parsing and Tarjan `collapse` while producing the exact same
+`KindUpdates` and `KindObsoletes` edges as `graph.Load`. `(*Graph).Updaters`
+and `(*Graph).Obsoleters` answer the sorted corpus stems whose headers directly
+update or obsolete a stem, and `(*Graph).Lineage` runs a cycle-safe
+breadth-first traversal over reverse `KindUpdates` and `KindObsoletes` edges to
+return every transitive updater and obsoleter edge in deterministic sorted
+order.
 
 `checkHeaderLinks` (`internal/le/rfc/check_headerlinks.go`) holds each
 summary's Meta lineage cells to the headers, because the header is the
@@ -1881,8 +1892,8 @@ authority. It refuses, naming the summary, the cell, both values and the fix:
 `{superseded}` markers resolve against, a reading that can name an RFC whose
 header says Updates (RFC 8210 restates RFC 6810), and `checkSuperseded` holds
 it. A summary whose text is not in the repository has no header to compare.
-<!-- source: internal/le/rfc/graph/parse.go -- Parse, headerLinks, proseLinks, referenceSection -->
-<!-- source: internal/le/rfc/graph/graph.go -- Load, Build, collapse -->
+<!-- source: internal/le/rfc/graph/parse.go -- Parse, parseLineageLines, headerLinks, proseLinks, referenceSection -->
+<!-- source: internal/le/rfc/graph/graph.go -- Load, LoadLineage, Build, collapse, Updaters, Obsoleters, Lineage -->
 <!-- source: internal/le/rfc/check_headerlinks.go -- checkHeaderLinks -->
 
 ### The priority tree: `./le rfc tree` and `./le rfc next`

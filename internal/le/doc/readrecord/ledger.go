@@ -1,28 +1,31 @@
-// Design: docs/contributing/running-commands.md -- per-agent markdown read ledger
+// Design: docs/contributing/running-commands.md -- per-agent document and standards read ledger
 package readrecord
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
-	"strings"
+
+	"github.com/ze-software/ze/internal/le/standards"
 )
 
-// docLedgerPrefix starts the filename of every per-agent markdown read ledger
+// docLedgerPrefix starts the filename of every per-agent document read ledger
 // under tmp/session. It shares the .doc-read- prefix with WholeReadMarker but
 // omits the escaped key segment, so the two never collide while
 // lepath.MarkerOwnedBy still reaps both by their trailing fingerprint.
 const docLedgerPrefix = ".doc-read-"
 
-// markdownSuffix is the filename extension required for every doc-ledger entry.
-const markdownSuffix = ".md"
+// worktreePrefixLen is the 64-lowercase-hex SHA-256 prefix produced by
+// CheckoutKey for reads in a linked worktree or external checkout.
+const worktreePrefixLen = sha256.Size * 2
 
 // DocLedgerPath names the per-agent append-only ledger recording every tracked
-// Markdown file the context identified by fingerprint has read. It returns ""
-// when sessionDir or fingerprint is empty.
+// Markdown file and normative standards/ full-text file the context identified
+// by fingerprint has read. It returns "" when sessionDir or fingerprint is
+// empty.
 func DocLedgerPath(sessionDir, fingerprint string) string {
 	if sessionDir == "" {
 		return ""
@@ -34,15 +37,16 @@ func DocLedgerPath(sessionDir, fingerprint string) string {
 }
 
 // AppendDocRead appends checkoutKey as one newline-terminated line to the
-// per-agent markdown read ledger at ledgerPath, creating its parent directory
+// per-agent document read ledger at ledgerPath, creating its parent directory
 // if absent. It rejects empty paths and keys that are not clean repo-relative
-// Markdown paths (including newlines, control bytes, backslashes, or traversal).
+// Markdown or tracked normative standards/ full-text paths (including newlines,
+// control bytes, backslashes, traversal, or malformed worktree prefixes).
 func AppendDocRead(ledgerPath, checkoutKey string) error {
 	if ledgerPath == "" {
 		return errors.New("doc read ledger: empty ledger path")
 	}
 	if !validDocLedgerKey(checkoutKey) {
-		return fmt.Errorf("doc read ledger: invalid markdown path key %q", checkoutKey)
+		return fmt.Errorf("doc read ledger: invalid doc path key %q", checkoutKey)
 	}
 	if err := os.MkdirAll(filepath.Dir(ledgerPath), 0o750); err != nil {
 		return fmt.Errorf("doc read ledger: create dir: %w", err)
@@ -98,54 +102,41 @@ func ReadDocLedger(ledgerPath string) (map[string]bool, error) {
 }
 
 // validDocLedgerKey reports whether key is a clean, slash-separated,
-// checkout-relative (or CheckoutKey-prefixed) Markdown file path with no
-// traversal, control bytes, leading/trailing whitespace, or backslashes.
+// checkout-relative (or CheckoutKey-prefixed) Markdown path or tracked
+// normative standards/ full-text path with no traversal, control bytes,
+// leading/trailing whitespace, or backslashes.
 func validDocLedgerKey(key string) bool {
-	if key == "" {
-		return false
-	}
-	if strings.TrimSpace(key) != key {
-		return false
-	}
-	if hasControlByte(key) {
-		return false
-	}
-	if strings.ContainsRune(key, '\\') {
-		return false
-	}
-	if strings.HasPrefix(key, "/") {
-		return false
-	}
-	if !strings.HasSuffix(key, markdownSuffix) {
-		return false
-	}
-	if path.Base(key) == markdownSuffix {
-		return false
-	}
-	cleaned := path.Clean(key)
-	if cleaned != key {
-		return false
-	}
-	if cleaned == "." {
-		return false
-	}
-	if cleaned == ".." {
-		return false
-	}
-	return !strings.HasPrefix(cleaned, "../")
+	rel := stripWorktreePrefix(key)
+	return standards.ValidLedgerPath(rel)
 }
 
-// hasControlByte reports whether text holds any ASCII control byte (including
-// CR, LF, NUL, and tab) or DEL.
-func hasControlByte(text string) bool {
+// stripWorktreePrefix strips one optional leading <64-lowercase-hex>/ prefix
+// produced by CheckoutKey so validDocLedgerKey validates the underlying
+// checkout-relative path. Malformed prefixes (wrong length or uppercase hex)
+// remain unstripped and are rejected by standards.ValidLedgerPath.
+func stripWorktreePrefix(key string) string {
+	if len(key) <= worktreePrefixLen {
+		return key
+	}
+	if key[worktreePrefixLen] != '/' {
+		return key
+	}
+	if !isLowerHex(key[:worktreePrefixLen]) {
+		return key
+	}
+	return key[worktreePrefixLen+1:]
+}
+
+func isLowerHex(text string) bool {
 	for index := range len(text) {
 		ch := text[index]
-		if ch < 0x20 {
-			return true
+		if ch >= '0' && ch <= '9' {
+			continue
 		}
-		if ch == 0x7f {
-			return true
+		if ch >= 'a' && ch <= 'f' {
+			continue
 		}
+		return false
 	}
-	return false
+	return true
 }

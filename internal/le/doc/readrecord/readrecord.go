@@ -1,4 +1,4 @@
-// Design: docs/architecture/core-design.md -- le's native development gates
+// Design: docs/contributing/spec-workflow.md -- per-agent section and plain-text read records
 //
 // Package readrecord owns the per-agent records of what an agent has read of a
 // markdown page: the whole-read marker the door gate keeps for a door, and the
@@ -152,8 +152,9 @@ func (s Section) Digest() string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Sections answers every section of text, in page order. A heading inside a
-// fenced code block is not a heading. The loop is bounded by the line count.
+// Sections answers every Markdown section of text, in page order. A heading
+// inside a fenced code block is not a heading. The loop is bounded by the line
+// count.
 func Sections(text string) []Section {
 	return sectionsOf(pageLines(text))
 }
@@ -207,6 +208,13 @@ func sectionsOf(lines []string) []Section {
 		}
 		headings = append(headings, heading{index: index, level: level, text: text})
 	}
+	return buildSections(lines, headings)
+}
+
+// buildSections closes each heading at the next heading of its level or a
+// higher one, trimming trailing blank lines from End while keeping Through at
+// the closing heading (or the last line of lines).
+func buildSections(lines []string, headings []heading) []Section {
 	sections := make([]Section, 0, len(headings))
 	for position, opened := range headings {
 		last := len(lines) - 1
@@ -226,7 +234,7 @@ func sectionsOf(lines []string) []Section {
 		sections = append(sections, Section{
 			Heading: opened.text, Level: opened.level,
 			Start: opened.index + 1, End: last + 1, Through: through,
-			Text:   strings.Join(lines[opened.index:last+1], "\n"),
+			Text:   textbuf.Join(lines[opened.index:last+1], "\n"),
 			closed: closed,
 		})
 	}
@@ -424,13 +432,17 @@ func lineDigest(line string) string {
 // The span lines are content split on "\n" with nothing dropped: the Read
 // tool joins the lines it returns with "\n", so a range ending on a blank line
 // ends in "\n", and pageLines would lose that line and leave a one-line gap
-// between two adjacent parts. A Read of the whole page writes no span record,
-// since every section of it is recorded whole.
+// between two adjacent parts. A Read of a whole Markdown page writes no span
+// record, since every Markdown section of it is recorded whole; a Read of a
+// whole plain-text file (no Markdown headings) writes span records so
+// SectionRead verifies TextSections, LineRangeSection, and WholeSection reads
+// with the same line-digest format.
 func RecordRead(marker, content string, start, total int) error {
 	lines := pageLines(content)
 	reachesEnd := start+len(lines) >= total
+	complete := completeSections(lines, reachesEnd)
 	var record strings.Builder
-	for _, section := range completeSections(lines, reachesEnd) {
+	for _, section := range complete {
 		record.WriteString(section.Digest())
 		record.WriteByte('\t')
 		record.WriteString(section.Heading)
@@ -440,14 +452,39 @@ func RecordRead(marker, content string, start, total int) error {
 	if !wholePage {
 		writeSpanRecords(&record, strings.Split(content, "\n"), start)
 	}
+	if wholePage && len(complete) == 0 && len(lines) > 0 {
+		writeSpanRecords(&record, strings.Split(content, "\n"), start)
+	}
 	if record.Len() == 0 {
 		return nil
 	}
+	return appendSectionRecord(marker, record.String())
+}
+
+// RecordTextRead appends digest-pinned line-span records for a plain-text
+// standard read (starting at 1-based line start) to marker without parsing
+// column-0 `#` lines as Markdown headings. Calling this instead of RecordRead
+// for tracked standards/ full-text files ensures whole-file reads of texts
+// containing `#` comments or upstream Markdown headings (such as RFC 8032 or
+// openconfig-gnmi-authentication.txt) still record line spans for SectionRead.
+func RecordTextRead(marker, content string, start int) error {
+	if len(pageLines(content)) == 0 {
+		return nil
+	}
+	var record strings.Builder
+	writeSpanRecords(&record, strings.Split(content, "\n"), start)
+	if record.Len() == 0 {
+		return nil
+	}
+	return appendSectionRecord(marker, record.String())
+}
+
+func appendSectionRecord(marker, payload string) error {
 	file, err := os.OpenFile(marker, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644) //nolint:gosec // a marker under the session's tmp/session, named by SectionMarker
 	if err != nil {
 		return fmt.Errorf("record the sections read: %w", err)
 	}
-	if _, err := file.WriteString(record.String()); err != nil {
+	if _, err := file.WriteString(payload); err != nil {
 		file.Close() //nolint:errcheck,gosec // the write error is the one reported
 		return fmt.Errorf("record the sections read: %w", err)
 	}

@@ -804,11 +804,18 @@ var (
 	// RequiredSubsystemDirs and SubsystemOf; spec/design carry retired-door
 	// drop exception; spec/mechanisms and hookruntime singular platform-door
 	// wording; and removal of unused hookruntime/doors_covering.go.
+	// Re-sealed 2026-12-14 for spec-governing-rfc-design-gate: added
+	// internal/le/standards to hookSourcePackages; widened readrecord ledger
+	// and plain-text section/whole-read span recording (including
+	// RecordTextRead for standards/ full texts with `#` lines); widened
+	// hookruntime docsread/lifecycle/sectionread recording for standards/ full
+	// texts; and added governing-standard derivation, Floor + obsoletes
+	// lineage check, and 3-harness standard-read judging in spec/design.
 	hookSourcesDigest = [sha256.Size]byte{
-		0x30, 0xc1, 0xea, 0x52, 0xbf, 0x14, 0xda, 0x41,
-		0xee, 0xea, 0x25, 0x59, 0x27, 0xfa, 0xb8, 0x8e,
-		0xa9, 0x38, 0x6d, 0x29, 0x9d, 0x08, 0xab, 0xfc,
-		0x06, 0xb5, 0xeb, 0x3f, 0xaf, 0xc2, 0xf3, 0xff,
+		0x5d, 0x25, 0xc5, 0xe3, 0xcf, 0xab, 0x32, 0x67,
+		0xb2, 0x8d, 0xfa, 0x5d, 0x45, 0x8c, 0xc0, 0xe9,
+		0x36, 0x59, 0x8d, 0xb4, 0xac, 0x80, 0xdc, 0xe1,
+		0x66, 0x3d, 0xd0, 0x36, 0x2e, 0x44, 0x75, 0x37,
 	}
 )
 
@@ -953,6 +960,9 @@ var hookSourcePackages = [...]string{
 	"internal/le/spec/mechanisms",
 	"internal/le/spec/path",
 	"internal/le/spec/status",
+	// The pure-leaf standards path and prefix authority that readrecord and
+	// hookruntime read to validate tracked standards/ full-text reads.
+	"internal/le/standards",
 	"internal/le/test/weakened",
 }
 

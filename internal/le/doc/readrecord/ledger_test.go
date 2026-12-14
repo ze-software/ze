@@ -196,3 +196,79 @@ func TestReadDocLedgerIgnoresCorruptedLines(t *testing.T) {
 		t.Errorf("ReadDocLedger missing %s", testFirewallDesign)
 	}
 }
+
+// TestStandardsValidLedgerPathAndWorktreeKey pins validDocLedgerKey,
+// AppendDocRead, and ReadDocLedger for tracked standards/ full-text paths in
+// both root and linked worktree checkouts, including 63/64/65-hex and
+// uppercase prefix boundaries.
+func TestStandardsValidLedgerPathAndWorktreeKey(t *testing.T) {
+	hex64 := strings.Repeat("a", 64)
+	hex63 := strings.Repeat("a", 63)
+	hex65 := strings.Repeat("a", 65)
+	hex64Upper := strings.Repeat("A", 64)
+	worktreeRFC := CheckoutKey(".claude/worktrees/feature-rfc", "standards/rfc/full/rfc7606.txt")
+
+	validKeys := []string{
+		"standards/rfc/full/rfc7606.txt",
+		"standards/rfc/drafts/draft-foo.txt",
+		"standards/onie/full/onie-nos-interface.txt",
+		worktreeRFC,
+		hex64 + "/standards/rfc/full/rfc7606.txt",
+		hex64 + "/standards/rfc/drafts/draft-foo.txt",
+		hex64 + "/standards/onie/full/onie-nos-interface.txt",
+		hex64 + "/docs/architecture/sample.md",
+	}
+
+	ledger := DocLedgerPath(t.TempDir(), "sess-standards")
+	for _, key := range validKeys {
+		if !validDocLedgerKey(key) {
+			t.Errorf("validDocLedgerKey(%q) = false, want true", key)
+		}
+		if err := AppendDocRead(ledger, key); err != nil {
+			t.Errorf("AppendDocRead(%q) failed: %v", key, err)
+		}
+	}
+
+	got, err := ReadDocLedger(ledger)
+	if err != nil {
+		t.Fatalf("ReadDocLedger: %v", err)
+	}
+	for _, key := range validKeys {
+		if !got[key] {
+			t.Errorf("ReadDocLedger missing valid key %q", key)
+		}
+	}
+
+	invalidKeys := []string{
+		hex63 + "/standards/rfc/full/rfc7606.txt",
+		hex65 + "/standards/rfc/full/rfc7606.txt",
+		hex64Upper + "/standards/rfc/full/rfc7606.txt",
+		hex64 + "/" + hex64 + "/standards/rfc/full/rfc7606.txt",
+		hex64 + "/",
+		hex64 + "//standards/rfc/full/rfc7606.txt",
+		hex64 + "/../standards/rfc/full/rfc7606.txt",
+		"ai/doc-coverage-baseline.txt",
+		hex64 + "/ai/doc-coverage-baseline.txt",
+		"standards/rfc/drafts/x.xml",
+		hex64 + "/standards/rfc/drafts/x.xml",
+		"standards/onie/full/x.COPYING",
+		hex64 + "/standards/onie/full/x.COPYING",
+		"standards/onie/full/x.GPL-2.0",
+		"standards/rfc/declined/texts/rfc1.txt",
+		hex64 + "/standards/rfc/declined/texts/rfc1.txt",
+		"standards/reference/ietf/x.txt",
+		hex64 + "/standards/reference/ietf/x.txt",
+		"/standards/rfc/full/rfc7606.txt",
+		`standards\rfc\full\rfc7606.txt`,
+		"standards/rfc/full/rfc7606.txt\n",
+		"standards/rfc/full/rfc7606.txt\x00",
+	}
+	for _, key := range invalidKeys {
+		if validDocLedgerKey(key) {
+			t.Errorf("validDocLedgerKey(%q) = true, want false", key)
+		}
+		if err := AppendDocRead(ledger, key); err == nil {
+			t.Errorf("AppendDocRead accepted invalid key %q", key)
+		}
+	}
+}

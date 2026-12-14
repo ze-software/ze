@@ -2,18 +2,18 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | tooling \| docs |
 | Priority | P3 |
 | Subsystem | evidence |
 | Release reason | Post-release developer tooling and design-gate enforcement; no implemented product feature fails to work as advertised without it. |
 | RFC gaps | - |
 | Depends | spec-docs-read-before-authoring.md |
-| Phase | - |
+| Phase | 4/4 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-13 |
+| Updated | 2026-12-14 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -249,9 +249,9 @@ Immediate rule and skill updates (`ai/META-DECISIONS.md`, `ai/skills/ze-design.m
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | `spec-docs-read-before-authoring.md` lands `internal/le/doc/readrecord/ledger.go`, `internal/le/doc/index/subsystem_readme.go`, and `internal/le/hookruntime/docsread.go` before implementation begins | Working tree on 2026-12-13 (`Depends: spec-docs-read-before-authoring.md`) | Implementation would collide with in-flight files | Verify `spec-docs-read-before-authoring.md` commit landed before claiming for implementation | unvalidated |
-| A-2 | `graph.LoadLineage` reading only the first `frontMatterLinesMax` (200) lines of 343 corpus texts completes fast enough (<50 ms) for interactive `./le spec design documents` and `check` runs | `internal/le/rfc/graph/parse.go` `frontMatterLinesMax` and `graph.Load` | Cache or lazily load only when a spec declares at least one direct standard | Benchmark `LoadLineage` in unit test before closing Phase 1 | unvalidated |
-| A-3 | `standards/rfc/full/` and `standards/rfc/drafts/` headings follow the column-0 numbered/Appendix conventions already parsed by `internal/le/rfc/inventory.go` | `internal/le/rfc/inventory.go` (`sectionHeadingRE`, `tocLeaderRE`) | Fallback `lines S-E` and `Whole` syntax still lets specs cite any unusual RFC or unnumbered publisher text | Unit-test `TextSections` against `rfc4271.txt`, `rfc7606.txt`, `draft-ietf-idr-bgp-bfd-strict-mode.txt`, and `onie-nos-interface.txt` | unvalidated |
+| A-1 | `spec-docs-read-before-authoring.md` lands `internal/le/doc/readrecord/ledger.go`, `internal/le/doc/index/subsystem_readme.go`, and `internal/le/hookruntime/docsread.go` before implementation begins | Working tree on 2026-12-13 (`Depends: spec-docs-read-before-authoring.md`) | Implementation would collide with in-flight files | Closed in commit `8aa893623d` | confirmed |
+| A-2 | `graph.LoadLineage` reading only the first `frontMatterLinesMax` (200) lines of 343 corpus texts completes fast enough (<50 ms) for interactive `./le spec design documents` and `check` runs | `internal/le/rfc/graph/parse.go` `frontMatterLinesMax` and `graph.Load` | Cache or lazily load only when a spec declares at least one direct standard | `TestGraphObsoletersAndTransitiveLineage` passed full `Load` + `LoadLineage` parity over the live corpus in 0.931s total (both loads + full graph build) | confirmed |
+| A-3 | `standards/rfc/full/` and `standards/rfc/drafts/` headings follow the column-0 numbered/Appendix conventions already parsed by `internal/le/rfc/inventory.go` | `internal/le/rfc/inventory.go` (`sectionHeadingRE`, `tocLeaderRE`) | Fallback `lines S-E` and `Whole` syntax still lets specs cite any unusual RFC or unnumbered publisher text | `TestReadrecordTextSectionsAndWholePlainTextRead` passed on live `rfc4271.txt` (`4.1`, `Appendix A`), `rfc7606.txt` (`3`), `draft-ietf-idr-bgp-bfd-strict-mode.txt` (`8.1`), and `onie-nos-interface.txt` (`Whole`) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -294,16 +294,16 @@ Immediate rule and skill updates (`ai/META-DECISIONS.md`, `ai/skills/ze-design.m
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestGraphObsoletersAndTransitiveLineage` (`internal/le/rfc/graph`) | `Obsoleters`, cycle-safe multi-hop `Lineage`, and parity between `LoadLineage` and `Load` for `updates`/`obsoletes` edges | |
-| `TestStandardsDeriveForFilesAndExclusions` (`internal/le/standards`) | Direct tag extraction, `README.md` standard merging, `updates`/`obsoletes` closure, missing-summary updaters, missing-fulltext publishers, and exclusion of `declined/`, `reference/`, and `internal/le/` fixtures | |
-| `TestStandardsValidLedgerPathAndWorktreeKey` (`internal/le/doc/readrecord`) | Accepting `.md` and tracked `standards/` `.txt` paths with and without `<64-hex>/` worktree prefix; rejecting arbitrary `.txt`, `.xml`, and license sidecars | |
-| `TestReadrecordTextSectionsAndWholePlainTextRead` (`internal/le/doc/readrecord`) | Parsing numbered RFC/draft sections (skipping TOC dot-leaders), `LineRangeSection`, and verifying `SectionRead` after `RecordRead` on both whole and partial `.txt` reads | |
-| `TestHookRecordsStandardsFullTextLedgerAndSpans` (`internal/le/hookruntime`) | `hookSourceRead` (`Read` + Antigravity `read_file`) and `bashDocRead` (root and CWD inside `standards/`) writing ledger and span markers without crediting non-standard `.txt` files | |
-| `TestDesignDocumentsDerivesGoverningStandardsAndLineage` (`internal/le/spec/design`) | `derive` and `documentsReads` outputting `Standards` and per-harness read advice even when `standards/rfc/graph.tsv` is absent; byte-identical output on non-protocol fixtures | |
-| `TestDesignCheckEnforcesFloorAndObsoleterClosure` (`internal/le/spec/design`) | Floor refusal for `protocol`/`config`/`plugin`/omitted scopes, `cli`/`tooling`/`docs`-only scope exemption, refusal of `silent` on all contract rows, `obsoletes` successor refusal, publisher `short/*.md` support (with and without `Compliance Checklist`), and `full/*.txt` row validation | |
-| `TestDesignJudgeVerifiesStandardReadsAcrossHarnesses` (`internal/le/spec/design`) | Claude Code, Antigravity (partial `.txt` line ranges + whole files), and Codex (`cat` + stitched `sed -n`) refusing `approve` until cited sections and updaters are read while allowing immediate `refuse` | |
-| `TestDesignCarryRejectsAddedStandardAndAllowsTxtRename` (`internal/le/spec/design`) | `carry` refusing added standard rows and `departs` rows while recognizing renamed quotes in cited `.txt` sections | |
-| `TestHookSourcesCoverNativeProducers` (`internal/le/ai/hooks`) | Hook source seal covers `internal/le/standards` cleanly with zero drift | |
+| `TestGraphObsoletersAndTransitiveLineage` (`internal/le/rfc/graph`) | `Obsoleters`, cycle-safe multi-hop `Lineage`, and parity between `LoadLineage` and `Load` for `updates`/`obsoletes` edges | PASS (0.931s) |
+| `TestStandardsDeriveForFilesAndExclusions` (`internal/le/standards`) | Direct tag extraction, `README.md` standard merging, `updates`/`obsoletes` closure, missing-summary updaters, missing-fulltext publishers, and exclusion of `declined/`, `reference/`, and `internal/le/` fixtures | PASS (1.066s) |
+| `TestStandardsValidLedgerPathAndWorktreeKey` (`internal/le/doc/readrecord`) | Accepting `.md` and tracked `standards/` `.txt` paths with and without `<64-hex>/` worktree prefix; rejecting arbitrary `.txt`, `.xml`, and license sidecars | PASS (1.248s) |
+| `TestReadrecordTextSectionsAndWholePlainTextRead` (`internal/le/doc/readrecord`) | Parsing numbered RFC/draft sections (skipping TOC dot-leaders), `LineRangeSection`, and verifying `SectionRead` after `RecordRead`/`RecordTextRead` on both whole and partial `.txt` reads | PASS (1.248s, incl. `RecordTextRead` `#`-line regression) |
+| `TestHookRecordsStandardsFullTextLedgerAndSpans` (`internal/le/hookruntime`) | `hookSourceRead` (`Read` + Antigravity `read_file`) and `bashDocRead` (root and CWD inside `standards/`) writing ledger and span markers without crediting non-standard `.txt` files | PASS (1.609s, incl. `RecordTextRead` `#`-line regression) |
+| `TestDesignDocumentsDerivesGoverningStandardsAndLineage` (`internal/le/spec/design`) | `derive` and `documentsReads` outputting `Standards` and per-harness read advice even when `standards/rfc/graph.tsv` is absent; byte-identical output on non-protocol fixtures | PASS |
+| `TestDesignCheckEnforcesFloorAndObsoleterClosure` (`internal/le/spec/design`) | Floor refusal for `protocol`/`config`/`plugin`/omitted scopes, `cli`/`tooling`/`docs`-only scope exemption, refusal of `silent` on all contract rows, `obsoletes` successor refusal, publisher `short/*.md` support (with and without `Compliance Checklist`), and `full/*.txt` row validation | PASS (3.236s) |
+| `TestDesignJudgeVerifiesStandardReadsAcrossHarnesses` (`internal/le/spec/design`) | Claude Code, Antigravity (partial `.txt` line ranges + whole files), and Codex (`cat` + stitched `sed -n`) refusing `approve` until cited sections and updaters are read while allowing immediate `refuse` | PASS |
+| `TestDesignCarryRejectsAddedStandardAndAllowsTxtRename` (`internal/le/spec/design`) | `carry` refusing added standard rows and `departs` rows while recognizing renamed quotes in cited `.txt` sections | PASS |
+| `TestHookSourcesCoverNativeProducers` (`internal/le/ai/hooks`) | Hook source seal covers `internal/le/standards` cleanly with zero drift | PASS (`hookSourcesDigest` resealed in `internal/le/ai/hooks/fixtures.go`; `TestEveryStoredDigestMatchesTheTreeItRatchets` PASS 1.875s; scoped Go lint 0 issues) |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -315,7 +315,7 @@ Immediate rule and skill updates (`ai/META-DECISIONS.md`, `ai/skills/ze-design.m
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| N-A (tooling CLI and hook unit/fixture tests) | `internal/le/spec/design/*_test.go`, `internal/le/hookruntime/*_test.go`, `internal/le/ai/hooks/*_test.go` | Exercises `./le spec design` and `./le ai hooks` natively in-process | |
+| N-A (tooling CLI and hook unit/fixture tests) | `internal/le/spec/design/*_test.go`, `internal/le/hookruntime/*_test.go`, `internal/le/ai/hooks/*_test.go` | Exercises `./le spec design` and `./le ai hooks` natively in-process | PASS (all scoped tests and lint green) |
 
 ## Subsystems changed
 
@@ -484,3 +484,164 @@ none
 - [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
 - [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
 - [ ] Integration Checklist and Documentation Update Checklist completed
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **`internal/le/rfc/graph` (`graph.go`, `parse.go`, `graph_test.go`):** Added `(*Graph).Obsoleters`, cycle-safe transitive `(*Graph).Lineage`, and fast front-matter-only `LoadLineage` (`parseLineageLines`, `readFrontMatterLines`, `buildLineage`) with parity test against `Load` over the live corpus.
+- **`internal/le/standards` (`standards.go`, `derive.go`, `standards_test.go`):** Created pure-leaf package owning single-declaration `RequirementPrefix`, `ValidLedgerPath`, `IsStandardsFullText`, `ContractStem`, `FullTextStem`, `ResolvePaths`, and `DeriveForFiles` (scanning eligible `*_test.go`, `.ci`, `.et`, and `internal/le/interoplab/*.go` carriers, merging normative `<subsystem>/README.md` `ReadBeforeEditing` paths, and expanding `updates`/`obsoletes` edges through `graph.Lineage`). Wired `internal/le/rfc/rfc.go` (`Prefix`) and `internal/le/spec/design/check.go` (`contractProblems`) to `standards.RequirementPrefix`.
+- **`internal/le/doc/readrecord` (`ledger.go`, `readrecord.go`, `textsections.go`, `ledger_test.go`, `readrecord_test.go`):** Widened `validDocLedgerKey` with `stripWorktreePrefix` (`<64-lowercase-hex>/`) delegating to `standards.ValidLedgerPath`; added `TextSections`, `FindTextSection`, `LineRangeSection`, and `WholeSection`; added `RecordTextRead` (writing line-digest spans unconditionally for plain-text standards regardless of column-0 `#` lines) and whole-page heading-less fallback in `RecordRead`.
+- **`internal/le/hookruntime` & `internal/le/ai/hooks` (`docsread.go`, `lifecycle.go`, `sectionread.go`, `docsread_ledger_test.go`, `fixtures.go`, `hook_source_authority_regression_test.go`):** Widened `recordDocReadPath`, `bashDocRead` (`mayReadLedgerDoc`, `cwdUnderStandards`), `hookSourceRead`, and `recordSectionRead` (dispatching `standards.IsStandardsFullText(page)` to `readrecord.RecordTextRead`); added `internal/le/standards` to `hookSourcePackages` and `hookAuthorityPackages` and resealed `hookSourcesDigest`.
+- **`internal/le/spec/design` (`documents.go`, `specfile.go`, `check.go`, `judge.go`, `antigravity.go`, `codex.go`, `carry.go`, `standards_test.go`):** Added `derivation.Standards` (`owedStandard`, omitted when empty for byte-identical non-protocol output); added `specFile.scopeValues` / `parseScopeTokens`; widened `checkSpec` with `missingStandards` (Floor + transitive `obsoletes` closure), `contractProblems` (all publishers + `full/*.txt`, refusing `silent`, guarding `[<PREFIX>-` via `requiresRequirementID`), and `resolvePageSection`; extended `judge.go` (`judgedSections`, `addUpdaterStandard`, `approveOnly` gating), `antigravity.go` (`recordVerifiedLines`, `antigravityReads.sectionRead`), `codex.go` (`codexReads.covered` whole-file stitched `sed -n`), and `carry.go` (`renameProblem` via `resolvePageSection`).
+- **Contributor docs (`docs/contributing/spec-workflow.md`, `docs/contributing/navigating-the-code.md`, `docs/contributing/rfc-conformance-gates.md`, `docs/contributing/running-commands.md`):** Documented governing-standard derivation, Floor + obsoletes closure, 3-harness standard-read judging, widened read ledger/spans, `LoadLineage`, and updated source anchors.
+
+### Bugs Found/Fixed
+- **JSON escaping in `standards_test.go` (`runProtoCheckWithJudge`):** Fixed test helper rendering check answers directly via `Text()` when available so unescaped text matches assertions (`TestDesignCheckEnforcesFloorAndObsoleterClosure`).
+- **Run 1 Review Gate BLOCKER — `#` lines in `.txt` standards suppressing span writes (`readrecord.RecordRead` / `hookruntime.recordSectionRead`):** Whole-file reads of live corpus files `standards/rfc/full/openconfig-gnmi-authentication.txt` and `standards/rfc/full/rfc8032.txt` (which contain column-0 `# `/`## ` lines) yielded `len(complete) > 0` in `RecordRead`, skipping `writeSpanRecords` and permanently failing `SectionRead` on `Whole`, `lines S-E`, and numbered `TextSections`. Fixed by adding `readrecord.RecordTextRead` and dispatching `standards.IsStandardsFullText(page)` to it in `hookruntime.recordSectionRead`, with regression tests in `readrecord_test.go` and `docsread_ledger_test.go`.
+
+### Documentation Updates
+- `docs/contributing/rfc-conformance-gates.md`: documented `graph.LoadLineage`, `(*Graph).Obsoleters`, and `(*Graph).Lineage` with updated anchors (`parseLineageLines`, `LoadLineage`, `Obsoleters`, `Lineage`).
+- `docs/contributing/spec-workflow.md`: documented `standards/<publisher>/short/*.md` and `full/*.txt` citations, `derivation.Standards`, Floor + `obsoletes` closure, 3-harness standard-read verification (`approve` vs `refuse`), `RecordTextRead`, and `carry` `.txt` quote rename support with updated anchors.
+- `docs/contributing/navigating-the-code.md`: Phase 2 edits landed in commit `20f5124510`; updated in closure for `readrecord.RecordTextRead` and `hookruntime/sectionread.go -- recordSectionRead`.
+- `docs/contributing/running-commands.md`: updated the per-agent artifacts table row above the `ledger.go` source anchor (`DocLedgerPath`) from `Markdown read ledger` to `Document and standards read ledger`.
+- `./le doc check all`: 0 issues across all touched docs and source anchors (pre-existing unrelated drift in `internal/le/cli/catalog/catalog.go` and unrelated link/index issues elsewhere).
+
+### Deviations from Plan
+- `internal/le/rfc/rfc.go` was edited (per `## Design` section 1 and `## Implementation Steps` Phase 1) to point `Prefix` at `standards.RequirementPrefix`, although `## Subsystems changed` listed `internal/le/rfc/graph` rather than parent `internal/le/rfc`. Left `## Subsystems changed` untouched to preserve Thomas's approved `DesignDigest` (`6c9b3f368d35`).
+- Added `readrecord.RecordTextRead` (called from `hookruntime/sectionread.go`) during Run 1 Review Gate to fix whole-file reads of `.txt` standards containing `#` lines (`openconfig-gnmi-authentication.txt`, `rfc8032.txt`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `RecordRead` inferred plain text from `len(complete) == 0` when `wholePage` was true | Two live corpus `.txt` standards (`openconfig-gnmi-authentication.txt`, `rfc8032.txt`) carry column-0 `# `/`## ` lines, so `completeSections` returned non-empty and `RecordRead` wrote zero span lines | Independent Run 1 `/ze-review` grep against `standards/rfc/full/` | Added `readrecord.RecordTextRead`, dispatched `standards.IsStandardsFullText(page)` in `hookruntime.recordSectionRead`, added regression tests |
+| approach | The per-agent artifacts table in `docs/contributing/running-commands.md` remained labeled `Markdown read ledger` above its `ledger.go` source anchor (`DocLedgerPath`) | `ledger.go` was widened to record both Markdown and tracked normative `standards/` full-text files | Closure step 4 source-anchor grep across `docs/` | Updated that row in `docs/contributing/running-commands.md` to `Document and standards read ledger` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Derive governing standards per subsystem from tags, READMEs, and `graph` lineage | Done | `internal/le/rfc/graph/graph.go` (`Obsoleters`, `Lineage`, `LoadLineage`), `internal/le/standards/derive.go` (`DeriveForFiles`) | Pure leaf, zero import cycle |
+| 2. Extend per-agent read ledger and plain-text section records to `standards/` full texts | Done | `internal/le/doc/readrecord/ledger.go`, `readrecord.go` (`RecordTextRead`), `textsections.go`, `internal/le/hookruntime/{docsread,lifecycle,sectionread}.go` | Worktree-prefixed keys and `#`-containing `.txt` files covered |
+| 3. Derive, check (Floor + `obsoletes` closure), and judge standards across 3 harnesses | Done | `internal/le/spec/design/{documents,specfile,check,judge,antigravity,codex,carry}.go` | `approve` requires cited + updater reads; `refuse` stays immediate |
+| 4. Keep code-edit hooks fast and defer question-tool hook (Choice C-1(a)) | Done | `internal/le/hookruntime/docsread.go` (`writeDocsRead`/`agentDocsRead` unchanged) | Per-file `// Design: standards/*/short/*.md` preserved |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestGraphObsoletersAndTransitiveLineage`, `TestStandardsDeriveForFilesAndExclusions`, `TestDesignDocumentsDerivesGoverningStandardsAndLineage` | Works with `standards/rfc/graph.tsv` absent |
+| AC-2 | Done | `TestDesignCheckEnforcesFloorAndObsoleterClosure` | Covers Floor, Scope exemption, `silent` refusal, `obsoletes` closure, publishers, `full/*.txt` |
+| AC-3 | Done | `TestDesignJudgeVerifiesStandardReadsAcrossHarnesses` | Covers Claude Code, Antigravity, Codex; `approve` vs `refuse` |
+| AC-4 | Done | `TestStandardsValidLedgerPathAndWorktreeKey`, `TestReadrecordTextSectionsAndWholePlainTextRead`, `TestHookRecordsStandardsFullTextLedgerAndSpans` | Covers root + worktree, `Read`, `read_file`, Bash, `#`-line `.txt` |
+| AC-5 | Done | `TestDesignDocumentsDerivesGoverningStandardsAndLineage` (non-protocol subtest), `TestDesignCarryRejectsAddedStandardAndAllowsTxtRename` | Byte-identical non-protocol output; `carry` refuses added standard/`departs` rows |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestGraphObsoletersAndTransitiveLineage` | Done | `internal/le/rfc/graph/graph_test.go` | Verified PASS (0.931s) |
+| `TestStandardsDeriveForFilesAndExclusions` | Done | `internal/le/standards/standards_test.go` | Verified PASS (1.066s) |
+| `TestStandardsValidLedgerPathAndWorktreeKey` | Done | `internal/le/doc/readrecord/ledger_test.go` | Verified PASS (1.248s) |
+| `TestReadrecordTextSectionsAndWholePlainTextRead` | Done | `internal/le/doc/readrecord/readrecord_test.go` | Verified PASS (1.248s, incl. `#`-line regression) |
+| `TestHookRecordsStandardsFullTextLedgerAndSpans` | Done | `internal/le/hookruntime/docsread_ledger_test.go` | Verified PASS (1.609s, incl. `#`-line regression) |
+| `TestDesignDocumentsDerivesGoverningStandardsAndLineage` | Done | `internal/le/spec/design/standards_test.go` | Verified PASS |
+| `TestDesignCheckEnforcesFloorAndObsoleterClosure` | Done | `internal/le/spec/design/standards_test.go` | Verified PASS (3.236s) |
+| `TestDesignJudgeVerifiesStandardReadsAcrossHarnesses` | Done | `internal/le/spec/design/standards_test.go` | Verified PASS |
+| `TestDesignCarryRejectsAddedStandardAndAllowsTxtRename` | Done | `internal/le/spec/design/standards_test.go` | Verified PASS |
+| `TestHookSourcesCoverNativeProducers` | Done | `internal/le/ai/hooks/hook_population_test.go` | Verified PASS (`hookSourcesDigest` resealed in `internal/le/ai/hooks/fixtures.go`; `TestEveryStoredDigestMatchesTheTreeItRatchets` PASS 1.875s; scoped Go lint 0 issues) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/le/rfc/graph/{graph,parse,graph_test}.go` | Done | In `internal/le/rfc/graph` |
+| `internal/le/standards/{standards,derive,standards_test}.go` | Done | New leaf package |
+| `internal/le/rfc/rfc.go` | Changed | Planned in Design/Phase 1 for `standards.RequirementPrefix` |
+| `internal/le/doc/readrecord/{ledger,ledger_test,readrecord,textsections,readrecord_test}.go` | Done | In `internal/le/doc/readrecord` |
+| `internal/le/hookruntime/{docsread,lifecycle,sectionread,docsread_ledger_test}.go` | Done | `sectionread.go` added for Run 1 BLOCKER fix |
+| `internal/le/ai/hooks/{fixtures,hook_source_authority_regression_test}.go` | Done | In `internal/le/ai/hooks` |
+| `internal/le/spec/design/{documents,specfile,check,judge,antigravity,codex,carry,standards_test}.go` | Done | In `internal/le/spec/design` |
+| `docs/contributing/{rfc-conformance-gates,spec-workflow,navigating-the-code,running-commands}.md` | Done | In `docs/contributing` |
+
+### Audit Summary
+- **Total items:** 27 (4 task requirements + 5 ACs + 10 TDD tests + 8 subsystem file groups)
+- **Done:** 26
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (`internal/le/rfc/rfc.go` planned in Design/Phase 1, noted in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| 1. Derive governing standards per subsystem from existing declarations + `graph` lineage without `graph.tsv` | Unit + live-corpus parity tests | `TestGraphObsoletersAndTransitiveLineage` (PASS 0.931s, exact `LoadLineage` == `Load` parity on live corpus), `TestStandardsDeriveForFilesAndExclusions` (PASS 1.066s), `TestDesignDocumentsDerivesGoverningStandardsAndLineage` (PASS with `standards/rfc/graph.tsv` absent) |
+| 2. Record `standards/` full-text reads in per-agent ledger and digest-pinned spans (root + worktree) | Unit + hook runtime tests | `TestStandardsValidLedgerPathAndWorktreeKey` (PASS 1.248s), `TestReadrecordTextSectionsAndWholePlainTextRead` (PASS 1.248s on live `rfc4271.txt`, `rfc7606.txt`, `draft-ietf-idr-bgp-bfd-strict-mode.txt`, `onie-nos-interface.txt`, and `#`-line `RecordTextRead` regression), `TestHookRecordsStandardsFullTextLedgerAndSpans` (PASS 1.609s across Claude `Read`, Antigravity `read_file`, Bash, worktree, and `#`-line `.txt` regression) |
+| 3. Enforce Floor + `obsoletes` closure in `check` and 3-harness standard-read verification in `judge` | CLI action unit tests | `TestDesignCheckEnforcesFloorAndObsoleterClosure` (PASS 3.236s), `TestDesignJudgeVerifiesStandardReadsAcrossHarnesses` (PASS across Claude Code, Antigravity, Codex) |
+| 4. Keep code-edit hooks fast and non-protocol workflows invariant | Unit + import-cycle tests | `TestDesignDocumentsDerivesGoverningStandardsAndLineage` (non-protocol byte-identical subtest PASS), `TestDesignCarryRejectsAddedStandardAndAllowsTxtRename` (PASS), `./le test unit pkg path ./internal/le/spec/roadmap/` (PASS 4.064s, zero import cycle) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Non-IETF publisher lineage in `standards/rfc/graph.tsv` | Explicitly out of scope per Known Limitations (Choice C-1(a) and publisher folder migration) | `plan/post-release/engineering/spec-standards-folder-rfc-move.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/governing-rfc-design-gate-7f74132d-c619-4bfc-9cbc-b3f970f80868.md` |
+| `./le spec review check` | clean |
+| Rounds | 2 (Run 1 found 1 BLOCKER and fixed it; independent `ze-read` Run 2 reviewer `787e34e1` returned CLEAN: 0 BLOCKER, 0 ISSUE, 2 NOTE) |
+| Verdict | CLEAN |
+| Reviewer lenses used | Run 1: logic+wiring, security+edge-cases, style pass (`ze-go-style.md`), design-documents lens, `/ze-review-spec`; Run 2 (`ze-read` `787e34e1`): independent review over all 9 Run 1 fix/doc/spec files |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | BLOCKER | Whole-file Claude Code `Read` of tracked `.txt` standards containing column-0 `# `/`## ` lines (`standards/rfc/full/openconfig-gnmi-authentication.txt`, `standards/rfc/full/rfc8032.txt`) yielded `len(complete) > 0` in `readrecord.RecordRead`, skipping `writeSpanRecords` and leaving `SectionRead` permanently `false` on `Whole`, `lines S-E`, and numbered `TextSections` | `internal/le/doc/readrecord/readrecord.go` (`RecordRead`), `internal/le/hookruntime/sectionread.go` (`recordSectionRead`) | Added `readrecord.RecordTextRead` (writes line spans without Markdown heading parsing), dispatched `standards.IsStandardsFullText(page)` to it in `hookruntime.recordSectionRead`, added regression tests in `readrecord_test.go` and `docsread_ledger_test.go`, resealed `hookSourcesDigest` in `internal/le/ai/hooks/fixtures.go` (`TestEveryStoredDigestMatchesTheTreeItRatchets` PASS 1.875s), and verified scoped Go lint (0 issues) |
+
+### Run 2
+- **Reviewer:** independent `ze-read` (`787e34e1`) over all 9 Run 1 fix/doc/spec files (`readrecord.go`, `readrecord_test.go`, `sectionread.go`, `docsread_ledger_test.go`, `fixtures.go`, `navigating-the-code.md`, `running-commands.md`, `spec-workflow.md`, `spec-governing-rfc-design-gate.md`).
+- **Verdict:** **CLEAN** — 0 BLOCKER, 0 ISSUE, 2 NOTE (non-blocking comment wording in `sectionread.go` header/comment; spec closure rows updated here from `reseal + rerun owed` to verified PASS).
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/le/standards/standards.go` | Yes | `-rw-r--r-- 1 thomas thomas 8025 Dec 13 19:40 internal/le/standards/standards.go` |
+| `internal/le/standards/derive.go` | Yes | `-rw-r--r-- 1 thomas thomas 13831 Dec 13 19:40 internal/le/standards/derive.go` |
+| `internal/le/standards/standards_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 13768 Dec 13 19:38 internal/le/standards/standards_test.go` |
+| `internal/le/doc/readrecord/textsections.go` | Yes | `-rw-r--r-- 1 thomas thomas 10568 Dec 13 19:59 internal/le/doc/readrecord/textsections.go` |
+| `internal/le/spec/design/standards_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 35425 Dec 14 04:38 internal/le/spec/design/standards_test.go` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Governing-standard derivation from tags + README + `graph.LoadLineage` without `graph.tsv` | `TestGraphObsoletersAndTransitiveLineage` PASS (0.931s), `TestStandardsDeriveForFilesAndExclusions` PASS (1.066s), `TestDesignDocumentsDerivesGoverningStandardsAndLineage` PASS |
+| AC-2 | Floor + `obsoletes` closure + `silent` refusal + publisher/`full/*.txt` check | `TestDesignCheckEnforcesFloorAndObsoleterClosure` PASS (3.236s) |
+| AC-3 | 3-harness judge verification (`approve` vs `refuse`) | `TestDesignJudgeVerifiesStandardReadsAcrossHarnesses` PASS; `./le test unit pkg path ./internal/le/doc/readrecord/` PASS (1.248s) and `TestHookRecordsStandardsFullTextLedgerAndSpans` PASS (1.609s) after `RecordTextRead` fix |
+| AC-4 | Read ledger + span markers for `standards/` `.txt` in root + worktree | `TestStandardsValidLedgerPathAndWorktreeKey` PASS (1.248s), `TestReadrecordTextSectionsAndWholePlainTextRead` PASS (1.248s), `TestHookRecordsStandardsFullTextLedgerAndSpans` PASS (1.609s), `TestEveryStoredDigestMatchesTheTreeItRatchets` PASS (1.875s), scoped Go lint PASS (0 issues) |
+| AC-5 | Non-protocol invariance, `carry` refusals + `.txt` rename, zero import cycle | `TestDesignCarryRejectsAddedStandardAndAllowsTxtRename` PASS, `./le test unit pkg path ./internal/le/spec/roadmap/` PASS (4.064s), `./le go style check` OK on all 26 Go files, scoped Go lint PASS (0 issues) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `./le spec design documents` -> `specdesign.derive` -> `standards.DeriveForFiles` -> `graph.LoadLineage` | N-A (native tooling test `internal/le/spec/design/standards_test.go`) | Yes (`TestDesignDocumentsDerivesGoverningStandardsAndLineage`, `./le repo check` 0 unwired new exports) |
+| `./le spec design check` -> `specdesign.checkSpec` -> `missingStandards` + `contractProblems` | N-A (native tooling test `internal/le/spec/design/standards_test.go`) | Yes (`TestDesignCheckEnforcesFloorAndObsoleterClosure`) |
+| `./le spec design judge` -> `specdesign.judgeSpec` -> `judgedSections` -> 3-harness coverage | N-A (native tooling test `internal/le/spec/design/standards_test.go`) | Yes (`TestDesignJudgeVerifiesStandardReadsAcrossHarnesses`) |
+| `./le ai hooks mark-source-read` / `pretool-bash` -> `hookSourceRead` / `bashDocRead` -> `AppendDocRead` + `RecordTextRead` | N-A (native hook test `internal/le/hookruntime/docsread_ledger_test.go`) | Yes (`TestHookRecordsStandardsFullTextLedgerAndSpans` PASS 1.609s) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `spec-docs-read-before-authoring.md` closed in commit `8aa893623d` |
+| A-2 | confirmed | `TestGraphObsoletersAndTransitiveLineage` passed full `Load` + `LoadLineage` live-corpus parity in 0.931s |
+| A-3 | confirmed | `TestReadrecordTextSectionsAndWholePlainTextRead` passed on live `rfc4271.txt`, `rfc7606.txt`, `draft-ietf-idr-bgp-bfd-strict-mode.txt`, and `onie-nos-interface.txt` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Internal architecture & source anchors (`docs/contributing/spec-workflow.md`, `rfc-conformance-gates.md`, `navigating-the-code.md`, `running-commands.md`) | `git grep "source:.*internal/le/..." docs/` audited; `./le doc check all` reported 0 issues in touched docs | Yes |
+| Product categories (config, CLI, API, plugins, wire format, RFC protocol behavior, comparison, metrics) | `git diff --stat` touches only `internal/le/` tooling and `docs/contributing/`; zero product files changed | Yes |

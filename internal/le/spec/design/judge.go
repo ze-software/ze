@@ -29,7 +29,13 @@ import (
 	"github.com/ze-software/ze/internal/le/doc/doorindex"
 	"github.com/ze-software/ze/internal/le/doc/readrecord"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
+	"github.com/ze-software/ze/internal/le/standards"
 )
+
+// updaterFullTextLinesMax bounds the front-matter line window an independent
+// judge reads when a derived updater standard has only a full .txt file and no
+// short/*.md summary.
+const updaterFullTextLinesMax = 200
 
 // recordsDir holds every record of this area, untracked, written only by
 // `le spec design`.
@@ -171,12 +177,16 @@ type judgeCaller struct {
 }
 
 // judgedSection is one door or section a row of the spec's Design documents
-// table names, which the judge reads before any verdict: a door whole, any
-// other page's section from its heading through the heading that ends it.
+// table names, or a derived updater/obsoleter standard owed before approve: a
+// door whole, any other page's section from its heading through the heading
+// that ends it.
 type judgedSection struct {
 	document string
 	section  readrecord.Section
 	door     bool
+	// approveOnly marks derived-but-uncited updater/obsoleter standards owed
+	// before approve while letting a judge record refuse immediately.
+	approveOnly bool
 }
 
 // line renders the section for the refusal and for the documents action: the
@@ -265,36 +275,66 @@ func (a antigravityReadCoverage) doorRead(door string) (bool, error) {
 }
 
 func (a antigravityReadCoverage) sectionRead(page string, section readrecord.Section) (bool, error) {
-	return a.reads.sectionRead(page, section), nil
+	return a.reads.sectionRead(a.root, page, section)
 }
 
 // judgedSections answers every door and section an agrees or departs row
 // names, once per door and once per page and section, in table order, then the
 // Design decisions section of every page derived carries a decision row on, in
-// the derivation's order: the reads the judge owes before any verdict, which
-// the documents action lists and uncoveredRows filters. The judge holds each
-// decision row of a derived page to a verdict, so it reads that section
-// whatever section the table's row on the page names, or with no row there at
-// all. A silent row cites no words the judge checks, and a page with no row
-// and no decision row says nothing about the change, so neither owes a read. A
-// row whose verdict is none of the three, or whose page or section the
-// checkout does not hold, is the check's to report, so it owes no read.
+// the derivation's order, then every uncited updates/obsoletes standard of a
+// cited RFC (marked approveOnly so immediate refuse stays unblocked): the reads
+// the judge owes, which the documents action lists and uncoveredRows filters.
+// A silent row cites no words the judge checks, and a page with no row and no
+// decision row says nothing about the change, so neither owes a read. A row
+// whose verdict is none of the three, or whose page or section the checkout
+// does not hold, is the check's to report, so it owes no read.
 func judgedSections(rows []tableRow, derived derivation, pages *pageCache) ([]judgedSection, error) {
 	owed := judgedOwed{seen: map[string]bool{}, pages: pages}
+	citedRFC := map[string]bool{}
+	var citedRFCs []string
 	for _, row := range rows {
-		if !slices.Contains([]string{verdictAgrees, verdictDeparts}, row.verdict) {
+		if !isBindingVerdict(row.verdict) {
 			continue
 		}
-		if err := owed.add(row.document, row.section); err != nil {
+		if err := owed.add(row.document, row.section, false); err != nil {
 			return nil, err
+		}
+		ref, ok := rowStandardRef(row.document)
+		if !ok {
+			continue
+		}
+		if ref.publisher != rfcPublisher {
+			continue
+		}
+		citedRFC[ref.stem] = true
+		if !slices.Contains(citedRFCs, ref.stem) {
+			citedRFCs = append(citedRFCs, ref.stem)
 		}
 	}
 	for _, page := range derived.Pages {
 		if !page.OwesRow {
 			continue
 		}
-		if err := owed.add(page.Document, decisionsSection); err != nil {
+		if err := owed.add(page.Document, decisionsSection, false); err != nil {
 			return nil, err
+		}
+	}
+	if derived.lineage != nil {
+		addedUpdater := map[string]bool{}
+		for _, stem := range citedRFCs {
+			for _, edge := range derived.lineage.Lineage(stem) {
+				updater := edge.From
+				if citedRFC[updater] {
+					continue
+				}
+				if addedUpdater[updater] {
+					continue
+				}
+				addedUpdater[updater] = true
+				if err := owed.addUpdaterStandard(updater); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	return owed.sections, nil
@@ -311,18 +351,14 @@ type judgedOwed struct {
 // add owes the read of heading on document: a door whole, any other page's
 // section as the checkout holds it. A page or a section the checkout does
 // not hold owes no read.
-func (o *judgedOwed) add(document, heading string) error {
+func (o *judgedOwed) add(document, heading string, approveOnly bool) error {
 	door := strings.HasPrefix(document, doorindex.Dir+"/")
-	key := document
-	if !door {
-		key += "\x00" + heading
-	}
-	if o.seen[key] {
-		return nil
-	}
-	o.seen[key] = true
 	if door {
-		o.sections = append(o.sections, judgedSection{document: document, door: true})
+		if o.seen[document] {
+			return nil
+		}
+		o.seen[document] = true
+		o.sections = append(o.sections, judgedSection{document: document, door: true, approveOnly: approveOnly})
 		return nil
 	}
 	page, err := o.pages.page(document)
@@ -332,24 +368,101 @@ func (o *judgedOwed) add(document, heading string) error {
 	if page.missing {
 		return nil
 	}
-	section, found := readrecord.Find(page.sections, heading)
+	section, found := resolvePageSection(page, heading)
 	// refuse-by-default: guards judgedSections -- a section the page does not hold is the check's to refuse (judgeRow), so it owes no read
 	if !found {
 		return nil
 	}
-	o.sections = append(o.sections, judgedSection{document: document, section: section})
+	o.addSection(document, section, approveOnly)
+	return nil
+}
+
+// addSection records one resolved section read on document once.
+func (o *judgedOwed) addSection(document string, section readrecord.Section, approveOnly bool) {
+	if section.Start == 0 {
+		return
+	}
+	var keyBuf textbuf.Buffer
+	key := keyBuf.Str(document).Byte(0).Str(section.Heading).String()
+	if o.seen[key] {
+		return
+	}
+	o.seen[key] = true
+	o.sections = append(o.sections, judgedSection{document: document, section: section, approveOnly: approveOnly})
+}
+
+// addUpdaterStandard appends the approve-only read owed for an uncited
+// updating or obsoleting RFC stem: Compliance Checklist when its summary has
+// one, its top-level summary sections (or whole summary) when its summary
+// lacks a checklist, or the first updaterFullTextLinesMax lines (or whole
+// file) of its full .txt when no summary exists.
+func (o *judgedOwed) addUpdaterStandard(stem string) error {
+	summaryPath, fullTextPath := standards.ResolvePaths(o.pages.root, rfcPublisher, stem)
+	if summaryPath != "" {
+		page, err := o.pages.page(summaryPath)
+		if err != nil {
+			return err
+		}
+		if page.missing {
+			return nil
+		}
+		if checklist, hasChecklist := readrecord.Find(page.sections, checklistSection); hasChecklist {
+			o.addSection(summaryPath, checklist, true)
+			return nil
+		}
+		if len(page.sections) == 0 {
+			o.addSection(summaryPath, readrecord.WholeSection(page.rawText), true)
+			return nil
+		}
+		minLevel := page.sections[0].Level
+		for _, sec := range page.sections[1:] {
+			minLevel = min(minLevel, sec.Level)
+		}
+		for _, sec := range page.sections {
+			if sec.Level == minLevel {
+				o.addSection(summaryPath, sec, true)
+			}
+		}
+		return nil
+	}
+	if fullTextPath == "" {
+		return nil
+	}
+	page, err := o.pages.page(fullTextPath)
+	if err != nil {
+		return err
+	}
+	if page.missing {
+		return nil
+	}
+	totalLines := len(splitDiskLines(page.rawText))
+	if totalLines <= 0 {
+		return nil
+	}
+	if totalLines <= updaterFullTextLinesMax {
+		o.addSection(fullTextPath, readrecord.WholeSection(page.rawText), true)
+		return nil
+	}
+	if frontMatter, ok := readrecord.LineRangeSection(page.rawText, 1, updaterFullTextLinesMax); ok {
+		o.addSection(fullTextPath, frontMatter, true)
+	}
 	return nil
 }
 
 // uncoveredRows answers each section judgedSections names for rows and
-// derived that coverage holds no current read record of.
-func uncoveredRows(coverage readCoverage, rows []tableRow, derived derivation, pages *pageCache) ([]judgedSection, error) {
+// derived that coverage holds no current read record of. When verdict is
+// judgeRefuse, approveOnly updater reads are skipped so a judge can record an
+// immediate refusal without reading remaining uncited updaters.
+func uncoveredRows(coverage readCoverage, verdict string, rows []tableRow, derived derivation, pages *pageCache) ([]judgedSection, error) {
 	sections, err := judgedSections(rows, derived, pages)
 	if err != nil {
 		return nil, err
 	}
 	var uncovered []judgedSection
 	for _, judged := range sections {
+		if verdict == judgeRefuse && judged.approveOnly {
+			continue
+		}
 		read, err := judged.read(coverage)
 		if err != nil {
 			return nil, err
@@ -597,7 +710,7 @@ func judgeSpec(root string, spec specFile, caller judgeCaller, verdict, reason s
 	}
 	rows, _, _ := spec.documentsTable()
 	pages := pageCache{root: root, texts: map[string]pageText{}}
-	uncovered, err := uncoveredRows(coverage, rows, derived, &pages)
+	uncovered, err := uncoveredRows(coverage, verdict, rows, derived, &pages)
 	if err != nil {
 		return nil, refuseAction("refused: " + err.Error())
 	}

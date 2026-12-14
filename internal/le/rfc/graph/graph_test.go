@@ -4,6 +4,8 @@ package graph
 // PREVENTS: a cycle or an obsoleted target mis-ordering the tree.
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -69,4 +71,113 @@ func TestGraphCycleSharesLevel(t *testing.T) {
 	if _, ok := g.Level("rfc77"); ok {
 		t.Error("a stem outside the corpus answered a level")
 	}
+}
+
+// TestGraphObsoletersAndTransitiveLineage verifies Obsoleters, cycle-safe
+// multi-hop Lineage (including a 2-node mutual cycle), and exact updates and
+// obsoletes parity between LoadLineage and Load.
+func TestGraphObsoletersAndTransitiveLineage(t *testing.T) {
+	t.Run("obsoleters and multi-hop lineage ignore builds-on", func(t *testing.T) {
+		g := Build(map[string]Text{
+			"rfc100": {},
+			"rfc200": {Obsoletes: []string{"rfc100"}},
+			"rfc250": {Obsoletes: []string{"rfc100"}},
+			"rfc300": {Updates: []string{"rfc200"}},
+			"rfc400": {Obsoletes: []string{"rfc300"}, Updates: []string{"rfc200"}},
+			"rfc500": {Cites: []string{"rfc100", "rfc200"}},
+		})
+		if got := g.Obsoleters("rfc100"); !slices.Equal(got, []string{"rfc200", "rfc250"}) {
+			t.Errorf("Obsoleters(rfc100) = %v, want [rfc200 rfc250]", got)
+		}
+		if got := g.Obsoleters("rfc400"); len(got) != 0 {
+			t.Errorf("Obsoleters(rfc400) = %v, want empty", got)
+		}
+		want := []Edge{
+			{From: "rfc200", Kind: KindObsoletes, To: "rfc100"},
+			{From: "rfc250", Kind: KindObsoletes, To: "rfc100"},
+			{From: "rfc300", Kind: KindUpdates, To: "rfc200"},
+			{From: "rfc400", Kind: KindUpdates, To: "rfc200"},
+			{From: "rfc400", Kind: KindObsoletes, To: "rfc300"},
+		}
+		if got := g.Lineage("rfc100"); !slices.Equal(got, want) {
+			t.Errorf("Lineage(rfc100) = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("two-node mutual cycle terminates", func(t *testing.T) {
+		g := Build(map[string]Text{
+			"rfc1": {Obsoletes: []string{"rfc2"}},
+			"rfc2": {Obsoletes: []string{"rfc1"}, Updates: []string{"rfc3"}},
+			"rfc3": {},
+		})
+		want := []Edge{
+			{From: "rfc2", Kind: KindObsoletes, To: "rfc1"},
+		}
+		if got := g.Lineage("rfc1"); !slices.Equal(got, want) {
+			t.Errorf("Lineage(rfc1) = %v, want %v", got, want)
+		}
+		wantFrom3 := []Edge{
+			{From: "rfc1", Kind: KindObsoletes, To: "rfc2"},
+			{From: "rfc2", Kind: KindUpdates, To: "rfc3"},
+			{From: "rfc2", Kind: KindObsoletes, To: "rfc1"},
+		}
+		if got := g.Lineage("rfc3"); !slices.Equal(got, wantFrom3) {
+			t.Errorf("Lineage(rfc3) = %v, want %v", got, wantFrom3)
+		}
+	})
+
+	t.Run("LoadLineage refuses empty file and handles absent tree", func(t *testing.T) {
+		emptyDir := t.TempDir()
+		emptyGraph, err := LoadLineage(emptyDir)
+		if err != nil {
+			t.Fatalf("LoadLineage on absent standards dir: %v", err)
+		}
+		if len(emptyGraph.Nodes()) != 0 {
+			t.Errorf("absent dir nodes = %v, want empty", emptyGraph.Nodes())
+		}
+		fullDir := filepath.Join(emptyDir, "standards", "rfc", "full")
+		if err := os.MkdirAll(fullDir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(fullDir, "rfc9999.txt"), []byte("   \n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadLineage(emptyDir); err == nil {
+			t.Error("LoadLineage accepted empty RFC file; want error")
+		}
+	})
+
+	t.Run("LoadLineage matches Load on real corpus", func(t *testing.T) {
+		tree, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+		if err != nil {
+			t.Fatal(err)
+		}
+		full, err := Load(tree)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		lineage, err := LoadLineage(tree)
+		if err != nil {
+			t.Fatalf("LoadLineage: %v", err)
+		}
+		if !slices.Equal(lineage.Nodes(), full.Nodes()) {
+			t.Errorf("LoadLineage nodes differ from Load: got %d, want %d", len(lineage.Nodes()), len(full.Nodes()))
+		}
+		var wantEdges []Edge
+		for _, edge := range full.Edges() {
+			if isLineageKind(edge.Kind) {
+				wantEdges = append(wantEdges, edge)
+			}
+		}
+		gotEdges := lineage.Edges()
+		if !slices.Equal(gotEdges, wantEdges) {
+			t.Errorf("LoadLineage edges differ from Load lineage edges: got %d, want %d", len(gotEdges), len(wantEdges))
+		}
+		if !slices.Equal(lineage.Lineage("rfc4271"), full.Lineage("rfc4271")) {
+			t.Errorf("Lineage(rfc4271) mismatch between LoadLineage and Load")
+		}
+		if !slices.Equal(lineage.Obsoleters("rfc1771"), full.Obsoleters("rfc1771")) {
+			t.Errorf("Obsoleters(rfc1771) mismatch between LoadLineage and Load")
+		}
+	})
 }

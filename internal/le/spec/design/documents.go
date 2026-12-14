@@ -28,7 +28,9 @@ import (
 	docconsistency "github.com/ze-software/ze/internal/le/doc/consistency"
 	"github.com/ze-software/ze/internal/le/doc/doorindex"
 	docindex "github.com/ze-software/ze/internal/le/doc/index"
+	"github.com/ze-software/ze/internal/le/rfc/graph"
 	speccitation "github.com/ze-software/ze/internal/le/spec/citation"
+	"github.com/ze-software/ze/internal/le/standards"
 )
 
 // architecturePages is the tree whose anchored pages are design
@@ -85,16 +87,32 @@ type availableFact struct {
 	Status   string `json:"status"`
 }
 
+// owedStandard is one governing standard derived for a spec's declared
+// subsystems or files from RFC requirement test tags, subsystem README
+// references, and RFC updates/obsoletes lineage.
+type owedStandard struct {
+	Publisher   string   `json:"publisher"`
+	Stem        string   `json:"stem"`
+	Summary     string   `json:"summary,omitempty"`
+	FullText    string   `json:"full-text,omitempty"`
+	Relation    string   `json:"relation"`
+	DerivedFrom []string `json:"derived-from"`
+}
+
 // derivation is the answer of `le spec design documents`.
 type derivation struct {
 	Spec      string          `json:"spec"`
 	Pages     []owedPage      `json:"pages"`
 	Decisions []owedDecision  `json:"decisions"`
 	Facts     []availableFact `json:"facts"`
+	Standards []owedStandard  `json:"standards,omitempty"`
 	// modified is the pages the spec itself changes, which the check refuses
 	// as silent: its Files to Modify pages, then the tracked pages under each
 	// directory Subsystems changed declares.
 	modified []string
+	// lineage holds the in-process RFC updates/obsoletes graph loaded by
+	// derive so checkSpec and judgedSections reuse it without reloading.
+	lineage *graph.Graph
 }
 
 // What a page line of the derivation says the page owes.
@@ -129,14 +147,31 @@ func (d derivation) Text() string {
 		tb.Str("  ").Str(decision.Document).Str(", ").Str(decisionsSection).Str(", decision of ").
 			Str(decision.Date).Str(": \"").Str(decision.Decision).Str("\"\n")
 	}
-	if len(d.Facts) == 0 {
-		return tb.String()
+	if len(d.Facts) > 0 {
+		tb.Int(int64(len(d.Facts))).Str(" facts of these pages are available to cite as a ").Str(factsSection).
+			Str(" row; none owes a verdict\n")
+		for _, fact := range d.Facts {
+			tb.Str("  ").Str(fact.Document).Str(", ").Str(factsSection).Str(": \"").Str(fact.Fact).Str("\" (").
+				Str(fact.Status).Str(")\n")
+		}
 	}
-	tb.Str(strconv.Itoa(len(d.Facts))).Str(" facts of these pages are available to cite as a ").Str(factsSection).
-		Str(" row; none owes a verdict\n")
-	for _, fact := range d.Facts {
-		tb.Str("  ").Str(fact.Document).Str(", ").Str(factsSection).Str(": \"").Str(fact.Fact).Str("\" (").
-			Str(fact.Status).Str(")\n")
+	if len(d.Standards) > 0 {
+		tb.Int(int64(len(d.Standards))).Str(" governing standards derived for this spec (").
+			Str(standards.RelationDirect).Str(", ").Str(standards.RelationObsoletes).Str(", ").
+			Str(standards.RelationUpdates).Str("):\n")
+		for _, std := range d.Standards {
+			tb.Str("  ").Str(std.Stem).Str(" [").Str(std.Relation).Str("]")
+			if std.Summary != "" {
+				tb.Str(" summary=").Str(std.Summary)
+			}
+			if std.FullText != "" {
+				tb.Str(" full-text=").Str(std.FullText)
+			}
+			if len(std.DerivedFrom) > 0 {
+				tb.Str("  (").Join(std.DerivedFrom, "; ").Byte(')')
+			}
+			tb.Byte('\n')
+		}
 	}
 	return tb.String()
 }
@@ -190,6 +225,7 @@ func derive(root string, spec specFile) (derivation, error) {
 	if err != nil {
 		return derivation{}, err
 	}
+	var readmePaths []string
 	for _, subsystem := range subsystems {
 		if len(subsystem.Files) == 0 {
 			for _, door := range doors.Covering(subsystem.Directory) {
@@ -206,6 +242,11 @@ func derive(root string, spec specFile) (derivation, error) {
 			// an existing non-catch-all file under docs/architecture/.
 			if parsed.PrimaryDesignDoc != "" {
 				add(parsed.PrimaryDesignDoc, "the primary design document of "+subsystem.Directory+" ("+readmePath+")")
+			}
+			for _, docPath := range parsed.ReadBeforeEditing {
+				if !slices.Contains(readmePaths, docPath) {
+					readmePaths = append(readmePaths, docPath)
+				}
 			}
 		}
 		files = append(files, subsystem.Files...)
@@ -250,6 +291,28 @@ func derive(root string, spec specFile) (derivation, error) {
 	}
 	if err := result.addPageRows(root); err != nil {
 		return derivation{}, err
+	}
+	lineage, err := graph.LoadLineage(root)
+	if err != nil {
+		return derivation{}, fmt.Errorf("load RFC lineage: %w", err)
+	}
+	result.lineage = lineage
+	derivedStandards, err := standards.DeriveForFiles(root, files, readmePaths, lineage)
+	if err != nil {
+		return derivation{}, fmt.Errorf("derive governing standards: %w", err)
+	}
+	if len(derivedStandards) > 0 {
+		result.Standards = make([]owedStandard, 0, len(derivedStandards))
+		for _, std := range derivedStandards {
+			result.Standards = append(result.Standards, owedStandard{
+				Publisher:   std.Publisher,
+				Stem:        std.Stem,
+				Summary:     std.Summary,
+				FullText:    std.FullText,
+				Relation:    std.Relation,
+				DerivedFrom: std.DerivedFrom,
+			})
+		}
 	}
 	return result, nil
 }

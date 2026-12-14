@@ -357,8 +357,9 @@ func (r codexReads) sectionRead(page string, section readrecord.Section) (bool, 
 	return r.covered(page, section.Start, section.Through)
 }
 
-// A door requires one whole read. For a section combine exact ranges,
-// including its closing heading, at their current line numbers.
+// A door or whole-file read accepts one whole cat or stitched sed -n ranges
+// covering lines 1..totalLines. For a section, combine exact ranges including
+// its closing heading at their current line numbers.
 func (r codexReads) covered(path string, first, last int) (bool, error) {
 	body, err := os.ReadFile(filepath.Join(r.root, path)) //nolint:gosec // checkout document
 	if err != nil {
@@ -366,15 +367,15 @@ func (r codexReads) covered(path string, first, last int) (bool, error) {
 	}
 	current := string(body)
 	lines := strings.SplitAfter(current, "\n")
+	if len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
 	covered := make([]bool, len(lines))
 	for _, read := range r.files[path] {
 		if read.first == 0 {
 			if read.body == current {
 				return true, nil
 			}
-			continue
-		}
-		if first == 0 {
 			continue
 		}
 		if read.first > len(lines) {
@@ -389,6 +390,15 @@ func (r codexReads) covered(path string, first, last int) (bool, error) {
 		}
 	}
 	if first == 0 {
+		if len(lines) == 0 {
+			return false, nil
+		}
+		return !slices.Contains(covered, false), nil
+	}
+	if first < 1 {
+		return false, nil
+	}
+	if last < first {
 		return false, nil
 	}
 	if last > len(lines) {

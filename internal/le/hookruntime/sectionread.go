@@ -25,6 +25,7 @@ import (
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	speccitation "github.com/ze-software/ze/internal/le/spec/citation"
 	specdesign "github.com/ze-software/ze/internal/le/spec/design"
+	"github.com/ze-software/ze/internal/le/standards"
 )
 
 // architecturePages is the tree whose anchored pages are design
@@ -138,8 +139,14 @@ func recordSectionRead(ctx context) int {
 	if err := os.MkdirAll(filepath.Dir(marker), 0o750); err != nil {
 		return 0
 	}
+	start := max(1, *response.File.StartLine)
+	if standards.IsStandardsFullText(page) {
+		//nolint:errcheck // a Read hook never blocks; a record not written leaves the section owed, and the next judge refusal names it
+		_ = readrecord.RecordTextRead(marker, *response.File.Content, start)
+		return 0
+	}
 	//nolint:errcheck // a Read hook never blocks; a record not written leaves the section owed, and the next edit's refusal names it
-	_ = readrecord.RecordRead(marker, *response.File.Content, max(1, *response.File.StartLine), response.File.TotalLines)
+	_ = readrecord.RecordRead(marker, *response.File.Content, start, response.File.TotalLines)
 	return 0
 }
 

@@ -24,6 +24,7 @@ import (
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	speccitation "github.com/ze-software/ze/internal/le/spec/citation"
 	specpath "github.com/ze-software/ze/internal/le/spec/path"
+	"github.com/ze-software/ze/internal/le/standards"
 )
 
 const sedCommand = "sed"
@@ -51,10 +52,12 @@ func docLedgerFile(ctx context) string {
 	return readrecord.DocLedgerPath(readrecord.SessionDir(ctx.root), fingerprint)
 }
 
-// recordDocReadPath records abs into the caller's per-agent markdown read
-// ledger when abs resolves to an existing regular .md file inside a Ze
-// checkout. Missing files, directories, symlinks escaping the checkout, and
-// non-Markdown files are ignored; read recording never blocks a tool call.
+// recordDocReadPath records abs into the caller's per-agent document read
+// ledger when abs resolves to an existing regular Markdown file or tracked
+// normative standards/ full-text file inside a Ze checkout. Missing files,
+// directories, symlinks escaping the checkout, non-standard .txt files, XML
+// drafts, license sidecars, and declined/reference files are ignored; read
+// recording never blocks a tool call.
 func recordDocReadPath(ctx context, abs string) {
 	if abs == "" {
 		return
@@ -63,7 +66,7 @@ func recordDocReadPath(ctx context, abs string) {
 	if !inside {
 		return
 	}
-	if !strings.HasSuffix(rel, ".md") {
+	if !standards.ValidLedgerPath(rel) {
 		return
 	}
 	target := filepath.Join(checkout.root, filepath.FromSlash(rel))
@@ -345,19 +348,20 @@ func extractSpecDeclaredRepoPaths(root, proposed string) []string {
 }
 
 // ze point: documentation/directives/read-the-doc-before-you-search-or-delegate
-// bashDocRead records plain Bash prints of tracked Markdown files into the
-// caller's per-agent doc-read ledger. It never refuses and skips calls an
-// earlier check refused. Only simple commands joined by `&&` or `;` (with an
-// optional leading `cd <dir>`) running `cat`, `sed -n <range>`, `head`, or
-// `tail` with plain non-expanding operands and no pipelines, redirections,
-// command substitutions, or variable expansions are credited; `grep`, `rg`, and
-// every other command record nothing.
+// bashDocRead records plain Bash prints of tracked Markdown files and tracked
+// normative standards/ full-text files into the caller's per-agent doc-read
+// ledger. It never refuses and skips calls an earlier check refused. Only
+// simple commands joined by `&&` or `;` (with an optional leading `cd <dir>`)
+// running `cat`, `sed -n <range>`, `head`, or `tail` with plain non-expanding
+// operands and no pipelines, redirections, command substitutions, or variable
+// expansions are credited; `grep`, `rg`, and every other command record
+// nothing.
 func bashDocRead(ctx context) *verdict {
 	if ctx.earlierRefused() {
 		return nil
 	}
 	command := stringInput(ctx.input, "command")
-	if !strings.Contains(command, ".md") {
+	if !mayReadLedgerDoc(command, ctx.payload.Cwd) {
 		return nil
 	}
 	parse := ctx.commandParse()
@@ -379,6 +383,34 @@ func bashDocRead(ctx context) *verdict {
 		}
 	}
 	return nil
+}
+
+// mayReadLedgerDoc is a fast pre-filter for bashDocRead before AST inspection:
+// it admits commands referencing Markdown, standards/ paths, or run from a
+// working directory inside standards/. recordDocReadPath remains the sole
+// strict allowlist via standards.ValidLedgerPath.
+func mayReadLedgerDoc(command, cwd string) bool {
+	if strings.Contains(command, ".md") {
+		return true
+	}
+	if strings.Contains(command, "standards/") {
+		return true
+	}
+	if strings.Contains(command, "standards") && strings.Contains(command, ".txt") {
+		return true
+	}
+	return cwdUnderStandards(cwd)
+}
+
+func cwdUnderStandards(cwd string) bool {
+	if cwd == "" {
+		return false
+	}
+	slash := filepath.ToSlash(filepath.Clean(cwd))
+	if strings.HasSuffix(slash, "/standards") {
+		return true
+	}
+	return strings.Contains(slash, "/standards/")
 }
 
 // docReadCalls flattens stmts into simple CallExpr nodes when every statement is

@@ -221,7 +221,7 @@ table from its one declaration.
 |------|---------|
 | 0 | the action did what it names, or a help question was answered |
 | 1 | the action ran and found a problem (a gate's violations, a review that is not clean), or the operation it ran failed |
-| 2 | usage error: an unknown command or action, a word a namespace does not hold, a stray or dash-leading word, a missing or malformed value, a retired spelling, a refused rendering flag |
+| 2 | usage error: an unknown command or action, a word a namespace does not hold, a stray or dash-leading word, a missing or malformed value, a refused rendering flag |
 | 3 | could not run: the checkout, a file or a program the action needs is absent or unreadable, or a `\| save` could not write its file |
 
 The table's parser makes every usage refusal before the action runs: a value
@@ -234,24 +234,6 @@ pass-through area) answers its program's own code.
 
 <!-- source: internal/le/le/root/exitcode.go -- exitCodes -->
 <!-- source: internal/le/le/action/parameter.go -- parseLine, checkValue -->
-
-A retired spelling is refused before le parses anything, with one line
-naming the spelling that does the same work now, the words typed after it
-carried over: `error: le verify lock was renamed: run le job run`. A help
-question about one gets the same refusal with the help word on both sides
-(`le help commit audit` answers `run le help test weakened check`, exit 2),
-and completion after one answers it too, so Tab offers nothing and the
-callback names the successor. `ai` after the help word is the agent
-reference, so a retired `ai` spelling is asked about as `le ai <old> help`.
-The line named is the one le holds now: a successor that a later rename
-retired in turn is followed to its end, so `le spec session claim spec x`
-names `le spec claim x`. The rename map is declared once, in
-`internal/le/le/retired`, and `le doc check retired-commands` reads the same
-map to find callers that still name an old spelling.
-
-<!-- source: internal/le/le/root/dispatch.go -- retiredSpelling, refuseRetired -->
-<!-- source: internal/le/le/root/complete.go -- Complete -->
-<!-- source: internal/le/le/retired/retired.go -- Match, Successor -->
 
 ### The words the launcher reads first
 
@@ -348,8 +330,7 @@ listing, and with no build it completes nothing.
 The `completion` area is a shell callback, so le runs no cache-link repair and
 no before-dispatch hook for it. It offers areas, then actions, then the
 keywords still open: a keyword already given is not offered again unless it
-repeats, a retired keyword is never offered, and an enum's values come only
-after their keyword. A pass-through area completes nothing after its name,
+repeats, and an enum's values come only after their keyword. A pass-through area completes nothing after its name,
 because its program owns those words. A typed word le does not know is refused:
 `./le completion words nosuch ''` names it on stderr and exits 2, so the shell
 offers nothing while a person running it by hand learns which word was wrong.
@@ -999,7 +980,7 @@ session directory and its scratch, and owns what follows:
 |----------|----------|--------------------|-----------------|----------|
 | Commit namespace (8 hex): the commit script and the message | session and agent | `tmp/commit-session-id-<session>` | `tmp/commit-session-id-<session>+<agent>` | `lepath.CommitSession` |
 | Spec claim | session and agent | `tmp/session/.session-<session>` | `tmp/session/.session-<session>+<agent>` | `lepath.SpecClaimMarker` |
-| Markdown read ledger | session and agent | `tmp/session/.doc-read-<session>` | `tmp/session/.doc-read-<session>+<agent>` | `readrecord.DocLedgerPath` |
+| Document and standards read ledger | session and agent | `tmp/session/.doc-read-<session>` | `tmp/session/.doc-read-<session>+<agent>` | `readrecord.DocLedgerPath` |
 | RFC approval | the session alone, because the `ze-test-judge` verdict serves the main thread, whichever agent records it | `tmp/commit-rfc-approved-<ns>.md`, `<ns>` the main thread's namespace | the main thread's file | `lepath.SessionCommitSession` |
 | Test weakening approval | the session alone, for the same reason | `tmp/commit-weakening-approved-<ns>.md`, `<ns>` the main thread's namespace | the main thread's file | `lepath.SessionCommitSession` |
 

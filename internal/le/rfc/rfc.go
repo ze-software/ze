@@ -35,6 +35,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	specpath "github.com/ze-software/ze/internal/le/spec/path"
+	"github.com/ze-software/ze/internal/le/standards"
 )
 
 // area is the word a developer types, and the prefix leaction removes from
@@ -848,7 +849,7 @@ type Tag struct {
 
 // Prefix answers the id prefix of a summary stem: rfc7606 -> RFC7606,
 // draft-foo-bar -> DRAFT-FOO-BAR.
-func Prefix(stem string) string { return strings.ToUpper(stem) }
+func Prefix(stem string) string { return standards.RequirementPrefix(stem) }
 
 func hasRIDStem(rid, stem string) bool {
 	prefix := Prefix(stem)

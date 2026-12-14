@@ -82,6 +82,27 @@ var excludedTargets = map[string]bool{"rfc2119": true, "rfc8174": true}
 // silently shrinks every profile that reaches it. An absent directory holds no
 // texts, so a fixture tree builds an empty graph rather than failing.
 func Load(tree string) (*Graph, error) {
+	texts, err := loadTexts(tree, readFullText)
+	if err != nil {
+		return nil, err
+	}
+	return Build(texts), nil
+}
+
+// LoadLineage reads only the first frontMatterLinesMax lines of each text under
+// standards/rfc/full/ and standards/rfc/drafts/ of tree and builds a graph
+// carrying every in-corpus KindUpdates and KindObsoletes edge. It skips
+// normative reference scanning and Tarjan cycle collapse, producing KindUpdates
+// and KindObsoletes edges identical to Load(tree).
+func LoadLineage(tree string) (*Graph, error) {
+	texts, err := loadTexts(tree, readLineageText)
+	if err != nil {
+		return nil, err
+	}
+	return buildLineage(texts), nil
+}
+
+func loadTexts(tree string, readOne func(path, rel string) (Text, error)) (map[string]Text, error) {
 	texts := map[string]Text{}
 	for _, dir := range []string{"standards/rfc/full", "standards/rfc/drafts"} {
 		entries, err := os.ReadDir(filepath.Join(tree, filepath.FromSlash(dir)))
@@ -103,20 +124,72 @@ func Load(tree string) (*Graph, error) {
 			if entry.IsDir() {
 				continue
 			}
-			body, err := os.ReadFile(filepath.Join(tree, filepath.FromSlash(dir), name)) //nolint:gosec // A text the directory listing of the repository's own rfc tree just named.
+			var relBuf textbuf.Buffer
+			rel := relBuf.Str(dir).Byte('/').Str(name).String()
+			text, err := readOne(filepath.Join(tree, filepath.FromSlash(dir), name), rel)
 			if err != nil {
-				var tb textbuf.Buffer
-				return nil, parseErr(tb.Str(dir).Byte('/').Str(name).Str(": cannot read: ").Str(err.Error()).String())
-			}
-			text, err := Parse(string(body))
-			if err != nil {
-				var tb textbuf.Buffer
-				return nil, parseErr(tb.Str(dir).Byte('/').Str(name).Str(": ").Str(err.Error()).String())
+				return nil, err
 			}
 			texts[stem] = text
 		}
 	}
-	return Build(texts), nil
+	return texts, nil
+}
+
+func readFullText(path, rel string) (Text, error) {
+	body, err := os.ReadFile(path) //nolint:gosec // A text the directory listing of the repository's own rfc tree just named.
+	if err != nil {
+		var tb textbuf.Buffer
+		return Text{}, parseErr(tb.Str(rel).Str(": cannot read: ").Str(err.Error()).String())
+	}
+	text, err := Parse(string(body))
+	if err != nil {
+		var tb textbuf.Buffer
+		return Text{}, parseErr(tb.Str(rel).Str(": ").Str(err.Error()).String())
+	}
+	return text, nil
+}
+
+func readLineageText(path, rel string) (Text, error) {
+	file, err := os.Open(path) //nolint:gosec // A text the directory listing of the repository's own rfc tree just named.
+	if err != nil {
+		var tb textbuf.Buffer
+		return Text{}, parseErr(tb.Str(rel).Str(": cannot read: ").Str(err.Error()).String())
+	}
+	defer file.Close() //nolint:errcheck // read-only
+	lines, empty, err := readFrontMatterLines(file, frontMatterLinesMax)
+	if err != nil {
+		var tb textbuf.Buffer
+		return Text{}, parseErr(tb.Str(rel).Str(": cannot read: ").Str(err.Error()).String())
+	}
+	if empty {
+		var tb textbuf.Buffer
+		return Text{}, parseErr(tb.Str(rel).Str(": the text is empty, so it states no header and no references").String())
+	}
+	return parseLineageLines(lines), nil
+}
+
+type edgeSet struct {
+	texts map[string]Text
+	seen  map[Edge]bool
+	edges []Edge
+}
+
+func (s *edgeSet) add(edge Edge) {
+	if _, inCorpus := s.texts[edge.To]; !inCorpus {
+		return
+	}
+	if edge.To == edge.From {
+		return
+	}
+	if excludedTargets[edge.To] {
+		return
+	}
+	if s.seen[edge] {
+		return
+	}
+	s.seen[edge] = true
+	s.edges = append(s.edges, edge)
 }
 
 // Build makes the graph over texts, keyed by stem.
@@ -137,40 +210,46 @@ func Build(texts map[string]Text) *Graph {
 	}
 	slices.Sort(g.nodes)
 	successor := successors(g.nodes, texts)
-	seen := map[Edge]bool{}
-	add := func(edge Edge) {
-		if _, inCorpus := texts[edge.To]; !inCorpus {
-			return
-		}
-		if edge.To == edge.From {
-			return
-		}
-		if excludedTargets[edge.To] {
-			return
-		}
-		if seen[edge] {
-			return
-		}
-		seen[edge] = true
-		g.edges = append(g.edges, edge)
-	}
+	edges := edgeSet{texts: texts, seen: map[Edge]bool{}}
 	for _, from := range g.nodes {
 		text := texts[from]
 		for _, cited := range text.Cites {
 			if node, isDraft := byDraft[cited]; isDraft {
 				cited = node
 			}
-			add(Edge{From: from, Kind: KindBuildsOn, To: redirect(cited, successor)})
+			edges.add(Edge{From: from, Kind: KindBuildsOn, To: redirect(cited, successor)})
 		}
 		for _, to := range text.Updates {
-			add(Edge{From: from, Kind: KindUpdates, To: to})
+			edges.add(Edge{From: from, Kind: KindUpdates, To: to})
 		}
 		for _, to := range text.Obsoletes {
-			add(Edge{From: from, Kind: KindObsoletes, To: to})
+			edges.add(Edge{From: from, Kind: KindObsoletes, To: to})
 		}
 	}
+	g.edges = edges.edges
 	slices.SortFunc(g.edges, compareEdges)
 	g.collapse()
+	return g
+}
+
+func buildLineage(texts map[string]Text) *Graph {
+	g := &Graph{texts: texts, component: map[string]int{}}
+	for stem := range texts {
+		g.nodes = append(g.nodes, stem)
+	}
+	slices.Sort(g.nodes)
+	edges := edgeSet{texts: texts, seen: map[Edge]bool{}}
+	for _, from := range g.nodes {
+		text := texts[from]
+		for _, to := range text.Updates {
+			edges.add(Edge{From: from, Kind: KindUpdates, To: to})
+		}
+		for _, to := range text.Obsoletes {
+			edges.add(Edge{From: from, Kind: KindObsoletes, To: to})
+		}
+	}
+	g.edges = edges.edges
+	slices.SortFunc(g.edges, compareEdges)
 	return g
 }
 
@@ -337,6 +416,51 @@ func (g *Graph) HeaderObsoletes(stem string) ([]string, bool) {
 
 // Updaters answers every corpus document whose header updates stem, sorted.
 func (g *Graph) Updaters(stem string) []string { return g.sources(KindUpdates, stem) }
+
+// Obsoleters answers every corpus document whose header obsoletes stem, sorted.
+func (g *Graph) Obsoleters(stem string) []string { return g.sources(KindObsoletes, stem) }
+
+// Lineage answers every transitive in-corpus KindUpdates and KindObsoletes edge
+// targeting stem or any of its transitive updaters and obsoletes successors,
+// via a cycle-safe breadth-first traversal of reverse edges. Returned edges are
+// sorted deterministically by From, Kind, and To.
+func (g *Graph) Lineage(stem string) []Edge {
+	// Visited and queue are bounded by the corpus node count plus stem itself.
+	visited := map[string]bool{stem: true}
+	queue := []string{stem}
+	var out []Edge
+	for head := 0; head < len(queue); head++ {
+		target := queue[head]
+		for _, edge := range g.edges {
+			if edge.To != target {
+				continue
+			}
+			if !isLineageKind(edge.Kind) {
+				continue
+			}
+			if edge.From == stem {
+				continue
+			}
+			out = append(out, edge)
+			if !visited[edge.From] {
+				visited[edge.From] = true
+				queue = append(queue, edge.From)
+			}
+		}
+	}
+	slices.SortFunc(out, compareEdges)
+	return out
+}
+
+func isLineageKind(kind Kind) bool {
+	switch kind {
+	case KindUpdates, KindObsoletes:
+		return true
+	case KindUnspecified, KindBuildsOn:
+		return false
+	}
+	return false
+}
 
 func (g *Graph) sources(kind Kind, stem string) []string {
 	var out []string

@@ -376,7 +376,7 @@ func renameProblem(approved, changed tableRow, pages *pageCache) (string, error)
 	if page.missing {
 		return where + " names a page the checkout does not hold", nil
 	}
-	section, found := readrecord.Find(page.sections, changed.section)
+	section, found := resolvePageSection(page, changed.section)
 	if found {
 		return renamedQuoteProblem(where, changed.document, normalized(section.Text), before, after), nil
 	}

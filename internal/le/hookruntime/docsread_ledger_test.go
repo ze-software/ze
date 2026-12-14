@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/le/doc/readrecord"
@@ -426,6 +427,287 @@ func TestDocReadLedgerIsPerAgent(t *testing.T) {
 		childLedger := readAgentDocLedger(t, root, parentConv, childConv)
 		if !childLedger[childDoc] || childLedger[testSampleReadmeRel] {
 			t.Errorf("antigravity child ledger = %v, want only %q", childLedger, childDoc)
+		}
+	})
+}
+
+// TestHookRecordsStandardsFullTextLedgerAndSpans verifies AC-4 across Claude
+// Read, Antigravity read_file, Bash prints (root cwd and cwd inside
+// standards/), and linked worktrees, while ensuring non-standard .txt files,
+// XML drafts, license sidecars, declined/, and reference/ are never credited.
+func TestHookRecordsStandardsFullTextLedgerAndSpans(t *testing.T) {
+	const (
+		rfcRel        = "standards/rfc/full/rfc7606.txt"
+		hashRFCRel    = "standards/rfc/full/rfc8032.txt"
+		draftRel      = "standards/rfc/drafts/draft-foo.txt"
+		onieRel       = "standards/onie/full/onie-nos-interface.txt"
+		nonStdTxtRel  = "ai/doc-coverage-baseline.txt"
+		xmlDraftRel   = "standards/rfc/drafts/x.xml"
+		copyingRel    = "standards/onie/full/x.COPYING"
+		gplRel        = "standards/onie/full/x.GPL-2.0"
+		declinedRel   = "standards/rfc/declined/texts/rfc1.txt"
+		referenceRel  = "standards/reference/ietf/x.txt"
+		sampleRFCTxt  = "1.  Introduction\n\n   Intro body.\n\n3.  Revision to Error Handling\n\n   Treat-as-withdraw.\n"
+		sampleHashRFC = "## First, some preliminaries\n\n1.  Introduction\n\n# Base field Z_p\n   EdDSA overview.\n"
+		sampleDraftTx = "1.  Overview\n\n   Draft intro.\n\n2.  Protocol Details\n\n   Strict mode details.\n"
+		sampleOnieTxt = "Network Operating System Interface\n==================================\n\nInstaller requirements.\n"
+	)
+
+	root := t.TempDir()
+	writeFixtureFile(t, root, rfcRel, sampleRFCTxt)
+	writeFixtureFile(t, root, hashRFCRel, sampleHashRFC)
+	writeFixtureFile(t, root, draftRel, sampleDraftTx)
+	writeFixtureFile(t, root, onieRel, sampleOnieTxt)
+	writeFixtureFile(t, root, nonStdTxtRel, "internal/plugins/legacy\n")
+	writeFixtureFile(t, root, xmlDraftRel, "<rfc/>\n")
+	writeFixtureFile(t, root, copyingRel, "GPL-2.0\n")
+	writeFixtureFile(t, root, gplRel, "GPL-2.0\n")
+	writeFixtureFile(t, root, declinedRel, "1.  Declined\n\n   Body.\n")
+	writeFixtureFile(t, root, referenceRel, "1.  Reference\n\n   Body.\n")
+
+	ignoredPaths := []string{nonStdTxtRel, xmlDraftRel, copyingRel, gplRel, declinedRel, referenceRel}
+
+	sectionMarkerFor := func(t *testing.T, sessionRoot, key, sessionID, agentID string) string {
+		t.Helper()
+		fp, err := lepath.AgentFingerprint(sessionID, agentID)
+		if err != nil {
+			t.Fatalf("AgentFingerprint: %v", err)
+		}
+		return readrecord.SectionMarker(readrecord.SessionDir(sessionRoot), key, fp)
+	}
+
+	t.Run("claude-read-ledger-and-spans", func(t *testing.T) {
+		const sessionID = "sess-std-claude"
+		sendRead := func(rel, content string, start, total int) {
+			t.Helper()
+			abs := filepath.Join(root, filepath.FromSlash(rel))
+			numLines := strings.Count(content, "\n") + 1
+			code, _, errOut := runHook(t, root, testHookMarkSourceRead, map[string]any{
+				"session_id":  sessionID,
+				"tool_name":   toolRead,
+				"tool_use_id": "read-" + rel,
+				"tool_input":  map[string]any{toolInputFilePath: abs, "offset": float64(start), "limit": float64(numLines)},
+				"tool_response": map[string]any{
+					"type": "text",
+					"file": map[string]any{
+						"filePath":   abs,
+						"content":    content,
+						"startLine":  start,
+						"numLines":   numLines,
+						"totalLines": total,
+					},
+				},
+			})
+			if code != 0 {
+				t.Fatalf("mark-source-read %s: code=%d stderr=%q", rel, code, errOut)
+			}
+		}
+
+		// Whole plain-text reads of RFC, RFC containing column-0 `#` comments, and publisher full text.
+		sendRead(rfcRel, sampleRFCTxt, 1, strings.Count(sampleRFCTxt, "\n")+1)
+		sendRead(hashRFCRel, sampleHashRFC, 1, strings.Count(sampleHashRFC, "\n")+1)
+		sendRead(onieRel, sampleOnieTxt, 1, strings.Count(sampleOnieTxt, "\n")+1)
+
+		// Partial read covering only section 1 of draftRel (lines 1..5, through closing heading).
+		draftLines := strings.Split(strings.TrimSuffix(sampleDraftTx, "\n"), "\n")
+		sendRead(draftRel, strings.Join(draftLines[0:5], "\n"), 1, len(draftLines))
+
+		// Ignored files must write neither ledger entries nor section markers.
+		for _, ignored := range ignoredPaths {
+			raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(ignored)))
+			if err != nil {
+				t.Fatalf("read ignored fixture %s: %v", ignored, err)
+			}
+			sendRead(ignored, string(raw), 1, strings.Count(string(raw), "\n")+1)
+		}
+
+		ledger := readAgentDocLedger(t, root, sessionID, "")
+		for _, want := range []string{rfcRel, hashRFCRel, draftRel, onieRel} {
+			if !ledger[want] {
+				t.Errorf("claude ledger missing %q (got %v)", want, ledger)
+			}
+		}
+		if len(ledger) != 4 {
+			t.Errorf("claude ledger recorded unexpected entries: %v", ledger)
+		}
+
+		// Verify whole-file read of a .txt standard containing column-0 `#` lines
+		// still records line spans via RecordTextRead (regression for RFC 8032 /
+		// openconfig-gnmi-authentication.txt).
+		hashMarker := sectionMarkerFor(t, root, hashRFCRel, sessionID, "")
+		if read, err := readrecord.SectionRead(hashMarker, readrecord.WholeSection(sampleHashRFC)); err != nil || !read {
+			t.Errorf("SectionRead(rfc8032 Whole) = (%v, %v), want (true, nil)", read, err)
+		}
+		hashSec1, okHash1 := readrecord.FindTextSection(readrecord.TextSections(sampleHashRFC), "1")
+		if !okHash1 {
+			t.Fatal("FindTextSection(rfc8032, 1) missed")
+		}
+		if read, err := readrecord.SectionRead(hashMarker, hashSec1); err != nil || !read {
+			t.Errorf("SectionRead(rfc8032 sec 1) = (%v, %v), want (true, nil)", read, err)
+		}
+
+		// Verify section spans for rfcRel.
+		rfcMarker := sectionMarkerFor(t, root, rfcRel, sessionID, "")
+		sec3, ok := readrecord.FindTextSection(readrecord.TextSections(sampleRFCTxt), "3")
+		if !ok {
+			t.Fatal("FindTextSection(3) missed")
+		}
+		if read, err := readrecord.SectionRead(rfcMarker, sec3); err != nil || !read {
+			t.Errorf("SectionRead(rfc7606 sec 3) = (%v, %v), want (true, nil)", read, err)
+		}
+		if read, err := readrecord.SectionRead(rfcMarker, readrecord.WholeSection(sampleRFCTxt)); err != nil || !read {
+			t.Errorf("SectionRead(rfc7606 Whole) = (%v, %v), want (true, nil)", read, err)
+		}
+
+		// Verify partial spans for draftRel: section 1 read, section 2 unread.
+		draftMarker := sectionMarkerFor(t, root, draftRel, sessionID, "")
+		draftSecs := readrecord.TextSections(sampleDraftTx)
+		draftSec1, _ := readrecord.FindTextSection(draftSecs, "1")
+		draftSec2, _ := readrecord.FindTextSection(draftSecs, "2")
+		if read, err := readrecord.SectionRead(draftMarker, draftSec1); err != nil || !read {
+			t.Errorf("SectionRead(draft sec 1) = (%v, %v), want (true, nil)", read, err)
+		}
+		if read, err := readrecord.SectionRead(draftMarker, draftSec2); err != nil || read {
+			t.Errorf("SectionRead(draft sec 2) = (%v, %v), want (false, nil)", read, err)
+		}
+
+		// Verify whole span for unnumbered publisher text.
+		onieMarker := sectionMarkerFor(t, root, onieRel, sessionID, "")
+		if read, err := readrecord.SectionRead(onieMarker, readrecord.WholeSection(sampleOnieTxt)); err != nil || !read {
+			t.Errorf("SectionRead(onie Whole) = (%v, %v), want (true, nil)", read, err)
+		}
+
+		// Ignored files must have no section marker file at all.
+		for _, ignored := range ignoredPaths {
+			marker := sectionMarkerFor(t, root, ignored, sessionID, "")
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Errorf("ignored file %q unexpectedly wrote section marker %s (err=%v)", ignored, marker, err)
+			}
+		}
+	})
+
+	t.Run("antigravity-read-file-ledger-and-spans", func(t *testing.T) {
+		const convID = "conv-std-ag"
+		readAll := append([]string{rfcRel, onieRel}, ignoredPaths...)
+		for index, rel := range readAll {
+			code, _, errOut := runAntigravityHook(t, testHookMarkSourceRead, map[string]any{
+				"conversationId": convID,
+				"workspacePaths": []string{root},
+				"hookEventName":  agEventPostToolUse,
+				"cwd":            root,
+				"toolCall": map[string]any{
+					"id":   "ag-std-" + string(rune('a'+index)),
+					"name": testToolReadFile,
+					"args": map[string]any{"Path": filepath.Join(root, filepath.FromSlash(rel))},
+				},
+			})
+			if code != 0 {
+				t.Fatalf("antigravity read_file %s: code=%d stderr=%q", rel, code, errOut)
+			}
+		}
+
+		ledger := readAgentDocLedger(t, root, convID, "")
+		if !ledger[rfcRel] || !ledger[onieRel] || len(ledger) != 2 {
+			t.Errorf("antigravity ledger = %v, want only %q and %q", ledger, rfcRel, onieRel)
+		}
+		rfcMarker := sectionMarkerFor(t, root, rfcRel, convID, "")
+		sec3, _ := readrecord.FindTextSection(readrecord.TextSections(sampleRFCTxt), "3")
+		if read, err := readrecord.SectionRead(rfcMarker, sec3); err != nil || !read {
+			t.Errorf("antigravity SectionRead(rfc7606 sec 3) = (%v, %v), want (true, nil)", read, err)
+		}
+		onieMarker := sectionMarkerFor(t, root, onieRel, convID, "")
+		if read, err := readrecord.SectionRead(onieMarker, readrecord.WholeSection(sampleOnieTxt)); err != nil || !read {
+			t.Errorf("antigravity SectionRead(onie Whole) = (%v, %v), want (true, nil)", read, err)
+		}
+	})
+
+	t.Run("bash-doc-read-root-and-standards-cwd", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			cwd     string
+			command string
+			want    []string
+		}{
+			{name: "cat-rfc", cwd: root, command: "cat " + rfcRel, want: []string{rfcRel}},
+			{name: "head-draft", cwd: root, command: "head -n 5 " + draftRel, want: []string{draftRel}},
+			{name: "sed-onie", cwd: root, command: "sed -n '1,4p' " + onieRel, want: []string{onieRel}},
+			{name: "cd-standards-cat", cwd: root, command: "cd standards && cat rfc/full/rfc7606.txt", want: []string{rfcRel}},
+			{name: "cwd-inside-rfc-full", cwd: filepath.Join(root, "standards", "rfc", "full"), command: "cat rfc7606.txt", want: []string{rfcRel}},
+			{name: "cwd-at-standards", cwd: filepath.Join(root, "standards"), command: "cat onie/full/onie-nos-interface.txt", want: []string{onieRel}},
+			{name: "ignore-non-standard-txt", cwd: root, command: "cat " + nonStdTxtRel, want: nil},
+			{name: "ignore-xml-draft", cwd: root, command: "cat " + xmlDraftRel, want: nil},
+			{name: "ignore-copying", cwd: root, command: "cat " + copyingRel, want: nil},
+			{name: "ignore-declined", cwd: root, command: "cat " + declinedRel, want: nil},
+			{name: "ignore-reference", cwd: root, command: "cat " + referenceRel, want: nil},
+			{name: "ignore-grep-rfc", cwd: root, command: "grep Revision " + rfcRel, want: nil},
+		}
+		for index, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				sessionID := "sess-std-bash-" + string(rune('a'+index))
+				code, _, msg := runHook(t, root, "pretool-bash", map[string]any{
+					"session_id": sessionID,
+					"cwd":        tc.cwd,
+					"tool_name":  toolBash,
+					"tool_input": map[string]any{"command": tc.command},
+				})
+				if code != 0 {
+					t.Fatalf("pretool-bash %q: code=%d msg=%q", tc.command, code, msg)
+				}
+				got := readAgentDocLedger(t, root, sessionID, "")
+				if len(got) != len(tc.want) {
+					t.Fatalf("%q ledger = %v, want %v", tc.command, got, tc.want)
+				}
+				for _, want := range tc.want {
+					if !got[want] {
+						t.Errorf("%q ledger missing %q (got %v)", tc.command, want, got)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("worktree-standards-read", func(t *testing.T) {
+		const sessionID = "sess-std-wt"
+		wtRoot := filepath.Join(root, ".claude", "worktrees", "wt-rfc")
+		writeFixtureFile(t, wtRoot, "go.mod", "module github.com/ze-software/ze\n")
+		writeFixtureFile(t, wtRoot, "feature-gates.txt", "ze_bgp internal/component/bgp\n")
+		writeFixtureFile(t, wtRoot, ".git", "gitdir: ../../../.git/worktrees/wt-rfc\n")
+		writeFixtureFile(t, wtRoot, rfcRel, sampleRFCTxt)
+
+		wtAbs := filepath.Join(wtRoot, filepath.FromSlash(rfcRel))
+		total := strings.Count(sampleRFCTxt, "\n") + 1
+		code, _, errOut := runHook(t, root, testHookMarkSourceRead, map[string]any{
+			"session_id":  sessionID,
+			"tool_name":   toolRead,
+			"tool_use_id": "read-wt-rfc",
+			"tool_input":  map[string]any{toolInputFilePath: wtAbs},
+			"tool_response": map[string]any{
+				"type": "text",
+				"file": map[string]any{
+					"filePath":   wtAbs,
+					"content":    sampleRFCTxt,
+					"startLine":  1,
+					"numLines":   total,
+					"totalLines": total,
+				},
+			},
+		})
+		if code != 0 {
+			t.Fatalf("worktree mark-source-read: code=%d stderr=%q", code, errOut)
+		}
+
+		wantKey := readrecord.CheckoutKey(".claude/worktrees/wt-rfc", rfcRel)
+		ledger := readAgentDocLedger(t, root, sessionID, "")
+		if !ledger[wantKey] {
+			t.Errorf("worktree ledger missing %q (got %v)", wantKey, ledger)
+		}
+		if ledger[rfcRel] {
+			t.Errorf("worktree read leaked into bare root key %q (got %v)", rfcRel, ledger)
+		}
+		wtMarker := sectionMarkerFor(t, root, wantKey, sessionID, "")
+		sec3, _ := readrecord.FindTextSection(readrecord.TextSections(sampleRFCTxt), "3")
+		if read, err := readrecord.SectionRead(wtMarker, sec3); err != nil || !read {
+			t.Errorf("worktree SectionRead(sec 3) = (%v, %v), want (true, nil)", read, err)
 		}
 	})
 }

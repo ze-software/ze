@@ -76,6 +76,10 @@ type antigravityReads struct {
 	// sections maps checkout-relative path -> set of "<digest>\t<heading>"
 	// entries observed from complete sections returned in this conversation.
 	sections map[string]map[string]bool
+	// lines maps checkout-relative path -> 1-based line number -> verified
+	// line text returned by read_file in this conversation, enabling exact
+	// range verification for plain-text standard sections.
+	lines map[string]map[int]string
 	// editedSpec is true when this conversation invoked write_file or
 	// edit_file on the spec being judged.
 	editedSpec bool
@@ -183,6 +187,7 @@ func loadAntigravityReads(root, transcriptPath, specRelative string) (antigravit
 	reads := antigravityReads{
 		wholeDigests: map[string]map[string]bool{},
 		sections:     map[string]map[string]bool{},
+		lines:        map[string]map[int]string{},
 	}
 	partials := map[agyPartialKey]map[int]agyPartialChunk{}
 	lineRuns := map[agyLineFileKey]map[int]string{}
@@ -247,13 +252,32 @@ type agyLineFileKey struct {
 }
 
 // recordAntigravityRead parses one read_file result body and records its
-// whole-file digest (when complete) and complete section digests on reads.
+// whole-file digest (when complete), complete section digests, and verified
+// 1-based line texts on reads.
 func recordAntigravityRead(reads *antigravityReads, docPath, body string) {
-	text, whole, reachesEnd, ok := parseAntigravityRead(body)
+	firstLine, extracted, whole, reachesEnd, ok := parseAntigravityRead(body)
 	if !ok {
 		return
 	}
-	recordParsedRead(reads, docPath, text, whole, reachesEnd)
+	recordVerifiedLines(reads, docPath, firstLine, extracted)
+	recordParsedRead(reads, docPath, strings.Join(extracted, "\n"), whole, reachesEnd)
+}
+
+// recordVerifiedLines stores verified 1-based line texts returned by read_file
+// on reads.lines[docPath], stripping any trailing carriage return.
+func recordVerifiedLines(reads *antigravityReads, docPath string, firstLine int, extracted []string) {
+	if firstLine < 1 {
+		return
+	}
+	if len(extracted) == 0 {
+		return
+	}
+	if reads.lines[docPath] == nil {
+		reads.lines[docPath] = map[int]string{}
+	}
+	for offset, line := range extracted {
+		reads.lines[docPath][firstLine+offset] = strings.TrimRight(line, "\r")
+	}
 }
 
 // recordParsedRead adds whole-file and complete-section digests from one
@@ -332,6 +356,7 @@ func recordStitchedPartials(reads *antigravityReads, partials map[agyPartialKey]
 		if !valid {
 			continue
 		}
+		recordVerifiedLines(reads, key.docPath, key.start, extracted)
 		recordParsedRead(reads, key.docPath, strings.Join(extracted, "\n"), whole, reachesEnd)
 		storeLineRun(lineRuns, key.docPath, key.total, key.start, extracted)
 	}
@@ -446,17 +471,19 @@ func parsePartialChunkMeta(docPath string, match []string, rawBody string) (agyP
 	if byteTotal == 0 {
 		return agyPartialKey{}, agyPartialChunk{}, false
 	}
-	return agyPartialKey{
+	key := agyPartialKey{
 		docPath:   docPath,
 		start:     start,
 		end:       end,
 		total:     total,
 		byteTotal: byteTotal,
-	}, agyPartialChunk{
+	}
+	chunk := agyPartialChunk{
 		byteStart: byteStart,
 		byteEnd:   byteEnd,
 		rawBody:   rawBody,
-	}, true
+	}
+	return key, chunk, true
 }
 
 // isTimestampLine reports whether line is a leading read_file timestamp header.
@@ -479,37 +506,38 @@ func parseIntAtLeast(raw string, minValue int) (int, bool) {
 	return value, true
 }
 
-// parseAntigravityRead extracts the verbatim lines returned by Antigravity's
-// read_file tool from a GENERIC transcript step's content. It handles both
-// complete ranges ("Showing lines S-E of T") and byte-truncated ranges
-// ("Partial read (lines S-E of T). Showing bytes B0-B1 of BT..."). Anything
-// else returns ok false so unreadable or unrecognized output never counts.
-func parseAntigravityRead(content string) (text string, whole, reachesEnd, ok bool) {
+// parseAntigravityRead extracts the starting 1-based line number and complete
+// verbatim lines returned by Antigravity's read_file tool from a GENERIC
+// transcript step's content. It handles both complete ranges ("Showing lines
+// S-E of T") and byte-truncated ranges ("Partial read (lines S-E of T).
+// Showing bytes B0-B1 of BT..."). Anything else returns ok false so unreadable
+// or unrecognized output never counts.
+func parseAntigravityRead(content string) (firstLine int, extracted []string, whole, reachesEnd, ok bool) {
 	header, rawBody, valid := splitAntigravityHeader(content)
 	if !valid {
-		return "", false, false, false
+		return 0, nil, false, false, false
 	}
 	body := strings.Split(rawBody, "\n")
 	if match := agyShowingLinesPattern.FindStringSubmatch(header); match != nil {
-		return parseShowingLines(match, body)
+		return parseShowingLinesList(match, body)
 	}
 	if match := agyPartialReadPattern.FindStringSubmatch(header); match != nil {
-		return parsePartialRead(match, body)
+		return parsePartialReadLines(match, body)
 	}
-	return "", false, false, false
+	return 0, nil, false, false, false
 }
 
-// parseShowingLines decodes a complete line range "Showing lines S-E of T".
-func parseShowingLines(match, body []string) (text string, whole, reachesEnd, ok bool) {
+// parseShowingLinesList decodes a complete line range "Showing lines S-E of T".
+func parseShowingLinesList(match, body []string) (firstLine int, extracted []string, whole, reachesEnd, ok bool) {
 	start, end, total, valid := parseLineBounds(match)
 	if !valid {
-		return "", false, false, false
+		return 0, nil, false, false, false
 	}
-	extracted, whole, reachesEnd, valid := parseNumberedLines(start, end, total, body)
+	extracted, whole, reachesEnd, valid = parseNumberedLines(start, end, total, body)
 	if !valid {
-		return "", false, false, false
+		return 0, nil, false, false, false
 	}
-	return strings.Join(extracted, "\n"), whole, reachesEnd, true
+	return start, extracted, whole, reachesEnd, true
 }
 
 // parseNumberedLines validates that body starts with exact "<n>: " lines for
@@ -531,33 +559,34 @@ func parseNumberedLines(start, end, total int, body []string) (extracted []strin
 	return extracted, start == 1 && end == total, end == total, true
 }
 
-// parsePartialRead decodes a byte-windowed "Partial read (lines S-E of T).
-// Showing bytes B0-B1 of BT..." response. A truncated tail line is dropped so
-// a mid-line byte cut never counts as a complete line.
-func parsePartialRead(match, body []string) (text string, whole, reachesEnd, ok bool) {
+// parsePartialReadLines decodes a byte-windowed "Partial read (lines S-E of T).
+// Showing bytes B0-B1 of BT..." response into its starting 1-based line number
+// and complete verified lines. A truncated tail line is dropped so a mid-line
+// byte cut never counts as a complete line.
+func parsePartialReadLines(match, body []string) (firstLine int, extracted []string, whole, reachesEnd, ok bool) {
 	start, valid := parseIntAtLeast(match[1], 1)
 	if !valid {
-		return "", false, false, false
+		return 0, nil, false, false, false
 	}
 	end, valid := parseIntAtLeast(match[2], start)
 	if !valid {
-		return "", false, false, false
+		return 0, nil, false, false, false
 	}
 	total, valid := parseIntAtLeast(match[3], end)
 	if !valid {
-		return "", false, false, false
+		return 0, nil, false, false, false
 	}
 	byteStart, valid := parseIntAtLeast(match[4], 0)
 	if !valid {
-		return "", false, false, false
+		return 0, nil, false, false, false
 	}
 	byteEnd, valid := parseIntAtLeast(match[5], byteStart)
 	if !valid {
-		return "", false, false, false
+		return 0, nil, false, false, false
 	}
 	byteTotal, valid := parseIntAtLeast(match[6], byteEnd)
 	if !valid {
-		return "", false, false, false
+		return 0, nil, false, false, false
 	}
 
 	lineIndex := 0
@@ -574,11 +603,11 @@ func parsePartialRead(match, body []string) (text string, whole, reachesEnd, ok 
 			lineIndex++
 		}
 		if !foundStart {
-			return "", false, false, false
+			return 0, nil, false, false, false
 		}
 	}
 
-	var extracted []string
+	firstLine = lineNum
 	for lineIndex < len(body) && lineNum <= end {
 		prefix := strconv.Itoa(lineNum) + ": "
 		value, found := strings.CutPrefix(body[lineIndex], prefix)
@@ -593,10 +622,10 @@ func parsePartialRead(match, body []string) (text string, whole, reachesEnd, ok 
 		extracted = extracted[:len(extracted)-1]
 	}
 	if len(extracted) == 0 {
-		return "", false, false, false
+		return 0, nil, false, false, false
 	}
 	completeBytes := byteStart == 0 && byteEnd == byteTotal
-	return strings.Join(extracted, "\n"),
+	return firstLine, extracted,
 		completeBytes && start == 1 && end == total,
 		byteEnd == byteTotal && end == total,
 		true
@@ -680,12 +709,54 @@ func (r antigravityReads) doorRead(root, door string) (bool, error) {
 	return digests[readrecord.WholeDigest(string(body))], nil
 }
 
-// sectionRead reports whether reads holds a complete read of section on page
-// with its current digest.
-func (r antigravityReads) sectionRead(page string, section readrecord.Section) bool {
-	recorded := r.sections[page]
-	if len(recorded) == 0 {
-		return false
+// sectionRead reports whether reads holds a verified read of section on page:
+// a matching Markdown section digest, a matching whole-file digest on disk, or
+// every 1-based line in [section.Start, section.Through] matching the current
+// file on disk. An unreadable file on disk is an error, never counted as read.
+func (r antigravityReads) sectionRead(root, page string, section readrecord.Section) (bool, error) {
+	if recorded := r.sections[page]; len(recorded) != 0 {
+		if recorded[section.Digest()+"\t"+section.Heading] {
+			return true, nil
+		}
 	}
-	return recorded[section.Digest()+"\t"+section.Heading]
+	hasWhole := len(r.wholeDigests[page]) != 0
+	recordedLines := r.lines[page]
+	if !hasWhole && len(recordedLines) == 0 {
+		return false, nil
+	}
+	body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(page))) //nolint:gosec // checkout-relative document path
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read %s: %w", page, err)
+	}
+	if hasWhole {
+		if r.wholeDigests[page][readrecord.WholeDigest(string(body))] {
+			return true, nil
+		}
+	}
+	if len(recordedLines) == 0 {
+		return false, nil
+	}
+	if section.Start < 1 {
+		return false, nil
+	}
+	if section.Through < section.Start {
+		return false, nil
+	}
+	diskLines := splitDiskLines(string(body))
+	if section.Through > len(diskLines) {
+		return false, nil
+	}
+	for lineNum := section.Start; lineNum <= section.Through; lineNum++ {
+		got, seen := recordedLines[lineNum]
+		if !seen {
+			return false, nil
+		}
+		if got != diskLines[lineNum-1] {
+			return false, nil
+		}
+	}
+	return true, nil
 }

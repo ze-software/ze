@@ -156,6 +156,57 @@ func (s specFile) modifiedPages() []string {
 	return pages
 }
 
+// scopeValues answers the normalized lower-case scope tokens declared by the
+// spec's header metadata table (`| Scope | ... |`), before the first `## `
+// section. An absent or empty Scope row returns nil.
+func (s specFile) scopeValues() []string {
+	for line := range strings.SplitSeq(s.text, "\n") {
+		if strings.HasPrefix(line, "## ") {
+			break
+		}
+		if !strings.HasPrefix(strings.TrimSpace(line), "|") {
+			continue
+		}
+		cells := tableCells(line)
+		if len(cells) < 2 {
+			continue
+		}
+		if !strings.EqualFold(cells[0], "Scope") {
+			continue
+		}
+		return parseScopeTokens(cells[1])
+	}
+	return nil
+}
+
+// parseScopeTokens splits a Scope metadata cell on `\|`, `|`, `,`, `/`, `;`,
+// and whitespace into deduplicated lower-case tokens, skipping `-`.
+func parseScopeTokens(raw string) []string {
+	cleaned := strings.ReplaceAll(raw, `\|`, " ")
+	fields := strings.FieldsFunc(cleaned, func(r rune) bool {
+		switch r {
+		case '|', ',', '/', ';', ' ', '\t':
+			return true
+		default:
+			return false
+		}
+	})
+	var tokens []string
+	for _, field := range fields {
+		tok := strings.ToLower(strings.Trim(field, "`"))
+		if tok == "" {
+			continue
+		}
+		if tok == "-" {
+			continue
+		}
+		if !slices.Contains(tokens, tok) {
+			tokens = append(tokens, tok)
+		}
+	}
+	return tokens
+}
+
 // tableRow is one data row of the spec's Design documents table.
 type tableRow struct {
 	// line is the row's 1-based line in the spec.

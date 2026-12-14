@@ -29,6 +29,7 @@ import (
 	specmechanisms "github.com/ze-software/ze/internal/le/spec/mechanisms"
 	specpath "github.com/ze-software/ze/internal/le/spec/path"
 	specstatus "github.com/ze-software/ze/internal/le/spec/status"
+	"github.com/ze-software/ze/internal/le/standards"
 	testweakened "github.com/ze-software/ze/internal/le/test/weakened"
 )
 
@@ -77,6 +78,9 @@ func hookAuthorityPackages(t *testing.T, checkout string) []string {
 		// writeSpecReady asks this package's admission whether Thomas
 		// approved the proposed design.
 		specdesign.Admit,
+		// readrecord and hookruntime validate tracked standards/ full-text
+		// paths through this package.
+		standards.ValidLedgerPath,
 	}
 	packages := make(map[string]bool)
 	for _, producer := range producers {

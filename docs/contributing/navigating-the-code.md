@@ -261,15 +261,19 @@ strips one optional `<64-lowercase-hex>/` worktree prefix produced by
 `CheckoutKey` before validating the relative path through
 `standards.ValidLedgerPath`, which rejects non-standard `.txt` files outside
 `standards/`, `.xml` drafts, license sidecars, `standards/rfc/declined/`, and
-`standards/reference/`. Whole-file plain-text reads with no Markdown headings
-write line-digest span records in `readrecord.RecordRead`, so `SectionRead`
+`standards/reference/`. Plain-text standard reads write line-digest span
+records unconditionally through `readrecord.RecordTextRead` (so texts carrying
+column-0 `#` comments or upstream Markdown headings such as RFC 8032 or
+`openconfig-gnmi-authentication.txt` still record spans), and heading-less
+whole-file reads write spans in `readrecord.RecordRead`, so `SectionRead`
 verifies `TextSections`, `LineRangeSection`, and `WholeSection` reads using the
 same record format.
 <!-- source: internal/le/standards/standards.go -- ValidLedgerPath, IsStandardsFullText -->
 <!-- source: internal/le/doc/readrecord/ledger.go -- validDocLedgerKey, AppendDocRead, ReadDocLedger -->
-<!-- source: internal/le/doc/readrecord/readrecord.go -- RecordRead, SectionRead -->
+<!-- source: internal/le/doc/readrecord/readrecord.go -- RecordRead, RecordTextRead, SectionRead -->
 <!-- source: internal/le/doc/readrecord/textsections.go -- TextSections, FindTextSection, LineRangeSection, WholeSection -->
 <!-- source: internal/le/hookruntime/docsread.go -- recordDocReadPath, bashDocRead, mayReadLedgerDoc -->
+<!-- source: internal/le/hookruntime/sectionread.go -- recordSectionRead -->
 <!-- source: internal/le/hookruntime/lifecycle.go -- hookSourceRead -->
 
 The hook source seal is in `internal/le/ai/hooks/fixtures.go`.

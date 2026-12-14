@@ -9,6 +9,9 @@
 package graph
 
 import (
+	"bufio"
+	"errors"
+	"io"
 	"regexp"
 	"slices"
 	"strconv"
@@ -92,15 +95,49 @@ func Parse(text string) (Text, error) {
 		return Text{}, parseErr("the text is empty, so it states no header and no references")
 	}
 	lines := strings.Split(strings.ReplaceAll(text, "\r", ""), "\n")
+	out := parseLineageLines(lines)
+	section, found := referenceSection(lines)
+	out.HasReferences = found
+	out.Cites = citations(section)
+	return out, nil
+}
+
+// parseLineageLines reads only header and front-matter Updates/Obsoletes links
+// from pre-split document lines, skipping normative reference scanning.
+func parseLineageLines(lines []string) Text {
 	var out Text
 	out.Updates, out.Obsoletes = headerLinks(lines)
 	proseUpdates, proseObsoletes := proseLinks(lines)
 	out.Updates = union(out.Updates, proseUpdates)
 	out.Obsoletes = union(out.Obsoletes, proseObsoletes)
-	section, found := referenceSection(lines)
-	out.HasReferences = found
-	out.Cites = citations(section)
-	return out, nil
+	return out
+}
+
+// readFrontMatterLines reads at most limit lines from r, stripping CR and the
+// trailing LF from each line. empty is true only when r reaches EOF with no
+// non-whitespace text.
+func readFrontMatterLines(r io.Reader, limit int) ([]string, bool, error) {
+	reader := bufio.NewReader(r)
+	lines := make([]string, 0, limit)
+	hasText := false
+	// Bounded by limit (frontMatterLinesMax).
+	for range limit {
+		line, readErr := reader.ReadString('\n')
+		if line != "" {
+			cleaned := strings.TrimSuffix(strings.ReplaceAll(line, "\r", ""), "\n")
+			if strings.TrimSpace(cleaned) != "" {
+				hasText = true
+			}
+			lines = append(lines, cleaned)
+		}
+		if errors.Is(readErr, io.EOF) {
+			return lines, !hasText, nil
+		}
+		if readErr != nil {
+			return nil, false, readErr
+		}
+	}
+	return lines, false, nil
 }
 
 // headerLinks reads the `Updates:` and `Obsoletes:` header lines, with their
