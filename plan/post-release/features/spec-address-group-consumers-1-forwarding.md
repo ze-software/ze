@@ -92,14 +92,14 @@ Not consumers here, each with its reason:
   → Constraint: commit-only is the default; a leaf here carries no reader extension, so a `dns` or `url` group named here is refused at commit by the foundation
 - [ ] `ai/doors/system.md` - process boundary, registration
   → Constraint: a forked plugin uses only delivered values. No reference crosses a process as a pointer.
-- [ ] `ai/doors/forwarding.md` - firewall producers, exact or refuse
+- [ ] `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` - firewall producers, exact or refuse
   → Constraint: "Exact or refuse, at verify": a backend that cannot lower a group set refuses the commit; no member is dropped or approximated
   → Constraint: "The firewall table registry is process-local": the firewall component builds the group sets inside its own parsed tables; no other producer registers them
-- [ ] `ai/doors/config-yang.md` - delivery and validation
+- [ ] `docs/architecture/config/yang-config-design.md` - delivery and validation
   → Constraint: `ConfigReads` roots are delivered at Stage 2, at commit and at SIGHUP and never auto-load the reader; `ze config validate` runs the in-process verifiers, so every refusal here lives in the parse those verifiers call
-- [ ] `ai/doors/system-plugins.md` - policy-route and container plugins
+- [ ] `internal/plugins/policyroute/README.md`, `internal/plugins/container/README.md` - policy-route and container plugins
   → Constraint: "A leaf-list read as one value" and silent skips are the recurring trap; `acceptOf` skips `@` members today
-- [ ] `ai/doors/le-tooling.md` - the converted `.ci` tests and fixtures
+- [ ] `internal/le/README.md` - the converted `.ci` tests and fixtures
   → Constraint: a `.ci` that programs the kernel carries `option=needs-linux`; a compiled fixture returns an error when its assertion fails
 - [ ] `docs/architecture/firewall/table-ownership-and-shutdown-flush.md`, `## Facts`
   → Constraint: every apply deletes and re-adds each Ze table with its sets and elements, so a group set is always programmed whole from the configuration (row "At each apply the nftables backend deletes every Ze table")
