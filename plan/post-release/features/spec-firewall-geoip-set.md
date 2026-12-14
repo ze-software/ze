@@ -40,7 +40,7 @@ licence, for data the RIR files already give).
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `ai/doors/forwarding.md` - the firewall table registry is process-local; a forked producer needs an RPC
+- [ ] `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` - the firewall table registry is process-local; a forked producer needs an RPC
 - [ ] `docs/architecture/firewall/firewall-domain-group.md` - how the old DNS owner supplied kernel sets
   → Decision: the shared address-group owner replaces that process-local path
 - [ ] `docs/architecture/firewall/firewall-irr.md` - the other set-populating plugin
