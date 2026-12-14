@@ -1,5 +1,6 @@
 // Design: docs/architecture/README.md -- the page format: a decision row changes only with Thomas
 // Overview: decisions.go -- the section parser and the row judgment
+// Detail: decisionsbinding.go -- non-design page refusal and shipped-source binding checks
 // Related: register.go -- registers judgeDecisionRows as a change-set check
 // Related: factschange.go -- the Facts change-set check, over the same carried sections
 //
@@ -174,7 +175,9 @@ func LostDecisions(change changecheck.Change) ([]LostDecision, error) {
 
 // ze point: documentation/directives/write-an-owner-decision-into-the-design-decisions-section-of-its-page
 // judgeDecisionRows answers the refusal of a commit that adds a malformed
-// decision row or a section shape problem its parent did not hold, or that
+// decision row or a section shape problem its parent did not hold, adds a
+// decision row on a non-design page (`docs/features/` or `docs/guide/`), adds
+// a decision row alongside shipped source files not bound to that page, or
 // changes or removes a row its parent holds without Thomas's admission:
 // change.OwnerWords from his terminal, or an approved departure.
 func judgeDecisionRows(change changecheck.Change) (string, error) {
@@ -182,7 +185,7 @@ func judgeDecisionRows(change changecheck.Change) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var malformed, unadmitted []string
+	var malformed, unadmitted, misplaced, addedPages []string
 	for i := range sides {
 		side := &sides[i]
 		for _, problem := range addedShapeProblems(side.before.Problems, side.after.Problems) {
@@ -192,6 +195,13 @@ func judgeDecisionRows(change changecheck.Change) (string, error) {
 		for _, row := range added {
 			for _, problem := range JudgeDecisionRow(change.Root, row) {
 				malformed = append(malformed, side.page+": "+problem.Text)
+			}
+		}
+		if len(added) > 0 || (!side.before.Present() && side.after.Present()) {
+			if isNotDecisionPage(side.page) {
+				misplaced = append(misplaced, side.page+": adds a "+DecisionsHeading+" row outside "+architecturePagesTree)
+			} else if len(added) > 0 {
+				addedPages = append(addedPages, side.page)
 			}
 		}
 		for _, decision := range lost {
@@ -205,7 +215,11 @@ func judgeDecisionRows(change changecheck.Change) (string, error) {
 			unadmitted = append(unadmitted, lostText(decision))
 		}
 	}
-	return decisionRefusal(malformed, unadmitted), nil
+	unbound, err := unboundDecisionSources(change, addedPages)
+	if err != nil {
+		return "", err
+	}
+	return decisionRefusal(malformed, unadmitted, misplaced, unbound), nil
 }
 
 // addedShapeProblems answers the shape problems the commit's side of a page
@@ -256,7 +270,7 @@ func lostText(decision LostDecision) string {
 
 // decisionRefusal renders the refusal, or "" when nothing is refused. Each
 // kind of problem carries its why and its fix once.
-func decisionRefusal(malformed, unadmitted []string) string {
+func decisionRefusal(malformed, unadmitted, misplaced, unbound []string) string {
 	var tb textbuf.Buffer
 	for _, line := range malformed {
 		tb.Str(line).Byte('\n')
@@ -264,6 +278,20 @@ func decisionRefusal(malformed, unadmitted []string) string {
 	if len(malformed) != 0 {
 		tb.Str("  why: a decision row records what Thomas decided, and a row that does not resolve records nothing a reader can check\n").
 			Str("  fix: correct each named row (").Str(pageFormat).Str("), then run ./le doc consistency\n")
+	}
+	for _, line := range misplaced {
+		tb.Str(line).Byte('\n')
+	}
+	if len(misplaced) != 0 {
+		tb.Str("  why: docs/features/ and docs/guide/ are not architecture design pages; the pre-edit hook and ./le spec design documents ignore their <!-- source: --> anchors, so a ruling written there does not bind specs or code\n").
+			Str("  fix: move the ").Str(DecisionsHeading).Str(" row to the subsystem's design page under docs/architecture/ and bind each affected file with a // Design: header or a <!-- source: --> anchor there\n")
+	}
+	for _, line := range unbound {
+		tb.Str(line).Byte('\n')
+	}
+	if len(unbound) != 0 {
+		tb.Str("  why: a shipped Go or YANG file changed beside a new ").Str(DecisionsHeading).Str(" row is not protected against regression unless future edits and specs are forced to read that decision page\n").
+			Str("  fix: add // Design: <decision-page> to each named Go file or anchor each named Go/YANG file with <!-- source: <path> -- ... --> on the docs/architecture/ decision page\n")
 	}
 	for _, line := range unadmitted {
 		tb.Str(line).Byte('\n')

@@ -23,7 +23,7 @@ Architecture documents describe how the current implementation is wired. Prefer 
 | Web and UI | [web-interface.md](web-interface.md), [web-components.md](web-components.md), [web-workbench-pages.md](web-workbench-pages.md), [chaos-web-dashboard.md](chaos-web-dashboard.md) | `internal/component/web/` |
 | Fleet management | [fleet-interface.md](fleet-interface.md), [fleet-interface-history.md](fleet-interface-history.md), [fleet-config.md](fleet-config.md), [fleet-alarms.md](fleet-alarms.md) | `internal/component/web/fleetui/`, `internal/component/managed/` |
 | Testing architecture | [testing/](testing/README.md) | `internal/test/cli/*.go`, `internal/test/`, `test/` |
-| Development tooling | [le-tooling.md](le-tooling.md) | `internal/le/` |
+| Development tooling | [le-tooling.md](le-tooling.md), [le/](le/README.md) | `internal/le/` |
 | Session and signal behavior | [behavior/](behavior/README.md) | `internal/component/bgp/fsm/`, `internal/plugins/signal/` |
 | BGP plugin behavior | [bgp/](bgp/README.md), [irr-owner.md](irr-owner.md), [mrt.md](mrt.md) | `internal/component/bgp/plugins/`, `internal/component/bgp/reactor/` |
 | Local RIB internals | [rib/](rib/README.md) | `internal/core/rib/locrib/`, `internal/core/bgp/nlri/nlrisplit/` |
@@ -93,13 +93,19 @@ or the wrong columns are `design-decisions` errors naming the page and the
 row, and a header naming a `.md` page that does not exist is a `design-refs`
 error naming the file and its header line. Tree-wide these are reds owed at
 release. The same judgment runs as a change-set check of `./le commit create`
-(`docs/contributing/committing.md`), which refuses a commit for a malformed
-row it adds and for a row present at its parent that it changes or removes,
-and for nothing the section already held. Adding a row and reordering rows
-need nobody.
+(`docs/contributing/committing.md`), which refuses a commit for:
+
+- a malformed row or section shape problem it adds;
+- a newly added `## Design decisions` row placed on a non-design page under `docs/features/` or `docs/guide/` (the pre-edit hook and `./le spec design documents` ignore `<!-- source: -->` anchors outside `docs/architecture/`, so new rulings belong on a `docs/architecture/` design page);
+- a shipped Go or YANG file (`cmd/ze/`, `cmd/ze-installer/`, `cmd/ze-serial-shell/`, `internal/appliance/`, `internal/component/`, `internal/core/`, `internal/install/`, `internal/plugins/`, `pkg/`, excluding `*_test.go`, `testdata/`, and generated Go files) changed in the same commit as a newly added `## Design decisions` row when that file is bound to none of those decision pages via a `// Design:` header (for Go) or a `<!-- source: -->` anchor on a `docs/architecture/` page (for Go and YANG);
+- a row present at its parent that it changes or removes without Thomas's admission.
+
+It refuses nothing the section already held; adding a well-formed, bound row on
+a `docs/architecture/` page and reordering rows need nobody.
 <!-- source: internal/le/doc/consistency/decisions.go -- ParseDecisions, JudgeDecisionRow, checkDesignDecisions -->
 <!-- source: internal/le/doc/consistency/consistency.go -- checkDesignRefs, designHeader -->
 <!-- source: internal/le/doc/consistency/decisionschange.go -- judgeDecisionRows, LostDecisions -->
+<!-- source: internal/le/doc/consistency/decisionsbinding.go -- isNotDecisionPage, unboundDecisionSources, sourceAnchorPaths -->
 
 A design page also holds what was observed about its subject: what a unit, a
 board or an upstream program does. Such a fact is written in a section of its
