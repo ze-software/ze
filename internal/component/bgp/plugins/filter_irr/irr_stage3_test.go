@@ -112,12 +112,14 @@ func newStage3IRRPlugin() *irrPlugin {
 // TestShowBGPIRRStructuredWiring verifies Stage 3 Choice C-1(a) consolidation:
 // `show bgp irr prefix` retired into `show bgp irr | get prefixes | limit peer`,
 // ASN boundaries (`1..4294967295`; `0`/`-1`/`4294967296` refused), lazy prefixes,
-// `cli:show bgp` bus send declaration, `peers[]` decoding in `peerDetailAnswer`,
+// `cli:show bgp peer` bus send declaration, `peers[]` decoding in `peerDetailAnswer`,
 // and payload contract compliance for `show bgp irr` and `show bgp irr check`.
 //
 // VALIDATES: AC-9, Choice C-1(a) for `filter_irr`.
 // PREVENTS: `show bgp irr prefix` surviving, AS 0 accepted on `| limit asn`,
-// bare `show bgp irr` dumping prefix lists, or stale `cli:show bgp peer` bus sends.
+// bare `show bgp irr` dumping prefix lists, or a bus send wider than the
+// `show bgp peer` subject the worker reads (`cli:show bgp`, which also admits
+// every other `show bgp` child).
 func TestShowBGPIRRStructuredWiring(t *testing.T) {
 	registerIRRPipesForTest(t)
 
@@ -132,18 +134,20 @@ func TestShowBGPIRRStructuredWiring(t *testing.T) {
 		}
 	}
 
-	// 2. Bus send migrated from `cli:show bgp peer` to `cli:show bgp`.
-	hasShowBGP := false
+	// 2. The bus send names the subject the readmit worker dispatches,
+	// `show bgp peer` (docs/architecture/api/commands.md, Design decisions,
+	// 2026-12-14), and nothing wider.
+	hasShowBGPPeer := false
 	for _, send := range filterIRRBusSends() {
-		if send.Message == "cli:show bgp peer" {
-			t.Errorf("filterIRRBusSends still declares retired cli:show bgp peer")
-		}
 		if send.Message == "cli:show bgp" {
-			hasShowBGP = true
+			t.Errorf("filterIRRBusSends declares cli:show bgp, which admits every show bgp child")
+		}
+		if send.Message == "cli:show bgp peer" {
+			hasShowBGPPeer = true
 		}
 	}
-	if !hasShowBGP {
-		t.Errorf("filterIRRBusSends missing cli:show bgp")
+	if !hasShowBGPPeer {
+		t.Errorf("filterIRRBusSends missing cli:show bgp peer")
 	}
 
 	// 3. `peerDetailAnswer` decodes Stage 3 `peers[]` list.

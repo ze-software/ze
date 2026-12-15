@@ -30,12 +30,11 @@ const (
 
 	doctorSeverityError = "error"
 
-	fixUnstorableFamily        = "ze show plugin list"
-	fixShowErrors              = "ze show errors"
-	fixShowBGPRIB              = "ze show bgp rib"
-	fixShowBGPPeers            = "ze show bgp"
-	fixShowBGPPeerPrefix       = "ze show bgp | limit peer "
-	fixShowBGPPeerDetailSuffix = " | extensive"
+	fixUnstorableFamily  = "ze show plugin list"
+	fixShowErrors        = "ze show errors"
+	fixShowBGPRIB        = "ze show bgp rib"
+	fixShowBGPPeers      = "ze show bgp peer"
+	fixShowBGPPeerPrefix = "ze show bgp peer | limit peer "
 
 	maxTrackedSplitFailurePeers = 4096
 	maxTrackedSessionReadyPeers = 4096
@@ -310,7 +309,7 @@ func fitReportText(s string, maxBytes int) string {
 func peerDetailFix(peer string) string {
 	if _, err := netip.ParseAddr(peer); err == nil {
 		var tb textbuf.Buffer
-		return tb.Str(fixShowBGPPeerPrefix).Str(peer).Str(fixShowBGPPeerDetailSuffix).String()
+		return tb.Str(fixShowBGPPeerPrefix).Str(peer).String()
 	}
 	return fixShowBGPPeers
 }

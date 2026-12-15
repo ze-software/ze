@@ -62,7 +62,7 @@ func TestPeerRibDeclaresItsOperations(t *testing.T) {
 	assert.NotContains(t, ribOps, fieldPeer, "%s must not declare retired bare peer filter", cmdRibShow)
 	assert.Empty(t, declaredNames("show bgp peer rib"), "retired show bgp peer rib must declare no pipe operations")
 
-	bgpOps := declaredNames("show bgp")
+	bgpOps := declaredNames("show bgp peer")
 	for _, ribOnly := range []string{
 		pipeOpReceived, pipeOpAdvertised, pipeOpSent, pipeOpSentReceived, pipeOpCandidates,
 		pipeOpBest, pipeOpReason, pipeOpAdjRIBIn, pipeOpPrePolicy,

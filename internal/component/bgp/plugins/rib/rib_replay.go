@@ -999,7 +999,7 @@ func (r *RIBManager) refeedLocal(ctx context.Context, req boundFamilyRequest, se
 		}
 		if !r.currentRefreshSession(req.peer, req.owner, req.session, true) {
 			var fix textbuf.Buffer
-			fix.Str(fixShowBGPPeerPrefix).Str(req.peer.String()).Str(fixShowBGPPeerDetailSuffix)
+			fix.Str(fixShowBGPPeerPrefix).Str(req.peer.String())
 			return nil, opererr.New(
 				"the captured destination session has ended",
 				"The destination session ended before direct-row refeed completed; its replacement session advertises current routes from scratch.",
@@ -1050,7 +1050,7 @@ func (r *RIBManager) refeedLocalRow(ctx context.Context, req boundFamilyRequest,
 	if refusal := classifyRetiredSession(req.session, output, err); refusal != nil {
 		r.settleReplaySessionRetired(req.owner, req.session, refusal)
 		var fix textbuf.Buffer
-		fix.Str(fixShowBGPPeerPrefix).Str(req.peer.String()).Str(fixShowBGPPeerDetailSuffix)
+		fix.Str(fixShowBGPPeerPrefix).Str(req.peer.String())
 		return opererr.Wrap(
 			refusal,
 			"the captured destination session has ended",

@@ -61,7 +61,7 @@ const (
 	// held-prefix cap and cannot track additional rejected prefixes.
 	codeIRRReadmitFull = "doctor-bgp-irr-readmit-full"
 
-	fixShowBGPPeerList  = "ze show bgp"
+	fixShowBGPPeerList  = "ze show bgp peer"
 	fixShowBGPIRR       = "ze show bgp irr"
 	fixConfigValidate   = "ze config validate"
 	exampleShowErrors   = "ze show errors"
@@ -136,7 +136,7 @@ var irrDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "bgp-filter-irr could not confirm a peer session after re-admission refresh",
 		Description: "bgp-filter-irr asked a peer for a ROUTE-REFRESH after an IRR prefix list authorized previously held prefixes, " +
 			"but querying the peer's session state afterward failed. Any prefix still rejected when the peer re-announces will be " +
-			"held again automatically. Remedy: inspect the peer session with `ze show bgp | limit peer <peer> | extensive`.",
+			"held again automatically. Remedy: inspect the peer session with `ze show bgp peer | limit peer <peer>`.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowDiagPref + codeIRRReadmitConfirmFailed},
 	},
 	{

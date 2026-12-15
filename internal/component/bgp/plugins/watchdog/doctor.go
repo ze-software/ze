@@ -32,12 +32,11 @@ const (
 	// Shared canonical code registered by bgp-rib and also reported by bgp-watchdog (AC-18).
 	codeDoctorBGPSessionReadyFailed = "doctor-bgp-session-ready-failed"
 
-	fixShowDoctor              = "ze show doctor"
-	fixShowErrors              = "ze show errors"
-	fixConfigValidate          = "ze config validate"
-	fixShowBGPPeerPrefix       = "ze show bgp | limit peer "
-	fixShowBGPPeerDetailSuffix = " | extensive"
-	fixClearBGPPeerPrefix      = "ze clear bgp peer "
+	fixShowDoctor         = "ze show doctor"
+	fixShowErrors         = "ze show errors"
+	fixConfigValidate     = "ze config validate"
+	fixShowBGPPeerPrefix  = "ze show bgp peer | limit peer "
+	fixClearBGPPeerPrefix = "ze clear bgp peer "
 )
 
 var errWatchdogInvalidBGPConfigJSON = errors.New("bgp-watchdog: invalid bgp configuration JSON")
@@ -255,7 +254,7 @@ func watchdogRefusedFix(peer, endpoint string, err error) string {
 			Str(endpoint).Str("; } } }").String()
 	}
 	if peer != "" {
-		return fixShowBGPPeerPrefix + peer + fixShowBGPPeerDetailSuffix
+		return fixShowBGPPeerPrefix + peer
 	}
 	return fixShowErrors
 }

@@ -377,7 +377,7 @@ func TestRibStatusEmitsPerPeerRouteCounts(t *testing.T) {
 // totals.
 //
 // VALIDATES: statusWithPrefixCounts(scopedTo(fam), false) counts only `fam`; everyFamily counts every family; an unregistered family is refused.
-// PREVENTS: a family-filtered `show bgp | limit family <afi/safi>` reporting all-family
+// PREVENTS: a family-filtered `show bgp peer | limit family <afi/safi>` reporting all-family
 // route counts (the /ze-review NOTE this fixes) — the counts would include IPv6
 // routes for an `ipv4/unicast` filter.
 func TestRibStatusFamilyScopedRouteCounts(t *testing.T) {

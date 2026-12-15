@@ -560,7 +560,7 @@ func (request *ownerExcludedResend) buildFailureError(r *RIBManager, failures []
 		fix = fb.String()
 	default:
 		var fb textbuf.Buffer
-		fb.Str(fixShowBGPPeerPrefix).Str(failures[0].peer.String()).Str(fixShowBGPPeerDetailSuffix)
+		fb.Str(fixShowBGPPeerPrefix).Str(failures[0].peer.String())
 		fix = fb.String()
 	}
 

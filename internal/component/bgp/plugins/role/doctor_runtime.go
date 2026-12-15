@@ -22,11 +22,10 @@ const (
 	// Distinct from bgp-peer-no-role and bgp-role-config (post-config checks in register.go).
 	roleRuntimeDoctorName = "bgp-role-runtime"
 
-	fixShowDoctor              = "ze show doctor"
-	fixShowErrors              = "ze show errors"
-	fixConfigValidate          = "ze config validate"
-	fixShowBGPPeerPrefix       = "ze show bgp | limit peer "
-	fixShowBGPPeerDetailSuffix = " | extensive"
+	fixShowDoctor        = "ze show doctor"
+	fixShowErrors        = "ze show errors"
+	fixConfigValidate    = "ze config validate"
+	fixShowBGPPeerPrefix = "ze show bgp peer | limit peer "
 )
 
 // roleIssues holds the active plugin report queue started by RunRolePlugin.
@@ -134,7 +133,7 @@ func runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 			Str(" in the last hour (reason: ").Str(d.reason).
 			Str("); RFC 9234 role or OTC leak protection rejected or suppressed these routes.")
 		var fixBuf textbuf.Buffer
-		fix := fixBuf.Str(fixShowBGPPeerPrefix).Str(d.peer).Str(fixShowBGPPeerDetailSuffix).String()
+		fix := fixBuf.Str(fixShowBGPPeerPrefix).Str(d.peer).String()
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPRoleRoutesDropped,
 			Severity: string(diagnostic.SeverityWarning),

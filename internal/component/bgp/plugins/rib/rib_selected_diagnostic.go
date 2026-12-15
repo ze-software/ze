@@ -36,8 +36,8 @@ func selectedDestinationFailure(id selectedDestinationID, cause error) string {
 const selectedReportSubject = "selected destinations"
 
 // fixShowBGPPeerRows is the fix for an owed selected destination: the peer rows
-// that `ze show bgp` declares as its `| peers` view.
-const fixShowBGPPeerRows = "ze show bgp | peers"
+// that `ze show bgp peer` answers.
+const fixShowBGPPeerRows = "ze show bgp peer"
 
 func (r *RIBManager) reportSelectedDestinations(ctx context.Context, cause error) error {
 	if cause == nil {

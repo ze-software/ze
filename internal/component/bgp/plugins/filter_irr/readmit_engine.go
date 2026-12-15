@@ -37,7 +37,7 @@ type dispatchEngine struct {
 	plugin *sdk.Plugin
 }
 
-// peerDetailAnswer is the part of `show bgp | limit peer <peer> | recursive` the worker reads.
+// peerDetailAnswer is the part of `show bgp peer | limit peer <peer> | recursive` the worker reads.
 type peerDetailAnswer struct {
 	Peers []struct {
 		Address      string `json:"address"`
@@ -50,7 +50,7 @@ type peerDetailAnswer struct {
 
 func (e dispatchEngine) session(ctx context.Context, peer netip.Addr) (peerSession, error) {
 	var tb textbuf.Buffer
-	command := tb.Str("show bgp | limit peer ").Str(peer.String()).Str(" | recursive").String()
+	command := tb.Str("show bgp peer | limit peer ").Str(peer.String()).Str(" | recursive").String()
 	status, data, err := e.plugin.DispatchCommand(ctx, command)
 	if err != nil {
 		return peerSession{}, err

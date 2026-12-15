@@ -23,10 +23,9 @@ const (
 	grRuntimeDoctorName = "bgp-gr-runtime"
 
 	// Operator fixing commands rendered alone on their own line in doctor output.
-	fixShowDoctor              = "ze show doctor"
-	fixShowErrors              = "ze show errors"
-	fixShowBGPPeerPrefix       = "ze show bgp | limit peer "
-	fixShowBGPPeerDetailSuffix = " | extensive"
+	fixShowDoctor        = "ze show doctor"
+	fixShowErrors        = "ze show errors"
+	fixShowBGPPeerPrefix = "ze show bgp peer | limit peer "
 )
 
 // grCapabilityOmission records one configured GR or LLGR address family that
@@ -62,7 +61,7 @@ type openDecodeFailureSample struct {
 // fixShowBGPPeerDetail returns the exact per-peer detail command alone on one line.
 func fixShowBGPPeerDetail(peer string) string {
 	var tb textbuf.Buffer
-	return tb.Str(fixShowBGPPeerPrefix).Str(peer).Str(fixShowBGPPeerDetailSuffix).String()
+	return tb.Str(fixShowBGPPeerPrefix).Str(peer).String()
 }
 
 // grRuntimeDoctorDeclarations returns the Stage 1 runtime doctor checks declared by bgp-gr.
