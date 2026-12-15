@@ -7,6 +7,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/policy"
@@ -42,7 +43,14 @@ func init() {
 		InProcessConfigVerifier: verifyGeoDNSConfig,
 		RunEngine:               runGeoDNSPlugin,
 	}
-	reg.CLIHandler = func(_ []string) int { return 1 }
+	reg.CLIHandler = func(args []string) int {
+		cfg := cli.BaseConfig(&reg)
+		cfg.GetYANG = reg.YANG.SourceText
+		cfg.ConfigLogger = func(level string) {
+			loggerPtr.Store(slogutil.PluginLogger(reg.Name, level))
+		}
+		return cli.RunPlugin(cfg, args)
+	}
 	reg.ConfigureEngineLogger = func(loggerName string) {
 		if l := slogutil.Logger(loggerName); l != nil {
 			loggerPtr.Store(l)
@@ -99,8 +107,11 @@ func init() {
 	// 5300 is held by something else.
 	config.RegisterListenerProtocols("service-geodns-listener", config.ProtocolUDP, config.ProtocolTCP)
 
-	if err := config.RegisterServiceBlock("service/geodns", "GeoDNS service"); err != nil {
+	if err := config.RegisterServiceBlock(geodnsBlock, "GeoDNS service"); err != nil {
 		panic("BUG: geodns: service block registration: " + err.Error())
+	}
+	if err := config.RegisterScopedTreeValidator("geodns-source", geodnsBlock, validateGeoDNSSources); err != nil {
+		panic("BUG: geodns: source validator registration: " + err.Error())
 	}
 
 	command.RegisterShape([]string{cmdShowGeoDNS}, command.ShapeDoc)

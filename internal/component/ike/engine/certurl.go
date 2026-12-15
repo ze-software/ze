@@ -547,6 +547,30 @@ func ipv4Compatible(addr netip.Addr) (netip.Addr, bool) {
 	return v4, true
 }
 
+// certURLDialControl builds the net.Dialer.Control hook enforcing certURLDenied
+// widened only by the operator-configured allow prefixes.
+func certURLDialControl(allow []netip.Prefix) func(string, string, syscall.RawConn) error {
+	return func(_, address string, _ syscall.RawConn) error {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return errCertURLBlocked
+		}
+		addr, err := netip.ParseAddr(host)
+		if err != nil {
+			return errCertURLBlocked
+		}
+		for _, p := range allow {
+			if p.Contains(addr.Unmap()) {
+				return nil
+			}
+		}
+		if certURLDenied(addr) {
+			return fmt.Errorf("%w: %s", errCertURLBlocked, addr)
+		}
+		return nil
+	}
+}
+
 // certURLClient builds the bounded HTTP client. Every control is set here so a reader can
 // audit them in one place, and so no caller can get a client missing one.
 //
@@ -555,25 +579,7 @@ func ipv4Compatible(addr netip.Addr) (netip.Addr, bool) {
 func certURLClient(allow []netip.Prefix) *http.Client {
 	dialer := &net.Dialer{
 		Timeout: certURLTimeout,
-		Control: func(_, address string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return errCertURLBlocked
-			}
-			addr, err := netip.ParseAddr(host)
-			if err != nil {
-				return errCertURLBlocked
-			}
-			for _, p := range allow {
-				if p.Contains(addr.Unmap()) {
-					return nil
-				}
-			}
-			if certURLDenied(addr) {
-				return fmt.Errorf("%w: %s", errCertURLBlocked, addr)
-			}
-			return nil
-		},
+		Control: certURLDialControl(allow),
 	}
 	return &http.Client{
 		Timeout: certURLTimeout,

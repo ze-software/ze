@@ -3315,6 +3315,38 @@ responder it lists its side established once it has answered.
 <!-- source: internal/component/ike/engine/spd_policy.go -- spdPolicyHasDirection -->
 <!-- source: internal/component/ike/engine/remote_id.go -- textIdentityMatches, checkRemoteIdentity -->
 
+### Address-group traffic selectors (RFC 7296)
+
+`responder-address-group-subnets` and `initiator-address-group-subnets` prove
+policy address-group expansion on IKEv2 `traffic-selector` leaves in both roles
+against strongSwan 6.1.0. In both scenarios, Ze defines `policy address-group
+sites { cidr [ 10.2.0.0/24 ]; }` and `policy address-group branches { cidr [
+10.1.0.0/24 10.3.0.0/24 ]; }` and configures one entry `traffic-selector 1 {
+local { prefix @sites; } remote { prefix @branches; } }`.
+
+- `responder-address-group-subnets` (`checkResponderAddressGroupSubnets`) runs
+  Ze as responder while strongSwan proposes `local_ts = 10.1.0.0/24,
+  10.3.0.0/24` and `remote_ts = 10.2.0.0/24`.
+- `initiator-address-group-subnets` (`checkInitiatorAddressGroupSubnets`) runs
+  Ze as initiator proposing TSi `10.2.0.0/24` and TSr `10.1.0.0/24,
+  10.3.0.0/24` to strongSwan.
+
+Both checkers run `checkAddressGroupSubnets` and require five numbered
+assertions: (1) IKE SA, Child SA `ze-child`, and XFRM states established on
+both peers, (2) exact negotiated selector sets matching both pairs on kernel
+XFRM policies, strongSwan `swanctl --list-sas` (`requireSwanChildSelectors`),
+and Ze `show vpn ipsec dataplane policy | json` (`requireZeDataplaneProtectPairs`)
+plus the expected Ze `is-initiator` role (`checkZeIKERole`), (3) inner host
+loopbacks and routes installed for both branches (`10.1.0.5`, `10.3.0.5`), the
+site (`10.2.0.5`), and an off-policy host (`10.4.0.5`), (4) bidirectional ICMP
+echo traffic across both branches advancing all four directional ESP SA
+counters, and (5) off-policy probes in both directions suffering 100% packet
+loss while Ze's `XfrmOutPolBlock` and `XfrmInPolBlock` rise and all four
+directional ESP SA counters stay unchanged (`requireOffPolicyUntouched`).
+
+<!-- source: internal/le/interoplab/ipsec/address_group_subnets.go -- checkResponderAddressGroupSubnets, checkInitiatorAddressGroupSubnets, checkAddressGroupSubnets, checkZeIKERole, requireSwanChildSelectors, requireZeDataplaneProtectPairs, requireOffPolicyUntouched -->
+<!-- source: internal/le/interoplab/ipsec/checkers.go -- scenarioCheckers -->
+
 ### Live ESP form changes
 
 `esp-form-change` keeps one Child SA while strongSwan sends bare ESP, then

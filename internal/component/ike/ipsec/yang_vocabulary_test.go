@@ -18,9 +18,8 @@ import (
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 
-	// The blank import registers ze-ipsec-conf with the loader. ze-extensions and
-	// ze-types are embedded in the loader itself, and this module imports no other,
-	// so the tree below resolves in a binary that links nothing else.
+	// The blank import registers ze-ipsec-conf (and its imported ze-policy-conf
+	// module via generated YANG glue) with the loader.
 	_ "github.com/ze-software/ze/internal/component/ike/ipsec/yang"
 )
 

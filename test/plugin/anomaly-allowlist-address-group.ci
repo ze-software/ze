@@ -1,0 +1,137 @@
+# Test: Does `anomaly shape allowlist [ @protected ]` validate and boot into
+#       the live `anomaly-shape` responder while `ze config validate` refuses
+#       `allowlist [ not-a-prefix ]` naming `anomaly shape allowlist` and the
+#       offending token?
+# Question: Through the live `ze config validate` and `ze start` entry points,
+#           does `anomaly shape allowlist [ @protected ]` (with `protected`
+#           holding `198.51.100.0/24` and `2001:db8:5::/48`) validate and boot
+#           the responder cleanly (answering `show anomaly shape` as
+#           `enabled=true`, `mode=shadow`, `armed-count=0`), while `allowlist [
+#           not-a-prefix ]` is refused rather than silently dropped?
+# Why a unit test cannot decide it: proves the YANG `policy:address-member`
+# binding, the CLI reference walk refusal, `ConfigReads: [policy]` delivery,
+# and live `anomaly-shape` plugin startup end-to-end.
+# VALIDATES: spec-address-group-consumers-3-services-protocols AC-1, AC-2.
+# PREVENTS: silently dropping unparseable `anomaly shape allowlist` literals or
+#           failing to deliver `policy` alongside `anomaly/shape` at boot.
+
+option=timeout:value=45s
+option=env:var=ze.log.anomaly.shape:value=info
+
+# AC-2: non-prefix literal in anomaly shape allowlist must be refused, not dropped.
+stdin=bad-literal:refused=config-yang-reference:terminator=EOF_BAD
+anomaly {
+	shape {
+		mode shadow;
+		allowlist [ not-a-prefix ];
+	}
+}
+EOF_BAD
+
+# AC-1/AC-14: @protected alongside empty @standby validates cleanly.
+stdin=valid-group:terminator=EOF_VALID
+policy {
+	address-group protected {
+		cidr [ 198.51.100.0/24 2001:db8:5::/48 ];
+	}
+	address-group standby { }
+}
+anomaly {
+	shape {
+		mode shadow;
+		allowlist [ @protected @standby ];
+	}
+}
+EOF_VALID
+
+# ze-peer: accepts BGP connection for the live observer run (matches anomaly-shape-shadow.ci).
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=asn:value=65001
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+stdin=ze-bgp:terminator=EOF_CONF
+policy {
+	address-group protected {
+		cidr [ 198.51.100.0/24 2001:db8:5::/48 ];
+	}
+}
+
+anomaly {
+	shape {
+		mode shadow
+		allowlist [ @protected ]
+	}
+}
+
+bus {
+	endpoint anomaly-shape-test {
+		external {
+			run "le test fixture plugin/anomaly-shape-shadow";
+		}
+		encoding json;
+	}
+}
+
+bgp {
+	filter {
+		import {
+			final accept
+		}
+		export {
+			final accept
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65001
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast {
+					prefix {
+						maximum 10000
+					}
+				}
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+	}
+}
+EOF_CONF
+
+# AC-2: malformed literal refused naming the leaf and offending value.
+cmd=foreground:seq=1:exec=ze config validate -:stdin=bad-literal:exit=1
+expect=stdout:contains=anomaly shape allowlist member "not-a-prefix" is not an IPv4 or IPv6 address or prefix
+expect=stdout:contains=fix: delete anomaly shape allowlist not-a-prefix
+
+# AC-1: group allowlist (with empty standby sibling) validates cleanly.
+cmd=foreground:seq=2:exec=ze config validate -:stdin=valid-group:exit=0
+expect=stdout:contains=configuration valid
+
+# AC-1: live daemon boots anomaly-shape with allowlist [ @protected ] and answers show anomaly shape.
+cmd=background:seq=3:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=4:exec=ze -:stdin=ze-bgp:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=OK: show anomaly shape mode=shadow armed=0
+expect=stderr:contains=anomaly-shape: configured
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

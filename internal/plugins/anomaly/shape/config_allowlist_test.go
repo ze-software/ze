@@ -23,9 +23,10 @@ import (
 // pipeline emits for a leaf-list at each member count, single member first.
 func TestParseConfigAllowlistSingleEntry(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		json string
-		want []netip.Prefix
+		name    string
+		json    string
+		want    []netip.Prefix
+		wantErr bool
 	}{
 		{
 			name: "one prefix, the bare string ToMap emits at count one",
@@ -43,13 +44,19 @@ func TestParseConfigAllowlistSingleEntry(t *testing.T) {
 			want: nil,
 		},
 		{
-			name: "an unparseable prefix is dropped, the rest survive",
-			json: `{"anomaly":{"shape":{"mode":"armed","allowlist":["not-a-prefix","10.0.0.0/8"]}}}`,
-			want: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
+			name:    "an unparseable prefix is refused instead of silently narrowing the allowlist",
+			json:    `{"anomaly":{"shape":{"mode":"armed","allowlist":["not-a-prefix","10.0.0.0/8"]}}}`,
+			wantErr: true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := ParseConfig(tc.json)
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "anomaly shape allowlist")
+				assert.Contains(t, err.Error(), "not-a-prefix")
+				return
+			}
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, cfg.Allowlist)
 		})

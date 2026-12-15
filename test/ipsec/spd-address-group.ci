@@ -1,0 +1,275 @@
+# Functional test: `vpn ipsec policy` with `@address-group` references on local
+# and remote prefixes installs, expands, withdraws, reinstates, and deletes all
+# real Linux kernel XFRM SPD projections across SIGHUP reloads.
+#
+# QUESTION: On a real Linux kernel XFRM SPD, does `vpn ipsec policy bypass-mgmt`
+# with `local { prefix @mgmt; }` (`192.0.2.0/28`, `2001:db8:a::/64`) and
+# `remote { prefix @noc; }` (`198.51.100.0/24`) install only the same-family IPv4
+# OUT, IN, and transit FWD projections (and no IPv6 pair), expand to both pairs
+# when a second IPv4 member (`203.0.113.0/24`) is added to `@noc` via SIGHUP,
+# withdraw every projection when `@noc` becomes `cidr [ none ]`, reinstate them
+# when `@noc` is refilled, and remove every policy when `bypass-mgmt` is deleted?
+# Why a unit test cannot decide it: unit tests drive `reconcileSPDPolicies` over
+# recording dataplane doubles; only a Linux kernel XFRM readback through
+# `show vpn ipsec dataplane policy` (`ListPolicies -> policyInfoFromKernel`)
+# proves the real kernel SPD holds the exact projected directions, selectors,
+# and priorities across every SIGHUP transition.
+#
+# VALIDATES: spec-address-group-consumers-3-services-protocols AC-8, AC-18.
+# PREVENTS: installing cross-family or IPv6 orphan policies when only IPv4 pairs
+#           exist, leaking old projections when a group shrinks to `none`, failing
+#           to reinstate projections when a group refills, or leaving stale XFRM
+#           policies behind after deleting a group-backed SPD entry.
+#
+# WHY EACH NEEDLE BINDS ONE ROW. `reload/live-stages` re-encodes the `show vpn
+# ipsec dataplane policy` answer as compact JSON with sorted map keys: `action`,
+# `direction`, `displaced-final-action`, `displaced-final-entry`, `dst`,
+# `dst-port`, ..., `priority`, `reqid`, `role`, `spd`, `src`, `src-port`. Each
+# needle is one contiguous run of adjacent keys so it cannot span two rows.
+#
+# Gated option=needs-linux:caps=net-admin,bpf: the daemon loads the real xfrm
+# backend and programs real XFRM policies, so this SKIPs on hosts without
+# CAP_NET_ADMIN/CAP_BPF and runs in the QEMU guest (`./le test qemu all`).
+
+# bpf: the default `vpn ipsec application-override deny` loads a cgroup setsockopt guard.
+option=needs-linux:caps=net-admin,bpf
+# Serialize against every other real-XFRM ipsec test: the SPD is NODE-WIDE.
+option=exclusive:group=ipsec-xfrm
+option=env:var=ze_test_ike_port:value=$PORT2
+option=env:var=ze_log_ike:value=info
+option=timeout:value=120s
+
+# Stage 2: add second IPv4 member 203.0.113.0/24 to @noc (policy-only edit).
+tmpfs=config2.conf:terminator=EOF_CONFIG2
+bus {
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+
+policy {
+	address-group mgmt {
+		cidr [ 192.0.2.0/28 2001:db8:a::/64 ];
+	}
+	address-group noc {
+		cidr [ 198.51.100.0/24 203.0.113.0/24 ];
+	}
+}
+
+vpn {
+	ipsec {
+		unmatched bypass;
+		policy bypass-mgmt {
+			action bypass;
+			order 1000;
+			direction both;
+			local {
+				prefix @mgmt;
+			}
+			remote {
+				prefix @noc;
+			}
+		}
+	}
+}
+EOF_CONFIG2
+
+# Stage 3: set @noc to explicit nobody (cidr [ none ]) -> all projections withdrawn.
+tmpfs=config3.conf:terminator=EOF_CONFIG3
+bus {
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+
+policy {
+	address-group mgmt {
+		cidr [ 192.0.2.0/28 2001:db8:a::/64 ];
+	}
+	address-group noc {
+		cidr [ none ];
+	}
+}
+
+vpn {
+	ipsec {
+		unmatched bypass;
+		policy bypass-mgmt {
+			action bypass;
+			order 1000;
+			direction both;
+			local {
+				prefix @mgmt;
+			}
+			remote {
+				prefix @noc;
+			}
+		}
+	}
+}
+EOF_CONFIG3
+
+# Stage 4: refill @noc -> both pairs' projections reinstated.
+tmpfs=config4.conf:terminator=EOF_CONFIG4
+bus {
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+
+policy {
+	address-group mgmt {
+		cidr [ 192.0.2.0/28 2001:db8:a::/64 ];
+	}
+	address-group noc {
+		cidr [ 198.51.100.0/24 203.0.113.0/24 ];
+	}
+}
+
+vpn {
+	ipsec {
+		unmatched bypass;
+		policy bypass-mgmt {
+			action bypass;
+			order 1000;
+			direction both;
+			local {
+				prefix @mgmt;
+			}
+			remote {
+				prefix @noc;
+			}
+		}
+	}
+}
+EOF_CONFIG4
+
+# Stage 5: delete bypass-mgmt -> all policies removed.
+tmpfs=config5.conf:terminator=EOF_CONFIG5
+bus {
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+
+policy {
+	address-group mgmt {
+		cidr [ 192.0.2.0/28 2001:db8:a::/64 ];
+	}
+	address-group noc {
+		cidr [ 198.51.100.0/24 203.0.113.0/24 ];
+	}
+}
+
+vpn {
+	ipsec {
+		unmatched bypass;
+	}
+}
+EOF_CONFIG5
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# Stage 1: mgmt=[192.0.2.0/28, 2001:db8:a::/64], noc=[198.51.100.0/24].
+# OUT decision: 192.0.2.0/28 -> 198.51.100.0/24 at order 1000.
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"out","displaced-final-action":"none","displaced-final-entry":"none","dst":"198.51.100.0/24","dst-port":"any"
+has show vpn ipsec dataplane policy => "priority":1000,"reqid":0,"role":"operator","spd":"node","src":"192.0.2.0/28","src-port":"any"
+# IN decision: reverse 198.51.100.0/24 -> 192.0.2.0/28 at order 1000.
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"in","displaced-final-action":"none","displaced-final-entry":"none","dst":"192.0.2.0/28","dst-port":"any"
+has show vpn ipsec dataplane policy => "priority":1000,"reqid":0,"role":"operator","spd":"node","src":"198.51.100.0/24","src-port":"any"
+# Transit FWD projection: decision (dst 192.0.2.0/28) and FWD gate (dst 198.51.100.0/24, PriorityTransitGate).
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"fwd","displaced-final-action":"none","displaced-final-entry":"none","dst":"192.0.2.0/28","dst-port":"any"
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"fwd","displaced-final-action":"none","displaced-final-entry":"none","dst":"198.51.100.0/24","dst-port":"any"
+has show vpn ipsec dataplane policy => "priority":4294967293,"reqid":0,"role":"operator","spd":"node","src":"192.0.2.0/28","src-port":"any"
+# No IPv6 pair installed (noc has no IPv6 member) and second IPv4 member not present yet.
+lacks show vpn ipsec dataplane policy => 2001:db8:a::/64
+lacks show vpn ipsec dataplane policy => 203.0.113.0/24
+
+# Stage 2: SIGHUP adding 203.0.113.0/24 to @noc -> BOTH IPv4 pairs installed.
+reload config2.conf
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"out","displaced-final-action":"none","displaced-final-entry":"none","dst":"198.51.100.0/24","dst-port":"any"
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"out","displaced-final-action":"none","displaced-final-entry":"none","dst":"203.0.113.0/24","dst-port":"any"
+has show vpn ipsec dataplane policy => "priority":1000,"reqid":0,"role":"operator","spd":"node","src":"203.0.113.0/24","src-port":"any"
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"fwd","displaced-final-action":"none","displaced-final-entry":"none","dst":"203.0.113.0/24","dst-port":"any"
+lacks show vpn ipsec dataplane policy => 2001:db8:a::/64
+
+# Stage 3: SIGHUP setting @noc to cidr [ none ] -> ALL projections withdrawn.
+reload config3.conf
+lacks show vpn ipsec dataplane policy => 192.0.2.0/28
+lacks show vpn ipsec dataplane policy => 198.51.100.0/24
+lacks show vpn ipsec dataplane policy => 203.0.113.0/24
+
+# Stage 4: SIGHUP refilling @noc -> projections reinstated for both pairs.
+reload config4.conf
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"out","displaced-final-action":"none","displaced-final-entry":"none","dst":"198.51.100.0/24","dst-port":"any"
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"out","displaced-final-action":"none","displaced-final-entry":"none","dst":"203.0.113.0/24","dst-port":"any"
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"in","displaced-final-action":"none","displaced-final-entry":"none","dst":"192.0.2.0/28","dst-port":"any"
+has show vpn ipsec dataplane policy => "action":"bypass","direction":"fwd","displaced-final-action":"none","displaced-final-entry":"none","dst":"192.0.2.0/28","dst-port":"any"
+lacks show vpn ipsec dataplane policy => 2001:db8:a::/64
+
+# Stage 5: SIGHUP deleting bypass-mgmt -> all policies removed.
+reload config5.conf
+lacks show vpn ipsec dataplane policy => 192.0.2.0/28
+lacks show vpn ipsec dataplane policy => 198.51.100.0/24
+lacks show vpn ipsec dataplane policy => 203.0.113.0/24
+say SPD-ADDRESS-GROUP-COMPLETE
+EOF_SCRIPT
+
+# ── Stage 1 daemon config (REAL xfrm) ──
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+
+policy {
+	address-group mgmt {
+		cidr [ 192.0.2.0/28 2001:db8:a::/64 ];
+	}
+	address-group noc {
+		cidr [ 198.51.100.0/24 ];
+	}
+}
+
+vpn {
+	ipsec {
+		unmatched bypass;
+		policy bypass-mgmt {
+			action bypass;
+			order 1000;
+			direction both;
+			local {
+				prefix @mgmt;
+			}
+			remote {
+				prefix @noc;
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-bgp:timeout=115s
+
+expect=exit:code=0
+expect=stderr:contains=SPD-ADDRESS-GROUP-COMPLETE
+reject=stderr:pattern=could not install operator SPD policy
+reject=stderr:pattern=LIVE-STAGES line
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error

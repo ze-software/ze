@@ -255,7 +255,24 @@ func anyChildTSPayloads(sa *SA) (*wire.PayloadTS, *wire.PayloadTS) {
 // recordInitiatorSelectorsIn (ts_narrow.go) checks the answer against this record. A proposal
 // that is not recorded here is a ceiling the initiator cannot enforce. The producer writes
 // the record for that reason, rather than the consumer rebuilding it.
+//
+// A failed configured proposal returns nil, nil and NEVER falls through to the
+// absent-policy wildcard branch; production callers call proposeChildTSPayloadsChecked
+// to propagate the error directly.
 func proposeChildTSPayloads(sa *SA) (*wire.PayloadTS, *wire.PayloadTS) {
+	tsi, tsr, err := proposeChildTSPayloadsChecked(sa)
+	// refuse-by-default: guards proposeChildTSPayloadsChecked -- production callers use the checked form to propagate serialization errors; returning nil here ensures no caller falls through to wildcard on failure.
+	if err != nil {
+		return nil, nil
+	}
+	return tsi, tsr
+}
+
+// proposeChildTSPayloadsChecked builds the TSi/TSr of a Child SA REQUEST and
+// returns an explicit error whenever a configured or pinned proposal cannot be
+// serialized conformantly (RFC 7296 Sections 3.13 and 3.13.1), never falling
+// through to the absent-policy wildcard branch.
+func proposeChildTSPayloadsChecked(sa *SA) (*wire.PayloadTS, *wire.PayloadTS, error) {
 	pairs := policyPairs(sa.PeerCfg, true)
 
 	// RFC 3948 Section 5.1: a pool-bound peer's side of every Child SA is its lease, so a
@@ -264,37 +281,48 @@ func proposeChildTSPayloads(sa *SA) (*wire.PayloadTS, *wire.PayloadTS) {
 	// would put the configured remote prefix or the wildcard on the wire, and the
 	// recorded proposal is the ceiling the answer is judged against.
 	if sa.PeerCfg.VirtualIPPoolName() != "" {
-		return proposeLeasedChildTSPayloads(sa, pairs)
+		return proposeLeasedChildTSPayloadsChecked(sa, pairs)
 	}
 
 	// RFC 7296 Section 2.23.1 constrains a transport-mode proposal to the IKE SA's own
 	// address pair, so the rewrite happens BEFORE the wildcard fallback below. A
-	// transport-mode peer never falls back to the wildcard: the wildcard carries a range,
-	// and the MUST asks for exactly one address.
+	// transport-mode peer with configured selectors never falls back to the wildcard:
+	// the wildcard carries a range, and the MUST asks for exactly one address.
 	if wantsTransportMode(sa) {
 		pinned := transportSelectorPairs(sa, pairs)
-		if tsi, tsr := pairsToWire(pinned); tsi != nil && tsr != nil {
-			sa.ProposedChildPairs = pinned
-			return tsi, tsr
+		if len(pinned) == 0 {
+			if len(pairs) == 0 {
+				sa.ProposedChildPairs = nil
+				tsi, tsr := anyChildTSPayloads(sa)
+				return tsi, tsr, nil
+			}
+			sa.ProposedChildPairs = nil
+			return nil, nil, fmt.Errorf("ike: transport-mode proposal for peer %q has no observed endpoint addresses", sa.PeerName)
 		}
-		sa.ProposedChildPairs = nil
-		return anyChildTSPayloads(sa)
+		tsi, tsr := pairsToWire(pinned)
+		if tsi == nil || tsr == nil {
+			sa.ProposedChildPairs = nil
+			return nil, nil, fmt.Errorf("ike: transport-mode traffic selectors for peer %q cannot be encoded on the wire", sa.PeerName)
+		}
+		sa.ProposedChildPairs = pinned
+		return tsi, tsr, nil
 	}
 
 	if len(pairs) == 0 {
 		sa.ProposedChildPairs = nil
-		return anyChildTSPayloads(sa)
+		tsi, tsr := anyChildTSPayloads(sa)
+		return tsi, tsr, nil
 	}
 	tsi, tsr := pairsToWire(pairs)
 	if tsi == nil || tsr == nil {
-		// The wildcard went on the wire, so the wildcard is what was proposed. A record of
-		// the pairs here states a ceiling the peer was never told about. The answer to a
-		// wildcard is then refused because it goes past that ceiling.
+		// Never fall through to the absent-policy wildcard branch when an explicit
+		// policy fails serialization (incomplete combinations, invalid port/protocol,
+		// or selector count outside 1..255).
 		sa.ProposedChildPairs = nil
-		return anyChildTSPayloads(sa)
+		return nil, nil, fmt.Errorf("ike: traffic selectors for peer %q cannot be encoded on the wire", sa.PeerName)
 	}
 	sa.ProposedChildPairs = pairs
-	return tsi, tsr
+	return tsi, tsr, nil
 }
 
 // childRekeyDHGroup answers which Diffie-Hellman group a Child SA rekey runs over, and
@@ -838,7 +866,12 @@ func respondChildRekey(sa *SA, inner []wire.PayloadEntry, old *ChildSA, msgID ui
 	// responder refuses it (initiator.go). A wildcard here would widen the peer's proposal,
 	// and a response without the payloads would drop the criteria Section 2.9 requires.
 	tsi, tsr := pairsToWire(sa.NegotiatedPairs)
-	if tsi == nil || tsr == nil {
+	if tsi == nil {
+		keys.Clear()
+		return nil, nil, fmt.Errorf("%w: the negotiated scope %s cannot be put on the wire",
+			errTSUnacceptable, pairsText(sa.NegotiatedPairs))
+	}
+	if tsr == nil {
 		keys.Clear()
 		return nil, nil, fmt.Errorf("%w: the negotiated scope %s cannot be put on the wire",
 			errTSUnacceptable, pairsText(sa.NegotiatedPairs))

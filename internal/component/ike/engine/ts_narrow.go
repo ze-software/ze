@@ -578,8 +578,19 @@ func prefixLastAddr(ip net.IP, mask net.IPMask) string {
 //	"Systems working with [IPSECARCH] that wish to indicate 'OPAQUE' ports, but not 'ANY'
 //	ports, MUST set the start port to 65535 and the end port to 0."
 //
+// RFC 7296 Section 3.13 carries Number of TSs in a one-octet field holding 1..255
+// selectors. Counts outside 1..255 and payloads exceeding the 16-bit generic-header
+// length are refused before building a payload.
+//
 // ipsec.PortSelector.Wire owns the three encodings. Nothing here writes a port literal.
 func selectorsToWire(sels []tsSelector, payloadType uint8) *wire.PayloadTS {
+	// RFC 7296 Section 3.13: each TS payload holds 1..255 selectors.
+	if len(sels) == 0 {
+		return nil
+	}
+	if len(sels) > wire.MaxTrafficSelectors {
+		return nil
+	}
 	out := make([]wire.TrafficSelector, 0, len(sels))
 	for _, s := range sels {
 		if !s.Port.ValidForProtocol(s.Proto) {
@@ -606,7 +617,14 @@ func selectorsToWire(sels []tsSelector, payloadType uint8) *wire.PayloadTS {
 	if len(out) == 0 {
 		return nil
 	}
-	return &wire.PayloadTS{TSPayloadType: payloadType, TrafficSelectors: out}
+	if len(out) > wire.MaxTrafficSelectors {
+		return nil
+	}
+	p := &wire.PayloadTS{TSPayloadType: payloadType, TrafficSelectors: out}
+	if p.Validate() != nil {
+		return nil
+	}
+	return p
 }
 
 // netRange expands a prefix into the inclusive address range RFC 7296 Section 3.13.1
@@ -981,11 +999,13 @@ func recordInitiatorSelectorsIn(sa *SA, tsi, tsr *wire.PayloadTS, floor []tsPair
 	return nil
 }
 
-// answerPairsMax bounds the policies one answer can expand into. An address range that
-// is not a prefix becomes several prefixes, and each answered pair becomes every
-// combination of its two halves' prefixes, so a hostile range could otherwise ask for
-// thousands of kernel policies. An answer past the bound is refused, never cut.
-const answerPairsMax = 64
+// answerPairsMax bounds the policies one answer (and one configured peer) can
+// expand into, shared with ipsec.MaxPeerTrafficSelectorPairs. An address range
+// that is not a prefix becomes several prefixes, and each answered pair becomes
+// every combination of its two halves' prefixes, so a hostile range could otherwise
+// ask for thousands of kernel policies. An answer past the bound is refused,
+// never cut.
+const answerPairsMax = ipsec.MaxPeerTrafficSelectorPairs
 
 // answerSelectors reads a responder's TS payload into Ze's form EXACTLY, and refuses
 // what it cannot read exactly.
@@ -1215,7 +1235,15 @@ func pairsToWire(pairs []tsPair) (*wire.PayloadTS, *wire.PayloadTS) {
 		return nil, nil
 	}
 	iSels, rSels := pairSelectors(pairs)
-	return selectorsToWire(iSels, wire.PayloadTypeTSi), selectorsToWire(rSels, wire.PayloadTypeTSr)
+	tsi := selectorsToWire(iSels, wire.PayloadTypeTSi)
+	tsr := selectorsToWire(rSels, wire.PayloadTypeTSr)
+	if tsi == nil {
+		return nil, nil
+	}
+	if tsr == nil {
+		return nil, nil
+	}
+	return tsi, tsr
 }
 
 // pairSelectors returns the distinct TSi and TSr selectors of pairs, in first-seen order.

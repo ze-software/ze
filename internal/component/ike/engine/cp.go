@@ -332,7 +332,7 @@ func leaseHostIn(grant *virtualIPGrant, proposed *net.IPNet) (*net.IPNet, bool) 
 	return host, true
 }
 
-// proposeLeasedChildTSPayloads builds the TSi/TSr of a Child SA request this node sends on
+// proposeLeasedChildTSPayloadsChecked builds the TSi/TSr of a Child SA request this node sends on
 // a pool-bound peer's IKE SA, a rekey or a new Child SA, and records the proposal as the
 // ceiling recordInitiatorSelectorsIn judges the answer against. This node sends Ni, so its
 // own side is TSi and the peer's side, the lease, is TSr.
@@ -353,15 +353,20 @@ func leaseHostIn(grant *virtualIPGrant, proposed *net.IPNet) (*net.IPNet, bool) 
 // that lease host, and the configured policy, which recordInitiatorSelectorsIn falls back
 // to as the ceiling, refuses it, because no configured prefix contains it. Every answer is
 // therefore refused.
-func proposeLeasedChildTSPayloads(sa *SA, pairs []tsPair) (*wire.PayloadTS, *wire.PayloadTS) {
+func proposeLeasedChildTSPayloadsChecked(sa *SA, pairs []tsPair) (*wire.PayloadTS, *wire.PayloadTS, error) {
 	leased := leasedProposalPairs(sa.leaseGrant(), pairs)
+	if len(leased) == 0 {
+		sa.ProposedChildPairs = nil
+		tsi, tsr := anyChildTSPayloads(sa)
+		return tsi, tsr, nil
+	}
 	tsi, tsr := pairsToWire(leased)
 	if tsi == nil || tsr == nil {
 		sa.ProposedChildPairs = nil
-		return anyChildTSPayloads(sa)
+		return nil, nil, fmt.Errorf("ike: leased traffic selectors for peer %q cannot be encoded on the wire", sa.PeerName)
 	}
 	sa.ProposedChildPairs = leased
-	return tsi, tsr
+	return tsi, tsr, nil
 }
 
 // leasedProposalPairs narrows the peer's side (R) of each proposed pair to the lease host

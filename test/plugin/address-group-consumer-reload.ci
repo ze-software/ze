@@ -1,0 +1,446 @@
+# Test: Does a live daemon running `service geodns` as a forked `process separate`
+#       plugin apply group-only SIGHUP edits to `policy address-group standby`
+#       (empty -> filled -> invalid collision rollback -> emptied again) and serve
+#       the exact updated UDP DNS answers at every stage?
+# Question: When `geodns` runs in a forked OS child process (`internal geodns;
+#           process separate;`) with `source @eu { host-set eu; }`,
+#           `source @standby { host-set standby; }` (`standby` initially `{}`),
+#           and `source 0.0.0.0/0 { host-set global; }`:
+#   1. At boot, does ECS `198.51.100.9` answer `10.20.0.1` (`global`, NOT
+#      `standby`) while `192.0.2.9` answers `10.10.0.1` (`eu`)?
+#   2. After a SIGHUP editing ONLY `policy address-group standby { cidr [
+#      198.51.100.0/24 ]; }` (byte-identical `service geodns`), does ECS
+#      `198.51.100.9` answer `10.30.0.1` (`standby`)?
+#   3. After an invalid group-only SIGHUP making `@standby` collide with `@eu`
+#      on `192.0.2.0/24` (different host-set), does SIGHUP fail cleanly and roll
+#      back while preserving `198.51.100.9` -> `10.30.0.1` (`standby`)?
+#   4. After a SIGHUP emptying `standby` back to `{}`, does `198.51.100.9`
+#      revert cleanly to `10.20.0.1` (`global`)?
+# Why a unit test cannot decide it: proves real forked-process `ConfigReads:
+# [policy]` delivery across TLS connect-back, group-only SIGHUP transaction
+# commit, failed reload rollback preservation, and live UDP DNS answers.
+# VALIDATES: spec-address-group-consumers-3-services-protocols AC-14, AC-15.
+# PREVENTS: skipping `geodns` transaction delivery when only `policy` changed,
+#           losing `policy` across the separate-process boundary, or clobbering
+#           the live matcher when a later group edit fails verification.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+
+# Stage 1 (boot): standby is an empty reserved group beside @eu and 0.0.0.0/0.
+tmpfs=geodns-live.conf:terminator=EOF_STAGE1
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint geodns {
+		internal geodns;
+		process separate;
+	}
+}
+policy {
+	address-group eu {
+		cidr [ 192.0.2.0/24 ];
+	}
+	address-group standby { }
+}
+service {
+	geodns {
+		enabled true;
+		client-ip-source edns0-then-packet;
+		listener loopback {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+		zone geodns.example.;
+		nameserver 192.0.2.53;
+		host-set eu {
+			host app.geodns.example. {
+				address 10.10.0.1;
+			}
+		}
+		host-set standby {
+			host app.geodns.example. {
+				address 10.30.0.1;
+			}
+		}
+		host-set global {
+			host app.geodns.example. {
+				address 10.20.0.1;
+			}
+		}
+		source @eu {
+			host-set eu;
+		}
+		source @standby {
+			host-set standby;
+		}
+		source 0.0.0.0/0 {
+			host-set global;
+		}
+	}
+}
+EOF_STAGE1
+
+# Stage 2: edit ONLY policy address-group standby (service geodns is byte-identical).
+tmpfs=stage2-filled.conf:terminator=EOF_STAGE2
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint geodns {
+		internal geodns;
+		process separate;
+	}
+}
+policy {
+	address-group eu {
+		cidr [ 192.0.2.0/24 ];
+	}
+	address-group standby {
+		cidr [ 198.51.100.0/24 ];
+	}
+}
+service {
+	geodns {
+		enabled true;
+		client-ip-source edns0-then-packet;
+		listener loopback {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+		zone geodns.example.;
+		nameserver 192.0.2.53;
+		host-set eu {
+			host app.geodns.example. {
+				address 10.10.0.1;
+			}
+		}
+		host-set standby {
+			host app.geodns.example. {
+				address 10.30.0.1;
+			}
+		}
+		host-set global {
+			host app.geodns.example. {
+				address 10.20.0.1;
+			}
+		}
+		source @eu {
+			host-set eu;
+		}
+		source @standby {
+			host-set standby;
+		}
+		source 0.0.0.0/0 {
+			host-set global;
+		}
+	}
+}
+EOF_STAGE2
+
+# Stage 3: invalid group-only edit colliding @standby with @eu on 192.0.2.0/24 (different host-set).
+tmpfs=stage3-conflict.conf:refused=config-validator-unavailable:terminator=EOF_STAGE3
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint geodns {
+		internal geodns;
+		process separate;
+	}
+}
+policy {
+	address-group eu {
+		cidr [ 192.0.2.0/24 ];
+	}
+	address-group standby {
+		cidr [ 192.0.2.0/24 ];
+	}
+}
+service {
+	geodns {
+		enabled true;
+		client-ip-source edns0-then-packet;
+		listener loopback {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+		zone geodns.example.;
+		nameserver 192.0.2.53;
+		host-set eu {
+			host app.geodns.example. {
+				address 10.10.0.1;
+			}
+		}
+		host-set standby {
+			host app.geodns.example. {
+				address 10.30.0.1;
+			}
+		}
+		host-set global {
+			host app.geodns.example. {
+				address 10.20.0.1;
+			}
+		}
+		source @eu {
+			host-set eu;
+		}
+		source @standby {
+			host-set standby;
+		}
+		source 0.0.0.0/0 {
+			host-set global;
+		}
+	}
+}
+EOF_STAGE3
+
+# Stage 4: empty policy address-group standby back to {} (service geodns stays byte-identical).
+tmpfs=stage4-emptied.conf:terminator=EOF_STAGE4
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint geodns {
+		internal geodns;
+		process separate;
+	}
+}
+policy {
+	address-group eu {
+		cidr [ 192.0.2.0/24 ];
+	}
+	address-group standby { }
+}
+service {
+	geodns {
+		enabled true;
+		client-ip-source edns0-then-packet;
+		listener loopback {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+		zone geodns.example.;
+		nameserver 192.0.2.53;
+		host-set eu {
+			host app.geodns.example. {
+				address 10.10.0.1;
+			}
+		}
+		host-set standby {
+			host app.geodns.example. {
+				address 10.30.0.1;
+			}
+		}
+		host-set global {
+			host app.geodns.example. {
+				address 10.20.0.1;
+			}
+		}
+		source @eu {
+			host-set eu;
+		}
+		source @standby {
+			host-set standby;
+		}
+		source 0.0.0.0/0 {
+			host-set global;
+		}
+	}
+}
+EOF_STAGE4
+
+tmpfs=probe-ecs.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import ipaddress
+import socket
+import struct
+import sys
+
+
+def encode_qname(name: str) -> bytes:
+    out = bytearray()
+    for label in name.rstrip(".").split("."):
+        b = label.encode("ascii")
+        out.append(len(b))
+        out.extend(b)
+    out.append(0)
+    return bytes(out)
+
+
+def skip_name(buf: bytes, off: int) -> int:
+    while off < len(buf):
+        length = buf[off]
+        if length == 0:
+            return off + 1
+        if (length & 0xC0) == 0xC0:
+            return off + 2
+        off += 1 + length
+    raise ValueError("truncated DNS name")
+
+
+def build_ecs_query(txid: int, qname: str, client_ip: str) -> bytes:
+    ip = ipaddress.ip_address(client_ip)
+    if ip.version == 4:
+        family, prefix_len, addr_bytes = 1, 32, ip.packed
+    else:
+        family, prefix_len, addr_bytes = 2, 128, ip.packed
+
+    header = struct.pack("!HHHHHH", txid, 0x0000, 1, 0, 0, 1)
+    question = encode_qname(qname) + struct.pack("!HH", 1, 1)
+    ecs_data = struct.pack("!HBB", family, prefix_len, 0) + addr_bytes
+    opt_rdata = struct.pack("!HH", 8, len(ecs_data)) + ecs_data
+    opt_rr = b"\x00" + struct.pack("!HHIH", 41, 4096, 0, len(opt_rdata)) + opt_rdata
+    return header + question + opt_rr
+
+
+def query_a(port: int, qname: str, client_ip: str, txid: int) -> list[str]:
+    pkt = build_ecs_query(txid, qname, client_ip)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(5.0)
+        sock.sendto(pkt, ("127.0.0.1", port))
+        resp, _ = sock.recvfrom(4096)
+    if len(resp) < 12:
+        raise SystemExit(f"short DNS reply ({len(resp)} bytes) for ECS {client_ip}")
+    rid, flags, qdcount, ancount, _, _ = struct.unpack("!HHHHHH", resp[:12])
+    if rid != txid:
+        raise SystemExit(f"txid mismatch for ECS {client_ip}: got {rid}, want {txid}")
+    rcode = flags & 0x0F
+    if rcode != 0:
+        raise SystemExit(f"unexpected RCODE {rcode} for ECS {client_ip}")
+    off = 12
+    for _ in range(qdcount):
+        off = skip_name(resp, off) + 4
+    answers: list[str] = []
+    for _ in range(ancount):
+        off = skip_name(resp, off)
+        rtype, _rclass, _ttl, rdlen = struct.unpack("!HHIH", resp[off : off + 10])
+        off += 10
+        rdata = resp[off : off + rdlen]
+        off += rdlen
+        if rtype == 1 and rdlen == 4:
+            answers.append(socket.inet_ntop(socket.AF_INET, rdata))
+    return answers
+
+
+def main() -> int:
+    port = int(sys.argv[1])
+    tag = sys.argv[2]
+    pairs = sys.argv[3:]
+    if not pairs:
+        raise SystemExit("usage: probe-ecs.py <port> <tag> <ecs-ip>=<want-a>...")
+    for idx, spec in enumerate(pairs, start=1):
+        client_ip, want_ip = spec.split("=", 1)
+        got = query_a(port, "app.geodns.example.", client_ip, 0x5200 + idx)
+        if got != [want_ip]:
+            raise SystemExit(f"{tag}: ECS {client_ip}: got A={got}, want [{want_ip}]")
+    print(f"OK: {tag} matched all ECS expectations")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+EOF_PROBE
+
+# Boot daemon with forked geodns (`process separate`).
+cmd=background:seq=1:name=daemon:exec=ze start geodns-live.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# Deterministic readiness barrier: wait for forked geodns UDP socket to answer.
+cmd=foreground:seq=2:exec=le dns query --server 127.0.0.1:$PORT --name app.geodns.example. --type A --wait 10s:exit=0
+expect=stdout:contains=rcode NOERROR
+expect=stdout:contains=10.20.0.1
+
+# Confirm geodns is genuinely running in a forked separate OS process.
+cmd=foreground:seq=3:exec=ze cli -c "show system subsystem list | json":exit=0
+expect=stdout:pattern="name":\s*"geodns"
+expect=stdout:pattern="process-mode":\s*"external"
+
+# Stage 1: standby is empty -> 198.51.100.9 falls through to global (10.20.0.1), 192.0.2.9 -> eu (10.10.0.1).
+cmd=foreground:seq=4:exec=python3 probe-ecs.py $PORT stage1-empty 192.0.2.9=10.10.0.1 198.51.100.9=10.20.0.1:exit=0
+expect=stdout:contains=OK: stage1-empty matched all ECS expectations
+
+# Stage 2: SIGHUP editing ONLY policy address-group standby -> 198.51.100.9 now answers from standby (10.30.0.1).
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-sighup-reload stage2-filled.conf geodns-live.conf stage2.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload stage2-filled.conf applied
+
+cmd=foreground:seq=6:exec=python3 probe-ecs.py $PORT stage2-filled 192.0.2.9=10.10.0.1 198.51.100.9=10.30.0.1:exit=0
+expect=stdout:contains=OK: stage2-filled matched all ECS expectations
+
+# Stage 3: SIGHUP invalid conflicting group edit -> reload fails cleanly and rolls back preserving standby answer.
+cmd=foreground:seq=7:exec=le test fixture plugin/bus-sighup-reload-refused stage3-conflict.conf geodns-live.conf stage3.failed:exit=0
+expect=stdout:contains=OK: SIGHUP reload stage3-conflict.conf failed
+
+cmd=foreground:seq=8:exec=python3 probe-ecs.py $PORT stage3-rollback 192.0.2.9=10.10.0.1 198.51.100.9=10.30.0.1:exit=0
+expect=stdout:contains=OK: stage3-rollback matched all ECS expectations
+
+# Stage 4: SIGHUP emptying standby back to {} -> 198.51.100.9 reverts cleanly to global (10.20.0.1).
+cmd=foreground:seq=9:exec=le test fixture plugin/bus-sighup-reload stage4-emptied.conf geodns-live.conf stage4.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload stage4-emptied.conf applied
+
+cmd=foreground:seq=10:exec=python3 probe-ecs.py $PORT stage4-emptied 192.0.2.9=10.10.0.1 198.51.100.9=10.20.0.1:exit=0
+expect=stdout:contains=OK: stage4-emptied matched all ECS expectations
+
+cmd=stop:seq=11:name=daemon:signal=term

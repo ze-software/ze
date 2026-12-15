@@ -762,8 +762,12 @@ func buildChildSAPayloads(sa *SA, espGroup ipsec.ESPGroup, dh crypto.DHGroupID) 
 	saPayload := &wire.PayloadSA{Proposals: offer}
 	// A REQUEST proposes the operator's configured selectors, so a responder that
 	// narrows has something of ours to narrow. An unconfigured peer still proposes the
-	// wildcard (proposeChildTSPayloads).
-	tsi, tsr := proposeChildTSPayloads(sa)
+	// wildcard (proposeChildTSPayloadsChecked). A configured policy that cannot be
+	// encoded fails here and never falls through to the absent-policy wildcard branch.
+	tsi, tsr, err := proposeChildTSPayloadsChecked(sa)
+	if err != nil {
+		return 0, nil, nil, nil, err
+	}
 	return espSPI, saPayload, tsi, tsr, nil
 }
 

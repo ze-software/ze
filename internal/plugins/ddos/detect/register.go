@@ -1,3 +1,6 @@
+// Design: docs/architecture/ddos/cp-survival-5-detect-0-umbrella.md -- ddos-detect plugin registration and config transaction
+// Related: config.go -- section parsing, address-group resolution, and scoped tree validation
+
 package detect
 
 import (
@@ -8,8 +11,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/component/trafficstat"
 	"github.com/ze-software/ze/internal/core/ddosevent"
 	"github.com/ze-software/ze/internal/core/events"
@@ -24,6 +29,13 @@ import (
 )
 
 var eventBusPtr atomic.Pointer[ze.EventBus]
+
+// activeDetector lets in-process tests observe the currently installed detector
+// generation without racing with runEngine's internal mutex.
+var activeDetector atomic.Pointer[detector]
+
+func setActiveDetector(d *detector) { activeDetector.Store(d) }
+func loadActiveDetector() *detector { return activeDetector.Load() }
 
 // The registration names of the two flow sources detection characterizes an
 // attack from (characterize.go). Either one meets the need.
@@ -55,12 +67,14 @@ func init() {
 	statestore.RegisterPluginKeys(Name, zefs.KeyDDoSDetectBaseline)
 
 	reg := registry.Registration{
-		Name:         Name,
-		Description:  "Automatic DDoS attack detector with two-stage detection",
-		Features:     "yang",
-		YANG:         detectyang.ZeDdosDetectConf,
-		ConfigRoots:  []string{configRoot},
-		Dependencies: []string{"interface"},
+		Name:                    Name,
+		Description:             "Automatic DDoS attack detector with two-stage detection",
+		Features:                "yang",
+		YANG:                    detectyang.ZeDdosDetectConf,
+		ConfigRoots:             []string{configRoot},
+		ConfigReads:             []string{policy.RootName},
+		InProcessConfigVerifier: verifyDetectConfig,
+		Dependencies:            []string{"interface"},
 		// Detection with no flow source compiled in has nothing to
 		// characterize an attack from, so a build that carries neither refuses
 		// `ddos detect enabled true`. The need is about the build only:
@@ -97,9 +111,21 @@ func init() {
 		}},
 	}
 	reg.CLIHandler = func(_ []string) int { return 1 }
+
+	if err := config.RegisterServiceBlock(configRoot, "DDoS detection"); err != nil {
+		panic("BUG: ddos-detect: service block registration: " + err.Error())
+	}
+	if err := config.RegisterScopedTreeValidator("ddos-detect-config", configRoot, validateDetectTree); err != nil {
+		panic("BUG: ddos-detect: scoped tree validator registration: " + err.Error())
+	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: ddos-detect: registration failed: " + err.Error())
 	}
+}
+
+func verifyDetectConfig(sections []sdk.ConfigSection) error {
+	_, _, err := parseDetectSections(sections)
+	return err
 }
 
 // warnIfExternal logs a warning when ddos-detect is not running in-process.
@@ -205,6 +231,7 @@ func runEngine(conn net.Conn) int {
 		unsubscribeLocked()
 		current := det
 		det = nil
+		setActiveDetector(nil)
 		detMu.Unlock()
 		if current == nil {
 			return
@@ -215,54 +242,42 @@ func runEngine(conn net.Conn) int {
 		current.stopContext(ctx)
 	}
 
-	parseSections := func(sections []sdk.ConfigSection) (*Config, error) {
-		for _, s := range sections {
-			if s.Root != configRoot {
-				continue
-			}
-			cfg, err := ParseConfig(s.Data)
-			if err != nil {
-				return nil, fmt.Errorf("ddos-detect config: %w", err)
-			}
-			if err := cfg.Validate(); err != nil {
-				return nil, fmt.Errorf("ddos-detect config: %w", err)
-			}
-			return cfg, nil
-		}
-		return DefaultConfig(), nil
-	}
-
-	var pendingCfg *Config
-
-	// During Stage-2 configure, build the detector without calling StateGet or
-	// subscribing yet: SDK state RPCs MUST begin no earlier than OnStarted.
-	// A redelivered configure after OnStarted restores and subscribes inline.
-	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		cfg, err := parseSections(sections)
-		if err != nil {
-			return err
+	// install applies one verified or boot config generation. During Stage-2
+	// configure (started == false), the detector is built without calling
+	// StateGet or subscribing yet: SDK state RPCs MUST begin no earlier than
+	// OnStarted. After OnStarted (redelivered configure, apply, or rollback),
+	// restore and subscribe run inline.
+	install := func(cfg *Config) error {
+		isStarted := started.Load()
+		if cfg == nil {
+			stopCurrent(context.Background(), !isStarted)
+			return nil
 		}
 		bus, err := loadBus()
 		if err != nil {
 			return err
 		}
-		isStarted := started.Load()
 		stopCurrent(context.Background(), !isStarted)
-		next := newDetectorWithState(cfg, bus, p.DispatchCommand, p)
+		cfgCopy := *cfg
+		next := newDetectorWithState(&cfgCopy, bus, p.DispatchCommand, p)
 		next.setIssueQueue(ensureIssues())
 		if isStarted {
 			next.restore()
 		}
 		detMu.Lock()
 		det = next
+		setActiveDetector(next)
 		if isStarted {
-			if cfg.Enabled {
+			if cfgCopy.Enabled {
 				subscribeLocked(next)
 			}
 		}
 		detMu.Unlock()
 		return nil
-	})
+	}
+
+	tx := sdk.NewConfigTx((*Config)(nil), parseDetectSections, install)
+	tx.Register(p)
 
 	p.OnStarted(func(startCtx context.Context) error {
 		started.Store(true)
@@ -280,42 +295,6 @@ func runEngine(conn net.Conn) int {
 			}
 		}
 		detMu.Unlock()
-		return nil
-	})
-
-	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
-		cfg, err := parseSections(sections)
-		if err != nil {
-			return err
-		}
-		pendingCfg = cfg
-		return nil
-	})
-
-	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
-		cfg := pendingCfg
-		pendingCfg = nil
-		if cfg == nil {
-			return nil
-		}
-		bus, err := loadBus()
-		if err != nil {
-			return err
-		}
-		stopCurrent(context.Background(), false)
-		next := newDetectorWithState(cfg, bus, p.DispatchCommand, p)
-		next.setIssueQueue(ensureIssues())
-		next.restore()
-		detMu.Lock()
-		det = next
-		if cfg.Enabled {
-			subscribeLocked(next)
-		}
-		detMu.Unlock()
-		return nil
-	})
-
-	p.OnConfigRollback(func(_ string) error {
 		return nil
 	})
 

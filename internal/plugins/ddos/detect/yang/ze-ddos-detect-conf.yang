@@ -3,11 +3,13 @@ module ze-ddos-detect-conf {
   prefix ddos-detect;
 
   import ze-types { prefix zt; }
+  import ze-policy-conf { prefix policy; }
   import ze-extensions { prefix ze; }
 
   description "DDoS detector configuration. Owns the top-level `ddos` container;
                the `detect` subtree configures the detector. Sibling subtrees
                (flowtriq, observe, local, flowspec) augment the same `ddos` parent.";
+  revision 2026-12-15 { description "Accept policy:address-member (@group, bare hosts, prefixes) as the policy rule key."; }
   revision 2026-07-12 { description "Add the allow/deny traffic policy (default-action + prefix-keyed rules, longest-prefix match) replacing the per-responder allowlists; the detector encodes the exempt/mitigate decision on the emitted event."; }
   revision 2026-07-11 { description "Add bandwidth (BPS) trigger leaves (bps-trigger-enable, bps-threshold-multiplier, bps-floor) to catch low-PPS/high-bandwidth amplification."; }
   revision 2026-07-02 { description "Nest under ddos/detect; the container now owns the shared ddos parent that the other ddos plugins augment."; }
@@ -178,15 +180,20 @@ module ze-ddos-detect-conf {
       }
       list rule {
         key "prefix";
-        description "One allow/deny rule matched against an attack, keyed by prefix. Precedence is longest-prefix match,
-            so a /24 rule beats a covering /16 with no ordering.";
-        ze:help "One allow or deny rule matched against an attack, keyed by prefix.";
+        description "One allow/deny rule matched against an attack, keyed by prefix, bare host address, or @group.
+            Precedence is longest-prefix match, so a /24 rule beats a covering /16 with no ordering.";
+        ze:help "One allow or deny rule matched against an attack, keyed by prefix, host, or @group.";
         leaf prefix {
-          type zt:ip-prefix;
-          description "IPv4 or IPv6 prefix this rule matches, and the key of the list. The prefix length sets the
-              precedence, so a /24 rule wins over a covering /16 whatever the config order. Two matching rules of
-              equal length are broken toward deny, so an allow cannot hide a deny by accident.";
-          ze:help "IPv4/IPv6 prefix this rule matches (the rule's identity).";
+          type policy:address-member;
+          description "IPv4 or IPv6 prefix, bare host address, or @group reference under
+              policy address-group that keys this rule (for example 203.0.113.0/24,
+              2001:db8:1::/48, 192.0.2.7, or @partners). Bare hosts normalize to /32
+              or /128, literal prefixes with host bits set are refused, and literal
+              none is refused as a key. A @group expands to one rule per member with
+              this entry's action, match, and scope; colliding prefixes with different
+              settings are refused. The prefix length sets precedence (longest prefix
+              wins), and equal-length ties resolve to deny.";
+          ze:help "IPv4/IPv6 prefix, host, or @group key (e.g. 203.0.113.0/24, @partners).";
         }
         leaf action {
           type enumeration {

@@ -13,6 +13,10 @@ module ze-geodns-conf {
          Ported from the EXA SurfProtect geodns daemon; the per-source host
          files become YANG host-sets referenced by source prefixes.";
 
+    revision 2026-12-15 {
+        description "Accept policy address groups and bare hosts in source keys; refuse host bits.";
+    }
+
     revision 2026-12-14 {
         description "Use the shared source access lists for all GeoDNS listeners.";
     }
@@ -337,16 +341,21 @@ module ze-geodns-conf {
 
             list source {
                 key "prefix";
-                description "Maps a client-IP prefix to a host-set. The longest prefix wins. 0.0.0.0/0 and ::/0 are the catch-all
-                    external default.";
-                ze:help "Maps a client-IP prefix to a host-set.";
+                description "Maps a client-IP prefix, bare host address, or policy @address-group to a host-set.
+                    The longest prefix wins. 0.0.0.0/0 and ::/0 are the catch-all external default. Identical
+                    mappings to the same host-set merge; conflicting host-sets for the same canonical prefix
+                    are refused.";
+                ze:help "Maps a client-IP prefix, host address, or @group to a host-set.";
 
                 leaf prefix {
-                    type zt:ip-prefix;
-                    description "The prefix is the key of the entry. Ze masks it at commit, so 10.0.0.1/8 is stored as
-                        10.0.0.0/8. The longest prefix that holds the client address wins, and a /32 or a /128 pins
-                        one client. Add 0.0.0.0/0 and ::/0 to answer every client that no other prefix holds.";
-                    ze:help "Client source prefix in CIDR (e.g. 82.219.0.0/16, 82.219.4.10/32, 0.0.0.0/0)";
+                    type policy:address-member;
+                    description "The IPv4 or IPv6 prefix, bare host address, or @group reference that keys the entry.
+                        Literal prefixes must have host bits clear (e.g. 192.0.2.0/24, not 192.0.2.9/24); bare
+                        hosts normalize to /32 or /128. Literal none is refused as a key, while a @group holding
+                        none or an empty complement contributes no source entry. The longest prefix that holds
+                        the client address wins. Add 0.0.0.0/0 and ::/0 to answer every client that no other
+                        prefix holds.";
+                    ze:help "Client prefix, host, or @group (e.g. 192.0.2.0/24, 2001:db8::/48, @eu).";
                 }
                 leaf host-set {
                     type leafref {

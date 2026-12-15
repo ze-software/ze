@@ -1,0 +1,231 @@
+# Test: Does `rsvp-te reservation-policy` accept `@pe` (`10.0.0.0/30`,
+#       `2001:db8::/64`) in a live forked `rsvp-te` daemon, while `ze config
+#       validate` refuses IPv6-only `cidr [ ::/0 ]; invert yes;` and a sole
+#       empty group, and accepts `none`, `@nobody`, and IPv4 `cidr [ 0.0.0.0/0 ];
+#       invert yes;`?
+# Question: Through the live `ze config validate` and `ze start` entry points
+#           (with `rsvp-te` running as a forked `process separate` plugin):
+#   1. Does `ze config validate` refuse `sender-prefix @empty-v6` (`cidr [ ::/0 ];
+#      invert yes;`) and `endpoint-prefix @v6-only` (`cidr [ 2001:db8::/64 ];`)
+#      because RSVP-TE matches IPv4 only, and refuse a sole empty group `@empty`?
+#   2. Does `ze config validate` accept `sender-prefix none`, `sender-prefix
+#      @nobody`, `endpoint-prefix @empty-v4` (`cidr [ 0.0.0.0/0 ]; invert yes;`),
+#      and mixed-family `sender-prefix @pe`?
+#   3. Does a live daemon running `rsvp-te` in forked `process separate` mode
+#      with rule 10 denying `sender-prefix @pe` and rule 20 permitting start
+#      cleanly, receive `policy` + `rsvp-te` across the process boundary, and
+#      answer `show rsvp-te interface` and `show rsvp-te lsp`?
+# Why a unit test cannot decide it: proves the YANG `policy:address-member`
+# binding (without literal-only `ipv4-prefix` rejection), scoped tree validation,
+# `ConfigReads: [policy]` delivery to a real forked `ze plugin rsvp-te` process,
+# and live engine startup end-to-end.
+# VALIDATES: spec-address-group-consumers-3-services-protocols AC-6, AC-15, AC-19.
+# PREVENTS: treating IPv6 empty complements as inert instead of refusing them
+#           for lacking IPv4 members, rejecting `none`/`@nobody`/IPv4 empty
+#           complements, or dropping `policy` delivery to forked `rsvp-te`.
+#
+# STATUS: option=needs-linux because rsvp-te depends on the interface plugin,
+# which has no OS-default backend off Linux (matches test/rsvpte/rsvpte-lsp-setup.ci).
+
+option=needs-linux
+option=timeout:value=45s
+option=env:var=ze.log.rsvp.te:value=info
+
+# AC-6/AC-19 negative: IPv6-only empty complement (HasIPv4 == false) must be refused.
+stdin=ipv6-empty-complement:refused=config-validator-unavailable:terminator=EOF_V6_INV
+policy {
+	address-group empty-v6 {
+		cidr [ ::/0 ];
+		invert yes;
+	}
+}
+rsvp-te {
+	router-id 10.0.0.1;
+	reservation-policy {
+		rule 10 {
+			sender-prefix @empty-v6;
+			action deny;
+		}
+		rule 20 {
+			action permit;
+		}
+	}
+}
+EOF_V6_INV
+
+# AC-6 negative: IPv6-only group on endpoint-prefix must be refused.
+stdin=ipv6-endpoint:refused=config-validator-unavailable:terminator=EOF_V6_EP
+policy {
+	address-group v6-only {
+		cidr [ 2001:db8::/64 ];
+	}
+}
+rsvp-te {
+	router-id 10.0.0.1;
+	reservation-policy {
+		rule 10 {
+			endpoint-prefix @v6-only;
+			action deny;
+		}
+	}
+}
+EOF_V6_EP
+
+# AC-6 negative: sole empty group reference must be refused at the shared reference walk.
+stdin=sole-empty:refused=config-yang-reference:terminator=EOF_EMPTY
+policy {
+	address-group empty { }
+}
+rsvp-te {
+	router-id 10.0.0.1;
+	reservation-policy {
+		rule 10 {
+			sender-prefix @empty;
+			action deny;
+		}
+	}
+}
+EOF_EMPTY
+
+# AC-6/AC-19 positive: none, @nobody, IPv4 empty complement, and mixed-family @pe all validate.
+stdin=valid-variants:terminator=EOF_VALID
+policy {
+	address-group pe {
+		cidr [ 10.0.0.0/30 2001:db8::/64 ];
+	}
+	address-group nobody {
+		cidr [ none ];
+	}
+	address-group empty-v4 {
+		cidr [ 0.0.0.0/0 ];
+		invert yes;
+	}
+}
+rsvp-te {
+	router-id 10.0.0.1;
+	reservation-policy {
+		rule 10 {
+			sender-prefix @pe;
+			action deny;
+		}
+		rule 20 {
+			sender-prefix none;
+			action deny;
+		}
+		rule 30 {
+			sender-prefix @nobody;
+			endpoint-prefix @empty-v4;
+			action deny;
+		}
+		rule 40 {
+			action permit;
+		}
+	}
+}
+EOF_VALID
+
+# Live forked rsvp-te daemon config (matches test/rsvpte/rsvpte-lsp-setup.ci convention).
+stdin=ze-conf:terminator=EOF_CONF
+policy {
+	address-group pe {
+		cidr [ 10.0.0.0/30 2001:db8::/64 ];
+	}
+}
+
+bus {
+	endpoint rsvp-te {
+		internal rsvp-te;
+		process separate;
+	}
+	endpoint rsvpte-setup {
+		external {
+			run "le test fixture rsvpte/rsvpte-lsp-setup";
+		}
+		encoding json;
+	}
+}
+
+rsvp-te {
+	router-id 10.0.0.1
+	refresh-period 30
+	reservation-policy {
+		rule 10 {
+			sender-prefix @pe
+			action deny
+		}
+		rule 20 {
+			action permit
+		}
+	}
+	interface lo {
+		max-bandwidth 10e9
+		max-reservable-bandwidth 8e9
+		address 127.0.0.1/8
+	}
+	tunnel to-egress {
+		destination 10.0.0.9
+		tunnel-id 1
+		bandwidth 1e9
+		explicit-route 1 {
+			address 10.0.0.9/32
+		}
+	}
+}
+
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65000
+			}
+			router-id 10.0.0.1
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+	}
+}
+EOF_CONF
+
+# AC-6/AC-19: IPv6-only empty complement refused on sender-prefix.
+cmd=foreground:seq=1:exec=ze config validate -:stdin=ipv6-empty-complement:exit=1
+expect=stdout:contains=rsvp-te reservation-policy rule 10 sender-prefix names @empty-v6, which has no IPv4 member
+expect=stdout:contains=RSVP-TE reservation policy matches IPv4 addresses only.
+
+# AC-6: IPv6-only group refused on endpoint-prefix.
+cmd=foreground:seq=2:exec=ze config validate -:stdin=ipv6-endpoint:exit=1
+expect=stdout:contains=rsvp-te reservation-policy rule 10 endpoint-prefix names @v6-only, which has no IPv4 member
+expect=stdout:contains=RSVP-TE reservation policy matches IPv4 addresses only.
+
+# AC-6: sole empty group refused at the shared reference walk.
+cmd=foreground:seq=3:exec=ze config validate -:stdin=sole-empty:exit=1
+expect=stdout:contains=@empty
+
+# AC-6/AC-19: none, @nobody, IPv4 empty complement, and mixed-family @pe accepted.
+cmd=foreground:seq=4:exec=ze config validate -:stdin=valid-variants:exit=0
+expect=stdout:contains=configuration valid
+
+# AC-6/AC-15: live daemon with forked rsvp-te and rule 10 sender-prefix @pe boots and serves show rsvp-te.
+cmd=foreground:seq=5:exec=ze -:stdin=ze-conf:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=OK: rsvp-te configured; interface admission + session show dispatched
+reject=stderr:pattern=no router-id configured
+reject=stderr:pattern=engine idle
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

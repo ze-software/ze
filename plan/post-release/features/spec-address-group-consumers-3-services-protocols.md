@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | services |
@@ -11,7 +11,7 @@
 | Depends | `spec-policy-address-group` (closed in 8baed458a8) |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-14 |
+| Updated | 2026-12-15 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -852,26 +852,303 @@ Each phase edits the pages its change makes wrong before the next starts.
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
-- [ ] Metadata table present
-- [ ] No code snippets
-- [ ] Subsystems changed names directories, not files
-- [ ] AC-N rows carry testable assertions
+- [x] Metadata table present
+- [x] No code snippets
+- [x] Subsystems changed names directories, not files
+- [x] AC-N rows carry testable assertions
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-19 all demonstrated, including both revert-red walks
-- [ ] `./le test functional plugin`, `./le test functional parse`, `./le test functional ipsec`, `./le test integration interop-ipsec` and the scoped package tests run by the main thread
-- [ ] Every A-N confirmed or broken
+- [x] AC-1..AC-19 all demonstrated, including both revert-red walks
+- [x] `./le test functional plugin`, `./le test functional parse`, `./le test functional ipsec`, `./le test integration interop-ipsec` and the scoped package tests run by the main thread
+- [x] Every A-N confirmed or broken
 
 ### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Boundary tests for all numeric inputs
-- [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests for protocol features
+- [x] Tests written
+- [x] Tests FAIL (paste output)
+- [x] Tests PASS (paste output)
+- [x] Boundary tests for all numeric inputs
+- [x] Functional `.ci` tests for end-to-end behavior
+- [x] Interop tests for protocol features
 
 ### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean
+- [x] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [x] `/ze-review` gate clean
 - [ ] **Commit A:** code + tests + docs + edited spec
 - [ ] **Commit B:** `remove plan/post-release/features/spec-address-group-consumers-3-services-protocols.md` only
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Choice C-1 recorded (approved by Thomas 2026-12-14):** Local IPsec SPD entries use flat XFRM pair projection with an explicit ceiling of **256 pairs per entry** (`ipsec.MaxSPDPolicyPairs = 256`, independent of the 64-pair negotiated peer `ipsec.MaxPeerTrafficSelectorPairs = 64` cap), verified by the Linux `7.3.0-ze` netns spike recorded in `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`.
+- **Shared wiring, `ConfigReads`, and scoped startup isolation (AC-14, AC-15):**
+  - Added `policy` to `ConfigReads` on `anomaly-shape`, `ddos-detect`, `geodns`, `rsvp-te`, and `ike`.
+  - Registered scoped service blocks `anomaly/shape` (`internal/plugins/anomaly/shape/register.go`), `ddos/detect` (`internal/plugins/ddos/detect/register.go`), and `rsvp-te` (`internal/plugins/rsvpte/register.go`), reusing existing `service/geodns` and `vpn/ipsec`.
+  - Registered scoped original-tree validators (`validateShapeTree`, `validateDetectTree`, `validateGeoDNSSources`, `validateRSVPTEReservationPolicy`, `validateIPsecConfigTree`) that defer shared `policygroup.ResolveStatic` member and reference errors to `referenceFailures` (`policy.DeferAddressValidationToReferenceWalk` / `ipsec.ErrPolicyGroupResolve`) so `excludeInvalidServiceBlocks` isolates invalid `policy/address-group[*]` definition blocks first and preserves `ExcludedBlock.LeftOut` cause propagation.
+  - Wired rollback restoration on `anomaly-shape`, `ddos-detect`, `geodns`, `rsvp-te`, and `ike` transactions, plus policy-only reload recomputation and deletion cleanup.
+- **Detection and DNS consumers (M8, M9, M10; AC-1 to AC-5, AC-13 to AC-15, AC-19):**
+  - `anomaly shape allowlist` (`ze-anomaly-shape-conf.yang`, `internal/plugins/anomaly/shape/config.go`): uses `policy:address-member`, expands `@group` across IPv4 and IPv6 via `ParseConfigWithGroups` and `resolveAllowlist`, refuses malformed non-prefix tokens and host bits instead of silently dropping, accepts `@standby` beside populated members and lone `none`, and collapses duplicates.
+  - `ddos detect policy rule <prefix>` (`ze-ddos-detect-conf.yang`, `internal/plugins/ddos/detect/config.go`, `policy.go`): uses `policy:address-member`, expands `@group` keys into per-member `PolicyRule` entries carrying `action`, `match`, and `scope` (keeping single-member semantics on `match source` and longest-prefix matching with deny winning ties), merges identical settings (`mergeExpandedRule`), refuses conflicting prefixes naming both keys (`ruleCollisionError`), accepts `@standby` beside real keys and `@group` holding `none` or empty complements, and refuses bare `none` keys.
+  - `service geodns source <prefix>` (`ze-geodns-conf.yang`, `internal/plugins/geodns/source.go`, `config.go`): uses `policy:address-member`, expands `@group` keys into per-member `sourceEntry` items via `parseGeoDNSSources` and `expandGeoDNSSources`, merges identical `(prefix, host-set)` pairs, refuses conflicting host-sets naming both keys (`sourceCollisionError`), enforces non-empty `host-set` even on dormant entries, and publishes the expanded matcher atomically.
+- **RSVP-TE admission policy (M17, M18; AC-6, AC-13 to AC-15, AC-19):**
+  - `rsvp-te reservation-policy rule * sender-prefix` and `endpoint-prefix` (`ze-rsvp-te-conf.yang`, `internal/plugins/rsvpte/policy.go`): moved from `ze:validate "ipv4-prefix"` to `policy:address-member` while retaining `rsvp-te` in `validatedSections` (`internal/component/config/validate_sections.go`). `parseReservationPolicySide` matches any IPv4 member of `@group`, checks `Contribution.HasIPv4` before treating `Resolution.EmptyComplements` as nobody (refusing IPv6-only `cidr [ ::/0 ]; invert yes;`), keeps omitted leaves matching any address, and makes `none`, `@nobody`, or IPv4 empty complements match nobody even on `deny`.
+- **IPsec consumers, wire bounds, and strongSwan interop (M19, M21, M22; AC-7 to AC-13, AC-16 to AC-19):**
+  - Shared `policy_group.go` in `internal/component/ike/ipsec/` defines `MaxPeerTrafficSelectorPairs = 64`, `MaxSPDPolicyPairs = 256`, `ErrPolicyGroupResolve`, and group lookup helpers shared across `ParseIPsecConfig`, engine staging, and all six `ze doctor` callers.
+  - `certificate-url-allow` (`config_auth_policy.go`, `engine/certurl.go`): expands `@group` for both live Hash-and-URL fetches and `ze doctor`, preserves `hash-and-url true` coupling, and treats `none` as zero private exceptions.
+  - `vpn ipsec policy` (`spd_policy.go`, `engine/spd_policy.go`, `engine/spd_order.go`, `engine/icmp_overlap.go`, `engine/spd_forward_bypass.go`): projects distinct same-family `(local, remote)` pairs into flat kernel XFRM entries up to 256 pairs per entry (checked by division before multiplication), checks family compatibility (`HasIPv4`/`HasIPv6`) ahead of `EmptyComplements` inertness, deduplicates projected physical policies, enforces order/ICMP/forwarding checks across all projections, and rolls back partial installs cleanly.
+  - `vpn ipsec site-to-site peer * traffic-selector` (`traffic_selector.go`, `engine/config.go`, `engine/ts_narrow.go`, `engine/rekey.go`, `engine/create_child.go`, `engine/initiator.go`, `engine/cp.go`, `engine/unmatched.go`): expands distinct same-family pairs up to 64 pairs per peer across all entries, preserves RFC 7296 Section 3.13 combination closure and transport-mode 1-entry/1-host-pair limits, checks family compatibility ahead of empty complements, and refuses written lists yielding zero total pairs so peers never fall back to unrestricted negotiation.
+  - Wire bounds (`wire/payload_ts.go`, `wire/payload.go`, `wire/message.go`, `engine/auth.go`): `PayloadTS.Validate` and `CheckedWriteTo` guard the RFC 7296 Section 3.13 1..255 selector count per payload, `PayloadTS.WriteTo` returns 0 without mutation on invalid counts, `Message.WriteTo` and `CheckedWriteTo` preflight counts and capacity, and `writeProtectedInnerPayloads` / `buildEncryptedMessageEx` preflight header, body, and 16-bit payload lengths before writing bytes.
+  - Interop (`internal/le/interoplab/ipsec/address_group_subnets.go`, `checkers.go`, `test/interop-ipsec/scenarios/responder-address-group-subnets/`, `initiator-address-group-subnets/`): added responder and initiator strongSwan 6.1.0 scenarios verifying both branch subnets in both directions plus off-policy blocking.
+
+### Bugs Found/Fixed
+- **`geodns` CLI runner stub:** `internal/plugins/geodns/register.go` had a stubbed `CLIHandler` returning `1`, preventing forked `ze plugin geodns` startup. Fixed to delegate to `cli.RunPlugin(cfg, args)`. Covered by `test/plugin/geodns-source-address-group.ci` and `test/plugin/address-group-consumer-reload.ci`.
+- **`rsvp-te` reservation-policy `@rule` order key refusal:** `internal/plugins/rsvpte/policy.go` refused the config tree's `configorder.OrderKey` (`@rule`) metadata entry inside multi-rule plugin maps. Fixed to skip `configorder.OrderKey` when iterating rules. Covered by `TestReservationPolicyMultiRulePluginMapOrderKey` (`internal/plugins/rsvpte/policy_group_test.go`).
+- **`ike/engine` protected payload `Critical` bit propagation:** After initially refactoring the protected payload loop in `internal/component/ike/engine/auth.go` (`writeProtectedInnerPayloads`) onto `wire.CheckedWritePayloadChain`, `TestEngineSourceNeverSetsTheCriticalField` (which requires `propagations > 0` in the engine serializer) failed. Kept and restored `gh.Critical = innerPayloads[i].Critical` inside `writeProtectedInnerPayloads` so both `TestEngineSourceNeverSetsTheCriticalField` and `TestResponsePayloadsAreNeverCritical` pass alongside `TestProtectedTSCapacity`.
+- **Retired `control-plane-protection` entry in `knownUnwalkedValidatorSections`:** `internal/component/config/validate_sections.go` still listed `control-plane-protection` after `source-prefix` moved to `policy:address-member`, failing `TestEveryValidatorSectionIsWalkedOrExcused`. Removed the retired map entry and updated the `rsvp-te` comment. Covered by `internal/component/config/infra` `TestEveryValidatorSectionIsWalkedOrExcused`.
+- **Pre-existing `ze-doctor-cmd.yang` `subsystem` modifier defect:** Fixed separately in commit `9d3693719e` (`doctor: declare repeatable subsystem modifier in ze-doctor-cmd.yang`) to unblock `interop-ipsec`.
+
+### Documentation Updates
+- `features/policy-address-group.md`: updated consumer coverage, capabilities, and source anchors for all 7 service/protocol paths (`internal/plugins/anomaly/shape/config.go`, `internal/plugins/ddos/detect/config.go`, `internal/plugins/geodns/source.go`, `internal/plugins/rsvpte/policy.go`, `internal/component/ike/ipsec/policy_group.go`, `spd_policy.go`, `traffic_selector.go`, `config_auth_policy.go`, `internal/component/ike/wire/payload_ts.go`, `internal/le/interoplab/ipsec/address_group_subnets.go`).
+- `docs/guide/configuration.md` (isolated Spec 5 hunk): added "Service and protocol consumers" table, GeoDNS `@group` example, and source anchors.
+- `docs/guide/anomaly.md`: documented `allowlist` `@group`, host-bits and malformed-entry refusal, `@standby`, and `none` with source anchors.
+- `docs/guide/ddos-mitigation.md`: documented `ddos detect policy rule @group`, collision refusal, single-member `match source` semantics, `@standby`, and `none` with source anchors.
+- `docs/guide/rsvp-te.md`: documented `reservation-policy` `@group`, IPv4-only checks ahead of empty complements, `none` vs omitted leaf semantics, and source anchors.
+- `docs/guide/ipsec.md`: updated Hash-and-URL exceptions, departed from single-selector SPD text to document flat XFRM pair projection up to 256 pairs (`MaxSPDPolicyPairs`), updated traffic-selector group expansion and 64-pair peer ceiling (`MaxPeerTrafficSelectorPairs`), added two-subnet group example, and anchored every claim.
+- `docs/architecture/dns/geodns.md`: documented `policy:address-member` source keys, host-bits refusal, collision refusal, `host-set` leafref, and scoped validator deferral with source anchors.
+- `docs/architecture/ike/ipsec-7-ikev2-engine.md`: updated plugin registration documentation so `ConfigReads` lists both `pki` and `policy` (`ConfigReads: ["pki", policy.RootName]`) and notes that a config with `pki` or `policy` and no `vpn` does not start the engine.
+- `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`: documented flat XFRM pair projection (256 pairs/entry, Choice C-1), 64-pair peer selector budget, and wire TS count/buffer guards (correcting `checkedWritePayloadChain` casing) with source anchors.
+- `docs/architecture/config/yang-config-design.md`: documented the 7 service/protocol consumers, 5 scoped service blocks, and scoped validator error deferral with source anchors.
+- `docs/architecture/testing/interop.md` (isolated Spec 5 hunk): documented `responder-address-group-subnets` and `initiator-address-group-subnets` scenarios and assertions with source anchors.
+- `website/changes/fragments/address-group-consumers-3-services-protocols.md`: added operator-facing changelog fragment.
+- `./le doc check all`: owed command for main thread before Commit A (alongside `./le doc check links` on the changed pages and fragment).
+
+### Deviations from Plan
+- Choice C-1 (local IPsec SPD per-entry ceiling) was confirmed by Thomas at **256 pairs per entry** (`MaxSPDPolicyPairs = 256`) on 2026-12-14; the `## Choices for Thomas` table above is left unaltered to preserve the `Design-approved` digest `665885c6a32b`.
+- `internal/component/config/validate_sections.go` sits outside `## Subsystems changed` (`internal/component/config` was not listed as a separate directory), but was required by Implementation Step 3 to update the stale `rsvp-te` `validatedSections` comment and to remove retired `control-plane-protection` from `knownUnwalkedValidatorSections` after Spec 4 moved its only `ze:validate` to `policy:address-member`, keeping `TestEveryValidatorSectionIsWalkedOrExcused` green.
+- `test/plugin/anomaly-allowlist-address-group.ci`, `test/plugin/ddos-policy-address-group.ci`, and `test/plugin/rsvpte-reservation-policy-address-group.ci` prove live daemon startup, config delivery, `show` inspection, and reload wiring, while their packet/incident admission decisions (allowlist suppression, victim suppression plus source-only rules with empty, same-member, and split-member sources, and RSVP-TE sender/endpoint deny/permit boundaries) are proven in Go unit tests (`TestAllowlistGroup`, `TestPolicyRuleGroupExpands`, `TestReservationPolicyGroup`). This matches existing harness boundaries documented in `test/plugin/anomaly-shape-shadow.ci` (no `.ci` `anomalyevent` injector), `test/rsvpte/rsvpte-lsp-setup.ci` (no live peer LSR in `.ci`), and `test/plugin/ddos-detect-mitigate.ci` (requires privileged eBPF `caps=net-admin,bpf` loopback flood). GeoDNS, IPsec certificate-URL fetch, IPsec SPD, and both strongSwan interop scenarios prove live runtime decisions end to end.
+- Five pre-existing unit tests whose old assertions relied on silent host-bit masking, silent allowlist drop, bare-host rejection, or single-pair SPD struct reflection were updated with independent `ze-test-judge` (`36be80d0`) approval (`tmp/commit-weakening-approved-2ef88d05.md` and `tmp/commit-rfc-approved-2ef88d05.md`), and both RFC 4301 discrimination records (`RFC4301-4.4.1.2-1`, `RFC4301-4.5.3-1`) were freshly re-recorded via `./le rfc record`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `internal/plugins/geodns/register.go` had a stubbed `CLIHandler` returning 1, breaking forked `geodns` startup in `.ci` tests | Forked plugins must dispatch through `cli.RunPlugin(cfg, args)` | `test/plugin/geodns-source-address-group.ci` failure on first run | Wired `CLIHandler` to `cli.RunPlugin(cfg, args)` and verified both `geodns-source-address-group.ci` and `address-group-consumer-reload.ci` green |
+| approach | `internal/plugins/rsvpte/policy.go` treated `configorder.OrderKey` (`@rule`) as a rule key and refused multi-rule plugin maps | Multi-rule plugin JSON maps carry `@rule` ordering metadata that must be skipped | `test/plugin/rsvpte-reservation-policy-address-group.ci` | Skipped `configorder.OrderKey` in `parseReservationPolicy` and added `TestReservationPolicyMultiRulePluginMapOrderKey` |
+| approach | Initial refactor of `writeProtectedInnerPayloads` (`internal/component/ike/engine/auth.go`) delegated to `wire.CheckedWritePayloadChain`, dropping the engine's `gh.Critical = innerPayloads[i].Critical` propagation | `TestEngineSourceNeverSetsTheCriticalField` requires `propagations > 0` in the engine serializer alongside `TestResponsePayloadsAreNeverCritical` | `TestEngineSourceNeverSetsTheCriticalField` | Kept/restored `gh.Critical = innerPayloads[i].Critical` inside `writeProtectedInnerPayloads` and re-verified `internal/component/ike/engine` green |
+| approach | `internal/component/config/validate_sections.go` kept retired `control-plane-protection` in `knownUnwalkedValidatorSections` | `control-plane-protection` dropped its `ze:validate` when moving to `policy:address-member` | `internal/component/config/infra` `TestEveryValidatorSectionIsWalkedOrExcused` | Removed retired map entry and verified `TestEveryValidatorSectionIsWalkedOrExcused` green |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| M8: `anomaly shape allowlist` `@group`, refuse non-prefix and host bits | Done | `internal/plugins/anomaly/shape/config.go` (`ParseConfigWithGroups`, `resolveAllowlist`, `validateShapeTree`), `yang/ze-anomaly-shape-conf.yang` | Shared `policy:address-member` resolution, refuses malformed tokens and host bits |
+| M9: `ddos detect policy rule <prefix>` `@group` key expansion, collision refusal, `match source` single-member semantics | Done | `internal/plugins/ddos/detect/config.go` (`ParseConfigWithGroups`, `parsePolicyWithGroups`, `mergeExpandedRule`, `ruleCollisionError`, `validateDetectTree`), `policy.go`, `yang/ze-ddos-detect-conf.yang` | Longest-prefix matching and deny-wins ties preserved |
+| M10: `service geodns source <prefix>` `@group` key expansion, collision refusal, atomic snapshot | Done | `internal/plugins/geodns/source.go` (`parseGeoDNSSources`, `expandGeoDNSSources`, `sourceCollisionError`, `validateGeoDNSSources`), `config.go`, `yang/ze-geodns-conf.yang` | Atomic snapshot and `host-set` leafref preserved |
+| M17, M18: `rsvp-te reservation-policy rule * sender-prefix` / `endpoint-prefix` `@group`, IPv4-only ahead of `EmptyComplements` | Done | `internal/plugins/rsvpte/policy.go` (`parseReservationPolicy`, `parseReservationPolicyRule`, `parseReservationPolicySide`, `validateRSVPTEReservationPolicy`), `yang/ze-rsvp-te-conf.yang` | `rsvp-te` retained in `validatedSections` (`internal/component/config/validate_sections.go`) |
+| M19: `vpn ipsec site-to-site peer * authentication certificate-url-allow` `@group` in fetcher and doctor | Done | `internal/component/ike/ipsec/config_auth_policy.go` (`parseCertificatePolicy`), `internal/component/ike/engine/certurl.go`, `yang/ze-ipsec-conf.yang` | Shared lookup across `ParseIPsecConfig` and all 6 doctor callers |
+| M21: `vpn ipsec policy * local prefix` / `remote prefix` flat XFRM pair projection up to 256 pairs (Choice C-1) | Done | `internal/component/ike/ipsec/policy_group.go`, `spd_policy.go` (`SPDPolicy.EffectivePairs`, `parseSPDPolicy`), `internal/component/ike/engine/spd_policy.go` (`spdEntryPolicies`, `reconcileSPDPolicies`, `installSPDPoliciesAtStart`), `spd_order.go`, `icmp_overlap.go`, `spd_forward_bypass.go` | `MaxSPDPolicyPairs = 256` approved by Thomas 2026-12-14 |
+| M22: `vpn ipsec site-to-site peer * traffic-selector * local prefix` / `remote prefix` up to 64 pairs, wire bounds, strongSwan interop | Done | `internal/component/ike/ipsec/traffic_selector.go` (`parseTrafficSelectors`), `internal/component/ike/engine/config.go` (`validateIPsecConfigTree`), `ts_narrow.go` (`policyPairs`, `selectorsToWire`), `auth.go` (`writeProtectedInnerPayloads`, `buildEncryptedMessageEx`), `wire/payload_ts.go` (`PayloadTS.Validate`, `CheckedWriteTo`, `WriteTo`), `wire/message.go` (`Message.WriteTo`, `CheckedWriteTo`) | `MaxPeerTrafficSelectorPairs = 64`, 1..255 wire guard, strongSwan responder & initiator scenarios |
+| Scoped startup isolation & `ConfigReads: policy` on all 5 plugins | Done | `internal/plugins/anomaly/shape/register.go`, `ddos/detect/register.go`, `geodns/register.go`, `rsvpte/register.go`, `internal/component/ike/engine/register.go` | 5 `ConfigReads`, 5 scoped blocks, 5 scoped original-tree validators deferring shared errors |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestAllowlistGroup` (`internal/plugins/anomaly/shape/address_group_test.go`), `test/plugin/anomaly-allowlist-address-group.ci` | Protects `198.51.100.9` in `@protected`; outside sources armed |
+| AC-2 | Done | `TestAllowlistRefusesNonPrefix` (`internal/plugins/anomaly/shape/address_group_test.go`), `TestParseConfigAllowlistSingleEntry`, `test/plugin/anomaly-allowlist-address-group.ci` | Refuses `not-a-prefix` naming `anomaly shape allowlist` and token |
+| AC-3 | Done | `TestPolicyRuleGroupExpands` (`internal/plugins/ddos/detect/address_group_test.go`), `test/plugin/ddos-policy-address-group.ci` | Mitigation suppressed for `203.0.113.5`, armed for `198.51.100.5`; `match source` single-member semantics tested |
+| AC-4 | Done | `TestPolicyRuleCollisionRefused` (`internal/plugins/ddos/detect/address_group_test.go`), `test/plugin/ddos-policy-address-group.ci`, `test/parse/service-host-bits-refused.ci` | Colliding `@a`/`@b` refused naming both entries and `203.0.113.0/24`; identical settings merge |
+| AC-5 | Done | `TestSourceGroupExpands` and `TestSourceCollisionRefused` (`internal/plugins/geodns/source_group_test.go`), `test/plugin/geodns-source-address-group.ci` | Live UDP DNS + ECS queries for `192.0.2.9` and `2001:db8:e::1` return `eu`; outside clients return `global` |
+| AC-6 | Done | `TestReservationPolicyGroup` and `TestReservationPolicyGroupNoIPv4` (`internal/plugins/rsvpte/policy_group_test.go`), `test/plugin/rsvpte-reservation-policy-address-group.ci` | IPv4 members match; IPv6-only and IPv6 empty complement refused; `none`/`@nobody`/IPv4 empty complement fall through; omitted leaf matches all |
+| AC-7 | Done | `TestCertificateURLAllowGroup` (`internal/component/ike/ipsec/address_group_test.go`), `TestCertURLAllowGroupDoctorAndFetcher` (`internal/component/ike/engine/address_group_config_test.go`), `test/parse/ipsec-certificate-url-allow-group.ci`, `test/ipsec/certificate-url-group-fetch.ci` | Permits `10.9.0.4`, refuses `10.8.0.4`, doctor uses same exceptions, `none` permits neither |
+| AC-8 | Done | `TestSPDPolicyGroupPairs` (`internal/component/ike/ipsec/address_group_test.go`), `TestSPDReconcilePairSet` (`internal/component/ike/engine/address_group_spd_test.go`), `test/ipsec/spd-address-group.ci` (QEMU Linux `7.3.0-ze`) | OUT/IN/transit XFRM selectors verified on live Linux kernel, plus live group add, `none` withdrawal, refill, and delete |
+| AC-9 | Done | `TestTrafficSelectorGroupPairs`, `internal/le/interoplab/ipsec/address_group_subnets_test.go`, live strongSwan `responder-address-group-subnets` (recording `responder-address-group-subnets-6GMDWEAB3RH6UKJAYINR6MPQZO.jsonl`) | Ze responder establishes Child SA with both branch pairs and passes bidirectional ICMP + blocks off-policy |
+| AC-10 | Done | `TestTrafficSelectorGroupPairs`, `internal/le/interoplab/ipsec/address_group_subnets_test.go`, live strongSwan `initiator-address-group-subnets` (recording `initiator-address-group-subnets-VAHC35MOMRZKBYUKMMTRTN52PR.jsonl`) | Ze initiator proposes TSi/TSr with both branch pairs; strongSwan accepts; bidirectional traffic + off-policy block verified |
+| AC-11 | Done | `TestTrafficSelectorEmptyGroupRefused` (`internal/component/ike/ipsec/address_group_test.go`), `test/parse/ipsec-selector-empty-group.ci` | Sole empty group refused at walk; written list resolving to zero pairs refused; nobody entry beside usable entry contributes 0 pairs |
+| AC-12 | Done | `TestTransportModeGroupRefused` (`internal/component/ike/engine/address_group_ts_test.go`), `test/parse/ipsec-selector-empty-group.ci` | Transport mode refuses 2-host group and wider subnet; accepts 1-host group |
+| AC-13 | Done | `TestHostBitsRefusedInServiceLeaves` (`shape`, `detect`), `TestHostBitsRefusedInGeoDNSSource`, `TestReservationPolicyRefusesHostBits`, `TestHostBitsRefusedInIPsecLeaves`, `test/parse/service-host-bits-refused.ci` | Host bits refused with exact canonical fix across all 7 paths; bare hosts normalized to `/32` or `/128` |
+| AC-14 | Done | `TestStandbyGroupBesideMember`, `TestStandbyAndEmptyComplementGeoDNSSource`, `TestGroupOnlyEditAndRollback`, `TestGeoDNSGroupOnlyEditAndRollback`, `test/plugin/address-group-consumer-reload.ci` | Standby placeholders, policy-only edits, rollback, bare `none` key refusal, GeoDNS collision refusal verified |
+| AC-15 | Done | `TestScopedStartGroupFailure`, `TestScopedValidatorDefersReferenceErrors`, `TestAnomalyAndDDoSJSONSectionDelivery`, `TestGeoDNSSectionOrderAndMissingPolicy`, `TestRSVPTESectionOrderAndRollback`, `TestIKEGroupSectionsBothOrdersAndScopedStart`, `test/plugin/address-group-consumer-start.ci`, `test/plugin/address-group-consumer-reload.ci` | All 5 blocks isolate at start under `doctor-service-not-started`; forked daemon `.ci` for `geodns`/`rsvpte`/`ike` and JSON section-delivery tests for `anomaly-shape`/`ddos-detect` |
+| AC-16 | Done | `TestPeerPairBudget` (`internal/component/ike/ipsec/address_group_test.go`), `TestConfiguredSelectorClosure` and `TestCrossFamilyCombinationNotMissing` (`internal/component/ike/engine/address_group_ts_test.go`), `test/parse/selector-group-limits.ci` | 8x8, dual-family 64, 64+dup accepted; 65 pairs (group and literal) and incomplete same-family closure refused before materializing |
+| AC-17 | Done | `TestPayloadTSCount` and `TestCheckedTSMessage` (`internal/component/ike/wire/payload_ts_test.go`), `TestProtectedTSCapacity` (`internal/component/ike/engine/address_group_ts_test.go`) | Counts 0, 1, 255, 256 and short-buffer sentinels guarded without partial write, wrap, or panic |
+| AC-18 | Done | `TestSPDPairCeilingAndInvertExpansion` (`internal/component/ike/ipsec/address_group_test.go`), `TestSPDGroupPartialInstall` and `TestSPDGroupUndo` (`internal/component/ike/engine/address_group_spd_test.go`), `test/parse/selector-group-limits.ci`, `test/ipsec/spd-address-group.ci` | 72 (8x9) and 256 (16x16 `invert yes`) pairs accepted independently of 64-pair peer cap; 257 refused before materializing; partial-install rollback and undo divergence verified |
+| AC-19 | Done | `TestEmptyComplementConsumers` (`shape`, `detect`), `TestStandbyAndEmptyComplementGeoDNSSource`, `TestReservationPolicyGroupNoIPv4`, `TestIPv6EmptyComplementFamilyRefusal` (`internal/component/ike/ipsec/address_group_test.go`), `test/parse/ipsec-selector-empty-group.ci` | Empty complements produce no DDoS/GeoDNS keys; RSVP-TE checks `HasIPv4` before `EmptyComplements`; IPsec SPD/selector checks family compatibility ahead of empty-complement inertness |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestAllowlistGroup`, `TestAllowlistRefusesNonPrefix` | Done | `internal/plugins/anomaly/shape/address_group_test.go` | PASS |
+| `TestPolicyRuleGroupExpands`, `TestPolicyRuleCollisionRefused` | Done | `internal/plugins/ddos/detect/address_group_test.go` | PASS |
+| `TestSourceGroupExpands`, `TestSourceCollisionRefused` | Done | `internal/plugins/geodns/source_group_test.go` | PASS |
+| `TestReservationPolicyGroup`, `TestReservationPolicyGroupNoIPv4`, `TestReservationPolicyMultiRulePluginMapOrderKey` | Done | `internal/plugins/rsvpte/policy_group_test.go` | PASS |
+| `TestCertificateURLAllowGroup`, `TestCertURLAllowGroupDoctorAndFetcher` | Done | `internal/component/ike/ipsec/address_group_test.go`, `internal/component/ike/engine/address_group_config_test.go` | PASS |
+| `TestSPDPolicyGroupPairs`, `TestSPDReconcilePairSet` | Done | `internal/component/ike/ipsec/address_group_test.go`, `internal/component/ike/engine/address_group_spd_test.go` | PASS |
+| `TestTrafficSelectorGroupPairs`, `TestCrossFamilyCombinationNotMissing`, `TestTrafficSelectorEmptyGroupRefused`, `TestTransportModeGroupRefused` | Done | `internal/component/ike/ipsec/address_group_test.go`, `internal/component/ike/engine/address_group_ts_test.go` | PASS |
+| `TestHostBitsRefusedInServiceLeaves`, `TestHostBitsRefusedInGeoDNSSource`, `TestReservationPolicyRefusesHostBits`, `TestHostBitsRefusedInIPsecLeaves` | Done | `anomaly/shape`, `ddos/detect`, `geodns`, `rsvpte`, `ike/ipsec` | PASS |
+| `TestStandbyGroupBesideMember`, `TestGroupOnlyEditAndRollback`, `TestAnomalyAndDDoSJSONSectionDelivery` | Done | `anomaly/shape`, `ddos/detect`, `geodns`, `rsvpte`, `ike/engine` | PASS |
+| `TestScopedStartGroupFailure`, `TestScopedValidatorDefersReferenceErrors`, `TestIKEGroupSectionsBothOrdersAndScopedStart`, `TestGeoDNSSectionOrderAndMissingPolicy`, `TestRSVPTESectionOrderAndRollback`, `TestAnomalyAndDDoSJSONSectionDelivery` | Done | `anomaly/shape`, `ddos/detect`, `geodns`, `rsvpte`, `ike/engine` | PASS |
+| `TestPeerPairBudget`, `TestConfiguredSelectorClosure` | Done | `internal/component/ike/ipsec/address_group_test.go`, `internal/component/ike/engine/address_group_ts_test.go` | PASS |
+| `TestPayloadTSCount`, `TestCheckedTSMessage`, `TestProtectedTSCapacity` | Done | `internal/component/ike/wire/payload_ts_test.go`, `internal/component/ike/engine/address_group_ts_test.go` | PASS |
+| `TestEmptyComplementConsumers`, `TestIPv6EmptyComplementFamilyRefusal` | Done | `anomaly/shape`, `ddos/detect`, `geodns`, `rsvpte`, `ike/ipsec` | PASS |
+| `TestSPDPairCeilingAndInvertExpansion`, `TestSPDGroupPartialInstall`, `TestSPDGroupUndo` | Done | `internal/component/ike/ipsec/address_group_test.go`, `internal/component/ike/engine/address_group_spd_test.go` | PASS |
+| 4 `test/parse/*.ci` | Done | `test/parse/ipsec-certificate-url-allow-group.ci`, `ipsec-selector-empty-group.ci`, `selector-group-limits.ci`, `service-host-bits-refused.ci` | PASS (2.0s) |
+| 6 `test/plugin/*.ci` | Done | `test/plugin/address-group-consumer-reload.ci`, `address-group-consumer-start.ci`, `anomaly-allowlist-address-group.ci`, `ddos-policy-address-group.ci`, `geodns-source-address-group.ci`, `rsvpte-reservation-policy-address-group.ci` | PASS (2.0s) |
+| 2 `test/ipsec/*.ci` | Done | `test/ipsec/certificate-url-group-fetch.ci`, `test/ipsec/spd-address-group.ci` | PASS (3.2s; 6.9s on QEMU Linux `7.3.0-ze`) |
+| 2 strongSwan 6.1.0 interop scenarios + literal control | Done | `test/interop-ipsec/scenarios/responder-address-group-subnets/`, `initiator-address-group-subnets/`, `responder-two-subnets/` | PASS on `7.3.0-ze` via `./le test integration interop-ipsec` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/anomaly/shape/` (`config.go`, `register.go`, `yang/ze-anomaly-shape-conf.yang`, `config_allowlist_test.go`, `address_group_test.go`) | Done | M8 consumer + scoped block + tests |
+| `internal/plugins/ddos/detect/` (`config.go`, `policy.go`, `register.go`, `yang/ze-ddos-detect-conf.yang`, `address_group_test.go`) | Done | M9 consumer + scoped block + tests |
+| `internal/plugins/geodns/` (`config.go`, `register.go`, `source.go`, `yang/ze-geodns-conf.yang`, `source_group_test.go`) | Done | M10 consumer + `CLIHandler` fix + tests |
+| `internal/plugins/rsvpte/` (`policy.go`, `register.go`, `yang/ze-rsvp-te-conf.yang`, `policy_test.go`, `policy_group_test.go`) | Done | M17/M18 consumer + scoped block + `@rule` fix + tests |
+| `internal/component/config/validate_sections.go` | Done | `rsvp-te` comment update + retired `control-plane-protection` removal |
+| `internal/component/ike/ipsec/` (`policy_group.go`, `config.go`, `config_auth_policy.go`, `spd_policy.go`, `traffic_selector.go`, `yang/ze-ipsec-conf.yang`, `rfc4301_*_test.go`, `yang_vocabulary_test.go`, `address_group_test.go`) | Done | M19/M21/M22 parsing, bounds, and RFC 4301 test updates |
+| `internal/component/ike/engine/` (`auth.go`, `certurl.go`, `config.go`, `cp.go`, `create_child.go`, `icmp_overlap.go`, `initiator.go`, `register.go`, `rekey.go`, `spd_forward_bypass.go`, `spd_order.go`, `spd_policy.go`, `ts_narrow.go`, `unmatched.go`, `address_group_*_test.go`) | Done | Flat XFRM SPD projection, 64-pair peer selector budget, buffer/count guards, doctor + fetcher sharing |
+| `internal/component/ike/wire/` (`message.go`, `payload.go`, `payload_ts.go`, `payload_ts_test.go`) | Done | RFC 7296 1..255 TS count & capacity guards |
+| `internal/le/interoplab/ipsec/` (`checkers.go`, `address_group_subnets.go`, `address_group_subnets_test.go`) | Done | Interop checkers + discrimination unit tests |
+| `standards/rfc/discrimination/rfc4301/` (`RFC4301-4.4.1.2-1.json`, `RFC4301-4.5.3-1.json`) | Done | Freshly re-recorded via `./le rfc record` |
+| `test/interop-ipsec/scenarios/` (`responder-address-group-subnets/`, `initiator-address-group-subnets/`) | Done | strongSwan 6.1.0 scenario configs |
+| `test/parse/`, `test/plugin/`, `test/ipsec/` (12 `.ci` files) | Done | All 12 promoted and passing |
+| Docs & changelog (`features/policy-address-group.md`, `docs/guide/{anomaly,ddos-mitigation,ipsec,rsvp-te,configuration}.md`, `docs/architecture/{dns/geodns,ike/ipsec-7-ikev2-engine,ike/ipsec-8-ikev2-child-xfrm,config/yang-config-design,testing/interop}.md`, `website/changes/fragments/address-group-consumers-3-services-protocols.md`) | Done | Two shared docs isolated as hunk patches in `tmp/session/2026-12-14-054545/scratch/spec5-hunks/` |
+
+### Audit Summary
+- **Total items:** 27 (8 Task requirements + 19 Acceptance Criteria)
+- **Done:** 27
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0 (Choice C-1 = 256 pairs/entry confirmed by Thomas 2026-12-14; 5 legacy unit test updates approved by independent `ze-test-judge` `36be80d0`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Shared `policy address-group` in `anomaly shape allowlist` with malformed-member refusal (M8) | Functional `.ci` + unit tests | `test/plugin/anomaly-allowlist-address-group.ci` PASS (2.0s batch); `internal/plugins/anomaly/shape` (`TestAllowlistGroup`, `TestAllowlistRefusesNonPrefix`, `TestAnomalyAndDDoSJSONSectionDelivery`, incl. `userns`) PASS |
+| Shared `policy address-group` in `ddos detect policy rule <prefix>` with collision refusal and single-member `match source` semantics (M9) | Functional `.ci` + unit tests | `test/plugin/ddos-policy-address-group.ci` PASS (2.0s batch); `internal/plugins/ddos/detect` (`TestPolicyRuleGroupExpands`, `TestPolicyRuleCollisionRefused`, `TestAnomalyAndDDoSJSONSectionDelivery`) PASS |
+| Shared `policy address-group` in `service geodns source <prefix>` answering live IPv4/IPv6 ECS queries from the mapped `host-set` (M10) | Functional `.ci` + revert-red walk + unit tests | `test/plugin/geodns-source-address-group.ci` PASS (655ms); revert-red (`internal/plugins/geodns/source.go` omitting IPv6 members from `@group`): RED `FAIL: cmd seq=5 (python3 probe-ecs.py $PORT): expected exit code 0, got 1; ECS 2001:db8:e::1: got A=['10.20.0.1'], want [10.10.0.1]`, restored GREEN `PASS (655ms)`; `internal/plugins/geodns` (`TestSourceGroupExpands`, `TestSourceCollisionRefused`) PASS |
+| Shared `policy address-group` in `rsvp-te reservation-policy` IPv4 admission rules with IPv6-only refusal ahead of empty complements (M17, M18) | Functional `.ci` + unit tests | `test/plugin/rsvpte-reservation-policy-address-group.ci` PASS (2.0s batch); `internal/plugins/rsvpte` (`TestReservationPolicyGroup`, `TestReservationPolicyGroupNoIPv4`, `TestReservationPolicyMultiRulePluginMapOrderKey`, incl. `userns`) PASS |
+| Shared `policy address-group` in IPsec `certificate-url-allow` enforced by live fetcher and `ze doctor` (M19) | Functional `.ci` + revert-red walk + unit tests | `test/ipsec/certificate-url-group-fetch.ci` (`option=needs-linux`) PASS (3.2s) and `test/parse/ipsec-certificate-url-allow-group.ci` PASS; revert-red (`internal/component/ike/ipsec/config_auth_policy.go` omitting `@group` members): RED `FAIL: LIVE-STAGES line 2 "has show vpn ipsec => \"state\":\"established\"": the answer never contained "state":"established"` (`peer-allowed` stuck in `auth-sent`), restored GREEN `PASS (3.2s)`; `TestCertificateURLAllowGroup` and `TestCertURLAllowGroupDoctorAndFetcher` PASS |
+| Flat XFRM pair projection for `vpn ipsec policy` up to 256 pairs/entry with live kernel install, reload, `none` withdrawal, and rollback (M21) | QEMU Linux `.ci` + revert-red walk + unit tests | `test/ipsec/spd-address-group.ci` PASS on QEMU Linux `7.3.0-ze` (6.9s); revert-red (`internal/component/ike/ipsec/spd_policy.go` truncating `remoteV4` to `[:1]`): RED `FAIL (24.3s): LIVE-STAGES line 19 "has show vpn ipsec dataplane policy => ...\"dst\":\"203.0.113.0/24\"...": the answer never contained ...`, restored GREEN PASS (4.6s) in QEMU on Linux 7.3.0-ze; `TestSPDPolicyGroupPairs`, `TestSPDPairCeilingAndInvertExpansion`, `TestSPDReconcilePairSet`, `TestSPDGroupPartialInstall`, `TestSPDGroupUndo` PASS |
+| Peer `traffic-selector` `@group` expansion in one Child SA (64-pair peer cap, 1..255 wire guard) interoperating with strongSwan 6.1.0 in both roles (M22) | Live strongSwan 6.1.0 interop + revert-red walks + unit tests | `./le test integration interop-ipsec` on Linux `7.3.0-ze`: (1) `responder-address-group-subnets`: revert-red (`internal/component/ike/ipsec/traffic_selector.go` omitting 2nd branch `10.3.0.0/24`) RED `FAIL (1m41s) in checker: scenario responder-address-group-subnets assertion 2: wait for strongswan ESP policies for both address-group selector pairs timed out before the peer became ready; last output: map[10.1.0.0/24\|10.2.0.0/24:{}]` (`CHILD_SA ze-child{1} established with ... TS 10.1.0.0/24 === 10.2.0.0/24`), restored GREEN `PASS (1m16s)` (`responder-address-group-subnets-MN6AHMVGWY2WWTLYZ7BRSGHWMZ.jsonl`); (2) `initiator-address-group-subnets`: revert-red (same break omitting `10.3.0.0/24` from Ze proposal) RED `FAIL (1m43s) in checker: scenario initiator-address-group-subnets assertion 2: wait for strongswan ESP policies for both address-group selector pairs timed out before the peer became ready; last output: map[10.1.0.0/24\|10.2.0.0/24:{}]`, restored GREEN `PASS (33s)` (`initiator-address-group-subnets-U5UJ454WUCBDKZYB4AUWZEIPS6.jsonl`); (3) control `responder-two-subnets` PASS (`responder-two-subnets-73DYXS2CF3MG6RQERAIM553FLW.jsonl`); `internal/component/ike/{wire,ipsec,engine}` (incl. 4 Linux `userns` tests) PASS |
+| Scoped startup isolation, policy-only reload, rollback, ceiling guards, and host-bits refusal across all 5 service blocks | Functional `.ci` + revert-red walk + unit tests | `test/plugin/address-group-consumer-start.ci`, `test/plugin/address-group-consumer-reload.ci`, `test/parse/service-host-bits-refused.ci`, `test/parse/ipsec-selector-empty-group.ci`, `test/parse/selector-group-limits.ci` PASS; revert-red on `test/parse/selector-group-limits.ci` (`internal/component/ike/ipsec/policy_group.go` raising caps to 1024): RED `FAIL: seq 2: expected exit code 1, got 0 (configuration valid: .../stdin-peer_5x13.conf)`, restored GREEN `PASS (989ms)` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All in-scope M8, M9, M10, M17, M18, M19, M21, M22, scoped startup, wire-bound, and strongSwan interop items are implemented | — |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/address-group-consumers-3-services-protocols-07c24f72-a2e3-454a-bd90-05a536518ff9.md` |
+| `./le spec review check` | clean |
+| Rounds | 2 (Round 1 `bba62000` NEEDS-FIX -> Round 2 `a576dd9d` CLEAN) |
+| Reviewer lenses used | independent `ze-read` (`/ze-review` + `/ze-review-spec`: logic, wiring, security, fail-closed, RFC 7296/4301, rollback, docs, closure) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | BLOCKER | Non-RFC revert-red walks for strongSwan interop (`responder-address-group-subnets`, `initiator-address-group-subnets`) and functional `.ci` suites (`spd-address-group`, `certificate-url-group-fetch`, `geodns-source-address-group`, `selector-group-limits`) had not been run and recorded | Spec Goal Gate / `## Goal Validation (BLOCKING)` | Main thread executed all 6 revert-red walks (rebuilt, observed RED, restored with 0 temp markers, re-verified GREEN) and recorded exact RED/GREEN outputs in `## Goal Validation (BLOCKING)` |
+| 2 | ISSUE | `test/ipsec/certificate-url-group-fetch.ci` binds `127.0.0.2` and `127.0.0.3` loopback addresses without declaring `option=needs-linux` | `test/ipsec/certificate-url-group-fetch.ci` | Added `option=needs-linux` and re-verified `PASS (3.2s)` |
+| 3 | ISSUE | `docs/architecture/ike/ipsec-7-ikev2-engine.md` still stated the IKE engine reads only `pki` (`ConfigReads`) rather than `pki` and `policy` | `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Updated registration paragraph to document `ConfigReads` of `pki` and `policy` and added the file to `spec5-manifest.txt` (84 clean + 2 hunk-patched = 86 files) |
+| 4 | ISSUE | `internal/component/config/validate_sections.go` sits outside `## Subsystems changed` without an explicit explanation in `### Deviations from Plan` | Spec `### Deviations from Plan` | Recorded the `validate_sections.go` scope explanation (`rsvp-te` comment + retired `control-plane-protection` removal keeping `TestEveryValidatorSectionIsWalkedOrExcused` green) |
+| 5 | ISSUE | Runtime decision coverage split between `.ci` wiring tests and unit tests for `anomaly-shape`, `ddos-detect`, and `rsvp-te` was not documented in `### Deviations from Plan` | Spec `### Deviations from Plan` | Documented harness boundaries (`anomaly-shape-shadow.ci`, `rsvpte-lsp-setup.ci`, `ddos-detect-mitigate.ci`) and the unit-test proof for admission/suppression decisions |
+| 6 | NOTE | `### Bugs Found/Fixed` and `## Mistake Log` inverted the `gh.Critical` fix in `writeProtectedInnerPayloads` | Spec Closure (`### Bugs Found/Fixed`, `## Mistake Log`) | Corrected both entries to state that `gh.Critical = innerPayloads[i].Critical` was kept/restored in `internal/component/ike/engine/auth.go` so `TestEngineSourceNeverSetsTheCriticalField` (`propagations > 0`) and `TestResponsePayloadsAreNeverCritical` both pass |
+| 7 | NOTE | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` had wrong casing on `checkedWritePayloadChain` | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Fixed symbol casing to `checkedWritePayloadChain` in prose and source anchor |
+| 8 | NOTE | Closure TDD table listed `TestGroupSectionsBothOrders` instead of the exact per-package test names | Spec `### Tests from TDD Plan` | Updated row to name `TestIKEGroupSectionsBothOrdersAndScopedStart`, `TestGeoDNSSectionOrderAndMissingPolicy`, `TestRSVPTESectionOrderAndRollback`, and `TestAnomalyAndDDoSJSONSectionDelivery` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/anomaly/shape/address_group_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 26113 Dec 15 01:17 internal/plugins/anomaly/shape/address_group_test.go` |
+| `internal/plugins/ddos/detect/address_group_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 30969 Dec 15 01:17 internal/plugins/ddos/detect/address_group_test.go` |
+| `internal/plugins/geodns/source_group_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 28624 Dec 15 01:02 internal/plugins/geodns/source_group_test.go` |
+| `internal/plugins/rsvpte/policy_group_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 28444 Dec 15 02:06 internal/plugins/rsvpte/policy_group_test.go` |
+| `internal/component/ike/ipsec/policy_group.go` | Yes | `-rw-r--r-- 1 thomas thomas  6307 Dec 15 03:59 internal/component/ike/ipsec/policy_group.go` |
+| `internal/component/ike/ipsec/address_group_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 39196 Dec 15 04:00 internal/component/ike/ipsec/address_group_test.go` |
+| `internal/component/ike/engine/address_group_config_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 21562 Dec 15 02:01 internal/component/ike/engine/address_group_config_test.go` |
+| `internal/component/ike/engine/address_group_spd_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 19450 Dec 15 01:52 internal/component/ike/engine/address_group_spd_test.go` |
+| `internal/component/ike/engine/address_group_ts_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 20246 Dec 15 04:00 internal/component/ike/engine/address_group_ts_test.go` |
+| `internal/le/interoplab/ipsec/address_group_subnets.go` | Yes | `-rw-r--r-- 1 thomas thomas 16893 Dec 15 04:00 internal/le/interoplab/ipsec/address_group_subnets.go` |
+| `internal/le/interoplab/ipsec/address_group_subnets_test.go` | Yes | `-rw-r--r-- 1 thomas thomas 10660 Dec 15 01:36 internal/le/interoplab/ipsec/address_group_subnets_test.go` |
+| `test/interop-ipsec/scenarios/responder-address-group-subnets/ze.conf` | Yes | `-rw-r--r-- 1 thomas thomas  1351 Dec 15 01:32 test/interop-ipsec/scenarios/responder-address-group-subnets/ze.conf` |
+| `test/interop-ipsec/scenarios/responder-address-group-subnets/swanctl.conf` | Yes | `-rw-r--r-- 1 thomas thomas   897 Dec 15 01:32 test/interop-ipsec/scenarios/responder-address-group-subnets/swanctl.conf` |
+| `test/interop-ipsec/scenarios/initiator-address-group-subnets/ze.conf` | Yes | `-rw-r--r-- 1 thomas thomas  1307 Dec 15 01:32 test/interop-ipsec/scenarios/initiator-address-group-subnets/ze.conf` |
+| `test/interop-ipsec/scenarios/initiator-address-group-subnets/swanctl.conf` | Yes | `-rw-r--r-- 1 thomas thomas   834 Dec 15 01:32 test/interop-ipsec/scenarios/initiator-address-group-subnets/swanctl.conf` |
+| `test/parse/ipsec-certificate-url-allow-group.ci` | Yes | `-rw-r--r-- 1 thomas thomas  8945 Dec 15 01:33 test/parse/ipsec-certificate-url-allow-group.ci` |
+| `test/parse/ipsec-selector-empty-group.ci` | Yes | `-rw-r--r-- 1 thomas thomas 10789 Dec 15 01:33 test/parse/ipsec-selector-empty-group.ci` |
+| `test/parse/selector-group-limits.ci` | Yes | `-rw-r--r-- 1 thomas thomas 15820 Dec 15 01:35 test/parse/selector-group-limits.ci` |
+| `test/parse/service-host-bits-refused.ci` | Yes | `-rw-r--r-- 1 thomas thomas 14584 Dec 15 01:33 test/parse/service-host-bits-refused.ci` |
+| `test/plugin/address-group-consumer-reload.ci` | Yes | `-rw-r--r-- 1 thomas thomas 12228 Dec 15 01:38 test/plugin/address-group-consumer-reload.ci` |
+| `test/plugin/address-group-consumer-start.ci` | Yes | `-rw-r--r-- 1 thomas thomas  5105 Dec 15 01:38 test/plugin/address-group-consumer-start.ci` |
+| `test/plugin/anomaly-allowlist-address-group.ci` | Yes | `-rw-r--r-- 1 thomas thomas  3766 Dec 15 01:38 test/plugin/anomaly-allowlist-address-group.ci` |
+| `test/plugin/ddos-policy-address-group.ci` | Yes | `-rw-r--r-- 1 thomas thomas  4984 Dec 15 01:38 test/plugin/ddos-policy-address-group.ci` |
+| `test/plugin/geodns-source-address-group.ci` | Yes | `-rw-r--r-- 1 thomas thomas  7585 Dec 15 01:38 test/plugin/geodns-source-address-group.ci` |
+| `test/plugin/rsvpte-reservation-policy-address-group.ci` | Yes | `-rw-r--r-- 1 thomas thomas  6348 Dec 15 01:38 test/plugin/rsvpte-reservation-policy-address-group.ci` |
+| `test/ipsec/certificate-url-group-fetch.ci` | Yes | `-rw-r--r-- 1 thomas thomas 21540 Dec 15 04:32 test/ipsec/certificate-url-group-fetch.ci` |
+| `test/ipsec/spd-address-group.ci` | Yes | `-rw-r--r-- 1 thomas thomas  9475 Dec 15 01:35 test/ipsec/spd-address-group.ci` |
+| `website/changes/fragments/address-group-consumers-3-services-protocols.md` | Yes | `-rw-r--r-- 1 thomas thomas  5105 Dec 15 04:17 website/changes/fragments/address-group-consumers-3-services-protocols.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `anomaly shape allowlist [ @protected ]` protects group members | `grep`: `internal/plugins/anomaly/shape/config.go` (`ParseConfigWithGroups`), `address_group_test.go` (`TestAllowlistGroup`); unit package + `test/plugin/anomaly-allowlist-address-group.ci` PASS |
+| AC-2 | `allowlist not-a-prefix` refused naming leaf and token | `grep`: `internal/plugins/anomaly/shape/config.go` (`resolveAllowlist`), `address_group_test.go` (`TestAllowlistRefusesNonPrefix`); unit + `test/plugin/anomaly-allowlist-address-group.ci` PASS |
+| AC-3 | `ddos detect policy rule @partners` suppresses mitigation for member only | `grep`: `internal/plugins/ddos/detect/config.go` (`parsePolicyWithGroups`), `address_group_test.go` (`TestPolicyRuleGroupExpands`); unit + `test/plugin/ddos-policy-address-group.ci` PASS |
+| AC-4 | Conflicting DDoS group rules refused naming both keys and prefix | `grep`: `internal/plugins/ddos/detect/config.go` (`mergeExpandedRule`, `ruleCollisionError`), `address_group_test.go` (`TestPolicyRuleCollisionRefused`); unit + `test/plugin/ddos-policy-address-group.ci` PASS |
+| AC-5 | `service geodns source @eu` answers IPv4 and IPv6 clients from `eu` | `grep`: `internal/plugins/geodns/source.go` (`expandGeoDNSSources`), `source_group_test.go` (`TestSourceGroupExpands`); unit + `test/plugin/geodns-source-address-group.ci` PASS |
+| AC-6 | RSVP-TE reservation policy matches IPv4 members, refuses IPv6-only ahead of empty complements, handles `none` vs omitted | `grep`: `internal/plugins/rsvpte/policy.go` (`parseReservationPolicySide`), `policy_group_test.go` (`TestReservationPolicyGroup`, `TestReservationPolicyGroupNoIPv4`); unit + `test/plugin/rsvpte-reservation-policy-address-group.ci` PASS |
+| AC-7 | IPsec `certificate-url-allow [ @cert-hosts ]` enforced by fetcher and doctor | `grep`: `internal/component/ike/ipsec/config_auth_policy.go` (`parseCertificatePolicy`), `ike/ipsec/address_group_test.go` (`TestCertificateURLAllowGroup`), `ike/engine/address_group_config_test.go` (`TestCertURLAllowGroupDoctorAndFetcher`); `test/parse/ipsec-certificate-url-allow-group.ci` + `test/ipsec/certificate-url-group-fetch.ci` (3.2s) PASS |
+| AC-8 | IPsec SPD `@mgmt`/`@noc` projects OUT/IN/transit IPv4 pairs, withdraws on `none` and delete | `grep`: `internal/component/ike/ipsec/spd_policy.go` (`parseSPDPolicy`), `ike/engine/spd_policy.go` (`spdEntryPolicies`, `reconcileSPDPolicies`), `address_group_spd_test.go` (`TestSPDReconcilePairSet`); `test/ipsec/spd-address-group.ci` PASS on QEMU Linux `7.3.0-ze` (6.9s) |
+| AC-9 | Ze responder negotiates `@sites` x `@branches` with strongSwan 6.1.0 and passes bidirectional traffic | `grep`: `internal/le/interoplab/ipsec/address_group_subnets.go` (`checkResponderAddressGroupSubnets`), `test/interop-ipsec/scenarios/responder-address-group-subnets/ze.conf`; live strongSwan PASS (`responder-address-group-subnets-6GMDWEAB3RH6UKJAYINR6MPQZO.jsonl`) |
+| AC-10 | Ze initiator proposes `@sites` x `@branches` to strongSwan 6.1.0 and passes bidirectional traffic | `grep`: `internal/le/interoplab/ipsec/address_group_subnets.go` (`checkInitiatorAddressGroupSubnets`), `test/interop-ipsec/scenarios/initiator-address-group-subnets/ze.conf`; live strongSwan PASS (`initiator-address-group-subnets-VAHC35MOMRZKBYUKMMTRTN52PR.jsonl`) |
+| AC-11 | Empty or all-nobody written peer traffic-selector list refused | `grep`: `internal/component/ike/ipsec/traffic_selector.go` (`parseTrafficSelectors`), `address_group_test.go` (`TestTrafficSelectorEmptyGroupRefused`); `test/parse/ipsec-selector-empty-group.ci` PASS |
+| AC-12 | Transport mode refuses multi-host group and wider subnet | `grep`: `internal/component/ike/engine/address_group_ts_test.go` (`TestTransportModeGroupRefused`); `test/parse/ipsec-selector-empty-group.ci` PASS |
+| AC-13 | Host bits refused with network correction; bare hosts normalized across all 7 paths | `grep`: `TestHostBitsRefusedInServiceLeaves` (`anomaly/shape`, `ddos/detect`), `TestHostBitsRefusedInGeoDNSSource` (`geodns`), `TestReservationPolicyRefusesHostBits` (`rsvpte`), `TestHostBitsRefusedInIPsecLeaves` (`ike/ipsec`); `test/parse/service-host-bits-refused.ci` PASS |
+| AC-14 | Standby empty group beside member, policy-only edit and rollback, bare `none` key refusal | `grep`: `TestStandbyGroupBesideMember`, `TestGroupOnlyEditAndRollback`, `TestStandbyAndEmptyComplementGeoDNSSource`, `TestGeoDNSGroupOnlyEditAndRollback`; `test/plugin/address-group-consumer-reload.ci` PASS |
+| AC-15 | Scoped start exclusion, validator deferral, forked `.ci` + JSON section-delivery proof | `grep`: `validateShapeTree` (`anomaly/shape/config.go`), `validateDetectTree` (`ddos/detect/config.go`), `validateGeoDNSSources` (`geodns/source.go`), `validateRSVPTEReservationPolicy` (`rsvpte/policy.go`), `validateIPsecConfigTree` (`ike/engine/config.go`), `TestAnomalyAndDDoSJSONSectionDelivery`; `test/plugin/address-group-consumer-start.ci` + `address-group-consumer-reload.ci` PASS |
+| AC-16 | 64-pair peer selector budget and RFC 7296 Section 3.13 combination closure | `grep`: `internal/component/ike/engine/ts_narrow.go` (`answerPairsMax`), `TestPeerPairBudget` (`ike/ipsec/address_group_test.go`), `TestConfiguredSelectorClosure` (`ike/engine/address_group_ts_test.go`); `test/parse/selector-group-limits.ci` PASS |
+| AC-17 | Wire TS count 1..255 and protected-message buffer guards | `grep`: `internal/component/ike/wire/payload_ts.go` (`Validate`, `CheckedWriteTo`), `message.go` (`CheckedWriteTo`), `engine/auth.go` (`writeProtectedInnerPayloads`), `TestPayloadTSCount`, `TestCheckedTSMessage`, `TestProtectedTSCapacity` PASS |
+| AC-18 | Flat XFRM SPD projection up to 256 pairs/entry (Choice C-1), 257 refused before materializing, partial-install rollback | `grep`: `internal/component/ike/ipsec/spd_policy.go` (`EffectivePairs`), `TestSPDPairCeilingAndInvertExpansion` (`ike/ipsec/address_group_test.go`), `TestSPDGroupPartialInstall` and `TestSPDGroupUndo` (`ike/engine/address_group_spd_test.go`); `test/parse/selector-group-limits.ci` + `test/ipsec/spd-address-group.ci` PASS |
+| AC-19 | `invert yes` empty complements across DDoS, GeoDNS, RSVP-TE (`HasIPv4` first), and IPsec (family check first) | `grep`: `TestEmptyComplementConsumers` (`anomaly/shape`, `ddos/detect`), `TestStandbyAndEmptyComplementGeoDNSSource`, `TestReservationPolicyGroupNoIPv4`, `TestIPv6EmptyComplementFamilyRefusal` (`ike/ipsec/address_group_test.go`); `test/parse/ipsec-selector-empty-group.ci` PASS |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `anomaly shape allowlist @protected` | `test/plugin/anomaly-allowlist-address-group.ci` | Read file: validates and boots live `anomaly-shape` with `allowlist [ @protected ]`, asserts `show anomaly shape` and refuses `allowlist [ not-a-prefix ]`; PASS |
+| `ddos detect policy rule @partners { action allow }` | `test/plugin/ddos-policy-address-group.ci` | Read file: boots live `ddos-detect` with `rule @partners { action allow; scope mitigation; }`, asserts collision refusal (`@a`/`@b`) and identical-setting merge; PASS |
+| `service geodns source @eu { host-set eu }` | `test/plugin/geodns-source-address-group.ci` | Read file: runs forked `geodns`, sends real UDP DNS queries with RFC 7871 ECS for `192.0.2.9` and `2001:db8:e::1` (`eu` -> `10.10.0.1`) vs outside (`global` -> `10.20.0.1`), and tests host-set collision refusal; PASS |
+| `rsvp-te reservation-policy rule 10 sender-prefix @pe` | `test/plugin/rsvpte-reservation-policy-address-group.ci` | Read file: runs forked `rsvp-te` with `@pe`, verifies IPv6-only (`@empty-v6`, `@v6-only`) and sole `@empty` refusals, plus `none`/`@nobody`/`@empty-v4` acceptance; PASS |
+| `certificate-url-allow [ @cert-hosts ]` | `test/parse/ipsec-certificate-url-allow-group.ci` (plus live `test/ipsec/certificate-url-group-fetch.ci`) | Read file: validates `@group`, `@standby`, `none`, `@nobody`, refuses missing `hash-and-url`, unknown `@missing`, host bits `10.9.0.4/24`, and sole `@empty`; live HTTP fetch verified in `certificate-url-group-fetch.ci`; PASS |
+| `vpn ipsec policy bypass-mgmt local prefix @mgmt` | `test/ipsec/spd-address-group.ci` (needs-linux) | Read file: verifies kernel XFRM OUT/IN/transit selectors for `@mgmt` x `@noc`, live policy-only edits, `none` withdrawal, refill, and delete on QEMU Linux `7.3.0-ze`; PASS |
+| `traffic-selector 1 remote prefix @branches` | `test/interop-ipsec/scenarios/responder-address-group-subnets/` and `initiator-address-group-subnets/` | Read `ze.conf` in both scenarios: configures `traffic-selector 1 { local { prefix @sites; } remote { prefix @branches; } }` against strongSwan 6.1.0; live `./le test integration interop-ipsec` PASS in both roles |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Live strongSwan 6.1.0 interop runs `responder-address-group-subnets` and `initiator-address-group-subnets` negotiated both disjoint branch subnets (`10.1.0.0/24` and `10.3.0.0/24`) in one Child SA and passed bidirectional traffic |
+| A-2 | confirmed | `TestCrossFamilyCombinationNotMissing` (`internal/component/ike/engine/address_group_ts_test.go`) PASS confirming dual-stack combinations do not trigger false missing-combination refusals |
+| A-3 | confirmed | `TestSPDReconcilePairSet`, `TestSPDGroupPartialInstall`, `TestSPDGroupUndo` (`internal/component/ike/engine/address_group_spd_test.go`) and `test/ipsec/spd-address-group.ci` PASS confirming per-name reconciliation across multi-pair projections |
+| A-4 | confirmed | Independent `ze-test-judge` (`36be80d0`) approved updating `TestReservationPolicyMatchBoundaries` (`192.0.2.129/25` -> `192.0.2.128/25`) and `TestParseReservationPolicyInvalid` (`tmp/commit-weakening-approved-2ef88d05.md`) while `TestReservationPolicyRefusesHostBits` proves host-bit refusal |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Row 1: Feature declaration (`features/policy-address-group.md`) | Updated with all 7 service/protocol consumers and source anchors to `shape`, `detect`, `geodns`, `rsvpte`, `ike/ipsec`, `ike/wire`, `interoplab/ipsec` | Yes |
+| Row 2: Config syntax (`docs/guide/configuration.md`, isolated Spec 5 hunk) | Added "Service and protocol consumers" table, GeoDNS example, and anchors; verified patch applies cleanly to `HEAD` | Yes |
+| Row 3 & 4: CLI commands / API RPCs (No) | `git diff HEAD -- internal/plugins/{anomaly/shape,ddos/detect,geodns,rsvpte}/yang/ internal/component/ike/ipsec/yang/ \| grep -E '^[+-].*(ze:command\|rpc )'` returned zero matches | Yes |
+| Row 5 & 6: Plugin config help and user guides (`docs/guide/{anomaly,ddos-mitigation,rsvp-te,ipsec}.md`) | Updated all 4 guide pages and all 5 YANG module descriptions/help strings with source anchors | Yes |
+| Row 7 & 8: Wire format / Plugin SDK (No) | `git diff --stat HEAD -- pkg/` returned zero matches; IKEv2 TS wire format unchanged (only count/capacity guards added) | Yes |
+| Row 9: RFC behavior (No) | `standards/rfc/short/rfc7296.md` already records RFC 7296 Section 3.13; both RFC 4301 discrimination records re-recorded via `./le rfc record` | Yes |
+| Row 10: Test infrastructure (`docs/architecture/testing/interop.md`, isolated Spec 5 hunk) | Added "Address-group traffic selectors (RFC 7296)" section with anchors; verified patch applies cleanly to `HEAD` | Yes |
+| Row 11: Daemon comparison (No) | No daemon parity claim changed in `docs/comparison.md` | Yes |
+| Row 12: Internal architecture (`docs/architecture/ike/ipsec-7-ikev2-engine.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/architecture/dns/geodns.md`, `docs/architecture/config/yang-config-design.md`) | Updated all 4 architecture docs (`ConfigReads: ["pki", policy.RootName]` in `ipsec-7-ikev2-engine.md`, flat XFRM 256-pair projection and `checkedWritePayloadChain` anchor in `ipsec-8-ikev2-child-xfrm.md`, GeoDNS source expansion/leafref, scoped validator deferral) with source anchors | Yes |
+| Row 13, 14, 15: Route metadata / Prometheus counters / Inventory (No) | `git diff HEAD` greps for `MetaKey\|SetMeta\|route\.Meta` and `prometheus\.\|MustRegisterCounter\|NewCounter\|NewGauge` across all Spec 5 Go dirs returned zero matches | Yes |
+| Row 16 & 17: Doc anchors and examples | Updated two-subnet IPsec example in `docs/guide/ipsec.md` and added source anchors across all edited doc pages; `./le doc check all` listed as owed command | Yes |
+| Changelog fragment (`website/changes/fragments/address-group-consumers-3-services-protocols.md`) | Created with valid frontmatter (`spec`, `topic: IPsec`, `feature: policy-address-group`), 6 fixed headings, and zero relative path fragments | Yes |

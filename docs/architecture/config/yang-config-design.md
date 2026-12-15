@@ -1209,11 +1209,21 @@ source together. Protecting the whole `policy` root from pruning still allows
 Ze to diagnose an invalid definition individually at startup.
 See [plugin failure decisions](../core-design.md#plugin-failure-decisions)
 for the difference between an unavailable service and a failed plugin.
+Service and protocol consumers that read static CIDR groups through
+`policy:address-member` and `ConfigReads: policy` include `anomaly shape
+allowlist`, `ddos detect policy rule`, `service geodns source`, `rsvp-te
+reservation-policy` (`sender-prefix` and `endpoint-prefix`), and IPsec
+`certificate-url-allow`, `vpn ipsec policy`, and `traffic-selector`.
 <!-- source: internal/component/policy/register.go -- init -->
 <!-- source: internal/component/policy/register_reference.go -- init -->
 <!-- source: internal/component/policy/address_holds_boot_test.go -- TestPolicyRegistrationHoldsBoot -->
 <!-- source: internal/component/policy/address_pairing_test.go -- TestEveryAddressMemberLeafHasBlock -->
 <!-- source: internal/component/config/service_blocks.go -- RegisterDefinitionBlock, excludeInvalidServiceBlocks -->
+<!-- source: internal/plugins/anomaly/shape/register.go -- init -->
+<!-- source: internal/plugins/ddos/detect/register.go -- init -->
+<!-- source: internal/plugins/geodns/register.go -- init -->
+<!-- source: internal/plugins/rsvpte/register.go -- registerRSVPTE -->
+<!-- source: internal/component/ike/engine/register.go -- init -->
 <!-- test: internal/component/policy/address_holds_boot_test.go TestPolicyRegistrationHoldsBoot -->
 
 Check all siblings together. In `[ @lan @standby ]`, a defined empty
@@ -1576,9 +1586,31 @@ This distinguishes a bad definition from a name the operator never defined.
 For a service's own validation failure, startup preserves the public problem,
 reason and fix from the validator so `ze doctor` can show them. For a sensitive
 leaf, startup keeps only the message that passed through redaction.
+
+The five service and protocol address-group consumers each register a scoped
+service block (`anomaly/shape`, `ddos/detect`, `service/geodns`, `rsvp-te`,
+and `vpn/ipsec`) and a scoped original-tree validator. Because
+`excludeInvalidServiceBlocks` and strict `ValidateCustomSections` run
+`validateOriginalTreeAll` before `referenceFailures` on each pass, every scoped
+validator defers shared `policygroup.ResolveStatic` member and reference errors
+(unknown or broken `@group`, host bits, bare `none` keys, all-empty lists) via
+`policy.DeferAddressValidationToReferenceWalk` or `ipsec.ErrPolicyGroupResolve`.
+That deferral lets `referenceFailures` isolate an invalid
+`policy/address-group[*]` definition block first, preserving
+`ExcludedBlock.LeftOut` cause propagation, while still enforcing
+consumer-specific invariants (DDoS and GeoDNS collisions, RSVP-TE IPv4-only
+checks, IPsec pair ceilings, combination closure, and SPD family compatibility)
+once static resolution succeeds.
 <!-- source: internal/component/config/service_blocks.go -- RegisterDefinitionBlock, RegisterServiceBlock, excludeInvalidServiceBlocks, ExcludedBlock -->
 <!-- source: internal/component/config/validate_sections.go -- referenceFailures -->
 <!-- source: internal/component/config/yang/reference_context.go -- ReferenceContext -->
+<!-- source: internal/component/policy/validate_statement.go -- DeferAddressValidationToReferenceWalk -->
+<!-- source: internal/component/ike/ipsec/policy_group.go -- ErrPolicyGroupResolve -->
+<!-- source: internal/plugins/anomaly/shape/config.go -- validateShapeTree -->
+<!-- source: internal/plugins/ddos/detect/config.go -- validateDetectTree -->
+<!-- source: internal/plugins/geodns/source.go -- validateGeoDNSSources -->
+<!-- source: internal/plugins/rsvpte/policy.go -- validateRSVPTEReservationPolicy -->
+<!-- source: internal/component/ike/engine/config.go -- validateIPsecConfigTree -->
 
 The policy plugin sets `HoldsBoot` for the whole `policy` root. A data-plane
 mismatch that would remove even one policy route stops startup. This check

@@ -179,19 +179,36 @@ func icmpErrorSides(policy *ipsec.SPDPolicy) []icmpErrorSide {
 	if !bypassMatchesICMPError(policy) {
 		return nil
 	}
+	if policy.Inert {
+		return nil
+	}
+	pairs := policy.EffectivePairs()
+	if len(pairs) == 0 {
+		// Retain existing wildcard-side behavior for hand-constructed non-inert
+		// fixtures with one or both nil prefixes.
+		pairs = []ipsec.SPDPrefixPair{{LocalPrefix: policy.LocalPrefix, RemotePrefix: policy.RemotePrefix}}
+	}
 	var sides []icmpErrorSide
 	if spdPolicyHasDirection(policy.Direction, dataplane.SADirOut) {
+		spans := make([]netip.Prefix, 0, len(pairs))
+		for _, pair := range pairs {
+			spans = append(spans, icmpSpans(policy, pair.RemotePrefix, pair.LocalPrefix)...)
+		}
 		sides = append(sides, icmpErrorSide{
 			name:    spdSideRemote,
-			spans:   icmpSpans(policy, policy.RemotePrefix, policy.LocalPrefix),
+			spans:   spans,
 			carrier: "the bypass entry",
 		})
 	}
 	// RFC 4301 Section 6
 	if spdPolicyHasDirection(policy.Direction, dataplane.SADirIn) && spdEntryHasTransit(*policy, true) {
+		spans := make([]netip.Prefix, 0, len(pairs))
+		for _, pair := range pairs {
+			spans = append(spans, icmpSpans(policy, pair.LocalPrefix, pair.RemotePrefix)...)
+		}
 		sides = append(sides, icmpErrorSide{
 			name:  spdSideLocal,
-			spans: icmpSpans(policy, policy.LocalPrefix, policy.RemotePrefix),
+			spans: spans,
 			carrier: "the entry's transit gate (the out allow its in direction installs, " +
 				"so traffic forwarded to its local prefix can leave)",
 		})

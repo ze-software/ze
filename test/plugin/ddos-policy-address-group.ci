@@ -1,0 +1,194 @@
+# Test: Does `ddos detect policy rule @partners { action allow; scope mitigation; }`
+#       boot cleanly into the live DDoS detector while `ze config validate` refuses
+#       colliding `@a` (`action allow`) and `@b` (`action deny`) on `203.0.113.0/24`
+#       and accepts identical settings on overlapping groups?
+# Question: Through the live `ze config validate` and `ze start` entry points:
+#   1. Does `ze config validate` refuse `rule @a { action allow; }` beside
+#      `rule @b { action deny; }` when both expand to `203.0.113.0/24`, naming
+#      both entries, the shared prefix, and a concrete fix?
+#   2. Does `ze config validate` accept `@a` and `@b` overlapping on
+#      `203.0.113.0/24` when both carry identical `action`, `match`, and `scope`?
+#   3. Does a live daemon configured with `ddos detect policy rule @partners {
+#      action allow; scope mitigation; }` (`partners` = `203.0.113.0/24`) boot
+#      `ddos-detect`, subscribe to `trafficstat`, and answer the `show ddos`
+#      command tree?
+# Why a unit test cannot decide it: proves the YANG `policy:address-member` key
+# binding, the scoped tree validator collision check through `ze config validate`,
+# `ConfigReads: [policy]` delivery, and live `ddos-detect` plugin startup.
+# VALIDATES: spec-address-group-consumers-3-services-protocols AC-3, AC-4.
+# PREVENTS: silent tie-breaking across conflicting `@group` DDoS rules, refusing
+#           identical overlapping rules, or failing to deliver `policy` alongside
+#           `ddos/detect` at daemon startup.
+#
+# STATUS: option=needs-linux because ddos-detect declares Dependencies: ["interface"],
+# which has no OS-default backend off Linux (matches test/plugin/ddos-show.ci).
+
+option=needs-linux
+option=exclusive:group=ddos-flood
+option=timeout:value=45s
+option=env:var=ze.log.ddos.detect:value=info
+
+# AC-4 negative: colliding @a (allow) and @b (deny) on 203.0.113.0/24 must be refused.
+stdin=collision:refused=config-validator-unavailable:terminator=EOF_COLLISION
+policy {
+	address-group a {
+		cidr [ 203.0.113.0/24 ];
+	}
+	address-group b {
+		cidr [ 203.0.113.0/24 198.51.100.0/24 ];
+	}
+}
+ddos {
+	detect {
+		enabled true;
+		policy {
+			rule @a {
+				action allow;
+				scope mitigation;
+			}
+			rule @b {
+				action deny;
+				scope mitigation;
+			}
+		}
+	}
+}
+EOF_COLLISION
+
+# AC-4 positive: identical settings on overlapping @a and @b collapse cleanly.
+stdin=identical:terminator=EOF_IDENTICAL
+policy {
+	address-group a {
+		cidr [ 203.0.113.0/24 ];
+	}
+	address-group b {
+		cidr [ 203.0.113.0/24 198.51.100.0/24 ];
+	}
+}
+ddos {
+	detect {
+		enabled true;
+		policy {
+			rule @a {
+				action allow;
+				match destination;
+				scope mitigation;
+			}
+			rule @b {
+				action allow;
+				match destination;
+				scope mitigation;
+			}
+		}
+	}
+}
+EOF_IDENTICAL
+
+# ze-peer: accepts BGP connection for the live observer run (matches ddos-show.ci).
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=asn:value=65001
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+stdin=ze-bgp:terminator=EOF_CONF
+policy {
+	address-group partners {
+		cidr [ 203.0.113.0/24 ];
+	}
+}
+
+ddos {
+	detect {
+		enabled true;
+		policy {
+			default-action deny;
+			rule @partners {
+				action allow;
+				match destination;
+				scope mitigation;
+			}
+		}
+	}
+	observe {
+		incident-ring-size 100;
+	}
+	local {
+		response-level alert;
+	}
+	flowspec {
+		response-level alert;
+		action discard;
+	}
+}
+
+bus {
+	endpoint ddos-show-test {
+		external {
+			run "le test fixture plugin/ddos-show";
+		}
+		encoding json;
+	}
+}
+
+bgp {
+	filter {
+		import {
+			final accept
+		}
+		export {
+			final accept
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65001
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast {
+					prefix {
+						maximum 10000
+					}
+				}
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+	}
+}
+EOF_CONF
+
+# AC-4: colliding groups refused naming both entries, shared prefix, and fix.
+cmd=foreground:seq=1:exec=ze config validate -:stdin=collision:exit=1
+expect=stdout:contains=ddos detect policy rule @a and @b both expand to 203.0.113.0/24 with different settings
+expect=stdout:contains=delete ddos detect policy rule @b, or delete policy address-group b cidr 203.0.113.0/24
+
+# AC-4: identical overlapping rules merge cleanly.
+cmd=foreground:seq=2:exec=ze config validate -:stdin=identical:exit=0
+expect=stdout:contains=configuration valid
+
+# AC-3: live daemon boots ddos-detect with rule @partners and answers show ddos.
+cmd=background:seq=3:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=4:exec=ze -:stdin=ze-bgp:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=ddos-detect: enabled, subscribing to trafficstat
+expect=stderr:contains=OK: show ddos | status ->
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

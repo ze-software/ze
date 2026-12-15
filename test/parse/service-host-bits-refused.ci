@@ -1,0 +1,472 @@
+# Test: Does `ze config validate` refuse explicit host bits (with exact canonical
+#       network corrections), malformed anomaly allowlist entries, and DDoS/GeoDNS
+#       group collisions across every Spec 5 service and protocol consumer path,
+#       while accepting canonical prefixes and bare hosts (`/32`, `/128`)?
+# Question: Through `ze config validate` and `show config dump`, do M8 (anomaly
+#           shape allowlist), M9 (ddos detect policy rule), M10 (service geodns
+#           source), M17/M18 (rsvp-te reservation-policy sender-prefix and
+#           endpoint-prefix), M19 (ipsec certificate-url-allow), M21 (ipsec SPD
+#           policy local/remote prefix), and M22 (ipsec traffic-selector
+#           local/remote prefix) enforce host-bit refusal, malformed-member
+#           refusal, collision refusal, and canonical bare-host acceptance?
+# Why a unit test cannot decide it: proves every Spec 5 YANG module's
+# `policy:address-member` binding, the CLI reference walk, and the scoped
+# consumer validators enforce one contract end-to-end.
+# VALIDATES: spec-address-group-consumers-3-services-protocols AC-2, AC-4, AC-13.
+# PREVENTS: silently masking host bits in any Spec 5 consumer, silently dropping
+#           malformed `anomaly shape allowlist` literals, or letting colliding
+#           DDoS/GeoDNS group keys commit silently.
+
+# M8: anomaly shape allowlist -- host bits
+stdin=m8_host_bits:refused=config-yang-reference:terminator=EOF_M8_HOST_BITS
+anomaly {
+	shape {
+		allowlist [ 198.51.100.7/24 ];
+	}
+}
+EOF_M8_HOST_BITS
+
+# M8: anomaly shape allowlist -- malformed literal (AC-2)
+stdin=m8_malformed:refused=config-yang-reference:terminator=EOF_M8_MALFORMED
+anomaly {
+	shape {
+		allowlist [ not-a-prefix ];
+	}
+}
+EOF_M8_MALFORMED
+
+# M9: ddos detect policy rule -- host bits
+stdin=m9_host_bits:refused=config-yang-reference:terminator=EOF_M9_HOST_BITS
+ddos {
+	detect {
+		enabled true;
+		policy {
+			rule 203.0.113.5/24 {
+				action allow;
+				match destination;
+				scope mitigation;
+			}
+		}
+	}
+}
+EOF_M9_HOST_BITS
+
+# M9: ddos detect policy rule -- collision between @a and @b (AC-4)
+stdin=m9_collision:refused=config-validator-unavailable:terminator=EOF_M9_COLLISION
+policy {
+	address-group a {
+		cidr [ 203.0.113.0/24 ];
+	}
+	address-group b {
+		cidr [ 203.0.113.0/24 ];
+	}
+}
+ddos {
+	detect {
+		enabled true;
+		policy {
+			rule @a {
+				action allow;
+				match destination;
+				scope mitigation;
+			}
+			rule @b {
+				action deny;
+				match destination;
+				scope mitigation;
+			}
+		}
+	}
+}
+EOF_M9_COLLISION
+
+# M10: service geodns source -- host bits
+stdin=m10_host_bits:refused=config-yang-reference:terminator=EOF_M10_HOST_BITS
+service {
+	geodns {
+		enabled true;
+		zone geo.example.;
+		nameserver 192.0.2.53;
+		host-set eu {
+			host app.geo.example. {
+				address 198.51.100.10;
+			}
+		}
+		source 192.0.2.9/24 {
+			host-set eu;
+		}
+	}
+}
+EOF_M10_HOST_BITS
+
+# M10: service geodns source -- collision between @a and @b
+stdin=m10_collision:refused=config-validator-unavailable:terminator=EOF_M10_COLLISION
+policy {
+	address-group a {
+		cidr [ 192.0.2.0/24 ];
+	}
+	address-group b {
+		cidr [ 192.0.2.0/24 ];
+	}
+}
+service {
+	geodns {
+		enabled true;
+		zone geo.example.;
+		nameserver 192.0.2.53;
+		host-set eu {
+			host app.geo.example. {
+				address 198.51.100.10;
+			}
+		}
+		host-set us {
+			host app.geo.example. {
+				address 203.0.113.10;
+			}
+		}
+		source @a {
+			host-set eu;
+		}
+		source @b {
+			host-set us;
+		}
+	}
+}
+EOF_M10_COLLISION
+
+# M17: rsvp-te reservation-policy rule 10 sender-prefix -- host bits
+stdin=m17_host_bits:refused=config-yang-reference:terminator=EOF_M17_HOST_BITS
+rsvp-te {
+	router-id 10.0.0.1;
+	reservation-policy {
+		rule 10 {
+			sender-prefix 192.0.2.129/25;
+			action deny;
+		}
+	}
+}
+EOF_M17_HOST_BITS
+
+# M18: rsvp-te reservation-policy rule 10 endpoint-prefix -- host bits
+stdin=m18_host_bits:refused=config-yang-reference:terminator=EOF_M18_HOST_BITS
+rsvp-te {
+	router-id 10.0.0.1;
+	reservation-policy {
+		rule 10 {
+			endpoint-prefix 198.51.100.7/24;
+			action deny;
+		}
+	}
+}
+EOF_M18_HOST_BITS
+
+# M19: vpn ipsec site-to-site peer * authentication certificate-url-allow -- host bits
+stdin=m19_host_bits:refused=config-yang-reference:terminator=EOF_M19_HOST_BITS
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-default {
+			proposal 1 { encryption aes256; hash sha256; dh-group 14; }
+		}
+		esp-group esp-default {
+			proposal 1 { encryption aes256; hash sha256; }
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-default;
+				esp-group esp-default;
+				local-address 10.0.0.1;
+				remote-address 10.0.0.2;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+					hash-and-url true;
+					certificate-url http://10.9.0.4/peer.der;
+					certificate-url-allow [ 10.9.0.4/24 ];
+				}
+			}
+		}
+	}
+}
+EOF_M19_HOST_BITS
+
+# M21 local: vpn ipsec policy bypass-mgmt local prefix -- host bits
+stdin=m21_local_host_bits:refused=config-yang-reference:terminator=EOF_M21_LOCAL
+vpn {
+	ipsec {
+		unmatched bypass;
+		policy bypass-mgmt {
+			action bypass;
+			direction both;
+			local { prefix 192.0.2.7/24; }
+			remote { prefix 198.51.100.0/24; }
+		}
+	}
+}
+EOF_M21_LOCAL
+
+# M21 remote: vpn ipsec policy bypass-mgmt remote prefix -- host bits
+stdin=m21_remote_host_bits:refused=config-yang-reference:terminator=EOF_M21_REMOTE
+vpn {
+	ipsec {
+		unmatched bypass;
+		policy bypass-mgmt {
+			action bypass;
+			direction both;
+			local { prefix 192.0.2.0/24; }
+			remote { prefix 198.51.100.7/24; }
+		}
+	}
+}
+EOF_M21_REMOTE
+
+# M22 local: vpn ipsec site-to-site peer * traffic-selector * local prefix -- host bits
+stdin=m22_local_host_bits:refused=config-yang-reference:terminator=EOF_M22_LOCAL
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-default {
+			proposal 1 { encryption aes256; hash sha256; dh-group 14; }
+		}
+		esp-group esp-default {
+			proposal 1 { encryption aes256; hash sha256; }
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-default;
+				esp-group esp-default;
+				local-address 10.0.0.1;
+				remote-address 10.0.0.2;
+				mode tunnel;
+				traffic-selector 1 {
+					local { prefix 10.2.0.7/24; }
+					remote { prefix 10.1.0.0/24; }
+				}
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_M22_LOCAL
+
+# M22 remote: vpn ipsec site-to-site peer * traffic-selector * remote prefix -- host bits
+stdin=m22_remote_host_bits:refused=config-yang-reference:terminator=EOF_M22_REMOTE
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-default {
+			proposal 1 { encryption aes256; hash sha256; dh-group 14; }
+		}
+		esp-group esp-default {
+			proposal 1 { encryption aes256; hash sha256; }
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-default;
+				esp-group esp-default;
+				local-address 10.0.0.1;
+				remote-address 10.0.0.2;
+				mode tunnel;
+				traffic-selector 1 {
+					local { prefix 10.2.0.0/24; }
+					remote { prefix 10.1.0.7/24; }
+				}
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_M22_REMOTE
+
+# Positive: canonical prefixes and bare hosts (/32 and /128) accepted on every Spec 5 consumer
+stdin=canonical:terminator=EOF_CANONICAL
+bgp {
+	router-id 192.0.2.1;
+}
+anomaly {
+	shape {
+		allowlist [ 198.51.100.0/24 2001:db8:5::/48 198.51.100.7 2001:db8:5::7 ];
+	}
+}
+ddos {
+	detect {
+		enabled true;
+		policy {
+			rule 203.0.113.0/24 { action allow; match destination; scope mitigation; }
+			rule 203.0.113.5 { action allow; match source; scope detection; }
+			rule 2001:db8:2::5 { action allow; match source; scope detection; }
+		}
+	}
+}
+service {
+	geodns {
+		enabled true;
+		zone geo.example.;
+		nameserver 192.0.2.53;
+		host-set eu {
+			host app.geo.example. {
+				address 198.51.100.10;
+			}
+		}
+		source 192.0.2.0/24 { host-set eu; }
+		source 192.0.2.9 { host-set eu; }
+		source 2001:db8:e::1 { host-set eu; }
+	}
+}
+rsvp-te {
+	router-id 10.0.0.1;
+	reservation-policy {
+		rule 10 {
+			sender-prefix 192.0.2.128/25;
+			endpoint-prefix 198.51.100.0/24;
+			action deny;
+		}
+		rule 20 {
+			sender-prefix 192.0.2.129;
+			endpoint-prefix 198.51.100.7;
+			action permit;
+		}
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass;
+		policy bypass-mgmt {
+			action bypass;
+			direction both;
+			local { prefix 192.0.2.0/24; }
+			remote { prefix 198.51.100.0/24; }
+		}
+		policy bypass-host {
+			action bypass;
+			order 900;
+			direction both;
+			local { prefix 192.0.2.7; }
+			remote { prefix 203.0.113.7; }
+		}
+		ike-group ike-default {
+			proposal 1 { encryption aes256; hash sha256; dh-group 14; }
+		}
+		esp-group esp-default {
+			proposal 1 { encryption aes256; hash sha256; }
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-default;
+				esp-group esp-default;
+				local-address 10.0.0.1;
+				remote-address 10.0.0.2;
+				mode tunnel;
+				traffic-selector 1 {
+					local { prefix 10.2.0.0/24; }
+					remote { prefix 10.1.0.0/24; }
+				}
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+					hash-and-url true;
+					certificate-url http://10.9.0.4/peer.der;
+					certificate-url-allow [ 10.9.0.0/24 10.9.0.4 2001:db8:9::4 ];
+				}
+			}
+			peer host-ts {
+				icmp-error-check false;
+				ike-group ike-default;
+				esp-group esp-default;
+				local-address 10.0.0.3;
+				remote-address 10.0.0.4;
+				mode transport;
+				traffic-selector 1 {
+					local { prefix 10.4.0.7; }
+					remote { prefix 10.5.0.7; }
+				}
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+				}
+			}
+		}
+	}
+}
+EOF_CANONICAL
+
+# M8
+cmd=foreground:seq=1:exec=ze config validate -:stdin=m8_host_bits:exit=1
+expect=stdout:contains=anomaly shape allowlist "198.51.100.7/24" has host bits set
+expect=stdout:contains=fix: delete anomaly shape allowlist 198.51.100.7/24, then set anomaly shape allowlist 198.51.100.0/24
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=m8_malformed:exit=1
+expect=stdout:contains=anomaly shape allowlist member "not-a-prefix" is not an IPv4 or IPv6 address or prefix
+expect=stdout:contains=fix: delete anomaly shape allowlist not-a-prefix
+
+# M9
+cmd=foreground:seq=3:exec=ze config validate -:stdin=m9_host_bits:exit=1
+expect=stdout:contains=ddos detect policy rule "203.0.113.5/24" has host bits set
+expect=stdout:contains=fix: rename ddos detect policy rule 203.0.113.5/24 to 203.0.113.0/24
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=m9_collision:exit=1
+expect=stdout:contains=ddos detect policy rule @a and @b both expand to 203.0.113.0/24 with different settings
+expect=stdout:contains=delete ddos detect policy rule @b
+
+# M10
+cmd=foreground:seq=5:exec=ze config validate -:stdin=m10_host_bits:exit=1
+expect=stdout:contains=service geodns source "192.0.2.9/24" has host bits set
+expect=stdout:contains=fix: rename service geodns source 192.0.2.9/24 to 192.0.2.0/24
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=m10_collision:exit=1
+expect=stdout:contains=service geodns source @a (host-set eu) and service geodns source @b (host-set us) both map 192.0.2.0/24
+expect=stdout:contains=delete service geodns source @b
+
+# M17 and M18
+cmd=foreground:seq=7:exec=ze config validate -:stdin=m17_host_bits:exit=1
+expect=stdout:contains=rsvp-te reservation-policy rule 10 sender-prefix "192.0.2.129/25" has host bits set
+expect=stdout:contains=fix: delete rsvp-te reservation-policy rule 10 sender-prefix 192.0.2.129/25, then set rsvp-te reservation-policy rule 10 sender-prefix 192.0.2.128/25
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=m18_host_bits:exit=1
+expect=stdout:contains=rsvp-te reservation-policy rule 10 endpoint-prefix "198.51.100.7/24" has host bits set
+expect=stdout:contains=fix: delete rsvp-te reservation-policy rule 10 endpoint-prefix 198.51.100.7/24, then set rsvp-te reservation-policy rule 10 endpoint-prefix 198.51.100.0/24
+
+# M19
+cmd=foreground:seq=9:exec=ze config validate -:stdin=m19_host_bits:exit=1
+expect=stdout:contains=vpn ipsec site-to-site peer branch-1 authentication certificate-url-allow "10.9.0.4/24" has host bits set
+expect=stdout:contains=fix: delete vpn ipsec site-to-site peer branch-1 authentication certificate-url-allow 10.9.0.4/24, then set vpn ipsec site-to-site peer branch-1 authentication certificate-url-allow 10.9.0.0/24
+
+# M21
+cmd=foreground:seq=10:exec=ze config validate -:stdin=m21_local_host_bits:exit=1
+expect=stdout:contains=vpn ipsec policy bypass-mgmt local prefix "192.0.2.7/24" has host bits set
+expect=stdout:contains=fix: delete vpn ipsec policy bypass-mgmt local prefix 192.0.2.7/24, then set vpn ipsec policy bypass-mgmt local prefix 192.0.2.0/24
+
+cmd=foreground:seq=11:exec=ze config validate -:stdin=m21_remote_host_bits:exit=1
+expect=stdout:contains=vpn ipsec policy bypass-mgmt remote prefix "198.51.100.7/24" has host bits set
+expect=stdout:contains=fix: delete vpn ipsec policy bypass-mgmt remote prefix 198.51.100.7/24, then set vpn ipsec policy bypass-mgmt remote prefix 198.51.100.0/24
+
+# M22
+cmd=foreground:seq=12:exec=ze config validate -:stdin=m22_local_host_bits:exit=1
+expect=stdout:contains=vpn ipsec site-to-site peer branch-1 traffic-selector 1 local prefix "10.2.0.7/24" has host bits set
+expect=stdout:contains=fix: delete vpn ipsec site-to-site peer branch-1 traffic-selector 1 local prefix 10.2.0.7/24, then set vpn ipsec site-to-site peer branch-1 traffic-selector 1 local prefix 10.2.0.0/24
+
+cmd=foreground:seq=13:exec=ze config validate -:stdin=m22_remote_host_bits:exit=1
+expect=stdout:contains=vpn ipsec site-to-site peer branch-1 traffic-selector 1 remote prefix "10.1.0.7/24" has host bits set
+expect=stdout:contains=fix: delete vpn ipsec site-to-site peer branch-1 traffic-selector 1 remote prefix 10.1.0.7/24, then set vpn ipsec site-to-site peer branch-1 traffic-selector 1 remote prefix 10.1.0.0/24
+
+# Positive: canonical prefixes and bare hosts accepted, bare hosts normalized to /32 and /128
+cmd=foreground:seq=14:exec=ze config validate -:stdin=canonical:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=15:exec=ze cli -c "show config dump - | json":stdin=canonical:exit=0
+expect=stdout:contains="198.51.100.7/32"
+expect=stdout:contains="2001:db8:5::7/128"
+expect=stdout:contains="203.0.113.5/32"
+expect=stdout:contains="2001:db8:2::5/128"
+expect=stdout:contains="192.0.2.9/32"
+expect=stdout:contains="2001:db8:e::1/128"
+expect=stdout:contains="192.0.2.129/32"
+expect=stdout:contains="10.9.0.4/32"
+expect=stdout:contains="2001:db8:9::4/128"
+expect=stdout:contains="203.0.113.7/32"
+expect=stdout:contains="10.4.0.7/32"
+expect=stdout:contains="10.5.0.7/32"

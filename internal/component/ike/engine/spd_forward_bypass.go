@@ -85,19 +85,35 @@ func spdBypassHasPort(p ipsec.SPDPolicy) bool {
 	return !p.RemotePort.IsAny()
 }
 
-// spdLocalIsHeldAddress reports whether p's local prefix is one address this host
-// holds. Such an entry names only traffic to and from Ze: a packet whose destination
-// is that address is delivered here rather than forwarded, and one forwarded with it
-// as its source is not this host's traffic.
+// spdLocalIsHeldAddress reports whether every local prefix projected by p is one
+// address this host holds. Such an entry names only traffic to and from Ze: a
+// packet whose destination is that address is delivered here rather than
+// forwarded, and one forwarded with it as its source is not this host's traffic.
 func spdLocalIsHeldAddress(p ipsec.SPDPolicy, held map[netip.Addr]bool) bool {
-	if p.LocalPrefix == nil {
+	pairs := p.EffectivePairs()
+	if len(pairs) == 0 {
 		return false
 	}
-	ones, bits := p.LocalPrefix.Mask.Size()
+	for _, pair := range pairs {
+		if !prefixIsHeldAddress(pair.LocalPrefix, held) {
+			return false
+		}
+	}
+	return true
+}
+
+func prefixIsHeldAddress(prefix *net.IPNet, held map[netip.Addr]bool) bool {
+	if prefix == nil {
+		return false
+	}
+	ones, bits := prefix.Mask.Size()
+	if bits == 0 {
+		return false
+	}
 	if ones != bits {
 		return false
 	}
-	addr, ok := netip.AddrFromSlice(p.LocalPrefix.IP)
+	addr, ok := netip.AddrFromSlice(prefix.IP)
 	if !ok {
 		return false
 	}
@@ -152,6 +168,9 @@ func spdForwardBypassRefusals(dp dataplane.Dataplane, policies map[string]ipsec.
 	heldRead := false
 	for _, name := range slices.Sorted(maps.Keys(policies)) {
 		p := policies[name]
+		if p.Inert {
+			continue
+		}
 		if !spdBypassHasPort(p) {
 			continue
 		}

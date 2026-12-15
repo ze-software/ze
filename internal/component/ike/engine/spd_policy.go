@@ -25,10 +25,34 @@ import (
 	"github.com/ze-software/ze/internal/core/privilege"
 )
 
+// spdPhysicalKey identifies one physical SPD policy by full selector and
+// disposition so deduplication across expanded prefix pairs never collapses two
+// policies that differ in direction, protocol, ports, action, priority, or flags.
+type spdPhysicalKey struct {
+	sel              spdSelector
+	action           dataplane.SPAction
+	priority         int
+	icmpErrorPayload bool
+}
+
+func physicalKeyOf(sp *dataplane.SPParams) spdPhysicalKey {
+	return spdPhysicalKey{
+		sel:              selectorOf(sp),
+		action:           sp.Action,
+		priority:         sp.Priority,
+		icmpErrorPayload: sp.ICMPErrorPayload,
+	}
+}
+
 // spdPolicyParams turns one operator-authored SPD entry into its out and in policies,
 // the halves that decide traffic this node sends and receives. The forward projection
 // that decides transit traffic is spdTransitPolicies, and spdEntryPolicies is the whole
 // set a dataplane is handed.
+//
+// Each concrete same-family pair from p.EffectivePairs is projected in order through
+// the requested directions and ICMP code-mask blocks, deduplicating equal physical
+// policies by full selector and disposition. An inert policy (explicit nobody or a
+// family-compatible empty complement) projects zero policies.
 //
 // A both-direction entry becomes a MIRRORED PAIR rather than one policy, because a
 // Security Policy is one-way (RFC 4301 Section 4.4.1 splits the database into SPD-O
@@ -46,23 +70,39 @@ import (
 // each direction (spdICMPMatches), all derived here, so install, removal and shutdown
 // always act on the same set.
 func spdPolicyParams(p ipsec.SPDPolicy) []dataplane.SPParams {
+	pairs := p.EffectivePairs()
+	if len(pairs) == 0 {
+		return nil
+	}
 	icmp := spdICMPMatches(p)
-	out := make([]dataplane.SPParams, 0, 2*max(1, len(icmp)))
-	for _, dir := range []dataplane.SADir{dataplane.SADirOut, dataplane.SADirIn} {
-		if !spdPolicyHasDirection(p.Direction, dir) {
-			continue
+	capHint := len(pairs) * 2 * max(1, len(icmp))
+	out := make([]dataplane.SPParams, 0, capHint)
+	seen := make(map[spdPhysicalKey]struct{}, capHint)
+	add := func(sp dataplane.SPParams) {
+		key := physicalKeyOf(&sp)
+		if _, dup := seen[key]; dup {
+			return
 		}
-		if icmp == nil {
-			out = append(out, spdPolicyDirection(p, dir))
-			continue
-		}
-		for _, m := range icmp {
-			sp := spdPolicyDirection(p, dir)
-			// RFC 4301 Section 4.4.1.1: the type and code are one selector for the
-			// message, not a source and a destination field, so they do not swap
-			// with the direction as ports do.
-			sp.SrcPort, sp.DstPort = m.typ, m.code
-			out = append(out, sp)
+		seen[key] = struct{}{}
+		out = append(out, sp)
+	}
+	for _, pair := range pairs {
+		for _, dir := range []dataplane.SADir{dataplane.SADirOut, dataplane.SADirIn} {
+			if !spdPolicyHasDirection(p.Direction, dir) {
+				continue
+			}
+			if icmp == nil {
+				add(spdPolicyDirectionPair(p, pair, dir))
+				continue
+			}
+			for _, m := range icmp {
+				sp := spdPolicyDirectionPair(p, pair, dir)
+				// RFC 4301 Section 4.4.1.1: the type and code are one selector for the
+				// message, not a source and a destination field, so they do not swap
+				// with the direction as ports do.
+				sp.SrcPort, sp.DstPort = m.typ, m.code
+				add(sp)
+			}
 		}
 	}
 	return out
@@ -91,6 +131,9 @@ func spdPolicyHasDirection(d ipsec.SPDDirection, dir dataplane.SADir) bool {
 // handed one: it would refuse the direction.
 func spdEntryPolicies(dp dataplane.Dataplane, p ipsec.SPDPolicy) []dataplane.SPParams {
 	halves := spdPolicyParams(p)
+	if len(halves) == 0 {
+		return nil
+	}
 	if !dp.RequiresForwardPolicy() {
 		return halves
 	}
@@ -168,6 +211,9 @@ func spdTransitPolicies(p ipsec.SPDPolicy, gathers bool) spdTransit {
 		return transit
 	}
 	halves := spdPolicyParams(p)
+	if len(halves) == 0 {
+		return transit
+	}
 	held := make(map[spdSelector]bool, 2*len(halves))
 	for i := range halves {
 		held[selectorOf(&halves[i])] = true
@@ -322,7 +368,7 @@ func spdICMPMatches(p ipsec.SPDPolicy) []spdICMPMatch {
 	return out
 }
 
-// spdPolicyDirection builds the policy for one direction.
+// spdPolicyDirectionPair builds the policy for one prefix pair and one direction.
 //
 // It sets NO template field. An operator entry is BYPASS or DISCARD, and neither
 // hands traffic to a transform, so Mode, ReqID, TunnelSrc, TunnelDst and SAID all stay
@@ -333,11 +379,11 @@ func spdICMPMatches(p ipsec.SPDPolicy) []spdICMPMatch {
 // than to a peer, so the ownership ledger keeps no owner record for it
 // (dataplane/policy_owner.go, ownedEntry). The ledger still refuses it at a selector a
 // peer's Child SA policy holds, and refuses a Child SA policy at a selector it holds.
-func spdPolicyDirection(p ipsec.SPDPolicy, dir dataplane.SADir) dataplane.SPParams {
-	src, dst := p.LocalPrefix, p.RemotePrefix
+func spdPolicyDirectionPair(p ipsec.SPDPolicy, pair ipsec.SPDPrefixPair, dir dataplane.SADir) dataplane.SPParams {
+	src, dst := pair.LocalPrefix, pair.RemotePrefix
 	srcPort, dstPort := spdPortMatch(p.LocalPort), spdPortMatch(p.RemotePort)
 	if dir == dataplane.SADirIn {
-		src, dst = p.RemotePrefix, p.LocalPrefix
+		src, dst = pair.RemotePrefix, pair.LocalPrefix
 		srcPort, dstPort = spdPortMatch(p.RemotePort), spdPortMatch(p.LocalPort)
 	}
 	return dataplane.SPParams{
@@ -740,7 +786,23 @@ func spdPolicySame(a, b ipsec.SPDPolicy) bool {
 	if a.ICMP != b.ICMP {
 		return false
 	}
-	return sameIPNet(a.LocalPrefix, b.LocalPrefix) && sameIPNet(a.RemotePrefix, b.RemotePrefix)
+	if a.Inert != b.Inert {
+		return false
+	}
+	aPairs := a.EffectivePairs()
+	bPairs := b.EffectivePairs()
+	if len(aPairs) != len(bPairs) {
+		return false
+	}
+	for i := range aPairs {
+		if !sameIPNet(aPairs[i].LocalPrefix, bPairs[i].LocalPrefix) {
+			return false
+		}
+		if !sameIPNet(aPairs[i].RemotePrefix, bPairs[i].RemotePrefix) {
+			return false
+		}
+	}
+	return true
 }
 
 // sameIPNet compares two prefixes, treating two nils as equal and one nil as unequal.

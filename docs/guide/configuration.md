@@ -327,6 +327,60 @@ updates all active consumers on reload.
 <!-- source: internal/plugins/copp/config.go -- parseCoppSections, parseTrustedSources -->
 <!-- source: internal/component/config/lg_next_hop_ranges.go -- ExtractLGNextHopRanges, ValidateLGNextHopRanges -->
 
+### Service and protocol consumers
+
+Seven detection, DNS, MPLS, and IPsec paths also accept `@<name>` references to
+static CIDR `policy address-group` definitions through `policy:address-member`:
+
+| Config path | Shape | Behavior |
+|-------------|-------|----------|
+| `anomaly shape allowlist` | leaf-list | Protects overlapping sources of either family. Refuses malformed non-prefix entries instead of dropping them. Accepts `@standby` beside real members and lone `none`. See [Behavioral Anomaly Detection](anomaly.md) |
+| `ddos detect policy rule <prefix>` | list key | Expands each `@group` key to one rule per member carrying the entry's `action`, `match`, and `scope` (with defaults). Merges identical settings, refuses colliding prefixes with different settings naming both keys, keeps single-member semantics on `match source`, accepts `@standby` beside real keys and `@group` holding `none`/empty complement, and refuses bare `none` as a key. See [DDoS Detection and Auto-Mitigation](ddos-mitigation.md#traffic-policy) |
+| `service geodns source <prefix>` | list key | Expands each `@group` key to one client-IP source entry per member pointing at the entry's `host-set` (validated by YANG `leafref`). Merges identical `(prefix, host-set)` pairs, refuses conflicting host-sets for the same canonical prefix naming both keys, accepts `@standby` beside real keys and `@group` holding `none`/empty complement, and refuses bare `none` as a key |
+| `rsvp-te reservation-policy rule <index> sender-prefix` / `endpoint-prefix` | single leaves | Matches any IPv4 member of `@group` per side (mixed groups keep their IPv4 members, nonempty IPv6-only values including `cidr [ ::/0 ]; invert yes;` are refused ahead of empty complements). Omitting a leaf matches any address, while `none`, `@nobody`, or an IPv4 empty complement matches nobody even on `deny`. See [RSVP-TE](rsvp-te.md#reservation-policy) |
+| `vpn ipsec site-to-site peer <name> authentication certificate-url-allow` | leaf-list | Adds resolved prefixes to the Hash-and-URL fetcher exceptions and `ze doctor` checks. Accepts `@standby` beside real members and lone `none`. Requires `hash-and-url true`. See [Native IKEv2 and IPsec](ipsec.md#hash-and-url-certificates) |
+| `vpn ipsec policy <name> local prefix` / `remote prefix` | single leaves | Projects distinct same-family `(local, remote)` pairs into flat XFRM SPD entries up to 256 pairs per entry (`MaxSPDPolicyPairs`), keeping direction, ports, ICMP masks, and transit projections. Checks family compatibility ahead of empty-complement inertness. Explicit nobody or a family-compatible empty complement makes the entry inert (even for `discard`). See [Native IKEv2 and IPsec](ipsec.md#security-policy-database-entries) |
+| `vpn ipsec site-to-site peer <name> traffic-selector <n> local prefix` / `remote prefix` | single leaves | Expands distinct same-family pairs up to 64 pairs per peer (`MaxPeerTrafficSelectorPairs`) in one TSi/TSr set. Keeps transport mode at one entry and one host pair, checks family compatibility ahead of empty complements, and refuses an explicitly written list yielding zero total pairs. See [Native IKEv2 and IPsec](ipsec.md#traffic-selectors-and-narrowing) |
+
+GeoDNS `source` uses `@group` keys directly with the existing `host-set`
+reference and longest-prefix matching:
+
+```text
+policy {
+    address-group eu {
+        cidr [ 192.0.2.0/24 2001:db8:e::/48 ];
+    }
+    address-group standby { }
+}
+service {
+    geodns {
+        source @eu {
+            host-set eu;
+        }
+        source @standby {
+            host-set eu;
+        }
+    }
+}
+```
+
+All seven consumers require static commit-only `cidr` groups (refusing `dns`,
+`url`, `country`, and `dynamic` groups), normalize bare hosts to `/32` or
+`/128`, refuse explicit prefixes with host bits set (`rename` repair for keyed
+paths, delete/set for leaves), and reload live when only a referenced `policy
+address-group` changes. At daemon start, a group or consumer failure isolates
+only the owning scoped block (`anomaly/shape`, `ddos/detect`, `service/geodns`,
+`rsvp-te`, or `vpn/ipsec`) under `doctor-service-not-started` while unrelated
+services start.
+<!-- source: internal/plugins/anomaly/shape/config.go -- ParseConfigWithGroups, resolveAllowlist, validateShapeTree -->
+<!-- source: internal/plugins/ddos/detect/config.go -- parsePolicyWithGroups, mergeExpandedRule, ruleCollisionError, validateDetectTree -->
+<!-- source: internal/plugins/geodns/source.go -- parseGeoDNSSources, expandGeoDNSSources, sourceCollisionError, validateGeoDNSSources -->
+<!-- source: internal/plugins/rsvpte/policy.go -- parseReservationPolicy, parseReservationPolicySide, validateRSVPTEReservationPolicy -->
+<!-- source: internal/component/ike/ipsec/policy_group.go -- MaxPeerTrafficSelectorPairs, MaxSPDPolicyPairs -->
+<!-- source: internal/component/ike/ipsec/config_auth_policy.go -- parseCertificatePolicy -->
+<!-- source: internal/component/ike/ipsec/spd_policy.go -- parseSPDPolicy, SPDPolicy.EffectivePairs -->
+<!-- source: internal/component/ike/ipsec/traffic_selector.go -- parseTrafficSelectors -->
+
 ## Loc-RIB Import Filters
 
 `isis`, `ospf`, `static` and `connected` each accept a

@@ -3,11 +3,11 @@
     "rid": "RFC4301-4.4.1.2-1",
     "polarity": "positive",
     "unit": "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryCannotCarryASecondSelectorSet",
-    "unit-sha": "27eab28b1a4767e8",
-    "claim-sha": "09b4cbf3ba155fd1",
+    "unit-sha": "858a2bb968a13ca7",
+    "claim-sha": "be27b25265f79d04",
     "route": "revert",
     "producer": "internal/component/ike/ipsec/spd_policy.go::parseSPDPolicy",
-    "producer-sha": "38c27713ddec4654",
+    "producer-sha": "b5912a8b71a5f565",
     "break": "body of parseSPDPolicy replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

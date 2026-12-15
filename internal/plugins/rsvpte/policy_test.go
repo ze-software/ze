@@ -5,6 +5,8 @@ import (
 	"math"
 	"net/netip"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 // TestReservationPolicyPrecedence checks first-match numeric ordering in both
@@ -24,7 +26,7 @@ func TestReservationPolicyPrecedence(t *testing.T) {
 						"2":  map[string]any{"index": "2", "sender-prefix": "192.0.2.1/32", "action": firstAction},
 					},
 				},
-			})
+			}, policygroup.Lookup{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -40,19 +42,19 @@ func TestReservationPolicyPrecedence(t *testing.T) {
 }
 
 // TestReservationPolicyMatchBoundaries checks AND selectors, host boundaries,
-// host-bit normalization, and a final wildcard rule through the config parser.
+// canonical prefix boundaries, and a final wildcard rule through the config parser.
 func TestReservationPolicyMatchBoundaries(t *testing.T) {
 	policy, err := parseReservationPolicy(map[string]any{
 		"reservation-policy": map[string]any{
 			"rule": map[string]any{
 				"0": map[string]any{
-					"index": float64(0), "sender-prefix": "192.0.2.129/25",
+					"index": float64(0), "sender-prefix": "192.0.2.128/25",
 					"endpoint-prefix": "198.51.100.9/32", "action": "permit",
 				},
 				"65535": map[string]any{"action": "deny"},
 			},
 		},
-	})
+	}, policygroup.Lookup{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +116,7 @@ func TestReservationPolicyDefaults(t *testing.T) {
 		}}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			policy, err := parseReservationPolicy(tc.tree)
+			policy, err := parseReservationPolicy(tc.tree, policygroup.Lookup{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -147,7 +149,7 @@ func TestParseReservationPolicyInvalid(t *testing.T) {
 		}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := parseReservationPolicy(map[string]any{"reservation-policy": tc.policy}); err == nil {
+			if _, err := parseReservationPolicy(map[string]any{"reservation-policy": tc.policy}, policygroup.Lookup{}); err == nil {
 				t.Fatal("invalid policy accepted")
 			}
 		})
@@ -156,7 +158,7 @@ func TestParseReservationPolicyInvalid(t *testing.T) {
 		t.Run("order "+key, func(t *testing.T) {
 			_, err := parseReservationPolicy(map[string]any{"reservation-policy": map[string]any{
 				"rule": map[string]any{key: map[string]any{"action": "deny"}},
-			}})
+			}}, policygroup.Lookup{})
 			if err == nil {
 				t.Fatal("invalid rule order accepted")
 			}
@@ -182,18 +184,18 @@ func TestParseReservationPolicyInvalid(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := parseReservationPolicy(map[string]any{"reservation-policy": map[string]any{
 				"rule": map[string]any{"1": tc.rule},
-			}})
+			}}, policygroup.Lookup{})
 			if err == nil {
 				t.Fatal("invalid rule accepted")
 			}
 		})
 	}
 	for _, selector := range []string{"sender-prefix", "endpoint-prefix"} {
-		for _, value := range []any{nil, "", float64(1), "192.0.2.1", "192.0.2.0/33", "192.0.2.999/24", "2001:db8::/32", "::ffff:192.0.2.0/120", "192.0.2.0/24 "} {
+		for _, value := range []any{nil, "", float64(1), "2001:db8::1", "192.0.2.0/33", "192.0.2.999/24", "2001:db8::/32", "::ffff:192.0.2.0/120", "192.0.2.0/24 "} {
 			t.Run(selector, func(t *testing.T) {
 				_, err := parseReservationPolicy(map[string]any{"reservation-policy": map[string]any{
 					"rule": map[string]any{"1": map[string]any{"action": "deny", selector: value}},
-				}})
+				}}, policygroup.Lookup{})
 				if err == nil {
 					t.Fatalf("invalid selector %v accepted", value)
 				}

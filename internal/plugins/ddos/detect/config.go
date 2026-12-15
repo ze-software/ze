@@ -1,4 +1,6 @@
 // Design: docs/architecture/ddos/cp-survival-5-detect-0-umbrella.md -- detector configuration
+// Related: policy.go -- longest-prefix policy evaluation
+// Related: register.go -- section delivery, scoped startup validation, and transaction lifecycle
 
 package detect
 
@@ -6,8 +8,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/configtext"
+	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 const (
@@ -16,6 +28,9 @@ const (
 	// detect owns the shared `ddos` container, so the delivered section is wrapped
 	// as {"ddos":{"detect":{...}}}.
 	configRoot = "ddos/detect"
+
+	policyRuleList = "ddos detect policy rule"
+	policyNobody   = "none"
 )
 
 type Config struct {
@@ -47,6 +62,19 @@ type Config struct {
 	Policy *Policy `json:"policy,omitempty"`
 }
 
+type ruleEntryInput struct {
+	key    string
+	action string
+	match  string
+	scope  string
+}
+
+type expandedPolicyRule struct {
+	rule     PolicyRule
+	key      string
+	inverted bool
+}
+
 func DefaultConfig() *Config {
 	return &Config{
 		Enabled:             false,
@@ -69,7 +97,16 @@ func DefaultConfig() *Config {
 	}
 }
 
+// ParseConfig parses a single delivered ddos/detect JSON section without policy
+// group definitions. Literal prefixes and bare hosts resolve normally; @group
+// keys fail closed because no policy section was delivered.
 func ParseConfig(data string) (*Config, error) {
+	return ParseConfigWithGroups(data, policygroup.Lookup{})
+}
+
+// ParseConfigWithGroups parses a delivered ddos/detect JSON section using
+// groups to resolve @group policy rule keys.
+func ParseConfigWithGroups(data string, groups policygroup.Lookup) (*Config, error) {
 	cfg := DefaultConfig()
 	if strings.TrimSpace(data) == "" {
 		return cfg, nil
@@ -79,15 +116,64 @@ func ParseConfig(data string) (*Config, error) {
 		return nil, fmt.Errorf("unmarshal: %w", err)
 	}
 	// Section is wrapped by ExtractConfigSubtree as {"ddos":{"detect":{...}}}.
-	ddos, ok := root["ddos"].(map[string]any)
-	if !ok {
+	m := configvalue.Section(configRoot, root)
+	if m == nil {
 		return cfg, nil
 	}
-	m, ok := ddos["detect"].(map[string]any)
-	if !ok {
-		return cfg, nil
-	}
+	return parseDetectMap(m, groups)
+}
 
+// parseDetectSections reads the complete candidate delivery (ddos/detect and
+// policy) in either order. present is false when the delivery carries no
+// ddos/detect section at all (such as a policy-only config). A delivered empty
+// object "{}" for ddos/detect represents root deletion and returns
+// (nil, true, nil) so active state is cleared.
+func parseDetectSections(sections []sdk.ConfigSection) (*Config, bool, error) {
+	var detectRoot map[string]any
+	var groups policygroup.Lookup
+	var present bool
+
+	for _, s := range sections {
+		if s.Root != configRoot && s.Root != policy.RootName {
+			continue
+		}
+		var root map[string]any
+		if strings.TrimSpace(s.Data) != "" {
+			if err := json.Unmarshal([]byte(s.Data), &root); err != nil {
+				return nil, true, fmt.Errorf("ddos-detect: decode %s: %w", s.Root, err)
+			}
+		}
+		if s.Root == configRoot {
+			detectRoot = root
+			present = true
+			continue
+		}
+		section := configvalue.Section(policy.RootName, root)
+		if section == nil {
+			// The engine delivers {} when the last policy block was removed.
+			section = map[string]any{}
+		}
+		groups = policygroup.FromSection(section)
+	}
+	if !present {
+		return nil, false, nil
+	}
+	m := configvalue.Section(configRoot, detectRoot)
+	if m == nil {
+		return nil, true, nil
+	}
+	cfg, err := parseDetectMap(m, groups)
+	if err != nil {
+		return nil, true, err
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, true, fmt.Errorf("ddos-detect config: %w", err)
+	}
+	return cfg, true, nil
+}
+
+func parseDetectMap(m map[string]any, groups policygroup.Lookup) (*Config, error) {
+	cfg := DefaultConfig()
 	if v, ok := m["enabled"]; ok {
 		if b, ok := cfgBool(v); ok {
 			cfg.Enabled = b
@@ -169,7 +255,7 @@ func ParseConfig(data string) (*Config, error) {
 		}
 	}
 	if pv, ok := m["policy"].(map[string]any); ok {
-		p, err := parsePolicy(pv)
+		p, err := parsePolicyWithGroups(pv, groups)
 		if err != nil {
 			return nil, err
 		}
@@ -178,11 +264,20 @@ func ParseConfig(data string) (*Config, error) {
 	return cfg, nil
 }
 
-// parsePolicy reads the ddos/detect policy container. The YANG `list rule { key
-// "prefix" }` is delivered as a map keyed by prefix (config lists are delivered as
-// unordered maps, so precedence is longest-prefix, not config order; see policy.go).
-// Enum leaves arrive as strings.
+// parsePolicy reads the ddos/detect policy container without policy group
+// definitions. Literal prefixes and bare hosts resolve normally; @group keys
+// fail closed.
 func parsePolicy(m map[string]any) (*Policy, error) {
+	return parsePolicyWithGroups(m, policygroup.Lookup{})
+}
+
+// parsePolicyWithGroups reads the ddos/detect policy container, resolving the
+// entire rule key set together through policygroup.ResolveStatic so an empty
+// standby group beside a real key succeeds while an all-empty key set is
+// refused. Each @group key expands to one PolicyRule per member carrying the
+// entry's action, match, and scope; exact duplicates with identical settings
+// collapse and colliding prefixes with different settings are refused.
+func parsePolicyWithGroups(m map[string]any, groups policygroup.Lookup) (*Policy, error) {
 	p := &Policy{DefaultAction: actionDeny}
 	if v, ok := m["default-action"].(string); ok && v != "" {
 		p.DefaultAction = v
@@ -191,20 +286,218 @@ func parsePolicy(m map[string]any) (*Policy, error) {
 	if !ok {
 		return p, nil
 	}
-	for prefixStr, rv := range ruleMap {
-		rm, _ := rv.(map[string]any)
-		pfx, err := netip.ParsePrefix(prefixStr)
-		if err != nil {
-			return nil, fmt.Errorf("policy rule %q: invalid prefix: %w", prefixStr, err)
-		}
-		p.Rules = append(p.Rules, PolicyRule{
-			Prefix: pfx.Masked(),
-			Action: cfgStr(rm, "action", actionDeny),
-			Match:  cfgStr(rm, "match", matchAny),
-			Scope:  cfgStr(rm, "scope", scopeMitigation),
-		})
+	if len(ruleMap) == 0 {
+		return p, nil
 	}
+
+	storageKeys := make([]string, 0, len(ruleMap))
+	for k := range ruleMap {
+		storageKeys = append(storageKeys, k)
+	}
+	slices.Sort(storageKeys)
+
+	entries := make([]ruleEntryInput, 0, len(storageKeys))
+	writtenKeys := make([]string, 0, len(storageKeys))
+	for _, sk := range storageKeys {
+		rm, _ := ruleMap[sk].(map[string]any)
+		key := sk
+		if rm != nil {
+			resolvedKey, err := configvalue.EntryKey(sk, rm)
+			if err != nil {
+				return nil, err
+			}
+			key = resolvedKey
+		}
+		entry := ruleEntryInput{
+			key:    key,
+			action: cfgStr(rm, "action", actionDeny),
+			match:  cfgStr(rm, "match", matchAny),
+			scope:  cfgStr(rm, "scope", scopeMitigation),
+		}
+		entries = append(entries, entry)
+		writtenKeys = append(writtenKeys, key)
+	}
+
+	for _, key := range writtenKeys {
+		if key == policyNobody {
+			return nil, policygroup.NoneKeyError(policyRuleList)
+		}
+		name, isRef := strings.CutPrefix(key, "@")
+		if isRef && policygroup.ValidName(name) {
+			continue
+		}
+		if err := policygroup.CheckLiteral(policyRuleList, key, writtenKeys, true); err != nil {
+			return nil, err
+		}
+	}
+
+	res, err := policygroup.ResolveStatic(policyRuleList, writtenKeys, groups)
+	if err != nil {
+		return nil, err
+	}
+
+	byPrefix := make(map[netip.Prefix]expandedPolicyRule, len(res.IPv4)+len(res.IPv6))
+	for i, entry := range entries {
+		// Validate the entry's other leaves even when the key expands to zero
+		// prefixes (empty standby beside another key, @nobody, or empty complement).
+		if err := validateRuleLeaves(entry.key, entry.action, entry.match, entry.scope); err != nil {
+			return nil, err
+		}
+		contrib := res.Values[i]
+		for _, pfx := range contrib.IPv4 {
+			if err := mergeExpandedRule(byPrefix, pfx, entry, contrib.Inverted); err != nil {
+				return nil, err
+			}
+		}
+		for _, pfx := range contrib.IPv6 {
+			if err := mergeExpandedRule(byPrefix, pfx, entry, contrib.Inverted); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	if len(byPrefix) == 0 {
+		return p, nil
+	}
+	p.Rules = make([]PolicyRule, 0, len(byPrefix))
+	for _, expanded := range byPrefix {
+		p.Rules = append(p.Rules, expanded.rule)
+	}
+	slices.SortFunc(p.Rules, func(a, b PolicyRule) int {
+		if cmp := a.Prefix.Addr().Compare(b.Prefix.Addr()); cmp != 0 {
+			return cmp
+		}
+		return a.Prefix.Bits() - b.Prefix.Bits()
+	})
 	return p, nil
+}
+
+func mergeExpandedRule(byPrefix map[netip.Prefix]expandedPolicyRule, pfx netip.Prefix, entry ruleEntryInput, inverted bool) error {
+	candidate := PolicyRule{
+		Prefix: pfx,
+		Action: entry.action,
+		Match:  entry.match,
+		Scope:  entry.scope,
+	}
+	existing, exists := byPrefix[pfx]
+	if !exists {
+		byPrefix[pfx] = expandedPolicyRule{
+			rule:     candidate,
+			key:      entry.key,
+			inverted: inverted,
+		}
+		return nil
+	}
+	if existing.rule == candidate {
+		return nil
+	}
+	return ruleCollisionError(pfx, existing.key, existing.inverted, existing.rule, entry.key, inverted, candidate)
+}
+
+func validateRuleLeaves(key, action, match, scope string) error {
+	quotedKey := configtext.QuoteCommandWord(key)
+	if !validAction(action) {
+		var tb textbuf.Buffer
+		return opererr.New(
+			tb.Str(policyRuleList).Byte(' ').Str(quotedKey).Str(" has invalid action ").Quoted(action).String(),
+			"action must be allow or deny.",
+			tb.Reset().Str("set ").Str(policyRuleList).Byte(' ').Str(quotedKey).Str(" action deny").String(),
+		)
+	}
+	switch match {
+	case matchSource, matchDestination, matchAny:
+	default:
+		var tb textbuf.Buffer
+		return opererr.New(
+			tb.Str(policyRuleList).Byte(' ').Str(quotedKey).Str(" has invalid match ").Quoted(match).String(),
+			"match must be source, destination, or any.",
+			tb.Reset().Str("set ").Str(policyRuleList).Byte(' ').Str(quotedKey).Str(" match any").String(),
+		)
+	}
+	switch scope {
+	case scopeDetection, scopeMitigation:
+	default:
+		var tb textbuf.Buffer
+		return opererr.New(
+			tb.Str(policyRuleList).Byte(' ').Str(quotedKey).Str(" has invalid scope ").Quoted(scope).String(),
+			"scope must be detection or mitigation.",
+			tb.Reset().Str("set ").Str(policyRuleList).Byte(' ').Str(quotedKey).Str(" scope mitigation").String(),
+		)
+	}
+	return nil
+}
+
+func ruleCollisionError(pfx netip.Prefix, firstKey string, firstInverted bool, first PolicyRule, secondKey string, secondInverted bool, second PolicyRule) error {
+	quotedFirst := configtext.QuoteCommandWord(firstKey)
+	quotedSecond := configtext.QuoteCommandWord(secondKey)
+	var what, why, fix textbuf.Buffer
+	what.Str(policyRuleList).Byte(' ').Str(quotedFirst).Str(" and ").Str(quotedSecond).
+		Str(" both expand to ").Prefix(pfx).Str(" with different settings")
+	why.Str(quotedFirst).Str(" sets action=").Str(first.Action).
+		Str(" match=").Str(first.Match).Str(" scope=").Str(first.Scope).
+		Str(", while ").Str(quotedSecond).Str(" sets action=").Str(second.Action).
+		Str(" match=").Str(second.Match).Str(" scope=").Str(second.Scope).
+		Str("; each prefix can carry only one rule.")
+	fix.Str("delete ").Str(policyRuleList).Byte(' ').Str(quotedSecond)
+	if groupName, isGroup := strings.CutPrefix(secondKey, "@"); isGroup && !secondInverted {
+		fix.Str(", or delete policy address-group ").Str(configtext.QuoteCommandWord(groupName)).
+			Str(" cidr ").Prefix(pfx)
+	} else if groupName, isGroup := strings.CutPrefix(firstKey, "@"); isGroup && !firstInverted {
+		fix.Str(", or delete policy address-group ").Str(configtext.QuoteCommandWord(groupName)).
+			Str(" cidr ").Prefix(pfx)
+	}
+	return opererr.New(what.String(), why.String(), fix.String())
+}
+
+// validateDetectTree is the scoped original-tree validator for ddos/detect.
+// Shared member, host-bit, literal none key, unknown-name, empty-only-list, and
+// broken-definition failures are deferred to the whole-tree reference walk
+// (referenceFailures) so startup exclusion excludes invalid
+// policy/address-group[*] definitions first and preserves ExcludedBlock.LeftOut
+// cause propagation. Live-source groups, rule collisions, and ddos/detect
+// validation errors are enforced here under the ddos/detect block scope.
+func validateDetectTree(tree *config.Tree) error {
+	if tree == nil {
+		return nil
+	}
+	ddosTree := tree.GetContainer("ddos")
+	if ddosTree == nil {
+		return nil
+	}
+	if ddosTree.IsInactive() {
+		return nil
+	}
+	detectTree := ddosTree.GetContainer("detect")
+	if detectTree == nil {
+		return nil
+	}
+	if detectTree.IsInactive() {
+		return nil
+	}
+	lookup := policy.LookupFromPolicyTree(tree.GetContainer(policy.RootName))
+	if policyTree := detectTree.GetContainer("policy"); policyTree != nil && !policyTree.IsInactive() {
+		rawRules := policyTree.GetListOrdered("rule")
+		keys := make([]string, 0, len(rawRules))
+		for _, entry := range rawRules {
+			if entry.Value != nil {
+				if entry.Value.IsInactive() {
+					continue
+				}
+			}
+			keys = append(keys, policyTree.ListEntryKey("rule", entry.Key))
+		}
+		if len(keys) > 0 {
+			// refuse-by-default: guards policy.DeferAddressValidationToReferenceWalk -- member, reference, and definition errors belong to the reference walk so LeftOut cause propagation runs first.
+			if policy.DeferAddressValidationToReferenceWalk(policyRuleList, keys, lookup, true) {
+				return nil
+			}
+		}
+	}
+	cfg, err := parseDetectMap(detectTree.ToPluginMap(), lookup)
+	if err != nil {
+		return err
+	}
+	return cfg.Validate()
 }
 
 func cfgStr(m map[string]any, key, def string) string {
@@ -215,43 +508,76 @@ func cfgStr(m map[string]any, key, def string) string {
 }
 
 func (c *Config) Validate() error {
-	if c.CheckInterval < 1 || c.CheckInterval > 3600 {
+	if c.CheckInterval < 1 {
 		return fmt.Errorf("check-interval %d out of range [1, 3600]", c.CheckInterval)
 	}
-	if c.ConfirmDuration < 0 || c.ConfirmDuration > 3600 {
+	if c.CheckInterval > 3600 {
+		return fmt.Errorf("check-interval %d out of range [1, 3600]", c.CheckInterval)
+	}
+	if c.ConfirmDuration < 0 {
 		return fmt.Errorf("confirm-duration %d out of range [0, 3600]", c.ConfirmDuration)
 	}
-	if c.ClearConsecutive < 1 || c.ClearConsecutive > 100 {
+	if c.ConfirmDuration > 3600 {
+		return fmt.Errorf("confirm-duration %d out of range [0, 3600]", c.ConfirmDuration)
+	}
+	if c.ClearConsecutive < 1 {
 		return fmt.Errorf("clear-consecutive-checks %d out of range [1, 100]", c.ClearConsecutive)
 	}
-	if c.BaselineWindow < 10 || c.BaselineWindow > 86400 {
+	if c.ClearConsecutive > 100 {
+		return fmt.Errorf("clear-consecutive-checks %d out of range [1, 100]", c.ClearConsecutive)
+	}
+	if c.BaselineWindow < 10 {
 		return fmt.Errorf("baseline-window %d out of range [10, 86400]", c.BaselineWindow)
 	}
-	if c.ThresholdMultiplier < 1.0 || c.ThresholdMultiplier > 100.0 {
+	if c.BaselineWindow > 86400 {
+		return fmt.Errorf("baseline-window %d out of range [10, 86400]", c.BaselineWindow)
+	}
+	if c.ThresholdMultiplier < 1.0 {
+		return fmt.Errorf("threshold-multiplier %f out of range [1.0, 100.0]", c.ThresholdMultiplier)
+	}
+	if c.ThresholdMultiplier > 100.0 {
 		return fmt.Errorf("threshold-multiplier %f out of range [1.0, 100.0]", c.ThresholdMultiplier)
 	}
 	if c.AbsoluteFloor < 1 {
 		return fmt.Errorf("absolute-floor %f must be >= 1", c.AbsoluteFloor)
 	}
-	if c.StartupGrace < 0 || c.StartupGrace > 3600 {
+	if c.StartupGrace < 0 {
 		return fmt.Errorf("startup-grace %d out of range [0, 3600]", c.StartupGrace)
 	}
-	if c.BpsThresholdMultiplier < 1.0 || c.BpsThresholdMultiplier > 100.0 {
+	if c.StartupGrace > 3600 {
+		return fmt.Errorf("startup-grace %d out of range [0, 3600]", c.StartupGrace)
+	}
+	if c.BpsThresholdMultiplier < 1.0 {
+		return fmt.Errorf("bps-threshold-multiplier %f out of range [1.0, 100.0]", c.BpsThresholdMultiplier)
+	}
+	if c.BpsThresholdMultiplier > 100.0 {
 		return fmt.Errorf("bps-threshold-multiplier %f out of range [1.0, 100.0]", c.BpsThresholdMultiplier)
 	}
 	if c.BpsFloor < 1 {
 		return fmt.Errorf("bps-floor %f must be >= 1", c.BpsFloor)
 	}
-	if c.TopNSources < 1 || c.TopNSources > 100 {
+	if c.TopNSources < 1 {
 		return fmt.Errorf("top-n-sources %d out of range [1, 100]", c.TopNSources)
 	}
-	if c.CharacterizeWindow < 1 || c.CharacterizeWindow > 60 {
+	if c.TopNSources > 100 {
+		return fmt.Errorf("top-n-sources %d out of range [1, 100]", c.TopNSources)
+	}
+	if c.CharacterizeWindow < 1 {
 		return fmt.Errorf("characterize-window %d out of range [1, 60]", c.CharacterizeWindow)
 	}
-	if c.CharacterizeTimeout < 50 || c.CharacterizeTimeout > 5000 {
+	if c.CharacterizeWindow > 60 {
+		return fmt.Errorf("characterize-window %d out of range [1, 60]", c.CharacterizeWindow)
+	}
+	if c.CharacterizeTimeout < 50 {
 		return fmt.Errorf("characterize-timeout %d out of range [50, 5000]", c.CharacterizeTimeout)
 	}
-	if c.EntropyThreshold < 0 || c.EntropyThreshold > 16 {
+	if c.CharacterizeTimeout > 5000 {
+		return fmt.Errorf("characterize-timeout %d out of range [50, 5000]", c.CharacterizeTimeout)
+	}
+	if c.EntropyThreshold < 0 {
+		return fmt.Errorf("entropy-threshold %f out of range [0, 16]", c.EntropyThreshold)
+	}
+	if c.EntropyThreshold > 16 {
 		return fmt.Errorf("entropy-threshold %f out of range [0, 16]", c.EntropyThreshold)
 	}
 	if err := c.Policy.validate(); err != nil {

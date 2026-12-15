@@ -12,6 +12,14 @@ import (
 // RFC 7296 Section 3.2: generic payload header is 4 bytes.
 const GenericHeaderLen = 4
 
+// MaxPayloadLen is the maximum 16-bit Payload Length a generic header can encode
+// (RFC 7296 Section 3.2, including the 4-byte generic header).
+const MaxPayloadLen = 0xffff
+
+// MaxTrafficSelectors is the maximum number of Traffic Selector sub-structures
+// one TSi or TSr payload can carry (RFC 7296 Section 3.13: one-octet Number of TSs).
+const MaxTrafficSelectors = 255
+
 // Maximum number of payloads in a chain to prevent infinite loops.
 const MaxPayloads = 128
 
@@ -19,19 +27,21 @@ const MaxPayloads = 128
 const MaxNestingDepth = 64
 
 var (
-	ErrTruncated         = errors.New("ike: data truncated")
-	ErrPayloadTooShort   = errors.New("ike: payload length less than generic header")
-	ErrUnsupportedCrit   = errors.New("ike: unsupported critical payload")
-	ErrTooManyPayloads   = errors.New("ike: payload chain exceeds maximum count")
-	ErrNonceTooShort     = errors.New("ike: nonce shorter than 16 bytes")
-	ErrNonceTooLong      = errors.New("ike: nonce longer than 256 bytes")
-	ErrInvalidSPISize    = errors.New("ike: invalid SPI size")
-	ErrNotifyProtocolID  = errors.New("ike: notify carrying an SPI must name AH or ESP")
-	ErrNoProposals       = errors.New("ike: SA contains no proposals")
-	ErrNoTrafficSelector = errors.New("ike: TS payload contains no selectors")
-	ErrHeaderTooShort    = errors.New("ike: message shorter than header")
-	ErrLengthMismatch    = errors.New("ike: header length exceeds data")
-	ErrUnknownPayload    = errors.New("ike: unknown payload type")
+	ErrTruncated               = errors.New("ike: data truncated")
+	ErrPayloadTooShort         = errors.New("ike: payload length less than generic header")
+	ErrPayloadTooLarge         = errors.New("ike: payload length exceeds 16-bit header limit")
+	ErrUnsupportedCrit         = errors.New("ike: unsupported critical payload")
+	ErrTooManyPayloads         = errors.New("ike: payload chain exceeds maximum count")
+	ErrNonceTooShort           = errors.New("ike: nonce shorter than 16 bytes")
+	ErrNonceTooLong            = errors.New("ike: nonce longer than 256 bytes")
+	ErrInvalidSPISize          = errors.New("ike: invalid SPI size")
+	ErrNotifyProtocolID        = errors.New("ike: notify carrying an SPI must name AH or ESP")
+	ErrNoProposals             = errors.New("ike: SA contains no proposals")
+	ErrNoTrafficSelector       = errors.New("ike: TS payload contains no selectors")
+	ErrTooManyTrafficSelectors = errors.New("ike: TS payload exceeds 255 selectors")
+	ErrHeaderTooShort          = errors.New("ike: message shorter than header")
+	ErrLengthMismatch          = errors.New("ike: header length exceeds data")
+	ErrUnknownPayload          = errors.New("ike: unknown payload type")
 )
 
 // unsupportedCritError reports an unrecognized payload whose critical bit is set.

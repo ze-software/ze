@@ -345,26 +345,11 @@ func parseGeoDNS(root map[string]any, groups policygroup.Lookup) (geodnsConfig, 
 		return cfg, err
 	}
 
-	if srcMap, ok := asMap(g, "source"); ok {
-		prefixes := sortedKeys(srcMap)
-		for _, pfx := range prefixes {
-			sm, ok := srcMap[pfx].(map[string]any)
-			if !ok {
-				continue
-			}
-			prefix, err := netip.ParsePrefix(pfx)
-			if err != nil {
-				return cfg, fmt.Errorf("geodns: source prefix %q invalid: %w", pfx, err)
-			}
-			setName, _ := asString(sm, "host-set")
-			if setName == "" {
-				return cfg, fmt.Errorf("geodns: source %q has no host-set", pfx)
-			}
-			// The YANG leafref on source/host-set (ze-geodns-conf.yang) refuses a
-			// set no host-set entry declares before this parse runs.
-			cfg.Sources = append(cfg.Sources, sourceEntry{Prefix: prefix.Masked(), HostSet: setName})
-		}
+	sources, err := parseGeoDNSSources(g[sourceListKey], groups)
+	if err != nil {
+		return cfg, err
 	}
+	cfg.Sources = sources
 
 	return cfg, nil
 }

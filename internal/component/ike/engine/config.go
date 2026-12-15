@@ -4,14 +4,20 @@ package engine
 import (
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
 	"github.com/ze-software/ze/internal/component/pki"
+	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -22,9 +28,40 @@ const (
 	configRootPKI = "pki"
 )
 
-// parseIPsecSections finds the "vpn" config section and parses the IPsec config.
-// Also loads the "pki" section into the global PKI store if present.
+// policyLookupFromSections extracts the delivered policy section from one
+// transaction's sections. An absent policy section yields an undelivered lookup
+// so any @group reference fails closed, while an empty policy section ("", "{}",
+// or {"policy":{}}) yields an empty delivered lookup.
+func policyLookupFromSections(sections []sdk.ConfigSection) (policygroup.Lookup, error) {
+	for _, s := range sections {
+		if s.Root != policy.RootName {
+			continue
+		}
+		if strings.TrimSpace(s.Data) == "" {
+			return policygroup.FromSection(map[string]any{}), nil
+		}
+		var root map[string]any
+		if err := json.Unmarshal([]byte(s.Data), &root); err != nil {
+			return policygroup.Lookup{}, fmt.Errorf("ike: invalid policy config JSON: %w", err)
+		}
+		section := configvalue.Section(policy.RootName, root)
+		if section == nil {
+			// The engine delivers {} when the last policy block was removed.
+			section = map[string]any{}
+		}
+		return policygroup.FromSection(section), nil
+	}
+	return policygroup.Lookup{}, nil
+}
+
+// parseIPsecSections finds the "vpn" config section and parses the IPsec config
+// against the delivered "policy" section (in either order). Also loads the "pki"
+// section into the global PKI store if present.
 func parseIPsecSections(sections []sdk.ConfigSection) (*ipsec.IPsecConfig, error) {
+	groups, err := policyLookupFromSections(sections)
+	if err != nil {
+		return nil, err
+	}
 	for _, s := range sections {
 		if s.Root == configRootPKI {
 			if err := loadPKIFromJSON(s.Data); err != nil {
@@ -37,7 +74,7 @@ func parseIPsecSections(sections []sdk.ConfigSection) (*ipsec.IPsecConfig, error
 		if s.Root != configRootVPN {
 			continue
 		}
-		return parseIPsecFromJSON(s.Data)
+		return parseIPsecFromJSONWithGroups(s.Data, groups)
 	}
 	return ipsec.EmptyConfig(), nil
 }
@@ -50,14 +87,19 @@ func loadPKIFromJSON(data string) error {
 	return pki.Load(cfg)
 }
 
-// parseVPNSections parses the "vpn" section only. Unlike parseIPsecSections it
-// has no side effects, so it is safe on a verify path.
+// parseVPNSections parses the "vpn" section against the delivered "policy"
+// section (in either order). Unlike parseIPsecSections it has no side effects,
+// so it is safe on a verify path.
 func parseVPNSections(sections []sdk.ConfigSection) (*ipsec.IPsecConfig, error) {
+	groups, err := policyLookupFromSections(sections)
+	if err != nil {
+		return nil, err
+	}
 	for _, s := range sections {
 		if s.Root != configRootVPN {
 			continue
 		}
-		return parseIPsecFromJSON(s.Data)
+		return parseIPsecFromJSONWithGroups(s.Data, groups)
 	}
 	return ipsec.EmptyConfig(), nil
 }
@@ -283,8 +325,18 @@ func validateSelectorCombinations(cfg *ipsec.IPsecConfig) error {
 	return nil
 }
 
-// parseIPsecFromJSON parses the JSON config section data into IPsecConfig.
+// parseIPsecFromJSON parses the JSON config section data into IPsecConfig with
+// no delivered policy section (literal-only callers).
 func parseIPsecFromJSON(data string) (*ipsec.IPsecConfig, error) {
+	return parseIPsecFromJSONWithGroups(data, policygroup.Lookup{})
+}
+
+// parseIPsecFromJSONWithGroups parses the JSON config section data into
+// IPsecConfig using the explicitly delivered policy address-group lookup.
+func parseIPsecFromJSONWithGroups(data string, groups policygroup.Lookup) (*ipsec.IPsecConfig, error) {
+	if strings.TrimSpace(data) == "" {
+		return ipsec.EmptyConfig(), nil
+	}
 	var raw map[string]any
 	if err := json.Unmarshal([]byte(data), &raw); err != nil {
 		return nil, err
@@ -293,5 +345,144 @@ func parseIPsecFromJSON(data string) (*ipsec.IPsecConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ipsec.ParseIPsecConfig(tree)
+	return ipsec.ParseIPsecConfigWithGroups(tree, groups)
+}
+
+// validateIPsecConfigTree is the scoped original-tree validator registered
+// under "vpn/ipsec". It defers shared member, reference, and group-definition
+// errors to the whole-tree reference walk so LoadConfigForStart excludes broken
+// policy/address-group[*] definitions first and preserves ExcludedBlock.LeftOut
+// cause propagation, and enforces IPsec's consumer-specific invariants once
+// static group resolution succeeds.
+func validateIPsecConfigTree(tree *config.Tree) error {
+	if tree == nil {
+		return nil
+	}
+	vpnRoot := tree.GetContainer(configRootVPN)
+	if vpnRoot == nil {
+		return nil
+	}
+	if vpnRoot.IsInactive() {
+		return nil
+	}
+	ipsecRoot := vpnRoot.GetContainer("ipsec")
+	if ipsecRoot == nil {
+		return nil
+	}
+	if ipsecRoot.IsInactive() {
+		return nil
+	}
+	lookup := policy.LookupFromPolicyTree(tree.GetContainer(policy.RootName))
+	// refuse-by-default: guards ipsec.ParseIPsecConfigWithGroups -- shared member, reference, and definition errors belong to referenceFailures so startup excludes broken policy/address-group[*] definitions first and preserves ExcludedBlock.LeftOut cause propagation.
+	if ipsecDefersToReferenceWalk(ipsecRoot, lookup) {
+		return nil
+	}
+	cfg, err := ipsec.ParseIPsecConfigWithGroups(tree, lookup)
+	// refuse-by-default: guards config.RegisterScopedTreeValidator -- unrelated schema/enum errors under vpn/ipsec are left to YANG schema validation and InProcessConfigVerifier so canonical messages stay intact.
+	if err != nil {
+		if errors.Is(err, ipsec.ErrPolicyGroupResolve) {
+			return err
+		}
+		if errors.Is(err, ipsec.ErrSPDPolicy) {
+			return err
+		}
+		if errors.Is(err, ipsec.ErrTrafficSelectorPolicy) {
+			return err
+		}
+		return nil
+	}
+	if err := cfg.ValidateSPDPolicies(); err != nil {
+		return err
+	}
+	if err := cfg.ValidateTrafficSelectors(); err != nil {
+		return err
+	}
+	if err := validateTransportOnePair(cfg); err != nil {
+		return err
+	}
+	return validateSelectorCombinations(cfg)
+}
+
+// ipsecDefersToReferenceWalk reports whether any active IPsec address-group
+// leaf (certificate-url-allow, SPD policy prefixes, or peer traffic-selector
+// prefixes) carries a shared member, reference, or definition error that the
+// whole-tree reference walk owns.
+func ipsecDefersToReferenceWalk(ipsecRoot *config.Tree, lookup policygroup.Lookup) bool {
+	var tb textbuf.Buffer
+	for _, entry := range ipsecRoot.GetListOrdered("policy") {
+		if entry.Value == nil {
+			continue
+		}
+		if entry.Value.IsInactive() {
+			continue
+		}
+		for _, side := range [2]string{"local", "remote"} {
+			sub := entry.Value.GetContainer(side)
+			if sub == nil {
+				continue
+			}
+			if sub.IsInactive() {
+				continue
+			}
+			v, ok := sub.Get("prefix")
+			if !ok {
+				continue
+			}
+			leaf := tb.Reset().Str("vpn ipsec policy ").Str(entry.Key).Byte(' ').Str(side).Str(" prefix").String()
+			if policy.DeferAddressValidationToReferenceWalk(leaf, []string{v}, lookup, false) {
+				return true
+			}
+		}
+	}
+	stsRoot := ipsecRoot.GetContainer("site-to-site")
+	if stsRoot == nil {
+		return false
+	}
+	if stsRoot.IsInactive() {
+		return false
+	}
+	for _, peer := range stsRoot.GetListOrdered("peer") {
+		if peer.Value == nil {
+			continue
+		}
+		if peer.Value.IsInactive() {
+			continue
+		}
+		if auth := peer.Value.GetContainer("authentication"); auth != nil && !auth.IsInactive() {
+			if members := config.SourceAccessMembers(auth, "certificate-url-allow"); members != nil {
+				leaf := tb.Reset().Str("vpn ipsec site-to-site peer ").Str(peer.Key).
+					Str(" authentication certificate-url-allow").String()
+				if policy.DeferAddressValidationToReferenceWalk(leaf, members, lookup, false) {
+					return true
+				}
+			}
+		}
+		for _, ts := range peer.Value.GetListOrdered("traffic-selector") {
+			if ts.Value == nil {
+				continue
+			}
+			if ts.Value.IsInactive() {
+				continue
+			}
+			for _, side := range [2]string{"local", "remote"} {
+				sub := ts.Value.GetContainer(side)
+				if sub == nil {
+					continue
+				}
+				if sub.IsInactive() {
+					continue
+				}
+				v, ok := sub.Get("prefix")
+				if !ok {
+					continue
+				}
+				leaf := tb.Reset().Str("vpn ipsec site-to-site peer ").Str(peer.Key).
+					Str(" traffic-selector ").Str(ts.Key).Byte(' ').Str(side).Str(" prefix").String()
+				if policy.DeferAddressValidationToReferenceWalk(leaf, []string{v}, lookup, false) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

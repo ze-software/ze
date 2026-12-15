@@ -19,30 +19,107 @@ type PayloadEntry struct {
 	Critical bool
 }
 
-// WriteTo writes the full message into buf at off. Returns bytes written.
-// The header's NextPayload and Length fields are set automatically.
-func (m *Message) WriteTo(buf []byte, off int) int {
-	start := off
-	// Skip header, backfill after payloads are written
-	off += HeaderLen
-	for i := range m.Payloads {
-		var gh GenericHeader
-		gh.Critical = m.Payloads[i].Critical
-		if sk, ok := m.Payloads[i].Payload.(*PayloadSK); ok && sk.InnerNextPayload != 0 {
-			gh.NextPayload = sk.InnerNextPayload
-		} else if i+1 < len(m.Payloads) {
-			gh.NextPayload = m.Payloads[i+1].Payload.Type()
+// ValidatePayloadChain preflights every payload in payloads before any byte is
+// written: Traffic Selector counts (1..255), per-payload 16-bit generic-header
+// lengths, and total chain byte length.
+//
+// RFC 7296 Section 3.2: "Payload Length (2 octets, unsigned integer) - Length
+// in octets of the current payload, including the generic payload header."
+// RFC 7296 Section 3.13: each Traffic Selector payload carries 1 to 255
+// individual selectors in its one-octet Number of TSs field.
+func ValidatePayloadChain(payloads []PayloadEntry) (int, error) {
+	total := 0
+	for i := range payloads {
+		p := payloads[i].Payload
+		if p == nil {
+			return 0, fmt.Errorf("ike: payload %d is nil", i)
 		}
-		// Skip generic header, backfill length
+		if ts, ok := p.(*PayloadTS); ok {
+			if err := ts.Validate(); err != nil {
+				return 0, err
+			}
+		}
+		bodyLen := p.Len()
+		if bodyLen < 0 {
+			return 0, fmt.Errorf("%w: payload type %d has negative length %d", ErrPayloadTooShort, p.Type(), bodyLen)
+		}
+		if GenericHeaderLen+bodyLen > MaxPayloadLen {
+			return 0, fmt.Errorf("%w: payload type %d needs %d bytes", ErrPayloadTooLarge, p.Type(), GenericHeaderLen+bodyLen)
+		}
+		total += GenericHeaderLen + bodyLen
+	}
+	return total, nil
+}
+
+// checkedWritePayloadChain preflights payloads against ValidatePayloadChain and
+// the remaining buffer capacity from off before writing any bytes into buf.
+// On error, zero bytes are written and buf is untouched.
+func checkedWritePayloadChain(buf []byte, off int, payloads []PayloadEntry) (int, error) {
+	// RFC 7296 Sections 3.2 and 3.13
+	need, err := ValidatePayloadChain(payloads)
+	if err != nil {
+		return 0, err
+	}
+	if off < 0 {
+		return 0, fmt.Errorf("ike: payload chain offset %d is negative", off)
+	}
+	avail := len(buf) - off
+	if avail < need {
+		return 0, fmt.Errorf("ike: payload chain needs %d bytes but buffer has %d", need, avail)
+	}
+	return writePayloadChain(buf, off, payloads), nil
+}
+
+func writePayloadChain(buf []byte, off int, payloads []PayloadEntry) int {
+	start := off
+	for i := range payloads {
+		var gh GenericHeader
+		gh.Critical = payloads[i].Critical
+		if sk, ok := payloads[i].Payload.(*PayloadSK); ok && sk.InnerNextPayload != 0 {
+			gh.NextPayload = sk.InnerNextPayload
+		} else if i+1 < len(payloads) {
+			gh.NextPayload = payloads[i+1].Payload.Type()
+		}
+		// Skip generic header, backfill length.
 		ghOff := off
 		off += GenericHeaderLen
-		bodyLen := m.Payloads[i].Payload.WriteTo(buf, off)
+		bodyLen := payloads[i].Payload.WriteTo(buf, off)
 		off += bodyLen
-		// RFC 7296 Section 3.2: payload length includes the 4-byte generic header
+		// RFC 7296 Section 3.2: payload length includes the 4-byte generic header.
 		gh.Length = uint16(GenericHeaderLen + bodyLen)
 		gh.WriteTo(buf, ghOff)
 	}
-	// Set header fields
+	return off - start
+}
+
+// WriteTo writes the full message into buf at off. Returns bytes written.
+// The header's NextPayload and Length fields are set automatically.
+// If any payload fails preflight (such as a TS payload outside 1..255 selectors
+// or a payload exceeding the 16-bit generic header length) or buf lacks space,
+// WriteTo returns 0 without mutating buf or m.Header.
+func (m *Message) WriteTo(buf []byte, off int) int {
+	// RFC 7296 Sections 3.2 and 3.13
+	bodyTotal, err := ValidatePayloadChain(m.Payloads)
+	// refuse-by-default: guards Message.CheckedWriteTo -- unchecked WriteTo cannot return an error, so it returns 0 without mutating buf; checked callers call CheckedWriteTo
+	if err != nil {
+		return 0
+	}
+	if off < 0 {
+		return 0
+	}
+	need := HeaderLen + bodyTotal
+	if len(buf)-off < need {
+		return 0
+	}
+	return m.writeValidated(buf, off)
+}
+
+func (m *Message) writeValidated(buf []byte, off int) int {
+	start := off
+	// Skip header, backfill after payloads are written.
+	off += HeaderLen
+	off += writePayloadChain(buf, off, m.Payloads)
+	// Set header fields.
 	m.Header.Length = uint32(off - start)
 	if len(m.Payloads) > 0 {
 		m.Header.NextPayload = m.Payloads[0].Payload.Type()
@@ -65,19 +142,27 @@ func (m *Message) Len() int {
 	return total
 }
 
-// CheckedWriteTo validates that buf has room for the whole message before
-// writing. WriteTo indexes buf directly (buffer-first contract), so an
-// oversized message would panic with a slice-bounds error partway through the
-// encode; this guard converts that latent panic into a returned error naming
-// the required length. On error nothing is written and the caller must skip
-// the send rather than transmit a truncated (malformed) IKE message.
+// CheckedWriteTo validates every payload (including TS selector counts and
+// 16-bit payload length bounds) and that buf has room for the whole message
+// before writing. WriteTo indexes buf directly (buffer-first contract), so an
+// oversized or invalid message would otherwise panic or emit corrupt wire bytes;
+// this guard converts that into a returned error. On error nothing is written
+// and the caller must skip the send rather than transmit a malformed message.
 func (m *Message) CheckedWriteTo(buf []byte, off int) (int, error) {
-	need := m.Len()
+	// RFC 7296 Sections 3.2 and 3.13
+	bodyTotal, err := ValidatePayloadChain(m.Payloads)
+	if err != nil {
+		return 0, err
+	}
+	need := HeaderLen + bodyTotal
+	if off < 0 {
+		return 0, fmt.Errorf("ike: message offset %d is negative", off)
+	}
 	avail := len(buf) - off
-	if off < 0 || avail < need {
+	if avail < need {
 		return 0, fmt.Errorf("ike: message needs %d bytes but buffer has %d", need, avail)
 	}
-	return m.WriteTo(buf, off), nil
+	return m.writeValidated(buf, off), nil
 }
 
 // ReadFrom parses a complete IKEv2 message from data.

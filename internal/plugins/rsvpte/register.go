@@ -15,24 +15,31 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/events"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/linkstateevents"
 	"github.com/ze-software/ze/internal/core/metrics"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/routeinstall"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	rsvpteyang "github.com/ze-software/ze/internal/plugins/rsvpte/yang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -270,156 +277,217 @@ func parseERO(m map[string]any) ([]eroHop, error) {
 	return ero, nil
 }
 
-func parseConfig(sections []sdk.ConfigSection) (rsvpteConfig, error) {
-	cfg := rsvpteConfig{
+func defaultRSVPTEConfig() rsvpteConfig {
+	return rsvpteConfig{
 		RefreshPeriod:     DefaultRefreshPeriod,
 		RefreshMultiplier: DefaultRefreshMultiplier,
 	}
+}
+
+// policyLookupFromSections extracts the delivered policy section from one
+// transaction's sections. An absent policy section yields an undelivered
+// lookup so any @group reference fails closed, while an empty policy section
+// ("", "{}", or {"policy":{}}) yields an empty delivered lookup.
+func policyLookupFromSections(sections []sdk.ConfigSection) (policygroup.Lookup, error) {
 	for _, sec := range sections {
-		if sec.Root != Namespace || sec.Data == "" {
+		if sec.Root != policy.RootName {
 			continue
 		}
-		// BuildPluginConfigSections wraps the subtree under its root key, so the
-		// delivered JSON is {"rsvp-te": {...}}. Unwrap before reading leaves.
-		var wrapper map[string]any
-		if err := json.Unmarshal([]byte(sec.Data), &wrapper); err != nil {
-			return cfg, fmt.Errorf("rsvp-te: invalid config JSON: %w", err)
+		if strings.TrimSpace(sec.Data) == "" {
+			return policygroup.FromSection(map[string]any{}), nil
 		}
-		tree, _ := wrapper[Namespace].(map[string]any)
-		if tree == nil {
+		var root map[string]any
+		if err := json.Unmarshal([]byte(sec.Data), &root); err != nil {
+			return policygroup.Lookup{}, fmt.Errorf("rsvp-te: invalid policy config JSON: %w", err)
+		}
+		section := configvalue.Section(policy.RootName, root)
+		if section == nil {
+			// The engine delivers {} when the last policy block was removed.
+			section = map[string]any{}
+		}
+		return policygroup.FromSection(section), nil
+	}
+	return policygroup.Lookup{}, nil
+}
+
+// parseConfigSections reads policy and rsvp-te sections in either order.
+// present is false when the delivery carries no rsvp-te section. A deleted
+// rsvp-te root arrives as Data "{}" with present true and produces the empty
+// default config so apply clears running state.
+func parseConfigSections(sections []sdk.ConfigSection) (rsvpteConfig, bool, error) {
+	cfg := defaultRSVPTEConfig()
+	groups, err := policyLookupFromSections(sections)
+	if err != nil {
+		return cfg, true, err
+	}
+	var rsvpData string
+	var present bool
+	for _, sec := range sections {
+		if sec.Root != Namespace {
 			continue
 		}
-		policy, err := parseReservationPolicy(tree)
+		rsvpData = sec.Data
+		present = true
+	}
+	if !present {
+		return cfg, false, nil
+	}
+	if strings.TrimSpace(rsvpData) == "" {
+		return cfg, true, nil
+	}
+	// BuildPluginConfigSections wraps the subtree under its root key, so the
+	// delivered JSON is {"rsvp-te": {...}}. Unwrap before reading leaves.
+	var wrapper map[string]any
+	if err := json.Unmarshal([]byte(rsvpData), &wrapper); err != nil {
+		return cfg, true, fmt.Errorf("rsvp-te: invalid config JSON: %w", err)
+	}
+	tree, _ := wrapper[Namespace].(map[string]any)
+	if tree == nil {
+		return cfg, true, nil
+	}
+	pol, err := parseReservationPolicy(tree, groups)
+	if err != nil {
+		return cfg, true, err
+	}
+	cfg.Policy = pol
+	if v, ok := tree["router-id"].(string); ok {
+		addr, err := netip.ParseAddr(v)
 		if err != nil {
-			return cfg, err
+			return cfg, true, fmt.Errorf("rsvp-te: invalid router-id: %w", err)
 		}
-		cfg.Policy = policy
-		if v, ok := tree["router-id"].(string); ok {
+		// RSVP-TE here is IPv4-only: the lspKey ExtTunnelID and the bypass
+		// tunnel-id derive from addrToUint32(router-id), whose As4() panics on a
+		// non-IPv4 address. Reject it at parse time rather than crash later.
+		if !addr.Is4() {
+			return cfg, true, fmt.Errorf("rsvp-te: router-id must be an IPv4 address, got %q", v)
+		}
+		cfg.RouterID = addr
+	}
+	if v, ok := rsvpteNumber(tree["refresh-period"]); ok && v > 0 {
+		cfg.RefreshPeriod = time.Duration(v) * time.Second
+	}
+	if v, ok := rsvpteNumber(tree["refresh-multiplier"]); ok && v > 0 {
+		cfg.RefreshMultiplier = int(v)
+	}
+	for _, entry := range rsvpteList(tree["interface"], false) {
+		m := entry.data
+		ic := ifaceConfig{Name: entry.key}
+		if v, ok := m["name"].(string); ok && v != "" {
+			ic.Name = v
+		}
+		if v, ok := rsvpteNumber(m["max-bandwidth"]); ok {
+			ic.MaxBW = float32(v)
+		}
+		if v, ok := rsvpteNumber(m["max-reservable-bandwidth"]); ok {
+			ic.MaxReservableBW = float32(v)
+		}
+		if v, ok := m["address"].(string); ok && v != "" {
+			p, err := netip.ParsePrefix(v)
+			if err != nil {
+				return cfg, true, fmt.Errorf("rsvp-te: interface %s invalid address %q: %w", ic.Name, v, err)
+			}
+			ic.Prefix = p
+		}
+		cfg.Interfaces = append(cfg.Interfaces, ic)
+	}
+	for _, entry := range rsvpteList(tree["tunnel"], false) {
+		m := entry.data
+		tc := tunnelConfig{
+			Name:          entry.key,
+			SetupPriority: defaultLSPPriority,
+			HoldPriority:  defaultLSPPriority,
+		}
+		if v, ok := m["name"].(string); ok && v != "" {
+			tc.Name = v
+		}
+		if v, ok := m["destination"].(string); ok && v != "" {
 			addr, err := netip.ParseAddr(v)
 			if err != nil {
-				return cfg, fmt.Errorf("rsvp-te: invalid router-id: %w", err)
+				return cfg, true, fmt.Errorf("rsvp-te: tunnel %s invalid destination %q: %w", tc.Name, v, err)
 			}
-			// RSVP-TE here is IPv4-only: the lspKey ExtTunnelID and the bypass
-			// tunnel-id derive from addrToUint32(router-id), whose As4() panics on a
-			// non-IPv4 address. Reject it at parse time rather than crash later.
-			if !addr.Is4() {
-				return cfg, fmt.Errorf("rsvp-te: router-id must be an IPv4 address, got %q", v)
-			}
-			cfg.RouterID = addr
+			tc.Destination = addr
 		}
-		if v, ok := rsvpteNumber(tree["refresh-period"]); ok && v > 0 {
-			cfg.RefreshPeriod = time.Duration(v) * time.Second
+		if v, ok := rsvpteNumber(m["tunnel-id"]); ok {
+			// Range-check before the uint16 cast: a value outside 0-65535 would
+			// silently wrap (65536 -> 0) and could alias another tunnel-id or slip
+			// past the reserved-range check below. YANG bounds it to uint16, but
+			// the parser self-validates rather than rely on that.
+			if v < 0 || v > 65535 {
+				return cfg, true, fmt.Errorf("rsvp-te: tunnel %s tunnel-id %v out of range (0-65535)", tc.Name, v)
+			}
+			if uint16(v) >= bypassTunnelIDBase {
+				return cfg, true, fmt.Errorf("rsvp-te: tunnel %s tunnel-id %d is in the reserved fast-reroute bypass range (>= %d)", tc.Name, uint16(v), bypassTunnelIDBase)
+			}
+			tc.TunnelID = uint16(v)
 		}
-		if v, ok := rsvpteNumber(tree["refresh-multiplier"]); ok && v > 0 {
-			cfg.RefreshMultiplier = int(v)
+		if v, ok := rsvpteNumber(m["bandwidth"]); ok {
+			tc.Bandwidth = v
 		}
-		for _, entry := range rsvpteList(tree["interface"], false) {
-			m := entry.data
-			ic := ifaceConfig{Name: entry.key}
-			if v, ok := m["name"].(string); ok && v != "" {
-				ic.Name = v
-			}
-			if v, ok := rsvpteNumber(m["max-bandwidth"]); ok {
-				ic.MaxBW = float32(v)
-			}
-			if v, ok := rsvpteNumber(m["max-reservable-bandwidth"]); ok {
-				ic.MaxReservableBW = float32(v)
-			}
-			if v, ok := m["address"].(string); ok && v != "" {
-				p, err := netip.ParsePrefix(v)
-				if err != nil {
-					return cfg, fmt.Errorf("rsvp-te: interface %s invalid address %q: %w", ic.Name, v, err)
-				}
-				ic.Prefix = p
-			}
-			cfg.Interfaces = append(cfg.Interfaces, ic)
+		if v, ok := rsvpteNumber(m["setup-priority"]); ok {
+			tc.SetupPriority = uint8(v)
 		}
-		for _, entry := range rsvpteList(tree["tunnel"], false) {
-			m := entry.data
-			tc := tunnelConfig{
-				Name:          entry.key,
-				SetupPriority: defaultLSPPriority,
-				HoldPriority:  defaultLSPPriority,
+		if v, ok := rsvpteNumber(m["hold-priority"]); ok {
+			tc.HoldPriority = uint8(v)
+		}
+		ero, err := parseERO(m)
+		if err != nil {
+			return cfg, true, fmt.Errorf("rsvp-te: tunnel %s %w", tc.Name, err)
+		}
+		tc.ERO = ero
+		if frRaw, ok := m["fast-reroute"].(map[string]any); ok {
+			fr := &frrTunnelConfig{HopLimit: 16}
+			if v, ok := frRaw["backup"].(string); ok && v == "one-to-one" {
+				fr.OneToOne = true
 			}
-			if v, ok := m["name"].(string); ok && v != "" {
-				tc.Name = v
+			fr.NodeProtection = rsvpteBool(frRaw["node-protection"])
+			fr.BandwidthProtection = rsvpteBool(frRaw["bandwidth-protection"])
+			if v, ok := rsvpteNumber(frRaw["hop-limit"]); ok {
+				fr.HopLimit = uint8(v)
 			}
-			if v, ok := m["destination"].(string); ok && v != "" {
-				addr, err := netip.ParseAddr(v)
-				if err != nil {
-					return cfg, fmt.Errorf("rsvp-te: tunnel %s invalid destination %q: %w", tc.Name, v, err)
-				}
-				tc.Destination = addr
-			}
-			if v, ok := rsvpteNumber(m["tunnel-id"]); ok {
-				// Range-check before the uint16 cast: a value outside 0-65535 would
-				// silently wrap (65536 -> 0) and could alias another tunnel-id or slip
-				// past the reserved-range check below. YANG bounds it to uint16, but
-				// the parser self-validates rather than rely on that.
-				if v < 0 || v > 65535 {
-					return cfg, fmt.Errorf("rsvp-te: tunnel %s tunnel-id %v out of range (0-65535)", tc.Name, v)
-				}
-				if uint16(v) >= bypassTunnelIDBase {
-					return cfg, fmt.Errorf("rsvp-te: tunnel %s tunnel-id %d is in the reserved fast-reroute bypass range (>= %d)", tc.Name, uint16(v), bypassTunnelIDBase)
-				}
-				tc.TunnelID = uint16(v)
-			}
-			if v, ok := rsvpteNumber(m["bandwidth"]); ok {
-				tc.Bandwidth = v
-			}
-			if v, ok := rsvpteNumber(m["setup-priority"]); ok {
-				tc.SetupPriority = uint8(v)
-			}
-			if v, ok := rsvpteNumber(m["hold-priority"]); ok {
-				tc.HoldPriority = uint8(v)
-			}
-			ero, err := parseERO(m)
+			tc.FastReroute = fr
+		}
+		cfg.Tunnels = append(cfg.Tunnels, tc)
+	}
+	for _, entry := range rsvpteList(tree["bypass"], false) {
+		m := entry.data
+		bc := bypassConfig{Name: entry.key}
+		if v, ok := m["name"].(string); ok && v != "" {
+			bc.Name = v
+		}
+		if v, ok := m["merge-point"].(string); ok && v != "" {
+			addr, err := netip.ParseAddr(v)
 			if err != nil {
-				return cfg, fmt.Errorf("rsvp-te: tunnel %s %w", tc.Name, err)
+				return cfg, true, fmt.Errorf("rsvp-te: bypass %s invalid merge-point %q: %w", bc.Name, v, err)
 			}
-			tc.ERO = ero
-			if frRaw, ok := m["fast-reroute"].(map[string]any); ok {
-				fr := &frrTunnelConfig{HopLimit: 16}
-				if v, ok := frRaw["backup"].(string); ok && v == "one-to-one" {
-					fr.OneToOne = true
-				}
-				fr.NodeProtection = rsvpteBool(frRaw["node-protection"])
-				fr.BandwidthProtection = rsvpteBool(frRaw["bandwidth-protection"])
-				if v, ok := rsvpteNumber(frRaw["hop-limit"]); ok {
-					fr.HopLimit = uint8(v)
-				}
-				tc.FastReroute = fr
-			}
-			cfg.Tunnels = append(cfg.Tunnels, tc)
+			bc.MergePoint = addr
 		}
-		for _, entry := range rsvpteList(tree["bypass"], false) {
-			m := entry.data
-			bc := bypassConfig{Name: entry.key}
-			if v, ok := m["name"].(string); ok && v != "" {
-				bc.Name = v
-			}
-			if v, ok := m["merge-point"].(string); ok && v != "" {
-				addr, err := netip.ParseAddr(v)
-				if err != nil {
-					return cfg, fmt.Errorf("rsvp-te: bypass %s invalid merge-point %q: %w", bc.Name, v, err)
-				}
-				bc.MergePoint = addr
-			}
-			bc.NodeProtection = rsvpteBool(m["node-protection"])
-			bypassERO, err := parseERO(m)
-			if err != nil {
-				return cfg, fmt.Errorf("rsvp-te: bypass %s %w", bc.Name, err)
-			}
-			bc.ERO = bypassERO
-			cfg.Bypasses = append(cfg.Bypasses, bc)
+		bc.NodeProtection = rsvpteBool(m["node-protection"])
+		bypassERO, err := parseERO(m)
+		if err != nil {
+			return cfg, true, fmt.Errorf("rsvp-te: bypass %s %w", bc.Name, err)
 		}
+		bc.ERO = bypassERO
+		cfg.Bypasses = append(cfg.Bypasses, bc)
 	}
 	// Bound the bypass set and reject name-hash collisions so two bypasses cannot
 	// signal under the same lspKey (RFC 4090 facility backup, stable keying).
 	if err := validateBypasses(cfg); err != nil {
-		return cfg, err
+		return cfg, true, err
 	}
-	return cfg, nil
+	return cfg, true, nil
+}
+
+func parseConfig(sections []sdk.ConfigSection) (rsvpteConfig, error) {
+	cfg, _, err := parseConfigSections(sections)
+	return cfg, err
+}
+
+// verifyRSVPTEConfig is the offline InProcessConfigVerifier for rsvp-te: it
+// validates the complete candidate sections (including policy address-group
+// expansion) without mutating live plugin state.
+func verifyRSVPTEConfig(sections []sdk.ConfigSection) error {
+	_, _, err := parseConfigSections(sections)
+	return err
 }
 
 // maxBypasses bounds the number of configured facility-backup bypass LSPs. The
@@ -473,12 +541,14 @@ func registerRSVPTE() {
 	_ = events.RegisterNamespace(Namespace, EventLSPUp, EventLSPDown, EventPathErr)
 
 	reg := registry.Registration{
-		Name:         Namespace,
-		Description:  "RSVP-TE: Resource Reservation Protocol - Traffic Engineering (RFC 3209)",
-		Features:     "yang",
-		YANG:         rsvpteyang.ZeRSVPTEConf,
-		ConfigRoots:  []string{Namespace},
-		Dependencies: []string{"interface", "sysctl"},
+		Name:                    Namespace,
+		Description:             "RSVP-TE: Resource Reservation Protocol - Traffic Engineering (RFC 3209)",
+		Features:                "yang",
+		YANG:                    rsvpteyang.ZeRSVPTEConf,
+		ConfigRoots:             []string{Namespace},
+		ConfigReads:             []string{policy.RootName},
+		InProcessConfigVerifier: verifyRSVPTEConfig,
+		Dependencies:            []string{"interface", "sysctl"},
 		// RSVP-TE's label entries reach forwarding only through the writer of
 		// the data plane `interface { backend }` selects (fib-kernel on
 		// kernel, fib-vpp on VPP), so the engine resolves and loads that
@@ -514,12 +584,204 @@ func registerRSVPTE() {
 		}
 		return cli.RunPlugin(cfg, args)
 	}
+	if err := config.RegisterServiceBlock(Namespace, "RSVP-TE"); err != nil {
+		panic("BUG: rsvp-te: service block registration: " + err.Error())
+	}
+	if err := config.RegisterScopedTreeValidator("rsvp-te-reservation-policy", Namespace, validateRSVPTEReservationPolicy); err != nil {
+		panic("BUG: rsvp-te: reservation policy validator registration: " + err.Error())
+	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: rsvp-te: registration failed: " + err.Error())
 	}
 }
 
 func init() { registerRSVPTE() }
+
+// rsvpteCandidate is one verified reload candidate: its parsed config and
+// whether the verify delivery carried the rsvp-te root at all.
+type rsvpteCandidate struct {
+	cfg     rsvpteConfig
+	present bool
+}
+
+// rsvpteTxState manages RSVP-TE's config transaction lifecycle across Stage 2
+// configure, reload verify, apply, rollback, and engine attachment.
+// Safe for concurrent use.
+type rsvpteTxState struct {
+	mu                   sync.Mutex
+	activeCfg            rsvpteConfig
+	pending              *rsvpteCandidate
+	previousCfg          *rsvpteConfig
+	eng                  *engine
+	labelFIB             *busFIB
+	configuredTunnels    map[lspKey]bool
+	configuredInterfaces map[string]bool
+	lspTable             *lspTable
+	admission            *admissionController
+	log                  *slog.Logger
+}
+
+func newRSVPTETxState(log *slog.Logger, lspTable *lspTable, admission *admissionController) *rsvpteTxState {
+	return &rsvpteTxState{
+		activeCfg: defaultRSVPTEConfig(),
+		lspTable:  lspTable,
+		admission: admission,
+		log:       log,
+	}
+}
+
+func (s *rsvpteTxState) configure(sections []sdk.ConfigSection) error {
+	cfg, present, err := parseConfigSections(sections)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// refuse-by-default: guards runRSVPTEEngine -- sections without rsvp-te leave the plugin unconfigured at default settings.
+	if !present {
+		return nil
+	}
+	s.activeCfg = cfg
+	s.pending = nil
+	s.previousCfg = nil
+	s.configuredInterfaces = reconcileInterfaces(s.log, s.admission, cfg, s.configuredInterfaces)
+	return nil
+}
+
+func (s *rsvpteTxState) verify(sections []sdk.ConfigSection) error {
+	cfg, present, err := parseConfigSections(sections)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pending = nil
+	if err != nil {
+		return err
+	}
+	s.pending = &rsvpteCandidate{cfg: cfg, present: present}
+	return nil
+}
+
+// apply adopts the verified pending config, skipping reconciliation when the
+// effective config is unchanged (e.g. an unrelated policy edit) so running
+// tunnels and sessions experience no churn.
+func (s *rsvpteTxState) apply() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	candidate := s.pending
+	s.pending = nil
+	s.previousCfg = nil
+	if candidate == nil {
+		return sdk.ErrConfigApplyUnverified
+	}
+	if !candidate.present {
+		return nil
+	}
+	if reflect.DeepEqual(candidate.cfg, s.activeCfg) {
+		return nil
+	}
+	prev := s.activeCfg
+	s.previousCfg = &prev
+	s.installLocked(candidate.cfg)
+	return nil
+}
+
+// rollback restores the configuration replaced by the last accepted apply,
+// preserving unaffected sessions and interfaces.
+func (s *rsvpteTxState) rollback() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pending = nil
+	if s.previousCfg == nil {
+		return nil
+	}
+	prev := *s.previousCfg
+	s.previousCfg = nil
+	s.installLocked(prev)
+	return nil
+}
+
+func (s *rsvpteTxState) installLocked(cfg rsvpteConfig) {
+	s.activeCfg = cfg
+	s.configuredInterfaces = reconcileInterfaces(s.log, s.admission, cfg, s.configuredInterfaces)
+	effective := cfg
+	// Push the reloaded config into the running engine so its runtime reads
+	// (selectBypass, admissionInterface, message builders, reservation policy)
+	// see the new values; otherwise FRR and policy keep reading stale startup
+	// state after a reload.
+	if s.eng != nil {
+		// router-id is restart-class: setConfig keeps the engine's. A configured
+		// change is ignored (and logged) so we never split-brain. Reconcile
+		// against the engine's EFFECTIVE config so tunnel/bypass keys match the
+		// engine's runtime reads rather than the new-but-ignored router-id.
+		if cfg.RouterID.IsValid() && cfg.RouterID != s.eng.cfg().RouterID {
+			s.log.Warn("rsvp-te: router-id change requires a restart; keeping the running router-id",
+				"code", codeDoctorRSVPTERouterIDRestart,
+				"running", s.eng.cfg().RouterID, "configured", cfg.RouterID,
+				"fix", "ze request restart")
+		}
+		s.eng.setConfig(cfg)
+		effective = s.eng.cfg()
+	}
+	s.configuredTunnels = reconcileTunnels(s.log, s.lspTable, effective, s.eng, s.configuredTunnels)
+}
+
+func (s *rsvpteTxState) routerIDDoctorFindings() []rpc.DoctorCheckDiagnostic {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.eng == nil {
+		return nil
+	}
+	running := s.eng.cfg().RouterID
+	configured := s.activeCfg.RouterID
+	if !configured.IsValid() {
+		return nil
+	}
+	if configured == running {
+		return nil
+	}
+	var msg textbuf.Buffer
+	msg.Str("rsvp-te router-id changed in config from ").Str(running.String()).
+		Str(" to ").Str(configured.String()).
+		Str("; keeping the running router-id until Ze restarts")
+	return []rpc.DoctorCheckDiagnostic{{
+		Code:     codeDoctorRSVPTERouterIDRestart,
+		Severity: "warning",
+		Message:  msg.String(),
+		Fix:      "ze request restart",
+	}}
+}
+
+func (s *rsvpteTxState) attachEngine(e *engine, fib *busFIB) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.eng = e
+	s.labelFIB = fib
+}
+
+func (s *rsvpteTxState) detachEngine() *engine {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	running := s.eng
+	s.eng = nil
+	return running
+}
+
+func (s *rsvpteTxState) currentLabelFIB() *busFIB {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.labelFIB
+}
+
+func (s *rsvpteTxState) currentConfig() rsvpteConfig {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.activeCfg
+}
+
+func (s *rsvpteTxState) reconcileStarted() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.configuredTunnels = reconcileTunnels(s.log, s.lspTable, s.activeCfg, s.eng, s.configuredTunnels)
+}
 
 func runRSVPTEEngine(conn net.Conn) int {
 	log := logger()
@@ -530,15 +792,8 @@ func runRSVPTEEngine(conn net.Conn) int {
 
 	lspTable := newLSPTable()
 	admission := newAdmissionController()
+	tx := newRSVPTETxState(log, lspTable, admission)
 
-	var activeCfg, pendingCfg rsvpteConfig
-	var havePending bool
-	var eng *engine
-	// labelFIB is eng's label programmer, which the doctor callback reads.
-	var labelFIB *busFIB
-	var configuredTunnels map[lspKey]bool
-	var configuredInterfaces map[string]bool
-	var tunnelsMu sync.Mutex // guards activeCfg/pendingCfg/havePending, eng, labelFIB, configuredTunnels, configuredInterfaces
 	var workers sync.WaitGroup
 	var stopWorkers context.CancelFunc
 	defer func() {
@@ -546,75 +801,23 @@ func runRSVPTEEngine(conn net.Conn) int {
 			stopWorkers()
 		}
 		workers.Wait()
-		tunnelsMu.Lock()
-		running := eng
-		eng = nil
-		tunnelsMu.Unlock()
-		if running != nil {
+		if running := tx.detachEngine(); running != nil {
 			running.shutdown()
 		}
 	}()
 
-	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
-		cfg, err := parseConfig(sections)
-		if err != nil {
-			return err
-		}
-		tunnelsMu.Lock()
-		pendingCfg = cfg
-		havePending = true
-		tunnelsMu.Unlock()
-		return nil
-	})
-
-	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		cfg, err := parseConfig(sections)
-		if err != nil {
-			return err
-		}
-		tunnelsMu.Lock()
-		defer tunnelsMu.Unlock()
-		activeCfg = cfg
-		configuredInterfaces = reconcileInterfaces(log, admission, cfg, configuredInterfaces)
-		return nil
-	})
-
+	p.OnConfigVerify(tx.verify)
+	p.OnConfigure(tx.configure)
 	// OnConfigApply is the reload-pipeline commit step (OnConfigure does not fire
 	// on reload). Adopt the verified pending config, reconcile the interface set so a
 	// removed interface stops being accounted, and reconcile the tunnel set so an
 	// added tunnel signals, a changed ERO reroutes (make-before-break), and a removed
 	// tunnel is torn down -- all without restarting the engine.
-	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
-		tunnelsMu.Lock()
-		defer tunnelsMu.Unlock()
-		if havePending {
-			activeCfg = pendingCfg
-			havePending = false
-		}
-		cfg := activeCfg
-		configuredInterfaces = reconcileInterfaces(log, admission, cfg, configuredInterfaces)
-		// Push the reloaded config into the running engine so its runtime reads
-		// (selectBypass, admissionInterface, message builders) see the new
-		// interfaces/bypasses/refresh period; otherwise FRR keeps arming against the
-		// stale startup bypass set after a reload.
-		if eng != nil {
-			// router-id is restart-class: setConfig keeps the engine's. A configured
-			// change is ignored (and logged) so we never split-brain. Reconcile against
-			// the engine's EFFECTIVE config so tunnel/bypass keys match the engine's
-			// runtime reads (selectBypass) rather than the new-but-ignored router-id.
-			if cfg.RouterID.IsValid() && cfg.RouterID != eng.cfg().RouterID {
-				log.Warn("rsvp-te: router-id change requires a restart; keeping the running router-id",
-					"running", eng.cfg().RouterID, "configured", cfg.RouterID)
-			}
-			eng.setConfig(cfg)
-			cfg = eng.cfg()
-		}
-		configuredTunnels = reconcileTunnels(log, lspTable, cfg, eng, configuredTunnels)
-		return nil
-	})
+	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error { return tx.apply() })
+	p.OnConfigRollback(func(_ string) error { return tx.rollback() })
 
 	p.OnStarted(func(ctx context.Context) error {
-		cfg := activeCfg
+		cfg := tx.currentConfig()
 		if !cfg.RouterID.IsValid() {
 			log.Warn("rsvp-te: no router-id configured, engine idle")
 			return nil
@@ -625,6 +828,7 @@ func runRSVPTEEngine(conn net.Conn) int {
 		// Open the raw IP transport (protocol 46). On platforms without it, or
 		// without CAP_NET_RAW, the component stays up for config/show but cannot
 		// signal; this is logged rather than fatal.
+		var eng *engine
 		t, err := newTransport(cfg.RouterID)
 		if err != nil {
 			log.Warn("rsvp-te: raw IP transport unavailable, signaling disabled", "error", err)
@@ -640,10 +844,8 @@ func runRSVPTEEngine(conn net.Conn) int {
 			fib := &busFIB{bus: getEventBus(), loc: loc, remote: remote}
 			e := newEngine(t, lspTable, admission, fib, cfg, log)
 			e.startPeerIdentity(ctx)
-			tunnelsMu.Lock()
+			tx.attachEngine(e, fib)
 			eng = e
-			labelFIB = fib
-			tunnelsMu.Unlock()
 			// A label writer that opens after this point (VPP connects late, or
 			// reconnects with an empty FIB) asks for every entry RSVP-TE has
 			// installed; the answer is tagged so only that writer takes it.
@@ -719,9 +921,7 @@ func runRSVPTEEngine(conn net.Conn) int {
 			}
 		}
 
-		tunnelsMu.Lock()
-		configuredTunnels = reconcileTunnels(log, lspTable, cfg, eng, configuredTunnels)
-		tunnelsMu.Unlock()
+		tx.reconcileStarted()
 
 		return nil
 	})
@@ -746,16 +946,18 @@ func runRSVPTEEngine(conn net.Conn) int {
 	// engine (signaling disabled, or not started) RSVP-TE installed no entry,
 	// so it has nothing to report.
 	p.OnDoctorCheck(func(name string) ([]rpc.DoctorCheckDiagnostic, error) {
-		if name != labelEntriesCheckName {
+		switch name {
+		case labelEntriesCheckName:
+			fib := tx.currentLabelFIB()
+			if fib == nil {
+				return nil, nil
+			}
+			return fib.labelDoctorFindings(), nil
+		case routerIDRestartCheckName:
+			return tx.routerIDDoctorFindings(), nil
+		default:
 			return nil, fmt.Errorf("unknown rsvp-te doctor check %s", name)
 		}
-		tunnelsMu.Lock()
-		fib := labelFIB
-		tunnelsMu.Unlock()
-		if fib == nil {
-			return nil, nil
-		}
-		return fib.labelDoctorFindings(), nil
 	})
 
 	ctx, cancel := sdk.SignalContext()
@@ -766,7 +968,7 @@ func runRSVPTEEngine(conn net.Conn) int {
 		ApplyBudget:  1,
 		Commands:     commandDecls(),
 		Sends:        rsvpteSends(),
-		DoctorChecks: []rpc.DoctorCheckDecl{labelEntriesCheckDecl},
+		DoctorChecks: []rpc.DoctorCheckDecl{labelEntriesCheckDecl, routerIDRestartCheckDecl},
 	})
 	if err != nil {
 		log.Error("rsvp-te engine failed", "error", err)
@@ -805,6 +1007,16 @@ func reconcileTunnels(log *slog.Logger, lspTable *lspTable, cfg rsvpteConfig, en
 	// can be keyed/signaled. OnStarted guards this before calling us, but
 	// OnConfigApply (reload) does not, so guard here to cover every caller.
 	if !cfg.RouterID.IsValid() {
+		if len(cfg.Tunnels) == 0 {
+			if len(cfg.Bypasses) == 0 {
+				if len(prev) > 0 {
+					for key := range prev {
+						lspTable.Remove(key)
+					}
+					return nil
+				}
+			}
+		}
 		return prev
 	}
 	if eng != nil {

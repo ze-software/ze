@@ -1,0 +1,361 @@
+# Test: Does `ze config validate` accept valid `@group`, mixed `@standby`, `none`,
+#       and `@nobody` entries in `vpn ipsec site-to-site peer * authentication
+#       certificate-url-allow`, while refusing `certificate-url-allow` without
+#       `hash-and-url`, unknown `@missing`, host bits `10.9.0.4/24` with its
+#       network correction, and a sole `@empty` group?
+# Question: Through the real `ze config validate` CLI path, does
+#           `certificate-url-allow` enforce the shared `policy:address-member`
+#           contract alongside IPsec's `hash-and-url` coupling?
+# Why a unit test cannot decide it: proves the YANG `policy:address-member`
+# binding in `ze-ipsec-conf.yang`, the whole-tree reference walk, the scoped
+# `vpn/ipsec` validator deferral, and the in-process `ike` verifier all work
+# together through the operator's `ze config validate` entry point.
+# VALIDATES: spec-address-group-consumers-3-services-protocols AC-7, AC-13, AC-14.
+# PREVENTS: rejecting `@group` or `@standby` beside real prefixes in
+#           `certificate-url-allow`, silently ignoring `certificate-url-allow`
+#           when `hash-and-url` is false, masking host bits instead of refusing
+#           with `10.9.0.0/24`, or accepting a sole empty placeholder `@empty`.
+
+# 1. Valid: @cert-hosts with hash-and-url true
+stdin=valid_group:terminator=EOF_VALID_GROUP
+policy {
+	address-group cert-hosts {
+		cidr [ 10.9.0.0/24 ];
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-hu {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group esp-hu {
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-hu;
+				esp-group esp-hu;
+				local-address 127.0.0.1;
+				remote-address 127.0.0.2;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+					hash-and-url true;
+					certificate-url http://10.9.0.4/peer.der;
+					certificate-url-allow [ @cert-hosts ];
+				}
+			}
+		}
+	}
+}
+EOF_VALID_GROUP
+
+# 2. Valid: empty @standby beside a real prefix
+stdin=valid_standby:terminator=EOF_VALID_STANDBY
+policy {
+	address-group standby {
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-hu {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group esp-hu {
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-hu;
+				esp-group esp-hu;
+				local-address 127.0.0.1;
+				remote-address 127.0.0.2;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+					hash-and-url true;
+					certificate-url http://10.9.0.4/peer.der;
+					certificate-url-allow [ @standby 10.9.0.0/24 ];
+				}
+			}
+		}
+	}
+}
+EOF_VALID_STANDBY
+
+# 3. Valid: literal none with hash-and-url true
+stdin=valid_none:terminator=EOF_VALID_NONE
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-hu {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group esp-hu {
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-hu;
+				esp-group esp-hu;
+				local-address 127.0.0.1;
+				remote-address 127.0.0.2;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+					hash-and-url true;
+					certificate-url http://pki.example/peer.der;
+					certificate-url-allow [ none ];
+				}
+			}
+		}
+	}
+}
+EOF_VALID_NONE
+
+# 4. Valid: @nobody (cidr [ none ]) with hash-and-url true
+stdin=valid_nobody:terminator=EOF_VALID_NOBODY
+policy {
+	address-group nobody {
+		cidr [ none ];
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-hu {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group esp-hu {
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-hu;
+				esp-group esp-hu;
+				local-address 127.0.0.1;
+				remote-address 127.0.0.2;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+					hash-and-url true;
+					certificate-url http://pki.example/peer.der;
+					certificate-url-allow [ @nobody ];
+				}
+			}
+		}
+	}
+}
+EOF_VALID_NOBODY
+
+# 5. Refused: certificate-url-allow without hash-and-url true
+stdin=refused_no_hash_url:refused=config-plugin-verify:terminator=EOF_NO_HASH_URL
+policy {
+	address-group cert-hosts {
+		cidr [ 10.9.0.0/24 ];
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-hu {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group esp-hu {
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-hu;
+				esp-group esp-hu;
+				local-address 127.0.0.1;
+				remote-address 127.0.0.2;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+					certificate-url-allow [ @cert-hosts ];
+				}
+			}
+		}
+	}
+}
+EOF_NO_HASH_URL
+
+# 6. Refused: unknown @missing address-group
+stdin=refused_missing:refused=config-yang-reference:terminator=EOF_MISSING
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-hu {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group esp-hu {
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-hu;
+				esp-group esp-hu;
+				local-address 127.0.0.1;
+				remote-address 127.0.0.2;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+					hash-and-url true;
+					certificate-url http://10.9.0.4/peer.der;
+					certificate-url-allow [ @missing ];
+				}
+			}
+		}
+	}
+}
+EOF_MISSING
+
+# 7. Refused: non-zero host bits 10.9.0.4/24 with canonical network correction
+stdin=refused_host_bits:refused=config-yang-reference:terminator=EOF_HOST_BITS
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-hu {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group esp-hu {
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-hu;
+				esp-group esp-hu;
+				local-address 127.0.0.1;
+				remote-address 127.0.0.2;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+					hash-and-url true;
+					certificate-url http://10.9.0.4/peer.der;
+					certificate-url-allow [ 10.9.0.4/24 ];
+				}
+			}
+		}
+	}
+}
+EOF_HOST_BITS
+
+# 8. Refused: sole empty group @empty
+stdin=refused_sole_empty:refused=config-yang-reference:terminator=EOF_SOLE_EMPTY
+policy {
+	address-group empty {
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-hu {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group esp-hu {
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-hu;
+				esp-group esp-hu;
+				local-address 127.0.0.1;
+				remote-address 127.0.0.2;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+					hash-and-url true;
+					certificate-url http://10.9.0.4/peer.der;
+					certificate-url-allow [ @empty ];
+				}
+			}
+		}
+	}
+}
+EOF_SOLE_EMPTY
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=valid_group:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=valid_standby:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=valid_none:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=valid_nobody:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=refused_no_hash_url:exit=1
+expect=stdout:contains=certificate-url-allow names a destination and hash-and-url is false
+expect=stdout:contains=hash-and-url to true, or remove certificate-url-allow
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=refused_missing:exit=1
+expect=stdout:contains=vpn ipsec site-to-site peer branch-1 authentication certificate-url-allow names @missing
+expect=stdout:contains=no address group missing is defined
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=refused_host_bits:exit=1
+expect=stdout:contains=vpn ipsec site-to-site peer branch-1 authentication certificate-url-allow "10.9.0.4/24" has host bits set
+expect=stdout:contains=fix: delete vpn ipsec site-to-site peer branch-1 authentication certificate-url-allow 10.9.0.4/24, then set vpn ipsec site-to-site peer branch-1 authentication certificate-url-allow 10.9.0.0/24
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=refused_sole_empty:exit=1
+expect=stdout:contains=vpn ipsec site-to-site peer branch-1 authentication certificate-url-allow names only empty address groups: @empty

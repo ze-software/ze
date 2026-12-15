@@ -9,12 +9,15 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"slices"
 	"strconv"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // sortedPeerNames orders the peer map so a config with two faults always reports the
@@ -228,6 +231,16 @@ type TrafficSelectorPolicy struct {
 	// Protocol is the IP protocol number the selector matches. Zero is every protocol,
 	// which is RFC 7296 Section 3.13.1's "protocol 0".
 	Protocol uint8
+
+	// sourceGroups holds unprefixed policy address-group names that contributed
+	// to this entry (nil for literal-only entries), so transport-mode refusals in
+	// ValidateTrafficSelectors can name the contributing group.
+	sourceGroups []string
+	// writtenEntries records the number of written traffic-selector entries on
+	// the peer when more than one entry was written, so transport-mode validation
+	// retains the one-written-entry limit even if one entry resolved to nobody or
+	// duplicated another.
+	writtenEntries int
 }
 
 // ErrTrafficSelectorPolicy marks a traffic-selector configuration Ze refuses.
@@ -247,70 +260,268 @@ func parseChildMode(v string) (uint8, bool) {
 	}
 }
 
-// parseTrafficSelectors reads the peer's traffic-selector list from the config tree.
-// An absent list yields no entries, which ValidateTrafficSelectors accepts and the
-// narrowing engine reads as "allow everything".
-func parseTrafficSelectors(peerName string, t *config.Tree) ([]TrafficSelectorPolicy, error) {
+// selectorPairKey uniquely identifies one effective traffic-selector pair for
+// duplicate collapsing and peer-wide budget accounting. A more specific prefix
+// has a distinct key and is never dropped as redundant.
+type selectorPairKey struct {
+	local      netip.Prefix
+	remote     netip.Prefix
+	proto      uint8
+	localPort  PortSelector
+	remotePort PortSelector
+}
+
+// parseTrafficSelectors reads the peer's traffic-selector list from
+// the config tree, resolving policy address-group references against groups.
+// An absent list yields no entries, which ValidateTrafficSelectors accepts and
+// the narrowing engine reads as "allow everything". An explicitly written list
+// that resolves to zero total pairs is refused so it can never fall through to
+// unrestricted negotiation.
+func parseTrafficSelectors(peerName string, t *config.Tree, groups policygroup.Lookup) ([]TrafficSelectorPolicy, error) {
 	entries := t.GetListOrdered("traffic-selector")
 	if len(entries) == 0 {
 		return nil, nil
 	}
-	out := make([]TrafficSelectorPolicy, 0, len(entries))
+	seenEntryNumbers := make(map[string]struct{}, len(entries))
 	for _, entry := range entries {
-		ts, err := parseTrafficSelector(peerName, entry.Key, entry.Value)
-		if err != nil {
+		if _, dup := seenEntryNumbers[entry.Key]; dup {
+			return nil, fmt.Errorf("%w: peer %q declares traffic-selector %q twice", ErrTrafficSelectorPolicy, peerName, entry.Key)
+		}
+		seenEntryNumbers[entry.Key] = struct{}{}
+	}
+
+	seenPairs := make(map[selectorPairKey]struct{}, min(len(entries), MaxPeerTrafficSelectorPairs))
+	out := make([]TrafficSelectorPolicy, 0, min(len(entries), MaxPeerTrafficSelectorPairs))
+
+	for _, entry := range entries {
+		if err := expandTrafficSelectorEntry(peerName, entry.Key, entry.Value, groups, seenPairs, &out); err != nil {
 			return nil, err
 		}
-		out = append(out, ts)
+	}
+
+	if len(out) == 0 {
+		return nil, zeroSelectorsError(peerName, entries[0].Key)
+	}
+	if len(entries) > 1 {
+		out[0].writtenEntries = len(entries)
 	}
 	return out, nil
 }
 
-func parseTrafficSelector(peerName, number string, t *config.Tree) (TrafficSelectorPolicy, error) {
-	ts := TrafficSelectorPolicy{
-		Number:     number,
-		LocalPort:  AnyPort(),
-		RemotePort: AnyPort(),
-	}
+func expandTrafficSelectorEntry(
+	peerName, number string,
+	t *config.Tree,
+	groups policygroup.Lookup,
+	seenPairs map[selectorPairKey]struct{},
+	out *[]TrafficSelectorPolicy,
+) error {
+	var proto uint8
+	localPort := AnyPort()
+	remotePort := AnyPort()
 
 	if v, ok := t.Get("protocol"); ok {
-		proto, err := strconv.ParseUint(v, 10, 8)
+		parsed, err := strconv.ParseUint(v, 10, 8)
 		if err != nil {
-			return ts, fmt.Errorf("%w: peer %q traffic-selector %q protocol: %w", ErrTrafficSelectorPolicy, peerName, number, err)
+			return fmt.Errorf("%w: peer %q traffic-selector %q protocol: %w", ErrTrafficSelectorPolicy, peerName, number, err)
 		}
-		ts.Protocol = uint8(proto)
+		proto = uint8(parsed)
 	}
 
+	var (
+		localRaw, remoteRaw string
+		hasLocal, hasRemote bool
+		localRes, remoteRes policygroup.Resolution
+	)
 	for _, side := range []struct {
-		name   string
-		prefix **net.IPNet
-		port   *PortSelector
+		name string
+		raw  *string
+		has  *bool
+		res  *policygroup.Resolution
+		port *PortSelector
 	}{
-		{sideLocal, &ts.LocalPrefix, &ts.LocalPort},
-		{sideRemote, &ts.RemotePrefix, &ts.RemotePort},
+		{sideLocal, &localRaw, &hasLocal, &localRes, &localPort},
+		{sideRemote, &remoteRaw, &hasRemote, &remoteRes, &remotePort},
 	} {
 		sub := t.GetContainer(side.name)
 		if sub == nil {
 			continue
 		}
 		if v, ok := sub.Get("prefix"); ok {
-			_, n, err := net.ParseCIDR(v)
+			*side.raw = v
+			*side.has = true
+			var tb textbuf.Buffer
+			leaf := tb.Str("vpn ipsec site-to-site peer ").Str(peerName).
+				Str(" traffic-selector ").Str(number).Byte(' ').Str(side.name).Str(" prefix").String()
+			res, err := policygroup.ResolveStatic(leaf, []string{v}, groups)
 			if err != nil {
-				return ts, fmt.Errorf("%w: peer %q traffic-selector %q %s prefix %q: %w",
-					ErrTrafficSelectorPolicy, peerName, number, side.name, v, err)
+				prefix := tb.Reset().Str(ErrTrafficSelectorPolicy.Error()).
+					Str(": peer ").Quoted(peerName).
+					Str(" traffic-selector ").Quoted(number).String()
+				return &policyGroupError{
+					sentinel: ErrTrafficSelectorPolicy,
+					prefix:   prefix,
+					cause:    err,
+				}
 			}
-			*side.prefix = n
+			*side.res = res
 		}
 		if v, ok := sub.Get("port"); ok {
 			p, err := parsePortSelector(peerName, number, side.name, v)
 			if err != nil {
-				return ts, err
+				return err
 			}
 			*side.port = p
 		}
 	}
 
-	return ts, nil
+	// Validate non-prefix leaves even on a dormant nobody entry.
+	if err := checkPortProgrammable(peerName, number, sideLocal, localPort, proto); err != nil {
+		return err
+	}
+	if err := checkPortProgrammable(peerName, number, sideRemote, remotePort, proto); err != nil {
+		return err
+	}
+	if !hasLocal {
+		return fmt.Errorf("%w: peer %q traffic-selector %q: local prefix is required", ErrTrafficSelectorPolicy, peerName, number)
+	}
+	if !hasRemote {
+		return fmt.Errorf("%w: peer %q traffic-selector %q: remote prefix is required", ErrTrafficSelectorPolicy, peerName, number)
+	}
+
+	// Family-neutral explicit nobody contributes no pairs.
+	if resolutionIsNobody(localRes) {
+		return nil
+	}
+	if resolutionIsNobody(remoteRes) {
+		return nil
+	}
+
+	// Check represented address-family compatibility BEFORE treating EmptyComplements
+	// as zero pairs, so pairing an IPv6-only inverted group with an IPv4-only prefix
+	// fails as a family mismatch.
+	localHas4, localHas6 := resolutionRepresentedFamilies(localRes)
+	remoteHas4, remoteHas6 := resolutionRepresentedFamilies(remoteRes)
+	shared4 := localHas4 && remoteHas4
+	shared6 := localHas6 && remoteHas6
+	if !shared4 && !shared6 {
+		return selectorFamilyMismatchError(peerName, number, localRaw, remoteRaw, localHas4, localHas6, remoteHas4, remoteHas6)
+	}
+
+	localV4 := dedupePrefixes(localRes.IPv4)
+	remoteV4 := dedupePrefixes(remoteRes.IPv4)
+	localV6 := dedupePrefixes(localRes.IPv6)
+	remoteV6 := dedupePrefixes(remoteRes.IPv6)
+
+	entryTotal, fits := checkPairBudget(MaxPeerTrafficSelectorPairs, len(localV4), len(remoteV4), len(localV6), len(remoteV6))
+	if !fits {
+		return peerPairBudgetError(peerName, number, localRaw, remoteRaw)
+	}
+	if entryTotal == 0 {
+		// Family-compatible empty complement leaves zero concrete pairs.
+		return nil
+	}
+
+	entryGroups := contributingGroups(localRaw, remoteRaw)
+	appendFamily := func(locals, remotes []netip.Prefix) error {
+		for _, l := range locals {
+			for _, r := range remotes {
+				ts := TrafficSelectorPolicy{
+					Number:       number,
+					LocalPrefix:  prefixToIPNet(l),
+					LocalPort:    localPort,
+					RemotePrefix: prefixToIPNet(r),
+					RemotePort:   remotePort,
+					Protocol:     proto,
+					sourceGroups: entryGroups,
+				}
+				if err := checkICMPFamily(peerName, ts); err != nil {
+					return err
+				}
+				key := selectorPairKey{
+					local:      l,
+					remote:     r,
+					proto:      proto,
+					localPort:  localPort,
+					remotePort: remotePort,
+				}
+				if _, exists := seenPairs[key]; exists {
+					continue
+				}
+				if len(seenPairs) >= MaxPeerTrafficSelectorPairs {
+					return peerPairBudgetError(peerName, number, localRaw, remoteRaw)
+				}
+				seenPairs[key] = struct{}{}
+				*out = append(*out, ts)
+			}
+		}
+		return nil
+	}
+
+	if err := appendFamily(localV4, remoteV4); err != nil {
+		return err
+	}
+	return appendFamily(localV6, remoteV6)
+}
+
+func selectorFamilyMismatchError(peerName, number, localRaw, remoteRaw string, localHas4, localHas6, remoteHas4, remoteHas6 bool) error {
+	var tb textbuf.Buffer
+	problem := tb.Str("peer ").Quoted(peerName).Str(" traffic-selector ").Quoted(number).
+		Str(": local prefix ").Str(localRaw).Str(" (").Str(familyDescription(localHas4, localHas6)).
+		Str(") and remote prefix ").Str(remoteRaw).Str(" (").Str(familyDescription(remoteHas4, remoteHas6)).
+		Str(") have no address family in common").String()
+	why := "a traffic selector pair carries one address family, so two nonempty sides must share IPv4 or IPv6."
+	fix := tb.Reset().Str("set vpn ipsec site-to-site peer ").Str(peerName).
+		Str(" traffic-selector ").Str(number).Str(" remote prefix <prefix>").String()
+	return opererr.Wrap(ErrTrafficSelectorPolicy, problem, why, fix)
+}
+
+func peerPairBudgetError(peerName, number, localRaw, remoteRaw string) error {
+	var tb textbuf.Buffer
+	groups := contributingGroups(localRaw, remoteRaw)
+	tb.Str("peer ").Quoted(peerName).Str(" traffic-selector ").Quoted(number).
+		Str(" exceeds the limit of ").Int(MaxPeerTrafficSelectorPairs).Str(" traffic-selector pairs per peer")
+	if len(groups) > 0 {
+		tb.Str(" (groups: ").Str(formatAtGroups(groups)).Byte(')')
+	}
+	problem := tb.String()
+	why := tb.Reset().Str("Ze bounds negotiated and configured Child SA selector policies at ").
+		Int(MaxPeerTrafficSelectorPairs).Str(" distinct pairs per peer and never truncates a proposal.").String()
+	var fix string
+	if len(groups) > 0 {
+		fix = tb.Reset().Str("delete policy address-group ").Str(groups[0]).Str(" cidr <prefix>").String()
+	} else {
+		fix = tb.Reset().Str("delete vpn ipsec site-to-site peer ").Str(peerName).
+			Str(" traffic-selector ").Str(number).String()
+	}
+	return opererr.Wrap(ErrTrafficSelectorPolicy, problem, why, fix)
+}
+
+func zeroSelectorsError(peerName, entryNumber string) error {
+	var tb textbuf.Buffer
+	problem := tb.Str("peer ").Quoted(peerName).Str(" traffic-selector ").Quoted(entryNumber).
+		Str(" leaves the peer with zero concrete selector pairs").String()
+	why := "an absent traffic-selector list allows any proposal, so an explicitly written list that produces no pairs is refused rather than opening the peer unrestricted."
+	fix := tb.Reset().Str("set vpn ipsec site-to-site peer ").Str(peerName).
+		Str(" traffic-selector ").Str(entryNumber).Str(" remote prefix <prefix>").String()
+	return opererr.Wrap(ErrTrafficSelectorPolicy, problem, why, fix)
+}
+
+func transportExpandedGroupError(peerName, number string, groups []string, pairCount int) error {
+	var tb textbuf.Buffer
+	tb.Str("peer ").Quoted(peerName).Str(" sets mode transport, and traffic-selector ").Quoted(number).
+		Str(" expands to ").Int(int64(pairCount)).Str(" selector pairs")
+	if len(groups) > 0 {
+		tb.Str(" (groups: ").Str(formatAtGroups(groups)).Byte(')')
+	}
+	problem := tb.String()
+	why := "RFC 7296 Section 2.23.1 and RFC 4301 Section 5.2 restrict a transport-mode Child SA to exactly one host pair."
+	var fix string
+	if len(groups) > 0 {
+		fix = tb.Reset().Str("delete policy address-group ").Str(groups[0]).Str(" cidr <prefix>").String()
+	} else {
+		fix = tb.Reset().Str("set vpn ipsec site-to-site peer ").Str(peerName).Str(" mode tunnel").String()
+	}
+	return opererr.Wrap(ErrTrafficSelectorPolicy, problem, why, fix)
 }
 
 func parsePortSelector(peerName, number, side, v string) (PortSelector, error) {
@@ -360,12 +571,17 @@ func validatePeerSelectors(peer SiteToSitePeer) error {
 			ErrTrafficSelectorPolicy, peer.Name)
 	}
 
-	seen := make(map[string]bool, len(peer.TrafficSelectors))
-	for _, ts := range peer.TrafficSelectors {
-		if seen[ts.Number] {
+	closedNumbers := make(map[string]bool, len(peer.TrafficSelectors))
+	seenPairs := make(map[selectorPairKey]struct{}, min(len(peer.TrafficSelectors), MaxPeerTrafficSelectorPairs))
+	prevNumber := ""
+	for i, ts := range peer.TrafficSelectors {
+		if i > 0 && ts.Number != prevNumber {
+			closedNumbers[prevNumber] = true
+		}
+		if closedNumbers[ts.Number] {
 			return fmt.Errorf("%w: peer %q declares traffic-selector %q twice", ErrTrafficSelectorPolicy, peer.Name, ts.Number)
 		}
-		seen[ts.Number] = true
+		prevNumber = ts.Number
 
 		if ts.LocalPrefix == nil {
 			return fmt.Errorf("%w: peer %q traffic-selector %q: local prefix is required", ErrTrafficSelectorPolicy, peer.Name, ts.Number)
@@ -373,22 +589,67 @@ func validatePeerSelectors(peer SiteToSitePeer) error {
 		if ts.RemotePrefix == nil {
 			return fmt.Errorf("%w: peer %q traffic-selector %q: remote prefix is required", ErrTrafficSelectorPolicy, peer.Name, ts.Number)
 		}
+		if (ts.LocalPrefix.IP.To4() != nil) != (ts.RemotePrefix.IP.To4() != nil) {
+			return selectorFamilyMismatchError(
+				peer.Name, ts.Number,
+				ts.LocalPrefix.String(), ts.RemotePrefix.String(),
+				ts.LocalPrefix.IP.To4() != nil, ts.LocalPrefix.IP.To4() == nil,
+				ts.RemotePrefix.IP.To4() != nil, ts.RemotePrefix.IP.To4() == nil,
+			)
+		}
 		if err := checkICMPFamily(peer.Name, ts); err != nil {
 			return err
 		}
-		if err := checkPortProgrammable(peer.Name, ts.Number, "local", ts.LocalPort, ts.Protocol); err != nil {
+		if err := checkPortProgrammable(peer.Name, ts.Number, sideLocal, ts.LocalPort, ts.Protocol); err != nil {
 			return err
 		}
-		if err := checkPortProgrammable(peer.Name, ts.Number, "remote", ts.RemotePort, ts.Protocol); err != nil {
+		if err := checkPortProgrammable(peer.Name, ts.Number, sideRemote, ts.RemotePort, ts.Protocol); err != nil {
 			return err
 		}
 		if transport {
-			if err := checkSingleHost(peer.Name, ts.Number, "local", ts.LocalPrefix); err != nil {
+			if err := checkSingleHost(peer.Name, ts.Number, sideLocal, ts.LocalPrefix); err != nil {
 				return err
 			}
-			if err := checkSingleHost(peer.Name, ts.Number, "remote", ts.RemotePrefix); err != nil {
+			if err := checkSingleHost(peer.Name, ts.Number, sideRemote, ts.RemotePrefix); err != nil {
 				return err
 			}
+		}
+		lPref, lOK := ipNetToPrefix(ts.LocalPrefix)
+		rPref, rOK := ipNetToPrefix(ts.RemotePrefix)
+		if lOK && rOK {
+			key := selectorPairKey{
+				local:      lPref,
+				remote:     rPref,
+				proto:      ts.Protocol,
+				localPort:  ts.LocalPort,
+				remotePort: ts.RemotePort,
+			}
+			if _, dup := seenPairs[key]; !dup {
+				if len(seenPairs) >= MaxPeerTrafficSelectorPairs {
+					return peerPairBudgetError(peer.Name, ts.Number, "", "")
+				}
+				seenPairs[key] = struct{}{}
+			}
+		}
+	}
+	if transport && len(peer.TrafficSelectors) > 0 {
+		if n := peer.TrafficSelectors[0].writtenEntries; n > 1 {
+			return fmt.Errorf(
+				"%w: peer %q sets mode transport with %d traffic-selector entries, but a transport-mode SA holds exactly one selector pair; "+
+					"RFC 4301 Section 5.2 makes the SA discard traffic outside its one selector, so the extra entries could never be carried; "+
+					"keep one traffic-selector entry on this peer, or set mode tunnel",
+				ErrTrafficSelectorPolicy, peer.Name, n)
+		}
+		if len(peer.TrafficSelectors) > 1 {
+			var groups []string
+			for i := range peer.TrafficSelectors {
+				for _, g := range peer.TrafficSelectors[i].sourceGroups {
+					if !slices.Contains(groups, g) {
+						groups = append(groups, g)
+					}
+				}
+			}
+			return transportExpandedGroupError(peer.Name, peer.TrafficSelectors[0].Number, groups, len(peer.TrafficSelectors))
 		}
 	}
 	return nil

@@ -1,4 +1,5 @@
 // Design: docs/architecture/anomaly/anomaly-2-shape.md -- shadow-first anomaly responder config
+// Related: register.go -- section delivery, scoped startup validation, and transaction lifecycle
 
 package shape
 
@@ -9,8 +10,14 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 const (
@@ -21,6 +28,8 @@ const (
 	// the augment target in yang/ze-anomaly-shape-conf.yang and the
 	// ConfigRoots/WantsConfig entries.
 	configRoot = "anomaly/shape"
+
+	allowlistLeaf = "anomaly shape allowlist"
 
 	// ModeShadow logs the would-be action and installs nothing (the default).
 	ModeShadow = "shadow"
@@ -58,22 +67,17 @@ func DefaultConfig() *Config {
 	}
 }
 
-// shapeSubtree unwraps the two-level section wrapping that the plugin-server
-// ExtractConfigSubtree helper produces for the "anomaly/shape" config root:
-// {"anomaly": {"shape": {...}}}. Returns nil when either level is absent.
-func shapeSubtree(root map[string]any) map[string]any {
-	anomaly, ok := root["anomaly"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	shape, ok := anomaly["shape"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	return shape
+// ParseConfig parses a single delivered anomaly/shape JSON section without
+// policy group definitions. Literal prefixes, bare hosts, and none resolve
+// normally; @group references fail closed because no policy section was
+// delivered.
+func ParseConfig(data string) (*Config, error) {
+	return ParseConfigWithGroups(data, policygroup.Lookup{})
 }
 
-func ParseConfig(data string) (*Config, error) {
+// ParseConfigWithGroups parses a delivered anomaly/shape JSON section using
+// groups to resolve @group allowlist references.
+func ParseConfigWithGroups(data string, groups policygroup.Lookup) (*Config, error) {
 	cfg := DefaultConfig()
 	if strings.TrimSpace(data) == "" {
 		return cfg, nil
@@ -83,10 +87,64 @@ func ParseConfig(data string) (*Config, error) {
 		return nil, fmt.Errorf("unmarshal: %w", err)
 	}
 	// Section is wrapped by ExtractConfigSubtree as {"anomaly":{"shape":{...}}}.
-	m := shapeSubtree(root)
+	m := configvalue.Section(configRoot, root)
 	if m == nil {
 		return cfg, nil
 	}
+	return parseShapeMap(m, groups)
+}
+
+// parseShapeSections reads the complete candidate delivery (anomaly/shape and
+// policy) in either order. present is false when the delivery carries no
+// anomaly/shape section at all (such as a policy-only config). A delivered
+// empty object "{}" for anomaly/shape represents root deletion and returns
+// (nil, true, nil) so active state is cleared.
+func parseShapeSections(sections []sdk.ConfigSection) (*Config, bool, error) {
+	var shapeRoot map[string]any
+	var groups policygroup.Lookup
+	var present bool
+
+	for _, s := range sections {
+		if s.Root != configRoot && s.Root != policy.RootName {
+			continue
+		}
+		var root map[string]any
+		if strings.TrimSpace(s.Data) != "" {
+			if err := json.Unmarshal([]byte(s.Data), &root); err != nil {
+				return nil, true, fmt.Errorf("anomaly-shape: decode %s: %w", s.Root, err)
+			}
+		}
+		if s.Root == configRoot {
+			shapeRoot = root
+			present = true
+			continue
+		}
+		section := configvalue.Section(policy.RootName, root)
+		if section == nil {
+			// The engine delivers {} when the last policy block was removed.
+			section = map[string]any{}
+		}
+		groups = policygroup.FromSection(section)
+	}
+	if !present {
+		return nil, false, nil
+	}
+	m := configvalue.Section(configRoot, shapeRoot)
+	if m == nil {
+		return nil, true, nil
+	}
+	cfg, err := parseShapeMap(m, groups)
+	if err != nil {
+		return nil, true, err
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, true, fmt.Errorf("anomaly-shape config: %w", err)
+	}
+	return cfg, true, nil
+}
+
+func parseShapeMap(m map[string]any, groups policygroup.Lookup) (*Config, error) {
+	cfg := DefaultConfig()
 	if v, ok := m["mode"].(string); ok {
 		cfg.Mode = v
 	}
@@ -111,16 +169,138 @@ func ParseConfig(data string) (*Config, error) {
 	if b, ok := cfgBool(m["kill-switch"]); ok {
 		cfg.KillSwitch = b
 	}
-	// configvalue.LeafList, not a []any assertion: Tree.ToMap collapses a
-	// one-member leaf-list to a bare string, so the assertion dropped the whole
-	// allowlist whenever the operator named exactly one protected prefix, and
-	// the responder then armed against it.
-	for _, s := range configvalue.LeafList(m["allowlist"]) {
-		if p, err := netip.ParsePrefix(s); err == nil {
-			cfg.Allowlist = append(cfg.Allowlist, p)
+	if raw, hasAllowlist := m["allowlist"]; hasAllowlist && raw != nil {
+		members, err := allowlistMembers(raw)
+		if err != nil {
+			return nil, err
 		}
+		prefixes, err := resolveAllowlist(members, groups)
+		if err != nil {
+			return nil, err
+		}
+		cfg.Allowlist = prefixes
 	}
 	return cfg, nil
+}
+
+// allowlistMembers extracts raw allowlist tokens without silently dropping
+// empty or non-string entries. Tree.ToMap collapses a one-member leaf-list to a
+// bare string, so string, []string, and []any are all read.
+func allowlistMembers(raw any) ([]string, error) {
+	switch v := raw.(type) {
+	case string:
+		if v == "" {
+			return []string{""}, nil
+		}
+		return []string{v}, nil
+	case []string:
+		out := make([]string, len(v))
+		copy(out, v)
+		return out, nil
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			s, ok := item.(string)
+			if !ok {
+				var tb textbuf.Buffer
+				return nil, opererr.New(
+					tb.Str(allowlistLeaf).Str(" contains a non-string member").String(),
+					"Every allowlist entry must be a prefix, bare host address, @group, or none.",
+					"delete "+allowlistLeaf,
+				)
+			}
+			out = append(out, s)
+		}
+		return out, nil
+	default:
+		var tb textbuf.Buffer
+		return nil, opererr.New(
+			tb.Str(allowlistLeaf).Str(" has an invalid value").String(),
+			"Every allowlist entry must be a prefix, bare host address, @group, or none.",
+			"delete "+allowlistLeaf,
+		)
+	}
+}
+
+// resolveAllowlist expands the complete allowlist token set together via
+// policygroup.ResolveStatic, collapsing exact duplicate prefixes while keeping
+// written order. Explicit nobody (none, @quarantine) and empty complements
+// resolve to nil (protects no source).
+func resolveAllowlist(members []string, groups policygroup.Lookup) ([]netip.Prefix, error) {
+	res, err := policygroup.ResolveStatic(allowlistLeaf, members, groups)
+	if err != nil {
+		return nil, err
+	}
+	total := len(res.IPv4) + len(res.IPv6)
+	if total == 0 {
+		return nil, nil
+	}
+	seen := make(map[netip.Prefix]bool, total)
+	out := make([]netip.Prefix, 0, total)
+	for i := range res.Values {
+		for _, p := range res.Values[i].IPv4 {
+			if seen[p] {
+				continue
+			}
+			seen[p] = true
+			out = append(out, p)
+		}
+		for _, p := range res.Values[i].IPv6 {
+			if seen[p] {
+				continue
+			}
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+// validateShapeTree is the scoped original-tree validator for anomaly/shape.
+// Shared member, host-bit, unknown-name, empty-only-list, and broken-definition
+// failures are deferred to the whole-tree reference walk (referenceFailures) so
+// startup exclusion excludes invalid policy/address-group[*] definitions first
+// and preserves ExcludedBlock.LeftOut cause propagation. Live-source groups and
+// shape-specific validation errors are enforced here under the anomaly/shape
+// block scope.
+func validateShapeTree(tree *config.Tree) error {
+	if tree == nil {
+		return nil
+	}
+	anomalyTree := tree.GetContainer("anomaly")
+	if anomalyTree == nil {
+		return nil
+	}
+	if anomalyTree.IsInactive() {
+		return nil
+	}
+	shapeTree := anomalyTree.GetContainer("shape")
+	if shapeTree == nil {
+		return nil
+	}
+	if shapeTree.IsInactive() {
+		return nil
+	}
+	shapeMap := shapeTree.ToPluginMap()
+	lookup := policy.LookupFromPolicyTree(tree.GetContainer(policy.RootName))
+	if raw, hasAllowlist := shapeMap["allowlist"]; hasAllowlist && raw != nil {
+		members, err := allowlistMembers(raw)
+		if err != nil {
+			return err
+		}
+		// refuse-by-default: guards policy.DeferAddressValidationToReferenceWalk -- member, reference, and definition errors belong to the reference walk so LeftOut cause propagation runs first.
+		if policy.DeferAddressValidationToReferenceWalk(allowlistLeaf, members, lookup, false) {
+			return nil
+		}
+	}
+	cfg, err := parseShapeMap(shapeMap, lookup)
+	if err != nil {
+		return err
+	}
+	return cfg.Validate()
 }
 
 func (c *Config) Validate() error {
@@ -142,10 +322,16 @@ func (c *Config) Validate() error {
 	if c.Action == ActionLimit && c.LimitRate < 1 {
 		return fmt.Errorf("limit-rate must be >= 1 for the limit action")
 	}
-	if c.AutoRevertTTL < 5 || c.AutoRevertTTL > 3600 {
+	if c.AutoRevertTTL < 5 {
 		return fmt.Errorf("auto-revert-ttl %d out of range [5, 3600]", c.AutoRevertTTL)
 	}
-	if c.BlastRadiusCap < 1 || c.BlastRadiusCap > 1024 {
+	if c.AutoRevertTTL > 3600 {
+		return fmt.Errorf("auto-revert-ttl %d out of range [5, 3600]", c.AutoRevertTTL)
+	}
+	if c.BlastRadiusCap < 1 {
+		return fmt.Errorf("blast-radius-cap %d out of range [1, 1024]", c.BlastRadiusCap)
+	}
+	if c.BlastRadiusCap > 1024 {
 		return fmt.Errorf("blast-radius-cap %d out of range [1, 1024]", c.BlastRadiusCap)
 	}
 	return nil

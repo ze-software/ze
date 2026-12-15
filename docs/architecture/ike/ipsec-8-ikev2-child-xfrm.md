@@ -787,7 +787,13 @@ payloads are the negotiated values (RFC 4301 Section 4.4.2), so
 `recordInitiatorSelectorsIn` reads them through `answerSelectors`, never through the
 responder's narrowing `wireToSelectors`. An answered address range that is not one
 prefix becomes the exact set of prefixes tiling it (`rangePrefixes`), one pair each,
-and an answer expanding past `answerPairsMax` (64) policies is refused. A port range
+and an answer expanding past `answerPairsMax` (64) policies is refused. The same
+64-pair constant lives in `ipsec.MaxPeerTrafficSelectorPairs`
+(`internal/component/ike/ipsec/policy_group.go`) and is aliased by
+`answerPairsMax` so the parser enforces the 64-pair budget on every configured
+peer (including `@group` expansions and literal-only lists) before materializing
+oversized cross products or calling `validateSelectorCombinations`, with no
+reverse import from `ipsec` into `engine`. A port range
 other than any port, one port or OPAQUE is refused: a negotiated pair installs one
 policy per direction, whose selector the engine builds as every port or exactly one
 (`selectorPort`), and VPP (`vppPortRange`) programs nothing else. XFRM
@@ -826,8 +832,25 @@ SA install. ANY MH remains usable. Exact Type classification stays owed in
 `plan/post-release/kernel/spec-xfrm-ipv6-mh-selector.md`; this is a missing
 feature, not an RFC exclusion or a full-selector-support claim.
 
-<!-- source: internal/component/ike/ipsec/traffic_selector.go -- ValidForProtocol, ProgrammableForProtocol -->
-<!-- source: internal/component/ike/engine/ts_narrow.go -- acceptablePairs, wireToSelectors, answerSelectors, selectorsToWire -->
+<!-- source: internal/component/ike/ipsec/traffic_selector.go -- ValidForProtocol, ProgrammableForProtocol, parseTrafficSelectors -->
+<!-- source: internal/component/ike/ipsec/policy_group.go -- MaxPeerTrafficSelectorPairs -->
+<!-- source: internal/component/ike/engine/ts_narrow.go -- answerPairsMax, acceptablePairs, wireToSelectors, answerSelectors, selectorsToWire -->
+
+**TSi and TSr wire counts (1 to 255) and buffer capacity are preflighted before
+any byte is written.** RFC 7296 Section 3.13 encodes the selector count in one
+octet and requires at least one selector per payload, distinct from Ze's 64-pair
+peer budget. `PayloadTS.Validate` refuses 0 or more than 255 selectors and any
+payload exceeding the 16-bit generic payload length. `PayloadTS.CheckedWriteTo`,
+`ValidatePayloadChain`, `checkedWritePayloadChain`, `Message.CheckedWriteTo`,
+and `buildEncryptedMessageEx` preflight all counts, payload lengths, and
+remaining buffer capacity before touching the output buffer, so an oversized
+proposal or rekey fails with an error and never sends a truncated or wrapped
+payload. The unchecked `PayloadTS.WriteTo` and `Message.WriteTo` run the same
+preflight and return 0 without mutating the buffer when invalid.
+
+<!-- source: internal/component/ike/wire/payload_ts.go -- PayloadTS.Validate, PayloadTS.CheckedWriteTo, PayloadTS.WriteTo -->
+<!-- source: internal/component/ike/wire/message.go -- ValidatePayloadChain, checkedWritePayloadChain, Message.WriteTo, Message.CheckedWriteTo -->
+<!-- source: internal/component/ike/engine/auth.go -- buildEncryptedMessageEx -->
 <!-- source: internal/component/ike/engine/child.go -- childPairPolicy -->
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppICMPSelectorError -->
 
@@ -1511,6 +1534,39 @@ of `plan/post-release/features/spec-ipsec-vpp-policy-interface.md`.
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppPolicyInterface -->
 <!-- source: internal/component/ike/engine/spd_policy.go -- reconcileSPDPolicies -->
 <!-- source: internal/component/ike/engine/child.go -- isXFRMUnsupported -->
+
+**Flat XFRM pair projection for operator SPD entries (`MaxSPDPolicyPairs = 256`).**
+An operator `vpn ipsec policy` entry accepts `policy:address-member` on both
+`local prefix` and `remote prefix`. As recorded in `## Facts` (2026-12-14),
+chained nftables set lookups with `XFRMA_MARK` failed exact equivalence on
+Linux `7.3.0-ze` on three independent kernel behaviors (IPv6 local OUT hitting
+`BLOCK` before `NF_INET_LOCAL_OUT`, IPv4 local OUT marked `DISCARD` failing to
+drop under `unmatched allow`, and `policyroute` full-32-bit `meta mark set`
+clobbering the mark on IN and FWD/OUT). Ze therefore projects each operator SPD
+entry into flat XFRM policies for every distinct same-family `(local, remote)`
+pair (IPv4 pairs, then IPv6 pairs).
+
+`MaxSPDPolicyPairs` (256 pairs per entry, up to 1,024 kernel policies across
+OUT, IN, FWD, and gate) lives in `internal/component/ike/ipsec/policy_group.go`
+independently of `MaxPeerTrafficSelectorPairs` (64). `parseSPDPolicy`
+checks the pair budget by division before multiplication across families so an
+oversized cross product is refused before allocation, and checks represented
+family compatibility (`resolutionRepresentedFamilies`) ahead of
+`EmptyComplements` inertness so disjoint nonempty families always fail. When
+either side is explicit nobody (`resolutionIsNobody`) or a family-compatible
+empty complement leaves zero pairs, `SPDPolicy.Inert` is set and
+`EffectivePairs` returns nil, withdrawing all prior kernel projections on
+reload. `spdEntryPolicies` projects every pair in `EffectivePairs` through the
+existing direction, ICMP mask, and transit rules, deduplicating by full
+selector and disposition. `reconcileSPDPolicies` and `installSPDPoliciesAtStart`
+reconcile, roll back on partial install failure, and report failed undo
+divergence under `doctor-ipsec-spd-undo-incomplete` across the full projected
+set for each named entry.
+
+<!-- source: internal/component/ike/ipsec/policy_group.go -- MaxSPDPolicyPairs, resolutionIsNobody, resolutionRepresentedFamilies -->
+<!-- source: internal/component/ike/ipsec/spd_policy.go -- parseSPDPolicy, SPDPolicy.EffectivePairs -->
+<!-- source: internal/component/ike/engine/spd_policy.go -- spdEntryPolicies, reconcileSPDPolicies, installSPDPoliciesAtStart -->
+<!-- source: internal/component/ike/engine/spd_order.go -- spdOrderRefusals -->
 
 MOBIKE migration policies come from the same Child SA policy set, less the outbound
 forward and delivery entries, which carry no template to move (`childMigratedPolicies`).

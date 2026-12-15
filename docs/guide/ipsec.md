@@ -757,9 +757,19 @@ When you enable it, the lookup is bounded:
 | Hash | The SHA-1 is verified BEFORE any parser reads the fetched bytes |
 | Cache | Keyed by the hash, never by the URL |
 
-Use `certificate-url-allow` to permit a destination the deny list refuses. Run
-`ze doctor` to check a configured `certificate-url`.
+Use `certificate-url-allow` to permit a destination the deny list refuses. The
+leaf uses `policy:address-member`, so it accepts canonical IPv4 and IPv6 CIDR
+prefixes, bare host addresses (normalized to `/32` or `/128`), `@<name>`
+references to static CIDR `policy address-group` definitions, and lone `none`.
+An empty placeholder group is accepted beside real members, while an all-empty
+list is refused. Explicit prefixes with host bits set are refused with the
+network address as the fix. Writing `none` or a group holding `none` adds no
+private-destination exception while public destination checks stay unchanged.
+Setting `certificate-url-allow` requires `hash-and-url true` and is refused when
+`hash-and-url` is false. Run `ze doctor` to check a configured `certificate-url`
+using the same resolved exceptions.
 
+<!-- source: internal/component/ike/ipsec/config_auth_policy.go -- parseCertificatePolicy -->
 <!-- source: internal/component/ike/engine/certurl.go -- fetchHashAndURL, certURLDenied, certURLClient -->
 <!-- source: internal/component/ike/engine/certbundle.go -- encodeCertBundle, decodeCertBundle -->
 <!-- source: internal/component/ike/engine/doctor_certurl.go -- checkIPsecCertURL -->
@@ -1525,9 +1535,9 @@ for it.
 | `order` | 1 to 2147483647 | 1000 | Rank, lowest searched first |
 | `direction` | `out`, `in`, `both` | `both` | Which half of the database the entry joins |
 | `protocol` | 0 to 255 | 0 (any) | Next-layer protocol selector |
-| `local prefix` | CIDR | none, required | Ze's own side of the boundary |
+| `local prefix` | CIDR, bare host, `@group`, or `none` | none, required | Ze's own side of the boundary |
 | `local port` | 1 to 65535, or `any` | `any` | Local port selector |
-| `remote prefix` | CIDR | none, required | The far side of the boundary |
+| `remote prefix` | CIDR, bare host, `@group`, or `none` | none, required | The far side of the boundary |
 | `remote port` | 1 to 65535, or `any` | `any` | Remote port selector |
 | `icmp-type` | 0 to 255, or `any` | `any` | ICMP message type, under protocol 1 or 58 |
 | `icmp-code` | 0 to 255, `start-end`, or `any` | `any` | ICMP code or inclusive code range, under one `icmp-type` |
@@ -1641,16 +1651,33 @@ because a widened selector fails in both directions: a widened bypass passes
 protected traffic in the clear, and a widened discard black-holes traffic the
 operator meant to carry.
 
-- Both prefixes are required, and they must share an address family. One kernel
-  policy selector carries one family.
+- Both prefixes are required, and they must share an address family. Each side accepts a canonical CIDR prefix, a bare host
+  (normalized to `/32` or `/128`), a `@<name>` reference to a static CIDR
+  `policy address-group`, or literal `none`. Prefixes with host bits set and
+  live `dns`, `url`, `country`, or `dynamic` groups are refused at commit.
+  One kernel policy selector carries one family, so when `@group` expands to
+  multiple members, Ze projects every distinct same-family `(local, remote)`
+  pair in flat XFRM policies (IPv4 pairs, then IPv6 pairs), keeping the
+  entry's direction, protocol, ports, ICMP masks, and forwarded transit
+  projections on every pair. Each named entry allows at most 256 projected
+  pairs (`MaxSPDPolicyPairs`, up to 1,024 kernel policies across OUT, IN, FWD,
+  and gate), checked before materializing the cross product and independent of
+  the 64-pair negotiated peer limit.
+- Family compatibility is checked before empty-complement inertness. Pairing
+  two nonempty sides with no represented family in common (for example, an
+  IPv6-only `cidr [ ::/0 ]; invert yes;` group with an IPv4 prefix) is refused
+  as a family mismatch. When either side is explicit nobody (`none` or a group
+  holding `none`), or when family-compatible sides leave zero concrete pairs
+  after `invert yes`, the named policy becomes inert and installs zero kernel
+  policies (even for `action discard`), withdrawing any earlier projections on
+  reload.
 - A port other than `any` needs `protocol` to name a transport that has ports:
   6 (TCP), 17 (UDP), 132 (SCTP) or 136 (UDP-Lite). DCCP (33) defines ports
   too, but Linux XFRM does not select on them, so a specific DCCP port is
   refused.
-- A port range is not accepted. An entry installs one selector, and the kernel
-  selector carries a port and a mask, which expresses a block aligned on a
-  power of two but not an arbitrary range; Ze does not split one entry into
-  several.
+- A port range is not accepted. Each projected kernel selector carries a single
+  port and mask, which expresses a block aligned on a power of two but not an
+  arbitrary range, and Ze does not split a port range into multiple selectors.
 - `action` has no default. A bypass written where a discard was meant passes
   exactly the traffic the entry exists to stop.
 - `icmp-type` and `icmp-code` need `protocol` 1 (ICMP) or 58 (ICMPv6), and
@@ -1668,6 +1695,16 @@ operator meant to carry.
   with an `icmp-code` range that starts at 1. Such an `in` entry decides only
   traffic for Ze: it installs no `fwd` entry, which would take every forwarded
   ICMP fragment the same way.
+
+`vpn/ipsec` is a scoped startup block (`RegisterServiceBlock`), so a bad
+`@group` reference or invalid SPD policy at daemon start leaves IPsec off with
+`doctor-service-not-started` while unrelated services start. Commit, reload,
+and `ze config validate` refuse the same configuration strictly.
+
+<!-- source: internal/component/ike/ipsec/spd_policy.go -- parseSPDPolicy, SPDPolicy.EffectivePairs -->
+<!-- source: internal/component/ike/ipsec/policy_group.go -- MaxSPDPolicyPairs, resolutionIsNobody, resolutionRepresentedFamilies -->
+<!-- source: internal/component/ike/engine/spd_policy.go -- spdEntryPolicies, reconcileSPDPolicies, installSPDPoliciesAtStart -->
+<!-- source: internal/component/ike/engine/register.go -- init -->
 
 ### ICMP type and code selectors
 
@@ -2808,10 +2845,59 @@ vpn { ipsec { site-to-site { peer branch-1 {
 
 <!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- traffic-selector list -->
 
-When the list is absent the peer accepts whatever the remote endpoint proposes. That is the
-behaviour of every configuration written before the list existed, so adding the list is what
-restricts a peer, never omitting it.
+Both `local prefix` and `remote prefix` use `policy:address-member`, so one
+entry can reference static CIDR `policy address-group` definitions instead of
+repeating one entry per subnet:
 
+```text
+policy {
+    address-group sites {
+        cidr [ 10.2.0.0/24 ];
+    }
+    address-group branches {
+        cidr [ 10.1.0.0/24 10.3.0.0/24 ];
+    }
+}
+vpn {
+    ipsec {
+        site-to-site {
+            peer branch-1 {
+                traffic-selector 1 {
+                    local {
+                        prefix @sites;
+                    }
+                    remote {
+                        prefix @branches;
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+Bare host addresses normalize to `/32` or `/128`, prefixes with host bits set
+are refused with the corrected network address, and live `dns`, `url`,
+`country`, or `dynamic` groups are refused at commit. Each entry expands to
+distinct same-family `(local, remote)` pairs (IPv4 pairs, then IPv6 pairs)
+carrying the entry's protocol and ports, and checks family compatibility ahead
+of `EmptyComplements` inertness so disjoint families fail as a family mismatch.
+
+A peer allows at most 64 distinct traffic-selector pairs across all its
+`traffic-selector` entries (`MaxPeerTrafficSelectorPairs`), checked before
+materializing oversized cross products. Ze never truncates a proposal, so a
+configured peer exceeding 64 pairs (including a literal-only list) is refused
+at validation.
+
+When the list is absent the peer accepts whatever the remote endpoint proposes. That is the behavior of every configuration written
+before the list existed, so adding the list is what restricts a peer, never
+omitting it. An explicitly configured list whose entries resolve to zero pairs
+in total (through literal `none`, a group holding `none`, or a family-compatible
+empty complement) is refused instead of falling back to unrestricted
+negotiation. Beside another usable entry, a nobody entry contributes zero pairs.
+
+<!-- source: internal/component/ike/ipsec/traffic_selector.go -- parseTrafficSelectors -->
+<!-- source: internal/component/ike/ipsec/policy_group.go -- MaxPeerTrafficSelectorPairs -->
 <!-- source: internal/component/ike/engine/ts_narrow.go -- narrowSelectors, the empty-policy branch -->
 
 A Child SA carries every combination of its local and remote selectors. RFC 7296 Section
@@ -3001,7 +3087,8 @@ also carries exactly one selector pair: the kernel's transport-mode SA holds one
 ([LL-XFRM-STATE-ONE-SELECTOR](../architecture/linux-limitations.md#ll-xfrm-state-one-selector)),
 and one wide enough for several pairs would admit traffic that no pair negotiated. So
 `ze config verify` and `ze config commit` refuse a transport-mode peer that configures more
-than one `traffic-selector` entry: keep one entry, or set `mode tunnel`. The far end can
+than one `traffic-selector` entry, or a single entry whose `@group` expansion yields more
+than one host pair or any non-host subnet: keep one host pair in one entry, or set `mode tunnel`. The far end can
 still propose several pairs. As responder Ze answers such a proposal with the first one. As
 initiator it refuses an answer of several pairs and deletes the SA, so configure one selector
 on the far end too.

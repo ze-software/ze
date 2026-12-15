@@ -1,0 +1,362 @@
+# Test: Does `ze config validate` enforce empty-group, explicit-nobody,
+#       transport-mode single-host, and family-before-empty-complement rules on
+#       `vpn ipsec site-to-site peer * traffic-selector`?
+# Question: Through `ze config validate`, does a peer traffic-selector list
+#           refuse a sole `@empty` group, refuse literal `none` or `@quarantine`
+#           when zero total pairs remain, accept `@quarantine` beside a usable
+#           entry, enforce single-host transport mode on groups, and refuse an
+#           IPv6 empty complement paired with an IPv4 prefix as family mismatch?
+# Why a unit test cannot decide it: proves the YANG schema, whole-tree reference
+# walk, and scoped `vpn/ipsec` validator coordinate refusal precedence and
+# user-facing fixes through the operator's `ze config validate` entry point.
+# VALIDATES: spec-address-group-consumers-3-services-protocols AC-11, AC-12, AC-19.
+# PREVENTS: a traffic-selector list resolving to zero pairs silently falling
+#           through to an unrestricted peer, a transport-mode peer expanding
+#           past one host pair, or an IPv6 inverted empty complement hiding a
+#           cross-family mismatch with an IPv4 prefix.
+
+# 1. Refused: sole @empty group fails at shared reference walk
+stdin=sole_empty:refused=config-yang-reference:terminator=EOF_SOLE_EMPTY
+policy {
+	address-group empty {
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-default {
+			proposal 1 { encryption aes256; hash sha256; dh-group 14; }
+		}
+		esp-group esp-default {
+			proposal 1 { encryption aes256; hash sha256; }
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-default;
+				esp-group esp-default;
+				local-address 10.0.0.1;
+				remote-address 10.0.0.2;
+				mode tunnel;
+				traffic-selector 1 {
+					local { prefix 10.2.0.0/24; }
+					remote { prefix @empty; }
+				}
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_SOLE_EMPTY
+
+# 2. Refused: literal none leaving zero total pairs
+stdin=literal_none:refused=config-validator-unavailable:terminator=EOF_LITERAL_NONE
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-default {
+			proposal 1 { encryption aes256; hash sha256; dh-group 14; }
+		}
+		esp-group esp-default {
+			proposal 1 { encryption aes256; hash sha256; }
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-default;
+				esp-group esp-default;
+				local-address 10.0.0.1;
+				remote-address 10.0.0.2;
+				mode tunnel;
+				traffic-selector 1 {
+					local { prefix 10.2.0.0/24; }
+					remote { prefix none; }
+				}
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_LITERAL_NONE
+
+# 3. Refused: @quarantine (cidr [ none ]) leaving zero total pairs
+stdin=quarantine_only:refused=config-validator-unavailable:terminator=EOF_QUARANTINE_ONLY
+policy {
+	address-group quarantine {
+		cidr [ none ];
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-default {
+			proposal 1 { encryption aes256; hash sha256; dh-group 14; }
+		}
+		esp-group esp-default {
+			proposal 1 { encryption aes256; hash sha256; }
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-default;
+				esp-group esp-default;
+				local-address 10.0.0.1;
+				remote-address 10.0.0.2;
+				mode tunnel;
+				traffic-selector 1 {
+					local { prefix 10.2.0.0/24; }
+					remote { prefix @quarantine; }
+				}
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_QUARANTINE_ONLY
+
+# 4. Accepted: @quarantine beside a second usable entry
+stdin=quarantine_beside_usable:terminator=EOF_QUARANTINE_USABLE
+policy {
+	address-group quarantine {
+		cidr [ none ];
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-default {
+			proposal 1 { encryption aes256; hash sha256; dh-group 14; }
+		}
+		esp-group esp-default {
+			proposal 1 { encryption aes256; hash sha256; }
+		}
+		site-to-site {
+			peer branch-1 {
+				icmp-error-check false;
+				ike-group ike-default;
+				esp-group esp-default;
+				local-address 10.0.0.1;
+				remote-address 10.0.0.2;
+				mode tunnel;
+				traffic-selector 1 {
+					local { prefix 10.2.0.0/24; }
+					remote { prefix @quarantine; }
+				}
+				traffic-selector 2 {
+					local { prefix 10.2.0.0/24; }
+					remote { prefix 10.1.0.0/24; }
+				}
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_QUARANTINE_USABLE
+
+# 5. Refused: transport-mode peer with remote group holding 2 hosts
+stdin=transport_two_hosts:refused=config-validator-unavailable:terminator=EOF_TRANSPORT_TWO
+policy {
+	address-group two-hosts {
+		cidr [ 10.0.0.2/32 10.0.0.3/32 ];
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-default {
+			proposal 1 { encryption aes256; hash sha256; dh-group 14; }
+		}
+		esp-group esp-default {
+			proposal 1 { encryption aes256; hash sha256; }
+		}
+		site-to-site {
+			peer transport-two {
+				icmp-error-check false;
+				ike-group ike-default;
+				esp-group esp-default;
+				local-address 10.0.0.1;
+				remote-address 10.0.0.2;
+				mode transport;
+				traffic-selector 1 {
+					local { prefix 10.0.0.1/32; }
+					remote { prefix @two-hosts; }
+				}
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_TRANSPORT_TWO
+
+# 6. Accepted: transport-mode peer with remote group holding 1 host
+stdin=transport_one_host:terminator=EOF_TRANSPORT_ONE
+policy {
+	address-group one-host {
+		cidr [ 10.0.0.2 ];
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-default {
+			proposal 1 { encryption aes256; hash sha256; dh-group 14; }
+		}
+		esp-group esp-default {
+			proposal 1 { encryption aes256; hash sha256; }
+		}
+		site-to-site {
+			peer transport-one {
+				icmp-error-check false;
+				ike-group ike-default;
+				esp-group esp-default;
+				local-address 10.0.0.1;
+				remote-address 10.0.0.2;
+				mode transport;
+				traffic-selector 1 {
+					local { prefix 10.0.0.1/32; }
+					remote { prefix @one-host; }
+				}
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_TRANSPORT_ONE
+
+# 7. Refused: transport-mode peer with remote group holding a subnet wider than a host
+stdin=transport_wide:refused=config-validator-unavailable:terminator=EOF_TRANSPORT_WIDE
+policy {
+	address-group wide-subnet {
+		cidr [ 10.1.0.0/24 ];
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-default {
+			proposal 1 { encryption aes256; hash sha256; dh-group 14; }
+		}
+		esp-group esp-default {
+			proposal 1 { encryption aes256; hash sha256; }
+		}
+		site-to-site {
+			peer transport-wide {
+				icmp-error-check false;
+				ike-group ike-default;
+				esp-group esp-default;
+				local-address 10.0.0.1;
+				remote-address 10.0.0.2;
+				mode transport;
+				traffic-selector 1 {
+					local { prefix 10.0.0.1/32; }
+					remote { prefix @wide-subnet; }
+				}
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_TRANSPORT_WIDE
+
+# 8. Refused: IPv6 empty complement (cidr [ ::/0 ]; invert yes;) paired with IPv4 prefix -> family mismatch
+stdin=v6_empty_complement_v4:refused=config-validator-unavailable:terminator=EOF_V6_EMPTY_V4
+policy {
+	address-group empty-v6 {
+		cidr [ ::/0 ];
+		invert yes;
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-default {
+			proposal 1 { encryption aes256; hash sha256; dh-group 14; }
+		}
+		esp-group esp-default {
+			proposal 1 { encryption aes256; hash sha256; }
+		}
+		site-to-site {
+			peer v4-vs-empty-v6 {
+				icmp-error-check false;
+				ike-group ike-default;
+				esp-group esp-default;
+				local-address 10.0.0.1;
+				remote-address 10.0.0.2;
+				mode tunnel;
+				traffic-selector 1 {
+					local { prefix 10.2.0.0/24; }
+					remote { prefix @empty-v6; }
+				}
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_V6_EMPTY_V4
+
+# 9. Refused: family-compatible IPv4 empty complement alone leaves zero total pairs
+stdin=v4_empty_complement_only:refused=config-validator-unavailable:terminator=EOF_V4_EMPTY_ONLY
+policy {
+	address-group empty-v4 {
+		cidr [ 0.0.0.0/0 ];
+		invert yes;
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass;
+		ike-group ike-default {
+			proposal 1 { encryption aes256; hash sha256; dh-group 14; }
+		}
+		esp-group esp-default {
+			proposal 1 { encryption aes256; hash sha256; }
+		}
+		site-to-site {
+			peer v4-empty-only {
+				icmp-error-check false;
+				ike-group ike-default;
+				esp-group esp-default;
+				local-address 10.0.0.1;
+				remote-address 10.0.0.2;
+				mode tunnel;
+				traffic-selector 1 {
+					local { prefix 10.2.0.0/24; }
+					remote { prefix @empty-v4; }
+				}
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_V4_EMPTY_ONLY
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=sole_empty:exit=1
+expect=stdout:contains=vpn ipsec site-to-site peer branch-1 traffic-selector 1 remote prefix names only empty address groups: @empty
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=literal_none:exit=1
+expect=stdout:contains=peer "branch-1" traffic-selector "1" leaves the peer with zero concrete selector pairs
+expect=stdout:contains=set vpn ipsec site-to-site peer branch-1 traffic-selector 1 remote prefix <prefix>
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=quarantine_only:exit=1
+expect=stdout:contains=peer "branch-1" traffic-selector "1" leaves the peer with zero concrete selector pairs
+expect=stdout:contains=set vpn ipsec site-to-site peer branch-1 traffic-selector 1 remote prefix <prefix>
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=quarantine_beside_usable:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=transport_two_hosts:exit=1
+expect=stdout:contains=peer "transport-two" sets mode transport, and traffic-selector "1" expands to 2 selector pairs (groups: @two-hosts)
+expect=stdout:contains=delete policy address-group two-hosts cidr <prefix>
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=transport_one_host:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=transport_wide:exit=1
+expect=stdout:contains=peer "transport-wide" traffic-selector "1": remote prefix 10.1.0.0/24 is wider than one address
+expect=stdout:contains=exactly one IP address
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=v6_empty_complement_v4:exit=1
+expect=stdout:contains=peer "v4-vs-empty-v6" traffic-selector "1": local prefix 10.2.0.0/24 (IPv4) and remote prefix @empty-v6 (IPv6) have no address family in common
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=v4_empty_complement_only:exit=1
+expect=stdout:contains=peer "v4-empty-only" traffic-selector "1" leaves the peer with zero concrete selector pairs

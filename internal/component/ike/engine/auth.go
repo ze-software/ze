@@ -254,11 +254,54 @@ func buildEncryptedMessage(sa *SA, innerPayloads []wire.PayloadEntry, messageID 
 // holds an Encrypted payload. It names a Ze defect in the caller, never peer input.
 var errNestedSKBuild = errors.New("ike: refusing to seal an Encrypted payload inside an Encrypted payload")
 
+// writeProtectedInnerPayloads preflights innerPayloads (no nested SK payload,
+// TS selector counts 1..255, 16-bit generic-header payload lengths, and
+// remaining capacity in buf[off:]) before mutating buf. On error, zero bytes
+// are written and buf is untouched.
+func writeProtectedInnerPayloads(buf []byte, off int, innerPayloads []wire.PayloadEntry) (int, error) {
+	// RFC 7296 Section 3.1: "An Encrypted payload MUST be the last payload in a packet and
+	// an Encrypted payload MUST NOT contain another Encrypted payload."
+	for i := range innerPayloads {
+		if _, nested := innerPayloads[i].Payload.(*wire.PayloadSK); nested {
+			return 0, errNestedSKBuild
+		}
+	}
+	// RFC 7296 Sections 3.2 and 3.13: validate TS selector counts (1..255),
+	// 16-bit payload lengths, and remaining buffer capacity before writing.
+	need, err := wire.ValidatePayloadChain(innerPayloads)
+	if err != nil {
+		return 0, err
+	}
+	if off < 0 {
+		return 0, fmt.Errorf("ike: inner payload offset %d is negative", off)
+	}
+	avail := len(buf) - off
+	if avail < need {
+		return 0, fmt.Errorf("ike: inner payloads need %d bytes, buffer has %d remaining", need, avail)
+	}
+	start := off
+	for i := range innerPayloads {
+		var gh wire.GenericHeader
+		gh.Critical = innerPayloads[i].Critical
+		if i+1 < len(innerPayloads) {
+			gh.NextPayload = innerPayloads[i+1].Payload.Type()
+		}
+		ghOff := off
+		off += wire.GenericHeaderLen
+		bodyLen := innerPayloads[i].Payload.WriteTo(buf, off)
+		off += bodyLen
+		gh.Length = uint16(wire.GenericHeaderLen + bodyLen) //nolint:gosec // ValidatePayloadChain bounded GenericHeaderLen+bodyLen <= MaxPayloadLen
+		gh.WriteTo(buf, ghOff)
+	}
+	return off - start, nil
+}
+
 // buildEncryptedMessageEx serializes inner payloads into an encrypted SK message
 // for an arbitrary exchange type and header flags. CREATE_CHILD_SA rekey requests
 // and responses reuse the same SK wrapping as IKE_AUTH, differing only in the
 // header ExchangeType and the Response flag. It refuses an inner chain that holds an
-// Encrypted payload (errNestedSKBuild).
+// Encrypted payload (errNestedSKBuild), an invalid Traffic Selector count, or a
+// chain exceeding payload or buffer limits before writing any bytes.
 func buildEncryptedMessageEx(sa *SA, innerPayloads []wire.PayloadEntry, messageID uint32, exchangeType, flags uint8) ([]byte, error) {
 	// RFC 7296 Section 2.8: "When the lifetime of a Security Association expires, the
 	// Security Association MUST NOT be used." Every message this node protects with the
@@ -281,28 +324,21 @@ func buildEncryptedMessageEx(sa *SA, innerPayloads []wire.PayloadEntry, messageI
 	}
 
 	const maxInnerSize = 65536
-	innerBuf := make([]byte, maxInnerSize)
-	off := 0
-	for i := range innerPayloads {
-		if off+wire.GenericHeaderLen > maxInnerSize {
-			return nil, fmt.Errorf("ike: inner payloads exceed %d bytes", maxInnerSize)
-		}
-		var gh wire.GenericHeader
-		gh.Critical = innerPayloads[i].Critical
-		if i+1 < len(innerPayloads) {
-			gh.NextPayload = innerPayloads[i+1].Payload.Type()
-		}
-		ghOff := off
-		off += wire.GenericHeaderLen
-		bodyLen := innerPayloads[i].Payload.WriteTo(innerBuf, off)
-		off += bodyLen
-		if off > maxInnerSize {
-			return nil, fmt.Errorf("ike: inner payloads exceed %d bytes", maxInnerSize)
-		}
-		gh.Length = uint16(wire.GenericHeaderLen + bodyLen)
-		gh.WriteTo(innerBuf, ghOff)
+	// RFC 7296 Sections 3.2 and 3.13: preflight TS counts, 16-bit per-payload
+	// lengths, and total chain length before allocating or writing.
+	need, err := wire.ValidatePayloadChain(innerPayloads)
+	if err != nil {
+		return nil, err
 	}
-	innerData := innerBuf[:off]
+	if need > maxInnerSize {
+		return nil, fmt.Errorf("ike: inner payloads need %d bytes, exceeding %d bytes", need, maxInnerSize)
+	}
+	innerBuf := make([]byte, need)
+	written, err := writeProtectedInnerPayloads(innerBuf, 0, innerPayloads)
+	if err != nil {
+		return nil, err
+	}
+	innerData := innerBuf[:written]
 
 	var innerFirstType uint8
 	if len(innerPayloads) > 0 {
@@ -668,6 +704,9 @@ func buildSKMessageCBCWithMsgID(sa *SA, innerData []byte, firstType uint8, messa
 	}
 
 	totalLen := wire.HeaderLen + wire.GenericHeaderLen + blockSize + paddedLen + integTrunc
+	if skLen := totalLen - wire.HeaderLen; skLen > wire.MaxPayloadLen {
+		return nil, fmt.Errorf("%w: encrypted SK payload needs %d bytes", wire.ErrPayloadTooLarge, skLen)
+	}
 	buf := make([]byte, totalLen)
 
 	writeAuthHeaderWithMsgID(buf, sa, firstType, uint32(totalLen), messageID, exchangeType, flags)
@@ -724,6 +763,9 @@ func buildSKMessageAEADWithMsgID(sa *SA, innerData []byte, firstType uint8, mess
 	plaintext[len(innerData)] = 0
 
 	totalLen := wire.HeaderLen + wire.GenericHeaderLen + ivLen + len(plaintext) + icvLen
+	if skLen := totalLen - wire.HeaderLen; skLen > wire.MaxPayloadLen {
+		return nil, fmt.Errorf("%w: encrypted SK payload needs %d bytes", wire.ErrPayloadTooLarge, skLen)
+	}
 	buf := make([]byte, totalLen)
 
 	writeAuthHeaderWithMsgID(buf, sa, firstType, uint32(totalLen), messageID, exchangeType, flags)

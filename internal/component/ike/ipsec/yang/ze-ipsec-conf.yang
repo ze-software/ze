@@ -3,6 +3,7 @@ module ze-ipsec-conf {
     prefix ipsec;
 
     import ze-extensions { prefix ze; }
+    import ze-policy-conf { prefix policy; }
     import ze-types { prefix zt; }
 
     description "IPsec VPN configuration for Ze (spec-ipsec-3).";
@@ -399,13 +400,15 @@ module ze-ipsec-conf {
                     ze:help "The local side of the selector.";
 
                     leaf prefix {
-                        type zt:ip-prefix;
+                        type policy:address-member;
                         mandatory true;
-                        description "The value is a CIDR prefix and Ze installs it as the local selector of
-                            the policy. Use 0.0.0.0/0 or ::/0 for every address. The two prefixes of
-                            one entry MUST share an address family, and commit refuses a mixed pair
-                            because a kernel selector carries one family.";
-                        ze:help "Local traffic the entry matches.";
+                        description "Canonical IPv4 or IPv6 CIDR prefix, bare host address (normalized to /32 or
+                            /128), @group referencing a static policy address-group, or none (which makes
+                            the named SPD entry inert). Use 0.0.0.0/0 or ::/0 for every address. Prefixes
+                            with host bits set are refused. When a group holds multiple prefixes, Ze
+                            projects each same-family local/remote pair up to 256 pairs per entry; the two
+                            nonempty sides MUST share at least one address family.";
+                        ze:help "Local IPv4/IPv6 prefix, host, @group, or none the SPD entry matches.";
                     }
 
                     leaf port {
@@ -434,11 +437,13 @@ module ze-ipsec-conf {
                     ze:help "The remote side of the selector.";
 
                     leaf prefix {
-                        type zt:ip-prefix;
+                        type policy:address-member;
                         mandatory true;
-                        description "It follows the rules the local prefix states, including the shared
-                            address family.";
-                        ze:help "Remote traffic the entry matches.";
+                        description "Canonical IPv4 or IPv6 CIDR prefix, bare host address (normalized to /32 or
+                            /128), @group referencing a static policy address-group, or none (which makes
+                            the named SPD entry inert). It follows the same rules as local prefix,
+                            including the shared address family and the 256-pair per-entry ceiling.";
+                        ze:help "Remote IPv4/IPv6 prefix, host, @group, or none the SPD entry matches.";
                     }
 
                     leaf port {
@@ -1318,14 +1323,16 @@ module ze-ipsec-conf {
                                 initiates, TSr when Ze responds).";
 
                             leaf prefix {
-                                type zt:ip-prefix;
+                                type policy:address-member;
                                 mandatory true;
-                                description "The value is a CIDR prefix, and Ze installs it as the local selector
-                                    of the kernel policy. Under mode transport the prefix MUST cover
-                                    exactly one address, a /32 or a /128. RFC 7296 Section 2.23.1
-                                    requires one IP address in TSi and in TSr, so commit refuses
-                                    anything wider there.";
-                                ze:help "Local traffic the Child SA carries.";
+                                description "Canonical IPv4 or IPv6 CIDR prefix, bare host address (normalized to /32
+                                    or /128), @group referencing a static policy address-group, or none. Prefixes
+                                    with host bits set are refused. Ze expands each entry into its same-family
+                                    local/remote pairs up to 64 distinct pairs per peer; an explicitly written
+                                    traffic-selector list resolving to zero total pairs is refused. Under mode
+                                    transport the entry MUST resolve to one host pair (/32 or /128) per RFC 7296
+                                    Section 2.23.1.";
+                                ze:help "Local IPv4/IPv6 prefix, host, @group, or none the Child SA carries.";
                             }
 
                             leaf port {
@@ -1367,12 +1374,14 @@ module ze-ipsec-conf {
                                 initiates, TSi when Ze responds).";
 
                             leaf prefix {
-                                type zt:ip-prefix;
+                                type policy:address-member;
                                 mandatory true;
-                                description "The value is a CIDR prefix, and Ze installs it as the remote
-                                    selector of the kernel policy. The single-address rule the local
-                                    prefix states applies here as well under mode transport.";
-                                ze:help "Remote traffic the Child SA carries.";
+                                description "Canonical IPv4 or IPv6 CIDR prefix, bare host address (normalized to /32
+                                    or /128), @group referencing a static policy address-group, or none. Prefixes
+                                    with host bits set are refused. It follows the same rules as local prefix,
+                                    including shared address family, the 64-pair per-peer limit, and the
+                                    single-host rule under mode transport.";
+                                ze:help "Remote IPv4/IPv6 prefix, host, @group, or none the Child SA carries.";
                             }
 
                             leaf port {
@@ -1667,15 +1676,18 @@ module ze-ipsec-conf {
                         }
 
                         leaf-list certificate-url-allow {
-                            type zt:ip-prefix;
+                            type policy:address-member;
                             description "Destinations a certificate URL received from this peer CAN resolve
                                          to, beyond the fetcher's defaults. The fetcher refuses loopback,
                                          private, link-local and multicast addresses, and the cloud metadata
                                          address. It refuses them because the daemon runs on a router and
-                                         holds routes an internet host does not. Naming a prefix here
-                                         permits it.";
+                                         holds routes an internet host does not. Each member may be a canonical
+                                         IPv4 or IPv6 CIDR prefix, a bare host address (normalized to /32 or
+                                         /128), an @group referencing a static policy address-group, or lone
+                                         none (which adds no exception). Prefixes with host bits set are
+                                         refused. Writing this list requires hash-and-url true.";
                             ze:help
-                                "Extra destinations a certificate URL from this peer CAN resolve to.";
+                                "Extra IP prefixes, hosts, @groups, or none allowed for peer certificate URLs.";
                         }
 
                         leaf ca-certificate {

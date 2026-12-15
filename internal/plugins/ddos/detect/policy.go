@@ -10,11 +10,11 @@ import (
 // The DDoS traffic policy is an allow/deny rule set (indexed by prefix) plus a
 // default action, modeled on authz (default-action) + anomaly/shape (prefix rules).
 // It replaces the per-responder allowlists: the detector is the single enforcement
-// point and encodes the outcome on the emitted event, because plugins receive only
-// their own config subtree (an unordered map) and cannot read this policy.
+// point and encodes the outcome on the emitted event, reading its own config
+// subtree together with the policy root for @group expansion.
 //
 // Evaluation is LONGEST-PREFIX-MATCH (most-specific rule wins), NOT config order:
-// the plugin config delivery is an unordered map keyed by prefix (see
+// the plugin config delivery is an unordered map keyed by prefix or @group (see
 // policyroute/config.go), so insertion order does not survive. A /24 deny inside a
 // /16 allow is therefore decided by the /24 automatically. Ties on prefix length
 // resolve to deny (fail-safe: defend).
@@ -42,7 +42,7 @@ type PolicyRule struct {
 	Scope  string       `json:"scope"`
 }
 
-// Policy is the default action plus the prefix-indexed rules (unordered set;
+// Policy is the default action plus the prefix-indexed rules (canonically sorted;
 // precedence is longest-prefix-match, computed in evaluate).
 type Policy struct {
 	DefaultAction string       `json:"default-action"`
@@ -148,9 +148,9 @@ func outcomeForDefault(action string) policyOutcome {
 
 func validAction(a string) bool { return a == actionAllow || a == actionDeny }
 
-// validate rejects out-of-range enum values. Prefix validity is guaranteed by the
-// YANG zt:ip-prefix type and re-checked at parse; this guards the string enums the
-// config framework delivers.
+// validate rejects out-of-range enum values. Prefix and @group validity are
+// enforced by policy:address-member and policygroup.ResolveStatic at parse;
+// this guards the string enums the config framework delivers.
 func (p *Policy) validate() error {
 	if p == nil {
 		return nil

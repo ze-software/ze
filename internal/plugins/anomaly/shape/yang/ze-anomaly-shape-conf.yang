@@ -4,11 +4,13 @@ module ze-anomaly-shape-conf {
 
   import ze-types { prefix zt; }
   import ze-anomaly-detect-conf { prefix ad; }
+  import ze-policy-conf { prefix policy; }
   import ze-extensions { prefix ze; }
 
   description "Anomaly responder (shape) configuration. Augments the shared
                `anomaly` container (owned by ze-anomaly-detect-conf) with the
                `shape` subtree.";
+  revision 2026-12-15 { description "Accept policy:address-member (@group, bare hosts, prefixes, none) in allowlist."; }
   revision 2026-07-02 { description "Nest under anomaly/shape: augment /ad:anomaly with container shape."; }
 
   augment "/ad:anomaly" {
@@ -108,10 +110,14 @@ module ze-anomaly-shape-conf {
         ze:help "When true, revert every armed action and force the responder to shadow.";
       }
       leaf-list allowlist {
-        type zt:ip-prefix;
-        description "The list guards against self-lockout, for management sources
-                     and control-plane sources.";
-        ze:help "Protected source prefixes that ze never arms an action against.";
+        type policy:address-member;
+        description "IPv4 or IPv6 prefixes, bare host addresses, @group references under
+                     policy address-group, or the lone keyword none. Bare host addresses
+                     normalize to /32 or /128, and literal prefixes with host bits set
+                     are refused. Use this list to guard against self-lockout for
+                     management and control-plane sources (for example 198.51.100.0/24,
+                     2001:db8:5::/48, 192.0.2.7, or @protected).";
+        ze:help "Protected IPv4/IPv6 prefixes, hosts, @group, or none (e.g. 198.51.100.0/24, @protected).";
       }
     }
   }

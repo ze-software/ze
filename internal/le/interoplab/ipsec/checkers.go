@@ -122,7 +122,13 @@ var scenarioCheckers = map[string]scenarioCheck{
 	// TSr selectors must install both (RFC 7296 Section 3.13), so the same policy
 	// read decides it.
 	"initiator-answer-one-local-two-remote": {run: checkResponderTwoSubnets},
-	"responder-raises-child-rekey":          {run: checkResponderRaisesChildRekey},
+	// Address-group traffic selectors (@sites x @branches) in responder and
+	// initiator roles: both negotiated pairs on both peers, bidirectional traffic
+	// across both branches with advancing directional SA counters, and off-policy
+	// probes leaving SA counters unchanged (address_group_subnets.go).
+	"responder-address-group-subnets": {run: checkResponderAddressGroupSubnets},
+	"initiator-address-group-subnets": {run: checkInitiatorAddressGroupSubnets},
+	"responder-raises-child-rekey":    {run: checkResponderRaisesChildRekey},
 	// RFC 4301 Section 4.4.3.1: a remote-id sub-tree admits strongSwan's ID_FQDN under
 	// it and refuses one outside it, the only change being strongSwan's local id
 	// (padsubtree.go).

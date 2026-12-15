@@ -99,11 +99,12 @@ and `AuthUnknown` still returns the unsupported-mode error.
 
 **The engine registers as a named plugin, it is not wired directly.** It
 registers as `ike` over the SDK protocol. It owns the `vpn` config root and
-reads `pki` (`ConfigReads`) for the certificates and keys a peer cites, so it
-receives both through the standard plugin pipeline instead of a bespoke hook.
+reads `pki` and `policy` (`ConfigReads`) for the certificates, keys, and
+`policy address-group` definitions a peer or SPD policy cites, so it receives
+all three through the standard plugin pipeline instead of a bespoke hook.
 Config-path auto-loading runs it as an internal plugin goroutine in the daemon,
 with a `DirectBridge` after the SDK handshake, when the config holds `vpn`. A
-config with `pki` and no `vpn` does not start it: there is no IPsec to protect,
+config with `pki` or `policy` and no `vpn` does not start it: there is no IPsec to protect,
 and an engine started anyway would build an SPD (the catch-all entry) on a box
 that configured no IPsec. The command
 handlers read the same `ActiveTable`, peer map and dataplane backend that this

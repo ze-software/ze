@@ -1,3 +1,6 @@
+// Design: docs/architecture/anomaly/anomaly-2-shape.md -- anomaly-shape plugin registration and config transaction
+// Related: config.go -- section parsing, address-group resolution, and scoped tree validation
+
 package shape
 
 import (
@@ -5,8 +8,10 @@ import (
 	"net"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/anomalyevent"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -34,12 +39,14 @@ func loadGlobalResponder() *responder { return globalResponder.Load() }
 
 func init() {
 	reg := registry.Registration{
-		Name:         Name,
-		Description:  "Shadow-first autonomous anomaly responder: per-source rate-limit with arm/auto-revert/kill-switch",
-		Features:     "yang",
-		YANG:         shapeyang.ZeAnomalyShapeConf,
-		ConfigRoots:  []string{configRoot},
-		Dependencies: []string{"firewall"},
+		Name:                    Name,
+		Description:             "Shadow-first autonomous anomaly responder: per-source rate-limit with arm/auto-revert/kill-switch",
+		Features:                "yang",
+		YANG:                    shapeyang.ZeAnomalyShapeConf,
+		ConfigRoots:             []string{configRoot},
+		ConfigReads:             []string{policy.RootName},
+		InProcessConfigVerifier: verifyShapeConfig,
+		Dependencies:            []string{"firewall"},
 		DataPlaneFeatures: []registry.DataPlaneFeature{{
 			ConfigPath:      configRoot,
 			Why:             "anomaly shaping registers firewall tables",
@@ -67,9 +74,21 @@ func init() {
 		}},
 	}
 	reg.CLIHandler = func(_ []string) int { return 1 }
+
+	if err := config.RegisterServiceBlock(configRoot, "anomaly shaping"); err != nil {
+		panic("BUG: anomaly-shape: service block registration: " + err.Error())
+	}
+	if err := config.RegisterScopedTreeValidator("anomaly-shape-config", configRoot, validateShapeTree); err != nil {
+		panic("BUG: anomaly-shape: scoped tree validator registration: " + err.Error())
+	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: anomaly-shape: registration failed: " + err.Error())
 	}
+}
+
+func verifyShapeConfig(sections []sdk.ConfigSection) error {
+	_, _, err := parseShapeSections(sections)
+	return err
 }
 
 func runEngine(conn net.Conn) int {
@@ -80,7 +99,6 @@ func runEngine(conn net.Conn) int {
 	var (
 		resp                         *responder
 		unsubDet, unsubOng, unsubClr func()
-		pendingCfg                   *Config
 	)
 
 	unsubscribe := func() {
@@ -92,16 +110,27 @@ func runEngine(conn net.Conn) int {
 		unsubDet, unsubOng, unsubClr = nil, nil, nil
 	}
 
+	stopResponder := func() {
+		unsubscribe()
+		if resp != nil {
+			resp.Stop() // reconfigure or removal reverts all armed actions (AC-9)
+			resp = nil
+		}
+		setGlobalResponder(nil)
+	}
+
 	activate := func(cfg *Config) error {
+		if cfg == nil {
+			stopResponder()
+			return nil
+		}
 		bus, err := loadBus()
 		if err != nil {
 			return err
 		}
-		unsubscribe()
-		if resp != nil {
-			resp.Stop() // reconfigure reverts all armed actions (AC-9)
-		}
-		resp = newResponder(cfg)
+		stopResponder()
+		cfgCopy := *cfg
+		resp = newResponder(&cfgCopy)
 		setGlobalResponder(resp)
 
 		// One empty reconcile while the one-time removal of the tables an older
@@ -116,54 +145,15 @@ func runEngine(conn net.Conn) int {
 		unsubDet = anomalyevent.Detected.Subscribe(bus, resp.onDetected)
 		unsubOng = anomalyevent.Ongoing.Subscribe(bus, resp.onOngoing)
 		unsubClr = anomalyevent.Cleared.Subscribe(bus, resp.onCleared)
-		if cfg.KillSwitch {
+		if cfgCopy.KillSwitch {
 			resp.killSwitch() // reverts anything the prior instance left + forces shadow
 		}
-		log.Info("anomaly-shape: configured", "mode", cfg.Mode, "action", cfg.Action)
+		log.Info("anomaly-shape: configured", "mode", cfgCopy.Mode, "action", cfgCopy.Action)
 		return nil
 	}
 
-	parse := func(sections []sdk.ConfigSection) (*Config, error) {
-		for _, s := range sections {
-			if s.Root != configRoot {
-				continue
-			}
-			cfg, err := ParseConfig(s.Data)
-			if err != nil {
-				return nil, fmt.Errorf("anomaly-shape config: %w", err)
-			}
-			if err := cfg.Validate(); err != nil {
-				return nil, fmt.Errorf("anomaly-shape config: %w", err)
-			}
-			return cfg, nil
-		}
-		return DefaultConfig(), nil
-	}
-
-	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		cfg, err := parse(sections)
-		if err != nil {
-			return err
-		}
-		return activate(cfg)
-	})
-	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
-		cfg, err := parse(sections)
-		if err != nil {
-			return err
-		}
-		pendingCfg = cfg
-		return nil
-	})
-	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
-		cfg := pendingCfg
-		pendingCfg = nil
-		if cfg == nil {
-			return nil
-		}
-		return activate(cfg)
-	})
-	p.OnConfigRollback(func(_ string) error { return nil })
+	tx := sdk.NewConfigTx((*Config)(nil), parseShapeSections, activate)
+	tx.Register(p)
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
@@ -173,17 +163,11 @@ func runEngine(conn net.Conn) int {
 		ApplyBudget:  10,
 	}); err != nil {
 		log.Error("anomaly-shape plugin failed", "error", err)
-		unsubscribe()
-		if resp != nil {
-			resp.Stop()
-		}
+		stopResponder()
 		return 1
 	}
 
-	unsubscribe()
-	if resp != nil {
-		resp.Stop()
-	}
+	stopResponder()
 	log.Info("anomaly-shape plugin stopped")
 	return 0
 }

@@ -11,6 +11,8 @@ import (
 	"strconv"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // parseIdentityPolicy reads the accept-side identity policy: remote-id-type.
@@ -87,7 +89,7 @@ func parseCertificateStatusRequest(peerName string, t *config.Tree, auth *AuthCo
 // Each malformed value is REFUSED rather than defaulted. A silently defaulted bound is
 // the shape ai/rules/protocol.md forbids: the operator asked for something the
 // daemon then did not do, and nothing said so.
-func parseCertificatePolicy(peerName string, t *config.Tree, auth *AuthConfig) error {
+func parseCertificatePolicy(peerName string, t *config.Tree, auth *AuthConfig, groups policygroup.Lookup) error {
 	if v, ok := t.Get("certificate-count"); ok && v != "" {
 		n, err := strconv.ParseUint(v, 10, 8)
 		if err != nil {
@@ -118,17 +120,40 @@ func parseCertificatePolicy(peerName string, t *config.Tree, auth *AuthConfig) e
 		auth.CertificateURL = v
 	}
 
-	for _, raw := range t.GetSlice("certificate-url-allow") {
-		if raw == "" {
-			continue
-		}
-		p, err := netip.ParsePrefix(raw)
+	allowMembers := readAddressLeafList(t, "certificate-url-allow")
+	hasAllowList := allowMembers != nil
+	if hasAllowList {
+		var tb textbuf.Buffer
+		leaf := tb.Str("vpn ipsec site-to-site peer ").Str(peerName).
+			Str(" authentication certificate-url-allow").String()
+		res, err := policygroup.ResolveStatic(leaf, allowMembers, groups)
 		if err != nil {
-			return fmt.Errorf(
-				"ipsec peer %q certificate-url-allow: %q is not a CIDR prefix (%w)",
-				peerName, raw, err)
+			prefix := tb.Reset().Str("ipsec peer ").Quoted(peerName).Str(" certificate-url-allow").String()
+			return &policyGroupError{
+				prefix: prefix,
+				cause:  err,
+			}
 		}
-		auth.CertificateURLAllow = append(auth.CertificateURLAllow, p.Masked())
+		seen := make(map[netip.Prefix]struct{}, len(res.IPv4)+len(res.IPv6))
+		for i := range res.Values {
+			c := &res.Values[i]
+			for _, p := range c.IPv4 {
+				m := p.Masked()
+				if _, dup := seen[m]; dup {
+					continue
+				}
+				seen[m] = struct{}{}
+				auth.CertificateURLAllow = append(auth.CertificateURLAllow, m)
+			}
+			for _, p := range c.IPv6 {
+				m := p.Masked()
+				if _, dup := seen[m]; dup {
+					continue
+				}
+				seen[m] = struct{}{}
+				auth.CertificateURLAllow = append(auth.CertificateURLAllow, m)
+			}
+		}
 	}
 
 	// hash-and-url without a certificate-url is a half-configured peer. Ze would
@@ -141,7 +166,7 @@ func parseCertificatePolicy(peerName string, t *config.Tree, auth *AuthConfig) e
 				"URL to publish its certificate at. Set certificate-url to an http URL, or set "+
 				"hash-and-url to false", peerName)
 	}
-	if !auth.HashAndURL && len(auth.CertificateURLAllow) > 0 {
+	if !auth.HashAndURL && hasAllowList {
 		return fmt.Errorf(
 			"ipsec peer %q: certificate-url-allow names a destination and hash-and-url is "+
 				"false, so ze performs no lookup and the allowance has no effect. Set "+

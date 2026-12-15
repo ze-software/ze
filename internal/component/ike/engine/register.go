@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/ikeprobe"
 	"github.com/ze-software/ze/internal/core/ipsecinventory"
 	"github.com/ze-software/ze/internal/core/redistevents"
@@ -124,13 +125,29 @@ func unbindablePeers(cfg *ipsec.IPsecConfig, ifErr error) error {
 // apply MUST be non-nil. It is the engine's whole apply path, and a zero-valued staging
 // would answer every reload with a nil-pointer panic rather than a refusal.
 type ikeConfigStaging struct {
-	pending *ipsec.IPsecConfig
-	apply   func(*ipsec.IPsecConfig) error
+	pending     *ipsec.IPsecConfig
+	previous    *ipsec.IPsecConfig
+	current     *ipsec.IPsecConfig
+	hasActive   bool
+	appliedInTx bool
+	apply       func(*ipsec.IPsecConfig) error
+}
+
+// recordApplied records the startup configuration installed by OnConfigure so a
+// later reload rollback restores it rather than clearing the engine to empty.
+func (s *ikeConfigStaging) recordApplied(cfg *ipsec.IPsecConfig) {
+	s.current = cfg
+	s.hasActive = true
+	s.previous = nil
+	s.appliedInTx = false
 }
 
 // stage records the configuration the verify phase accepted. The caller MUST have
 // validated it first: stage performs no checks of its own.
-func (s *ikeConfigStaging) stage(cfg *ipsec.IPsecConfig) { s.pending = cfg }
+func (s *ikeConfigStaging) stage(cfg *ipsec.IPsecConfig) {
+	s.pending = cfg
+	s.appliedInTx = false
+}
 
 // commit applies the staged configuration and clears it. It MUST be called after stage,
 // within the same transaction, and it returns errIKEApplyWithoutVerify when it is not.
@@ -149,7 +166,42 @@ func (s *ikeConfigStaging) commit() error {
 		// internal/plugins/ddos/local/register.go).
 		return errIKEApplyWithoutVerify
 	}
-	return s.apply(cfg)
+	prev := s.current
+	hadActive := s.hasActive
+	if err := s.apply(cfg); err != nil {
+		return err
+	}
+	if hadActive {
+		s.previous = prev
+	} else {
+		s.previous = nil
+	}
+	s.current = cfg
+	s.hasActive = true
+	s.appliedInTx = true
+	return nil
+}
+
+// rollback restores the configuration that was active before the current
+// transaction's commit. If the transaction never applied a configuration in this
+// engine (for example, verify failed or another participant failed verify),
+// rollback clears any staged candidate and leaves the running generation intact.
+func (s *ikeConfigStaging) rollback() error {
+	s.pending = nil
+	if !s.appliedInTx {
+		return nil
+	}
+	restore := s.previous
+	if restore == nil {
+		restore = ipsec.EmptyConfig()
+	}
+	if err := s.apply(restore); err != nil {
+		return err
+	}
+	s.current = restore
+	s.previous = nil
+	s.appliedInTx = false
+	return nil
 }
 
 // errIKEApplyWithoutVerify rejects a config-apply that arrives with no configuration
@@ -306,12 +358,12 @@ func init() {
 		Name:        "ike",
 		Description: "IKEv2 engine for native IPsec VPN",
 		ConfigRoots: []string{configRootVPN},
-		// The engine reads `pki` for the certificates and keys a peer cites, and does not
-		// own it. A read root never auto-loads the plugin (registry.PluginsForConfigPaths):
-		// a config with PKI and no `vpn` has nothing for IPsec to protect, and an engine
-		// started for it would build an SPD (applyConfig) on a box that configured no
-		// IPsec, and refuse the daemon's start wherever the catch-all cannot be installed.
-		ConfigReads: []string{configRootPKI},
+		// The engine reads `pki` for the certificates and keys a peer cites and `policy`
+		// for named address groups, and owns neither. A read root never auto-loads the
+		// plugin (registry.PluginsForConfigPaths): a config with PKI or policy and no
+		// `vpn` has nothing for IPsec to protect, and an engine started for it would
+		// build an SPD (applyConfig) on a box that configured no IPsec.
+		ConfigReads: []string{configRootPKI, policy.RootName},
 		// The IPv6 tunnel-source guard fills the firewall (kernelGuard.publish), as copp
 		// does. firewall is ungated, so every build with ike carries it: a hard edge.
 		Dependencies: []string{"firewall"},
@@ -492,6 +544,9 @@ func init() {
 	if err := config.RegisterServiceBlock("vpn/ipsec", "IPsec VPN"); err != nil {
 		panic("BUG: ike: service block registration: " + err.Error())
 	}
+	if err := config.RegisterScopedTreeValidator("ike-ipsec-policy-groups", "vpn/ipsec", validateIPsecConfigTree); err != nil {
+		panic("BUG: ike: scoped tree validator registration: " + err.Error())
+	}
 }
 
 func runEngine(conn net.Conn) int {
@@ -665,11 +720,9 @@ func runEngine(conn net.Conn) int {
 	// registration below. Both parsers answer a delivery carrying NO `vpn` section
 	// with an EMPTY config and a nil error, which staged and committed would stop
 	// every peer on the box. That cannot happen while the runtime root set is
-	// WantsConfig ["vpn"] alone, because the plugin is then a participant only when
-	// `vpn` has diffs, and a removed root still arrives as `vpn` carrying "{}".
-	// The registry above is WIDER on purpose: ConfigRoots ["vpn"] plus ConfigReads
-	// ["pki"] feed the offline verifier, which never stages anything. Making the two
-	// agree would arm both hazards at once.
+	// WantsConfig ["vpn"] alone with ConfigReads ["pki", "policy"]: the server
+	// delivers every root in ConfigRoots + ConfigReads whenever any of them changes,
+	// and a removed `vpn` root still arrives as `vpn` carrying "{}".
 	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
 		return verifyIPsecCommit(state, staging, sections)
 	})
@@ -685,7 +738,11 @@ func runEngine(conn net.Conn) int {
 		// condition and applies the configuration. This phase returns an error for a
 		// failure a running daemon could not have, and for a discard catch-all that did
 		// not install (installUnmatched, unmatched.go), which would otherwise fail open.
-		return state.applyConfig(cfg, applyStartup)
+		if err := state.applyConfig(cfg, applyStartup); err != nil {
+			return err
+		}
+		staging.recordApplied(cfg)
+		return nil
 	})
 
 	// The reload half. Without this handler the SDK answers config-apply OK and calls
@@ -703,6 +760,10 @@ func runEngine(conn net.Conn) int {
 	// Stop returns as soon as the session goroutine reaches its stopCh.
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
 		return staging.commit()
+	})
+
+	p.OnConfigRollback(func(_ string) error {
+		return staging.rollback()
 	})
 
 	// The startup half of the reconcile, held back until every plugin in every
@@ -976,6 +1037,7 @@ const inboundQueueDepth = 16
 func lookupPeerSession(name string) *PeerSession {
 	peersMu.RLock()
 	defer peersMu.RUnlock()
+	// refuse-by-default: guards routeInbound -- before runEngine initializes activePeersMap no peer session exists, so nil routes the packet inline.
 	if activePeersMap == nil {
 		return nil
 	}
@@ -1032,6 +1094,7 @@ func matchResponderPeer(remoteAddr *net.UDPAddr) *PeerSession {
 	srcAddr = srcAddr.Unmap()
 	peersMu.RLock()
 	defer peersMu.RUnlock()
+	// refuse-by-default: guards dispatchInbound -- before runEngine initializes activePeersMap no respond peer exists, so nil declines unsolicited IKE_SA_INIT.
 	if activePeersMap == nil {
 		return nil
 	}

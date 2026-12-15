@@ -1,0 +1,231 @@
+# Test: Does `service geodns source @eu { host-set eu; }` (`eu` = `192.0.2.0/24`,
+#       `2001:db8:e::/48`) answer live UDP DNS queries with EDNS0 Client Subnet
+#       for both IPv4 (`192.0.2.9`) and IPv6 (`2001:db8:e::1`) from host-set `eu`
+#       while answering outside IPv4/IPv6 clients from the default `global` set?
+# Question: When a live daemon serves `service geodns` with `source @eu {
+#           host-set eu; }` beside `0.0.0.0/0` and `::/0` mapped to `global`, do
+#           real UDP DNS queries carrying RFC 7871 EDNS0 Client Subnet options
+#           for `192.0.2.9` and `2001:db8:e::1` receive `10.10.0.1` (`eu`) while
+#           `203.0.113.9` and `2001:db8:f::1` receive `10.20.0.1` (`global`),
+#           and does `ze config validate` refuse conflicting host-sets mapped to
+#           the same canonical prefix?
+# Why a unit test cannot decide it: proves full config delivery (`service` +
+# `policy`), atomic snapshot publication, live UDP DNS socket handling with
+# RFC 7871 ECS parsing, and `show geodns` source-count reporting end-to-end.
+# VALIDATES: spec-address-group-consumers-3-services-protocols AC-5.
+# PREVENTS: dropping IPv4 or IPv6 members when expanding a GeoDNS `@group`
+#           source key, routing outside clients into the group's host-set, or
+#           accepting ambiguous conflicting host-set mappings.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+
+# Negative: conflicting host-sets mapping 192.0.2.0/24 must be refused naming both entries.
+stdin=conflict:refused=config-validator-unavailable:terminator=EOF_CONFLICT
+policy {
+	address-group eu {
+		cidr [ 192.0.2.0/24 2001:db8:e::/48 ];
+	}
+}
+service {
+	geodns {
+		enabled true;
+		zone geodns.example.;
+		host-set eu {
+			host app.geodns.example. {
+				address 10.10.0.1;
+			}
+		}
+		host-set global {
+			host app.geodns.example. {
+				address 10.20.0.1;
+			}
+		}
+		source @eu {
+			host-set eu;
+		}
+		source 192.0.2.0/24 {
+			host-set global;
+		}
+	}
+}
+EOF_CONFLICT
+
+tmpfs=geodns-group.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+policy {
+	address-group eu {
+		cidr [ 192.0.2.0/24 2001:db8:e::/48 ];
+	}
+}
+service {
+	geodns {
+		enabled true;
+		client-ip-source edns0-then-packet;
+		listener loopback {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+		zone geodns.example.;
+		nameserver 192.0.2.53;
+		host-set eu {
+			host app.geodns.example. {
+				address 10.10.0.1;
+			}
+		}
+		host-set global {
+			host app.geodns.example. {
+				address 10.20.0.1;
+			}
+		}
+		source @eu {
+			host-set eu;
+		}
+		source 0.0.0.0/0 {
+			host-set global;
+		}
+		source ::/0 {
+			host-set global;
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=probe-ecs.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import ipaddress
+import socket
+import struct
+import sys
+
+
+def encode_qname(name: str) -> bytes:
+    out = bytearray()
+    for label in name.rstrip(".").split("."):
+        b = label.encode("ascii")
+        out.append(len(b))
+        out.extend(b)
+    out.append(0)
+    return bytes(out)
+
+
+def skip_name(buf: bytes, off: int) -> int:
+    while off < len(buf):
+        length = buf[off]
+        if length == 0:
+            return off + 1
+        if (length & 0xC0) == 0xC0:
+            return off + 2
+        off += 1 + length
+    raise ValueError("truncated DNS name")
+
+
+def build_ecs_query(txid: int, qname: str, client_ip: str) -> bytes:
+    ip = ipaddress.ip_address(client_ip)
+    if ip.version == 4:
+        family, prefix_len, addr_bytes = 1, 32, ip.packed
+    else:
+        family, prefix_len, addr_bytes = 2, 128, ip.packed
+
+    header = struct.pack("!HHHHHH", txid, 0x0000, 1, 0, 0, 1)
+    question = encode_qname(qname) + struct.pack("!HH", 1, 1)
+    ecs_data = struct.pack("!HBB", family, prefix_len, 0) + addr_bytes
+    opt_rdata = struct.pack("!HH", 8, len(ecs_data)) + ecs_data
+    opt_rr = b"\x00" + struct.pack("!HHIH", 41, 4096, 0, len(opt_rdata)) + opt_rdata
+    return header + question + opt_rr
+
+
+def query_a(port: int, qname: str, client_ip: str, txid: int) -> list[str]:
+    pkt = build_ecs_query(txid, qname, client_ip)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(5.0)
+        sock.sendto(pkt, ("127.0.0.1", port))
+        resp, _ = sock.recvfrom(4096)
+    if len(resp) < 12:
+        raise SystemExit(f"short DNS reply ({len(resp)} bytes) for ECS {client_ip}")
+    rid, flags, qdcount, ancount, _, _ = struct.unpack("!HHHHHH", resp[:12])
+    if rid != txid:
+        raise SystemExit(f"txid mismatch for ECS {client_ip}: got {rid}, want {txid}")
+    rcode = flags & 0x0F
+    if rcode != 0:
+        raise SystemExit(f"unexpected RCODE {rcode} for ECS {client_ip}")
+    off = 12
+    for _ in range(qdcount):
+        off = skip_name(resp, off) + 4
+    answers: list[str] = []
+    for _ in range(ancount):
+        off = skip_name(resp, off)
+        rtype, _rclass, _ttl, rdlen = struct.unpack("!HHIH", resp[off : off + 10])
+        off += 10
+        rdata = resp[off : off + rdlen]
+        off += rdlen
+        if rtype == 1 and rdlen == 4:
+            answers.append(socket.inet_ntop(socket.AF_INET, rdata))
+    return answers
+
+
+def main() -> int:
+    port = int(sys.argv[1])
+    checks = [
+        ("192.0.2.9", "10.10.0.1"),       # IPv4 inside @eu -> eu
+        ("2001:db8:e::1", "10.10.0.1"),   # IPv6 inside @eu -> eu
+        ("203.0.113.9", "10.20.0.1"),     # IPv4 outside @eu -> global
+        ("2001:db8:f::1", "10.20.0.1"),   # IPv6 outside @eu -> global
+    ]
+    for idx, (client_ip, want_ip) in enumerate(checks, start=1):
+        got = query_a(port, "app.geodns.example.", client_ip, 0x4100 + idx)
+        if got != [want_ip]:
+            raise SystemExit(f"ECS {client_ip}: got A={got}, want [{want_ip}]")
+    print("OK: geodns answered @eu IPv4/IPv6 from eu and outside IPv4/IPv6 from global")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+EOF_PROBE
+
+# Negative: conflicting host-sets on 192.0.2.0/24 refused naming both keys.
+cmd=foreground:seq=1:exec=ze config validate -:stdin=conflict:exit=1
+expect=stdout:contains=service geodns source 192.0.2.0/24 (host-set global) and service geodns source @eu (host-set eu) both map 192.0.2.0/24
+expect=stdout:contains=fix: delete service geodns source @eu
+
+# Start live daemon serving GeoDNS on $PORT and SSH on $PORT2.
+cmd=background:seq=2:name=daemon:exec=ze start geodns-group.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# Deterministic readiness barrier: wait until GeoDNS UDP listener answers loopback (global).
+cmd=foreground:seq=3:exec=le dns query --server 127.0.0.1:$PORT --name app.geodns.example. --type A --wait 10s:exit=0
+expect=stdout:contains=rcode NOERROR
+expect=stdout:contains=10.20.0.1
+
+# Verify live show geodns reports all 4 expanded source prefixes (2 from @eu + 0.0.0.0/0 + ::/0).
+cmd=foreground:seq=4:exec=ze cli -c "show geodns | json":exit=0
+expect=stdout:pattern="enabled":\s*true
+expect=stdout:pattern="sources":\s*4\b
+
+# AC-5: verify real UDP DNS ECS queries for IPv4/IPv6 inside @eu vs outside @eu.
+cmd=foreground:seq=5:exec=python3 probe-ecs.py $PORT:exit=0
+expect=stdout:contains=OK: geodns answered @eu IPv4/IPv6 from eu and outside IPv4/IPv6 from global
+
+cmd=stop:seq=6:name=daemon:signal=term

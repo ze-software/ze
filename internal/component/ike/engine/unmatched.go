@@ -461,7 +461,11 @@ const implicitDiscardInForceText = "the SPD catch-all DISCARD is in force becaus
 func countBypassEntries(cfg *ipsec.IPsecConfig) int {
 	entries := 0
 	for name := range cfg.Policies {
-		if cfg.Policies[name].Action == dataplane.SPActionBypass {
+		p := cfg.Policies[name]
+		if p.Inert {
+			continue
+		}
+		if p.Action == dataplane.SPActionBypass {
 			entries++
 		}
 	}

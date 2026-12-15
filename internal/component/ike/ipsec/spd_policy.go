@@ -9,12 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -89,6 +91,13 @@ func spdDirectionWords() string {
 	return textbuf.Join(words, ", ")
 }
 
+// SPDPrefixPair is one same-family local/remote prefix pair projected from an
+// operator-authored SPDPolicy.
+type SPDPrefixPair struct {
+	LocalPrefix  *net.IPNet
+	RemotePrefix *net.IPNet
+}
+
 // SPDPolicy is one operator-authored entry of the Security Policy Database.
 //
 // It carries the two dispositions of RFC 4301 Section 4.4.1 that no peer can produce.
@@ -125,20 +134,54 @@ type SPDPolicy struct {
 	// section's ANY.
 	Protocol uint8
 
-	// LocalPrefix and RemotePrefix are the address selectors, always as written by
-	// the operator: local is Ze's own side. The inbound entry of a both-direction
-	// pair swaps them, because the local side of a flow is the DESTINATION of an
-	// inbound packet, and that swap happens where the entry becomes SPParams rather
-	// than here.
+	// LocalPrefix and RemotePrefix are the address selectors for a single-pair
+	// entry (and the first projected pair when Pairs holds more than one), always
+	// as written by the operator: local is Ze's own side. Multi-pair and inert
+	// consumers read EffectivePairs.
 	LocalPrefix  *net.IPNet
 	LocalPort    PortSelector
 	RemotePrefix *net.IPNet
 	RemotePort   PortSelector
 
+	// Pairs holds every distinct same-family prefix pair projected from local and
+	// remote address-group or literal members, ordered IPv4 local-then-remote,
+	// then IPv6 local-then-remote, up to MaxSPDPolicyPairs.
+	Pairs []SPDPrefixPair
+
+	// Inert is true when both sides were written and explicit nobody (literal none
+	// or a group holding none) or a family-compatible empty complement left zero
+	// concrete pairs to install, even for action discard.
+	Inert bool
+
 	// ICMP is the ICMP message type and code selector of Section 4.4.1.1, read only
 	// when Protocol is 1 (ICMP) or 58 (ICMPv6). Its zero value is that section's "ANY
 	// type and ANY code", which is also what an entry with neither leaf means.
 	ICMP ICMPSelector
+
+	// validationErr records a deferred entry error (missing side, family mismatch,
+	// or pair-ceiling refusal) surfaced by ValidateSPDPolicies without materializing
+	// oversized cross products.
+	validationErr error
+}
+
+// EffectivePairs returns the concrete same-family prefix pairs this SPD policy
+// projects into the dataplane. An inert policy or one with a deferred validation
+// error returns nil. A hand-constructed single-pair SPDPolicy without Pairs set
+// returns its LocalPrefix/RemotePrefix singleton.
+func (p SPDPolicy) EffectivePairs() []SPDPrefixPair {
+	if p.validationErr != nil {
+		return nil
+	}
+	if p.Inert {
+		return nil
+	}
+	if len(p.Pairs) > 0 {
+		return p.Pairs
+	}
+	if p.LocalPrefix != nil && p.RemotePrefix != nil {
+		return []SPDPrefixPair{{LocalPrefix: p.LocalPrefix, RemotePrefix: p.RemotePrefix}}
+	}
+	return nil
 }
 
 // ICMPSelector is the ICMP message type and code selector of one SPD entry.
@@ -165,14 +208,14 @@ type ICMPSelector struct {
 // IsAny reports whether the selector constrains neither the type nor the code.
 func (s ICMPSelector) IsAny() bool { return !s.HasType && !s.HasCode }
 
-// parseSPDPolicies reads the operator's policy list from the ipsec container.
-// An absent list yields no entries, which is what every configuration written
-// before the list existed carries.
-func parseSPDPolicies(t *config.Tree) (map[string]SPDPolicy, error) {
+// parseSPDPolicies reads the operator's policy list from the ipsec container,
+// resolving policy address-group references against groups. An absent list yields no
+// entries, which is what every configuration written before the list existed carries.
+func parseSPDPolicies(t *config.Tree, groups policygroup.Lookup) (map[string]SPDPolicy, error) {
 	entries := t.GetListOrdered("policy")
 	out := make(map[string]SPDPolicy, len(entries))
 	for _, entry := range entries {
-		p, err := parseSPDPolicy(entry.Key, entry.Value)
+		p, err := parseSPDPolicy(entry.Key, entry.Value, groups)
 		if err != nil {
 			return nil, err
 		}
@@ -181,11 +224,11 @@ func parseSPDPolicies(t *config.Tree) (map[string]SPDPolicy, error) {
 	return out, nil
 }
 
-// parseSPDPolicy reads one entry. Every default it resolves is written here rather
-// than left to a Go zero value, because two of the fields have a zero that reads as a
-// legitimate value: SPAction's zero is PROTECT and SPDDirection's zero is no
+// parseSPDPolicy reads one entry. Every default it resolves is written here
+// rather than left to a Go zero value, because two of the fields have a zero that reads
+// as a legitimate value: SPAction's zero is PROTECT and SPDDirection's zero is no
 // direction at all.
-func parseSPDPolicy(name string, t *config.Tree) (SPDPolicy, error) {
+func parseSPDPolicy(name string, t *config.Tree, groups policygroup.Lookup) (SPDPolicy, error) {
 	if err := validateName(name); err != nil {
 		return SPDPolicy{}, fmt.Errorf("%w %q: %w", ErrSPDPolicy, name, err)
 	}
@@ -251,24 +294,40 @@ func parseSPDPolicy(name string, t *config.Tree) (SPDPolicy, error) {
 	}
 	p.ICMP = icmp
 
+	var (
+		localRaw, remoteRaw string
+		hasLocal, hasRemote bool
+		localRes, remoteRes policygroup.Resolution
+	)
 	for _, side := range []struct {
-		name   string
-		prefix **net.IPNet
-		port   *PortSelector
+		name string
+		raw  *string
+		has  *bool
+		res  *policygroup.Resolution
+		port *PortSelector
 	}{
-		{sideLocal, &p.LocalPrefix, &p.LocalPort},
-		{sideRemote, &p.RemotePrefix, &p.RemotePort},
+		{sideLocal, &localRaw, &hasLocal, &localRes, &p.LocalPort},
+		{sideRemote, &remoteRaw, &hasRemote, &remoteRes, &p.RemotePort},
 	} {
 		sub := t.GetContainer(side.name)
 		if sub == nil {
 			continue
 		}
 		if v, ok := sub.Get("prefix"); ok {
-			_, n, err := net.ParseCIDR(v)
+			*side.raw = v
+			*side.has = true
+			var tb textbuf.Buffer
+			leaf := tb.Str("vpn ipsec policy ").Str(name).Byte(' ').Str(side.name).Str(" prefix").String()
+			res, err := policygroup.ResolveStatic(leaf, []string{v}, groups)
 			if err != nil {
-				return p, fmt.Errorf("%w %q: %s prefix %q: %w", ErrSPDPolicy, name, side.name, v, err)
+				prefix := tb.Reset().Str(ErrSPDPolicy.Error()).Byte(' ').Quoted(name).String()
+				return p, &policyGroupError{
+					sentinel: ErrSPDPolicy,
+					prefix:   prefix,
+					cause:    err,
+				}
 			}
-			*side.prefix = n
+			*side.res = res
 		}
 		if v, ok := sub.Get("port"); ok {
 			sel, err := parseSPDPort(name, side.name, v)
@@ -279,7 +338,108 @@ func parseSPDPolicy(name string, t *config.Tree) (SPDPolicy, error) {
 		}
 	}
 
+	if !hasLocal {
+		p.validationErr = fmt.Errorf("%w %q: local prefix is required", ErrSPDPolicy, name)
+		return p, nil
+	}
+	if !hasRemote {
+		p.validationErr = fmt.Errorf("%w %q: remote prefix is required", ErrSPDPolicy, name)
+		return p, nil
+	}
+
+	// Family-neutral explicit nobody on either side makes the named SPD entry inert
+	// (zero projected policies, even for discard), while other fields stay validated.
+	if resolutionIsNobody(localRes) {
+		p.Inert = true
+		return p, nil
+	}
+	if resolutionIsNobody(remoteRes) {
+		p.Inert = true
+		return p, nil
+	}
+
+	// Check represented address-family compatibility BEFORE treating EmptyComplements
+	// as inert, so pairing an IPv6-only inverted group (e.g. ::/0 with invert yes)
+	// with an IPv4-only prefix is refused as a family mismatch.
+	localHas4, localHas6 := resolutionRepresentedFamilies(localRes)
+	remoteHas4, remoteHas6 := resolutionRepresentedFamilies(remoteRes)
+	shared4 := localHas4 && remoteHas4
+	shared6 := localHas6 && remoteHas6
+	if !shared4 && !shared6 {
+		p.validationErr = spdFamilyMismatchError(name, localRaw, remoteRaw, localHas4, localHas6, remoteHas4, remoteHas6)
+		return p, nil
+	}
+
+	localV4 := dedupePrefixes(localRes.IPv4)
+	remoteV4 := dedupePrefixes(remoteRes.IPv4)
+	localV6 := dedupePrefixes(localRes.IPv6)
+	remoteV6 := dedupePrefixes(remoteRes.IPv6)
+
+	total, fits := checkPairBudget(MaxSPDPolicyPairs, len(localV4), len(remoteV4), len(localV6), len(remoteV6))
+	if !fits {
+		p.validationErr = spdPairCeilingError(name, localRaw, remoteRaw)
+		return p, nil
+	}
+	if total == 0 {
+		// Both sides shared a represented family before inversion, and an empty
+		// complement left zero concrete pairs.
+		p.Inert = true
+		return p, nil
+	}
+
+	pairs := make([]SPDPrefixPair, 0, total)
+	for _, l := range localV4 {
+		for _, r := range remoteV4 {
+			pairs = append(pairs, SPDPrefixPair{
+				LocalPrefix:  prefixToIPNet(l),
+				RemotePrefix: prefixToIPNet(r),
+			})
+		}
+	}
+	for _, l := range localV6 {
+		for _, r := range remoteV6 {
+			pairs = append(pairs, SPDPrefixPair{
+				LocalPrefix:  prefixToIPNet(l),
+				RemotePrefix: prefixToIPNet(r),
+			})
+		}
+	}
+	p.Pairs = pairs
+	p.LocalPrefix = pairs[0].LocalPrefix
+	p.RemotePrefix = pairs[0].RemotePrefix
+
 	return p, nil
+}
+
+func spdFamilyMismatchError(name, localRaw, remoteRaw string, localHas4, localHas6, remoteHas4, remoteHas6 bool) error {
+	var tb textbuf.Buffer
+	problem := tb.Str("policy ").Quoted(name).Str(": local prefix ").Str(localRaw).
+		Str(" (").Str(familyDescription(localHas4, localHas6)).
+		Str(") and remote prefix ").Str(remoteRaw).
+		Str(" (").Str(familyDescription(remoteHas4, remoteHas6)).
+		Str(") are different address families").String()
+	why := "one kernel SPD selector carries a single address family, so two nonempty sides must share at least one address family."
+	fix := tb.Reset().Str("set vpn ipsec policy ").Str(name).Str(" remote prefix <prefix>").String()
+	return opererr.Wrap(ErrSPDPolicy, problem, why, fix)
+}
+
+func spdPairCeilingError(name, localRaw, remoteRaw string) error {
+	var tb textbuf.Buffer
+	groups := contributingGroups(localRaw, remoteRaw)
+	tb.Str("policy ").Quoted(name).Str(" expands past the limit of ").Int(MaxSPDPolicyPairs).Str(" prefix pairs")
+	if len(groups) > 0 {
+		tb.Str(" (groups: ").Str(formatAtGroups(groups)).Byte(')')
+	}
+	problem := tb.String()
+	why := tb.Reset().Str("each local SPD entry projects flat kernel policies per same-family pair and is capped at ").
+		Int(MaxSPDPolicyPairs).Str(" pairs.").String()
+	var fix string
+	if len(groups) > 0 {
+		fix = tb.Reset().Str("delete policy address-group ").Str(groups[0]).Str(" cidr <prefix>").String()
+	} else {
+		fix = tb.Reset().Str("set vpn ipsec policy ").Str(name).Str(" remote prefix <prefix>").String()
+	}
+	return opererr.Wrap(ErrSPDPolicy, problem, why, fix)
 }
 
 // parseICMPSelector reads the icmp-type and icmp-code leaves. An absent leaf and the
@@ -355,7 +515,12 @@ func parseSPDPort(name, side, v string) (PortSelector, error) {
 // passes protected traffic in the clear, and a widened DISCARD black-holes traffic
 // the operator meant to carry.
 func (c *IPsecConfig) ValidateSPDPolicies() error {
+	names := make([]string, 0, len(c.Policies))
 	for name := range c.Policies {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
 		if err := c.Policies[name].validate(); err != nil {
 			return err
 		}
@@ -366,21 +531,8 @@ func (c *IPsecConfig) ValidateSPDPolicies() error {
 // validate holds the per-entry rules. It is a method on the entry so the same checks
 // run for a policy that arrives from anywhere, not only from the config tree.
 func (p SPDPolicy) validate() error {
-	if p.LocalPrefix == nil {
-		return fmt.Errorf("%w %q: local prefix is required", ErrSPDPolicy, p.Name)
-	}
-	if p.RemotePrefix == nil {
-		return fmt.Errorf("%w %q: remote prefix is required", ErrSPDPolicy, p.Name)
-	}
-
-	// A kernel selector carries ONE address family (XfrmSelector.Family, vendor
-	// nl/xfrm_linux.go). A mixed pair therefore has no faithful projection, and
-	// picking a family here would install a rule over addresses the operator did not
-	// write.
-	if (p.LocalPrefix.IP.To4() != nil) != (p.RemotePrefix.IP.To4() != nil) {
-		return fmt.Errorf(
-			"%w %q: local prefix %s and remote prefix %s are different address families, and one policy selector carries one family",
-			ErrSPDPolicy, p.Name, p.LocalPrefix, p.RemotePrefix)
+	if p.validationErr != nil {
+		return p.validationErr
 	}
 
 	// RFC 4301 Section 4.4.1: "Thus, a user or administrator MUST be able to order
@@ -417,11 +569,58 @@ func (p SPDPolicy) validate() error {
 		}
 	}
 
-	return p.validateICMP()
+	if err := p.validateICMPCommon(); err != nil {
+		return err
+	}
+
+	if p.Inert {
+		if !p.ICMP.IsAny() && p.Direction != SPDDirIn && p.ICMP.MatchesFragmentTypeCode() {
+			return fmt.Errorf(
+				"%w %q: icmp-type 0 with icmp-code %s includes type 0 code 0, which is what Linux reads from every IP fragment, "+
+					"and forwarded traffic is classified before it is reassembled. "+
+					"Set direction in (traffic for this node is reassembled before it is classified), or set icmp-code to a range that starts at 1",
+				ErrSPDPolicy, p.Name, p.ICMP.codeText())
+		}
+		return nil
+	}
+
+	pairs := p.EffectivePairs()
+	if len(pairs) == 0 {
+		if p.LocalPrefix == nil {
+			return fmt.Errorf("%w %q: local prefix is required", ErrSPDPolicy, p.Name)
+		}
+		return fmt.Errorf("%w %q: remote prefix is required", ErrSPDPolicy, p.Name)
+	}
+	if len(pairs) > MaxSPDPolicyPairs {
+		return spdPairCeilingError(p.Name, "", "")
+	}
+
+	for _, pair := range pairs {
+		if pair.LocalPrefix == nil {
+			return fmt.Errorf("%w %q: local prefix is required", ErrSPDPolicy, p.Name)
+		}
+		if pair.RemotePrefix == nil {
+			return fmt.Errorf("%w %q: remote prefix is required", ErrSPDPolicy, p.Name)
+		}
+		// A kernel selector carries ONE address family (XfrmSelector.Family, vendor
+		// nl/xfrm_linux.go). A mixed pair therefore has no faithful projection, and
+		// picking a family here would install a rule over addresses the operator did not
+		// write.
+		if (pair.LocalPrefix.IP.To4() != nil) != (pair.RemotePrefix.IP.To4() != nil) {
+			return fmt.Errorf(
+				"%w %q: local prefix %s and remote prefix %s are different address families, and one policy selector carries one family",
+				ErrSPDPolicy, p.Name, pair.LocalPrefix, pair.RemotePrefix)
+		}
+		if err := p.validateICMPForPair(pair); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// validateICMP refuses an ICMP type or code selector the entry cannot carry.
-func (p SPDPolicy) validateICMP() error {
+// validateICMPCommon enforces the ICMP rules that depend only on protocol,
+// icmp-type, and icmp-code (applying even to dormant/inert entries).
+func (p SPDPolicy) validateICMPCommon() error {
 	if p.ICMP.IsAny() {
 		return nil
 	}
@@ -435,17 +634,6 @@ func (p SPDPolicy) validateICMP() error {
 				"Set protocol to 1 or 58, or set icmp-type and icmp-code to any",
 			ErrSPDPolicy, p.Name, p.Protocol)
 	}
-	// RFC 4301 Section 4.4.1.1: "If the Next Layer Protocol value is ICMP, then there
-	// is a 16-bit selector for the ICMP message type and code." validate has already
-	// refused a pair of two families, so the local prefix names the entry's family.
-	if family := icmpFamilyOf(p.LocalPrefix); p.Protocol != family.proto {
-		return fmt.Errorf(
-			"%w %q: icmp-type and icmp-code under protocol %d select %s messages, but local prefix %s and "+
-				"remote prefix %s are %s, which carries %s as protocol %d, so the entry would match no packet. "+
-				"Set protocol to %d, or use %s prefixes",
-			ErrSPDPolicy, p.Name, p.Protocol, family.otherMessage, p.LocalPrefix, p.RemotePrefix,
-			family.name, family.message, family.proto, family.proto, family.otherName)
-	}
 	// RFC 4301 Section 4.4.1.1: "This 16-bit selector can contain a single type and a
 	// range of codes, a single type and ANY code, and ANY type and ANY code." A code
 	// under ANY type is none of the three.
@@ -455,50 +643,38 @@ func (p SPDPolicy) validateICMP() error {
 				"Set icmp-type, or set icmp-code to any",
 			ErrSPDPolicy, p.Name)
 	}
-	return p.validateICMPFragments()
+	return nil
 }
 
-// validateICMPFragments refuses an entry whose outbound half would also match every
-// forwarded ICMP fragment.
-//
-// Linux reads no ICMP type or code from a fragment, initial or not, so the flow its
-// policy lookup sees carries type 0 code 0 (net/core/flow_dissector.c,
-// __skb_flow_dissect; net/xfrm/xfrm_policy.c, decode_session4 and decode_session6). On
-// the forward path the outbound lookup runs before any reassembly (ip_forward calls
-// xfrm4_route_forward, net/ipv4/ip_forward.c; ip6_forward calls xfrm6_route_forward,
-// net/ipv6/ip6_output.c), so an outbound entry for type 0 with a code range that holds 0
-// also takes every forwarded ICMP fragment between its prefixes, whatever message the
-// fragment belongs to. As a BYPASS it sends in the clear the fragments of ICMP traffic
-// another entry protects, which is the hazard RFC 4301 Section 7.4 names: "The concern
-// is that BYPASS of a cleartext, non-initial fragment arriving at an IPsec
-// implementation could undermine the security afforded IPsec-protected traffic directed
-// to the same destination." As a DISCARD it drops fragments the operator never named.
-// Either way the installed entry is wider than the one written, so it is refused.
-//
-// The inbound half is not affected: a packet for this node is reassembled before its
-// policy check (ip_local_deliver, net/ipv4/ip_input.c). An in entry for that type and
-// code is therefore accepted, and its forward projection is not built
-// (engine/spd_policy.go, spdEntryHasTransit), because the forward check runs before any
-// reassembly as the outbound lookup does.
-func (p SPDPolicy) validateICMPFragments() error {
+// validateICMPForPair checks the family-dependent ICMP and fragment rules on one
+// concrete same-family pair.
+func (p SPDPolicy) validateICMPForPair(pair SPDPrefixPair) error {
+	if p.ICMP.IsAny() {
+		return nil
+	}
+	// RFC 4301 Section 4.4.1.1: "If the Next Layer Protocol value is ICMP, then there
+	// is a 16-bit selector for the ICMP message type and code." validate has already
+	// refused a pair of two families, so the local prefix names the pair's family.
+	if family := icmpFamilyOf(pair.LocalPrefix); p.Protocol != family.proto {
+		return fmt.Errorf(
+			"%w %q: icmp-type and icmp-code under protocol %d select %s messages, but local prefix %s and "+
+				"remote prefix %s are %s, which carries %s as protocol %d, so the entry would match no packet. "+
+				"Set protocol to %d, or use %s prefixes",
+			ErrSPDPolicy, p.Name, p.Protocol, family.otherMessage, pair.LocalPrefix, pair.RemotePrefix,
+			family.name, family.message, family.proto, family.proto, family.otherName)
+	}
 	if p.Direction == SPDDirIn {
 		return nil
 	}
 	if p.ICMP.MatchesFragmentTypeCode() {
-		return p.icmpFragmentsError()
+		return fmt.Errorf(
+			"%w %q: icmp-type 0 with icmp-code %s includes type 0 code 0, which is what Linux reads from every IP fragment, "+
+				"and forwarded traffic is classified before it is reassembled, so the outbound half of this entry would also "+
+				"take every forwarded ICMP fragment from %s to %s, whatever message it belongs to. "+
+				"Set direction in (traffic for this node is reassembled before it is classified), or set icmp-code to a range that starts at 1",
+			ErrSPDPolicy, p.Name, p.ICMP.codeText(), pair.LocalPrefix, pair.RemotePrefix)
 	}
 	return nil
-}
-
-// icmpFragmentsError is validateICMPFragments' refusal, naming the entry, the cause and
-// both fixes.
-func (p SPDPolicy) icmpFragmentsError() error {
-	return fmt.Errorf(
-		"%w %q: icmp-type 0 with icmp-code %s includes type 0 code 0, which is what Linux reads from every IP fragment, "+
-			"and forwarded traffic is classified before it is reassembled, so the outbound half of this entry would also "+
-			"take every forwarded ICMP fragment from %s to %s, whatever message it belongs to. "+
-			"Set direction in (traffic for this node is reassembled before it is classified), or set icmp-code to a range that starts at 1",
-		ErrSPDPolicy, p.Name, p.ICMP.codeText(), p.LocalPrefix, p.RemotePrefix)
 }
 
 // MatchesFragmentTypeCode reports whether the selector matches ICMP type 0 code 0, the
@@ -540,7 +716,7 @@ type icmpFamily struct {
 // selector means something only under the protocol of its own family.
 func icmpFamilyOf(prefix *net.IPNet) icmpFamily {
 	if prefix.IP.To4() != nil {
-		return icmpFamily{proto: dataplane.UpperProtoICMP, name: "IPv4", otherName: "IPv6",
+		return icmpFamily{proto: dataplane.UpperProtoICMP, name: familyNameIPv4, otherName: familyNameIPv6,
 			message: "ICMP", otherMessage: "ICMPv6"}
 	}
 	return icmpFamily{proto: dataplane.UpperProtoICMPv6, name: "IPv6", otherName: "IPv4",

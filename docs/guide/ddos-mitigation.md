@@ -421,13 +421,50 @@ encodes the decision on the emitted event, so every responder honors one policy
 without duplicating it.
 <!-- source: internal/plugins/ddos/detect/policy.go -- Policy.evaluate; characterize.go sets SuppressMitigation on the event -->
 
-Each `rule` is keyed by a prefix and carries:
+Each `rule` is keyed by a `policy:address-member` value and carries:
 
 | Leaf | Values | Meaning |
 |------|--------|---------|
-| `action` | `allow`, `deny` | `allow` exempts matching traffic; `deny` subjects it to DDoS handling |
+| `action` | `allow`, `deny` (default) | `allow` exempts matching traffic, and `deny` subjects it to DDoS handling |
 | `match` | `source`, `destination`, `any` (default) | Match the prefix against the attack source, the victim, or either |
 | `scope` | `detection`, `mitigation` (default) | For `allow`: `detection` suppresses the incident entirely; `mitigation` still records it but never blocks |
+
+The rule key accepts canonical IPv4 or IPv6 CIDR prefixes, bare host addresses
+(normalized to `/32` or `/128`), and `@<name>` references to static CIDR
+`policy address-group` definitions. Explicit prefixes with host bits set are
+refused with the network address as the fix. Live `dns`, `url`, `country`, and
+`dynamic` groups are refused at commit.
+
+When a rule key names `@<group>`, Ze expands the entry into one rule per
+resolved member prefix carrying that entry's `action`, `match`, and `scope`
+(applying entry defaults when omitted):
+
+- **Identical settings merge, conflicts fail.** When two keys expand to the
+  same canonical prefix with identical `action`, `match`, and `scope`, Ze
+  collapses them into one rule. When they disagree, Ze refuses the config and
+  names both keys, the colliding prefix, and a concrete delete command.
+- **Single-member semantics for `match source`.** Expanding a `@group` key
+  keeps the exact semantics of writing each member prefix as a separate rule.
+  At characterization, all known attack sources must lie within one expanded
+  prefix. Sources split across two disjoint members match neither rule, and
+  fast emit still cannot match a source-only rule.
+- **Empty placeholders and explicit nobody.** An empty placeholder group such
+  as `@standby` is accepted beside at least one real rule key and contributes
+  no rule until members are added. An all-empty key set is refused. Bare `none`
+  is refused as a list key, while a `@group` holding `cidr [ none ]` or an
+  `invert yes` empty complement is accepted and contributes zero rules. Ze
+  still validates `action`, `match`, and `scope` on dormant keys.
+- **Scoped startup isolation and live reload.** `ddos-detect` reads `policy`
+  through `ConfigReads` and registers the `"ddos/detect"` scoped startup block.
+  Editing a referenced `policy address-group` alone updates the detector policy
+  on reload. At daemon start, a bad group reference or conflicting policy rule
+  excludes only `ddos/detect` and reports `doctor-service-not-started` while
+  unrelated services keep running. Commit, reload, and `ze config validate`
+  refuse the same error strictly.
+
+<!-- source: internal/plugins/ddos/detect/config.go -- parsePolicyWithGroups, mergeExpandedRule, ruleCollisionError, validateDetectTree -->
+<!-- source: internal/plugins/ddos/detect/policy.go -- Policy.evaluate, PolicyRule.matches -->
+<!-- source: internal/plugins/ddos/detect/register.go -- init -->
 
 `default-action` (default `deny`) applies when no rule matches. Rules are evaluated
 **longest-prefix-match**: the most specific rule wins, so a `/24 deny` inside a
@@ -436,16 +473,33 @@ Source rules are evaluated once the attack sources are characterized; that
 characterized decision is authoritative and withdraws a fast-path drop if it flips to
 exempt.
 
-Example: defend everything, exempt a management block from blocking (but keep seeing
-incidents), and never even flag a trusted scanner source:
+Example: defend everything, exempt partner blocks through an address group, keep
+a standby group ready for future drops, and never flag a trusted scanner source:
 
-```
+```text
+policy {
+    address-group partners {
+        cidr [ 198.51.100.0/24 ];
+    }
+    address-group standby { }
+}
 ddos {
     detect {
         policy {
             default-action deny;
-            rule 198.51.100.0/24 { action allow; match destination; scope mitigation; }
-            rule 203.0.113.7/32   { action allow; match source;      scope detection;  }
+            rule @partners {
+                action allow;
+                match destination;
+                scope mitigation;
+            }
+            rule @standby {
+                action deny;
+            }
+            rule 203.0.113.7/32 {
+                action allow;
+                match source;
+                scope detection;
+            }
         }
     }
 }

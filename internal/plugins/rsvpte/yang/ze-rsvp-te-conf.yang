@@ -2,7 +2,9 @@ module ze-rsvp-te-conf {
     namespace "urn:ze:rsvp-te:conf";
     prefix rsvpteconf;
     import ze-extensions { prefix ze; }
+    import ze-policy-conf { prefix policy; }
     description "RSVP-TE protocol configuration (RFC 3209)";
+    revision 2026-12-15 { description "Switch reservation-policy sender-prefix and endpoint-prefix to policy:address-member for @group references, bare IPv4 hosts, and none."; }
     revision 2026-05-28 { description "Initial revision"; }
 
     container rsvp-te {
@@ -78,24 +80,24 @@ module ze-rsvp-te-conf {
                 }
 
                 leaf sender-prefix {
-                    type string {
-                        length "7..18";
-                    }
-                    ze:validate "ipv4-prefix";
-                    description "IPv4 prefix for the sender address. A /32 matches one host and /0 matches every
-                        IPv4 sender. Host bits are masked before matching. Omit this leaf to match any sender.";
-                    ze:help "Sender IPv4 prefix";
+                    type policy:address-member;
+                    description "IPv4 prefix, bare IPv4 host, @address-group reference, or none for the sender
+                        address. A /32 or bare host matches one sender and /0 matches every IPv4 sender.
+                        Host bits on a prefix are refused. Nonempty values must include at least one IPv4
+                        member; mixed groups use their IPv4 members only. Use none or a group resolving to
+                        nobody to match no sender. Omit this leaf to match any sender.";
+                    ze:help "Sender IPv4 prefix, host, @address-group, or none.";
                 }
 
                 leaf endpoint-prefix {
-                    type string {
-                        length "7..18";
-                    }
-                    ze:validate "ipv4-prefix";
-                    description "IPv4 prefix for the SESSION tunnel endpoint. A /32 matches one host and /0
-                        matches every IPv4 endpoint. Host bits are masked before matching. Omit this leaf to
-                        match any tunnel endpoint.";
-                    ze:help "Tunnel endpoint IPv4 prefix";
+                    type policy:address-member;
+                    description "IPv4 prefix, bare IPv4 host, @address-group reference, or none for the SESSION
+                        tunnel endpoint. A /32 or bare host matches one endpoint and /0 matches every IPv4
+                        endpoint. Host bits on a prefix are refused. Nonempty values must include at least
+                        one IPv4 member; mixed groups use their IPv4 members only. Use none or a group
+                        resolving to nobody to match no endpoint. Omit this leaf to match any tunnel
+                        endpoint.";
+                    ze:help "Tunnel endpoint IPv4 prefix, host, @address-group, or none.";
                 }
 
                 leaf action {

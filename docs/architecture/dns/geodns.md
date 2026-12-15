@@ -12,15 +12,40 @@ the longest-prefix matcher come from `internal/core/dnsserver`
 
 ## Config model
 
-A `source` maps a CIDR to a named `host-set`. Many prefixes can point at one
-set. Records are not inlined per source, because that duplicates the record
-list across every prefix that shares it.
+A `source` maps a `policy:address-member` key to a named `host-set`. Many
+prefixes can point at one set. Records are not inlined per source, because that
+duplicates the record list across every prefix that shares it.
 
-The ze YANG loader has no `leafref`, so the `host-set` reference is `type
-string` and `parseConfig` checks that every reference resolves. A dangling
-reference stops the commit.
+The `host-set` leaf uses a YANG `leafref` (`path "../../host-set/name"` with
+`require-instance true`), so the editor completes configured host-set names and
+schema validation stops a commit that names an unknown set. `expandGeoDNSSources`
+also checks that every source entry names a non-empty `host-set`, even when a
+key expands to zero prefixes.
 
-<!-- source: internal/plugins/geodns/config.go -- parseConfig, host-set resolution -->
+`source` keys accept canonical IPv4 or IPv6 CIDR prefixes, bare host addresses
+(normalized to `/32` or `/128`), and `@<name>` references to static CIDR
+`policy address-group` definitions. `expandGeoDNSSources` resolves the whole
+sorted key list together through `policygroup.ResolveStatic`:
+
+- **Host bits refused.** Explicit prefixes with host bits set are refused with
+  the corrected network address rather than masked silently.
+- **Empty placeholders and explicit nobody.** An empty placeholder group is
+  accepted beside at least one real key, while an all-empty key set is refused.
+  Bare `none` is refused as a list key, while a `@group` holding `none` or an
+  `invert yes` empty complement contributes zero source entries.
+- **Merge or refuse duplicates.** Identical `(prefix, host-set)` pairs merge
+  into one `sourceEntry`. Two keys that assign different host-sets to the same
+  canonical prefix are refused, naming both keys, the colliding prefix, and a
+  delete command (`sourceCollisionError`).
+- **Scoped startup validation.** `validateGeoDNSSources` is registered under
+  `service/geodns` (`RegisterScopedTreeValidator`) and defers shared member and
+  reference errors to `referenceFailures` via
+  `policy.DeferAddressValidationToReferenceWalk`, preserving
+  `ExcludedBlock.LeftOut` cause propagation at startup.
+
+<!-- source: internal/plugins/geodns/yang/ze-geodns-conf.yang -- list source, leaf prefix, leaf host-set -->
+<!-- source: internal/plugins/geodns/source.go -- parseGeoDNSSources, validateGeoDNSSources, expandGeoDNSSources, sourceCollisionError, buildMatcher -->
+<!-- source: internal/plugins/geodns/config.go -- parseGeoDNS -->
 <!-- source: internal/plugins/geodns/record.go -- addrRecord -->
 
 `parseConfig` also refuses a configured name the wire cannot carry: a label

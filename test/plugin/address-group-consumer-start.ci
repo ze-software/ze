@@ -1,0 +1,156 @@
+# Test: Does `ze start` isolate invalid `@missing` / left-out-definition address
+#       group references in all five consumer service blocks (`service/geodns`,
+#       `rsvp-te`, `vpn/ipsec`, `anomaly/shape`, `ddos/detect`) while keeping a
+#       healthy unrelated SSH service running, reporting every exclusion with its
+#       real cause in `show doctor | json` (`doctor-service-not-started`), and
+#       does `ze config validate` strictly refuse the same file?
+# Question: Through live `ze start`, `ze cli -c "show doctor | json"`, UDP DNS
+#           probing, and `ze config validate`:
+#   1. When `policy address-group broken-def` carries host bits (`198.51.100.7/24`)
+#      and `service/geodns` names `@broken-def` while `rsvp-te`, `vpn/ipsec`,
+#      `anomaly/shape`, and `ddos/detect` each name an undefined `@missing-*`
+#      group, does `ze start` exclude the broken definition and all five service
+#      blocks while starting healthy `environment ssh`?
+#   2. Does `show doctor | json` report `doctor-service-not-started` for
+#      `broken-def`, `GeoDNS service` (propagating the left-out `broken-def`
+#      cause and `198.51.100.0/24` repair via `ExcludedBlock.LeftOut`), `RSVP-TE`,
+#      `IPsec VPN`, `anomaly shaping`, and `DDoS detection`?
+#   3. Does the excluded GeoDNS listener stay unbound (refusing queries on `$PORT2`)?
+#   4. Does `ze config validate` strictly refuse the same file?
+# Why a unit test cannot decide it: proves the real startup loader, multi-pass
+# `excludeInvalidServiceBlocks` + `ExcludedBlock.LeftOut` cause propagation,
+# live hub doctor reporting over SSH, non-activation of excluded services, and
+# strict `ze config validate` parity end-to-end.
+# VALIDATES: spec-address-group-consumers-3-services-protocols AC-15.
+# PREVENTS: halting the whole daemon on one consumer's bad `@group`, starting an
+#           excluded service unrestricted, or a scoped tree validator preempting
+#           `referenceFailures` and losing `ExcludedBlock.LeftOut` cause propagation.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=consumer-start.conf:refused=config-yang-reference:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+policy {
+	address-group broken-def {
+		cidr [ 198.51.100.7/24 ];
+	}
+}
+service {
+	geodns {
+		enabled true;
+		listener loopback {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		zone geodns.example.;
+		host-set eu {
+			host app.geodns.example. {
+				address 10.10.0.1;
+			}
+		}
+		source @broken-def {
+			host-set eu;
+		}
+	}
+}
+rsvp-te {
+	router-id 10.0.0.1;
+	reservation-policy {
+		rule 10 {
+			sender-prefix @missing-rsvpte;
+			action deny;
+		}
+	}
+}
+vpn {
+	ipsec {
+		policy bypass-test {
+			action bypass;
+			direction out;
+			local {
+				prefix @missing-ipsec;
+			}
+			remote {
+				prefix 198.51.100.0/24;
+			}
+		}
+	}
+}
+anomaly {
+	shape {
+		mode shadow;
+		allowlist [ @missing-anomaly ];
+	}
+}
+ddos {
+	detect {
+		enabled true;
+		policy {
+			rule @missing-ddos {
+				action allow;
+				scope mitigation;
+			}
+		}
+	}
+}
+EOF_CONF
+
+# Daemon starts cleanly with healthy SSH while excluding broken-def + all 5 consumer blocks.
+cmd=background:seq=1:name=daemon:exec=ze start consumer-start.conf:ready=Ze running.
+expect=stderr:contains=code=doctor-service-not-started
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# Healthy SSH answers `show doctor | json` with all 6 exclusions and real causes
+# (including ExcludedBlock.LeftOut cause propagation from broken-def into service/geodns).
+cmd=foreground:seq=2:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:pattern="code":\s*"doctor-service-not-started"
+expect=stdout:contains=broken-def
+expect=stdout:contains=198.51.100.0/24
+expect=stdout:contains=GeoDNS service
+expect=stdout:contains=service geodns
+expect=stdout:contains=@broken-def
+expect=stdout:contains=RSVP-TE
+expect=stdout:contains=@missing-rsvpte
+expect=stdout:contains=IPsec VPN
+expect=stdout:contains=@missing-ipsec
+expect=stdout:contains=anomaly shaping
+expect=stdout:contains=@missing-anomaly
+expect=stdout:contains=DDoS detection
+expect=stdout:contains=@missing-ddos
+reject=stdout:contains=doctor-runtime-not-checked
+
+# Excluded GeoDNS block must not bind its UDP listener.
+cmd=foreground:seq=3:exec=le dns query --server 127.0.0.1:$PORT2 --name app.geodns.example. --type A:exit=1
+expect=stderr:contains=no reply from
+
+cmd=stop:seq=4:name=daemon:signal=term
+
+# Strict `ze config validate` refuses the exact same file with every real cause.
+cmd=foreground:seq=5:exec=ze config validate consumer-start.conf:exit=1
+expect=stdout:contains=198.51.100.7/24
+expect=stdout:contains=@missing-rsvpte
+expect=stdout:contains=@missing-ipsec
+expect=stdout:contains=@missing-anomaly
+expect=stdout:contains=@missing-ddos

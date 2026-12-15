@@ -252,11 +252,19 @@ func spdPoliciesOverlap(a, b []dataplane.SPParams) bool {
 
 // spdPoliciesShareASelector reports whether the two sets install one selector twice.
 func spdPoliciesShareASelector(a, b []dataplane.SPParams) bool {
+	if len(a) == 0 {
+		return false
+	}
+	if len(b) == 0 {
+		return false
+	}
+	seen := make(map[spdSelector]struct{}, len(a))
 	for i := range a {
-		for j := range b {
-			if selectorOf(&a[i]) == selectorOf(&b[j]) {
-				return true
-			}
+		seen[selectorOf(&a[i])] = struct{}{}
+	}
+	for j := range b {
+		if _, dup := seen[selectorOf(&b[j])]; dup {
+			return true
 		}
 	}
 	return false

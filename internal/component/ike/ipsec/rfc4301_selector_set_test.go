@@ -54,7 +54,7 @@ func derefType(ty reflect.Type) reflect.Type {
 	return ty
 }
 
-// RFC requirement: RFC4301-4.4.1.2-1 positive -- the SPD entry ParseIPsecConfig returns has no field that can hold more than one selector: no slice, array or map of a prefix, a port, or a struct holding one, so the model cannot carry a second selector set.
+// RFC requirement: RFC4301-4.4.1.2-1 positive -- the SPD entry ParseIPsecConfig returns carries one selector set (single Protocol, LocalPort, RemotePort, and ICMP fields, no collection of protocols, ports, or ICMP selectors, and Pairs []SPDPrefixPair holding only address-prefix pairs), so the model cannot carry a second selector set.
 func TestRFC4301SPDEntryCannotCarryASecondSelectorSet(t *testing.T) {
 	cfg, err := ParseIPsecConfig(spdTree("one", map[string]string{"action": "bypass", "protocol": "17"},
 		map[string]string{"prefix": "10.0.0.0/24", "port": "53"},
@@ -72,7 +72,19 @@ func TestRFC4301SPDEntryCannotCarryASecondSelectorSet(t *testing.T) {
 		//exhaustive:ignore
 		switch field.Type.Kind() {
 		case reflect.Slice, reflect.Array, reflect.Map:
-			if holdsSelector(field.Type.Elem()) {
+			if field.Name == "Pairs" {
+				elem := derefType(field.Type.Elem())
+				if elem.Kind() != reflect.Struct || elem.NumField() == 0 {
+					t.Errorf("SPDPolicy.Pairs element %v is not a non-empty address-pair struct", elem)
+				}
+				for pf := range elem.Fields() {
+					if pf.Type != reflect.TypeFor[*net.IPNet]() {
+						t.Errorf("SPDPolicy.Pairs.%s has type %v; address pairs may carry only *net.IPNet (no protocol, port, or ICMP selector)", pf.Name, pf.Type)
+					}
+				}
+				continue
+			}
+			if holdsSelector(field.Type.Elem()) || derefType(field.Type.Elem()) == reflect.TypeFor[ICMPSelector]() {
 				t.Errorf("SPDPolicy.%s is a %s of selectors: an entry could carry more than one selector set", field.Name, field.Type)
 			}
 		default:

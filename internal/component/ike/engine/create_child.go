@@ -894,7 +894,10 @@ func initiateChildCreate(sa *SA, espGroup ipsec.ESPGroup, group crypto.DHGroupID
 	if err != nil {
 		return nil, nil, err
 	}
-	tsi, tsr := proposeChildTSPayloads(sa)
+	tsi, tsr, err := proposeChildTSPayloadsChecked(sa)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	inner := make([]wire.PayloadEntry, 0, 6)
 	// RFC 7296 Section 1.3.1: "The USE_TRANSPORT_MODE notification MAY be included in a

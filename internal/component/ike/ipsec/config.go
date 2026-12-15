@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/secret"
 	"github.com/ze-software/ze/internal/component/ike/crypto"
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 var (
@@ -142,9 +143,18 @@ func parseUnmatched(t *config.Tree) (dataplane.SPAction, error) {
 	return 0, fmt.Errorf("ipsec unmatched %q: want discard or bypass", v)
 }
 
-// ParseIPsecConfig extracts IPsec configuration from the parsed config tree.
+// ParseIPsecConfig extracts IPsec configuration from a complete config tree,
+// resolving policy address-group references against the tree's policy section.
 // Returns an empty config if no vpn { ipsec {} } block is present.
 func ParseIPsecConfig(tree *config.Tree) (*IPsecConfig, error) {
+	return ParseIPsecConfigWithGroups(tree, config.PolicyLookup(tree))
+}
+
+// ParseIPsecConfigWithGroups extracts IPsec configuration from tree using the
+// explicitly delivered policygroup.Lookup. Section-based callers MUST pass the
+// lookup built from their delivered policy section so a missing delivery fails
+// closed on any @group reference.
+func ParseIPsecConfigWithGroups(tree *config.Tree, groups policygroup.Lookup) (*IPsecConfig, error) {
 	if tree == nil {
 		return EmptyConfig(), nil
 	}
@@ -199,7 +209,7 @@ func ParseIPsecConfig(tree *config.Tree) (*IPsecConfig, error) {
 	// and Section 4.4.1 needs one for BYPASS. Parsed before the peers because an
 	// operator entry outranks a peer entry by default, so a reader meets the
 	// higher-precedence half of the database first (spd_policy.go).
-	policies, err := parseSPDPolicies(ipsecRoot)
+	policies, err := parseSPDPolicies(ipsecRoot, groups)
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +233,7 @@ func ParseIPsecConfig(tree *config.Tree) (*IPsecConfig, error) {
 
 	if stsRoot := ipsecRoot.GetContainer("site-to-site"); stsRoot != nil {
 		for _, entry := range stsRoot.GetListOrdered("peer") {
-			p, err := parseSiteToSitePeer(entry.Key, entry.Value)
+			p, err := parseSiteToSitePeerWithGroups(entry.Key, entry.Value, groups)
 			if err != nil {
 				return nil, err
 			}
@@ -232,7 +242,7 @@ func ParseIPsecConfig(tree *config.Tree) (*IPsecConfig, error) {
 	}
 
 	if raRoot := ipsecRoot.GetContainer("remote-access"); raRoot != nil {
-		ra, err := parseRemoteAccess(raRoot)
+		ra, err := parseRemoteAccessWithGroups(raRoot, groups)
 		if err != nil {
 			return nil, err
 		}
@@ -573,6 +583,10 @@ func parseIKEProposal(groupName, numStr string, t *config.Tree) (IKEProposal, er
 }
 
 func parseSiteToSitePeer(name string, t *config.Tree) (SiteToSitePeer, error) {
+	return parseSiteToSitePeerWithGroups(name, t, policygroup.FromSection(map[string]any{}))
+}
+
+func parseSiteToSitePeerWithGroups(name string, t *config.Tree, groups policygroup.Lookup) (SiteToSitePeer, error) {
 	if err := validateName(name); err != nil {
 		return SiteToSitePeer{}, fmt.Errorf("ipsec peer %q: %w", name, err)
 	}
@@ -645,12 +659,6 @@ func parseSiteToSitePeer(name string, t *config.Tree) (SiteToSitePeer, error) {
 		}
 	}
 
-	selectors, err := parseTrafficSelectors(name, t)
-	if err != nil {
-		return peer, err
-	}
-	peer.TrafficSelectors = selectors
-
 	if v, ok := t.Get("ike-group"); ok {
 		peer.IKEGroup = v
 	}
@@ -670,6 +678,12 @@ func parseSiteToSitePeer(name string, t *config.Tree) (SiteToSitePeer, error) {
 		peer.ConnectionType = ct
 	}
 
+	selectors, err := parseTrafficSelectors(name, t, groups)
+	if err != nil {
+		return peer, err
+	}
+	peer.TrafficSelectors = selectors
+
 	if v, ok := t.Get("local-address"); ok {
 		// The leaf names the address this peer sends from, and nothing else: an
 		// absent leaf already means "the route's source" (or the interface address
@@ -688,7 +702,7 @@ func parseSiteToSitePeer(name string, t *config.Tree) (SiteToSitePeer, error) {
 	}
 
 	if authTree := t.GetContainer("authentication"); authTree != nil {
-		auth, err := parseAuthConfig(name, authTree)
+		auth, err := parseAuthConfigWithGroups(name, authTree, groups)
 		if err != nil {
 			return peer, err
 		}
@@ -704,7 +718,7 @@ func parseSiteToSitePeer(name string, t *config.Tree) (SiteToSitePeer, error) {
 	return peer, nil
 }
 
-func parseRemoteAccess(t *config.Tree) (RemoteAccessConfig, error) {
+func parseRemoteAccessWithGroups(t *config.Tree, groups policygroup.Lookup) (RemoteAccessConfig, error) {
 	ra := RemoteAccessConfig{
 		Pools: make(map[string]VirtualIPPool),
 		Users: make(map[string]EAPUser),
@@ -718,7 +732,7 @@ func parseRemoteAccess(t *config.Tree) (RemoteAccessConfig, error) {
 	}
 
 	if authTree := t.GetContainer("authentication"); authTree != nil {
-		auth, err := parseAuthConfig("remote-access", authTree)
+		auth, err := parseAuthConfigWithGroups("remote-access", authTree, groups)
 		if err != nil {
 			return ra, err
 		}
@@ -854,6 +868,10 @@ func parsePreSharedSecret(peerName string, t *config.Tree) (string, error) {
 }
 
 func parseAuthConfig(peerName string, t *config.Tree) (AuthConfig, error) {
+	return parseAuthConfigWithGroups(peerName, t, policygroup.FromSection(map[string]any{}))
+}
+
+func parseAuthConfigWithGroups(peerName string, t *config.Tree, groups policygroup.Lookup) (AuthConfig, error) {
 	var auth AuthConfig
 
 	modeStr, ok := t.Get("mode")
@@ -875,7 +893,7 @@ func parseAuthConfig(peerName string, t *config.Tree) (AuthConfig, error) {
 	if err := parseIdentityPolicy(peerName, t, &auth); err != nil {
 		return auth, err
 	}
-	if err := parseCertificatePolicy(peerName, t, &auth); err != nil {
+	if err := parseCertificatePolicy(peerName, t, &auth, groups); err != nil {
 		return auth, err
 	}
 	if err := parseSessionResumption(peerName, t, &auth); err != nil {

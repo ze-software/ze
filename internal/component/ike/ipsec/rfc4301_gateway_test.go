@@ -64,7 +64,7 @@ func TestRFC4301GatewayIsConfiguredForDestinationRanges(t *testing.T) {
 // PREVENTS: an administrator's range being silently replaced by a different one.
 // RFC requirement: RFC4301-4.5.3-1 negative -- a malformed destination range is refused naming the peer and the selector.
 func TestRFC4301GatewayRefusesAMalformedDestinationRange(t *testing.T) {
-	for _, bad := range []string{"10.2.0.0/33", "10.2.0.0", "not-a-prefix"} {
+	for _, bad := range []string{"10.2.0.0/33", "10.2.0.1/24", "not-a-prefix"} {
 		t.Run(bad, func(t *testing.T) {
 			_, err := ParseIPsecConfig(rfc4301GatewayTree("branch", "198.51.100.1", bad))
 			if err == nil {

@@ -101,6 +101,69 @@ rsvp-te {
   a bypass that merges at a next-next hop (for node protection).
   <!-- source: internal/plugins/rsvpte/register.go -- setupBypass -->
 
+### Reservation policy
+
+`reservation-policy` controls local RSVP reservation admission by sender and
+endpoint IPv4 address. Rules are evaluated in ascending numeric `index` order,
+and the first matching rule decides `permit` or `deny`. When no rule matches,
+`default-action` applies (`permit` by default).
+
+```text
+policy {
+    address-group pe {
+        cidr [ 10.0.0.0/30 2001:db8::/64 ];
+    }
+    address-group egress-hosts {
+        cidr [ 10.0.0.9 ];
+    }
+}
+rsvp-te {
+    reservation-policy {
+        default-action permit;
+        rule 10 {
+            sender-prefix @pe;
+            endpoint-prefix @egress-hosts;
+            action deny;
+        }
+    }
+}
+```
+
+Both `sender-prefix` and `endpoint-prefix` use `policy:address-member` and
+accept canonical IPv4 CIDR prefixes, bare IPv4 host addresses (normalized to
+`/32`), `@<name>` references to static CIDR `policy address-group` definitions,
+and literal `none`. Literal prefixes with host bits set are refused with the
+network address as the fix. Live `dns`, `url`, `country`, and `dynamic` groups
+are refused at commit.
+
+RSVP-TE signals IPv4 sessions only, so each side obeys these rules:
+
+- **Mixed-family groups contribute their IPv4 members.** An IPv6 member inside
+  a mixed group such as `@pe` above is ignored on the IPv4 match.
+- **IPv6-only values are refused.** A nonempty IPv6-only literal or group is
+  refused because it has no IPv4 member. Ze checks `Contribution.HasIPv4` before
+  checking `EmptyComplements`, so `cidr [ ::/0 ]; invert yes;` is refused as an
+  IPv6-only value rather than treated as nobody.
+- **Omitted versus `none`.** Omitting `sender-prefix` or `endpoint-prefix`
+  matches any address on that side. Writing literal `none`, a group holding
+  `cidr [ none ]`, or an IPv4 empty complement (`cidr [ 0.0.0.0/0 ]; invert yes;`)
+  matches nobody on that side, even on a `deny` rule, so evaluation falls
+  through to the next rule.
+- **Sole empty placeholder refused.** Because each leaf holds one value, a sole
+  reference to an empty placeholder group (`address-group standby { }`) is
+  refused.
+
+`rsvp-te` reads `policy` through `ConfigReads` and registers the `"rsvp-te"`
+scoped startup block. Editing a referenced `policy address-group` alone updates
+the live reservation policy on reload. At daemon start, a bad group reference
+or invalid reservation policy leaves only `rsvp-te` off with
+`doctor-service-not-started` while unrelated services start. Commit, reload,
+and `ze config validate` refuse the same configuration strictly.
+
+<!-- source: internal/plugins/rsvpte/policy.go -- parseReservationPolicy, parseReservationPolicyRule, parseReservationPolicySide, validateRSVPTEReservationPolicy, reservationPolicy.allows -->
+<!-- source: internal/plugins/rsvpte/register.go -- registerRSVPTE, parseConfigSections -->
+<!-- source: internal/plugins/rsvpte/yang/ze-rsvp-te-conf.yang -- reservation-policy -->
+
 ### What a commit changes
 
 A `commit` applies the rsvp-te block to the running daemon. `refresh-period` and
