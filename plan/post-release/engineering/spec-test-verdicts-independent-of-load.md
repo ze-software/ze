@@ -217,6 +217,7 @@ Runner to admission registry; runner to child (progress signal); fixture to daem
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | startup-wait-expires-under-load.md | 2026-11-14 | TestWebConfigJourneyOwnsStartup readiness case polls 3s of wall clock for its start child |
+| startup-wait-expires-under-load.md | 2026-12-15 | TestWebCallbackSharesStartupBudget/false: the 2s case budget kills the set-locale agent child before GET /locale |
 | test-verdict-depends-on-the-date.md | 2026-11-14 | TestReportListsUnderClaimAsCandidate: fixed fixture dates against a staleness rule that reads today's date |
 | gate-fires-outside-its-population.md | 2026-11-14 | scoped lint of internal/le/test/qemu refused "lint inputs changed during planning" on other sessions' edits to its imports (AC-12) |
 | gate-verdict-depends-on-the-machine.md | 2026-10-30 | TestRefreshPeerLinkScopesSkipsAnUnchangedTable reads the host neighbor table |
