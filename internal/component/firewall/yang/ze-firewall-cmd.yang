@@ -136,7 +136,7 @@ conntrack table exhaustion is dropping traffic.";
 
     container request {
         config false;
-        ze:help "Perform operational actions.";
+        ze:help "Commands that act on the running system.";
 
         container firewall {
             config false;
