@@ -7,6 +7,7 @@
 // Related: drain.go — Reactor.RunStopDrain, splitAndWriteDrainUpdate, drainProvenance
 // Related: session_write.go — Session.writeUpdateBodyWithDrain
 // Related: session_ownership.go — adjOutKeyFor, walkAnnouncedNLRI, adjOutWrite.allow
+// Related: drain_alloc_norace_test.go — assertDrainedWriteAddsNoAllocs, the comparison skipped under -race
 
 package reactor
 
@@ -984,6 +985,16 @@ func TestBGPDrainTagEveryRail(t *testing.T) {
 // and incurs zero extra allocations per write (drained or undrained) beyond
 // the sent event's existing copy.
 //
+// The drained-versus-undrained writeUpdateBody comparisons run in their own
+// subtests through assertDrainedWriteAddsNoAllocs, which compares only without
+// -race (drain_alloc_norace_test.go) and skips under it
+// (drain_alloc_race_test.go). Every writeUpdateBody, drained or undrained,
+// takes an adjOutWrite from adjOutWritePool, a sync.Pool whose New allocates
+// the struct and ten maps; under -race sync.Pool drops a quarter of puts at
+// random, so the floored AllocsPerRun samples of either side flip at random
+// and the difference is the detector's. Every other assertion, wire content
+// included, runs in both.
+//
 // VALIDATES: I-9, ai/rules/performance.md — zero hot-path allocation and zero
 // pool-buffer traffic when undrained; zero heap allocation for drained rewrite
 // when pooled buffers are warm.
@@ -1134,7 +1145,9 @@ func TestBGPDrainWriteIdleIsOneLoad(t *testing.T) {
 	})
 	require.GreaterOrEqual(t, discard.writes, 300, "drained forwarded pass must emit wire bytes on every run")
 	assert.Greater(t, discard.bytes/discard.writes, undrainedFwdBytesPerWrite, "drained forwarded writes must carry the added 65535:0 community")
-	assert.LessOrEqual(t, drainedFwdAllocs, undrainedFwdAllocs, "drained forwarded writeUpdateBody must add 0 extra heap allocations over undrained")
+	t.Run("forwarded-allocs", func(t *testing.T) {
+		assertDrainedWriteAddsNoAllocs(t, drainedFwdAllocs, undrainedFwdAllocs, "drained forwarded writeUpdateBody must add 0 extra heap allocations over undrained")
+	})
 
 	for range 3 {
 		clearAdjOut()
@@ -1157,7 +1170,9 @@ func TestBGPDrainWriteIdleIsOneLoad(t *testing.T) {
 	})
 	require.GreaterOrEqual(t, discard.writes, 300, "drained originated pass must emit wire bytes on every run")
 	assert.Greater(t, discard.bytes/discard.writes, undrainedOrigBytesPerWrite, "drained originated writes must carry the added 65535:0 community")
-	assert.LessOrEqual(t, drainedOrigAllocs, undrainedOrigAllocs, "drained originated writeUpdateBody must add 0 extra heap allocations over undrained")
+	t.Run("originated-allocs", func(t *testing.T) {
+		assertDrainedWriteAddsNoAllocs(t, drainedOrigAllocs, undrainedOrigAllocs, "drained originated writeUpdateBody must add 0 extra heap allocations over undrained")
+	})
 }
 
 // minAllocsPerRun returns the minimum of 3 testing.AllocsPerRun samples.

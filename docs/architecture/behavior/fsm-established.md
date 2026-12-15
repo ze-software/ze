@@ -158,7 +158,10 @@ holds at Ze before import policy. Which count judges a family is unchanged: an
 `offered` family is judged by its tally and never refused by its set, an
 `installed` family by its set, and a retained rs-client family (`offered` with a
 maximum) by its set at maximum+1. An identity of seven octets or fewer is packed
-into a `uint64` key; a longer one is stored once in a per-family arena of 64 KiB
+into a `uint64` and held in an open-addressed table of 8-octet slots, kept
+between 3/8 and 3/4 full and hashed with a per-set seed (a Go map would pad
+each slot to 16 octets: 37 octets per identity at 1M, against 17 here); a
+longer one is stored once in a per-family arena of 64 KiB
 chunks that never move, and the set is keyed by a string view into it, so an
 announcement allocates nothing per route. A withdrawal counts the identity's
 octets dead, and the family's arena and map are rebuilt compactly once the dead

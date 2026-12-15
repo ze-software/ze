@@ -9,5 +9,16 @@
     "producer": "internal/component/bgp/message/routerefresh.go::WriteTo",
     "producer-sha": "e2969d3958ef57f0",
     "break": "body of WriteTo replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2918-3-4",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc2918_reserved_field_test.go::TestRFC2918ReservedOctetIgnoredOnReceive",
+    "unit-sha": "2dcab98ed949e51e",
+    "claim-sha": "2933078ff9d9a986",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/selected_refresh_eor.go::Session.normalizeReceivedRouteRefresh",
+    "producer-sha": "bd412acceffeaa13",
+    "break": "body of Session.normalizeReceivedRouteRefresh replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

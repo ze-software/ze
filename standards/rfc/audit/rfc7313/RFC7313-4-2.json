@@ -22,16 +22,16 @@
     "internal/component/bgp/reactor/rfc7313_refresh_order_test.go::answerRefresh": "1dd5ef91f2373a49",
     "internal/component/bgp/reactor/rfc7313_refresh_order_test.go::refreshWireLabels": "43926236814a47bc",
     "internal/component/bgp/reactor/selected_refresh.go::Session.sendEngineRefreshMarker": "1901c90d8a4df7ec",
-    "internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh": "2489bee72a9e0059"
+    "internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh": "5feb53dd249b5591"
   },
-  "note": "Independent re-judgment against RFC 7313 Section 4 (standards/rfc/full/rfc7313.txt: \"After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message.\"), standards/rfc/short/rfc7313.md, and standards/rfc/discrimination/rfc7313/RFC7313-4-2.json after Stage 3 CLI command rationalization edits. Inspected git diff across all 23 cited code units and all 8 tagged test entries: in RIBManager.sendRoutes (rib_commands.go), RIBManager.queueSelectedRefresh (rib_selected_refresh.go), and RIBManager.replayLegacyRefresh (rib_selected_refresh.go), the only edits are structured Warn log \"fix\" hint strings updated from literal \"ze show bgp rib status\" to fixShowRIBStatus (\"ze show bgp rib | status\"). RIBManager.handleRefresh (rib.go), Peer.sendQueuedRefreshMarker and Peer.sendRefreshMarker (peer_send.go, where only an unrelated comment in sendUpdate changed), and reactorAPIAdapter.sendRouteRefreshContext (reactor_api_forward.go, where only eorNoPeerError help text changed) are byte-identical; all remaining 16 code units and all 8 tagged test entries (both positive and negative polarities, with verified discrimination records) are untouched. Complete Adj-RIB-Out re-advertisement strictly followed by EoRR (and suppression of EoRR on session retirement or cancellation) is unchanged. Verdict remains enforced.",
+  "note": "Independent re-judgment against RFC 7313 Section 4 (standards/rfc/full/rfc7313.txt: 'After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message.') and standards/rfc/discrimination/rfc7313/RFC7313-4-2.json after commit 2389f7a306 changed Session.handleRouteRefresh's gate to 'rr.Subtype != RouteRefreshNormal' (the capability decision moved to normalizeReceivedRouteRefresh in processValidatedMessage). Because Ze advertises EnhancedRouteRefresh with RouteRefresh (config_capabilities.go), the set of requests that reach ResendDirectAndConfiguredForPeer is unchanged, and the EoRR after the routes is emitted by the unchanged producers (sendEngineRefreshMarker, Peer.sendRefreshMarker, the bgp-rib refresh paths). All eight tagged entries are byte-identical; TestRFC7313EoRRFollowsTheRoutesItCloses still pins EoRR after the last route and its suppression on retirement or cancellation (negative), and TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer still asserts [borr, route, eorr]. Verdict remains enforced.",
   "requirement_sha": "6584db627c7f1be9",
   "tests": {
     "internal/component/bgp/message/routerefresh_test.go::TestRouteRefreshSubtypes": "30b8b3abfb09b975",
     "internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::TestRFC7313BoRRRoutesEoRRInOneSequence": "6c36a7ac2e243094",
     "internal/component/bgp/plugins/rib/rfc7313_test.go::TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR": "6bac50b1fd0dbbd0",
     "internal/component/bgp/plugins/route_refresh/handler/rfc7313_dispatch_test.go::TestDispatchBGPPeerEoRR": "bf7992ea6a608871",
-    "internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip": "2df90da3d7f67848",
+    "internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip": "b5f9cd163fcfc712",
     "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer": "5ef19819ce1b6c63",
     "internal/component/bgp/reactor/rfc7313_refresh_order_test.go::TestRFC7313EoRRFollowsTheRoutesItCloses": "8059230de2e01de3",
     "internal/component/bgp/reactor/rfc7313_refresh_order_test.go::TestRFC7313EoRRFollowsTheRoutesItCloses#2": "8059230de2e01de3"
@@ -41,7 +41,7 @@
     "internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::TestRFC7313BoRRRoutesEoRRInOneSequence": "dd0109500dd02a1f",
     "internal/component/bgp/plugins/rib/rfc7313_test.go::TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR": "dcc59f1c4ef5444a",
     "internal/component/bgp/plugins/route_refresh/handler/rfc7313_dispatch_test.go::TestDispatchBGPPeerEoRR": "364103f5f9c61a8f",
-    "internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip": "ee87589a322ef48b",
+    "internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip": "d59ae56c7c76ece3",
     "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer": "b8badf244c22d04e",
     "internal/component/bgp/reactor/rfc7313_refresh_order_test.go::TestRFC7313EoRRFollowsTheRoutesItCloses": "8296e44e921332e8",
     "internal/component/bgp/reactor/rfc7313_refresh_order_test.go::TestRFC7313EoRRFollowsTheRoutesItCloses#2": "8296e44e921332e8"

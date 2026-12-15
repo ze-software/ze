@@ -5,6 +5,7 @@
 package reactor
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -517,10 +518,12 @@ func TestPrefixCountInstalledReplacementUpdateIsNotAnOverflow(t *testing.T) {
 	// set membership below is the replacement, and it says more: it names WHICH
 	// two prefixes the family now holds, which a credit balance of zero could
 	// not distinguish from the wrong two.
-	assert.Equal(t, map[uint64]struct{}{
-		packShortPrefixKey([]byte{24, 10, 0, 5}): {},
-		packShortPrefixKey([]byte{24, 10, 0, 6}): {},
-	}, s.prefixCounts.shortSets[ipv4UKey])
+	want := []uint64{
+		packShortPrefixKey([]byte{24, 10, 0, 5}),
+		packShortPrefixKey([]byte{24, 10, 0, 6}),
+	}
+	slices.Sort(want)
+	assert.Equal(t, want, packedMembers(s.prefixCounts.shortSets[ipv4UKey]))
 	assert.Empty(t, s.prefixCounts.sets[ipv4UKey])
 }
 

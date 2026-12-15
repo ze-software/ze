@@ -271,13 +271,13 @@ type prefixCounts struct {
 	// shortSets holds, per family, every accepted NLRI identity of length <=
 	// maxShortPrefixKeyLen (7 octets) packed into a uint64 via
 	// packShortPrefixKey. This covers all non-ADD-PATH IPv4 prefixes (1..5
-	// octets) and IPv6 prefixes up to /48 (1..7 octets) in pointer-free Go map
-	// buckets with zero per-prefix heap allocations.
+	// octets) and IPv6 prefixes up to /48 (1..7 octets) in a packedIdentitySet,
+	// 8 octets a slot, with zero per-prefix heap allocations.
 	//
 	// Every family of every peer keeps its set, whatever its `count` setting:
 	// the set's size is the family's routes-received (session_prefix_set.go).
 	// Only an installed or a retained family is ever refused by it.
-	shortSets map[uint32]map[uint64]struct{}
+	shortSets map[uint32]*packedIdentitySet
 
 	// sets holds, per family, every accepted NLRI identity longer than
 	// maxShortPrefixKeyLen octets (such as IPv6 /49../128, VPN, FlowSpec and
@@ -298,7 +298,7 @@ type prefixCounts struct {
 	// one prefix, because neither counts the announcement.
 	//
 	// Both maps stay nil until a family receives a route, and each per-family
-	// inner map is allocated lazily on first insertion of a key in its length
+	// set is allocated lazily on first insertion of a key in its length
 	// class, so an IPv4-only peer never allocates sets[fk].
 	sets map[uint32]map[string]struct{}
 
@@ -309,10 +309,11 @@ type prefixCounts struct {
 	// peer has not re-sent since. Nil outside an enhanced route refresh.
 	stale map[uint32]*staleRouteSet
 
-	// peakSet records the highest total cardinality (len(shortSets[fk]) +
+	// peakSet records the highest total cardinality (shortSets[fk].len() +
 	// len(sets[fk])) reached by each family's prefix set so
-	// reclaimEmptyPrefixSets can delete empty maps that grew past
-	// prefixSetReclaimMinPeak and release their Go map buckets.
+	// reclaimEmptyPrefixSets can delete empty sets that grew past
+	// prefixSetReclaimMinPeak, releasing the packed table of the packed
+	// identities and the Go map buckets and arena of the long ones.
 	peakSet map[uint32]int
 
 	// installed holds the family keys whose `count` leaf asked for

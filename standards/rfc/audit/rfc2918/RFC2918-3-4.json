@@ -3,22 +3,23 @@
     "internal/component/bgp/message/routerefresh.go::RouteRefresh.WriteTo": "b2b5570a8bc6fda1",
     "internal/component/bgp/reactor/rfc2918_reactor_route_refresh_test.go::newRefreshPeer": "cf3fd6491d83f2c3",
     "internal/component/bgp/reactor/rfc2918_reserved_field_test.go::setupEstablishedSessionRFC2918RouteRefresh": "31540438cb6672f0",
-    "internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh": "2489bee72a9e0059",
+    "internal/component/bgp/reactor/selected_refresh_eor.go::Session.normalizeReceivedRouteRefresh": "f125f2af3e6fc7cd",
+    "internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh": "5feb53dd249b5591",
     "internal/component/bgp/reactor/session_handlers.go::Session.screenRouteRefresh": "58b7418e2d9a101b",
     "internal/component/bgp/reactor/session_handlers.go::Session.validateRouteRefreshLength": "92340b39a56842f8",
     "internal/component/bgp/reactor/session_read.go::Session.deliverReceivedMessage": "72f284569ded1c0c"
   },
-  "note": "Independent re-judgment against RFC 2918 Section 3 ('Res. - Reserved (8 bit) field. Should be set to 0 by the sender and ignored by the receiver.') after commit 681e68ebde updated Session.handleRouteRefresh to answer normal ROUTE-REFRESH for rib-from-disable peers via Reactor.ResendDirectAndConfiguredForPeer. Re-read standards/rfc/full/rfc2918.txt Section 3, standards/rfc/short/rfc2918.md, Session.handleRouteRefresh, Session.screenRouteRefresh, Session.validateRouteRefreshLength, and all three tagged test units (TestRFC2918SentRequestReservedOctetIsZero, TestRFC2918ReservedOctetIgnoredOnReceive, TestRFC2918ReservedOctetDoesNotExemptTheMessage). On send, both sendRouteRefresh and SoftClearPeer still assert exact four-byte body 00 01 00 01. On receive without capability 70, Session.handleRouteRefresh only returns early on non-zero subtype when s.negotiated.EnhancedRouteRefresh is true, so non-zero Reserved octets (0x00, 0x01, 0x02, 0xAA, 0xFF) are still ignored on both onMessageReceived/onRefreshRecv delivery and the new rib-from-disable reactor refresh path (which passes only AFI/SAFI). The 5-octet negative with Reserved 0xAA is still rejected in validateRouteRefreshLength before delivery with ErrInvalidMessage and zero callbacks. Verdict remains enforced.",
+  "note": "Independent re-judgment against RFC 2918 Section 3 (standards/rfc/full/rfc2918.txt: 'Res. - Reserved (8 bit) field. Should be set to 0 by the sender and ignored by the receiver.') after commit 2389f7a306 moved the receive-side decision out of Session.handleRouteRefresh: processValidatedMessage now calls Session.normalizeReceivedRouteRefresh once, after screenRouteRefresh, so every reader (the received route set, onMessageReceived and the import observation, handleRouteRefresh) reads one 4-octet body whose third octet is 0 for a peer that did not send capability 70; handleRouteRefresh tests no capability itself. Re-read the working-tree TestRFC2918ReservedOctetIgnoredOnReceive: its expectation changed from the raw body to 00 01 00 01, which still proves the octet is ignored and is stronger (no consumer can read it), and it still asserts for 0x00, 0x01, 0x02, 0xAA and 0xFF exactly one onMessageReceived, one onRefreshRecv, no NOTIFICATION before a 200 ms deadline and Established; the discrimination record for this unit breaks normalizeReceivedRouteRefresh. TestRFC2918ReservedOctetDoesNotExemptTheMessage (5-octet body, Reserved 0xAA, refused with ErrInvalidMessage before any callback) and the sender test TestRFC2918SentRequestReservedOctetIsZero (exact body 00 01 00 01 from sendRouteRefresh and SoftClearPeer) are unchanged. Residual, not a weakness: onRefreshRecv fires before handleRouteRefresh's subtype gate and no tagged test drives a rib-from-disable peer with a non-zero Reserved octet, so a change that handed handleRouteRefresh an un-normalized copy while delivery kept the normalized one would escape; the code passes one reassigned body variable to both. Verdict remains enforced.",
   "requirement_sha": "cd4c55554fb5f84e",
   "tests": {
     "internal/component/bgp/reactor/rfc2918_reactor_b_test.go::TestRFC2918SentRequestReservedOctetIsZero": "808d5a26b55d68e9",
-    "internal/component/bgp/reactor/rfc2918_reserved_field_test.go::TestRFC2918ReservedOctetDoesNotExemptTheMessage": "4df907d585518ebc",
-    "internal/component/bgp/reactor/rfc2918_reserved_field_test.go::TestRFC2918ReservedOctetIgnoredOnReceive": "4df907d585518ebc"
+    "internal/component/bgp/reactor/rfc2918_reserved_field_test.go::TestRFC2918ReservedOctetDoesNotExemptTheMessage": "0c0d424194963825",
+    "internal/component/bgp/reactor/rfc2918_reserved_field_test.go::TestRFC2918ReservedOctetIgnoredOnReceive": "0c0d424194963825"
   },
   "units": {
     "internal/component/bgp/reactor/rfc2918_reactor_b_test.go::TestRFC2918SentRequestReservedOctetIsZero": "9b0a8247bdcb2ad0",
     "internal/component/bgp/reactor/rfc2918_reserved_field_test.go::TestRFC2918ReservedOctetDoesNotExemptTheMessage": "b31aa7a29bdcd439",
-    "internal/component/bgp/reactor/rfc2918_reserved_field_test.go::TestRFC2918ReservedOctetIgnoredOnReceive": "739cccd17a0aff60"
+    "internal/component/bgp/reactor/rfc2918_reserved_field_test.go::TestRFC2918ReservedOctetIgnoredOnReceive": "025fb33d09641e43"
   },
   "verdict": "enforced"
 }

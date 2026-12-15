@@ -20,5 +20,16 @@
     "producer": "internal/component/bgp/plugins/rib/rib_refresh_rx.go::RIBManager.handleEoRRForPeer",
     "producer-sha": "10caa5b42ba691a2",
     "break": "body of RIBManager.handleEoRRForPeer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7313-4-5",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc7313_received_set_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet",
+    "unit-sha": "985f0cce37350250",
+    "claim-sha": "d2f390dadf48fb69",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/selected_refresh_eor.go::Session.normalizeReceivedRouteRefresh",
+    "producer-sha": "bd412acceffeaa13",
+    "break": "body of Session.normalizeReceivedRouteRefresh replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

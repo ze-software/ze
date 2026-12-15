@@ -182,7 +182,7 @@ func TestShortPrefixSetIPv4ZeroAllocAndSemantics(t *testing.T) {
 	checkOK(t, s, announceSlash24Range(0, 2))
 	assert.Equal(t, int64(2), s.prefixCounts.counts[ipv4UKey])
 	assert.Equal(t, 2, s.prefixCounts.setLen(ipv4UKey))
-	assert.Len(t, s.prefixCounts.shortSets[ipv4UKey], 2)
+	assert.Equal(t, 2, s.prefixCounts.shortSets[ipv4UKey].len())
 	assert.Nil(t, s.prefixCounts.sets, "IPv4-only session must never allocate string sets")
 	assert.True(t, s.prefixCounts.hasKey(ipv4UKey, []byte{24, 10, 0, 0}))
 	assert.True(t, s.prefixCounts.hasKey(ipv4UKey, []byte{24, 10, 0, 1}))
@@ -190,12 +190,12 @@ func TestShortPrefixSetIPv4ZeroAllocAndSemantics(t *testing.T) {
 	// Duplicate re-announce does not change cardinality.
 	checkOK(t, s, announceSlash24Range(0, 2))
 	assert.Equal(t, int64(2), s.prefixCounts.counts[ipv4UKey])
-	assert.Len(t, s.prefixCounts.shortSets[ipv4UKey], 2)
+	assert.Equal(t, 2, s.prefixCounts.shortSets[ipv4UKey].len())
 
 	// Unmatched withdrawal does not free a slot.
 	checkOK(t, s, withdrawSlash24Range(99, 1))
 	assert.Equal(t, int64(2), s.prefixCounts.counts[ipv4UKey])
-	assert.Len(t, s.prefixCounts.shortSets[ipv4UKey], 2)
+	assert.Equal(t, 2, s.prefixCounts.shortSets[ipv4UKey].len())
 
 	// Over-limit UPDATE carrying withdraw of held key + re-announce of same key +
 	// new key must be dropped and rolled back cleanly.
@@ -210,7 +210,7 @@ func TestShortPrefixSetIPv4ZeroAllocAndSemantics(t *testing.T) {
 	assert.Nil(t, notif)
 	assert.True(t, drop)
 	assert.Equal(t, int64(2), s.prefixCounts.counts[ipv4UKey])
-	assert.Len(t, s.prefixCounts.shortSets[ipv4UKey], 2)
+	assert.Equal(t, 2, s.prefixCounts.shortSets[ipv4UKey].len())
 	assert.True(t, s.prefixCounts.hasKey(ipv4UKey, []byte{24, 10, 0, 0}))
 	assert.True(t, s.prefixCounts.hasKey(ipv4UKey, []byte{24, 10, 0, 1}))
 	assert.False(t, s.prefixCounts.hasKey(ipv4UKey, []byte{24, 10, 0, 5}))
@@ -240,7 +240,7 @@ func TestShortPrefixSetIPv4ZeroAllocAndSemantics(t *testing.T) {
 		s.prefixSetJournal = s.prefixSetJournal[:0]
 	})
 	assert.Equal(t, float64(0), rollbackAllocs, "IPv4 shortSet rollback must allocate 0 times")
-	assert.Len(t, s.prefixCounts.shortSets[ipv4UKey], 2)
+	assert.Equal(t, 2, s.prefixCounts.shortSets[ipv4UKey].len())
 
 	// Steady-state announce + withdraw churn must allocate 0 times.
 	churnSettings := newTestPeerSettingsWithPrefix(1000, 0)
@@ -334,7 +334,7 @@ func TestLongPrefixSetIPv6AndAddPathIPv4(t *testing.T) {
 		checkOK(t, s, mpReachIPv6Body(append(append([]byte(nil), v6Short0...), v6Long0...)))
 		assert.Equal(t, int64(2), s.prefixCounts.counts[ipv6UKey])
 		assert.Equal(t, 2, s.prefixCounts.setLen(ipv6UKey))
-		assert.Len(t, s.prefixCounts.shortSets[ipv6UKey], 1)
+		assert.Equal(t, 1, s.prefixCounts.shortSets[ipv6UKey].len())
 		assert.Len(t, s.prefixCounts.sets[ipv6UKey], 1)
 
 		// Mixed overflow: withdraw held /32, then announce two new prefixes
@@ -348,7 +348,7 @@ func TestLongPrefixSetIPv6AndAddPathIPv4(t *testing.T) {
 		assert.True(t, s.prefixCounts.hasKey(ipv6UKey, v6Long0), "held /64 must remain")
 		assert.False(t, s.prefixCounts.hasKey(ipv6UKey, v6Short1), "refused /32 must not remain")
 		assert.False(t, s.prefixCounts.hasKey(ipv6UKey, v6Long1), "refused /64 must not remain")
-		assert.Len(t, s.prefixCounts.shortSets[ipv6UKey], 1)
+		assert.Equal(t, 1, s.prefixCounts.shortSets[ipv6UKey].len())
 		assert.Len(t, s.prefixCounts.sets[ipv6UKey], 1)
 	})
 
@@ -447,7 +447,7 @@ func TestPrefixSetReclaimedOnMassWithdrawal(t *testing.T) {
 		require.False(t, drop)
 	}
 	require.Equal(t, int64(prefixSetReclaimMinPeak), s.prefixCounts.counts[ipv4UKey])
-	require.Equal(t, prefixSetReclaimMinPeak, len(s.prefixCounts.shortSets[ipv4UKey]))
+	require.Equal(t, prefixSetReclaimMinPeak, s.prefixCounts.shortSets[ipv4UKey].len())
 	require.Nil(t, s.prefixCounts.sets, "IPv4 prefixes must not allocate string sets")
 	require.Equal(t, prefixSetReclaimMinPeak, s.prefixCounts.peakSet[ipv4UKey])
 	assert.Nil(t, s.prefixSetWalk.shortSet, "prefixSetWalk.shortSet must not linger after checkPrefixLimits")
@@ -465,7 +465,7 @@ func TestPrefixSetReclaimedOnMassWithdrawal(t *testing.T) {
 	assert.False(t, shortExists, "emptied short prefix set above peak threshold must be deleted")
 	_, peakExists := s.prefixCounts.peakSet[ipv4UKey]
 	assert.False(t, peakExists, "peak watermark must be cleared alongside the deleted set")
-	assert.Nil(t, s.prefixSetWalk.shortSet, "prefixSetWalk.shortSet must not pin the deleted map")
+	assert.Nil(t, s.prefixSetWalk.shortSet, "prefixSetWalk.shortSet must not pin the deleted set")
 	assert.Nil(t, s.prefixSetWalk.set, "prefixSetWalk.set must not pin a deleted map")
 
 	// Unmatched withdrawal after reclaim must not recreate the map.
@@ -481,7 +481,7 @@ func TestPrefixSetReclaimedOnMassWithdrawal(t *testing.T) {
 	require.Nil(t, notif)
 	require.False(t, drop)
 	assert.Equal(t, int64(3), s.prefixCounts.counts[ipv4UKey])
-	assert.Len(t, s.prefixCounts.shortSets[ipv4UKey], 3)
+	assert.Equal(t, 3, s.prefixCounts.shortSets[ipv4UKey].len())
 	assert.Nil(t, s.prefixCounts.sets)
 	assert.Equal(t, 3, s.prefixCounts.peakSet[ipv4UKey])
 	assert.Nil(t, s.prefixSetWalk.shortSet)
@@ -511,7 +511,7 @@ func TestPrefixSetNotReclaimedBelowPeakThreshold(t *testing.T) {
 	assert.Equal(t, int64(0), s.prefixCounts.counts[ipv4UKey])
 	set, setExists := s.prefixCounts.shortSets[ipv4UKey]
 	assert.True(t, setExists, "small short set below threshold should be retained for reuse")
-	assert.Empty(t, set)
+	assert.Zero(t, set.len())
 	assert.Nil(t, s.prefixCounts.sets)
 	assert.Nil(t, s.prefixSetWalk.shortSet)
 	assert.Nil(t, s.prefixSetWalk.set)

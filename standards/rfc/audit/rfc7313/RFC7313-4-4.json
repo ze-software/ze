@@ -1,15 +1,21 @@
 {
-  "note": "Independent re-judgment against RFC 7313 Section 4 ('When a BGP speaker receives a BoRR message from a peer, it MUST mark all the routes with the given Address Family Identifier and Subsequent Address Family Identifier, <AFI, SAFI> [RFC2918], from that peer as stale.', scoped to peers that advertised Enhanced Route Refresh Capability 70) after commit 0c97d3b675. Re-read standards/rfc/full/rfc7313.txt Section 4, standards/rfc/short/rfc7313.md, RIBManager.handleBoRRForPeer (unchanged), Session.normalizeReceivedRouteRefresh (unchanged), and both tagged test units (TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale and TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR). The only edits to both tests pass &bgptypes.RawMessage{...} and &gotMsg to match the *bgptypes.RawMessage pointer signature of JSONEncoder.Message and bgpformat.AppendMessage; every positive and negative assertion across structured and JSON rails (marking all peer 1 IPv4 routes stale on BoRR, leaving peer 1 IPv6, peer 2 IPv4, and subtype-0 refresh fresh, and normalizing RFC-2918-only Reserved=1 to subtype 0 while preserving Cap-70 BoRR=1) is byte-for-byte intact. Verdict remains enforced.",
+  "code": {
+    "internal/component/bgp/reactor/selected_refresh_eor.go::Session.normalizeReceivedRouteRefresh": "f125f2af3e6fc7cd",
+    "internal/component/bgp/reactor/session_prefix_set.go::Session.applyReceivedRefreshMarker": "6f7e7c84483f3f66"
+  },
+  "note": "Independent re-judgment against RFC 7313 Section 4 (standards/rfc/full/rfc7313.txt: 'When a BGP speaker receives a BoRR message from a peer, it MUST mark all the routes with the given Address Family Identifier and Subsequent Address Family Identifier, <AFI, SAFI> [RFC2918], from that peer as stale.', scoped by 'applicable only if a BGP speaker has received the \"Enhanced Route Refresh Capability\" from a peer'). Since the last verdict, TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale changed only by dropping the local-AS argument from six insertSelectedRoute calls (commit f6df6a226f, already in HEAD, no working-tree diff); every assertion (all peer 1 IPv4 routes stale on BoRR, peer 1 IPv6, peer 2 IPv4 and a subtype-0 refresh left fresh, on the structured and JSON rails) is intact. New negative TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet drives ReadAndProcess through the peer's own receiver and asserts, from a peer without capability 70, a third octet of 1 delivered as subtype 0 ('type':'refresh'), no RefreshBegin import observation and no route moved into the session's stale set; its paired arm with capability 70 asserts 'borr', RefreshBegin and both routes moved, so the negative cannot pass on a receiver that ignores every BoRR. That isolates the capability scope and proves the session's received route set (applyReceivedRefreshMarker, markStale) moves with bgp-rib. TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR still pins the normalization. Verdict remains enforced.",
   "requirement_sha": "6460051606a15a4b",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale": "f56edd94d9200f35",
-    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "f56edd94d9200f35",
-    "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR": "99ccd563ddf7791d"
+    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale": "5307f4fd9bb74422",
+    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "5307f4fd9bb74422",
+    "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR": "99ccd563ddf7791d",
+    "internal/component/bgp/reactor/rfc7313_received_set_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet": "392870bbf8ea5b2c"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale": "f3103a31b04ac7d5",
-    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "f3103a31b04ac7d5",
-    "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR": "bb93f4805c7206dc"
+    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale": "90001d36f886514c",
+    "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "90001d36f886514c",
+    "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR": "bb93f4805c7206dc",
+    "internal/component/bgp/reactor/rfc7313_received_set_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet": "82281221da96d591"
   },
   "verdict": "enforced"
 }

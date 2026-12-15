@@ -100,7 +100,8 @@ func setupEstablishedSessionRFC2918RouteRefresh(t *testing.T) (*Session, net.Con
 // every time.
 //
 // VALIDATES: a non-zero Reserved octet neither refuses the message nor withholds it from
-// the consumers that perform the re-advertisement RFC 2918 Section 4 mandates.
+// the consumers that perform the re-advertisement RFC 2918 Section 4 mandates, and the
+// consumer onMessageReceived reads it as 0.
 // PREVENTS: a receiver that reads the octet on a session where RFC 7313 was never
 // negotiated, which would drop a conforming peer's refresh request on the floor.
 //
@@ -109,11 +110,7 @@ func setupEstablishedSessionRFC2918RouteRefresh(t *testing.T) (*Session, net.Con
 // none of them means anything, so all four must land where a zero octet lands. The zero
 // case runs first, as the baseline the rest are held to.
 //
-// RFC requirement: RFC2918-3-4 positive -- the Reserved octet is "ignored by the
-// receiver". handleRouteRefresh (session_handlers.go) returns before it reads the octet
-// when negotiated.EnhancedRouteRefresh is false. The ROUTE-REFRESH therefore reaches
-// onMessageReceived and onRefreshRecv, no NOTIFICATION is written, and the session stays
-// Established.
+// RFC requirement: RFC2918-3-4 positive -- the Reserved octet is "ignored by the receiver". From a peer that did not send capability 70, a ROUTE-REFRESH whose Reserved octet is 0x00, 0x01, 0x02, 0xAA or 0xFF reaches onMessageReceived as one body, 00 01 00 01 (AFI and SAFI as sent, the octet read as 0 because processValidatedMessage calls normalizeReceivedRouteRefresh), reaches onRefreshRecv once, writes no NOTIFICATION, and leaves the session Established.
 func TestRFC2918ReservedOctetIgnoredOnReceive(t *testing.T) {
 	reserved := []struct {
 		name  string
@@ -136,8 +133,8 @@ func TestRFC2918ReservedOctetIgnoredOnReceive(t *testing.T) {
 			session.onMessageReceived = func(_ *Session, _ netip.Addr, msgType msgtype.MessageType, raw []byte, _ *wireu.WireUpdate, _ bgpctx.ContextID, _ rpc.MessageDirection, _ BufHandle, _ map[string]any, _ string, _ uint64) bool {
 				if msgType == msgtype.TypeROUTEREFRESH {
 					messageCallbacks++
-					assert.Equal(t, []byte{0x00, 0x01, tt.octet, 0x01}, raw,
-						"the body must reach the consumer byte-identical, Reserved octet included")
+					assert.Equal(t, []byte{0x00, 0x01, 0x00, 0x01}, raw,
+						"every consumer reads the Reserved octet as 0, whatever the peer sent")
 				}
 				return false
 			}

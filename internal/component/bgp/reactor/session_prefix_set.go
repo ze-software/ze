@@ -55,7 +55,7 @@ func (a *identityArena) store(key []byte) string {
 	chunk = append(chunk, key...)
 	a.chunks[last] = chunk
 	a.liveOctets += len(key)
-	return unsafe.String(&chunk[start], len(key))
+	return unsafe.String(&chunk[start], len(key)) //nolint:gosec // audited: chunks never move or shrink while a view of them is in a set
 }
 
 // release counts the octets of an identity its set no longer holds as dead.
@@ -66,7 +66,7 @@ func (a *identityArena) release(octets int) {
 
 // compactDue reports whether the set over this arena is due a rebuild: its
 // dead octets exceed its live octets, and reach one chunk. The second bound
-// amortises the rebuild for a small set: without it, a set of a few identities
+// amortizes the rebuild for a small set: without it, a set of a few identities
 // would be rebuilt, a fresh chunk included, on almost every withdrawal.
 func (a *identityArena) compactDue() bool {
 	if a.deadOctets <= a.liveOctets {
@@ -82,18 +82,18 @@ func compactLongSet(set map[string]struct{}) (map[string]struct{}, *identityAren
 	rebuilt := &identityArena{}
 	out := make(map[string]struct{}, len(set))
 	for key := range set {
-		out[rebuilt.store(unsafe.Slice(unsafe.StringData(key), len(key)))] = struct{}{}
+		out[rebuilt.store(unsafe.Slice(unsafe.StringData(key), len(key)))] = struct{}{} //nolint:gosec // audited: read-only view, copied into the new arena before the old one is dropped
 	}
 	return out, rebuilt
 }
 
 // staleRouteSet holds the identities of one family that a received RFC 7313
 // BoRR marked stale and that the peer has not re-sent since. It has the form
-// of the family's current set: a packed short-identity map, a long-identity
+// of the family's current set: a packed short-identity set, a long-identity
 // map and the arena under it. An identity lives in the current set or in the
 // stale set, never both, so the refresh adds no memory per identity.
 type staleRouteSet struct {
-	short map[uint64]struct{}
+	short *packedIdentitySet
 	long  map[string]struct{}
 	arena *identityArena
 }
@@ -103,15 +103,15 @@ func (st *staleRouteSet) size() int {
 	if st == nil {
 		return 0
 	}
-	return len(st.short) + len(st.long)
+	return st.short.len() + len(st.long)
 }
 
 // insertShort puts a packed identity back into the stale set.
 func (st *staleRouteSet) insertShort(sk uint64) {
 	if st.short == nil {
-		st.short = make(map[uint64]struct{})
+		st.short = &packedIdentitySet{}
 	}
-	st.short[sk] = struct{}{}
+	st.short.insert(sk)
 }
 
 // insertLong stores a long identity into the stale set.
@@ -125,15 +125,15 @@ func (st *staleRouteSet) insertLong(key []byte) {
 	st.long[st.arena.store(key)] = struct{}{}
 }
 
-// shortSetFor returns fk's packed short-key set, building the outer and inner
-// maps lazily on first use.
-func (pc *prefixCounts) shortSetFor(fk uint32) map[uint64]struct{} {
+// shortSetFor returns fk's packed short-key set, building the outer map and
+// the set lazily on first use.
+func (pc *prefixCounts) shortSetFor(fk uint32) *packedIdentitySet {
 	if pc.shortSets == nil {
-		pc.shortSets = make(map[uint32]map[uint64]struct{})
+		pc.shortSets = make(map[uint32]*packedIdentitySet)
 	}
 	set, ok := pc.shortSets[fk]
 	if !ok {
-		set = make(map[uint64]struct{})
+		set = &packedIdentitySet{}
 		pc.shortSets[fk] = set
 	}
 	return set
@@ -165,7 +165,7 @@ func (pc *prefixCounts) longSetFor(fk uint32) (map[string]struct{}, *identityAre
 // current set and, during an enhanced route refresh, the stale set. It is the
 // family's routes-received, and the size set-based enforcement judges.
 func (pc *prefixCounts) setLen(fk uint32) int {
-	return len(pc.shortSets[fk]) + len(pc.sets[fk]) + pc.stale[fk].size()
+	return pc.shortSets[fk].len() + len(pc.sets[fk]) + pc.stale[fk].size()
 }
 
 // hasKey reports whether fk's route set, current or stale, holds the wire
@@ -174,14 +174,13 @@ func (pc *prefixCounts) hasKey(fk uint32, key []byte) bool {
 	stale := pc.stale[fk]
 	if len(key) <= maxShortPrefixKeyLen {
 		sk := packShortPrefixKey(key)
-		if _, ok := pc.shortSets[fk][sk]; ok {
+		if pc.shortSets[fk].has(sk) {
 			return true
 		}
 		if stale == nil {
 			return false
 		}
-		_, ok := stale.short[sk]
-		return ok
+		return stale.short.has(sk)
 	}
 	if _, ok := pc.sets[fk][string(key)]; ok {
 		return true
@@ -375,13 +374,15 @@ func (s *Session) applyPrefixSetSection(sec prefixSection, hasLimits bool) (maxi
 }
 
 // prefixSetReclaimMinPeak is the peak cardinality at or above which an emptied
-// per-family prefix set is deleted so Go can collect its map buckets.
+// per-family prefix set is deleted so Go can collect its packed table and, for
+// the long identities, its map buckets and arena.
 const prefixSetReclaimMinPeak = 4096
 
 // reclaimEmptyPrefixSets deletes per-family sets that grew to at least
-// prefixSetReclaimMinPeak entries and have drained to zero, releasing Go map
-// bucket allocations and the arena on long-lived sessions. shortSetFor and
-// longSetFor recreate them lazily on the next announcement.
+// prefixSetReclaimMinPeak entries and have drained to zero, releasing the
+// packed table of the packed identities and the Go map buckets and arena of
+// the long ones on long-lived sessions. shortSetFor and longSetFor recreate
+// them lazily on the next announcement.
 func (s *Session) reclaimEmptyPrefixSets(sections []prefixSection) {
 	pc := s.prefixCounts
 	if pc.peakSet == nil {
@@ -440,7 +441,7 @@ func (pc *prefixCounts) compactFamily(fk uint32) {
 // is overwritten for each walk; identity scratch is reused by that same goroutine.
 type prefixSetWalk struct {
 	session    *Session
-	shortSet   map[uint64]struct{}
+	shortSet   *packedIdentitySet
 	set        map[string]struct{}
 	arena      *identityArena
 	stale      *staleRouteSet
@@ -458,7 +459,7 @@ type prefixSetWalk struct {
 
 // size returns the walked family's set size, current and stale together.
 func (w *prefixSetWalk) size() int {
-	return len(w.shortSet) + len(w.set) + w.stale.size()
+	return w.shortSet.len() + len(w.set) + w.stale.size()
 }
 
 // visit applies one NLRI to the family's set and journals the change it makes.
@@ -488,32 +489,28 @@ func (w *prefixSetWalk) visit(entry []byte) bool {
 func (w *prefixSetWalk) visitShort(sk uint64) {
 	journal := &w.session.prefixSetJournal
 	if !w.announce {
-		if _, held := w.shortSet[sk]; held {
-			delete(w.shortSet, sk)
+		if w.shortSet.remove(sk) {
 			*journal = append(*journal, prefixSetChange{fk: w.fk, isShort: true, shortKey: sk})
 			return
 		}
 		if w.stale == nil {
 			return
 		}
-		if _, held := w.stale.short[sk]; held {
-			delete(w.stale.short, sk)
+		if w.stale.short.remove(sk) {
 			*journal = append(*journal, prefixSetChange{fk: w.fk, isShort: true, stale: true, shortKey: sk})
 		}
-		return
-	}
-	if _, held := w.shortSet[sk]; held {
 		return
 	}
 	if w.shortSet == nil {
 		w.shortSet = w.session.prefixCounts.shortSetFor(w.fk)
 	}
-	w.shortSet[sk] = struct{}{}
+	if !w.shortSet.insert(sk) {
+		return
+	}
 	change := prefixSetChange{fk: w.fk, isShort: true, added: true, shortKey: sk}
 	if w.stale != nil {
 		// RFC 7313 Section 4: a re-sent route replaces its stale one.
-		if _, held := w.stale.short[sk]; held {
-			delete(w.stale.short, sk)
+		if w.stale.short.remove(sk) {
 			change.stale = true
 		}
 	}
@@ -632,7 +629,7 @@ func (s *Session) rollbackPrefixSets() {
 // rollbackShort undoes one journaled change to a packed identity.
 func (pc *prefixCounts) rollbackShort(c prefixSetChange) {
 	if c.added {
-		delete(pc.shortSets[c.fk], c.shortKey)
+		pc.shortSets[c.fk].remove(c.shortKey)
 		if c.stale {
 			pc.stale[c.fk].insertShort(c.shortKey)
 		}
@@ -642,7 +639,7 @@ func (pc *prefixCounts) rollbackShort(c prefixSetChange) {
 		pc.stale[c.fk].insertShort(c.shortKey)
 		return
 	}
-	pc.shortSetFor(c.fk)[c.shortKey] = struct{}{}
+	pc.shortSetFor(c.fk).insert(c.shortKey)
 }
 
 // rollbackLong undoes one journaled change to a long identity.
@@ -754,11 +751,9 @@ func (pc *prefixCounts) markStale(fk uint32) {
 		delete(pc.arenas, fk)
 		return
 	}
-	for sk := range pc.shortSets[fk] {
-		stale.insertShort(sk)
-	}
+	pc.shortSets[fk].each(stale.insertShort)
 	for key := range pc.sets[fk] {
-		stale.insertLong(unsafe.Slice(unsafe.StringData(key), len(key)))
+		stale.insertLong(unsafe.Slice(unsafe.StringData(key), len(key))) //nolint:gosec // audited: read-only view of an arena the stale set keeps alive
 	}
 	delete(pc.shortSets, fk)
 	delete(pc.sets, fk)
