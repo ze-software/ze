@@ -67,7 +67,7 @@ func RegisterEntryTreeValidator(name, blockPath string, validate func(*Tree, str
 	if validate == nil {
 		return fmt.Errorf("tree validator %q has no validation function", name)
 	}
-	prefix, err := entryBlockPrefix(strings.TrimLeft(blockPath, PathSep))
+	prefix, err := entryBlockPrefix(strings.TrimLeft(blockPath, PathSep), false)
 	if err != nil {
 		return err
 	}

@@ -90,7 +90,7 @@ func TestMatchConditionRefusals(t *testing.T) {
 	}{
 		{"family", []any{"ipv9/unicast"}},
 		{"protocol", []any{"no-such-source"}},
-		{"next-hop", []any{"192.0.2.1"}},
+		{"next-hop", []any{"192.0.2.1/24"}},
 		{"metric", map[string]any{"minimum": "20", "maximum": "10"}},
 		{"tag", []any{"many"}},
 		{"route-type", []any{"external-3"}},

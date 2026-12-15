@@ -1,0 +1,157 @@
+# Test: Does CoPP program `inet ze_copp` with trusted-source accept rules from
+#       `policy address-group @noc` ahead of the neighbor jump and neighbor sets
+#       from a dynamic BGP group's `range [ @branches ]`?
+# Question: Through a running daemon on Linux with CAP_NET_ADMIN:
+#   1. Does `control-plane-protection bgp trusted-source [ @noc ]` (where `noc`
+#      holds `192.0.2.0/24` and `2001:db8:c0::/48`) program accept rules for
+#      both prefixes in `inet ze_copp` `chain input` ordered before the
+#      `jump bgp-neighbor` rule and before `unknown-source-drop`?
+#   2. Does a dynamic BGP group `range [ @branches ]` (where `branches` holds
+#      `10.20.0.0/16` and `2001:db8:20::/48`) populate `bgp-neighbor-ipv4` and
+#      `bgp-neighbor-ipv6` interval sets in `inet ze_copp`?
+#   3. Does `chain bgp-neighbor` hold the rate limiter (`limit rate`) and keep
+#      non-neighbor/non-trusted sources hitting the final drop rule?
+# Why a unit test cannot decide it: only a real daemon with `ConfigReads: policy`
+# and Linux kernel nftables proves CoPP receives both `bgp` and `policy`, lowers
+# `@noc` and `@branches` cleanly, and installs valid kernel sets and rules in
+# `inet ze_copp`.
+# VALIDATES: spec-address-group-consumers-2-bgp-policy AC-10 and AC-6 (CoPP).
+# PREVENTS: CoPP missing policy group delivery, omitting trusted-source accept
+#           rules from `@group`, or failing to populate neighbor interval sets
+#           from dynamic group `@group` ranges.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=60s
+option=env:var=ze.log.copp:value=info
+
+stdin=ze-bgp:terminator=EOF_CONF
+policy {
+	address-group noc {
+		cidr [ 192.0.2.0/24 2001:db8:c0::/48 ];
+	}
+	address-group branches {
+		cidr [ 10.20.0.0/16 2001:db8:20::/48 ];
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn { local 65001; }
+	}
+	group branch-peers {
+		connection {
+			remote {
+				ip dynamic;
+				connect false;
+				range [ @branches ];
+				max-peers 16;
+			}
+			local {
+				ip 127.0.0.1;
+				accept true;
+			}
+		}
+		session {
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+			}
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+	}
+}
+control-plane-protection {
+	bgp {
+		rate 50/second;
+		trusted-source [ @noc ];
+	}
+}
+EOF_CONF
+
+tmpfs=check-copp.sh:mode=755:terminator=EOF_CHECK
+set -eu
+out=$(nft -n list table inet ze_copp)
+printf '%s\n' "$out"
+
+check_set_block() {
+	set_name="$1"
+	printf '%s\n' "$out" | awk -v name="$set_name" '
+		$1 == "set" && $2 == name && $3 == "{" { inside = 1; found = 1; next }
+		inside && $1 == "}" { inside = 0 }
+		inside { print }
+		END { if (!found) { printf "FAIL: set %s not found\n", name > "/dev/stderr"; exit 1 } }
+	'
+}
+
+must_grep() {
+	label="$1"
+	haystack="$2"
+	needle="$3"
+	if ! printf '%s\n' "$haystack" | grep -qF "$needle"; then
+		printf 'FAIL: %s missing %s\n--- block ---\n%s\n' "$label" "$needle" "$haystack" >&2
+		exit 1
+	fi
+}
+
+v4_set=$(check_set_block bgp-neighbor-ipv4)
+must_grep bgp-neighbor-ipv4 "$v4_set" "flags interval"
+must_grep bgp-neighbor-ipv4 "$v4_set" "10.20.0.0/16"
+
+v6_set=$(check_set_block bgp-neighbor-ipv6)
+must_grep bgp-neighbor-ipv6 "$v6_set" "flags interval"
+must_grep bgp-neighbor-ipv6 "$v6_set" "2001:db8:20::/48"
+
+# Verify input chain ordering: trusted accepts before neighbor jumps, and
+# unknown-source drop after neighbor jumps.
+printf '%s\n' "$out" | awk '
+	$1 == "chain" && $2 == "input" && $3 == "{" { in_input = 1; next }
+	in_input && $1 == "}" { in_input = 0; next }
+	in_input {
+		idx++
+		if ($0 ~ /ip saddr 192\.0\.2\.0\/24/ && $0 ~ /accept/) t4 = idx
+		if ($0 ~ /ip6 saddr 2001:db8:c0::\/48/ && $0 ~ /accept/) t6 = idx
+		if ($0 ~ /@bgp-neighbor-ipv4/ && $0 ~ /jump bgp-neighbor/) j4 = idx
+		if ($0 ~ /@bgp-neighbor-ipv6/ && $0 ~ /jump bgp-neighbor/) j6 = idx
+		if ($0 ~ /drop/) drop_idx = idx
+	}
+	$1 == "chain" && $2 == "bgp-neighbor" && $3 == "{" { in_nb = 1; next }
+	in_nb && $1 == "}" { in_nb = 0; next }
+	in_nb {
+		if ($0 ~ /limit rate/) has_limit = 1
+	}
+	END {
+		if (!t4) { print "FAIL: missing IPv4 trusted-source 192.0.2.0/24 accept" > "/dev/stderr"; exit 1 }
+		if (!t6) { print "FAIL: missing IPv6 trusted-source 2001:db8:c0::/48 accept" > "/dev/stderr"; exit 1 }
+		if (!j4) { print "FAIL: missing jump bgp-neighbor for @bgp-neighbor-ipv4" > "/dev/stderr"; exit 1 }
+		if (!j6) { print "FAIL: missing jump bgp-neighbor for @bgp-neighbor-ipv6" > "/dev/stderr"; exit 1 }
+		if (!drop_idx) { print "FAIL: missing unknown-source-drop rule" > "/dev/stderr"; exit 1 }
+		if (t4 >= j4 || t6 >= j4 || t4 >= j6 || t6 >= j6) {
+			printf "FAIL: trusted accepts (t4=%d, t6=%d) must precede neighbor jumps (j4=%d, j6=%d)\n", t4, t6, j4, j6 > "/dev/stderr"
+			exit 1
+		}
+		if (drop_idx <= j4 || drop_idx <= j6) {
+			printf "FAIL: drop (%d) must follow neighbor jumps (j4=%d, j6=%d)\n", drop_idx, j4, j6 > "/dev/stderr"
+			exit 1
+		}
+		if (!has_limit) { print "FAIL: bgp-neighbor chain holds no limit rate" > "/dev/stderr"; exit 1 }
+	}
+'
+echo "COPP_ADDRESS_GROUP_OK"
+EOF_CHECK
+
+cmd=background:seq=1:name=daemon:exec=ze -:stdin=ze-bgp:ready=copp table applied
+expect=stderr:contains=copp table applied
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=2:exec=sh check-copp.sh:exit=0
+expect=stdout:contains=COPP_ADDRESS_GROUP_OK
+expect=stdout:contains=ip saddr 192.0.2.0/24
+expect=stdout:contains=ip6 saddr 2001:db8:c0::/48
+expect=stdout:contains=10.20.0.0/16
+expect=stdout:contains=2001:db8:20::/48
+expect=stdout:contains=limit rate
+
+cmd=stop:seq=3:name=daemon:signal=term

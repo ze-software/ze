@@ -4,12 +4,15 @@ module ze-filter-prefix {
 
     import ze-policy-conf { prefix policy; }
     import ze-extensions { prefix ze; }
-    import ze-types { prefix zt; }
 
     description "Pure-data prefix-list definitions for Ze route policy.
-                 Named prefix-lists hold ordered named entries with CIDR prefixes
-                 and optional ge/le length bounds (exact match when neither is set).
+                 Named prefix-lists hold ordered named entries with CIDR prefixes,
+                 @group references, and optional ge/le length bounds (exact match when neither is set).
                  Referenced from policy statement rules via when { prefix-list NAME; }.";
+
+    revision 2026-12-14 {
+        description "Switch prefix-list entry prefix leaf to policy:address-member to accept @group references, bare hosts, and none.";
+    }
 
     revision 2026-12-04 {
         description "Convert prefix-list to a pure-data list keyed by entry name with exact-match
@@ -66,14 +69,11 @@ module ze-filter-prefix {
                 }
 
                 leaf prefix {
-                    type union {
-                        type zt:prefix-ipv4;
-                        type zt:prefix-ipv6;
-                    }
+                    type policy:address-member;
                     mandatory true;
-                    description "IPv4 or IPv6 CIDR prefix to match. When neither ge nor le is given, only
-                        routes matching this exact prefix and mask length satisfy the entry.";
-                    ze:help "IPv4 or IPv6 CIDR prefix to match.";
+                    description "IPv4 or IPv6 prefix, bare host address, @group reference, or none to match.
+                        When neither ge nor le is given, each member matches only its exact prefix length.";
+                    ze:help "Prefix, host address, @group, or none to match.";
                 }
 
                 leaf ge {

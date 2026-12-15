@@ -25,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -143,7 +144,7 @@ func checkRPKIPeerConfig(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagn
 	if tree.GetContainer(configRootBGP) == nil {
 		return nil
 	}
-	bgpSubtree, present, err := rpkiBGPSubtreeFromTree(tree)
+	bgpSubtree, groups, present, err := rpkiBGPSubtreeFromTree(tree)
 	if err != nil {
 		return []rpc.DoctorCheckDiagnostic{{
 			Code:     codeDoctorRPKIPeerConfigUnapplied,
@@ -158,20 +159,21 @@ func checkRPKIPeerConfig(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagn
 	if !present {
 		return nil
 	}
-	return collectRPKIPeerConfigDiagnostics(bgpSubtree)
+	return collectRPKIPeerConfigDiagnostics(bgpSubtree, groups)
 }
 
-func rpkiBGPSubtreeFromTree(tree *config.Tree) (map[string]any, bool, error) {
+func rpkiBGPSubtreeFromTree(tree *config.Tree) (map[string]any, policygroup.Lookup, bool, error) {
 	schema, err := config.YANGSchema()
 	if err != nil {
-		return nil, false, err
+		return nil, policygroup.Lookup{}, false, err
 	}
 	clone := tree.Clone()
 	config.PruneInactive(clone, schema)
+	groups := config.PolicyLookup(clone)
 
 	sections, err := config.BuildPluginConfigSections(clone.ToPluginMap(), []string{configRootBGP})
 	if err != nil {
-		return nil, false, err
+		return nil, policygroup.Lookup{}, false, err
 	}
 	for _, section := range sections {
 		if section.Root != configRootBGP {
@@ -179,18 +181,28 @@ func rpkiBGPSubtreeFromTree(tree *config.Tree) (map[string]any, bool, error) {
 		}
 		bgpSubtree, ok := configjson.ParseBGPSubtree(section.Data)
 		if !ok {
-			return nil, false, errRpkiInvalidBgpConfigJson
+			return nil, policygroup.Lookup{}, false, errRpkiInvalidBgpConfigJson
 		}
-		return bgpSubtree, true, nil
+		return bgpSubtree, groups, true, nil
 	}
-	return nil, false, nil
+	return nil, groups, false, nil
 }
 
-func collectRPKIPeerConfigDiagnostics(bgpSubtree map[string]any) []rpc.DoctorCheckDiagnostic {
-	agreements, _ := blackholecfg.Parse(bgpSubtree)
+func collectRPKIPeerConfigDiagnostics(bgpSubtree map[string]any, groups policygroup.Lookup) []rpc.DoctorCheckDiagnostic {
+	agreements, blackholeErr := blackholecfg.Parse(bgpSubtree, groups)
 	aspaEnabled := isASPAValidationEnabled(bgpSubtree)
 
 	var diags []rpc.DoctorCheckDiagnostic
+	if blackholeErr != nil {
+		diags = append(diags, rpc.DoctorCheckDiagnostic{
+			Code:     codeDoctorRPKIPeerConfigUnapplied,
+			Severity: string(diagnostic.SeverityWarning),
+			Message: textbuf.New().
+				Str("bgp-rpki: could not parse RFC 7999 blackhole agreements: ").
+				Err(blackholeErr).Byte('.').String(),
+			Fix: fixRPKIConfigValidate,
+		})
+	}
 	configjson.ForEachPeer(bgpSubtree, func(peerName string, peerMap, groupMap map[string]any, origin configjson.PeerOrigin) {
 		var peerRPKI, groupRPKI map[string]any
 		if peerMap != nil {
@@ -216,7 +228,7 @@ func collectRPKIPeerConfigDiagnostics(bgpSubtree map[string]any) []rpc.DoctorChe
 						Str(" without a static remote IP address, so the override is ignored and global RPKI actions apply.").String(),
 					Fix: rpkiPeerFix(origin.Group, peerName, fixRPKIRemoteIPSuffix),
 				})
-			} else if blackholeExempt {
+			} else if blackholeExempt && blackholeErr == nil {
 				if !key.Template {
 					if addr, addrErr := netip.ParseAddr(key.ID); addrErr == nil {
 						key.ID = addr.String()

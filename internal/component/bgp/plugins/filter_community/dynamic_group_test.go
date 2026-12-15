@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 // withCleanConfig restores the package-level filter state after one test.
@@ -44,7 +45,7 @@ func configureCommunityFilter(bgpCfg map[string]any) error {
 			"export": map[string]any{"filters": []any{communityFilterRef(egressFilterName)}},
 		}
 	}
-	cfg, err := parseCommunityConfig(bgpCfg)
+	cfg, err := parseCommunityConfig(bgpCfg, policygroup.Lookup{})
 	if err != nil {
 		return err
 	}

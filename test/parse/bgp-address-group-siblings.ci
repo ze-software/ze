@@ -1,0 +1,371 @@
+# Test: Does `ze config validate` enforce sibling membership, empty-group,
+#       explicit `none`, `EmptyComplements`, literal-key, and reversed-bound
+#       rules across all BGP/policy/MRT/CoPP/LG address-member positions?
+# Question: Through the live `ze config validate` and `show config dump` CLI
+#           entry points:
+#   1. Are mixed lists `[ @standby <literal> ]` (and keyed lists with `@standby`
+#      beside a literal key) accepted while preserving `@standby` and key
+#      children in the persisted tree (AC-16, AC-20)?
+#   2. Are only-empty `[ @standby ]`, written empty `[ ]`, and a sole empty
+#      group in a scalar `prefix-list` entry (even beside another entry)
+#      refused (AC-16)?
+#   3. Are `none`, `@quarantine` (`cidr [ none ]`), and `@empty-cover`
+#      (`cidr [ 0.0.0.0/0 ]; invert yes;`) accepted across lists (including
+#      beside `@standby` and on deny rules), while literal `none` keys on M13
+#      and M23, mixed literal `none`, and reversed `ge > le` on `none` /
+#      `@quarantine` / `@empty-cover` are refused (AC-17)?
+# Why a unit test cannot decide it: proves the compiled YANG schemas, reference
+# walk, policy bounds validator, and config dump round-trip agree end-to-end.
+# VALIDATES: spec-address-group-consumers-2-bgp-policy AC-16, AC-17, and AC-20.
+# PREVENTS: rejecting standby placeholders beside real members, accepting sole
+#           empty groups or literal `none` keys, or skipping reversed `ge > le`
+#           checks when `none` or `EmptyComplements` expands to zero prefixes.
+
+stdin=mixed-standby:terminator=EOF_MIXED
+policy {
+	address-group standby { }
+	statement s1 {
+		rule r1 {
+			when {
+				prefix @standby { le 26; }
+				prefix 198.51.100.0/24 { le 26; }
+				next-hop [ @standby 192.0.2.0/28 ];
+			}
+			action accept;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65001; } }
+	blackhole {
+		prefixes [ @standby 198.51.100.0/24 ];
+	}
+	group branches {
+		connection {
+			remote {
+				ip dynamic;
+				connect false;
+				range [ @standby 10.20.0.0/16 ];
+			}
+			local { ip 127.0.0.1; accept true; }
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+	}
+}
+control-plane-protection {
+	bgp {
+		trusted-source [ @standby 192.0.2.0/24 ];
+	}
+}
+mrt {
+	peer-filter [ @standby 192.0.2.0/30 ];
+	updates {
+		file "updates.mrt";
+	}
+}
+environment {
+	looking-glass {
+		enabled true;
+		auth-mode open;
+		next-hop-range @standby { name Standby; }
+		next-hop-range 192.0.2.0/24 { name IX; }
+	}
+}
+EOF_MIXED
+
+stdin=only-empty-range:refused=config-yang-reference:terminator=EOF_EMPTY_RANGE
+policy {
+	address-group standby { }
+}
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65001; } }
+	group branches {
+		connection {
+			remote {
+				ip dynamic;
+				connect false;
+				range [ @standby ];
+			}
+			local { ip 127.0.0.1; accept true; }
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_EMPTY_RANGE
+
+stdin=only-empty-keys:refused=config-yang-reference:terminator=EOF_EMPTY_KEYS
+policy {
+	address-group standby { }
+	statement s1 {
+		rule r1 {
+			when {
+				prefix @standby;
+			}
+			action deny;
+		}
+	}
+}
+environment {
+	looking-glass {
+		enabled true;
+		auth-mode open;
+		next-hop-range @standby { name Standby; }
+	}
+}
+EOF_EMPTY_KEYS
+
+stdin=written-empty-list:refused=config-yang-reference:terminator=EOF_WRITTEN_EMPTY
+mrt {
+	peer-filter [ ];
+	updates {
+		file "updates.mrt";
+	}
+}
+control-plane-protection {
+	bgp {
+		trusted-source [ ];
+	}
+}
+EOF_WRITTEN_EMPTY
+
+stdin=scalar-prefix-list-empty:refused=config-yang-reference:terminator=EOF_PL_EMPTY
+policy {
+	address-group standby { }
+	prefix-list pl1 {
+		entry e1 {
+			prefix 198.51.100.0/24;
+		}
+		entry e2 {
+			prefix @standby;
+		}
+	}
+}
+EOF_PL_EMPTY
+
+stdin=nobody-and-empty-cover:terminator=EOF_NOBODY
+policy {
+	address-group standby { }
+	address-group quarantine {
+		cidr [ none ];
+	}
+	address-group empty-cover {
+		cidr [ 0.0.0.0/0 ];
+		invert yes;
+	}
+	prefix-list pl-none {
+		entry e1 { prefix none; }
+		entry e2 { prefix @quarantine; }
+		entry e3 { prefix @empty-cover; }
+	}
+	statement s-nobody {
+		rule r-quarantine {
+			when {
+				prefix @quarantine;
+				next-hop [ @quarantine ];
+			}
+			action deny;
+		}
+		rule r-empty-cover {
+			when {
+				prefix @empty-cover;
+				next-hop [ @empty-cover ];
+			}
+			action deny;
+		}
+		rule r-literal-none {
+			when {
+				next-hop [ none ];
+			}
+			action deny;
+		}
+		rule r-standby-with-nobody {
+			when {
+				prefix @standby;
+				prefix @quarantine;
+				next-hop [ @standby @empty-cover ];
+			}
+			action deny;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65001; } }
+	blackhole {
+		prefixes [ @quarantine ];
+	}
+	group g-none {
+		connection {
+			remote {
+				ip dynamic;
+				connect false;
+				range [ none ];
+			}
+			local { ip 127.0.0.1; accept true; }
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+	}
+	group g-empty-cover {
+		connection {
+			remote {
+				ip dynamic;
+				connect false;
+				range [ @standby @empty-cover ];
+			}
+			local { ip 127.0.0.1; accept true; }
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+	}
+}
+control-plane-protection {
+	bgp {
+		trusted-source [ @empty-cover ];
+	}
+}
+mrt {
+	peer-filter [ @quarantine ];
+	updates {
+		file "updates.mrt";
+	}
+}
+environment {
+	looking-glass {
+		enabled true;
+		auth-mode open;
+		next-hop-range @quarantine { name Quarantine; }
+		next-hop-range @empty-cover { name EmptyCover; }
+	}
+}
+EOF_NOBODY
+
+stdin=none-key-m13:refused=config-yang-reference:terminator=EOF_NONE_M13
+policy {
+	statement s1 {
+		rule r1 {
+			when {
+				prefix none;
+			}
+			action deny;
+		}
+	}
+}
+EOF_NONE_M13
+
+stdin=none-key-m23:refused=config-yang-reference:terminator=EOF_NONE_M23
+environment {
+	looking-glass {
+		enabled true;
+		auth-mode open;
+		next-hop-range none {
+			name Bad;
+		}
+	}
+}
+EOF_NONE_M23
+
+stdin=mixed-literal-none:refused=config-yang-reference:terminator=EOF_MIXED_NONE
+mrt {
+	peer-filter [ none 198.51.100.0/24 ];
+	updates {
+		file "updates.mrt";
+	}
+}
+EOF_MIXED_NONE
+
+stdin=reversed-bounds-none:terminator=EOF_REV_NONE
+policy {
+	prefix-list pl1 {
+		entry e1 {
+			prefix none;
+			ge 26;
+			le 24;
+		}
+	}
+}
+EOF_REV_NONE
+
+stdin=reversed-bounds-empty-cover:terminator=EOF_REV_COVER
+policy {
+	address-group empty-cover {
+		cidr [ 0.0.0.0/0 ];
+		invert yes;
+	}
+	statement s1 {
+		rule r1 {
+			when {
+				prefix @empty-cover {
+					ge 26;
+					le 24;
+				}
+			}
+			action accept;
+		}
+	}
+}
+EOF_REV_COVER
+
+# AC-16 & AC-20: mixed lists with empty @standby beside real members validate
+# and keep the written @standby reference and key children in the tree.
+cmd=foreground:seq=1:exec=ze config validate -:stdin=mixed-standby:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze cli -c "show config dump - | json":stdin=mixed-standby:exit=0
+expect=stdout:contains="@standby"
+expect=stdout:contains="Standby"
+
+# AC-16: only-empty list refused.
+cmd=foreground:seq=3:exec=ze config validate -:stdin=only-empty-range:exit=1
+expect=stdout:contains=bgp group branches connection remote range names only empty address groups: @standby
+
+# AC-16: only-empty keyed lists refused on both M13 and M23.
+cmd=foreground:seq=4:exec=ze config validate -:stdin=only-empty-keys:exit=1
+expect=stdout:contains=policy statement s1 rule r1 when prefix names only empty address groups: @standby
+expect=stdout:contains=environment looking-glass next-hop-range names only empty address groups: @standby
+
+# AC-16: written empty list [ ] refused.
+cmd=foreground:seq=5:exec=ze config validate -:stdin=written-empty-list:exit=1
+expect=stdout:contains=mrt peer-filter is an empty list
+expect=stdout:contains=control-plane-protection bgp trusted-source is an empty list
+
+# AC-16: sole empty group in scalar prefix-list entry refused even beside another entry.
+cmd=foreground:seq=6:exec=ze config validate -:stdin=scalar-prefix-list-empty:exit=1
+expect=stdout:contains=policy prefix-list pl1 entry e2 prefix names only empty address groups: @standby
+
+# AC-17: none, @quarantine, and @empty-cover accepted across lists and keys.
+cmd=foreground:seq=7:exec=ze config validate -:stdin=nobody-and-empty-cover:exit=0
+expect=stdout:contains=configuration valid
+
+# AC-17: literal none key refused on M13 and M23.
+cmd=foreground:seq=8:exec=ze config validate -:stdin=none-key-m13:exit=1
+expect=stdout:contains=policy statement s1 rule r1 when prefix cannot use none as a key
+expect=stdout:contains=fix: delete policy statement s1 rule r1 when prefix none
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=none-key-m23:exit=1
+expect=stdout:contains=environment looking-glass next-hop-range cannot use none as a key
+expect=stdout:contains=fix: delete environment looking-glass next-hop-range none
+
+# AC-17: mixed literal none beside another member refused.
+cmd=foreground:seq=10:exec=ze config validate -:stdin=mixed-literal-none:exit=1
+expect=stdout:contains=mrt peer-filter lists none beside other members
+expect=stdout:contains=fix: delete mrt peer-filter none
+
+# AC-17: reversed ge > le refused even when none or EmptyComplements yields zero prefixes.
+cmd=foreground:seq=11:exec=ze config validate -:stdin=reversed-bounds-none:exit=1
+expect=stdout:contains=ge 26 > le 24
+
+cmd=foreground:seq=12:exec=ze config validate -:stdin=reversed-bounds-empty-cover:exit=1
+expect=stdout:contains=ge 26 > le 24

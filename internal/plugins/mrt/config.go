@@ -3,6 +3,7 @@
 package mrt
 
 import (
+	"net/netip"
 	"time"
 
 	mrtfmt "github.com/ze-software/ze/internal/mrt"
@@ -29,8 +30,10 @@ type Config struct {
 
 	ExtendedTimestamp bool // use BGP4MP_ET (type 17) instead of BGP4MP (type 16)
 
-	PeerFilter []string // if non-empty, only dump these peer addresses
-	Direction  string   // "received", "sent", or "" for both
+	PeerFilter         []string       // raw peer-filter members as configured
+	PeerFilterSet      bool           // true when peer-filter is configured, independent of prefix count
+	PeerFilterPrefixes []netip.Prefix // resolved canonical prefixes for peer containment
+	Direction          string         // "received", "sent", or "" for both
 }
 
 // hasUpdates reports whether the update stream is configured.

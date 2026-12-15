@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	policycomp "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -98,15 +99,16 @@ func expectedTable(tree *config.Tree) (firewall.Table, error) {
 	clone := tree.Clone()
 	config.PruneInactive(clone, schema)
 
-	sections, err := config.BuildPluginConfigSections(clone.ToPluginMap(), []string{configRoot, bgpConfigRoot})
+	sections, err := config.BuildPluginConfigSections(clone.ToPluginMap(), []string{configRoot, bgpConfigRoot, policycomp.RootName})
 	if err != nil {
 		return firewall.Table{}, err
 	}
+	groups := config.PolicyLookup(clone)
 	for _, section := range sections {
 		if section.Root != configRoot {
 			continue
 		}
-		policy, found, err := parseCoppSections(sections, section.Data)
+		policy, found, err := parseCoppSectionsWithLookup(sections, section.Data, groups)
 		if err != nil {
 			return firewall.Table{}, err
 		}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 func parseBlackholeJSON(t *testing.T, jsonStr string) map[configjson.PeerConfigKey]blackholeConfig {
@@ -26,7 +27,7 @@ func parseBlackholeJSON(t *testing.T, jsonStr string) map[configjson.PeerConfigK
 	if !ok {
 		t.Fatal("test config has no bgp subtree")
 	}
-	got, err := parseBlackholeConfig(bgp)
+	_, got, err := parseBlackholeConfig(bgp, policygroup.Lookup{})
 	if err != nil {
 		t.Fatalf("parseBlackholeConfig: %v", err)
 	}
@@ -108,7 +109,7 @@ func TestParseBlackholeConfigRejectsBadCommunity(t *testing.T) {
 	if !ok {
 		t.Fatal("test config has no bgp subtree")
 	}
-	if _, err := parseBlackholeConfig(bgpCfg); err == nil {
+	if _, _, err := parseBlackholeConfig(bgpCfg, policygroup.Lookup{}); err == nil {
 		t.Fatal("parseBlackholeConfig accepted an unparseable community")
 	}
 }
@@ -158,28 +159,48 @@ func TestParseBlackholeConfigRejectsBadPrefix(t *testing.T) {
 	if !ok {
 		t.Fatal("test config has no bgp subtree")
 	}
-	if _, err := parseBlackholeConfig(bgpCfg); err == nil {
+	if _, _, err := parseBlackholeConfig(bgpCfg, policygroup.Lookup{}); err == nil {
 		t.Fatal("parseBlackholeConfig accepted an unparseable authorized prefix")
 	}
 }
 
-// A bare address with no prefix length is refused too. "192.0.2.0" is a common
-// operator slip, and reading it as a /32 would authorize one address where the
-// operator meant a block.
+// Under policy:address-member (AC-13), bare host addresses normalize to /32
+// and /128 while explicit prefixes with host bits set (such as 198.51.100.7/24)
+// are refused with a canonical repair command.
 func TestParseBlackholeConfigRejectsBareAddress(t *testing.T) {
-	var tree map[string]any
+	var bareTree map[string]any
 	if err := json.Unmarshal([]byte(`{"bgp":{"peer":{"upstream":{
 		"connection":{"remote":{"ip":"198.51.100.1"}},
-		"blackhole":{"communities":["blackhole"],"prefixes":["192.0.2.0"]}
-	}}}}`), &tree); err != nil {
+		"blackhole":{"communities":["blackhole"],"prefixes":["192.0.2.0","2001:db8::7"]}
+	}}}}`), &bareTree); err != nil {
 		t.Fatalf("bad test config: %v", err)
 	}
-	bgpCfg, ok := tree["bgp"].(map[string]any)
+	bgpCfg, ok := bareTree["bgp"].(map[string]any)
 	if !ok {
 		t.Fatal("test config has no bgp subtree")
 	}
-	if _, err := parseBlackholeConfig(bgpCfg); err == nil {
-		t.Fatal("parseBlackholeConfig accepted a bare address as an authorization")
+	_, cfgs, err := parseBlackholeConfig(bgpCfg, policygroup.Lookup{})
+	if err != nil {
+		t.Fatalf("parseBlackholeConfig rejected bare host addresses: %v", err)
+	}
+	got := cfgs[configjson.PeerConfigKey{ID: "198.51.100.1"}].authorized
+	if len(got) != 2 || got[0].String() != "192.0.2.0/32" || got[1].String() != "2001:db8::7/128" {
+		t.Fatalf("normalized bare hosts = %v, want [192.0.2.0/32 2001:db8::7/128]", got)
+	}
+
+	var hostBitsTree map[string]any
+	if err := json.Unmarshal([]byte(`{"bgp":{"peer":{"upstream":{
+		"connection":{"remote":{"ip":"198.51.100.1"}},
+		"blackhole":{"communities":["blackhole"],"prefixes":["198.51.100.7/24"]}
+	}}}}`), &hostBitsTree); err != nil {
+		t.Fatalf("bad host-bits test config: %v", err)
+	}
+	hostBitsBGP, ok := hostBitsTree["bgp"].(map[string]any)
+	if !ok {
+		t.Fatal("host-bits test config has no bgp subtree")
+	}
+	if _, _, err := parseBlackholeConfig(hostBitsBGP, policygroup.Lookup{}); err == nil {
+		t.Fatal("parseBlackholeConfig accepted an explicit prefix with host bits set")
 	}
 }
 
@@ -197,7 +218,7 @@ func TestParseBlackholeConfigRefusesPeerWithNoRemoteIP(t *testing.T) {
 	if !ok {
 		t.Fatal("test config has no bgp subtree")
 	}
-	if _, err := parseBlackholeConfig(bgpCfg); err == nil {
+	if _, _, err := parseBlackholeConfig(bgpCfg, policygroup.Lookup{}); err == nil {
 		t.Fatal("parseBlackholeConfig accepted a blackhole block on a peer with no remote IP")
 	}
 }

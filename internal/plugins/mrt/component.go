@@ -6,13 +6,15 @@ import (
 	"log/slog"
 	"net/netip"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/bgp/msgtype"
-
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	mrtfmt "github.com/ze-software/ze/internal/mrt"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -21,10 +23,11 @@ import (
 // Three independent streams: updates-only, all-messages, and periodic RIB snapshots.
 // Implements reactor.MessageObserver for raw wire byte delivery.
 type Component struct {
-	config    Config
-	logger    *slog.Logger
-	peerSet   map[netip.Addr]struct{} // precomputed from config.PeerFilter
-	filterDir int8                    // -1=received only, 1=sent only, 0=both
+	config             Config
+	logger             *slog.Logger
+	peerFilterSet      bool           // true when peer-filter is configured, independent of prefix count
+	peerFilterPrefixes []netip.Prefix // resolved canonical prefixes for peer containment
+	filterDir          int8           // -1=received only, 1=sent only, 0=both
 
 	updates   *asyncWriter   // BGP4MP update stream (async, non-blocking)
 	allMsgs   *asyncWriter   // BGP4MP all messages + state changes (async)
@@ -50,12 +53,21 @@ func New(cfg Config, logger *slog.Logger) *Component {
 		// init(); nil when no RIB is linked, and DumpRIB then writes nothing.
 		ribDumper: registry.GetRIBDumpCallback(),
 	}
-	if len(cfg.PeerFilter) > 0 {
-		c.peerSet = make(map[netip.Addr]struct{}, len(cfg.PeerFilter))
-		for _, s := range cfg.PeerFilter {
-			if a, err := netip.ParseAddr(s); err == nil {
-				c.peerSet[a] = struct{}{}
-			}
+	switch {
+	case cfg.PeerFilterSet:
+		c.peerFilterSet = true
+		c.peerFilterPrefixes = slices.Clone(cfg.PeerFilterPrefixes)
+	case len(cfg.PeerFilterPrefixes) > 0:
+		c.peerFilterSet = true
+		c.peerFilterPrefixes = slices.Clone(cfg.PeerFilterPrefixes)
+	case len(cfg.PeerFilter) > 0:
+		c.peerFilterSet = true
+		res, err := policygroup.ResolveStatic(peerFilterLeafPath, cfg.PeerFilter, policygroup.Lookup{})
+		if err != nil {
+			c.logger.Error("mrt: invalid peer-filter; failing closed to record no peer messages",
+				"code", diagnostic.CodeConfigPluginVerify, "error", err)
+		} else {
+			c.peerFilterPrefixes = resolvedPeerFilterPrefixes(res)
 		}
 	}
 	switch cfg.Direction {
@@ -214,17 +226,25 @@ func (c *Component) onPeerClosed(peer any) {
 }
 
 func (c *Component) shouldRecord(peer *plugin.PeerInfo, sent bool) bool {
-	if c.filterDir != 0 {
-		if (c.filterDir == -1 && sent) || (c.filterDir == 1 && !sent) {
-			return false
+	if c.filterDir == -1 && sent {
+		return false
+	}
+	if c.filterDir == 1 && !sent {
+		return false
+	}
+	if !c.peerFilterSet {
+		return true
+	}
+	addr := peer.Address.WithZone("").Unmap()
+	if !addr.IsValid() {
+		return false
+	}
+	for _, p := range c.peerFilterPrefixes {
+		if p.Contains(addr) {
+			return true
 		}
 	}
-	if c.peerSet != nil {
-		if _, ok := c.peerSet[peer.Address]; !ok {
-			return false
-		}
-	}
-	return true
+	return false
 }
 
 func (c *Component) writeStateChange(peer *plugin.PeerInfo, oldState, newState uint16) {

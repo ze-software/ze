@@ -17,6 +17,11 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+
+	"github.com/ze-software/ze/internal/core/configtext"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // bgpRemoteIPDynamic is the `connection > remote > ip` value that makes a group
@@ -56,49 +61,115 @@ func BGPRemoteIP(source map[string]any) (string, bool) {
 	return ip, true
 }
 
-// BGPRemoteRanges parses the `range` leaf-list of a dynamic group's
-// `connection > remote` container. A leaf-list arrives as one string, a
-// []string or a []any of strings, depending on the lowering; a non-string
-// entry in a []any is skipped, as the YANG type admits none.
-//
-// It answers present false when the container holds no `range` leaf, so the
-// caller can name that case on its own. An entry that does not parse is an
-// error naming the entry.
-func BGPRemoteRanges(remote map[string]any) (ranges []netip.Prefix, present bool, err error) {
-	value, present := remote["range"]
-	if !present {
-		return nil, false, nil
-	}
-	switch v := value.(type) {
-	case string:
-		return appendBGPRange(nil, v)
-	case []string:
-		for _, text := range v {
-			if ranges, _, err = appendBGPRange(ranges, text); err != nil {
-				return nil, true, err
-			}
-		}
-	case []any:
-		for _, item := range v {
-			text, ok := item.(string)
-			if !ok {
-				continue
-			}
-			if ranges, _, err = appendBGPRange(ranges, text); err != nil {
-				return nil, true, err
-			}
-		}
-	}
-	return ranges, true, nil
+// BGPRemoteRangeResult holds the resolved `connection > remote > range` state
+// of one dynamic BGP group. Present distinguishes a missing leaf from a valid
+// dormant template (LiteralNone, NobodyGroups, or EmptyComplements).
+type BGPRemoteRangeResult struct {
+	Present    bool
+	Ranges     []netip.Prefix
+	Resolution policygroup.Resolution
 }
 
-// appendBGPRange parses one range entry onto ranges.
-func appendBGPRange(ranges []netip.Prefix, text string) ([]netip.Prefix, bool, error) {
-	prefix, err := netip.ParsePrefix(text)
-	if err != nil {
-		return nil, true, fmt.Errorf("invalid range %q: %w", text, err)
+// Dormant reports whether a present range list explicitly admits zero addresses
+// (literal none, a group holding none, or an inverted group whose complement is
+// empty) while holding no eligible prefix.
+func (r BGPRemoteRangeResult) Dormant() bool {
+	if !r.Present {
+		return false
 	}
-	return append(ranges, prefix), true, nil
+	if len(r.Ranges) > 0 {
+		return false
+	}
+	if r.Resolution.LiteralNone {
+		return true
+	}
+	if len(r.Resolution.NobodyGroups) > 0 {
+		return true
+	}
+	return len(r.Resolution.EmptyComplements) > 0
+}
+
+// BGPRemoteRanges resolves the `range` leaf-list of a dynamic group's
+// `connection > remote` container through policygroup.ResolveStatic. A
+// leaf-list arrives as one string, a []string or a []any of strings, depending
+// on the lowering; any malformed type or non-string element is refused rather
+// than skipped.
+//
+// Present is false when the container holds no `range` leaf, so the caller can
+// refuse a dynamic group with no range. Resolved prefixes keep both IPv4 and
+// IPv6 families and distinct prefix lengths (deduplicating identical prefixes
+// only, so longest-match selection and per-prefix GTSM publication remain
+// intact). Explicit nobody (none, a group holding none, or EmptyComplements)
+// returns Present=true with zero Ranges and Dormant()=true.
+func BGPRemoteRanges(groupName string, remote map[string]any, groups policygroup.Lookup) (BGPRemoteRangeResult, error) {
+	value, present := remote["range"]
+	// refuse-by-default: guards BGPNeighborSources -- absent range leaf returns Present=false so callers refuse a dynamic group with no range.
+	if !present {
+		return BGPRemoteRangeResult{}, nil
+	}
+	leaf := bgpRemoteRangeLeaf(groupName)
+	members, err := extractAddressMembers(leaf, value)
+	if err != nil {
+		return BGPRemoteRangeResult{}, err
+	}
+	resolved, err := policygroup.ResolveStatic(leaf, members, groups)
+	if err != nil {
+		return BGPRemoteRangeResult{}, err
+	}
+	ranges := make([]netip.Prefix, 0, len(resolved.IPv4)+len(resolved.IPv6))
+	ranges = append(ranges, resolved.IPv4...)
+	ranges = append(ranges, resolved.IPv6...)
+	slices.SortFunc(ranges, comparePrefix)
+	ranges = slices.Compact(ranges)
+	return BGPRemoteRangeResult{
+		Present:    true,
+		Ranges:     ranges,
+		Resolution: resolved,
+	}, nil
+}
+
+// bgpRemoteRangeLeaf returns the operator-facing config path for groupName's
+// remote range leaf-list, matching editor repair commands.
+func bgpRemoteRangeLeaf(groupName string) string {
+	if groupName == "" {
+		return "bgp group connection remote range"
+	}
+	var tb textbuf.Buffer
+	return tb.Str("bgp group ").Str(configtext.QuoteCommandWord(groupName)).Str(" connection remote range").String()
+}
+
+// extractAddressMembers converts a lowered leaf-list value into its raw member
+// tokens without dropping malformed items. A scalar empty string yields a
+// single empty token so policygroup.ResolveStatic reports the invalid member.
+func extractAddressMembers(leaf string, value any) ([]string, error) {
+	switch v := value.(type) {
+	case string:
+		return []string{v}, nil
+	case []string:
+		return v, nil
+	case []any:
+		members := make([]string, len(v))
+		for i, item := range v {
+			text, ok := item.(string)
+			if !ok {
+				return nil, invalidAddressMemberTypeError(leaf)
+			}
+			members[i] = text
+		}
+		return members, nil
+	default:
+		return nil, invalidAddressMemberTypeError(leaf)
+	}
+}
+
+func invalidAddressMemberTypeError(leaf string) error {
+	var tb textbuf.Buffer
+	problem := tb.Str(leaf).Str(" has invalid address members").String()
+	return opererr.New(
+		problem,
+		"Every member must be an IPv4 or IPv6 address or prefix, @group, or none.",
+		tb.Reset().Str("delete ").Str(leaf).Str(", then set ").Str(leaf).Str(" <prefix>").String(),
+	)
 }
 
 // BGPNeighborSources answers every source address a configured BGP neighbor
@@ -108,7 +179,9 @@ func appendBGPRange(ranges []netip.Prefix, text string) ([]netip.Prefix, bool, e
 //   - each static peer, standalone or in a group, as a host prefix of its
 //     `connection > remote > ip`, resolved with the precedence ResolveBGPTree
 //     applies: the peer's own value, then its group's, then the bgp level's;
-//   - each dynamic group's `range` entries as written.
+//   - each dynamic group's resolved `range` entries, expanding @group
+//     references through groups (dormant templates holding none, a nobody group,
+//     or an empty complement contribute zero sources without error).
 //
 // The answer is sorted and holds no duplicate. A section with no peer and no
 // group answers an empty list and no error.
@@ -122,7 +195,7 @@ func appendBGPRange(ranges []netip.Prefix, text string) ([]netip.Prefix, bool, e
 // List (ACL) that would discard all packets directed to TCP port 179 on the
 // local device and sourced from an address not known or permitted to become a
 // BGP neighbor."
-func BGPNeighborSources(bgp map[string]any) ([]netip.Prefix, error) {
+func BGPNeighborSources(bgp map[string]any, groups policygroup.Lookup) ([]netip.Prefix, error) {
 	var sources []netip.Prefix
 
 	for name, peer := range listEntriesByKey(bgp, "peer") {
@@ -136,17 +209,17 @@ func BGPNeighborSources(bgp map[string]any) ([]netip.Prefix, error) {
 	for groupName, group := range listEntriesByKey(bgp, "group") {
 		if IsDynamicBGPGroup(group) {
 			remote, _ := BGPRemote(group) // IsDynamicBGPGroup answered true, so the container exists.
-			ranges, present, err := BGPRemoteRanges(remote)
+			rangeRes, err := BGPRemoteRanges(groupName, remote, groups)
 			if err != nil {
 				return nil, fmt.Errorf("bgp/group %s: %w", groupName, err)
 			}
-			if !present {
+			if !rangeRes.Present {
 				return nil, fmt.Errorf("bgp/group %s: ip dynamic requires at least one range", groupName)
 			}
-			if len(ranges) == 0 {
+			if len(rangeRes.Ranges) == 0 && !rangeRes.Dormant() {
 				return nil, fmt.Errorf("bgp/group %s: ip dynamic requires at least one valid range", groupName)
 			}
-			sources = append(sources, ranges...)
+			sources = append(sources, rangeRes.Ranges...)
 		}
 		for peerName, peer := range listEntriesByKey(group, "peer") {
 			prefix, err := bgpStaticPeerSource(peer, group, bgp)

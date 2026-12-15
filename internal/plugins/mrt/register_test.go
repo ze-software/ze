@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 )
 
 func mustParse(t *testing.T, raw string) *Config {
@@ -133,5 +135,18 @@ func TestMRTPluginRegistered(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("mrt ConfigRoots = %v, want to include %q", reg.ConfigRoots, configRoot)
+	}
+	foundPolicyRead := false
+	for _, r := range reg.ConfigReads {
+		if r == policy.RootName {
+			foundPolicyRead = true
+		}
+	}
+	if !foundPolicyRead {
+		t.Errorf("mrt ConfigReads = %v, want to include %q", reg.ConfigReads, policy.RootName)
+	}
+	blockPath, _, matched := config.MatchServiceBlock("mrt/peer-filter")
+	if !matched || blockPath != configRoot {
+		t.Errorf("MatchServiceBlock(mrt/peer-filter) = (%q, %v), want (%q, true)", blockPath, matched, configRoot)
 	}
 }

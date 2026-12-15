@@ -247,6 +247,20 @@ filter plugins can be written in any language over the `filter-update` contract
 and receive only the fields they declare.
 <!-- source: internal/component/policy/match.go -- MustRegisterMatchCondition -->
 <!-- source: pkg/plugin/rpc/types.go -- FilterUpdateBatchInput, FilterDecl -->
+
+Named address groups (`policy address-group`) can be referenced as `@<name>`
+inside BGP `prefix-list` entries (applying each entry's `ge`/`le` bounds to
+every resolved member in both families) alongside `statement` `when prefix` and
+`when next-hop`, BGP dynamic peer `range`, `blackhole prefixes`, CoPP
+`trusted-source`, MRT `peer-filter`, and looking-glass `next-hop-range`.
+<!-- source: internal/component/bgp/plugins/filter_prefix/config.go -- parsePrefixLists, parseOneEntry -->
+<!-- source: internal/component/policy/match_prefix.go -- CompilePrefixEntries, ExpandPrefixBounds -->
+<!-- source: internal/component/config/bgp_neighbor_sources.go -- BGPRemoteRanges -->
+<!-- source: internal/component/bgp/blackholecfg/blackholecfg.go -- Parse -->
+<!-- source: internal/plugins/copp/config.go -- parseTrustedSources -->
+<!-- source: internal/plugins/mrt/component.go -- Component.shouldRecord -->
+<!-- source: internal/component/config/lg_next_hop_ranges.go -- ExtractLGNextHopRanges -->
+
 Statements compose cleanly in ordered chains (including multi-prefix UPDATE
 splitting when prefixes in one BGP UPDATE match rules with distinct attribute
 edits):

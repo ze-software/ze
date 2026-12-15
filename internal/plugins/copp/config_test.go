@@ -3,9 +3,14 @@ package copp
 import (
 	"errors"
 	"net/netip"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/firewall"
+	policycomp "github.com/ze-software/ze/internal/component/policy"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 func TestCoppParseConfig(t *testing.T) {
@@ -232,4 +237,240 @@ func TestCoppParseConfigPortInvalidRejected(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for invalid port string")
 	}
+}
+
+// TestTrustedSourceGroup proves CoPP resolves policy address-group references
+// in both trusted-source and BGP dynamic-group neighbor ranges, across SDK
+// section deliveries, the config table builder, and the doctor expected-table
+// path.
+//
+// VALIDATES: AC-6, AC-10, AC-13, AC-16, AC-17 on parseCoppSections,
+// buildCoppTablesFromTree, expectedTable, and translatePolicy.
+// PREVENTS: duplicate trusted term names on overlapping groups/literals,
+// host-bit masking, empty groups alone succeeding, or explicit none/empty
+// complements dropping independent BGP neighbor rules.
+func TestTrustedSourceGroup(t *testing.T) {
+	const policyData = `{"policy":{"address-group":{
+		"noc":{"cidr":["192.0.2.0/24","2001:db8:1::/48","192.0.2.10"]},
+		"branches":{"cidr":["10.20.0.0/16","2001:db8:20::/48"]},
+		"standby":{},
+		"quarantine":{"cidr":["none"]},
+		"empty-cover":{"cidr":["0.0.0.0/0"],"invert":"yes"},
+		"upper-half":{"cidr":["0.0.0.0/1"],"invert":"yes"}
+	}}}`
+	const bgpData = `{"bgp":{
+		"peer":{"edge":{"connection":{"remote":{"ip":"198.51.100.1"}}}},
+		"group":{"branches":{"connection":{"remote":{"ip":"dynamic","range":["@branches"],"connect":"false"}}}}
+	}}`
+
+	t.Run("noc group deduplicates overlaps and preserves dynamic group neighbors", func(t *testing.T) {
+		coppData := `{"control-plane-protection":{"bgp":{"trusted-source":["@noc","192.0.2.0/24","2001:db8::7"]}}}`
+		// Put policy after copp and bgp to prove delivery order does not matter.
+		sections := []sdk.ConfigSection{
+			{Root: configRoot, Data: coppData},
+			{Root: bgpConfigRoot, Data: bgpData},
+			{Root: policycomp.RootName, Data: policyData},
+		}
+		pol, found, err := parseCoppSections(sections, coppData)
+		if err != nil {
+			t.Fatalf("parseCoppSections: %v", err)
+		}
+		if !found {
+			t.Fatal("expected CoPP policy to be found")
+		}
+		wantTrusted := []netip.Prefix{
+			netip.MustParsePrefix("192.0.2.0/24"),
+			netip.MustParsePrefix("192.0.2.10/32"),
+			netip.MustParsePrefix("2001:db8:1::/48"),
+			netip.MustParsePrefix("2001:db8::7/128"),
+		}
+		if !slices.Equal(pol.TrustedSources, wantTrusted) {
+			t.Fatalf("TrustedSources = %v, want %v", pol.TrustedSources, wantTrusted)
+		}
+		wantNeighbors := []netip.Prefix{
+			netip.MustParsePrefix("10.20.0.0/16"),
+			netip.MustParsePrefix("198.51.100.1/32"),
+			netip.MustParsePrefix("2001:db8:20::/48"),
+		}
+		if !slices.Equal(pol.Neighbors, wantNeighbors) {
+			t.Fatalf("Neighbors = %v, want %v", pol.Neighbors, wantNeighbors)
+		}
+		table := translatePolicy(pol)
+		if err := firewall.ValidateTables([]firewall.Table{table}); err != nil {
+			t.Fatalf("ValidateTables: %v", err)
+		}
+		inSet := setElementPrefixes(t, table.Sets)
+		for _, want := range wantNeighbors {
+			if !slices.Contains(inSet, want) {
+				t.Errorf("neighbor set missing %s; got %v", want, inSet)
+			}
+		}
+	})
+
+	t.Run("inverted group complements and deduplicates", func(t *testing.T) {
+		coppData := `{"control-plane-protection":{"bgp":{"trusted-source":["@upper-half","128.0.0.0/1"]}}}`
+		sections := []sdk.ConfigSection{
+			{Root: policycomp.RootName, Data: policyData},
+			{Root: configRoot, Data: coppData},
+		}
+		pol, found, err := parseCoppSections(sections, coppData)
+		if err != nil || !found {
+			t.Fatalf("parseCoppSections: found=%v err=%v", found, err)
+		}
+		want := []netip.Prefix{netip.MustParsePrefix("128.0.0.0/1")}
+		if !slices.Equal(pol.TrustedSources, want) {
+			t.Fatalf("TrustedSources = %v, want %v", pol.TrustedSources, want)
+		}
+		if err := firewall.ValidateTables([]firewall.Table{translatePolicy(pol)}); err != nil {
+			t.Fatalf("ValidateTables: %v", err)
+		}
+	})
+
+	for name, trustedJSON := range map[string]string{
+		"literal none":      `["none"]`,
+		"quarantine group":  `["@quarantine"]`,
+		"empty complement":  `["@empty-cover"]`,
+		"standby plus none": `["@standby","@quarantine"]`,
+	} {
+		t.Run("explicit nobody adds no trusted term and preserves neighbors "+name, func(t *testing.T) {
+			coppData := `{"control-plane-protection":{"bgp":{"trusted-source":` + trustedJSON + `}}}`
+			sections := []sdk.ConfigSection{
+				{Root: policycomp.RootName, Data: policyData},
+				{Root: bgpConfigRoot, Data: bgpData},
+				{Root: configRoot, Data: coppData},
+			}
+			pol, found, err := parseCoppSections(sections, coppData)
+			if err != nil || !found {
+				t.Fatalf("parseCoppSections: found=%v err=%v", found, err)
+			}
+			if len(pol.TrustedSources) != 0 {
+				t.Fatalf("TrustedSources = %v, want empty", pol.TrustedSources)
+			}
+			table := translatePolicy(pol)
+			input := chainNamed(t, table, inputChainName)
+			for _, term := range input.Terms {
+				if strings.HasPrefix(term.Name, "trusted-") {
+					t.Errorf("unexpected trusted term %q for %s", term.Name, name)
+				}
+			}
+			wantTerms := []string{establishedTermName, neighborSetIPv4, neighborSetIPv6, unknownSourceDrop}
+			if got := termNames(input); !slices.Equal(got, wantTerms) {
+				t.Errorf("input terms = %v, want %v", got, wantTerms)
+			}
+		})
+	}
+
+	t.Run("empty standby beside literal admits literal", func(t *testing.T) {
+		coppData := `{"control-plane-protection":{"bgp":{"trusted-source":["@standby","192.0.2.0/24"]}}}`
+		sections := []sdk.ConfigSection{
+			{Root: policycomp.RootName, Data: policyData},
+			{Root: configRoot, Data: coppData},
+		}
+		pol, found, err := parseCoppSections(sections, coppData)
+		if err != nil || !found {
+			t.Fatalf("parseCoppSections: found=%v err=%v", found, err)
+		}
+		want := []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+		if !slices.Equal(pol.TrustedSources, want) {
+			t.Fatalf("TrustedSources = %v, want %v", pol.TrustedSources, want)
+		}
+	})
+
+	refused := []struct {
+		name     string
+		coppData string
+		sections []sdk.ConfigSection
+		want     string
+	}{
+		{
+			name:     "empty standby alone refused",
+			coppData: `{"control-plane-protection":{"bgp":{"trusted-source":["@standby"]}}}`,
+			sections: []sdk.ConfigSection{{Root: policycomp.RootName, Data: policyData}},
+			want:     "only empty address groups: @standby",
+		},
+		{
+			name:     "ipv4 host bits refused with repair",
+			coppData: `{"control-plane-protection":{"bgp":{"trusted-source":["198.51.100.7/24"]}}}`,
+			sections: []sdk.ConfigSection{{Root: policycomp.RootName, Data: policyData}},
+			want:     "delete control-plane-protection bgp trusted-source 198.51.100.7/24, then set control-plane-protection bgp trusted-source 198.51.100.0/24",
+		},
+		{
+			name:     "ipv6 host bits refused with repair",
+			coppData: `{"control-plane-protection":{"bgp":{"trusted-source":["2001:db8::7/64"]}}}`,
+			sections: []sdk.ConfigSection{{Root: policycomp.RootName, Data: policyData}},
+			want:     "delete control-plane-protection bgp trusted-source 2001:db8::7/64, then set control-plane-protection bgp trusted-source 2001:db8::/64",
+		},
+		{
+			name:     "absent policy delivery refused as undelivered",
+			coppData: `{"control-plane-protection":{"bgp":{"trusted-source":["@noc"]}}}`,
+			sections: nil,
+			want:     "policy section was not delivered",
+		},
+		{
+			name:     "empty delivered policy root refused as unknown group",
+			coppData: `{"control-plane-protection":{"bgp":{"trusted-source":["@noc"]}}}`,
+			sections: []sdk.ConfigSection{{Root: policycomp.RootName, Data: `{}`}},
+			want:     "no address group noc is defined",
+		},
+	}
+	for _, tc := range refused {
+		t.Run(tc.name, func(t *testing.T) {
+			sections := append([]sdk.ConfigSection{{Root: configRoot, Data: tc.coppData}}, tc.sections...)
+			_, _, err := parseCoppSections(sections, tc.coppData)
+			if err == nil {
+				t.Fatalf("expected error containing %q, got nil", tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %q, want substring %q", err.Error(), tc.want)
+			}
+		})
+	}
+
+	t.Run("table builder and doctor resolve policy groups from full candidate tree", func(t *testing.T) {
+		tree := config.NewTree()
+		pol := tree.GetOrCreateContainer(policycomp.RootName)
+		noc := config.NewTree()
+		noc.SetSlice("cidr", []string{"192.0.2.0/24"})
+		pol.AddListEntry("address-group", "noc", noc)
+		branches := config.NewTree()
+		branches.SetSlice("cidr", []string{"10.20.0.0/16", "2001:db8:20::/48"})
+		pol.AddListEntry("address-group", "branches", branches)
+
+		cppBGP := tree.GetOrCreateContainer(configRoot).GetOrCreateContainer("bgp")
+		cppBGP.SetSlice("trusted-source", []string{"@noc"})
+
+		dynGroup := config.NewTree()
+		dynRemote := dynGroup.GetOrCreateContainer("connection").GetOrCreateContainer("remote")
+		dynRemote.Set("ip", "dynamic")
+		dynRemote.Set("connect", "false")
+		dynRemote.SetSlice("range", []string{"@branches"})
+		tree.GetOrCreateContainer(bgpConfigRoot).AddListEntry("group", "branches", dynGroup)
+
+		tables, err := buildCoppTablesFromTree(tree)
+		if err != nil {
+			t.Fatalf("buildCoppTablesFromTree: %v", err)
+		}
+		if len(tables) != 1 {
+			t.Fatalf("buildCoppTablesFromTree returned %d tables, want 1", len(tables))
+		}
+		input := chainNamed(t, tables[0], inputChainName)
+		wantTerms := []string{establishedTermName, "trusted-192.0.2.0-24", neighborSetIPv4, neighborSetIPv6, unknownSourceDrop}
+		if got := termNames(input); !slices.Equal(got, wantTerms) {
+			t.Errorf("builder input terms = %v, want %v", got, wantTerms)
+		}
+		inSet := setElementPrefixes(t, tables[0].Sets)
+		for _, want := range []netip.Prefix{netip.MustParsePrefix("10.20.0.0/16"), netip.MustParsePrefix("2001:db8:20::/48")} {
+			if !slices.Contains(inSet, want) {
+				t.Errorf("builder neighbor set missing %s; got %v", want, inSet)
+			}
+		}
+
+		docTable, err := expectedTable(tree)
+		if err != nil {
+			t.Fatalf("expectedTable: %v", err)
+		}
+		if got := termNames(chainNamed(t, docTable, inputChainName)); !slices.Equal(got, wantTerms) {
+			t.Errorf("doctor input terms = %v, want %v", got, wantTerms)
+		}
+	})
 }

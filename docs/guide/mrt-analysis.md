@@ -346,6 +346,54 @@ Features: per-peer filtering, direction filtering (received/sent), extended
 timestamps (BGP4MP_ET), add-path aware, on-demand CLI dump via
 `request mrt dump-rib`, strftime filename rotation, async non-blocking writes.
 
+### Filtering recorded peers with `peer-filter`
+
+`mrt peer-filter` accepts canonical IPv4 and IPv6 CIDR prefixes, bare host
+addresses (normalized to `/32` or `/128`), `@<address-group>` references
+defined under `policy address-group`, and literal `none`:
+
+```text
+policy {
+    address-group upstreams {
+        cidr [ 192.0.2.0/30 2001:db8::/64 ];
+    }
+}
+mrt {
+    peer-filter [ @upstreams ];
+    updates {
+        path "/var/log/ze/mrt-updates-%Y%m%d.mrt";
+    }
+}
+```
+<!-- source: internal/plugins/mrt/yang/ze-mrt-conf.yang -- leaf-list peer-filter -->
+<!-- source: internal/plugins/mrt/register.go -- verifyMRTConfig, parseConfigWithGroups, mrtRuntime.parseSections, newMRTConfigTx -->
+<!-- source: internal/plugins/mrt/component.go -- New, Component.shouldRecord -->
+
+Each BGP message is checked by IP containment against the resolved prefixes in
+`peer-filter`. A bare host matches that exact peer address, and a CIDR prefix
+matches any peer address inside that prefix. Each matching message is recorded
+once, and `peer-filter` does not filter BGP state-change records or
+`TABLE_DUMP_V2` RIB snapshots.
+
+Invalid entries are refused at `ze config validate`, commit, and reload instead
+of being silently dropped. Non-address text (such as `not-an-address`),
+prefixes with host bits set (such as `198.51.100.7/24`), unknown or live-source
+groups, and lists containing only empty placeholder groups all fail validation
+with an exact repair command. At startup, a failing `mrt` block is excluded as
+its own service block under `doctor-service-not-started` without stopping other
+services.
+
+When `peer-filter` is absent, MRT records messages from every peer. When
+`peer-filter` is present and resolves to literal `none`, a group holding
+`cidr [ none ]`, or an inverted group covering its whole represented family
+(`Resolution.EmptyComplements`), MRT keeps its filter presence flag set and
+fails closed to record zero peer messages instead of matching all peers. The
+`mrt` plugin declares `ConfigReads: ["policy"]` so editing a referenced group
+alone updates the active filter, and transaction rollback (`sdk.ConfigTx`)
+restores the last accepted `peer-filter` when a later apply fails.
+<!-- source: internal/plugins/mrt/register.go -- init, verifyMRTConfig, mrtRuntime.parseSections, newMRTConfigTx -->
+<!-- source: internal/plugins/mrt/component.go -- New, Component.shouldRecord -->
+
 ## Related
 
 - [MRT Architecture](../architecture/mrt.md) -- package structure and design

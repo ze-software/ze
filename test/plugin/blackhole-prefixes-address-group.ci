@@ -1,0 +1,159 @@
+# Test: RFC 7999 Section 3.3 -- `blackhole { prefixes [ @victims ]; }` honors
+#       covered BLACKHOLE routes into the system RIB, leaves uncovered routes
+#       unhonored, and `prefixes [ @nobody ]` (`cidr [ none ]`) grants nothing.
+# QUESTION: When peer1 configures `blackhole { prefixes [ @victims ]; }` with
+#           `victims = 198.51.100.0/24` and peer2 configures
+#           `blackhole { prefixes [ @nobody ]; }` with `nobody = [ none ]`, does
+#           Ze install `198.51.100.7/32` as a blackhole discard route in `show rib`,
+#           keep `203.0.113.1/32` as an ordinary route, and keep peer2's
+#           `198.51.100.8/32` unhonored with no default agreement?
+# WHY A FUNCTIONAL TEST: Unit tests call blackholecfg.Parse and checkBestPathChange
+#                        directly; only a live daemon proves policy delivery via
+#                        ConfigReads -> blackholecfg.Parse -> bgp-rib honoring ->
+#                        Loc-RIB -> sysrib -> `show rib` output.
+# VALIDATES: spec-address-group-consumers-2-bgp-policy AC-9, AC-19.
+# PREVENTS:  `@group` blackhole prefixes failing to resolve in bgp-rib, failing
+#            to apply the default BLACKHOLE community when `@victims` resolves
+#            prefixes, or failing open when `@nobody` resolves to zero prefixes.
+
+option=env:var=ze.log.bgp.plugins.rib:value=info
+
+# Peer 1 (127.0.0.1): authorized for @victims (198.51.100.0/24).
+#   seq 1: 198.51.100.7/32 with 65535:666 (BLACKHOLE) -> honored as blackhole
+#   seq 2: 203.0.113.1/32  with 65535:666 (BLACKHOLE) -> outside @victims, ordinary route
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=timeout:value=25s
+option=linger:value=true
+option=asn:value=1
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001B4001010040020602010000FDE940030401010101C00804FFFF029A20C6336407
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001B4001010040020602010000FDE940030401010101C00804FFFF029A20CB007101
+EOF_PEER1
+
+# Peer 2 (127.0.0.2): authorized for @nobody (cidr [ none ]) -> zero authorization.
+#   seq 1: 198.51.100.8/32 with 65535:666 (BLACKHOLE) -> NOT authorized, ordinary route
+stdin=peer2:terminator=EOF_PEER2
+option=tcp_connections:value=1
+option=timeout:value=25s
+option=linger:value=true
+option=asn:value=1
+option=open:value=router-id:id=1.2.3.6
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001B4001010040020602010000FDEA40030401010101C00804FFFF029A20C6336408
+EOF_PEER2
+
+stdin=config:terminator=EOF_CONFIG
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint engine-steps {
+		external {
+			run "le mock engine-steps ./engine-steps.json";
+		}
+		encoding json;
+	}
+}
+
+fib {
+	dummy { }
+}
+static {
+	table default {
+		route 1.1.1.1/32 { next { interface lo { } } }
+	}
+}
+
+policy {
+	address-group victims {
+		cidr [ 198.51.100.0/24 ];
+	}
+	address-group nobody {
+		cidr [ none ];
+	}
+}
+
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.10
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 1
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+		blackhole {
+			prefixes [ @victims ]
+		}
+	}
+	peer peer2 {
+		connection {
+			remote {
+				ip 127.0.0.2
+			}
+			local {
+				ip 127.0.0.11
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 1
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+		blackhole {
+			prefixes [ @nobody ]
+		}
+	}
+}
+EOF_CONFIG
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer1
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer2
+cmd=foreground:seq=3:exec=ze -:stdin=config:timeout=25s
+
+command=show rib
+# AC-9: 198.51.100.7/32 is covered by @victims (198.51.100.0/24) and honored as blackhole.
+expect=output:matches="prefix":"198\.51\.100\.7/32"[^}]*"route-type":"blackhole":timeout=15
+command=show rib
+# AC-9: 203.0.113.1/32 is outside @victims and stays an ordinary route (no route-type).
+expect=output:matches="prefix":"203\.0\.113\.1/32"[^}]*"priority":[0-9]+\}:timeout=15
+command=show rib
+# AC-19: peer2's @nobody (cidr [ none ]) authorizes zero prefixes and creates no default agreement.
+expect=output:matches="prefix":"198\.51\.100\.8/32"[^}]*"priority":[0-9]+\}:timeout=15
+expect=exit:code=0
+expect=stderr:contains=engine-steps: all steps passed
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=ZE-OBSERVER-FAIL

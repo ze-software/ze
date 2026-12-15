@@ -13,7 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/gtsm"
 	"github.com/ze-software/ze/internal/core/configorder"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 // TestAddDynamicPeerReadsTheTreeItWasGiven holds the join between the command
@@ -318,13 +320,17 @@ func testDynamicGroups(bgp map[string]any, peerSchema config.Node, globals Globa
 			continue
 		}
 		remote, _ := config.BGPRemote(fields)
-		ranges, _, err := config.BGPRemoteRanges(remote)
+		rangeRes, err := config.BGPRemoteRanges(name, remote, policygroup.Lookup{})
 		if err != nil {
 			return nil, fmt.Errorf("bgp/group %s: %w", name, err)
 		}
-		if len(ranges) == 0 {
+		if !rangeRes.Present {
 			return nil, fmt.Errorf("bgp/group %s: ip dynamic requires at least one range", name)
 		}
+		if len(rangeRes.Ranges) == 0 && !rangeRes.Dormant() {
+			return nil, fmt.Errorf("bgp/group %s: ip dynamic requires at least one valid range", name)
+		}
+		ranges := rangeRes.Ranges
 		var maxPeers uint32 = 1000
 		if text, stated := remote["max-peers"].(string); stated {
 			parsed, err := strconv.ParseUint(text, 10, 32)
@@ -703,4 +709,72 @@ func TestReloadRightAfterThePeerIsPublishedKeepsIt(t *testing.T) {
 	assert.Equal(t, "peer-192.0.2.7", name)
 	assert.Contains(t, runningPeerList(t, api), "peer-192.0.2.7",
 		"the running configuration still names the peer")
+}
+
+// TestDynamicGroupRangeChangeDropsPeerAndRollbackRestoresGTSM proves that a
+// dynamic group range contraction (as produced by a policy-only address-group
+// edit) removes an instantiated dynamic peer outside the new range, updates
+// GTSM kernel ranges, and on rollback restores both admission eligibility and
+// GTSM kernel ranges.
+func TestDynamicGroupRangeChangeDropsPeerAndRollbackRestoresGTSM(t *testing.T) {
+	origSetGTSM := setGTSMPeers
+	var publishedRanges []gtsm.Range
+	setGTSMPeers = func(_ []gtsm.Peer, ranges []gtsm.Range) error {
+		publishedRanges = slices.Clone(ranges)
+		return nil
+	}
+	defer func() { setGTSMPeers = origSetGTSM }()
+
+	r := newDynamicPeerReactor(t, 65001, 0x0A000001)
+	api := &reactorAPIAdapter{r: r}
+
+	p10 := netip.MustParsePrefix("10.10.0.0/16")
+	p20 := netip.MustParsePrefix("10.20.0.0/16")
+	makeGroup := func(ranges ...netip.Prefix) *DynamicGroupConfig {
+		return &DynamicGroupConfig{
+			GroupName: "branches",
+			Ranges:    ranges,
+			MaxPeers:  100,
+			Settings: &PeerSettings{
+				LocalAS:      65001,
+				RouterID:     0x0A000001,
+				LocalAddress: netip.MustParseAddr("192.0.2.1"),
+				Connection:   ConnectionPassive,
+				OutTTL:       255,
+				MinTTL:       255,
+			},
+		}
+	}
+
+	r.SetDynamicGroups([]*DynamicGroupConfig{makeGroup(p10, p20)})
+	r.publishGTSMKernelState()
+	require.Len(t, publishedRanges, 2)
+
+	// Instantiate a dynamic peer inside 10.10.0.0/16.
+	memberAddr := netip.MustParseAddr("10.10.0.5")
+	member := r.tryCreateDynamicPeer(memberAddr)
+	require.NotNil(t, member)
+	require.Equal(t, "branches", member.Settings().GroupName)
+
+	// Narrow ranges to only 10.20.0.0/16 via reconcilePeersJournaled.
+	j := &internalJournal{}
+	globals := Globals{LocalAS: 65001, RouterID: 0x0A000001}
+	require.NoError(t, api.reconcilePeersJournaled(nil, globals, dynamicGroupsReadAs([]*DynamicGroupConfig{makeGroup(p20)}), "policy-only reload", j))
+
+	r.mu.RLock()
+	_, stillExists := r.findPeerByAddr(memberAddr)
+	r.mu.RUnlock()
+	assert.False(t, stillExists, "instantiated dynamic member outside narrowed range must be removed")
+	assert.Nil(t, r.tryCreateDynamicPeer(memberAddr), "removed range must no longer admit connections")
+	require.Len(t, publishedRanges, 1)
+	assert.Equal(t, p20, publishedRanges[0].Prefix)
+
+	// Rollback restores both group admission eligibility and GTSM ranges.
+	assert.Empty(t, j.Rollback())
+	require.Len(t, publishedRanges, 2, "rollback must republish prior GTSM kernel ranges")
+	prefixes := []netip.Prefix{publishedRanges[0].Prefix, publishedRanges[1].Prefix}
+	assert.Contains(t, prefixes, p10)
+	assert.Contains(t, prefixes, p20)
+	readmitted := r.tryCreateDynamicPeer(memberAddr)
+	assert.NotNil(t, readmitted, "rollback must restore admission eligibility for prior range")
 }

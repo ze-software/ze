@@ -374,6 +374,7 @@ func (a *reactorAPIAdapter) reconcileDynamicGroupsJournaled(groups []*DynamicGro
 		r.mu.Lock()
 		r.installDynamicGroupsLocked(previous)
 		r.mu.Unlock()
+		r.publishGTSMKernelState()
 		return errors.Join(errs...)
 	}
 	return j.Record(

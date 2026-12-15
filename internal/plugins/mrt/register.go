@@ -1,3 +1,5 @@
+// Design: docs/architecture/mrt.md -- MRT plugin registration, config parsing, and transaction lifecycle
+
 package mrt
 
 import (
@@ -6,13 +8,19 @@ import (
 	"log/slog"
 	"math"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	mrtfmt "github.com/ze-software/ze/internal/mrt"
 	mrtyang "github.com/ze-software/ze/internal/plugins/mrt/yang"
@@ -20,7 +28,10 @@ import (
 	"github.com/ze-software/ze/pkg/ze"
 )
 
-const configRoot = "mrt"
+const (
+	configRoot         = "mrt"
+	peerFilterLeafPath = "mrt peer-filter"
+)
 
 // The RIB dump provider is NOT stored here: it lives in the leaf
 // registry (registry.SetRIBDumpCallback / GetRIBDumpCallback), where the BGP
@@ -102,13 +113,15 @@ func init() {
 	loggerPtr.Store(slogutil.DiscardLogger())
 
 	reg := registry.Registration{
-		Name:        "mrt",
-		Description: "MRT routing information export (RFC 6396)",
-		Features:    "yang",
-		YANG:        mrtyang.ZeMRTConf,
-		ConfigRoots: []string{configRoot},
-		RunEngine:   runEngine,
-		Commands:    commandDecls(),
+		Name:                    "mrt",
+		Description:             "MRT routing information export (RFC 6396)",
+		Features:                "yang",
+		YANG:                    mrtyang.ZeMRTConf,
+		ConfigRoots:             []string{configRoot},
+		ConfigReads:             []string{policy.RootName},
+		InProcessConfigVerifier: verifyMRTConfig,
+		RunEngine:               runEngine,
+		Commands:                commandDecls(),
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
@@ -119,6 +132,9 @@ func init() {
 	reg.CLIHandler = func(_ []string) int { return 1 }
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: mrt: registration failed: " + err.Error())
+	}
+	if err := config.RegisterServiceBlock(configRoot, "MRT"); err != nil {
+		panic("BUG: mrt: service block registration: " + err.Error())
 	}
 	// The command is declared in YANG, so the dispatcher judges the words typed
 	// after it against its node (cmd_dump.go).
@@ -133,6 +149,150 @@ func init() {
 	registerMRTDoctorChecks()
 }
 
+// verifyMRTConfig is the offline InProcessConfigVerifier for the mrt plugin.
+// It resolves peer-filter via policygroup.ResolveStatic against any delivered
+// policy section without mutating live plugin state.
+func verifyMRTConfig(sections []sdk.ConfigSection) error {
+	_, _, err := parseMRTSections(sections)
+	return err
+}
+
+// policyLookupFromSections decodes the delivered policy section from one
+// transaction's sections. An absent policy section returns an undelivered
+// policygroup.Lookup{} (delivered=false) so any @group reference fails closed,
+// while an empty policy section ("", "{}", or {"policy":{}}) returns an empty
+// delivered lookup (delivered=true).
+func policyLookupFromSections(sections []sdk.ConfigSection) (policygroup.Lookup, bool, error) {
+	for _, s := range sections {
+		if s.Root != policy.RootName {
+			continue
+		}
+		if strings.TrimSpace(s.Data) == "" {
+			return policygroup.FromSection(map[string]any{}), true, nil
+		}
+		var root map[string]any
+		if err := json.Unmarshal([]byte(s.Data), &root); err != nil {
+			return policygroup.Lookup{}, true, fmt.Errorf("mrt policy config: %w", err)
+		}
+		section := configvalue.Section(policy.RootName, root)
+		if section == nil {
+			// The engine delivers {} when the last policy block was removed.
+			section = map[string]any{}
+		}
+		return policygroup.FromSection(section), true, nil
+	}
+	return policygroup.Lookup{}, false, nil
+}
+
+// parseMRTSections reads policy and mrt sections in either order and resolves
+// peer-filter against the delivered policy definitions. present is false when
+// the delivery carries no mrt section. It changes no state, so verifyMRTConfig
+// calls it directly.
+func parseMRTSections(sections []sdk.ConfigSection) (Config, bool, error) {
+	groups, _, err := policyLookupFromSections(sections)
+	if err != nil {
+		return Config{}, true, err
+	}
+	var mrtData string
+	var present bool
+	for _, s := range sections {
+		if s.Root != configRoot {
+			continue
+		}
+		mrtData = s.Data
+		present = true
+	}
+	if !present {
+		return Config{}, false, nil
+	}
+	if strings.TrimSpace(mrtData) == "" {
+		return Config{}, true, nil
+	}
+	cfg, err := parseConfigWithGroups(json.RawMessage(mrtData), groups)
+	if err != nil {
+		return Config{}, true, fmt.Errorf("mrt config: %w", err)
+	}
+	return *cfg, true, nil
+}
+
+// mrtRuntime owns the active MRT component slot and running Config for one
+// transaction lifecycle. Safe for concurrent use.
+type mrtRuntime struct {
+	log      *slog.Logger
+	active   *atomic.Pointer[Component]
+	eventBus func() ze.EventBus
+
+	mu      sync.Mutex
+	running Config
+}
+
+func (r *mrtRuntime) snapshotRunning() Config {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.running
+}
+
+func (r *mrtRuntime) install(cfg Config) error { //nolint:unparam // satisfies sdk.ConfigInstaller[Config]
+	if prev := r.active.Swap(nil); prev != nil {
+		prev.Stop()
+	}
+	if cfg.IsEmpty() {
+		r.mu.Lock()
+		r.running = cfg
+		r.mu.Unlock()
+		r.log.Debug("mrt: no configuration, plugin idle")
+		return nil
+	}
+	comp := New(cfg, r.log)
+	var eb ze.EventBus
+	if r.eventBus != nil {
+		eb = r.eventBus()
+	}
+	comp.Start(eb)
+	r.active.Store(comp)
+	r.mu.Lock()
+	r.running = cfg
+	r.mu.Unlock()
+	r.log.Info("mrt configured")
+	return nil
+}
+
+// parseSections parses a config delivery for a live transaction. When a reload
+// carries only the read root policy without mrt, any running peer-filter is
+// re-resolved against the updated policy definitions so policy-only edits take
+// effect and roll back cleanly.
+func (r *mrtRuntime) parseSections(sections []sdk.ConfigSection) (Config, bool, error) {
+	cfg, present, err := parseMRTSections(sections)
+	if err != nil {
+		return Config{}, true, err
+	}
+	if present {
+		return cfg, true, nil
+	}
+	groups, policyDelivered, err := policyLookupFromSections(sections)
+	if err != nil {
+		return Config{}, true, err
+	}
+	if !policyDelivered {
+		return Config{}, false, nil
+	}
+	running := r.snapshotRunning()
+	if !running.PeerFilterSet {
+		return Config{}, false, nil
+	}
+	res, err := policygroup.ResolveStatic(peerFilterLeafPath, running.PeerFilter, groups)
+	if err != nil {
+		return Config{}, true, fmt.Errorf("mrt config: %w", err)
+	}
+	updated := running
+	updated.PeerFilterPrefixes = resolvedPeerFilterPrefixes(res)
+	return updated, true, nil
+}
+
+func newMRTConfigTx(rt *mrtRuntime) *sdk.ConfigTx[Config] {
+	return sdk.NewConfigTx(Config{}, rt.parseSections, rt.install)
+}
+
 func runEngine(conn net.Conn) int {
 	log := loggerPtr.Load()
 	log.Debug("mrt plugin starting")
@@ -140,63 +300,13 @@ func runEngine(conn net.Conn) int {
 	p := sdk.NewWithConn("mrt", conn)
 	defer func() { _ = p.Close() }()
 
-	configure := func(cfg *Config) error { //nolint:unparam // matches sdk callback signature pattern
-		if prev := activeComp.Swap(nil); prev != nil {
-			prev.Stop()
-		}
-		if cfg == nil || cfg.IsEmpty() {
-			log.Debug("mrt: no configuration, plugin idle")
-			return nil
-		}
-		comp := New(*cfg, log)
-		comp.Start(getEventBus())
-		activeComp.Store(comp)
-		log.Info("mrt configured")
-		return nil
+	rt := &mrtRuntime{
+		log:      log,
+		active:   &activeComp,
+		eventBus: getEventBus,
 	}
-
-	parseSections := func(sections []sdk.ConfigSection) (*Config, error) {
-		for _, s := range sections {
-			if s.Root != configRoot {
-				continue
-			}
-			cfg, err := ParseConfig(json.RawMessage(s.Data))
-			if err != nil {
-				return nil, fmt.Errorf("mrt config: %w", err)
-			}
-			return cfg, nil
-		}
-		return &Config{}, nil
-	}
-
-	var pendingCfg *Config
-
-	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		cfg, err := parseSections(sections)
-		if err != nil {
-			return err
-		}
-		return configure(cfg)
-	})
-
-	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
-		cfg, err := parseSections(sections)
-		if err != nil {
-			return fmt.Errorf("mrt config verify: %w", err)
-		}
-		pendingCfg = cfg
-		return nil
-	})
-
-	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
-		cfg := pendingCfg
-		pendingCfg = nil
-		return configure(cfg)
-	})
-
-	p.OnConfigRollback(func(_ string) error {
-		return nil
-	})
+	tx := newMRTConfigTx(rt)
+	tx.Register(p)
 
 	p.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
 		switch command {
@@ -231,13 +341,22 @@ func runEngine(conn net.Conn) int {
 	return 0
 }
 
-// ParseConfig parses MRT config from JSON section data.
+// ParseConfig parses MRT config from JSON section data without a policy
+// section lookup. Literal peer-filter entries are validated and normalized;
+// @group references fail closed because no policy section was delivered.
+func ParseConfig(data json.RawMessage) (*Config, error) {
+	return parseConfigWithGroups(data, policygroup.Lookup{})
+}
+
+// parseConfigWithGroups parses MRT config from JSON section data and resolves
+// peer-filter entries (hosts, CIDRs, @group references, and none) against
+// groups.
 //
 // The plugin server delivers a section wrapped in the config root, e.g.
 // {"mrt":{"updates":{...}}} (BuildPluginConfigSections keys the body by root,
 // as static/fib/etc. all unwrap). Unwrap the "mrt" key before decoding the
 // body; a body that is already unwrapped (no "mrt" key) is decoded as-is.
-func ParseConfig(data json.RawMessage) (*Config, error) {
+func parseConfigWithGroups(data json.RawMessage, groups policygroup.Lookup) (*Config, error) {
 	if wrapper := map[string]json.RawMessage{}; json.Unmarshal(data, &wrapper) == nil {
 		if inner, ok := wrapper[configRoot]; ok {
 			data = inner
@@ -245,20 +364,20 @@ func ParseConfig(data json.RawMessage) (*Config, error) {
 	}
 
 	var raw struct {
-		ExtendedTimestamp *bool    `json:"extended-timestamp"`
-		PeerFilter        []string `json:"peer-filter"`
-		Direction         string   `json:"direction"`
+		ExtendedTimestamp any             `json:"extended-timestamp"`
+		PeerFilter        json.RawMessage `json:"peer-filter"`
+		Direction         string          `json:"direction"`
 		Updates           *struct {
 			File     string `json:"file"`
-			Interval int    `json:"interval"`
+			Interval any    `json:"interval"`
 		} `json:"updates"`
 		All *struct {
 			File     string `json:"file"`
-			Interval int    `json:"interval"`
+			Interval any    `json:"interval"`
 		} `json:"all"`
 		Routes *struct {
 			File     string          `json:"file"`
-			Interval int             `json:"interval"`
+			Interval any             `json:"interval"`
 			Geo      json.RawMessage `json:"geo"`
 		} `json:"routes"`
 	}
@@ -268,23 +387,55 @@ func ParseConfig(data json.RawMessage) (*Config, error) {
 
 	cfg := &Config{}
 	if raw.ExtendedTimestamp != nil {
-		cfg.ExtendedTimestamp = *raw.ExtendedTimestamp
+		extTS, err := parseOptBool(raw.ExtendedTimestamp, false)
+		if err != nil {
+			return nil, fmt.Errorf("extended-timestamp: %w", err)
+		}
+		cfg.ExtendedTimestamp = extTS
 	}
-	cfg.PeerFilter = raw.PeerFilter
-	if raw.Direction != "" && raw.Direction != "both" {
+	if len(raw.PeerFilter) > 0 {
+		members, present, err := parsePeerFilterJSON(raw.PeerFilter)
+		if err != nil {
+			return nil, err
+		}
+		if present {
+			res, err := policygroup.ResolveStatic(peerFilterLeafPath, members, groups)
+			if err != nil {
+				return nil, err
+			}
+			cfg.PeerFilter = members
+			cfg.PeerFilterSet = true
+			cfg.PeerFilterPrefixes = resolvedPeerFilterPrefixes(res)
+		}
+	}
+	switch raw.Direction {
+	case "", "both":
+	default:
 		cfg.Direction = raw.Direction
 	}
 	if raw.Updates != nil {
+		interval, err := parseStreamInterval(raw.Updates.Interval)
+		if err != nil {
+			return nil, fmt.Errorf("updates interval: %w", err)
+		}
 		cfg.UpdatesPath = raw.Updates.File
-		cfg.UpdatesInterval = time.Duration(raw.Updates.Interval) * time.Second
+		cfg.UpdatesInterval = interval
 	}
 	if raw.All != nil {
+		interval, err := parseStreamInterval(raw.All.Interval)
+		if err != nil {
+			return nil, fmt.Errorf("all interval: %w", err)
+		}
 		cfg.AllPath = raw.All.File
-		cfg.AllInterval = time.Duration(raw.All.Interval) * time.Second
+		cfg.AllInterval = interval
 	}
 	if raw.Routes != nil {
+		interval, err := parseStreamInterval(raw.Routes.Interval)
+		if err != nil {
+			return nil, fmt.Errorf("routes interval: %w", err)
+		}
 		cfg.RoutesPath = raw.Routes.File
-		cfg.RoutesInterval = time.Duration(raw.Routes.Interval) * time.Second
+		cfg.RoutesInterval = interval
 		if len(raw.Routes.Geo) > 0 {
 			// RFC 6397 Section 4.1 and Section 6
 			geoCfg, err := parseGeoConfig(raw.Routes.Geo)
@@ -295,6 +446,69 @@ func ParseConfig(data json.RawMessage) (*Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+func parsePeerFilterJSON(raw json.RawMessage) (members []string, present bool, err error) {
+	var decoded any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		return nil, true, fmt.Errorf("mrt peer-filter: %w", err)
+	}
+	if decoded == nil {
+		return nil, false, nil
+	}
+	switch v := decoded.(type) {
+	case string:
+		if v == "" {
+			return []string{""}, true, nil
+		}
+		return configvalue.LeafList(v), true, nil
+	case []any:
+		members = configvalue.LeafList(v)
+		if len(members) != len(v) {
+			return nil, true, fmt.Errorf("mrt peer-filter: every member must be a string")
+		}
+		return members, true, nil
+	default:
+		return nil, true, fmt.Errorf("mrt peer-filter: unexpected value type %T", decoded)
+	}
+}
+
+func resolvedPeerFilterPrefixes(res policygroup.Resolution) []netip.Prefix {
+	total := len(res.IPv4) + len(res.IPv6)
+	if total == 0 {
+		return nil
+	}
+	out := make([]netip.Prefix, 0, total)
+	seen := make(map[netip.Prefix]struct{}, total)
+	for _, p := range res.IPv4 {
+		if _, dup := seen[p]; dup {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	for _, p := range res.IPv6 {
+		if _, dup := seen[p]; dup {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	return out
+}
+
+func parseStreamInterval(raw any) (time.Duration, error) {
+	if raw == nil {
+		return 0, nil
+	}
+	secs, ok := configvalue.Int(raw)
+	if !ok {
+		return 0, fmt.Errorf("invalid interval %v", raw)
+	}
+	if secs < 0 {
+		return 0, fmt.Errorf("invalid negative interval %d", secs)
+	}
+	return time.Duration(secs) * time.Second, nil
 }
 
 type rawGeoEntity struct {

@@ -1,0 +1,365 @@
+# Test: Does `ze config validate` refuse explicit host bits (`198.51.100.7/24`
+#       and `2001:db8::7/64`) across all eight BGP/policy/MRT/CoPP/LG address
+#       paths with exact canonical repair commands (preserving key children on
+#       M13 and M23), while accepting canonical networks and normalizing bare
+#       hosts to `/32` and `/128`?
+# Question: Through the live `ze config validate` and `show config dump` CLI
+#           paths, do all eight M positions (M5 `trusted-source`, M11 `range`,
+#           M12 `blackhole prefixes`, M13 `when prefix`, M14 `when next-hop`,
+#           M15 `prefix-list entry prefix`, M16 `mrt peer-filter`, M23
+#           `next-hop-range`) reject IPv4 and IPv6 host bits with the exact
+#           delete/set or rename repair command, accept canonical networks, and
+#           normalize bare hosts to `/32` and `/128`?
+# Why a unit test cannot decide it: proves every YANG module's `address-member`
+# binding, the registered CLI reference walk, and the config parser's bare-host
+# normalization all enforce one contract end-to-end.
+# VALIDATES: spec-address-group-consumers-2-bgp-policy AC-13.
+# PREVENTS: silently masking host bits in any of the eight positions, dropping
+#           key children in M13/M23 repair fixes, or storing unnormalized bare
+#           host spellings in the config tree.
+
+stdin=m5_v4:refused=config-yang-reference:terminator=EOF_M5_V4
+control-plane-protection {
+	bgp {
+		trusted-source [ 198.51.100.7/24 ];
+	}
+}
+EOF_M5_V4
+
+stdin=m5_v6:refused=config-yang-reference:terminator=EOF_M5_V6
+control-plane-protection {
+	bgp {
+		trusted-source [ 2001:db8::7/64 ];
+	}
+}
+EOF_M5_V6
+
+stdin=m11_v4:refused=config-yang-reference:terminator=EOF_M11_V4
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65001; } }
+	group branches {
+		connection {
+			remote {
+				ip dynamic;
+				connect false;
+				range [ 198.51.100.7/24 ];
+			}
+			local { ip 127.0.0.1; accept true; }
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_M11_V4
+
+stdin=m11_v6:refused=config-yang-reference:terminator=EOF_M11_V6
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65001; } }
+	group branches {
+		connection {
+			remote {
+				ip dynamic;
+				connect false;
+				range [ 2001:db8::7/64 ];
+			}
+			local { ip 127.0.0.1; accept true; }
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_M11_V6
+
+stdin=m12_v4:refused=config-yang-reference:terminator=EOF_M12_V4
+bgp {
+	router-id 192.0.2.1;
+	blackhole {
+		prefixes [ 198.51.100.7/24 ];
+	}
+}
+EOF_M12_V4
+
+stdin=m12_v6:refused=config-yang-reference:terminator=EOF_M12_V6
+bgp {
+	router-id 192.0.2.1;
+	blackhole {
+		prefixes [ 2001:db8::7/64 ];
+	}
+}
+EOF_M12_V6
+
+stdin=m13_v4:refused=config-yang-reference:terminator=EOF_M13_V4
+policy {
+	statement s1 {
+		rule r1 {
+			when {
+				prefix 198.51.100.7/24 {
+					le 26;
+				}
+			}
+			action accept;
+		}
+	}
+}
+EOF_M13_V4
+
+stdin=m13_v6:refused=config-yang-reference:terminator=EOF_M13_V6
+policy {
+	statement s1 {
+		rule r1 {
+			when {
+				prefix 2001:db8::7/64 {
+					le 80;
+				}
+			}
+			action accept;
+		}
+	}
+}
+EOF_M13_V6
+
+stdin=m14_v4:refused=config-yang-reference:terminator=EOF_M14_V4
+policy {
+	statement s1 {
+		rule r1 {
+			when {
+				next-hop [ 198.51.100.7/24 ];
+			}
+			action accept;
+		}
+	}
+}
+EOF_M14_V4
+
+stdin=m14_v6:refused=config-yang-reference:terminator=EOF_M14_V6
+policy {
+	statement s1 {
+		rule r1 {
+			when {
+				next-hop [ 2001:db8::7/64 ];
+			}
+			action accept;
+		}
+	}
+}
+EOF_M14_V6
+
+stdin=m15_v4:refused=config-yang-reference:terminator=EOF_M15_V4
+policy {
+	prefix-list pl1 {
+		entry e1 {
+			prefix 198.51.100.7/24;
+			le 26;
+		}
+	}
+}
+EOF_M15_V4
+
+stdin=m15_v6:refused=config-yang-reference:terminator=EOF_M15_V6
+policy {
+	prefix-list pl1 {
+		entry e1 {
+			prefix 2001:db8::7/64;
+			le 80;
+		}
+	}
+}
+EOF_M15_V6
+
+stdin=m16_v4:refused=config-yang-reference:terminator=EOF_M16_V4
+mrt {
+	peer-filter [ 198.51.100.7/24 ];
+	updates {
+		file "updates.mrt";
+	}
+}
+EOF_M16_V4
+
+stdin=m16_v6:refused=config-yang-reference:terminator=EOF_M16_V6
+mrt {
+	peer-filter [ 2001:db8::7/64 ];
+	updates {
+		file "updates.mrt";
+	}
+}
+EOF_M16_V6
+
+stdin=m23_v4:refused=config-yang-reference:terminator=EOF_M23_V4
+environment {
+	looking-glass {
+		enabled true;
+		auth-mode open;
+		next-hop-range 198.51.100.7/24 {
+			name IX;
+		}
+	}
+}
+EOF_M23_V4
+
+stdin=m23_v6:refused=config-yang-reference:terminator=EOF_M23_V6
+environment {
+	looking-glass {
+		enabled true;
+		auth-mode open;
+		next-hop-range 2001:db8::7/64 {
+			name IX;
+		}
+	}
+}
+EOF_M23_V6
+
+stdin=canonical:terminator=EOF_CANONICAL
+policy {
+	prefix-list pl1 {
+		entry e1 { prefix 198.51.100.0/24; le 26; }
+		entry e2 { prefix 2001:db8::/64; le 80; }
+		entry e3 { prefix 198.51.100.7; }
+		entry e4 { prefix 2001:db8::7; }
+	}
+	statement s1 {
+		rule r1 {
+			when {
+				prefix 198.51.100.0/24 { le 26; }
+				prefix 2001:db8::/64 { le 80; }
+				prefix 198.51.100.7;
+				prefix 2001:db8::7;
+				next-hop [ 198.51.100.0/24 2001:db8::/64 198.51.100.7 2001:db8::7 ];
+			}
+			action accept;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65001; } }
+	blackhole {
+		prefixes [ 198.51.100.0/24 2001:db8::/64 198.51.100.7 2001:db8::7 ];
+	}
+	group branches {
+		connection {
+			remote {
+				ip dynamic;
+				connect false;
+				range [ 198.51.100.0/24 2001:db8::/64 198.51.100.7 2001:db8::7 ];
+			}
+			local { ip 127.0.0.1; accept true; }
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+	}
+}
+control-plane-protection {
+	bgp {
+		trusted-source [ 198.51.100.0/24 2001:db8::/64 198.51.100.7 2001:db8::7 ];
+	}
+}
+mrt {
+	peer-filter [ 198.51.100.0/24 2001:db8::/64 198.51.100.7 2001:db8::7 ];
+	updates {
+		file "updates.mrt";
+	}
+}
+environment {
+	looking-glass {
+		enabled true;
+		auth-mode open;
+		next-hop-range 198.51.100.0/24 { name IX-V4; }
+		next-hop-range 2001:db8::/64 { name IX-V6; }
+		next-hop-range 198.51.100.7 { name HOST-V4; }
+		next-hop-range 2001:db8::7 { name HOST-V6; }
+	}
+}
+EOF_CANONICAL
+
+# M5: control-plane-protection bgp trusted-source
+cmd=foreground:seq=1:exec=ze config validate -:stdin=m5_v4:exit=1
+expect=stdout:contains=control-plane-protection bgp trusted-source "198.51.100.7/24" has host bits set
+expect=stdout:contains=fix: delete control-plane-protection bgp trusted-source 198.51.100.7/24, then set control-plane-protection bgp trusted-source 198.51.100.0/24
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=m5_v6:exit=1
+expect=stdout:contains=control-plane-protection bgp trusted-source "2001:db8::7/64" has host bits set
+expect=stdout:contains=fix: delete control-plane-protection bgp trusted-source 2001:db8::7/64, then set control-plane-protection bgp trusted-source 2001:db8::/64
+
+# M11: bgp group * connection remote range
+cmd=foreground:seq=3:exec=ze config validate -:stdin=m11_v4:exit=1
+expect=stdout:contains=bgp group branches connection remote range "198.51.100.7/24" has host bits set
+expect=stdout:contains=fix: delete bgp group branches connection remote range 198.51.100.7/24, then set bgp group branches connection remote range 198.51.100.0/24
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=m11_v6:exit=1
+expect=stdout:contains=bgp group branches connection remote range "2001:db8::7/64" has host bits set
+expect=stdout:contains=fix: delete bgp group branches connection remote range 2001:db8::7/64, then set bgp group branches connection remote range 2001:db8::/64
+
+# M12: bgp blackhole prefixes
+cmd=foreground:seq=5:exec=ze config validate -:stdin=m12_v4:exit=1
+expect=stdout:contains=bgp blackhole prefixes "198.51.100.7/24" has host bits set
+expect=stdout:contains=fix: delete bgp blackhole prefixes 198.51.100.7/24, then set bgp blackhole prefixes 198.51.100.0/24
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=m12_v6:exit=1
+expect=stdout:contains=bgp blackhole prefixes "2001:db8::7/64" has host bits set
+expect=stdout:contains=fix: delete bgp blackhole prefixes 2001:db8::7/64, then set bgp blackhole prefixes 2001:db8::/64
+
+# M13: policy statement * rule * when prefix (key rename preserves children)
+cmd=foreground:seq=7:exec=ze config validate -:stdin=m13_v4:exit=1
+expect=stdout:contains=policy statement s1 rule r1 when prefix "198.51.100.7/24" has host bits set
+expect=stdout:contains=fix: rename policy statement s1 rule r1 when prefix 198.51.100.7/24 to 198.51.100.0/24
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=m13_v6:exit=1
+expect=stdout:contains=policy statement s1 rule r1 when prefix "2001:db8::7/64" has host bits set
+expect=stdout:contains=fix: rename policy statement s1 rule r1 when prefix 2001:db8::7/64 to 2001:db8::/64
+
+# M14: policy statement * rule * when next-hop
+cmd=foreground:seq=9:exec=ze config validate -:stdin=m14_v4:exit=1
+expect=stdout:contains=policy statement s1 rule r1 when next-hop "198.51.100.7/24" has host bits set
+expect=stdout:contains=fix: delete policy statement s1 rule r1 when next-hop 198.51.100.7/24, then set policy statement s1 rule r1 when next-hop 198.51.100.0/24
+
+cmd=foreground:seq=10:exec=ze config validate -:stdin=m14_v6:exit=1
+expect=stdout:contains=policy statement s1 rule r1 when next-hop "2001:db8::7/64" has host bits set
+expect=stdout:contains=fix: delete policy statement s1 rule r1 when next-hop 2001:db8::7/64, then set policy statement s1 rule r1 when next-hop 2001:db8::/64
+
+# M15: policy prefix-list * entry * prefix
+cmd=foreground:seq=11:exec=ze config validate -:stdin=m15_v4:exit=1
+expect=stdout:contains=policy prefix-list pl1 entry e1 prefix "198.51.100.7/24" has host bits set
+expect=stdout:contains=fix: delete policy prefix-list pl1 entry e1 prefix 198.51.100.7/24, then set policy prefix-list pl1 entry e1 prefix 198.51.100.0/24
+
+cmd=foreground:seq=12:exec=ze config validate -:stdin=m15_v6:exit=1
+expect=stdout:contains=policy prefix-list pl1 entry e1 prefix "2001:db8::7/64" has host bits set
+expect=stdout:contains=fix: delete policy prefix-list pl1 entry e1 prefix 2001:db8::7/64, then set policy prefix-list pl1 entry e1 prefix 2001:db8::/64
+
+# M16: mrt peer-filter
+cmd=foreground:seq=13:exec=ze config validate -:stdin=m16_v4:exit=1
+expect=stdout:contains=mrt peer-filter "198.51.100.7/24" has host bits set
+expect=stdout:contains=fix: delete mrt peer-filter 198.51.100.7/24, then set mrt peer-filter 198.51.100.0/24
+
+cmd=foreground:seq=14:exec=ze config validate -:stdin=m16_v6:exit=1
+expect=stdout:contains=mrt peer-filter "2001:db8::7/64" has host bits set
+expect=stdout:contains=fix: delete mrt peer-filter 2001:db8::7/64, then set mrt peer-filter 2001:db8::/64
+
+# M23: environment looking-glass next-hop-range (key rename preserves children)
+cmd=foreground:seq=15:exec=ze config validate -:stdin=m23_v4:exit=1
+expect=stdout:contains=environment looking-glass next-hop-range "198.51.100.7/24" has host bits set
+expect=stdout:contains=fix: rename environment looking-glass next-hop-range 198.51.100.7/24 to 198.51.100.0/24
+
+cmd=foreground:seq=16:exec=ze config validate -:stdin=m23_v6:exit=1
+expect=stdout:contains=environment looking-glass next-hop-range "2001:db8::7/64" has host bits set
+expect=stdout:contains=fix: rename environment looking-glass next-hop-range 2001:db8::7/64 to 2001:db8::/64
+
+# Positive: canonical networks and bare hosts accepted across all eight paths,
+# and bare hosts normalize to /32 and /128 in the stored tree.
+cmd=foreground:seq=17:exec=ze config validate -:stdin=canonical:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=18:exec=ze cli -c "show config dump - | json":stdin=canonical:exit=0
+expect=stdout:contains="198.51.100.0/24"
+expect=stdout:contains="2001:db8::/64"
+expect=stdout:contains="198.51.100.7/32"
+expect=stdout:contains="2001:db8::7/128"
+reject=stdout:contains="198.51.100.7"
+reject=stdout:contains="2001:db8::7"

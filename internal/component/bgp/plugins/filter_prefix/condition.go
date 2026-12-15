@@ -92,7 +92,7 @@ func compileBGPReport(value any, _ policy.InstanceResolver) (policychain.MatchRe
 }
 
 // conditionEntries reads the prefix-list the condition value names and
-// parses its entries.
+// parses its entries, resolving any @group references through resolve.
 func conditionEntries(value any, resolve policy.InstanceResolver) ([]policy.PrefixEntry, error) {
 	name, ok := value.(string)
 	if !ok {
@@ -108,5 +108,5 @@ func conditionEntries(value any, resolve policy.InstanceResolver) ([]policy.Pref
 	if err != nil {
 		return nil, err
 	}
-	return parsePrefixListEntries(name, instance)
+	return parsePrefixListEntries(name, instance, policy.LookupFromResolver(resolve))
 }

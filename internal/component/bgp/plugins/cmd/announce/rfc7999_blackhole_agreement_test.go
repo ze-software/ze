@@ -353,3 +353,58 @@ func TestAnnounceBlackholeIsWithheldFromASessionOutsideTheGroup(t *testing.T) {
 func TestBlackholeCommunityValue(t *testing.T) {
 	assert.Equal(t, uint32(0xFFFF029A), uint32(attribute.CommunityBlackhole))
 }
+
+// VALIDATES: policy address-group blackhole agreement on the send-side
+// announce gate: @group prefixes imply the default BLACKHOLE agreement,
+// explicit none and empty complements create no default agreement, and an
+// unknown @group refuses the command.
+// PREVENTS: announce blackhole disagreeing with RIB/RPKI/filter_community when
+// blackhole prefixes reference policy address-groups.
+func TestAnnounceBlackholeReadsPolicyAddressGroupAgreement(t *testing.T) {
+	makeCtx := func(policySection map[string]any, prefixes []string) (*pluginserver.CommandContext, *agreementReactor) {
+		t.Helper()
+		tree := map[string]any{
+			"bgp": map[string]any{"peer": map[string]any{"agreed": map[string]any{
+				"connection": map[string]any{"remote": map[string]any{"ip": agreedAddr.String()}},
+				"blackhole":  map[string]any{"prefixes": prefixes},
+			}}},
+		}
+		if policySection != nil {
+			tree["policy"] = policySection
+		}
+		rctr := &agreementReactor{
+			peers: []plugin.PeerInfo{{Address: agreedAddr, Name: "agreed"}},
+			tree:  tree,
+		}
+		server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, rctr)
+		require.NoError(t, err)
+		return &pluginserver.CommandContext{Server: server}, rctr
+	}
+
+	ctx, rctr := makeCtx(map[string]any{
+		"address-group": map[string]any{
+			"victims": map[string]any{"cidr": []string{"198.51.100.0/24"}},
+		},
+	}, []string{"@victims"})
+	_, err := handleAnnounceBlackhole(ctx, rctr, newReg(), []string{"198.51.100.1/32"})
+	require.NoError(t, err)
+	assert.Len(t, rctr.batches, 1)
+
+	for _, groupDef := range []map[string]any{
+		{"cidr": []string{"none"}},
+		{"cidr": []string{"0.0.0.0/0"}, "invert": "yes"},
+	} {
+		ctx, rctr = makeCtx(map[string]any{
+			"address-group": map[string]any{"victims": groupDef},
+		}, []string{"@victims"})
+		_, err = handleAnnounceBlackhole(ctx, rctr, newReg(), []string{"198.51.100.1/32"})
+		require.Error(t, err, "none / EmptyComplements must not create default agreement")
+		assert.Empty(t, rctr.batches)
+	}
+
+	ctx, rctr = makeCtx(nil, []string{"@missing"})
+	_, err = handleAnnounceBlackhole(ctx, rctr, newReg(), []string{"198.51.100.1/32"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "@missing")
+	assert.Empty(t, rctr.batches)
+}

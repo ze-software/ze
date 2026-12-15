@@ -3,6 +3,7 @@ package filter_prefix
 import (
 	fpyang "github.com/ze-software/ze/internal/component/bgp/plugins/filter_prefix/yang"
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -26,6 +27,11 @@ func init() {
 	// The leaf naming a list completes and is checked at commit through this
 	// source (prefix_list_reference.go).
 	yang.RegisterReferenceSource(prefixListReferenceSource, prefixListReference)
+	// Original-tree validation checks prefix-list bounds and commit-only
+	// address-group constraints even on unattached prefix-lists (validate.go).
+	if err := config.RegisterTreeValidator(prefixListBoundsValidator, validatePolicyPrefixLists); err != nil {
+		panic("BUG: bgp-filter-prefix: prefix-list bounds validator registration failed: " + err.Error())
+	}
 
 	reg := registry.Registration{
 		Name:                    "bgp-filter-prefix",

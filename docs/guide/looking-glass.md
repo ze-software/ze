@@ -41,7 +41,7 @@ environment {
 | `server <name> { tls }` | `true` | This endpoint serves HTTPS. Set `false` to serve plain HTTP where permitted (`open` mode, or loopback endpoints in `secret`/`user` mode). Non-loopback endpoints in `secret` or `user` mode require TLS. See [HTTP and HTTPS](#http-and-https). |
 | `certificate` | (empty) | Name of a `pki { certificate <name> }` entry to serve on every HTTPS endpoint. Empty selects a self-signed certificate in the live store. |
 | `secret` | (empty) | Shared secret checked on every `/api/`, `/lg/`, and `/.well-known/looking-glass/` route when `auth-mode` is `secret`. Must be non-empty in `secret` mode and unset in `open` or `user` mode. |
-| `next-hop-range <prefix> { name }` | (none) | A name for one range of next-hop addresses, shown beside a next hop inside it. See [Names for next hops and peers](#names-for-next-hops-and-peers). |
+| `next-hop-range <member> { name }` | (none) | A name for a canonical prefix, bare host (normalized to `/32` or `/128`), or `@<address-group>` of next-hop addresses, shown beside a next hop inside it. See [Names for next hops and peers](#names-for-next-hops-and-peers). |
 
 Environment variable overrides: `ze.looking-glass.listen=ip:port`, `ze.looking-glass.enabled=true`, `ze.looking-glass.auth-mode=open|secret|user`, `ze.looking-glass.secret=<secret>`, `ze.looking-glass.certificate=<name>`. No environment variable chooses HTTP or HTTPS: write `tls` in the `server` entry.
 
@@ -199,6 +199,11 @@ exchange LAN or to a transit link. Name the ranges once in the config, and the
 looking glass shows the name beside each next hop inside them:
 
 ```
+policy {
+    address-group ix {
+        cidr [ 192.0.2.0/24 2001:db8:ff::/64 ];
+    }
+}
 environment {
     looking-glass {
         enabled true
@@ -209,6 +214,9 @@ environment {
         next-hop-range 198.51.100.200/32 {
             name ams-ix-rs1
         }
+        next-hop-range @ix {
+            name IX
+        }
     }
 }
 ```
@@ -216,12 +224,14 @@ environment {
 | Rule | Behavior |
 |------|----------|
 | Where the name shows | Beside the next hop in the search results, in a peer's route table and in the route detail, and as the label of the node in the next-hop graph. The graph's text form (`format=text`) adds `name=<name>` to the node's line |
+| Address groups | A key can name `@<address-group>` from `policy address-group`. Every expanded member (including complemented prefixes from `invert yes`) carries that entry's `name`. A group holding `cidr [ none ]` or an empty complement adds no label. Literal `none` is refused as a key, and unknown, live-source, or all-empty-group lists are refused |
 | Several ranges hold the next hop | The longest prefix names it. In the example, `198.51.100.200` is `ams-ix-rs1` and `198.51.100.7` is `ams-ix-lan` |
 | No range holds the next hop | The page shows the address alone. Ze derives no name from DNS, from a peer or from the address: a router has a name only where you named its range |
-| One range, one name | Two entries for one range are refused at commit, and the refusal names both entries and ends with the line that removes the second. `198.51.100.1/24` beside `198.51.100.0/24` is such a pair, because both are the range `198.51.100.0/24`. Nested ranges are distinct and commit. One name may label several ranges, such as the IPv4 and IPv6 LANs of one exchange |
-| An IPv4 range is written as IPv4 | A range written as IPv4-mapped IPv6, such as `::ffff:198.51.100.0/120`, is refused at commit, and the refusal names the IPv4 range to write, `198.51.100.0/24`. The looking glass reads an IPv4-mapped next hop as its IPv4 address, so only the IPv4 range names it |
-| Limits | 256 entries at most. A name takes 1 to 64 characters from `A-Z a-z 0-9 . _ -` and starts with a letter or a digit |
-| Reload | A reload replaces the whole list on the running server. The listener keeps its socket, so an open connection reads the new names on its next request. A reload that fails after that step and is rolled back puts the previous list back |
+| Canonical prefixes and host bits | Bare host keys normalize to `/32` or `/128`. A prefix with host bits set (such as `198.51.100.1/24`) is refused at validation, commit, and reload with a `rename` repair command that keeps its `name` leaf |
+| One range, one name | Two distinct entries whose literal or expanded ranges share one canonical prefix (for example `@ix` containing `192.0.2.0/24` beside `192.0.2.0/24`) are refused at commit, naming both entries and ending with the line that removes the second. Nested ranges are distinct and commit. One name can label several ranges, such as the IPv4 and IPv6 LANs of one exchange |
+| An IPv4 range is written as IPv4 | A literal or expanded range written as IPv4-mapped IPv6, such as `::ffff:198.51.100.0/120`, is refused at commit, and the refusal names the IPv4 range to write, `198.51.100.0/24`. The looking glass reads an IPv4-mapped next hop as its IPv4 address, so only the IPv4 range names it |
+| Limits | At most 256 written entries and at most 256 expanded ranges, enforced independently. A name takes 1 to 64 characters from `A-Z a-z 0-9 . _ -` and starts with a letter or a digit |
+| Reload | A reload replaces the whole list on the running server, including on policy-only reloads that change a referenced `@<address-group>`. The listener keeps its socket, so an open connection reads the new names on its next request. A reload that fails after that step and is rolled back puts the previous list back |
 | `enabled` | The list is read whether or not the block says `enabled true`, so a looking glass started by `ze.looking-glass.enabled` or `ze.looking-glass.listen` shows the names too. The list has no environment variable |
 | Startup | When `next-hop-range` cannot be used as written, Ze starts and the looking glass serves without range names. The log and `ze doctor` report the problem and fix under `doctor-service-not-started`, while `ze config validate`, commit, and reload still refuse the list |
 
@@ -236,7 +246,7 @@ A peer's description and the names of your next-hop ranges are public where
 the looking glass runs in `auth-mode open`. Write nothing in them that a
 visitor must not read, or select `auth-mode user` or `auth-mode secret`.
 
-<!-- source: internal/component/config/lg_next_hop_ranges.go -- ExtractLGNextHopRanges: the reader, the one-range-one-name refusal, the 256 bound -->
+<!-- source: internal/component/config/lg_next_hop_ranges.go -- ExtractLGNextHopRanges, ValidateLGNextHopRanges, LGNextHopRangesMax -->
 <!-- source: internal/component/lg/nexthop_ranges.go -- nextHopRanges.nameOf (longest prefix), UpdateNextHopRanges, validateNextHopRanges -->
 <!-- source: internal/component/lg/register.go -- RegisterServiceBlock, RegisterScopedTreeValidator -->
 <!-- source: cmd/ze/hub/service_not_started.go -- lgRangesUnused -->

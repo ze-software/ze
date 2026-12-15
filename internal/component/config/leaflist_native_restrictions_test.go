@@ -50,7 +50,11 @@ func TestYANGLeafListNativeDecimal(t *testing.T) {
 func TestCoppProtectedPortNativeRange(t *testing.T) {
 	module, err := os.ReadFile("../../plugins/copp/yang/ze-copp-conf.yang")
 	require.NoError(t, err)
-	schema := nativeLeafListSchema(t, "ze-copp-conf", string(module), "control-plane-protection")
+	policyModule, err := os.ReadFile("../policy/yang/ze-policy-conf.yang")
+	require.NoError(t, err)
+	schema := nativeLeafListSchemaWithDeps(t, "ze-copp-conf", string(module), "control-plane-protection", map[string]string{
+		"ze-policy-conf.yang": string(policyModule),
+	})
 	path := []string{"control-plane-protection", "bgp", "protected-port"}
 	for _, surface := range []string{"hierarchical", "set", "set-meta", "value guard"} {
 		t.Run(surface, func(t *testing.T) {
@@ -136,8 +140,16 @@ func nativeLeafListValue(t *testing.T, schema *Schema, path []string, value stri
 
 func nativeLeafListSchema(t *testing.T, moduleName, content, root string) *Schema {
 	t.Helper()
+	return nativeLeafListSchemaWithDeps(t, moduleName, content, root, nil)
+}
+
+func nativeLeafListSchemaWithDeps(t *testing.T, moduleName, content, root string, deps map[string]string) *Schema {
+	t.Helper()
 	loader := compiler.NewLoader()
 	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
+	for name, src := range deps {
+		require.NoError(t, loader.AddModuleFromText(name, src))
+	}
 	require.NoError(t, loader.AddModuleFromText(moduleName+".yang", content))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)

@@ -16,6 +16,7 @@ import (
 	configcli "github.com/ze-software/ze/internal/component/config/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/selector"
 )
 
@@ -1901,7 +1902,7 @@ func TestResolveDynamicGroupRejectsTTLConflict(t *testing.T) {
 		},
 	}
 
-	_, err := resolveDynamicGroup("ix", groupFields, nil, nil)
+	_, err := resolveDynamicGroup("ix", groupFields, nil, nil, policygroup.Lookup{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "ttl max cannot be combined with ttl set or ttl min")
 }
@@ -1918,7 +1919,7 @@ func TestResolveDynamicGroupRejectsInvalidTTL(t *testing.T) {
 		},
 	}
 
-	_, err := resolveDynamicGroup("ix", groupFields, nil, nil)
+	_, err := resolveDynamicGroup("ix", groupFields, nil, nil, policygroup.Lookup{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "ttl min must be in range 0..255")
 }

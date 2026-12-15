@@ -131,14 +131,18 @@ func TestOneBGPMessagePerBGP4MPRecord(t *testing.T) {
 	}
 }
 
-// TestNewIgnoresMalformedPeerFilter proves a bad address in the filter is
-// skipped (not fatal) while valid entries still gate.
+// TestNewIgnoresMalformedPeerFilter proves a malformed entry in peer-filter is
+// refused at ParseConfig and fails closed in New (recording zero peers rather
+// than silently dropping the bad entry or opening the filter).
 func TestNewIgnoresMalformedPeerFilter(t *testing.T) {
+	if _, err := ParseConfig([]byte(`{"peer-filter":["not-an-ip","10.0.0.1"]}`)); err == nil {
+		t.Fatal("ParseConfig accepted malformed peer-filter entry")
+	}
 	c := New(Config{PeerFilter: []string{"not-an-ip", "10.0.0.1"}}, nil)
-	if !c.shouldRecord(peerAt("10.0.0.1"), false) {
-		t.Error("valid peer dropped when filter also had a malformed entry")
+	if c.shouldRecord(peerAt("10.0.0.1"), false) {
+		t.Error("malformed peer-filter must fail closed rather than silently skipping the bad entry")
 	}
 	if c.shouldRecord(peerAt("10.0.0.2"), false) {
-		t.Error("filter with a valid entry still recorded a non-member")
+		t.Error("malformed peer-filter must not record non-members")
 	}
 }

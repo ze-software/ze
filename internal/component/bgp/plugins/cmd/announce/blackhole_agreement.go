@@ -13,7 +13,9 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/selector"
 )
 
@@ -50,7 +52,11 @@ func agreedSelector(ctx *pluginserver.CommandContext, sel *selector.Selector, ve
 	}
 	tree := reactor.GetConfigTree()
 	bgpCfg, _ := tree["bgp"].(map[string]any)
-	rules, err := blackholecfg.Parse(bgpCfg)
+	policyCfg, _ := tree[policy.RootName].(map[string]any)
+	if policyCfg == nil {
+		policyCfg = map[string]any{}
+	}
+	rules, err := blackholecfg.Parse(bgpCfg, policygroup.FromSection(policyCfg))
 	if err != nil {
 		// Refused rather than read as "nobody agreed". A value nobody could parse
 		// is an agreement the operator sees in the running config, and answering

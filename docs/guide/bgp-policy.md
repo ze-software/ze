@@ -146,14 +146,18 @@ receive store. A failed required reconciliation returns an error and rolls back
 the policy. Explicit withdrawals remain effective under `final deny`.
 
 Committed non-`final` export-policy edits (filter chains, built-in `next-hop:*`
-steps, compiled conditions, or `defaults attribute`) and external egress
-filter-definition edits reconcile previously advertised routes on affected
-established peers asynchronously and keep sessions up. Reconciliation covers
-configured local routes, ordinary selected destinations (`bgp-rib`),
-non-selected RS/RR destinations (`bgp-adj-rib-in` for ordinary families plus
-FlowSpec), and non-selected local `bgp-rib` `ribOut` entries. Import-policy
-edits still apply only to routes received after the reload. Rolled-back reloads
-send no UPDATEs or withdrawals, and unaffected peers stay silent.
+steps, compiled conditions, `policy address-group` membership edits referenced
+by an export `prefix-list` or `statement`, or `defaults attribute`) and
+external egress filter-definition edits reconcile previously advertised routes
+on affected established peers asynchronously and keep sessions up.
+Reconciliation covers configured local routes, ordinary selected destinations
+(`bgp-rib`), non-selected RS/RR destinations (`bgp-adj-rib-in` for ordinary
+families plus FlowSpec), and non-selected local `bgp-rib` `ribOut` entries.
+Import-policy edits — including editing a `policy address-group` referenced by
+an import `prefix-list` or `statement` — still apply only to routes received on
+the next UPDATE after the reload, leaving earlier import decisions intact until
+then. Rolled-back reloads send no UPDATEs or withdrawals, and unaffected peers
+stay silent.
 <!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds, replayNonSelectedRoutes, policyReplayOwner -->
 <!-- source: internal/component/bgp/reactor/policy_final_kinds.go -- exportFinalDisposition, reconcileSelectedExport -->
 <!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy, CompleteExportReconcileTx -->
@@ -384,21 +388,59 @@ statement rejects still withdraws every route it names.
 
 ```text
 policy {
+    address-group customers {
+        cidr [ 203.0.113.0/24 2001:d00::/24 ];
+    }
     prefix-list CUSTOMERS {
-        entry cust-block { prefix 10.0.0.0/8; ge 16; le 24; }
+        entry cust-block {
+            prefix 10.0.0.0/8;
+            ge 16;
+            le 24;
+        }
+        entry cust-group {
+            prefix @customers;
+            le 26;
+        }
     }
     statement customers-only {
         rule allow-customers {
-            when { prefix-list CUSTOMERS; }
+            when {
+                prefix-list CUSTOMERS;
+            }
             action accept;
         }
     }
 }
-bgp { peer p1 { filter { import { filters [ customers-only ]; final deny; } } } }
+bgp {
+    peer p1 {
+        filter {
+            import {
+                filters [ customers-only ];
+                final deny;
+            }
+        }
+    }
+}
 ```
 
+A `prefix-list` entry's `prefix` leaf accepts a canonical CIDR prefix, a bare
+host address (normalized to `/32` or `/128`), `@<address-group>`, or literal
+`none`. When an entry names `@<address-group>`, Ze expands every member across
+both IPv4 and IPv6 (including every complement prefix produced by `invert yes`)
+and validates each expanded prefix against that entry's own `ge` and `le`
+bounds. Omitting both bounds matches each member's exact length. If any member
+or complement prefix cannot satisfy the entry's bounds (for example `le 26`
+with a `/48` member, or `le 24` against an inverted `/32` whose complement
+produces prefixes up to `/32`), Ze refuses the entire candidate even when the
+prefix-list is unused. Reversed bounds (`ge > le`) are refused even when
+`none`, a group holding `cidr [ none ]`, or an empty complement
+(`Resolution.EmptyComplements`) yields zero prefixes. Prefixes with host bits
+set and sole empty placeholder groups in an entry are refused.
+
 <!-- source: internal/component/bgp/policychain/statement.go -- compileBGPStatement, runStatementMember -->
+<!-- source: internal/component/bgp/plugins/filter_prefix/config.go -- parsePrefixLists, parsePrefixListEntries, parseOneEntry -->
 <!-- source: internal/component/bgp/plugins/filter_prefix/condition.go -- compileBGPCondition -->
+<!-- source: internal/component/policy/match_prefix.go -- ParsePrefixBounds, ExpandPrefixBounds, validateRawPrefixBounds -->
 
 Each plugin declares whether an internal error fails open or closed. Security filters should normally reject on failure. Operational policy should make that choice explicit rather than depending on an unavailable external service.
 
@@ -770,14 +812,25 @@ receive it: an iBGP session is one network, and Section 3.1 hands the
 multilateral case to the operator's policy.
 
 When a committed reload edits a peer's or dynamic group's `blackhole`
-container, `bgp-filter-community` emits a scoped
-`bgp:filter-definition-changed` (`phase: "commit"`) notice (or an unscoped
-notice for a global `bgp`-level `blackhole` edit). The reactor then re-judges
-what affected established peers already hold. It withdraws BLACKHOLE routes
-when agreement is removed and advertises eligible routes when agreement is
-added. A rolled-back reload advances watermarks on apply and rollback and sends
-no UPDATEs or withdrawals.
+container — or edits a `policy address-group` referenced by
+`blackhole prefixes @<group>` — `bgp-filter-community` and `bgp-rib`
+re-resolve the blackhole authorizations from the updated `policy` section
+(both plugins read `policy` through `ConfigReads`). `bgp-filter-community`
+emits a scoped `bgp:filter-definition-changed` (`phase: "commit"`) notice (or
+an unscoped notice for a global `bgp`-level `blackhole` or policy-group edit).
+The reactor then re-judges what affected established peers already hold. It
+withdraws BLACKHOLE routes when agreement is removed and advertises eligible
+routes when agreement is added. A rolled-back reload advances watermarks on
+apply and rollback and sends no UPDATEs or withdrawals.
 
+Each `blackhole prefixes` list (at the `bgp`, `group`, or `peer` level)
+resolves `@<group>` members before cumulative merging across levels. Literal
+`none`, a group holding `cidr [ none ]`, or an empty complement adds zero
+authorizations and does not erase prefixes inherited from an enclosing level or
+create a default `65535:666` agreement on its own. Prefixes with host bits set
+are refused at validation and commit.
+
+<!-- source: internal/component/bgp/blackholecfg/blackholecfg.go -- Extract, Raw.Resolve, Parse -->
 <!-- source: internal/component/bgp/plugins/filter_community/blackhole.go -- blackholeReadvertiseRefused, blackholeCommunitiesRefused, blackholeEgressRefused -->
 <!-- source: internal/component/bgp/plugins/filter_community/community_filter.go -- communityFilterDecls, evaluateCommunityFilter -->
 <!-- source: internal/component/bgp/plugins/filter_community/filter_community.go -- egressFilter, egressFilterWithCommunities, newCommunityConfigTx, publishCommunityConfig, changedCommunityExports -->

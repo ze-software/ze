@@ -7,6 +7,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
@@ -53,9 +54,10 @@ func init() {
 		Features:    "yang",
 		YANG:        rpkiyang.ZeRPKI,
 		ConfigRoots: []string{configRootBGP},
-		// RTR over TLS names certificates from the pki store, so the plugin
-		// reads `pki`; a config with `pki` and no `bgp` does not need it.
-		ConfigReads:             []string{configRootPKI},
+		// RTR over TLS names certificates from the pki store and per-peer
+		// blackhole agreements resolve address groups under policy, so the
+		// plugin reads both; a config with only pki or policy does not need it.
+		ConfigReads:             []string{configRootPKI, policy.RootName},
 		Dependencies:            []string{configRootBGP, "bgp-adj-rib-in"},
 		RunEngine:               runRPKIPlugin,
 		InProcessConfigVerifier: validateRPKISections,

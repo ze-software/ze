@@ -670,10 +670,11 @@ module ze-bgp-conf {
                     ze:help "Initiate outbound TCP connections to this remote endpoint (RFC 4271 Section 8.1.1)";
                 }
                 leaf-list range {
-                    type zt:ip-prefix;
+                    type policy:address-member;
                     description "The list has a meaning when ip is 'dynamic' alone. A connection from an IP address inside one of
-                        these ranges creates a dynamic peer.";
-                    ze:help "IP prefix ranges for a dynamic peer group.";
+                        these ranges creates a dynamic peer. Accepts canonical prefixes, bare hosts (normalized to /32 or /128),
+                        @<name> references to policy address-group definitions, or lone none (admitting no peer).";
+                    ze:help "IP prefix ranges or @group references for a dynamic peer group.";
                 }
                 leaf max-peers {
                     type uint32 {

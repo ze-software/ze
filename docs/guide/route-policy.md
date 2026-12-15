@@ -104,7 +104,7 @@ inside the chain with zero per-route allocation, never in a plugin process.
 
 | Condition | Met when |
 |-----------|----------|
-| `prefix <cidr> { ge; le; }` | Inline prefix match (available in every build without a `prefix-list` wrapper). Matches when the route's prefix lies inside `<cidr>` and its length falls in `[ge, le]`. When neither `ge` nor `le` is set, matches the exact prefix length only; `ge` alone matches `ge..32` (IPv4) or `ge..128` (IPv6); `le` alone matches `len..le` |
+| `prefix <member> { ge; le; }` | Inline prefix match (available in every build without a `prefix-list` wrapper). `<member>` is a canonical CIDR prefix, a bare host address (normalized to `/32` or `/128`), or `@<address-group>`. Matches when the route's prefix lies inside a resolved prefix and its length falls in `[ge, le]`. When neither `ge` nor `le` is set, each prefix matches its exact length only. `ge` alone matches `ge..32` (IPv4) or `ge..128` (IPv6). `le` alone matches `len..le` |
 | `prefix-list <name>` | The route's prefix matches any named entry in the pure-data `prefix-list` instance (exact-match default when neither `ge` nor `le` is set). The editor completes the configured prefix-lists, and a commit naming any other is refused |
 | `reject-asn <name>` | The named `reject-asn` instance rejects the route on neither arm: no listed ASN at a listed position of its AS path, and no pattern matching the whole path. The sender is known on import only. A BGP chain only. The editor completes the configured lists, and a commit naming any other is refused |
 | `community-match <name>` | The route carries any standard, large, or extended community listed in the pure-data `community-match` instance. Only a BGP chain judges it. The editor completes the configured lists, and a commit naming any other is refused |
@@ -112,20 +112,78 @@ inside the chain with zero per-route allocation, never in a plugin process.
 | `as-path-length <name>` | The UPDATE's AS path hop count, every ASN of the path, lies within the named `as-path-length` instance's `min` and `max`. Only a BGP chain judges it. The editor completes the configured instances, and a commit naming any other is refused |
 | `family [ ... ]` | The route's address family is listed, such as `ipv4/unicast` |
 | `protocol [ ... ]` | The route's source is listed: a registered source such as `static`, or `ebgp` or `ibgp` for a BGP path |
-| `next-hop [ ... ]` | The next hop lies in a listed prefix. A connected route has no next hop |
+| `next-hop [ ... ]` | The next hop lies in a listed canonical prefix, bare host (normalized to `/32` or `/128`), or `@<address-group>`. A connected route has no next hop |
 | `interface [ ... ]` | The outgoing interface is listed |
 | `metric { minimum; maximum; }` | The metric lies in the range. Either bound may be left out |
 | `tag [ ... ]` | The route carries one of the tags |
 | `level [ ... ]` | The IS-IS level is listed, 1 or 2 |
 | `route-type [ ... ]` | The OSPF path type is listed: `intra-area`, `inter-area`, `external-1`, `external-2`, `nssa-1`, `nssa-2` |
-<!-- source: internal/component/policy/match_prefix.go -- compileRoutePrefixCondition, ParsePrefixBounds -->
-<!-- source: internal/component/policy/match_route.go -- compileRouteFamily, compileRouteProtocol, compileRouteNextHop, compileRouteMetric, compileRouteTag -->
+<!-- source: internal/component/policy/match_prefix.go -- compileRoutePrefixCondition, ParsePrefixBounds, CompilePrefixEntries -->
+<!-- source: internal/component/policy/match_route.go -- compileRouteFamily, compileRouteProtocol, CompileNextHopPrefixes, compileRouteNextHop, compileRouteMetric, compileRouteTag -->
 <!-- source: internal/component/bgp/plugins/filter_prefix/condition.go -- compileRouteCondition -->
 <!-- source: internal/component/bgp/plugins/filter_community_match/condition.go -- compileBGPCondition -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/condition.go -- compileBGPCondition -->
 <!-- source: internal/component/bgp/plugins/filter_aspath/condition.go -- compileBGPCondition -->
 <!-- source: internal/component/bgp/plugins/filter_aspath_length/condition.go -- compileBGPCondition -->
 <!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list statement -->
+
+#### Address groups in `when prefix` and `when next-hop`
+
+Both `when prefix` keys and `when next-hop` entries accept static CIDR address
+groups (`@<name>`) defined under `policy address-group`:
+
+```text
+policy {
+    address-group customers {
+        cidr [ 203.0.113.0/24 2001:d00::/24 ];
+    }
+    address-group transit {
+        cidr [ 192.0.2.0/28 ];
+    }
+    statement FILTER-CUSTOMERS {
+        rule allow-customers {
+            when {
+                prefix @customers {
+                    le 26;
+                }
+                next-hop [ @transit ];
+            }
+            action accept;
+        }
+        default deny;
+    }
+}
+```
+<!-- source: internal/component/policy/match_prefix.go -- CompilePrefixEntries, compilePrefixEntriesAt, ExpandPrefixBounds, validateRawPrefixBounds -->
+<!-- source: internal/component/policy/match_route.go -- CompileNextHopPrefixes, compileRouteNextHop -->
+<!-- source: internal/component/bgp/policychain/match_prefix.go -- compileBGPPrefixCondition, compileBGPNextHopCondition -->
+
+When a `when prefix` key names `@<group>`, Ze expands every resolved member in
+both address families (including every complement prefix produced by
+`invert yes`) and checks each prefix against that key's own `ge` and `le`
+bounds. Adjacent keys keep their own bounds. If any member or complement prefix
+fails the key's bounds (for example `le 26` against a `/48`, or `le 24` against
+an inverted `/32` whose complement contains longer prefixes), Ze refuses the
+whole candidate even when no chain attaches the statement. Reversed bounds
+(`ge > le`) are refused even when the key yields zero prefixes.
+
+Literal prefixes with host bits set (such as `198.51.100.7/24` or
+`2001:db8::7/64`) are refused in both `when prefix` and `when next-hop`. For
+`when prefix` keys, the error suggests `rename` to the canonical network prefix
+so child `ge` and `le` leaves stay intact. Bare host addresses normalize to
+`/32` or `/128`.
+
+An explicit `none` in `when next-hop`, a group holding `cidr [ none ]`, or an
+inverted group covering its whole represented family
+(`Resolution.EmptyComplements`) contributes zero prefixes and keeps the
+positive condition present as false so the rule never widens. Literal `none` is
+refused as a `when prefix` list key, while `@<group>` holding `none` or an
+empty complement is permitted. An empty placeholder group can sit beside a
+populated key or literal member, while a list holding only empty groups is
+refused. Live-source groups (`dns`, `url`, `dynamic`) are refused at commit.
+<!-- source: internal/component/policy/match_prefix.go -- compilePrefixEntriesAt, ExpandPrefixBounds, ParsePrefixBounds, validateRawPrefixBounds -->
+<!-- source: internal/component/policy/match_route.go -- CompileNextHopPrefixes -->
+<!-- source: internal/core/policygroup/resolve.go -- ResolveStatic, Resolution -->
 
 The role plugin inserts `bgp-role:upstream-asn` where the declared role needs
 the upstream check. You do not need a `reject-asn` match for this check.

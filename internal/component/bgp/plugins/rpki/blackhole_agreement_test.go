@@ -10,8 +10,10 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 const testPeer = "198.51.100.1"
@@ -162,5 +164,73 @@ func TestParseRPKIConfigRefusesAnUnreadableAgreement(t *testing.T) {
 		"blackhole":{"communities":["not-a-community"]}}}}}`)
 	if err == nil {
 		t.Error("an unparseable blackhole community was accepted: the operator would read an agreement that exempts nothing")
+	}
+}
+
+// VALIDATES: policy address-group resolution and policy-only reloads for
+// bgp-rpki blackhole agreements: parseRPKISections resolves blackhole @group
+// references from the delivered policy section in either section order,
+// re-resolves on policy-only reloads, and clears default BLACKHOLE exemption
+// when the last grant becomes none or EmptyComplements.
+// PREVENTS: stale or missing RPKI blackhole-exempt agreements when blackhole
+// prefixes reference a policy address-group.
+func TestParseRPKISectionsResolvesBlackholeAddressGroup(t *testing.T) {
+	bgpSec := sdk.ConfigSection{
+		Root: configRootBGP,
+		Data: `{"bgp":{
+			"rpki":{"action":{"invalid":"reject"}},
+			"peer":{"p1":{
+				"connection":{"remote":{"ip":"198.51.100.1"}},
+				"rpki":{"blackhole-exempt":"true"},
+				"blackhole":{"prefixes":["@victims"]}
+			}}}}`,
+	}
+	policySec := func(groupJSON string) sdk.ConfigSection {
+		return sdk.ConfigSection{
+			Root: policy.RootName,
+			Data: `{"policy":{"address-group":` + groupJSON + `}}`,
+		}
+	}
+
+	// bgp before policy still resolves @victims and infers default BLACKHOLE community.
+	initial, err := parseRPKISections([]sdk.ConfigSection{
+		bgpSec,
+		policySec(`{"victims":{"cidr":["203.0.113.0/24"]}}`),
+	}, nil)
+	if err != nil {
+		t.Fatalf("parseRPKISections initial: %v", err)
+	}
+	set := initial.PeerActions[configjson.PeerConfigKey{ID: testPeer}]
+	if len(set.BlackholeCommunities) != 1 || set.BlackholeCommunities[0] != attribute.CommunityBlackhole {
+		t.Fatalf("initial BlackholeCommunities = %v, want [65535:666]", set.BlackholeCommunities)
+	}
+
+	// Policy-only reload to explicit none clears the default community.
+	updated, err := parseRPKISections([]sdk.ConfigSection{
+		policySec(`{"victims":{"cidr":["none"]}}`),
+	}, initial)
+	if err != nil {
+		t.Fatalf("parseRPKISections policy-only none: %v", err)
+	}
+	if len(updated.PeerActions[configjson.PeerConfigKey{ID: testPeer}].BlackholeCommunities) != 0 {
+		t.Fatalf("expected no default blackhole communities after policy-only none, got %v",
+			updated.PeerActions[configjson.PeerConfigKey{ID: testPeer}].BlackholeCommunities)
+	}
+
+	// Policy-only reload to EmptyComplements also clears the default community.
+	emptyComp, err := parseRPKISections([]sdk.ConfigSection{
+		policySec(`{"victims":{"cidr":["0.0.0.0/0"],"invert":"yes"}}`),
+	}, initial)
+	if err != nil {
+		t.Fatalf("parseRPKISections policy-only empty complement: %v", err)
+	}
+	if len(emptyComp.PeerActions[configjson.PeerConfigKey{ID: testPeer}].BlackholeCommunities) != 0 {
+		t.Fatalf("expected no default blackhole communities after EmptyComplements, got %v",
+			emptyComp.PeerActions[configjson.PeerConfigKey{ID: testPeer}].BlackholeCommunities)
+	}
+
+	// Deleting @victims while still referenced refuses verification.
+	if _, err := parseRPKISections([]sdk.ConfigSection{policySec(`{}`)}, initial); err == nil {
+		t.Fatal("deleting referenced @victims was accepted")
 	}
 }

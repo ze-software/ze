@@ -59,3 +59,33 @@ func TestPeerBFDProfileCheckedAtCommit(t *testing.T) {
 		})
 	}
 }
+
+// TestVerifyPeerBFDProfilesAcceptsRawDynamicGroupAddressGroup proves that the
+// raw bgp-section BFD profile verifier accepts a delivered bgp map carrying an
+// unresolved dynamic group whose range references a policy address-group.
+// Dynamic group ranges are verified separately with the delivered policy lookup
+// (verifyBGPDynamicGroupRanges / ResolveBGPTree); PeersFromTree must not reject
+// raw @group references when verifyPeerBFDProfiles inspects peers on a raw bgp
+// section.
+func TestVerifyPeerBFDProfilesAcceptsRawDynamicGroupAddressGroup(t *testing.T) {
+	rawBGP := map[string]any{
+		"router-id": "10.0.0.1",
+		"session":   map[string]any{"asn": map[string]any{"local": "65000"}},
+		"group": map[string]any{
+			"branches": map[string]any{
+				"connection": map[string]any{
+					"local": map[string]any{"ip": "192.0.2.2"},
+					"remote": map[string]any{
+						"ip":      "dynamic",
+						"connect": "false",
+						"range":   []any{"@branches"},
+					},
+				},
+			},
+		},
+	}
+
+	if err := verifyPeerBFDProfiles(rawBGP, ""); err != nil {
+		t.Fatalf("verifyPeerBFDProfiles refused raw dynamic group with @branches range: %v", err)
+	}
+}

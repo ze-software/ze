@@ -7,6 +7,8 @@ package copp
 import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/firewall"
+	policycomp "github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 // init registers CoPP's config table builder with the firewall component so
@@ -48,15 +50,16 @@ func buildCoppTablesFromTree(tree *config.Tree) ([]firewall.Table, error) {
 		return nil, nil
 	}
 
-	sections, err := config.BuildPluginConfigSections(tree.ToPluginMap(), []string{configRoot, bgpConfigRoot})
+	sections, err := config.BuildPluginConfigSections(tree.ToPluginMap(), []string{configRoot, bgpConfigRoot, policycomp.RootName})
 	if err != nil {
 		return nil, err
 	}
+	groups := activePolicyLookup(tree)
 	for _, section := range sections {
 		if section.Root != configRoot {
 			continue
 		}
-		policy, found, err := parseCoppSections(sections, section.Data)
+		policy, found, err := parseCoppSectionsWithLookup(sections, section.Data, groups)
 		if err != nil {
 			return nil, err
 		}
@@ -67,4 +70,21 @@ func buildCoppTablesFromTree(tree *config.Tree) ([]firewall.Table, error) {
 		return []firewall.Table{translatePolicy(policy)}, nil
 	}
 	return nil, nil
+}
+
+// activePolicyLookup returns a policygroup.Lookup over tree's active policy
+// container, returning an empty delivered lookup when policy is absent or
+// inactive so unknown @group references report unknown-group errors.
+func activePolicyLookup(tree *config.Tree) policygroup.Lookup {
+	if tree == nil {
+		return policygroup.FromSection(map[string]any{})
+	}
+	policyTree := tree.GetContainer(policycomp.RootName)
+	if policyTree == nil {
+		return policygroup.FromSection(map[string]any{})
+	}
+	if policyTree.IsInactive() {
+		return policygroup.FromSection(map[string]any{})
+	}
+	return config.PolicyLookup(tree)
 }

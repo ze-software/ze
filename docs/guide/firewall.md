@@ -872,19 +872,38 @@ ports (179 unless `protected-port` says otherwise), as RFC 7454 Section 4
 recommends:
 
 - an established or related connection is accepted;
-- a connection from a `trusted-source` prefix is accepted;
+- a connection from a `trusted-source` prefix or `@<address-group>` is accepted;
 - a connection from a configured BGP neighbor is accepted: the `remote ip` of
-  each static peer and the `range` of each dynamic group, read from the `bgp`
-  configuration, so adding or removing a peer updates the list on reload;
+  each static peer and the `range` of each dynamic group (including any
+  `@<address-group>` in `range`), read from the `bgp` and `policy`
+  configurations, so adding or removing a peer or editing a referenced group
+  updates the list on reload;
 - TCP to a protected port from any other source is counted and dropped.
 
 ```
 set control-plane-protection bgp rate 100/second
+set control-plane-protection bgp trusted-source @noc
 set control-plane-protection bgp trusted-source 203.0.113.10/32
 ```
 
+`trusted-source` uses the shared `policy:address-member` type. The `copp`
+plugin declares `policy` beside `bgp` in `ConfigReads`, so a policy-only edit
+updates both `trusted-source` terms and BGP dynamic neighbor ranges on reload.
+Identical resolved prefixes (including complemented prefixes from `invert yes`)
+are deduplicated into unique `trusted-<prefix>` terms. Bare host addresses
+normalize to `/32` or `/128`. Literal prefixes with host bits set (such as
+`198.51.100.7/24`), unknown or live-source groups, and lists holding only empty
+placeholder groups are refused with an exact repair command. Explicit `none`, a
+group holding `cidr [ none ]`, or an inverted group covering its whole
+represented family (`Resolution.EmptyComplements`) adds no trusted terms while
+keeping independent BGP neighbor rules intact. At startup, an invalid
+`control-plane-protection` block is excluded as its own service block under
+`doctor-service-not-started`.
+<!-- source: internal/plugins/copp/register.go -- init, verifyCoppConfig -->
+<!-- source: internal/plugins/copp/config.go -- parseCoppSections, parseTrustedSources, parseNeighborSources -->
+
 `rate` is optional and limits new connections from the neighbors only.
-`over-limit-policy` defaults to `drop`; set `accept` to observe a new rate
+`over-limit-policy` defaults to `drop`. Set `accept` to observe a new rate
 before you enforce it. Neither setting admits an unknown source. Without the
 `control-plane-protection bgp` container Ze builds no access list. The chain
 policy stays `accept`, so SSH, ICMP and every port the table does not name stay
@@ -896,7 +915,7 @@ Changed from earlier builds, for a configuration you carry forward:
 | Before | Now |
 |--------|-----|
 | `rate` was mandatory | `rate` is optional; without it the table is the access list alone |
-| `over-limit-policy` defaulted to `accept`, which counted and admitted | it defaults to `drop`; write `accept` to keep the old behaviour |
+| `over-limit-policy` defaulted to `accept`, which counted and admitted | it defaults to `drop`; write `accept` to keep the old behavior |
 | a trusted term's name carried the prefix as written, `trusted-192.0.2.0/24` | it is `trusted-192.0.2.0-24`: `/` and `:` are written `-`, because the firewall's name check refuses both |
 | any source could open a connection to a protected port | only a configured neighbor or a `trusted-source` can |
 <!-- source: internal/plugins/copp/config.go -- parseRateLimit -->

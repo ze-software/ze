@@ -379,20 +379,17 @@ module ze-policy-conf {
                     list prefix {
                         key "prefix";
                         ordered-by user;
-                        description "Match routes whose prefix lies within one of the listed CIDR prefixes and
-                                     satisfies its length bounds. When neither ge nor le is set, the prefix
-                                     matches its exact length only; ge alone matches ge..family-max; le alone
-                                     matches prefix-length..le.";
-                        ze:help "Inline CIDR prefix conditions with optional ge and le bounds.";
+                        description "Match routes whose prefix lies within one of the listed CIDR prefixes,
+                                     bare hosts, or @groups and satisfies its length bounds. When neither ge
+                                     nor le is set, each member matches its exact length; ge alone matches
+                                     ge..family-max; le alone matches prefix-length..le.";
+                        ze:help "Inline prefix or @group conditions with optional ge and le bounds.";
 
                         leaf prefix {
-                            type union {
-                                type zt:prefix-ipv4;
-                                type zt:prefix-ipv6;
-                            }
-                            description "IPv4 or IPv6 CIDR prefix to match. When neither ge nor le is given,
-                                         only this exact prefix and mask length match.";
-                            ze:help "IPv4 or IPv6 CIDR prefix to match.";
+                            type address-member;
+                            description "IPv4 or IPv6 prefix, bare host address, or @group reference to match.
+                                         When neither ge nor le is given, each member matches its exact length.";
+                            ze:help "Prefix, host address, or @group to match.";
                         }
 
                         leaf ge {
@@ -418,10 +415,11 @@ module ze-policy-conf {
                     }
 
                     leaf-list next-hop {
-                        type string { length "1..max"; }
-                        description "An address prefix the route's next hop lies in, such as 192.0.2.0/24 or
-                                     2001:db8::1/128. A route with no next hop (connected) does not match.";
-                        ze:help "Match routes whose next hop is in this prefix.";
+                        type address-member;
+                        description "An address, prefix, @group reference, or standalone none the route's next
+                                     hop lies in, such as 192.0.2.0/24 or @transit. A route with no next hop
+                                     (connected) does not match.";
+                        ze:help "Match routes whose next hop is in these prefixes or @groups.";
                     }
 
                     leaf-list interface {

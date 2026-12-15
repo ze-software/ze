@@ -1,0 +1,206 @@
+# Test: `environment { looking-glass { next-hop-range @ix { name IX; } } }`
+#       labels IPv4 and IPv6 next hops in `@ix` as `IX` on the live looking
+#       glass HTTP server, leaves unmapped next hops unnamed, and refuses a
+#       duplicate range overlapping `@ix`.
+# QUESTION: When `policy { address-group ix { cidr [ 192.0.2.0/24 2001:db8:ff::/64 ]; } }`
+#           is referenced as `next-hop-range @ix { name IX; }`, do live
+#           `POST /lg/search` and `GET /lg/graph?mode=nexthop&format=text`
+#           responses label `192.0.2.7` and `2001:db8:ff::7` as `IX` while
+#           leaving `203.0.113.9` unnamed, and does `ze config validate` refuse
+#           a duplicate `next-hop-range 192.0.2.0/24 { name Other; }` beside `@ix`?
+# WHY A FUNCTIONAL TEST: Unit tests call ExtractLGNextHopRanges and nameOf in
+#                        isolation; only a live daemon proves config extraction ->
+#                        LG HTTP server -> BGP RIB route query -> rendered HTML
+#                        route table and next-hop graph output for both families.
+# VALIDATES: spec-address-group-consumers-2-bgp-policy AC-11.
+# PREVENTS:  `@group` next-hop-range keys failing to reach the live looking glass
+#            HTTP server, dropping one family of `@ix`, or allowing overlapping
+#            duplicate canonical ranges beside `@ix`.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT3
+
+# iBGP peer (AS 65000) advertising:
+#   10.60.1.0/24      via 192.0.2.7       (inside @ix IPv4 -> label IX)
+#   10.60.2.0/24      via 203.0.113.9     (outside @ix     -> unnamed)
+#   2001:db8:60::/48  via 2001:db8:ff::7  (inside @ix IPv6 -> label IX)
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=linger:value=true
+option=asn:value=65000
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FE4C400304C000020740050400000064180A3C01
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FE4C400304CB00710940050400000064180A3C02
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF004A02000000334001010040020602010000FE4C40050400000064800E1C0002011020010DB800FF00000000000000000007003020010DB80060
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001D0200000006800F03000201
+EOF_PEER
+
+# AC-11 negative config: duplicate canonical range 192.0.2.0/24 beside @ix must be refused.
+stdin=duplicate-range:refused=config-validator-unavailable:terminator=EOF_DUP
+policy {
+	address-group ix {
+		cidr [ 192.0.2.0/24 2001:db8:ff::/64 ];
+	}
+}
+environment {
+	looking-glass {
+		enabled true;
+		auth-mode open;
+		next-hop-range @ix {
+			name IX;
+		}
+		next-hop-range 192.0.2.0/24 {
+			name Other;
+		}
+	}
+}
+EOF_DUP
+
+tmpfs=lg-group.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+	looking-glass {
+		enabled true;
+		auth-mode open;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+			tls false;
+		}
+		next-hop-range @ix {
+			name IX;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+policy {
+	address-group ix {
+		cidr [ 192.0.2.0/24 2001:db8:ff::/64 ];
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.10; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65000; }
+			router-id 10.0.0.1;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+# Live HTTP verifier for both /lg/search rows and /lg/graph?mode=nexthop&format=text nodes.
+tmpfs=probe-lg.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import sys
+import urllib.parse
+import urllib.request
+
+base = f"http://127.0.0.1:{sys.argv[1]}"
+
+def post_search_row(prefix):
+    data = urllib.parse.urlencode({"prefix": prefix}).encode()
+    req = urllib.request.Request(f"{base}/lg/search", data=data, method="POST")
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        if resp.status != 200:
+            raise SystemExit(f"POST /lg/search {prefix} returned {resp.status}")
+        body = resp.read().decode("utf-8", errors="replace")
+    for row in body.split("<tr")[1:]:
+        if f"<td>{prefix}</td>" in row:
+            return row
+    raise SystemExit(f"POST /lg/search {prefix} returned no row: {body[:500]}")
+
+def get_graph_node(prefix, addr):
+    q = urllib.parse.urlencode({"prefix": prefix, "mode": "nexthop", "format": "text"})
+    with urllib.request.urlopen(f"{base}/lg/graph?{q}", timeout=10) as resp:
+        if resp.status != 200:
+            raise SystemExit(f"GET /lg/graph {prefix} returned {resp.status}")
+        body = resp.read().decode("utf-8", errors="replace")
+    for line in body.splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[0] == "node" and fields[1] == addr:
+            return fields
+    raise SystemExit(f"GET /lg/graph {prefix} missing node {addr}: {body[:500]}")
+
+# IPv4 next hop inside @ix -> labeled IX.
+row_v4 = post_search_row("10.60.1.0/24")
+if "192.0.2.7" not in row_v4 or "IX" not in row_v4:
+    raise SystemExit(f"expected 192.0.2.7 labeled IX in search row: {row_v4}")
+node_v4 = get_graph_node("10.60.1.0/24", "192.0.2.7")
+if "name=IX" not in node_v4:
+    raise SystemExit(f"expected name=IX on IPv4 graph node 192.0.2.7: {node_v4}")
+
+# IPv6 next hop inside @ix -> labeled IX.
+row_v6 = post_search_row("2001:db8:60::/48")
+if "2001:db8:ff::7" not in row_v6 or "IX" not in row_v6:
+    raise SystemExit(f"expected 2001:db8:ff::7 labeled IX in search row: {row_v6}")
+node_v6 = get_graph_node("2001:db8:60::/48", "2001:db8:ff::7")
+if "name=IX" not in node_v6:
+    raise SystemExit(f"expected name=IX on IPv6 graph node 2001:db8:ff::7: {node_v6}")
+
+# IPv4 next hop outside @ix -> unnamed.
+row_un = post_search_row("10.60.2.0/24")
+if "203.0.113.9" not in row_un or "IX" in row_un:
+    raise SystemExit(f"expected 203.0.113.9 unnamed in search row: {row_un}")
+node_un = get_graph_node("10.60.2.0/24", "203.0.113.9")
+if any(f.startswith("name=") for f in node_un):
+    raise SystemExit(f"expected unnamed graph node for 203.0.113.9: {node_un}")
+
+print("OK: looking glass labeled IPv4 and IPv6 @ix next hops as IX and kept outside next hop unnamed")
+EOF_PROBE
+
+# AC-11 negative: duplicate range overlapping @ix is refused naming both entries and shared range.
+cmd=foreground:seq=1:exec=ze config validate -:stdin=duplicate-range:exit=1
+expect=stdout:contains=192.0.2.0/24
+expect=stdout:contains=@ix
+
+# AC-11 live: start peer + daemon, wait for all 3 routes in bgp-rib, then query LG HTTP.
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=peer:name=peer1
+cmd=background:seq=3:exec=ze start lg-group.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json" 10.60.1.0/24 10.60.2.0/24 2001:db8:60::/48:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=5:exec=python3 probe-lg.py $PORT2:exit=0
+expect=stdout:contains=OK: looking glass labeled IPv4 and IPv6 @ix next hops as IX and kept outside next hop unnamed
+
+cmd=stop:seq=6:name=daemon:signal=term
+cmd=stop:seq=7:name=peer1:signal=term

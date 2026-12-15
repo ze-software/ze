@@ -14,9 +14,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/bgp/blackholecfg"
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -26,6 +28,7 @@ type ribConfig struct {
 	relaxASPath       bool
 	acceptOwn         bool
 	blackhole         map[configjson.PeerConfigKey]blackholeConfig
+	rawBlackhole      *blackholecfg.Raw
 	srv6Resolvability srv6ResolvabilityConfig
 	notation          asn.Notation
 	redirect          flowSpecRedirectConfig
@@ -112,6 +115,7 @@ func parseRIBConfigSections(cfg ribConfig, sections []sdk.ConfigSection) (ribCon
 		cfg.inspectionPolicy = definitions
 		readPolicy = true
 	}
+	groups := policyLookupFromRegistry(cfg.inspectionPolicy)
 	for _, section := range sections {
 		if section.Root != configRootBGP {
 			continue
@@ -130,7 +134,7 @@ func parseRIBConfigSections(cfg ribConfig, sections []sdk.ConfigSection) (ribCon
 		if err != nil {
 			return ribConfig{}, false, err
 		}
-		cfg.blackhole, err = parseBlackholeConfig(bgpCfg)
+		cfg.rawBlackhole, cfg.blackhole, err = parseBlackholeConfig(bgpCfg, groups)
 		if err != nil {
 			return ribConfig{}, false, err
 		}
@@ -158,6 +162,13 @@ func parseRIBConfigSections(cfg ribConfig, sections []sdk.ConfigSection) (ribCon
 		}
 		return cfg, true, nil
 	}
+	if readPolicy && cfg.rawBlackhole != nil {
+		var err error
+		cfg.blackhole, err = resolveBlackholeConfig(cfg.rawBlackhole, groups)
+		if err != nil {
+			return ribConfig{}, false, err
+		}
+	}
 	if readDistances {
 		return cfg, true, nil
 	}
@@ -165,6 +176,16 @@ func parseRIBConfigSections(cfg ribConfig, sections []sdk.ConfigSection) (ribCon
 		return cfg, true, nil
 	}
 	return ribConfig{}, false, nil
+}
+
+// policyLookupFromRegistry exposes policy address-group definitions to
+// blackholecfg without copying the policy registry. A nil registry signals an
+// undelivered policy section so @group references fail closed.
+func policyLookupFromRegistry(reg *policy.Registry) policygroup.Lookup {
+	if reg == nil {
+		return policygroup.Lookup{}
+	}
+	return policygroup.FromLookupData(reg.LookupData)
 }
 
 // installConfig makes cfg the rib's running config. When a selection rule

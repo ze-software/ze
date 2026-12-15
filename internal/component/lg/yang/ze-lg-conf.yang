@@ -143,24 +143,27 @@ module ze-lg-conf {
                 key "prefix";
                 max-elements 256;
                 description "Each entry gives a name to one range of next-hop addresses, such
-                             as an exchange LAN or a transit link. The looking glass shows the
-                             name beside a next hop inside the range, in the route table and
-                             in the next-hop graph. When several ranges hold a next hop, the
-                             longest prefix names it. A next hop in no range shows its address
-                             alone: Ze derives no name from DNS or from a peer. The prefix is
-                             the key, so one range has one name, and one name may label
-                             several ranges, for example the IPv4 and IPv6 LANs of one
-                             exchange. The list holds 256 entries at most and has no
-                             environment variable.";
+                             as an exchange LAN or a transit link, or names a policy
+                             address-group with @name. The looking glass shows the name beside
+                             a next hop inside the range, in the route table and in the
+                             next-hop graph. When several ranges hold a next hop, the longest
+                             prefix names it. A next hop in no range shows its address alone:
+                             Ze derives no name from DNS or from a peer. One range has one
+                             name, and one name may label several ranges, for example the IPv4
+                             and IPv6 LANs of one exchange. The list holds at most 256 written
+                             entries and 256 expanded ranges, and has no environment variable.";
                 ze:help "Names shown beside the next hops of an address range.";
 
                 leaf prefix {
-                    type zt:ip-prefix;
-                    description "The prefix is the key of the entry, so a second entry for the
-                                 same prefix is refused. A next hop is named by the entry with
-                                 the longest prefix that contains it, so a /32 or a /128 names
-                                 one router.";
-                    ze:help "Next-hop range in CIDR (e.g. 198.51.100.0/24, 2001:db8:100::/64).";
+                    type policy:address-member;
+                    description "The prefix, bare host address, or @group reference that keys
+                                 the entry. Literal prefixes must have host bits clear, bare
+                                 hosts normalize to /32 or /128, and literal none is refused
+                                 as a key. Two distinct entries whose expanded ranges share
+                                 the same canonical prefix are refused. A next hop is named by
+                                 the entry with the longest prefix that contains it, so a /32
+                                 or a /128 names one router.";
+                    ze:help "Next-hop range, host address, or @group (e.g. 198.51.100.0/24, @ix).";
                 }
 
                 leaf name {

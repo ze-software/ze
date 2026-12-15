@@ -169,12 +169,13 @@ func (s *LGServer) nameNextHopNodes(ctx context.Context, g *nextHopGraph) {
 	}
 }
 
-// validateNextHopRanges is the tree validator of the list. It refuses, at
-// commit and wherever else a config is validated, a list the looking glass
-// could not use: two entries for one range, too many entries, an entry with
-// no name. The reader and the validator are one function, so they cannot
-// disagree about which list is valid.
+// validateNextHopRanges is the scoped tree validator of the list. It enforces
+// looking-glass-specific rules (written and expanded 256 bounds, duplicate
+// expanded ranges across distinct keys, IPv4-mapped ranges, required names,
+// and static-only @group sources) while leaving missing, wrong-kind, or broken
+// @group definitions, literal syntax and host-bit errors, literal none keys,
+// and all-empty-group lists to the whole-tree reference walk so startup
+// exclusion preserves left-out definition causes.
 func validateNextHopRanges(tree *zeconfig.Tree) error {
-	_, err := zeconfig.ExtractLGNextHopRanges(tree)
-	return err
+	return zeconfig.ValidateLGNextHopRanges(tree)
 }

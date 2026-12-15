@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -100,7 +101,7 @@ func TestDoctorBlackholeWithheld(t *testing.T) {
 			},
 		},
 	}
-	if diags := blackholeWithheldFindings(plain); len(diags) != 0 {
+	if diags := blackholeWithheldFindings(plain, policygroup.Lookup{}); len(diags) != 0 {
 		t.Fatalf("non-blackhole config diagnostics = %+v, want none", diags)
 	}
 
@@ -144,7 +145,7 @@ func TestDoctorBlackholeWithheld(t *testing.T) {
 		},
 	}
 
-	diags := blackholeWithheldFindings(mixed)
+	diags := blackholeWithheldFindings(mixed, policygroup.Lookup{})
 	if len(diags) != 2 {
 		t.Fatalf("mixed diagnostics = %+v, want 2 (dest-custom-only, dest-unagreed)", diags)
 	}
@@ -185,7 +186,7 @@ func TestDoctorBlackholeWithheld(t *testing.T) {
 			},
 		},
 	}
-	if diags := blackholeWithheldFindings(guarded); len(diags) != 0 {
+	if diags := blackholeWithheldFindings(guarded, policygroup.Lookup{}); len(diags) != 0 {
 		t.Fatalf("guarded source diagnostics = %+v, want none", diags)
 	}
 
@@ -209,7 +210,7 @@ func TestDoctorBlackholeWithheld(t *testing.T) {
 			},
 		},
 	}
-	egressDiags := blackholeWithheldFindings(egressTagged)
+	egressDiags := blackholeWithheldFindings(egressTagged, policygroup.Lookup{})
 	if len(egressDiags) != 1 || egressDiags[0].Code != codeDoctorBGPBlackholeWithheld {
 		t.Fatalf("egress-tagged diagnostics = %+v, want 1 %s", egressDiags, codeDoctorBGPBlackholeWithheld)
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/blackholecfg"
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 // blackholeConfig is one peer's resolved RFC 7999 configuration, in the shape
@@ -51,14 +52,33 @@ func (c blackholeConfig) hasAnyRule() bool {
 // A template entry is resolved by blackholeRouteTypeForBest through the group
 // name the winning session carries, after its address misses. The group is the
 // one identity a dynamic member shares with the operator's document.
-func parseBlackholeConfig(bgpCfg map[string]any) (map[configjson.PeerConfigKey]blackholeConfig, error) {
-	rules, err := blackholecfg.Parse(bgpCfg)
+func parseBlackholeConfig(bgpCfg map[string]any, groups policygroup.Lookup) (*blackholecfg.Raw, map[configjson.PeerConfigKey]blackholeConfig, error) {
+	raw, err := blackholecfg.Extract(bgpCfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	cfgs, err := resolveBlackholeConfig(raw, groups)
+	if err != nil {
+		return nil, nil, err
+	}
+	return raw, cfgs, nil
+}
+
+func resolveBlackholeConfig(raw *blackholecfg.Raw, groups policygroup.Lookup) (map[configjson.PeerConfigKey]blackholeConfig, error) {
+	if raw == nil {
+		return map[configjson.PeerConfigKey]blackholeConfig{}, nil
+	}
+	rules, err := raw.Resolve(groups)
 	if err != nil {
 		return nil, err
 	}
+	return blackholeConfigsFromRules(rules), nil
+}
+
+func blackholeConfigsFromRules(rules map[configjson.PeerConfigKey]blackholecfg.Rule) map[configjson.PeerConfigKey]blackholeConfig {
 	out := make(map[configjson.PeerConfigKey]blackholeConfig, len(rules))
 	for key, rule := range rules {
 		out[key] = blackholeConfig{communities: rule.Communities, authorized: rule.Authorized}
 	}
-	return out, nil
+	return out
 }

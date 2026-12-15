@@ -19,11 +19,13 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
 
 	bfdapi "github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/bgp/transaction"
 	bgpyang "github.com/ze-software/ze/internal/component/bgp/yang"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
@@ -34,6 +36,7 @@ import (
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/locatororigin"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -163,8 +166,14 @@ func init() {
 		Receives:         bgpBusReceives(),
 		// A peer's `connection bfd { profile ... }` names a profile under the
 		// bfd root, so commit hands BGP the candidate bfd section to check it
-		// against (reactor.VerifyPeerBFDProfiles). A read never auto-loads BGP.
-		ConfigReads: []string{bfdapi.ConfigRoot},
+		// against (reactor.VerifyPeerBFDProfiles). Dynamic group ranges and
+		// blackhole prefixes also resolve address groups under the policy root.
+		// A read never auto-loads BGP.
+		ConfigReads: []string{bfdapi.ConfigRoot, policy.RootName},
+		// Protect global bgp/blackhole without setting HoldsBoot on the whole
+		// bgp root so VPP startup pruning of kernel-only bgp/.../connection/ttl
+		// continues to work.
+		BootHoldRoots: []string{"bgp/blackhole"},
 		// policy is a hard dependency of every protocol with a filter attachment:
 		// the filter instances its chains name live under the policy root.
 		Dependencies: []string{policy.PluginName},
@@ -194,6 +203,15 @@ func init() {
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: bgp: registration failed: " + err.Error())
+	}
+	if err := config.RegisterServiceBlock("bgp/peer[*]", "BGP peer"); err != nil {
+		panic("BUG: bgp: peer service block registration: " + err.Error())
+	}
+	if err := config.RegisterServiceBlock("bgp/group[*]", "BGP group"); err != nil {
+		panic("BUG: bgp: group service block registration: " + err.Error())
+	}
+	if err := config.RegisterServiceBlock("bgp/group[*]/peer[*]", "BGP group peer"); err != nil {
+		panic("BUG: bgp: group peer service block registration: " + err.Error())
 	}
 }
 
@@ -230,6 +248,87 @@ func parseBGPSection(data string) (map[string]any, error) {
 		return nil, fmt.Errorf("bgp section: the bgp value holds %T, not an object", inner)
 	}
 	return bgpTree, nil
+}
+
+// parseBGPPolicyLookup decodes the delivered policy section from one
+// transaction's sections. It distinguishes three states so a missing policy
+// delivery can never silently turn into an empty policy root:
+//   - no policy section in sections -> zero Lookup{} (Delivered() == false),
+//     which refuses any @group reference as undelivered;
+//   - a delivered "{}" policy section (the policy root removed or empty) ->
+//     empty delivered Lookup (Delivered() == true), which refuses @group as an
+//     unknown address group;
+//   - a delivered {"policy": {...}} section -> Lookup over those definitions.
+func parseBGPPolicyLookup(sections []sdk.ConfigSection) (policygroup.Lookup, error) {
+	for _, s := range sections {
+		if s.Root != policy.RootName {
+			continue
+		}
+		var section map[string]any
+		if err := json.Unmarshal([]byte(s.Data), &section); err != nil {
+			return policygroup.Lookup{}, fmt.Errorf("policy section: unmarshal: %w", err)
+		}
+		if section == nil {
+			return policygroup.Lookup{}, errors.New("policy section: null is not an object")
+		}
+		inner, present := section[policy.RootName]
+		if !present {
+			if len(section) == 0 {
+				return policygroup.FromSection(map[string]any{}), nil
+			}
+			return policygroup.Lookup{}, fmt.Errorf("policy section: the delivered object has no policy key (%d other keys)", len(section))
+		}
+		policyMap, ok := inner.(map[string]any)
+		if !ok {
+			return policygroup.Lookup{}, fmt.Errorf("policy section: the policy value holds %T, not an object", inner)
+		}
+		return policygroup.FromSection(policyMap), nil
+	}
+	return policygroup.Lookup{}, nil
+}
+
+// verifyBGPDynamicGroupRanges validates every dynamic group's remote range
+// leaf-list in bgpTree against the candidate policy lookup, using the shared
+// config.BGPRemoteRanges reader.
+func verifyBGPDynamicGroupRanges(bgpTree map[string]any, groups policygroup.Lookup) error {
+	raw, present := bgpTree["group"]
+	// refuse-by-default: guards runBGPEngine -- a bgp section with no group container has no dynamic groups to verify.
+	if !present {
+		return nil
+	}
+	rawGroups, ok := raw.(map[string]any)
+	if !ok {
+		return errors.New("bgp/group is not a container")
+	}
+	names := make([]string, 0, len(rawGroups))
+	for name := range rawGroups {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, groupName := range names {
+		group, isMap := rawGroups[groupName].(map[string]any)
+		if !isMap {
+			continue
+		}
+		if !config.IsDynamicBGPGroup(group) {
+			continue
+		}
+		remote, ok := config.BGPRemote(group)
+		if !ok {
+			return fmt.Errorf("bgp/group %s: missing connection/remote block", groupName)
+		}
+		rangeRes, err := config.BGPRemoteRanges(groupName, remote, groups)
+		if err != nil {
+			return fmt.Errorf("bgp/group %s: %w", groupName, err)
+		}
+		if !rangeRes.Present {
+			return fmt.Errorf("bgp/group %s: ip dynamic requires at least one range", groupName)
+		}
+		if len(rangeRes.Ranges) == 0 && !rangeRes.Dormant() {
+			return fmt.Errorf("bgp/group %s: ip dynamic requires at least one valid range", groupName)
+		}
+	}
+	return nil
 }
 
 // verifyStartupPeerBFDProfiles runs the commit's peer bfd-profile check
@@ -431,6 +530,10 @@ func runBGPEngine(conn net.Conn) (result int) {
 				bfdData = s.Data
 			}
 		}
+		policyLookup, err := parseBGPPolicyLookup(sections)
+		if err != nil {
+			return wrapBGPVerifyErr(err)
+		}
 		for _, s := range sections {
 			if s.Root != configRootBGP {
 				continue
@@ -440,6 +543,9 @@ func runBGPEngine(conn net.Conn) (result int) {
 				return wrapBGPVerifyErr(err)
 			}
 			if err := verifyBGPDrainOnShutdown(bgpTree); err != nil {
+				return wrapBGPVerifyErr(err)
+			}
+			if err := verifyBGPDynamicGroupRanges(bgpTree, policyLookup); err != nil {
 				return wrapBGPVerifyErr(err)
 			}
 			// Validate via reactor (checks peer field constraints).

@@ -1,0 +1,143 @@
+# Test: inline `policy statement` rules using `when { prefix @customers { le 26; } }`
+#       and `when { next-hop [ @transit ]; }` filter live BGP UPDATEs into the RIB.
+# QUESTION: Does a live BGP import `policy statement` combining inline
+#           `when { prefix @customers { le 26; } }` and `when { next-hop [ @transit ]; }`
+#           accept matching IPv4 and IPv6 routes into the BGP RIB while rejecting
+#           routes whose prefix exceeds `le 26`, falls outside `@customers`, or
+#           carries a next hop outside `@transit`?
+# WHY A FUNCTIONAL TEST: Unit tests compile statements from synthetic maps; only a
+#                        running daemon proves config tree -> InstanceResolver ->
+#                        BGP policychain inline prefix & next-hop matchers -> live
+#                        UPDATE evaluation -> BGP RIB admission.
+# VALIDATES: spec-address-group-consumers-2-bgp-policy AC-4, AC-5.
+# PREVENTS:  `when prefix @group` or `when next-hop [ @group ]` ignoring the
+#            policy resolver, mis-evaluating bounds, or accepting routes with
+#            non-matching next hops.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+
+# Peer 1 (127.0.0.1, AS 65001):
+#   UPDATE 1 (NEXT_HOP 192.0.2.5, inside @transit 192.0.2.0/28):
+#     203.0.113.0/24   (accept)
+#     203.0.113.0/25   (accept)
+#     203.0.113.128/26 (accept)
+#     203.0.113.192/27 (reject: > le 26)
+#     198.51.100.0/25  (reject: outside @customers)
+#   UPDATE 2 (NEXT_HOP 192.0.2.17, outside @transit 192.0.2.0/28):
+#     203.0.113.64/26  (reject: prefix matches @customers le 26, next-hop misses @transit)
+#   UPDATE 3 (IPv6 MP_REACH_NLRI next-hop 2001:db8::1):
+#     2001:d00::/24    (accept)
+#     2001:d80::/26    (accept)
+#     2001:dc0::/27    (reject: > le 26)
+#     2001:e00::/25    (reject: outside @customers)
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=linger:value=true
+option=asn:value=65001
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF004302000000144001010040020602010000FDE9400304C000020518CB007119CB0071001ACB0071801BCB0071C019C6336400
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003002000000144001010040020602010000FDE9400304C00002111ACB007140
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF004F02000000384001010040020602010000FDE9800E280002011020010DB8000000000000000000000001001820010D1A20010D801B20010DC01920010E00
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001D0200000006800F03000201
+EOF_PEER
+
+tmpfs=statement-group.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+fib {
+	dummy { }
+}
+policy {
+	address-group customers {
+		cidr [ 203.0.113.0/24 2001:d00::/24 ];
+	}
+	address-group transit {
+		cidr [ 192.0.2.0/28 2001:db8::/32 ];
+	}
+	statement STMT-IN {
+		rule allow-cust-transit {
+			when {
+				prefix @customers { le 26; }
+				next-hop [ @transit ];
+			}
+			action accept;
+		}
+		default deny;
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.10; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { filters [ STMT-IN ]; final deny; }
+			export { final deny; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer:name=peer1
+cmd=background:seq=2:exec=ze start statement-group.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+
+# Wait for peer establishment and all five accepted routes in the BGP RIB.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show bgp" established:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json" 203.0.113.0/24 203.0.113.0/25 203.0.113.128/26 2001:d00::/24 2001:d80::/26:exit=0
+expect=stdout:contains=OK:
+
+# Verify accepted prefixes are stored and every non-matching prefix or next hop was rejected.
+cmd=foreground:seq=5:exec=ze cli -c "show bgp rib | received | json":exit=0
+expect=stdout:pattern="prefix":\s*"203\.0\.113\.0/24"
+expect=stdout:pattern="prefix":\s*"203\.0\.113\.0/25"
+expect=stdout:pattern="prefix":\s*"203\.0\.113\.128/26"
+expect=stdout:pattern="prefix":\s*"2001:d00::/24"
+expect=stdout:pattern="prefix":\s*"2001:d80::/26"
+reject=stdout:contains=203.0.113.192/27
+reject=stdout:contains=198.51.100.0/25
+reject=stdout:contains=203.0.113.64/26
+reject=stdout:contains=2001:dc0::/27
+reject=stdout:contains=2001:e00::/25
+
+cmd=stop:seq=6:name=daemon:signal=term
+cmd=stop:seq=7:name=peer1:signal=term

@@ -17,6 +17,7 @@ package filter_community
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -30,8 +31,10 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -68,16 +71,21 @@ type bgpBlackholeConfig struct {
 	authorized  []netip.Prefix
 }
 
-// communityConfig is everything the filter reads from the bgp subtree: one
-// value, installed whole under mu, so a filter call sees the definitions, the
-// per-peer configs and the agreements of one config and never a mix.
+// communityConfig is everything the filter reads from the bgp and policy
+// subtrees: one value, installed whole under mu, so a filter call sees the
+// definitions, the per-peer configs and the agreements of one config and never
+// a mix. rawBlackhole and addressGroups are retained as pure values so
+// policy-only reloads re-resolve blackhole @group agreements without breaking
+// unchanged-config equality.
 type communityConfig struct {
-	definitions  communityDefs
-	peerConfigs  map[string]filterConfig
-	peerAddrs    map[string]string
-	agreements   *blackholeAgreements
-	bgpEgress    egressSide
-	bgpBlackhole bgpBlackholeConfig
+	definitions   communityDefs
+	peerConfigs   map[string]filterConfig
+	peerAddrs     map[string]string
+	agreements    *blackholeAgreements
+	bgpEgress     egressSide
+	bgpBlackhole  bgpBlackholeConfig
+	rawBlackhole  *blackholecfg.Raw
+	addressGroups map[string]any
 }
 
 // newCommunityConfigTx is the plugin's side of the config transaction: Stage 2
@@ -88,13 +96,21 @@ type communityConfig struct {
 // reactor which export members an apply, rollback, or commit changed
 // (bgp:filter-definition-changed, changedCommunityExports).
 func newCommunityConfigTx(notifier filterapi.DefinitionNotifier) *filterapi.DefinitionTx[communityConfig] {
-	parse := configjson.BGPSectionParser("filter-community", errFilterCommunityInvalidBgpConfigJson, parseCommunityConfig)
+	var running atomic.Pointer[communityConfig]
+	parse := func(sections []sdk.ConfigSection) (communityConfig, bool, error) {
+		var base communityConfig
+		if current := running.Load(); current != nil {
+			base = *current
+		}
+		return parseCommunitySections(base, sections)
+	}
 	published := filterapi.NewScopedDefinitionPublisher(notifier, "bgp-filter-community",
 		changedCommunityExports, publishCommunityConfig)
 	install := func(cfg communityConfig) error {
 		if err := published.Publish(context.Background(), cfg); err != nil {
 			return err
 		}
+		running.Store(&cfg)
 		logger().Debug("configured",
 			"definitions", len(cfg.definitions),
 			"peers-with-filters", len(cfg.peerConfigs),
@@ -102,6 +118,99 @@ func newCommunityConfigTx(notifier filterapi.DefinitionNotifier) *filterapi.Defi
 		return nil
 	}
 	return filterapi.NewDefinitionTx(communityConfig{}, parse, published, install)
+}
+
+// parseCommunitySections applies delivered bgp and policy roots over base in
+// either section order. An omitted root retains base's state; an empty policy
+// root clears address groups.
+func parseCommunitySections(base communityConfig, sections []sdk.ConfigSection) (communityConfig, bool, error) {
+	var bgpCfg map[string]any
+	hasBGP := false
+	addressGroups := base.addressGroups
+	hasPolicy := false
+	for _, section := range sections {
+		switch section.Root {
+		case policy.RootName:
+			decoded, err := decodeCommunityAddressGroups(section.Data)
+			if err != nil {
+				return communityConfig{}, false, err
+			}
+			addressGroups = decoded
+			hasPolicy = true
+		case configRootBGP:
+			parsed, ok := configjson.ParseBGPSubtree(section.Data)
+			if !ok {
+				return communityConfig{}, false, errFilterCommunityInvalidBgpConfigJson
+			}
+			bgpCfg = parsed
+			hasBGP = true
+		}
+	}
+	if !hasBGP && !hasPolicy {
+		return communityConfig{}, false, nil
+	}
+	groups := lookupFromAddressGroups(addressGroups)
+	if hasBGP {
+		cfg, err := parseCommunityConfig(bgpCfg, groups)
+		if err != nil {
+			return communityConfig{}, false, fmt.Errorf("filter-community: %w", err)
+		}
+		cfg.addressGroups = addressGroups
+		return cfg, true, nil
+	}
+	cfg := base
+	cfg.addressGroups = addressGroups
+	if cfg.rawBlackhole != nil {
+		agreed, err := resolveBlackholeAgreements(cfg.rawBlackhole, groups)
+		if err != nil {
+			return communityConfig{}, false, fmt.Errorf("filter-community: %w", err)
+		}
+		bgpBlackhole, err := resolveBGPBlackhole(cfg.rawBlackhole, groups)
+		if err != nil {
+			return communityConfig{}, false, fmt.Errorf("filter-community: %w", err)
+		}
+		cfg.agreements = agreed
+		cfg.bgpBlackhole = bgpBlackhole
+	}
+	return cfg, true, nil
+}
+
+// decodeCommunityAddressGroups extracts the address-group map from a delivered
+// policy section JSON payload. An empty delivery or a policy section with no
+// address-group container yields a non-nil empty map so lookupFromAddressGroups
+// treats the section as delivered with zero groups.
+func decodeCommunityAddressGroups(data string) (map[string]any, error) {
+	if strings.TrimSpace(data) == "" {
+		return map[string]any{}, nil
+	}
+	var root map[string]any
+	if err := json.Unmarshal([]byte(data), &root); err != nil {
+		return nil, fmt.Errorf("filter-community: invalid policy config JSON: %w", err)
+	}
+	if root == nil {
+		return nil, errors.New("filter-community: policy config JSON: null is not an object")
+	}
+	sec := configvalue.Section(policy.RootName, root)
+	if sec == nil {
+		return map[string]any{}, nil
+	}
+	raw, present := sec["address-group"]
+	// refuse-by-default: guards parseCommunitySections -- a policy section with no address-group container defines zero address groups
+	if !present {
+		return map[string]any{}, nil
+	}
+	groups, ok := raw.(map[string]any)
+	if !ok {
+		return nil, errors.New("filter-community: policy address-group is not an object")
+	}
+	return groups, nil
+}
+
+func lookupFromAddressGroups(addressGroups map[string]any) policygroup.Lookup {
+	if addressGroups == nil {
+		return policygroup.Lookup{}
+	}
+	return policygroup.FromSection(map[string]any{"address-group": addressGroups})
 }
 
 // publishCommunityConfig makes cfg what every later filter call reads. It
@@ -272,34 +381,18 @@ func changedBlackholeAgreements(before, after *blackholeAgreements) (changed boo
 	return changed, peers, groups
 }
 
-// parseBGPBlackhole extracts the bgp-level blackhole block so global edits are
-// distinguished from peer- or group-scoped edits. The second return value is
-// false when no bgp-level blackhole container is present.
-func parseBGPBlackhole(bgpCfg map[string]any) (bgpBlackholeConfig, bool, error) {
-	raw, present := bgpCfg["blackhole"]
+// resolveBGPBlackhole resolves the bgp-level blackhole block so global edits
+// are distinguished from peer- or group-scoped edits.
+func resolveBGPBlackhole(raw *blackholecfg.Raw, groups policygroup.Lookup) (bgpBlackholeConfig, error) {
+	rule, present, err := raw.ResolveGlobal(groups)
+	if err != nil {
+		return bgpBlackholeConfig{}, err
+	}
+	// refuse-by-default: guards parseCommunityConfig -- an absent bgp-level blackhole container has no global communities or prefixes
 	if !present {
-		return bgpBlackholeConfig{}, false, nil
+		return bgpBlackholeConfig{}, nil
 	}
-	block, ok := raw.(map[string]any)
-	if !ok {
-		return bgpBlackholeConfig{}, false, fmt.Errorf("blackhole: bgp-level blackhole block is not an object")
-	}
-	var out bgpBlackholeConfig
-	for _, s := range configvalue.LeafList(block["communities"]) {
-		v, err := attribute.ParseCommunity(s)
-		if err != nil {
-			return bgpBlackholeConfig{}, false, fmt.Errorf("blackhole: bgp-level communities %q: %w", s, err)
-		}
-		out.communities = append(out.communities, attribute.Community(v))
-	}
-	for _, s := range configvalue.LeafList(block["prefixes"]) {
-		pfx, err := netip.ParsePrefix(s)
-		if err != nil {
-			return bgpBlackholeConfig{}, false, fmt.Errorf("blackhole: bgp-level prefixes %q: %w", s, err)
-		}
-		out.authorized = append(out.authorized, pfx.Masked())
-	}
-	return out, true, nil
+	return bgpBlackholeConfig{communities: rule.Communities, authorized: rule.Authorized}, nil
 }
 
 // egressSide is what the egress member reads of one peer's filter config.
@@ -321,8 +414,16 @@ func egressSides(configs map[string]filterConfig) map[string]egressSide {
 
 // parseBlackholeAgreements resolves and re-keys every session's blackhole
 // container. A malformed value is refused, as blackholecfg.Parse refuses it.
-func parseBlackholeAgreements(bgpCfg map[string]any) (*blackholeAgreements, error) {
-	rules, err := blackholecfg.Parse(bgpCfg)
+func parseBlackholeAgreements(bgpCfg map[string]any, groups policygroup.Lookup) (*blackholeAgreements, error) {
+	rules, err := blackholecfg.Parse(bgpCfg, groups)
+	if err != nil {
+		return nil, fmt.Errorf("blackhole: %w", err)
+	}
+	return newBlackholeAgreements(rules)
+}
+
+func resolveBlackholeAgreements(raw *blackholecfg.Raw, groups policygroup.Lookup) (*blackholeAgreements, error) {
+	rules, err := raw.Resolve(groups)
 	if err != nil {
 		return nil, fmt.Errorf("blackhole: %w", err)
 	}
@@ -375,9 +476,9 @@ func runFilterCommunity(conn net.Conn) int {
 
 // parseCommunityConfig parses community definitions and per-peer filter
 // configs from the raw BGP config subtree, accumulating filter tag/strip
-// lists across bgp-level, group-level. Peer-level (same inheritance as
+// lists across bgp-level, group-level and peer-level (same inheritance as
 // ResolveBGPTree). It changes no state: a refused verify runs it too.
-func parseCommunityConfig(bgpCfg map[string]any) (communityConfig, error) {
+func parseCommunityConfig(bgpCfg map[string]any, groups policygroup.Lookup) (communityConfig, error) {
 	defs, err := parseCommunityDefinitions(bgpCfg)
 	if err != nil {
 		return communityConfig{}, fmt.Errorf("community definitions: %w", err)
@@ -452,11 +553,15 @@ func parseCommunityConfig(bgpCfg map[string]any) (communityConfig, error) {
 		}
 	}
 
-	agreed, err := parseBlackholeAgreements(bgpCfg)
+	rawBlackhole, err := blackholecfg.Extract(bgpCfg)
 	if err != nil {
 		return communityConfig{}, err
 	}
-	bgpBlackhole, _, err := parseBGPBlackhole(bgpCfg)
+	agreed, err := resolveBlackholeAgreements(rawBlackhole, groups)
+	if err != nil {
+		return communityConfig{}, err
+	}
+	bgpBlackhole, err := resolveBGPBlackhole(rawBlackhole, groups)
 	if err != nil {
 		return communityConfig{}, err
 	}
@@ -467,6 +572,7 @@ func parseCommunityConfig(bgpCfg map[string]any) (communityConfig, error) {
 		agreements:   agreed,
 		bgpEgress:    egressSide{tag: bgpFilter.egressTag, strip: bgpFilter.egressStrip},
 		bgpBlackhole: bgpBlackhole,
+		rawBlackhole: rawBlackhole,
 	}, nil
 }
 

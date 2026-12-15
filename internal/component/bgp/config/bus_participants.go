@@ -5,6 +5,7 @@
 package bgpconfig
 
 import (
+	"fmt"
 	"net/netip"
 	"slices"
 	"strings"
@@ -61,6 +62,8 @@ func resolveBGPSecondaryIPPath(tree *zeconfig.Tree, path string) (canonicalPaths
 			"configure the BGP peer or dynamic group first, or remove "+path)
 	}
 
+	groups := activePolicyLookup(tree)
+
 	var matchedPeers []string
 	var matchedDynamicGroups []string
 	var peerIPs []string
@@ -68,6 +71,9 @@ func resolveBGPSecondaryIPPath(tree *zeconfig.Tree, path string) (canonicalPaths
 
 	// Walk standalone bgp > peer entries.
 	for _, entry := range bgp.GetListOrdered("peer") {
+		if entry.Value != nil && entry.Value.IsInactive() {
+			continue
+		}
 		ip, ok := peerRemoteIP(entry.Key, entry.Value)
 		if !ok {
 			continue
@@ -81,9 +87,22 @@ func resolveBGPSecondaryIPPath(tree *zeconfig.Tree, path string) (canonicalPaths
 	// Walk bgp > group entries (both dynamic ranges and grouped static peers).
 	for _, groupEntry := range bgp.GetListOrdered("group") {
 		groupName, groupTree := groupEntry.Key, groupEntry.Value
+		if groupTree != nil && groupTree.IsInactive() {
+			continue
+		}
 		if isDynamicGroupTree(groupTree) {
-			prefixes := dynamicGroupRanges(groupTree)
-			for _, pfx := range prefixes {
+			remoteMap := groupTree.GetContainer("connection").GetContainer("remote").ToMap()
+			rangeRes, rangeErr := zeconfig.BGPRemoteRanges(groupName, remoteMap, groups)
+			if rangeErr != nil {
+				return nil, false, "", fmt.Errorf("bgp/group %s: %w", groupName, rangeErr)
+			}
+			if !rangeRes.Present {
+				return nil, false, "", fmt.Errorf("bgp/group %s: ip dynamic requires at least one range", groupName)
+			}
+			if len(rangeRes.Ranges) == 0 && !rangeRes.Dormant() {
+				return nil, false, "", fmt.Errorf("bgp/group %s: ip dynamic requires at least one valid range", groupName)
+			}
+			for _, pfx := range rangeRes.Ranges {
 				dynamicRanges = append(dynamicRanges, pfx.String()+" (group "+groupName+")")
 				if pfx.Contains(addr) {
 					groupPath := "/bgp/group/" + groupName
@@ -94,6 +113,9 @@ func resolveBGPSecondaryIPPath(tree *zeconfig.Tree, path string) (canonicalPaths
 			}
 		}
 		for _, peerEntry := range groupTree.GetListOrdered("peer") {
+			if peerEntry.Value != nil && peerEntry.Value.IsInactive() {
+				continue
+			}
 			ip, ok := peerRemoteIP(peerEntry.Key, peerEntry.Value)
 			if !ok {
 				continue
@@ -144,43 +166,25 @@ func isDynamicGroupTree(groupTree *zeconfig.Tree) bool {
 	if groupTree == nil {
 		return false
 	}
+	if groupTree.IsInactive() {
+		return false
+	}
 	conn := groupTree.GetContainer("connection")
 	if conn == nil {
 		return false
 	}
+	if conn.IsInactive() {
+		return false
+	}
 	remote := conn.GetContainer("remote")
 	if remote == nil {
+		return false
+	}
+	if remote.IsInactive() {
 		return false
 	}
 	ipStr, ok := remote.Get("ip")
 	return ok && ipStr == bgpDynamicIPKeyword
-}
-
-func dynamicGroupRanges(groupTree *zeconfig.Tree) []netip.Prefix {
-	if groupTree == nil {
-		return nil
-	}
-	conn := groupTree.GetContainer("connection")
-	if conn == nil {
-		return nil
-	}
-	remote := conn.GetContainer("remote")
-	if remote == nil {
-		return nil
-	}
-	rawRanges := remote.GetSlice("range")
-	if len(rawRanges) == 0 {
-		if single, ok := remote.Get("range"); ok && single != "" {
-			rawRanges = []string{single}
-		}
-	}
-	var out []netip.Prefix
-	for _, r := range rawRanges {
-		if pfx, err := netip.ParsePrefix(r); err == nil {
-			out = append(out, pfx)
-		}
-	}
-	return out
 }
 
 func formatValidBGPTargets(peerIPs, dynamicRanges []string) string {

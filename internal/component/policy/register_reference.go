@@ -55,4 +55,8 @@ func init() {
 	if err := config.RegisterDefinitionBlock(macGroupPath, "mac group"); err != nil {
 		panic("BUG: policy: mac group definition registration failed: " + err.Error())
 	}
+
+	if err := config.RegisterTreeValidator(statementPrefixBoundsValidator, validatePolicyStatements); err != nil {
+		panic("BUG: policy: statement prefix bounds validator registration failed: " + err.Error())
+	}
 }

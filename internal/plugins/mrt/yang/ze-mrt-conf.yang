@@ -3,8 +3,13 @@ module ze-mrt-conf {
     prefix mrt;
 
     import ze-extensions { prefix ze; }
+    import ze-policy-conf { prefix policy; }
 
     description "MRT routing information export configuration (RFC 6396)";
+
+    revision 2026-12-14 {
+        description "Switch peer-filter to policy:address-member for CIDR containment, @group references, and none.";
+    }
 
     revision 2026-06-07 {
         description "Initial revision";
@@ -60,14 +65,15 @@ module ze-mrt-conf {
         }
 
         leaf-list peer-filter {
-            type string;
+            type policy:address-member;
             description
-                "Ze compares each entry with the peer address of the message, so a
-                 message of another peer reaches no file. The filter reaches the BGP
-                 messages alone: Ze writes a state change record for every peer,
-                 whatever this list holds.";
-            ze:help "If set, only record messages from/to these peer addresses.
-                     Empty list means record all peers.";
+                "Each entry is a host IP address, canonical CIDR prefix, @address-group
+                 reference, or none. Ze records a BGP message when any resolved prefix
+                 contains the peer address. When omitted, Ze records every peer. When
+                 set to none or a group resolving to no addresses, Ze records no peer
+                 messages. State change records are written for every peer regardless
+                 of this filter.";
+            ze:help "Record messages only for peers matching these addresses, prefixes, @groups, or none.";
         }
 
         leaf direction {

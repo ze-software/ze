@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/pki"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/configorder"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 var errRpkiInvalidBgpConfigJson = errors.New("rpki: invalid BGP config JSON")
@@ -139,14 +140,23 @@ type rpkiConfig struct {
 	// group's NAME for the template its members inherit. A peer is present only when peer-
 	// or group-level config overrode at least one leaf; absent peers use the global actions
 	// above. Readers resolve both with configjson.LookupPeerConfig.
-	PeerActions map[configjson.PeerConfigKey]peerActionSet
-	pkiConfig   *pki.PKIConfig
+	PeerActions   map[configjson.PeerConfigKey]peerActionSet
+	pkiConfig     *pki.PKIConfig
+	rawBGPData    string
+	policySection map[string]any
 }
 
-// parseRPKIConfig extracts RPKI configuration from a BGP config JSON string.
-// The JSON is delivered by the engine via OnConfigure with root="bgp".
-// Returns empty config (no cache servers) when no rpki section is present.
+// parseRPKIConfig extracts RPKI configuration from a BGP config JSON string
+// with no delivered policy section. Production section parsing uses
+// parseRPKIConfigWithGroups via parseRPKISections.
 func parseRPKIConfig(jsonStr string) (*rpkiConfig, error) {
+	return parseRPKIConfigWithGroups(jsonStr, policygroup.Lookup{})
+}
+
+// parseRPKIConfigWithGroups extracts RPKI configuration from a BGP config JSON
+// string, resolving any @group references in blackhole prefixes against groups.
+// Returns empty config (no cache servers) when no rpki section is present.
+func parseRPKIConfigWithGroups(jsonStr string, groups policygroup.Lookup) (*rpkiConfig, error) {
 	bgpTree, ok := configjson.ParseBGPSubtree(jsonStr)
 	if !ok {
 		return nil, errRpkiInvalidBgpConfigJson
@@ -213,7 +223,7 @@ func parseRPKIConfig(jsonStr string) (*rpkiConfig, error) {
 
 	// Parse per-peer / per-group action overrides. Uses the final global actions above as the
 	// fallback for unset leaves, so the resolved sets are what enforcement applies.
-	peerActions, err := parsePeerActions(bgpTree, cfg)
+	peerActions, err := parsePeerActions(bgpTree, cfg, groups)
 	if err != nil {
 		return nil, err
 	}
@@ -396,8 +406,8 @@ func subjectKind(key configjson.PeerConfigKey) string {
 // walk is what would let the three answers drift. Its error is returned rather
 // than logged: the container decides whether a peer can make Ze discard traffic,
 // so a value nobody could parse must not resolve to a silently empty agreement.
-func parsePeerActions(bgpTree map[string]any, global *rpkiConfig) (map[configjson.PeerConfigKey]peerActionSet, error) {
-	agreements, err := blackholecfg.Parse(bgpTree)
+func parsePeerActions(bgpTree map[string]any, global *rpkiConfig, groups policygroup.Lookup) (map[configjson.PeerConfigKey]peerActionSet, error) {
+	agreements, err := blackholecfg.Parse(bgpTree, groups)
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,316 @@
+# Test: `mrt { peer-filter [ @upstreams ]; }` records BGP messages only for peers
+#       contained in `@upstreams` (CIDR prefix containment), excludes uncovered
+#       peers while preserving state changes, and records zero peer messages when
+#       `@upstreams` resolves to `cidr [ none ]`.
+# QUESTION: When `mrt peer-filter` names `@upstreams` holding `127.0.0.2/31` and
+#           `2001:db8::/64`, do the live MRT `updates` and `all` dump files record
+#           BGP4MP messages (both received and sent) for covered peer `127.0.0.2`
+#           and zero messages for uncovered peer `127.0.0.4`, and when `@upstreams`
+#           is set to `cidr [ none ]` does MRT fail closed with zero peer messages
+#           while still recording BGP4MP state changes?
+# WHY A FUNCTIONAL TEST: Unit tests call Component.shouldRecord in memory; only a
+#                        live daemon proves ConfigReads: policy delivery -> MRT
+#                        ParseConfigWithGroups -> OnBGPMessage wire capture ->
+#                        asyncWriter -> flushed RFC 6396 MRT dump files on disk.
+# VALIDATES: spec-address-group-consumers-2-bgp-policy AC-8, AC-17.
+# PREVENTS:  MRT peer-filter failing to expand `@group` prefixes, dropping
+#            containment checks for non-host CIDRs, or failing open to record all
+#            peers when `@upstreams` holds `cidr [ none ]`.
+
+option=skip-os:value=darwin
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+
+# Covered peer (127.0.0.2, inside 127.0.0.2/31), AS 65001.
+# Serves two sequential connections: conn 1 for covered.conf, conn 2 for none.conf.
+stdin=peer-covered:terminator=EOF_PEER_COVERED
+option=tcp_connections:value=2
+option=timeout:value=60s
+option=linger:value=true
+option=asn:value=65001
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C000020118C63364
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+action=send:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C000020118C63364
+action=send:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER_COVERED
+
+# Uncovered peer (127.0.0.4, outside 127.0.0.2/31), AS 65002.
+stdin=peer-uncovered:terminator=EOF_PEER_UNCOVERED
+option=tcp_connections:value=2
+option=timeout:value=60s
+option=linger:value=true
+option=asn:value=65002
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020218CB0071
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+action=send:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020218CB0071
+action=send:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER_UNCOVERED
+
+# Phase 1 config: @upstreams covers 127.0.0.2 via 127.0.0.2/31 and excludes 127.0.0.4.
+tmpfs=covered.conf:terminator=EOF_COVERED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+policy {
+	address-group upstreams {
+		cidr [ 127.0.0.2/31 2001:db8::/64 ];
+	}
+}
+mrt {
+	peer-filter [ @upstreams ];
+	updates {
+		file "mrt-updates.dump";
+	}
+	all {
+		file "mrt-all.dump";
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer-covered {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.10; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer-uncovered {
+		connection {
+			remote { ip 127.0.0.4; }
+			local { ip 127.0.0.11; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_COVERED
+
+# Phase 2 config: @upstreams holds explicit nobody (`cidr [ none ]`) -> zero peer
+# messages recorded while state changes still write to `mrt-none-all.dump`.
+tmpfs=none.conf:terminator=EOF_NONE
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+policy {
+	address-group upstreams {
+		cidr [ none ];
+	}
+}
+mrt {
+	peer-filter [ @upstreams ];
+	updates {
+		file "mrt-none-updates.dump";
+	}
+	all {
+		file "mrt-none-all.dump";
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer-covered {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.10; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer-uncovered {
+		connection {
+			remote { ip 127.0.0.4; }
+			local { ip 127.0.0.11; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_NONE
+
+# RFC 6396 BGP4MP MRT binary verifier for both phases.
+tmpfs=check-mrt.py:mode=755:terminator=EOF_CHECK_MRT
+#!/usr/bin/env python3
+import ipaddress
+import os
+import struct
+import sys
+
+STATE_SUBTYPES = {0, 5}
+MSG_SUBTYPES = {1, 4, 6, 7, 8, 9, 10, 11}
+AS4_SUBTYPES = {4, 5, 7, 9, 11}
+
+def parse_mrt(path):
+    records = []
+    with open(path, "rb") as f:
+        data = f.read()
+    off = 0
+    while off < len(data):
+        if off + 12 > len(data):
+            raise SystemExit(f"{path}: truncated MRT header at offset {off}")
+        ts, mtype, subtype, length = struct.unpack("!IHHI", data[off:off + 12])
+        off += 12
+        if off + length > len(data):
+            raise SystemExit(f"{path}: truncated MRT body at offset {off}")
+        body = data[off:off + length]
+        off += length
+        if mtype == 17:  # BGP4MP_ET carries 4-byte microseconds prefix
+            body = body[4:]
+        if mtype not in (16, 17):
+            continue
+        if subtype in AS4_SUBTYPES:
+            peer_as, local_as, iface, afi = struct.unpack("!IIHH", body[:12])
+            ip_off = 12
+        else:
+            peer_as, local_as, iface, afi = struct.unpack("!HHHH", body[:8])
+            ip_off = 8
+        if afi == 1:
+            peer_ip = str(ipaddress.IPv4Address(body[ip_off:ip_off + 4]))
+        elif afi == 2:
+            peer_ip = str(ipaddress.IPv6Address(body[ip_off:ip_off + 16]))
+        else:
+            raise SystemExit(f"{path}: unexpected AFI {afi}")
+        records.append((subtype, peer_ip))
+    return records
+
+phase = sys.argv[1]
+if phase == "covered":
+    upd = parse_mrt("mrt-updates.dump")
+    upd_msgs = [(st, ip) for st, ip in upd if st in MSG_SUBTYPES]
+    covered_rx = [st for st, ip in upd_msgs if ip == "127.0.0.2" and st in (1, 4, 8, 9)]
+    covered_tx = [st for st, ip in upd_msgs if ip == "127.0.0.2" and st in (6, 7, 10, 11)]
+    uncovered_upd = [st for st, ip in upd_msgs if ip == "127.0.0.4"]
+    if not covered_rx or not covered_tx:
+        raise SystemExit(f"mrt-updates.dump missing rx/tx messages for 127.0.0.2: {upd_msgs}")
+    if uncovered_upd:
+        raise SystemExit(f"mrt-updates.dump leaked uncovered peer 127.0.0.4: {uncovered_upd}")
+
+    all_recs = parse_mrt("mrt-all.dump")
+    all_msgs = [(st, ip) for st, ip in all_recs if st in MSG_SUBTYPES]
+    all_states = [(st, ip) for st, ip in all_recs if st in STATE_SUBTYPES]
+    if not any(ip == "127.0.0.2" for _, ip in all_msgs):
+        raise SystemExit(f"mrt-all.dump missing messages for covered peer 127.0.0.2: {all_msgs}")
+    if any(ip == "127.0.0.4" for _, ip in all_msgs):
+        raise SystemExit(f"mrt-all.dump leaked messages for uncovered peer 127.0.0.4: {all_msgs}")
+    state_peers = {ip for _, ip in all_states}
+    if not {"127.0.0.2", "127.0.0.4"}.issubset(state_peers):
+        raise SystemExit(f"mrt-all.dump missing state changes for both peers: {all_states}")
+    print("OK: MRT covered phase recorded 127.0.0.2 only and preserved state changes")
+elif phase == "none":
+    if os.path.exists("mrt-none-updates.dump"):
+        recs = parse_mrt("mrt-none-updates.dump")
+        if recs:
+            raise SystemExit(f"mrt-none-updates.dump must have zero records under cidr [ none ], got {recs}")
+    all_recs = parse_mrt("mrt-none-all.dump")
+    all_msgs = [(st, ip) for st, ip in all_recs if st in MSG_SUBTYPES]
+    all_states = [(st, ip) for st, ip in all_recs if st in STATE_SUBTYPES]
+    if all_msgs:
+        raise SystemExit(f"mrt-none-all.dump leaked messages under cidr [ none ]: {all_msgs}")
+    state_peers = {ip for _, ip in all_states}
+    if not {"127.0.0.2", "127.0.0.4"}.issubset(state_peers):
+        raise SystemExit(f"mrt-none-all.dump missing state changes under cidr [ none ]: {all_states}")
+    print("OK: MRT none phase recorded zero peer messages and preserved state changes")
+else:
+    raise SystemExit(f"unknown phase: {phase}")
+EOF_CHECK_MRT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer-covered:name=peer1
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.4 --port $PORT:stdin=peer-uncovered:name=peer2
+
+# Phase 1: @upstreams covers 127.0.0.2/31 and excludes 127.0.0.4.
+cmd=background:seq=3:exec=ze start covered.conf:name=daemon1:ready=Ze running.
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=mrt plugin failed
+
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json" 198.51.100.0/24 203.0.113.0/24:exit=0
+expect=stdout:contains=OK:
+cmd=stop:seq=5:name=daemon1:signal=term
+
+cmd=foreground:seq=6:exec=python3 check-mrt.py covered:exit=0
+expect=stdout:contains=OK: MRT covered phase recorded 127.0.0.2 only and preserved state changes
+
+# Phase 2: @upstreams set to cidr [ none ] records zero peer messages while preserving state changes.
+cmd=background:seq=7:exec=ze start none.conf:name=daemon2:ready=Ze running.
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=mrt plugin failed
+
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json" 198.51.100.0/24 203.0.113.0/24:exit=0
+expect=stdout:contains=OK:
+cmd=stop:seq=9:name=daemon2:signal=term
+
+cmd=foreground:seq=10:exec=python3 check-mrt.py none:exit=0
+expect=stdout:contains=OK: MRT none phase recorded zero peer messages and preserved state changes
+
+cmd=stop:seq=11:name=peer1:signal=term
+cmd=stop:seq=12:name=peer2:signal=term

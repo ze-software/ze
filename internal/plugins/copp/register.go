@@ -8,9 +8,11 @@ import (
 	"net"
 	"sync"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	coppyang "github.com/ze-software/ze/internal/plugins/copp/yang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -34,7 +36,7 @@ func init() {
 		Features:     "yang",
 		YANG:         coppyang.ZeCoppConf,
 		ConfigRoots:  []string{configRoot},
-		ConfigReads:  []string{bgpConfigRoot},
+		ConfigReads:  []string{bgpConfigRoot, policy.RootName},
 		Dependencies: []string{firewallPluginName},
 		DataPlaneFeatures: []registry.DataPlaneFeature{{
 			ConfigPath:      configRoot,
@@ -66,6 +68,9 @@ func init() {
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: copp: registration failed: " + err.Error())
+	}
+	if err := config.RegisterServiceBlock(configRoot, "control-plane protection"); err != nil {
+		panic("BUG: copp: service block registration: " + err.Error())
 	}
 }
 

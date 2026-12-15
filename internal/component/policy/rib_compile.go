@@ -187,6 +187,9 @@ func registryFromPolicy(policyCfg map[string]any) (*Registry, error) {
 		}
 		for _, name := range slices.Sorted(maps.Keys(block)) {
 			entryCfg, _ := block[name].(map[string]any)
+			if entryCfg == nil {
+				entryCfg = map[string]any{}
+			}
 			reg.AddData(listName, name, entryCfg)
 		}
 	}
@@ -266,7 +269,10 @@ func checkRouteChain(attachment string, refs []string, reg *Registry, policyCfg 
 	instances := make([]ribInstanceConfig, 0, len(refs))
 	for _, name := range refs {
 		inst, _ := reg.Lookup(name) // ValidateName above proved the name is an instance
-		instanceCfg, _ := policyCfg[inst.Type].(map[string]any)[name].(map[string]any)
+		var instanceCfg map[string]any
+		if byType, ok := policyCfg[inst.Type].(map[string]any); ok {
+			instanceCfg, _ = byType[name].(map[string]any)
+		}
 		instances = append(instances, ribInstanceConfig{filterType: inst.Type, config: instanceCfg})
 	}
 	return instances, nil
@@ -307,7 +313,20 @@ func compileRIBChain(chain *ribChainConfig, policyCfg map[string]any) (*RouteCha
 func compileRouteChain(attachment string, refs []string, instances []ribInstanceConfig, final Final, policyCfg map[string]any) (*RouteChain, error) {
 	compiled := &RouteChain{evaluators: make([]RouteEvaluator, len(refs)), final: final}
 	resolve := func(name, filterType string) (map[string]any, error) {
-		instanceCfg, ok := policyCfg[filterType].(map[string]any)[name].(map[string]any)
+		byType, ok := policyCfg[filterType].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%q is not a %s defined under the %s root; define policy %s %s, or name an existing one",
+				name, filterType, RootName, filterType, name)
+		}
+		raw, exists := byType[name]
+		if !exists {
+			return nil, fmt.Errorf("%q is not a %s defined under the %s root; define policy %s %s, or name an existing one",
+				name, filterType, RootName, filterType, name)
+		}
+		if raw == nil {
+			return map[string]any{}, nil
+		}
+		instanceCfg, ok := raw.(map[string]any)
 		if !ok {
 			return nil, fmt.Errorf("%q is not a %s defined under the %s root; define policy %s %s, or name an existing one",
 				name, filterType, RootName, filterType, name)

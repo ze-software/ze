@@ -296,6 +296,37 @@ service table, startup behavior, and WireGuard firewall lowering.
 <!-- source: internal/core/sourceaccess/policy.go -- Build, checkLists.lookup -->
 <!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout -->
 
+### BGP, route-policy, MRT, CoPP, and looking-glass consumers
+
+Eight routing, recording, control-plane, and display paths accept `@<name>`
+references to static CIDR `policy address-group` definitions through the shared
+`policy:address-member` type:
+
+| Config path | Shape | Behavior |
+|-------------|-------|----------|
+| `bgp group <name> connection remote range` | leaf-list | Expands `@group` through `config.BGPRemoteRanges` for dynamic BGP peer admission, bus participants, GTSM, and CoPP neighbor derivation. A dynamic group with `none`, a group holding `none`, or an empty complement stays a valid dormant template admitting zero peers, while an absent `range` is refused |
+| `bgp [group [peer]] blackhole prefixes` | leaf-list | Resolves `@group` at each inheritance level before cumulative merging across RIB, RPKI, community filtering, announcement, and diagnostic readers. `none` or an empty complement adds zero authorizations and creates no default `65535:666` agreement |
+| `policy prefix-list <name> entry <entry> prefix` | scalar leaf | Expands each member of `@group` (in IPv4 and IPv6, including `invert yes` complements) with that entry's `ge` and `le` bounds. Refuses the candidate if any member fails the bounds or if `ge > le` |
+| `policy statement <name> rule <rule> when prefix <member>` | list key | Expands each `@group` key with its own `ge` and `le` bounds. Literal `none` is refused as a key, while `@group` holding `none` or an empty complement stays present as a false condition |
+| `policy statement <name> rule <rule> when next-hop` | leaf-list | Matches any route whose next hop lies inside a resolved member prefix. `none` or an empty complement keeps the condition false |
+| `mrt peer-filter` | leaf-list | Matches BGP peer addresses by prefix containment across resolved members. Present `none` or an empty complement fails closed and records zero peer messages |
+| `control-plane-protection bgp trusted-source` | leaf-list | Deduplicates resolved prefixes into `trusted-<prefix>` terms. `none` or an empty complement adds zero trusted terms while keeping BGP neighbor rules intact |
+| `environment looking-glass next-hop-range <member>` | list key | Applies the entry's `name` to every expanded range, refuses duplicate expanded ranges across distinct keys, and enforces 256 written entries and 256 expanded ranges independently |
+
+All eight paths require static commit-only groups (refusing live `dns`, `url`,
+or `dynamic` groups), normalize bare host addresses to `/32` or `/128`, and
+refuse explicit prefixes with host bits set (`rename` repair for keyed paths,
+delete/set for leaf-lists). Editing a referenced `policy address-group` alone
+updates all active consumers on reload.
+<!-- source: internal/component/config/bgp_neighbor_sources.go -- BGPRemoteRanges, BGPNeighborSources -->
+<!-- source: internal/component/bgp/blackholecfg/blackholecfg.go -- Extract, Raw.Resolve, Parse -->
+<!-- source: internal/component/policy/match_prefix.go -- CompilePrefixEntries, ExpandPrefixBounds, ParsePrefixBounds -->
+<!-- source: internal/component/policy/match_route.go -- CompileNextHopPrefixes -->
+<!-- source: internal/component/bgp/plugins/filter_prefix/config.go -- parsePrefixLists, parseOneEntry -->
+<!-- source: internal/plugins/mrt/component.go -- New, Component.shouldRecord -->
+<!-- source: internal/plugins/copp/config.go -- parseCoppSections, parseTrustedSources -->
+<!-- source: internal/component/config/lg_next_hop_ranges.go -- ExtractLGNextHopRanges, ValidateLGNextHopRanges -->
+
 ## Loc-RIB Import Filters
 
 `isis`, `ospf`, `static` and `connected` each accept a
@@ -1034,7 +1065,7 @@ separate condition from RFC 7999 Section 3.3.
 | Leaf-list | Meaning |
 |-----------|---------|
 | `communities` | The communities this session agreed to honor. `blackhole` and `65535:666` are the same well-known value; any `ASN:VAL` works. Unset means the well-known value when `prefixes` is set, and nothing otherwise |
-| `prefixes` | The prefixes this peer is authorized to advertise. A received blackhole is honored only when one of them covers it and is equal or shorter, which is RFC 7999 Section 3.3's first condition. An empty list authorizes nothing |
+| `prefixes` | The prefixes this peer is authorized to advertise. Accepts canonical CIDR prefixes, bare host addresses (normalized to `/32` or `/128`), `@<address-group>` references, and literal `none`. Each level resolves before cumulative merging. A received blackhole is honored only when an authorized prefix covers it and is equal or shorter, which is RFC 7999 Section 3.3's first condition. Prefixes with host bits set are refused, and an empty list or explicit `none` authorizes nothing |
 
 The following examples deliberately accept imports from the peer. The blackhole
 agreement does not replace RFC 8212 import policy. Naming the prefixes a peer
@@ -2008,10 +2039,17 @@ gating BGP's own Adj-RIB-In on one dropped every received route, so the
 
 Named pure-data prefix sets live under `policy { prefix-list NAME { ... } }`
 and are referenced from `policy { statement }` rules via `when { prefix-list NAME; }`.
-Each list holds ordered named `entry` blocks carrying a CIDR `prefix` and
-optional `ge`/`le` bounds. Entries carry no `action`: a route prefix belongs to
-the list when any entry matches it, and the referencing `statement` rule decides
-whether to `accept`, `deny`, `next`, or `continue`.
+Each list holds ordered named `entry` blocks carrying a `prefix` (canonical
+CIDR prefix, bare host address normalized to `/32` or `/128`,
+`@<address-group>`, or `none`) and optional `ge`/`le` bounds. Entries carry no
+`action`: a route prefix belongs to the list when any entry matches it, and the
+referencing `statement` rule decides whether to `accept`, `deny`, `next`, or
+`continue`. When an entry names `@<address-group>`, every expanded member
+across both address families (including complemented prefixes from
+`invert yes`) must satisfy that entry's `ge` and `le` bounds, and prefixes with
+host bits set are refused.
+<!-- source: internal/component/bgp/plugins/filter_prefix/config.go -- parsePrefixLists, parseOneEntry -->
+<!-- source: internal/component/policy/match_prefix.go -- ExpandPrefixBounds, ParsePrefixBounds -->
 
 ```text
 policy {
@@ -2356,10 +2394,14 @@ Each rule has:
 
 - optional `when { ... }` conditions (every named condition must hold; values
   within one condition are alternatives; omitted `when` matches every route).
-  On BGP chains, `when` accepts inline `prefix <cidr> { ge; le; }`, `prefix-list`,
-  `as-path`, `as-path-length`, `reject-asn`, `community-match`, inline
-  `community`, `large-community`, `extended-community`, `rpki-validation-state`,
-  `family`, `protocol`, and `next-hop`.
+  On BGP chains, `when` accepts inline `prefix <member> { ge; le; }` (where
+  `<member>` is a canonical CIDR prefix, bare host, or `@<address-group>` with
+  per-key `ge`/`le` bounds validated across every expanded member including
+  `invert yes` complements), `prefix-list`, `as-path`, `as-path-length`,
+  `reject-asn`, `community-match`, inline `community`, `large-community`,
+  `extended-community`, `rpki-validation-state`, `family`, `protocol`, and
+  `next-hop` (canonical prefixes, bare hosts, `@<address-group>`, or `none`).
+  Literal prefixes with host bits set are refused.
 - optional `set`, `del`, `increment`, or `decrement` operations. Only present
   leaves are applied; undeclared attributes pass through unchanged.
 - mandatory `action`:
@@ -4509,18 +4551,18 @@ environment {
 
 | Rule | Behavior |
 |------|----------|
-| Key | The prefix, IPv4 or IPv6. Two entries for one range are refused at commit with the line that removes the second, also when they are written differently, as `198.51.100.1/24` and `198.51.100.0/24` |
+| Key | A canonical IPv4 or IPv6 prefix, bare host address (normalized to `/32` or `/128`), or `@<address-group>` reference. Literal keys with host bits set (such as `198.51.100.1/24`) are refused with a `rename` repair command that keeps `name`. Literal `none` is refused as a key. Two distinct entries whose literal or expanded ranges share one canonical prefix are refused at commit, naming both entries and ending with the line that removes the second |
 | Name | Mandatory, 1 to 64 characters from `A-Z a-z 0-9 . _ -`, starting with a letter or a digit |
-| Count | 256 entries at most |
+| Count | At most 256 written entries and at most 256 expanded ranges, enforced independently |
 | Lookup | The longest prefix that holds a next hop names it. A next hop in no range has no name |
-| Reload | The list is replaced whole on the running looking glass, with no rebind |
+| Reload | The list is replaced whole on the running looking glass, including on policy-only reloads, with no rebind |
 | `enabled` | Read whether or not the block says `enabled true`. No environment variable |
 
 The guide to the pages is [Looking Glass](looking-glass.md), "Names for next
 hops and peers".
 
 <!-- source: internal/component/lg/yang/ze-lg-conf.yang -- list next-hop-range -->
-<!-- source: internal/component/config/lg_next_hop_ranges.go -- ExtractLGNextHopRanges -->
+<!-- source: internal/component/config/lg_next_hop_ranges.go -- ExtractLGNextHopRanges, ValidateLGNextHopRanges, LGNextHopRangesMax -->
 <!-- source: cmd/ze/hub/listener_migrate.go -- updateLGNextHopRanges (the reload seam) -->
 
 ### Management Service Authentication Modes (`gnmi`, `looking-glass`, `mcp`)

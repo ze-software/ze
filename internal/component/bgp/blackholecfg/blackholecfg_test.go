@@ -9,17 +9,20 @@ package blackholecfg
 
 import (
 	"encoding/json"
+	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 // parseJSON runs Parse over a bgp subtree written as JSON, which is the shape
 // the config framework delivers.
 func parseJSON(t *testing.T, jsonStr string) map[configjson.PeerConfigKey]Rule {
 	t.Helper()
-	rules, err := Parse(bgpSubtree(t, jsonStr))
+	rules, err := Parse(bgpSubtree(t, jsonStr), policygroup.Lookup{})
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -298,7 +301,7 @@ func TestParseKeepsBothAStaticPeerAndTheTemplateOfItsDynamicGroup(t *testing.T) 
 func TestParseStillRefusesANamedPeerWithNoUsableRemoteIP(t *testing.T) {
 	_, err := Parse(bgpSubtree(t, `{"bgp":{"group":{"ix":{
 		"connection":{"remote":{"ip":"dynamic","range":["192.0.2.0/24"]}},
-		"peer":{"p1":{"blackhole":{"communities":["blackhole"]}}}}}}}`))
+		"peer":{"p1":{"blackhole":{"communities":["blackhole"]}}}}}}}`), policygroup.Lookup{})
 	if err == nil {
 		t.Error("Parse accepted a named peer whose only remote IP is its group's placeholder")
 	}
@@ -329,7 +332,10 @@ func TestParseRefusesBadValues(t *testing.T) {
 			"blackhole":{"communities":["not-a-community"]}}}}}`},
 		{"prefix", `{"bgp":{"peer":{"p1":{
 			"connection":{"remote":{"ip":"192.0.2.1"}},
-			"blackhole":{"prefixes":["10.0.0.1"]}}}}}`},
+			"blackhole":{"prefixes":["not-a-prefix"]}}}}}`},
+		{"host bits", `{"bgp":{"peer":{"p1":{
+			"connection":{"remote":{"ip":"192.0.2.1"}},
+			"blackhole":{"prefixes":["10.0.0.1/24"]}}}}}`},
 		{"no remote IP", `{"bgp":{"peer":{"p1":{
 			"blackhole":{"communities":["blackhole"]}}}}}`},
 	}
@@ -340,7 +346,7 @@ func TestParseRefusesBadValues(t *testing.T) {
 				t.Fatalf("fixture: %v", err)
 			}
 			bgpTree, _ := tree["bgp"].(map[string]any)
-			if _, err := Parse(bgpTree); err == nil {
+			if _, err := Parse(bgpTree, policygroup.Lookup{}); err == nil {
 				t.Error("Parse accepted a value it cannot act on: the operator would read an agreement that does nothing")
 			}
 		})
@@ -400,4 +406,234 @@ func concat(parts ...[]byte) []byte {
 		out = append(out, p...)
 	}
 	return out
+}
+
+// VALIDATES: M12 (AC-9, AC-13, AC-16, AC-17, AC-19) -- blackholecfg.Parse
+// resolves @group references, bare host addresses, invert yes complements,
+// empty placeholders beside literals, explicit none, nobody groups and
+// EmptyComplements per level before cumulative merging, refuses host bits with
+// canonical network repair, and applies the default BLACKHOLE community only
+// when actual authorized prefixes remain.
+// PREVENTS: silent host-bit masking, local none erasing inherited prefixes,
+// or explicit none / EmptyComplements synthesizing a default 65535:666 agreement.
+func TestBlackholeGroup(t *testing.T) {
+	groups := policygroup.FromSection(map[string]any{
+		"address-group": map[string]any{
+			"victims": map[string]any{
+				"cidr": []any{"198.51.100.0/24", "2001:db8:1::/48"},
+			},
+			"extra": map[string]any{
+				"cidr": []any{"198.51.100.0/24", "203.0.113.0/24"},
+			},
+			"standby": map[string]any{},
+			"quarantine": map[string]any{
+				"cidr": []any{"none"},
+			},
+			"empty-cover": map[string]any{
+				"cidr":   []any{"0.0.0.0/0"},
+				"invert": "yes",
+			},
+			"inverted": map[string]any{
+				"cidr":   []any{"128.0.0.0/1"},
+				"invert": "yes",
+			},
+		},
+	})
+
+	t.Run("resolves group across levels and deduplicates overlaps", func(t *testing.T) {
+		rules, err := Parse(bgpSubtree(t, `{"bgp":{
+			"blackhole":{"prefixes":["@victims"]},
+			"group":{"cust":{
+				"blackhole":{"prefixes":["@extra"]},
+				"peer":{"p1":{
+					"connection":{"remote":{"ip":"192.0.2.1"}},
+					"blackhole":{"prefixes":["198.51.100.7","2001:db8::7"]}
+				}}
+			}}}}`), groups)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		rule, ok := rules[peerKey("192.0.2.1")]
+		if !ok {
+			t.Fatalf("peer missing from rules: %v", rules)
+		}
+		if !rule.Agreed(attribute.CommunityBlackhole) {
+			t.Error("expected default BLACKHOLE community for authorized prefixes")
+		}
+		want := []netip.Prefix{
+			netip.MustParsePrefix("198.51.100.0/24"),
+			netip.MustParsePrefix("2001:db8:1::/48"),
+			netip.MustParsePrefix("203.0.113.0/24"),
+			netip.MustParsePrefix("198.51.100.7/32"),
+			netip.MustParsePrefix("2001:db8::7/128"),
+		}
+		if len(rule.Authorized) != len(want) {
+			t.Fatalf("Authorized = %v, want %v", rule.Authorized, want)
+		}
+		for i, p := range want {
+			if rule.Authorized[i] != p {
+				t.Errorf("Authorized[%d] = %v, want %v", i, rule.Authorized[i], p)
+			}
+		}
+	})
+
+	t.Run("invert yes produces complement prefixes", func(t *testing.T) {
+		rules, err := Parse(bgpSubtree(t, `{"bgp":{"peer":{"p1":{
+			"connection":{"remote":{"ip":"192.0.2.1"}},
+			"blackhole":{"prefixes":["@inverted"]}}}}}`), groups)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		rule := rules[peerKey("192.0.2.1")]
+		if len(rule.Authorized) != 1 || rule.Authorized[0] != netip.MustParsePrefix("0.0.0.0/1") {
+			t.Fatalf("Authorized = %v, want [0.0.0.0/1]", rule.Authorized)
+		}
+		if !rule.Agreed(attribute.CommunityBlackhole) {
+			t.Error("expected default BLACKHOLE community on non-empty complement")
+		}
+	})
+
+	t.Run("empty placeholder beside literal accepted, alone refused", func(t *testing.T) {
+		rules, err := Parse(bgpSubtree(t, `{"bgp":{"peer":{"p1":{
+			"connection":{"remote":{"ip":"192.0.2.1"}},
+			"blackhole":{"prefixes":["@standby","198.51.100.0/24"]}}}}}`), groups)
+		if err != nil {
+			t.Fatalf("mixed empty+literal refused: %v", err)
+		}
+		rule := rules[peerKey("192.0.2.1")]
+		if len(rule.Authorized) != 1 || rule.Authorized[0] != netip.MustParsePrefix("198.51.100.0/24") {
+			t.Fatalf("Authorized = %v, want [198.51.100.0/24]", rule.Authorized)
+		}
+
+		if _, err := Parse(bgpSubtree(t, `{"bgp":{"peer":{"p1":{
+			"connection":{"remote":{"ip":"192.0.2.1"}},
+			"blackhole":{"prefixes":["@standby"]}}}}}`), groups); err == nil {
+			t.Fatal("sole empty placeholder @standby was accepted")
+		}
+		if _, err := Parse(bgpSubtree(t, `{"bgp":{"peer":{"p1":{
+			"connection":{"remote":{"ip":"192.0.2.1"}},
+			"blackhole":{"prefixes":[]}}}}}`), groups); err == nil {
+			t.Fatal("present empty prefixes list was accepted")
+		}
+	})
+
+	t.Run("none, nobody group and EmptyComplements create no default agreement alone", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			prefixes string
+		}{
+			{"literal none", `["none"]`},
+			{"nobody group", `["@quarantine"]`},
+			{"empty complement", `["@empty-cover"]`},
+			{"empty placeholder beside nobody group", `["@standby","@quarantine"]`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				rules, err := Parse(bgpSubtree(t, `{"bgp":{"peer":{"p1":{
+					"connection":{"remote":{"ip":"192.0.2.1"}},
+					"blackhole":{"prefixes":`+tc.prefixes+`}}}}}`), groups)
+				if err != nil {
+					t.Fatalf("Parse(%s): %v", tc.name, err)
+				}
+				if len(rules) != 0 {
+					t.Fatalf("rules = %v, want empty (no default agreement without authorized prefixes)", rules)
+				}
+			})
+		}
+	})
+
+	t.Run("local none or EmptyComplements preserves outer inherited grant", func(t *testing.T) {
+		for _, localPrefixes := range []string{`["none"]`, `["@quarantine"]`, `["@empty-cover"]`} {
+			rules, err := Parse(bgpSubtree(t, `{"bgp":{
+				"group":{"g1":{
+					"blackhole":{"prefixes":["@victims"]},
+					"peer":{"p1":{
+						"connection":{"remote":{"ip":"192.0.2.1"}},
+						"blackhole":{"prefixes":`+localPrefixes+`}
+					}}
+				}}}}`), groups)
+			if err != nil {
+				t.Fatalf("Parse(%s): %v", localPrefixes, err)
+			}
+			rule, ok := rules[peerKey("192.0.2.1")]
+			if !ok {
+				t.Fatalf("outer inherited grant erased by local %s", localPrefixes)
+			}
+			if !rule.Agreed(attribute.CommunityBlackhole) {
+				t.Errorf("default BLACKHOLE community missing with inherited grant and local %s", localPrefixes)
+			}
+			if len(rule.Authorized) != 2 {
+				t.Errorf("Authorized = %v, want 2 inherited prefixes", rule.Authorized)
+			}
+		}
+	})
+
+	t.Run("explicit community beside none keeps agreement with zero authorized prefixes", func(t *testing.T) {
+		rules, err := Parse(bgpSubtree(t, `{"bgp":{"peer":{"p1":{
+			"connection":{"remote":{"ip":"192.0.2.1"}},
+			"blackhole":{"communities":["blackhole"],"prefixes":["none"]}}}}}`), groups)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		rule, ok := rules[peerKey("192.0.2.1")]
+		if !ok || !rule.Agreed(attribute.CommunityBlackhole) || len(rule.Authorized) != 0 {
+			t.Fatalf("got rule %+v (ok=%v), want agreed with 0 authorized prefixes", rule, ok)
+		}
+	})
+
+	t.Run("host bits refused with exact CLI repair path", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			json     string
+			wantFix  string
+			noSetFix bool
+		}{
+			{
+				name:    "peer ipv4 host bits",
+				json:    `{"bgp":{"peer":{"p1":{"connection":{"remote":{"ip":"192.0.2.1"}},"blackhole":{"prefixes":["198.51.100.7/24"]}}}}}`,
+				wantFix: "delete bgp peer p1 blackhole prefixes 198.51.100.7/24, then set bgp peer p1 blackhole prefixes 198.51.100.0/24",
+			},
+			{
+				name:    "grouped peer ipv6 host bits",
+				json:    `{"bgp":{"group":{"g1":{"peer":{"p1":{"connection":{"remote":{"ip":"192.0.2.1"}},"blackhole":{"prefixes":["2001:db8::7/64"]}}}}}}}`,
+				wantFix: "delete bgp group g1 peer p1 blackhole prefixes 2001:db8::7/64, then set bgp group g1 peer p1 blackhole prefixes 2001:db8::/64",
+			},
+			{
+				name:     "covered host bits offers delete-only repair",
+				json:     `{"bgp":{"blackhole":{"prefixes":["198.51.100.0/24","198.51.100.7/24"]}}}`,
+				wantFix:  "delete bgp blackhole prefixes 198.51.100.7/24",
+				noSetFix: true,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := Parse(bgpSubtree(t, tc.json), groups)
+				if err == nil {
+					t.Fatal("expected host-bits refusal")
+				}
+				if !strings.Contains(err.Error(), tc.wantFix) {
+					t.Errorf("error %q missing fix %q", err.Error(), tc.wantFix)
+				}
+				if tc.noSetFix && strings.Contains(err.Error(), "then set") {
+					t.Errorf("covered host-bits error %q must not offer redundant set", err.Error())
+				}
+			})
+		}
+	})
+
+	t.Run("unknown group, undelivered policy, and mixed literal none refused", func(t *testing.T) {
+		if _, err := Parse(bgpSubtree(t, `{"bgp":{"peer":{"p1":{
+			"connection":{"remote":{"ip":"192.0.2.1"}},
+			"blackhole":{"prefixes":["@missing"]}}}}}`), groups); err == nil {
+			t.Fatal("unknown group @missing was accepted")
+		}
+		if _, err := Parse(bgpSubtree(t, `{"bgp":{"peer":{"p1":{
+			"connection":{"remote":{"ip":"192.0.2.1"}},
+			"blackhole":{"prefixes":["@victims"]}}}}}`), policygroup.Lookup{}); err == nil {
+			t.Fatal("@victims with undelivered policy section was accepted")
+		}
+		if _, err := Parse(bgpSubtree(t, `{"bgp":{"peer":{"p1":{
+			"connection":{"remote":{"ip":"192.0.2.1"}},
+			"blackhole":{"prefixes":["none","198.51.100.0/24"]}}}}}`), groups); err == nil {
+			t.Fatal("mixed literal none beside prefix was accepted")
+		}
+	})
 }

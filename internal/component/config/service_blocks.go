@@ -30,12 +30,13 @@ type ExcludedBlock struct {
 }
 
 type serviceBlock struct {
-	path       string
-	prefix     string
-	wildcard   bool
-	service    string
-	definition bool
-	children   []string
+	path          string
+	prefix        string
+	wildcardParts []string
+	wildcard      bool
+	service       string
+	definition    bool
+	children      []string
 }
 
 var serviceBlocks struct {
@@ -48,9 +49,10 @@ var serviceBlocks struct {
 // beneath it. Callers MUST register during init.
 //
 // path names either a fixed subtree (e.g. "environment/web") or a list-entry
-// wildcard ending in "[*]" (e.g. "bus/hub/server[*]"). Any leading "/" is
-// stripped before storing. service is the human-readable service name reported
-// in ExcludedBlock.Service. Safe for concurrent use.
+// wildcard ending in "[*]" (e.g. "bus/hub/server[*]" or
+// "bgp/group[*]/peer[*]"). Any leading "/" is stripped before storing.
+// service is the human-readable service name reported in ExcludedBlock.Service.
+// Safe for concurrent use.
 func RegisterServiceBlock(path, service string) error {
 	return registerBlock(path, service, false, nil)
 }
@@ -92,17 +94,34 @@ func RegisterDefinitionBlock(path, service string) error {
 	return registerBlock(path, service, true, nil)
 }
 
-func entryBlockPrefix(path string) (string, error) {
+func entryBlockPrefix(path string, allowNested bool) (string, error) {
 	prefix, wildcard := strings.CutSuffix(path, serviceBlockWildcardSuffix)
 	if !wildcard {
 		return "", fmt.Errorf("block %q requires a list path ending in [*]", path)
 	}
-	for segment := range strings.SplitSeq(prefix, PathSep) {
+	segments := strings.Split(path, PathSep)
+	for i, segment := range segments {
 		if segment == "" {
 			return "", fmt.Errorf("block %q requires a list name below its parent", path)
 		}
+		isLast := i == len(segments)-1
+		name, hasWildcard := strings.CutSuffix(segment, serviceBlockWildcardSuffix)
+		if hasWildcard {
+			if !isLast {
+				if !allowNested {
+					return "", fmt.Errorf("block %q allows only one terminal wildcard", path)
+				}
+			}
+			if name == "" {
+				return "", fmt.Errorf("block %q requires a list name below its parent", path)
+			}
+			if strings.ContainsAny(name, "[]*") {
+				return "", fmt.Errorf("block %q allows only [*] wildcards", path)
+			}
+			continue
+		}
 		if strings.ContainsAny(segment, "[]*") {
-			return "", fmt.Errorf("block %q allows only one terminal wildcard", path)
+			return "", fmt.Errorf("block %q allows only [*] wildcards", path)
 		}
 	}
 	return prefix, nil
@@ -127,11 +146,17 @@ func registerBlock(path, service string, definition bool, children []string) err
 
 	wildcard := strings.HasSuffix(normalized, serviceBlockWildcardSuffix)
 	prefix := normalized
-	if needsList := wildcard || definition; needsList {
+	var wildcardParts []string
+	hasWildcardChars := strings.ContainsAny(normalized, "[]*")
+	if definition || wildcard || hasWildcardChars {
 		var err error
-		prefix, err = entryBlockPrefix(normalized)
+		prefix, err = entryBlockPrefix(normalized, !definition)
 		if err != nil {
 			return err
+		}
+		if wildcard {
+			parts := strings.Split(normalized, serviceBlockWildcardSuffix)
+			wildcardParts = parts[:len(parts)-1]
 		}
 	}
 
@@ -143,12 +168,13 @@ func registerBlock(path, service string, definition bool, children []string) err
 		}
 	}
 	serviceBlocks.entries = append(serviceBlocks.entries, serviceBlock{
-		path:       normalized,
-		prefix:     prefix,
-		wildcard:   wildcard,
-		service:    service,
-		definition: definition,
-		children:   children,
+		path:          normalized,
+		prefix:        prefix,
+		wildcardParts: wildcardParts,
+		wildcard:      wildcard,
+		service:       service,
+		definition:    definition,
+		children:      children,
 	})
 	return nil
 }
@@ -160,7 +186,9 @@ func registerBlock(path, service string, definition bool, children []string) err
 // A children block matches its container and descendants of named children.
 // A wildcard registration "prefix[*]" matches "prefix[key]" or
 // "prefix[key]/..." and returns concretePath "prefix[key]" with service
-// "<reg.service> <key>".
+// "<reg.service> <key>". Nested wildcards such as "bgp/group[*]/peer[*]" match
+// each keyed segment and return the full concrete path naming every matched key
+// with service "<reg.service> <key1> <key2>...".
 func MatchServiceBlock(errPath string) (concretePath, service string, matched bool) {
 	block, ok := matchServiceBlock(errPath)
 	return block.path, block.service, ok
@@ -273,32 +301,59 @@ func matchOneServiceBlock(errPath string, reg serviceBlock) (concretePath, servi
 }
 
 func matchWildcardServiceBlock(errPath string, reg serviceBlock) (concretePath, service string, matched bool) {
-	if !strings.HasPrefix(errPath, reg.prefix) {
+	if len(reg.wildcardParts) == 0 {
 		return "", "", false
 	}
-	rest := errPath[len(reg.prefix):]
-	if rest == "" {
-		return "", "", false
+	rest := errPath
+	var pathBuf textbuf.Buffer
+	var svcBuf textbuf.Buffer
+	svcBuf.Str(reg.service)
+	for _, part := range reg.wildcardParts {
+		if !strings.HasPrefix(rest, part) {
+			return "", "", false
+		}
+		key, after, ok := cutBracketKey(rest[len(part):])
+		if !ok {
+			return "", "", false
+		}
+		pathBuf.Str(part).Byte('[').Str(key).Byte(']')
+		svcBuf.Byte(' ').Str(key)
+		rest = after
 	}
-	if rest[0] != '[' {
-		return "", "", false
-	}
-	closeIdx := strings.IndexByte(rest[1:], ']')
-	if closeIdx <= 0 {
-		return "", "", false
-	}
-	key := rest[1 : 1+closeIdx]
-	after := rest[2+closeIdx:]
-	if after != "" {
-		if after[0] != '/' {
+	if rest != "" {
+		if rest[0] != '/' {
 			return "", "", false
 		}
 	}
-	var pathBuf textbuf.Buffer
-	concretePath = pathBuf.Str(reg.prefix).Byte('[').Str(key).Byte(']').String()
-	var svcBuf textbuf.Buffer
-	service = svcBuf.Str(reg.service).Byte(' ').Str(key).String()
-	return concretePath, service, true
+	return pathBuf.String(), svcBuf.String(), true
+}
+
+// cutBracketKey extracts a non-empty "[key]" prefix from s, tracking nested
+// bracket depth so keys containing slashes or colons (CIDR prefixes, IPv6
+// addresses) stay intact.
+func cutBracketKey(s string) (key, after string, ok bool) {
+	if len(s) < 3 {
+		return "", "", false
+	}
+	if s[0] != '[' {
+		return "", "", false
+	}
+	depth := 0
+	for i := range len(s) {
+		switch s[i] {
+		case '[':
+			depth++
+		case ']':
+			depth--
+			if depth == 0 {
+				if i == 1 {
+					return "", "", false
+				}
+				return s[1:i], s[i+1:], true
+			}
+		}
+	}
+	return "", "", false
 }
 
 // snapshotServiceBlocks saves the current service block registry and returns a
@@ -574,21 +629,40 @@ func exclusionCause(path string, ve SectionValidationError) error {
 	return errors.New(ve.Message())
 }
 
-// The shortest matching prefix subsumes all deeper failures. A definition
-// is one entry, so no part of its key can identify a second block.
+// The shortest matching prefix subsumes all deeper failures, including a
+// failing keyed parent such as bgp/group[g] subsuming bgp/group[g]/peer[p].
+// Bracket depth is tracked so slashes inside CIDR keys are never mistaken for
+// path boundaries. A definition is one entry, so no part of its key can
+// identify a second block.
 func excludedAncestor(path string, pending map[string]*pendingExclusion) *pendingExclusion {
-	for i, ch := range path {
-		if ch != '/' && ch != '[' {
-			continue
-		}
-		if parent := pending[path[:i]]; parent != nil {
-			if coversChild(parent.children, path[i:]) {
-				return parent
+	depth := 0
+	for i := range len(path) {
+		switch path[i] {
+		case '[':
+			if depth == 0 {
+				if parent := pending[path[:i]]; parent != nil {
+					if !parent.wildcard {
+						if coversChild(parent.children, path[i:]) {
+							return parent
+						}
+					}
+				}
+				if _, ok := definitionBlock(path[:i]); ok {
+					return nil
+				}
 			}
-		}
-		if ch == '[' {
-			if _, ok := definitionBlock(path[:i]); ok {
-				break
+			depth++
+		case ']':
+			if depth > 0 {
+				depth--
+			}
+		case '/':
+			if depth == 0 {
+				if parent := pending[path[:i]]; parent != nil {
+					if coversChild(parent.children, path[i:]) {
+						return parent
+					}
+				}
 			}
 		}
 	}

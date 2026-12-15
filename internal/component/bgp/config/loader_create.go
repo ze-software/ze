@@ -355,12 +355,16 @@ func createStaticPeersFromTreeFunc() reactor.StaticPeersFromTreeFunc {
 // reloadPeersFromTree is the reload pipeline both loaders share: the peers,
 // the global defaults and the dynamic groups of one parsed config tree.
 func reloadPeersFromTree(tree *config.Tree) ([]*reactor.PeerSettings, reactor.Globals, []*reactor.DynamicGroupConfig, error) {
-	if tree.GetContainer("bgp") == nil {
-		return nil, reactor.Globals{}, nil, nil
-	}
 	schema, err := config.YANGSchema()
 	if err != nil {
 		return nil, reactor.Globals{}, nil, fmt.Errorf("YANG schema: %w", err)
+	}
+	// Prune inactive nodes before ResolveBGPTree so deactivated policy
+	// definitions, deactivated address members, and deactivated BGP groups
+	// cannot affect dynamic range expansion or peer resolution.
+	config.PruneInactive(tree, schema)
+	if tree.GetContainer("bgp") == nil {
+		return nil, reactor.Globals{}, nil, nil
 	}
 
 	resolved, err := ResolveBGPTree(tree)

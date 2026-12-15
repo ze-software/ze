@@ -1,0 +1,451 @@
+# Test: editing ONLY `policy { address-group customers ... }` and sending SIGHUP
+#       (with byte-identical `prefix-list`, `statement`, and `bgp` blocks)
+#       reconciles existing BGP exports immediately after commit, retains prior
+#       import decisions on already-imported routes until their next UPDATE,
+#       applies the edited group on the next UPDATE, and rolls back an invalid
+#       group edit preserving previous policy without dropping sessions.
+# QUESTION: When a live SIGHUP edits ONLY `policy { address-group customers ... }`,
+#           do existing exports to peer-b reconcile immediately (withdrawing
+#           removed prefixes while keeping unaffected ones), do already-imported
+#           routes from peer-a stay in the RIB until peer-a sends a new UPDATE
+#           (which is then judged against the edited group), and does a later
+#           invalid SIGHUP roll back cleanly preserving the prior policy and
+#           keeping all sessions (including unrelated peer-c) continuously up?
+# WHY A FUNCTIONAL TEST: Unit tests cannot prove live SIGHUP delivery across
+#                        ConfigReads: policy, export reconciliation on unchanged
+#                        prefix-list/bgp text, next-UPDATE-only import semantics,
+#                        rollback preservation, and zero session drops on wire.
+# VALIDATES: spec-address-group-consumers-2-bgp-policy AC-14.
+# PREVENTS:  group-only edits being skipped because prefix-list/bgp text did not
+#            change, import edits tearing down or retroactively purging routes
+#            before their next UPDATE, or an invalid group reload clobbering
+#            active policy or bouncing sessions.
+
+option=timeout:value=90s
+
+# peer-a (127.0.0.1, eBGP AS 65001):
+#   seq 1 (startup): announces 203.0.113.0/24 and 203.0.113.128/25 (both match initial @customers)
+#   seq 2 (after fence 198.18.0.0/24 following valid reload): re-announces 203.0.113.0/24
+#         (now denied -> removed from Adj-RIB-In) and announces 192.0.2.0/24 (now accepted);
+#         203.0.113.128/25 is NOT re-sent and keeps its prior import decision.
+#   seq 3 (after fence 198.18.1.0/24 following invalid rollback): announces 192.0.2.128/25
+#         (still accepted under rolled-back config2) and 203.0.113.64/26 (still denied).
+stdin=peera:terminator=EOF_PEERA
+option=tcp_connections:value=1
+option=timeout:value=75s
+option=linger:value=true
+option=asn:value=65001
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010118CB0071
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003002000000144001010040020602010000FDE94003040101010119CB007180
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:announced=18C61200
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010118CB0071
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE94003040101010118C00002
+expect=bgp:conn=1:seq=3:announced=18C61201
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003002000000144001010040020602010000FDE94003040101010119C0000280
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003002000000144001010040020602010000FDE9400304010101011ACB007140
+EOF_PEERA
+
+# peer-b (127.0.0.2, eBGP AS 65002): export chain uses ALLOW-CUSTOMERS (`prefix-list pl` -> `@customers`).
+stdin=peerb:terminator=EOF_PEERB
+option=tcp_connections:value=1
+option=timeout:value=75s
+option=linger:value=true
+option=asn:value=65002
+# Stage 1 initial: EOR + learned 203.0.113.0/24 + learned 203.0.113.128/25 + local 198.51.100.0/24.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:announced=18CB0071
+expect=bgp:conn=1:seq=1:announced=19CB007180
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=b-initial
+# Stage 2a after group-only reload: both 203.0.113.0/24 and 203.0.113.128/25 withdraw immediately.
+expect=bgp:conn=1:seq=2:withdrawn=18CB0071
+expect=bgp:conn=1:seq=2:withdrawn=19CB007180
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=b-reconciled
+# Stage 2c after peer-a sends 192.0.2.0/24: accepted on import and exported to peer-b.
+expect=bgp:conn=1:seq=3:announced=18C00002
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=b-new-accepted
+# Stage 3 after invalid reload rolls back: peer-a's 192.0.2.128/25 still accepted and exported.
+expect=bgp:conn=1:seq=4:announced=19C0000280
+action=rewrite:conn=1:seq=4:source=marker.txt:dest=b-after-rollback
+# Unaffected 198.51.100.0/24 and rolled-back 192.0.2.0/24 must never be withdrawn,
+# and denied 203.0.113.64/26 must never be announced.
+reject=bgp:conn=1:scope=withdrawn:pattern=18C63364
+reject=bgp:conn=1:scope=withdrawn:pattern=18C00002
+reject=bgp:conn=1:scope=announced:pattern=1ACB007140
+EOF_PEERB
+
+# peer-c (127.0.0.3, eBGP AS 65003): unrelated session that must never drop across reloads.
+stdin=peerc:terminator=EOF_PEERC
+option=tcp_connections:value=1
+option=timeout:value=75s
+option=linger:value=true
+option=asn:value=65003
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEERC
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+cover 1.1.1.1
+await-file b-initial
+has show bgp peer | limit peer 127.0.0.3 => "state":"established"
+has show bgp rib | received | limit peer 127.0.0.1 => 203.0.113.0/24
+has show bgp rib | received | limit peer 127.0.0.1 => 203.0.113.128/25
+
+# Stage 2: SIGHUP editing ONLY policy address-group customers (unchanged prefix-list and bgp).
+reload config2.conf
+has show system reload | status => "last-outcome":"applied"
+
+# 2a: Existing exports reconcile immediately without any new UPDATE from peer-a.
+await-file b-reconciled
+
+# 2b: Already-imported routes retain their prior import decision until their next UPDATE.
+has show bgp rib | received | limit peer 127.0.0.1 => 203.0.113.0/24
+has show bgp rib | received | limit peer 127.0.0.1 => 203.0.113.128/25
+has show bgp peer | limit peer 127.0.0.1 => "eor-sent":1,
+
+# 2c: Trigger peer-a's next UPDATE; re-announced 203.0.113.0/24 is denied, 192.0.2.0/24 is accepted,
+#     and un-resent 203.0.113.128/25 still retains its prior import decision.
+route 127.0.0.1 update text nhop 127.0.0.4 nlri add 198.18.0.0/24
+await-file b-new-accepted
+has show bgp rib | received | limit peer 127.0.0.1 => 192.0.2.0/24
+lacks show bgp rib | received | limit peer 127.0.0.1 => 203.0.113.0/24
+has show bgp rib | received | limit peer 127.0.0.1 => 203.0.113.128/25
+
+# Stage 3: Invalid group-only SIGHUP fails and rolls back preserving previous policy and all sessions.
+reload config3-invalid.conf
+has show system reload | status => "last-outcome":"failed"
+route 127.0.0.1 update text nhop 127.0.0.4 nlri add 198.18.1.0/24
+await-file b-after-rollback
+has show bgp rib | received | limit peer 127.0.0.1 => 192.0.2.128/25
+lacks show bgp rib | received | limit peer 127.0.0.1 => 203.0.113.64/26
+has show bgp peer | limit peer 127.0.0.1 => "connections-established":1,
+has show bgp peer | limit peer 127.0.0.1 => "connections-dropped":0,
+has show bgp peer | limit peer 127.0.0.2 => "connections-established":1,
+has show bgp peer | limit peer 127.0.0.2 => "connections-dropped":0,
+has show bgp peer | limit peer 127.0.0.3 => "connections-established":1,
+has show bgp peer | limit peer 127.0.0.3 => "connections-dropped":0,
+say ADDRESS-GROUP-RELOAD: export reconciled, import next-update-only, rollback preserved policy and sessions
+EOF_SCRIPT
+
+# Stage 1 config: customers = 203.0.113.0/24, 198.51.100.0/24.
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib {
+		internal bgp-rib;
+		send {
+			message bgp:update {
+				to [ /bgp/peer/peer-b ];
+			}
+		}
+	}
+	endpoint sysrib {
+		internal rib;
+	}
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	address-group customers {
+		cidr [ 203.0.113.0/24 198.51.100.0/24 ];
+	}
+	prefix-list pl {
+		entry 10 {
+			prefix @customers;
+			le 26;
+		}
+	}
+	statement ALLOW-CUSTOMERS {
+		rule allow {
+			when { prefix-list pl; }
+			action accept;
+		}
+		default deny;
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer-a {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { filters [ ALLOW-CUSTOMERS ]; final deny; }
+			export { final accept; }
+		}
+	}
+	peer peer-b {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			export { filters [ ALLOW-CUSTOMERS next-hop:self ]; final deny; }
+		}
+		update {
+			attribute {
+				origin igp;
+				next-hop 127.0.0.5;
+			}
+			nlri {
+				ipv4/unicast add 198.51.100.0/24;
+			}
+		}
+	}
+	peer peer-c {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.6; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+# Stage 2 config: ONLY policy address-group customers changes (203.0.113.0/24 -> 192.0.2.0/24).
+# prefix-list pl, statement ALLOW-CUSTOMERS, and the entire bgp block are byte-identical.
+tmpfs=config2.conf:terminator=EOF_CONF2
+bus {
+	endpoint rib {
+		internal bgp-rib;
+		send {
+			message bgp:update {
+				to [ /bgp/peer/peer-b ];
+			}
+		}
+	}
+	endpoint sysrib {
+		internal rib;
+	}
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	address-group customers {
+		cidr [ 198.51.100.0/24 192.0.2.0/24 ];
+	}
+	prefix-list pl {
+		entry 10 {
+			prefix @customers;
+			le 26;
+		}
+	}
+	statement ALLOW-CUSTOMERS {
+		rule allow {
+			when { prefix-list pl; }
+			action accept;
+		}
+		default deny;
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer-a {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { filters [ ALLOW-CUSTOMERS ]; final deny; }
+			export { final accept; }
+		}
+	}
+	peer peer-b {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			export { filters [ ALLOW-CUSTOMERS next-hop:self ]; final deny; }
+		}
+		update {
+			attribute {
+				origin igp;
+				next-hop 127.0.0.5;
+			}
+			nlri {
+				ipv4/unicast add 198.51.100.0/24;
+			}
+		}
+	}
+	peer peer-c {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.6; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF2
+
+# Stage 3 config: invalid host bits in address-group customers -> must fail and roll back.
+tmpfs=config3-invalid.conf:refused=config-yang-reference:terminator=EOF_CONF3
+bus {
+	endpoint rib {
+		internal bgp-rib;
+		send {
+			message bgp:update {
+				to [ /bgp/peer/peer-b ];
+			}
+		}
+	}
+	endpoint sysrib {
+		internal rib;
+	}
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	address-group customers {
+		cidr [ 203.0.113.1/24 ];
+	}
+	prefix-list pl {
+		entry 10 {
+			prefix @customers;
+			le 26;
+		}
+	}
+	statement ALLOW-CUSTOMERS {
+		rule allow {
+			when { prefix-list pl; }
+			action accept;
+		}
+		default deny;
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer-a {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { filters [ ALLOW-CUSTOMERS ]; final deny; }
+			export { final accept; }
+		}
+	}
+	peer peer-b {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			export { filters [ ALLOW-CUSTOMERS next-hop:self ]; final deny; }
+		}
+		update {
+			attribute {
+				origin igp;
+				next-hop 127.0.0.5;
+			}
+			nlri {
+				ipv4/unicast add 198.51.100.0/24;
+			}
+		}
+	}
+	peer peer-c {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.6; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF3
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peera
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peerb
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=peerc
+cmd=foreground:seq=4:exec=ze -:stdin=ze-bgp:timeout=85s
+expect=exit:code=0
+expect=stderr:contains=ADDRESS-GROUP-RELOAD: export reconciled, import next-update-only, rollback preserved policy and sessions
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+reject=stderr:pattern=policy filter failed
+reject=stderr:pattern=peer restart required

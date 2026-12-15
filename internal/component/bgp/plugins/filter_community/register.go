@@ -5,6 +5,7 @@ import (
 	fcyang "github.com/ze-software/ze/internal/component/bgp/plugins/filter_community/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -27,9 +28,13 @@ func init() {
 	resolveCommunityReaders()
 
 	reg := registry.Registration{
-		Name:         "bgp-filter-community",
-		Description:  "Community tag/strip filter (standard, large, extended)",
-		ConfigRoots:  []string{configRootBGP},
+		Name:        "bgp-filter-community",
+		Description: "Community tag/strip filter (standard, large, extended)",
+		ConfigRoots: []string{configRootBGP},
+		// RFC 7999 blackhole prefix authorizations resolve policy address
+		// groups, so the plugin reads policy without auto-loading on policy-only
+		// configs.
+		ConfigReads:  []string{policy.RootName},
 		Dependencies: []string{configRootBGP},
 		YANG:         fcyang.ZeFilterCommunity,
 		Sends:        filterapi.DefinitionSends(),

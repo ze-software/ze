@@ -1,0 +1,233 @@
+# Test: starting Ze with one healthy BGP peer and one held peer referencing
+#       `@missing`, then defining `policy address-group missing` and sending
+#       SIGHUP, recovers and establishes the held peer without restarting the
+#       unrelated healthy peer.
+# QUESTION: When `ze start` isolates `bgp/peer[held]` because its `blackhole
+#           prefixes [ @missing ]` names an undefined address group while
+#           `bgp/peer[healthy]` establishes normally, does defining `policy
+#           address-group missing` and sending SIGHUP apply cleanly and establish
+#           `held` while keeping `healthy` continuously up at
+#           `connections-established=1` / `connections-dropped=0`?
+# WHY A FUNCTIONAL TEST: Unit tests check service-block matching on parsed trees;
+#                        only a running daemon proves cold-start peer isolation ->
+#                        live `doctor-service-not-started` report -> SIGHUP
+#                        recovery -> reactor reconcile establishing the held peer
+#                        without bouncing the unrelated healthy peer.
+# VALIDATES: spec-address-group-consumers-2-bgp-policy AC-14, AC-18.
+# PREVENTS:  an undefined `@group` on one BGP peer halting daemon startup or
+#            taking down healthy siblings, or SIGHUP recovery restarting
+#            unrelated established peers.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+
+# Unrelated healthy peer (127.0.0.1, AS 65001): establishes at boot and stays up across SIGHUP.
+stdin=peer-healthy:terminator=EOF_PEER_HEALTHY
+option=tcp_connections:value=1
+option=timeout:value=75s
+option=linger:value=true
+option=asn:value=65001
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER_HEALTHY
+
+# Held peer (127.0.0.2, AS 65002): excluded at boot due to @missing, establishes after SIGHUP.
+stdin=peer-held:terminator=EOF_PEER_HELD
+option=tcp_connections:value=1
+option=timeout:value=75s
+option=linger:value=true
+option=asn:value=65002
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER_HELD
+
+# Boot config: peer `held` references undefined `@missing`; strict validate refuses it,
+# while `ze start` isolates `bgp/peer[held]` and starts `healthy`.
+tmpfs=ze-bgp.conf:refused=config-yang-reference:terminator=EOF_BOOT
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+policy {
+	address-group ok {
+		cidr [ 198.51.100.0/24 ];
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer healthy {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.10; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		blackhole {
+			prefixes [ @ok ];
+		}
+	}
+	peer held {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.11; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		blackhole {
+			prefixes [ @missing ];
+		}
+	}
+}
+EOF_BOOT
+
+# Recovered config: defines `policy address-group missing`; both peers are unchanged.
+tmpfs=recovered.conf:terminator=EOF_RECOVERED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+policy {
+	address-group ok {
+		cidr [ 198.51.100.0/24 ];
+	}
+	address-group missing {
+		cidr [ 203.0.113.0/24 ];
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer healthy {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.10; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		blackhole {
+			prefixes [ @ok ];
+		}
+	}
+	peer held {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.11; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		blackhole {
+			prefixes [ @missing ];
+		}
+	}
+}
+EOF_RECOVERED
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer-healthy:name=peer1
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer-held:name=peer2
+cmd=background:seq=3:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=peer restart required
+
+# Phase 1: healthy peer establishes; held peer is excluded and reported by doctor.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp | json" 127.0.0.1 established:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=5:exec=ze cli -c "show bgp | json":exit=0
+expect=stdout:contains=127.0.0.1
+expect=stdout:contains=established
+reject=stdout:contains=127.0.0.2
+
+cmd=foreground:seq=6:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:pattern="code":\s*"doctor-service-not-started"
+expect=stdout:contains=held
+expect=stdout:contains=@missing
+
+# Phase 2: define policy address-group missing and SIGHUP.
+cmd=foreground:seq=7:exec=le test fixture plugin/bus-sighup-reload recovered.conf ze-bgp.conf recovered.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload recovered.conf applied
+
+# Held peer recovers and establishes.
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp | json" 127.0.0.2 established:exit=0
+expect=stdout:contains=OK:
+
+# Unrelated healthy peer stayed continuously established with zero drops.
+cmd=foreground:seq=9:exec=ze cli -c "show bgp peer | limit peer 127.0.0.1 | json":exit=0
+expect=stdout:pattern="connections-established":\s*1\b
+expect=stdout:pattern="connections-dropped":\s*0\b
+
+cmd=foreground:seq=10:exec=ze cli -c "show bgp peer | limit peer 127.0.0.2 | json":exit=0
+expect=stdout:pattern="state":\s*"established"
+expect=stdout:pattern="connections-established":\s*1\b
+
+# Reload status confirms the recovery config applied cleanly.
+cmd=foreground:seq=11:exec=ze cli -c "show system reload | status | json":exit=0
+expect=stdout:pattern="last-outcome":\s*"applied"
+reject=stdout:contains=failed
+
+cmd=stop:seq=12:name=daemon:signal=term
+cmd=stop:seq=13:name=peer1:signal=term
+cmd=stop:seq=14:name=peer2:signal=term

@@ -17,7 +17,9 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -108,7 +110,7 @@ func TestRFC7999ReadvertiseReadsTheCache(t *testing.T) {
 	require.False(t, readvertised(ebgpDest("192.0.2.3"), tagged))
 
 	set, err := parseBlackholeAgreements(mustBGP(t, `{"bgp":{"peer":{"c":{
-		"connection":{"remote":{"ip":"192.0.2.3"}},"blackhole":{"communities":["blackhole"]}}}}}`))
+		"connection":{"remote":{"ip":"192.0.2.3"}},"blackhole":{"communities":["blackhole"]}}}}}`), policygroup.Lookup{})
 	require.NoError(t, err)
 	mu.Lock()
 	agreements = set
@@ -179,6 +181,53 @@ func TestRFC7999AgreementReloadTransaction(t *testing.T) {
 	require.NoError(t, tx.Apply())
 	require.NoError(t, tx.Rollback())
 	assert.True(t, readvertised(b, tagged), "a transaction without a bgp root neither swaps nor restores")
+}
+
+// VALIDATES: policy address-group reload for bgp-filter-community blackhole
+// agreements: a policy-only reload editing an address-group referenced by
+// blackhole prefixes updates agreements and egress decisions, clears default
+// agreement when the last grant becomes none or EmptyComplements, refuses
+// deleting a referenced group, and restores the prior agreement on rollback.
+// PREVENTS: stale blackhole egress agreements after a policy-only commit.
+// Not parallel: the installed config is package state.
+func TestRFC7999PolicyOnlyReloadUpdatesAgreements(t *testing.T) {
+	withCleanConfig(t)
+	tx := newCommunityConfigTx(acceptingNotifier())
+	bgpSec := sdk.ConfigSection{
+		Root: configRootBGP,
+		Data: `{"bgp":{"peer":{"b":{"connection":{"remote":{"ip":"192.0.2.2"}},"blackhole":{"prefixes":["@victims"]}}}}}`,
+	}
+	policySec := func(groupJSON string) sdk.ConfigSection {
+		return sdk.ConfigSection{
+			Root: policy.RootName,
+			Data: `{"policy":{"address-group":` + groupJSON + `}}`,
+		}
+	}
+	require.NoError(t, tx.Configure([]sdk.ConfigSection{
+		bgpSec,
+		policySec(`{"victims":{"cidr":["198.51.100.0/24"]}}`),
+	}))
+	tagged := blackholePayload(uint32(attribute.CommunityBlackhole))
+	b := ebgpDest("192.0.2.2")
+	assert.True(t, readvertised(b, tagged), "initial @victims authorizes prefixes and implies default BLACKHOLE agreement")
+
+	// Policy-only reload changing @victims to none withdraws default agreement.
+	require.NoError(t, tx.Verify([]sdk.ConfigSection{policySec(`{"victims":{"cidr":["none"]}}`)}))
+	assert.True(t, readvertised(b, tagged), "verify does not install")
+	require.NoError(t, tx.Apply())
+	assert.False(t, readvertised(b, tagged), "policy-only reload to none removes default BLACKHOLE agreement")
+
+	// Rollback restores agreement.
+	require.NoError(t, tx.Rollback())
+	assert.True(t, readvertised(b, tagged), "rollback restores default BLACKHOLE agreement")
+
+	// EmptyComplements also removes default agreement.
+	require.NoError(t, tx.Verify([]sdk.ConfigSection{policySec(`{"victims":{"cidr":["0.0.0.0/0"],"invert":"yes"}}`)}))
+	require.NoError(t, tx.Apply())
+	assert.False(t, readvertised(b, tagged), "EmptyComplements removes default BLACKHOLE agreement")
+
+	// Removing policy section altogether while @victims is referenced fails verify.
+	require.Error(t, tx.Verify([]sdk.ConfigSection{{Root: policy.RootName, Data: `{}`}}))
 }
 
 func mustBGP(t *testing.T, jsonStr string) map[string]any {

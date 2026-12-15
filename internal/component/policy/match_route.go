@@ -19,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 )
@@ -133,20 +134,41 @@ func compileRouteProtocol(value any, _ InstanceResolver) (RouteCheck, error) {
 	}, nil
 }
 
-// compileRouteNextHop matches a next hop inside a named prefix. A route with
-// no next hop (connected) fails the condition.
-func compileRouteNextHop(value any, _ InstanceResolver) (RouteCheck, error) {
+// CompileNextHopPrefixes resolves a `when { next-hop [ ... ] }` leaf-list into
+// deduplicated canonical prefixes using policygroup.ResolveStatic. Bare host
+// addresses normalize to /32 or /128, prefixes with host bits are refused, and
+// literal none, NobodyGroups, or EmptyComplements resolve to an empty slice so
+// the compiled condition remains present and matches nothing.
+func CompileNextHopPrefixes(leaf string, value any, lookup policygroup.Lookup) ([]netip.Prefix, error) {
 	values, err := matchValues(value)
 	if err != nil {
 		return nil, err
 	}
-	nextHops := make([]netip.Prefix, 0, len(values))
-	for _, v := range values {
-		p, err := netip.ParsePrefix(v)
-		if err != nil {
-			return nil, fmt.Errorf("%q is not an address prefix (for example 192.0.2.0/24): %w", v, err)
+	res, err := policygroup.ResolveStatic(leaf, values, lookup)
+	if err != nil {
+		return nil, err
+	}
+	nextHops := make([]netip.Prefix, 0, len(res.IPv4)+len(res.IPv6))
+	for _, p := range res.IPv4 {
+		if !slices.Contains(nextHops, p) {
+			nextHops = append(nextHops, p)
 		}
-		nextHops = append(nextHops, p.Masked())
+	}
+	for _, p := range res.IPv6 {
+		if !slices.Contains(nextHops, p) {
+			nextHops = append(nextHops, p)
+		}
+	}
+	return nextHops, nil
+}
+
+// compileRouteNextHop matches a next hop inside a listed prefix, host, or
+// @group. A route with no next hop (connected) fails the condition, and a
+// condition resolving to nobody or an empty complement always returns false.
+func compileRouteNextHop(value any, resolve InstanceResolver) (RouteCheck, error) {
+	nextHops, err := CompileNextHopPrefixes("when next-hop", value, LookupFromResolver(resolve))
+	if err != nil {
+		return nil, err
 	}
 	return func(r *ribpolicy.Route) (bool, error) {
 		if !r.NextHop.IsValid() {

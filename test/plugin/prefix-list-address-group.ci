@@ -1,0 +1,255 @@
+# Test: BGP import `policy prefix-list` entry naming `@customers` with `le 26`
+#       and exact-match omitted bounds filters IPv4 and IPv6 routes into the RIB,
+#       and unmeetable group bounds are refused by `ze config validate`.
+# QUESTION: Does a BGP peer import `prefix-list` entry referencing a dual-family
+#           `policy address-group` (`@customers` with `le 26`, and `@exact_customers`
+#           with omitted bounds) accept the matching prefixes of both families into
+#           the live BGP RIB while rejecting over-length and outside prefixes, and
+#           does offline validation refuse unmeetable bounds including inverted
+#           complement prefixes?
+# WHY A FUNCTIONAL TEST: Unit tests call parsePrefixLists and matchesPrefix directly;
+#                        only a live daemon proves YANG parse -> whole-tree
+#                        reference check -> prefix-list bounds validator ->
+#                        bgp-filter-prefix compilation -> live BGP UPDATE filtering
+#                        -> BGP RIB storage across both IPv4 and IPv6.
+# VALIDATES: spec-address-group-consumers-2-bgp-policy AC-1, AC-2, AC-3.
+# PREVENTS:  `@group` prefix-list entries dropping one address family, ignoring
+#            `le` bounds, failing to enforce exact match when bounds are omitted,
+#            or accepting unmeetable bounds on unused lists.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+
+# Peer 1 (127.0.0.1, AS 65001): tests AC-1 (`prefix @customers; le 26;`)
+# IPv4 NLRI: 203.0.113.0/24 (accept), 203.0.113.0/25 (accept),
+#            203.0.113.128/26 (accept), 203.0.113.192/27 (reject),
+#            198.51.100.0/25 (reject)
+# IPv6 NLRI: 2001:d00::/24 (accept), 2001:d00::/25 (accept),
+#            2001:d80::/26 (accept), 2001:dc0::/27 (reject),
+#            2001:e00::/25 (reject)
+stdin=peer-bounded:terminator=EOF_PEER_BOUNDED
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=linger:value=true
+option=asn:value=65001
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF004302000000144001010040020602010000FDE9400304C000020118CB007119CB0071001ACB0071801BCB0071C019C6336400
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0054020000003D4001010040020602010000FDE9800E2D0002011020010DB8000000000000000000000001001820010D1920010D001A20010D801B20010DC01920010E00
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001D0200000006800F03000201
+EOF_PEER_BOUNDED
+
+# Peer 2 (127.0.0.2, AS 65002): tests AC-2 (`prefix @exact_customers;` omitted bounds)
+# IPv4 NLRI: 203.0.113.0/24 (accept), 203.0.113.0/25 (reject)
+# IPv6 NLRI: 2001:db8:c::/48 (accept), 2001:db8:c::/49 (reject)
+stdin=peer-exact:terminator=EOF_PEER_EXACT
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=linger:value=true
+option=asn:value=65002
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003402000000144001010040020602010000FDEA400304C000020218CB007119CB007100
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF004B02000000344001010040020602010000FDEA800E240002011020010DB8000000000000000000000002003020010DB8000C3120010DB8000C00
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001D0200000006800F03000201
+EOF_PEER_EXACT
+
+# AC-3 negative configs: unmeetable bounds on unused prefix-lists must be refused.
+stdin=bad-le-below-v6:refused=config-validator-unavailable:terminator=EOF_BAD_LE_V6
+policy {
+	address-group customers {
+		cidr [ 203.0.113.0/24 2001:db8:c::/48 ];
+	}
+	prefix-list pl {
+		entry 10 {
+			prefix @customers;
+			le 26;
+		}
+	}
+}
+EOF_BAD_LE_V6
+
+stdin=bad-ge-above-v4:refused=config-validator-unavailable:terminator=EOF_BAD_GE_V4
+policy {
+	address-group customers {
+		cidr [ 203.0.113.0/24 2001:db8:c::/48 ];
+	}
+	prefix-list pl {
+		entry 10 {
+			prefix @customers;
+			ge 48;
+		}
+	}
+}
+EOF_BAD_GE_V4
+
+stdin=bad-invert-le:refused=config-validator-unavailable:terminator=EOF_BAD_INVERT
+policy {
+	address-group inv {
+		cidr [ 192.0.2.1/32 ];
+		invert yes;
+	}
+	prefix-list pl {
+		entry 10 {
+			prefix @inv;
+			le 24;
+		}
+	}
+}
+EOF_BAD_INVERT
+
+tmpfs=prefix-list-group.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+fib {
+	dummy { }
+}
+policy {
+	address-group customers {
+		cidr [ 203.0.113.0/24 2001:d00::/24 ];
+	}
+	address-group exact_customers {
+		cidr [ 203.0.113.0/24 2001:db8:c::/48 ];
+	}
+	prefix-list pl {
+		entry 10 {
+			prefix @customers;
+			le 26;
+		}
+	}
+	prefix-list pl-exact {
+		entry 10 {
+			prefix @exact_customers;
+		}
+	}
+	statement ALLOW-BOUNDED {
+		rule allow {
+			when { prefix-list pl; }
+			action accept;
+		}
+		default deny;
+	}
+	statement ALLOW-EXACT {
+		rule allow {
+			when { prefix-list pl-exact; }
+			action accept;
+		}
+		default deny;
+	}
+}
+bgp {
+	peer peer-bounded {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.10; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { filters [ ALLOW-BOUNDED ]; final deny; }
+			export { final deny; }
+		}
+	}
+	peer peer-exact {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.11; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+				ipv6/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { filters [ ALLOW-EXACT ]; final deny; }
+			export { final deny; }
+		}
+	}
+}
+EOF_CONF
+
+# AC-3: offline validation refuses unmeetable bounds on unused prefix-lists.
+cmd=foreground:seq=1:exec=ze config validate -:stdin=bad-le-below-v6:exit=1
+expect=stdout:contains=policy prefix-list pl entry 10
+expect=stdout:contains=@customers
+expect=stdout:contains=2001:db8:c::/48
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=bad-ge-above-v4:exit=1
+expect=stdout:contains=policy prefix-list pl entry 10
+expect=stdout:contains=@customers
+expect=stdout:contains=203.0.113.0/24
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=bad-invert-le:exit=1
+expect=stdout:contains=policy prefix-list pl entry 10
+expect=stdout:contains=@inv
+
+# AC-1 and AC-2: live BGP import filtering into the RIB.
+cmd=background:seq=4:exec=le test peer --port $PORT:stdin=peer-bounded:name=peer1
+cmd=background:seq=5:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peer-exact:name=peer2
+cmd=background:seq=6:exec=ze start prefix-list-group.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bgp rib | received | limit peer 127.0.0.1 | json" 203.0.113.0/24 203.0.113.0/25 203.0.113.128/26 2001:d00::/24 2001:d00::/25 2001:d80::/26:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp rib | received | limit peer 127.0.0.2 | json" 203.0.113.0/24 2001:db8:c::/48:exit=0
+expect=stdout:contains=OK:
+
+# AC-1: peer-bounded accepts /24, /25, /26 in both families and rejects /27 and outside /25.
+cmd=foreground:seq=9:exec=ze cli -c "show bgp rib | received | limit peer 127.0.0.1 | json":exit=0
+expect=stdout:pattern="prefix":\s*"203\.0\.113\.0/24"
+expect=stdout:pattern="prefix":\s*"203\.0\.113\.0/25"
+expect=stdout:pattern="prefix":\s*"203\.0\.113\.128/26"
+expect=stdout:pattern="prefix":\s*"2001:d00::/24"
+expect=stdout:pattern="prefix":\s*"2001:d00::/25"
+expect=stdout:pattern="prefix":\s*"2001:d80::/26"
+reject=stdout:contains=203.0.113.192/27
+reject=stdout:contains=198.51.100.0/25
+reject=stdout:contains=2001:dc0::/27
+reject=stdout:contains=2001:e00::/25
+
+# AC-2: peer-exact matches exact /24 and /48 only, rejecting /25 and /49.
+cmd=foreground:seq=10:exec=ze cli -c "show bgp rib | received | limit peer 127.0.0.2 | json":exit=0
+expect=stdout:pattern="prefix":\s*"203\.0\.113\.0/24"
+expect=stdout:pattern="prefix":\s*"2001:db8:c::/48"
+reject=stdout:contains=203.0.113.0/25
+reject=stdout:contains=2001:db8:c::/49
+
+cmd=stop:seq=11:name=daemon:signal=term
+cmd=stop:seq=12:name=peer1:signal=term
+cmd=stop:seq=13:name=peer2:signal=term

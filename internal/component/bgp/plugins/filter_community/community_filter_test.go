@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -67,30 +68,30 @@ func TestCommunitySettingsNeedChainMember(t *testing.T) {
 		return map[string]any{direction: map[string]any{"filters": []any{member}}}
 	}
 
-	_, err := parseCommunityConfig(cfg(map[string]any{"ingress": ingress}, nil))
+	_, err := parseCommunityConfig(cfg(map[string]any{"ingress": ingress}, nil), policygroup.Lookup{})
 	require.ErrorIs(t, err, errCommunityMemberMissing)
 	assert.Contains(t, err.Error(), "peer edge sets filter ingress community")
 	assert.Contains(t, err.Error(), "filter { import { filters [ bgp-filter-community:ingress ]; } }")
 
-	_, err = parseCommunityConfig(cfg(map[string]any{"egress": egress}, nil))
+	_, err = parseCommunityConfig(cfg(map[string]any{"egress": egress}, nil), policygroup.Lookup{})
 	require.ErrorIs(t, err, errCommunityMemberMissing)
 	assert.Contains(t, err.Error(), "filter { export { filters [ bgp-filter-community:egress ]; } }")
 
-	_, err = parseCommunityConfig(cfg(map[string]any{"ingress": ingress}, chain("import", "bgp-filter-community:ingress")))
+	_, err = parseCommunityConfig(cfg(map[string]any{"ingress": ingress}, chain("import", "bgp-filter-community:ingress")), policygroup.Lookup{})
 	require.NoError(t, err, "a bgp-level member runs for every peer")
 	_, err = parseCommunityConfig(cfg(map[string]any{"egress": egress,
-		"export": map[string]any{"filters": []any{}}}, nil))
+		"export": map[string]any{"filters": []any{}}}, nil), policygroup.Lookup{})
 	require.ErrorIs(t, err, errCommunityMemberMissing,
 		"a deactivated member is absent from the plugin's map (config Tree.toMap keeps active members only)")
 	scrubTag := map[string]any{"community": map[string]any{"scrub-own-ga": "true", "relation-tag": "true"}}
 	_, err = parseCommunityConfig(cfg(map[string]any{"ingress": scrubTag, "import": map[string]any{"filters": []any{
-		"bgp-filter-community:relation", "bgp-filter-community:ingress"}}}, nil))
+		"bgp-filter-community:relation", "bgp-filter-community:ingress"}}}, nil), policygroup.Lookup{})
 	require.ErrorIs(t, err, errCommunityMemberOrder, "a scrub after the relation tag deletes the tag")
 	assert.Contains(t, err.Error(), "filter { import { filters [ bgp-filter-community:ingress bgp-filter-community:relation ]; } }")
 	_, err = parseCommunityConfig(cfg(map[string]any{"ingress": scrubTag, "import": map[string]any{"filters": []any{
-		"bgp-filter-community:ingress", "bgp-filter-community:relation"}}}, nil))
+		"bgp-filter-community:ingress", "bgp-filter-community:relation"}}}, nil), policygroup.Lookup{})
 	require.NoError(t, err)
-	_, err = parseCommunityConfig(cfg(map[string]any{"ingress": ingress}, chain("import", "bgp-filter-community:egress")))
+	_, err = parseCommunityConfig(cfg(map[string]any{"ingress": ingress}, chain("import", "bgp-filter-community:egress")), policygroup.Lookup{})
 	require.ErrorIs(t, err, errCommunityMemberMissing, "the egress member does not run ingress settings")
 }
 

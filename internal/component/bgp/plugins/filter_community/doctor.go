@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -51,7 +52,7 @@ func checkBlackholeWithheld(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDi
 	if tree.GetContainer(configRootBGP) == nil {
 		return nil
 	}
-	bgpSubtree, err := communityBGPSubtreeFromTree(tree)
+	bgpSubtree, groups, err := communityBGPSubtreeFromTree(tree)
 	if err != nil {
 		var tb textbuf.Buffer
 		tb.Str("bgp-filter-community: could not inspect RFC 7999 blackhole agreements because the bgp configuration could not be read: ").Err(err).Byte('.')
@@ -65,20 +66,21 @@ func checkBlackholeWithheld(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDi
 	if bgpSubtree == nil {
 		return nil
 	}
-	return blackholeWithheldFindings(bgpSubtree)
+	return blackholeWithheldFindings(bgpSubtree, groups)
 }
 
-func communityBGPSubtreeFromTree(tree *config.Tree) (map[string]any, error) {
+func communityBGPSubtreeFromTree(tree *config.Tree) (map[string]any, policygroup.Lookup, error) {
 	schema, err := config.YANGSchema()
 	if err != nil {
-		return nil, err
+		return nil, policygroup.Lookup{}, err
 	}
 	clone := tree.Clone()
 	config.PruneInactive(clone, schema)
+	groups := config.PolicyLookup(clone)
 
 	sections, err := config.BuildPluginConfigSections(clone.ToPluginMap(), []string{configRootBGP})
 	if err != nil {
-		return nil, err
+		return nil, policygroup.Lookup{}, err
 	}
 	for _, section := range sections {
 		if section.Root != configRootBGP {
@@ -86,11 +88,11 @@ func communityBGPSubtreeFromTree(tree *config.Tree) (map[string]any, error) {
 		}
 		bgpSubtree, ok := configjson.ParseBGPSubtree(section.Data)
 		if !ok {
-			return nil, errFilterCommunityInvalidBgpConfigJson
+			return nil, policygroup.Lookup{}, errFilterCommunityInvalidBgpConfigJson
 		}
-		return bgpSubtree, nil
+		return bgpSubtree, groups, nil
 	}
-	return map[string]any{}, nil
+	return map[string]any{}, groups, nil
 }
 
 type blackholePeerInfo struct {
@@ -106,8 +108,8 @@ type blackholePeerInfo struct {
 // blackholeWithheldFindings inspects a decoded bgp config subtree and emits
 // one warning per bilateral eBGP destination that lacks agreement to 65535:666
 // when BLACKHOLE-tagged routes can reach it.
-func blackholeWithheldFindings(bgpCfg map[string]any) []rpc.DoctorCheckDiagnostic {
-	rules, err := blackholecfg.Parse(bgpCfg)
+func blackholeWithheldFindings(bgpCfg map[string]any, groups policygroup.Lookup) []rpc.DoctorCheckDiagnostic {
+	rules, err := blackholecfg.Parse(bgpCfg, groups)
 	if err != nil {
 		var tb textbuf.Buffer
 		tb.Str("bgp-filter-community: could not parse RFC 7999 blackhole agreements: ").Err(err).Byte('.')

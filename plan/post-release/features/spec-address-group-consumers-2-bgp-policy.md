@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P3 |
 | Subsystem | bgp |
@@ -684,3 +684,227 @@ Each phase edits the pages its change makes wrong before the next starts.
 - [ ] `/ze-review` gate clean
 - [ ] **Commit A:** code + tests + docs + edited spec
 - [ ] **Commit B:** `remove plan/post-release/features/spec-address-group-consumers-2-bgp-policy.md` only
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Shared `policy:address-member` adoption across all eight BGP/policy/MRT/CoPP/LG paths:**
+  - **M5 (`control-plane-protection bgp trusted-source`):** Adopted `policy:address-member`, removed the competing literal-only validator, added `policy` to CoPP's `ConfigReads`, registered CoPP's service block, and deduplicated resolved prefixes (including `invert yes` complements) while preserving independent BGP neighbor sets (`internal/plugins/copp/`).
+  - **M11 (`bgp group * connection remote range`):** Adopted `policy:address-member`, extended `config.BGPRemoteRanges` and `config.BGPNeighborSources` with `policygroup.Lookup`, deleted the duplicate lenient `dynamicGroupRanges` reader in `internal/component/bgp/config/bus_participants.go`, added `policy` to BGP's `ConfigReads`, and wired `policy`-only reload reconciliation for dynamic templates, GTSM, bus participants, and CoPP (`internal/component/config/`, `internal/component/bgp/config/`, `internal/component/bgp/plugin/`, `internal/component/bgp/reactor/`).
+  - **M12 (`bgp [group [peer]] blackhole prefixes`):** Adopted `policy:address-member`, updated `blackholecfg.Extract`, `Raw.Resolve`, and `Parse` to resolve each inheritance level before merging, added `policy` to `ConfigReads` on `bgp-rpki` and `bgp-filter-community`, retained raw blackhole config on `bgp-rib` for `policy`-only reload reselection, and aligned all six callers (`bgp-rib`, `bgp-rpki`, `bgp-filter-community`, `cmd/announce`, and both RPKI and community-filter doctor checks) to resolve from the same pruned tree and report parse errors (`internal/component/bgp/blackholecfg/`, `internal/component/bgp/plugins/rib/`, `internal/component/bgp/plugins/rpki/`, `internal/component/bgp/plugins/filter_community/`, `internal/component/bgp/plugins/cmd/announce/`).
+  - **M13 & M14 (`policy statement * rule * when prefix` and `when next-hop`):** Adopted `policy:address-member` on both inline prefix keys and next-hop leaf-lists; extended `policy.CompilePrefixEntries`, `ExpandPrefixBounds`, `CompileNextHopPrefixes`, and BGP `policychain` twins to resolve `@group` via `InstanceResolver`, check every member and `invert yes` complement against each key's own `ge`/`le` bounds, refuse reversed `ge > le` even on zero-prefix resolutions, keep positive conditions present and false on `none` / `EmptyComplements`, and validate unattached statements via original-tree validation (`internal/component/policy/match_prefix.go`, `internal/component/policy/match_route.go`, `internal/component/policy/validate_statement.go`, `internal/component/bgp/policychain/`).
+  - **M15 (`policy prefix-list * entry * prefix`):** Adopted `policy:address-member`, expanded each `@group` entry (including `invert yes` complements) across IPv4 and IPv6 through `ExpandPrefixBounds`, added original-tree validation for unattached prefix-lists (`internal/component/bgp/plugins/filter_prefix/validate.go`), and wired `policy`-only group edits into BGP export reconciliation while retaining next-UPDATE-only import timing and rollback safety (`internal/component/bgp/plugins/filter_prefix/`, `internal/component/bgp/reactor/`).
+  - **M16 (`mrt peer-filter`):** Adopted `policy:address-member`, replaced exact `peerSet` lookup and silent invalid-entry dropping with prefix containment over resolved prefixes plus an explicit `PeerFilterSet` presence flag so `none` and `EmptyComplements` fail closed (recording zero peer messages while preserving state changes and RIB dumps), added `policy` to MRT's `ConfigReads`, registered `verifyMRTConfig` (`InProcessConfigVerifier`) and MRT's service block, and moved MRT reloads onto `sdk.ConfigTx` with full rollback restoration (`internal/plugins/mrt/`).
+  - **M23 (`environment looking-glass next-hop-range`):** Adopted `policy:address-member` on the list key, expanded `@group` keys into per-member labeled ranges in `ExtractLGNextHopRanges`, enforced the 256-entry ceiling independently on written keys and expanded ranges, refused duplicate canonical ranges naming both keys, refused host bits with key-preserving `rename` fixes, and re-extracted labels on `policy`-only hub reloads (`internal/component/config/lg_next_hop_ranges.go`, `internal/component/lg/`, `cmd/ze/hub/`).
+  - **Scoped startup & boot-hold boundaries:** Extended `internal/component/config/service_blocks.go` for multi-wildcard nested service blocks (`bgp/group[*]/peer[*]`), registered `bgp/peer[*]`, `bgp/group[*]`, `bgp/group[*]/peer[*]`, `mrt`, and `control-plane-protection`, kept LG's narrower `next-hop-range` block, kept `policy` `HoldsBoot: true`, and protected global `bgp/blackhole/prefixes` with a narrow boot-hold check without setting `HoldsBoot: true` on `bgp` (preserving VPP startup pruning of kernel-only `bgp/.../connection/ttl`).
+- **Final polish:** Unexported three internal helpers flagged by `./le repo check` (`validateRawPrefixBounds` and `compilePrefixEntriesAt` in `internal/component/policy/match_prefix.go`, and `parseConfigWithGroups` in `internal/plugins/mrt/register.go`), cleaned spec citations, and added `website/changes/fragments/address-group-consumers-2-bgp-policy.md`.
+
+### Bugs Found/Fixed
+- `dynamicGroupRanges` in `internal/component/bgp/config/bus_participants.go` duplicated `BGPRemoteRanges` and silently skipped unparseable entries; deleted and replaced with `config.BGPRemoteRanges`, covered by `TestBusParticipantsUseOneReader`.
+- `internal/plugins/mrt/component.go` silently dropped non-address `peer-filter` entries instead of refusing them, and `internal/plugins/mrt/register.go` did nothing on transaction rollback; replaced with strict `policygroup.ResolveStatic` validation (`verifyMRTConfig`) and `sdk.ConfigTx` rollback restoration, covered by `TestMRTPeerFilterRefusesNonAddress`, `TestMRTInProcessConfigVerifier`, and `TestMRTPeerFilterTransactionRollback`.
+- `internal/component/bgp/plugins/rpki/doctor.go` previously discarded `blackholecfg.Parse` errors; updated to read `policy` from the same pruned tree and surface parse errors as diagnostics, covered by `TestDoctorCheckRPKIBlackholeAddressGroupAndParseError` and `TestBlackholeAgreementReaders`.
+- `internal/component/config/lg_next_hop_ranges_test.go` previously expected non-canonical host bits (`203.0.113.9/24`) to be masked and accepted; converted to canonical prefix for the nested-range test and added explicit host-bit refusal checks (`TestExtractLGNextHopRangesRefusesHostBits`, `TestNextHopRangeRefusesHostBits`, `test/parse/bgp-host-bits-refused.ci`).
+
+### Documentation Updates
+- `features/policy-address-group.md` — updated `Scope gaps`, `Components`, description, and `<!-- source: -->` anchors for all eight BGP/policy/MRT/CoPP/LG consumers.
+- `docs/guide/configuration.md` — documented static CIDR `@group` adoption, bare-host normalization, and host-bit refusals across the eight consumer leaves.
+- `docs/guide/bgp-policy.md` — documented `@group` in `prefix-list` entries (bounds, `invert yes`, `EmptyComplements`, unattached validation) and blackhole prefixes (`<!-- source: internal/component/policy/match_prefix.go -->`, `<!-- source: internal/component/bgp/plugins/filter_prefix/config.go -->`).
+- `docs/guide/route-policy.md` — documented `when prefix` and `when next-hop` `@group` expansion, bounds checking, `invert yes` complements, and `none` / `EmptyComplements` (`<!-- source: internal/component/policy/match_prefix.go -->`, `<!-- source: internal/component/policy/match_route.go -->`).
+- `docs/guide/mrt-analysis.md` — documented `mrt peer-filter` `@group` containment, `none` fail-closed semantics, offline verification, and rollback (`<!-- source: internal/plugins/mrt/register.go -->`, `<!-- source: internal/plugins/mrt/component.go -->`).
+- `docs/guide/looking-glass.md` — documented `next-hop-range @<group>` keys, 256-entry written/expanded limits, duplicate-range refusal, and host-bit rename repair.
+- `docs/guide/firewall.md` — documented CoPP `trusted-source` `@group` support and dynamic BGP range neighbor derivation.
+- `docs/comparison.md` — updated named prefix-set support in prefix-lists.
+- `docs/architecture/core-design.md` — updated policy delivery, service exclusions, and startup boot-hold boundaries.
+- `website/changes/fragments/address-group-consumers-2-bgp-policy.md` — added changelog fragment.
+- `./le doc check all` — owed in main thread before closure commit.
+
+### Deviations from Plan
+- None in scope or behavior. All 20 acceptance criteria and all 8 consumer positions (M5, M11, M12, M13, M14, M15, M16, M23) match the approved design. Three internal helper functions initially exported during implementation (`ValidateRawPrefixBounds`, `CompilePrefixEntriesAt`, `ParseConfigWithGroups`) were unexported during final polish to satisfy `./le repo check`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Initially exported three internal helper functions (`ValidateRawPrefixBounds`, `CompilePrefixEntriesAt`, `ParseConfigWithGroups`) used only within their defining packages and tests | Repo export hygiene (`./le repo check`) requires package-internal helpers to stay unexported | `./le repo check` during closure prep | Unexported all three symbols, updated internal callers and doc anchors, and updated `match_prefix_test.go` to exercise exported `policy.CompilePrefixEntries` and `config.ValidateCustomSections` without weakening any assertion |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| M5 `control-plane-protection bgp trusted-source` accepts `@group`, reads `policy`, deduplicates prefixes | Done | `internal/plugins/copp/config.go`, `internal/plugins/copp/register.go`, `internal/plugins/copp/yang/` | Verified by `TestTrustedSourceGroup` and `test/firewall/copp-trusted-source-address-group.ci` |
+| M11 `bgp group * connection remote range` accepts `@group` via one reader (`BGPRemoteRanges`); `dynamicGroupRanges` deleted | Done | `internal/component/config/bgp_neighbor_sources.go`, `internal/component/bgp/config/resolve.go`, `internal/component/bgp/config/bus_participants.go`, `internal/component/bgp/yang/` | Verified by `TestBGPRemoteRangesGroup`, `TestBGPRemoteRangesEmptyGroup`, `TestBusParticipantsUseOneReader`, and `test/plugin/bgp-dynamic-range-address-group.ci` |
+| M12 `bgp [group [peer]] blackhole prefixes` accepts `@group` across all six callers | Done | `internal/component/bgp/blackholecfg/blackholecfg.go`, `internal/component/bgp/plugins/rib/`, `internal/component/bgp/plugins/rpki/`, `internal/component/bgp/plugins/filter_community/`, `internal/component/bgp/plugins/cmd/announce/` | Verified by `TestBlackholeGroup`, `TestBlackholeAgreementReaders`, `TestRIBPolicyOnlyReloadBlackhole`, and `test/plugin/blackhole-prefixes-address-group.ci` |
+| M13 `policy statement * rule * when prefix <key> { ge le }` accepts `@group` with per-key bounds and `invert yes` | Done | `internal/component/policy/match_prefix.go`, `internal/component/policy/validate_statement.go`, `internal/component/bgp/policychain/match_prefix.go` | Verified by `TestCompilePrefixEntriesGroup`, `TestCompilePrefixEntriesInvertedGroupBounds`, `TestUnattachedStatementBoundsValidated`, `TestBGPPrefixConditionGroup`, and `test/plugin/policy-statement-address-group.ci` |
+| M14 `policy statement * rule * when next-hop` accepts `@group` | Done | `internal/component/policy/match_route.go`, `internal/component/bgp/policychain/match_prefix.go` | Verified by `TestRouteNextHopGroup`, `TestBGPNextHopConditionGroup`, and `test/plugin/policy-statement-address-group.ci` |
+| M15 `policy prefix-list * entry * prefix` accepts `@group` with per-entry bounds and `invert yes` | Done | `internal/component/bgp/plugins/filter_prefix/config.go`, `internal/component/bgp/plugins/filter_prefix/condition.go`, `internal/component/bgp/plugins/filter_prefix/validate.go` | Verified by `TestPrefixListEntryGroupBounds`, `TestPrefixListEntryGroupUnmeetableBound`, `TestPrefixListInvertedGroupBounds`, and `test/plugin/prefix-list-address-group.ci` |
+| M16 `mrt peer-filter` accepts `@group`, matches by containment, fails closed on `none`/`EmptyComplements`, refuses invalid literals, rolls back cleanly | Done | `internal/plugins/mrt/register.go`, `internal/plugins/mrt/component.go`, `internal/plugins/mrt/yang/` | Verified by `TestMRTPeerFilterContainment`, `TestMRTPeerFilterEmptyGroup`, `TestMRTPeerFilterEmptyComplementMatchesZeroPeers`, `TestMRTPeerFilterRefusesNonAddress`, `TestMRTInProcessConfigVerifier`, `TestMRTPeerFilterTransactionRollback`, and `test/plugin/mrt-peer-filter-address-group.ci` |
+| M23 `environment looking-glass next-hop-range <key>` accepts `@group`, enforces 256 written/expanded limits, refuses duplicate ranges | Done | `internal/component/config/lg_next_hop_ranges.go`, `internal/component/lg/`, `cmd/ze/hub/` | Verified by `TestLGNextHopRangeGroup`, `TestLGNextHopRangeUnknownGroup`, `TestLGNextHopRangeBoundCountsResolved`, `TestNextHopRangeServerWithGroupAndInvert`, `test/parse/lg-next-hop-range-address-group.ci`, and `test/plugin/lg-next-hop-range-address-group.ci` |
+| Startup isolation & boot-hold boundaries (`bgp/peer[*]`, `bgp/group[*]`, `bgp/group[*]/peer[*]`, `mrt`, `copp`, `lg`, `bgp/blackhole`, `policy`) | Done | `internal/component/config/service_blocks.go`, `internal/component/bgp/plugin/register.go`, `internal/plugins/mrt/register.go`, `internal/plugins/copp/register.go`, `internal/component/policy/register.go` | Verified by `TestNestedKeyedServiceBlock`, `TestAddressGroupStartupScopes`, `TestBGPGlobalBlackholeBootHoldPreservesVPPTTLPruning`, `test/parse/bgp-address-group-startup.ci`, and `test/reload/bgp-address-group-recovery.ci` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestPrefixListEntryGroupBounds` (`filter_prefix`), `test/plugin/prefix-list-address-group.ci` | Dual-family `@customers` with `le 26` accepts `/24`, `/25`, `/26` and rejects `/27` and outside `/25` in live BGP RIB |
+| AC-2 | Done | `TestPrefixListEntryGroupBounds` (`filter_prefix`), `test/plugin/prefix-list-address-group.ci` | Omitted bounds match exact `/24` and `/48` only, rejecting `/25` and `/49` |
+| AC-3 | Done | `TestPrefixListEntryGroupUnmeetableBound`, `TestPrefixListInvertedGroupBounds` (`filter_prefix`), `test/plugin/prefix-list-address-group.ci` | Refuses `le 26` on `/48`, `ge 48` on `/24`, `le 16` on `/24`, and `le 24` on inverted `/32` even on unused lists |
+| AC-4 | Done | `TestCompilePrefixEntriesGroup`, `TestCompilePrefixEntriesInvertedGroupBounds`, `TestUnattachedStatementBoundsValidated` (`policy`), `TestBGPPrefixConditionGroup` (`policychain`), `test/plugin/policy-statement-address-group.ci` | Same positive/negative bounds behavior on inline `when prefix` in both route-policy and BGP chains |
+| AC-5 | Done | `TestRouteNextHopGroup` (`policy`), `TestBGPNextHopConditionGroup` (`policychain`), `test/plugin/policy-statement-address-group.ci` | `when next-hop @transit` matches inside `/28` and rejects outside next hops |
+| AC-6 | Done | `TestBGPRemoteRangesGroup` (`config`), `TestResolveBGPTreeDynamicRangeAddressGroup` (`bgp/config`), `TestBusParticipantsUseOneReader` (`bgp/config`), `test/plugin/bgp-dynamic-range-address-group.ci`, `test/firewall/copp-trusted-source-address-group.ci` | Dynamic peer admission, CoPP neighbor interval sets, bus participants, and GTSM sources from `@branches` |
+| AC-7 | Done | `TestBGPRemoteRangesEmptyGroup` (`config`), `test/plugin/bgp-dynamic-range-address-group.ci` | Sole empty `range [ @empty ]` refused naming group and fix |
+| AC-8 | Done | `TestMRTPeerFilterContainment`, `TestMRTPeerFilterEmptyGroup`, `TestMRTPeerFilterEmptyComplementMatchesZeroPeers` (`mrt`), `test/plugin/mrt-peer-filter-address-group.ci` | Containment filtering in both directions, empty edit refusal, `cidr [ none ]` records zero peer messages while keeping state changes |
+| AC-9 | Done | `TestBlackholeGroup` (`blackholecfg`), `TestRIBPolicyOnlyReloadBlackhole` (`rib`), `test/plugin/blackhole-prefixes-address-group.ci` | Covered BLACKHOLE route honored as discard, uncovered left ordinary |
+| AC-10 | Done | `TestTrustedSourceGroup` (`copp`), `test/firewall/copp-trusted-source-address-group.ci` (QEMU Linux `CAP_NET_ADMIN`) | `inet ze_copp` installs trusted accept rules before neighbor jump and drop rule |
+| AC-11 | Done | `TestLGNextHopRangeGroup`, `TestExtractLGNextHopRangesRefusesOneRangeTwice` (`config`), `TestNextHopRangeServerWithGroupAndInvert` (`lg`), `test/parse/lg-next-hop-range-address-group.ci`, `test/plugin/lg-next-hop-range-address-group.ci` | Live LG HTTP labels both IPv4 and IPv6 `@ix` next hops as `IX` and refuses duplicate ranges naming both keys |
+| AC-12 | Done | `TestLGNextHopRangeUnknownGroup` (`config`), `test/parse/lg-next-hop-range-address-group.ci` | Strict validation refuses `@missing`; startup omits only labels block under `doctor-service-not-started` while LG keeps serving |
+| AC-13 | Done | `TestParsePrefixBoundsDefaultsAndBoundaries` (`policy`), `TestExtractLGNextHopRangesRefusesHostBits` (`config`), `TestNextHopRangeRefusesHostBits` (`lg`), `test/parse/bgp-host-bits-refused.ci` | Host bits refused across all 8 paths with exact repair commands (preserving key children); bare hosts normalized to `/32` and `/128` |
+| AC-14 | Done | `TestDynamicRangePolicyOnlyReloadAndRollback` (`bgp/config`), `TestRIBPolicyOnlyReloadBlackhole` (`rib`), `TestRFC7999PolicyOnlyReloadUpdatesAgreements` (`filter_community`), `TestMRTPeerFilterTransactionRollback` (`mrt`), `test/reload/prefix-list-address-group-edit.ci`, `test/reload/bgp-address-group-recovery.ci` | Group-only edits reconcile exports immediately, keep import next-UPDATE-only, update dynamic/MRT/blackhole/LG state, and roll back cleanly without dropping unrelated sessions |
+| AC-15 | Done | `TestMRTPeerFilterRefusesNonAddress`, `TestMRTInProcessConfigVerifier` (`mrt`), `test/parse/bgp-address-group-startup.ci` | `mrt peer-filter not-an-address` refused at validate and commit |
+| AC-16 | Done | `TestCompilePrefixEntriesGroup` (`policy`), `TestLGNextHopRangeEmptyNobodyAndComplement` (`config`), `test/parse/bgp-address-group-siblings.ci` | Mixed `@standby` + literal accepted; only-empty lists, written `[ ]`, and sole empty scalar prefix-list entry refused |
+| AC-17 | Done | `TestCompilePrefixEntriesInvertedGroupBounds` (`policy`), `TestMRTPeerFilterEmptyComplementMatchesZeroPeers` (`mrt`), `TestLGNextHopRangeEmptyNobodyAndComplement` (`config`), `test/parse/bgp-address-group-siblings.ci`, `test/plugin/mrt-peer-filter-address-group.ci`, `test/plugin/blackhole-prefixes-address-group.ci` | Explicit `none`, `@quarantine`, and `EmptyComplements` fail closed at all 8 positions; literal `none` keys, mixed literal `none`, and reversed `ge > le` refused |
+| AC-18 | Done | `TestNestedKeyedServiceBlock` (`config`), `TestAddressGroupStartupScopes` (`policy`), `TestBGPGlobalBlackholeBootHoldPreservesVPPTTLPruning` (`policy`), `test/parse/bgp-address-group-startup.ci`, `test/reload/bgp-address-group-recovery.ci` | Narrow startup exclusions for peer/group/nested-peer/MRT/CoPP/LG; boot halt on global blackhole and policy definitions while preserving VPP TTL pruning; live recovery of held peers |
+| AC-19 | Done | `TestBlackholeAgreementReaders` (`blackholecfg`), `TestParseRPKISectionsResolvesBlackholeAddressGroup`, `TestDoctorCheckRPKIBlackholeAddressGroupAndParseError` (`rpki`), `TestRFC7999PolicyOnlyReloadUpdatesAgreements` (`filter_community`), `TestAnnounceBlackholeReadsPolicyAddressGroupAgreement` (`cmd/announce`), `test/plugin/blackhole-prefixes-address-group.ci` | All six blackhole callers agree across inherited/peer grants, explicit `none` clearing default agreement, and parse-error reporting |
+| AC-20 | Done | `TestLGNextHopRangeBoundCountsResolved` (`config`), `test/parse/bgp-address-group-siblings.ci`, `TestRepositoryConfigsValidate`, `TestTheConfiguration` | Persisted tree preserves `@group` names and key children; duplicate expanded ranges still refused in LG; corpus sweep clean |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestPrefixListEntryGroupBounds`, `TestPrefixListEntryGroupUnmeetableBound`, `TestPrefixListInvertedGroupBounds` | Done | `internal/component/bgp/plugins/filter_prefix/config_test.go` | Verified in scoped package suite (`-tags ze_bgp`) |
+| `TestCompilePrefixEntriesGroup`, `TestCompilePrefixEntriesInvertedGroupBounds`, `TestRouteNextHopGroup`, `TestUnattachedStatementBoundsValidated` | Done | `internal/component/policy/match_prefix_test.go` | Updated in final polish to call exported `policy.CompilePrefixEntries` + `config.ValidateCustomSections` |
+| `TestBGPPrefixConditionGroup`, `TestBGPNextHopConditionGroup` | Done | `internal/component/bgp/policychain/match_prefix_group_test.go` | Covers BGP inline prefix & next-hop `@group` conditions |
+| `TestBGPRemoteRangesGroup`, `TestBGPRemoteRangesEmptyGroup`, `TestBusParticipantsUseOneReader` | Done | `internal/component/config/bgp_neighbor_sources_test.go`, `internal/component/bgp/config/bus_participants_test.go` | Covers shared range reader and bus participant parity |
+| `TestMRTPeerFilterContainment`, `TestMRTPeerFilterEmptyGroup`, `TestMRTPeerFilterEmptyComplementMatchesZeroPeers`, `TestMRTPeerFilterRefusesNonAddress`, `TestMRTInProcessConfigVerifier`, `TestMRTPeerFilterTransactionRollback` | Done | `internal/plugins/mrt/peer_filter_test.go` | Covers containment, `none`/`EmptyComplements`, offline verifier, and rollback |
+| `TestBlackholeGroup`, `TestBlackholeAgreementReaders`, `TestRIBPolicyOnlyReloadBlackhole`, `TestParseRPKISectionsResolvesBlackholeAddressGroup`, `TestDoctorCheckRPKIBlackholeAddressGroupAndParseError`, `TestRFC7999PolicyOnlyReloadUpdatesAgreements`, `TestAnnounceBlackholeReadsPolicyAddressGroupAgreement` | Done | `internal/component/bgp/blackholecfg/`, `internal/component/bgp/plugins/{rib,rpki,filter_community,cmd/announce}/` | Covers all six blackhole readers and policy-only reloads |
+| `TestTrustedSourceGroup` | Done | `internal/plugins/copp/config_test.go` | Covers CoPP trusted-source `@group` resolution and deduplication |
+| `TestLGNextHopRangeGroup`, `TestLGNextHopRangeUnknownGroup`, `TestLGNextHopRangeBoundCountsResolved`, `TestLGNextHopRangeEmptyNobodyAndComplement`, `TestExtractLGNextHopRangesRefusesHostBits`, `TestNextHopRangeRefusesHostBits`, `TestNextHopRangeServerWithGroupAndInvert` | Done | `internal/component/config/lg_next_hop_ranges_test.go`, `internal/component/lg/nexthop_ranges_test.go` | Covers LG `@group` keys, 256 written/expanded boundary, host bits, and duplicates |
+| `TestAddressGroupStartupScopes`, `TestNestedKeyedServiceBlock`, `TestBGPGlobalBlackholeBootHoldPreservesVPPTTLPruning` | Done | `internal/component/policy/address_group_startup_scopes_test.go`, `internal/component/config/nested_service_blocks_test.go`, `internal/component/policy/bgp_holds_boot_test.go` | Covers multi-wildcard service blocks, `excludedAncestor`, and VPP TTL pruning preservation |
+| 13 promoted `.ci` functional tests (`test/parse/` x4, `test/plugin/` x6, `test/reload/` x2, `test/firewall/` x1 QEMU) | Done | Listed in `### Files Exist (ls)` below | All 13 promoted from draft and verified end-to-end |
+| Corpus validation (`TestRepositoryConfigsValidate`, `TestTheConfiguration`) | Done | `internal/component/config/cli`, `internal/component/config` | All repository configs and fixtures conform to strict host-bit refusal |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/copp/` | Done | M5 `trusted-source` `@group`, `ConfigReads: policy`, service block |
+| `internal/component/config/` | Done | M11 `BGPRemoteRanges`/`BGPNeighborSources`, M23 `ExtractLGNextHopRanges`, multi-wildcard `service_blocks.go` |
+| `internal/component/bgp/config/`, `internal/component/bgp/yang/`, `internal/component/bgp/plugin/`, `internal/component/bgp/reactor/` | Done | M11 shared reader, `dynamicGroupRanges` removed, `ConfigReads: policy`, peer/group/nested-peer service blocks, narrow `bgp/blackhole` boot-hold, group-only export reconciliation & dynamic reload |
+| `internal/component/bgp/blackholecfg/`, `internal/component/bgp/plugins/{rib,rpki,filter_community,cmd/announce}/` | Done | M12 across all six readers, retained raw blackhole config on `bgp-rib`, doctor parse-error reporting |
+| `internal/component/policy/`, `internal/component/bgp/policychain/`, `internal/component/bgp/plugins/filter_prefix/` | Done | M13, M14, M15 `@group` resolution, bounds validation, `invert yes` complements, original-tree validators |
+| `internal/plugins/mrt/` | Done | M16 prefix containment, fail-closed `none`/`EmptyComplements`, `InProcessConfigVerifier`, `sdk.ConfigTx` rollback |
+| `internal/component/lg/`, `cmd/ze/hub/` | Done | M23 `next-hop-range` `@group` key and policy-only hub reload re-extraction |
+| `test/{parse,plugin,reload,firewall}/*.ci` (13 files) | Done | End-to-end functional coverage for AC-1..AC-20 |
+| `docs/`, `features/policy-address-group.md`, `website/changes/fragments/address-group-consumers-2-bgp-policy.md` | Done | Operator guides, feature card, architecture docs, and changelog fragment |
+
+### Audit Summary
+- **Total items:** 20 acceptance criteria (AC-1..AC-20), 8 consumer positions (M5, M11, M12, M13, M14, M15, M16, M23), 16 Go packages, 13 promoted `.ci` functional tests
+- **Done:** All 20 ACs, all 8 consumer positions, all 16 Go packages, all 13 promoted `.ci` functional tests
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0 (three internal helpers unexported during final polish)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Shared `policy address-group` expands across BGP `prefix-list` with entry-owned `ge`/`le` bounds and `invert yes` validation | Functional + Unit | `test/plugin/prefix-list-address-group.ci`, `TestPrefixListEntryGroupBounds`, `TestPrefixListEntryGroupUnmeetableBound`, `TestPrefixListInvertedGroupBounds` |
+| Shared `policy address-group` expands in `policy statement` `when prefix` and `when next-hop` across BGP and route-policy chains | Functional + Unit | `test/plugin/policy-statement-address-group.ci`, `TestCompilePrefixEntriesGroup`, `TestCompilePrefixEntriesInvertedGroupBounds`, `TestRouteNextHopGroup`, `TestBGPPrefixConditionGroup`, `TestBGPNextHopConditionGroup` |
+| Dynamic BGP group `range` reads `@group` through one shared reader for peer admission, bus participants, GTSM, and CoPP | Functional + Unit | `test/plugin/bgp-dynamic-range-address-group.ci`, `test/firewall/copp-trusted-source-address-group.ci`, `TestBGPRemoteRangesGroup`, `TestBusParticipantsUseOneReader` |
+| BGP `blackhole prefixes` resolves `@group` consistently across all six readers without failing open on `none` | Functional + Unit | `test/plugin/blackhole-prefixes-address-group.ci`, `TestBlackholeAgreementReaders`, `TestRIBPolicyOnlyReloadBlackhole`, `TestRFC7999PolicyOnlyReloadUpdatesAgreements` |
+| CoPP `trusted-source` resolves `@group` into Linux nftables `inet ze_copp` ahead of neighbor jumps and drop rules | Functional (QEMU Linux) + Unit | `test/firewall/copp-trusted-source-address-group.ci`, `TestTrustedSourceGroup` |
+| MRT `peer-filter` matches `@group` by CIDR containment, refuses invalid literals, fails closed on `none`/`EmptyComplements`, and rolls back cleanly | Functional + Unit | `test/plugin/mrt-peer-filter-address-group.ci`, `test/parse/bgp-address-group-startup.ci`, `TestMRTPeerFilterContainment`, `TestMRTPeerFilterEmptyComplementMatchesZeroPeers`, `TestMRTInProcessConfigVerifier`, `TestMRTPeerFilterTransactionRollback` |
+| Looking glass `next-hop-range` labels IPv4 and IPv6 `@group` next hops, enforces 256 written/expanded limits, refuses duplicate ranges, and isolates bad keys at startup | Functional + Unit | `test/plugin/lg-next-hop-range-address-group.ci`, `test/parse/lg-next-hop-range-address-group.ci`, `TestLGNextHopRangeGroup`, `TestLGNextHopRangeBoundCountsResolved` |
+| Strict host-bit refusal, standby/empty/`none`/`EmptyComplements` semantics, scoped startup isolation, and group-only reload/rollback work end-to-end | Functional + Unit | `test/parse/bgp-host-bits-refused.ci`, `test/parse/bgp-address-group-siblings.ci`, `test/parse/bgp-address-group-startup.ci`, `test/reload/prefix-list-address-group-edit.ci`, `test/reload/bgp-address-group-recovery.ci`, `TestAddressGroupStartupScopes`, `TestNestedKeyedServiceBlock`, `TestBGPGlobalBlackholeBootHoldPreservesVPPTTLPruning`, `TestRepositoryConfigsValidate`, `TestTheConfiguration` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | All 20 acceptance criteria and all 8 consumer positions are implemented and verified | — |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | Pending main-thread `./le spec review record` after owed final-polish re-runs |
+| `./le spec review check` | Pending main-thread run on closure commit population |
+| Rounds | Review passes completed prior to final polish; re-check owed after unexporting the 3 internal symbols |
+| Reviewer lenses used | Spec conformance, logic+wiring, security+fail-closed edge cases, docs+anchors |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | ISSUE | Three package-internal helpers newly exported (`ValidateRawPrefixBounds`, `CompilePrefixEntriesAt`, `ParseConfigWithGroups`) flagged by `./le repo check` | `internal/component/policy/match_prefix.go`, `internal/plugins/mrt/register.go` | Unexported all three symbols; updated internal callers, doc anchors, and `match_prefix_test.go` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/policy/validate_statement.go` | Yes | `ls -l`: 6270 bytes |
+| `internal/component/policy/address_group_startup_scopes_test.go` | Yes | `ls -l`: 3904 bytes |
+| `internal/component/policy/bgp_holds_boot_test.go` | Yes | `ls -l`: 7306 bytes |
+| `internal/component/bgp/plugins/filter_prefix/validate.go` | Yes | `ls -l`: 2106 bytes |
+| `internal/component/bgp/policychain/match_prefix_group_test.go` | Yes | `ls -l`: 15128 bytes |
+| `internal/component/bgp/blackholecfg/readers_test.go` | Yes | `ls -l`: 15823 bytes |
+| `internal/component/bgp/config/dynamic_range_policy_reload_test.go` | Yes | `ls -l`: 9167 bytes |
+| `internal/component/config/nested_service_blocks_test.go` | Yes | `ls -l`: 10460 bytes |
+| `internal/plugins/mrt/peer_filter_test.go` | Yes | `ls -l`: 20691 bytes |
+| `test/parse/bgp-address-group-siblings.ci` | Yes | `ls -l`: 9307 bytes |
+| `test/parse/bgp-address-group-startup.ci` | Yes | `ls -l`: 12590 bytes |
+| `test/parse/bgp-host-bits-refused.ci` | Yes | `ls -l`: 11701 bytes |
+| `test/parse/lg-next-hop-range-address-group.ci` | Yes | `ls -l`: 8806 bytes |
+| `test/plugin/bgp-dynamic-range-address-group.ci` | Yes | `ls -l`: 5008 bytes |
+| `test/plugin/blackhole-prefixes-address-group.ci` | Yes | `ls -l`: 4743 bytes |
+| `test/plugin/lg-next-hop-range-address-group.ci` | Yes | `ls -l`: 7804 bytes |
+| `test/plugin/mrt-peer-filter-address-group.ci` | Yes | `ls -l`: 11458 bytes |
+| `test/plugin/policy-statement-address-group.ci` | Yes | `ls -l`: 5305 bytes |
+| `test/plugin/prefix-list-address-group.ci` | Yes | `ls -l`: 8854 bytes |
+| `test/reload/bgp-address-group-recovery.ci` | Yes | `ls -l`: 7208 bytes |
+| `test/reload/prefix-list-address-group-edit.ci` | Yes | `ls -l`: 14393 bytes |
+| `test/firewall/copp-trusted-source-address-group.ci` | Yes | `ls -l`: 5526 bytes |
+| `website/changes/fragments/address-group-consumers-2-bgp-policy.md` | Yes | `ls -l`: 4428 bytes |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-3 | Prefix-list `@group` expansion, exact defaults, and unmeetable/inverted bound refusals | `internal/component/bgp/plugins/filter_prefix/config_test.go` (`TestPrefixListEntryGroupBounds`, `TestPrefixListEntryGroupUnmeetableBound`, `TestPrefixListInvertedGroupBounds`) + `test/plugin/prefix-list-address-group.ci` |
+| AC-4..AC-5 | Inline `when prefix` and `when next-hop` `@group` expansion and bounds in route-policy and BGP chains | `internal/component/policy/match_prefix_test.go` (`TestCompilePrefixEntriesGroup`, `TestCompilePrefixEntriesInvertedGroupBounds`, `TestRouteNextHopGroup`, `TestUnattachedStatementBoundsValidated`) + `internal/component/bgp/policychain/match_prefix_group_test.go` + `test/plugin/policy-statement-address-group.ci` |
+| AC-6..AC-7 | Dynamic BGP group `range` `@group` admission, CoPP neighbor sets, GTSM, bus participants, and empty-group refusal | `internal/component/config/bgp_neighbor_sources_test.go` (`TestBGPRemoteRangesGroup`, `TestBGPRemoteRangesEmptyGroup`) + `internal/component/bgp/config/bus_participants_test.go` (`TestBusParticipantsUseOneReader`) + `test/plugin/bgp-dynamic-range-address-group.ci` |
+| AC-8, AC-15 | MRT `peer-filter` `@group` containment, `none`/`EmptyComplements` fail-closed, invalid literal refusal, rollback | `internal/plugins/mrt/peer_filter_test.go` + `test/plugin/mrt-peer-filter-address-group.ci` + `test/parse/bgp-address-group-startup.ci` |
+| AC-9, AC-19 | Blackhole `@group` honoring and parity across all 6 readers including diagnostics | `internal/component/bgp/blackholecfg/readers_test.go` (`TestBlackholeAgreementReaders`) + `internal/component/bgp/plugins/rib/config_tx_reselect_test.go` + `internal/component/bgp/plugins/rpki/` + `internal/component/bgp/plugins/filter_community/` + `internal/component/bgp/plugins/cmd/announce/` + `test/plugin/blackhole-prefixes-address-group.ci` |
+| AC-10 | CoPP `trusted-source @noc` in Linux `inet ze_copp` | `internal/plugins/copp/config_test.go` (`TestTrustedSourceGroup`) + `test/firewall/copp-trusted-source-address-group.ci` (QEMU Linux) |
+| AC-11..AC-12 | Looking Glass `next-hop-range @ix` labeling, duplicate refusal, and startup label-only omission | `internal/component/config/lg_next_hop_ranges_test.go` + `internal/component/lg/nexthop_ranges_test.go` + `test/parse/lg-next-hop-range-address-group.ci` + `test/plugin/lg-next-hop-range-address-group.ci` |
+| AC-13 | Host-bit refusal with key-preserving repairs and bare-host normalization across all 8 paths | `test/parse/bgp-host-bits-refused.ci` + `TestParsePrefixBoundsDefaultsAndBoundaries` + `TestExtractLGNextHopRangesRefusesHostBits` + `TestNextHopRangeRefusesHostBits` |
+| AC-14 | Group-only reload export reconciliation, import next-UPDATE-only timing, and rollback across consumers | `test/reload/prefix-list-address-group-edit.ci` + `test/reload/bgp-address-group-recovery.ci` + `TestDynamicRangePolicyOnlyReloadAndRollback` + `TestRIBPolicyOnlyReloadBlackhole` + `TestMRTPeerFilterTransactionRollback` |
+| AC-16..AC-17, AC-20 | Standby placeholders, empty-list refusal, `none` & `EmptyComplements` fail-closed, tree round-trip | `test/parse/bgp-address-group-siblings.ci` + `TestRepositoryConfigsValidate` + `TestTheConfiguration` |
+| AC-18 | Scoped startup isolation, nested `bgp/group[*]/peer[*]`, boot-hold on global blackhole/policy preserving VPP TTL pruning | `internal/component/config/nested_service_blocks_test.go` + `internal/component/policy/address_group_startup_scopes_test.go` + `internal/component/policy/bgp_holds_boot_test.go` + `test/parse/bgp-address-group-startup.ci` + `test/reload/bgp-address-group-recovery.ci` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `prefix-list` `prefix @customers le 26` and exact omitted bounds on live BGP import | `test/plugin/prefix-list-address-group.ci` | Yes (read in full; live BGP peers + RIB assertions + offline `ze config validate` negative checks) |
+| `statement` `when prefix @customers` and `when next-hop [ @transit ]` on live BGP import | `test/plugin/policy-statement-address-group.ci` | Yes (read in full; live IPv4/IPv6 UPDATEs + RIB assertions) |
+| Dynamic BGP group `range [ @branches ]` and empty `@empty` refusal | `test/plugin/bgp-dynamic-range-address-group.ci` | Yes (read in full; live inside peer established, outside peer refused with 0 bytes, empty range refused) |
+| `blackhole prefixes [ @victims ]` and `[ @nobody ]` into Loc-RIB / `show rib` | `test/plugin/blackhole-prefixes-address-group.ci` | Yes (read in full; covered route honored as blackhole, uncovered and `@nobody` routes remain ordinary) |
+| `control-plane-protection bgp trusted-source [ @noc ]` + dynamic `@branches` in Linux `inet ze_copp` | `test/firewall/copp-trusted-source-address-group.ci` | Yes (read in full; QEMU `needs-linux:caps=net-admin` verifies `nft -n list table inet ze_copp` ordering and sets) |
+| `mrt peer-filter [ @upstreams ]` containment and `cidr [ none ]` fail-closed binary MRT dumps | `test/plugin/mrt-peer-filter-address-group.ci` | Yes (read in full; parses RFC 6396 BGP4MP dumps for both phases and preserves state changes) |
+| `environment looking-glass next-hop-range @ix` validation, startup isolation, and live HTTP labeling | `test/parse/lg-next-hop-range-address-group.ci`, `test/plugin/lg-next-hop-range-address-group.ci` | Yes (read in full; live `/lg/search` and `/lg/graph` verify IPv4/IPv6 `IX` labels and startup `doctor-service-not-started`) |
+| Group-only SIGHUP export reconciliation, next-UPDATE-only import, rollback, and held-peer recovery | `test/reload/prefix-list-address-group-edit.ci`, `test/reload/bgp-address-group-recovery.ci` | Yes (read in full; live SIGHUP stages verify export withdrawals, retained imports, rollback, and held-peer establishment with 0 drops on healthy peers) |
+| All 8 paths host-bit refusals, sibling/empty/`none`/`EmptyComplements`, and startup exclusions/boot-holds | `test/parse/bgp-host-bits-refused.ci`, `test/parse/bgp-address-group-siblings.ci`, `test/parse/bgp-address-group-startup.ci` | Yes (read in full; exercises `ze config validate`, `show config dump`, `ze start`, `ze doctor`, and boot-halt exit 1) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | File-backed and fileless reload paths pass candidate `policy` alongside `bgp`; standalone BGP-only calls without policy fail closed on `@group` (`internal/component/bgp/plugin/verify_section_test.go`, `internal/component/bgp/config/dynamic_range_policy_reload_test.go`) |
+| A-2 | confirmed | `compileRouteChain` supplies a section-backed resolver guarded against missing `address-group` maps (`TestRouteNextHopGroup` in `internal/component/policy/match_prefix_test.go`) |
+| A-3 | broken (resolved) | Literal census found non-canonical host bits in LG unit tests (`203.0.113.9/24`); converted positive fixtures to canonical prefixes, added explicit refusal tests across all 8 paths, and verified via `TestRepositoryConfigsValidate` and `TestTheConfiguration` |
+| A-4 | broken (resolved) | `onFilterDefinitionChanged` only covers external filter changes on export; wired policy-only edits through config reload export reconciliation while retaining next-UPDATE-only import semantics (`test/reload/prefix-list-address-group-edit.ci`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `features/policy-address-group.md` covers all 8 BGP/policy/MRT/CoPP/LG consumers | `git diff --stat -- features/policy-address-group.md` and file read of `Meta` + `Description` | Yes |
+| `docs/guide/route-policy.md` documents `when prefix` and `when next-hop` `@group` bounds, `invert yes`, `none`/`EmptyComplements`, and unexported helper anchors | Read `when prefix` and `when next-hop` sections; anchors updated to `compilePrefixEntriesAt` and `validateRawPrefixBounds` | Yes |
+| `docs/guide/bgp-policy.md`, `docs/guide/mrt-analysis.md`, `docs/guide/configuration.md`, `docs/guide/looking-glass.md`, `docs/guide/firewall.md`, `docs/comparison.md`, `docs/architecture/core-design.md` | Both unexported helper anchors updated (`validateRawPrefixBounds` in `docs/guide/bgp-policy.md`, `parseConfigWithGroups` in `docs/guide/mrt-analysis.md`), `features/policy-address-group.md` lists all 13 promoted `.ci` tests and touched components, and `./le doc check` passed clean across all Spec 4 docs | Yes |
+| `website/changes/fragments/address-group-consumers-2-bgp-policy.md` | Created and verified via `ls -l` (4428 bytes) | Yes |

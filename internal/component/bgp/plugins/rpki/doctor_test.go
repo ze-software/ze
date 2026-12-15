@@ -321,6 +321,56 @@ func TestDoctorCheckRPKIPeerConfigUnapplied(t *testing.T) {
 	assert.Contains(t, diags[1].Message, "rpki action invalid")
 }
 
+// TestDoctorCheckRPKIBlackholeAddressGroupAndParseError proves that
+// bgp-rpki-config reads policy address-groups from the same pruned tree as BGP,
+// recognizes default BLACKHOLE agreement from @group prefixes, warns when
+// explicit none removes the last default agreement, and reports
+// blackholecfg.Parse errors instead of discarding them.
+//
+// VALIDATES: bgp-rpki-config doctor resolution of blackhole @group prefixes,
+// explicit none without default agreement, and blackholecfg parse error reporting.
+// PREVENTS: rpki doctor silently discarding blackholecfg.Parse errors or
+// failing to resolve @group authorizations.
+func TestDoctorCheckRPKIBlackholeAddressGroupAndParseError(t *testing.T) {
+	buildTree := func(groupCIDR []string, peerPrefixes []string) *config.Tree {
+		tree := config.NewTree()
+		if groupCIDR != nil {
+			grp := config.NewTree()
+			grp.SetSlice("cidr", groupCIDR)
+			tree.GetOrCreateContainer("policy").AddListEntry("address-group", "victims", grp)
+		}
+		peer := config.NewTree()
+		peer.GetOrCreateContainer("connection").GetOrCreateContainer("remote").Set("ip", "10.0.0.1")
+		peer.GetOrCreateContainer("rpki").Set("blackhole-exempt", "true")
+		peer.GetOrCreateContainer("blackhole").SetSlice("prefixes", peerPrefixes)
+		tree.GetOrCreateContainer("bgp").AddListEntry("peer", "cust", peer)
+		return tree
+	}
+
+	// Valid @victims implies default BLACKHOLE agreement -> clean.
+	assert.Empty(t, checkRPKIPeerConfig(registry.DoctorCheckContext{
+		Tree: buildTree([]string{"198.51.100.0/24"}, []string{"@victims"}),
+	}))
+
+	// Explicit none on @victims leaves no default agreement -> warns blackhole-exempt has no community.
+	noneDiags := checkRPKIPeerConfig(registry.DoctorCheckContext{
+		Tree: buildTree([]string{"none"}, []string{"@victims"}),
+	})
+	require.Len(t, noneDiags, 1)
+	assert.Equal(t, codeDoctorRPKIPeerConfigUnapplied, noneDiags[0].Code)
+	assert.Contains(t, noneDiags[0].Message, "without a blackhole community")
+
+	// Parse error (@missing) reaches diagnostics instead of being silently discarded.
+	errDiags := checkRPKIPeerConfig(registry.DoctorCheckContext{
+		Tree: buildTree(nil, []string{"@missing"}),
+	})
+	require.Len(t, errDiags, 1)
+	assert.Equal(t, codeDoctorRPKIPeerConfigUnapplied, errDiags[0].Code)
+	assert.Contains(t, errDiags[0].Message, "could not parse RFC 7999 blackhole agreements")
+	assert.Contains(t, errDiags[0].Message, "@missing")
+	assert.Equal(t, fixRPKIConfigValidate, errDiags[0].Fix)
+}
+
 // TestDoctorCheckRPKIASPAAsTrans proves AC-63: bgp-rpki-config warns when a
 // peer sets remote AS 23456 with asn4 disabled and global ASPA validation
 // enabled, with Fix naming enabling asn4, and stays clean when asn4 is enabled

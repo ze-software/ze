@@ -276,25 +276,39 @@ func nextHopRangesTree(keyThenName ...string) *zeconfig.Tree {
 	return tree
 }
 
-// TestNextHopRangeValidatorRefusesOneRangeTwice asks whether the looking
-// glass's tree validator refuses two entries for one range, naming both
-// entries and ending with the line to remove (AC-12), and whether nested
-// ranges pass.
-func TestNextHopRangeValidatorRefusesOneRangeTwice(t *testing.T) {
-	err := validateNextHopRanges(nextHopRangesTree("198.51.100.0/24", "ixp-lan-a", "198.51.100.1/24", "ixp-lan-b"))
-	if err == nil {
-		t.Fatal("two entries for 198.51.100.0/24 passed the validator")
+func addNextHopAddressGroup(tree *zeconfig.Tree, name string, invert bool, cidrs ...string) {
+	entry := zeconfig.NewTree()
+	for _, member := range cidrs {
+		entry.AddMultiValueMember("cidr", member)
 	}
-	for _, entry := range []string{"next-hop-range 198.51.100.0/24", "next-hop-range 198.51.100.1/24"} {
+	if invert {
+		entry.Set("invert", "yes")
+	}
+	tree.GetOrCreateContainer("policy").AddListEntry("address-group", name, entry)
+}
+
+// TestNextHopRangeValidatorRefusesOneRangeTwice asks whether the looking
+// glass's tree validator refuses two distinct entries that expand to one
+// canonical range, naming both entries and the shared prefix and ending with
+// the line to remove (AC-11, AC-20), and whether nested ranges pass.
+func TestNextHopRangeValidatorRefusesOneRangeTwice(t *testing.T) {
+	tree := nextHopRangesTree("@ix", "IX", "192.0.2.0/24", "Other")
+	addNextHopAddressGroup(tree, "ix", false, "192.0.2.0/24", "2001:db8:ff::/64")
+
+	err := validateNextHopRanges(tree)
+	if err == nil {
+		t.Fatal("two distinct entries expanding to 192.0.2.0/24 passed the validator")
+	}
+	for _, entry := range []string{"next-hop-range @ix", "next-hop-range 192.0.2.0/24", "192.0.2.0/24"} {
 		if !strings.Contains(err.Error(), entry) {
-			t.Errorf("refusal does not name the entry %q: %v", entry, err)
+			t.Errorf("refusal does not name %q: %v", entry, err)
 		}
 	}
 	var operator *opererr.Error
 	if !errors.As(err, &operator) {
 		t.Fatalf("refusal is %T, want an operator error", err)
 	}
-	if want := "delete environment looking-glass next-hop-range 198.51.100.1/24"; operator.Fix() != want {
+	if want := "delete environment looking-glass next-hop-range 192.0.2.0/24"; operator.Fix() != want {
 		t.Errorf("fix = %q, want %q", operator.Fix(), want)
 	}
 
@@ -303,17 +317,120 @@ func TestNextHopRangeValidatorRefusesOneRangeTwice(t *testing.T) {
 	}
 }
 
+// TestNextHopRangeRefusesHostBits validates AC-13: 198.51.100.1/24 (and other
+// non-canonical prefixes with host bits set) are refused with the exact rename
+// repair command, while validateNextHopRanges yields missing @group references
+// to the whole-tree reference walk.
+//
+// PREVENTS: masking host bits silently or preempting the reference walk on
+// missing group definitions.
+func TestNextHopRangeRefusesHostBits(t *testing.T) {
+	for _, tc := range []struct {
+		written string
+		network string
+	}{
+		{"198.51.100.1/24", "198.51.100.0/24"},
+		{"203.0.113.9/24", "203.0.113.0/24"},
+		{"2001:db8::7/64", "2001:db8::/64"},
+	} {
+		t.Run(tc.written, func(t *testing.T) {
+			tree := nextHopRangesTree(tc.written, "ixp-lan-b")
+			_, err := zeconfig.ExtractLGNextHopRanges(tree)
+			if err == nil {
+				t.Fatalf("%s was accepted, want host-bit refusal", tc.written)
+			}
+			var operator *opererr.Error
+			if !errors.As(err, &operator) {
+				t.Fatalf("refusal is %T, want an operator error", err)
+			}
+			wantFix := "rename environment looking-glass next-hop-range " + tc.written + " to " + tc.network
+			if operator.Fix() != wantFix {
+				t.Errorf("fix = %q, want %q", operator.Fix(), wantFix)
+			}
+		})
+	}
+
+	t.Run("missing group deferred to reference walk", func(t *testing.T) {
+		tree := nextHopRangesTree("@missing", "Missing")
+		if err := validateNextHopRanges(tree); err != nil {
+			t.Errorf("validateNextHopRanges preempted reference walk on @missing: %v", err)
+		}
+	})
+}
+
 // TestNextHopRangeValidatorIsRegistered asks whether the refusal is reached
 // through the walk every commit, `ze config validate`, start and reload run,
 // which is what makes it a commit-time refusal: the validator is registered by
 // this package's init (register.go).
 func TestNextHopRangeValidatorIsRegistered(t *testing.T) {
-	tree := nextHopRangesTree("198.51.100.0/24", "ixp-lan-a", "198.51.100.1/24", "ixp-lan-b")
+	tree := nextHopRangesTree("@ix", "IX", "192.0.2.0/24", "Other")
+	addNextHopAddressGroup(tree, "ix", false, "192.0.2.0/24")
+
 	_, err := zeconfig.ValidateCustomSections(tree)
 	if !errors.Is(err, zeconfig.ErrCustomValidation) {
 		t.Fatalf("the config walk answered %v, want the validator's refusal", err)
 	}
 	if !strings.Contains(err.Error(), "name the same range") {
 		t.Errorf("the walk refused for another reason: %v", err)
+	}
+}
+
+// TestNextHopRangeServerWithGroupAndInvert validates AC-11 and AC-17 on
+// LGServer: ranges expanded from a dual-family @group and an inverted @group
+// label matching next hops accurately, while @quarantine (cidr [ none ]) and
+// EmptyComplements leave next hops unlabeled without failing open.
+func TestNextHopRangeServerWithGroupAndInvert(t *testing.T) {
+	tree := nextHopRangesTree("@ix", "IX")
+	addNextHopAddressGroup(tree, "ix", false, "192.0.2.0/24", "2001:db8:ff::/64")
+
+	ranges, err := zeconfig.ExtractLGNextHopRanges(tree)
+	if err != nil {
+		t.Fatalf("extract @ix: %v", err)
+	}
+	srv := testServer()
+	if _, err := srv.UpdateNextHopRanges(ranges); err != nil {
+		t.Fatalf("install @ix ranges: %v", err)
+	}
+	if got := srv.nextHopName("192.0.2.10"); got != "IX" {
+		t.Errorf("192.0.2.10 = %q, want IX", got)
+	}
+	if got := srv.nextHopName("2001:db8:ff::10"); got != "IX" {
+		t.Errorf("2001:db8:ff::10 = %q, want IX", got)
+	}
+	if got := srv.nextHopName("198.51.100.10"); got != "" {
+		t.Errorf("198.51.100.10 = %q, want empty", got)
+	}
+
+	// Simulate policy-only reload changing @ix to explicit nobody and rolling back.
+	nobodyTree := nextHopRangesTree("@ix", "IX")
+	addNextHopAddressGroup(nobodyTree, "ix", false, "none")
+	nobodyRanges, err := zeconfig.ExtractLGNextHopRanges(nobodyTree)
+	if err != nil {
+		t.Fatalf("extract @ix nobody: %v", err)
+	}
+	restore, err := srv.UpdateNextHopRanges(nobodyRanges)
+	if err != nil {
+		t.Fatalf("install nobody ranges: %v", err)
+	}
+	if got := srv.nextHopName("192.0.2.10"); got != "" {
+		t.Errorf("192.0.2.10 under cidr [ none ] = %q, want empty", got)
+	}
+	restore()
+	if got := srv.nextHopName("192.0.2.10"); got != "IX" {
+		t.Errorf("192.0.2.10 after rollback = %q, want IX", got)
+	}
+
+	// EmptyComplements contributes zero labels cleanly.
+	emptyCompTree := nextHopRangesTree("@empty-cover", "EmptyCover")
+	addNextHopAddressGroup(emptyCompTree, "empty-cover", true, "0.0.0.0/0")
+	emptyCompRanges, err := zeconfig.ExtractLGNextHopRanges(emptyCompTree)
+	if err != nil {
+		t.Fatalf("extract EmptyComplements: %v", err)
+	}
+	if _, err := srv.UpdateNextHopRanges(emptyCompRanges); err != nil {
+		t.Fatalf("install EmptyComplements: %v", err)
+	}
+	if got := srv.nextHopName("192.0.2.10"); got != "" {
+		t.Errorf("192.0.2.10 under EmptyComplements = %q, want empty", got)
 	}
 }

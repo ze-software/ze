@@ -15,7 +15,9 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/naming"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -99,6 +101,7 @@ func ResolveBGPTree(tree *config.Tree) (map[string]any, error) {
 		}
 	}
 
+	groups := activePolicyLookup(tree)
 	var dynamicGroups []DynamicGroupTemplate
 
 	// Resolve grouped peers: bgp { group <name> { peer <name> { } } }
@@ -117,7 +120,7 @@ func ResolveBGPTree(tree *config.Tree) (map[string]any, error) {
 
 		// Detect dynamic group: connection > remote > ip == "dynamic".
 		if config.IsDynamicBGPGroup(groupFields) && !collidingNames[groupName] {
-			tmpl, err := resolveDynamicGroup(groupName, groupFields, bgpDefaults, peerSchema)
+			tmpl, err := resolveDynamicGroup(groupName, groupFields, bgpDefaults, peerSchema, groups)
 			if err != nil {
 				return nil, err
 			}
@@ -223,8 +226,26 @@ type DynamicGroupTemplate struct {
 	Template  map[string]any
 }
 
+// activePolicyLookup returns a policygroup.Lookup over tree's active policy
+// container. When policy is absent or inactive in a complete config tree, it
+// returns an empty delivered section so unknown @name references report
+// unknown-group errors.
+func activePolicyLookup(tree *config.Tree) policygroup.Lookup {
+	if tree == nil {
+		return policygroup.FromSection(map[string]any{})
+	}
+	policyTree := tree.GetContainer(policy.RootName)
+	if policyTree == nil {
+		return policygroup.FromSection(map[string]any{})
+	}
+	if policyTree.IsInactive() {
+		return policygroup.FromSection(map[string]any{})
+	}
+	return config.PolicyLookup(tree)
+}
+
 // resolveDynamicGroup validates and resolves a dynamic group into a template.
-func resolveDynamicGroup(groupName string, groupFields, bgpDefaults map[string]any, peerSchema config.Node) (DynamicGroupTemplate, error) {
+func resolveDynamicGroup(groupName string, groupFields, bgpDefaults map[string]any, peerSchema config.Node, groups policygroup.Lookup) (DynamicGroupTemplate, error) {
 	if _, ok := groupFields["connection"].(map[string]any); !ok {
 		return DynamicGroupTemplate{}, fmt.Errorf("bgp/group %s: missing connection block", groupName)
 	}
@@ -235,12 +256,12 @@ func resolveDynamicGroup(groupName string, groupFields, bgpDefaults map[string]a
 
 	// Validate: range is required when ip is dynamic. The ranges are read by
 	// the one reader of `connection > remote` (config.BGPRemoteRanges), which
-	// CoPP's neighbor set reads too.
-	ranges, hasRange, err := config.BGPRemoteRanges(remoteMap)
+	// CoPP's neighbor set and the bus participant resolver read too.
+	rangeRes, err := config.BGPRemoteRanges(groupName, remoteMap, groups)
 	if err != nil {
 		return DynamicGroupTemplate{}, fmt.Errorf("bgp/group %s: %w", groupName, err)
 	}
-	if !hasRange {
+	if !rangeRes.Present {
 		return DynamicGroupTemplate{}, fmt.Errorf("bgp/group %s: ip dynamic requires at least one range", groupName)
 	}
 
@@ -254,7 +275,7 @@ func resolveDynamicGroup(groupName string, groupFields, bgpDefaults map[string]a
 		return DynamicGroupTemplate{}, fmt.Errorf("bgp/group %s: dynamic group requires connect false", groupName)
 	}
 
-	if len(ranges) == 0 {
+	if len(rangeRes.Ranges) == 0 && !rangeRes.Dormant() {
 		return DynamicGroupTemplate{}, fmt.Errorf("bgp/group %s: ip dynamic requires at least one valid range", groupName)
 	}
 
@@ -285,7 +306,7 @@ func resolveDynamicGroup(groupName string, groupFields, bgpDefaults map[string]a
 
 	return DynamicGroupTemplate{
 		GroupName: groupName,
-		Ranges:    ranges,
+		Ranges:    rangeRes.Ranges,
 		MaxPeers:  maxPeers,
 		RSClient:  rsClient,
 		Template:  resolved,

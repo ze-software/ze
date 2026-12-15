@@ -11,9 +11,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/rib/routetype"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // relaxAttrs is ORIGIN, NEXT_HOP nh, LOCAL_PREF 100 and a one-hop AS_PATH
@@ -108,6 +110,83 @@ func TestRIBReselectOnBlackholeRuleChange(t *testing.T) {
 
 	require.NoError(t, tx.Rollback())
 	require.NotEqual(t, routetype.Blackhole, blackholeLocRIBType(t, loc, host), "the rollback reselects it back to an ordinary route")
+}
+
+// TestRIBPolicyOnlyReloadBlackhole proves policy-only reloads of blackhole
+// address-groups in bgp-rib: editing an address-group referenced by blackhole
+// prefixes re-resolves the retained raw BGP blackhole configuration and
+// triggers reselectAIGPRoutes without a BGP section or new UPDATE, rollback
+// restores the previous honoring decision, changing the group to none or an
+// empty complement withdraws both authorization and default agreement, and
+// deleting the referenced group is refused at verify.
+// VALIDATES: bgp-rib re-resolves blackhole @group prefixes and reselects routes
+// on policy-only reloads, clearing default agreement on none or empty complements.
+// PREVENTS: policy-only reloads leaving stale blackhole authorizations until a
+// subsequent bgp edit or route UPDATE.
+func TestRIBPolicyOnlyReloadBlackhole(t *testing.T) {
+	peer := netip.MustParseAddr("192.0.2.1")
+	r := newTestRIBManagerWithBus(newTestEventBus())
+	loc := electionFixtureLocRIB(t, r, netip.MustParseAddr("192.168.1.1"))
+	r.peerMeta[1] = &peerMetadata{Address: peer, PeerASN: 65001, LocalASN: 65000}
+	routes := storage.NewPeerRIB(peer.String())
+	r.bgpPeers[1] = routes
+	t.Cleanup(routes.Release)
+
+	tx := r.newConfigTx(false)
+	bgpSection := sdk.ConfigSection{
+		Root: configRootBGP,
+		Data: `{"bgp":{"peer":{"edge":{"connection":{"remote":{"ip":"192.0.2.1"}},"blackhole":{"prefixes":["@victims"]}}}}}`,
+	}
+	policySection := func(groupJSON string) sdk.ConfigSection {
+		return sdk.ConfigSection{
+			Root: policy.RootName,
+			Data: `{"policy":{"address-group":` + groupJSON + `}}`,
+		}
+	}
+
+	// Deliver bgp before policy to verify section-order independence.
+	require.NoError(t, tx.Configure([]sdk.ConfigSection{
+		bgpSection,
+		policySection(`{"victims":{"cidr":["203.0.113.0/24"]}}`),
+	}))
+
+	routes.Insert(family.IPv4Unicast, blackholeAttrBytes([4]byte{192, 168, 1, 1}, blackholeValue), ipv4Prefix(32, 198, 51, 100, 7))
+	r.reselectAIGPRoutes()
+	victim := netip.MustParsePrefix("198.51.100.7/32")
+	require.NotEqual(t, routetype.Blackhole, blackholeLocRIBType(t, loc, victim), "victim outside initial @victims stays ordinary")
+
+	// Policy-only reload adds 198.51.100.0/24 to @victims; no bgp section delivered.
+	require.NoError(t, tx.Verify([]sdk.ConfigSection{
+		policySection(`{"victims":{"cidr":["198.51.100.0/24"]}}`),
+	}))
+	require.NoError(t, tx.Apply())
+	require.Equal(t, routetype.Blackhole, blackholeLocRIBType(t, loc, victim), "policy-only reload reselects stored route into discard")
+
+	// Rollback restores the prior policy group and reselects back to ordinary.
+	require.NoError(t, tx.Rollback())
+	require.NotEqual(t, routetype.Blackhole, blackholeLocRIBType(t, loc, victim), "rollback restores ordinary route type")
+
+	// Apply again, then set @victims to explicit none and EmptyComplements.
+	require.NoError(t, tx.Verify([]sdk.ConfigSection{
+		policySection(`{"victims":{"cidr":["198.51.100.0/24"]}}`),
+	}))
+	require.NoError(t, tx.Apply())
+	require.Equal(t, routetype.Blackhole, blackholeLocRIBType(t, loc, victim))
+
+	for _, emptyDef := range []string{
+		`{"victims":{"cidr":["none"]}}`,
+		`{"victims":{"cidr":["0.0.0.0/0"],"invert":"yes"}}`,
+	} {
+		require.NoError(t, tx.Verify([]sdk.ConfigSection{policySection(emptyDef)}))
+		require.NoError(t, tx.Apply())
+		require.NotEqual(t, routetype.Blackhole, blackholeLocRIBType(t, loc, victim), "empty/nobody group withdraws discard")
+		installed := r.blackholeCfg.Load()
+		require.NotNil(t, installed)
+		require.Empty(t, *installed, "no default agreement remains when last grant becomes %s", emptyDef)
+	}
+
+	// Deleting @victims while still referenced by retained blackhole config is refused.
+	require.Error(t, tx.Verify([]sdk.ConfigSection{policySection(`{}`)}))
 }
 
 // TestReselectKeyOneElectionPerRoute proves the reselect walk's dedupe key:

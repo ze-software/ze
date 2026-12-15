@@ -1126,9 +1126,30 @@ withdraws the two plugin proposals of 2026-11-30. Keep the existing failure path
   up and reports the stopped plugin. The operator can correct the cause
   and run `ze request plugin restart <name>`. There is no automatic loop.
 
+Service-block startup exclusion (`excludeInvalidServiceBlocks`) also supports
+nested keyed wildcards (`entryBlockPrefix`, `matchWildcardServiceBlock`) so
+BGP registers `bgp/peer[*]`, `bgp/group[*]`, and `bgp/group[*]/peer[*]`. A
+failure confined to one grouped peer drops only that peer while keeping its
+siblings and the enclosing group, and `excludedAncestor` subsumes a failing
+grouped peer under a failing enclosing `bgp/group[*]` in the same pass. MRT
+(`mrt`) and CoPP (`control-plane-protection`) each register their own root as
+an isolated service block, while `environment/looking-glass/next-hop-range`
+keeps its narrower range-label block. Essential `policy/statement` and
+`policy/prefix-list` definitions stay protected by `policy`'s `HoldsBoot: true`,
+and global `bgp/blackhole/prefixes` is protected by BGP's narrow
+`BootHoldRoots: ["bgp/blackhole"]` rather than setting `HoldsBoot: true` on the
+whole `bgp` root, so VPP startup pruning of kernel-only
+`bgp/.../connection/ttl` continues to work while invalid global blackhole
+authorization still refuses startup.
+
 <!-- source: internal/component/plugin/server/startup.go -- runPluginStartup -->
 <!-- source: internal/component/plugin/server/startup_optional.go -- optionalOnlyStartups -->
-<!-- source: internal/component/config/service_blocks.go -- groupScopedFailures, excludeInvalidServiceBlocks -->
+<!-- source: internal/component/config/service_blocks.go -- RegisterServiceBlock, entryBlockPrefix, matchWildcardServiceBlock, excludedAncestor, groupScopedFailures, excludeInvalidServiceBlocks -->
+<!-- source: internal/component/config/dataplane_start_exclude.go -- bootHolders -->
+<!-- source: internal/component/plugin/registry/registry.go -- Registration.BootHoldRoots -->
+<!-- source: internal/component/bgp/plugin/register.go -- init -->
+<!-- source: internal/plugins/copp/register.go -- init -->
+<!-- source: internal/plugins/mrt/register.go -- init -->
 <!-- source: cmd/ze/hub/service_not_started.go -- excludedBlockReport, serviceBlockRefusal -->
 <!-- source: cmd/ze/hub/service_not_started_test.go -- TestExcludedServiceOperatorRefusal -->
 <!-- source: internal/component/plugin/server/failure_policy.go -- applyFailurePolicy, stopDaemonOnStartupFailure -->
@@ -1864,6 +1885,34 @@ monotonic message IDs. These continuations do not count as more physical receive
 <!-- source: internal/component/bgp/reactor/recovery_owed.go -- recoveryOwedFor, run, decide -->
 
 <!-- source: internal/component/bgp/reactor/filter_ordered.go -- buildOrderedIngressSteps, buildOrderedEgressSteps -->
+
+#### Policy address-group resolution and `ConfigReads: ["policy"]`
+
+In-process policy compilers (`policy.CompilePrefixEntries`,
+`policy.CompileNextHopPrefixes`, `policychain.compileBGPPrefixCondition`,
+`policychain.compileBGPNextHopCondition`, and `filter_prefix.parsePrefixLists`)
+resolve `@<address-group>` references through `policy.InstanceResolver` over
+`policy.Registry.LookupData` (or the delivered `policy` section), so forked and
+in-process readers see the same candidate definitions with no new RPC seam.
+`bgp`, `bgp-filter-community`, `bgp-rpki`, `copp`, and `mrt` join `bgp-rib`,
+`bgp-filter-prefix`, `ospf`, and `isis` in declaring `policy` under
+`ConfigReads`, ensuring a `policy`-only transaction delivers the updated groups
+without auto-loading opt-in plugins. On a `policy`-only edit, `bgp-rib`
+re-resolves its retained raw `blackholecfg.Raw` against the updated `policy`
+section, BGP export chains reconcile affected established peers asynchronously
+through the existing export-reconciliation worker, and BGP import chains apply
+the updated membership on the next UPDATE.
+<!-- source: internal/component/policy/match_prefix.go -- LookupFromResolver, CompilePrefixEntries, ExpandPrefixBounds -->
+<!-- source: internal/component/policy/match_route.go -- CompileNextHopPrefixes -->
+<!-- source: internal/component/bgp/policychain/match_prefix.go -- compileBGPPrefixCondition, compileBGPNextHopCondition -->
+<!-- source: internal/component/bgp/plugins/filter_prefix/config.go -- parsePrefixLists, parseOneEntry -->
+<!-- source: internal/component/bgp/blackholecfg/blackholecfg.go -- Extract, Raw.Resolve -->
+<!-- source: internal/component/bgp/plugin/register.go -- init -->
+<!-- source: internal/component/bgp/plugins/filter_community/register.go -- init -->
+<!-- source: internal/component/bgp/plugins/rpki/register.go -- init -->
+<!-- source: internal/component/bgp/plugins/rib/register.go -- init -->
+<!-- source: internal/plugins/copp/register.go -- init -->
+<!-- source: internal/plugins/mrt/register.go -- init -->
 
 Three categories of filters:
 

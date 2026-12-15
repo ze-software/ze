@@ -10,13 +10,13 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
 	"github.com/ze-software/ze/internal/component/policy"
-	"github.com/ze-software/ze/internal/core/configvalue"
 )
 
-// compileBGPPrefixCondition compiles the inline `when { prefix <cidr> { ge; le; } }`
-// condition over one BGP NLRI prefix. The compiled check allocates nothing.
-func compileBGPPrefixCondition(value any, _ policy.InstanceResolver) (policy.ConditionCheck[MatchRoute], error) {
-	entries, err := policy.CompilePrefixEntries(value)
+// compileBGPPrefixCondition compiles the inline `when { prefix <member> { ge; le; } }`
+// condition over one BGP NLRI prefix, resolving @group references through
+// resolve. The compiled check allocates nothing.
+func compileBGPPrefixCondition(value any, resolve policy.InstanceResolver) (policy.ConditionCheck[MatchRoute], error) {
+	entries, err := policy.CompilePrefixEntries(value, resolve)
 	if err != nil {
 		return nil, err
 	}
@@ -25,21 +25,14 @@ func compileBGPPrefixCondition(value any, _ policy.InstanceResolver) (policy.Con
 	}, nil
 }
 
-// compileBGPNextHopCondition compiles `when { next-hop [ <prefix> ... ]; }`
+// compileBGPNextHopCondition compiles `when { next-hop [ <member> ... ]; }`
 // over a BGP UPDATE's NEXT_HOP or MP_REACH_NLRI next hop, including any
-// overlay written by an earlier rule or chain member. The check allocates nothing.
-func compileBGPNextHopCondition(value any, _ policy.InstanceResolver) (policy.ConditionCheck[MatchRoute], error) {
-	raw := configvalue.LeafList(value)
-	if len(raw) == 0 {
-		return nil, fmt.Errorf("next-hop condition requires at least one CIDR prefix (for example 192.0.2.0/24)")
-	}
-	prefixes := make([]netip.Prefix, 0, len(raw))
-	for _, s := range raw {
-		p, err := netip.ParsePrefix(s)
-		if err != nil {
-			return nil, fmt.Errorf("%q is not an address prefix (for example 192.0.2.0/24): %w", s, err)
-		}
-		prefixes = append(prefixes, p.Masked())
+// overlay written by an earlier rule or chain member, resolving @group
+// references through resolve. The check allocates nothing.
+func compileBGPNextHopCondition(value any, resolve policy.InstanceResolver) (policy.ConditionCheck[MatchRoute], error) {
+	prefixes, err := policy.CompileNextHopPrefixes("when next-hop", value, policy.LookupFromResolver(resolve))
+	if err != nil {
+		return nil, err
 	}
 	reader, err := policyview.ReaderFor(policy.FieldNextHop)
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/firewall"
+	policycomp "github.com/ze-software/ze/internal/component/policy"
 )
 
 // VALIDATES: AC-8 -- copp registers its config table builder "copp" with the
@@ -57,7 +58,7 @@ func TestCoppRegistersItsTableBuilder(t *testing.T) {
 		}
 
 		// Parse the exact same sections OnConfigure/OnConfigVerify receive and compare.
-		sections, err := config.BuildPluginConfigSections(tree.ToPluginMap(), []string{configRoot, bgpConfigRoot})
+		sections, err := config.BuildPluginConfigSections(tree.ToPluginMap(), []string{configRoot, bgpConfigRoot, policycomp.RootName})
 		if err != nil {
 			t.Fatalf("BuildPluginConfigSections: %v", err)
 		}

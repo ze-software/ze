@@ -3,6 +3,7 @@ module ze-copp-conf {
     prefix copp;
 
     import ze-extensions { prefix ze; }
+    import ze-policy-conf { prefix policy; }
 
     description
         "Control-plane policing configuration for Ze.
@@ -10,6 +11,10 @@ module ze-copp-conf {
          (TCP/179): an access list admits configured BGP neighbors
          and trusted sources and drops every other source, and an
          optional rate limits new connections from the neighbors.";
+
+    revision 2026-12-14 {
+        description "Switch trusted-source to policy:address-member for policy address-group references, bare host addresses, and none.";
+    }
 
     revision 2026-10-27 {
         description "Access list built from the BGP neighbors; rate optional; over-limit-policy defaults to drop.";
@@ -76,16 +81,15 @@ module ze-copp-conf {
             }
 
             leaf-list trusted-source {
-                type string;
-                ze:validate "ipv4-prefix|ipv6-prefix";
+                type policy:address-member;
                 description
-                    "Ze adds one accept term for each prefix, ahead of the neighbor terms.
-                     The term matches TCP from that source to a protected port, so a
+                    "Ze adds one accept term for each resolved prefix, ahead of the neighbor
+                     terms. The term matches TCP from that source to a protected port, so a
                      trusted source is never dropped and never meets the rate limit. Use it
-                     for a source that is not a configured BGP neighbor, such as a
-                     monitoring host. Ze refuses a value that is not an IPv4 prefix or an
-                     IPv6 prefix.";
-                ze:help "Source prefixes accepted without being BGP neighbors, and never rate limited.";
+                     for a source that is not a configured BGP neighbor, such as a monitoring
+                     host. Accepts canonical IPv4 or IPv6 prefixes, bare host addresses,
+                     @address-group references from policy, or none alone.";
+                ze:help "Trusted prefixes, hosts, @address-group references, or none, never rate limited.";
             }
 
             leaf over-limit-policy {

@@ -6,8 +6,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/policy"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -25,10 +27,14 @@ func TestCoppRegistration(t *testing.T) {
 	if len(reg.ConfigRoots) != 1 || reg.ConfigRoots[0] != "control-plane-protection" {
 		t.Errorf("ConfigRoots = %v, want [control-plane-protection]", reg.ConfigRoots)
 	}
-	// bgp is READ, never owned: a config that holds only bgp must not load
-	// copp, which keeps CoPP opt-in (spec-bcp194-3-session D-9).
-	if !slices.Equal(reg.ConfigReads, []string{"bgp"}) {
-		t.Errorf("ConfigReads = %v, want [bgp]", reg.ConfigReads)
+	// bgp and policy are READ, never owned: a config that holds only bgp or
+	// policy must not load copp, which keeps CoPP opt-in.
+	if !slices.Equal(reg.ConfigReads, []string{bgpConfigRoot, policy.RootName}) {
+		t.Errorf("ConfigReads = %v, want [%s %s]", reg.ConfigReads, bgpConfigRoot, policy.RootName)
+	}
+	blockPath, _, matched := config.MatchServiceBlock("control-plane-protection/bgp/trusted-source")
+	if !matched || blockPath != configRoot {
+		t.Errorf("MatchServiceBlock(trusted-source) = (%q, %v), want (%q, true)", blockPath, matched, configRoot)
 	}
 }
 

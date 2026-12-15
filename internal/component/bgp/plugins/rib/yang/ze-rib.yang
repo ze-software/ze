@@ -3,6 +3,7 @@ module ze-rib {
     prefix rib;
 
     import ze-bgp-conf { prefix bgp; }
+    import ze-policy-conf { prefix policy; }
     import ze-types { prefix zt; }
     import ze-extensions { prefix ze; }
 
@@ -10,6 +11,13 @@ module ze-rib {
         "RIB (Routing Information Base) plugin for Ze.
          Tracks Adj-RIB-In (routes from peers) and Adj-RIB-Out (routes to peers).
          Supports ADD-PATH (RFC 7911) with per-path-id storage.";
+
+    revision 2026-12-14 {
+        description
+          "Switch blackhole prefixes to policy:address-member so global, group,
+           peer and grouped-peer blackhole authorizations accept @group
+           references, bare host addresses and explicit none.";
+    }
 
     revision 2026-11-28 {
         description
@@ -148,7 +156,7 @@ module ze-rib {
             }
 
             leaf-list prefixes {
-                type string;
+                type policy:address-member;
                 ze:cumulative;
                 description "The prefixes this PEER is authorized to advertise. Ze honors a
                              received blackhole announcement only when one of them covers
@@ -156,6 +164,12 @@ module ze-rib {
                              first condition, in the RFC's own words. The announced prefix
                              is 'covered by an equal or shorter IP prefix that the
                              neighboring network is authorized to advertise'.
+
+                             Each member is a canonical CIDR prefix, a bare host address
+                             (normalized to /32 or /128), an @address-group reference, or
+                             none standing alone. Prefixes with host bits set are refused.
+                             Each cumulative level resolves before merging, so explicit
+                             none adds no authorization without erasing outer grants.
 
                              The container already says blackhole, so the leaf does not
                              repeat it.
@@ -172,7 +186,7 @@ module ze-rib {
                              vector, and an open default would let any peer discard traffic
                              for any prefix it names.";
                 ze:help
-                  "The prefixes this peer is authorized to advertise.";
+                  "Prefixes, hosts, @address-group references, or none this peer may blackhole.";
             }
         }
     }

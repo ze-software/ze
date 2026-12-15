@@ -1,0 +1,167 @@
+# Test: a dynamic BGP group whose `range` names `@branches` admits a peer
+#       connecting from inside `@branches` and refuses a peer connecting from
+#       outside `@branches`, while `range [ @empty ]` alone is refused.
+# QUESTION: When `bgp group branches` sets `connection remote range [ @branches ]`
+#           where `branches` holds `127.0.0.2/31` and `2001:db8:20::/48`, does a
+#           peer dialing from `127.0.0.2` establish dynamically while a peer
+#           dialing from `127.0.0.4` is closed before any BGP OPEN bytes, and
+#           does `ze config validate` refuse `range [ @empty ]` alone?
+# WHY A FUNCTIONAL TEST: Unit tests read BGPRemoteRanges directly; only a running
+#                        daemon proves config -> BGPRemoteRanges -> dynamic group
+#                        listener -> TCP accept -> tryCreateDynamicPeerAt ->
+#                        established dynamic session vs closed outside socket.
+# VALIDATES: spec-address-group-consumers-2-bgp-policy AC-6, AC-7.
+# PREVENTS:  dynamic groups failing to expand `@group` ranges, failing open to
+#            addresses outside `@branches`, or accepting an empty-only range.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+option=env:var=ze.log.bgp.reactor:value=info
+
+# Active BGP peer inside @branches (127.0.0.2 is in 127.0.0.2/31).
+stdin=peer-inside:terminator=EOF_PEER_INSIDE
+option=linger:value=true
+option=asn:value=65010
+option=tcp_connections:value=1
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER_INSIDE
+
+# AC-7 negative config: dynamic group with only an empty @empty range must be refused.
+stdin=empty-range:refused=config-yang-reference:terminator=EOF_EMPTY_RANGE
+policy {
+	address-group empty { }
+}
+bgp {
+	group branches {
+		connection {
+			remote {
+				ip dynamic;
+				connect false;
+				range [ @empty ];
+			}
+			local {
+				ip 127.0.0.1;
+				accept true;
+			}
+		}
+		session {
+			asn { local 65000; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+	}
+}
+EOF_EMPTY_RANGE
+
+tmpfs=dynamic-range.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+policy {
+	address-group branches {
+		cidr [ 127.0.0.2/31 2001:db8:20::/48 ];
+	}
+}
+bgp {
+	group branches {
+		connection {
+			remote {
+				ip dynamic;
+				connect false;
+				range [ @branches ];
+			}
+			local {
+				ip 127.0.0.1;
+				accept true;
+			}
+		}
+		session {
+			asn { local 65000; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast {
+					mode enable;
+					prefix { maximum 10000; }
+				}
+			}
+			capability { graceful-restart disable; }
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+# Probe dialing from 127.0.0.4 (outside 127.0.0.2/31): Ze must close the socket
+# immediately with zero BGP bytes sent back.
+tmpfs=probe-outside.py:mode=755:terminator=EOF_PROBE
+#!/usr/bin/env python3
+import socket
+import sys
+
+port = int(sys.argv[1])
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.settimeout(5.0)
+s.bind(("127.0.0.4", 0))
+s.connect(("127.0.0.1", port))
+try:
+    data = s.recv(256)
+except ConnectionResetError:
+    data = b""
+finally:
+    s.close()
+
+if data != b"":
+    raise SystemExit(f"expected immediate close for outside peer 127.0.0.4, got {data!r}")
+print("OK: outside peer 127.0.0.4 refused with zero bytes")
+EOF_PROBE
+
+# AC-7: empty-only range group is refused at validation.
+cmd=foreground:seq=1:exec=ze config validate -:stdin=empty-range:exit=1
+expect=stdout:contains=@empty
+
+# AC-6: start daemon and dial from 127.0.0.2 (inside @branches).
+cmd=background:seq=2:exec=ze start dynamic-range.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=dynamic peer created
+expect=stderr:contains=session established
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=peer-inside:name=peer1
+
+# Wait until the dynamic peer from 127.0.0.2 is established.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp | json" 127.0.0.2 established:exit=0
+expect=stdout:contains=OK:
+
+# Probe from 127.0.0.4 (outside @branches) and verify it is refused and never added as a peer.
+cmd=foreground:seq=5:exec=python3 probe-outside.py $PORT:exit=0
+expect=stdout:contains=OK: outside peer 127.0.0.4 refused with zero bytes
+
+cmd=foreground:seq=6:exec=ze cli -c "show bgp | json":exit=0
+expect=stdout:contains=127.0.0.2
+expect=stdout:contains=established
+reject=stdout:contains=127.0.0.4
+
+cmd=stop:seq=7:name=daemon:signal=term
+cmd=stop:seq=8:name=peer1:signal=term
