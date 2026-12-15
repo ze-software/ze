@@ -164,6 +164,10 @@ cosmetic (enforcement lands elsewhere and is done); the nushell item leaves thre
 working shells; both 2026-08-03 items are vocabulary and ergonomics on surfaces that
 work today. Do not let the spec's existence imply urgency it does not have.
 
+### Work item (re-homed 2026-12-15 from `spec-cli-command-rationalization-families`)
+
+- **Editor commit reload failure rendered as success style (`plan/journal/failure-shown-as-success.md`, 2026-12-12)** - Commit `1d3de166fe` (`reloadFailure` in `internal/component/cli/model_commands_commit.go`) moved multiline reload failures into the wrapping viewport, while `feedbackLine` (`internal/component/cli/model_render.go`) still renders `commit failed:` status messages in `successStyle` (only `commit blocked` uses `errorStyle`) and single-line reload failures still refresh the config viewport. Return reload failures as errors so they draw in `errorStyle` and remain visible in the viewport.
+
 ## Required Reading
 
 ### Architecture Docs
@@ -286,6 +290,7 @@ work today. Do not let the spec's existence imply urgency it does not have.
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `identity-default-hides-a-mapping.md` | 2026-12-05 | editor validation hints in a view under an `edit` path |
+| `failure-shown-as-success.md` | 2026-12-12 | A failed editor commit is drawn as a success, and the viewport shows the config instead of the error |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |

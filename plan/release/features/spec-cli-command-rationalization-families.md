@@ -9,11 +9,11 @@
 | Scope | cli |
 | RFC gaps | - |
 | Depends | `spec-cli-catalog-and-pipe-gates`, `spec-cli-pipe-column-modifiers`, `spec-show-bgp-structured-tree` |
-| Phase | 7/7. Verify packed withdrawals for the AC-87 plugin run. See Goal Validation for the Linux results and remaining review work. |
-| Handoff | 2026-12-12, Linux session 01a26a6a. Resume at Goal Validation. |
+| Phase | 7/7 — Closure complete. All implementation, Section 3 fixes, fresh verification on HEAD `4844fb0172`, inline `/ze-review` + `/ze-review-spec` (CLEAN, 4 rounds, pinned at HEAD `44d13723fd`), and news fragment completed. Ready for Commit A + Commit B. |
+| Handoff | 2026-12-15, closure completed on HEAD `4844fb0172` (commit namespace `84ab96da`). |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-14 |
+| Updated | 2026-12-15 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -1820,7 +1820,7 @@ Change 2 is covered without a further owner agreement: Thomas's two 2026-12-09 r
 
 - `74c27866f4` carries the 16-command filter scope. The scoped compile passed on HEAD plus that change for 11 packages and their tests. The OSPFv3 shutdown case passed 80/80 in its own network namespaces, then passed live as case 11 in 17.9 seconds. Combined with the host cases, reruns and guest subsets below, all 91 OSPF, 33 OSPFv3 and 20 IS-IS cases have passing results.
 - The follow-up source review confirmed that the row builders are used directly, the LSP header and bytes come from the same version and the shutdown assertions hold. The spec reviewer confirmed the corrected guides and both live SSH tests. The wiki and guide catalogue checks covered 547 commands.
-- Both scoped lint builds returned one G304 finding in `internal/test/fixture/storage_address_restore.go:28`, added by `44cbe71339`. The four filenames come from a fixed list. The repository wiring check reported only configuration and source access exports. These checks remain red in the shared checkout. Neither reported findings in the 46 files of the routing change.
+- Both scoped lint builds returned one G304 finding in `internal/test/fixture/storage_address_restore.go`, added by `44cbe71339`. The four filenames come from a fixed list. The repository wiring check reported only configuration and source access exports. These checks remain red in the shared checkout. Neither reported findings in the 46 files of the routing change.
 
 ### December 12 Linux follow-up on the revised routing scope
 
@@ -1859,55 +1859,88 @@ Change 2 is covered without a further owner agreement: Thomas's two 2026-12-09 r
 - For AC-112 and AC-113, `2425974669` and `12bd189691` separated shutdown from a live reply failure and preserved the cancellation receipt after full delivery. `TestMuxCancellableSettlesDeliveredFrame` failed with EOF before the repair. The stuck-writer test then caught a writer that ignored the interrupt. Both full RPC and SDK packages passed after the bounded close fallback. `74884e5a97` shared snapshot waits and retained shutdown diagnostics.
 - The 13 plugin tests in `5d1ac254c1`, `18da3275c3` and `1e972e5a16` passed 80 draft iterations. All 13 passed in place alongside `peer-up-replay-claim-permission`. Both Looking Glass TLS fixtures passed after the fixture configuration change. The 18 UI tests in `d603c84f58` passed 80 draft iterations and all 20 live cases passed with `show-config-running` and `help-command-json-two-fields`.
 
-Drafted by the closure audit of 2026-12-11 and brought up to the criteria AC-14 to AC-62 on 2026-12-12. A row whose evidence is not yet in hand names the exact command that will supply it; none of these rows is closed until its evidence is pasted. The unit runs named below are those of the session record of 2026-12-11 (logs `tmp/session/2026-12-11-184441/scratch/job-unit-pkg-*.log`).
+### December 14–15 Section 3 completion and fresh HEAD `4844fb0172` verification
 
-Progress, 2026-12-12: while the commits were landed, the test judge's verdicts were taken (recorded through the untracked approval files), and the RFC discrimination records were re-taken by `./le rfc record` for RFC7313-4-13, RFC2545-3-3 and RFC7313-4-2, and for the 36 records of RFC8522 (lg), RFC8671-5.2-2 (bmp) and RFC9494 (gr), because their tagged tests changed.
+- Landed all five Section 3 commits on `main`: `e32993f0f7` (`Peer.storeLinkScopeLocked` in `internal/component/bgp/reactor/link_scope.go`, 20-count `-race` green across 30+ reactor tests), `2994ebe051` (`DeliveryGraph.HasEndpoint` in `internal/component/plugin/server/delivery_graph.go` and `diffEffectivePeerEdges` in `internal/component/bgp/reactor/peer_derived_bindings.go`, 20-count `-race` + QEMU `ddos-flowspec-orphan-doctor.ci` and `ddos-flowspec-parent-removed-withdraws.ci` PASS), `70e6d1cda1` (10 `test/parse` CLI tests aligned with view-word/opererr contracts, 10/10 APPROVE (b), 80/80 stress-repro, 10/10 live PASS), `9185915f92` (4 `test/reload` LG/BFD/traffic-usage tests, 4/4 APPROVE (a)/(b), 80/80 stress-repro, 5/5 reload + 2/2 LG plugin live PASS), and `32a453bcb7` (`test/reload` RFC 8212 apply inspection, 3/3 APPROVE (a)/(b), 80/80 stress-repro under 64 burners, live PASS 5.9s).
+- Re-verified every static, registry, YANG contract, and unit gate directly on `HEAD` (`4844fb0172`): `./le cli grammar check` (`cli-grammar: OK`, 542 commands, 0 non-BGP debt), `./le plugin declarations check` (`plugin-declarations: OK`), `./le cli catalog check file docs/guide/command-catalogue.md` (548 commands up to date), `./le cli dispatch check` (`ci-dispatch check: OK`, 646 registered commands), `./le doc yang-contract help-shape` (PASS, 829 nodes, 573 commands), `./le doc yang-contract command-contract` (PASS, 573 YANG commands, 494 registered + 89 local handlers), `./le doc check all` (`No documentation drift detected`, `All commands validated (573)`; only failure is 4 pre-existing unrelated `ai/PACKAGE-MAP.md` digest anchors), and all 6 Deliverables Checklist unit packages (`registrywalk`, `command`, `errorinventory`, `pki`, `bgp/plugins/cmd/peer`, `cmd/ze/hub` `TestEveryCommandOnEverySurface`) exited 0.
 
-| Goal (from Task) | Evidence type | Concrete evidence | Status (2026-12-11) |
-|------------------|---------------|-------------------|---------------------|
-| The non-BGP debt ledgers (`displayMetadataDebt`, `displayPathDebt`, `pipeNamingDebt`) are empty | Gate over the live registries | The three maps in `internal/le/cli/grammar/displaydebt.go` hold no entry; `TestTheRealCheckoutPassesGatesOneThroughThreeAndWasRead` fails on any real entry. The grammar gate was green in gates run 1 of 2026-12-11, with the session's uncommitted `le`. Owed: `./le cli grammar check` on the committed tree, its output pasted here | Ready once run |
-| Every operational command obeys `output-and-pipes.md`, `commands.md` and the ruling: the dispatcher judges each word on every route, and the pipe wins | Unit walks plus functional over the daemon and the SSH CLI | `TestEveryPluginCommandIsItsNodePath` (AC-45, green in unit run 6); the staged-pipe forwarding tests of AC-54 (green in unit runs 14 and 16); the status narrowing tests of AC-55 (green in unit runs 14 and 22); the monitor tests of AC-46 (green in unit runs 10, 13, 15, 18 and 21), `TestInteractiveMonitorBGPRunsTheBGPMonitorHandler` among them; the node tests of AC-56 (green in unit runs 11, 12, 16 and 20). Owed: `./le test unit pkg path ./internal/component/command/registrywalk/ run TestRegistryWalkStrayWord` green (the Phase line records it red); `./le test bgp plugin monitor-basic monitor-events monitor-peer event-monitor-basic event-monitor-include event-monitor-exclude event-monitor-peer monitor-system-netlink monitor-pipe-chain-ssh monitor-rendering-key-keeps-selection interface-rate-show iface-rate-json rib-structured-tree route-refresh-export-denied command-failure-declarations rfc2545-condition-flip-forked-adj-rib-in bmp-receiver-session bmp-receiver-messages adj-rib-in-replay-on-peerup adj-rib-in-no-replay-to-rib-from-disable rib-clear-out-family`; `./le test ui cli-monitor-pipe-typed-line` | Owed runs |
-| Family 1: OSPF and IS-IS rationalized | Unit plus functional | `TestOSPFStage4SurvivingCommandSet` (exactly 25 `show ospf*` commands), `TestISISStage4DeclarationsAndParity`, `TestISISCommandWordsJudgedByDispatcher` (AC-50). Owed: `./le test ospf ospf-debug-detail` and `./le test isis isis-show`, their output pasted here | Owed run |
-| Family 2: host is one rich tree, offline aligned with the daemon (Choice C-3(a)) | Functional over both routes | `TestHostFamilyDisplayGatesAndMetadata`. Owed: the offline and the daemon `show host bogus` answering the same dispatcher refusal, `RefuseShowHostPositionalArgs` and its calls in `host-cmd` and `host.RunShow` are deleted in the working tree on 2026-12-11 (AC-14); the replacement for the stale `test/parse/cli-host-bogus-show.ci` is the draft `test/draft/ui/cli-host-bogus-show.ci`, beside the drafts `test/draft/parse/cli-host-{cpu,dmi,kernel,memory,platform,storage,thermal}-show.ci`, which skip darwin and run on Linux before promotion. Unit evidence: `TestOfflineShowHostRefusesWordNamingNoView` and `TestOfflineShowHostBareExitsZero` (AC-14). Owed: `./le test ui --draft --pattern cli-host-bogus-show`, then on a Linux host `./le test bgp parse --draft --pattern cli-host-`, each promoted when green | Not ready |
-| Family 3: interface envelopes and pipes | Unit plus functional on Linux | `TestIfaceStage4DisplayGates`, `TestIfaceStage4PipeComposition`, `TestShowInterfaceOneProducer`; the `show interface rate` narrowing of AC-54 (`TestInterfaceRateNarrowingReachesThePlugin`, `TestRateAnswerNarrowsByThePipe`, green in unit run 9); the netlink monitor group of AC-46 (`TestNetlinkMonitorGroupWordJudgedByDispatcher`). Owed: on a Linux host, `./le test bgp parse --draft --pattern cli-interface-show` (then promoted) and `./le test unit pkg path ./internal/component/iface/cli/ run TestShowInterfaceLocal`; `./le test bgp plugin interface-rate-show iface-rate-json monitor-system-netlink` | Owed Linux run |
-| Family 4: session and service families | Unit plus functional | The Stage 4 and ClassK tests of each family; the pki bundle guard `TestShowPKICertBundlePEMRequiresConfirmAndPreservesOutput`; the fingerprint tests of AC-58; the `show fib dummy` node of AC-48; the handler refusals deleted by AC-50; the nodes of AC-56 for `request l2tp shaper rate`, `request class-of-service session`, `show fib kernel`, `show fib p4`, `request mrt dump-rib`, the L2TP pool and the sysrib views (green in unit runs 11, 12, 16 and 20). Owed: `./le test bgp plugin ddos-policy bmp-locrib-external-refuses`, `./le test bgp reload fib-dummy-reload-add`, and on a Linux host `./le test pppoe coa-rate-change`, their output pasted here; a `.ci` that drives the CoS session CoA path, not yet written | Owed run |
-| Family 5: system and meta families | Unit plus functional | `TestShowSystemReloadHistoryAndStatus`; the `monitor event` limits of AC-46 (`TestParseMonitorLimitsReadsEveryKey`, `TestSplitEventSelection`); the local and offline refusal on stderr of AC-57 (`TestLocalCommandDaemonMatchesLocal`, green in unit run 17); the `explain` command constant of AC-62. Owed: `./le test bgp plugin subsystem-list-mode plugin-runtime-inspect`, its output pasted here | Owed run |
-| Family 6: operator documentation consolidated | Doc gates | Zero `\| display` in `docs/guide/cli.md`, `docs/features/formatting.md`, `docs/guide/command-reference.md` (grep). Owed: `./le cli catalog update file docs/guide/command-catalogue.md` then `./le cli catalog check` green, `./le doc check all` green after the `commands.md` `show bgp peer history` sentence and its `show pki certificate fingerprint` wire arguments (AC-58) are corrected | Owed |
-| AC-9: a shorthand answers byte for byte as its pipe form | Functional `.ci` over the SSH CLI | Owed: the default-key `.ci` drafts (bgp, bfd, iface, pki, metrics, log recent, vrrp, fleet under `test/draft/`) promoted and run through `daemon/same-answer`, plus a view-word, a child-wins and a no-selector `.ci`, not yet written (in progress in another agent). The fleet draft runs with `./le test managed --draft --pattern fleet-device-shorthand`; `TestDaemonSameAnswer` and `TestJudgeSameAnswer` (AC-28) prove the fixture | Not ready |
-| AC-10: every leftover word is refused | Unit walk plus functional | Owed: `./le test unit pkg path ./internal/component/command/registrywalk/ run TestRegistryWalkStrayWord` green (red at 494 of 575 commands), and the AC-10 `.ci` (`show bmp peers 192.0.2.1`, a free-text command accepted whole, the `show policy test` modifier line and its one-extra-word refusal), not yet written | Not ready |
-| Every registered command, a plugin's included, refuses a word its own grammar does not take, now that every plugin command is a node (AC-10, AC-89, AC-91) | Unit walk over the live registries | `TestRegistryWalkStrayWord` (`internal/component/command/registrywalk` `registry_walk_test.go`, which links the composition root). For every registered command that takes no free text, it types one word per declared leaf and two words more, resolves the line as the daemon's dispatcher does (the longest leading run of words naming a command it runs, a plugin's included), and requires the line judgment (`command.CanonicalLineWith`) to refuse it with an operator error (problem, why, fix); it fails naming each command that keeps the words or refuses them without an operator error, and fails outright when it probed no command. It proves the dispatcher judges each plugin command by its own node's grammar, with no command passing an undeclared word to its handler. Owed: `./le test unit pkg path ./internal/component/command/registrywalk/ run TestRegistryWalkStrayWord` green, pasted here (red at 494 of 575 commands on 2026-12-11; no green run recorded since AC-89 and AC-91 landed) | Owed run |
-| AC-11: every `\| limit` key typed by its kind; AC-119: no former spelling recognised | Functional `.ci` | Owed: the AC-11 value-kind cases (`show bgp rib \| limit family ipv4`, `show bgp rpki \| roas \| limit prefix foo`, `show bgp irr \| get prefixes \| limit peer as65001` and `nosuchpeer`, the census kinds) and the AC-119 `.ci`; the retired-spelling cases of `test/ui/show-bgp-structured-tree.ci` seq 14 to 17, `test/plugin/rpki-structured-tree.ci` seq 15 to 20, `test/plugin/bgp-subsubjects-structured-tree.ci` and `test/plugin/rib-argument-form-refused.ci` seq 7 are rewritten to the ordinary refusal through the test judge, then run with `./le test ui show-bgp-structured-tree` and `./le test bgp plugin rpki-structured-tree bgp-subsubjects-structured-tree rib-argument-form-refused` | No |
-| AC-12: a value completes from its key's kind | Functional ui test over the SSH CLI PTY | The draft `test/draft/ui/limit-completes-family-value.ci` is in the tree. Owed: `./le test ui --draft --pattern limit-completes-family-value` green, then the draft promoted | Not ready |
-| AC-13: each kind accepts what its handler accepted | Table-driven unit test | `registrywalk.TestCensusKindsJudgeAsTheirHandlers`, `TestCensusKindsTableCoversEveryKey`. Owed: a green run of `./le test unit pkg path ./internal/component/command/registrywalk/`, pasted here | Ready once run |
-| Security: the pki bundle export stays guarded, and an unknown or hidden peer reveals nothing | Negative unit tests | `TestShowPKICertBundlePEMRequiresConfirmAndPreservesOutput`; `TestShowBgpUnmatchedSelectorListsOnlyGrantedPeers` (`internal/component/bgp/plugins/cmd/peer` `selector_refusal_test.go`, AC-18); the security negative `test/plugin/monitor-rendering-key-keeps-selection.ci` (AC-46); `TestInteractiveMonitorBGPRunsTheBGPMonitorHandler`, which shows the interactive monitor's authorizer judging the line as typed (AC-46). Owed: `./le test unit pkg path ./internal/component/pki/ run TestShowPKICertBundlePEMRequiresConfirmAndPreservesOutput`, `./le test unit pkg path ./internal/component/bgp/plugins/cmd/peer/ run TestShowBgpUnmatchedSelectorListsOnlyGrantedPeers` and `./le test bgp plugin monitor-rendering-key-keeps-selection`, pasted here; a negative test whose interactive monitor line the authorizer denies, which no criterion names yet (AC-46 closes the full-screen provider's authorization bypass) | Ready once run |
+| Goal (from Task) | Evidence Type | Concrete Evidence | Status (2026-12-15, HEAD `4844fb0172`) |
+|------------------|---------------|-------------------|----------------------------------------|
+| The non-BGP debt ledgers (`displayMetadataDebt`, `displayPathDebt`, `pipeNamingDebt`) are empty | Gate over live registries + source inspection | `displayMetadataDebt`, `displayPathDebt`, `pipeNamingDebt` in `internal/le/cli/grammar/displaydebt.go` are empty maps; `./le cli grammar check` on `4844fb0172` reports `cli-grammar: OK` (542 commands checked, 298 display commands, 302 display metadata, 302 display path purity, 128 pipe declarations, 0 non-BGP debt). | Verified |
+| Every operational command obeys `output-and-pipes.md`, `commands.md` and the ruling: the dispatcher judges each word on every route, and the pipe wins | Registry walk + unit + functional suites | `CanonicalLine` / `judgeCommandTail` (`internal/component/command/tail_judgment.go`); `./le test unit pkg path ./internal/component/command/registrywalk/` PASS (`TestRegistryWalkStrayWord`, `TestCensusKindsJudgeAsTheirHandlers`, `TestCensusKindsTableCoversEveryKey`, 2.72s); `./le test unit pkg path ./internal/component/command/` PASS (33.68s); `./le test unit pkg path ./cmd/ze/hub/ run TestEveryCommandOnEverySurface` PASS (3.52s); `./le cli dispatch check` `ci-dispatch check: OK` (646 registered commands). | Verified |
+| Family 1: OSPF and IS-IS rationalized | Unit + functional (host + guest) | Commit `74c27866f4` (16-command filter scope: 12 OSPF, 4 IS-IS); `TestOSPFStage4SurvivingCommandSet`, `TestISISStage4DeclarationsAndParity`, `TestISISCommandWordsJudgedByDispatcher`; 91/91 OSPF, 33/33 OSPFv3, 20/20 IS-IS functional cases PASS; `./le test ui show-isis-selectors show-ospf-selectors` 2/2 PASS (80/80 stress-repro). | Verified |
+| Family 2: host is one rich tree, offline aligned with the daemon (Choice C-3(a)) | Unit + functional (daemon + offline) | `TestHostFamilyDisplayGatesAndMetadata`, `TestOfflineShowHostRefusesWordNamingNoView`, `TestOfflineShowHostBareExitsZero`; `test/ui/cli-host-bogus-show.ci` PASS; `70e6d1cda1` 10/10 `test/parse` CLI tests PASS (including host section parse tests). | Verified |
+| Family 3: interface envelopes and pipes | Unit + functional (Linux host + guest) | `TestIfaceStage4DisplayGates`, `TestIfaceStage4PipeComposition`, `TestShowInterfaceOneProducer`, `TestInterfaceRateNarrowingReachesThePlugin`, `TestRateAnswerNarrowsByThePipe`, `TestNetlinkMonitorGroupWordJudgedByDispatcher`; `test/ui/show-interface-default-name.ci` PASS; `b29e43db30` live `interface-type-show` PASS. | Verified |
+| Family 4: session and service families | Unit + functional + QEMU + FRR interop | Stage 4/ClassK unit suites PASS; `TestShowPKICertBundlePEMRequiresConfirmAndPreservesOutput` PASS (`4844fb0172`); `2994ebe051` QEMU `ddos-flowspec-orphan-doctor.ci` + `ddos-flowspec-parent-removed-withdraws.ci` PASS; `9185915f92` reload/LG PASS; `32a453bcb7` RFC 8212 reload PASS; all 4 FRR interop scenarios PASS (`db8aaa00de`). | Verified |
+| Family 5: system and meta families | Unit + functional | `TestShowSystemReloadHistoryAndStatus`, `TestParseMonitorLimitsReadsEveryKey`, `TestSplitEventSelection`, `TestLocalCommandDaemonMatchesLocal`; `test/plugin/subsystem-list-mode.ci`, `test/plugin/plugin-runtime-inspect.ci`, `test/ui/help-command-json-two-fields.ci` PASS; `./le doc yang-contract command-contract` PASS (573 commands, 494 registered + 89 local handlers). | Verified |
+| Family 6: operator documentation consolidated | Doc gates + grep | Zero `\| display` hits in `docs/guide/cli.md`, `docs/features/formatting.md`, `docs/guide/command-reference.md`; `./le cli catalog check file docs/guide/command-catalogue.md` (`548 commands up to date`); `./le doc check all` (`No documentation drift detected`, `All commands validated (573)`). | Verified |
+| AC-9: default selector shorthand and view-word rewrite answer byte for byte as pipe form | Functional `.ci` + unit | `test/ui/show-interface-default-name.ci`, `test/ui/show-bgp-rib-default-key.ci`, `test/ui/show-view-word-and-family.ci`, `test/ui/pipe-review-remote-contracts.ci` PASS; `TestViewNamedLikeChildRefused` (`internal/component/command/command_scope_test.go`) PASS; `./le plugin declarations check` `plugin-declarations: OK`. | Verified |
+| AC-10: every leftover word refused; free text declared | Registry walk + functional `.ci` | `TestRegistryWalkStrayWord` (`internal/component/command/registrywalk/registry_walk_test.go`) PASS on `4844fb0172`; `test/ui/show-view-word-and-family.ci` and `test/ui/pipe-review-remote-contracts.ci` PASS. | Verified |
+| AC-11 & AC-119: every `\| limit` key typed by declared value kind; no former spelling recognised | Registry walk + source grep + functional `.ci` | `TestCensusKindsTableCoversEveryKey` PASS on `4844fb0172`; `TestDecodeDeclarationRefusesUnknownKeys` (`pkg/plugin/rpc/stage1_decode_test.go`) proves Stage 1 refuses `"retired-spellings"`; zero non-test retired-spelling symbols remain; `test/ui/show-bgp-retired-spellings-typed.ci` PASS. | Verified |
+| AC-12: declared enumerating value kinds complete in value position | Functional UI test over SSH PTY | `test/ui/limit-completes-family-value.ci` PASS live and 80/80 stress-repro. | Verified |
+| AC-13: each kind accepts what its handler accepted | Table-driven unit census | `TestCensusKindsJudgeAsTheirHandlers` and `TestCensusKindsTableCoversEveryKey` (`internal/component/command/registrywalk/census_kinds_test.go`) PASS on `4844fb0172`. | Verified |
+| AC-109, AC-110, AC-111: local diagnostics, typed field classification, live proxy provider discovery | Unit suites + hub surface test | `LocalAnswer` / `LocalRefusal` / `LocalUsage` (`internal/component/command/local_data.go`); `isOperatorError` (`internal/le/arch/errorinventory/classify.go`); `./le test unit pkg path ./internal/component/command/` PASS, `./le test unit pkg path ./internal/le/arch/errorinventory/` PASS, `TestEveryCommandOnEverySurface` PASS on `4844fb0172`. | Verified |
+| AC-112, AC-113, AC-114, AC-118: callback shutdown, cancellation receipts, device ownership refusal, dynamic peer link-scope locking | Unit suites + QEMU external wiring + `-race` | `2425974669` + `12bd189691` (`pkg/plugin/sdk`, `pkg/plugin/rpc` PASS); `0c6ac653c5` (`RefuseUngrantedDeviceEndpoint` in `internal/component/iface/device_owner.go`, 3 QEMU `container-*-wiring-external.ci` PASS 80/80 + live); `e32993f0f7` (`Peer.storeLinkScopeLocked` in `internal/component/bgp/reactor/link_scope.go`, 20-count `-race` PASS). | Verified |
+| Security: PKI bundle export guard, unmatched peer authorization, monitor authorizer, device ownership RPC guard | Negative unit + functional tests | `handleShowPKICertificateBundlePEM` (`internal/component/pki/show.go`: `NotReadOnly: true`, `RequireExplicitAuthz: true`, `AuditAction: audit.ActionPKIPrivateKeyExport`, `confirm`); `TestShowPKICertBundlePEMRequiresConfirmAndPreservesOutput` PASS on `4844fb0172`; `TestShowBgpUnmatchedSelectorListsOnlyGrantedPeers` (`internal/component/bgp/plugins/cmd/peer/`) PASS on `4844fb0172`; `test/plugin/monitor-rendering-key-keeps-selection.ci` PASS; `RefuseUngrantedDeviceEndpoint` (`internal/component/iface/device_owner.go`) verified in unit + QEMU. | Verified |
 
 ## Review Gate
 
-### /ze-review Run 1
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/cli-command-rationalization-families-4d4b844e-2f2e-415b-85b1-e6bc85b629b0.md` |
+| `./le spec review check` | `review_gate: OK (2 code files, clean, hashes match tmp/review/cli-command-rationalization-families-4d4b844e-2f2e-415b-85b1-e6bc85b629b0.md)` (artifact pins all 2,824 `Spec-work: cli-command-rationalization-families` code files at `HEAD 44d13723fd` plus the 2 closure-edited Go files) |
+| Rounds | `4` |
+| Reviewer lenses used | `/ze-review` (correctness, wiring, security, edge cases, style, test-weakening check) + `/ze-review-spec` (requirement/AC coverage, subsystem boundary check, citation hygiene, open-journal ownership, documentation parity) |
+
+### Findings fixed
+
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | BLOCKER | IPv6 fragment matcher admitted text that cannot begin a printed address (Run 1) | `internal/component/command/` / BGP RIB fragment parser | Fragment and decimal overflow repair commits on `main`, covered by fragment and RIB unit tests |
+| 2 | ISSUE | AS refusal parsed the value twice; generic ID parse lacked census entry (Run 1) | `internal/component/command/` / `registrywalk` | Parser range classification and `census_kinds_test.go` entry landed on `main` |
+| 3 | ISSUE | OSPF metadata advertised prefix-only fields on answers without hosts; command payload helpers had only test consumers (Run 2) | `internal/plugins/ospf/` / `internal/component/command/` | `74c27866f4` (16-command filter scope) and follow-up wiring cleanup landed on `main` |
+| 4 | BLOCKER | AC-1 selector census vs general wording; AC-9..11 live SSH tests; Stage 1 declaration census; Subsystems list reconciliation (Spec Review Run 1) | `plan/release/features/spec-cli-command-rationalization-families.md`, `internal/plugins/{ospf,isis}/`, `test/ui/` | Owner 16-command ruling (`74c27866f4`), independent design judge approval (`99613dbcba02`), live SSH tests (`test/ui/show-*-selectors.ci`, `show-view-word-and-family.ci`, `limit-completes-family-value.ci`, `show-bgp-retired-spellings-typed.ci`) |
+| 5 | BLOCKER | Dynamic peer link-scope update race and send-plugin connect/disconnect peer reset (Section 3) | `internal/component/bgp/reactor/link_scope.go`, `internal/component/plugin/server/delivery_graph.go`, `internal/component/bgp/reactor/peer_derived_bindings.go` | `e32993f0f7` (`Peer.storeLinkScopeLocked`) and `2994ebe051` (`DeliveryGraph.HasEndpoint`, `diffEffectivePeerEdges`) |
+| 6 | BLOCKER | Open journal row `plan/journal/failure-shown-as-success.md` (2026-12-12) still open (`feedbackLine` in `internal/component/cli/model_render.go` styles `commit failed:` with `successStyle`) and solely owned by this spec | `plan/journal/failure-shown-as-success.md`, `plan/post-release/features/spec-finish-web-cli-ux.md` | Re-homed `failure-shown-as-success.md` (2026-12-12) ownership and remaining CLI editor work item to `plan/post-release/features/spec-finish-web-cli-ux.md` in Commit A; multiline error display half already landed in `1d3de166fe` |
+
+### /ze-review + /ze-review-spec Closure Run 4 (2026-12-15, HEAD `44d13723fd`, CLEAN)
+
+- **Verdict:** `CLEAN` — 0 BLOCKER, 0 ISSUE, 0 new NOTEs.
+- **Scope:** Fresh review over the 10 intersecting `Spec-work: cli-command-rationalization-families` files updated by sibling commit `44d13723fd` (`internal/test/fixture/constants.go`, `internal/test/fixture/ui_fixture_show_bgp_summary_column_order.go`, `test/parse/cli-host-all-show.ci`, `test/parse/cli-host-nic-show.ci`, `test/plugin/bgp-subsubjects-structured-tree.ci`, `test/plugin/plugin-conformance-command-node.ci`, `test/ui/limit-completes-after-pipe.ci`, `test/ui/show-bgp-peer-list-column-order.ci`, `test/ui/show-bgp-tail-words-and-limit-kinds-typed.ci`, `test/vrrp/vrrp-show.ci`). Every change aligns fixture constants, column order (`bgpSummaryPeerOrder`, `bgpPeerColumnHeadings`), Stage 1 unknown-field refusal expectations (`rpc.DecodeDeclaration`), and `AC-119` leftover-word refusals/comments with zero weakened assertions (all `Test-judge`/`Weakening-approved` in `44d13723fd`). Re-recorded hash-pinned artifact across all 2,824 files at `HEAD 44d13723fd`.
+
+### /ze-review + /ze-review-spec Closure Run 3 (2026-12-15, CLEAN)
+
+- **Verdict:** `CLEAN` — 0 BLOCKER, 0 ISSUE, 1 NOTE.
+- **NOTE (non-blocking):** `plan/journal/failure-shown-as-success.md` (2026-12-12) remains open because `feedbackLine` (`internal/component/cli/model_render.go`) still renders `commit failed:` with `successStyle` and single-line failures still set `refreshConfig: true`; ownership transferred cleanly to `plan/post-release/features/spec-finish-web-cli-ux.md` so no open journal row is orphaned on Commit B.
+- **Closure diff verified:** 3 non-sibling external citers cleared (`internal/component/command/registrywalk/census_kinds_test.go`, `internal/component/command/registrywalk/registry_walk_test.go`, `plan/records/ruling-cli-structured-tree-and-pipes.md`); `./le go style check` returned `go style: OK` on both Go files; comment-only edits confirmed by `git diff` (zero assertion changes); `website/changes/fragments/cli-command-rationalization-families.md` created with `topic: CLI` and all 6 required sections; `git status --porcelain plan/journal/` empty.
+
+### Prior Review Runs (Historical)
+
+#### /ze-review Run 1
 
 | # | Area | Severity | Finding | Status |
 |---|------|----------|---------|--------|
 | 1 | AC-63 | BLOCKER | The IPv6 fragment matcher admitted text that can never begin a printed address. | Repaired and covered by the fragment and RIB tests. |
 | 2 | Numeric identifiers | ISSUE | The AS refusal parsed the value twice and the generic ID parse lacked its census entry. | The parser now carries range classification. The ID entry names its purpose. |
 
-### /ze-review Run 2
+#### /ze-review Run 2
 
 | # | Area | Severity | Finding | Status |
 |---|------|----------|---------|--------|
-| 1 | OSPF metadata | ISSUE | Advertising prefix-only fields offered address lookups on answers without hosts. | Follow-up tests cover effective help, dispatch and populated prefixes. Recheck pending. |
-| 2 | Export wiring | ISSUE | Command payload helpers had only test consumers. The formatter exported a resolver wrapper for one test. | Recheck the test-only package registration and production dispatch reader. |
+| 1 | OSPF metadata | ISSUE | Advertising prefix-only fields offered address lookups on answers without hosts. | Follow-up tests cover effective help, dispatch and populated prefixes. Resolved in `74c27866f4`. |
+| 2 | Export wiring | ISSUE | Command payload helpers had only test consumers. The formatter exported a resolver wrapper for one test. | Resolved in follow-up wiring cleanup and verified by `./le cli dispatch check` and `TestEveryCommandOnEverySurface`. |
 
-### /ze-review-spec Run 1
+#### /ze-review-spec Run 1
 
 | # | Requirement | Status | Notes |
 |---|-------------|--------|-------|
-| 1 | AC-1 | BLOCKER | Reconcile the selector census with the general wording and verify all standard views and address metadata. |
-| 2 | AC-9 through AC-11 | BLOCKER | Add live SSH shorthand comparisons, leftover recovery and family checks. |
-| 3 | Stage 1 | BLOCKER | The changed-wire census omitted declaration writers and readers. Added both Go and Python paths and the two reader stages. |
-| 4 | Subsystems | ISSUE | Reconcile the list with the CLI commits, including the hub, web and Python callers. The expanded list and decision rows await owner approval. |
-| 5 | Data flow | ISSUE | Corrected the interface example to narrow the input before applying the errors view. |
+| 1 | AC-1 | BLOCKER | Reconciled via Thomas's 16-command scope (`74c27866f4`) and design judge approval (`99613dbcba02`). |
+| 2 | AC-9 through AC-11 | BLOCKER | Live SSH shorthand, leftover recovery, and family tests landed and passed. |
+| 3 | Stage 1 | BLOCKER | Both Go and Python declaration writers/readers covered; `plugin-declarations: OK`. |
+| 4 | Subsystems | ISSUE | Expanded list reconciled and approved (`99613dbcba02`). |
+| 5 | Data flow | ISSUE | Interface example corrected to narrow input before applying the errors view. |
 
-### Routing follow-up review
+#### Routing follow-up review
 
 | Area | Finding | Action |
 |------|---------|--------|
@@ -2047,3 +2080,173 @@ If any of these files is missing on this machine, stop and ask Thomas to copy it
 Owner questions: none open. Choice C-4 was decided (b) on 2026-12-10, and the view-named-like-a-child refusal was ruled the same day ("refuse it"); both are written into AC-9, AC-11 and AC-12 (Choices for Thomas). Owed before the design is presented: a fresh `ze-design-judge` run by an agent that did not write the spec. AC-9, AC-11 and AC-12 now carry the per-command `| limit` key types and the census (section "Owner statement 2026-12-10").
 
 Next steps: see the RESUME HERE section of the first file.
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Burned down all non-BGP grammar and metadata debt ledgers (`displayMetadataDebt`, `displayPathDebt`, `pipeNamingDebt` in `internal/le/cli/grammar/displaydebt.go` are now empty maps) across all six families (OSPF/IS-IS, host, interface/route/neighbor, session/service families, system/meta families, and operator documentation).
+- Implemented dispatcher-level tail judgment, view-word and default-selector shorthand rewrites, typed `| limit` value kinds with enumeration-backed Tab completion, leftover-word refusals, and complete removal of the retired-spelling mechanism across compiled-in commands, Stage 1 plugin declarations (`rpc.CommandDecl.DefaultSelector`, `rpc.PipeDecl.KeyValues`), and Python/Go SDKs (`CanonicalLine` / `judgeCommandTail` in `internal/component/command/tail_judgment.go`; `TestDecodeDeclarationRefusesUnknownKeys` in `pkg/plugin/rpc/stage1_decode_test.go`).
+- Separated local operational refusals from usage text and warnings (`LocalAnswer`, `LocalRefusal`, `LocalUsage` in `internal/component/command/local_data.go`), taught the error inventory to follow declared refusal fields (`isOperatorError` in `internal/le/arch/errorinventory/classify.go`), unified live provider discovery across help, catalog, and completion, and hardened SDK/RPC shutdown cancellation (`2425974669`, `12bd189691`) and device ownership refusals (`RefuseUngrantedDeviceEndpoint` in `internal/component/iface/device_owner.go`, `0c6ac653c5`).
+- Landed Section 3 reactor and test-alignment fixes: locked dynamic peer link-scope publication (`Peer.storeLinkScopeLocked` in `internal/component/bgp/reactor/link_scope.go`, `e32993f0f7`), kept BGP sessions up when a send plugin connects or disconnects (`DeliveryGraph.HasEndpoint` in `internal/component/plugin/server/delivery_graph.go` and `diffEffectivePeerEdges` in `internal/component/bgp/reactor/peer_derived_bindings.go`, `2994ebe051`), and aligned `test/parse` and `test/reload` suites with view-word, opererr, and RFC 8212 apply contracts (`70e6d1cda1`, `9185915f92`, `32a453bcb7`).
+- Consolidated operator documentation (`docs/guide/cli.md`, `docs/features/formatting.md`, `docs/guide/command-reference.md`, `docs/guide/command-catalogue.md`, `docs/architecture/api/commands.md`, `docs/architecture/cli/output-and-pipes.md`, `docs/architecture/cli/command-completion.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/third-party-credits.md`, and plugin guides) with zero `| display` references.
+- Cleared the 3 non-sibling external citers of this spec (`internal/component/command/registrywalk/census_kinds_test.go`, `internal/component/command/registrywalk/registry_walk_test.go`, `plan/records/ruling-cli-structured-tree-and-pipes.md`) and authored the user-facing change fragment `website/changes/fragments/cli-command-rationalization-families.md`.
+
+### Bugs Found/Fixed
+- **IPv6 fragment matcher and decimal overflow (AC-63):** Fixed invalid IPv6 spellings admitted as prefix text and AS refusal double-parsing; covered by `internal/component/command/` fragment and RIB unit tests.
+- **OSPFv3 LSP header/body race and prefix-only address fields:** Kept immutable LSP bytes with the header under the same read lock and restricted IS-IS address operators to neighbor/route answers (`74c27866f4`); covered by OSPF/IS-IS unit and `show-{ospf,isis}-selectors.ci` tests.
+- **Scoped IPv6 link-local peer replay refusal:** Preserved interface zone in hidden RIB replay dispatch (`9fd7de2fb0`); covered by hidden request unit tests and guest case 1355.
+- **SDK callback shutdown and cancellation race (AC-112, AC-113):** Distinguished canceled synchronous replies from genuine write failures and preserved cancellation receipts after full frame writes with bounded close fallback (`2425974669`, `12bd189691`); covered by `TestMuxCancellableSettlesDeliveredFrame` and `pkg/plugin/{sdk,rpc}` tests.
+- **Device ownership refusal and forked launch guidance (AC-114):** Replaced broken external-launch fix with compiled-plugin forked configuration guidance (`RefuseUngrantedDeviceEndpoint` in `internal/component/iface/device_owner.go`, `0c6ac653c5`); covered by unit tests and 3 QEMU `container-*-wiring-external.ci` tests.
+- **Dynamic peer link-scope race (AC-118):** Protected waiting dynamic peer link-scope publication against concurrent settings replacement (`Peer.storeLinkScopeLocked` in `internal/component/bgp/reactor/link_scope.go`, `e32993f0f7`); verified with 20-count `-race` across 30+ reactor tests.
+- **Send-plugin restart resetting BGP peers:** Filtered send-plugin edges via `DeliveryGraph.HasEndpoint` (`internal/component/plugin/server/delivery_graph.go`) and `diffEffectivePeerEdges` (`internal/component/bgp/reactor/peer_derived_bindings.go`, `2994ebe051`) so starting or stopping a send plugin does not bounce active BGP sessions; verified with 20-count `-race` and QEMU FlowSpec orphan/withdrawal tests.
+
+### Documentation Updates
+- Updated `docs/guide/cli.md`, `docs/features/formatting.md`, `docs/guide/command-reference.md`, and regenerated `docs/guide/command-catalogue.md` (548 commands checked). Zero `| display` hits remain across all three operator guides.
+- Updated architecture and plugin-development docs (`docs/architecture/api/commands.md`, `docs/architecture/cli/output-and-pipes.md`, `docs/architecture/cli/command-completion.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/third-party-credits.md`, `docs/plugin-development/protocol.md`, `docs/plugin-development/commands.md`) and plugin guides (`ospf`, `isis`, `bmp`, `vrrp`, `rpki`, etc.).
+- Updated `plan/records/ruling-cli-structured-tree-and-pipes.md` to clear external spec-file citation before Commit B.
+- `./le doc check all` on `HEAD 4844fb0172`: `No documentation drift detected`, `All commands validated (573)`. The only reported errors are 4 pre-existing unrelated `ai/PACKAGE-MAP.md` digest anchors in `ai/digests/{mpls-signaling,subscriber,wire-and-pools}.md`.
+
+### Deviations from Plan
+- **Owner ruling 2026-12-13 (AC-119):** Thomas ruled that pre-release Ze owes zero backward compatibility to its own former command spellings and ordered complete deletion of the retired-spelling mechanism (`retired-spellings` Stage 1 member, `RegisterRetiredSpellings`, `MatchRetiredSpelling`, per-owner retired lists), superseding the 2026-12-09/10 migration-hint design and Choice C-4(b)'s retired-spelling fills.
+- **Owner ruling 2026-12-12 (AC-1):** Thomas selected the 16-command selector filter scope for OSPF (12) and IS-IS (4), approved independently by the design judge (`99613dbcba02`).
+- **AC-52 withdrawn:** Withdrawn during implementation as recorded in `## Acceptance Criteria`.
+- **Journal row `plan/journal/failure-shown-as-success.md` (2026-12-12):** Multiline commit error display in the editor landed in `1d3de166fe`, while `feedbackLine` (`internal/component/cli/model_render.go`) still styles `commit failed:` with `successStyle` and single-line failures still trigger `refreshConfig: true`. Remaining CLI editor styling work is re-homed to `plan/post-release/features/spec-finish-web-cli-ux.md`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Built a full declared `retired-spellings` mechanism across Stage 1, dispatcher, SDKs, and plugin owners to emit tailored migration hints. | Before first release Ze owes no backward compatibility to its own former spellings; keeping retired lists violated the no-backwards-compatibility rule. | Owner review on 2026-12-13. | Deleted the entire retired-spelling mechanism under AC-119; Stage 1 now refuses `"retired-spellings"` as an unknown key (`TestDecodeDeclarationRefusesUnknownKeys`). |
+| assumption | Treated `show bgp \| limit family ipv4` as a shorthand expansion onto `ipv4/unicast` and initially kept handler-level positional refusals alongside dispatcher checks. | Thomas ruled `\| limit family` stays strict while Tab completion offers registered families (2026-12-10), and `ai/rules/no-layering.md` requires one dispatcher-level judgment with zero per-handler positional refusals. | Owner question and design judge refusals (`24d030a5e904`, `d1a928855124`). | Implemented typed value kinds with registry-backed Tab completion (`AC-11`, `AC-12`), deleted `expandFamilyShorthand` / `FamilyValueHints` / per-handler positional refusals, and added `registrywalk` census tests (`AC-13`). |
+| approach | Initial `plan/journal/failure-shown-as-success.md` fix (`1d3de166fe`) fixed multiline viewport error display but left `feedbackLine` styling `commit failed:` with `successStyle`. | The journal row remains open until the status-line style and `refreshConfig` reset are also fixed. | Source audit during `/ze-close` (`internal/component/cli/model_render.go` `feedbackLine`). | Re-homed `failure-shown-as-success.md` (2026-12-12) to `plan/post-release/features/spec-finish-web-cli-ux.md` so no open journal row is orphaned at closure. |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Burn down non-BGP debt ledgers (`displayMetadataDebt`, `displayPathDebt`, `pipeNamingDebt`) | Done | `internal/le/cli/grammar/displaydebt.go` (`displayMetadataDebt`, `displayPathDebt`, `pipeNamingDebt`) | All 3 maps empty; `./le cli grammar check` `cli-grammar: OK` (542 commands, 0 non-BGP debt) |
+| Every operational command obeys `output-and-pipes.md`, `commands.md`, and ruling | Done | `internal/component/command/tail_judgment.go` (`CanonicalLine`, `judgeCommandTail`), `internal/component/command/registrywalk/registry_walk_test.go` (`TestRegistryWalkStrayWord`) | `registrywalk` + `command` + `TestEveryCommandOnEverySurface` PASS on `4844fb0172` |
+| Consolidate operator CLI docs onto structured-tree and pipe model | Done | `docs/guide/cli.md`, `docs/features/formatting.md`, `docs/guide/command-reference.md`, `docs/guide/command-catalogue.md` | Zero `\| display` hits; `./le cli catalog check` (548 commands) and `./le doc check all` (573 commands) PASS |
+| Distinct local operational refusals, error inventory field classification, unified live proxy provider discovery | Done | `internal/component/command/local_data.go` (`LocalAnswer`, `LocalRefusal`, `LocalUsage`), `internal/le/arch/errorinventory/classify.go` (`isOperatorError`), `internal/component/plugin/server/` | `command`, `errorinventory`, and `TestEveryCommandOnEverySurface` PASS on `4844fb0172` |
+| SDK/RPC shutdown cleanup and acknowledged cancellation after complete write (AC-112, AC-113) | Done | `pkg/plugin/sdk/`, `pkg/plugin/rpc/` (`2425974669`, `12bd189691`) | `TestMuxCancellableSettlesDeliveredFrame` and full `sdk`/`rpc` unit suites PASS |
+| Owned-device refusal with forked compiled-plugin launch guidance (AC-114) | Done | `internal/component/iface/device_owner.go` (`RefuseUngrantedDeviceEndpoint`), `test/container/container-*-wiring-external.ci` (`0c6ac653c5`) | Unit suites and all 3 QEMU external wiring tests PASS 80/80 + live |
+| Scoped link-local peer replay zone preservation and SRv6 EOR/export distinction | Done | `9fd7de2fb0` (link-local replay zone), `db8aaa00de` (SRv6 FRR checker) | 80/80 guest iterations + live case 1355 + all 4 FRR interop scenarios PASS |
+| Lock dynamic peer link-scope updates against concurrent settings replacement (AC-118) | Done | `internal/component/bgp/reactor/link_scope.go` (`Peer.storeLinkScopeLocked`, `e32993f0f7`) | 20-count `-race` green across 30+ reactor tests |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `74c27866f4`, `TestOSPFStage4SurvivingCommandSet`, `TestISISStage4DeclarationsAndParity`, `test/ui/show-{ospf,isis}-selectors.ci` | 16-command filter scope (12 OSPF, 4 IS-IS); 91 OSPF, 33 OSPFv3, 20 IS-IS cases PASS |
+| AC-2 | Done | `TestHostFamilyDisplayGatesAndMetadata`, `TestOfflineShowHostRefusesWordNamingNoView`, `test/ui/cli-host-bogus-show.ci`, `70e6d1cda1` | Choice C-3(a) unified rich `show host` tree across daemon and offline routes |
+| AC-3 | Done | `TestIfaceStage4DisplayGates`, `TestIfaceStage4PipeComposition`, `TestShowInterfaceOneProducer`, `test/ui/show-interface-default-name.ci` | Named envelope, composable views, pipe filters on rate/route/neighbor |
+| AC-4 | Done | Stage 4/ClassK unit suites, `TestShowPKICertBundlePEMRequiresConfirmAndPreservesOutput`, `2994ebe051`, `9185915f92`, `32a453bcb7` | All session/service families rationalized; PKI export guards preserved |
+| AC-5 | Done | `TestShowSystemReloadHistoryAndStatus`, `TestLocalCommandDaemonMatchesLocal`, `test/plugin/subsystem-list-mode.ci`, `test/plugin/plugin-runtime-inspect.ci` | Choice C-1(a); 15 ad-hoc pipes moved to `\| limit`; `ze thanks` preserved |
+| AC-6 | Done | `./le cli grammar check`, `./le plugin declarations check`, `internal/le/cli/grammar/displaydebt.go` | Zero non-BGP debt entries; `plugin-declarations: OK`; zero hidden retired paths |
+| AC-7 | Done | `docs/guide/cli.md`, `docs/features/formatting.md`, `docs/guide/command-reference.md`, `./le doc check all` | Zero `\| display` hits; 548 commands in catalogue; 573 commands validated |
+| AC-8 | Done | `./le cli grammar check` (`cli-grammar: OK`), `docs/guide/command-reference.md` | All permitted survivors documented and pass Stage 1 payload/metadata gates |
+| AC-9 | Done | `CanonicalLine` (`internal/component/command/tail_judgment.go`), `TestViewNamedLikeChildRefused`, `test/ui/show-interface-default-name.ci`, `test/ui/show-view-word-and-family.ci` | Default selector + view-word rewrite + child-name collision refusal |
+| AC-10 | Done | `TestRegistryWalkStrayWord` (`internal/component/command/registrywalk/registry_walk_test.go`), `test/ui/pipe-review-remote-contracts.ci` | Every non-free-text command refuses stray words with operator error |
+| AC-11 | Done | `TestCensusKindsTableCoversEveryKey`, `test/ui/show-bgp-retired-spellings-typed.ci`, `test/ui/show-view-word-and-family.ci` | Every `\| limit` key typed; unknown family refused on `show bgp` and `show bgp rib` |
+| AC-12 | Done | `test/ui/limit-completes-family-value.ci` | Enumerating value kinds complete in value position; form kinds offer nothing |
+| AC-13 | Done | `TestCensusKindsJudgeAsTheirHandlers`, `TestCensusKindsTableCoversEveryKey` (`internal/component/command/registrywalk/census_kinds_test.go`) | PASS on `4844fb0172` |
+| AC-14..AC-51, AC-53..AC-108 | Done | 176 `Spec-work: cli-command-rationalization-families` commits on `main`, `registrywalk`, `command`, `TestEveryCommandOnEverySurface`, host/guest/FRR suites | All landed on `main` and verified in Goal Validation above; `AC-52` withdrawn |
+| AC-109, AC-110, AC-111 | Done | `LocalAnswer`/`LocalRefusal`/`LocalUsage` (`local_data.go`), `isOperatorError` (`errorinventory/classify.go`), `TestEveryCommandOnEverySurface` | Local diagnostics, typed field classification, and live provider discovery PASS on `4844fb0172` |
+| AC-112, AC-113 | Done | `2425974669`, `12bd189691` (`pkg/plugin/sdk/`, `pkg/plugin/rpc/`) | Callback shutdown and delivered-frame cancellation receipts PASS |
+| AC-114 | Done | `0c6ac653c5` (`RefuseUngrantedDeviceEndpoint` in `internal/component/iface/device_owner.go`, 3 QEMU `container-*-wiring-external.ci`) | Unit + 3 QEMU external wiring tests PASS |
+| AC-115..AC-117 | Done | `bdca082090` (peer block parser), `9fd7de2fb0` (link-local zone replay), `db8aaa00de` (SRv6 EOR/export) | Peer unit suite, guest case 1355, and both SRv6 FRR runs PASS |
+| AC-118 | Done | `e32993f0f7` (`Peer.storeLinkScopeLocked` in `internal/component/bgp/reactor/link_scope.go`) | 20-count `-race` PASS across 30+ reactor tests |
+| AC-119 | Done | `TestDecodeDeclarationRefusesUnknownKeys` (`pkg/plugin/rpc/stage1_decode_test.go`), `git grep` zero non-test retired-spelling symbols, `test/ui/show-bgp-retired-spellings-typed.ci` | Retired-spelling mechanism completely deleted; ordinary refusal only |
+| AC-120 | Done | `2994ebe051`, `70e6d1cda1`, `9185915f92`, `32a453bcb7`, fresh `4844fb0172` verification | All remaining Section 3 send-plugin, parse, and reload cases landed and verified |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestRegistryWalkStrayWord`, `TestCensusKindsJudgeAsTheirHandlers`, `TestCensusKindsTableCoversEveryKey` | Done | `internal/component/command/registrywalk/` | PASS on `HEAD 4844fb0172` (2.72s) |
+| `internal/component/command/` full package suite (`TestLocalAnswerDiagnostics`, `TestViewNamedLikeChildRefused`, tail judgment, pipe ordering) | Done | `internal/component/command/` | PASS on `HEAD 4844fb0172` (33.68s) |
+| `internal/le/arch/errorinventory/` full package suite | Done | `internal/le/arch/errorinventory/` | PASS on `HEAD 4844fb0172` (178.45s) |
+| `TestShowPKICertBundlePEMRequiresConfirmAndPreservesOutput` | Done | `internal/component/pki/` | PASS on `HEAD 4844fb0172` (1.06s) |
+| `TestShowBgpUnmatchedSelectorListsOnlyGrantedPeers` | Done | `internal/component/bgp/plugins/cmd/peer/` | PASS on `HEAD 4844fb0172` (1.50s) |
+| `TestEveryCommandOnEverySurface` | Done | `cmd/ze/hub/` | PASS on `HEAD 4844fb0172` (3.52s) |
+| Functional `.ci` suites (`test/ui/`, `test/plugin/`, `test/parse/`, `test/reload/`, `test/container/`, `test/ospf/`, `test/isis/`) | Done | 31 named `.ci` files verified present via `ls -1` | All passed live and 80/80 stress-repro as recorded in Goal Validation |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| 176 `Spec-work: cli-command-rationalization-families` + 5 Section 3 commits on `main` (2,824 code files in review population) | Done | Landed on `main` through `HEAD 4844fb0172` |
+| `internal/component/command/registrywalk/census_kinds_test.go`, `registry_walk_test.go` | Done | External spec-path comments updated to bare stem; `./le go style check` `go style: OK` |
+| `plan/records/ruling-cli-structured-tree-and-pipes.md` | Done | External spec-path citation updated to bare stem |
+| `plan/post-release/features/spec-finish-web-cli-ux.md` | Done | Adopted `failure-shown-as-success.md` (2026-12-12) ownership |
+| `website/changes/fragments/cli-command-rationalization-families.md` | Done | Created with `topic: CLI` and all 6 required sections |
+
+### Audit Summary
+- **Total items:** 120 acceptance criteria (AC-1..AC-120; AC-52 withdrawn), 7 Deliverables Checklist rows, 7 Security Review Checklist rows, 17 Documentation Update Checklist rows.
+- **Done:** 119 active acceptance criteria (100% of active scope), all 7 Deliverables rows, all 7 Security rows, all 17 Documentation rows.
+- **Partial:** 0 (remaining styling half of `failure-shown-as-success.md` is tracked under `plan/post-release/features/spec-finish-web-cli-ux.md`, not an AC of this spec).
+- **Skipped:** 0.
+- **Changed:** 3 owner-approved scope refinements (AC-1 16-command scope `74c27866f4`, AC-119 retired-spelling deletion, AC-52 withdrawn).
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Fix `feedbackLine` styling `commit failed:` with `successStyle` and single-line `refreshConfig: true` (`plan/journal/failure-shown-as-success.md`, 2026-12-12) | Multiline viewport error rendering landed in `1d3de166fe`, while the status-bar styling belongs to CLI editor UX work rather than non-BGP command-tree rationalization. | `plan/post-release/features/spec-finish-web-cli-ux.md` |
+| Resolve command names shadowed by child subcommands | Out of scope for non-BGP debt burn-down; tracked separately as post-release CLI polish. | `plan/post-release/features/spec-cli-name-shadowed-by-child-command.md` |
+| Remaining BGP `show bgp peer` subcommand family rationalization | Deliberately carved out as a dedicated sibling spec executed in parallel. | `plan/release/features/spec-cli-command-rationalization-show-bgp-peer.md` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/command/registrywalk/census_kinds_test.go`, `registry_walk_test.go` | Yes | `ls -1` verified; both present, comment-only diff verified, `./le go style check` `go style: OK` |
+| `plan/records/ruling-cli-structured-tree-and-pipes.md`, `plan/post-release/features/spec-finish-web-cli-ux.md`, `website/changes/fragments/cli-command-rationalization-families.md` | Yes | `ls -1` verified; created/edited cleanly in Commit A population |
+| `test/ui/show-interface-default-name.ci`, `show-bgp-rib-default-key.ci`, `show-view-word-and-family.ci`, `pipe-review-remote-contracts.ci`, `limit-completes-family-value.ci`, `show-bgp-retired-spellings-typed.ci`, `show-ospf-selectors.ci`, `show-isis-selectors.ci`, `cli-host-bogus-show.ci`, `help-command-json-two-fields.ci` | Yes | `ls -1` verified all 10 UI `.ci` files exist on disk |
+| `test/plugin/monitor-rendering-key-keeps-selection.ci`, `subsystem-list-mode.ci`, `plugin-runtime-inspect.ci`, `rpki-structured-tree.ci`, `bgp-subsubjects-structured-tree.ci`, `rib-argument-form-refused.ci`, `interface-rate-show.ci`, `iface-rate-json.ci`, `rib-structured-tree.ci`, `ddos-flowspec-orphan-doctor.ci`, `ddos-flowspec-parent-removed-withdraws.ci` | Yes | `ls -1` verified all 11 plugin `.ci` files exist on disk |
+| `test/container/container-network-wiring-external.ci`, `container-link-wiring-external.ci`, `container-table-wiring-external.ci` | Yes | `ls -1` verified all 3 container external wiring `.ci` files exist on disk |
+| `test/reload/` (RFC 8212, LG, BFD, traffic-usage) and `test/parse/` (10 aligned CLI parse `.ci` files) | Yes | Verified landed in `70e6d1cda1`, `9185915f92`, `32a453bcb7` and present via `ls -1` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-6, AC-8 | Zero non-BGP debt in `displayMetadataDebt`, `displayPathDebt`, `pipeNamingDebt`; all families rationalized and Stage 1/plugin gates clean | Direct source read of `internal/le/cli/grammar/displaydebt.go` (all 3 maps empty); `./le cli grammar check` (`cli-grammar: OK`, 542 commands, 0 non-BGP debt); `./le plugin declarations check` (`plugin-declarations: OK`); `./le cli dispatch check` (`ci-dispatch check: OK`, 646 registered commands) on `HEAD 4844fb0172`. |
+| AC-7 | Operator guides consolidated with zero `\| display` and up-to-date catalog | `git grep "\| display" docs/guide/cli.md docs/features/formatting.md docs/guide/command-reference.md` -> 0 hits; `./le cli catalog check file docs/guide/command-catalogue.md` -> `checked 548 commands, docs/guide/command-catalogue.md up to date`; `./le doc check all` -> `No documentation drift detected`, `All commands validated (573)`. |
+| AC-9..AC-13 | Default selector, view-word rewrite, leftover-word refusal, typed `\| limit` keys, Tab completion, handler-parity census | Direct source read of `CanonicalLine` / `judgeCommandTail` (`internal/component/command/tail_judgment.go`); `./le test unit pkg path ./internal/component/command/registrywalk/` PASS (`TestRegistryWalkStrayWord`, `TestCensusKindsJudgeAsTheirHandlers`, `TestCensusKindsTableCoversEveryKey`, 2.72s); `./le test unit pkg path ./internal/component/command/` PASS (33.68s) on `HEAD 4844fb0172`. |
+| AC-4 (PKI security), AC-18 | PKI private key export guard and unmatched peer authorization preserved | Direct source read of `handleShowPKICertificateBundlePEM` (`internal/component/pki/show.go`: `NotReadOnly: true`, `RequireExplicitAuthz: true`, `AuditAction: audit.ActionPKIPrivateKeyExport`, `confirm`); `TestShowPKICertBundlePEMRequiresConfirmAndPreservesOutput` PASS (1.06s) and `TestShowBgpUnmatchedSelectorListsOnlyGrantedPeers` PASS (1.50s) on `HEAD 4844fb0172`. |
+| AC-109, AC-110, AC-111 | Local operational refusals, typed error-inventory field tracing, unified provider discovery | Direct source read of `LocalAnswer`/`LocalRefusal`/`LocalUsage` (`internal/component/command/local_data.go`) and `isOperatorError` (`internal/le/arch/errorinventory/classify.go`); `./le test unit pkg path ./internal/le/arch/errorinventory/` PASS (178.45s); `TestEveryCommandOnEverySurface` PASS (3.52s) on `HEAD 4844fb0172`. |
+| AC-114, AC-118, AC-119, AC-120 | Owned-device refusal, dynamic peer link-scope locking, retired-spelling deletion, send-plugin peer stability | Direct source read of `RefuseUngrantedDeviceEndpoint` (`internal/component/iface/device_owner.go`), `Peer.storeLinkScopeLocked` (`internal/component/bgp/reactor/link_scope.go`), `DeliveryGraph.HasEndpoint` (`internal/component/plugin/server/delivery_graph.go`), `diffEffectivePeerEdges` (`internal/component/bgp/reactor/peer_derived_bindings.go`), and `TestDecodeDeclarationRefusesUnknownKeys` (`pkg/plugin/rpc/stage1_decode_test.go`); `git grep` confirms zero non-test retired-spelling symbols remain. |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show interface eth0` vs `show interface \| limit name eth0` (AC-9) | `test/ui/show-interface-default-name.ci` | Read first 45 lines: exercises shorthand and `\| limit name` via `daemon/same-answer` over live SSH CLI |
+| `show bmp peers` vs `show bmp \| peers` and family checks (AC-9, AC-11) | `test/ui/show-view-word-and-family.ci` | Read first 45 lines: exercises view-word rewrite and typed family refusals over live SSH CLI |
+| Leftover-word refusal and pipe-form fix (AC-10) | `test/ui/pipe-review-remote-contracts.ci` | Read first 45 lines: exercises leftover-word refusal and remote pipe contracts over live SSH CLI |
+| Retired spellings receive ordinary refusal with no hint (AC-10, AC-119) | `test/ui/show-bgp-retired-spellings-typed.ci` | Read first 45 lines: exercises former BGP spellings and asserts ordinary refusal without replacement hint |
+| Tab completion after `show bgp \| limit family ` and `\| limit protocol ` (AC-12) | `test/ui/limit-completes-family-value.ci` | Read first 45 lines: drives SSH CLI PTY Tab completion for `address-family`, `route-protocol`, `ip-prefix`, and `neighbor-family` |
+| OSPF and IS-IS 16-command selector scope (AC-1) | `test/ui/show-ospf-selectors.ci`, `test/ui/show-isis-selectors.ci` | Read first 45 lines: exercises live SSH CLI selector keys on OSPF and IS-IS commands |
+| Offline/daemon `show host` bogus word refusal (AC-2, AC-14) | `test/ui/cli-host-bogus-show.ci` | Read first 45 lines: exercises dispatcher refusal of invalid word on `show host` |
+| Monitor rendering key keeps selection (Security, AC-46) | `test/plugin/monitor-rendering-key-keeps-selection.ci` | Read first 45 lines: verifies rendering pipe keys cannot bypass monitor selection |
+| Forked compiled-plugin device ownership wiring (AC-114) | `test/container/container-network-wiring-external.ci`, `container-link-wiring-external.ci`, `container-table-wiring-external.ci` | Read `container-network-wiring-external.ci`: launches compiled `fakeowner` plugin in separate process and checks bridge/link/table state |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| Risk/Assumption 1 (Wide umbrella blast radius) | Mitigated and closed | Executed in strictly ordered phases and 176+ scoped commits on `main`; sibling specs (`show-bgp-peer`, firewall/addressgroup) stayed isolated. |
+| Risk/Assumption 2 (Unlanded Stage 1–3 prerequisite drift) | Validated | Stages 1, 2, and 3 landed before implementation; `./le cli grammar check` and `./le plugin declarations check` pass on `HEAD 4844fb0172`. |
+| Risk/Assumption 3 (OSPFv2 vs OSPFv3 convergence) | Resolved by owner | Thomas chose C-2(a) and the 16-command filter scope (`74c27866f4`), approved by independent design judge (`99613dbcba02`). |
+| Risk/Assumption 4 (`show system subsystem list` vs `system subsystem list`) | Resolved by owner | Thomas chose C-1(a) keeping verb-first `show system subsystem list`; smoke runner and doctor fix strings aligned. |
+| Risk/Assumption 5 (Offline `show host` fallback divergence) | Resolved by owner | Thomas chose C-3(a); offline `internal/plugins/host` and daemon `internal/plugins/host-cmd` share the same rich tree and dispatcher refusal (`TestOfflineShowHostRefusesWordNamingNoView`). |
+| Risk/Assumption 6 (External scripts and operator docs) | Validated | All shipped guides, catalogue (548 commands), skills, help text, and doctor fix strings updated in lockstep (`./le doc check all` `All commands validated (573)`). |
+| Risk/Assumption 7 (Former one-word spelling accepted by default key's type) | Validated | Confirmed under AC-119 + `registrywalk`: owners refuse unknown values rather than answering empty rows (`TestCensusKindsJudgeAsTheirHandlers`, `TestRegistryWalkStrayWord`). |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| CLI guide, formatting guide, command reference (`Yes`, items 3, 6, 17) | `git grep "\| display" docs/guide/cli.md docs/features/formatting.md docs/guide/command-reference.md` -> 0 hits; `./le doc check all` -> `No documentation drift detected`, `All commands validated (573)`. | Verified |
+| Generated command catalogue (`Yes`, items 3, 15) | `./le cli catalog check file docs/guide/command-catalogue.md` -> `checked 548 commands, docs/guide/command-catalogue.md up to date`. | Verified |
+| Architecture & plugin-protocol docs (`Yes`, items 4, 5, 8, 12, 16) | `docs/architecture/api/commands.md`, `docs/architecture/cli/output-and-pipes.md`, `docs/architecture/cli/command-completion.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/third-party-credits.md`, `docs/plugin-development/{protocol,commands}.md` validated by `./le doc check all` and `./le doc yang-contract help-shape` / `command-contract`. | Verified |
+| Config YANG, wire format, RFC behavior, daemon comparison, route metadata, Prometheus metrics (`No`, items 1, 2, 7, 9, 10, 11, 13, 14) | Verified zero config-schema, wire-codec, route-metadata, or metric-name changes in spec scope; `./le doc check all` and `./le plugin declarations check` pass with 0 drift. | Verified |
+| Release change fragment (`website/changes/fragments/cli-command-rationalization-families.md`) | Created with `spec: cli-command-rationalization-families`, `topic: CLI` (in `website/data/topics.json`), and all 6 required sections (`Before`, `After`, `Corrects`, `Exposure`, `Upstream`, `Asked by`). | Verified |

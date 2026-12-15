@@ -3,7 +3,7 @@
 //
 // Package registrywalk walks every command the composition root registers and
 // judges the per-command declarations of AC-9 and AC-10 of
-// plan/release/features/spec-cli-command-rationalization-families.md:
+// spec-cli-command-rationalization-families:
 // every `| limit` key is typed by a registered value kind, every command with
 // `| limit` keys declares exactly one default selector (and one without
 // declares none), and a word left over after a command's grammar is refused.

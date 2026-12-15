@@ -1,8 +1,7 @@
 // Design: docs/architecture/api/commands.md — per-command declarations: value kinds of `| limit` keys
 // Related: registry_walk_test.go — the walk of the registered `| limit` keys this table must cover
 //
-// The `| limit` key census of AC-13
-// (plan/release/features/spec-cli-command-rationalization-families.md,
+// The `| limit` key census of AC-13 (spec-cli-command-rationalization-families,
 // Design presentation, "The `| limit` key census"): one row per key, naming the
 // handler that judged the key before the dispatcher did, with values that
 // handler accepted and values it refused, each read from that handler's code
@@ -60,8 +59,7 @@ type censusRow struct {
 	// narrowing the reading tables mark.
 	nowRefused []string
 	// widened are values the old handler refused and the kind now accepts on
-	// purpose, under AC-46 of
-	// plan/release/features/spec-cli-command-rationalization-families.md;
+	// purpose, under AC-46 of spec-cli-command-rationalization-families;
 	// the row's comment gives the reason.
 	widened []string
 	// enumerated, when set, replaces literal accepted values by the values the
