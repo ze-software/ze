@@ -254,8 +254,10 @@ Keys follow a `<namespace>/<qualifier>/<path>` convention to prevent collisions 
 | `file/<date>/` | Historical config version entries, each holding `sha256:<hex>` | `file/20260318-100000.000/router.conf` |
 | `object/` | Config version bytes, named by their lowercase SHA-256; reached by raw key only | `object/9f86d081884c7d65...` |
 | `support/archive/` | A support archive (tar.gz, secrets redacted) the daemon collected for `request support archive` from a caller in another process; `show data cat \| limit key <key>` reads it back | `support/archive/ze-support-router1-20261102-101500.tar.gz` |
+| `meta/address-group/rir/{registry}/{digest}/{index}` | Owner-only immutable 256 KiB chunk of a validated RIR delegated-extended statistics file persisted by the `address-group` plugin (`KeyAddressGroupRIRChunk`, binary, `ValueMax: 256 KiB`, up to 256 chunks per 64 MiB file) | `meta/address-group/rir/ripencc/<sha256>/0` |
+| `meta/address-group/rir-current/{registry}` | Owner-only active JSON manifest for one RIR delegated-extended statistics file persisted by the `address-group` plugin (`KeyAddressGroupRIRManifest`, JSON, `ValueMax: 16 KiB`) | `meta/address-group/rir-current/ripencc` |
 | `meta/container/` | The container image store's records, written by the container plugin only: the digest each image reference is bound to, keyed by the SHA-256 of the reference because a reference holds a slash; each container's current and previous image with its last 20 events; the counter of storage project ids. The images, layers and volumes themselves are folders on the data directory, never keys | `meta/container/binding/<sha256>`, `meta/container/generation/web`, `meta/container/project-id` |
-<!-- source: pkg/zefs/keys.go -- KeyLocalAdminUsername, KeySupportArchive, KeyPluginLastStop, KeyContainerBinding, KeyContainerGeneration, KeyContainerProjectID, KeyManagedBaseVersion, KeyConfigHeld -->
+<!-- source: pkg/zefs/keys.go -- KeyLocalAdminUsername, KeySupportArchive, KeyPluginLastStop, KeyAddressGroupRIRChunk, KeyAddressGroupRIRManifest, KeyContainerBinding, KeyContainerGeneration, KeyContainerProjectID, KeyManagedBaseVersion, KeyConfigHeld -->
 <!-- source: internal/component/managed/baseline.go -- BaselineVersion -->
 <!-- source: internal/component/plugin/server/last_stop.go -- RecordLastStop, ReadLastStop, clearLastStop -->
 
@@ -327,6 +329,18 @@ daemon, and `ze-plugin-engine.yang` models the largest one
 store itself bounds no value by key.
 <!-- source: pkg/zefs/keys.go -- IRRDatasetValueMax, KeyIRRDataset -->
 <!-- source: pkg/plugin/rpc/state.go -- StateDataMaxFor, StateDataLargest -->
+
+The `address-group` plugin registers two owner-only key families for chunked
+RIR delegated-extended statistics. Each key family declares a `ValueMax` bound
+and a trailing-slash `ListKeys` prefix constant. `KeyAddressGroupRIRChunk`
+(`meta/address-group/rir/{registry}/{digest}/{index}`) uses
+`AddressGroupRIRChunkValueMax` (256 KiB) and `AddressGroupRIRChunkPrefix`
+(`meta/address-group/rir/`). `KeyAddressGroupRIRManifest`
+(`meta/address-group/rir-current/{registry}`) uses
+`AddressGroupRIRManifestValueMax` (16 KiB) and `AddressGroupRIRManifestPrefix`
+(`meta/address-group/rir-current/`). The firewall holds no grant for these raw
+RIR keys.
+<!-- source: pkg/zefs/keys.go -- AddressGroupRIRChunkValueMax, AddressGroupRIRManifestValueMax, AddressGroupRIRChunkPrefix, AddressGroupRIRManifestPrefix, KeyAddressGroupRIRChunk, KeyAddressGroupRIRManifest -->
 
 Hub-side fleet metric history registers three `Private: true` raw state key
 families with explicit `ValueMax` bounds enforced by the history store before

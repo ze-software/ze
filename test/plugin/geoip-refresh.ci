@@ -1,0 +1,25 @@
+# Test: country address-group lifecycle across local `file` import (`verify-md5
+#       true`), HTTP mirror with `verify-md5 false` and no `.md5`, 1-of-5 RIR
+#       bad-MD5 failure keeping last-good data while applying healthy RIR
+#       updates and reporting doctor/show diagnostics, offline restart from
+#       chunked RIR state, and `clear` + offline `update` preserving shared
+#       RIR chunks.
+# Question: Do local `os.Root` RIR import, `verify-md5 false`, nested 5-RIR
+#           `show policy address-group` metadata, partial RIR failure doctor
+#           reporting, offline chunked restart, and single-group clear/rebuild
+#           work end-to-end across daemon restarts and kernel nftables?
+# VALIDATES: spec-firewall-geoip-set AC-5, AC-6, AC-9, AC-10, AC-11, AC-12, End-to-End User Stories 3 and 4.
+# PREVENTS: a single RIR failure wiping last-good coverage, restart failing
+#           offline without mirrors, or clearing one country group destroying
+#           shared RIR chunks needed by other country groups.
+
+option=needs-linux:caps=net-admin
+option=exclusive:group=address-group-nft
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/geoip-refresh $PORT2:timeout=85s
+expect=exit:code=0
+expect=stdout:contains="registries"
+expect=stdout:contains=file:delegated-afrinic-extended-latest
+expect=stdout:contains=doctor-address-group-fetch-failed
+expect=stdout:contains=OK: geoip-refresh verified local file import, verify-md5 false, partial RIR failure, offline restart, and clear/rebuild

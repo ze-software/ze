@@ -27,6 +27,8 @@ func TestAddressGroupSchemaOwnsItsSurface(t *testing.T) {
 	}
 	for _, want := range []string{
 		`augment "/policy:policy/policy:address-group"`,
+		"leaf-list country",
+		`ze:validate "iso-country-code"`,
 		"leaf url",
 		`pattern 'https?://.+'`,
 		"leaf refresh-interval",
@@ -35,8 +37,13 @@ func TestAddressGroupSchemaOwnsItsSurface(t *testing.T) {
 		"leaf ttl-floor",
 		`augment "/sys:system"`,
 		"container address-group",
+		"leaf country-refresh-interval",
+		`default "86400"`,
 		`default "3600"`,
 		`default "60"`,
+		`augment "/sys:system/sys:rir/sys:delegation-source"`,
+		"leaf file",
+		"leaf verify-md5",
 	} {
 		if !strings.Contains(ZeAddressGroupConf.SourceText(), want) {
 			t.Errorf("ze-address-group-conf.yang must declare %q", want)

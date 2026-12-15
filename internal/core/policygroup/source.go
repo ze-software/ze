@@ -68,12 +68,13 @@ func (l Lookup) Group(kind, name string) (map[string]any, bool) {
 type Resolver func(name string, group map[string]any) ([]netip.Prefix, error)
 
 // SourceIdentity identifies the configured source of a sourced address-group.
-// Kind names the registered source node, and either URL or DNSNames carries
-// the canonical target for that source.
+// Kind names the registered source node, and exactly one of URL, DNSNames, or
+// Key carries the canonical target for that source.
 type SourceIdentity struct {
 	Kind     string   `json:"kind"`
 	URL      string   `json:"url,omitempty"`
 	DNSNames []string `json:"dns-names,omitempty"`
+	Key      string   `json:"key,omitempty"`
 }
 
 // Equal reports whether s and other name the same source kind and target.
@@ -82,6 +83,9 @@ func (s SourceIdentity) Equal(other SourceIdentity) bool {
 		return false
 	}
 	if s.URL != other.URL {
+		return false
+	}
+	if s.Key != other.Key {
 		return false
 	}
 	return slices.Equal(s.DNSNames, other.DNSNames)
@@ -96,6 +100,9 @@ func (s SourceIdentity) CanonicalKey() string {
 	if len(s.DNSNames) > 0 {
 		return tb.Str(s.Kind).Byte(':').Join(s.DNSNames, ",").String()
 	}
+	if s.Key != "" {
+		return tb.Str(s.Kind).Byte(':').Str(s.Key).String()
+	}
 	return s.Kind
 }
 
@@ -108,9 +115,17 @@ func (s SourceIdentity) Valid() bool {
 	if len(s.Kind) > datasetNameMax {
 		return false
 	}
-	hasURL := s.URL != ""
-	hasDNS := len(s.DNSNames) > 0
-	if hasURL == hasDNS {
+	targets := 0
+	if s.URL != "" {
+		targets++
+	}
+	if len(s.DNSNames) > 0 {
+		targets++
+	}
+	if s.Key != "" {
+		targets++
+	}
+	if targets != 1 {
 		return false
 	}
 	if slices.Contains(s.DNSNames, "") {
@@ -124,9 +139,15 @@ func (s SourceIdentity) Valid() bool {
 // concurrent use and leave group unchanged.
 type SourceIdentityFunc func(group map[string]any) (SourceIdentity, error)
 
+// SourceIdentityWithSectionsFunc extracts the canonical SourceIdentity from a
+// configured address-group map and any delivered extra config sections keyed by
+// config root. It MUST be safe for concurrent use and leave group and
+// extraSections unchanged.
+type SourceIdentityWithSectionsFunc func(group map[string]any, extraSections map[string]map[string]any) (SourceIdentity, error)
+
 type registeredSource struct {
 	resolve  Resolver
-	identity SourceIdentityFunc
+	identity SourceIdentityWithSectionsFunc
 }
 
 var sources = struct {
@@ -134,6 +155,62 @@ var sources = struct {
 	nodes  []string
 	byNode map[string]registeredSource
 }{byNode: make(map[string]registeredSource)}
+
+var extraConfigReads = struct {
+	sync.Mutex
+	roots     []string
+	callbacks []func(root string)
+}{}
+
+// RegisterExtraConfigRead registers an additional read-only config root that
+// consumers of sourced address-groups must receive alongside policy. Empty
+// roots are ignored and duplicates are deduplicated. Already-registered
+// OnExtraConfigRead callbacks are notified immediately outside the lock.
+// Safe for concurrent use.
+func RegisterExtraConfigRead(root string) {
+	if root == "" {
+		return
+	}
+	extraConfigReads.Lock()
+	if slices.Contains(extraConfigReads.roots, root) {
+		extraConfigReads.Unlock()
+		return
+	}
+	extraConfigReads.roots = append(extraConfigReads.roots, root)
+	slices.Sort(extraConfigReads.roots)
+	callbacks := slices.Clone(extraConfigReads.callbacks)
+	extraConfigReads.Unlock()
+	for _, fn := range callbacks {
+		fn(root)
+	}
+}
+
+// OnExtraConfigRead subscribes fn to extra config roots registered by sourced
+// address-group owners. A nil fn is ignored. All already-registered roots are
+// replayed immediately outside the lock, and future RegisterExtraConfigRead
+// calls notify fn as well.
+// Safe for concurrent use.
+func OnExtraConfigRead(fn func(root string)) {
+	if fn == nil {
+		return
+	}
+	extraConfigReads.Lock()
+	extraConfigReads.callbacks = append(extraConfigReads.callbacks, fn)
+	roots := slices.Clone(extraConfigReads.roots)
+	extraConfigReads.Unlock()
+	for _, root := range roots {
+		fn(root)
+	}
+}
+
+// ExtraConfigReads returns a sorted copy of all extra config roots registered
+// by sourced address-group owners.
+// Safe for concurrent use.
+func ExtraConfigReads() []string {
+	extraConfigReads.Lock()
+	defer extraConfigReads.Unlock()
+	return slices.Clone(extraConfigReads.roots)
+}
 
 // RegisterSource adds a node owned by a linked source during init.
 // Safe for concurrent use. Readers never hold the lock during resolution.
@@ -145,6 +222,19 @@ func RegisterSource(node string, resolve Resolver) error {
 // with an optional identity extractor used to match stored pointers against
 // candidate configuration. Safe for concurrent use.
 func RegisterSourceWithIdentity(node string, resolve Resolver, identity SourceIdentityFunc) error {
+	var withSections SourceIdentityWithSectionsFunc
+	if identity != nil {
+		withSections = func(group map[string]any, _ map[string]map[string]any) (SourceIdentity, error) {
+			return identity(group)
+		}
+	}
+	return RegisterSourceWithSectionsIdentity(node, resolve, withSections)
+}
+
+// RegisterSourceWithSectionsIdentity adds a node owned by a linked source
+// during init, with an optional identity extractor that also reads extra
+// config sections keyed by config root. Safe for concurrent use.
+func RegisterSourceWithSectionsIdentity(node string, resolve Resolver, identity SourceIdentityWithSectionsFunc) error {
 	if node == "" {
 		return errors.New("address group source requires a node name")
 	}
@@ -179,7 +269,7 @@ type definition struct {
 	members  []string
 	inverted bool
 	resolve  Resolver
-	identity SourceIdentityFunc
+	identity SourceIdentityWithSectionsFunc
 }
 
 // Source validates source selection and inversion without reading a live
@@ -212,6 +302,15 @@ func IsSourced(name string, group map[string]any) (sourceNode string, sourced bo
 // returns (SourceIdentity{}, false, nil). If the registered source carries no
 // identity extractor, it returns an error.
 func SourceIdentityFromNode(name string, group map[string]any) (SourceIdentity, bool, error) {
+	return SourceIdentityFromNodeWithSections(name, group, nil)
+}
+
+// SourceIdentityFromNodeWithSections inspects group and extracts its
+// SourceIdentity using any delivered extra config sections keyed by config
+// root. For placeholders and cidr groups it returns (SourceIdentity{}, false,
+// nil). If the registered source carries no identity extractor, it returns an
+// error.
+func SourceIdentityFromNodeWithSections(name string, group map[string]any, extraSections map[string]map[string]any) (SourceIdentity, bool, error) {
 	d, err := inspect(name, group)
 	if err != nil {
 		return SourceIdentity{}, false, err
@@ -230,7 +329,7 @@ func SourceIdentityFromNode(name string, group map[string]any) (SourceIdentity, 
 			tb.Reset().Str("register ").Str(d.node).Str(" with RegisterSourceWithIdentity").String(),
 		)
 	}
-	id, err := d.identity(group)
+	id, err := d.identity(group, extraSections)
 	if err != nil {
 		return SourceIdentity{}, false, err
 	}

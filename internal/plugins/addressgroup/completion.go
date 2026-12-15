@@ -13,12 +13,13 @@ import (
 )
 
 const (
-	helpURLAddressGroup = "URL-sourced policy address group"
-	helpDNSAddressGroup = "DNS-sourced policy address group"
+	helpURLAddressGroup     = "URL-sourced policy address group"
+	helpDNSAddressGroup     = "DNS-sourced policy address group"
+	helpCountryAddressGroup = "Country-sourced policy address group"
 )
 
 // sourcedGroupCandidate is one completion candidate derived from the daemon's
-// running configuration (only URL- or DNS-sourced groups, never static cidr).
+// running configuration (only URL-, DNS-, or country-sourced groups, never static cidr).
 type sourcedGroupCandidate struct {
 	name   string
 	source string
@@ -30,13 +31,15 @@ func (c sourcedGroupCandidate) help() string {
 		return helpURLAddressGroup
 	case sourceKindDNS:
 		return helpDNSAddressGroup
+	case sourceKindCountry:
+		return helpCountryAddressGroup
 	default:
 		return "Sourced policy address group"
 	}
 }
 
-// completeGroupName offers configured URL- and DNS-sourced policy address-group
-// names after `update policy address-group` and `clear policy address-group`.
+// completeGroupName offers configured URL-, DNS-, and country-sourced policy
+// address-group names after `update policy address-group` and `clear policy address-group`.
 // Static cidr-only and placeholder groups are never offered (AC-18).
 // Safe for concurrent use.
 func completeGroupName(s *pluginserver.Server, completed []string) []pluginserver.Completion {
@@ -58,8 +61,8 @@ func completeGroupName(s *pluginserver.Server, completed []string) []pluginserve
 	return candidatesFromConfigTree(tree)
 }
 
-// enumerateSourcedGroups returns the sorted names of all configured URL- and
-// DNS-sourced address groups from the running daemon configuration for the
+// enumerateSourcedGroups returns the sorted names of all configured URL-, DNS-,
+// and country-sourced address groups from the running daemon configuration for the
 // `| limit name` value kind (AC-18). Safe for concurrent use.
 func enumerateSourcedGroups() []string {
 	cands := candidatesFromConfigTree(runningDaemonConfigTree())
@@ -93,8 +96,8 @@ func configTreeFromAccessor(accessor interface{ ReactorAny() any }) map[string]a
 	return config.ActiveConfigMap(reactor.GetConfigTree())
 }
 
-// candidatesFromConfigTree extracts completion candidates strictly for URL- and
-// DNS-sourced address groups from an active config map.
+// candidatesFromConfigTree extracts completion candidates strictly for URL-,
+// DNS-, and country-sourced address groups from an active config map.
 func candidatesFromConfigTree(tree map[string]any) []pluginserver.Completion {
 	if tree == nil {
 		return nil
@@ -108,7 +111,8 @@ func candidatesFromConfigTree(tree map[string]any) []pluginserver.Completion {
 		return nil
 	}
 	out := make([]pluginserver.Completion, 0, len(cfg.groups))
-	for _, g := range cfg.groups {
+	for i := range cfg.groups {
+		g := &cfg.groups[i]
 		cand := sourcedGroupCandidate{name: g.Name, source: g.Source.Kind}
 		out = append(out, pluginserver.Completion{
 			Value:     cand.name,

@@ -25,6 +25,7 @@ import (
 const (
 	// Request and transport sub-timeouts bounded inside one 30-second fetch budget.
 	fetchRequestTimeout        = 30 * time.Second
+	rirFetchTimeout            = 60 * time.Second
 	fetchDialTimeout           = 10 * time.Second
 	fetchTLSHandshakeTimeout   = 10 * time.Second
 	fetchResponseHeaderTimeout = 10 * time.Second
@@ -42,6 +43,8 @@ const (
 	outcomeFailedEncoding     = "failed-encoding"
 	outcomeFailedEmpty        = "failed-empty"
 	outcomeFailedOversize     = "failed-oversize"
+	outcomeFailedChecksum     = "failed-checksum"
+	outcomeFailedParse        = "failed-parse"
 	outcomeFailedStore        = "failed-store"
 	outcomeNXDomain           = "nxdomain"
 	outcomePanic              = "panic"
@@ -337,6 +340,57 @@ func (f *urlFetcher) doOneGET(ctx context.Context, rawURL string, vals storedVal
 		lastModified: httpResp.Header.Get("Last-Modified"),
 		body:         body,
 	}
+}
+
+// fetchBounded downloads one unconditional HTTP/HTTPS resource through f's
+// hardened transport (hub-DNS DialContext, no env proxy, redirect refusal,
+// identity encoding only, Content-Length check, and maxBytes read cap).
+func (f *urlFetcher) fetchBounded(ctx context.Context, rawURL string, maxBytes int, timeout time.Duration) (body []byte, outcome string, err error) {
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, http.NoBody)
+	if err != nil {
+		return nil, outcomeFailedTransport, err
+	}
+
+	httpResp, err := f.client.Do(req)
+	if err != nil {
+		if errors.Is(err, errRedirectRefused) {
+			return nil, outcomeFailedRedirect, errRedirectRefused
+		}
+		return nil, outcomeFailedTransport, err
+	}
+	defer func() { _ = httpResp.Body.Close() }()
+
+	if httpResp.StatusCode != http.StatusOK {
+		var tb textbuf.Buffer
+		tb.Str("address-group: HTTP status ").Int(int64(httpResp.StatusCode))
+		return nil, outcomeFailedStatus, errors.New(tb.String())
+	}
+
+	enc := strings.TrimSpace(httpResp.Header.Get("Content-Encoding"))
+	if enc != "" && !strings.EqualFold(enc, "identity") {
+		var tb textbuf.Buffer
+		tb.Str("address-group: unsupported Content-Encoding ").Quoted(enc)
+		return nil, outcomeFailedEncoding, errors.Join(errUnexpectedEncoding, errors.New(tb.String()))
+	}
+
+	capBytes := int64(maxBytes)
+	data, readErr := io.ReadAll(io.LimitReader(httpResp.Body, capBytes+1))
+	if readErr != nil {
+		return nil, outcomeFailedTransport, readErr
+	}
+	if int64(len(data)) > capBytes {
+		return nil, outcomeFailedTruncated, errBodyTruncated
+	}
+	if httpResp.ContentLength >= 0 && int64(len(data)) != httpResp.ContentLength {
+		var tb textbuf.Buffer
+		tb.Str("address-group: partial response body (read ").Int(int64(len(data)))
+		tb.Str(" bytes, Content-Length ").Int(httpResp.ContentLength).Byte(')')
+		return nil, outcomeFailedTransport, errors.New(tb.String())
+	}
+	return data, outcomeUpdated, nil
 }
 
 // notModifiedMatchesStored evaluates RFC 9111 Section 4.3.4 validator matching

@@ -252,14 +252,16 @@ in it. You cannot invert an empty group or a group that holds `none`.
 <!-- source: internal/core/policygroup/source.go -- inspect -->
 <!-- source: internal/core/policygroup/resolve.go -- expand -->
 
-An address group may instead populate its members from a live HTTP/HTTPS list
-(`url`) or from DNS names (`dns`), owned by the `address-group` plugin, with
-system-wide URL defaults under `system address-group`:
+An address group can instead populate its members from a live HTTP/HTTPS list
+(`url`), from DNS names (`dns`), or from Regional Internet Registry (RIR)
+registration-country files (`country`), owned by the `address-group` plugin,
+with system-wide refresh and retry defaults under `system address-group`:
 
 ```text
 system {
     address-group {
         refresh-interval 3600;
+        country-refresh-interval 86400;
         retry-interval 60;
     }
 }
@@ -273,18 +275,24 @@ policy {
         dns [ api.partner.example ];
         ttl-floor 300;
     }
+    address-group home {
+        country [ NL BE ];
+    }
 }
 ```
 
-Each populated group carries at most one source (`cidr`, `url`, or `dns`); to
-combine sources, name multiple groups in the consumer leaf. Firewall terms
-follow `url` and `dns` refreshes without a commit (see
-[Sourced Address Groups](firewall.md#sourced-address-groups-url-and-dns)).
+Each populated group carries at most one source (`cidr`, `url`, `dns`, or
+`country`). To combine sources, name multiple groups in the consumer leaf.
+`country` accepts only assigned uppercase ISO 3166-1 alpha-2 country codes (for
+example `NL`, `BE`, `US`, and `GB`) and refuses `EU`, `AP`, and `UK`. It
+matches RIR registration records rather than physical device geolocation.
+Firewall terms follow `url`, `dns`, and `country` refreshes without a commit
+(see [Sourced Address Groups](firewall.md#sourced-address-groups-url-dns-and-country)).
 Consumers that read members only from the commit (policy routes, service
 source access lists, WireGuard `allowed-ips`, BGP prefix lists, and route
 policy) refuse sourced groups at commit and in `ze config validate`, naming
 the group, leaf, reason, and fix.
-<!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- url, dns, refresh-interval, retry-interval, ttl-floor, system address-group -->
+<!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- country, url, dns, refresh-interval, retry-interval, ttl-floor, system address-group -->
 <!-- source: internal/component/policy/address_group.go -- addressGroupReference -->
 
 ### Typed policy groups
@@ -349,7 +357,7 @@ references to static CIDR `policy address-group` definitions through the shared
 | `environment looking-glass next-hop-range <member>` | list key | Applies the entry's `name` to every expanded range, refuses duplicate expanded ranges across distinct keys, and enforces 256 written entries and 256 expanded ranges independently |
 
 All eight paths require static commit-only groups (refusing live `dns`, `url`,
-or `dynamic` groups), normalize bare host addresses to `/32` or `/128`, and
+`country`, or `dynamic` groups), normalize bare host addresses to `/32` or `/128`, and
 refuse explicit prefixes with host bits set (`rename` repair for keyed paths,
 delete/set for leaf-lists). Editing a referenced `policy address-group` alone
 updates all active consumers on reload.
@@ -1777,28 +1785,42 @@ Use `resolve peeringdb max-prefix <asn>` to look up prefix limits, then apply th
 
 ### RIR Delegation Sources
 
-`update resolve rir` refreshes the ASN-to-registry table from the five registry
-delegation files. Name a URL per registry to read a mirror instead:
+`update resolve rir` and `country`-sourced `policy address-group` definitions
+share the five Regional Internet Registry delegated-extended statistics files
+configured under `system rir`. Override any registry with a mirror URL or a
+local air-gapped file instead of its default published HTTPS URL:
 
 ```
 system {
     rir {
-        delegation-source ripencc { url "https://mirror.example.com/delegated-ripencc-extended-latest"; }
-        delegation-source arin { url "https://mirror.example.com/delegated-arin-extended-latest"; }
+        delegation-source ripencc {
+            url "https://mirror.example.com/delegated-ripencc-extended-latest";
+            verify-md5 true;
+        }
+        delegation-source arin {
+            file "delegated-arin-extended-latest";
+            verify-md5 false;
+        }
     }
 }
 ```
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `delegation-source <registry>` | the registry's own file | One block per registry, keyed by `ripencc`, `arin`, `apnic`, `afrinic` or `lacnic`. |
-| `url` | none | Where that registry's delegation file is read from. HTTPS, or plain HTTP when the host is the router itself. |
+| `delegation-source <registry>` | the registry's published HTTPS URL | One block per registry, keyed by `ripencc`, `arin`, `apnic`, `afrinic` or `lacnic`. |
+| `url` | none | Where that registry's delegation file is read from. HTTPS, or plain HTTP when the host is loopback. Mutually exclusive with `file`. |
+| `file` | none | Single clean relative filename inside `<config-dir>/rir-import/` for local or air-gapped import (`address-group` plugin). Refuses path separators, `..`, leading `.`, and symlinks. Mutually exclusive with `url`. |
+| `verify-md5` | `true` | Verify companion `.md5` checksum (`<url>.md5` or `<file>.md5`, 4 KiB cap) before Ze accepts the file (`address-group` plugin). Set `false` only for a trusted mirror or local import without `.md5` files. |
 
 A registry with no block is read from the file it publishes, so mirroring one
 blocked registry takes one block rather than five. The sources are read when
-`update resolve rir` runs, so a block committed after startup needs no restart,
-and the stored table records the URLs that run read.
+`update resolve rir` runs and on every `address-group` config reload, so a block
+committed after startup needs no restart. The stored ASN delegation table
+records the URLs that run read.
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system/rir/delegation-source -->
+<!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- augment system rir delegation-source file, verify-md5 -->
+<!-- source: internal/plugins/addressgroup/config.go -- resolveRIRSources, parseOneRIRSourceEntry -->
+<!-- source: internal/plugins/addressgroup/rir_fetch.go -- fetchRIRSource, fetchRIRLocal, readRootRegularFile -->
 <!-- source: internal/component/config/validators.go -- ValidateFetchURL -->
 
 ## Hardware Tuning

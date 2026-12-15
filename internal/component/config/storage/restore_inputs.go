@@ -99,6 +99,30 @@ func RegisterRestoreInputSelector(owner string, roots []string, read RestoreInpu
 	return nil
 }
 
+// AddRestoreInputSelectorRoot appends root to an already-registered restore
+// input selector for owner, ignoring duplicates. It lets extra read-only config
+// roots registered in any init() order reach the selector during restore.
+func AddRestoreInputSelectorRoot(owner, root string) error {
+	if owner == "" {
+		return errors.New("restore input selector needs an owner")
+	}
+	if root == "" {
+		return errors.New("restore input selector needs a config root")
+	}
+	restoreSelectors.Lock()
+	defer restoreSelectors.Unlock()
+	sel, exists := restoreSelectors.byOwner[owner]
+	if !exists {
+		return fmt.Errorf("restore input selector %s is not registered", owner)
+	}
+	if slices.Contains(sel.roots, root) {
+		return nil
+	}
+	sel.roots = append(slices.Clone(sel.roots), root)
+	restoreSelectors.byOwner[owner] = sel
+	return nil
+}
+
 // restoreRecordsMax is the ZeFS decoded entry limit. A legacy source can
 // produce more than one native record per entry; the resulting publication
 // still has to fit the supported store census.

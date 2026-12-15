@@ -6,8 +6,10 @@
 package addressgroup
 
 import (
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/config/transaction"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
@@ -38,7 +40,7 @@ func commandDecls() []sdk.CommandDecl {
 				"fetched-at", "validated-at", "last-outcome", "next-attempt",
 				"stale-since", "unparsed-lines", "first-bad-line",
 			},
-			AddressFields:   []string{"ipv4", "ipv6", "addresses"},
+			AddressFields:   []string{familyLabelV4, familyLabelV6, "addresses"},
 			DefaultSelector: leafName,
 		},
 		{Name: cmdUpdateAddressGroup},
@@ -66,6 +68,26 @@ func init() {
 	if err := policygroup.RegisterSourceWithIdentity(sourceKindDNS, resolveStoredSource, dnsSourceIdentity); err != nil {
 		panic("BUG: address-group: register dns source failed: " + err.Error())
 	}
+	if err := policygroup.RegisterSourceWithSectionsIdentity(sourceKindCountry, resolveStoredSource, countrySourceIdentity); err != nil {
+		panic("BUG: address-group: register country source failed: " + err.Error())
+	}
+	policygroup.RegisterExtraConfigRead(configPathSystemRIR)
+
+	configyang.RegisterSuggestion(isoCountryValidatorName, isoCountryCodeList, describeISOCountryCode)
+	if err := config.RegisterEntryTreeValidator(
+		"address-group-country",
+		policy.RootName+"/"+leafAddressGroup+"[*]",
+		validateCountryAddressGroupEntry,
+	); err != nil {
+		panic("BUG: address-group: register country entry validator failed: " + err.Error())
+	}
+	if err := config.RegisterEntryTreeValidator(
+		"address-group-rir-source",
+		configPathSystemRIR+"/"+leafDelegationSource+"[*]",
+		validateRIRDelegationSourceEntry,
+	); err != nil {
+		panic("BUG: address-group: register rir delegation-source validator failed: " + err.Error())
+	}
 
 	statestore.RegisterPluginKeys(
 		policygroup.OwnerPlugin,
@@ -74,10 +96,19 @@ func init() {
 		zefs.KeyAddressGroupGeneration,
 		zefs.KeyAddressGroupDNS,
 		zefs.KeyAddressGroupHistory,
+		zefs.KeyAddressGroupRIRChunk,
+		zefs.KeyAddressGroupRIRManifest,
 	)
 
 	if err := transaction.RegisterFilterRestoreConfigRoot(policygroup.OwnerPlugin, policy.RootName); err != nil {
 		panic("BUG: address-group: restore config root registration failed: " + err.Error())
+	}
+	if err := storage.RegisterRestoreInputSelector(
+		policygroup.OwnerPlugin,
+		[]string{policy.RootName, configPathSystemRIR},
+		selectAddressGroupRestoreInputs,
+	); err != nil {
+		panic("BUG: address-group: restore selector registration failed: " + err.Error())
 	}
 	if err := storage.RegisterRestoreInputPublisher(policygroup.OwnerPlugin, prepareRestoreAddressGroupInputs); err != nil {
 		panic("BUG: address-group: restore publisher registration failed: " + err.Error())
@@ -87,11 +118,11 @@ func init() {
 
 	reg := registry.Registration{
 		Name:             policygroup.OwnerPlugin,
-		Description:      "Sourced policy address-group owner: fetches URL lists, resolves DNS names, and persists datasets for consumers",
+		Description:      "Sourced policy address-group owner: fetches URL lists, resolves DNS names, imports RIR country tables, and persists datasets for consumers",
 		Features:         "yang",
 		YANG:             addressgroupyang.ZeAddressGroupConf,
 		ConfigRoots:      []string{configPathSystem},
-		ConfigReads:      []string{policy.RootName},
+		ConfigReads:      []string{policy.RootName, configPathSystemRIR},
 		Sends:            addressGroupSends(),
 		RunEngine:        runAddressGroup,
 		Commands:         commandDecls(),
@@ -107,9 +138,9 @@ func init() {
 		panic("BUG: address-group: plugin registration failed: " + err.Error())
 	}
 
-	// Live-source-only autoload (A-1): static cidr-only or placeholder policy
-	// address-group configs never start address-group, while any url or dns
-	// group auto-loads it on boot and reload even without firewall or
+	// Live-source-only autoload: static cidr-only or placeholder policy
+	// address-group configs never start address-group, while any url, dns, or
+	// country group auto-loads it on boot and reload even without firewall or
 	// system address-group blocks.
 	if err := registry.AddConfigNeed(policy.PluginName, registry.ConfigNeed{
 		Path:      []string{policy.RootName, leafAddressGroup, registry.AnyEntry, sourceKindURL},
@@ -124,6 +155,13 @@ func init() {
 		Providers: []string{policygroup.OwnerPlugin},
 	}); err != nil {
 		panic("BUG: address-group: register dns config need failed: " + err.Error())
+	}
+	if err := registry.AddConfigNeed(policy.PluginName, registry.ConfigNeed{
+		Path:      []string{policy.RootName, leafAddressGroup, registry.AnyEntry, sourceKindCountry},
+		Value:     registry.AnyValue,
+		Providers: []string{policygroup.OwnerPlugin},
+	}); err != nil {
+		panic("BUG: address-group: register country config need failed: " + err.Error())
 	}
 }
 

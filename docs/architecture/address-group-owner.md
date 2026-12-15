@@ -1,11 +1,12 @@
 # The Address-Group Owner Plugin
 
 The `address-group` plugin (`internal/plugins/addressgroup/`) owns Ze's live
-`policy address-group` member sources (`url` and `dns`): downloading prefix
-lists over HTTP/HTTPS, resolving DNS names through the hub resolver
-(`resolve:dns`), persisting raw datasets, pointers, DNS answers, and bounded
-change history in the managed store, and announcing each change on
-`address-group/dataset-stored`.
+`policy address-group` member sources (`url`, `dns`, and `country`). It
+downloads prefix lists over HTTP or HTTPS, resolves DNS names through the hub
+resolver (`resolve:dns`), and reads the five Regional Internet Registry (RIR)
+delegated-extended statistics files. It persists raw datasets, pointers, DNS
+answers, chunked RIR files, and bounded change history in the managed store.
+Then it announces each change on `address-group:dataset-stored`.
 
 Consumers (`internal/component/firewall`, and any future consumer whose leaf
 declares `ze:sourced-address-group-reader`) never fetch: they read the stored
@@ -14,22 +15,27 @@ pull on each notice. Both sides work identically in-process and forked, and
 consumers keep enforcing the last good stored copy while the owner is stopped.
 
 <!-- source: internal/plugins/addressgroup/register.go -- init -->
-<!-- source: internal/plugins/addressgroup/owner.go -- owner, run -->
+<!-- source: internal/plugins/addressgroup/config.go -- parseOwnerConfig, countrySourceIdentity, resolveRIRSources, parseOneRIRSourceEntry -->
+<!-- source: internal/plugins/addressgroup/iso3166.go -- iso3166Entries, validateCountryCodes, validateRIRImportFilename, validateCountryAddressGroupEntry, validateRIRDelegationSourceEntry -->
+<!-- source: internal/plugins/addressgroup/rir_parse.go -- parseRIRDelegatedFile, parseRIRDataRow, isToleratedRIRCountryField, ipv4RangeToPrefixes, coalescePrefixes, parseCompanionMD5 -->
+<!-- source: internal/plugins/addressgroup/rir_fetch.go -- fetchRIRSource, fetchRIRHTTP, fetchRIRLocal, readRootRegularFile -->
+<!-- source: internal/plugins/addressgroup/rir_store.go -- rirStore, loadAll, reconcileRegistry, gcRegistryChunks, storeFile, gcUnusedAll, allReady, mergeCountries, showRows, findings, syncIssues -->
+<!-- source: internal/plugins/addressgroup/owner.go -- owner, run, refreshRIRRegistry, rebuildCountryGroup, refreshCountryGroupNow -->
 <!-- source: internal/plugins/addressgroup/fetch.go -- fetchURL -->
 <!-- source: internal/plugins/addressgroup/parse_list.go -- parseAddressList -->
 <!-- source: internal/plugins/addressgroup/dns_cache.go -- dnsStore -->
 <!-- source: internal/plugins/addressgroup/dns_schedule.go -- dnsSchedule -->
-<!-- source: internal/plugins/addressgroup/command.go -- handleCommand -->
+<!-- source: internal/plugins/addressgroup/command.go -- handleCommand, showGroupRow, showRIRRow -->
 <!-- source: internal/plugins/addressgroup/completion.go -- completeGroupName -->
 <!-- source: internal/plugins/addressgroup/enrich.go -- enrichShow -->
 <!-- source: internal/plugins/addressgroup/changelog.go -- historyStore -->
-<!-- source: internal/plugins/addressgroup/doctor.go -- answerDoctorCheck -->
+<!-- source: internal/plugins/addressgroup/doctor.go -- answerDoctorCheck, evaluateStoredRIRDiagnostics -->
 <!-- source: internal/plugins/addressgroup/metrics.go -- setMetricsRegistry -->
 <!-- source: internal/plugins/addressgroup/live_restore.go -- registerRestore -->
-<!-- source: internal/plugins/addressgroup/restore_inputs.go -- prepareRestoreAddressGroupInputs -->
+<!-- source: internal/plugins/addressgroup/restore_inputs.go -- selectAddressGroupRestoreInputs, prepareRestoreAddressGroupInputs -->
 <!-- source: internal/plugins/addressgroup/yang/ -- address-group YANG schemas -->
 <!-- source: internal/plugins/addressgroup/yang/doc.go -- package yang -->
-<!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- policy address-group url/dns and system address-group -->
+<!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- policy address-group country/url/dns, system address-group, and system rir delegation-source file/verify-md5 -->
 <!-- source: internal/plugins/addressgroup/yang/ze-address-group-cmd.yang -- show/update/clear policy address-group -->
 
 ## Placement, process boundary, and autoload
@@ -41,12 +47,41 @@ refresh cycle rather than the daemon, while `FailureRestart` restarts the
 plugin with its stored datasets intact.
 
 `policy` retains sole ownership of `policy/address-group` (including static
-`cidr` and placeholder groups). `address-group` owns `system/address-group`,
-reads `policy` via `ConfigReads`, and attaches `registry.ConfigNeed` presence
-rules (`registry.AnyValue`) for `policy/address-group/*/url` and
-`policy/address-group/*/dns` so a `cidr`-only configuration never auto-loads
-`address-group`, while any `url` or `dns` group starts it even without a
+`cidr` and placeholder groups). `address-group` owns `system/address-group` and
+reads `policy` and `system/rir` through `ConfigReads`. It attaches
+`registry.ConfigNeed` presence rules (`registry.AnyValue`) for
+`policy/address-group/*/url`, `policy/address-group/*/dns`, and
+`policy/address-group/*/country`. A `cidr`-only configuration never auto-loads
+`address-group`. Any `url`, `dns`, or `country` group starts it even with no
 `firewall {}` or `system address-group` block.
+
+### Core-leaf extra-config-read seam (`policygroup`)
+
+The firewall component never reads `system/rir` directly and holds no
+`country`-specific code, and `internal/core/policygroup` remains a pure core
+leaf with zero `internal/component/*` imports. Instead, `policygroup` exposes
+`RegisterExtraConfigRead(root string)`, `OnExtraConfigRead(fn func(root string))`
+(replaying all already-registered roots immediately and notifying `fn` for
+future registrations so package `init()` order never matters),
+`ExtraConfigReads() []string`, and `RegisterSourceWithSectionsIdentity` /
+`SourceIdentityFromNodeWithSections(name, group, extraSections)`:
+
+- In `internal/plugins/addressgroup/register.go`, `init()` registers `country`
+  with `countrySourceIdentity` and calls
+  `policygroup.RegisterExtraConfigRead("system/rir")`.
+- In `internal/component/firewall/register.go`, `init()` subscribes to
+  `policygroup.OnExtraConfigRead` immediately after `registry.Register(reg)` to
+  call `registry.AddConfigRead(ConfigRoot, root)` and
+  `storage.AddRestoreInputSelectorRoot(ConfigRoot, root)`.
+- `RestoreConfigRoots()` (`internal/component/firewall/producer_verify.go`)
+  appends `policygroup.ExtraConfigReads()`, and the firewall passes its
+  delivered `ExtraSections` into `policygroup.SourceIdentityFromNodeWithSections`
+  on verify, startup, reload, and restore.
+
+As a result, a mirror-only edit under `system rir delegation-source` delivers
+the updated `system/rir` section to the firewall. It changes the candidate
+`SourceIdentity` generically, and `firewall` never names `country` or
+`system/rir`.
 
 ## One resolver, reached over RPC
 
@@ -97,6 +132,35 @@ a DNS outage never empties a live firewall rule.
   `expires-at` has passed (or is missing/unreadable). `enforceableLocked`
   publishes a complete negative answer as an empty raw dataset with an empty
   raw family bitmap so `invert yes` remains nobody.
+- **`country`:** Reads the five RIR delegated-extended statistics files
+  (`afrinic`, `apnic`, `arin`, `lacnic`, `ripencc`) on a shared schedule.
+  `system address-group country-refresh-interval` (default `86400` s) sets the
+  refresh period, and failed registries retry with exponential backoff from
+  `system address-group retry-interval`. It reuses `system rir delegation-source`
+  (`irr.RegistryTokens()`, `irr.PublishedDelegationURLs()`,
+  `config.ValidateFetchURL`, `redact.URL`). `ze-address-group-conf.yang`
+  augments that list with optional `file` (mutually exclusive with `url`) and
+  `verify-md5` (default `true`). Local `file` imports accept one clean relative
+  filename (`validateRIRImportFilename`, 1..255 bytes, no separators, `..`,
+  leading `.`, or control characters). `fetchRIRLocal` opens it inside
+  `<config-dir>/rir-import/` through `os.Root` with `O_NOFOLLOW`, requires a
+  regular file, and caps reads at 64 MiB + 1 byte (4 KiB + 1 byte for companion
+  `.md5`, accepting BSD and GNU/ARIN syntaxes).
+
+  `parseRIRDelegatedFile` validates version `2` and `2.3` headers and checks
+  `asn`, `ipv4`, and `ipv6` summary totals across all rows. It tolerates and
+  counts `EU`, `AP`, `UK`, and blank `cc` rows (`available` and `reserved`) and
+  skips them for all ISO country buckets. It decomposes non-power-of-two IPv4
+  counts into exact minimal CIDR covers (`ipv4RangeToPrefixes`, refusing uint32
+  overflow) and validates IPv6 prefix lengths (`0..128`, host bits masked).
+  Operator config (`validateCountryCodes`) admits only the 249 assigned
+  uppercase ISO 3166-1 alpha-2 codes and refuses `EU`, `AP`, `UK` (suggesting
+  `GB`), lowercase, duplicates, and unknown codes. Once all five registries hold
+  valid data matching configured sources (`allReady`), `mergeCountries` merges
+  ranges into sorted raw prefixes (`<= 500,000` per family). Zero records across
+  both families refuses publication even under `invert yes`. The owner stores
+  raw prefixes and the raw family bitmap so the firewall lowers `invert yes` at
+  the half-open interval level (`<= N+1` intervals).
 
 ## Stored keys, notice, and clear barrier
 
@@ -107,7 +171,39 @@ a DNS outage never empties a live firewall rule.
 | `meta/address-group/generation` | `address-group` | `firewall` | Monotonic 4-byte counter raised on every pointer write or clear |
 | `meta/address-group/dns/{group}/{name}/{family}` | `address-group` | `address-group`, doctor, restore | Last-good per-name/family DNS answer and `expires-at` |
 | `meta/address-group/history/{group}` | `address-group` | `address-group` (`show \| get history`) | Bounded JSONL membership change log (`zefs.AddressGroupHistoryValueMax`, 64 KiB, separate from the operator audit log) |
+| `meta/address-group/rir/{registry}/{digest}/{index}` | `address-group` | `address-group`, restore | Owner-only immutable 256 KiB chunk (`zefs.AddressGroupRIRChunkValueMax`, up to 256 chunks = 64 MiB) of a validated RIR delegated-extended file. The firewall holds no grant |
+| `meta/address-group/rir-current/{registry}` | `address-group` | `address-group`, doctor, restore | Owner-only active JSON manifest (`zefs.AddressGroupRIRManifestValueMax`, 16 KiB) carrying registry, source identity, redacted location, SHA-256 digest, byte length, chunk count, file date, serial, record count, and fetch timestamp. The firewall holds no grant |
 | event `address-group:dataset-stored` | `address-group` | `firewall` | Group name, generation, digest, removed flag |
+
+### Chunked RIR persistence, ambiguous-write recovery, and bounded GC
+
+`rirStore` persists each registry's validated raw file using only existing SDK
+state RPCs (`StateGet`, `StatePut`, `StateRemove`, `StateList`) with no server
+completion-barrier RPC:
+
+- **Write order:** Inside the single refresh worker, `storeFile` writes and
+  confirms every content-addressed chunk `0..chunkCount-1` first. Then it swaps
+  `meta/address-group/rir-current/{registry}`. A definite chunk write failure
+  cleans up newly written unpinned chunks and leaves the previous manifest
+  active.
+- **Ambiguous manifest write recovery:** If the manifest `StatePut` returns an
+  error (transport failure, timeout, or cancellation), `storeFile` pins both the
+  previous digest and the candidate digest in memory (`st.pinned`). It marks the
+  registry `ambiguous` so derived publication and GC stay suspended for that
+  registry. On the next worker cycle or startup, `reconcileRegistry` reads back
+  the active manifest with `StateGet`. It reassembles chunks `0..chunkCount-1`,
+  verifies byte length, SHA-256, and RIR syntax, and either promotes the new
+  generation or keeps the previous one. If the manifest or chunks are corrupt or
+  missing, publication and GC stay suspended, previously enforced group datasets
+  stay active, and doctor reports the failure.
+- **Per-registry bounded GC (`<= 2` generations):** `gcRegistryChunks` lists
+  only one registry's prefix `meta/address-group/rir/{registry}/` (never a
+  global `meta/address-group/rir/` listing). Each registry is capped at
+  `rirMaxGenerationsOnDisk = 2` distinct digest generations (at most 512 keys
+  per registry, far below `rpc.StateListMax` = 4,096). `storeFile` runs
+  `gcRegistryChunks` before it stages new chunks. If GC is blocked and 2
+  distinct digests remain on disk, it refuses a third generation
+  (`errRIRGCBlocked`) and surfaces the finding in doctor.
 
 When the state store refuses a write, the owner keeps memory and store equal:
 the previous answer stays enforced, no change-log entry is appended, and the
@@ -116,11 +212,15 @@ runtime check (`address-group-runtime`) and the daemon report bus via SDK
 `RaiseIssue`/`ClearIssue` (so forked plugins surface warnings in `show warnings`).
 
 On `clear policy address-group <name>`, the owner cancels in-flight work for
-the group, writes a durable clear tombstone at a raised generation, emits
-`address-group:dataset-stored`, and calls the hidden
+the group, writes a clear tombstone at a raised generation, and emits
+`address-group:dataset-stored`. Then it calls the hidden
 `request firewall address-group clear-barrier` command (30s timeout) outside
-store locks so storage and firewall enforcement outcomes are reported
-separately. Polling resumes only on an explicit `update policy address-group <name>`.
+store locks so storage and enforcement outcomes report separately. For a
+`country` group, clear removes only that group's derived dataset and pointer. It
+keeps the shared raw RIR manifests and chunks so other configured `country`
+groups stay intact. `gcUnusedAll` removes all stored RIR manifests and chunks
+once no `country` group remains in configuration. Polling resumes only on an
+explicit `update policy address-group <name>`.
 
 ## Firewall verify, cold start, hold-back, and restore
 
@@ -142,25 +242,31 @@ separately. Polling resumes only on an explicit `update policy address-group <na
   safety and management rules in a separate table from sourced-group rules, and
   keep in mind that any permit rule keyed on a URL or DNS name trusts whoever
   serves it.
-- **Live configuration restore:** Restore stages saved address-group datasets
-  and pointers beside the candidate configuration (`prepareRestoreAddressGroupInputs`),
-  fences refresh and clear publication (`live_restore.go`), switches the
-  complete firewall ruleset atomically (`sourced_restore.go`), and adopts the
-  restored schedule on acceptance or restores the prior state on refusal.
+- **Live configuration restore:** `selectAddressGroupRestoreInputs` captures
+  saved datasets, pointers, and (when `country` groups are configured) all five
+  verified RIR manifests and chunk sets. `prepareRestoreAddressGroupInputs`
+  rebases generations and orders RIR chunks ahead of manifests for atomic
+  publication. `live_restore.go` fences refresh and clear publication while
+  `sourced_restore.go` switches the complete firewall ruleset atomically. On
+  acceptance, the owner adopts the restored schedule and RIR state. On refusal,
+  it restores the prior state.
 
 ## Show, completion, enricher, metrics, and doctor
 
-- `show policy address-group` declares `name` as its default selector and
-  rejects unknown names with the configured sourced groups as the fix.
+- `show policy address-group` declares `name` as its default selector, rejects
+  unknown names with the configured sourced groups as the fix, and nests
+  per-RIR `registries` rows (`showRIRRow`: `registry`, `source`, `fetched-at`,
+  `file-date`, `records`, `last-error`) under each `country` group.
 - `update` and `clear policy address-group <name>` complete configured sourced
   group names via registered command completion (never static `cidr`-only
-  groups).
+  groups), and `configyang.RegisterSuggestion("iso-country-code", ...)` offers
+  all 249 assigned ISO 3166-1 alpha-2 codes in the config editor.
 - The `address-group` show enricher (`EnricherDecl{Command: "show firewall ruleset", Key: "address-group"}`)
   augments `show firewall ruleset` with DNS provenance without adding a
   per-feature field to `firewall.SetElement`, matching set names via
   `policygroup.SetNames` (the single rule firewall lowering calls).
 - Prometheus metrics:
-  - `ze_address_group_refresh_outcomes_total{source,outcome}` (Counter)
+  - `ze_address_group_refresh_outcomes_total{source,outcome}` (Counter, where `source` is `url`, `dns`, or `country`)
   - `ze_address_group_members{group,family}` (Gauge)
   - `ze_address_group_data_age_seconds{group}` (Gauge)
 - Doctor codes:
@@ -168,7 +274,9 @@ separately. Polling resumes only on an explicit `update policy address-group <na
     `address-group-runtime`): `doctor-address-group-stale`,
     `doctor-address-group-no-data`, `doctor-address-group-unreadable`,
     `doctor-address-group-unsaved`, `doctor-address-group-change-log`,
-    `doctor-address-group-fetch-failed`, `doctor-address-group-oversize`.
+    `doctor-address-group-fetch-failed`, `doctor-address-group-oversize`
+    (covering URL, DNS, and per-RIR fetch, checksum, parse, corruption, and
+    blocked-GC findings).
   - Firewall consumer runtime check: `doctor-firewall-sourced-group-pending`,
     `doctor-firewall-sourced-group-unreadable`,
     `doctor-firewall-sourced-group-apply-failed`.
@@ -178,15 +286,16 @@ separately. Polling resumes only on an explicit `update policy address-group <na
 <!-- source: internal/core/policygroup/notice.go -- OwnerPlugin, EventDatasetStored, DatasetNotice -->
 <!-- source: internal/core/policygroup/pointer.go -- Pointer, PointerKey, GenerationKey, DNSAnswerKey, HistoryKey -->
 <!-- source: internal/core/policygroup/setname.go -- SetNames single-source rule -->
-<!-- source: internal/core/policygroup/source.go -- SourceIdentity, RegisterSourceWithIdentity, SourceIdentityFromNode -->
-<!-- source: pkg/zefs/keys.go -- KeyAddressGroupDataset, KeyAddressGroupSet, KeyAddressGroupGeneration, KeyAddressGroupDNS, KeyAddressGroupHistory, DatasetValueMax, AddressGroupHistoryValueMax -->
+<!-- source: internal/core/policygroup/source.go -- SourceIdentity, RegisterSourceWithIdentity, RegisterSourceWithSectionsIdentity, SourceIdentityFromNode, SourceIdentityFromNodeWithSections, RegisterExtraConfigRead, OnExtraConfigRead, ExtraConfigReads -->
+<!-- source: pkg/zefs/keys.go -- KeyAddressGroupDataset, KeyAddressGroupSet, KeyAddressGroupGeneration, KeyAddressGroupDNS, KeyAddressGroupHistory, KeyAddressGroupRIRChunk, KeyAddressGroupRIRManifest, DatasetValueMax, AddressGroupHistoryValueMax, AddressGroupRIRChunkValueMax, AddressGroupRIRManifestValueMax -->
+<!-- source: internal/component/resolve/irr/rir.go -- RegistryTokens, PublishedDelegationURLs -->
 <!-- source: internal/component/resolve/irr/store/dataset.go -- DatasetFamilyMax sharing core policygroup bound -->
 <!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- ze:sourced-address-group-reader extension -->
 <!-- source: internal/component/config/yang/metadata_extensions.go -- HasSourcedAddressGroupReader -->
 <!-- source: internal/component/config/yang/reference_context.go -- ReadsSourcedAddressGroups -->
 <!-- source: internal/component/policy/address_group.go -- G-4 refusal of sourced groups on non-reader leaves -->
 <!-- source: internal/component/plugin/registry/config_need.go -- AnyValue live-source autoload predicate -->
-<!-- source: internal/component/plugin/registry/registry.go -- AddConfigNeed -->
+<!-- source: internal/component/plugin/registry/registry.go -- AddConfigNeed, AddConfigRead -->
 <!-- source: internal/component/config/optional_provider.go -- AnyValue presence evaluation -->
 <!-- source: internal/component/config/retired.go -- retired config migration hints -->
 <!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- ze:sourced-address-group-reader on firewall term address leaves -->
@@ -195,9 +304,9 @@ separately. Polling resumes only on an explicit `update policy address-group <na
 <!-- source: internal/component/firewall/config.go -- sourced group parsing -->
 <!-- source: internal/component/firewall/engine.go -- two-step OnConfigure/OnStarted sourced table startup -->
 <!-- source: internal/component/firewall/policy_group.go -- policygroup.SetNames delegation and pointer-passed leaf lowering -->
-<!-- source: internal/component/firewall/producer_verify.go -- verifyCandidate delegation for sourced groups -->
+<!-- source: internal/component/firewall/producer_verify.go -- RestoreConfigRoots, verifyCandidate delegation for sourced groups -->
 <!-- source: internal/component/firewall/provided_sets.go -- provided set owner registration -->
-<!-- source: internal/component/firewall/register.go -- read-only address-group state grants and dataset-stored subscription -->
+<!-- source: internal/component/firewall/register.go -- read-only address-group state grants, OnExtraConfigRead subscription, and dataset-stored subscription -->
 <!-- source: internal/component/firewall/register_doctor_codes.go -- doctor-firewall-sourced-group-* codes -->
 <!-- source: internal/component/firewall/registry.go -- RegisterTables, ApplyAll, dropTablesMissingAProvidedSet -->
 <!-- source: internal/component/firewall/reservation.go -- MustReserveTableNames, refuseReservedTableNames -->

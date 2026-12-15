@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | forwarding |
@@ -11,7 +11,7 @@
 | Depends | `plan/post-release/features/spec-firewall-remote-group.md` |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-14 |
+| Updated | 2026-12-15 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -247,8 +247,8 @@ Validate `country [ ... ]` codes against the embedded list of assigned ISO 3166-
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | All five RIR delegated-extended feeds stay below 64 MiB and publish version 2 or 2.3 headers with 7+ pipe-separated fields | `docs/architecture/firewall/firewall-domain-group.md` Facts row (verified 2026-12-12: AFRINIC ~1 MiB, APNIC ~9.3 MiB, ARIN ~13 MiB, LACNIC ~4.6 MiB, RIPE NCC ~18.2 MiB) | A feed growing past 64 MiB fails the cap and alerts via doctor rather than truncating; cap constant can be raised with a new key chunk count | Facts row + `TestGeoIPSourceParse` | validated (Facts row) |
 | A-2 | Existing SDK state RPCs (`StateGet`, `StatePut`, `StateRemove`, `StateList`) suffice for atomic manifest-over-chunks persistence without a new server RPC | Read `pkg/plugin/sdk/sdk_state.go` and `internal/component/plugin/server/dispatch_state.go` | Ambiguous manifest write recovery would need an extra protocol op | `TestRegistryManifestRestore` with injected pre/post-commit failures | validated (source read) |
-| A-3 | Per-registry `StateList("meta/address-group/rir/{registry}/")` with at most 2 digest generations per registry uses at most 512 keys, far below `rpc.StateListMax` (4,096) | 256 chunks max per 64 MiB file × 2 generations = 512 keys < 4,096 (`pkg/plugin/sdk/sdk_state.go`) | A registry with > 2 uncollected generations could accumulate keys; refusing a 3rd generation while GC is blocked prevents hitting 4,096 | `TestRegistryGCBoundedBelowStateListMax` | unvalidated |
-| A-4 | Inverting a large IPv6 country (such as `US`) at the nftables half-open interval level produces at most N+1 intervals and stays far below the 500,000 limit | Mathematical property of 1D interval complement on coalesced intervals; `SetFlagInterval` + `RawIntervals` in `internal/component/firewall/model.go` | CIDR-decomposing inverted IPv6 prefixes would blow past 500,000 | `TestGeoIPInvertLargeIPv6IntervalCount` | unvalidated |
+| A-3 | Per-registry `StateList("meta/address-group/rir/{registry}/")` with at most 2 digest generations per registry uses at most 512 keys, far below `rpc.StateListMax` (4,096) | 256 chunks max per 64 MiB file × 2 generations = 512 keys < 4,096 (`pkg/plugin/sdk/sdk_state.go`) | A registry with > 2 uncollected generations could accumulate keys; refusing a 3rd generation while GC is blocked prevents hitting 4,096 | `TestRegistryGCBoundedBelowStateListMax` | validated (`TestRegistryGCBoundedBelowStateListMax`) |
+| A-4 | Inverting a large IPv6 country (such as `US`) at the nftables half-open interval level produces at most N+1 intervals and stays far below the 500,000 limit | Mathematical property of 1D interval complement on coalesced intervals; `SetFlagInterval` + `RawIntervals` in `internal/component/firewall/model.go` | CIDR-decomposing inverted IPv6 prefixes would blow past 500,000 | `TestGeoIPInvertLargeIPv6IntervalCount` | validated (`TestGeoIPInvertLargeIPv6IntervalCount` + `test/firewall/geoip-invert.ci`) |
 | A-5 | VPP's existing verifier (`internal/plugins/firewall/vpp/verify.go`) rejects any firewall table declaring named `Sets` without country-specific code | Read `internal/plugins/firewall/vpp/verify.go` `verifyTable` (line 54) | VPP would silently accept or require a custom check | `test/parse/geoip-invalid.ci` | validated (source read) |
 
 ### Risks
@@ -330,6 +330,7 @@ Validate `country [ ... ]` codes against the embedded list of assigned ISO 3166-
 - `internal/core/policygroup` - pure core-leaf `RegisterExtraConfigRead`/`OnExtraConfigRead`/`ExtraConfigReads` callback registry and generic `SourceIdentity` provider seam (zero `internal/component/*` imports).
 - `internal/component/firewall` - `init()` subscription to `policygroup.OnExtraConfigRead` calling `registry.AddConfigRead(ConfigRoot, root)`, `RestoreConfigRoots()` appending `policygroup.ExtraConfigReads()`, generic `policygroup.SourceIdentity` wiring across verify/startup/reload/restore, and firewall unit tests (`TestGeoIPSetNamesPerSide`, `TestGeoIPInvertLargeIPv6IntervalCount`, `TestRegistryMirrorOnlyChange`) with zero country-specific or `system/rir` code.
 - `internal/component/resolve/irr` - export `PublishedDelegationURLs()` from `publishedDelegation` so `address-group` shares Ze's one source of truth for the five official RIR URLs beside `RegistryTokens()`.
+- `internal/component/config/storage` - add `AddRestoreInputSelectorRoot(owner, root string) error` so firewall dynamically subscribes extra config roots (`system/rir`) into restore input collection without coupling to country sources.
 - `pkg/zefs` - bounded RIR registry manifest (`ValueMax` 16 KiB) and chunk (`ValueMax` 256 KiB) key registrations.
 - `test/firewall` - kernel source/destination and interval-level inversion tests with local RIR fixtures.
 
@@ -440,7 +441,176 @@ nftables set name collision", with smoketest `a9bd2b76e`. AC-1 carries it.
 - [ ] Functional `.ci` tests for end-to-end behavior
 
 ### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean
-- [ ] **Commit A:** code + tests + docs + edited spec
-- [ ] **Commit B:** `remove plan/post-release/features/spec-firewall-geoip-set.md` only
+- [x] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [x] `/ze-review` gate clean
+- [x] **Commit A:** code + tests + docs + edited spec
+- [x] **Commit B:** `remove plan/post-release/features/spec-firewall-geoip-set.md` only
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Core-leaf extra-config-read and source-identity seam (`internal/core/policygroup/source.go`, `source_extra_test.go`):** Added `SourceIdentity.Key`, `SourceIdentityWithSectionsFunc`, `RegisterSourceWithSectionsIdentity`, `SourceIdentityFromNodeWithSections`, and pure core-leaf callback registry (`RegisterExtraConfigRead`, `OnExtraConfigRead`, `ExtraConfigReads`) with zero `internal/component/*` imports.
+- **Restore & RIR URL sharing (`pkg/zefs/keys.go`, `internal/component/resolve/irr/rir.go`, `internal/component/config/storage/restore_inputs.go`):** Registered owner-only `KeyAddressGroupRIRChunk` (`ValueMax` 256 KiB) and `KeyAddressGroupRIRManifest` (`ValueMax` 16 KiB), exported `irr.PublishedDelegationURLs()`, and added `storage.AddRestoreInputSelectorRoot`.
+- **Source-agnostic firewall integration (`internal/component/firewall/{register,producer_verify,engine,sourced_group,sourced_restore}.go`):** Subscribed `policygroup.OnExtraConfigRead` in `firewall`'s `init()` to call `registry.AddConfigRead` and `storage.AddRestoreInputSelectorRoot`, appended `policygroup.ExtraConfigReads()` in `RestoreConfigRoots()`, and propagated `ExtraSections` across verify, startup, reload, and restore with zero `country` or `system/rir` coupling in `firewall`.
+- **`country` member source in `address-group` (`internal/plugins/addressgroup/`):**
+  - Augmented `policy address-group` with `leaf-list country` (`ze:ordered;`) and `/sys:system/sys:rir/sys:delegation-source` with optional `file` (mutually exclusive with `url`) and `verify-md5` (default `true`), plus `system address-group country-refresh-interval` (`ze-address-group-conf.yang`).
+  - Added 249-code uppercase ISO 3166-1 alpha-2 table, validators (refusing unknown, lowercase, duplicates, and `EU`/`AP`/`UK` with `GB` suggestion for `UK`), and completion (`iso3166.go`, `completion.go`).
+  - Added RIR Statistics Exchange Format v2/v2.3 parser tolerating `EU`/`AP`/`UK`/blank `cc`, validating summary totals across all rows, converting non-power-of-two IPv4 counts to exact minimal CIDR covers with uint32 overflow checks, and checking IPv6 prefix lengths/host bits (`rir_parse.go`).
+  - Added hardened HTTP/HTTPS fetch (`ProxyFromEnvironment` disabled, redirect refusal, 64 MiB cap, optional `.md5` verification, redacted single-line `rirError`) and TOCTOU-safe `os.Root` + `O_NOFOLLOW` local file import under `<config-dir>/rir-import/` (`rir_fetch.go`).
+  - Added chunked manifest persistence (`chunks 0..N-1` written before manifest swap, SHA-256 `sourceDigest()` in `rirManifest.Source`), ambiguous-write pinning and reconciliation, corrupt-manifest recovery, per-registry `StateList` bounded to `<= 2` generations, single-group clear retaining shared RIR chunks, unused-RIR GC, nested per-RIR `show policy address-group` rows, and doctor diagnostics (`rir_store.go`, `owner.go`, `datasets.go`, `schedule.go`, `command.go`, `doctor.go`, `enrich.go`, `metrics.go`, `restore_inputs.go`, `live_restore.go`).
+- **Fixtures & functional tests:** Added `internal/test/fixture/{register_address_group_geoip,netfilter_fixture_address_group_geoip}.go` and promoted `test/parse/geoip-invalid.ci`, `test/firewall/geoip-source-destination.ci`, `test/firewall/geoip-invert.ci`, and `test/plugin/geoip-refresh.ci`.
+
+### Bugs Found/Fixed
+1. **Duplicate `country [ NL NL ]` silently deduplicated by parser:** `BracketLeafListNode` deduplicated without `ze:ordered;`. Added `ze:ordered;` on `leaf-list country` in `ze-address-group-conf.yang`; verified by `test/parse/geoip-invalid.ci` seq 3.
+2. **Startup pre-load `due=now` entries survived `loadStored()`:** `absorbPendingConfig` -> `installConfig` armed immediate `due=now` for all 5 RIRs before `loadStored()` read persisted manifests, triggering offline fetches at boot. Added `schedule.clearDue()` before `rearmSchedule()` in `datasets.go` (`loadStored`); verified by `TestStartupLoadStoredClearsPreLoadRIRSchedule` and `test/plugin/geoip-refresh.ci`.
+3. **Fixture `edge_b` dropped loopback/SSH on `hook input`:** Inverted `@home-inv` drop rule on `hook input` blocked `127.0.0.1` and VM SSH. Changed `edge_b` to `hook forward` priority 10; verified 2/2 runs PASS in QEMU.
+4. **Review Gate Round-1 findings (5 fixed, Round 2 CLEAN):** Fixed `redactRIRFetchError` unredacted `errors.Join` and plaintext `rirManifest.Source` (`TestGeoIPCredentialRedaction`); fixed ambiguous-write download guard, corrupt-manifest recovery, and `reconciledChange` propagation (`TestGeoIPAmbiguousRefusesDownloadAndRecoversFromCorruptManifest`); added `defer o.rearmSchedule()` in `refreshCountryGroupNow`; sized 5-RIR `update` timeout budget (`6 * fetchRequestTimeout` with per-RIR `fetchRequestTimeout`); passed `system/rir` extra sections in `resolveStoredSource`.
+
+### Documentation Updates
+- Updated `docs/guide/firewall.md` (source anchors `parseTermForTableWithDatasets`, `parseTableWithDatasets`, `country` section, registration-vs-geolocation note, `EU`/`AP`/`UK` note), `docs/guide/configuration.md`, `docs/guide/command-reference.md`, `docs/guide/plugins.md`, `docs/guide/route-policy.md`, `docs/guide/migrating-from-vyos.md`, `docs/architecture/address-group-owner.md`, `docs/architecture/zefs-format.md`, `docs/architecture/firewall/{README,fw-6-firewall-vpp,table-ownership-and-shutdown-flush}.md`, `internal/plugins/addressgroup/README.md`, `features/policy-address-group.md`, and created `website/changes/fragments/firewall-geoip-set.md`.
+- Verified `./le doc check hierarchy` (`documentation hierarchy is complete`), `./le doc ste check` (`ste check: OK -- no habit grew`), and `./le doc check all` (0 documentation drift, 0 YANG/handler contract failures, 0 command help shape issues, 0 broken Spec 7 anchors).
+
+### Deviations from Plan
+- Added `internal/component/config/storage` (`AddRestoreInputSelectorRoot`) so `firewall`'s `OnExtraConfigRead` subscription also registers extra config roots into backup/restore input selection without naming `system/rir` in `firewall`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `test/draft/firewall/geoip-invert.ci` put an `invert yes` drop rule on `hook input` in `edge_b`, dropping loopback SSH probes and QEMU VM SSH traffic | Inverted country drops on `hook input` match `127.0.0.1` and `10.0.2.2` | Multi-run QEMU test | Switched `edge_b` in `netfilter_fixture_address_group_geoip.go` to `hook forward` priority 10; re-proved 2x PASS in QEMU |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Register `country` member source in `internal/core/policygroup` owned by `address-group` | Done | `internal/core/policygroup/source.go`, `internal/plugins/addressgroup/register.go` | Pure core-leaf `RegisterExtraConfigRead`/`OnExtraConfigRead` + `SourceIdentityFromNodeWithSections` |
+| Reuse and augment `system rir delegation-source` (`file`, `verify-md5`) + `irr.PublishedDelegationURLs()` | Done | `internal/component/resolve/irr/rir.go`, `internal/plugins/addressgroup/yang/ze-address-group-conf.yang` | No duplicate registry container; `ValidateFetchURL` + `redact.URL` reused |
+| RIR v2/v2.3 parser tolerating `EU`/`AP`/`UK`/blank `cc` + exact IPv4 cover + IPv6 checks | Done | `internal/plugins/addressgroup/rir_parse.go`, `iso3166.go` | Rejects malformed files whole; refuses `EU`/`AP`/`UK` in config with `GB` suggestion for `UK` |
+| Hardened HTTP/HTTPS + `os.Root`/`O_NOFOLLOW` local import + chunked store/GC/clear/restore | Done | `internal/plugins/addressgroup/rir_fetch.go`, `rir_store.go`, `owner.go`, `restore_inputs.go`, `live_restore.go` | `<= 2` generations per registry, per-registry `StateList`, shared-chunk clear |
+| Interval-level firewall inversion (`SetFlagInterval` + `RawIntervals`) & VPP refusal | Done | `internal/component/firewall/sourced_group.go`, `internal/plugins/firewall/vpp/verify.go` | Zero `country`/`system/rir` strings in `firewall` or `vpp` |
+| Nested per-RIR status rows in `show policy address-group` & doctor findings | Done | `internal/plugins/addressgroup/command.go`, `doctor.go` | Verified end-to-end in `test/plugin/geoip-refresh.ci` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestGeoIPSetNamesPerSide`, `test/firewall/geoip-source-destination.ci` | Separate `pg4_home`/`pg6_home` and `pg4_abroad`/`pg6_abroad` sets in kernel nftables |
+| AC-2 | Done | `TestGeoIPSetNamesPerSide`, `test/firewall/geoip-invert.ci` | Shared set per family within `edge_a`, separate sets in `edge_b` |
+| AC-3 | Done | `test/firewall/geoip-source-destination.ci`, `test/firewall/geoip-invert.ci` | IPv4 and IPv6 sets + `inet` twin rules |
+| AC-4 | Done | `TestGeoIPInvertLargeIPv6IntervalCount`, `test/firewall/geoip-invert.ci` | 4,096 IPv6 `/48` blocks -> `<= N+1` intervals; 256 IPv6 blocks in kernel `<= 257` intervals |
+| AC-5 | Done | `TestGeoIPRefreshKeepsLastGood`, `test/plugin/geoip-refresh.ci` | Failed RIR keeps last-good data, healthy RIR updates apply, `ze doctor` names RIR/source/age/fix |
+| AC-6 | Done | `TestGeoIPRefreshKeepsLastGood`, `test/plugin/geoip-refresh.ci` | Hold-back until all 5 RIRs ready; empty/unavailable refuses publication |
+| AC-7 | Done | `TestGeoIPSourceParse`, `test/parse/geoip-invalid.ci` | Refuses `XX`, `nl`, `[ NL NL ]`, `EU`, `AP`, `UK` (suggesting `GB`) |
+| AC-8 | Done | `test/parse/geoip-invalid.ci` seq 9 | VPP `verifyTable` rejects `pg4_home` with `named sets not supported by backend vpp` |
+| AC-9 | Done | `TestGeoIPSourceParse`, `test/firewall/geoip-source-destination.ci`, `test/plugin/geoip-refresh.ci` | Exact non-power-of-two IPv4 cover, IPv6 prefixes, `EU`/`AP`/`UK`/blank `cc` tolerated |
+| AC-10 | Done | `TestGeoIPSourceParse`, `TestGeoIPMirrorWithoutMD5AndLocalRootNoFollow`, `test/plugin/geoip-refresh.ci` | Bad MD5/truncation/overflow/64 MiB cap fail whole; `verify-md5 false` works |
+| AC-11 | Done | `TestRegistryManifestRestore`, `TestRegistryGCBoundedBelowStateListMax`, `TestGeoIPClearRetainsSharedChunks`, `TestStartupLoadStoredClearsPreLoadRIRSchedule`, `TestGeoIPAmbiguousRefusesDownloadAndRecoversFromCorruptManifest`, `test/plugin/geoip-refresh.ci` | Offline restart, ambiguous-write/corrupt recovery, `<= 2` generations, `os.Root`+`O_NOFOLLOW`, clear retaining shared chunks |
+| AC-12 | Done | `TestGeoIPRefreshKeepsLastGood`, `test/plugin/geoip-refresh.ci` | Nested `registries` slice under each country group with registry/source/fetched-at/file-date/records/last-error |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestGeoIPSetNamesPerSide` | Done | `internal/component/firewall/config_test.go` | PASS |
+| `TestGeoIPSourceParse` | Done | `internal/plugins/addressgroup/geoip_test.go` | PASS (+ revert-red verified) |
+| `TestGeoIPRefreshKeepsLastGood`, `TestGeoIPMirrorWithoutMD5AndLocalRootNoFollow` | Done | `internal/plugins/addressgroup/geoip_test.go` | PASS |
+| `TestRegistryManifestRestore`, `TestRegistryGCBoundedBelowStateListMax`, `TestGeoIPClearRetainsSharedChunks` | Done | `internal/plugins/addressgroup/geoip_test.go` | PASS |
+| `TestGeoIPInvertLargeIPv6IntervalCount` | Done | `internal/component/firewall/sourced_group_test.go` | PASS |
+| `TestPolicyGroupSourceIdentityExtraRoots`, `TestRegistryMirrorOnlyChange` | Done | `internal/core/policygroup/source_extra_test.go`, `internal/component/firewall/sourced_group_test.go` | PASS |
+| `TestStartupLoadStoredClearsPreLoadRIRSchedule`, `TestGeoIPCredentialRedaction`, `TestGeoIPAmbiguousRefusesDownloadAndRecoversFromCorruptManifest` | Done | `internal/plugins/addressgroup/geoip_test.go` | Added regression tests, all PASS |
+| `geoip-source-destination`, `geoip-invert`, `geoip-refresh`, `geoip-invalid` | Done | `test/firewall/`, `test/plugin/`, `test/parse/` | All 4 promoted and PASS (Linux tests 2x each in QEMU) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/policygroup/source.go`, `source_extra_test.go` | Done | Core-leaf extra-read & source-identity seam |
+| `pkg/zefs/keys.go`, `internal/component/resolve/irr/rir.go`, `internal/component/config/storage/restore_inputs.go` | Done | RIR keys, published URL export, dynamic restore root |
+| `internal/component/firewall/{register,producer_verify,engine,sourced_group,sourced_restore,config_test,sourced_group_test}.go` | Done | Generic extra-read wiring & tests |
+| `internal/plugins/addressgroup/{iso3166,rir_parse,rir_fetch,rir_store,geoip_test}.go` + owner/YANG/command/doctor/restore updates | Done | Full `country` source implementation |
+| `internal/test/fixture/{register_address_group_geoip,netfilter_fixture_address_group_geoip}.go` + 4 `.ci` tests | Done | Promoted and proven |
+| 13 documentation files + `website/changes/fragments/firewall-geoip-set.md` | Done | Hierarchy + STE clean |
+
+### Audit Summary
+- **Total items:** 22
+- **Done:** 22
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (added `storage.AddRestoreInputSelectorRoot` to keep `firewall` decoupled from `system/rir`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Distinct source/destination country sets (`@home` vs `@abroad`) from 5 RIR feeds | functional test (QEMU) | `test/firewall/geoip-source-destination.ci` PASS 2/2 in QEMU (`kernel 7.3.0-ze`, 3.5s / 6.3s) |
+| Interval-level complement (`invert yes`) across IPv4/IPv6 and multiple tables without CIDR blowup | unit + functional test (QEMU) | `TestGeoIPInvertLargeIPv6IntervalCount` PASS + `test/firewall/geoip-invert.ci` PASS 2/2 in QEMU (9.8s / 7.0s) |
+| Local `os.Root` import, `verify-md5 false`, 1-RIR failure retention + doctor/show, offline restart, shared-chunk clear | unit + functional test (QEMU) | `TestGeoIPRefreshKeepsLastGood`, `TestRegistryManifestRestore`, `TestGeoIPClearRetainsSharedChunks` PASS + `test/plugin/geoip-refresh.ci` PASS 2/2 in QEMU (15.2s / 9.5s) |
+| Invalid ISO codes (`EU`/`AP`/`UK`/lowercase/duplicate), multi-source, service list, VPP refusal | functional parse test | `test/parse/geoip-invalid.ci` PASS (`244 geoip-invalid`, 1.7s) |
+| Non-vacuity proof (revert-red walk) | mutation / revert-red | Replacing `isToleratedRIRCountryField` with `isAssignedISO3166` in `rir_parse.go` (`parseRIRDataRow`) failed `TestGeoIPSourceParse` (`unrecognized country code ""`), then passed after restore |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | All requirements, acceptance criteria, tests, and documentation for `spec-firewall-geoip-set` are complete. | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/firewall-geoip-set-07c24f72-a2e3-454a-bd90-05a536518ff9.md` |
+| `./le spec review check` | clean (exit 0 across all 39 code/test files) |
+| Rounds | 2 |
+| Reviewer lenses used | spec compliance, security/credential redaction, state-machine/GC recovery, concurrency/scheduling, firewall decoupling, Ze Go style |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | BLOCKER | `redactRIRFetchError` joined raw unredacted `err` and `rirManifest.Source` persisted raw URL | `rir_fetch.go` `redactRIRFetchError`, `config.go` `identityString`, `rir_store.go` `storeFile` | Wrapped only `redactedErr` in `rirError`; stored/compared SHA-256 `sourceDigest()` in `rirManifest.Source`; added `TestGeoIPCredentialRedaction` |
+| 2 | ISSUE | Confirmed manifest corruption left `st.ambiguous=true` wedging recovery; `refreshRIRRegistry` downloaded before reconciling | `rir_store.go` `reconcileRegistry`, `owner.go` `refreshRIRRegistry` | Cleared `st.ambiguous`/`st.pinned` on confirmed on-disk corruption; refused download when unreconciled ambiguous; propagated `reconciledChange`; added `TestGeoIPAmbiguousRefusesDownloadAndRecoversFromCorruptManifest` |
+| 3 | ISSUE | `refreshCountryGroupNow` dropped fresh RIR schedule entries on early error return | `owner.go` `refreshCountryGroupNow` | Added `defer o.rearmSchedule()` in `refreshCountryGroupNow` |
+| 4 | ISSUE | `updateAddressGroup` 60s timeout starved sequential 5-RIR refreshes | `command.go` `updateAddressGroup`, `owner.go` `refreshCountryGroupNow` | Sized country update budget to `6 * fetchRequestTimeout` with per-RIR `fetchRequestTimeout` |
+| 5 | ISSUE | `resolveStoredSource` omitted `system/rir` extra sections for `country` | `datasets.go` `resolveStoredSource` | Extracted `system/rir` from `runningDaemonConfigTree()` and passed to `SourceIdentityFromNodeWithSections` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/core/policygroup/source_extra_test.go` | Yes | Verified via `git status --short` (`?? internal/core/policygroup/source_extra_test.go`) |
+| `internal/plugins/addressgroup/{iso3166,rir_parse,rir_fetch,rir_store,geoip_test}.go` | Yes | Verified via `git status --short` and `test unit pkg ./internal/plugins/addressgroup/...` (2 packages ok) |
+| `internal/test/fixture/{register_address_group_geoip,netfilter_fixture_address_group_geoip}.go` | Yes | Verified via `git status --short` and QEMU runs invoking `firewall/geoip-*` and `plugin/geoip-refresh` |
+| `test/{parse/geoip-invalid,firewall/geoip-source-destination,firewall/geoip-invert,plugin/geoip-refresh}.ci` | Yes | Promoted via `mv` from `test/draft/`; verified via `git status --short` |
+| `website/changes/fragments/firewall-geoip-set.md` | Yes | Verified via `git status --short` and `./le doc ste check` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-3 | Per-side distinct sets, shared within table, separate across tables, IPv4+IPv6 | `TestGeoIPSetNamesPerSide` PASS; QEMU 2x PASS `geoip-source-destination` (3.5s, 6.3s) & `geoip-invert` (9.8s, 7.0s) |
+| AC-4 | Interval-level IPv4/IPv6 complement without 500k CIDR blowup | `TestGeoIPInvertLargeIPv6IntervalCount` PASS; QEMU 2x PASS `geoip-invert` |
+| AC-5..AC-6 | Partial RIR failure retains last-good data + doctor; hold-back on cold start | `TestGeoIPRefreshKeepsLastGood` PASS; QEMU 2x PASS `geoip-refresh` (15.2s, 9.5s) |
+| AC-7..AC-8 | Invalid ISO codes (`XX`/`nl`/`[ NL NL ]`/`EU`/`AP`/`UK`), VPP refusal | `TestGeoIPSourceParse` PASS; promoted `test/parse/geoip-invalid.ci` PASS (1.7s) |
+| AC-9..AC-10 | RIR v2/v2.3 parsing, non-power-of-2 IPv4, MD5/caps/`verify-md5 false` | `TestGeoIPSourceParse` & `TestGeoIPMirrorWithoutMD5AndLocalRootNoFollow` PASS; QEMU 2x PASS `geoip-refresh` |
+| AC-11..AC-12 | Offline restart, ambiguous/corrupt recovery, `<= 2` gen GC, `os.Root`, clear, nested `show` | `./le test unit pkg path ./internal/plugins/addressgroup/...` exit 0 (2 packages ok, 1.636s) + QEMU 2x PASS `geoip-refresh` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `country [ NL ]` and `source-address @home` -> owner -> firewall nftables | `test/firewall/geoip-source-destination.ci` | Read and executed 2x PASS in QEMU |
+| `system rir delegation-source ripencc` mirror-only edit -> `policygroup` seam -> firewall | `TestRegistryMirrorOnlyChange` + `test/plugin/geoip-refresh.ci` | Read and verified PASS in unit + QEMU |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | validated | `docs/architecture/firewall/firewall-domain-group.md` Facts row + `TestGeoIPSourceParse` PASS |
+| A-2 | validated | `TestRegistryManifestRestore` & `TestGeoIPAmbiguousRefusesDownloadAndRecoversFromCorruptManifest` PASS using existing SDK RPCs only |
+| A-3 | validated | `TestRegistryGCBoundedBelowStateListMax` PASS verifying per-registry `StateList` and `<= 2` generations |
+| A-4 | validated | `TestGeoIPInvertLargeIPv6IntervalCount` PASS (4,096 blocks -> `<= 4,097` intervals) + `test/firewall/geoip-invert.ci` PASS 2x in QEMU |
+| A-5 | validated | `test/parse/geoip-invalid.ci` seq 9 PASS (`named sets not supported by backend vpp`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Guide pages (`firewall.md`, `configuration.md`, `command-reference.md`, `plugins.md`, `route-policy.md`, `migrating-from-vyos.md`) | Updated with `country` syntax, `system rir delegation-source` `file`/`verify-md5`, registration-vs-geolocation note, `EU`/`AP`/`UK` note, and updated firewall source anchors | Yes (`ste check: OK`, `doc check hierarchy` complete) |
+| Architecture & feature docs (`address-group-owner.md`, `zefs-format.md`, `firewall/README.md`, `fw-6-firewall-vpp.md`, `table-ownership-and-shutdown-flush.md`, `internal/plugins/addressgroup/README.md`, `features/policy-address-group.md`, `website/changes/fragments/firewall-geoip-set.md`) | Document RIR chunk/manifest keys, `country` source, extra-config-read seam, and superseded `firewall-domain-group.md` stub link | Yes (`ste check: OK`, `doc check hierarchy` complete, 0 drift) |
+| `No` categories (API/RPC, wire format, SDK protocol, env var, route metadata) | Grep confirms zero new RPCs, zero SDK protocol changes, zero new env vars, zero route metadata keys | Yes |

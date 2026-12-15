@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"slices"
 	"strings"
@@ -64,6 +65,7 @@ type firewallConfig struct {
 	SourcedIdentities map[string]policygroup.SourceIdentity
 	VerifiedDatasets  map[string]policygroup.StoredDataset
 	PolicySection     map[string]any
+	ExtraSections     map[string]map[string]any
 	RawData           string
 	FlushOnShutdown   bool
 	Configured        bool
@@ -119,12 +121,19 @@ func sourcedTablesByBareName(parsed *ParsedFirewallConfig) map[string]Table {
 // base nil starts from the defaults (boot, offline validate).
 func parseConfigSections(sections []sdk.ConfigSection, base *firewallConfig) (*firewallConfig, error) {
 	cfg := &firewallConfig{Backend: defaultBackendName, FlushOnShutdown: true}
+	var baseExtra map[string]map[string]any
 	if base != nil {
 		running := *base
 		cfg = &running
+		baseExtra = base.ExtraSections
 	}
+	extraSecs, extraChanged, err := extractExtraConfigSections(sections, baseExtra)
+	if err != nil {
+		return nil, err
+	}
+	cfg.ExtraSections = extraSecs
 	if hasFirewallSection(sections) {
-		fw, err := parseFirewallSections(sections)
+		fw, err := parseFirewallSections(sections, extraSecs)
 		if err != nil {
 			return nil, err
 		}
@@ -141,13 +150,21 @@ func parseConfigSections(sections []sdk.ConfigSection, base *firewallConfig) (*f
 			if err != nil {
 				return nil, err
 			}
-			identities, err := extractSourcedIdentities(parsed.AllSourcedGroups(), groups)
+			identities, err := extractSourcedIdentitiesWithSections(parsed.AllSourcedGroups(), groups, extraSecs)
 			if err != nil {
 				return nil, err
 			}
 			cfg.PolicySection = policySec
 			cfg.SourcedIdentities = identities
 			cfg.attachLoweredSourced(parsed, nil)
+		} else if extraChanged {
+			if len(base.AllSourcedGroups) > 0 {
+				identities, err := extractSourcedIdentitiesWithSections(base.AllSourcedGroups, cfg.policyLookup(), extraSecs)
+				if err != nil {
+					return nil, err
+				}
+				cfg.SourcedIdentities = identities
+			}
 		}
 	}
 	modules, delivered, err := conntrackSectionModules(sections)
@@ -216,12 +233,55 @@ func policySectionFromSections(sections []sdk.ConfigSection) (map[string]any, bo
 	return map[string]any{}, false, nil
 }
 
+// extractExtraConfigSections merges any delivered extra config roots
+// registered via policygroup.RegisterExtraConfigRead onto a shallow copy of
+// base, unwrapping each section with configvalue.Section. Empty or "{}"
+// deliveries clear that root to an empty map so removed overrides take effect.
+func extractExtraConfigSections(sections []sdk.ConfigSection, base map[string]map[string]any) (map[string]map[string]any, bool, error) {
+	var out map[string]map[string]any
+	if len(base) > 0 {
+		out = make(map[string]map[string]any, len(base))
+		maps.Copy(out, base)
+	}
+	extraRoots := policygroup.ExtraConfigReads()
+	if len(extraRoots) == 0 {
+		return out, false, nil
+	}
+	changed := false
+	for _, root := range extraRoots {
+		for _, s := range sections {
+			if s.Root != root {
+				continue
+			}
+			changed = true
+			if out == nil {
+				out = make(map[string]map[string]any, len(extraRoots))
+			}
+			if strings.TrimSpace(s.Data) == "" {
+				out[root] = map[string]any{}
+				break
+			}
+			var decoded map[string]any
+			if err := json.Unmarshal([]byte(s.Data), &decoded); err != nil {
+				return nil, false, fmt.Errorf("firewall config: decode %s: %w", root, err)
+			}
+			section := configvalue.Section(root, decoded)
+			if section == nil {
+				section = map[string]any{}
+			}
+			out[root] = section
+			break
+		}
+	}
+	return out, changed, nil
+}
+
 // parseFirewallSections extracts the firewall section from the SDK
 // payload and returns a firewallConfig. When no section is present the
 // returned config has an empty Tables slice and the default backend
 // name -- callers distinguish via hasFirewallSection.
-func parseFirewallSections(sections []sdk.ConfigSection) (*firewallConfig, error) {
-	cfg := &firewallConfig{Backend: defaultBackendName, FlushOnShutdown: true}
+func parseFirewallSections(sections []sdk.ConfigSection, extraSections map[string]map[string]any) (*firewallConfig, error) {
+	cfg := &firewallConfig{Backend: defaultBackendName, FlushOnShutdown: true, ExtraSections: extraSections}
 	policySec, _, err := policySectionFromSections(sections)
 	if err != nil {
 		return nil, err
@@ -247,7 +307,7 @@ func parseFirewallSections(sections []sdk.ConfigSection) (*firewallConfig, error
 		if err != nil {
 			return nil, err
 		}
-		identities, err := extractSourcedIdentities(parsed.AllSourcedGroups(), groups)
+		identities, err := extractSourcedIdentitiesWithSections(parsed.AllSourcedGroups(), groups, extraSections)
 		if err != nil {
 			return nil, err
 		}

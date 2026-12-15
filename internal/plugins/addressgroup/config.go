@@ -1,21 +1,27 @@
 // Design: docs/architecture/address-group-owner.md -- sourced address-group configuration parsing and identity
-// Related: register.go -- registers url and dns member sources with policygroup
+// Related: register.go -- registers url, dns, and country member sources with policygroup
 // Related: schedule.go -- interval precedence and refresh schedules
 
 package addressgroup
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -25,21 +31,30 @@ const (
 	configRootSystem = "system"
 	// configPathSystem is the owned nested config root for system defaults.
 	configPathSystem = "system/address-group"
+	// configPathSystemRIR is the read-only nested config root for RIR delegation sources.
+	configPathSystemRIR = "system/rir"
 
 	// Source node names registered in policygroup.
-	sourceKindURL = "url"
-	sourceKindDNS = "dns"
+	sourceKindURL     = "url"
+	sourceKindDNS     = "dns"
+	sourceKindCountry = "country"
 
-	// YANG leaf names under policy/address-group and system/address-group.
-	leafAddressGroup    = "address-group"
-	leafRefreshInterval = "refresh-interval"
-	leafRetryInterval   = "retry-interval"
-	leafTTLFloor        = "ttl-floor"
+	// YANG leaf names under policy/address-group, system/address-group, and system/rir.
+	leafAddressGroup           = "address-group"
+	leafCountryRefreshInterval = "country-refresh-interval"
+	leafRefreshInterval        = "refresh-interval"
+	leafRetryInterval          = "retry-interval"
+	leafTTLFloor               = "ttl-floor"
+	leafRIR                    = "rir"
+	leafDelegationSource       = "delegation-source"
+	leafFile                   = "file"
+	leafVerifyMD5              = "verify-md5"
 
 	// Default and boundary intervals in seconds, matching ze-address-group-conf.yang.
-	defaultRefreshInterval uint32 = 3600
-	minRefreshInterval     uint32 = 60
-	maxRefreshIntervalSec  uint32 = 604800
+	defaultRefreshInterval        uint32 = 3600
+	defaultCountryRefreshInterval uint32 = 86400
+	minRefreshInterval            uint32 = 60
+	maxRefreshIntervalSec         uint32 = 604800
 
 	defaultRetryInterval uint32 = 60
 	minRetryInterval     uint32 = 10
@@ -53,16 +68,72 @@ const (
 	maxDNSNameLength = 253
 )
 
-// ownerConfig holds the parsed running configuration for the address-group
-// owner plugin: system-wide default intervals and every configured URL- or
-// DNS-sourced policy address-group.
-type ownerConfig struct {
-	systemRefresh uint32
-	systemRetry   uint32
-	groups        []groupConfig
+// rirSourceSpec describes the resolved download or local-import source for one
+// Regional Internet Registry (one of irr.RegistryTokens).
+type rirSourceSpec struct {
+	Registry  string
+	URL       string
+	File      string
+	VerifyMD5 bool
 }
 
-// groupConfig is one URL- or DNS-sourced policy address-group definition.
+func (s rirSourceSpec) redactedLocation() string {
+	if s.File != "" {
+		return "file:" + s.File
+	}
+	return redact.URL(s.URL)
+}
+
+func (s rirSourceSpec) identityString() string {
+	var tb textbuf.Buffer
+	tb.Str(s.Registry).Byte('|')
+	if s.File == "" {
+		tb.Str("url=").Str(s.URL)
+	} else {
+		tb.Str("file=").Str(s.File)
+	}
+	tb.Str("|md5=")
+	if s.VerifyMD5 {
+		tb.Str("true")
+	} else {
+		tb.Str("false")
+	}
+	return tb.String()
+}
+
+// sourceDigest returns a 64-hex SHA-256 digest of identityString so persisted
+// manifests compare exact source identity (including credentials or query
+// parameters) without storing plaintext mirror credentials on disk.
+func (s rirSourceSpec) sourceDigest() string {
+	sum := sha256.Sum256([]byte(s.identityString()))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s rirSourceSpec) equal(other rirSourceSpec) bool {
+	if s.Registry != other.Registry {
+		return false
+	}
+	if s.URL != other.URL {
+		return false
+	}
+	if s.File != other.File {
+		return false
+	}
+	return s.VerifyMD5 == other.VerifyMD5
+}
+
+// ownerConfig holds the parsed running configuration for the address-group
+// owner plugin: system-wide default intervals, resolved RIR delegation sources,
+// and every configured URL-, DNS-, or country-sourced policy address-group.
+type ownerConfig struct {
+	systemRefresh  uint32
+	countryRefresh uint32
+	systemRetry    uint32
+	rirSources     map[string]rirSourceSpec
+	groups         []groupConfig
+}
+
+// groupConfig is one URL-, DNS-, or country-sourced policy address-group definition.
 type groupConfig struct {
 	Name            string
 	Source          policygroup.SourceIdentity
@@ -71,14 +142,79 @@ type groupConfig struct {
 	TTLFloor        uint32 // DNS only; 0 defaults to defaultTTLFloor
 	DNSNames        []string
 	URL             string
+	Countries       []string
 }
 
 // defaultOwnerConfig returns an empty configuration with the schema defaults.
 func defaultOwnerConfig() ownerConfig {
 	return ownerConfig{
-		systemRefresh: defaultRefreshInterval,
-		systemRetry:   defaultRetryInterval,
+		systemRefresh:  defaultRefreshInterval,
+		countryRefresh: defaultCountryRefreshInterval,
+		systemRetry:    defaultRetryInterval,
+		rirSources:     defaultRIRSources(),
 	}
+}
+
+func defaultRIRSources() map[string]rirSourceSpec {
+	published := irr.PublishedDelegationURLs()
+	tokens := irr.RegistryTokens()
+	out := make(map[string]rirSourceSpec, len(tokens))
+	for _, token := range tokens {
+		out[token] = rirSourceSpec{
+			Registry:  token,
+			URL:       published[token],
+			VerifyMD5: true,
+		}
+	}
+	return out
+}
+
+// effectiveCountryRefresh returns the refresh interval for RIR delegated feeds.
+func (c ownerConfig) effectiveCountryRefresh() time.Duration {
+	if c.countryRefresh > 0 {
+		return time.Duration(c.countryRefresh) * time.Second
+	}
+	return time.Duration(defaultCountryRefreshInterval) * time.Second
+}
+
+// effectiveCountryRetry returns the initial retry interval after a failed RIR fetch.
+func (c ownerConfig) effectiveCountryRetry() time.Duration {
+	if c.systemRetry > 0 {
+		return time.Duration(c.systemRetry) * time.Second
+	}
+	return time.Duration(defaultRetryInterval) * time.Second
+}
+
+// hasCountryGroups reports whether any country-sourced group is configured.
+func (c ownerConfig) hasCountryGroups() bool {
+	for i := range c.groups {
+		if c.groups[i].Source.Kind == sourceKindCountry {
+			return true
+		}
+	}
+	return false
+}
+
+// countryGroups returns all configured country-sourced groups in sorted order.
+func (c ownerConfig) countryGroups() []groupConfig {
+	var out []groupConfig
+	for i := range c.groups {
+		if c.groups[i].Source.Kind == sourceKindCountry {
+			out = append(out, c.groups[i])
+		}
+	}
+	return out
+}
+
+// firstCountryGroupName returns the name of the first configured country group,
+// or "<name>" when none is configured.
+func (c ownerConfig) firstCountryGroupName() string {
+	for i := range c.groups {
+		if c.groups[i].Source.Kind == sourceKindCountry {
+			return c.groups[i].Name
+		}
+	}
+	return "<name>"
 }
 
 // effectiveRefresh returns the effective refresh interval for g in c.
@@ -115,9 +251,9 @@ func (g groupConfig) effectiveTTLFloor() uint32 {
 
 // groupByName returns the configured sourced group with name, or false.
 func (c ownerConfig) groupByName(name string) (groupConfig, bool) {
-	for _, g := range c.groups {
-		if g.Name == name {
-			return g, true
+	for i := range c.groups {
+		if c.groups[i].Name == name {
+			return c.groups[i], true
 		}
 	}
 	return groupConfig{}, false
@@ -126,19 +262,25 @@ func (c ownerConfig) groupByName(name string) (groupConfig, bool) {
 // groupNames returns a sorted slice of all configured sourced group names.
 func (c ownerConfig) groupNames() []string {
 	out := make([]string, len(c.groups))
-	for i, g := range c.groups {
-		out[i] = g.Name
+	for i := range c.groups {
+		out[i] = c.groups[i].Name
 	}
 	return out
 }
 
-// equal reports whether c and other describe the exact same system defaults
-// and sourced groups.
+// equal reports whether c and other describe the exact same system defaults,
+// RIR delegation sources, and sourced groups.
 func (c ownerConfig) equal(other ownerConfig) bool {
 	if c.systemRefresh != other.systemRefresh {
 		return false
 	}
+	if c.countryRefresh != other.countryRefresh {
+		return false
+	}
 	if c.systemRetry != other.systemRetry {
+		return false
+	}
+	if !maps.EqualFunc(c.rirSources, other.rirSources, rirSourceSpec.equal) {
 		return false
 	}
 	if len(c.groups) != len(other.groups) {
@@ -171,16 +313,20 @@ func (g groupConfig) equal(other groupConfig) bool {
 	if g.URL != other.URL {
 		return false
 	}
+	if !slices.Equal(g.Countries, other.Countries) {
+		return false
+	}
 	return slices.Equal(g.DNSNames, other.DNSNames)
 }
 
-// parseOwnerConfig parses the system and policy sections delivered to the
-// address-group plugin. It validates all sourced address-group entries and
-// skips static cidr-only or empty placeholder groups.
+// parseOwnerConfig parses the system, system/rir, and policy sections delivered
+// to the address-group plugin. It validates all sourced address-group entries
+// and skips static cidr-only or empty placeholder groups.
 func parseOwnerConfig(sections []rpc.ConfigSection) (ownerConfig, error) {
 	cfg := defaultOwnerConfig()
 	var policyMap map[string]any
 	var systemMap map[string]any
+	var rirMap map[string]any
 
 	for _, sec := range sections {
 		if sec.Data == "" {
@@ -202,6 +348,9 @@ func parseOwnerConfig(sections []rpc.ConfigSection) (ownerConfig, error) {
 			} else {
 				systemMap = raw
 			}
+			if rirRaw, ok := systemMap[leafRIR].(map[string]any); ok && rirMap == nil {
+				rirMap = rirRaw
+			}
 		case configPathSystem:
 			if unwrapped := configvalue.Section(configPathSystem, raw); unwrapped != nil {
 				systemMap = map[string]any{leafAddressGroup: unwrapped}
@@ -210,6 +359,8 @@ func parseOwnerConfig(sections []rpc.ConfigSection) (ownerConfig, error) {
 			} else {
 				systemMap = map[string]any{leafAddressGroup: raw}
 			}
+		case configPathSystemRIR:
+			rirMap = extractRIRSection(raw)
 		case policy.RootName:
 			if unwrapped := configvalue.Section(policy.RootName, raw); unwrapped != nil {
 				policyMap = unwrapped
@@ -222,14 +373,24 @@ func parseOwnerConfig(sections []rpc.ConfigSection) (ownerConfig, error) {
 	if err := parseSystemDefaults(&cfg, systemMap); err != nil {
 		return ownerConfig{}, err
 	}
-	if err := parsePolicyGroups(&cfg, policyMap); err != nil {
+	sources, err := resolveRIRSources(rirMap)
+	if err != nil {
+		return ownerConfig{}, err
+	}
+	cfg.rirSources = sources
+
+	var extraSections map[string]map[string]any
+	if rirMap != nil {
+		extraSections = map[string]map[string]any{configPathSystemRIR: rirMap}
+	}
+	if err := parsePolicyGroups(&cfg, policyMap, extraSections); err != nil {
 		return ownerConfig{}, err
 	}
 	return cfg, nil
 }
 
-// parseSystemDefaults reads system address-group refresh-interval and
-// retry-interval into cfg.
+// parseSystemDefaults reads system address-group refresh-interval,
+// country-refresh-interval, and retry-interval into cfg.
 func parseSystemDefaults(cfg *ownerConfig, systemMap map[string]any) error {
 	if systemMap == nil {
 		return nil
@@ -243,6 +404,14 @@ func parseSystemDefaults(cfg *ownerConfig, systemMap map[string]any) error {
 	// refuse-by-default: guards parseOwnerConfig -- non-map system address-group inherits schema defaults
 	if !ok {
 		return nil
+	}
+	if raw, present := agMap[leafCountryRefreshInterval]; present {
+		val, err := parseUint32Range(raw, minRefreshInterval, maxRefreshIntervalSec,
+			"system address-group country-refresh-interval", "set system address-group country-refresh-interval 86400")
+		if err != nil {
+			return err
+		}
+		cfg.countryRefresh = val
 	}
 	if raw, present := agMap[leafRefreshInterval]; present {
 		val, err := parseUint32Range(raw, minRefreshInterval, maxRefreshIntervalSec,
@@ -263,8 +432,8 @@ func parseSystemDefaults(cfg *ownerConfig, systemMap map[string]any) error {
 	return nil
 }
 
-// parsePolicyGroups extracts all URL- and DNS-sourced groups from policyMap.
-func parsePolicyGroups(cfg *ownerConfig, policyMap map[string]any) error {
+// parsePolicyGroups extracts all URL-, DNS-, and country-sourced groups from policyMap.
+func parsePolicyGroups(cfg *ownerConfig, policyMap map[string]any, extraSections map[string]map[string]any) error {
 	if policyMap == nil {
 		return nil
 	}
@@ -309,25 +478,40 @@ func parsePolicyGroups(cfg *ownerConfig, policyMap map[string]any) error {
 				return err
 			}
 			cfg.groups = append(cfg.groups, g)
+		case sourceKindCountry:
+			g, err := parseCountryGroup(name, entryMap, extraSections)
+			if err != nil {
+				return err
+			}
+			cfg.groups = append(cfg.groups, g)
 		}
 	}
 	return nil
 }
 
-// extractSourcedGroupsFromTree parses all URL- and DNS-sourced groups from a
-// full daemon active config map (used by daemon-side completion and doctor).
+// extractSourcedGroupsFromTree parses all URL-, DNS-, and country-sourced
+// groups from a full daemon active config map (used by completion and doctor).
 func extractSourcedGroupsFromTree(tree map[string]any) (ownerConfig, error) {
 	cfg := defaultOwnerConfig()
 	if tree == nil {
 		return cfg, nil
 	}
+	var extraSections map[string]map[string]any
 	if sysRaw, ok := tree[configRootSystem].(map[string]any); ok {
 		if err := parseSystemDefaults(&cfg, sysRaw); err != nil {
 			return ownerConfig{}, err
 		}
+		if rirRaw, hasRIR := sysRaw[leafRIR].(map[string]any); hasRIR {
+			sources, err := resolveRIRSources(rirRaw)
+			if err != nil {
+				return ownerConfig{}, err
+			}
+			cfg.rirSources = sources
+			extraSections = map[string]map[string]any{configPathSystemRIR: rirRaw}
+		}
 	}
 	if polRaw, ok := tree[policy.RootName].(map[string]any); ok {
-		if err := parsePolicyGroups(&cfg, polRaw); err != nil {
+		if err := parsePolicyGroups(&cfg, polRaw, extraSections); err != nil {
 			return ownerConfig{}, err
 		}
 	}
@@ -389,6 +573,218 @@ func parseDNSGroup(name string, entry map[string]any) (groupConfig, error) {
 		g.TTLFloor = val
 	}
 	return g, nil
+}
+
+func parseCountryGroup(name string, entry map[string]any, extraSections map[string]map[string]any) (groupConfig, error) {
+	raw, ok := entry[sourceKindCountry]
+	if !ok {
+		var fix textbuf.Buffer
+		fix.Str("set policy address-group ").Str(name).Str(" country [ NL ]")
+		return groupConfig{}, opererr.New(
+			countryGroupPrefix(name)+"country list is missing",
+			"A country-sourced address group requires at least one assigned uppercase ISO 3166-1 alpha-2 country code.",
+			fix.String(),
+		)
+	}
+	rawCodes, validList := extractStringLeafList(raw)
+	if !validList {
+		var fix textbuf.Buffer
+		fix.Str("set policy address-group ").Str(name).Str(" country [ NL ]")
+		return groupConfig{}, opererr.New(
+			countryGroupPrefix(name)+"country must be a list of ISO 3166-1 alpha-2 country codes",
+			"Every country entry must be a two-letter uppercase ISO 3166-1 alpha-2 country code.",
+			fix.String(),
+		)
+	}
+	codes, err := validateCountryCodes(name, rawCodes)
+	if err != nil {
+		return groupConfig{}, err
+	}
+	id, err := countrySourceIdentity(entry, extraSections)
+	if err != nil {
+		return groupConfig{}, err
+	}
+	return groupConfig{
+		Name:      name,
+		Source:    id,
+		Countries: codes,
+	}, nil
+}
+
+// countrySourceIdentity computes the deterministic SourceIdentity for a
+// country-sourced address group from its sorted ISO country codes and all five
+// resolved RIR delegation sources (url/file + verify-md5).
+func countrySourceIdentity(group map[string]any, extraSections map[string]map[string]any) (policygroup.SourceIdentity, error) {
+	raw, ok := group[sourceKindCountry]
+	if !ok {
+		return policygroup.SourceIdentity{}, opererr.New(
+			"policy address-group: country list is missing",
+			"A country-sourced address group requires at least one assigned uppercase ISO 3166-1 alpha-2 country code.",
+			"set policy address-group <name> country [ NL ]",
+		)
+	}
+	rawCodes, validList := extractStringLeafList(raw)
+	if !validList {
+		return policygroup.SourceIdentity{}, opererr.New(
+			"policy address-group: country must be a list of ISO 3166-1 alpha-2 country codes",
+			"Every country entry must be a two-letter uppercase ISO 3166-1 alpha-2 country code.",
+			"set policy address-group <name> country [ NL ]",
+		)
+	}
+	codes, err := validateCountryCodes("", rawCodes)
+	if err != nil {
+		return policygroup.SourceIdentity{}, err
+	}
+	var rirSection map[string]any
+	if extraSections != nil {
+		if sec, found := extraSections[configPathSystemRIR]; found {
+			rirSection = extractRIRSection(sec)
+		}
+	}
+	sources, err := resolveRIRSources(rirSection)
+	if err != nil {
+		return policygroup.SourceIdentity{}, err
+	}
+	var specBuf textbuf.Buffer
+	for _, token := range irr.RegistryTokens() {
+		specBuf.Str(sources[token].identityString()).Byte('\n')
+	}
+	sum := sha256.Sum256(specBuf.Bytes())
+	var keyBuf textbuf.Buffer
+	keyBuf.Str("countries=").Join(codes, ",").Str(";rir=").Str(hex.EncodeToString(sum[:]))
+	return policygroup.SourceIdentity{
+		Kind: sourceKindCountry,
+		Key:  keyBuf.String(),
+	}, nil
+}
+
+func extractRIRSection(raw map[string]any) map[string]any {
+	if raw == nil {
+		return nil
+	}
+	if unwrapped := configvalue.Section(configPathSystemRIR, raw); unwrapped != nil {
+		return unwrapped
+	}
+	if sys := configvalue.Section(configRootSystem, raw); sys != nil {
+		if rirMap, ok := sys[leafRIR].(map[string]any); ok {
+			return rirMap
+		}
+	}
+	if rirMap, ok := raw[leafRIR].(map[string]any); ok {
+		return rirMap
+	}
+	return raw
+}
+
+// resolveRIRSources resolves the five RIR delegation sources from system/rir,
+// defaulting any unconfigured registry to its published HTTPS URL with
+// verify-md5 enabled.
+func resolveRIRSources(rirMap map[string]any) (map[string]rirSourceSpec, error) {
+	resolved := defaultRIRSources()
+	if rirMap == nil {
+		return resolved, nil
+	}
+	rawSources, present := rirMap[leafDelegationSource]
+	// refuse-by-default: guards parseOwnerConfig -- omitted delegation-source list inherits default published RIR URLs
+	if !present {
+		return resolved, nil
+	}
+	for _, entry := range configvalue.ListEntries(rawSources) {
+		spec, err := parseOneRIRSourceEntry(entry.Key, entry.Fields)
+		if err != nil {
+			return nil, err
+		}
+		resolved[entry.Key] = spec
+	}
+	return resolved, nil
+}
+
+func parseOneRIRSourceEntry(reg string, fields map[string]any) (rirSourceSpec, error) {
+	tokens := irr.RegistryTokens()
+	if !slices.Contains(tokens, reg) {
+		var prob, why, fix textbuf.Buffer
+		prob.Str("system rir delegation-source ").Quoted(reg).Str(" is not a known registry")
+		why.Str("Valid RIR registry tokens are: ").Join(tokens, ", ").Byte('.')
+		fix.Str("delete system rir delegation-source ").Str(reg)
+		return rirSourceSpec{}, opererr.New(prob.String(), why.String(), fix.String())
+	}
+	published := irr.PublishedDelegationURLs()
+	spec := rirSourceSpec{
+		Registry:  reg,
+		URL:       published[reg],
+		VerifyMD5: true,
+	}
+
+	rawURL, hasURL := fields[sourceKindURL]
+	rawFile, hasFile := fields[leafFile]
+	var urlText string
+	if hasURL {
+		s, ok := rawURL.(string)
+		if !ok {
+			var prob, fix textbuf.Buffer
+			prob.Str("system rir delegation-source ").Str(reg).Str(" url must be a string")
+			fix.Str("set system rir delegation-source ").Str(reg).Str(" url ").Str(published[reg])
+			return rirSourceSpec{}, opererr.New(prob.String(), "The url leaf carries one HTTPS (or loopback HTTP) URL.", fix.String())
+		}
+		urlText = s
+		if urlText == "" {
+			hasURL = false
+		}
+	}
+	var fileText string
+	if hasFile {
+		s, ok := rawFile.(string)
+		if !ok {
+			var prob, fix textbuf.Buffer
+			prob.Str("system rir delegation-source ").Str(reg).Str(" file must be a string")
+			fix.Str("set system rir delegation-source ").Str(reg).Str(" file delegated-").Str(reg).Str("-extended-latest")
+			return rirSourceSpec{}, opererr.New(prob.String(), "The file leaf carries a single clean filename under <config-dir>/rir-import/.", fix.String())
+		}
+		fileText = s
+		if fileText == "" {
+			hasFile = false
+		}
+	}
+
+	if hasURL && hasFile {
+		var prob, fix textbuf.Buffer
+		prob.Str("system rir delegation-source ").Str(reg).Str(" sets both url and file")
+		fix.Str("delete system rir delegation-source ").Str(reg).Str(" file or delete system rir delegation-source ").Str(reg).Str(" url")
+		return rirSourceSpec{}, opererr.New(
+			prob.String(),
+			"A registry delegation-source may configure either a remote url or a local file under <config-dir>/rir-import/, not both.",
+			fix.String(),
+		)
+	}
+	if hasURL {
+		if err := config.ValidateFetchURL(urlText); err != nil {
+			var prob, fix textbuf.Buffer
+			prob.Str("system rir delegation-source ").Str(reg).Str(" url is invalid")
+			fix.Str("set system rir delegation-source ").Str(reg).Str(" url ").Str(published[reg])
+			return rirSourceSpec{}, opererr.Wrap(err, prob.String(),
+				"Delegation source URLs require https:// (or http:// on loopback).", fix.String())
+		}
+		spec.URL = urlText
+		spec.File = ""
+	}
+	if hasFile {
+		if err := validateRIRImportFilename(reg, fileText); err != nil {
+			return rirSourceSpec{}, err
+		}
+		spec.URL = ""
+		spec.File = fileText
+	}
+	if rawMD5, hasMD5 := fields[leafVerifyMD5]; hasMD5 {
+		v, ok := configvalue.Bool(rawMD5)
+		if !ok {
+			var prob, fix textbuf.Buffer
+			prob.Str("system rir delegation-source ").Str(reg).Str(" verify-md5 must be true or false")
+			fix.Str("set system rir delegation-source ").Str(reg).Str(" verify-md5 true")
+			return rirSourceSpec{}, opererr.New(prob.String(), "verify-md5 accepts true or false.", fix.String())
+		}
+		spec.VerifyMD5 = v
+	}
+	return spec, nil
 }
 
 // validateURL checks that rawURL is an absolute HTTP or HTTPS URL with a host,

@@ -1,0 +1,26 @@
+# Test: one firewall inet term matching `source-address @home` (NL) and
+#       `destination-address @abroad` (US) fetches five local RIR feeds and
+#       lowers four distinct per-side kernel nftables sets (`pg4_home`,
+#       `pg6_home`, `pg4_abroad`, `pg6_abroad`) with no cross-side collision.
+# Question: Does the real daemon path from `policy address-group ... country`
+#           and `system rir delegation-source` through the address-group owner
+#           to firewall nftables lowering populate distinct source and
+#           destination IPv4/IPv6 sets with only each country's ranges while
+#           tolerating EU, AP, UK, blank-cc, and non-power-of-two IPv4 counts?
+# VALIDATES: spec-firewall-geoip-set AC-1, End-to-End User Story 1, Wiring Test row 1.
+# PREVENTS: source/destination set-name collision or non-ISO RIR rows leaking
+#           into or breaking country sets.
+
+option=needs-linux:caps=net-admin
+option=exclusive:group=address-group-nft
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le test fixture firewall/geoip-source-destination $PORT2:timeout=55s
+expect=exit:code=0
+expect=stdout:contains=pg4_home
+expect=stdout:contains=pg6_home
+expect=stdout:contains=pg4_abroad
+expect=stdout:contains=pg6_abroad
+expect=stdout:contains=198.51.100.0/24
+expect=stdout:contains=203.0.113.0/24
+expect=stdout:contains=OK: geoip-source-destination verified distinct

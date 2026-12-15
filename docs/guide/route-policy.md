@@ -131,14 +131,15 @@ inside the chain with zero per-route allocation, never in a plugin process.
 
 Both `when prefix` keys and `when next-hop` entries accept static CIDR address
 groups (`@<name>`) defined under `policy address-group`. Under the same
-`policy` root, an address group may instead declare a live `url` or `dns`
-member source (with system-wide refresh and retry defaults under
-`system address-group`); route-policy leaves (`when prefix`, `when next-hop`,
-and `policy prefix-list`) read commit-only groups and refuse `url`- or
-`dns`-sourced groups at commit and in `ze config validate`, naming the group,
-leaf, reason, and fix. Firewall terms follow sourced groups live without a
-commit (see [Sourced Address Groups](firewall.md#sourced-address-groups-url-and-dns)).
-<!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- url, dns, system address-group -->
+`policy` root, an address group can instead declare a live `url`, `dns`, or
+`country` member source (with system-wide refresh and retry defaults under
+`system address-group`). Route-policy leaves (`when prefix`, `when next-hop`,
+and `policy prefix-list`) read commit-only groups and refuse `url`-, `dns`-, or
+`country`-sourced groups at commit and in `ze config validate`, naming the
+group, leaf, reason, and fix. Firewall terms follow sourced groups live without
+a commit (see
+[Sourced Address Groups](firewall.md#sourced-address-groups-url-dns-and-country)).
+<!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- country, url, dns, system address-group -->
 <!-- source: internal/component/policy/address_group.go -- addressGroupReference -->
 
 ```text
@@ -189,7 +190,7 @@ positive condition present as false so the rule never widens. Literal `none` is
 refused as a `when prefix` list key, while `@<group>` holding `none` or an
 empty complement is permitted. An empty placeholder group can sit beside a
 populated key or literal member, while a list holding only empty groups is
-refused. Live-source groups (`dns`, `url`, `dynamic`) are refused at commit.
+refused. Live-source groups (`dns`, `url`, `country`, `dynamic`) are refused at commit.
 <!-- source: internal/component/policy/match_prefix.go -- compilePrefixEntriesAt, ExpandPrefixBounds, ParsePrefixBounds, validateRawPrefixBounds -->
 <!-- source: internal/component/policy/match_route.go -- CompileNextHopPrefixes -->
 <!-- source: internal/core/policygroup/resolve.go -- ResolveStatic, Resolution -->

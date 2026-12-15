@@ -14,12 +14,14 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
+	"github.com/ze-software/ze/pkg/zefs"
 )
 
 const (
@@ -59,7 +61,7 @@ var addressGroupDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeAddressGroupStale,
 		Title: "Sourced policy address group is enforcing stale members",
-		Description: "A URL- or DNS-sourced policy address group has been failing to refresh for more than 24 hours. " +
+		Description: "A URL-, DNS-, or country-sourced policy address group has been failing to refresh for more than 24 hours. " +
 			"Ze keeps enforcing the last good stored dataset rather than emptying active rules. Check upstream reachability " +
 			"and run 'update policy address-group <name>'. When a group should no longer be enforced, run " +
 			"'clear policy address-group <name>'.",
@@ -68,7 +70,7 @@ var addressGroupDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeAddressGroupNoData,
 		Title: "Sourced policy address group has no stored members",
-		Description: "A configured URL- or DNS-sourced policy address group has no stored dataset for its current source. " +
+		Description: "A configured URL-, DNS-, or country-sourced policy address group has no stored dataset for its current source. " +
 			"Any firewall table naming it is held back until a valid dataset is stored. Run 'update policy address-group <name>' " +
 			"to fetch or resolve it now.",
 		Examples: []string{exampleDoctorJSON, cmdShowAddressGroup, "ze show diagnostic " + codeAddressGroupNoData},
@@ -76,7 +78,7 @@ var addressGroupDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeAddressGroupUnreadable,
 		Title: "Sourced policy address group has an unreadable stored value",
-		Description: "A stored dataset, pointer, or DNS answer for a sourced policy address group could not be read, decoded, " +
+		Description: "A stored dataset, pointer, DNS answer, or RIR manifest/chunk for a sourced policy address group could not be read, decoded, " +
 			"or verified against its SHA-256 digest. Ze treats it as absent and re-fetches at once while consumers retain " +
 			"their previously enforced copy. Run 'update policy address-group <name>' to rewrite the stored dataset.",
 		Examples: []string{exampleDoctorJSON, cmdShowAddressGroup, "ze show diagnostic " + codeAddressGroupUnreadable},
@@ -84,7 +86,7 @@ var addressGroupDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeAddressGroupUnsaved,
 		Title: "Sourced policy address group update could not be saved",
-		Description: "A fetched dataset, pointer, generation increment, or DNS answer could not be written to the daemon " +
+		Description: "A fetched dataset, pointer, generation increment, DNS answer, or RIR manifest/chunk could not be written to the daemon " +
 			"state store, or consumers could not be notified. Ze keeps memory and the store equal so the previous copy stays " +
 			"enforced. Check disk space and store permissions, then run 'update policy address-group <name>'.",
 		Examples: []string{exampleDoctorJSON, cmdShowAddressGroup, "ze show diagnostic " + codeAddressGroupUnsaved},
@@ -100,8 +102,8 @@ var addressGroupDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeAddressGroupFetchFailed,
 		Title: "Sourced policy address group refresh failed",
-		Description: "Fetching a URL list or resolving a DNS name failed (transport error, TLS error, unexpected HTTP status, " +
-			"redirect, truncated body, empty list, or resolver error). Ze retains the last good dataset and retries with " +
+		Description: "Fetching a URL list, resolving a DNS name, or fetching/parsing an RIR statistics file failed (transport error, TLS error, unexpected HTTP status, " +
+			"redirect, checksum mismatch, parse error, truncated body, empty list, or resolver error). Ze retains the last good dataset and retries with " +
 			"exponential backoff up to the refresh interval. Inspect 'show policy address-group <name>' and fix the upstream source.",
 		Examples: []string{exampleDoctorJSON, cmdShowAddressGroup, "ze show diagnostic " + codeAddressGroupFetchFailed},
 	},
@@ -183,7 +185,8 @@ func (r storageStateReader) StateGet(_ context.Context, key string) ([]byte, boo
 // evaluateStoredGroupDiagnostics judges stored pointers/datasets against cfg.
 func evaluateStoredGroupDiagnostics(ctx context.Context, cfg ownerConfig, reader policygroup.StateReader, now time.Time) []diagnostic.Diagnostic {
 	var diags []diagnostic.Diagnostic
-	for _, g := range cfg.groups {
+	for i := range cfg.groups {
+		g := &cfg.groups[i]
 		stored, err := policygroup.ReadGroup(ctx, reader, g.Name, g.Source)
 		if errors.Is(err, policygroup.ErrNotStored) {
 			var tb textbuf.Buffer
@@ -229,7 +232,56 @@ func evaluateStoredGroupDiagnostics(ctx context.Context, cfg ownerConfig, reader
 			pointerStaleReported = true
 		}
 		if g.Source.Kind == sourceKindDNS {
-			diags = append(diags, evaluateStoredDNSDiagnostics(ctx, g, reader, now, pointerStaleReported)...)
+			diags = append(diags, evaluateStoredDNSDiagnostics(ctx, *g, reader, now, pointerStaleReported)...)
+		}
+	}
+	if cfg.hasCountryGroups() {
+		diags = append(diags, evaluateStoredRIRDiagnostics(ctx, cfg, reader)...)
+	}
+	return diags
+}
+
+func evaluateStoredRIRDiagnostics(ctx context.Context, cfg ownerConfig, reader policygroup.StateReader) []diagnostic.Diagnostic {
+	var diags []diagnostic.Diagnostic
+	firstGroup := cfg.firstCountryGroupName()
+	for _, reg := range irr.RegistryTokens() {
+		key := zefs.KeyAddressGroupRIRManifest.Key(reg)
+		raw, found, err := reader.StateGet(ctx, key)
+		if err != nil {
+			var tb textbuf.Buffer
+			tb.Str("address-group RIR ").Str(reg).Str(" manifest could not be read: ").Err(err)
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeAddressGroupUnreadable,
+				Severity: diagnostic.SeverityWarning,
+				Message:  tb.String(),
+				Help:     updateHelp(firstGroup),
+				Fix:      updateFix(firstGroup),
+			})
+			continue
+		}
+		if !found {
+			spec := cfg.rirSources[reg]
+			var tb textbuf.Buffer
+			tb.Str("address-group RIR ").Str(reg).Str(" (").Str(spec.redactedLocation()).Str(") has no stored delegation file")
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeAddressGroupNoData,
+				Severity: diagnostic.SeverityWarning,
+				Message:  tb.String(),
+				Help:     updateHelp(firstGroup),
+				Fix:      updateFix(firstGroup),
+			})
+			continue
+		}
+		if _, decErr := decodeRIRManifest(reg, raw); decErr != nil {
+			var tb textbuf.Buffer
+			tb.Str("address-group RIR ").Str(reg).Str(" manifest is unreadable: ").Err(decErr)
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeAddressGroupUnreadable,
+				Severity: diagnostic.SeverityWarning,
+				Message:  tb.String(),
+				Help:     updateHelp(firstGroup),
+				Fix:      updateFix(firstGroup),
+			})
 		}
 	}
 	return diags
@@ -361,7 +413,8 @@ func (o *owner) buildRuntimeFindings() []sdk.DoctorCheckDiagnostic {
 		})
 	}
 
-	for _, g := range o.cfg.groups {
+	for i := range o.cfg.groups {
+		g := &o.cfg.groups[i]
 		if g.Source.Kind != sourceKindDNS {
 			continue
 		}
@@ -377,6 +430,8 @@ func (o *owner) buildRuntimeFindings() []sdk.DoctorCheckDiagnostic {
 			})
 		}
 	}
+
+	out = append(out, o.rir.findings(o.cfg, o.clock())...)
 
 	if histFails := o.history.failures(); len(histFails) > 0 {
 		groups := make([]string, 0, len(histFails))

@@ -2452,15 +2452,17 @@ entry carries `as-set`, `server`, `generation`, `ipv4-count`, `ipv6-count`,
 
 ### show, update and clear policy address-group
 
-Live status, members, and change history for URL- and DNS-sourced
-`policy address-group` definitions. Provided by the `address-group` plugin.
+Live status, members, per-RIR feed status, and change history for `url`-,
+`dns`-, and `country`-sourced `policy address-group` definitions. Provided by
+the `address-group` plugin.
 
 ```
 ze show policy address-group                         # Every sourced group: source, counts, times, outcome
 ze show policy address-group | limit name <name>     # One sourced group (or: ze show policy address-group <name>)
 ze show policy address-group <name> | get members    # Stored IPv4/IPv6 members (and per-name DNS status)
+ze show policy address-group <name> | get registries # Per-RIR status rows for a country group
 ze show policy address-group <name> | get history    # Bounded membership change history
-ze update policy address-group <name>                # Fetch URL list or resolve DNS names now
+ze update policy address-group <name>                # Fetch URL list, resolve DNS names, or refresh RIR country data now
 ze clear policy address-group <name>                 # Clear stored members and pause automatic polling
 ```
 
@@ -2472,27 +2474,37 @@ sourced groups. Tab completion after `update policy address-group `,
 offers the running config's sourced groups.
 
 **`show policy address-group`** reports one row per configured sourced group
-carrying `name`, `source` (`url` or `dns`), `members-ipv4`, `members-ipv6`,
-`fetched-at`, `validated-at`, `last-outcome`, `next-attempt`, `stale-since`,
-`unparsed-lines`, `first-bad-line`, nested `members` (including per-name DNS
-status: `NOERROR`, `NXDOMAIN`, `SERVFAIL`, `REFUSED`, or `missing` and
-`failing-since`), and `history`.
+carrying `name`, `source` (`url`, `dns`, or `country`), `members-ipv4`,
+`members-ipv6`, `fetched-at`, `validated-at`, `last-outcome`, `next-attempt`,
+`stale-since`, `unparsed-lines`, `first-bad-line`, nested `registries` (for
+`country` groups, one row per RIR in deterministic registry order carrying
+`registry`, `source`, `fetched-at`, `file-date`, `records`, and `last-error`),
+nested `members` (including per-name DNS status: `NOERROR`, `NXDOMAIN`,
+`SERVFAIL`, `REFUSED`, or `missing` and `failing-since`), and `history`.
 
-**`update policy address-group <name>`** fetches a URL list or resolves every
-DNS name in the group immediately, persists the validated raw dataset,
-notifies consumers, and resumes automatic polling if the group was previously
-cleared. Populate a new sourced group before committing a firewall term that
-names it.
+**`update policy address-group <name>`** fetches a URL list, resolves every
+DNS name, or refreshes RIR delegated-extended feeds for a `country` group
+immediately, persists the validated raw dataset, notifies consumers, and
+resumes automatic polling if the group was previously cleared. For a cleared or
+unpopulated `country` group, `update` rebuilds from valid stored RIR inputs and
+fetches any missing, stale, or failed registry first. For an active `country`
+group, `update` refreshes all five registries and rebuilds every unpaused
+`country` group when any registry changes. Populate a new sourced group before
+committing a firewall term that names it.
 
 **`clear policy address-group <name>`** cancels any in-flight fetch, writes a
-durable clear tombstone that pauses automatic polling, removes the stored
-dataset, validators, and DNS answers, notifies consumers, and waits on the
-firewall clear barrier so tables naming the group are withdrawn (reporting
-storage and enforcement outcomes separately). Polling resumes only on an
-explicit `update policy address-group <name>`.
+durable clear tombstone that pauses automatic polling, removes the group's
+stored dataset, validators, and DNS answers, notifies consumers, and waits on
+the firewall clear barrier so tables naming the group are withdrawn (reporting
+storage and enforcement outcomes separately). On a `country` group, `clear`
+retains the shared raw RIR manifests and chunks used by other configured
+`country` groups. Garbage collection removes those RIR keys only when no
+`country` group remains in configuration. Polling resumes only on an explicit
+`update policy address-group <name>`.
 
-<!-- source: internal/plugins/addressgroup/command.go -- handleCommand, showAddressGroup, updateAddressGroup, clearAddressGroup -->
-<!-- source: internal/plugins/addressgroup/owner.go -- refreshURLGroup, refreshDNSUnit -->
+<!-- source: internal/plugins/addressgroup/command.go -- handleCommand, showAddressGroup, updateAddressGroup, clearAddressGroup, showGroupRow, showRIRRow -->
+<!-- source: internal/plugins/addressgroup/owner.go -- refreshURLGroup, refreshDNSUnit, refreshCountryGroupNow -->
+<!-- source: internal/plugins/addressgroup/rir_store.go -- rirStore.showRows, rirStore.gcUnusedAll -->
 
 ### show system uptime
 

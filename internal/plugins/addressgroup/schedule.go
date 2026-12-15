@@ -8,6 +8,8 @@ import (
 	"math/rand/v2"
 	"sync"
 	"time"
+
+	"github.com/ze-software/ze/internal/component/resolve/irr"
 )
 
 // maxDNSRefreshInterval caps how long any DNS unit waits before re-querying,
@@ -17,26 +19,31 @@ const maxDNSRefreshInterval = 86400 * time.Second
 // retryJitterFraction bounds retry backoff jitter to +-20% (AC-6).
 const retryJitterFraction = 0.20
 
-// schedKind identifies whether a scheduled unit is a URL group or a DNS
-// (group, name, family) tuple.
+// schedKind identifies whether a scheduled unit is a URL group, a DNS
+// (group, name, family) tuple, or a shared RIR statistics registry.
 type schedKind uint8
 
 const (
 	schedKindUnspecified schedKind = iota
 	schedKindURL
 	schedKindDNS
+	schedKindRIR
 )
 
 // schedUnit is one item tracked by the unified refresh schedule.
 type schedUnit struct {
 	kind   schedKind
 	group  string
-	name   string    // DNS only
+	name   string    // DNS hostname or RIR registry token
 	family dnsFamily // DNS only
 }
 
 func urlUnit(group string) schedUnit {
 	return schedUnit{kind: schedKindURL, group: group}
+}
+
+func rirSchedUnit(registry string) schedUnit {
+	return schedUnit{kind: schedKindRIR, name: registry}
 }
 
 func dnsSchedUnit(key dnsNameKey) schedUnit {
@@ -89,16 +96,34 @@ type urlStoredDue func(g groupConfig) (time.Time, bool)
 // dnsStoredExpiry answers when a DNS unit's stored answer stops being valid.
 type dnsStoredExpiry func(key dnsNameKey) (time.Time, bool)
 
-// reset rebuilds the schedule for cfg. Existing due times are kept when the
-// group's source identity did not change; paused (cleared) groups are omitted
-// until resumeGroup is called by explicit update.
-func (s *schedule) reset(cfg ownerConfig, urlDue urlStoredDue, dnsExp dnsStoredExpiry, now time.Time) {
+// rirStoredDue answers when a shared RIR registry's stored file is next due.
+type rirStoredDue func(registry string, spec rirSourceSpec) (time.Time, bool)
+
+// clearDue clears cached due times so a subsequent resetWithRIR computes every
+// initial due time freshly from loaded persistent state on startup.
+func (s *schedule) clearDue() {
+	s.mu.Lock()
+	clear(s.due)
+	s.mu.Unlock()
+}
+
+// reset rebuilds the schedule for cfg without RIR stored-due lookup.
+func (s *schedule) reset(cfg ownerConfig, urlDue urlStoredDue, dnsExp dnsStoredExpiry, now time.Time) { //nolint:unparam // urlDue parameter kept for test parity with resetWithRIR
+	s.resetWithRIR(cfg, urlDue, dnsExp, nil, now)
+}
+
+// resetWithRIR rebuilds the schedule for cfg. Existing due times are kept when
+// the group's or registry's source identity did not change; paused (cleared)
+// groups are omitted until resumeGroup is called by explicit update.
+func (s *schedule) resetWithRIR(cfg ownerConfig, urlDue urlStoredDue, dnsExp dnsStoredExpiry, rirDue rirStoredDue, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	fresh := make(map[schedUnit]time.Time)
 	activeGroups := make(map[string]bool, len(cfg.groups))
-	for _, g := range cfg.groups {
+	hasActiveCountry := false
+	for i := range cfg.groups {
+		g := cfg.groups[i]
 		activeGroups[g.Name] = true
 		if s.paused[g.Name] {
 			continue
@@ -123,9 +148,27 @@ func (s *schedule) reset(cfg ownerConfig, urlDue urlStoredDue, dnsExp dnsStoredE
 					fresh[u] = startDNSDue(dnsExp, key, now)
 				}
 			}
+		case sourceKindCountry:
+			hasActiveCountry = true
+		}
+	}
+	if hasActiveCountry {
+		for _, reg := range irr.RegistryTokens() {
+			u := rirSchedUnit(reg)
+			if when, ok := s.due[u]; ok {
+				fresh[u] = when
+				continue
+			}
+			fresh[u] = startRIRDue(reg, cfg.rirSources[reg], cfg, rirDue, now)
 		}
 	}
 	for name := range s.failures {
+		if len(name) > 4 && name[:4] == "rir:" {
+			if !hasActiveCountry {
+				delete(s.failures, name)
+			}
+			continue
+		}
 		if !activeGroups[name] {
 			delete(s.failures, name)
 		}
@@ -136,6 +179,24 @@ func (s *schedule) reset(cfg ownerConfig, urlDue urlStoredDue, dnsExp dnsStoredE
 		}
 	}
 	s.due = fresh
+}
+
+func startRIRDue(reg string, spec rirSourceSpec, cfg ownerConfig, rirDue rirStoredDue, now time.Time) time.Time {
+	if rirDue == nil {
+		return now
+	}
+	when, ok := rirDue(reg, spec)
+	if !ok {
+		return now
+	}
+	if !when.After(now) {
+		return now
+	}
+	ceiling := now.Add(cfg.effectiveCountryRefresh())
+	if when.After(ceiling) {
+		return ceiling
+	}
+	return when
 }
 
 func startURLDue(g groupConfig, cfg ownerConfig, urlDue urlStoredDue, now time.Time) time.Time {
@@ -259,6 +320,55 @@ func (s *schedule) armDNS(key dnsNameKey, ttl, floor uint32, now time.Time) time
 		s.due[dnsSchedUnit(key)] = due
 	}
 	return due
+}
+
+// armRIRSuccess resets the consecutive failure counter for registry and
+// schedules its next refresh at now + refreshInterval.
+func (s *schedule) armRIRSuccess(registry string, refreshInterval time.Duration, now time.Time) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.failures, "rir:"+registry)
+	due := now.Add(refreshInterval)
+	s.due[rirSchedUnit(registry)] = due
+	return due
+}
+
+// armRIRFailure increments consecutiveFailures for registry and schedules the
+// next retry using exponential backoff with +-20% jitter, capped at refreshInterval.
+func (s *schedule) armRIRFailure(registry string, retryInterval, refreshInterval time.Duration, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := "rir:" + registry
+	s.failures[key]++
+	failures := s.failures[key]
+	delay := computeRetryDelay(retryInterval, refreshInterval, failures, s.jitter())
+	s.due[rirSchedUnit(registry)] = now.Add(delay)
+}
+
+// dropRIR removes due and failure state for one registry (called when its
+// configured delegation-source changes).
+func (s *schedule) dropRIR(registry string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.failures, "rir:"+registry)
+	delete(s.due, rirSchedUnit(registry))
+}
+
+// nextAttemptForCountry returns the earliest scheduled due instant across all
+// shared RIR units, or zero time when none is scheduled.
+func (s *schedule) nextAttemptForCountry() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var earliest time.Time
+	for u, when := range s.due {
+		if u.kind != schedKindRIR {
+			continue
+		}
+		if earliest.IsZero() || when.Before(earliest) {
+			earliest = when
+		}
+	}
+	return earliest
 }
 
 func dnsRefreshInterval(ttl, floor uint32) time.Duration {

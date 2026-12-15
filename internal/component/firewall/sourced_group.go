@@ -562,14 +562,14 @@ func appliedIntervalsFrom(intervals []policygroup.AddrInterval) []AppliedInterva
 	return out
 }
 
-func extractSourcedIdentities(groupNames []string, groups policygroup.Lookup) (map[string]policygroup.SourceIdentity, error) {
+func extractSourcedIdentitiesWithSections(groupNames []string, groups policygroup.Lookup, extraSections map[string]map[string]any) (map[string]policygroup.SourceIdentity, error) {
 	identities := make(map[string]policygroup.SourceIdentity, len(groupNames))
 	for _, name := range groupNames {
 		groupNode, ok := groups.Group(policygroup.KindAddress, name)
 		if !ok {
 			return nil, policygroup.UnknownGroupError(policyGroupPath+name, name)
 		}
-		id, sourced, err := policygroup.SourceIdentityFromNode(name, groupNode)
+		id, sourced, err := policygroup.SourceIdentityFromNodeWithSections(name, groupNode, extraSections)
 		if err != nil {
 			return nil, err
 		}

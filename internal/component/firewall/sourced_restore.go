@@ -126,7 +126,7 @@ func buildRestoredFirewallTables(ctx context.Context, tree *config.Tree, read fu
 	if tree == nil {
 		return nil, nil
 	}
-	sections, err := config.BuildPluginConfigSections(tree.ToPluginMap(), []string{ConfigRoot, configRootPolicy})
+	sections, err := config.BuildPluginConfigSections(tree.ToPluginMap(), RestoreConfigRoots())
 	if err != nil {
 		return nil, err
 	}

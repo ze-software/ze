@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -29,6 +30,7 @@ type ownerRestore struct {
 	applying   bool
 	savedSets  map[string]policygroup.StoredDataset
 	savedDNS   map[dnsNameKey]resolvedName
+	savedRIR   map[string]rirManifest
 	tombstones map[string]policygroup.Pointer
 }
 
@@ -56,6 +58,19 @@ func (o *owner) registerRestore(p *sdk.Plugin, cfgTx *sdk.ConfigTx[ownerConfig])
 			}
 			prepared.id = id
 			prepared.cfg = cfg
+			if cfg.hasCountryGroups() {
+				for _, reg := range irr.RegistryTokens() {
+					manifest, ok := prepared.savedRIR[reg]
+					if !ok {
+						var tb textbuf.Buffer
+						return errors.New(tb.Str("address-group: restore is missing RIR manifest for ").Str(reg).String())
+					}
+					if manifest.Source != cfg.rirSources[reg].sourceDigest() {
+						var tb textbuf.Buffer
+						return errors.New(tb.Str("address-group: restored RIR manifest for ").Str(reg).Str(" disagrees with restored delegation source").String())
+					}
+				}
+			}
 
 			o.mu.Lock()
 			defer o.mu.Unlock()
@@ -103,6 +118,7 @@ func readRestoreScope(
 	prepared := &ownerRestore{
 		savedSets:  make(map[string]policygroup.StoredDataset),
 		savedDNS:   make(map[dnsNameKey]resolvedName),
+		savedRIR:   make(map[string]rirManifest),
 		tombstones: make(map[string]policygroup.Pointer),
 	}
 	for page := 0; ; page++ {
@@ -164,6 +180,30 @@ func (r *ownerRestore) readCapturedKey(ctx context.Context, key string, read tra
 			return err
 		}
 		r.savedDNS[unit] = answer
+		return nil
+	}
+	if reg, found := strings.CutPrefix(key, zefs.AddressGroupRIRManifestPrefix); found {
+		raw, exists, err := read.StateGet(ctx, key)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return policygroup.ErrNotStored
+		}
+		manifest, err := decodeRIRManifest(reg, raw)
+		if err != nil {
+			return err
+		}
+		rawFile, err := reassembleRIRChunks(manifest, func(chunkKey string) ([]byte, bool, error) {
+			return read.StateGet(ctx, chunkKey)
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := parseRIRDelegatedFile(reg, rawFile); err != nil {
+			return err
+		}
+		r.savedRIR[reg] = manifest
 	}
 	return nil
 }
@@ -319,10 +359,11 @@ func (o *owner) adoptRestoredState(ctx context.Context, prepared *ownerRestore) 
 		o.sched.dropGroup(name)
 		o.clearGroupProblems(name)
 	}
-	for _, g := range prepared.cfg.groups {
-		o.sched.resumeGroup(g.Name)
-		o.sched.dropGroup(g.Name)
-		o.clearGroupProblems(g.Name)
+	for i := range prepared.cfg.groups {
+		name := prepared.cfg.groups[i].Name
+		o.sched.resumeGroup(name)
+		o.sched.dropGroup(name)
+		o.clearGroupProblems(name)
 	}
 
 	for name := range selected {
@@ -336,6 +377,11 @@ func (o *owner) adoptRestoredState(ctx context.Context, prepared *ownerRestore) 
 	}
 
 	o.dns.open(ctx, o.cfg.groups)
+	if o.cfg.hasCountryGroups() {
+		o.rir.loadAll(ctx)
+	} else {
+		o.rir.gcUnusedAll(ctx)
+	}
 	o.rearmSchedule()
 	o.publishView(ctx)
 	return nil

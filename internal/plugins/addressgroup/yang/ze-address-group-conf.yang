@@ -6,17 +6,36 @@ module ze-address-group-conf {
     import ze-policy-conf { prefix policy; }
     import ze-system-conf { prefix sys; }
 
-    description "Live member sources (URL lists and DNS resolution) for policy
-                 address-group and system-wide refresh and retry defaults.
-                 Owned by the address-group plugin so removing the plugin
-                 removes URL and DNS sourcing together with its commands and
-                 defaults.";
+    description "Live member sources (registration country, DNS resolution, and
+                 URL lists) for policy address-group, RIR delegation-source local
+                 import and MD5 options, and system-wide refresh and retry
+                 defaults. Owned by the address-group plugin so removing the
+                 plugin removes country, DNS, and URL sourcing together with its
+                 commands and defaults.";
 
     revision 2026-12-15 {
-        description "Initial revision: url and dns sources under policy address-group and system address-group defaults.";
+        description "Add country source under policy address-group, country-refresh-interval under system address-group, and file/verify-md5 under system rir delegation-source.";
     }
 
     augment "/policy:policy/policy:address-group" {
+        leaf-list country {
+            type string {
+                length "1..16";
+            }
+            ordered-by user;
+            ze:ordered;
+            ze:validate "iso-country-code";
+            description "Assigned ISO 3166-1 alpha-2 uppercase country codes
+                         matched against the five RIR delegated-extended
+                         statistics files (AFRINIC, APNIC, ARIN, LACNIC, RIPE
+                         NCC). RIR delegated records describe the registration
+                         holder's legal country, not physical device
+                         geolocation. Duplicates, lowercase codes, unknown codes,
+                         and non-ISO regional or legacy codes (EU, AP, UK) are
+                         refused. Mutually exclusive with cidr, dns, and url.";
+            ze:help "ISO 3166-1 alpha-2 registration country codes (e.g. NL, US, GB).";
+        }
+
         leaf-list dns {
             type string {
                 length "1..253";
@@ -27,7 +46,7 @@ module ze-address-group-conf {
                          AAAA records). Each name and address family keeps its own
                          TTL-driven schedule bounded below by ttl-floor and capped
                          at 24 hours. At most 64 addresses are kept per name and
-                         family. Mutually exclusive with cidr and url.";
+                         family. Mutually exclusive with cidr, country, and url.";
             ze:help "DNS names whose resolved addresses populate this address group.";
         }
 
@@ -78,7 +97,7 @@ module ze-address-group-conf {
                          whitespace or ';'). Both http:// and https:// URLs are
                          accepted without an opt-in; other schemes and embedded
                          userinfo credentials are refused. Mutually exclusive with
-                         cidr and dns.";
+                         cidr, country, and dns.";
             ze:help "HTTP or HTTPS URL of a plain-text address and prefix list.";
         }
     }
@@ -86,9 +105,21 @@ module ze-address-group-conf {
     augment "/sys:system" {
         container address-group {
             description "System-wide default refresh and retry intervals for
-                         URL-sourced policy address groups that do not set their
-                         own refresh-interval or retry-interval.";
+                         URL- and country-sourced policy address groups that do
+                         not set their own refresh-interval or retry-interval.";
             ze:help "Default refresh and retry settings for sourced policy address groups.";
+
+            leaf country-refresh-interval {
+                type uint32 {
+                    range "60..604800";
+                }
+                default "86400";
+                units "seconds";
+                description "Default seconds between automatic refreshes of the
+                             five RIR delegated-extended statistics files used by
+                             country-sourced policy address groups.";
+                ze:help "Default RIR refresh interval in seconds for country address groups (60..604800).";
+            }
 
             leaf refresh-interval {
                 type uint32 {
@@ -113,6 +144,31 @@ module ze-address-group-conf {
                              that omits its own retry-interval.";
                 ze:help "Default URL address-group initial retry delay in seconds (10..86400).";
             }
+        }
+    }
+
+    augment "/sys:system/sys:rir/sys:delegation-source" {
+        leaf file {
+            type string {
+                length "1..255";
+            }
+            description "Single clean relative filename under
+                         <config-dir>/rir-import/ for local or air-gapped RIR
+                         delegated-extended statistics import. Path separators,
+                         dot-dot segments, leading dots, and symlinks are
+                         refused. Mutually exclusive with url.";
+            ze:help "Local filename under <config-dir>/rir-import/ (mutually exclusive with url).";
+        }
+
+        leaf verify-md5 {
+            type boolean;
+            default "true";
+            description "Verify the companion .md5 checksum (<url>.md5 or
+                         <file>.md5) for transfer consistency before accepting a
+                         registry delegated-extended statistics file. Defaults to
+                         true; set false only for a trusted mirror or local
+                         import that omits companion .md5 files.";
+            ze:help "Verify companion .md5 checksum for this registry file (default true).";
         }
     }
 }

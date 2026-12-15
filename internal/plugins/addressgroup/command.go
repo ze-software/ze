@@ -30,12 +30,13 @@ const (
 )
 
 // showGroupRow is one row of `show policy address-group`, carrying scalar
-// summary fields beside nested `members` and `history` trees (AC-24).
+// summary fields beside nested `members`, `registries`, and `history` trees.
 type showGroupRow struct {
 	Name          string          `json:"name"`
 	Source        string          `json:"source"`
 	URL           string          `json:"url,omitempty"`
 	DNS           []string        `json:"dns,omitempty"`
+	Countries     []string        `json:"country,omitempty"`
 	MembersIPv4   int             `json:"members-ipv4"`
 	MembersIPv6   int             `json:"members-ipv6"`
 	FetchedAt     string          `json:"fetched-at,omitempty"`
@@ -45,8 +46,20 @@ type showGroupRow struct {
 	StaleSince    string          `json:"stale-since,omitempty"`
 	UnparsedLines int             `json:"unparsed-lines"`
 	FirstBadLine  string          `json:"first-bad-line,omitempty"`
+	Registries    []showRIRRow    `json:"registries,omitempty"`
 	Members       showGroupDetail `json:"members"`
 	History       []changeRecord  `json:"history"`
+}
+
+// showRIRRow reports the per-registry status nested under a country address
+// group row in `show policy address-group` (AC-12).
+type showRIRRow struct {
+	Registry  string `json:"registry"`
+	Source    string `json:"source"`
+	FetchedAt string `json:"fetched-at,omitempty"`
+	FileDate  string `json:"file-date,omitempty"`
+	Records   int    `json:"records"`
+	LastError string `json:"last-error,omitempty"`
 }
 
 type showGroupDetail struct {
@@ -127,20 +140,30 @@ func (o *owner) updateAddressGroup(args []string) (string, any, error) {
 	if len(args) == 0 {
 		return statusError, nil, opererr.New(
 			"update policy address-group requires a group name",
-			"Name a configured URL- or DNS-sourced policy address group to refresh.",
+			"Name a configured URL-, DNS-, or country-sourced policy address group to refresh.",
 			"update policy address-group <name>",
 		)
 	}
 	if args[0] == "" {
 		return statusError, nil, opererr.New(
 			"update policy address-group requires a non-empty group name",
-			"Name a configured URL- or DNS-sourced policy address group to refresh.",
+			"Name a configured URL-, DNS-, or country-sourced policy address group to refresh.",
 			"update policy address-group <name>",
 		)
 	}
 	name := args[0]
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*fetchRequestTimeout)
+	budget := 2 * fetchRequestTimeout
+	o.mu.Lock()
+	if g, ok := o.snapshotCfg.groupByName(name); ok && g.Source.Kind == sourceKindCountry {
+		// Five RIRs may be refreshed sequentially (each bounded to
+		// fetchRequestTimeout in refreshCountryGroupNow), so leave room for
+		// one stalled RIR without starving the remaining four.
+		budget = 6 * fetchRequestTimeout
+	}
+	o.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 
 	ans := o.request(ctx, ownerRequest{
@@ -177,14 +200,14 @@ func (o *owner) clearAddressGroup(args []string) (string, any, error) {
 	if len(args) == 0 {
 		return statusError, nil, opererr.New(
 			"clear policy address-group requires a group name",
-			"Name a configured URL- or DNS-sourced policy address group to clear.",
+			"Name a configured URL-, DNS-, or country-sourced policy address group to clear.",
 			"clear policy address-group <name>",
 		)
 	}
 	if args[0] == "" {
 		return statusError, nil, opererr.New(
 			"clear policy address-group requires a non-empty group name",
-			"Name a configured URL- or DNS-sourced policy address group to clear.",
+			"Name a configured URL-, DNS-, or country-sourced policy address group to clear.",
 			"clear policy address-group <name>",
 		)
 	}
@@ -283,10 +306,11 @@ func (o *owner) mustGroup(name string) groupConfig {
 
 func (o *owner) buildShowRow(ctx context.Context, g groupConfig, now time.Time) showGroupRow {
 	row := showGroupRow{
-		Name:   g.Name,
-		Source: g.Source.Kind,
-		URL:    g.URL,
-		DNS:    slices.Clone(g.DNSNames),
+		Name:      g.Name,
+		Source:    g.Source.Kind,
+		URL:       g.URL,
+		DNS:       slices.Clone(g.DNSNames),
+		Countries: slices.Clone(g.Countries),
 		Members: showGroupDetail{
 			IPv4: []string{},
 			IPv6: []string{},
@@ -346,8 +370,16 @@ func (o *owner) buildShowRow(ctx context.Context, g groupConfig, now time.Time) 
 
 	if o.sched.isPaused(g.Name) {
 		row.NextAttempt = "paused"
+	} else if g.Source.Kind == sourceKindCountry {
+		if next := o.sched.nextAttemptForCountry(); !next.IsZero() {
+			row.NextAttempt = next.UTC().Format(time.RFC3339)
+		}
 	} else if next := o.sched.nextAttemptForGroup(g.Name); !next.IsZero() {
 		row.NextAttempt = next.UTC().Format(time.RFC3339)
+	}
+
+	if g.Source.Kind == sourceKindCountry {
+		row.Registries = o.rir.showRows(o.cfg.rirSources)
 	}
 
 	if g.Source.Kind == sourceKindDNS {
@@ -399,8 +431,8 @@ func unknownGroupError(cfg ownerConfig, wanted string) error {
 	names := cfg.groupNames()
 	var why, fix textbuf.Buffer
 	if len(names) == 0 {
-		why.Str("No URL- or DNS-sourced policy address groups are configured.")
-		fix.Str("configure a policy address-group with url or dns first")
+		why.Str("No URL-, DNS-, or country-sourced policy address groups are configured.")
+		fix.Str("configure a policy address-group with url, dns, or country first")
 	} else {
 		slices.Sort(names)
 		joined := textbuf.Join(names, ", ")

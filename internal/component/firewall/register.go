@@ -145,6 +145,14 @@ func init() { //nolint:gochecknoinits // plugin registration
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: firewall: registration failed: " + err.Error())
 	}
+	policygroup.OnExtraConfigRead(func(root string) {
+		if err := registry.AddConfigRead(ConfigRoot, root); err != nil {
+			panic("BUG: firewall: add extra config read failed: " + err.Error())
+		}
+		if err := storage.AddRestoreInputSelectorRoot(ConfigRoot, root); err != nil {
+			panic("BUG: firewall: add extra restore input selector root failed: " + err.Error())
+		}
+	})
 	const cmdShowFirewallTrace = "show firewall trace"
 	command.RegisterShape([]string{cmdShowFirewallTrace}, command.ShapeDoc)
 	command.RegisterColumns([]string{cmdShowFirewallTrace},

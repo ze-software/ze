@@ -1,0 +1,222 @@
+# Test: `ze config validate` refuses invalid country address-group configs
+#       (unknown XX, lowercase nl, duplicate [ NL NL ], non-ISO EU/AP/UK,
+#       two sources country+cidr, non-reader service list allow-from, VPP
+#       backend firewall term referencing @home, and invalid system rir
+#       delegation-source url+file or ../escape path traversal) while
+#       accepting valid country and delegation-source configurations.
+# Question: Does the offline YANG schema, entry tree validator, reference walk,
+#           and VPP firewall verifier behind `ze config validate` reject every
+#           invalid country and RIR delegation-source combination with exact
+#           ISO 3166-1 alpha-2 and backend fixes while accepting valid config?
+# VALIDATES: spec-firewall-geoip-set AC-7, AC-8, End-to-End User Story 5.
+# PREVENTS: invalid/regional country codes, multi-source groups, non-reader
+#           service lists, VPP named sets, or escaping local RIR filenames
+#           passing offline validation.
+
+stdin=unknown-xx:terminator=EOF_XX
+policy {
+	address-group bad-xx {
+		country [ XX ];
+	}
+}
+EOF_XX
+
+stdin=lowercase-nl:terminator=EOF_LOWER
+policy {
+	address-group bad-lower {
+		country [ nl ];
+	}
+}
+EOF_LOWER
+
+stdin=duplicate-nl:terminator=EOF_DUP
+policy {
+	address-group bad-dup {
+		country [ NL NL ];
+	}
+}
+EOF_DUP
+
+stdin=regional-eu:terminator=EOF_EU
+policy {
+	address-group bad-eu {
+		country [ EU ];
+	}
+}
+EOF_EU
+
+stdin=regional-ap:terminator=EOF_AP
+policy {
+	address-group bad-ap {
+		country [ AP ];
+	}
+}
+EOF_AP
+
+stdin=legacy-uk:terminator=EOF_UK
+policy {
+	address-group bad-uk {
+		country [ UK ];
+	}
+}
+EOF_UK
+
+stdin=two-sources:terminator=EOF_TWO_SRC
+policy {
+	address-group bad-two {
+		cidr [ 192.0.2.0/24 ];
+		country [ NL ];
+	}
+}
+EOF_TWO_SRC
+
+stdin=ssh-allow-from:terminator=EOF_SSH_ALLOW
+policy {
+	address-group home {
+		country [ NL ];
+	}
+}
+environment {
+	ssh {
+		allow-from [ @home ];
+	}
+}
+EOF_SSH_ALLOW
+
+stdin=vpp-country:terminator=EOF_VPP_COUNTRY
+interface {
+	backend vpp;
+}
+policy {
+	address-group home {
+		country [ NL ];
+	}
+}
+firewall {
+	backend vpp;
+	table wan {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-home {
+				when {
+					source-address @home;
+				}
+				then {
+					drop;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_COUNTRY
+
+stdin=rir-url-and-file:terminator=EOF_RIR_BOTH
+system {
+	rir {
+		delegation-source ripencc {
+			url "https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest";
+			file "delegated-ripencc-extended-latest";
+		}
+	}
+}
+EOF_RIR_BOTH
+
+stdin=rir-path-traversal:terminator=EOF_RIR_TRAV
+system {
+	rir {
+		delegation-source ripencc {
+			file "../escape";
+		}
+	}
+}
+EOF_RIR_TRAV
+
+stdin=valid-ok:terminator=EOF_VALID_OK
+system {
+	rir {
+		delegation-source afrinic {
+			file "delegated-afrinic-extended-latest";
+			verify-md5 true;
+		}
+		delegation-source apnic {
+			url "https://mirror.example.net/delegated-apnic-extended-latest";
+			verify-md5 false;
+		}
+	}
+}
+policy {
+	address-group home {
+		country [ NL GB ];
+	}
+}
+firewall {
+	backend kernel;
+	table wan {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-home {
+				when { source-address @home; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_VALID_OK
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=unknown-xx:exit=1
+expect=stdout:contains=XX
+expect=stdout:contains=ISO 3166-1 alpha-2
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=lowercase-nl:exit=1
+expect=stdout:contains=nl
+expect=stdout:contains=uppercase
+expect=stdout:contains=NL
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=duplicate-nl:exit=1
+expect=stdout:contains=NL
+expect=stdout:contains=more than once
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=regional-eu:exit=1
+expect=stdout:contains=EU
+expect=stdout:contains=ISO 3166-1 alpha-2
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=regional-ap:exit=1
+expect=stdout:contains=AP
+expect=stdout:contains=ISO 3166-1 alpha-2
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=legacy-uk:exit=1
+expect=stdout:contains=UK
+expect=stdout:contains=ISO 3166-1 alpha-2
+expect=stdout:contains=GB
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=two-sources:exit=1
+expect=stdout:contains=bad-two
+expect=stdout:contains=has both cidr and country
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=ssh-allow-from:exit=1
+expect=stdout:contains=home
+expect=stdout:contains=environment ssh allow-from
+expect=stdout:contains=change without a commit
+expect=stdout:contains=name a group with cidr members
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=vpp-country:exit=1
+expect=stdout:contains=pg4_home
+expect=stdout:contains=named sets not supported by backend vpp
+
+cmd=foreground:seq=10:exec=ze config validate -:stdin=rir-url-and-file:exit=1
+expect=stdout:contains=sets both url and file
+
+cmd=foreground:seq=11:exec=ze config validate -:stdin=rir-path-traversal:exit=1
+expect=stdout:contains=../escape
+expect=stdout:contains=rir-import
+
+cmd=foreground:seq=12:exec=ze config validate -:stdin=valid-ok:exit=0
+expect=stdout:contains=configuration valid

@@ -23,7 +23,7 @@ func setMetricsRegistry(reg metrics.Registry) {
 	ownerMetricsPtr.Store(&ownerMetrics{
 		refreshOutcomes: reg.CounterVec(
 			"ze_address_group_refresh_outcomes_total",
-			"Sourced policy address-group refresh outcomes by source kind (url, dns) and outcome.",
+			"Sourced policy address-group refresh outcomes by source kind (url, dns, country) and outcome.",
 			[]string{fieldSource, "outcome"},
 		),
 		members: reg.GaugeVec(

@@ -1,0 +1,24 @@
+# Test: an inverted country address group (`country [ NL ]; invert yes;`) with
+#       adjacent IPv4 ranges, a non-power-of-two IPv4 range, and 256 disjoint
+#       IPv6 /48 blocks shares one set per family within `edge_a`, gets its own
+#       sets in `edge_b`, carries `flags interval`, and keeps IPv6 complement
+#       compact at <= N+1 intervals in kernel nftables.
+# Question: Does kernel nftables lowering apply interval-level complement for
+#           `country` + `invert yes` across both families and multiple tables
+#           without CIDR-exploding large IPv6 countries?
+# VALIDATES: spec-firewall-geoip-set AC-2, AC-3, AC-4, End-to-End User Story 2.
+# PREVENTS: duplicate sets within one table, missing per-table sets, or IPv6
+#           complement blowing up past N+1 intervals in nftables.
+
+option=needs-linux:caps=net-admin
+option=exclusive:group=address-group-nft
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le test fixture firewall/geoip-invert $PORT2:timeout=55s
+expect=exit:code=0
+expect=stdout:contains=pg4_home-inv
+expect=stdout:contains=pg6_home-inv
+expect=stdout:contains=flags interval
+expect=stdout:contains=edge_a
+expect=stdout:contains=edge_b
+expect=stdout:contains=OK: geoip-invert verified shared sets, separate tables, exact IPv4 complement, and compact IPv6 complement

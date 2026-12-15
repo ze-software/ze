@@ -117,7 +117,7 @@ The kernel-facing `firewall.Set` model retains its flags (`SetFlagInterval`,
 (CoPP, IRR, policy routes) and dynamic packet-filled sets.
 <!-- source: internal/component/firewall/policy_group.go -- GroupSetPrefixIPv4, GroupSetPrefixIPv6, GroupSetPrefixPort, GroupSetPrefixInterface, GroupSetPrefixHash, EmptySetNameIPv4, EmptySetNameIPv6, GroupSetName, TableSetCollector -->
 <!-- source: internal/component/firewall/sourced_group.go -- lowerSourcedAddressLeaf, resolveSourcedAddressList -->
-<!-- source: internal/component/firewall/config.go -- ParseFirewallConfig, parseTable -->
+<!-- source: internal/component/firewall/config.go -- ParseFirewallConfig, parseTableWithDatasets -->
 <!-- source: internal/component/firewall/model.go -- Set, SetFlags, SetElement, Set.Validate -->
 
 ## Packet learning at capacity

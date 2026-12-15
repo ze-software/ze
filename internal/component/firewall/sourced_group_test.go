@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -1065,4 +1066,193 @@ func TestSourcedReloadAndRollbackSerializeWithNoticePass(t *testing.T) {
 	assert.True(t, hasV1, "rollback must restore edge_v1")
 	assert.False(t, hasV2, "rollback must remove edge_v2")
 	assert.Equal(t, uint32(2), reader.appliedGeneration())
+}
+
+// VALIDATES: AC-4 -- 4,096 disjoint IPv6 prefixes with invert yes lower at the
+// half-open interval level to at most N+1 intervals (and at most 2*(N+1)
+// boundary markers), never CIDR-decomposing into hundreds of thousands of
+// prefixes, and evaluate excluded and included addresses accurately.
+// PREVENTS: IPv6 complement prefix blowup exceeding the 500,000 cap.
+func TestGeoIPInvertLargeIPv6IntervalCount(t *testing.T) {
+	registerTestSourcedSources(t)
+
+	const prefixCount = 4096
+	prefixes := make([]netip.Prefix, prefixCount)
+	for i := range prefixCount {
+		var addrBytes [16]byte
+		addrBytes[0] = 0x20
+		addrBytes[1] = 0x01
+		addrBytes[2] = 0x0d
+		addrBytes[3] = 0xb8
+		binary.BigEndian.PutUint16(addrBytes[4:6], uint16(i*2))
+		prefixes[i] = netip.PrefixFrom(netip.AddrFrom16(addrBytes), 48)
+	}
+
+	store := newMemStateStore()
+	id := policygroup.SourceIdentity{Kind: "url", URL: "https://lists.example.net/large-v6.txt"}
+	ds := store.putDataset(t, "large-v6", id, 1, nil, prefixes)
+
+	groups := policygroup.FromSection(map[string]any{
+		"address-group": map[string]any{
+			"large-v6": map[string]any{"url": id.URL, "invert": "yes"},
+		},
+	})
+	datasets := sourcedDatasetMap{"large-v6": ds}
+
+	resolved, err := ResolveAddressLeafWithDatasets(leafSourceAddr, []string{"@large-v6"}, groups, datasets)
+	require.NoError(t, err)
+	assert.LessOrEqual(t, len(resolved.IntervalsV6), prefixCount+1, "interval complement must stay at most N+1")
+	assert.Equal(t, prefixCount+1, len(resolved.IntervalsV6))
+
+	fwJSON := `{"firewall":{"backend":"kernel","table":{"wan6":{"family":"ip6","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":[{"name":"drop-outside","when":{"source-address":"@large-v6"},"then":{"drop":{}}}]}}}}}}`
+	parsed, err := ParseFirewallConfigWithDatasets(fwJSON, groups, datasets)
+	require.NoError(t, err)
+	require.Len(t, parsed.Tables, 1)
+
+	_, v6SetName := policygroup.SetNames("large-v6")
+	set6, ok := findSet(parsed.Tables[0], v6SetName)
+	require.True(t, ok)
+	assert.True(t, set6.RawIntervals)
+	assert.Equal(t, SetFlagInterval, set6.Flags)
+	assert.LessOrEqual(t, len(set6.Elements), 2*(prefixCount+1), "boundary markers must stay at most 2*(N+1)")
+	assert.Equal(t, 2*(prefixCount+1)-1, len(set6.Elements), "final interval to ffff:...ffff omits IntervalEnd")
+
+	for _, excludedIP := range []string{"2001:db8:0::1", "2001:db8:1ffe::1"} {
+		res, opErr := EvaluatePacket(parsed.Tables, TraceQuery{
+			Table: "wan6", Chain: "input", Protocol: "tcp",
+			SourceIP: netip.MustParseAddr(excludedIP), DestinationIP: netip.MustParseAddr("2001:db8:9999::1"),
+		})
+		require.Nil(t, opErr)
+		assert.Equal(t, "accept", res.Verdict, "%s is inside raw prefixes and must not match inverted drop", excludedIP)
+	}
+	for _, includedIP := range []string{"2001:db7::1", "2001:db8:1::1", "2001:db9::1"} {
+		res, opErr := EvaluatePacket(parsed.Tables, TraceQuery{
+			Table: "wan6", Chain: "input", Protocol: "tcp",
+			SourceIP: netip.MustParseAddr(includedIP), DestinationIP: netip.MustParseAddr("2001:db8:9999::1"),
+		})
+		require.Nil(t, opErr)
+		assert.Equal(t, "drop", res.Verdict, "%s is outside raw prefixes and must match inverted drop", includedIP)
+	}
+}
+
+var registerTestExtraSectionOnce sync.Once
+
+const (
+	testExtraSourceNode = "ext-mirror"
+	testExtraConfigRoot = "test/ext-source"
+)
+
+func registerTestExtraSectionSource(t *testing.T) {
+	t.Helper()
+	registerTestExtraSectionOnce.Do(func() {
+		registered := policygroup.RegisteredSourceNodes()
+		if !slices.Contains(registered, testExtraSourceNode) {
+			_ = policygroup.RegisterSourceWithSectionsIdentity(
+				testExtraSourceNode,
+				func(_ string, _ map[string]any) ([]netip.Prefix, error) {
+					return nil, errors.New("test ext-mirror resolver unused")
+				},
+				func(group map[string]any, extraSections map[string]map[string]any) (policygroup.SourceIdentity, error) {
+					tag, _ := group[testExtraSourceNode].(string)
+					mirror := "default"
+					if sec := extraSections[testExtraConfigRoot]; sec != nil {
+						if m, ok := sec["mirror"].(string); ok && m != "" {
+							mirror = m
+						}
+					}
+					return policygroup.SourceIdentity{
+						Kind: testExtraSourceNode,
+						Key:  tag + "|" + mirror,
+					}, nil
+				},
+			)
+		}
+		policygroup.RegisterExtraConfigRead(testExtraConfigRoot)
+	})
+}
+
+// VALIDATES: registering a sourced group via RegisterSourceWithSectionsIdentity
+// and RegisterExtraConfigRead adds the extra root to firewall ConfigReads and
+// RestoreConfigRoots, carries ExtraSections across reloads, recomputes
+// SourcedIdentities on a mirror-only change (when neither firewall nor policy
+// changed), and causes verifyCandidate to refuse stale stored datasets.
+// PREVENTS: mirror-only edits under an extra config root leaving firewall
+// enforcing datasets fetched from the previous mirror.
+func TestRegistryMirrorOnlyChange(t *testing.T) {
+	registerTestExtraSectionSource(t)
+	_ = installRecordingBackend(t, "test-mirror-only")
+
+	reg := registry.Lookup(ConfigRoot)
+	require.NotNil(t, reg)
+	assert.Contains(t, reg.ConfigReads, testExtraConfigRoot, "OnExtraConfigRead must add extra root to firewall ConfigReads")
+	assert.Contains(t, RestoreConfigRoots(), testExtraConfigRoot, "RestoreConfigRoots must include extra config reads")
+
+	fwJSON := `{"firewall":{"backend":"test-mirror-only","table":{"wan":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":[{"name":"drop-ext","when":{"source-address":"@extgrp"},"then":{"drop":{}}}]}}}}}}`
+	polJSON := `{"policy":{"address-group":{"extgrp":{"` + testExtraSourceNode + `":"region-a"}}}}`
+	extraMirrorA := `{"test":{"ext-source":{"mirror":"https://mirror-a.example.net/data"}}}`
+	extraMirrorB := `{"test":{"ext-source":{"mirror":"https://mirror-b.example.net/data"}}}`
+
+	initialSections := []sdk.ConfigSection{
+		{Root: ConfigRoot, Data: fwJSON},
+		{Root: configRootPolicy, Data: polJSON},
+		{Root: testExtraConfigRoot, Data: extraMirrorA},
+	}
+	cfg1, err := parseAndVerifyFirewallSections(initialSections, nil)
+	require.NoError(t, err)
+
+	wantA := policygroup.SourceIdentity{
+		Kind: testExtraSourceNode,
+		Key:  "region-a|https://mirror-a.example.net/data",
+	}
+	assert.True(t, cfg1.SourcedIdentities["extgrp"].Equal(wantA), "initial identity = %+v, want %+v", cfg1.SourcedIdentities["extgrp"], wantA)
+
+	store := newMemStateStore()
+	store.putDataset(t, "extgrp", wantA, 1, []netip.Prefix{mustTestPrefix("198.51.100.0/24")}, nil)
+
+	reader := newSourcedReader(slogutil.DiscardLogger())
+	reader.bind(store, newFakeIssueReporter())
+
+	_, _, err = reader.verifyCandidate(context.Background(), cfg1)
+	require.NoError(t, err, "verifyCandidate must accept dataset matching mirror A")
+
+	// Mirror-only reload: neither firewall nor policy changed, only test/ext-source.
+	cfg2, err := parseAndVerifyFirewallSections([]sdk.ConfigSection{
+		{Root: testExtraConfigRoot, Data: extraMirrorB},
+	}, cfg1)
+	require.NoError(t, err)
+
+	wantB := policygroup.SourceIdentity{
+		Kind: testExtraSourceNode,
+		Key:  "region-a|https://mirror-b.example.net/data",
+	}
+	assert.True(t, cfg2.SourcedIdentities["extgrp"].Equal(wantB), "mirror-only identity = %+v, want %+v", cfg2.SourcedIdentities["extgrp"], wantB)
+
+	_, _, err = reader.verifyCandidate(context.Background(), cfg2)
+	require.Error(t, err, "verifyCandidate must refuse stale mirror-A dataset after mirror-only edit")
+	assert.Contains(t, err.Error(), "changed its source")
+
+	// Removing the extra section clears the override back to default and also fails verification against mirror A.
+	cfg3, err := parseAndVerifyFirewallSections([]sdk.ConfigSection{
+		{Root: testExtraConfigRoot, Data: `{}`},
+	}, cfg1)
+	require.NoError(t, err)
+	wantDefault := policygroup.SourceIdentity{
+		Kind: testExtraSourceNode,
+		Key:  "region-a|default",
+	}
+	assert.True(t, cfg3.SourcedIdentities["extgrp"].Equal(wantDefault), "cleared extra section identity = %+v, want %+v", cfg3.SourcedIdentities["extgrp"], wantDefault)
+
+	_, _, err = reader.verifyCandidate(context.Background(), cfg3)
+	require.Error(t, err, "verifyCandidate must refuse stale mirror-A dataset when override is removed")
+	assert.Contains(t, err.Error(), "changed its source")
+
+	// Firewall-and-policy reload without extra root preserves ExtraSections from base.
+	cfg4, err := parseAndVerifyFirewallSections([]sdk.ConfigSection{
+		{Root: ConfigRoot, Data: fwJSON},
+		{Root: configRootPolicy, Data: polJSON},
+	}, cfg1)
+	require.NoError(t, err)
+	assert.True(t, cfg4.SourcedIdentities["extgrp"].Equal(wantA), "unchanged extra section must be preserved across firewall reload")
+	_, _, err = reader.verifyCandidate(context.Background(), cfg4)
+	require.NoError(t, err, "verifyCandidate must succeed when mirror A is preserved from base")
 }

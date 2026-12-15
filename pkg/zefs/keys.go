@@ -125,6 +125,24 @@ var (
 	KeyAddressGroupHistory    = MustRegister(KeyEntry{Pattern: "meta/address-group/history/{group}", Description: "Bounded JSON-lines history of membership changes for one sourced policy address-group", ValueMax: AddressGroupHistoryValueMax})
 )
 
+// Per-key value byte bounds and ListKeys prefixes for RIR delegated-extended
+// statistics files persisted by the address-group plugin.
+const (
+	AddressGroupRIRChunkValueMax    = 256 << 10
+	AddressGroupRIRManifestValueMax = 16 << 10
+
+	AddressGroupRIRChunkPrefix    = "meta/address-group/rir/"
+	AddressGroupRIRManifestPrefix = "meta/address-group/rir-current/"
+)
+
+// Owner-only RIR delegated-extended statistics chunks and active manifests
+// persisted by the address-group plugin. Kept in its own declaration so
+// documentation drift checks read each key group separately.
+var (
+	KeyAddressGroupRIRChunk    = MustRegister(KeyEntry{Pattern: "meta/address-group/rir/{registry}/{digest}/{index}", Description: "Immutable 256 KiB chunk of a validated RIR delegated-extended statistics file", ValueMax: AddressGroupRIRChunkValueMax})
+	KeyAddressGroupRIRManifest = MustRegister(KeyEntry{Pattern: "meta/address-group/rir-current/{registry}", Description: "Active manifest for one RIR delegated-extended statistics file (JSON)", ValueMax: AddressGroupRIRManifestValueMax})
+)
+
 // The container image store's records (internal/plugins/container/imagestore).
 // The container plugin is their only writer. An image reference holds a slash
 // and a colon, and a key parameter matches one path segment, so a binding is

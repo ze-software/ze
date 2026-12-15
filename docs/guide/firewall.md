@@ -778,7 +778,7 @@ that has zero members in that family — even beside usable literals or another
 compatible group. Two address leaves whose surviving families do not intersect
 are refused naming both leaves.
 <!-- source: internal/component/firewall/policy_group.go -- GroupSetName, EmptyAddressSet, BuildAddressGroupSet, BuildPortGroupSet, BuildInterfaceGroupSet, ResolveTermAddressFamilies, LowerAddressLeafForFamily -->
-<!-- source: internal/component/firewall/config.go -- parseTermForTable, buildAddressTerm -->
+<!-- source: internal/component/firewall/config.go -- parseTermForTableWithDatasets, buildAddressTerm -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet, lowerAddressIntervalElements, portRangeSetElements -->
 
 ### Empty placeholders, explicit `none`, and mixed lists
@@ -857,7 +857,7 @@ permanent rule, so timed `firewall table ... set ... element ... timeout`
 blocks are refused rather than silently converted. The kernel-facing `Set`
 model retains flag and timeout support for internal producers and future
 dynamic sets.
-<!-- source: internal/component/firewall/config.go -- parseTable -->
+<!-- source: internal/component/firewall/config.go -- parseTableWithDatasets -->
 <!-- source: internal/component/firewall/model.go -- Set, SetFlags, SetElement -->
 <!-- source: test/firewall/firewall-set-element-timeout.ci -- kernel-model set element timeout readback preserved via fixture -->
 
@@ -1141,41 +1141,53 @@ Same fail-closed semantics apply: config commit rejects if any bound AS-SET
 has no cached prefix data. Removing an interface binding removes its filter
 on the next apply.
 
-## Sourced Address Groups (URL and DNS)
+## Sourced Address Groups (URL, DNS, and Country)
 
-<!-- source: internal/plugins/addressgroup/owner.go -- owner, run, refreshDNSUnit -->
+<!-- source: internal/plugins/addressgroup/owner.go -- owner, run, refreshDNSUnit, refreshRIRRegistry, rebuildCountryGroup -->
 <!-- source: internal/plugins/addressgroup/fetch.go -- fetchURL -->
+<!-- source: internal/plugins/addressgroup/iso3166.go -- validateCountryCodes, validateRIRImportFilename -->
+<!-- source: internal/plugins/addressgroup/rir_parse.go -- parseRIRDelegatedFile, ipv4RangeToPrefixes, parseCompanionMD5 -->
+<!-- source: internal/plugins/addressgroup/rir_fetch.go -- fetchRIRSource, fetchRIRHTTP, fetchRIRLocal, readRootRegularFile -->
+<!-- source: internal/plugins/addressgroup/rir_store.go -- rirStore, storeFile, reconcileRegistry, gcRegistryChunks, gcUnusedAll -->
 <!-- source: internal/component/firewall/sourced_reader.go -- verifyCandidate, onNotice -->
 <!-- source: internal/component/firewall/sourced_group.go -- lowerSourcedAddressLeaf, resolveSourcedAddressList -->
 
-A `policy address-group` can take its members from a remote plain-text prefix
-list (`url`) or from DNS names (`dns`) instead of listing static `cidr`
-entries. The `address-group` plugin downloads URL lists on a configurable
+A `policy address-group` can load members from a remote prefix list (`url`),
+from DNS names (`dns`), or from Regional Internet Registry (RIR) statistics
+(`country`). The `address-group` plugin downloads URL lists on a configurable
 interval and resolves DNS names through the daemon's shared resolver on each
-answer's TTL, persists the validated raw datasets in Ze's managed store, and
-notifies the firewall on `address-group:dataset-stored`. Firewall terms
-reference sourced groups as `@<name>` on `source-address` and
-`destination-address`, and the firewall follows each refresh automatically
-with no config commit.
+answer's TTL. It also fetches the five RIR delegated-extended files (AFRINIC,
+APNIC, ARIN, LACNIC, and RIPE NCC). It stores validated raw datasets in Ze's
+managed store and notifies the firewall on `address-group:dataset-stored`.
+Firewall terms reference sourced groups as `@<name>` on `source-address` and
+`destination-address`. The firewall follows each refresh automatically with no
+config commit.
 
-Each group carries at most one member source (`cidr`, `url`, or `dns`). To
-combine two sources or combine a feed with static prefixes, define separate
-groups and list them together (for example `source-address [ @drop-list 192.0.2.0/24 ]`).
-An optional `invert yes` on the group complements each represented family at
-the interval level in nftables; an empty or unavailable source never produces
-a universal match.
+Each group carries at most one member source (`cidr`, `url`, `dns`, or
+`country`). To combine two sources or combine a feed with static prefixes,
+define separate groups and list them together (for example
+`source-address [ @drop-list 192.0.2.0/24 ]`). An optional `invert yes` on the
+group complements each represented family at the interval level in nftables. An
+empty or unavailable source never produces a universal match.
 
 ### Security Considerations
 
-- **Trust boundary:** A permit rule keyed on a `url` or `dns` address group
-  trusts whoever serves that URL or controls that DNS name. For URLs, Ze
-  verifies the TLS certificate chain and hostname against the system trust
-  store for `https://`, disables HTTP redirects and environment proxies,
-  resolves non-IP URL hostnames exclusively through the hub DNS resolver (never
-  `/etc/resolv.conf`), enforces a 64 MiB decompressed body cap, and refuses
-  any list exceeding 500,000 raw prefixes per family without truncating. For
-  DNS, Ze caps each name at 64 addresses per family and honors the hub
-  resolver's DNSSEC setting (`DO` bit toward an upstream validating resolver).
+- **Trust boundary:** A permit rule keyed on a `url`, `dns`, or `country`
+  address group trusts the upstream feed that supplies it. For `https://` URLs
+  and remote RIR feeds, Ze verifies the TLS certificate chain and hostname
+  against the system trust store. It disables HTTP redirects and environment
+  proxies, and it resolves non-IP hostnames exclusively through the hub DNS
+  resolver (never `/etc/resolv.conf`). Ze enforces a 64 MiB decompressed body
+  cap and refuses any list over 500,000 raw prefixes per family whole rather
+  than truncating it. For local RIR `file` imports, Ze opens one clean filename
+  under `<config-dir>/rir-import/` through `os.Root` with `O_NOFOLLOW` and
+  requires a regular file. For DNS, Ze caps each name at 64 addresses per family
+  and honors the hub resolver's DNSSEC setting (`DO` bit toward an upstream
+  validating resolver).
+- **Registration country is not physical geolocation:** RIR delegated-extended
+  files record the country of the organization that registered an address block.
+  They do not establish the physical location of a device or user sending a
+  packet. Do not read a `country` group as physical geolocation.
 - **Hold-back blast radius:** On a cold start or after `clear policy
   address-group <name>`, any firewall table referencing an unpopulated sourced
   group is held back whole until the group has a stored dataset (matching
@@ -1188,14 +1200,27 @@ a universal match.
 
 ### Operator Workflow
 
-1. Define the sourced group under `policy` and commit it (or let its initial
-   fetch complete):
+1. Define the sourced groups under `policy` and commit them (or let the initial
+   fetch complete). For `country` groups, add `system rir delegation-source`
+   only when you override a registry's default published HTTPS URL with a mirror
+   or a local air-gapped file:
 
 ```
 system {
     address-group {
         refresh-interval 3600;
+        country-refresh-interval 86400;
         retry-interval 60;
+    }
+    rir {
+        delegation-source ripencc {
+            url "https://mirror.example.net/delegated-ripencc-extended-latest";
+            verify-md5 true;
+        }
+        delegation-source arin {
+            file "delegated-arin-extended-latest";
+            verify-md5 false;
+        }
     }
 }
 policy {
@@ -1208,6 +1233,16 @@ policy {
         dns [ api.example.com cdn.example.com ];
         ttl-floor 300;
     }
+    address-group home {
+        country [ NL BE ];
+    }
+    address-group abroad {
+        country [ US ];
+    }
+    address-group outside-home {
+        country [ NL ];
+        invert yes;
+    }
 }
 ```
 
@@ -1217,7 +1252,11 @@ policy {
    - `show policy address-group drop-list`
    - `update policy address-group cdn`
    - `show policy address-group cdn`
-3. Commit firewall terms referencing the groups with `@<name>`:
+   - `update policy address-group home`
+   - `show policy address-group home`
+3. Commit firewall terms referencing the groups with `@<name>`. Naming one
+   group on `source-address` and another on `destination-address` creates two
+   distinct sets and requires a packet to match both:
 
 ```
 firewall {
@@ -1245,17 +1284,35 @@ firewall {
                     accept;
                 }
             }
+            term home-to-abroad {
+                when {
+                    source-address @home;
+                    destination-address @abroad;
+                }
+                then {
+                    accept;
+                }
+            }
+            term block-outside-home {
+                when {
+                    source-address @outside-home;
+                }
+                then {
+                    drop;
+                }
+            }
         }
     }
 }
 ```
 
-Populate the group before committing a firewall term that references it. A
-live commit is refused while a referenced sourced group has no stored dataset
-for its current source, naming `update policy address-group <name>` as the
-fix. Changing the `url` or `dns` list of an already-referenced group is also
-refused at commit because the new source has no stored dataset yet; add a new
-group with the new source, fetch it, and switch the references.
+Populate the group before you commit a firewall term that references it. A live
+commit fails while a referenced sourced group has no stored dataset for its
+current source, and the error names `update policy address-group <name>`.
+Editing `url`, `dns`, `country`, or `system rir delegation-source` on a
+referenced group also fails at commit because the new source identity has no
+stored dataset yet. Add a new group with the new source, fetch it, and switch
+the references.
 
 In an `inet` table, a term referencing a sourced group lowers to named
 interval sets per family (`pg4_<name>` and `pg6_<name>`) with an adjacent
@@ -1273,10 +1330,70 @@ intervals per family.
 | `policy address-group <name> retry-interval` | uint32 (10..86400), seconds | Initial URL retry delay after failure; doubles with up to 20% jitter up to `refresh-interval`. Inherits `system address-group retry-interval` (default `60`) |
 | `policy address-group <name> dns` | leaf-list of DNS names (1..253) | DNS names resolved through Ze's hub resolver (`A` and `AAAA`, up to 64 addresses per name and family) |
 | `policy address-group <name> ttl-floor` | uint32 (1..86400), seconds | Shortest interval Ze waits before re-querying a DNS name, even on TTL 0. Default `60` (ceiling 24 hours) |
+| `policy address-group <name> country` | leaf-list of ISO 3166-1 alpha-2 codes | Assigned uppercase two-letter ISO 3166-1 alpha-2 registration country codes (for example `NL`, `BE`, `US`, `GB`). Refuses duplicates, lowercase, unknown codes, and `EU`/`AP`/`UK` |
 | `system address-group refresh-interval` | uint32 (60..604800), seconds | System-wide default URL refresh interval. Default `3600` |
-| `system address-group retry-interval` | uint32 (10..86400), seconds | System-wide default URL initial retry delay. Default `60` |
+| `system address-group country-refresh-interval` | uint32 (60..604800), seconds | System-wide default refresh interval for the five RIR delegated-extended files used by `country` groups. Default `86400` |
+| `system address-group retry-interval` | uint32 (10..86400), seconds | System-wide default initial retry delay for URL and RIR fetches. Default `60` |
+| `system rir delegation-source <registry> url` | string (HTTPS or loopback HTTP) | Override URL for one RIR (`afrinic`, `apnic`, `arin`, `lacnic`, or `ripencc`). Mutually exclusive with `file`. Defaults to the registry's published HTTPS URL |
+| `system rir delegation-source <registry> file` | string (1..255, single clean filename) | Local RIR delegated-extended filename inside `<config-dir>/rir-import/`. Refuses path separators, `..`, leading `.`, and symlinks. Mutually exclusive with `url` |
+| `system rir delegation-source <registry> verify-md5` | boolean | Verify companion `.md5` (`<url>.md5` or `<file>.md5`, 4 KiB cap) for transfer consistency. Defaults to `true` |
 
-<!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- url, dns, refresh-interval, retry-interval, ttl-floor, system address-group -->
+<!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- country, url, dns, refresh-interval, retry-interval, ttl-floor, system address-group, system rir delegation-source file/verify-md5 -->
+<!-- source: internal/component/resolve/irr/rir.go -- RegistryTokens, PublishedDelegationURLs -->
+
+### Registration-Country Sources (RIR Delegated Statistics)
+
+**Registration country versus physical geolocation:** A `country` address group
+reads the five free RIR delegated-extended statistics files (`afrinic`, `apnic`,
+`arin`, `lacnic`, and `ripencc`). Those files record the legal country of the
+organization that registered each allocation or assignment. They do not record
+where a device or user sits physically. An anycast block, cloud network, or
+multinational allocation can appear under its holder's registration country
+rather than the packet's geographic origin.
+
+**Country code rules (`EU`, `AP`, and `UK`):** In configuration, `country [ ... ]`
+accepts only the 249 officially assigned uppercase ISO 3166-1 alpha-2 country
+codes (for example `NL`, `BE`, `US`, and `GB`). Validation and commit refuse
+lowercase codes, duplicates, unknown codes, and non-ISO regional or legacy RIR
+markers (`EU`, `AP`, and `UK`). Typing `UK` explains that RIR `UK` rows are not
+merged into `GB` and suggests `GB`. During RIR file parsing, Ze accepts rows
+that carry `EU`, `AP`, `UK`, or a blank country field (`available` and
+`reserved` rows). It counts them toward file summary totals and skips them for
+every ISO country bucket.
+
+**Sources, mirrors, local files, and MD5 verification:** Ze shares one download
+per registry across every configured `country` group. Unconfigured registries
+read their official published HTTPS URLs with companion `.md5` verification
+enabled (`verify-md5 true`). To mirror one or more registries over HTTPS (or
+loopback HTTP), configure `system rir delegation-source <registry> url <url>`.
+For air-gapped hosts, place regular files inside `<config-dir>/rir-import/` and
+configure `system rir delegation-source <registry> file <filename>`. Set
+`verify-md5 false` only when a trusted mirror or local import omits `.md5`
+files. HTTPS certificate verification, redirect refusal, proxy disablement, the
+64 MiB decompressed cap, and strict RIR format checks remain active regardless
+of `verify-md5`.
+
+**Parsing, merging, and interval-level inversion:** Ze parses version `2` and
+`2.3` RIR headers and verifies `asn`, `ipv4`, and `ipv6` summary totals across
+all rows. It decomposes non-power-of-two IPv4 host counts into exact minimal
+CIDR covers (failing the file on uint32 overflow past `255.255.255.255`). It
+validates IPv6 prefix lengths (`0..128`) with host bits masked. Any malformed
+header, summary mismatch, checksum failure, or unreadable row fails the whole
+registry fetch. That registry keeps its last good copy in force while other
+registries refresh as usual.
+
+A `country` group publishes only when all five registries hold valid data
+matching their configured sources. The selected codes must yield at least one
+prefix across IPv4 or IPv6, and zero records refuses publication even under
+`invert yes`. With `invert yes`, the owner stores raw prefixes and a raw family
+bitmap. The firewall computes the complement directly at the nftables half-open
+interval level (`N` disjoint intervals yield at most `N+1` intervals), so large
+IPv6 countries stay compact.
+
+<!-- source: internal/plugins/addressgroup/iso3166.go -- iso3166Entries, validateCountryCodes, validateRIRImportFilename -->
+<!-- source: internal/plugins/addressgroup/rir_parse.go -- parseRIRDelegatedFile, parseRIRDataRow, isToleratedRIRCountryField, ipv4RangeToPrefixes, parseCompanionMD5 -->
+<!-- source: internal/plugins/addressgroup/rir_fetch.go -- fetchRIRSource, fetchRIRHTTP, fetchRIRLocal, readRootRegularFile -->
+<!-- source: internal/plugins/addressgroup/rir_store.go -- rirStore.allReady, rirStore.mergeCountries -->
 
 ### URL Conditional Requests, Parsing, and Failures
 
@@ -1317,12 +1434,17 @@ remains nobody even under `invert yes`) so the rule stays installed.
 ### Clearing Stored Data
 
 Run `clear policy address-group <name>` to remove a sourced group's stored
-dataset, validators, and DNS answers on purpose. Ze cancels any in-flight
-fetch, writes a durable clear tombstone that pauses automatic polling, emits
-the removal notice, and waits on the firewall clear barrier so tables naming
-the group are withdrawn (held back with `doctor-firewall-sourced-group-pending`)
-and storage and enforcement outcomes are reported separately. Polling resumes
-only when you run `update policy address-group <name>`.
+dataset, validators, and DNS answers on purpose. Ze cancels any in-flight fetch,
+writes a clear tombstone that pauses polling, and emits the removal notice. Then
+it waits on the firewall clear barrier so tables naming the group are withdrawn
+(`doctor-firewall-sourced-group-pending`), and it reports storage and
+enforcement outcomes separately. On a `country` group, clear removes only that
+group's derived dataset and pointer, and it keeps the shared raw RIR manifests
+and chunks for other configured `country` groups. Polling resumes only when you
+run `update policy address-group <name>`, which rebuilds a `country` group from
+valid stored RIR inputs or fetches missing registries first. When no `country`
+group remains in configuration, garbage collection removes the unused RIR
+manifests and chunks.
 
 ### Change History and Restart Recovery
 
@@ -1332,34 +1454,40 @@ cap, separate from the operator audit log) and viewed with
 `show policy address-group <name> | get history`. Confirming refreshes that do
 not change membership write no history entry.
 
-Because datasets, pointers, validators, and DNS answers live in `statestore`,
-a router that restarts with upstream URLs or DNS servers unreachable programs
-its firewall sets directly from the stored copies before any network fetch
-runs. On restart, URL groups resume at their stored next refresh time, and DNS
-entries are re-queried only when their stored `expires-at` has passed. The
-firewall keeps enforcing stored copies even while the `address-group` plugin
-is stopped.
+Datasets, pointers, validators, DNS answers, and chunked raw RIR files all live
+in `statestore`. A router that restarts with upstream URLs, DNS servers, or RIR
+servers unreachable programs its firewall sets from stored copies before any
+network fetch runs. On restart, URL groups and RIR registries resume at their
+stored next refresh time, and DNS entries re-query only after their stored
+`expires-at` passes. The firewall keeps enforcing stored copies even while the
+`address-group` plugin is stopped.
 
 ### Observability
 
 - **`show policy address-group [<name>]`** reports each configured sourced
   group with `source`, `members-ipv4`, `members-ipv6`, `fetched-at`,
   `validated-at`, `last-outcome`, `next-attempt`, `stale-since`,
-  `unparsed-lines`, `first-bad-line`, nested `members` (and per-name DNS
-  status), and `history`. Use `show policy address-group <name> | get members`
-  or `| get history` to drill in.
+  `unparsed-lines`, `first-bad-line`, nested `registries`, nested `members`, and
+  `history`. For `country` groups, `registries` carries `registry`, `source`,
+  `fetched-at`, `file-date`, `records`, and `last-error`. Use
+  `show policy address-group <name> | get members`, `| get registries`, or
+  `| get history` to drill in.
 - **`show firewall ruleset`** displays the supplying DNS name beside each
-  address of a DNS-sourced `policy address-group` set via the `address-group`
+  address of a DNS-sourced `policy address-group` set through the `address-group`
   show enricher.
 - **`ze doctor`** reports owner diagnostics (`doctor-address-group-stale`,
   `doctor-address-group-no-data`, `doctor-address-group-unreadable`,
   `doctor-address-group-unsaved`, `doctor-address-group-change-log`,
-  `doctor-address-group-fetch-failed`, `doctor-address-group-oversize`) and
-  firewall consumer diagnostics (`doctor-firewall-sourced-group-pending`,
-  `doctor-firewall-sourced-group-unreadable`,
-  `doctor-firewall-sourced-group-apply-failed`). Run
-  `ze show diagnostic <code>` for the full explanation.
-- **Prometheus metrics:** `ze_address_group_refresh_outcomes_total{source,outcome}`,
+  `doctor-address-group-fetch-failed`, `doctor-address-group-oversize`). For
+  `country` groups, those findings cover per-RIR fetch, checksum, parse,
+  corruption, and blocked-GC failures and name the registry, redacted URL or
+  file path, data age, and fix. Firewall consumer diagnostics report
+  `doctor-firewall-sourced-group-pending`,
+  `doctor-firewall-sourced-group-unreadable`, and
+  `doctor-firewall-sourced-group-apply-failed`. Run `ze show diagnostic <code>`
+  for the full explanation.
+- **Prometheus metrics:** `ze_address_group_refresh_outcomes_total{source,outcome}`
+  (`source` is `url`, `dns`, or `country`),
   `ze_address_group_members{group,family}`, and
   `ze_address_group_data_age_seconds{group}`.
 
@@ -1414,9 +1542,9 @@ term.
 | `update irr all` | Fetch every referenced list again now |
 | `clear irr asn <N>` | Remove an ASN's binding and stored list |
 | `clear irr as-set <name>` | Remove an AS-SET's stored list |
-| `show policy address-group [<name>]` | Show sourced (`url` and `dns`) policy address-group status, members, and change history |
-| `update policy address-group <name>` | Fetch a URL list or resolve DNS names for a sourced policy address group immediately |
-| `clear policy address-group <name>` | Clear a sourced policy address group's stored members and pause automatic polling |
+| `show policy address-group [<name>]` | Show sourced (`url`, `dns`, and `country`) policy address-group status, per-RIR status rows, members, and change history |
+| `update policy address-group <name>` | Fetch a URL list, resolve DNS names, or refresh RIR country inputs for a sourced policy address group immediately |
+| `clear policy address-group <name>` | Clear a sourced policy address group's stored members and pause automatic polling (retaining shared RIR inputs for other country groups) |
 
 <!-- source: internal/component/firewall/yang/ze-firewall-cmd.yang -- show firewall ruleset, group, trace, system conntrack -->
 

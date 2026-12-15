@@ -40,9 +40,10 @@ type publishMeta struct {
 	changeNew     []string
 }
 
-// loadStored reads all stored pointers, their datasets, and DNS answers from
-// the daemon state store at startup, pauses durably tombstoned groups, and
-// removes orphan datasets no valid pointer names.
+// loadStored reads all stored pointers, their datasets, DNS answers, and RIR
+// manifests/chunks from the daemon state store at startup, pauses durably
+// tombstoned groups, rebuilds pending country groups from persisted RIR inputs,
+// and removes orphan datasets no valid pointer names.
 func (o *owner) loadStored(ctx context.Context) {
 	unread, listed := o.readPointers(ctx)
 	if listed {
@@ -56,6 +57,19 @@ func (o *owner) loadStored(ctx context.Context) {
 			o.sched.pauseGroup(name)
 		}
 	}
+	if o.cfg.hasCountryGroups() {
+		o.rir.loadAll(ctx)
+		if o.rir.allReady(o.cfg.rirSources) {
+			o.rebuildPendingCountryGroups(ctx, o.clock())
+		}
+	} else {
+		o.rir.gcUnusedAll(ctx)
+	}
+	// Startup absorbPendingConfig ran installConfig before stored pointers, DNS
+	// answers, and RIR manifests were loaded, arming immediate due=now entries.
+	// Clear those pre-load entries so rearmSchedule computes due times from the
+	// loaded persistent state rather than polling fresh stored copies at boot.
+	o.sched.clearDue()
 	o.rearmSchedule()
 }
 
@@ -410,13 +424,17 @@ func (o *owner) recordURLFailure(ctx context.Context, g groupConfig, outcome str
 		lastError:   fetchErr.Error(),
 		staleSince:  o.staleSinceOrNow(g.Name, now),
 	}
+	msg := "address-group: URL refresh failed, keeping last good dataset"
+	if g.Source.Kind == sourceKindCountry {
+		msg = "address-group: country dataset build failed, keeping last good dataset"
+	}
 	if outcome == outcomeFailedOversize {
-		logger().Warn("address-group: URL refresh failed, keeping last good dataset",
-			"group", g.Name, "url", g.URL, "outcome", outcome, "error", fetchErr,
+		logger().Warn(msg,
+			"group", g.Name, "source", g.Source.Kind, "url", g.URL, "outcome", outcome, "error", fetchErr,
 			"code", codeAddressGroupOversize, "fix", fix)
 	} else {
-		logger().Warn("address-group: URL refresh failed, keeping last good dataset",
-			"group", g.Name, "url", g.URL, "outcome", outcome, "error", fetchErr,
+		logger().Warn(msg,
+			"group", g.Name, "source", g.Source.Kind, "url", g.URL, "outcome", outcome, "error", fetchErr,
 			"code", codeAddressGroupFetchFailed, "fix", fix)
 	}
 
@@ -523,6 +541,9 @@ func (o *owner) writeClearTombstone(ctx context.Context, g groupConfig) (generat
 	delete(o.datasets, g.Name)
 	delete(o.lastStatus, g.Name)
 	o.sched.pauseGroup(g.Name)
+	if g.Source.Kind == sourceKindCountry {
+		o.rearmSchedule()
+	}
 	o.clearGroupProblems(g.Name)
 	setGroupMembersMetric(g.Name, 0, 0)
 	setGroupDataAgeMetric(g.Name, 0)
@@ -585,12 +606,20 @@ func (daemonStateReader) StateGet(_ context.Context, key string) ([]byte, bool, 
 	return statestore.Read(key)
 }
 
-// resolveStoredSource is the policygroup.Resolver registered for both "url" and
-// "dns" member sources. It returns raw (uninverted) prefixes from the daemon's
-// stored dataset, or an error when the store is absent or holds no active copy
-// matching the configured source identity.
+// resolveStoredSource is the policygroup.Resolver registered for "url", "dns",
+// and "country" member sources. It returns raw (uninverted) prefixes from the
+// daemon's stored dataset, or an error when the store is absent or holds no
+// active copy matching the configured source identity.
 func resolveStoredSource(name string, group map[string]any) ([]netip.Prefix, error) {
-	id, sourced, err := policygroup.SourceIdentityFromNode(name, group)
+	var extraSections map[string]map[string]any
+	if tree := runningDaemonConfigTree(); tree != nil {
+		if sysMap, ok := tree[configRootSystem].(map[string]any); ok {
+			if rirMap, hasRIR := sysMap["rir"].(map[string]any); hasRIR {
+				extraSections = map[string]map[string]any{configPathSystemRIR: rirMap}
+			}
+		}
+	}
+	id, sourced, err := policygroup.SourceIdentityFromNodeWithSections(name, group, extraSections)
 	if err != nil {
 		return nil, err
 	}

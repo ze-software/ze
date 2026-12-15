@@ -48,9 +48,15 @@ type dnsFamily struct {
 	isV4  bool
 }
 
+const (
+	familyLabelV4 = "ipv4"
+	familyLabelV6 = "ipv6"
+	rirTypeASN    = "asn"
+)
+
 var (
-	familyV4    = dnsFamily{qtype: mdns.TypeA, label: "ipv4", isV4: true}
-	familyV6    = dnsFamily{qtype: mdns.TypeAAAA, label: "ipv6", isV4: false}
+	familyV4    = dnsFamily{qtype: mdns.TypeA, label: familyLabelV4, isV4: true}
+	familyV6    = dnsFamily{qtype: mdns.TypeAAAA, label: familyLabelV6, isV4: false}
 	dnsFamilies = [2]dnsFamily{familyV4, familyV6}
 )
 
@@ -194,7 +200,8 @@ func (s *dnsStore) open(ctx context.Context, groups []groupConfig) {
 	configured := make(map[dnsNameKey]bool)
 	var unreadable []dnsNameKey
 
-	for _, g := range groups {
+	for i := range groups {
+		g := &groups[i]
 		if g.Source.Kind != sourceKindDNS {
 			continue
 		}

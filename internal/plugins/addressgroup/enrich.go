@@ -8,6 +8,7 @@ import (
 	"maps"
 
 	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // nothingToAdd is an empty map rather than nil so registerProxyEnrichers merges
@@ -143,7 +144,8 @@ func (o *owner) provenanceBySet() map[string]setProvenance {
 		return nil
 	}
 	out := make(map[string]setProvenance, len(cfg.groups)*2)
-	for _, g := range cfg.groups {
+	for i := range cfg.groups {
+		g := &cfg.groups[i]
 		v4Name, v6Name := policygroup.SetNames(g.Name)
 		switch g.Source.Kind {
 		case sourceKindDNS:
@@ -159,6 +161,15 @@ func (o *owner) provenanceBySet() map[string]setProvenance {
 				continue
 			}
 			prov := setProvenance{fallback: g.URL}
+			out[v4Name] = prov
+			out[v6Name] = prov
+		case sourceKindCountry:
+			if len(g.Countries) == 0 {
+				continue
+			}
+			var tb textbuf.Buffer
+			tb.Str("country:").Join(g.Countries, ",")
+			prov := setProvenance{fallback: tb.String()}
 			out[v4Name] = prov
 			out[v6Name] = prov
 		}

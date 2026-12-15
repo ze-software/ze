@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/component/resolve/dns"
+	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -90,10 +91,12 @@ type owner struct {
 	issues  issueReporter
 	clock   func() time.Time
 
-	dns     *dnsStore
-	history *historyStore
-	sched   *schedule
-	dnsSch  dnsSchedule
+	dns          *dnsStore
+	rir          *rirStore
+	rirImportDir string
+	history      *historyStore
+	sched        *schedule
+	dnsSch       dnsSchedule
 
 	// Worker-owned state (touched only on run goroutine after start).
 	cfg        ownerConfig
@@ -132,6 +135,7 @@ func newOwner(state stateIO, notices noticeSink, resolve resolveFunc, barrier ba
 		issues:     issues,
 		clock:      time.Now,
 		dns:        newDNSStore(state),
+		rir:        newRIRStore(state, issues),
 		history:    newHistoryStore(state),
 		sched:      sched,
 		dnsSch:     newDNSSchedule(sched),
@@ -208,7 +212,7 @@ func runAddressGroup(conn net.Conn) int {
 		Commands:         commandDecls(),
 		Pipes:            pipeDecls(),
 		Enrichers:        []sdk.EnricherDecl{{Command: enrichCommand, Key: enrichKey}},
-		WantsConfig:      []string{configPathSystem, policy.RootName},
+		WantsConfig:      []string{configPathSystem, policy.RootName, configPathSystemRIR},
 		ConfigOperations: transaction.FilterRestoreOperations(policy.RootName),
 		DoctorChecks:     []sdk.DoctorCheckDecl{runtimeDoctorCheckDecl},
 		Sends:            addressGroupSends(),
@@ -400,10 +404,12 @@ func (o *owner) installConfig(ctx context.Context, next ownerConfig) {
 
 	// Cancel in-flight fetches for groups removed or whose source changed.
 	nextByName := make(map[string]groupConfig, len(next.groups))
-	for _, g := range next.groups {
-		nextByName[g.Name] = g
+	for i := range next.groups {
+		g := &next.groups[i]
+		nextByName[g.Name] = *g
 	}
-	for _, old := range prev.groups {
+	for i := range prev.groups {
+		old := &prev.groups[i]
 		updated, exists := nextByName[old.Name]
 		if !exists || !updated.Source.Equal(old.Source) {
 			o.cancelGroupInFlight(old.Name)
@@ -416,18 +422,34 @@ func (o *owner) installConfig(ctx context.Context, next ownerConfig) {
 		}
 	}
 
+	for _, reg := range irr.RegistryTokens() {
+		if !prev.rirSources[reg].equal(next.rirSources[reg]) {
+			o.cancelGroupInFlight("rir:" + reg)
+			o.sched.dropRIR(reg)
+		}
+	}
+
 	o.cfg = next
 	o.mu.Lock()
 	o.snapshotCfg = next
 	o.mu.Unlock()
 
 	o.dns.open(ctx, next.groups)
+	if !next.hasCountryGroups() {
+		o.rir.gcUnusedAll(ctx)
+	} else if o.rir.allReady(next.rirSources) {
+		o.rebuildPendingCountryGroups(ctx, o.clock())
+	}
 	o.rearmSchedule()
 }
 
 func (o *owner) rearmSchedule() {
 	now := o.clock()
-	o.sched.reset(o.cfg, o.urlNextDueFromStore, o.dns.expiry, now)
+	o.sched.resetWithRIR(o.cfg, o.urlNextDueFromStore, o.dns.expiry, o.rirNextDueFromStore, now)
+}
+
+func (o *owner) rirNextDueFromStore(reg string, spec rirSourceSpec) (time.Time, bool) {
+	return o.rir.nextDueFromStore(reg, spec, o.cfg.effectiveCountryRefresh())
 }
 
 func (o *owner) urlNextDueFromStore(g groupConfig) (time.Time, bool) {
@@ -454,9 +476,13 @@ func (o *owner) urlNextDueFromStore(g groupConfig) (time.Time, bool) {
 	return base.Add(o.cfg.effectiveRefresh(g)), true
 }
 
-// refreshDueUnit runs one scheduled URL or DNS unit with panic recovery so a
-// hostile upstream payload can never crash the owner process (R-6).
+// refreshDueUnit runs one scheduled URL, DNS, or shared RIR unit with panic
+// recovery so a hostile upstream payload can never crash the owner process.
 func (o *owner) refreshDueUnit(ctx context.Context, unit schedUnit) {
+	if unit.kind == schedKindRIR {
+		o.refreshDueRIRUnit(ctx, unit.name)
+		return
+	}
 	g, ok := o.cfg.groupByName(unit.group)
 	if !ok {
 		o.sched.dropGroup(unit.group)
@@ -481,13 +507,201 @@ func (o *owner) refreshDueUnit(ctx context.Context, unit schedUnit) {
 	}()
 
 	switch unit.kind {
-	case schedKindUnspecified:
+	case schedKindUnspecified, schedKindRIR:
 		return
 	case schedKindURL:
 		_, _ = o.refreshURLGroup(ctx, g)
 	case schedKindDNS:
 		_, _ = o.refreshDNSUnit(ctx, g, unit.dnsKey())
 	}
+}
+
+func (o *owner) refreshDueRIRUnit(ctx context.Context, reg string) {
+	if !o.cfg.hasCountryGroups() {
+		o.sched.dropRIR(reg)
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			countOutcome(sourceKindCountry, outcomePanic)
+			logger().Error("address-group: panic during RIR refresh, keeping stored RIR data",
+				"registry", reg, "panic", r, "stack", string(debug.Stack()),
+				"code", codeAddressGroupFetchFailed, "fix", updateFix(o.cfg.firstCountryGroupName()))
+			o.sched.armRIRFailure(reg, o.cfg.effectiveCountryRetry(), o.cfg.effectiveCountryRefresh(), o.clock())
+		}
+	}()
+	changed, _ := o.refreshRIRRegistry(ctx, reg)
+	if changed && o.rir.allReady(o.cfg.rirSources) {
+		o.rebuildAllCountryGroups(ctx, o.clock())
+	}
+}
+
+// refreshRIRRegistry fetches, validates, and persists one registry's
+// delegated-extended file, updating its schedule and keeping last good data on
+// failure (AC-5, AC-9, AC-10).
+func (o *owner) refreshRIRRegistry(ctx context.Context, reg string) (changed bool, err error) {
+	spec, ok := o.cfg.rirSources[reg]
+	if !ok {
+		return false, errors.New("address-group: unknown RIR registry " + reg)
+	}
+	st := o.rir.regState(reg)
+	reconciledChange := false
+	if st.ambiguous {
+		prevDigest := st.manifest.Digest
+		recErr := o.rir.reconcileRegistry(ctx, reg)
+		if recErr != nil && st.ambiguous {
+			o.sched.armRIRFailure(reg, o.cfg.effectiveCountryRetry(), o.cfg.effectiveCountryRefresh(), o.clock())
+			return false, recErr
+		}
+		if !st.ambiguous && st.hasData && st.manifest.Digest != prevDigest {
+			reconciledChange = true
+		}
+	}
+
+	reqCtx, cancel := o.beginGroupWork(ctx, "rir:"+reg)
+	defer cancel()
+
+	raw, outcome, fetchErr := fetchRIRSource(reqCtx, o.fetcher, o.rirImportDir, spec)
+	now := o.clock()
+
+	if o.restoreHeld() {
+		return reconciledChange, reqCtx.Err()
+	}
+	if reqCtx.Err() != nil {
+		return reconciledChange, reqCtx.Err()
+	}
+
+	fix := updateFix(o.cfg.firstCountryGroupName())
+	if fetchErr != nil {
+		countOutcome(sourceKindCountry, outcome)
+		o.rir.recordFetchFailure(reg, codeAddressGroupFetchFailed, fetchErr, now)
+		ageSeconds := int64(-1)
+		fetchedAt := ""
+		if st.hasData && !st.manifest.FetchedAt.IsZero() {
+			ageSeconds = max(int64(now.Sub(st.manifest.FetchedAt).Seconds()), 0)
+			fetchedAt = st.manifest.FetchedAt.UTC().Format(time.RFC3339)
+		}
+		logger().Warn("address-group: RIR refresh failed, keeping last good data",
+			"registry", reg, "source", spec.redactedLocation(), "outcome", outcome, "error", fetchErr,
+			"fetched-at", fetchedAt, "age-seconds", ageSeconds,
+			"code", codeAddressGroupFetchFailed, "fix", fix)
+		o.sched.armRIRFailure(reg, o.cfg.effectiveCountryRetry(), o.cfg.effectiveCountryRefresh(), now)
+		return reconciledChange, fetchErr
+	}
+
+	parsed, parseErr := parseRIRDelegatedFile(reg, raw)
+	if parseErr != nil {
+		parseOutcome := outcomeFailedParse
+		if errors.Is(parseErr, errRIRTooLarge) {
+			parseOutcome = outcomeFailedTruncated
+		}
+		countOutcome(sourceKindCountry, parseOutcome)
+		o.rir.recordFetchFailure(reg, codeAddressGroupFetchFailed, parseErr, now)
+		ageSeconds := int64(-1)
+		fetchedAt := ""
+		if st.hasData && !st.manifest.FetchedAt.IsZero() {
+			ageSeconds = max(int64(now.Sub(st.manifest.FetchedAt).Seconds()), 0)
+			fetchedAt = st.manifest.FetchedAt.UTC().Format(time.RFC3339)
+		}
+		logger().Warn("address-group: RIR file failed validation, keeping last good data",
+			"registry", reg, "source", spec.redactedLocation(), "outcome", parseOutcome, "error", parseErr,
+			"fetched-at", fetchedAt, "age-seconds", ageSeconds,
+			"code", codeAddressGroupFetchFailed, "fix", fix)
+		o.sched.armRIRFailure(reg, o.cfg.effectiveCountryRetry(), o.cfg.effectiveCountryRefresh(), now)
+		return reconciledChange, parseErr
+	}
+
+	if storeErr := o.rir.storeFile(ctx, reg, spec, raw, parsed, now); storeErr != nil {
+		countOutcome(sourceKindCountry, outcomeFailedStore)
+		o.sched.armRIRFailure(reg, o.cfg.effectiveCountryRetry(), o.cfg.effectiveCountryRefresh(), now)
+		return reconciledChange, storeErr
+	}
+
+	o.sched.armRIRSuccess(reg, o.cfg.effectiveCountryRefresh(), now)
+	return true, nil
+}
+
+func (o *owner) rebuildAllCountryGroups(ctx context.Context, now time.Time) {
+	cgroups := o.cfg.countryGroups()
+	for i := range cgroups {
+		g := &cgroups[i]
+		if o.sched.isPaused(g.Name) {
+			continue
+		}
+		_, _ = o.rebuildCountryGroup(ctx, *g, now) //nolint:errcheck // rebuildCountryGroup logs and records per-group failures
+	}
+}
+
+func (o *owner) rebuildPendingCountryGroups(ctx context.Context, now time.Time) {
+	cgroups := o.cfg.countryGroups()
+	for i := range cgroups {
+		g := &cgroups[i]
+		if o.sched.isPaused(g.Name) {
+			continue
+		}
+		ptr, hasPtr := o.pointers[g.Name]
+		_, hasDS := o.datasets[g.Name]
+		if hasPtr && !ptr.Removed && ptr.Source.Equal(g.Source) && hasDS {
+			continue
+		}
+		_, _ = o.rebuildCountryGroup(ctx, *g, now) //nolint:errcheck // rebuildCountryGroup logs and records per-group failures
+	}
+}
+
+// rebuildCountryGroup merges the five ready RIR files for g.Countries, enforces
+// non-empty and per-family bounds, and publishes the raw dataset.
+func (o *owner) rebuildCountryGroup(ctx context.Context, g groupConfig, now time.Time) (bool, error) {
+	v4, v6 := o.rir.mergeCountries(g.Countries)
+	if len(v4) == 0 && len(v6) == 0 {
+		countOutcome(sourceKindCountry, outcomeFailedEmpty)
+		o.recordURLFailure(ctx, g, outcomeFailedEmpty, errCountryEmpty, now)
+		return false, errCountryEmpty
+	}
+	bound := datasetFamilyBound
+	if len(v4) > bound {
+		overErr := oversizeListError(g.Name, len(v4), len(v6), bound)
+		countOutcome(sourceKindCountry, outcomeFailedOversize)
+		o.recordURLFailure(ctx, g, outcomeFailedOversize, overErr, now)
+		return false, overErr
+	}
+	if len(v6) > bound {
+		overErr := oversizeListError(g.Name, len(v4), len(v6), bound)
+		countOutcome(sourceKindCountry, outcomeFailedOversize)
+		o.recordURLFailure(ctx, g, outcomeFailedOversize, overErr, now)
+		return false, overErr
+	}
+
+	var rawFamilies uint8
+	if len(v4) > 0 {
+		rawFamilies |= policygroup.FamilyBitIPv4
+	}
+	if len(v6) > 0 {
+		rawFamilies |= policygroup.FamilyBitIPv6
+	}
+
+	var changeName textbuf.Buffer
+	changeName.Str("country:").Join(g.Countries, ",")
+	meta := publishMeta{
+		outcome:      outcomeUpdated,
+		changeName:   changeName.String(),
+		changeStatus: outcomeUpdated,
+	}
+	didChange, pubErr := o.publishDataset(ctx, g, v4, v6, rawFamilies, meta, now)
+	if pubErr != nil {
+		storeOutcome := outcomeFailedStore
+		if errors.Is(pubErr, policygroup.ErrDatasetTooLarge) {
+			storeOutcome = outcomeFailedOversize
+		}
+		countOutcome(sourceKindCountry, storeOutcome)
+		return false, pubErr
+	}
+	if didChange {
+		countOutcome(sourceKindCountry, outcomeUpdated)
+	} else {
+		countOutcome(sourceKindCountry, outcomeUnchanged)
+	}
+	delete(o.lastStatus, g.Name)
+	return didChange, nil
 }
 
 // refreshURLGroup fetches, classifies, parses, validates, and stores one URL group.
@@ -794,14 +1008,77 @@ func (o *owner) refreshGroupNow(ctx context.Context, groupName string) (changed 
 			}
 		}
 		return changed, firstErr
+	case sourceKindCountry:
+		return o.refreshCountryGroupNow(ctx, g)
 	default:
 		var tb textbuf.Buffer
 		return 0, opererr.New(
 			tb.Str("policy address-group ").Str(g.Name).Str(" uses unsupported source ").Str(g.Source.Kind).String(),
-			"Only url and dns address groups can be updated.",
+			"Only url, dns, and country address groups can be updated.",
 			cmdShowAddressGroup,
 		)
 	}
+}
+
+func (o *owner) refreshCountryGroupNow(ctx context.Context, g groupConfig) (int, error) {
+	defer o.rearmSchedule()
+
+	now := o.clock()
+	ptr, hasPtr := o.pointers[g.Name]
+	_, hasDS := o.datasets[g.Name]
+	hasActive := hasPtr && !ptr.Removed && ptr.Source.Equal(g.Source) && hasDS
+
+	var firstErr error
+	anyRIRChanged := false
+	for _, reg := range irr.RegistryTokens() {
+		spec := o.cfg.rirSources[reg]
+		if hasActive || o.rir.registryNeedsRefresh(reg, spec, o.cfg.effectiveCountryRefresh(), now) {
+			perRIRCtx, cancel := context.WithTimeout(ctx, fetchRequestTimeout)
+			didRIRChange, regErr := o.refreshRIRRegistry(perRIRCtx, reg)
+			cancel()
+			if regErr != nil && firstErr == nil {
+				firstErr = regErr
+			}
+			if didRIRChange {
+				anyRIRChanged = true
+			}
+		}
+	}
+
+	if !o.rir.allReady(o.cfg.rirSources) {
+		if firstErr != nil {
+			return 0, firstErr
+		}
+		var prob textbuf.Buffer
+		prob.Str("policy address-group ").Str(g.Name).Str(" cannot be published until all five RIR inputs are ready")
+		return 0, opererr.New(
+			prob.String(),
+			"Country address groups require valid delegated-extended statistics from all five RIRs.",
+			updateFix(g.Name),
+		)
+	}
+
+	didChange, pubErr := o.rebuildCountryGroup(ctx, g, o.clock())
+	if anyRIRChanged {
+		cgroups := o.cfg.countryGroups()
+		for i := range cgroups {
+			other := &cgroups[i]
+			if other.Name == g.Name {
+				continue
+			}
+			if o.sched.isPaused(other.Name) {
+				continue
+			}
+			_, _ = o.rebuildCountryGroup(ctx, *other, o.clock()) //nolint:errcheck // rebuildCountryGroup logs and records per-group failures
+		}
+	}
+	if pubErr != nil {
+		return 0, pubErr
+	}
+	if didChange {
+		return 1, firstErr
+	}
+	return 0, firstErr
 }
 
 // beginGroupWork registers a cancelable context for groupName so clear,
@@ -917,9 +1194,10 @@ func (o *owner) clearGroupProblems(group string) {
 // publishView rebuilds the immutable snapshot read by show and doctor callbacks.
 func (o *owner) publishView(ctx context.Context) {
 	now := o.clock()
+	o.rir.syncIssues(o.cfg, now)
 	rows := make([]showGroupRow, 0, len(o.cfg.groups))
-	for _, g := range o.cfg.groups {
-		rows = append(rows, o.buildShowRow(ctx, g, now))
+	for i := range o.cfg.groups {
+		rows = append(rows, o.buildShowRow(ctx, o.cfg.groups[i], now))
 	}
 	slices.SortFunc(rows, func(a, b showGroupRow) int {
 		if a.Name < b.Name {

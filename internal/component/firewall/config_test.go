@@ -1749,3 +1749,182 @@ func TestParseChainSingleTermNeedsNoOrder(t *testing.T) {
 		t.Fatalf("got %d terms, want 1", len(tables[0].Chains[0].Terms))
 	}
 }
+
+// VALIDATES: AC-1, AC-2 -- one term referencing source-address @home and
+// destination-address @abroad lowers to two distinct per-side sets with
+// disjoint prefixes, reusing @home across two rules in one table shares one
+// set per family, and a second table referencing @home gets its own sets.
+// PREVENTS: source/destination set-name collision or duplicate sets within
+// one table.
+func TestGeoIPSetNamesPerSide(t *testing.T) {
+	registerTestSourcedSources(t)
+
+	store := newMemStateStore()
+	homeID := policygroup.SourceIdentity{Kind: "url", URL: "https://lists.example.net/home.txt"}
+	abroadID := policygroup.SourceIdentity{Kind: "url", URL: "https://lists.example.net/abroad.txt"}
+
+	dsHome := store.putDataset(t, "home", homeID, 1,
+		[]netip.Prefix{mustTestPrefix("198.51.100.0/24")},
+		[]netip.Prefix{mustTestPrefix("2001:db8:1::/48")},
+	)
+	dsAbroad := store.putDataset(t, "abroad", abroadID, 2,
+		[]netip.Prefix{mustTestPrefix("203.0.113.0/24")},
+		[]netip.Prefix{mustTestPrefix("2001:db8:2::/48")},
+	)
+
+	groups := policygroup.FromSection(map[string]any{
+		"address-group": map[string]any{
+			"home":   map[string]any{"url": homeID.URL},
+			"abroad": map[string]any{"url": abroadID.URL},
+		},
+	})
+	datasets := sourcedDatasetMap{
+		"home":   dsHome,
+		"abroad": dsAbroad,
+	}
+
+	fwJSON := `{"firewall":{"table":{` +
+		`"wan":{"family":"inet","chain":{"forward":{"type":"filter","hook":"forward","priority":"0","policy":"accept",` +
+		`"term":{"home-to-abroad":{"when":{"source-address":"@home","destination-address":"@abroad"},"then":{"drop":""}},` +
+		`"to-home":{"when":{"destination-address":"@home"},"then":{"accept":""}}},` +
+		`"` + configorder.OrderKey("term") + `":["home-to-abroad","to-home"]}}},` +
+		`"dmz":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept",` +
+		`"term":{"from-home":{"when":{"source-address":"@home"},"then":{"accept":""}}}}}}` +
+		`}}}`
+
+	parsed, err := ParseFirewallConfigWithDatasets(fwJSON, groups, datasets)
+	if err != nil {
+		t.Fatalf("ParseFirewallConfigWithDatasets: %v", err)
+	}
+	if len(parsed.Tables) != 2 {
+		t.Fatalf("tables len = %d, want 2", len(parsed.Tables))
+	}
+
+	homeV4, homeV6 := policygroup.SetNames("home")
+	abroadV4, abroadV6 := policygroup.SetNames("abroad")
+
+	wanTbl, ok := findTable(parsed.Tables, "wan")
+	if !ok {
+		t.Fatal("missing table ze_wan")
+	}
+	if len(wanTbl.Sets) != 4 {
+		t.Fatalf("ze_wan sets len = %d, want 4 (shared per group and family)", len(wanTbl.Sets))
+	}
+
+	wanHomeV4, ok := findSet(wanTbl, homeV4)
+	if !ok {
+		t.Fatalf("ze_wan missing set %s", homeV4)
+	}
+	wanAbroadV4, ok := findSet(wanTbl, abroadV4)
+	if !ok {
+		t.Fatalf("ze_wan missing set %s", abroadV4)
+	}
+	if wanHomeV4.Name == wanAbroadV4.Name {
+		t.Fatalf("source and destination set names collided on %s", wanHomeV4.Name)
+	}
+	if len(wanHomeV4.Elements) != 2 || wanHomeV4.Elements[0].Value != "198.51.100.0" {
+		t.Fatalf("ze_wan %s elements = %+v, want 198.51.100.0/24 interval", homeV4, wanHomeV4.Elements)
+	}
+	if len(wanAbroadV4.Elements) != 2 || wanAbroadV4.Elements[0].Value != "203.0.113.0" {
+		t.Fatalf("ze_wan %s elements = %+v, want 203.0.113.0/24 interval", abroadV4, wanAbroadV4.Elements)
+	}
+	if _, ok := findSet(wanTbl, homeV6); !ok {
+		t.Fatalf("ze_wan missing set %s", homeV6)
+	}
+	if _, ok := findSet(wanTbl, abroadV6); !ok {
+		t.Fatalf("ze_wan missing set %s", abroadV6)
+	}
+
+	// Verify term matches reference distinct per-side sets in both IPv4 and IPv6 twin.
+	if len(wanTbl.Chains) != 1 || len(wanTbl.Chains[0].Terms) != 4 {
+		t.Fatalf("ze_wan chains/terms = %d/%d, want 1/4", len(wanTbl.Chains), len(wanTbl.Chains[0].Terms))
+	}
+	termV4 := wanTbl.Chains[0].Terms[0]
+	termV6 := wanTbl.Chains[0].Terms[1]
+	assertTermSetMatches(t, termV4, homeV4, abroadV4)
+	assertTermSetMatches(t, termV6, homeV6, abroadV6)
+
+	// AC-1: a packet must satisfy BOTH source-address @home and destination-address @abroad.
+	bothV4, opErr := EvaluatePacket(parsed.Tables, TraceQuery{
+		Table: "wan", Chain: "forward", Protocol: "tcp",
+		SourceIP: netip.MustParseAddr("198.51.100.10"), DestinationIP: netip.MustParseAddr("203.0.113.20"),
+	})
+	if opErr != nil {
+		t.Fatalf("EvaluatePacket(bothV4): %v", opErr)
+	}
+	if bothV4.Verdict != "drop" {
+		t.Errorf("bothV4 verdict = %q, want drop", bothV4.Verdict)
+	}
+
+	srcOnlyV4, opErr := EvaluatePacket(parsed.Tables, TraceQuery{
+		Table: "wan", Chain: "forward", Protocol: "tcp",
+		SourceIP: netip.MustParseAddr("198.51.100.10"), DestinationIP: netip.MustParseAddr("192.0.2.20"),
+	})
+	if opErr != nil {
+		t.Fatalf("EvaluatePacket(srcOnlyV4): %v", opErr)
+	}
+	if srcOnlyV4.Verdict != "accept" {
+		t.Errorf("srcOnlyV4 verdict = %q, want accept", srcOnlyV4.Verdict)
+	}
+
+	dstOnlyV4, opErr := EvaluatePacket(parsed.Tables, TraceQuery{
+		Table: "wan", Chain: "forward", Protocol: "tcp",
+		SourceIP: netip.MustParseAddr("192.0.2.10"), DestinationIP: netip.MustParseAddr("203.0.113.20"),
+	})
+	if opErr != nil {
+		t.Fatalf("EvaluatePacket(dstOnlyV4): %v", opErr)
+	}
+	if dstOnlyV4.Verdict != "accept" {
+		t.Errorf("dstOnlyV4 verdict = %q, want accept", dstOnlyV4.Verdict)
+	}
+
+	bothV6, opErr := EvaluatePacket(parsed.Tables, TraceQuery{
+		Table: "wan", Chain: "forward", Protocol: "tcp",
+		SourceIP: netip.MustParseAddr("2001:db8:1::10"), DestinationIP: netip.MustParseAddr("2001:db8:2::20"),
+	})
+	if opErr != nil {
+		t.Fatalf("EvaluatePacket(bothV6): %v", opErr)
+	}
+	if bothV6.Verdict != "drop" {
+		t.Errorf("bothV6 verdict = %q, want drop", bothV6.Verdict)
+	}
+
+	// AC-2: separate table ze_dmz gets its own per-family sets for @home.
+	dmzTbl, ok := findTable(parsed.Tables, "dmz")
+	if !ok {
+		t.Fatal("missing table ze_dmz")
+	}
+	if len(dmzTbl.Sets) != 2 {
+		t.Fatalf("ze_dmz sets len = %d, want 2", len(dmzTbl.Sets))
+	}
+	if _, ok := findSet(dmzTbl, homeV4); !ok {
+		t.Fatalf("ze_dmz missing its own %s set", homeV4)
+	}
+	if _, ok := findSet(dmzTbl, homeV6); !ok {
+		t.Fatalf("ze_dmz missing its own %s set", homeV6)
+	}
+}
+
+func assertTermSetMatches(t *testing.T, term Term, wantSrcSet, wantDstSet string) {
+	t.Helper()
+	var gotSrc, gotDst string
+	for _, m := range term.Matches {
+		inSet, ok := m.(MatchInSet)
+		if !ok {
+			continue
+		}
+		switch inSet.MatchField {
+		case SetFieldSourceAddr:
+			gotSrc = inSet.SetName
+		case SetFieldDestAddr:
+			gotDst = inSet.SetName
+		case SetFieldSourcePort, SetFieldDestPort, SetFieldInputIface, SetFieldOutputIface:
+		}
+	}
+	if gotSrc != wantSrcSet {
+		t.Errorf("term %s source set = %q, want %q", term.Name, gotSrc, wantSrcSet)
+	}
+	if gotDst != wantDstSet {
+		t.Errorf("term %s destination set = %q, want %q", term.Name, gotDst, wantDstSet)
+	}
+}

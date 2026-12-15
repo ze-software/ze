@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 const (
@@ -80,9 +81,16 @@ func RestoreTableBuilderOwners() []string {
 	return slices.Sorted(maps.Keys(restoreTableBuilders))
 }
 
-// RestoreConfigRoots names the built-in firewall config roots read during restore.
+// RestoreConfigRoots names the built-in firewall config roots read during restore,
+// including any extra read-only roots registered by sourced address-group owners.
 func RestoreConfigRoots() []string {
-	return []string{ConfigRoot, configRootConntrack, configRootPolicy}
+	roots := []string{ConfigRoot, configRootConntrack, configRootPolicy}
+	for _, extra := range policygroup.ExtraConfigReads() {
+		if !slices.Contains(roots, extra) {
+			roots = append(roots, extra)
+		}
+	}
+	return roots
 }
 
 // RestoreConfigTables lowers both built-in firewall owners from the candidate.

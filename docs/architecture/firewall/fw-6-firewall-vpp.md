@@ -96,7 +96,7 @@ The configuration parser prefixes table names with `ze_` before handing them
 to a backend. VPP then builds its ACL tag as `ze/<table>/<chain>`: configuration
 table `wan`, chain `input`, produces `ze/ze_wan/input`. Native readback checks
 use that normalized identity for installation, restart and orphan removal.
-<!-- source: internal/component/firewall/config.go -- parseTable -->
+<!-- source: internal/component/firewall/config.go -- parseTableWithDatasets -->
 <!-- source: internal/plugins/firewall/vpp/verify.go -- aclTag -->
 <!-- source: internal/le/test/deployment/vppevidencescenarios.go -- VPPFirewallACLTag -->
 

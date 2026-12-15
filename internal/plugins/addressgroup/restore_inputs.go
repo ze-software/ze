@@ -5,6 +5,7 @@
 package addressgroup
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"io/fs"
@@ -12,15 +13,129 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
+// selectAddressGroupRestoreInputs captures active RIR manifests, their verified
+// chunks, and matching country-group datasets/pointers when the candidate
+// configuration defines any country-sourced address group.
+func selectAddressGroupRestoreInputs(ctx context.Context, sections []rpc.ConfigSection, capture *storage.RestoreInputCapture) error {
+	cfg, err := parseOwnerConfig(sections)
+	if err != nil {
+		return err
+	}
+	if !cfg.hasCountryGroups() {
+		return nil
+	}
+
+	for _, reg := range irr.RegistryTokens() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		manifestKey := zefs.KeyAddressGroupRIRManifest.Key(reg)
+		manifestRaw, err := capture.ReadKey(manifestKey)
+		if err != nil {
+			var tb textbuf.Buffer
+			return errors.New(tb.Str("address-group: saved RIR manifest for ").Str(reg).Str(" is unavailable: ").Err(err).String())
+		}
+		manifest, err := decodeRIRManifest(reg, manifestRaw)
+		if err != nil {
+			return err
+		}
+		expectedSource := cfg.rirSources[reg].sourceDigest()
+		if manifest.Source != expectedSource {
+			var tb textbuf.Buffer
+			return errors.New(tb.Str("address-group: saved RIR manifest for ").Str(reg).Str(" does not match configured delegation source").String())
+		}
+		chunks := make([][]byte, manifest.ChunkCount)
+		chunkKeys := make([]string, manifest.ChunkCount)
+		rawFile, err := reassembleRIRChunks(manifest, func(key string) ([]byte, bool, error) {
+			data, readErr := capture.ReadKey(key)
+			if errors.Is(readErr, fs.ErrNotExist) {
+				return nil, false, nil
+			}
+			if readErr != nil {
+				return nil, false, readErr
+			}
+			_, idx, ok := parseRIRChunkKey(reg, key)
+			if ok && idx < len(chunks) {
+				chunks[idx] = data
+				chunkKeys[idx] = key
+			}
+			return data, true, nil
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := parseRIRDelegatedFile(reg, rawFile); err != nil {
+			return err
+		}
+		for i := range chunks {
+			if err := capture.Keep(chunkKeys[i], chunks[i]); err != nil {
+				return err
+			}
+		}
+		if err := capture.Keep(manifestKey, manifestRaw); err != nil {
+			return err
+		}
+	}
+
+	cgroups := cfg.countryGroups()
+	for i := range cgroups {
+		g := &cgroups[i]
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		ptrKey := policygroup.PointerKey(g.Name)
+		ptrRaw, err := capture.ReadKey(ptrKey)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		ptr, err := policygroup.DecodePointer(ptrRaw)
+		if err != nil {
+			return err
+		}
+		if ptr.Removed {
+			continue
+		}
+		if ptr.Group != g.Name {
+			continue
+		}
+		if !ptr.Source.Equal(g.Source) {
+			continue
+		}
+		dsKey := ptr.DatasetKey()
+		if dsKey == "" {
+			continue
+		}
+		dsRaw, err := capture.ReadKey(dsKey)
+		if err != nil {
+			return err
+		}
+		if _, err := policygroup.DecodeDataset(dsKey, dsRaw); err != nil {
+			return err
+		}
+		if err := capture.Keep(ptrKey, ptrRaw); err != nil {
+			return err
+		}
+		if err := capture.Keep(dsKey, dsRaw); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // prepareRestoreAddressGroupInputs rebases captured address-group pointers onto
 // the destination host's monotonic generation counter and validates all
-// captured datasets, DNS answers, and change-log records before atomic restore
-// publication.
+// captured RIR chunks/manifests, datasets, DNS answers, and change-log records
+// before atomic restore publication, keeping RIR chunks ahead of manifests.
 func prepareRestoreAddressGroupInputs(read func(string) ([]byte, error), values []storage.RestoreNativeValue) ([]storage.RestoreNativeValue, error) {
 	genKey := policygroup.GenerationKey()
 	current, err := read(genKey)
@@ -35,9 +150,44 @@ func prepareRestoreAddressGroupInputs(read func(string) ([]byte, error), values 
 		generation = binary.BigEndian.Uint32(current)
 	}
 
-	var datasets, pointers, dnsAnswers, histories []storage.RestoreNativeValue
+	var rirChunks, rirManifests, datasets, pointers, dnsAnswers, histories []storage.RestoreNativeValue
+	chunkByKey := make(map[string][]byte)
+	var decodedManifests []rirManifest
+
 	for _, value := range values {
 		switch {
+		case zefs.KeyAddressGroupRIRChunk.Matches(value.Key):
+			if len(value.Data) > zefs.AddressGroupRIRChunkValueMax {
+				return nil, errRIRTooLarge
+			}
+			rest, found := strings.CutPrefix(value.Key, zefs.AddressGroupRIRChunkPrefix)
+			if !found {
+				var tb textbuf.Buffer
+				return nil, errors.New(tb.Str("unexpected address-group RIR chunk key ").Quoted(value.Key).String())
+			}
+			reg, _, hasSlash := strings.Cut(rest, "/")
+			if !hasSlash {
+				var tb textbuf.Buffer
+				return nil, errors.New(tb.Str("malformed address-group RIR chunk key ").Quoted(value.Key).String())
+			}
+			if _, _, ok := parseRIRChunkKey(reg, value.Key); !ok {
+				var tb textbuf.Buffer
+				return nil, errors.New(tb.Str("malformed address-group RIR chunk key ").Quoted(value.Key).String())
+			}
+			chunkByKey[value.Key] = value.Data
+			rirChunks = append(rirChunks, value)
+		case zefs.KeyAddressGroupRIRManifest.Matches(value.Key):
+			reg, found := strings.CutPrefix(value.Key, zefs.AddressGroupRIRManifestPrefix)
+			if !found {
+				var tb textbuf.Buffer
+				return nil, errors.New(tb.Str("unexpected address-group RIR manifest key ").Quoted(value.Key).String())
+			}
+			manifest, decErr := decodeRIRManifest(reg, value.Data)
+			if decErr != nil {
+				return nil, decErr
+			}
+			decodedManifests = append(decodedManifests, manifest)
+			rirManifests = append(rirManifests, value)
 		case zefs.KeyAddressGroupDataset.Matches(value.Key):
 			datasets = append(datasets, value)
 		case zefs.KeyAddressGroupSet.Matches(value.Key):
@@ -78,18 +228,37 @@ func prepareRestoreAddressGroupInputs(read func(string) ([]byte, error), values 
 		}
 	}
 
-	if len(pointers) == 0 {
-		if len(dnsAnswers) == 0 {
-			return nil, errors.New("restored address-group inputs have no pointer or DNS answer")
+	for _, manifest := range decodedManifests {
+		rawFile, err := reassembleRIRChunks(manifest, func(key string) ([]byte, bool, error) {
+			data, ok := chunkByKey[key]
+			return data, ok, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		if _, err := parseRIRDelegatedFile(manifest.Registry, rawFile); err != nil {
+			return nil, err
 		}
 	}
 
-	result := make([]storage.RestoreNativeValue, 0, len(datasets)+1+len(pointers)+len(dnsAnswers)+len(histories))
+	if len(pointers) == 0 {
+		if len(dnsAnswers) == 0 {
+			if len(rirManifests) == 0 {
+				return nil, errors.New("restored address-group inputs have no pointer, DNS answer, or RIR manifest")
+			}
+		}
+	}
+
+	result := make([]storage.RestoreNativeValue, 0, len(rirChunks)+len(rirManifests)+len(datasets)+1+len(pointers)+len(dnsAnswers)+len(histories))
+	result = append(result, rirChunks...)
+	result = append(result, rirManifests...)
 	result = append(result, datasets...)
-	result = append(result, storage.RestoreNativeValue{
-		Key:  genKey,
-		Data: binary.BigEndian.AppendUint32(nil, generation),
-	})
+	if len(pointers) > 0 || len(dnsAnswers) > 0 {
+		result = append(result, storage.RestoreNativeValue{
+			Key:  genKey,
+			Data: binary.BigEndian.AppendUint32(nil, generation),
+		})
+	}
 	result = append(result, pointers...)
 	result = append(result, dnsAnswers...)
 	result = append(result, histories...)

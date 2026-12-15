@@ -26,7 +26,7 @@ The `firewall` plugin owns two YANG config roots: `firewall` and `system conntra
 <!-- source: internal/component/firewall/conntrack_helpers.go -- conntrackHelperTableInet, conntrackHelperTableIP -->
 
 Configuration parsing (`ParseFirewallConfig`) maps YANG JSON into abstract `[]Table` values, prefixes operator table names with `ze_`, resolves literal prefix lists (`address_list.go`) and shared IANA protocol numbers (`protocol.go`), and synthesizes IPv6 twin terms (`expandProvidedTermV6`) for terms referencing plugin-provided IPv4 sets (`provided_sets.go`). Verification (`VerifyConfig` and `parseAndVerifyFirewallSections`) runs `ValidateTables`, nftables NAT placement checks (`validate_nft_nat.go`), reserved-name checks (`refuseReservedTableNames`), and the selected backend's `RunVerifier`. On reload, `OnConfigApply` wraps registration and apply in an `sdk.Journal` so a failed apply or coordinator abort rolls back to the previous tables.
-<!-- source: internal/component/firewall/config.go -- ParseFirewallConfig, parseTable, expandProvidedTermV6 -->
+<!-- source: internal/component/firewall/config.go -- ParseFirewallConfig, parseTableWithDatasets, expandProvidedTermV6 -->
 <!-- source: internal/component/firewall/validate.go -- ValidateTables, validateMatch, validateAction -->
 <!-- source: internal/component/firewall/validate_nft_nat.go -- validateNftNATBaseChain, validateNftNATAction, validateNftNATPlacement -->
 <!-- source: internal/component/firewall/protocol.go -- ianaProtocolNumbers -->
@@ -99,7 +99,8 @@ Multiple components and plugins program rules into the shared firewall backend w
 | Document | Summary |
 |----------|---------|
 | [backend-command-dispatch.md](backend-command-dispatch.md) | Backend-dispatched firewall and dataplane health checks |
-| [address-group-owner.md](../address-group-owner.md) | Sourced policy address groups (`url` and `dns`), stored datasets, and firewall follow |
+| [address-group-owner.md](../address-group-owner.md) | Sourced policy address groups (`url`, `dns`, and `country`), stored datasets, and firewall follow |
+| [firewall-domain-group.md](firewall-domain-group.md) | Superseded stub preserving the 2026-12-11 domain-group decision and RIR feed facts |
 | [firewall-irr.md](firewall-irr.md) | Matching traffic by ASN or AS-SET with fail-closed IRR prefix lists |
 | [fw-6-firewall-vpp.md](fw-6-firewall-vpp.md) | VPP ACL firewall backend registered beside the kernel backend |
 | [table-ownership-and-shutdown-flush.md](table-ownership-and-shutdown-flush.md) | Shared registry of firewall table and set ownership and shutdown flush |

@@ -149,6 +149,19 @@ func RegistryTokens() []string {
 	return tokens
 }
 
+// PublishedDelegationURLs returns a fresh map from each RIR registry token to
+// its default published HTTPS delegated-extended statistics URL.
+//
+// It is derived from publishedDelegation so every consumer reads the one
+// declaration beside RegistryTokens rather than duplicating the URLs.
+func PublishedDelegationURLs() map[string]string {
+	urls := make(map[string]string, len(publishedDelegation))
+	for _, published := range publishedDelegation {
+		urls[published.token] = published.url
+	}
+	return urls
+}
+
 // RIREntry describes an ASN range allocated to a Regional Internet Registry.
 type RIREntry struct {
 	Start uint32 // First ASN in range
