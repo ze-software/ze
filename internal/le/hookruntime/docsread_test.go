@@ -1057,12 +1057,31 @@ func TestAgentDocsReadClaudeAndAntigravity(t *testing.T) {
 	})
 }
 
+// unreadBySpawner returns the first "Unread by spawner:" block of a brief
+// refusal, up to its "Not named in brief prompt:" block, or "" when the
+// refusal holds none.
+func unreadBySpawner(msg string) string {
+	_, after, found := strings.Cut(msg, "Unread by spawner:")
+	if !found {
+		return ""
+	}
+	block, _, _ := strings.Cut(after, "Not named in brief prompt:")
+	return block
+}
+
 // VALIDATES: a subagent brief naming a directory, or a path not yet on disk,
-// owes only the subsystem README.md and primary design doc; one naming an
-// existing file still owes that file's declared // Design: pages; a directory
-// with no README.md and no primary design doc keeps the full required set.
-// PREVENTS: the spawn gate demanding every per-file Design page of a package
-// before delegation, and a guarded directory losing its guard.
+// owes the spawner only the subsystem README.md read, while its prompt must
+// still name the README.md and the primary design doc; naming the README.md
+// itself owes no more; one naming an existing file still owes that file's
+// declared // Design: pages and the subsystem README.md, read and cited, and
+// the primary design doc cited; a directory whose README.md
+// declares no primary design doc owes the spawner its README.md and the prompt
+// every required page; a directory with no README.md keeps the full required
+// set, read and cited.
+// PREVENTS: the spawn gate making the spawner read a whole primary design doc
+// or every per-file Design page of a package before delegation, which only
+// duplicates the agent's own edit gates, and a guarded directory losing its
+// guard.
 func TestAgentDocsReadBriefOwesEntryPagesForDirectories(t *testing.T) {
 	const (
 		subDir     = "internal/component/sample"
@@ -1092,59 +1111,78 @@ func TestAgentDocsReadBriefOwesEntryPagesForDirectories(t *testing.T) {
 		return code, msg
 	}
 
-	t.Run("directory owes only README and primary design doc", func(t *testing.T) {
-		const session = "sess-brief-dir"
+	// entryPagesOnly drives one brief naming target, a directory or a path not
+	// yet on disk, through the three states the gate tells apart.
+	entryPagesOnly := func(t *testing.T, session, target, verb string) {
+		t.Helper()
 		root, readmeRel := seed(t)
+		bare := verb + " `" + target + "`."
+		readmeCited := "Read `" + readmeRel + "`, then " + strings.ToLower(verb) + " `" + target + "`."
+		bothCited := "Read `" + readmeRel + "` and `" + primaryRel + "`, then " + strings.ToLower(verb) + " `" + target + "`."
 
-		code, msg := spawn(t, root, session, "Work in `"+subDir+"/`.")
+		// Nothing read: only the README is owed by the spawner, while the
+		// prompt owes the README and the primary design doc.
+		code, msg := spawn(t, root, session, bare)
 		if code != 2 {
-			t.Fatalf("unread directory brief: code=%d, want 2 (msg=%q)", code, msg)
+			t.Fatalf("unread brief for %s: code=%d, want 2 (msg=%q)", target, code, msg)
 		}
-		for _, want := range []string{readmeRel, primaryRel} {
+		unread := unreadBySpawner(msg)
+		if !strings.Contains(unread, readmeRel) {
+			t.Errorf("unread brief for %s does not owe the spawner %q:\n%s", target, readmeRel, msg)
+		}
+		if strings.Contains(unread, primaryRel) {
+			t.Errorf("brief for %s owes the spawner the primary design doc %q:\n%s", target, primaryRel, msg)
+		}
+		for _, want := range []string{"Not named in brief prompt:", readmeRel, primaryRel} {
 			if !strings.Contains(msg, want) {
-				t.Errorf("unread directory brief missing %q:\n%s", want, msg)
+				t.Errorf("unread brief for %s missing %q:\n%s", target, want, msg)
 			}
 		}
 		for _, perFile := range []string{wireRel, stateRel} {
 			if strings.Contains(msg, perFile) {
-				t.Errorf("directory brief demanded per-file Design page %q:\n%s", perFile, msg)
+				t.Errorf("brief for %s demanded per-file Design page %q:\n%s", target, perFile, msg)
 			}
 		}
 
-		markDocsRead(t, root, session, "", readmeRel, primaryRel)
-		cited := "Read `" + readmeRel + "` and `" + primaryRel + "`, then work in `" + subDir + "/`."
-		if code, msg = spawn(t, root, session, cited); code != 0 {
-			t.Fatalf("directory brief with README and primary read and cited: code=%d, want 0 (msg=%q)", code, msg)
-		}
-	})
-
-	t.Run("path not on disk owes only README and primary design doc", func(t *testing.T) {
-		const session = "sess-brief-new"
-		root, readmeRel := seed(t)
-
-		code, msg := spawn(t, root, session, "Create `"+subDir+"/codec.go`.")
+		// Both cited, README unread: the README read stays owed.
+		code, msg = spawn(t, root, session, bothCited)
 		if code != 2 {
-			t.Fatalf("unread new-file brief: code=%d, want 2 (msg=%q)", code, msg)
+			t.Fatalf("brief for %s citing both with README unread: code=%d, want 2 (msg=%q)", target, code, msg)
 		}
-		for _, want := range []string{readmeRel, primaryRel} {
+		if !strings.Contains(unreadBySpawner(msg), readmeRel) {
+			t.Errorf("brief for %s citing both with README unread does not owe %q:\n%s", target, readmeRel, msg)
+		}
+
+		// README read, primary unread and uncited: the prompt citation stays owed.
+		markDocsRead(t, root, session, "", readmeRel)
+		code, msg = spawn(t, root, session, readmeCited)
+		if code != 2 {
+			t.Fatalf("brief for %s not citing the primary design doc: code=%d, want 2 (msg=%q)", target, code, msg)
+		}
+		if unread := unreadBySpawner(msg); unread != "" {
+			t.Errorf("brief for %s with README read still owes the spawner:%s\n%s", target, unread, msg)
+		}
+		for _, want := range []string{"Not named in brief prompt:", primaryRel} {
 			if !strings.Contains(msg, want) {
-				t.Errorf("unread new-file brief missing %q:\n%s", want, msg)
-			}
-		}
-		for _, perFile := range []string{wireRel, stateRel} {
-			if strings.Contains(msg, perFile) {
-				t.Errorf("new-file brief demanded per-file Design page %q:\n%s", perFile, msg)
+				t.Errorf("brief for %s not citing the primary design doc missing %q:\n%s", target, want, msg)
 			}
 		}
 
-		markDocsRead(t, root, session, "", readmeRel, primaryRel)
-		cited := "Read `" + readmeRel + "` and `" + primaryRel + "`, then create `" + subDir + "/codec.go`."
-		if code, msg = spawn(t, root, session, cited); code != 0 {
-			t.Fatalf("new-file brief with README and primary read and cited: code=%d, want 0 (msg=%q)", code, msg)
+		// README read, both cited, primary still unread: allowed.
+		if code, msg = spawn(t, root, session, bothCited); code != 0 {
+			t.Fatalf("brief for %s with README read and both cited: code=%d, want 0 (msg=%q)", target, code, msg)
 		}
+	}
+
+	t.Run("directory owes the spawner only its README", func(t *testing.T) {
+		entryPagesOnly(t, "sess-brief-dir", subDir+"/", "Work in")
 	})
 
-	t.Run("README without primary design doc keeps the full set", func(t *testing.T) {
+	t.Run("path not on disk owes the spawner only its README", func(t *testing.T) {
+		entryPagesOnly(t, "sess-brief-new", subDir+"/codec.go", "Create")
+	})
+
+	t.Run("README without primary design doc owes the spawner its README and the prompt the full set", func(t *testing.T) {
 		const session = "sess-brief-noprimary"
 		root := t.TempDir()
 		readmeRel := subDir + "/README.md"
@@ -1156,22 +1194,33 @@ func TestAgentDocsReadBriefOwesEntryPagesForDirectories(t *testing.T) {
 		writeFixtureFile(t, root, wireGo, "// Design: "+wireRel+" -- sample wire\n\npackage sample\n")
 		writeFixtureFile(t, root, stateGo, "// Design: "+stateRel+" -- sample state\n\npackage sample\n")
 
+		cited := "Read `" + readmeRel + "`, `" + wireRel + "` and `" + stateRel + "`, then work in `" + subDir + "/`."
+		code, msg := spawn(t, root, session, cited)
+		if code != 2 {
+			t.Fatalf("primary-less directory brief with README unread: code=%d, want 2 (msg=%q)", code, msg)
+		}
+		if !strings.Contains(unreadBySpawner(msg), readmeRel) {
+			t.Errorf("primary-less directory brief with README unread does not owe %q:\n%s", readmeRel, msg)
+		}
+
 		markDocsRead(t, root, session, "", readmeRel)
 		readmeOnly := "Read `" + readmeRel + "`, then work in `" + subDir + "/`."
-		code, msg := spawn(t, root, session, readmeOnly)
+		code, msg = spawn(t, root, session, readmeOnly)
 		if code != 2 {
 			t.Fatalf("primary-less directory brief citing only README: code=%d, want 2 (msg=%q)", code, msg)
 		}
-		for _, want := range []string{wireRel, stateRel} {
+		if unread := unreadBySpawner(msg); unread != "" {
+			t.Errorf("primary-less directory brief with README read still owes the spawner:%s\n%s", unread, msg)
+		}
+		for _, want := range []string{"Not named in brief prompt:", wireRel, stateRel} {
 			if !strings.Contains(msg, want) {
 				t.Errorf("primary-less directory brief missing %q:\n%s", want, msg)
 			}
 		}
 
-		markDocsRead(t, root, session, "", wireRel, stateRel)
-		cited := "Read `" + readmeRel + "`, `" + wireRel + "` and `" + stateRel + "`, then work in `" + subDir + "/`."
+		// Every page cited, only the README read: allowed.
 		if code, msg = spawn(t, root, session, cited); code != 0 {
-			t.Fatalf("primary-less directory brief with every page read and cited: code=%d, want 0 (msg=%q)", code, msg)
+			t.Fatalf("primary-less directory brief with README read and every page cited: code=%d, want 0 (msg=%q)", code, msg)
 		}
 	})
 
@@ -1201,6 +1250,40 @@ func TestAgentDocsReadBriefOwesEntryPagesForDirectories(t *testing.T) {
 		}
 	})
 
+	t.Run("existing file owes the README read and the README and primary named", func(t *testing.T) {
+		const session = "sess-brief-file-entry"
+		root, readmeRel := seed(t)
+		allCited := "Read `" + readmeRel + "`, `" + primaryRel + "` and `" + wireRel + "`, then edit `" + wireGo + "`."
+
+		// The file's Design page read, README unread: the README read is owed.
+		markDocsRead(t, root, session, "", wireRel)
+		code, msg := spawn(t, root, session, allCited)
+		if code != 2 {
+			t.Fatalf("file brief with README unread: code=%d, want 2 (msg=%q)", code, msg)
+		}
+		if !strings.Contains(unreadBySpawner(msg), readmeRel) {
+			t.Errorf("file brief with README unread does not owe the spawner %q:\n%s", readmeRel, msg)
+		}
+
+		// README and Design page read, primary design doc not named: refused.
+		markDocsRead(t, root, session, "", readmeRel)
+		noPrimary := "Read `" + readmeRel + "` and `" + wireRel + "`, then edit `" + wireGo + "`."
+		code, msg = spawn(t, root, session, noPrimary)
+		if code != 2 {
+			t.Fatalf("file brief not naming the primary design doc: code=%d, want 2 (msg=%q)", code, msg)
+		}
+		for _, want := range []string{"Not named in brief prompt:", primaryRel} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("file brief not naming the primary design doc missing %q:\n%s", want, msg)
+			}
+		}
+
+		markDocsRead(t, root, session, "", primaryRel)
+		if code, msg = spawn(t, root, session, allCited); code != 0 {
+			t.Fatalf("file brief with every page read and named: code=%d, want 0 (msg=%q)", code, msg)
+		}
+	})
+
 	t.Run("directory without README falls back to the full set", func(t *testing.T) {
 		const (
 			session     = "sess-brief-orphan"
@@ -1221,8 +1304,17 @@ func TestAgentDocsReadBriefOwesEntryPagesForDirectories(t *testing.T) {
 			t.Errorf("README-less directory brief missing %q:\n%s", orphanPage, msg)
 		}
 
-		markDocsRead(t, root, session, "", orphanPage)
+		// Cited but unread: with no README the spawner still owes every page.
 		cited := "Read `" + orphanPage + "`, then work in `" + orphanDir + "/`."
+		code, msg = spawn(t, root, session, cited)
+		if code != 2 {
+			t.Fatalf("README-less directory brief citing its unread page: code=%d, want 2 (msg=%q)", code, msg)
+		}
+		if !strings.Contains(unreadBySpawner(msg), orphanPage) {
+			t.Errorf("README-less directory brief citing its unread page does not owe %q:\n%s", orphanPage, msg)
+		}
+
+		markDocsRead(t, root, session, "", orphanPage)
 		if code, msg = spawn(t, root, session, cited); code != 0 {
 			t.Fatalf("README-less directory brief with its page read and cited: code=%d, want 0 (msg=%q)", code, msg)
 		}

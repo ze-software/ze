@@ -746,16 +746,19 @@ func validLineCount(text string, allowPlus bool) bool {
 
 // ze point: documentation/directives/read-the-doc-before-you-search-or-delegate
 // agentDocsRead verifies that a subagent spawn (Claude Task/Agent or
-// Antigravity invoke_subagent) naming repository paths in its prompt both read
-// each page the brief owes for every named path in the spawner's ledger AND
-// named each of those pages in the prompt. briefRequiredPages decides the
-// pages: an existing file keeps every required page `./le doc coverage path`
-// lists; a directory or a path not yet on disk owes only the subsystem
-// README.md and primary design doc, because the edit gates already hold the
-// agent to the full per-package reading, and falls back to every required page
-// when its primary design doc is unknown. While
-// ai/doc-coverage-baseline.txt is non-empty it warns (exit 1); once empty or
-// absent it blocks (exit 2).
+// Antigravity invoke_subagent) naming repository paths in its prompt read, in
+// the spawner's ledger, each page the brief owes the spawner for every named
+// path AND named in the prompt each page the brief owes the agent.
+// briefRequiredPages decides both sets: an existing file owes every required
+// page `./le doc coverage path` lists plus the subsystem README.md, read and
+// cited, and the prompt names the primary design doc too (fileBriefPages); a
+// directory, a path not
+// yet on disk, or the subsystem README.md itself owes the spawner only that
+// README.md and the prompt the README.md and primary design doc, because the
+// agent's own edit gates hold it to the primary design doc and the full
+// per-package reading (directoryBriefPages). A path with no README.md falls
+// back to every required page, read and cited. While ai/doc-coverage-baseline.txt is non-empty it
+// warns (exit 1); once empty or absent it blocks (exit 2).
 func agentDocsRead(ctx context) *verdict {
 	prompt := stringInput(ctx.input, "prompt")
 	if strings.TrimSpace(prompt) == "" {
@@ -787,12 +790,12 @@ func agentDocsRead(ctx context) *verdict {
 			return docsGateErrorVerdict(checkout.root, "could not resolve required design docs for "+checkout.name(refPath)+": "+covErr.Error(),
 				"Repair the unreadable README or header, then try again.")
 		}
-		required, requiredErr := briefRequiredPages(checkout.root, refPath, cov)
-		if requiredErr != nil {
-			return docsGateErrorVerdict(checkout.root, "could not inspect "+checkout.name(refPath)+" for subagent brief: "+requiredErr.Error(),
+		owed, owedErr := briefRequiredPages(checkout.root, refPath, cov)
+		if owedErr != nil {
+			return docsGateErrorVerdict(checkout.root, "could not inspect "+checkout.name(refPath)+" for subagent brief: "+owedErr.Error(),
 				"Repair the unreadable path, then try again.")
 		}
-		if len(required) == 0 {
+		if len(owed.read) == 0 && len(owed.cited) == 0 {
 			continue
 		}
 		if !ledgerLoaded {
@@ -808,8 +811,8 @@ func agentDocsRead(ctx context) *verdict {
 			ledger = loaded
 			ledgerLoaded = true
 		}
-		unread := collectUnreadPages(ctx, checkout, ledger, required)
-		uncited := collectUncitedPages(prompt, checkout, required)
+		unread := collectUnreadPages(ctx, checkout, ledger, owed.read)
+		uncited := collectUncitedPages(prompt, checkout, owed.cited)
 		if len(unread) == 0 && len(uncited) == 0 {
 			continue
 		}
@@ -825,27 +828,70 @@ func agentDocsRead(ctx context) *verdict {
 	return &verdict{mode.code, formatAgentBriefMessage(checkout, gaps, mode)}
 }
 
+// briefPages is what a subagent brief owes for one path it names: read holds
+// the pages the spawner must have read before it delegates, and cited the
+// pages the prompt must name so the agent reads them.
+type briefPages struct {
+	read  []string
+	cited []string
+}
+
 // briefRequiredPages returns the pages a subagent brief owes for refPath, a
-// path the brief names. An existing file owes cov.RequiredPages: its own
-// declared // Design: pages are few and are what the brief is about. A
-// directory, or a path not yet on disk whose coverage comes from a directory
-// ancestor, owes only the subsystem README.md and primary design doc, which is
-// the gate's purpose: the per-file pages of a whole package are the edit
-// gates' demand on the agent that edits there, and asking the spawner for them
-// defeats delegation. A directory or missing path whose primary design doc is
-// unknown keeps cov.RequiredPages, so no guarded path loses its guard.
-func briefRequiredPages(root, refPath string, cov docindex.PathCoverage) ([]string, error) {
+// path the brief names. An existing file owes what fileBriefPages returns: its
+// own declared // Design: pages are few and are what the brief is about. A
+// directory, or a path not yet on disk whose coverage comes from a
+// directory ancestor, owes what directoryBriefPages returns, and so does the
+// subsystem README.md itself: every brief names it as the subsystem's entry
+// page, so naming it must not make the spawner owe the primary design doc
+// that naming the directory does not.
+func briefRequiredPages(root, refPath string, cov docindex.PathCoverage) (briefPages, error) {
 	info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(refPath)))
 	if statErr == nil {
 		if info.IsDir() {
-			return subsystemEntryPages(cov), nil
+			return directoryBriefPages(cov), nil
 		}
-		return cov.RequiredPages, nil
+		if refPath == cov.SubsystemReadme {
+			return directoryBriefPages(cov), nil
+		}
+		return fileBriefPages(cov), nil
 	}
 	if errors.Is(statErr, fs.ErrNotExist) {
-		return subsystemEntryPages(cov), nil
+		return directoryBriefPages(cov), nil
 	}
-	return nil, statErr
+	return briefPages{}, statErr
+}
+
+// fileBriefPages returns what a brief owes for a named existing file other
+// than the subsystem README.md. The spawner owes the subsystem README.md (when
+// one covers the file) and the file's cov.RequiredPages; the prompt owes the
+// README.md, the primary design doc (when known) and cov.RequiredPages. The
+// README.md and primary design doc are added here rather than taken from
+// cov.RequiredPages, which does not carry them for every file, because every
+// brief names the subsystem README.md and primary design doc.
+func fileBriefPages(cov docindex.PathCoverage) briefPages {
+	return briefPages{
+		read:  prependUniquePages(cov.RequiredPages, cov.SubsystemReadme),
+		cited: prependUniquePages(cov.RequiredPages, cov.SubsystemReadme, cov.PrimaryDesignDoc),
+	}
+}
+
+// directoryBriefPages returns what a brief owes for a named directory, a path
+// not yet on disk, or the subsystem README.md. The prompt must name
+// subsystemEntryPages, the subsystem README.md and primary design doc (every
+// required page when the README.md declares no primary design doc), so the
+// agent knows to read them.
+// The spawner owes only the README.md: the agent's own spec-edit and code-edit
+// gates hold it to the primary design doc and every per-file page before its
+// edit lands, so the spawner reading a large primary design doc whole only
+// duplicates the agent's read and defeats delegation.
+func directoryBriefPages(cov docindex.PathCoverage) briefPages {
+	cited := subsystemEntryPages(cov)
+	// An empty SubsystemReadme means no README.md covers the path: the spawner
+	// then keeps every required page rather than owing nothing.
+	if cov.SubsystemReadme == "" {
+		return briefPages{read: cited, cited: cited}
+	}
+	return briefPages{read: []string{cov.SubsystemReadme}, cited: cited}
 }
 
 // subsystemEntryPages returns the subsystem README.md and primary design doc
@@ -854,7 +900,8 @@ func briefRequiredPages(root, refPath string, cov docindex.PathCoverage) ([]stri
 // known primary implies a known README.md, and a README.md that declares no
 // primary design doc keeps every Design page of the package. It is what a plan
 // edit owes for every path it names (checkPlanDocsRead) and what a subagent
-// brief owes for a named directory or missing path (briefRequiredPages).
+// brief prompt must name for a named directory or missing path
+// (directoryBriefPages).
 func subsystemEntryPages(cov docindex.PathCoverage) []string {
 	// Without a primary design doc the reduced set would drop every Design page.
 	if cov.PrimaryDesignDoc == "" {

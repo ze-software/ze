@@ -17,11 +17,15 @@ import (
 	"testing"
 )
 
+// seedDocsReadCheckout seeds a checkout whose internal/le/sample package is
+// covered by the README.md of its enclosing required subsystem directory,
+// internal/le (docindex.FindSubsystemReadme stops at the first required
+// subsystem directory, so a README.md in internal/le/sample is never found).
 func seedDocsReadCheckout(t *testing.T, sessionID string) (root, sampleRel, readmeRel, primaryRel string) {
 	t.Helper()
 	root = t.TempDir()
 	sampleRel = "internal/le/sample/sample.go"
-	readmeRel = "internal/le/sample/README.md"
+	readmeRel = "internal/le/README.md"
 	primaryRel = "docs/architecture/sample.md"
 
 	writeFixtureFile(t, root, styleGuidePath, "# Ze Go Style\n\nFollow the style guide.\n")
@@ -30,7 +34,7 @@ func seedDocsReadCheckout(t *testing.T, sessionID string) (root, sampleRel, read
 	writeFixtureFile(t, root, "ai/doors/README.md", "# Doors\n")
 	writeFixtureFile(t, root, primaryRel, "# Sample Design\n\nArchitecture overview with no Design decisions section.\n")
 	writeFixtureFile(t, root, readmeRel,
-		"# Sample (`internal/le/sample`)\n\nOwns sample behavior.\n\n"+
+		"# le (`internal/le`)\n\nOwns sample behavior.\n\n"+
 			"## Primary design document (read first)\n\n- `"+primaryRel+"`\n\n"+
 			"## What to read before editing\n\n| Document | Why |\n|---|---|\n| `"+primaryRel+"` | Core design |\n\n"+
 			"## Packages here\n\n- `internal/le/sample` -- sample package\n")

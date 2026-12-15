@@ -953,7 +953,7 @@ func formatPlanUnreadMessage(checkout documentCheckout, rel string, groups []doc
 func formatAgentBriefMessage(checkout documentCheckout, gaps []docsBriefGap, mode docsGateOutcome) string {
 	var tb textbuf.Buffer
 	tb.Str(docsHeaderLine(mode.code, mode.label+" subagent brief is missing required subsystem doc reads or prompt citations.")).Byte('\n')
-	tb.Str("  Why: both the spawner and the subagent must see the subsystem README and primary design doc before delegated work begins.\n")
+	tb.Str("  Why: the spawner must read the subsystem README (and a named file's Design pages), and the brief must name the README and primary design doc so the subagent reads them before delegated work begins.\n")
 	for _, gap := range gaps {
 		tb.Str("    ").Str(checkout.name(gap.path)).Str(":\n")
 		if len(gap.unread) > 0 {
