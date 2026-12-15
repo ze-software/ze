@@ -32,6 +32,24 @@ type backend struct {
 	applied      map[string]struct{}
 }
 
+// tableKey uniquely identifies a kernel table by its name and nftables family.
+type tableKey struct {
+	name   string
+	family nftables.TableFamily
+}
+
+// inPlaceTableSnapshot holds the pre-apply kernel state of an existing ze_*
+// table that carries at least one surviving dynamic set and therefore must be
+// updated in place instead of deleted whole (Decision 15).
+type inPlaceTableSnapshot struct {
+	table                *nftables.Table
+	chains               []*nftables.Chain
+	sets                 []*nftables.Set
+	flowtables           []*nftables.Flowtable
+	objs                 []nftables.Obj
+	survivingDynamicSets map[string]*nftables.Set
+}
+
 // nftBatch buffers one reconciliation. Nothing may reuse its connection: a
 // lowering error can leave buffered operations or serialization errors there.
 type nftBatch struct{ conn *nftables.Conn }
@@ -79,9 +97,19 @@ func (b *backend) Apply(desired []firewall.Table) error {
 	if err != nil {
 		return fmt.Errorf("firewallnft: list tables: %w", asKernelTimeout(err))
 	}
+	desiredByKey, err := indexDesiredTablesByKey(desired)
+	if err != nil {
+		return err
+	}
+
 	// Delete only tables this Apply owns: current desired names and tables
 	// applied by this backend instance earlier. Unknown ze_* tables may belong
 	// to another Ze producer or process and must not be swept by prefix alone.
+	//
+	// Tables that already exist in the kernel and hold at least one surviving
+	// dynamic set (same name, flags, key type, and size) are NOT deleted whole:
+	// they are updated in place inside the same atomic batch so runtime-learned
+	// entries and remaining timeouts survive unrelated reloads (Decision 15).
 	//
 	// This loop is also where a withdrawn route stops being enforced. RFC 8955
 	// Section 4 carries a flow specification in MP_REACH_NLRI and
@@ -92,6 +120,7 @@ func (b *backend) Apply(desired []firewall.Table) error {
 	// takes the rules out of the kernel. RFC 8955 states no withdrawal rule of
 	// its own: it never uses the word.
 	deletes := make([]*nftables.Table, 0, len(currentTables))
+	inPlace := make(map[tableKey]*inPlaceTableSnapshot)
 	for _, ct := range currentTables {
 		if sweepLegacy && b.isLegacyTable(ct) {
 			// An earlier ze build wrote this table without the ownership prefix,
@@ -102,12 +131,24 @@ func (b *backend) Apply(desired []firewall.Table) error {
 			deletes = append(deletes, ct)
 			continue
 		}
-		if b.shouldDeleteTable(ct, desiredNames) {
-			deletes = append(deletes, ct)
+		if !b.shouldDeleteTable(ct, desiredNames) {
+			continue
 		}
+		key := tableKey{name: ct.Name, family: ct.Family}
+		if dt, ok := desiredByKey[key]; ok && hasDesiredDynamicSet(dt) {
+			snap, hasSurviving, snapErr := snapshotInPlaceTable(b.conn, ct, dt)
+			if snapErr != nil {
+				return fmt.Errorf("firewallnft: snapshot table %q: %w", ct.Name, asKernelTimeout(snapErr))
+			}
+			if hasSurviving {
+				inPlace[key] = snap
+				continue
+			}
+		}
+		deletes = append(deletes, ct)
 	}
 
-	spec := batchBufferSpecFor(len(deletes), desired)
+	spec := batchBufferSpecFor(len(deletes)+inPlaceExtraOps(inPlace), desired)
 	conn, err := b.newBatchConn(&spec)
 	if err != nil {
 		return fmt.Errorf("firewallnft: prepare netlink batch: %w", err)
@@ -117,8 +158,20 @@ func (b *backend) Apply(desired []firewall.Table) error {
 		batch.conn.DelTable(ct)
 	}
 
-	// Create or replace desired tables.
+	// Create or replace desired tables, updating tables with surviving dynamic
+	// sets in place inside the same atomic batch.
 	for i := range desired {
+		family, famErr := lowerFamily(desired[i].Family)
+		if famErr != nil {
+			return fmt.Errorf("firewallnft: table %q: %w", desired[i].Name, famErr)
+		}
+		key := tableKey{name: desired[i].Name, family: family}
+		if snap, ok := inPlace[key]; ok {
+			if err := batch.applyTableInPlace(&desired[i], snap); err != nil {
+				return fmt.Errorf("firewallnft: table %q: %w", desired[i].Name, err)
+			}
+			continue
+		}
 		if err := batch.applyTable(&desired[i]); err != nil {
 			return fmt.Errorf("firewallnft: table %q: %w", desired[i].Name, err)
 		}
@@ -239,6 +292,355 @@ func tableNameSet(tables []firewall.Table) map[string]struct{} {
 	return result
 }
 
+func indexDesiredTablesByKey(tables []firewall.Table) (map[tableKey]*firewall.Table, error) {
+	byKey := make(map[tableKey]*firewall.Table, len(tables))
+	for i := range tables {
+		family, err := lowerFamily(tables[i].Family)
+		if err != nil {
+			return nil, fmt.Errorf("firewallnft: table %q: %w", tables[i].Name, err)
+		}
+		byKey[tableKey{name: tables[i].Name, family: family}] = &tables[i]
+	}
+	return byKey, nil
+}
+
+func hasDesiredDynamicSet(tbl *firewall.Table) bool {
+	for i := range tbl.Sets {
+		if tbl.Sets[i].Flags&firewall.SetFlagDynamic != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// findSurvivingDynamicSets returns every dynamic set in desired that already
+// exists in kernelSets with matching name, flags, key type, and size.
+// Set-level timeout is intentionally not required to match so timeout-only
+// edits keep the live set untouched while per-rule expr.Dynset.Timeout carries
+// the updated timeout for subsequent insertions and refreshes (Decision 15).
+func findSurvivingDynamicSets(desired *firewall.Table, kernelSets []*nftables.Set) (map[string]*nftables.Set, error) {
+	byName := make(map[string]*nftables.Set, len(kernelSets))
+	for _, ks := range kernelSets {
+		if ks.Anonymous {
+			continue
+		}
+		byName[ks.Name] = ks
+	}
+	var surviving map[string]*nftables.Set
+	for i := range desired.Sets {
+		ds := &desired.Sets[i]
+		if ds.Flags&firewall.SetFlagDynamic == 0 {
+			continue
+		}
+		ks, ok := byName[ds.Name]
+		if !ok {
+			continue
+		}
+		compat, err := dynamicSetCompatible(ds, ks)
+		if err != nil {
+			return nil, fmt.Errorf("set %q: %w", ds.Name, err)
+		}
+		if !compat {
+			continue
+		}
+		if surviving == nil {
+			surviving = make(map[string]*nftables.Set)
+		}
+		surviving[ds.Name] = ks
+	}
+	return surviving, nil
+}
+
+func dynamicSetCompatible(ds *firewall.Set, ks *nftables.Set) (bool, error) {
+	if !ks.Dynamic {
+		return false, nil
+	}
+	if ks.HasTimeout != (ds.Flags&firewall.SetFlagTimeout != 0) {
+		return false, nil
+	}
+	if ks.Interval != (ds.Flags&firewall.SetFlagInterval != 0) {
+		return false, nil
+	}
+	if ks.Constant != (ds.Flags&firewall.SetFlagConstant != 0) {
+		return false, nil
+	}
+	wantKeyType, err := lowerSetType(ds.Type)
+	if err != nil {
+		return false, err
+	}
+	if ks.KeyType.Name != wantKeyType.Name {
+		return false, nil
+	}
+	return ks.Size == ds.Size, nil
+}
+
+// snapshotInPlaceTable inspects an existing kernel table and returns a
+// snapshot with ok=true when at least one dynamic set in desired survives
+// unchanged; returns ok=false when no dynamic set survives so the caller falls
+// back to ordinary table delete and recreate.
+func snapshotInPlaceTable(conn *nftables.Conn, ct *nftables.Table, desired *firewall.Table) (*inPlaceTableSnapshot, bool, error) {
+	sets, err := conn.GetSets(ct)
+	if err != nil {
+		return nil, false, fmt.Errorf("get sets: %w", err)
+	}
+	surviving, err := findSurvivingDynamicSets(desired, sets)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(surviving) == 0 {
+		return nil, false, nil
+	}
+	allChains, err := conn.ListChainsOfTableFamily(ct.Family)
+	if err != nil {
+		return nil, false, fmt.Errorf("list chains: %w", err)
+	}
+	tableChains := make([]*nftables.Chain, 0, len(allChains))
+	for _, kc := range allChains {
+		if kc.Table == nil {
+			continue
+		}
+		if kc.Table.Name != ct.Name {
+			continue
+		}
+		tableChains = append(tableChains, kc)
+	}
+	flowtables, err := conn.ListFlowtables(ct)
+	if err != nil {
+		return nil, false, fmt.Errorf("list flowtables: %w", err)
+	}
+	objs, err := conn.GetNamedObjects(ct)
+	if err != nil {
+		return nil, false, fmt.Errorf("get objects: %w", err)
+	}
+	return &inPlaceTableSnapshot{
+		table:                ct,
+		chains:               tableChains,
+		sets:                 sets,
+		flowtables:           flowtables,
+		objs:                 objs,
+		survivingDynamicSets: surviving,
+	}, true, nil
+}
+
+// snapshotFromModelTable builds a synthetic inPlaceTableSnapshot representing
+// the kernel state that applying current will produce, for pre-building an
+// in-place compensation rollback batch back to desired (restore_linux.go).
+// Returns ok=false when no dynamic set survives between current and desired.
+func snapshotFromModelTable(current, desired *firewall.Table) (*inPlaceTableSnapshot, bool, error) {
+	if current.Name != desired.Name {
+		return nil, false, nil
+	}
+	if current.Family != desired.Family {
+		return nil, false, nil
+	}
+	family, err := lowerFamily(current.Family)
+	if err != nil {
+		return nil, false, err
+	}
+	kt := &nftables.Table{Name: current.Name, Family: family}
+	sets := make([]*nftables.Set, 0, len(current.Sets))
+	for i := range current.Sets {
+		ns, _, err := lowerSet(kt, &current.Sets[i])
+		if err != nil {
+			return nil, false, fmt.Errorf("set %q: %w", current.Sets[i].Name, err)
+		}
+		sets = append(sets, ns)
+	}
+	surviving, err := findSurvivingDynamicSets(desired, sets)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(surviving) == 0 {
+		return nil, false, nil
+	}
+	chains := make([]*nftables.Chain, 0, len(current.Chains))
+	for i := range current.Chains {
+		c, err := lowerChainShell(kt, &current.Chains[i])
+		if err != nil {
+			return nil, false, fmt.Errorf("chain %q: %w", current.Chains[i].Name, err)
+		}
+		chains = append(chains, c)
+	}
+	flowtables := make([]*nftables.Flowtable, 0, len(current.Flowtables))
+	for i := range current.Flowtables {
+		flowtables = append(flowtables, &nftables.Flowtable{Table: kt, Name: current.Flowtables[i].Name})
+	}
+	objs := make([]nftables.Obj, 0, len(current.CtHelpers))
+	for i := range current.CtHelpers {
+		obj, err := lowerCtHelper(kt, &current.CtHelpers[i])
+		if err != nil {
+			return nil, false, fmt.Errorf("ct helper %q: %w", current.CtHelpers[i].Name, err)
+		}
+		objs = append(objs, obj)
+	}
+	return &inPlaceTableSnapshot{
+		table:                kt,
+		chains:               chains,
+		sets:                 sets,
+		flowtables:           flowtables,
+		objs:                 objs,
+		survivingDynamicSets: surviving,
+	}, true, nil
+}
+
+func inPlaceExtraOps(inPlace map[tableKey]*inPlaceTableSnapshot) int {
+	extra := 0
+	for _, snap := range inPlace {
+		// FlushChain + potential DelChain per existing chain, plus DelSet,
+		// DelFlowtable, and DeleteObject.
+		extra += len(snap.chains)*2 + len(snap.sets) + len(snap.flowtables) + len(snap.objs)
+	}
+	return extra
+}
+
+func chainMatchesKernel(family nftables.TableFamily, kc *nftables.Chain, dc *firewall.Chain) (bool, error) {
+	kcIsBase := kc.Hooknum != nil && kc.Priority != nil
+	if kcIsBase != dc.IsBase {
+		return false, nil
+	}
+	if !dc.IsBase {
+		return true, nil
+	}
+	wantHook, err := lowerHook(family, dc.Hook)
+	if err != nil {
+		return false, err
+	}
+	if *kc.Hooknum != *wantHook {
+		return false, nil
+	}
+	if int32(*kc.Priority) != dc.Priority {
+		return false, nil
+	}
+	wantType, err := lowerChainType(dc.Type)
+	if err != nil {
+		return false, err
+	}
+	if kc.Type != wantType {
+		return false, nil
+	}
+	wantPolicy, err := lowerPolicy(dc.Policy)
+	if err != nil {
+		return false, err
+	}
+	if kc.Policy == nil {
+		return false, nil
+	}
+	return *kc.Policy == wantPolicy, nil
+}
+
+// applyTableInPlace updates an existing kernel table in place inside one
+// atomic netlink batch so surviving dynamic sets keep their live elements and
+// remaining timeouts across reloads (Decision 15):
+//  1. Flush all existing chains to release rule references to old sets/chains.
+//  2. Delete removed chains and base chains whose hook/priority/type/policy changed.
+//  3. Delete removed sets, non-dynamic sets, and resized/re-familied dynamic sets,
+//     leaving every surviving dynamic set untouched.
+//  4. Delete old flowtables and ct helper objects.
+//  5. Add desired non-dynamic sets and new/resized dynamic sets; map surviving
+//     dynamic sets directly from the kernel snapshot for rule lowering.
+//  6. Add desired flowtables, ct helpers, and new/recreated chains.
+//  7. Add all desired rules to every desired chain.
+func (b nftBatch) applyTableInPlace(tbl *firewall.Table, snap *inPlaceTableSnapshot) error {
+	t := snap.table
+
+	// 1. Flush every existing chain first to drop rule references.
+	for _, kc := range snap.chains {
+		b.conn.FlushChain(kc)
+	}
+
+	// 2. Delete chains no longer present or whose base attributes changed.
+	desiredChains := make(map[string]*firewall.Chain, len(tbl.Chains))
+	for i := range tbl.Chains {
+		desiredChains[tbl.Chains[i].Name] = &tbl.Chains[i]
+	}
+	keptChains := make(map[string]*nftables.Chain, len(snap.chains))
+	for _, kc := range snap.chains {
+		dc, wanted := desiredChains[kc.Name]
+		if !wanted {
+			b.conn.DelChain(kc)
+			continue
+		}
+		matches, err := chainMatchesKernel(t.Family, kc, dc)
+		if err != nil {
+			return fmt.Errorf("chain %q: %w", dc.Name, err)
+		}
+		if !matches {
+			b.conn.DelChain(kc)
+			continue
+		}
+		keptChains[kc.Name] = kc
+	}
+
+	// 3. Delete sets other than surviving dynamic sets. Anonymous sets are
+	// already freed by FlushChain above and must not be deleted explicitly.
+	for _, ks := range snap.sets {
+		if ks.Anonymous {
+			continue
+		}
+		if _, keep := snap.survivingDynamicSets[ks.Name]; keep {
+			continue
+		}
+		b.conn.DelSet(ks)
+	}
+
+	// 4. Delete old flowtables and stateful objects.
+	for _, kft := range snap.flowtables {
+		b.conn.DelFlowtable(kft)
+	}
+	for _, kobj := range snap.objs {
+		b.conn.DeleteObject(kobj)
+	}
+
+	// 5. Register surviving dynamic sets into sets map and add all other sets.
+	sets := make(map[string]*nftables.Set, len(tbl.Sets))
+	for i := range tbl.Sets {
+		ds := &tbl.Sets[i]
+		if ks, keep := snap.survivingDynamicSets[ds.Name]; keep {
+			sets[ds.Name] = ks
+			continue
+		}
+		ns, err := b.applySet(t, ds)
+		if err != nil {
+			return fmt.Errorf("set %q: %w", ds.Name, err)
+		}
+		sets[ds.Name] = ns
+	}
+
+	// 6. Add desired flowtables, ct helpers, and new/recreated chains.
+	for i := range tbl.Flowtables {
+		if err := b.applyFlowtable(t, &tbl.Flowtables[i]); err != nil {
+			return fmt.Errorf("flowtable %q: %w", tbl.Flowtables[i].Name, err)
+		}
+	}
+	for i := range tbl.CtHelpers {
+		obj, err := lowerCtHelper(t, &tbl.CtHelpers[i])
+		if err != nil {
+			return fmt.Errorf("ct helper %q: %w", tbl.CtHelpers[i].Name, err)
+		}
+		b.conn.AddObj(obj)
+	}
+	chains := make([]*nftables.Chain, len(tbl.Chains))
+	for i := range tbl.Chains {
+		if kc, kept := keptChains[tbl.Chains[i].Name]; kept {
+			chains[i] = kc
+			continue
+		}
+		c, err := b.addChain(t, &tbl.Chains[i])
+		if err != nil {
+			return fmt.Errorf("chain %q: %w", tbl.Chains[i].Name, err)
+		}
+		chains[i] = c
+	}
+
+	// 7. Add all desired rules once every chain and set exists.
+	for i := range tbl.Chains {
+		if err := b.addChainRules(t, sets, chains[i], &tbl.Chains[i]); err != nil {
+			return fmt.Errorf("chain %q: %w", tbl.Chains[i].Name, err)
+		}
+	}
+	return nil
+}
+
 func (b nftBatch) applyTable(tbl *firewall.Table) error {
 	family, err := lowerFamily(tbl.Family)
 	if err != nil {
@@ -307,9 +709,7 @@ func (b nftBatch) applyTable(tbl *firewall.Table) error {
 	return nil
 }
 
-// addChain adds one chain, with its hook and policy when it is a base chain,
-// and none of its rules: applyTable adds the rules once every chain exists.
-func (b nftBatch) addChain(t *nftables.Table, chain *firewall.Chain) (*nftables.Chain, error) {
+func lowerChainShell(t *nftables.Table, chain *firewall.Chain) (*nftables.Chain, error) {
 	c := &nftables.Chain{
 		Name:  chain.Name,
 		Table: t,
@@ -332,6 +732,16 @@ func (b nftBatch) addChain(t *nftables.Table, chain *firewall.Chain) (*nftables.
 		c.Priority = new(nftables.ChainPriority(chain.Priority))
 		c.Policy = &policy
 	}
+	return c, nil
+}
+
+// addChain adds one chain, with its hook and policy when it is a base chain,
+// and none of its rules: applyTable adds the rules once every chain exists.
+func (b nftBatch) addChain(t *nftables.Table, chain *firewall.Chain) (*nftables.Chain, error) {
+	c, err := lowerChainShell(t, chain)
+	if err != nil {
+		return nil, err
+	}
 	return b.conn.AddChain(c), nil
 }
 
@@ -340,37 +750,42 @@ func (b nftBatch) addChain(t *nftables.Table, chain *firewall.Chain) (*nftables.
 func (b nftBatch) addChainRules(t *nftables.Table, sets map[string]*nftables.Set, c *nftables.Chain, chain *firewall.Chain) error {
 	ctx := &lowerCtx{conn: b.conn, table: t, sets: sets}
 	for i := range chain.Terms {
+		term := &chain.Terms[i]
 		// A term is usually one rule, and is two in an inet table when an
 		// action rewrites a network-header field: lowerTerm carries why.
 		// Every rule of a term takes the term's name, which is what lets
 		// mergeRuleCounters put the two rules' packets back under the one
 		// term the operator wrote.
-		rules, err := lowerTerm(ctx, &chain.Terms[i])
+		rules, err := lowerTerm(ctx, term)
 		if err != nil {
-			return fmt.Errorf("term %q: %w", chain.Terms[i].Name, err)
+			return fmt.Errorf("term %q: %w", term.Name, err)
 		}
 		for _, rule := range rules {
-			// Ensure the rule carries at least one counter expression so
-			// `show firewall ruleset` can always report per-term packet and
-			// byte counts. The counter goes at the term's match/action
-			// boundary, which is what makes it count the term's own packets:
-			// nftables evaluates a rule from left to right and abandons it at
-			// the first match that fails, so a counter ahead of the matches
-			// counts every packet the chain offered this rule (loweredRule,
-			// lower_linux.go). If the operator already declared an explicit
-			// `counter` action (lowered to an expr.Counter in the actions),
-			// use theirs -- a second one would give us two Counter exprs on
-			// the wire and readRuleCounter would silently pick whichever
-			// comes first, making any named/explicit counter inaccessible.
 			exprs := rule.exprs
-			if !hasCounterExpr(exprs) {
-				exprs = rule.withCounter()
+			var userData []byte
+			if !term.SuppressCounter {
+				// Ensure the rule carries at least one counter expression so
+				// `show firewall ruleset` can always report per-term packet and
+				// byte counts. The counter goes at the term's match/action
+				// boundary, which is what makes it count the term's own packets:
+				// nftables evaluates a rule from left to right and abandons it at
+				// the first match that fails, so a counter ahead of the matches
+				// counts every packet the chain offered this rule (loweredRule,
+				// lower_linux.go). If the operator already declared an explicit
+				// `counter` action (lowered to an expr.Counter in the actions),
+				// use theirs -- a second one would give us two Counter exprs on
+				// the wire and readRuleCounter would silently pick whichever
+				// comes first, making any named/explicit counter inaccessible.
+				if !hasCounterExpr(exprs) {
+					exprs = rule.withCounter()
+				}
+				userData = []byte(term.Name)
 			}
 			b.conn.AddRule(&nftables.Rule{
 				Table:    t,
 				Chain:    c,
 				Exprs:    exprs,
-				UserData: []byte(chain.Terms[i].Name),
+				UserData: userData,
 			})
 		}
 	}
@@ -462,8 +877,12 @@ func (b *backend) GetCounters(tableName string) ([]firewall.ChainCounters, error
 		return nil, fmt.Errorf("firewallnft: list chains: %w", err)
 	}
 
-	var result []firewall.ChainCounters
+	tableChains := make([]*nftables.Chain, 0, len(chains))
+	rulesByChain := make(map[string][]*nftables.Rule, len(chains))
 	for _, c := range chains {
+		if c.Table == nil {
+			continue
+		}
 		if c.Table.Name != tableName {
 			continue
 		}
@@ -471,12 +890,90 @@ func (b *backend) GetCounters(tableName string) ([]firewall.ChainCounters, error
 		if err != nil {
 			return nil, fmt.Errorf("firewallnft: get rules for chain %q: %w", c.Name, err)
 		}
+		tableChains = append(tableChains, c)
+		rulesByChain[c.Name] = rules
+	}
+	return collectChainCounters(tableChains, rulesByChain), nil
+}
+
+// collectChainCounters builds per-chain term counters for every operator chain
+// in chains, attributing counters on synthetic _ze_dyn_*_act helper rules back
+// to the owning operator chain and omitting synthetic helper chains from the
+// result.
+func collectChainCounters(chains []*nftables.Chain, rulesByChain map[string][]*nftables.Rule) []firewall.ChainCounters {
+	result := make([]firewall.ChainCounters, 0, len(chains))
+	for _, c := range chains {
+		if firewall.IsDynamicHelperChain(c.Name) {
+			continue
+		}
+		opRules := rulesByChain[c.Name]
+		expanded := make([]*nftables.Rule, 0, len(opRules))
+		for _, r := range opRules {
+			if len(r.UserData) == 0 {
+				target := ruleJumpTarget(r)
+				if firewall.IsDynamicHelperChain(target) {
+					expanded = append(expanded, collectDynamicHelperRules(target, rulesByChain)...)
+					continue
+				}
+			}
+			expanded = append(expanded, r)
+		}
 		result = append(result, firewall.ChainCounters{
 			Chain: c.Name,
-			Terms: mergeRuleCounters(rules),
+			Terms: mergeRuleCounters(expanded),
 		})
 	}
-	return result, nil
+	return result
+}
+
+// ruleJumpTarget returns the target chain name when r carries a Jump or Goto
+// verdict, or "" otherwise.
+func ruleJumpTarget(r *nftables.Rule) string {
+	for _, e := range r.Exprs {
+		v, ok := e.(*expr.Verdict)
+		if !ok {
+			continue
+		}
+		// Only jump and goto verdicts transfer control to another chain.
+		//exhaustive:ignore
+		switch v.Kind {
+		case expr.VerdictJump, expr.VerdictGoto:
+			return v.Chain
+		}
+	}
+	return ""
+}
+
+// collectDynamicHelperRules walks synthetic _ze_dyn_ helper chains reachable
+// from startChain and collects every rule carrying non-empty UserData (the
+// single final action rule of the operator term). A visited set prevents
+// revisiting a shared _act chain reached through multiple goto branches.
+func collectDynamicHelperRules(startChain string, rulesByChain map[string][]*nftables.Rule) []*nftables.Rule {
+	if !firewall.IsDynamicHelperChain(startChain) {
+		return nil
+	}
+	visited := make(map[string]bool)
+	queue := []string{startChain}
+	var found []*nftables.Rule
+	for len(queue) > 0 {
+		curr := queue[0]
+		queue = queue[1:]
+		if visited[curr] {
+			continue
+		}
+		visited[curr] = true
+		for _, hr := range rulesByChain[curr] {
+			if len(hr.UserData) > 0 {
+				found = append(found, hr)
+				continue
+			}
+			target := ruleJumpTarget(hr)
+			if firewall.IsDynamicHelperChain(target) && !visited[target] {
+				queue = append(queue, target)
+			}
+		}
+	}
+	return found
 }
 
 // mergeRuleCounters turns one chain's kernel rules into one TermCounter per

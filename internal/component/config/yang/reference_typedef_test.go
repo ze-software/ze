@@ -391,3 +391,97 @@ func TestReaderExtensionReachesSource(t *testing.T) {
 		"acme-consumer/static-only": false,
 	}, seenValidate)
 }
+
+// VALIDATES: ze:packet-set-address-group-reader and ze:packet-set-address-group-target
+// reach ReferenceContext independently of ze:sourced-address-group-reader.
+// PREVENTS: stored-feed-only readers implicitly accepting packet-set groups or
+// dropping target-only enforcement on add-to-group leaves.
+func TestPacketSetExtensionsReachSource(t *testing.T) {
+	const module = `module ze-packet-set-probe-conf {
+    namespace "urn:ze:packet-set-probe";
+    prefix psp;
+    import ze-extensions { prefix ze; }
+    typedef addr-member {
+        type string;
+        ze:reference "packet-set-probe";
+    }
+    container consumer {
+        leaf-list stored-only {
+            type addr-member;
+            ze:sourced-address-group-reader;
+        }
+        leaf-list packet-reader {
+            type addr-member;
+            ze:sourced-address-group-reader;
+            ze:packet-set-address-group-reader;
+        }
+        leaf target-only {
+            type string;
+            ze:reference "packet-set-probe";
+            ze:packet-set-address-group-target;
+        }
+    }
+}`
+	schema, err := compileTypedProbe(t, module)
+	require.NoError(t, err)
+
+	consumer := schema.ModuleRoot("ze-packet-set-probe-conf").DataChild("consumer")
+	assert.False(t, HasPacketSetAddressGroupReader(nil))
+	assert.False(t, HasPacketSetAddressGroupTarget(nil))
+
+	assert.False(t, HasPacketSetAddressGroupReader(consumer.DataChild("stored-only").Node()))
+	assert.False(t, HasPacketSetAddressGroupTarget(consumer.DataChild("stored-only").Node()))
+
+	assert.True(t, HasPacketSetAddressGroupReader(consumer.DataChild("packet-reader").Node()))
+	assert.False(t, HasPacketSetAddressGroupTarget(consumer.DataChild("packet-reader").Node()))
+
+	assert.False(t, HasPacketSetAddressGroupReader(consumer.DataChild("target-only").Node()))
+	assert.True(t, HasPacketSetAddressGroupTarget(consumer.DataChild("target-only").Node()))
+
+	type caps struct {
+		stored bool
+		packet bool
+		target bool
+	}
+	seenValidate := make(map[string]caps)
+	seenComplete := make(map[string]caps)
+	RegisterContextReferenceSource("packet-set-probe", func(_ map[string]any, at []string, ctx ReferenceContext) ReferenceAnswer {
+		key := strings.Join(at, "/")
+		c := caps{
+			stored: ctx.ReadsSourcedAddressGroups,
+			packet: ctx.ReadsPacketSetAddressGroups,
+			target: ctx.PacketSetTargetOnly,
+		}
+		if ctx.Completion {
+			seenComplete[key] = c
+		} else if !ctx.SchemaOnly {
+			seenValidate[key] = c
+		}
+		return ReferenceAnswer{
+			Names: []string{"@recent"},
+			Check: func(string) error { return nil },
+		}
+	})
+	t.Cleanup(func() { delete(referenceSources, "packet-set-probe") })
+
+	v := NewValidator(schema)
+	root := map[string]any{
+		"consumer": map[string]any{
+			"stored-only":   []string{"@recent"},
+			"packet-reader": []string{"@recent"},
+			"target-only":   "@recent",
+		},
+	}
+	require.Empty(t, v.ValidateReferences(root))
+	want := map[string]caps{
+		"consumer/stored-only":   {stored: true, packet: false, target: false},
+		"consumer/packet-reader": {stored: true, packet: true, target: false},
+		"consumer/target-only":   {stored: false, packet: false, target: true},
+	}
+	assert.Equal(t, want, seenValidate)
+
+	_ = v.ReferenceInstances(root, []string{"consumer", "stored-only"})
+	_ = v.ReferenceInstances(root, []string{"consumer", "packet-reader"})
+	_ = v.ReferenceInstances(root, []string{"consumer", "target-only"})
+	assert.Equal(t, want, seenComplete)
+}

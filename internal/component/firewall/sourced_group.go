@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -46,12 +47,15 @@ type AppliedInterval struct {
 }
 
 // AppliedDestTerm describes one firewall term whose destination-address leaf
-// names at least one sourced policy address-group, along with its concrete
-// applied intervals per family.
+// names at least one sourced or dynamic policy address-group, along with its
+// concrete applied intervals per family (or Indeterminate when packet-learned
+// dynamic destinations are present).
 type AppliedDestTerm struct {
 	Chain         string            `json:"chain"`
 	Term          string            `json:"term"`
-	SourcedGroups []string          `json:"sourced-groups"`
+	SourcedGroups []string          `json:"sourced-groups,omitempty"`
+	DynamicGroups []string          `json:"dynamic-groups,omitempty"`
+	Indeterminate bool              `json:"indeterminate,omitempty"`
 	IntervalsV4   []AppliedInterval `json:"intervals-v4,omitempty"`
 	IntervalsV6   []AppliedInterval `json:"intervals-v6,omitempty"`
 }
@@ -219,9 +223,15 @@ func ResolveAddressLeafWithDatasets(leaf string, members []string, groups policy
 		}
 	}
 
-	sourcedGroups, err := detectSourcedGroups(leaf, members, groups)
+	sourcedGroups, dynamicSpecs, err := detectLiveGroups(leaf, members, groups)
 	if err != nil {
 		return ResolvedAddressLeaf{}, err
+	}
+	if len(dynamicSpecs) > 0 {
+		if err := validateLiteralMembers(leaf, members); err != nil {
+			return ResolvedAddressLeaf{}, err
+		}
+		return resolveDynamicAddressList(leaf, members, sourcedGroups, dynamicSpecs, groups, datasets)
 	}
 	if len(sourcedGroups) == 0 {
 		return ResolveAddressLeaf(leaf, members, groups)
@@ -234,15 +244,17 @@ func ResolveAddressLeafWithDatasets(leaf string, members []string, groups policy
 	return resolveSourcedAddressList(leaf, members, sourcedGroups, groups, datasets)
 }
 
-func detectSourcedGroups(leaf string, members []string, groups policygroup.Lookup) ([]string, error) {
-	seen := make(map[string]struct{})
+func detectLiveGroups(leaf string, members []string, groups policygroup.Lookup) ([]string, []policygroup.PacketSetSpec, error) {
+	sourcedSeen := make(map[string]struct{})
+	dynSeen := make(map[string]struct{})
+	var dynSpecs []policygroup.PacketSetSpec
 	for _, member := range members {
 		name, isRef := strings.CutPrefix(member, "@")
 		if !isRef {
 			continue
 		}
 		if !groups.Delivered() {
-			return nil, opererr.New(
+			return nil, nil, opererr.New(
 				"The policy section was not delivered to this process.",
 				"Address group references require the policy definitions.",
 				"declare policy among the roots this process reads",
@@ -250,20 +262,196 @@ func detectSourcedGroups(leaf string, members []string, groups policygroup.Looku
 		}
 		groupNode, found := groups.Group(policygroup.KindAddress, name)
 		if !found {
-			return nil, policygroup.UnknownGroupError(leaf, name)
+			return nil, nil, policygroup.UnknownGroupError(leaf, name)
+		}
+		spec, isPacketSet, err := policygroup.ParsePacketSet(name, groupNode)
+		if err != nil {
+			return nil, nil, err
+		}
+		if isPacketSet {
+			if _, dup := dynSeen[spec.Name]; !dup {
+				dynSeen[spec.Name] = struct{}{}
+				dynSpecs = append(dynSpecs, spec)
+			}
+			continue
 		}
 		_, isSourced, err := policygroup.IsSourced(name, groupNode)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if isSourced {
-			seen[name] = struct{}{}
+			sourcedSeen[name] = struct{}{}
 		}
 	}
-	if len(seen) == 0 {
-		return nil, nil
+	var sourcedGroups []string
+	if len(sourcedSeen) > 0 {
+		sourcedGroups = slices.Sorted(maps.Keys(sourcedSeen))
 	}
-	return slices.Sorted(maps.Keys(seen)), nil
+	return sourcedGroups, dynSpecs, nil
+}
+
+func resolveDynamicAddressList(
+	leaf string,
+	members []string,
+	sourcedGroups []string,
+	dynamicSpecs []policygroup.PacketSetSpec,
+	groups policygroup.Lookup,
+	datasets SourcedDatasetView,
+) (ResolvedAddressLeaf, error) {
+	out := ResolvedAddressLeaf{
+		Present:       true,
+		Leaf:          leaf,
+		HasSourced:    len(sourcedGroups) > 0,
+		SourcedGroups: sourcedGroups,
+		HasDynamic:    true,
+		DynamicGroups: dynamicSpecs,
+		Resolution: policygroup.Resolution{
+			Values: make([]policygroup.Contribution, len(members)),
+		},
+	}
+	if len(members) == 1 {
+		if name, ok := strings.CutPrefix(members[0], "@"); ok {
+			out.IsLoneGroup = true
+			out.LoneGroupName = name
+		}
+	}
+
+	var allV4 []policygroup.AddrInterval
+	var allV6 []policygroup.AddrInterval
+	var staticV4 []netip.Prefix
+	var staticV6 []netip.Prefix
+
+	for i, token := range members {
+		contrib := &out.Resolution.Values[i]
+		contrib.Token = token
+		name, isRef := strings.CutPrefix(token, "@")
+		if !isRef {
+			p, _, err := policygroup.Classify(leaf, token)
+			if err != nil {
+				return ResolvedAddressLeaf{}, err
+			}
+			contrib.Kind = kindLiteral
+			if p.Addr().Is4() {
+				contrib.HasIPv4 = true
+				out.HasOrdinaryV4 = true
+				if out.HasSourced {
+					allV4 = append(allV4, policygroup.PrefixInterval(p))
+				} else {
+					staticV4 = append(staticV4, p)
+				}
+			} else {
+				contrib.HasIPv6 = true
+				out.HasOrdinaryV6 = true
+				if out.HasSourced {
+					allV6 = append(allV6, policygroup.PrefixInterval(p))
+				} else {
+					staticV6 = append(staticV6, p)
+				}
+			}
+			continue
+		}
+
+		groupNode, found := groups.Group(policygroup.KindAddress, name)
+		if !found {
+			return ResolvedAddressLeaf{}, policygroup.UnknownGroupError(leaf, name)
+		}
+		spec, isPacketSet, err := policygroup.ParsePacketSet(name, groupNode)
+		if err != nil {
+			return ResolvedAddressLeaf{}, err
+		}
+		if isPacketSet {
+			contrib.Kind = kindPacketSet
+			contrib.Source = spec.Source
+			if spec.Family == familyLabelIPv4 {
+				contrib.HasIPv4 = true
+			} else {
+				contrib.HasIPv6 = true
+			}
+			continue
+		}
+
+		sourceNode, isSourced, err := policygroup.IsSourced(name, groupNode)
+		if err != nil {
+			return ResolvedAddressLeaf{}, err
+		}
+		contrib.Source = sourceNode
+		contrib.Inverted = isGroupInverted(groupNode)
+
+		if isSourced {
+			v4, v6, err := resolveSourcedMemberIntoContribution(name, contrib, datasets)
+			if err != nil {
+				return ResolvedAddressLeaf{}, err
+			}
+			if contrib.HasIPv4 {
+				out.HasOrdinaryV4 = true
+			}
+			if contrib.HasIPv6 {
+				out.HasOrdinaryV6 = true
+			}
+			allV4 = append(allV4, v4...)
+			allV6 = append(allV6, v6...)
+			continue
+		}
+
+		if sourceNode == "" {
+			contrib.Kind = kindEmptyGroup
+			continue
+		}
+		resolved, err := policygroup.ResolveStatic(leaf, []string{token}, groups)
+		if err != nil {
+			return ResolvedAddressLeaf{}, err
+		}
+		if len(resolved.Values) != 1 {
+			return ResolvedAddressLeaf{}, fmt.Errorf("firewall: unexpected static resolution for @%s", name)
+		}
+		val := resolved.Values[0]
+		contrib.Kind = val.Kind
+		contrib.HasIPv4 = val.HasIPv4
+		contrib.HasIPv6 = val.HasIPv6
+		if len(val.IPv4) > 0 {
+			out.HasOrdinaryV4 = true
+			if out.HasSourced {
+				allV4 = append(allV4, policygroup.PrefixesToIntervals(val.IPv4)...)
+			} else {
+				staticV4 = append(staticV4, val.IPv4...)
+			}
+		}
+		if len(val.IPv6) > 0 {
+			out.HasOrdinaryV6 = true
+			if out.HasSourced {
+				allV6 = append(allV6, policygroup.PrefixesToIntervals(val.IPv6)...)
+			} else {
+				staticV6 = append(staticV6, val.IPv6...)
+			}
+		}
+	}
+
+	if out.HasSourced {
+		out.IntervalsV4 = policygroup.MergeIntervals(allV4)
+		if len(out.IntervalsV4) > policygroup.DatasetFamilyMax {
+			return ResolvedAddressLeaf{}, sourcedIntervalCapError(leaf, sourcedGroups, familyNameIPv4, len(out.IntervalsV4))
+		}
+		out.IntervalsV6 = policygroup.MergeIntervals(allV6)
+		if len(out.IntervalsV6) > policygroup.DatasetFamilyMax {
+			return ResolvedAddressLeaf{}, sourcedIntervalCapError(leaf, sourcedGroups, familyNameIPv6, len(out.IntervalsV6))
+		}
+	} else {
+		out.IPv4 = staticV4
+		out.IPv6 = staticV6
+	}
+
+	for _, c := range out.Resolution.Values {
+		if c.Kind != kindLiteral && c.Kind != kindGroup && c.Kind != kindPacketSet {
+			continue
+		}
+		if c.HasIPv4 {
+			out.HasIPv4 = true
+		}
+		if c.HasIPv6 {
+			out.HasIPv6 = true
+		}
+	}
+	return out, nil
 }
 
 func validateLiteralMembers(leaf string, members []string) error {

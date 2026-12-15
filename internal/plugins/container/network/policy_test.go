@@ -721,3 +721,47 @@ func TestContainerNetworkSourcedDestinationView(t *testing.T) {
 		t.Fatalf("query error finding %+v must name group and fix", findings[0])
 	}
 }
+
+func TestPortBlockedDynamicAddressGroupIndeterminateFix(t *testing.T) {
+	dynPolicy := `{"address-group":{"dyn_targets":{"dynamic":{"family":"ipv4","timeout":"60","size":"1024"}}}}`
+	dynTerms := `,"term":[{"name":"to-web","when":{"destination-address":"@dyn_targets"},"then":{"accept":{}}}]`
+	sections := append(
+		policySections(webContainer, forwardPolicy(policyDrop, dynTerms)),
+		sdk.ConfigSection{Root: policyRoot, Data: `{"policy":` + dynPolicy + `}`},
+	)
+	cfg, err := parseSections(sections)
+	if err != nil {
+		t.Fatalf("parseSections: %v", err)
+	}
+
+	eng := newFakeEngine()
+	eng.dispatchFn = func(_ context.Context, _ string) (string, json.RawMessage, error) {
+		return "done", json.RawMessage(`{"generation":1,"tables":[]}`), nil
+	}
+
+	m := newManager()
+	m.receive(eng)
+	if err := m.apply(context.Background(), cfg); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+
+	findings, err := m.answerPortBlocked()
+	if err != nil {
+		t.Fatalf("answerPortBlocked: %v", err)
+	}
+	if len(findings) != 1 || findings[0].Code != codePortPolicyIndeterminate {
+		t.Fatalf("got %+v, want 1 %s", findings, codePortPolicyIndeterminate)
+	}
+	if !strings.Contains(findings[0].Message, "(dynamic address-group dyn_targets)") {
+		t.Errorf("message %q must label dynamic address-group dyn_targets", findings[0].Message)
+	}
+	if strings.Contains(findings[0].Message, "sourced address-group") {
+		t.Errorf("message %q must not mislabel dynamic group as sourced", findings[0].Message)
+	}
+	if !strings.Contains(findings[0].Fix, "show firewall group dyn_targets") {
+		t.Errorf("fix %q must suggest show firewall group dyn_targets", findings[0].Fix)
+	}
+	if strings.Contains(findings[0].Fix, "update policy address-group") {
+		t.Errorf("fix %q must not suggest update policy address-group for a dynamic group", findings[0].Fix)
+	}
+}

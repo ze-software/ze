@@ -107,6 +107,11 @@ type ForwardAccept struct {
 	// SourcedGroups holds the sorted sourced policy address-group names
 	// referenced by destination-address. Empty for static-only terms.
 	SourcedGroups []string
+	// DynamicGroups holds the sorted dynamic (packet-learned) policy
+	// address-group names referenced by destination-address. Learned keys change
+	// per packet, so container destination checks report these terms as
+	// indeterminate.
+	DynamicGroups []string
 }
 
 // parseForwardChains reads the operator's firewall config for the chains the
@@ -253,13 +258,14 @@ func acceptOf(when map[string]any, table, chain, term string, groups policygroup
 	if raw, hasDest := when[leafDestinationAddress]; hasDest {
 		leafPath := termWhenLeafPath(table, chain, term, leafDestinationAddress)
 		tokens := configvalue.LeafList(raw)
-		sourcedGroups, hasSourced, err := detectSourcedDestinationTokens(leafPath, tokens, groups)
+		sourcedGroups, dynamicGroups, hasLive, err := detectLiveDestinationTokens(leafPath, tokens, groups)
 		if err != nil {
 			return ForwardAccept{}, false, err
 		}
-		if hasSourced {
+		if hasLive {
 			accept.Term = term
 			accept.SourcedGroups = sourcedGroups
+			accept.DynamicGroups = dynamicGroups
 			named = true
 		} else {
 			res, err := policygroup.ResolveStatic(leafPath, tokens, groups)
@@ -281,14 +287,15 @@ func acceptOf(when map[string]any, table, chain, term string, groups policygroup
 	return accept, named, nil
 }
 
-// detectSourcedDestinationTokens checks whether tokens reference at least one
-// sourced policy address-group. When none is referenced it returns (nil, false,
-// nil) so the caller runs policygroup.ResolveStatic unchanged. When at least
-// one sourced group is referenced it validates every token's syntax and group
-// references without lowering datasets and returns the sorted unique sourced
-// group names.
-func detectSourcedDestinationTokens(leafPath string, tokens []string, groups policygroup.Lookup) ([]string, bool, error) {
+// detectLiveDestinationTokens checks whether tokens reference at least one
+// sourced or dynamic policy address-group. When none is referenced it returns
+// (nil, nil, false, nil) so the caller runs policygroup.ResolveStatic
+// unchanged. When at least one sourced or dynamic group is referenced it
+// validates every token's syntax and group references without lowering
+// datasets and returns the sorted unique sourced and dynamic group names.
+func detectLiveDestinationTokens(leafPath string, tokens []string, groups policygroup.Lookup) ([]string, []string, bool, error) {
 	var sourcedSeen map[string]struct{}
+	var dynamicSeen map[string]struct{}
 	for _, tok := range tokens {
 		name, isRef := strings.CutPrefix(tok, groupRefPrefix)
 		if !isRef {
@@ -298,9 +305,18 @@ func detectSourcedDestinationTokens(leafPath string, tokens []string, groups pol
 		if !ok {
 			continue
 		}
+		if _, isDynamic, err := policygroup.ParsePacketSet(name, node); err != nil {
+			return nil, nil, false, err
+		} else if isDynamic {
+			if dynamicSeen == nil {
+				dynamicSeen = make(map[string]struct{})
+			}
+			dynamicSeen[name] = struct{}{}
+			continue
+		}
 		_, isSourced, err := policygroup.IsSourced(name, node)
 		if err != nil {
-			return nil, false, err
+			return nil, nil, false, err
 		}
 		if !isSourced {
 			continue
@@ -310,12 +326,12 @@ func detectSourcedDestinationTokens(leafPath string, tokens []string, groups pol
 		}
 		sourcedSeen[name] = struct{}{}
 	}
-	if len(sourcedSeen) == 0 {
-		return nil, false, nil
+	if len(sourcedSeen) == 0 && len(dynamicSeen) == 0 {
+		return nil, nil, false, nil
 	}
 	if slices.Contains(tokens, literalNone) {
-		return nil, false, opererr.New(
-			leafPath+" combines literal none with sourced address-group members",
+		return nil, nil, false, opererr.New(
+			leafPath+" combines literal none with live address-group members",
 			"literal none matches no address and cannot appear beside another address or group",
 			"delete "+leafPath+" "+literalNone,
 		)
@@ -325,22 +341,27 @@ func detectSourcedDestinationTokens(leafPath string, tokens []string, groups pol
 			node, ok := groups.Group(policygroup.KindAddress, name)
 			if !ok {
 				if _, err := policygroup.ResolveStatic(leafPath, []string{tok}, groups); err != nil {
-					return nil, false, err
+					return nil, nil, false, err
 				}
+				continue
+			}
+			if _, isDynamic, err := policygroup.ParsePacketSet(name, node); err != nil {
+				return nil, nil, false, err
+			} else if isDynamic {
 				continue
 			}
 			_, isSourced, err := policygroup.IsSourced(name, node)
 			if err != nil {
-				return nil, false, err
+				return nil, nil, false, err
 			}
 			if isSourced {
 				if _, _, err := policygroup.SourceIdentityFromNode(name, node); err != nil {
-					return nil, false, err
+					return nil, nil, false, err
 				}
 				continue
 			}
 			if _, err := policygroup.ResolveStatic(leafPath, []string{tok}, groups); err != nil {
-				return nil, false, err
+				return nil, nil, false, err
 			}
 			continue
 		}
@@ -351,10 +372,17 @@ func detectSourcedDestinationTokens(leafPath string, tokens []string, groups pol
 			continue
 		}
 		if _, err := policygroup.ResolveStatic(leafPath, []string{tok}, groups); err != nil {
-			return nil, false, err
+			return nil, nil, false, err
 		}
 	}
-	return slices.Sorted(maps.Keys(sourcedSeen)), true, nil
+	var sourcedNames, dynamicNames []string
+	if len(sourcedSeen) > 0 {
+		sourcedNames = slices.Sorted(maps.Keys(sourcedSeen))
+	}
+	if len(dynamicSeen) > 0 {
+		dynamicNames = slices.Sorted(maps.Keys(dynamicSeen))
+	}
+	return sourcedNames, dynamicNames, true, nil
 }
 
 // termWhenLeafPath builds the operator config path of one leaf inside a
@@ -614,6 +642,8 @@ type appliedDestTerm struct {
 	Chain         string            `json:"chain"`
 	Term          string            `json:"term"`
 	SourcedGroups []string          `json:"sourced-groups,omitempty"`
+	DynamicGroups []string          `json:"dynamic-groups,omitempty"`
+	Indeterminate bool              `json:"indeterminate,omitempty"`
 	IntervalsV4   []appliedInterval `json:"intervals-v4,omitempty"`
 	IntervalsV6   []appliedInterval `json:"intervals-v6,omitempty"`
 }
@@ -638,6 +668,9 @@ func (a ForwardAccept) hasOutputInterface() bool {
 func (c ForwardChain) hasSourcedDestinations() bool {
 	for _, accept := range c.Accepts {
 		if len(accept.SourcedGroups) > 0 {
+			return true
+		}
+		if len(accept.DynamicGroups) > 0 {
 			return true
 		}
 	}
@@ -698,7 +731,7 @@ func (p portPolicy) findingsWithAppliedView(view appliedDestinationsView, queryE
 				})
 				continue
 			}
-			verdict, groups, reason := chain.evaluateWithAppliedView(port, view, queryErr)
+			verdict, sourcedGroups, dynamicGroups, reason := chain.evaluateWithAppliedView(port, view, queryErr)
 			switch verdict {
 			case verdictAccepted:
 				// Accepted by the chain; no finding.
@@ -713,8 +746,8 @@ func (p portPolicy) findingsWithAppliedView(view appliedDestinationsView, queryE
 				findings = append(findings, rpc.DoctorCheckDiagnostic{
 					Code:     codePortPolicyIndeterminate,
 					Severity: severityPortBlocked,
-					Message:  indeterminateMessage(port, chain, groups, reason),
-					Fix:      indeterminateFix(groups),
+					Message:  indeterminateMessage(port, chain, sourcedGroups, dynamicGroups, reason),
+					Fix:      indeterminateFix(sourcedGroups, dynamicGroups),
 				})
 			}
 		}
@@ -722,7 +755,7 @@ func (p portPolicy) findingsWithAppliedView(view appliedDestinationsView, queryE
 	return findings
 }
 
-func (c ForwardChain) evaluateWithAppliedView(port publishedPort, view appliedDestinationsView, queryErr error) (sourcedChainVerdict, []string, string) {
+func (c ForwardChain) evaluateWithAppliedView(port publishedPort, view appliedDestinationsView, queryErr error) (sourcedChainVerdict, []string, []string, string) {
 	for _, target := range port.targets {
 		if !c.carries(target) {
 			continue
@@ -730,17 +763,20 @@ func (c ForwardChain) evaluateWithAppliedView(port publishedPort, view appliedDe
 		if c.acceptsStatically(port.bridge, target) {
 			continue
 		}
-		verdict, groups, reason := c.evaluateSourcedTarget(port.bridge, target, view, queryErr)
+		verdict, sourcedGroups, dynamicGroups, reason := c.evaluateSourcedTarget(port.bridge, target, view, queryErr)
 		if verdict != verdictAccepted {
-			return verdict, groups, reason
+			return verdict, sourcedGroups, dynamicGroups, reason
 		}
 	}
-	return verdictAccepted, nil, ""
+	return verdictAccepted, nil, nil, ""
 }
 
 func (c ForwardChain) acceptsStatically(bridge string, target netip.Addr) bool {
 	for _, accept := range c.Accepts {
 		if len(accept.SourcedGroups) > 0 {
+			continue
+		}
+		if len(accept.DynamicGroups) > 0 {
 			continue
 		}
 		if accept.namesBridge(bridge) {
@@ -753,22 +789,33 @@ func (c ForwardChain) acceptsStatically(bridge string, target netip.Addr) bool {
 	return false
 }
 
-func (c ForwardChain) evaluateSourcedTarget(bridge string, target netip.Addr, view appliedDestinationsView, queryErr error) (sourcedChainVerdict, []string, string) {
+func (c ForwardChain) evaluateSourcedTarget(bridge string, target netip.Addr, view appliedDestinationsView, queryErr error) (sourcedChainVerdict, []string, []string, string) {
 	indeterminate := false
-	indetGroups := make(map[string]struct{})
+	indetSourced := make(map[string]struct{})
+	indetDynamic := make(map[string]struct{})
 	var indetReason string
 
 	for _, accept := range c.Accepts {
-		if len(accept.SourcedGroups) == 0 {
+		if len(accept.SourcedGroups) == 0 && len(accept.DynamicGroups) == 0 {
 			continue
 		}
 		if accept.hasOutputInterface() && !accept.namesBridge(bridge) {
 			continue
 		}
+		if len(accept.DynamicGroups) > 0 {
+			indeterminate = true
+			for _, g := range accept.DynamicGroups {
+				indetDynamic[g] = struct{}{}
+			}
+			indetReason = "term " + accept.Term + " destination-address depends on dynamic policy address-group entries learned per packet"
+			if len(accept.SourcedGroups) == 0 {
+				continue
+			}
+		}
 		if queryErr != nil {
 			indeterminate = true
 			for _, g := range accept.SourcedGroups {
-				indetGroups[g] = struct{}{}
+				indetSourced[g] = struct{}{}
 			}
 			indetReason = "applied destinations for the sourced group are unavailable: " + queryErr.Error()
 			continue
@@ -777,7 +824,7 @@ func (c ForwardChain) evaluateSourcedTarget(bridge string, target netip.Addr, vi
 		if !foundTable {
 			indeterminate = true
 			for _, g := range accept.SourcedGroups {
-				indetGroups[g] = struct{}{}
+				indetSourced[g] = struct{}{}
 			}
 			indetReason = "firewall table " + c.Table + " is not present in the applied destinations view"
 			continue
@@ -789,7 +836,7 @@ func (c ForwardChain) evaluateSourcedTarget(bridge string, target netip.Addr, vi
 				groups = accept.SourcedGroups
 			}
 			for _, g := range groups {
-				indetGroups[g] = struct{}{}
+				indetSourced[g] = struct{}{}
 			}
 			indetReason = "firewall table " + c.Table + " is held back while its sourced policy address-group has no stored members"
 			continue
@@ -798,7 +845,7 @@ func (c ForwardChain) evaluateSourcedTarget(bridge string, target netip.Addr, vi
 		if !foundTerm {
 			indeterminate = true
 			for _, g := range accept.SourcedGroups {
-				indetGroups[g] = struct{}{}
+				indetSourced[g] = struct{}{}
 			}
 			indetReason = "term " + accept.Term + " in chain " + c.Chain + " is not present in the applied destinations view"
 			continue
@@ -811,19 +858,26 @@ func (c ForwardChain) evaluateSourcedTarget(bridge string, target netip.Addr, vi
 		if err != nil {
 			indeterminate = true
 			for _, g := range accept.SourcedGroups {
-				indetGroups[g] = struct{}{}
+				indetSourced[g] = struct{}{}
 			}
 			indetReason = "applied destinations for term " + accept.Term + " could not be decoded: " + err.Error()
 			continue
 		}
 		if policygroup.IntervalsContain(intervals, target) {
-			return verdictAccepted, nil, ""
+			return verdictAccepted, nil, nil, ""
+		}
+		if term.Indeterminate {
+			indeterminate = true
+			for _, g := range term.DynamicGroups {
+				indetDynamic[g] = struct{}{}
+			}
+			indetReason = "term " + accept.Term + " destination-address depends on dynamic policy address-group entries learned per packet"
 		}
 	}
 	if indeterminate {
-		return verdictIndeterminate, slices.Sorted(maps.Keys(indetGroups)), indetReason
+		return verdictIndeterminate, slices.Sorted(maps.Keys(indetSourced)), slices.Sorted(maps.Keys(indetDynamic)), indetReason
 	}
-	return verdictBlocked, nil, ""
+	return verdictBlocked, nil, nil, ""
 }
 
 func findAppliedDestTable(tables []appliedDestTable, name string) (appliedDestTable, bool) {
@@ -863,30 +917,51 @@ func parseAppliedIntervals(raw []appliedInterval) ([]policygroup.AddrInterval, e
 	return out, nil
 }
 
-func indeterminateMessage(port publishedPort, chain ForwardChain, groups []string, reason string) string {
+func indeterminateMessage(port publishedPort, chain ForwardChain, sourcedGroups, dynamicGroups []string, reason string) string {
 	var tb textbuf.Buffer
 	tb.Str("container ").Str(port.instance).Str(" port ").Str(port.port).
 		Str(" firewall policy check is indeterminate for chain ").Str(chain.Chain).
 		Str(" of firewall table ").Str(chain.Table)
-	if len(groups) > 0 {
-		tb.Str(" (sourced address-group ").Join(groups, ", ").Byte(')')
+	if len(sourcedGroups) > 0 || len(dynamicGroups) > 0 {
+		tb.Str(" (")
+		if len(sourcedGroups) > 0 {
+			tb.Str("sourced address-group ").Join(sourcedGroups, ", ")
+		}
+		if len(dynamicGroups) > 0 {
+			if len(sourcedGroups) > 0 {
+				tb.Str("; ")
+			}
+			tb.Str("dynamic address-group ").Join(dynamicGroups, ", ")
+		}
+		tb.Byte(')')
 	}
 	tb.Str(": ").Str(reason)
 	return tb.String()
 }
 
-func indeterminateFix(groups []string) string {
+func indeterminateFix(sourcedGroups, dynamicGroups []string) string {
 	var tb textbuf.Buffer
-	for i, g := range groups {
-		if i > 0 {
+	wrote := false
+	for _, g := range sourcedGroups {
+		if wrote {
 			tb.Str("; ")
 		}
 		tb.Str("update policy address-group ").Str(g)
+		wrote = true
 	}
-	if len(groups) > 0 {
-		tb.Str("; ")
+	for _, g := range dynamicGroups {
+		if wrote {
+			tb.Str("; ")
+		}
+		tb.Str("show firewall group ").Str(g)
+		wrote = true
 	}
-	tb.Str("show policy address-group")
+	if len(sourcedGroups) > 0 || len(dynamicGroups) == 0 {
+		if wrote {
+			tb.Str("; ")
+		}
+		tb.Str("show policy address-group")
+	}
 	return tb.String()
 }
 

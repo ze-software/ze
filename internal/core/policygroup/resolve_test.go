@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 func fixtureGroups() map[string]any {
@@ -153,6 +155,27 @@ func init() {
 	if err := RegisterSource("fixture-src", fixtureResolver); err != nil {
 		panic("BUG: policygroup fixture: " + err.Error())
 	}
+	if err := RegisterPacketSetSource("fixture-dyn", fixturePacketSetParser); err != nil {
+		panic("BUG: policygroup packet-set fixture: " + err.Error())
+	}
+}
+
+func fixturePacketSetParser(name string, group map[string]any) (PacketSetSpec, error) {
+	cfg, ok := group["fixture-dyn"].(map[string]any)
+	if !ok {
+		return PacketSetSpec{}, errors.New("fixture-dyn requires a config map")
+	}
+	fam, _ := cfg["family"].(string)
+	if fam != "ipv4" && fam != "ipv6" {
+		return PacketSetSpec{}, errors.New("fixture-dyn requires ipv4 or ipv6 family")
+	}
+	return PacketSetSpec{
+		Name:    name,
+		Source:  "fixture-dyn",
+		Family:  fam,
+		Size:    4096,
+		Timeout: 60,
+	}, nil
 }
 
 func fixtureResolver(_ string, group map[string]any) ([]netip.Prefix, error) {
@@ -220,5 +243,137 @@ func TestAddressGroupInversion(t *testing.T) {
 	} {
 		groups["bad"] = group
 		refused(t, section(groups), []string{"@bad"}, "bad")
+	}
+}
+
+// VALIDATES: Decision 13 refuses invert yes on any packet-set (dynamic) address
+// group with an opererr naming the group, the Linux NFT_LOOKUP_F_INV empty-set
+// limit, and the fix, while preserving invert yes on cidr and stored sources.
+// PREVENTS: an empty dynamic kernel set inverting to match every packet.
+func TestDynamicInvertRefused(t *testing.T) {
+	groups := map[string]any{
+		"dyn_inv": map[string]any{
+			"fixture-dyn": map[string]any{"family": "ipv4"},
+			"invert":      "yes",
+		},
+		"dyn_ok": map[string]any{
+			"fixture-dyn": map[string]any{"family": "ipv4"},
+			"invert":      "no",
+		},
+		"cidr_inv": map[string]any{
+			"cidr":   []string{"10.0.0.0/8"},
+			"invert": "yes",
+		},
+		"stored_inv": map[string]any{
+			"fixture-src": "live",
+			"invert":      "yes",
+		},
+	}
+
+	dynInv, ok := groups["dyn_inv"].(map[string]any)
+	if !ok {
+		t.Fatal("dyn_inv fixture not a map")
+	}
+	dynOk, ok := groups["dyn_ok"].(map[string]any)
+	if !ok {
+		t.Fatal("dyn_ok fixture not a map")
+	}
+	_, err := Source("dyn_inv", dynInv)
+	if err == nil {
+		t.Fatal("expected refusal for invert yes on dynamic group")
+	}
+	opErr, isOp := errors.AsType[*opererr.Error](err)
+	if !isOp {
+		t.Fatalf("expected *opererr.Error, got %T: %v", err, err)
+	}
+	for _, want := range []string{"dyn_inv", "NFT_LOOKUP_F_INV", "set->nelems > 0", "invert", "cidr"} {
+		if !strings.Contains(opErr.Error(), want) {
+			t.Errorf("refusal missing %q: %s", want, opErr.Error())
+		}
+	}
+
+	if _, _, err := ParsePacketSet("dyn_inv", dynInv); err == nil {
+		t.Fatal("ParsePacketSet must refuse invert yes on dynamic group")
+	}
+	if _, err := ResolveWithPacketSets("source-address", []string{"@dyn_inv"}, section(groups)); err == nil {
+		t.Fatal("ResolveWithPacketSets must refuse invert yes on dynamic group")
+	}
+
+	if node, err := Source("dyn_ok", dynOk); err != nil || node != "fixture-dyn" {
+		t.Fatalf("dyn_ok Source = (%q, %v), want (fixture-dyn, nil)", node, err)
+	}
+	if got := resolved(t, section(groups), "@cidr_inv"); len(got.IPv4) == 0 {
+		t.Fatalf("cidr invert yes should still work, got %+v", got)
+	}
+	if got := resolved(t, section(groups), "@stored_inv"); len(got.IPv4) == 0 {
+		t.Fatalf("stored source invert yes should still work, got %+v", got)
+	}
+}
+
+// VALIDATES: ResolveWithPacketSets returns ordinary prefixes, stored-feed
+// dependencies, and deduplicated packet-set descriptors while prefixes-only
+// Resolve and ResolveStatic refuse packet-set groups.
+// PREVENTS: leaking packet-set groups into prefixes-only readers or treating
+// packet-set sources as stored feeds.
+func TestPacketSetResolution(t *testing.T) {
+	groups := fixtureGroups()
+	groups["recent"] = map[string]any{"fixture-dyn": map[string]any{"family": "ipv4"}}
+	groups["recent6"] = map[string]any{"fixture-dyn": map[string]any{"family": "ipv6"}}
+	lookup := section(groups)
+
+	if !IsPacketSetSource("fixture-dyn") {
+		t.Fatal("expected fixture-dyn to be a packet-set source")
+	}
+	if IsPacketSetSource("fixture-src") || IsPacketSetSource("cidr") || IsPacketSetSource("") {
+		t.Fatal("non-packet-set sources must not report IsPacketSetSource=true")
+	}
+
+	recentMap, ok := groups["recent"].(map[string]any)
+	if !ok {
+		t.Fatal("recent fixture not a map")
+	}
+	node, sourced, err := IsSourced("recent", recentMap)
+	if err != nil || node != "fixture-dyn" || sourced {
+		t.Fatalf("IsSourced(recent) = (%q, %v, %v), want (fixture-dyn, false, nil)", node, sourced, err)
+	}
+
+	spec, isPS, err := ParsePacketSet("recent", recentMap)
+	if err != nil || !isPS || spec.Name != "recent" || spec.Family != "ipv4" || spec.Size != 4096 || spec.Timeout != 60 {
+		t.Fatalf("ParsePacketSet(recent) = (%+v, %v, %v)", spec, isPS, err)
+	}
+
+	// Prefixes-only Resolve and ResolveStatic must refuse packet-set groups.
+	refused(t, lookup, []string{"@recent"}, "recent", "fixture-dyn")
+	if _, err := ResolveStatic("from", []string{"@recent"}, lookup); err == nil || !strings.Contains(err.Error(), "recent") {
+		t.Fatalf("ResolveStatic must refuse packet-set group, got %v", err)
+	}
+
+	// Capable reader gets prefixes, stored dependencies, and deduplicated packet sets.
+	res, err := ResolveWithPacketSets("source-address", []string{"@recent", "@recent", "@r", "@standby", "10.0.0.0/8", "@recent6"}, lookup)
+	if err != nil {
+		t.Fatalf("ResolveWithPacketSets: %v", err)
+	}
+	wantV4 := []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("10.0.0.0/8")}
+	if !slices.Equal(res.Resolution.IPv4, wantV4) {
+		t.Fatalf("IPv4 = %v, want %v", res.Resolution.IPv4, wantV4)
+	}
+	if !slices.Equal(res.StoredDependencies, []string{"r"}) {
+		t.Fatalf("StoredDependencies = %v, want [r]", res.StoredDependencies)
+	}
+	if len(res.PacketSets) != 2 || res.PacketSets[0].Name != "recent" || res.PacketSets[1].Name != "recent6" {
+		t.Fatalf("PacketSets = %+v, want [recent, recent6]", res.PacketSets)
+	}
+	if !slices.Equal(res.Resolution.EmptyGroups, []string{"standby"}) {
+		t.Fatalf("EmptyGroups = %v, want [standby]", res.Resolution.EmptyGroups)
+	}
+
+	// Exclusivity between dynamic and cidr or stored source is enforced.
+	for _, mixed := range []map[string]any{
+		{"cidr": "10.0.0.1", "fixture-dyn": map[string]any{"family": "ipv4"}},
+		{"fixture-src": "live", "fixture-dyn": map[string]any{"family": "ipv4"}},
+	} {
+		if _, err := Source("clash", mixed); err == nil || !strings.Contains(err.Error(), "has both") {
+			t.Fatalf("expected exclusivity refusal for %+v, got %v", mixed, err)
+		}
 	}
 }

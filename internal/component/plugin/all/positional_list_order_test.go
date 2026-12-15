@@ -138,6 +138,17 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"reading (secret 10.0.0.1) was refused at load as shorter than 32 " +
 			"characters",
 	},
+	"policy/address-group": {
+		slots: "cidr invert country dns dynamic refresh-interval retry-interval ttl-floor last:url -> " +
+			"cidr invert country dns refresh-interval retry-interval ttl-floor url last:dynamic",
+		reason: "The firewall augment appends the presence container dynamic after the " +
+			"address-group augment leaves (country, dns, refresh-interval, " +
+			"retry-interval, ttl-floor, url), where name order placed dynamic between " +
+			"dns and refresh-interval. Refused: an address-group accepts at most one " +
+			"source (cidr, country, dns, url, or dynamic), so any positional line " +
+			"populating multiple source slots is refused at verify; no repository " +
+			"config writes a positional one-line policy address-group",
+	},
 	"static/table/route": {
 		slots: "description metric distance tag blackhole last:reject -> description metric distance tag last:reject",
 		reason: "choice action declares case forward (container next), then discard " +

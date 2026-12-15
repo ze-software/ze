@@ -154,9 +154,17 @@ func (c *Contribution) expand(leaf, name string, lookup Lookup, live bool) error
 	}
 	c.Source = d.node
 	c.Inverted = d.inverted
+	if d.isPacketSet {
+		return PacketSetUnsupportedError(leaf, name, d.node)
+	}
+	return c.expandDefinition(leaf, name, group, d, live)
+}
+
+func (c *Contribution) expandDefinition(leaf, name string, group map[string]any, d definition, live bool) error {
 	c.Kind = groupTag
 	var tb textbuf.Buffer
 	var prefixes []netip.Prefix
+	var err error
 	switch d.node {
 	case "":
 		c.Kind = emptyTag

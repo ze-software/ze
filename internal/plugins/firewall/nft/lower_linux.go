@@ -301,6 +301,12 @@ func lowerSet(t *nftables.Table, s *firewall.Set) (*nftables.Set, []nftables.Set
 		Constant:     s.Flags&firewall.SetFlagConstant != 0,
 		Dynamic:      s.Flags&firewall.SetFlagDynamic != 0,
 	}
+	if s.Size > 0 {
+		nftSet.Size = s.Size
+	}
+	if s.Timeout > 0 {
+		nftSet.Timeout = time.Duration(s.Timeout) * time.Second
+	}
 	if shouldExpandAddressIntervals(s) {
 		elements, err := lowerAddressIntervalElements(s.Type, s.Elements)
 		if err != nil {
@@ -653,7 +659,7 @@ func lowerTerm(ctx *lowerCtx, term *firewall.Term) ([]loweredRule, error) {
 		return []loweredRule{v4, v6}, nil
 	}
 
-	rule, err := lowerTermForNFProto(ctx, term, tableNFProto(family))
+	rule, err := lowerTermForNFProto(ctx, term, termRuleNFProto(family, term))
 	if err != nil {
 		return nil, err
 	}
@@ -694,12 +700,35 @@ func (r loweredRule) withCounter() []expr.Any {
 
 // familySplitNeeded reports whether a term must be programmed as one rule per
 // address family. Only an inet table sees both families, so only an inet table
-// can need the split.
+// can need the split. A term whose NFProto already pins it to IPv4 or IPv6
+// stays one rule rather than splitting into both families.
 func familySplitNeeded(family nftables.TableFamily, term *firewall.Term) bool {
 	if family != nftables.TableFamilyINet {
 		return false
 	}
+	if term.NFProto == firewall.FamilyIP {
+		return false
+	}
+	if term.NFProto == firewall.FamilyIP6 {
+		return false
+	}
 	return termWritesNetworkHeader(term)
+}
+
+// termRuleNFProto returns the single-family NFPROTO constraint for term in
+// family. When term.NFProto pins an inet term to FamilyIP or FamilyIP6, that
+// constraint takes precedence so nfprotoGuard restricts the rule even when it
+// carries no IP match expression (for example a dynamic action helper rule).
+func termRuleNFProto(family nftables.TableFamily, term *firewall.Term) byte {
+	// Only IPv4 and IPv6 pin an inet rule to one network-header family.
+	//exhaustive:ignore
+	switch term.NFProto {
+	case firewall.FamilyIP:
+		return unix.NFPROTO_IPV4
+	case firewall.FamilyIP6:
+		return unix.NFPROTO_IPV6
+	}
+	return tableNFProto(family)
 }
 
 // termWritesNetworkHeader reports whether any of the term's actions rewrites a
@@ -753,7 +782,7 @@ func lowerTermForNFProto(ctx *lowerCtx, term *firewall.Term, nfproto byte) (lowe
 	actionsAt := len(exprs)
 
 	for _, a := range term.Actions {
-		ae, err := lowerAction(a, nfproto)
+		ae, err := lowerAction(ctx, a, nfproto)
 		if err != nil {
 			return loweredRule{}, err
 		}
@@ -938,9 +967,9 @@ func matchInSetPayloadLayout(m firewall.MatchInSet, set *nftables.Set) (payloadL
 
 // lowerAction translates one ze Action into nftables expressions. nfproto is
 // the address family the enclosing rule is restricted to (lowerTermForNFProto);
-// an action that rewrites a network-header field reads it to pick the header
-// layout, and every other action ignores it.
-func lowerAction(a firewall.Action, nfproto byte) ([]expr.Any, error) {
+// an action that rewrites a network-header field or reads a packet IP address
+// reads it to pick the header layout, and every other action ignores it.
+func lowerAction(ctx *lowerCtx, a firewall.Action, nfproto byte) ([]expr.Any, error) {
 	switch v := a.(type) {
 	case firewall.Accept:
 		return []expr.Any{&expr.Verdict{Kind: expr.VerdictAccept}}, nil
@@ -984,8 +1013,102 @@ func lowerAction(a firewall.Action, nfproto byte) ([]expr.Any, error) {
 		return lowerDNAT(v)
 	case firewall.Redirect:
 		return lowerRedirect(v)
+	case firewall.AddToGroup:
+		return lowerAddToGroup(ctx, v, nfproto)
 	}
 	return nil, fmt.Errorf("unsupported action type %T", a)
+}
+
+// lowerAddToGroup lowers firewall.AddToGroup to a network-header address
+// payload load into register 1 followed by expr.Dynset with
+// unix.NFT_DYNSET_OP_UPDATE so matching packets insert or refresh the key's
+// sliding timeout in place (Decision 12).
+func lowerAddToGroup(ctx *lowerCtx, a firewall.AddToGroup, nfproto byte) ([]expr.Any, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("add-to-group %q: no set registry in lowering context", a.SetName)
+	}
+	if ctx.sets == nil {
+		return nil, fmt.Errorf("add-to-group %q: no set registry in lowering context", a.SetName)
+	}
+	targetSet, ok := ctx.sets[a.SetName]
+	if !ok {
+		return nil, fmt.Errorf("add-to-group: unknown set %q (not registered on table)", a.SetName)
+	}
+	if a.Timeout < firewall.DynamicTimeoutMin {
+		return nil, fmt.Errorf("add-to-group %q: timeout %d out of range %d..%d",
+			a.SetName, a.Timeout, firewall.DynamicTimeoutMin, firewall.DynamicTimeoutMax)
+	}
+	if a.Timeout > firewall.DynamicTimeoutMax {
+		return nil, fmt.Errorf("add-to-group %q: timeout %d out of range %d..%d",
+			a.SetName, a.Timeout, firewall.DynamicTimeoutMin, firewall.DynamicTimeoutMax)
+	}
+
+	layout, wantKeyType, err := addToGroupPayloadLayout(a)
+	if err != nil {
+		return nil, err
+	}
+	if targetSet.KeyType.Name != wantKeyType {
+		return nil, fmt.Errorf("add-to-group %q: set type %q does not match action family %s (want %q)",
+			a.SetName, targetSet.KeyType.Name, a.Family, wantKeyType)
+	}
+	if nfproto != unix.NFPROTO_UNSPEC {
+		if nfproto != layout.nfproto {
+			return nil, fmt.Errorf("add-to-group %q: rule nfproto %d disagrees with action family %s",
+				a.SetName, nfproto, a.Family)
+		}
+	}
+
+	var exprs []expr.Any
+	if nfproto == unix.NFPROTO_UNSPEC {
+		exprs = nfprotoGuard(ctx.tableFamily(), layout.nfproto)
+	}
+	exprs = append(exprs,
+		&expr.Payload{
+			DestRegister: 1,
+			Base:         layout.base,
+			Offset:       layout.offset,
+			Len:          layout.length,
+		},
+		&expr.Dynset{
+			SrcRegKey: 1,
+			SetName:   targetSet.Name,
+			SetID:     targetSet.ID,
+			Operation: unix.NFT_DYNSET_OP_UPDATE,
+			Timeout:   time.Duration(a.Timeout) * time.Second,
+		},
+	)
+	return exprs, nil
+}
+
+// addToGroupPayloadLayout resolves the network-header payload offset, byte
+// length, nfproto guard, and expected nftables set key type for AddToGroup.
+func addToGroupPayloadLayout(a firewall.AddToGroup) (payloadLayout, string, error) {
+	var isSource bool
+	switch a.Field {
+	case firewall.DynamicFieldSource:
+		isSource = true
+	case firewall.DynamicFieldDestination:
+		isSource = false
+	default:
+		return payloadLayout{}, "", fmt.Errorf("add-to-group %q: invalid field %q (want source or destination)", a.SetName, a.Field)
+	}
+
+	// Only IPv4 and IPv6 packet addresses are valid dynamic group targets.
+	//exhaustive:ignore
+	switch a.Family {
+	case firewall.FamilyIP:
+		if isSource {
+			return payloadLayout{base: expr.PayloadBaseNetworkHeader, offset: 12, length: 4, nfproto: unix.NFPROTO_IPV4}, nftables.TypeIPAddr.Name, nil
+		}
+		return payloadLayout{base: expr.PayloadBaseNetworkHeader, offset: 16, length: 4, nfproto: unix.NFPROTO_IPV4}, nftables.TypeIPAddr.Name, nil
+	case firewall.FamilyIP6:
+		if isSource {
+			return payloadLayout{base: expr.PayloadBaseNetworkHeader, offset: 8, length: 16, nfproto: unix.NFPROTO_IPV6}, nftables.TypeIP6Addr.Name, nil
+		}
+		return payloadLayout{base: expr.PayloadBaseNetworkHeader, offset: 24, length: 16, nfproto: unix.NFPROTO_IPV6}, nftables.TypeIP6Addr.Name, nil
+	default:
+		return payloadLayout{}, "", fmt.Errorf("add-to-group %q: unsupported family %s (want ip or ip6)", a.SetName, a.Family)
+	}
 }
 
 // --- Lowering helpers ---

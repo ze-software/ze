@@ -22,6 +22,12 @@ type ReferenceContext struct {
 	// ReadsSourcedAddressGroups reports whether the leaf carries
 	// ze:sourced-address-group-reader.
 	ReadsSourcedAddressGroups bool
+	// ReadsPacketSetAddressGroups reports whether the leaf carries
+	// ze:packet-set-address-group-reader.
+	ReadsPacketSetAddressGroups bool
+	// PacketSetTargetOnly reports whether the leaf carries
+	// ze:packet-set-address-group-target.
+	PacketSetTargetOnly bool
 	// SchemaOnly asks only for EmptyList. The root is nil and every
 	// ancestor list has an empty key in the data path.
 	SchemaOnly bool
@@ -55,10 +61,12 @@ type referenceKeys struct {
 func (w *referenceWalk) sourceContext(leaf Cursor, name string, frames []dataNode) (ReferenceContext, error) {
 	node := leaf.Node()
 	ctx := ReferenceContext{
-		Leaf:                      node,
-		ReadsSourcedAddressGroups: HasSourcedAddressGroupReader(node),
-		LeftOut:                   w.leftOut,
-		Completion:                w.completion,
+		Leaf:                        node,
+		ReadsSourcedAddressGroups:   HasSourcedAddressGroupReader(node),
+		ReadsPacketSetAddressGroups: HasPacketSetAddressGroupReader(node),
+		PacketSetTargetOnly:         HasPacketSetAddressGroupTarget(node),
+		LeftOut:                     w.leftOut,
+		Completion:                  w.completion,
 	}
 	parent := frames[len(frames)-1]
 	var keys []string
@@ -155,9 +163,11 @@ func RejectsEmptyLeafList(leaf Cursor) bool {
 	}
 	slices.Reverse(at)
 	ctx := ReferenceContext{
-		Leaf:                      leaf.Node(),
-		ReadsSourcedAddressGroups: HasSourcedAddressGroupReader(leaf.Node()),
-		SchemaOnly:                true,
+		Leaf:                        leaf.Node(),
+		ReadsSourcedAddressGroups:   HasSourcedAddressGroupReader(leaf.Node()),
+		ReadsPacketSetAddressGroups: HasPacketSetAddressGroupReader(leaf.Node()),
+		PacketSetTargetOnly:         HasPacketSetAddressGroupTarget(leaf.Node()),
+		SchemaOnly:                  true,
 	}
 	for _, name := range sources {
 		source, held := referenceSources[name]

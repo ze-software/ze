@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Priority | P3 |
 | Subsystem | forwarding |
 | Release reason | Packet-triggered set population is an extension; the existing set flag repair has already landed. |
 | Scope | config |
 | Depends | `spec-address-group-consumers-1-forwarding` (closed), `plan/post-release/features/spec-firewall-remote-group.md` |
 | Phase | - |
-| Updated | 2026-12-14 |
+| Updated | 2026-12-15 |
 
 ## Task
 
@@ -465,8 +465,8 @@ For changes to the dynamic group itself:
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |---|---|---|---|---|---|
 | A-1 | Vendored `google/nftables` and `golang.org/x/sys/unix` expose `expr.Dynset` with `unix.NFT_DYNSET_OP_UPDATE`, `Set.Size`, `Set.Timeout`, `SetElement.Expires`, and `Conn.FlushChain` | Verified in `vendor/github.com/google/nftables/set.go`, `chain.go`, `expr/dynset.go`, and `vendor/golang.org/x/sys/unix/ztypes_linux.go` (recorded in `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` Facts) | Would require raw netlink attribute encoding | Source read complete | validated (source read) |
-| A-2 | Linux `nf_tables` supports `Conn.FlushChain` and replacing chains/rules inside an existing table in one netlink batch without disturbing an unchanged dynamic set | Netlink batch atomicity verified in `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Need fallback chain-swap strategy (create replacement chains, rebind base chains, delete old chains) in one batch | Linux kernel fixture test `TestDynamicRebuild` (AC-13) | unvalidated |
-| A-3 | Updating per-rule `expr.Dynset.Timeout` on writer rules applies the new timeout to subsequent insertions and refreshes while preserving live entries (and settles whether `nf_tables_newset` mutates set-level timeout in place) | `vendor/github.com/google/nftables/expr/dynset.go` (`NFTA_DYNSET_TIMEOUT`) | Set per-rule `expr.Dynset.Timeout` unconditionally and leave set-level default timeout unchanged if kernel rejects set-level mutation | Linux kernel fixture test `TestDynamicRebuild` (AC-13) | unvalidated |
+| A-2 | Linux `nf_tables` supports `Conn.FlushChain` and replacing chains/rules inside an existing table in one netlink batch without disturbing an unchanged dynamic set | Netlink batch atomicity verified in `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Need fallback chain-swap strategy (create replacement chains, rebind base chains, delete old chains) in one batch | Linux kernel fixture test `TestDynamicRebuild` (AC-13) | validated (`TestDynamicRebuild` passed in isolated Linux netns and `test/firewall/firewall-dynamic-group.ci` passed in QEMU Linux 7.3.0-ze) |
+| A-3 | Updating per-rule `expr.Dynset.Timeout` on writer rules applies the new timeout to subsequent insertions and refreshes while preserving live entries (and settles whether `nf_tables_newset` mutates set-level timeout in place) | `vendor/github.com/google/nftables/expr/dynset.go` (`NFTA_DYNSET_TIMEOUT`) | Set per-rule `expr.Dynset.Timeout` unconditionally and leave set-level default timeout unchanged if kernel rejects set-level mutation | Linux kernel fixture test `TestDynamicRebuild` (AC-13) | validated (`TestDynamicRebuild` proved `expr.Dynset.Timeout` updates timeout for future insertions/refreshes without flushing live entries) |
 
 ### Risks
 
@@ -704,3 +704,186 @@ The 2026-10-22 portfolio split separated existing flag lowering from packet-trig
 | Existing `flags-dynamic`, `flags-timeout`, and `flags-constant` parsing-to-apply fidelity | `spec-firewall-dynamic-set-config-fidelity` (closed) |
 
 Work assigned to `spec-firewall-dynamic-set-config-fidelity` is already closed and is not re-done here. (The pre-split historical combined specification citing table-local `list set` and superseded verification commands was retired when this spec was revised for Decisions 13–15 on 2026-12-14.)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Core packet-set registry and capability gating** (`internal/core/policygroup/packetset.go`, `source.go`, `resolve.go`; `internal/component/config/yang/coreyang/ze-extensions.yang`, `metadata_extensions.go`, `reference_context.go`; `internal/component/policy/address_group.go`): added `PacketSetSpec`, `RegisterPacketSetSource`, `IsPacketSetSource`, `ParsePacketSet`, `ResolveWithPacketSets`, `DynamicInvertError`, `PacketSetUnsupportedError`, and YANG extensions `ze:packet-set-address-group-reader` and `ze:packet-set-address-group-target`.
+- **Firewall YANG augment, model, parser, validator, audit, and surfaces** (`internal/component/firewall/yang/ze-firewall-conf.yang`, `register.go`, `model.go`, `accessor.go`, `dynamic_group.go`, `policy_group.go`, `sourced_group.go`, `config.go`, `validate.go`, `audit.go`, `drift.go`, `explain.go`, `applied_destinations.go`, `cmd/show.go`; `internal/component/web/page_firewall.go`; `internal/plugins/container/network/policy.go`; `internal/plugins/firewall/vpp/verify.go`): added `policy address-group dynamic` (`family`, `timeout 1..86400`, `size 1..65536`), `add-to-group` filter action, `_ze_dyn_` helper-chain synthesis for `expr.Dynset` isolation and mixed multi-alternative matches with single-counter accounting, Decisions 12–14 enforcement, jump-depth validation (`1..16` stack frames), VPP refusal, web/CLI helper-chain hiding, and container `port-blocked` dynamic indeterminate diagnosis.
+- **Linux `nf_tables` lowering, in-place atomic reload/restore, drift alignment, and live readback** (`internal/plugins/firewall/nft/lower_linux.go`, `backend_linux.go`, `restore_linux.go`, `readback_linux.go`, `cmd_show.go`, `health.go`): wired `Set.Size`/`Set.Timeout`, lowered `add-to-group` to `expr.Dynset` with `unix.NFT_DYNSET_OP_UPDATE`, suppressed automatic counters and `UserData` on synthetic helper dispatch/insertion rules, preserved surviving dynamic sets in place across reloads and filter-input restores/rollbacks via `Conn.FlushChain` in one atomic netlink batch, filtered `_ze_dyn_` helper chains in `readTables`, and extended `show firewall group` and `show firewall ruleset` with live occupancy `count` and remaining `expires`.
+- **Fixtures, tests, and documentation**: added unit and live Linux kernel netns tests (`TestDynamicSlidingExpiry`, `TestDynamicRebuild`, `TestDynamicJumpDepthKernelLimit`), promoted `test/parse/firewall-dynamic-group.ci` (26 cases) and `test/firewall/firewall-dynamic-group.ci` (proven in QEMU Linux 7.3.0-ze), updated `positional_list_order_test.go`, updated user/architecture/feature docs, and created `website/changes/fragments/firewall-dynamic-address-group.md`.
+
+### Bugs Found/Fixed
+- `NFT_JUMP_STACK_SIZE = 16` counts stack frames (`base chain + hops <= 16`, so 16 hops = 17 frames returns `EMLINK`); fixed `validateTableJumpDepth` to count `hops + 1`, proven against Linux `nf_tables` in `TestDynamicJumpDepthKernelLimit`.
+- Populating `SetElement.Expires` unconditionally broke struct equality on non-dynamic timed sets (`TestNftIntegration_IntervalCIDRSetAndTCPFlags`); scoped `Expires` readback to `if ks.Dynamic`.
+- Multi-alternative dynamic match dispatch through jumped `_ze_dyn_` helper chains did not refuse `Return` and `Goto`; fixed in `validateDynamicDispatchActions` and `validateDynamicHelperTermActions` with `TestDynamicMultiBranchDispatchRefusesReturnAndGoto`.
+- `dynamicSetCompatible`, `findSurvivingDynamicSets`, and `chainMatchesKernel` dropped lowering errors silently; fixed to propagate errors (`go style check` OK).
+- `config.go` formatted an empty leaf placeholder on `icmp-type`/`icmpv6-type` vs `add-to-group` family conflict; fixed with dedicated `*opererr.Error` and `TestDynamicAddToGroupICMPFamilyConflictError`.
+- Web UI firewall pages (`page_firewall.go`) and `cmd/show.go` `formatTable` exposed `_ze_dyn_` helper chains; filtered them out and added `TestFirewallWebHidesDynamicHelperChains`.
+- Container `port-blocked` doctor check mislabeled dynamic indeterminate groups as sourced and suggested `update policy address-group`; fixed to label `(dynamic address-group <name>)` with `show firewall group <name>` and added `TestPortBlockedDynamicAddressGroupIndeterminateFix`.
+- `TestPositionalListOrderChangesInFullBuild` flagged `policy/address-group` slot ordering after adding the `dynamic` augment; added the reviewed entry to `positionalMeaningChangesReviewed`.
+
+### Documentation Updates
+- `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` (updated Facts rows for in-place reload, `lowerAddToGroup`/`expr.Dynset`, `TestDynamicRebuild`, and `TestDynamicJumpDepthKernelLimit`)
+- `docs/architecture/firewall/README.md` (documented dynamic address groups and in-place reload preservation)
+- `docs/guide/firewall.md`, `docs/guide/configuration.md`, `docs/guide/command-reference.md` (documented `policy address-group dynamic`, `add-to-group`, `show firewall group`/`ruleset` occupancy and `expires`)
+- `features/policy-address-group.md` (updated scope gaps, components, real-path tests, and escaped `ipv4\|ipv6`)
+- `website/changes/fragments/firewall-dynamic-address-group.md` (added changelog news fragment)
+- Doc gates: `./bin/le-spec8/le doc ste check` OK, `./bin/le-spec8/le doc check hierarchy` OK, `./bin/le-spec8/le doc yang-contract help-shape` OK, `./bin/le-spec8/le feature check` clean for `policy-address-group`, zero broken links in Spec 8 docs.
+
+### Deviations from Plan
+- Added `internal/component/plugin/all/positional_list_order_test.go`, `internal/component/web/page_firewall.go`, `internal/plugins/container/network/policy.go`, and `internal/plugins/firewall/nft/health.go` to the change set to cover positional YANG order review, web helper-chain filtering, container doctor dynamic-group reporting, and clean package-wide lint.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Initial `validateTableJumpDepth` allowed 16 jumps (17 stack frames) | Linux `NFT_JUMP_STACK_SIZE = 16` counts base chain + jumps (`<= 16` stack frames, 16 jumps = `EMLINK`) | Live Linux kernel netns test `TestDynamicJumpDepthKernelLimit` | Fixed `depth := hops + 1` in `validateTableJumpDepth` and verified 15 jumps accepted / 16 jumps `EMLINK` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|---|---|---|---|
+| Packet-learned `policy address-group dynamic` (`family`, `timeout`, `size`) | Done | `internal/component/firewall/yang/ze-firewall-conf.yang`, `internal/core/policygroup/packetset.go` | YANG augment, registry, bounds enforced |
+| `add-to-group` filter action (`source`/`destination`, `NFT_DYNSET_OP_UPDATE`) | Done | `internal/component/firewall/dynamic_group.go`, `internal/plugins/firewall/nft/lower_linux.go` | Dedicated `_add` rule ahead of single-counted verdict rule |
+| Decision 12 sliding expiry and full-set saturation safety | Done | `internal/plugins/firewall/nft/lower_linux.go`, `dynamic_integration_linux_test.go` | Proven by `TestDynamicSlidingExpiry` and QEMU `.ci` test |
+| Decision 13 `invert yes` refusal on `dynamic` groups | Done | `internal/core/policygroup/resolve.go`, `internal/component/firewall/validate_test.go` | Refused at validate, commit, reload, and start |
+| Decision 14 single-table-per-dynamic-group limit | Done | `internal/component/firewall/dynamic_group.go`, `validate_test.go` | Refused across two tables; shared across chains in one table |
+| Decision 15 in-place atomic reload & restore preservation | Done | `internal/plugins/firewall/nft/backend_linux.go`, `restore_linux.go` | `Conn.FlushChain` in one atomic batch; flush only on `size`/`family` change |
+| Drift audit helper-chain alignment & live `show` readback | Done | `internal/plugins/firewall/nft/readback_linux.go`, `cmd_show.go`, `internal/component/firewall/audit.go`, `drift.go` | `_ze_dyn_` hidden from drift/CLI/web; live `count` and `expires` shown |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|---|---|---|---|
+| AC-1 | Done | `TestLowerActionDynset`, `test/firewall/firewall-dynamic-group.ci` | Source insertion + verdict observed on Linux 7.3.0-ze |
+| AC-2 | Done | `TestDynamicSlidingExpiry`, `test/firewall/firewall-dynamic-group.ci` | Cross-chain match in same table |
+| AC-3 | Done | `TestDynamicSlidingExpiry`, `test/firewall/firewall-dynamic-group.ci` | Sliding refresh extends deadline; read-only match does not |
+| AC-4 | Done | `TestDynamicGroupValidation`, `test/parse/firewall-dynamic-group.ci` | Unknown target refused with `*opererr.Error` |
+| AC-5 | Done | `TestDynamicGroupValidation`, `test/parse/firewall-dynamic-group.ci` | Literal/cidr/none/placeholder/dns/url/country target refused |
+| AC-6 | Done | `TestDynamicGroupValidation`, `TestDynamicAddToGroupICMPFamilyConflictError`, `test/parse/firewall-dynamic-group.ci` | Family mismatch refused with both families named |
+| AC-7 | Done | `TestLowerActionDynset`, `test/firewall/firewall-dynamic-group.ci` | Destination selector inserts `daddr` only |
+| AC-8 | Done | `TestDynamicHelperChainSingleCounter`, `TestDynamicSlidingExpiry`, `test/firewall/firewall-dynamic-group.ci` | Full-set saturation preserves verdict & single counter; duplicate refreshes in place |
+| AC-9 | Done | `TestDynamicSlidingExpiry`, `TestDynamicRebuild`, `test/firewall/firewall-dynamic-group.ci` | Writer A, reader B, writer C share one kernel set in one `inet` table |
+| AC-10 | Done | `TestDynamicMixedMatches`, `TestDynamicHelperChainSingleCounter`, `TestDynamicMultiBranchDispatchRefusesReturnAndGoto`, `test/firewall/firewall-dynamic-group.ci` | Mixed dynamic + static + placeholder single-counted dispatch |
+| AC-11 | Done | `TestDynamicGroupValidation`, `test/parse/firewall-dynamic-group.ci` | `limit-rate`/`return`/`jump`/`goto`/NAT refused beside `add-to-group` |
+| AC-12 | Done | `TestDynamicInvertRefused`, `test/parse/firewall-dynamic-group.ci` | `invert yes` on `dynamic` refused; `cidr` still works |
+| AC-13 | Done | `TestDynamicRebuild`, `test/firewall/firewall-dynamic-group.ci` | In-place reload, `timeout` edit, restore/rollback preserve entries; `size`/`family` recreates |
+| AC-14 | Done | `TestDynamicSingleTableEnforced`, `test/parse/firewall-dynamic-group.ci` | Two-table sharing refused; single-table multi-chain accepted |
+| AC-15 | Done | `TestDynamicAuditSyntheticHelperChainsClean`, `TestShowFirewallGroupDynamicReadback`, `test/firewall/firewall-dynamic-group.ci` | Zero drift; live `size`, `timeout`, `count`, `expires` readback |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|---|---|---|---|
+| `TestDynamicGroupValidation` | Done | `internal/component/firewall/validate_test.go` | PASS |
+| `TestDynamicInvertRefused` | Done | `internal/core/policygroup/resolve_test.go`, `internal/component/firewall/validate_test.go` | PASS |
+| `TestDynamicSingleTableEnforced` | Done | `internal/component/firewall/validate_test.go` | PASS |
+| `TestLowerActionDynset` | Done | `internal/plugins/firewall/nft/lower_linux_test.go` | PASS + revert-red walk confirmed |
+| `TestDynamicHelperChainSingleCounter` | Done | `internal/plugins/firewall/nft/lower_linux_test.go` | PASS |
+| `TestDynamicMixedMatches` | Done | `internal/plugins/firewall/nft/lower_linux_test.go` | PASS |
+| `TestDynamicSlidingExpiry` | Done | `internal/plugins/firewall/nft/dynamic_integration_linux_test.go` | PASS on Linux netns |
+| `TestDynamicRebuild` | Done | `internal/plugins/firewall/nft/dynamic_integration_linux_test.go` | PASS on Linux netns |
+| `TestDynamicJumpDepthKernelLimit` | Done | `internal/plugins/firewall/nft/dynamic_integration_linux_test.go` | PASS on Linux netns (16 frames ok, 17 `EMLINK`) |
+| `TestDynamicAuditSyntheticHelperChainsClean` | Done | `internal/component/firewall/audit_test.go`, `internal/plugins/firewall/nft/readback_linux_test.go` | PASS |
+| `TestShowFirewallGroupDynamicReadback` | Done | `internal/plugins/firewall/nft/cmd_show_test.go`, `readback_linux_test.go` | PASS |
+| `test/firewall/firewall-dynamic-group.ci` | Done | `test/firewall/firewall-dynamic-group.ci` | PASS in QEMU Linux 7.3.0-ze (8.7s) |
+| `test/parse/firewall-dynamic-group.ci` | Done | `test/parse/firewall-dynamic-group.ci` | PASS (26 cases, 3.5s) |
+
+### Files from Plan
+| File | Status | Notes |
+|---|---|---|
+| `internal/core/policygroup/{packetset.go,source.go,resolve.go,resolve_test.go}` | Done | Core packet-set registry and Decision 13 enforcement |
+| `internal/component/config/yang/{coreyang/ze-extensions.yang,metadata_extensions.go,reference_context.go,reference_typedef_test.go}` | Done | Packet-set YANG capability extensions |
+| `internal/component/policy/{address_group.go,address_group_test.go}` | Done | Capability gating & target-only validation |
+| `internal/component/firewall/{yang/ze-firewall-conf.yang,register.go,model.go,accessor.go,dynamic_group.go,policy_group.go,sourced_group.go,config.go,validate.go,audit.go,drift.go,explain.go,applied_destinations.go,cmd/show.go,validate_test.go,audit_test.go}` | Done | Schema, parser, validation, helper synthesis, audit, show |
+| `internal/plugins/firewall/nft/{lower_linux.go,backend_linux.go,restore_linux.go,readback_linux.go,cmd_show.go,health.go,cthelper_linux_test.go,lower_linux_test.go,readback_linux_test.go,cmd_show_test.go,dynamic_integration_linux_test.go}` | Done | Kernel lowering, in-place reload/restore, live readback, integration tests |
+| `internal/plugins/firewall/vpp/verify.go`, `internal/component/web/{page_firewall.go,page_firewall_test.go}`, `internal/plugins/container/network/{policy.go,policy_test.go}`, `internal/component/plugin/all/positional_list_order_test.go` | Done | VPP refusal, web helper hiding, container doctor dynamic diagnosis, positional order review |
+| `internal/test/fixture/{register_firewall_dynamic_group.go,netfilter_fixture_firewall_dynamic_group.go}`, `test/firewall/firewall-dynamic-group.ci`, `test/parse/firewall-dynamic-group.ci` | Done | Promoted functional and parse `.ci` tests |
+| `docs/architecture/firewall/{README.md,table-ownership-and-shutdown-flush.md}`, `docs/guide/{firewall.md,configuration.md,command-reference.md}`, `features/policy-address-group.md`, `website/changes/fragments/firewall-dynamic-address-group.md` | Done | Architecture, user guide, feature, and changelog updates |
+
+### Audit Summary
+- **Total items:** 35
+- **Done:** 35
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 4 extra touchpoints recorded in Deviations
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|---|---|---|
+| Packet-learned dynamic address groups with sliding expiry and full-set verdict safety (AC-1..AC-3, AC-7..AC-10) | Linux kernel netns + QEMU functional test | `TestDynamicSlidingExpiry` PASS (`internal/plugins/firewall/nft`, 31.8s), `test/firewall/firewall-dynamic-group.ci` PASS in QEMU Linux 7.3.0-ze (8.7s), revert-red walk confirmed `NFT_DYNSET_OP_UPDATE` -> `NFT_DYNSET_OP_ADD` fails `TestLowerActionDynset` |
+| Validation of Decisions 13 & 14, companion actions, bounds, and family/jump-depth limits (AC-4..AC-6, AC-11, AC-12, AC-14) | Unit + kernel netns + functional parse test | `TestDynamicGroupValidation`, `TestDynamicInvertRefused`, `TestDynamicSingleTableEnforced`, `TestDynamicMultiBranchDispatchRefusesReturnAndGoto`, `TestDynamicAddToGroupICMPFamilyConflictError`, `TestDynamicJumpDepthKernelLimit` PASS; `test/parse/firewall-dynamic-group.ci` PASS (26 cases, 3.5s) |
+| In-place atomic reload & restore preserving learned entries and remaining timeouts (AC-13) | Linux kernel netns + QEMU functional test | `TestDynamicRebuild` PASS on Linux netns; `test/firewall/firewall-dynamic-group.ci` PASS in QEMU Linux 7.3.0-ze (8.7s) |
+| Drift-clean audit and live operational readback via `show firewall group` / `ruleset` (AC-15) | Unit + QEMU functional test | `TestDynamicAuditSyntheticHelperChainsClean`, `TestShowFirewallGroupDynamicReadback`, `TestFirewallWebHidesDynamicHelperChains`, `TestPortBlockedDynamicAddressGroupIndeterminateFix` PASS; `test/firewall/firewall-dynamic-group.ci` PASS in QEMU |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|---|---|---|
+| None | All in-scope items (AC-1..AC-15) implemented and verified | None |
+
+## Review Gate
+
+| Field | Value |
+|---|---|
+| Artifact | `tmp/review/firewall-dynamic-address-group-07c24f72-a2e3-454a-bd90-05a536518ff9.md` |
+| `./le spec review check` | clean (54 files, verdict=clean) |
+| Rounds | 2 |
+| Reviewer lenses used | Independent `research` subagent `ca9bc830-bf65-47d3-a0f5-7bbba7906634` (logic+wiring, security+edge-cases, spec AC completeness, docs/STE/lint) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|---|---|---|---|
+| 1 | BLOCKER | Multi-alternative dynamic match dispatch did not refuse `Return` or `Goto` inside jumped `_ze_dyn_` helper chains | `internal/component/firewall/dynamic_group.go`, `validate.go` | Added `validateDynamicDispatchActions`, `validateDynamicHelperTermActions`, and `TestDynamicMultiBranchDispatchRefusesReturnAndGoto` |
+| 2 | BLOCKER | `dynamicSetCompatible`, `findSurvivingDynamicSets`, and `chainMatchesKernel` dropped lowering errors silently | `internal/plugins/firewall/nft/backend_linux.go` | Propagated errors as `(..., error)`; `go style check` passes |
+| 3 | BLOCKER | Unescaped `ipv4\|ipv6` pipe in `features/policy-address-group.md` broke table formatting | `features/policy-address-group.md` | Escaped `ipv4\|ipv6`; `le feature check` passes cleanly |
+| 4 | ISSUE | Empty leaf placeholder formatted on `icmp-type`/`icmpv6-type` vs `add-to-group` conflict | `internal/component/firewall/config.go` | Dedicated `*opererr.Error` and `TestDynamicAddToGroupICMPFamilyConflictError` |
+| 5 | ISSUE | Web UI firewall pages exposed `_ze_dyn_` helper chains | `internal/component/web/page_firewall.go` | Filtered `firewall.IsDynamicHelperChain` in `collectTables`, `collectChains`, `collectRules`; added `TestFirewallWebHidesDynamicHelperChains` |
+| 6 | ISSUE | Container `port-blocked` doctor check mislabeled dynamic groups as sourced with `update policy address-group` fix | `internal/plugins/container/network/policy.go` | Separated `sourcedGroups` vs `dynamicGroups` with `show firewall group` fix; added `TestPortBlockedDynamicAddressGroupIndeterminateFix` |
+| 7 | ISSUE | `sources.RLock()` held across `d.parsePacketSet` | `internal/core/policygroup/source.go` | Explicit `sources.RUnlock()` before `d.parsePacketSet` |
+| 8 | ISSUE | Stale Facts row claimed no firewall rule lowers `expr.Dynset` | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Updated Facts row to reflect `lowerAddToGroup` (`NFT_DYNSET_OP_UPDATE`) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|---|---|---|
+| `internal/core/policygroup/packetset.go` | yes | Present in `git status --short` and built/tested by `le test unit pkg path ./internal/core/policygroup` |
+| `internal/component/firewall/dynamic_group.go` | yes | Present in `git status --short` and built/tested by `le test unit pkg path ./internal/component/firewall/...` |
+| `internal/plugins/firewall/nft/dynamic_integration_linux_test.go` | yes | Present in `git status --short` and passed in `le test unit pkg path ./internal/plugins/firewall/nft` (40.1s) |
+| `internal/test/fixture/netfilter_fixture_firewall_dynamic_group.go` | yes | Present in `git status --short` and exercised by `test/firewall/firewall-dynamic-group.ci` in QEMU |
+| `internal/test/fixture/register_firewall_dynamic_group.go` | yes | Present in `git status --short` and registered fixture helper |
+| `test/firewall/firewall-dynamic-group.ci` | yes | Promoted and passed in QEMU Linux 7.3.0-ze (`PASS 20 firewall-dynamic-group`, 8.7s) |
+| `test/parse/firewall-dynamic-group.ci` | yes | Promoted and passed (`PASS 217 firewall-dynamic-group`, 3.5s) |
+| `website/changes/fragments/firewall-dynamic-address-group.md` | yes | Present in `git status --short` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|---|---|---|
+| AC-1..AC-3, AC-7..AC-10, AC-13, AC-15 | End-to-end packet learning, sliding expiry, full-set safety, single counter, in-place reload, drift-clean audit, and `show firewall group` readback | `./bin/le-spec8/le test unit pkg path ./internal/plugins/firewall/nft` exit 0 (40.1s, `TestDynamicSlidingExpiry`, `TestDynamicRebuild`, `TestDynamicJumpDepthKernelLimit`); `./bin/le-spec8/le test qemu ci test test/firewall/firewall-dynamic-group.ci` exit 0 (`PASS 20 firewall-dynamic-group`, 8.7s, Linux 7.3.0-ze) |
+| AC-4..AC-6, AC-11, AC-12, AC-14 | Validation, Decision 13 `invert yes` refusal, Decision 14 single-table refusal, companion action refusal, bounds, and family/ICMP conflict errors | `./bin/le-spec8/le test unit pkg path ./internal/core/policygroup` exit 0 (17.8s); `./bin/le-spec8/le test unit pkg path ./internal/component/firewall/...` exit 0 (5 packages, 103.7s); `./bin/le-spec8/le test bgp parse firewall-dynamic-group` exit 0 (`PASS 217`, 3.5s) |
+| Web, container doctor, YANG positional order, lint, style | Helper chains hidden in web, dynamic indeterminate fix accurate, YANG positional review passes, 0 lint/style issues | `./bin/le-spec8/le test unit pkg path ./internal/component/web run TestFirewall` exit 0; `./bin/le-spec8/le test unit pkg path ./internal/plugins/container/network` exit 0; `./bin/le-spec8/le test unit pkg path ./internal/component/plugin/all run "TestWireMethodsSnapshot\|TestPositionalListOrderChangesInFullBuild"` exit 0 (29.2s); `le go lint run` 0 issues; `le go style check` OK |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|---|---|---|
+| Matching packet on a term naming `add-to-group { group @recent; field source; }` | `test/firewall/firewall-dynamic-group.ci` | yes (exercised live packet learning, multi-chain visibility, sliding refresh, full-set verdict, and in-place reload in QEMU Linux 7.3.0-ze, 8.7s) |
+| `show firewall group` / `show firewall ruleset` after packet learning | `test/firewall/firewall-dynamic-group.ci` | yes (verified live `size`, `timeout`, occupancy `count`, and remaining `expires` in QEMU Linux 7.3.0-ze, 8.7s) |
+| Offline `ze config validate` and commit refusals (AC-4..AC-6, AC-11, AC-12, AC-14) | `test/parse/firewall-dynamic-group.ci` | yes (26 parse/validation cases PASS, 3.5s) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|---|---|---|
+| A-1 | validated | Vendored `google/nftables` and `golang.org/x/sys/unix` symbols compiled and tested in `internal/plugins/firewall/nft` |
+| A-2 | validated | `TestDynamicRebuild` (Linux netns) and `test/firewall/firewall-dynamic-group.ci` (QEMU Linux 7.3.0-ze) proved `Conn.FlushChain` atomic in-place updates preserve surviving dynamic sets |
+| A-3 | validated | `TestDynamicRebuild` proved per-rule `expr.Dynset.Timeout` applies edited timeouts to new insertions/refreshes without flushing existing entries |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---|---|---|
+| Architecture & backend in-place reload / `expr.Dynset` / jump depth | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md`, `docs/architecture/firewall/README.md`; `le doc ste check` OK; `le doc check hierarchy` OK | yes |
+| User guide & command reference for `dynamic`, `add-to-group`, and `show firewall group`/`ruleset` | `docs/guide/firewall.md`, `docs/guide/configuration.md`, `docs/guide/command-reference.md`; zero broken links in `le doc check links` | yes |
+| Feature declaration and changelog fragment | `features/policy-address-group.md` (`le feature check` clean), `website/changes/fragments/firewall-dynamic-address-group.md` | yes |

@@ -61,18 +61,18 @@ prove renewal before enabling learning.
 | Empty named IPv4 and IPv6 interval sets matched no source packets on the Linux test server. | docs/architecture/firewall/table-ownership-and-shutdown-flush.md Empty interval sets | verified: ran the UDP probe below on Linux 7.3.0-ze, then repeated with both loopback addresses in the sets. | 2026-12-12 |
 | On the Linux test server, a full dynamic set stops evaluation of the rule that tries to add a new key. A drop in that rule is skipped. A separate drop rule after the insertion in a dedicated chain still runs. Adding an existing key does not renew its timeout. | docs/architecture/firewall/table-ownership-and-shutdown-flush.md Packet learning at capacity | verified: ran nft in an isolated network namespace on Linux 7.3.0-ze. A UDP input rule added the sender to a one-entry IPv4 set with a three-second timeout. Sent twice from 127.0.0.2 and once from 127.0.0.3. The original timer continued to decrease. With insertion and drop in one rule the listener received the third packet. With a jump to a chain containing the insertion followed by a separate drop rule, the drop counter reached three and the listener received nothing. | 2026-12-12 |
 | Ze's nftables backend submits the desired table changes in one netlink batch. nftables commits that batch as one ruleset change. | internal/plugins/firewall/nft/backend_linux.go Apply, vendor/github.com/google/nftables/conn.go Flush and batch, https://github.com/torvalds/linux v6.12 net/netfilter/nf_tables_api.c nf_tables_commit | verified: backend, vendored client and kernel source | 2026-12-01 |
-| At each apply the nftables backend deletes every Ze table it is about to program that the kernel already holds, and adds it again in the same batch with its sets and their elements, so every named set is programmed whole from the configuration at every firewall apply. | internal/plugins/firewall/nft/backend_linux.go Apply, internal/plugins/firewall/nft/backend_linux.go shouldDeleteTable, internal/plugins/firewall/nft/backend_linux.go applyTable | verified: read the three functions | 2026-12-12 |
+| At each apply the nftables backend updates tables carrying surviving dynamic (`SetFlagDynamic`) sets in place inside one atomic netlink batch through `Conn.FlushChain`. Tables that hold no dynamic sets keep whole-table replacement. | internal/plugins/firewall/nft/backend_linux.go Apply, internal/plugins/firewall/nft/backend_linux.go applyTableInPlace, internal/plugins/firewall/nft/restore_linux.go PrepareTableRestore, internal/plugins/firewall/nft/restore_linux.go stageNftRestoreBatchInPlace | verified: read the apply and restore functions and ran `TestDynamicRebuild` in an isolated Linux netns | 2026-12-15 |
 | A named set element's configured `timeout` reaches the kernel as that element's timeout only when its set carries `flags-timeout`; on a `flags-interval` address set it rides the interval's start element. | internal/component/firewall/config.go parseSetElements, internal/plugins/firewall/nft/lower_linux.go lowerSet, test/firewall/firewall-set-element-timeout.ci | verified: read the parser and the lowering; the functional test lists the element with its timeout in the kernel | 2026-12-12 |
 | Because each apply adds a set's elements again, a configured element timeout counts from the last firewall apply rather than from the commit that wrote it, and an element the kernel expired is programmed again at the next apply. | internal/plugins/firewall/nft/backend_linux.go Apply | verified: ran the configuration from `test/firewall/firewall-set-element-timeout.ci` with a 3-second timeout in an isolated Linux network namespace. After 4 seconds `nft list ruleset` showed only 10.0.0.2. Renamed the term and sent SIGHUP. The set again included 10.0.0.1 with 2.916 seconds left. | 2026-12-12 |
-| `flags-dynamic` and `flags-constant` are lowered to the kernel set's dynamic and constant flags and change nothing else in Ze: no rule the firewall lowers adds or updates a set element from the packet path, so the elements of a dynamic set come only from the configuration, and Ze never changes a constant set's elements after creation because it adds the whole table again at each apply. | internal/plugins/firewall/nft/lower_linux.go lowerSet, internal/component/firewall/yang/ze-firewall-conf.yang | verified: read lowerSet and the descriptions of both flags; `git grep -l Dynset` over internal finds no firewall lowering, only the IKE dataplane's own rule parser | 2026-12-12 |
+| `flags-dynamic` and `flags-constant` lower to the kernel set's dynamic and constant flags. Packet-learned dynamic groups add and refresh entries from the packet path via `lowerAddToGroup` (`expr.Dynset` with `NFT_DYNSET_OP_UPDATE`). Constant sets never change elements after table creation. | internal/plugins/firewall/nft/lower_linux.go lowerSet, internal/plugins/firewall/nft/lower_linux.go lowerAddToGroup | verified: read `lowerSet` and `lowerAddToGroup`, and ran `TestDynamicSlidingExpiry` in an isolated Linux netns | 2026-12-15 |
 | Verify refuses `flags-constant` beside `flags-dynamic` or `flags-timeout`, and refuses an element timeout in a set without `flags-timeout`. | internal/component/firewall/model.go Set.validateFlags, internal/component/firewall/model.go Set.validateElements | verified: read both functions | 2026-12-12 |
 | Only three match fields read a named set: an address match reads an `ipv4` or `ipv6` set, a port match an `inet-service` set, and an interface match an `ifname` set. No match reads a `mark` or `ether` set. | internal/component/firewall/validate.go validateSetFieldMatch, internal/component/firewall/explain.go | verified: read the pairing check, and the offline evaluator, which answers a `mark` or `ether` set as unevaluated | 2026-12-12 |
 | The firewall already chooses the kernel set flags itself for the sets it builds: an address match holding more than one prefix is lowered to an anonymous set with the constant and interval flags, and the CoPP neighbor sets and the IRR sets carry the interval flag. | internal/plugins/firewall/nft/lower_linux.go lowerAddrListMatch, internal/plugins/copp/translate.go, internal/component/firewall/plugins/irr/sets.go | verified: read the three producers | 2026-12-12 |
 | Negated set lookup (`NFT_LOOKUP_F_INV`) in Linux `nf_tables` matches every packet when the referenced set is empty, and `nf_tables` exposes no packet-path expression to check `set->nelems > 0` atomically. | vendor/github.com/google/nftables/expr/lookup.go Lookup, vendor/golang.org/x/sys/unix/ztypes_linux.go, plan/records/ruling-policy-address-group-everywhere.md | verified: read `expr.Lookup.marshalData` setting `unix.NFT_LOOKUP_F_INV` and confirmed with decision 13 | 2026-12-14 |
 | Every `nf_tables` set belongs strictly to one table (`Set.Table`) and cannot be referenced by rules in another kernel table. | vendor/github.com/google/nftables/set.go Set, internal/plugins/firewall/nft/backend_linux.go applySet | verified: read `nftables.Set` requiring a single `Table` pointer and `applySet` binding sets to one table | 2026-12-14 |
 | The vendored `google/nftables` client exposes `Set.Size`, `Set.Timeout`, `SetElement.Expires`, `Conn.FlushChain`, and `expr.Dynset` with `unix.NFT_DYNSET_OP_UPDATE` (there is no `expr.DynsetOpUpdate` constant). | vendor/github.com/google/nftables/set.go Set, vendor/github.com/google/nftables/chain.go FlushChain, vendor/github.com/google/nftables/expr/dynset.go Dynset, vendor/golang.org/x/sys/unix/ztypes_linux.go | verified: read all four vendored files and confirmed struct fields, `FlushChain`, and `unix.NFT_DYNSET_OP_UPDATE = 0x1` | 2026-12-14 |
-| In Linux `nf_tables`, a set's maximum size (`set->size`) and key type are immutable after set creation; per-rule `expr.Dynset.Timeout` carries the timeout applied to future insertions and refreshes without deleting the set. | vendor/github.com/google/nftables/expr/dynset.go Dynset, plan/records/ruling-policy-address-group-everywhere.md | unverified: kernel test `TestDynamicRebuild` in an isolated Linux netns settles whether `nf_tables_newset` also mutates set-level timeout in place or only per-rule `expr.Dynset.Timeout` carries timeout edits | 2026-12-14 |
-| Linux `nf_tables` enforces a maximum chain jump stack depth of 16 (`NFT_JUMP_STACK_SIZE = 16`) and rejects deeper nested jumps with `EMLINK`. | https://github.com/torvalds/linux v6.12 include/net/netfilter/nf_tables.h NFT_JUMP_STACK_SIZE | unverified: kernel test in an isolated Linux netns settles exact jump-depth acceptance at 16 and `EMLINK` refusal at 17 with generated helper chains | 2026-12-14 |
+| In Linux `nf_tables`, a set's maximum size (`set->size`) and key type are immutable after set creation; per-rule `expr.Dynset.Timeout` carries the timeout applied to future insertions and refreshes without deleting the set. | vendor/github.com/google/nftables/expr/dynset.go Dynset, internal/plugins/firewall/nft/dynamic_integration_linux_test.go TestDynamicRebuild, plan/records/ruling-policy-address-group-everywhere.md | verified: `TestDynamicRebuild` in a Linux netns proved `expr.Dynset.Timeout` applies edited timeouts while in-place reload preserves existing entries. `size` and `family` edits recreate and flush cleanly in one batch. | 2026-12-15 |
+| Linux `nf_tables` enforces a maximum chain jump stack depth of 16 (`NFT_JUMP_STACK_SIZE = 16`) and rejects deeper nested jumps with `EMLINK`. | https://github.com/torvalds/linux v6.12 include/net/netfilter/nf_tables.h NFT_JUMP_STACK_SIZE, internal/plugins/firewall/nft/dynamic_integration_linux_test.go TestDynamicJumpDepthKernelLimit | verified: `TestDynamicJumpDepthKernelLimit` in a Linux netns proved `nft_chain_validate` permits 16 stack frames (base chain plus 15 jumps or gotos, including `_ze_dyn_` helpers). It rejects 17 frames with `EMLINK`. | 2026-12-15 |
 <!-- source: internal/plugins/firewall/nft/backend_linux.go -- backend.Apply -->
 
 ## Empty interval sets
@@ -136,6 +136,53 @@ with an accept policy. Send a datagram each second from 127.0.0.2,
    `add @recent { ip saddr }` and `counter drop` on separate lines
    in the regular chain `remember`. The counter reached three.
    The listener received no packets.
+
+## Dynamic packet-learned sets and in-place reload
+
+The firewall registers the `dynamic` source with `policygroup.RegisterPacketSetSource`. It augments `policy address-group` with a `dynamic` presence container carrying mandatory `family` (`ipv4` or `ipv6`), `timeout` (`1..86400` seconds), and `size` (`1..65536` entries). `BuildDynamicAddressGroupSet` creates one table-local `firewall.Set` per dynamic group with `SetFlagDynamic | SetFlagTimeout`, `Size`, `Timeout`, and `GroupName`. `lowerSet` writes `Dynamic`, `HasTimeout`, `Size`, and `Timeout` onto `nftables.Set`. `ValidateTables` enforces single-table ownership (`validateDynamicSingleTable`) and requires at least one `add-to-group` writer in that table (`validateDynamicTableWriters`). It also checks companion actions (`validateAddToGroupCompanions`) and bounds worst-case chain nesting to `maxJumpStackDepth` (16 frames, `validateTableJumpDepth`).
+<!-- source: internal/component/firewall/dynamic_group.go -- parseDynamicPacketSet, BuildDynamicAddressGroupSet, validateDynamicSingleTable, validateDynamicTableWriters, validateAddToGroupCompanions, validateTableJumpDepth -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet -->
+
+### Synthetic `_ze_dyn_` helper chains and single-counter accounting
+
+Terms that write to a dynamic set with `add-to-group` or match several address alternatives per side lower through synthetic chains prefixed with `_ze_dyn_` (`DynamicHelperChainPrefix`). `refuseReservedDynamicChainPrefix` rejects operator chains carrying that prefix. `dynamicHelperCollector` allocates collision-checked `_act`, `_dst`, and `_src` chains inside the same table.
+
+In the `_act` chain, `buildTermWithDynamicHelpers` places the `add-to-group` rule first and the final verdict rule second. `lowerAddToGroup` lowers `AddToGroup` to a network-header address load and `expr.Dynset` with `unix.NFT_DYNSET_OP_UPDATE` and the configured `Timeout`. That split makes sure that full-set saturation aborts only the insertion rule and never skips `accept`, `drop`, or `reject`. When a term has several source or destination alternatives, `_src` and `_dst` chains dispatch with `goto` so overlapping alternatives execute the action once.
+
+To prevent double counting, `buildTermWithDynamicHelpers` sets `Term.SuppressCounter` on the operator jump rule, every `_src` and `_dst` rule, and the `_add` rule. `addChainRules` omits automatic anonymous `expr.Counter` and `Rule.UserData` when `SuppressCounter` is true. Only the final action rule in `_act` carries the counter and `Rule.UserData`.
+<!-- source: internal/component/firewall/dynamic_group.go -- dynamicHelperCollector, buildTermWithDynamicHelpers, refuseReservedDynamicChainPrefix -->
+<!-- source: internal/component/firewall/model.go -- DynamicHelperChainPrefix, IsDynamicHelperChain, Term, AddToGroup -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerAddToGroup -->
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- nftBatch.addChainRules -->
+
+### In-place atomic reload and restore
+
+When `Apply` or `PrepareTableRestore` updates an existing `ze_*` table that holds a surviving dynamic set, the backend skips `DelTable`. It runs `applyTableInPlace` inside the same atomic netlink batch instead. `findSurvivingDynamicSets` keeps a dynamic set when its name, flags, key type, and `Size` match the kernel set. `Set.Timeout` does not need to match, so a timeout edit keeps live entries and their remaining deadlines. Rewritten writer rules then apply the new `expr.Dynset.Timeout` to later insertions and refreshes.
+
+Inside `applyTableInPlace`, the batch runs seven ordered steps:
+
+1. Call `Conn.FlushChain` on every existing chain in the table to drop rule references.
+2. Delete removed chains and base chains whose hook, priority, type, or policy changed.
+3. Delete removed sets, non-dynamic sets, and dynamic sets whose `Size` or `family` changed, leaving surviving dynamic sets untouched.
+4. Delete old flowtables and conntrack helper objects.
+5. Add desired non-dynamic sets and new or recreated dynamic sets, reusing surviving kernel sets directly.
+6. Add desired flowtables, conntrack helpers, and new or recreated chains.
+7. Add all desired rules to every desired chain.
+
+Tables with no surviving dynamic sets continue to use whole-table delete and recreate. Both candidate and rollback batches in `restore_linux.go` (`PrepareTableRestore`, `buildNftRestoreBatchInPlace`, `stageNftRestoreBatchInPlace`) share `applyTableInPlace` so stored-feed restores and rollbacks preserve live dynamic entries.
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- backend.Apply, findSurvivingDynamicSets, snapshotInPlaceTable, snapshotFromModelTable, nftBatch.applyTableInPlace -->
+<!-- source: internal/plugins/firewall/nft/restore_linux.go -- backend.PrepareTableRestore, buildNftRestoreBatchInPlace, stageNftRestoreBatchInPlace -->
+<!-- test: internal/plugins/firewall/nft/dynamic_integration_linux_test.go TestDynamicSlidingExpiry, TestDynamicRebuild, TestDynamicJumpDepthKernelLimit -->
+
+### Drift audit filtering and live show readback
+
+`AuditTables` and `checkFirewallDrift` compare `LastApplied()` against `Backend.ListTables()` by table presence, operator chain count, and per-chain term count. To keep synthetic chains out of drift comparisons, `readTables` (`fillChains` and `raiseTableChains`) filters out `_ze_dyn_` chains. It also recovers each lowered operator term's name from its helper action rule's `Rule.UserData`. Runtime-learned set elements do not trigger drift.
+
+Learned addresses live only in the kernel and never in `LastApplied()`. For every `SetFlagDynamic` set, `handleShowFirewallGroup` and `handleShowFirewallRuleset` query `ReadDynamicSetElements`. `raiseKernelSet` decodes `Set.Size`, `Set.Timeout`, and per-element remaining `Expires` durations from netlink readback so operators can inspect live occupancy and remaining lifetimes.
+<!-- source: internal/plugins/firewall/nft/readback_linux.go -- backend.readTables, backend.fillChains, raiseTableChains, backend.fillSets, backend.ReadDynamicSetElements, raiseKernelSet -->
+<!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallRuleset, handleShowFirewallGroup, readLiveDynamicSetElements -->
+<!-- source: internal/component/firewall/audit.go -- AuditTables -->
+<!-- source: internal/component/firewall/drift.go -- checkFirewallDrift -->
 
 ## Rule 1: the backend loads on demand
 
@@ -486,10 +533,14 @@ recovery owner keeps the same writer admission and commit observers. Their
 completion runs only once the backend confirms the physical outcome.
 Compensation uses that writer to replace the entire prior merge in its own
 atomic batch.
+
+Both candidate and rollback batches update tables holding surviving dynamic
+sets in place through `applyTableInPlace`. Live entries and remaining timeouts
+therefore survive restore and rollback.
 <!-- source: internal/component/firewall/restore.go -- TableRestore -->
 <!-- source: internal/component/firewall/sourced_restore.go -- buildRestoredFirewallTables -->
 <!-- source: internal/plugins/addressgroup/live_restore.go -- registerRestore -->
-<!-- source: internal/plugins/firewall/nft/restore_linux.go -- PrepareTableRestore, nftRestorePlan.Select -->
+<!-- source: internal/plugins/firewall/nft/restore_linux.go -- PrepareTableRestore, nftRestorePlan.Select, stageNftRestoreBatchInPlace -->
 <!-- test: internal/plugins/firewall/nft/restore_batch_linux_test.go TestNftRestoreSendsCompleteBatchWithOrderedRecovery -->
 
 ## The injector plugin, and why it exists

@@ -1,11 +1,17 @@
 package firewall
 
 import (
+	"encoding/json"
+	"errors"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/core/configorder"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // makeTable builds a minimal valid Table for tests that only care about
@@ -979,5 +985,916 @@ func TestExpandProvidedTermV6TwinsIRRTermAndChecksPrefixBounds(t *testing.T) {
 	}
 	if handTwin := expandProvidedTermV6(Term{Name: "hand", Matches: handMatches}); handTwin != nil {
 		t.Errorf("expandProvidedTermV6(hand-written @irr_v4_*) = %+v, want nil", handTwin)
+	}
+}
+
+func marshalFirewallJSON(t *testing.T, tables map[string]any) string {
+	t.Helper()
+	b, err := json.Marshal(map[string]any{
+		"firewall": map[string]any{
+			"table": tables,
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal firewall JSON: %v", err)
+	}
+	return string(b)
+}
+
+func marshalPolicyJSON(t *testing.T, addrGroups map[string]any) string {
+	t.Helper()
+	b, err := json.Marshal(map[string]any{
+		"policy": map[string]any{
+			"address-group": addrGroups,
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal policy JSON: %v", err)
+	}
+	return string(b)
+}
+
+func verifyFirewallAndPolicy(t *testing.T, tables, addrGroups map[string]any) error {
+	t.Helper()
+	return VerifyConfig([]sdk.ConfigSection{
+		{Root: "policy", Data: marshalPolicyJSON(t, addrGroups)},
+		{Root: "firewall", Data: marshalFirewallJSON(t, tables)},
+	})
+}
+
+func dynamicGroupMap(family string, timeout, size int) map[string]any {
+	return map[string]any{
+		"dynamic": map[string]any{
+			"family":  family,
+			"timeout": strconv.Itoa(timeout),
+			"size":    strconv.Itoa(size),
+		},
+	}
+}
+
+func makeFilterTableMap(family string, chains map[string]any) map[string]any {
+	return map[string]any{
+		"family": family,
+		"chain":  chains,
+	}
+}
+
+func makeBaseChainMap(chainType, hook, policy string, terms map[string]any, order []string) map[string]any { //nolint:unparam // helper supports arbitrary chain policies
+	m := map[string]any{
+		"type":   chainType,
+		"hook":   hook,
+		"policy": policy,
+		"term":   terms,
+	}
+	if len(order) > 0 {
+		m[configorder.OrderKey("term")] = order
+	}
+	return m
+}
+
+// VALIDATES: AC-4, AC-5, AC-6, AC-11, bounds (timeout 1..86400, size 1..65536),
+// writer-present enforcement, reserved _ze_dyn_ chain prefix refusal, allowed
+// and refused companion actions, and jump stack depth 16 accepted / 17 refused.
+// PREVENTS: invalid dynamic group configs, unsafe companion actions, or deep
+// helper chains reaching netlink Apply.
+func TestDynamicGroupValidation(t *testing.T) {
+	baseGroups := map[string]any{
+		"recent4":   dynamicGroupMap("ipv4", 60, 4096),
+		"recent6":   dynamicGroupMap("ipv6", 60, 4096),
+		"static_g":  map[string]any{"cidr": []string{"192.0.2.0/24"}},
+		"nobody_g":  map[string]any{"cidr": "none"},
+		"empty_g":   map[string]any{},
+		"standby_g": dynamicGroupMap("ipv4", 120, 1024),
+	}
+
+	// AC-4 & AC-5: unknown, literal, none, cidr, cidr[none], placeholder targets refused.
+	for _, tc := range []struct {
+		name   string
+		target string
+		want   string
+	}{
+		{"AC-4 unknown target", "@missing", "missing"},
+		{"AC-5 literal IP target", "192.0.2.1", "dynamic"},
+		{"AC-5 literal none target", "none", "dynamic"},
+		{"AC-5 cidr target", "@static_g", "cidr"},
+		{"AC-5 cidr none target", "@nobody_g", "cidr"},
+		{"AC-5 placeholder target", "@empty_g", "placeholder"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tables := map[string]any{
+				"edge": makeFilterTableMap("inet", map[string]any{
+					"in": makeBaseChainMap("filter", "input", "accept", map[string]any{
+						"learn": map[string]any{
+							"when": map[string]any{"protocol": "udp"},
+							"then": map[string]any{
+								"add-to-group": map[string]any{"group": tc.target, "field": "source"},
+								"accept":       "",
+							},
+						},
+					}, []string{"learn"}),
+				}),
+			}
+			err := verifyFirewallAndPolicy(t, tables, baseGroups)
+			if err == nil {
+				t.Fatalf("expected error for target %q, got nil", tc.target)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %q, want substring %q", err.Error(), tc.want)
+			}
+		})
+	}
+
+	// AC-6: family mismatch between table/rule and dynamic group.
+	for _, tc := range []struct {
+		name        string
+		tableFamily string
+		group       string
+		want        []string
+	}{
+		{"ip table targeting ipv6 dynamic", "ip", "@recent6", []string{"IPv4", "IPv6", "recent6"}},
+		{"ip6 table targeting ipv4 dynamic", "ip6", "@recent4", []string{"IPv6", "IPv4", "recent4"}},
+		{"arp table targeting ipv4 dynamic", "arp", "@recent4", []string{"arp", "recent4"}},
+	} {
+		t.Run("AC-6/"+tc.name, func(t *testing.T) {
+			tables := map[string]any{
+				"edge": makeFilterTableMap(tc.tableFamily, map[string]any{
+					"in": makeBaseChainMap("filter", "input", "accept", map[string]any{
+						"learn": map[string]any{
+							"then": map[string]any{
+								"add-to-group": map[string]any{"group": tc.group, "field": "source"},
+								"accept":       "",
+							},
+						},
+					}, []string{"learn"}),
+				}),
+			}
+			err := verifyFirewallAndPolicy(t, tables, baseGroups)
+			if err == nil {
+				t.Fatalf("expected family mismatch refusal for %s", tc.name)
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error = %q, missing %q", err.Error(), w)
+				}
+			}
+		})
+	}
+
+	// Writer-present check: read-only table referencing @recent4 without any writer is refused.
+	t.Run("writer-present check refused when no writer", func(t *testing.T) {
+		tables := map[string]any{
+			"edge": makeFilterTableMap("inet", map[string]any{
+				"in": makeBaseChainMap("filter", "input", "accept", map[string]any{
+					"match_only": map[string]any{
+						"when": map[string]any{"source-address": "@recent4"},
+						"then": map[string]any{"drop": ""},
+					},
+				}, []string{"match_only"}),
+			}),
+		}
+		err := verifyFirewallAndPolicy(t, tables, baseGroups)
+		if err == nil || !strings.Contains(err.Error(), "no add-to-group writer") {
+			t.Fatalf("expected writer-present refusal, got %v", err)
+		}
+	})
+
+	// Reserved _ze_dyn_ operator chain prefix is refused.
+	t.Run("reserved _ze_dyn_ chain name refused", func(t *testing.T) {
+		tables := map[string]any{
+			"edge": makeFilterTableMap("inet", map[string]any{
+				"_ze_dyn_custom": makeBaseChainMap("filter", "input", "accept", map[string]any{
+					"ok": map[string]any{"then": map[string]any{"accept": ""}},
+				}, []string{"ok"}),
+			}),
+		}
+		err := verifyFirewallAndPolicy(t, tables, baseGroups)
+		if err == nil || !strings.Contains(err.Error(), DynamicHelperChainPrefix) {
+			t.Fatalf("expected _ze_dyn_ prefix refusal, got %v", err)
+		}
+	})
+
+	// Bounds: timeout (0/1/86400/86401) and size (0/1/65536/65537).
+	for _, tc := range []struct {
+		name    string
+		timeout int
+		size    int
+		wantErr bool
+	}{
+		{"timeout 0 refused", 0, 100, true},
+		{"timeout 1 accepted", 1, 100, false},
+		{"timeout 86400 accepted", 86400, 100, false},
+		{"timeout 86401 refused", 86401, 100, true},
+		{"size 0 refused", 60, 0, true},
+		{"size 1 accepted", 60, 1, false},
+		{"size 65536 accepted", 60, 65536, false},
+		{"size 65537 refused", 60, 65537, true},
+	} {
+		t.Run("bounds/"+tc.name, func(t *testing.T) {
+			groups := map[string]any{
+				"bounded": dynamicGroupMap("ipv4", tc.timeout, tc.size),
+			}
+			tables := map[string]any{
+				"edge": makeFilterTableMap("inet", map[string]any{
+					"in": makeBaseChainMap("filter", "input", "accept", map[string]any{
+						"learn": map[string]any{
+							"then": map[string]any{
+								"add-to-group": map[string]any{"group": "@bounded", "field": "source"},
+								"accept":       "",
+							},
+						},
+					}, []string{"learn"}),
+				}),
+			}
+			err := verifyFirewallAndPolicy(t, tables, groups)
+			if tc.wantErr && err == nil {
+				t.Fatalf("expected error for %s, got nil", tc.name)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("expected accept for %s, got %v", tc.name, err)
+			}
+		})
+	}
+
+	// AC-11: allowed companion actions alongside add-to-group.
+	for _, tc := range []struct {
+		name string
+		then map[string]any
+	}{
+		{"accept", map[string]any{"add-to-group": map[string]any{"group": "@recent4", "field": "source"}, "accept": ""}},
+		{"drop", map[string]any{"add-to-group": map[string]any{"group": "@recent4", "field": "source"}, "drop": ""}},
+		{"reject", map[string]any{"add-to-group": map[string]any{"group": "@recent4", "field": "source"}, "reject": ""}},
+		{"fall-through", map[string]any{"add-to-group": map[string]any{"group": "@recent4", "field": "destination"}}},
+		{"modifiers + accept", map[string]any{
+			"add-to-group":        map[string]any{"group": "@recent4", "field": "source"},
+			"log":                 map[string]any{"prefix": "dyn:"},
+			"mark-set":            map[string]any{"value": "0x10"},
+			"connection-mark-set": map[string]any{"value": "0x20"},
+			"dscp-set":            "ef",
+			"counter":             "",
+			"accept":              "",
+		}},
+	} {
+		t.Run("AC-11/allowed/"+tc.name, func(t *testing.T) {
+			tables := map[string]any{
+				"edge": makeFilterTableMap("inet", map[string]any{
+					"in": makeBaseChainMap("filter", "input", "accept", map[string]any{
+						"learn": map[string]any{
+							"when": map[string]any{"protocol": "udp"},
+							"then": tc.then,
+						},
+					}, []string{"learn"}),
+				}),
+			}
+			if err := verifyFirewallAndPolicy(t, tables, baseGroups); err != nil {
+				t.Fatalf("allowed companion %s failed: %v", tc.name, err)
+			}
+		})
+	}
+
+	// AC-11: refused companion actions and non-filter chains.
+	for _, tc := range []struct {
+		name      string
+		chainType string
+		hook      string
+		then      map[string]any
+		want      string
+	}{
+		{
+			name:      "limit-rate refused",
+			chainType: "filter",
+			hook:      "input",
+			then: map[string]any{
+				"add-to-group": map[string]any{"group": "@recent4", "field": "source"},
+				"limit-rate":   map[string]any{"rate": "10/second"},
+				"accept":       "",
+			},
+			want: "preceding chain",
+		},
+		{
+			name:      "return refused",
+			chainType: "filter",
+			hook:      "input",
+			then: map[string]any{
+				"add-to-group": map[string]any{"group": "@recent4", "field": "source"},
+				"return":       "",
+			},
+			want: "separate terms",
+		},
+		{
+			name:      "jump refused",
+			chainType: "filter",
+			hook:      "input",
+			then: map[string]any{
+				"add-to-group": map[string]any{"group": "@recent4", "field": "source"},
+				"jump":         "other",
+			},
+			want: "separate terms",
+		},
+		{
+			name:      "goto refused",
+			chainType: "filter",
+			hook:      "input",
+			then: map[string]any{
+				"add-to-group": map[string]any{"group": "@recent4", "field": "source"},
+				"goto":         "other",
+			},
+			want: "separate terms",
+		},
+		{
+			name:      "snat refused",
+			chainType: "filter",
+			hook:      "input",
+			then: map[string]any{
+				"add-to-group": map[string]any{"group": "@recent4", "field": "source"},
+				"snat":         map[string]any{"to": "192.0.2.1"},
+			},
+			want: "filter chain",
+		},
+		{
+			name:      "notrack refused",
+			chainType: "filter",
+			hook:      "input",
+			then: map[string]any{
+				"add-to-group": map[string]any{"group": "@recent4", "field": "source"},
+				"notrack":      "",
+			},
+			want: "filter chain",
+		},
+		{
+			name:      "nat chain refused",
+			chainType: "nat",
+			hook:      "postrouting",
+			then: map[string]any{
+				"add-to-group": map[string]any{"group": "@recent4", "field": "source"},
+				"accept":       "",
+			},
+			want: "filter chain",
+		},
+	} {
+		t.Run("AC-11/refused/"+tc.name, func(t *testing.T) {
+			tables := map[string]any{
+				"edge": makeFilterTableMap("inet", map[string]any{
+					"in":    makeBaseChainMap(tc.chainType, tc.hook, "accept", map[string]any{"t1": map[string]any{"then": tc.then}}, []string{"t1"}),
+					"other": map[string]any{"term": map[string]any{"ok": map[string]any{"then": map[string]any{"accept": ""}}}, "term__order": []string{"ok"}},
+				}),
+			}
+			err := verifyFirewallAndPolicy(t, tables, baseGroups)
+			if err == nil {
+				t.Fatalf("expected refusal for %s, got nil", tc.name)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %q, missing %q", err.Error(), tc.want)
+			}
+		})
+	}
+
+	// Jump depth boundary: 16 hops accepted, 17 hops refused before apply.
+	buildJumpChainTable := func(userHops int, withAddToGroup bool) Table {
+		chains := make([]Chain, 0, userHops+2)
+		for i := range userHops {
+			next := "c" + strconv.Itoa(i+1)
+			c := Chain{
+				Name:   "c" + strconv.Itoa(i),
+				IsBase: i == 0,
+				Terms:  []Term{{Name: "j", Actions: []Action{Jump{Target: next}}}},
+			}
+			if i == 0 {
+				c.Type = ChainFilter
+				c.Hook = HookInput
+				c.Policy = PolicyAccept
+			}
+			chains = append(chains, c)
+		}
+		leafChain := Chain{
+			Name: "c" + strconv.Itoa(userHops),
+			Terms: []Term{{
+				Name:    "end",
+				Actions: []Action{Accept{}},
+			}},
+		}
+		var sets []Set
+		if withAddToGroup {
+			sets = []Set{{
+				Name:      "pg4_recent",
+				Type:      SetTypeIPv4,
+				Flags:     SetFlagDynamic | SetFlagTimeout,
+				Size:      1024,
+				Timeout:   60,
+				GroupName: "recent",
+			}}
+			leafChain.Terms = []Term{{
+				Name:            "learn",
+				Actions:         []Action{Jump{Target: "_ze_dyn_leaf_act"}},
+				SuppressCounter: true,
+			}}
+			chains = append(chains, leafChain, Chain{
+				Name: "_ze_dyn_leaf_act",
+				Terms: []Term{
+					{Name: "_add", Actions: []Action{AddToGroup{Group: "recent", SetName: "pg4_recent", Family: FamilyIP, Field: DynamicFieldSource, Timeout: 60}}, SuppressCounter: true},
+					{Name: "learn", Actions: []Action{Accept{}}},
+				},
+			})
+		} else {
+			chains = append(chains, leafChain)
+		}
+		return Table{Name: "ze_depth", Family: FamilyInet, Chains: chains, Sets: sets}
+	}
+
+	t.Run("jump depth 16 accepted", func(t *testing.T) {
+		// Base chain + 14 user hops + 1 synthetic _ze_dyn_ helper jump = 16 stack frames (15 hops).
+		tbl := buildJumpChainTable(14, true)
+		if err := ValidateTables([]Table{tbl}); err != nil {
+			t.Fatalf("depth 16 should be accepted, got %v", err)
+		}
+	})
+	t.Run("jump depth 17 refused", func(t *testing.T) {
+		// Base chain + 15 user hops + 1 synthetic _ze_dyn_ helper jump = 17 stack frames (16 hops).
+		tbl := buildJumpChainTable(15, true)
+		err := ValidateTables([]Table{tbl})
+		if err == nil {
+			t.Fatal("depth 17 must be refused before apply")
+		}
+		if !strings.Contains(err.Error(), "16") || !strings.Contains(err.Error(), "17") {
+			t.Errorf("depth 17 error = %q, want mention of 16 and 17", err.Error())
+		}
+	})
+
+	// Mixed dynamic + literal + placeholder + multiple dynamic groups helper synthesis check.
+	t.Run("mixed dynamic match helper synthesis and SuppressCounter", func(t *testing.T) {
+		tables, err := ParseFirewallConfig(marshalFirewallJSON(t, map[string]any{
+			"edge": makeFilterTableMap("inet", map[string]any{
+				"detect": makeBaseChainMap("filter", "input", "accept", map[string]any{
+					"learn1": map[string]any{
+						"when": map[string]any{"protocol": "udp"},
+						"then": map[string]any{
+							"add-to-group": map[string]any{"group": "@recent4", "field": "source"},
+							"accept":       "",
+						},
+					},
+					"learn2": map[string]any{
+						"when": map[string]any{"protocol": "tcp"},
+						"then": map[string]any{
+							"add-to-group": map[string]any{"group": "@standby_g", "field": "source"},
+							"accept":       "",
+						},
+					},
+				}, []string{"learn1", "learn2"}),
+				"filter": makeBaseChainMap("filter", "forward", "accept", map[string]any{
+					"mixed": map[string]any{
+						"when": map[string]any{
+							"source-address": []string{"@recent4", "@standby_g", "@empty_g", "10.0.0.0/8"},
+						},
+						"then": map[string]any{"drop": ""},
+					},
+				}, []string{"mixed"}),
+			}),
+		}), policygroup.FromSection(map[string]any{"address-group": baseGroups}))
+		if err != nil {
+			t.Fatalf("ParseFirewallConfig mixed dynamic: %v", err)
+		}
+		if err := ValidateTables(tables); err != nil {
+			t.Fatalf("ValidateTables mixed dynamic: %v", err)
+		}
+		tbl := tables[0]
+		if countOperatorChains(tbl.Chains) != 2 {
+			t.Fatalf("operator chains = %d, want 2", countOperatorChains(tbl.Chains))
+		}
+		// Operator chain "filter" has 1 term ("mixed") jumping to a _ze_dyn_ src chain with SuppressCounter=true.
+		var filterChain *Chain
+		for i := range tbl.Chains {
+			if tbl.Chains[i].Name == "filter" {
+				filterChain = &tbl.Chains[i]
+			}
+		}
+		if filterChain == nil || len(filterChain.Terms) != 1 {
+			t.Fatalf("filter chain terms = %+v, want 1", filterChain)
+		}
+		if !filterChain.Terms[0].SuppressCounter {
+			t.Error("operator dispatch jump rule must set SuppressCounter=true")
+		}
+		// Count non-suppressed rules across helper chains for "mixed": must be exactly 1.
+		counted := 0
+		for _, ch := range tbl.Chains {
+			if !IsDynamicHelperChain(ch.Name) {
+				continue
+			}
+			for _, term := range ch.Terms {
+				if term.Name == "mixed" && !term.SuppressCounter {
+					counted++
+				}
+			}
+		}
+		if counted != 1 {
+			t.Errorf("counted action rules for 'mixed' = %d, want 1", counted)
+		}
+	})
+}
+
+// VALIDATES: AC-12 (Decision 13) -- invert yes on any dynamic address group
+// (standalone, beside a literal, or as add-to-group target) is refused via
+// firewall VerifyConfig with an *opererr.Error naming the group, Linux
+// NFT_LOOKUP_F_INV empty-set behavior, and the fix, while invert yes on cidr
+// remains valid.
+// PREVENTS: inverted dynamic sets reaching kernel lowering.
+func TestDynamicInvertRefused(t *testing.T) {
+	dynInv := dynamicGroupMap("ipv4", 60, 4096)
+	dynInv["invert"] = "yes"
+	groups := map[string]any{
+		"dyn_inv":  dynInv,
+		"cidr_inv": map[string]any{"cidr": []string{"10.0.0.0/8"}, "invert": "yes"},
+	}
+
+	for _, tc := range []struct {
+		name   string
+		tables map[string]any
+	}{
+		{
+			name: "standalone match",
+			tables: map[string]any{
+				"edge": makeFilterTableMap("inet", map[string]any{
+					"in": makeBaseChainMap("filter", "input", "accept", map[string]any{
+						"m": map[string]any{
+							"when": map[string]any{"source-address": "@dyn_inv"},
+							"then": map[string]any{"drop": ""},
+						},
+					}, []string{"m"}),
+				}),
+			},
+		},
+		{
+			name: "beside literal",
+			tables: map[string]any{
+				"edge": makeFilterTableMap("inet", map[string]any{
+					"in": makeBaseChainMap("filter", "input", "accept", map[string]any{
+						"m": map[string]any{
+							"when": map[string]any{"source-address": []string{"@dyn_inv", "192.0.2.0/24"}},
+							"then": map[string]any{"drop": ""},
+						},
+					}, []string{"m"}),
+				}),
+			},
+		},
+		{
+			name: "add-to-group target",
+			tables: map[string]any{
+				"edge": makeFilterTableMap("inet", map[string]any{
+					"in": makeBaseChainMap("filter", "input", "accept", map[string]any{
+						"w": map[string]any{
+							"then": map[string]any{
+								"add-to-group": map[string]any{"group": "@dyn_inv", "field": "source"},
+								"accept":       "",
+							},
+						},
+					}, []string{"w"}),
+				}),
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := verifyFirewallAndPolicy(t, tc.tables, groups)
+			if err == nil {
+				t.Fatalf("expected Decision 13 refusal for %s", tc.name)
+			}
+			opErr, isOp := errors.AsType[*opererr.Error](err)
+			if !isOp {
+				t.Fatalf("expected *opererr.Error (wrapped or direct), got %T: %v", err, err)
+			}
+			for _, want := range []string{"dyn_inv", "NFT_LOOKUP_F_INV", "invert"} {
+				if !strings.Contains(opErr.Error(), want) {
+					t.Errorf("refusal missing %q: %s", want, opErr.Error())
+				}
+			}
+		})
+	}
+
+	// invert yes on cidr remains valid.
+	cidrTables := map[string]any{
+		"edge": makeFilterTableMap("inet", map[string]any{
+			"in": makeBaseChainMap("filter", "input", "accept", map[string]any{
+				"m": map[string]any{
+					"when": map[string]any{"source-address": "@cidr_inv"},
+					"then": map[string]any{"drop": ""},
+				},
+			}, []string{"m"}),
+		}),
+	}
+	if err := verifyFirewallAndPolicy(t, cidrTables, groups); err != nil {
+		t.Fatalf("invert yes on cidr must remain valid, got %v", err)
+	}
+}
+
+// VALIDATES: AC-14 (Decision 14) -- referencing the same dynamic address group
+// from two firewall tables (match+match, match+write, write+write) is refused
+// with an *opererr.Error naming the group, both conflicting tables, Linux's
+// table-scoped set limit, and the single-inet-table fix; multiple chains in one
+// table and distinct dynamic groups in two tables are accepted.
+// PREVENTS: cross-table dynamic group references failing silently or splitting
+// kernel state across two tables.
+func TestDynamicSingleTableEnforced(t *testing.T) {
+	groups := map[string]any{
+		"shared":  dynamicGroupMap("ipv4", 60, 4096),
+		"other_a": dynamicGroupMap("ipv4", 60, 1024),
+		"other_b": dynamicGroupMap("ipv4", 60, 1024),
+	}
+
+	writeTerm := func(group string) map[string]any {
+		return map[string]any{
+			"w": map[string]any{
+				"when": map[string]any{"protocol": "udp"},
+				"then": map[string]any{
+					"add-to-group": map[string]any{"group": "@" + group, "field": "source"},
+					"accept":       "",
+				},
+			},
+		}
+	}
+	matchTerm := func(group string) map[string]any {
+		return map[string]any{
+			"m": map[string]any{
+				"when": map[string]any{"source-address": "@" + group},
+				"then": map[string]any{"drop": ""},
+			},
+		}
+	}
+
+	for _, tc := range []struct {
+		name   string
+		tables map[string]any
+	}{
+		{
+			name: "write+write across two tables",
+			tables: map[string]any{
+				"t1": makeFilterTableMap("inet", map[string]any{
+					"in": makeBaseChainMap("filter", "input", "accept", writeTerm("shared"), []string{"w"}),
+				}),
+				"t2": makeFilterTableMap("inet", map[string]any{
+					"fwd": makeBaseChainMap("filter", "forward", "accept", writeTerm("shared"), []string{"w"}),
+				}),
+			},
+		},
+		{
+			name: "write+match across two tables",
+			tables: map[string]any{
+				"t1": makeFilterTableMap("inet", map[string]any{
+					"in": makeBaseChainMap("filter", "input", "accept", writeTerm("shared"), []string{"w"}),
+				}),
+				"t2": makeFilterTableMap("inet", map[string]any{
+					"fwd": makeBaseChainMap("filter", "forward", "accept", matchTerm("shared"), []string{"m"}),
+				}),
+			},
+		},
+		{
+			name: "match+match across two tables",
+			tables: map[string]any{
+				"t1": makeFilterTableMap("inet", map[string]any{
+					"in": makeBaseChainMap("filter", "input", "accept", matchTerm("shared"), []string{"m"}),
+				}),
+				"t2": makeFilterTableMap("inet", map[string]any{
+					"fwd": makeBaseChainMap("filter", "forward", "accept", matchTerm("shared"), []string{"m"}),
+				}),
+			},
+		},
+	} {
+		t.Run("refused/"+tc.name, func(t *testing.T) {
+			err := verifyFirewallAndPolicy(t, tc.tables, groups)
+			if err == nil {
+				t.Fatalf("expected Decision 14 refusal for %s", tc.name)
+			}
+			opErr, isOp := errors.AsType[*opererr.Error](err)
+			if !isOp {
+				t.Fatalf("expected *opererr.Error, got %T: %v", err, err)
+			}
+			for _, want := range []string{"shared", "t1", "t2", "one", "inet"} {
+				if !strings.Contains(opErr.Error(), want) {
+					t.Errorf("refusal missing %q: %s", want, opErr.Error())
+				}
+			}
+		})
+	}
+
+	// Multiple chains (writer A, read-only B, writer C) in ONE inet table accepted.
+	t.Run("accepted/multiple chains in one inet table", func(t *testing.T) {
+		tables := map[string]any{
+			"edge": makeFilterTableMap("inet", map[string]any{
+				"detect_a": makeBaseChainMap("filter", "input", "accept", writeTerm("shared"), []string{"w"}),
+				"filter_b": makeBaseChainMap("filter", "forward", "accept", matchTerm("shared"), []string{"m"}),
+				"detect_c": makeBaseChainMap("filter", "output", "accept", writeTerm("shared"), []string{"w"}),
+			}),
+		}
+		if err := verifyFirewallAndPolicy(t, tables, groups); err != nil {
+			t.Fatalf("multiple chains in one inet table should succeed, got %v", err)
+		}
+	})
+
+	// Distinct dynamic groups in two tables accepted.
+	t.Run("accepted/distinct dynamic groups in two tables", func(t *testing.T) {
+		tables := map[string]any{
+			"t1": makeFilterTableMap("inet", map[string]any{
+				"in": makeBaseChainMap("filter", "input", "accept", writeTerm("other_a"), []string{"w"}),
+			}),
+			"t2": makeFilterTableMap("inet", map[string]any{
+				"fwd": makeBaseChainMap("filter", "forward", "accept", writeTerm("other_b"), []string{"w"}),
+			}),
+		}
+		if err := verifyFirewallAndPolicy(t, tables, groups); err != nil {
+			t.Fatalf("distinct dynamic groups in two tables should succeed, got %v", err)
+		}
+	})
+}
+
+// VALIDATES: multi-alternative dynamic match helper dispatch refuses Return and
+// Goto (which would change control-flow semantics inside a jumped _ze_dyn_
+// helper chain), while permitting Accept, Drop, Limit, and Jump; and
+// ValidateTables enforces the same invariant directly on _ze_dyn_ helper chains.
+// PREVENTS: silent miscompilation where return/goto inside a jumped _ze_dyn_
+// helper chain falls through to subsequent terms in the operator chain.
+func TestDynamicMultiBranchDispatchRefusesReturnAndGoto(t *testing.T) {
+	groups := map[string]any{
+		"recent4":   dynamicGroupMap("ipv4", 60, 1024),
+		"standby_g": dynamicGroupMap("ipv4", 60, 1024),
+	}
+	buildTables := func(thenMap map[string]any) map[string]any {
+		return map[string]any{
+			"edge": makeFilterTableMap("inet", map[string]any{
+				"detect": makeBaseChainMap("filter", "input", "accept", map[string]any{
+					"w1": map[string]any{
+						"when": map[string]any{"protocol": "udp"},
+						"then": map[string]any{
+							"add-to-group": map[string]any{"group": "@recent4", "field": "source"},
+							"accept":       "",
+						},
+					},
+					"w2": map[string]any{
+						"when": map[string]any{"protocol": "tcp"},
+						"then": map[string]any{
+							"add-to-group": map[string]any{"group": "@standby_g", "field": "source"},
+							"accept":       "",
+						},
+					},
+				}, []string{"w1", "w2"}),
+				"sub": map[string]any{
+					"term": map[string]any{
+						"mixed": map[string]any{
+							"when": map[string]any{
+								"source-address": []string{"@recent4", "@standby_g"},
+							},
+							"then": thenMap,
+						},
+					},
+				},
+				"target": map[string]any{
+					"term": map[string]any{
+						"ok": map[string]any{
+							"then": map[string]any{"accept": ""},
+						},
+					},
+				},
+			}),
+		}
+	}
+
+	for _, tc := range []struct {
+		name    string
+		thenMap map[string]any
+		wantErr string
+	}{
+		{name: "return refused", thenMap: map[string]any{"return": ""}, wantErr: "return"},
+		{name: "goto refused", thenMap: map[string]any{"goto": "target"}, wantErr: "goto"},
+		{name: "accept allowed", thenMap: map[string]any{"accept": ""}},
+		{name: "drop allowed", thenMap: map[string]any{"drop": ""}},
+		{name: "limit-rate allowed", thenMap: map[string]any{"limit-rate": "10/second", "accept": ""}},
+		{name: "jump allowed", thenMap: map[string]any{"jump": "target"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := verifyFirewallAndPolicy(t, buildTables(tc.thenMap), groups)
+			if tc.wantErr != "" {
+				if err == nil {
+					t.Fatalf("expected error mentioning %q, got nil", tc.wantErr)
+				}
+				if _, isOp := errors.AsType[*opererr.Error](err); !isOp {
+					t.Fatalf("expected *opererr.Error, got %T: %v", err, err)
+				}
+				if !strings.Contains(err.Error(), tc.wantErr) {
+					t.Errorf("error %q does not mention %q", err.Error(), tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected acceptance for %s, got %v", tc.name, err)
+			}
+		})
+	}
+
+	// Direct ValidateTables guard on synthetic _ze_dyn_ helper chains.
+	t.Run("ValidateTables refuses return in helper chain", func(t *testing.T) {
+		tbl := Table{
+			Name:   "ze_edge",
+			Family: FamilyInet,
+			Chains: []Chain{
+				{
+					Name:   "in",
+					IsBase: true,
+					Type:   ChainFilter,
+					Hook:   HookInput,
+					Policy: PolicyAccept,
+					Terms:  []Term{{Name: "t", Actions: []Action{Jump{Target: "_ze_dyn_abc_act"}}}},
+				},
+				{
+					Name:  "_ze_dyn_abc_act",
+					Terms: []Term{{Name: "t", Actions: []Action{Return{}}}},
+				},
+			},
+		}
+		if err := ValidateTables([]Table{tbl}); err == nil {
+			t.Fatal("ValidateTables must refuse Return inside _ze_dyn_ helper chain")
+		}
+	})
+	t.Run("ValidateTables refuses goto to operator chain in helper chain", func(t *testing.T) {
+		tbl := Table{
+			Name:   "ze_edge",
+			Family: FamilyInet,
+			Chains: []Chain{
+				{
+					Name:   "in",
+					IsBase: true,
+					Type:   ChainFilter,
+					Hook:   HookInput,
+					Policy: PolicyAccept,
+					Terms:  []Term{{Name: "t", Actions: []Action{Jump{Target: "_ze_dyn_abc_act"}}}},
+				},
+				{
+					Name:  "target",
+					Terms: []Term{{Name: "ok", Actions: []Action{Accept{}}}},
+				},
+				{
+					Name:  "_ze_dyn_abc_act",
+					Terms: []Term{{Name: "t", Actions: []Action{Goto{Target: "target"}}}},
+				},
+			},
+		}
+		if err := ValidateTables([]Table{tbl}); err == nil {
+			t.Fatal("ValidateTables must refuse Goto to operator chain inside _ze_dyn_ helper chain")
+		}
+	})
+}
+
+// VALIDATES: when a term has no source-address or destination-address leaf, a
+// family-restricted match (icmpv6-type or icmp-type) conflicting with
+// add-to-group's dynamic group family returns a clear *opererr.Error naming
+// both families with no empty leaf name.
+// PREVENTS: broken error formatting with an empty leaf name on family conflict.
+func TestDynamicAddToGroupICMPFamilyConflictError(t *testing.T) {
+	groups := map[string]any{
+		"recent4": dynamicGroupMap("ipv4", 60, 1024),
+		"recent6": dynamicGroupMap("ipv6", 60, 1024),
+	}
+	for _, tc := range []struct {
+		name  string
+		when  map[string]any
+		group string
+	}{
+		{
+			name:  "icmpv6-type with ipv4 add-to-group",
+			when:  map[string]any{"icmpv6-type": "echo-request"},
+			group: "@recent4",
+		},
+		{
+			name:  "icmp-type with ipv6 add-to-group",
+			when:  map[string]any{"icmp-type": "echo-request"},
+			group: "@recent6",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tables := map[string]any{
+				"edge": makeFilterTableMap("inet", map[string]any{
+					"in": makeBaseChainMap("filter", "input", "accept", map[string]any{
+						"learn": map[string]any{
+							"when": tc.when,
+							"then": map[string]any{
+								"add-to-group": map[string]any{"group": tc.group, "field": "source"},
+								"accept":       "",
+							},
+						},
+					}, []string{"learn"}),
+				}),
+			}
+			err := verifyFirewallAndPolicy(t, tables, groups)
+			if err == nil {
+				t.Fatalf("expected family conflict error for %s, got nil", tc.name)
+			}
+			opErr, isOp := errors.AsType[*opererr.Error](err)
+			if !isOp {
+				t.Fatalf("expected *opererr.Error, got %T: %v", err, err)
+			}
+			msg := opErr.Error()
+			if strings.Contains(msg, "  ") {
+				t.Errorf("error has empty leaf placeholder double-space: %q", msg)
+			}
+			for _, want := range []string{"add-to-group", "IPv4", "IPv6"} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("error %q missing %q", msg, want)
+				}
+			}
+		})
 	}
 }

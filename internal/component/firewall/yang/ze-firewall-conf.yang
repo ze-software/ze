@@ -11,6 +11,10 @@ module ze-firewall-conf {
                  priority, policy, flowtable) with readable keyword names.
                  Table names in config are bare; ze_ prefix added by component.";
 
+    revision 2026-12-15 {
+        description "Add dynamic policy address-group augment and firewall add-to-group action.";
+    }
+
     revision 2026-12-14 {
         description "Remove table-local set list and switch address, port and interface matches to typed policy group references.";
     }
@@ -150,6 +154,7 @@ module ze-firewall-conf {
             type policy:address-member;
             ordered-by user;
             ze:sourced-address-group-reader;
+            ze:packet-set-address-group-reader;
             description "Each member is a prefix, a bare host address, a @name policy address-group reference,
                 or the lone keyword none to match nobody. One member is written source-address 10.0.0.0/8;
                 and several are written source-address [ 10.0.0.0/8 @noc ];. In the editor, set adds one
@@ -168,6 +173,7 @@ module ze-firewall-conf {
             type policy:address-member;
             ordered-by user;
             ze:sourced-address-group-reader;
+            ze:packet-set-address-group-reader;
             description "The members take the same forms, and follow the same rules and refusals, as the
                 members of the source-address leaf-list: prefixes, bare hosts, @name policy address-group
                 references, or none alone. Verify refuses host bits, more than 128 written members,
@@ -584,6 +590,43 @@ module ze-firewall-conf {
                 ze:help "Burst size";
             }
         }
+        container add-to-group {
+            presence "Learn a packet address into a dynamic policy address group.";
+            description "Insert the matched packet's source or destination address into a dynamic
+                policy address-group in the same firewall table, refreshing its sliding timeout
+                on every hit. The insertion runs in its own kernel step ahead of the term's
+                verdict so full-set saturation never skips accept, drop, or reject. Valid in
+                filter chains; cannot be combined with limit-rate, return, jump, goto, or NAT
+                actions in the same term.";
+            ze:help "Learn the packet source or destination address into a dynamic address group.";
+
+            leaf group {
+                type string;
+                mandatory true;
+                ze:reference "policy-address-group";
+                ze:packet-set-address-group-target;
+                description "Target dynamic policy address-group referenced as @name. Must name
+                    a policy address-group configured with dynamic { family ...; timeout ...;
+                    size ...; } whose address family matches this firewall table and term.";
+                ze:help "Target dynamic policy address-group (@name).";
+            }
+
+            leaf field {
+                type enumeration {
+                    enum source {
+                        ze:help "Learn the packet source IP address.";
+                    }
+                    enum destination {
+                        ze:help "Learn the packet destination IP address.";
+                    }
+                }
+                mandatory true;
+                description "Packet header address field to insert into the target dynamic
+                    address-group: source learns ip saddr or ip6 saddr, and destination learns
+                    ip daddr or ip6 daddr.";
+                ze:help "Packet address field to learn (source or destination).";
+            }
+        }
     }
 
     container firewall {
@@ -924,6 +967,59 @@ module ze-firewall-conf {
                         interfaces alone, and a flowtable that names none takes nothing.";
                     ze:help "Devices for offload";
                 }
+            }
+        }
+    }
+
+    augment "/policy:policy/policy:address-group" {
+        container dynamic {
+            presence "Learn packet addresses into a bounded timed kernel set.";
+            description "Packet-learned address group populated at runtime by firewall
+                add-to-group terms in one firewall table. Each matching insertion inserts the
+                address or refreshes its sliding expiry timeout without consuming an extra slot.
+                Mutually exclusive with cidr, dns, url, and country, and cannot be combined with
+                invert yes. Membership is runtime kernel state and does not persist across reboot
+                or daemon shutdown.";
+            ze:help "Packet-learned bounded timed address group populated by firewall rules.";
+
+            leaf family {
+                type enumeration {
+                    enum ipv4 {
+                        ze:help "Store 32-bit IPv4 host addresses.";
+                    }
+                    enum ipv6 {
+                        ze:help "Store 128-bit IPv6 host addresses.";
+                    }
+                }
+                mandatory true;
+                description "Address family stored by this dynamic address group. Each dynamic
+                    group holds a single family (ipv4 or ipv6) and must match the family of the
+                    firewall table and terms that read or populate it.";
+                ze:help "Address family for learned host addresses (ipv4 or ipv6).";
+            }
+
+            leaf timeout {
+                type uint32 {
+                    range "1..86400";
+                }
+                units "seconds";
+                mandatory true;
+                description "Sliding expiry lifetime in seconds for each learned address
+                    (1 to 86400). Every successful add-to-group match resets the address's
+                    deadline to now plus timeout; read-only lookups do not extend it.";
+                ze:help "Sliding entry timeout in seconds (1..86400).";
+            }
+
+            leaf size {
+                type uint32 {
+                    range "1..65536";
+                }
+                mandatory true;
+                description "Maximum number of distinct host addresses the kernel dynamic set
+                    can hold at one time (1 to 65536). When full, new addresses are not added
+                    and existing entries are never evicted, while refreshes of existing entries
+                    still succeed.";
+                ze:help "Maximum learned entry capacity (1..65536).";
             }
         }
     }

@@ -25,6 +25,26 @@ func init() {
 	if err != nil {
 		panic("BUG: policy: fixture source registration failed: " + err.Error())
 	}
+	err = policygroup.RegisterPacketSetSource("fixture-dyn", func(name string, group map[string]any) (policygroup.PacketSetSpec, error) {
+		cfg, ok := group["fixture-dyn"].(map[string]any)
+		if !ok {
+			return policygroup.PacketSetSpec{}, errors.New("fixture-dyn requires map")
+		}
+		fam, _ := cfg["family"].(string)
+		if fam != "ipv4" && fam != "ipv6" {
+			return policygroup.PacketSetSpec{}, errors.New("fixture-dyn requires ipv4 or ipv6")
+		}
+		return policygroup.PacketSetSpec{
+			Name:    name,
+			Source:  "fixture-dyn",
+			Family:  fam,
+			Size:    4096,
+			Timeout: 60,
+		}, nil
+	})
+	if err != nil {
+		panic("BUG: policy: fixture packet-set source registration failed: " + err.Error())
+	}
 }
 
 // Use an external consumer so the walk cannot depend on a Go registration
@@ -641,4 +661,99 @@ func TestAddressGroupSourcedDefinition(t *testing.T) {
 		_, err := config.ValidateCustomSections(tree)
 		require.ErrorContains(t, err, tc.want)
 	}
+}
+
+// VALIDATES: Packet-set (dynamic) address groups are gated separately from
+// stored-feed sources, refused on non-capable leaves and stored-only readers,
+// and enforced exclusively on PacketSetTargetOnly leaves (including completion).
+// PREVENTS: services, route-policy, BGP prefix-lists, or stored-only readers
+// accepting dynamic groups, or add-to-group accepting literals/none/non-dynamic groups.
+func TestAddressGroupPacketSetCapabilityAndTargetOnly(t *testing.T) {
+	root := groupRoot(t, map[string]any{})
+	groups := fixtureAddressGroups(t, root)
+	groups["feed"] = map[string]any{"fixture-src": "https://lists.example.net/feed.txt"}
+	groups["recent"] = map[string]any{"fixture-dyn": map[string]any{"family": "ipv4"}}
+	groups["dyn_inv"] = map[string]any{
+		"fixture-dyn": map[string]any{"family": "ipv4"},
+		"invert":      "yes",
+	}
+	groups["empty"] = map[string]any{}
+	groups["nobody"] = map[string]any{"cidr": "none"}
+
+	// Stored-feed-only reader must NOT accept or complete @recent.
+	storedOnly := addressGroupReference(root, []string{"environment", "ssh", "allow-from"}, yang.ReferenceContext{
+		Values:                      []string{"@recent"},
+		LeafListSize:                1,
+		SiblingCount:                1,
+		ReadsSourcedAddressGroups:   true,
+		ReadsPacketSetAddressGroups: false,
+		Completion:                  true,
+	})
+	require.NotContains(t, storedOnly.Names, "@recent")
+	require.Contains(t, storedOnly.Names, "@feed")
+	require.Contains(t, storedOnly.Names, "@noc-1_a")
+
+	err := storedOnly.Check("@recent")
+	require.Error(t, err)
+	opErr, isOp := errors.AsType[*opererr.Error](err)
+	require.True(t, isOp, "packet-set refusal must be an *opererr.Error")
+	require.Contains(t, opErr.Problem(), "recent")
+	require.Contains(t, opErr.Problem(), "environment ssh allow-from")
+	require.Contains(t, opErr.Fix(), "literal")
+
+	// Packet-set reader accepts and completes @recent.
+	pktReader := addressGroupReference(root, []string{"firewall", "table", "edge", "chain", "in", "term", "t1", "when", "source-address"}, yang.ReferenceContext{
+		Values:                      []string{"@recent"},
+		LeafListSize:                1,
+		SiblingCount:                1,
+		ReadsSourcedAddressGroups:   true,
+		ReadsPacketSetAddressGroups: true,
+		Completion:                  true,
+	})
+	require.Contains(t, pktReader.Names, "@recent")
+	require.Contains(t, pktReader.Names, "@feed")
+	require.Contains(t, pktReader.Names, "@noc-1_a")
+	require.NoError(t, pktReader.Check("@recent"))
+
+	// PacketSetTargetOnly completes ONLY valid dynamic groups (no none, cidr, empty, feed, inverted).
+	target := addressGroupReference(root, []string{"firewall", "table", "edge", "chain", "in", "term", "t1", "then", "add-to-group", "group"}, yang.ReferenceContext{
+		Values:              []string{"@recent"},
+		PacketSetTargetOnly: true,
+		Completion:          true,
+	})
+	require.Equal(t, []string{"@recent"}, target.Names)
+	require.NoError(t, target.Check("@recent"))
+
+	for _, tc := range []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{"literal IP", "192.0.2.1", "dynamic"},
+		{"literal none", "none", "dynamic"},
+		{"unknown group", "@missing", "missing"},
+		{"placeholder group", "@empty", "placeholder"},
+		{"cidr group", "@noc-1_a", "cidr"},
+		{"cidr none group", "@nobody", "cidr"},
+		{"stored feed group", "@feed", "fixture-src"},
+		{"inverted dynamic group", "@dyn_inv", "NFT_LOOKUP_F_INV"},
+	} {
+		t.Run("target/"+tc.name, func(t *testing.T) {
+			err := target.Check(tc.value)
+			require.Error(t, err)
+			_, ok := errors.AsType[*opererr.Error](err)
+			require.True(t, ok, "target refusal must be an *opererr.Error")
+			require.Contains(t, err.Error(), tc.want)
+		})
+	}
+
+	// validateAddressGroup refuses invert yes on an unused dynamic definition.
+	tree := config.NewTree()
+	entry := config.NewTree()
+	dyn := entry.GetOrCreateContainer("fixture-dyn")
+	dyn.Set("family", "ipv4")
+	entry.Set("invert", "yes")
+	tree.GetOrCreateContainer(RootName).AddListEntry("address-group", "unused_dyn", entry)
+	_, err = config.ValidateCustomSections(tree)
+	require.ErrorContains(t, err, "NFT_LOOKUP_F_INV")
 }

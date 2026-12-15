@@ -411,6 +411,8 @@ func verifyAction(prefix string, a firewall.Action) error {
 		return fmt.Errorf("%s: log action not supported by backend vpp (deferred: VPP trace pipeline not yet integrated)", prefix)
 	case firewall.Limit:
 		return nil
+	case firewall.AddToGroup:
+		return fmt.Errorf("%s: add-to-group action not supported by backend vpp (VPP ACL has no dynamic packet-learning sets); use backend kernel", prefix)
 	}
 	return fmt.Errorf("%s: action type %T not recognized by backend vpp", prefix, a)
 }

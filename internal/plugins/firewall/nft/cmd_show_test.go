@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -260,4 +261,178 @@ func TestHandleShowFirewallGroup_RefusesTwoNames(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
+}
+
+type stubDynamicBackend struct {
+	stubRulesetBackend
+	liveElems map[string][]firewall.SetElement
+	readErr   error
+	readCalls []string
+}
+
+func (s *stubDynamicBackend) ReadDynamicSetElements(tableName string, _ firewall.TableFamily, setName string) ([]firewall.SetElement, error) {
+	key := tableName + "/" + setName
+	s.readCalls = append(s.readCalls, key)
+	if s.readErr != nil {
+		return nil, s.readErr
+	}
+	return s.liveElems[key], nil
+}
+
+// VALIDATES: spec-firewall-dynamic-address-group AC-15 -- handleShowFirewallGroup
+// and handleShowFirewallRuleset query live kernel readback for SetFlagDynamic
+// sets (exposing dynamic, size, timeout, count, and elements with remaining
+// expires), filter synthetic _ze_dyn_ helper chains out of ruleset output while
+// keeping operator term counters, and continue reading non-dynamic sets from
+// LastApplied().
+// PREVENTS: dynamic groups appearing permanently empty from LastApplied(),
+// leaking synthetic _ze_dyn_ helper chains in ruleset output, or silently
+// swallowing readback errors as zero entries.
+func TestShowFirewallGroupDynamicReadback(t *testing.T) {
+	stub := &stubDynamicBackend{
+		liveElems: map[string][]firewall.SetElement{
+			"ze_edge/pg4_scanners": {
+				{Value: "192.0.2.10", Timeout: 60, Expires: 42 * time.Second},
+				{Value: "198.51.100.5", Timeout: 60, Expires: 15 * time.Second},
+			},
+		},
+	}
+	stub.counters = map[string][]firewall.ChainCounters{
+		"ze_edge": {{
+			Chain: "input",
+			Terms: []firewall.TermCounter{{Name: "learn-scanners", Packets: 7, Bytes: 420}},
+		}},
+	}
+	prevBackendFn := rulesetBackend
+	rulesetBackend = func() (firewall.Backend, string) { return stub, backendName }
+	t.Cleanup(func() { rulesetBackend = prevBackendFn })
+
+	firewall.StoreLastApplied([]firewall.Table{{
+		Name:   "ze_edge",
+		Family: firewall.FamilyInet,
+		Chains: []firewall.Chain{
+			{
+				Name:   "input",
+				IsBase: true,
+				Type:   firewall.ChainFilter,
+				Hook:   firewall.HookInput,
+				Policy: firewall.PolicyAccept,
+				Terms:  []firewall.Term{{Name: "learn-scanners", SuppressCounter: true}},
+			},
+			{
+				Name:   "_ze_dyn_deadbeef_act",
+				IsBase: false,
+				Terms:  []firewall.Term{{Name: "_add", SuppressCounter: true}, {Name: "learn-scanners"}},
+			},
+		},
+		Sets: []firewall.Set{
+			{
+				Name:      "pg4_scanners",
+				Type:      firewall.SetTypeIPv4,
+				Flags:     firewall.SetFlagDynamic | firewall.SetFlagTimeout,
+				Size:      4096,
+				Timeout:   60,
+				GroupName: "scanners",
+				// Elements intentionally empty in LastApplied: packet-learned entries exist only in kernel.
+			},
+			{
+				Name:     "static-allow",
+				Type:     firewall.SetTypeIPv4,
+				Flags:    firewall.SetFlagInterval,
+				Elements: []firewall.SetElement{{Value: "10.0.0.0/8"}},
+			},
+		},
+	}})
+	t.Cleanup(func() { firewall.StoreLastApplied(nil) })
+
+	// 1. Bare `show firewall group` lists live occupancy for dynamic groups and static count for static sets.
+	bareResp, err := handleShowFirewallGroup(nil, commandtest.Args())
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, bareResp.Status)
+	bareData, ok := bareResp.Data.(plugin.Map)
+	require.True(t, ok)
+	groupRows, ok := bareData["groups"].([]map[string]any)
+	require.True(t, ok)
+	require.Len(t, groupRows, 2)
+	assert.Equal(t, "scanners", groupRows[0]["name"])
+	assert.Equal(t, true, groupRows[0]["dynamic"])
+	assert.Equal(t, uint32(4096), groupRows[0]["size"])
+	assert.Equal(t, uint32(60), groupRows[0]["timeout"])
+	assert.Equal(t, 2, groupRows[0]["count"])
+	assert.Equal(t, 2, groupRows[0]["members"])
+	assert.Equal(t, "static-allow", groupRows[1]["name"])
+	assert.Equal(t, 1, groupRows[1]["members"])
+	assert.Nil(t, groupRows[1]["dynamic"])
+
+	// 2. Narrowed `show firewall group scanners` (and kernel set alias `pg4_scanners`) returns scalar metadata beside elements.
+	for _, selector := range []string{"scanners", "pg4_scanners"} {
+		resp, err := handleShowFirewallGroup(nil, groupLimitName(selector))
+		require.NoError(t, err, selector)
+		require.Equal(t, plugin.StatusDone, resp.Status, selector)
+		data, ok := resp.Data.(plugin.Map)
+		require.True(t, ok, selector)
+		assert.Equal(t, "scanners", data["name"])
+		assert.Equal(t, "edge", data["table"])
+		assert.Equal(t, "ipv4_addr", data["type"])
+		assert.Equal(t, true, data["dynamic"])
+		assert.Equal(t, uint32(4096), data["size"])
+		assert.Equal(t, uint32(60), data["timeout"])
+		assert.Equal(t, 2, data["count"])
+		elems, ok := data["elements"].([]map[string]any)
+		require.True(t, ok, "dynamic group elements should be []map[string]any")
+		require.Len(t, elems, 2)
+		assert.Equal(t, map[string]any{"address": "192.0.2.10", "expires": "42s"}, elems[0])
+		assert.Equal(t, map[string]any{"address": "198.51.100.5", "expires": "15s"}, elems[1])
+	}
+
+	// 3. Static group continues reading from LastApplied() without calling dynamic readback.
+	callsBeforeStatic := len(stub.readCalls)
+	staticResp, err := handleShowFirewallGroup(nil, groupLimitName("static-allow"))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, staticResp.Status)
+	assert.Equal(t, callsBeforeStatic, len(stub.readCalls), "non-dynamic group must not query live kernel dynamic readback")
+
+	// 4. `show firewall ruleset edge` filters out _ze_dyn_ helper chains, preserves operator term counter, and populates live dynamic set elements.
+	rsResp, err := handleShowFirewallRuleset(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+		{Name: pipeOpLimit, Args: []string{keyName, "edge"}},
+	}))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, rsResp.Status)
+	rsData, ok := rsResp.Data.(plugin.Map)
+	require.True(t, ok)
+	chains, ok := rsData["chains"].([]map[string]any)
+	require.True(t, ok)
+	require.Len(t, chains, 1, "synthetic _ze_dyn_ helper chain must be filtered from ruleset display")
+	assert.Equal(t, "input", chains[0]["name"])
+	terms, ok := chains[0]["terms"].([]map[string]any)
+	require.True(t, ok)
+	require.Len(t, terms, 1)
+	assert.Equal(t, "learn-scanners", terms[0]["name"])
+	assert.Equal(t, uint64(7), terms[0]["packets"])
+	assert.Equal(t, uint64(420), terms[0]["bytes"])
+
+	sets, ok := rsData["sets"].([]map[string]any)
+	require.True(t, ok)
+	require.Len(t, sets, 2)
+	assert.Equal(t, "pg4_scanners", sets[0]["name"])
+	assert.Equal(t, "scanners", sets[0]["group"])
+	assert.Equal(t, true, sets[0]["dynamic"])
+	assert.Equal(t, uint32(4096), sets[0]["size"])
+	assert.Equal(t, uint32(60), sets[0]["timeout"])
+	assert.Equal(t, 2, sets[0]["count"])
+	dynElems, ok := sets[0]["elements"].([]map[string]any)
+	require.True(t, ok)
+	require.Len(t, dynElems, 2)
+	assert.Equal(t, map[string]any{"value": "192.0.2.10", "expires": "42s"}, dynElems[0])
+	assert.Equal(t, map[string]any{"value": "198.51.100.5", "expires": "15s"}, dynElems[1])
+
+	assert.Equal(t, "static-allow", sets[1]["name"])
+	assert.Nil(t, sets[1]["dynamic"])
+
+	// 5. Kernel readback failure surfaces as an operator error, never silent empty membership.
+	stub.readErr = errors.New("netlink read failed")
+	errResp, err := handleShowFirewallGroup(nil, groupLimitName("scanners"))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, errResp.Status)
+	assert.Contains(t, errResp.Error, "scanners")
 }

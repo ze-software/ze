@@ -54,7 +54,7 @@ func TestLowerCtHelperObject(t *testing.T) {
 		t.Fatal("lowerCtHelper accepted sctp")
 	}
 
-	exprs, err := lowerAction(firewall.SetCtHelper{Name: "ftp-tcp"}, unix.NFPROTO_UNSPEC)
+	exprs, err := lowerAction(nil, firewall.SetCtHelper{Name: "ftp-tcp"}, unix.NFPROTO_UNSPEC)
 	if err != nil {
 		t.Fatalf("lowerAction(SetCtHelper): %v", err)
 	}
@@ -69,7 +69,7 @@ func TestLowerCtHelperObject(t *testing.T) {
 		t.Fatalf("objref = %+v, want type %d name ftp-tcp", ref, unix.NFT_OBJECT_CT_HELPER)
 	}
 
-	if _, err := lowerAction(firewall.SetCtHelper{}, unix.NFPROTO_UNSPEC); err == nil {
+	if _, err := lowerAction(nil, firewall.SetCtHelper{}, unix.NFPROTO_UNSPEC); err == nil {
 		t.Fatal("lowerAction accepted a ct helper assignment with no object name")
 	}
 }

@@ -551,6 +551,7 @@ client.
 | `counter` | Count packets/bytes | `counter;` |
 | `log` | Log packet | `log { prefix "DROPPED"; }` |
 | `limit-rate` | Rate limit | `limit-rate { rate 10/second; burst 5; }` |
+| `add-to-group` | Learn packet source or destination address into a `dynamic` policy address group (filter chains, `kernel` backend only) | `add-to-group { group @recent; field source; }` |
 | `exclude` | Skip NAT (Return) | `exclude;` |
 
 ### TCP MSS Clamping
@@ -1498,6 +1499,165 @@ stored next refresh time, and DNS entries re-query only after their stored
 <!-- source: internal/plugins/addressgroup/enrich.go -- enrichShow -->
 <!-- source: internal/component/firewall/register_doctor_codes.go -- codeSourcedGroupPending, codeSourcedGroupUnreadable, codeSourcedGroupApplyFailed -->
 
+## Dynamic Address Groups (Packet-Learned)
+
+A firewall filter term can learn a matched packet's source or destination
+address into a bounded, timed `policy address-group`. Other terms and chains in
+the same firewall table then match that `@<name>` group immediately.
+
+```
+policy {
+    address-group scanners {
+        dynamic {
+            family ipv4;
+            timeout 60;
+            size 4096;
+        }
+    }
+}
+firewall {
+    backend kernel;
+    table wan {
+        family inet;
+        chain detect {
+            type filter;
+            hook input;
+            priority -10;
+            policy accept;
+            term learn-scanner {
+                when {
+                    protocol tcp;
+                    destination-port 23;
+                }
+                then {
+                    add-to-group {
+                        group @scanners;
+                        field source;
+                    }
+                    drop;
+                }
+            }
+        }
+        chain filter {
+            type filter;
+            hook input;
+            priority 0;
+            policy accept;
+            term block-known-scanners {
+                when {
+                    source-address @scanners;
+                }
+                then {
+                    drop;
+                }
+            }
+        }
+    }
+}
+```
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container dynamic, container add-to-group -->
+<!-- source: internal/component/firewall/dynamic_group.go -- parseDynamicPacketSet, parseAddToGroupAction, BuildDynamicAddressGroupSet -->
+
+### Config Leaves
+
+| Leaf | Type | Description |
+|------|------|-------------|
+| `policy address-group <name> dynamic family` | `ipv4` or `ipv6` (mandatory) | Single address family stored in the dynamic set. Must match the firewall table and terms that read or populate it |
+| `policy address-group <name> dynamic timeout` | uint32 (`1..86400`), seconds (mandatory) | Sliding expiry lifetime in seconds for each learned address |
+| `policy address-group <name> dynamic size` | uint32 (`1..65536`), entries (mandatory) | Maximum number of distinct host addresses stored in the kernel set |
+| `firewall table <t> chain <c> term <n> then add-to-group group` | `@<name>` (mandatory) | Target `dynamic` policy address group. Refuses literals, `none`, unknown names, placeholders, and non-dynamic groups |
+| `firewall table <t> chain <c> term <n> then add-to-group field` | `source` or `destination` (mandatory) | Packet address field to learn (`ip saddr`/`ip6 saddr` or `ip daddr`/`ip6 daddr`) |
+
+The `dynamic` container is mutually exclusive with `cidr`, `url`, `dns`, and
+`country`. A `dynamic` group starts empty and matches nobody until the first
+packet insertion.
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container dynamic, container add-to-group -->
+<!-- source: internal/core/policygroup/packetset.go -- RegisterPacketSetSource, ParsePacketSet, ResolveWithPacketSets -->
+
+### Sliding Expiry, Saturation, and Single-Counter Accounting
+
+Every `add-to-group` action lowers to `expr.Dynset` with
+`NFT_DYNSET_OP_UPDATE`. Each successful insertion sets the address deadline to
+now plus `timeout`, and any writer chain in the table can renew the same
+address. A read-only lookup never extends the deadline. A refresh of an
+existing address uses no extra slot and succeeds even when the set is full.
+
+When the set reaches `size`, the kernel rejects new addresses and never removes
+existing entries. Ze places the `expr.Dynset` insertion rule in a synthetic
+`_ze_dyn_` helper chain ahead of a separate final verdict rule. As a result, a
+full set never skips `accept`, `drop`, or `reject`. Ze suppresses automatic
+counters on synthetic dispatch and insertion rules so each matched packet
+increments the operator term's counter once.
+<!-- source: internal/component/firewall/dynamic_group.go -- buildTermWithDynamicHelpers -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerAddToGroup -->
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- nftBatch.addChainRules -->
+
+### Single-Table Sharing, Inversion, and Companion Actions
+
+- **Single firewall table per group:** Linux `nf_tables` scopes every kernel
+  set strictly to one table, so each `dynamic` group belongs to at most one
+  firewall table. Every chain in that table shares one kernel set immediately,
+  and the table must contain at least one `add-to-group` writer term. Ze
+  refuses two firewall tables that reference the same `dynamic` group at
+  `ze config validate`, commit, reload, and startup. Place the sharing chains
+  in one `inet` table instead.
+- **`invert yes` is refused:** Ze refuses `invert yes` on any `dynamic` group
+  at `ze config validate`, commit, reload, and startup. Linux `nf_tables`
+  negated set lookup (`NFT_LOOKUP_F_INV`) matches every packet on an empty set
+  and exposes no atomic packet-path check for non-empty sets. Remove `invert
+  yes` or use a non-dynamic source (`cidr`, `dns`, `url`, or `country`).
+- **Allowed companion actions:** Combine `add-to-group` in the same `then`
+  block with `accept`, `drop`, `reject`, `log`, `mark-set`,
+  `connection-mark-set`, `dscp-set`, `counter`, or fall-through (no terminal
+  verdict).
+- **Refused companion actions and limits:** `add-to-group` is valid only in
+  filter chains. Ze refuses `add-to-group` beside `limit-rate` (move the rate
+  limit to a preceding chain), `return`, `jump`, `goto` (split into separate
+  terms), or NAT and `notrack` actions. Operator chain names cannot start with
+  `_ze_dyn_`. Total chain jump depth (including generated `_ze_dyn_` helper
+  chains) is bounded to 16 frames (`NFT_JUMP_STACK_SIZE`).
+- **Consumers and backend support:** Only firewall term matches and
+  `add-to-group` accept `dynamic` groups. Service lists, policy routes, BGP,
+  and route policy refuse them. Only the Linux `kernel` backend supports
+  `dynamic` groups and `add-to-group`, and the `vpp` backend refuses both at
+  verify and commit.
+<!-- source: internal/component/firewall/dynamic_group.go -- validateDynamicSingleTable, validateDynamicTableWriters, validateAddToGroupCompanions, validateTableJumpDepth, refuseReservedDynamicChainPrefix -->
+<!-- source: internal/core/policygroup/packetset.go -- PacketSetUnsupportedError -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- Verify -->
+
+### Reload Preservation, Non-Persistence, and Inspection
+
+Unrelated firewall reloads and stored-feed refreshes update a table carrying
+surviving `dynamic` sets in place inside one atomic netlink batch. Learned
+entries keep their remaining deadlines, and insertions racing the reload are
+retained.
+
+- **Timeout edits:** Existing entries keep their remaining deadlines while
+  later insertions and refreshes apply the new timeout.
+- **Size or family edits:** Linux `nf_tables` makes `size` and key type
+  immutable after set creation, so Ze recreates and flushes that set inside the
+  same atomic batch.
+- **Runtime-only state:** Learned membership lives only in the Linux kernel and
+  does not persist across reboot or daemon shutdown.
+
+Inspect live occupancy and remaining entry lifetimes with `show firewall group`
+or `show firewall ruleset`:
+
+```
+ze show firewall group
+ze show firewall group scanners
+ze show firewall ruleset wan
+```
+
+For `dynamic` sets, both commands query live kernel set elements. They report
+`dynamic`, `size`, `timeout`, occupancy `count`, and `elements` with each
+entry's remaining `expires` duration. Synthetic `_ze_dyn_` helper chains are
+hidden from `show firewall ruleset` and drift audits.
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- backend.Apply, nftBatch.applyTableInPlace -->
+<!-- source: internal/plugins/firewall/nft/restore_linux.go -- backend.PrepareTableRestore, stageNftRestoreBatchInPlace -->
+<!-- source: internal/plugins/firewall/nft/readback_linux.go -- backend.ReadDynamicSetElements, raiseTableChains, raiseKernelSet -->
+<!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallGroup, handleShowFirewallRuleset -->
+
 ## VPP Backend: Compatibility and Limits
 
 VPP works, but it is not supported in the first release, which supports only
@@ -1521,7 +1681,7 @@ term.
 | `snat`, `masquerade` | Yes | IPv4 only | Source-address match is refused at commit naming the table, chain, and term because VPP NAT44 applies to the whole inside interface (fix: delete the source-address match or `set firewall backend kernel`). No destination or protocol match, no port mapping, and no flags on `masquerade`. |
 | `dnat` | Yes | IPv4 only | Requires both a `protocol` match and a `destination-port` match. |
 | `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, `flowtable` (`flow-offload`) | Yes | Refused | Refused by `ze:backend "kernel"` at commit, validate, reload, and start (`flow-offload` requires a declared `flowtable`, so refusal names the `flowtable` node). |
-| `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `input-interface`, `output-interface`, `destination-local`, `dscp`, `dscp-set`, `tcp-mss-set` | Yes | Refused | Refused by the VPP verifier. |
+| `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `dynamic` address groups, `add-to-group`, `input-interface`, `output-interface`, `destination-local`, `dscp`, `dscp-set`, `tcp-mss-set` | Yes | Refused | Refused by the VPP verifier. |
 | `control-plane-protection`, `firewall irr interface` bindings | Yes | Refused | Verified ahead of plugin start by the `firewall-producer-tables` tree validator at commit, validate, reload, and start. |
 
 <!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyNATSourceMatches, verifyConnState, verifyClassifyConstraints, verifyOnePrefix -->
@@ -1531,8 +1691,8 @@ term.
 
 | Command | Description |
 |---------|-------------|
-| `show firewall ruleset \| limit name <name>` | Display the live firewall ruleset and per-term packet and byte counters for a table (`kernel` backend) |
-| `show firewall group` | List applied named sets; `\| limit name <name>` shows the elements of one set (`kernel` backend) |
+| `show firewall ruleset \| limit name <name>` | Display the live firewall ruleset, per-term counters, and sets (with live occupancy and `expires` for `dynamic` sets) for a table (`kernel` backend) |
+| `show firewall group` | List applied named sets with live `count` for `dynamic` sets. `\| limit name <name>` shows static or live kernel elements with remaining `expires` (`kernel` backend) |
 | `show firewall trace table <name> ...` | Evaluate a synthetic packet read-only against applied firewall rules (`kernel` and `vpp` backends) |
 | `show system conntrack` | Show the kernel connection tracking table (`kernel` backend) |
 | `show firewall irr` | Show the IRR list the firewall enforces for each reference |

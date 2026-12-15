@@ -146,8 +146,10 @@ type SourceIdentityFunc func(group map[string]any) (SourceIdentity, error)
 type SourceIdentityWithSectionsFunc func(group map[string]any, extraSections map[string]map[string]any) (SourceIdentity, error)
 
 type registeredSource struct {
-	resolve  Resolver
-	identity SourceIdentityWithSectionsFunc
+	resolve        Resolver
+	identity       SourceIdentityWithSectionsFunc
+	isPacketSet    bool
+	parsePacketSet PacketSetParser
 }
 
 var sources = struct {
@@ -265,11 +267,14 @@ func RegisteredSourceNodes() []string {
 }
 
 type definition struct {
-	node     string
-	members  []string
-	inverted bool
-	resolve  Resolver
-	identity SourceIdentityWithSectionsFunc
+	node           string
+	members        []string
+	inverted       bool
+	resolve        Resolver
+	identity       SourceIdentityWithSectionsFunc
+	isPacketSet    bool
+	parsePacketSet PacketSetParser
+	packetSet      PacketSetSpec
 }
 
 // Source validates source selection and inversion without reading a live
@@ -280,9 +285,11 @@ func Source(name string, group map[string]any) (string, error) {
 }
 
 // IsSourced reports whether the address-group definition uses a registered
-// non-cidr member source. When err is nil, sourceNode holds the detected
-// source node name ("" for a placeholder, "cidr" for written prefixes, or the
-// registered source node) and sourced is true only for registered sources.
+// stored-feed member source (such as url, dns, or country). Packet-set sources
+// (such as dynamic) return (sourceNode, false, nil); callers distinguish them
+// with IsPacketSetSource(sourceNode). When err is nil, sourceNode holds the
+// detected source node name ("" for a placeholder, "cidr" for written prefixes,
+// or the registered source node).
 func IsSourced(name string, group map[string]any) (sourceNode string, sourced bool, err error) {
 	d, err := inspect(name, group)
 	if err != nil {
@@ -292,6 +299,9 @@ func IsSourced(name string, group map[string]any) (sourceNode string, sourced bo
 		return "", false, nil
 	}
 	if d.node == cidrNode {
+		return d.node, false, nil
+	}
+	if d.isPacketSet {
 		return d.node, false, nil
 	}
 	return d.node, true, nil
@@ -319,6 +329,9 @@ func SourceIdentityFromNodeWithSections(name string, group map[string]any, extra
 		return SourceIdentity{}, false, nil
 	}
 	if d.node == cidrNode {
+		return SourceIdentity{}, false, nil
+	}
+	if d.isPacketSet {
 		return SourceIdentity{}, false, nil
 	}
 	if d.identity == nil {
@@ -366,12 +379,12 @@ func inspect(name string, group map[string]any) (definition, error) {
 		}
 	}
 	sources.RLock()
-	defer sources.RUnlock()
 	for _, node := range sources.nodes {
 		if _, present := group[node]; !present {
 			continue
 		}
 		if d.node != "" {
+			sources.RUnlock()
 			return definition{}, opererr.New(
 				tb.Str(groupPath).Str(name).Str(" has both ").Str(d.node).Str(" and ").Str(node).String(),
 				"An address group can have only one source of members.",
@@ -382,7 +395,10 @@ func inspect(name string, group map[string]any) (definition, error) {
 		d.node = node
 		d.resolve = entry.resolve
 		d.identity = entry.identity
+		d.isPacketSet = entry.isPacketSet
+		d.parsePacketSet = entry.parsePacketSet
 	}
+	sources.RUnlock()
 	if raw, present := group[invertNode]; present {
 		switch raw {
 		case "yes", true:
@@ -397,12 +413,31 @@ func inspect(name string, group map[string]any) (definition, error) {
 			)
 		}
 	}
-	if d.inverted && (d.node == "" || slices.Contains(d.members, none)) {
-		return definition{}, opererr.New(
-			tb.Str(groupPath).Str(name).Str(" cannot invert an empty group or none").String(),
-			"Inversion needs a source of addresses to identify the families to invert.",
-			tb.Reset().Str("delete ").Str(groupPath).Str(name).Str(" invert or supply address members").String(),
-		)
+	if d.inverted {
+		if d.isPacketSet {
+			return definition{}, DynamicInvertError(name, d.node)
+		}
+		if d.node == "" {
+			return definition{}, opererr.New(
+				tb.Str(groupPath).Str(name).Str(" cannot invert an empty group or none").String(),
+				"Inversion needs a source of addresses to identify the families to invert.",
+				tb.Reset().Str("delete ").Str(groupPath).Str(name).Str(" invert or supply address members").String(),
+			)
+		}
+		if slices.Contains(d.members, none) {
+			return definition{}, opererr.New(
+				tb.Str(groupPath).Str(name).Str(" cannot invert an empty group or none").String(),
+				"Inversion needs a source of addresses to identify the families to invert.",
+				tb.Reset().Str("delete ").Str(groupPath).Str(name).Str(" invert or supply address members").String(),
+			)
+		}
+	}
+	if d.isPacketSet {
+		spec, err := d.parsePacketSet(name, group)
+		if err != nil {
+			return definition{}, err
+		}
+		d.packetSet = spec
 	}
 	return d, nil
 }

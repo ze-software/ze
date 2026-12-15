@@ -283,6 +283,14 @@ func evalTerm(state *traceState, chain *Chain, term *Term, depth int) traceOutco
 		Term:  term.Name,
 	}
 
+	if term.NFProto != 0 {
+		if !queryMatchesNFProto(&state.query, term.NFProto) {
+			step.Reason = "packet address family does not match term family " + term.NFProto.String()
+			state.result.Steps = append(state.result.Steps, step)
+			return outcomeFallthrough
+		}
+	}
+
 	matchRes, reason := evalTermMatches(term.Matches, &state.query, state.sets)
 	switch matchRes {
 	case matchMiss:
@@ -300,6 +308,36 @@ func evalTerm(state *traceState, chain *Chain, term *Term, depth int) traceOutco
 
 	step.Matched = true
 	return evalTermActions(state, chain, term, &step, depth)
+}
+
+func queryMatchesNFProto(query *TraceQuery, nfproto TableFamily) bool {
+	if query.SourceIP.IsValid() {
+		if nfproto == FamilyIP && !query.SourceIP.Is4() {
+			return false
+		}
+		if nfproto == FamilyIP6 {
+			if !query.SourceIP.Is6() {
+				return false
+			}
+			if query.SourceIP.Is4In6() {
+				return false
+			}
+		}
+	}
+	if query.DestinationIP.IsValid() {
+		if nfproto == FamilyIP && !query.DestinationIP.Is4() {
+			return false
+		}
+		if nfproto == FamilyIP6 {
+			if !query.DestinationIP.Is6() {
+				return false
+			}
+			if query.DestinationIP.Is4In6() {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func evalTermMatches(matches []Match, query *TraceQuery, sets map[string]*Set) (matchOutcome, string) {
@@ -444,6 +482,8 @@ func evalTermActions(state *traceState, chain *Chain, term *Term, step *TraceSte
 			step.Actions = append(step.Actions, tb.Reset().Str("flow-offload ").Str(a.FlowtableName).String())
 		case SetCtHelper:
 			step.Actions = append(step.Actions, tb.Reset().Str("set-ct-helper ").Str(a.Name).String())
+		case AddToGroup:
+			step.Actions = append(step.Actions, tb.Reset().Str("add-to-group @").Str(a.Group).Str(" field ").Str(a.Field).String())
 		}
 	}
 
@@ -599,6 +639,10 @@ func evalMatchInSet(m MatchInSet, query *TraceQuery, sets map[string]*Set) (matc
 	set, ok := sets[m.SetName]
 	if !ok {
 		return matchUnevaluated, tb.Reset().Str("set ").Quoted(m.SetName).Str(" not found in table").String()
+	}
+
+	if set.Flags&SetFlagDynamic != 0 && len(set.Elements) == 0 {
+		return matchUnevaluated, tb.Reset().Str("dynamic set ").Quoted(set.Name).Str(" is populated at runtime by packets").String()
 	}
 
 	switch set.Type {

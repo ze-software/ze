@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/naming"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -31,6 +32,34 @@ const unknownStr = "unknown"
 
 // maxNameLen is the nftables kernel limit for table/chain names (NFT_NAME_MAXLEN).
 const maxNameLen = 255
+
+// DynamicHelperChainPrefix marks synthetic helper chains generated for dynamic
+// address-group insertion and mixed-alternative dispatch. Operator chain names
+// carrying this prefix are refused at validation, and readback / drift audit
+// filters them out of the operator table view.
+const DynamicHelperChainPrefix = "_ze_dyn_"
+
+// IsDynamicHelperChain reports whether name is a synthetic helper chain
+// generated for dynamic address-group dispatch or insertion.
+func IsDynamicHelperChain(name string) bool {
+	return strings.HasPrefix(name, DynamicHelperChainPrefix)
+}
+
+// DynamicFieldSource and DynamicFieldDestination name the packet header address
+// field learned by AddToGroup.
+const (
+	DynamicFieldSource      = "source"
+	DynamicFieldDestination = "destination"
+)
+
+// DynamicTimeoutMin, DynamicTimeoutMax, DynamicSizeMin, and DynamicSizeMax
+// bound dynamic policy address-group timeout (seconds) and entry capacity.
+const (
+	DynamicTimeoutMin uint32 = 1
+	DynamicTimeoutMax uint32 = 86400
+	DynamicSizeMin    uint32 = 1
+	DynamicSizeMax    uint32 = 65536
+)
 
 // ValidateName checks that a name is a non-empty valid identifier within kernel limits.
 func ValidateName(name string) error {
@@ -821,6 +850,17 @@ type Limit struct {
 	Burst     uint32
 }
 
+// AddToGroup learns the matched packet's source or destination IP address into
+// a bounded, timed dynamic kernel set (nftables expr.Dynset with
+// NFT_DYNSET_OP_UPDATE).
+type AddToGroup struct {
+	Group   string      // policy address-group name without leading @
+	SetName string      // kernel set name in the enclosing table
+	Family  TableFamily // FamilyIP or FamilyIP6
+	Field   string      // DynamicFieldSource or DynamicFieldDestination
+	Timeout uint32      // sliding entry timeout in seconds (1..86400)
+}
+
 // Interface compliance: every Action type implements Action. Keep this list
 // exhaustive with the struct definitions above -- a markerless type compiles
 // but silently fails the `a.(Action)` assertion at runtime.
@@ -845,6 +885,7 @@ func (ClampTCPMSSToPMTU) actionMarker() {}
 func (Counter) actionMarker()           {}
 func (Log) actionMarker()               {}
 func (Limit) actionMarker()             {}
+func (AddToGroup) actionMarker()        {}
 
 // --- Set types ---
 
@@ -895,9 +936,10 @@ const (
 
 // SetElement is a single element in a named set.
 type SetElement struct {
-	Value       string // string representation (IP, port, etc.)
-	Timeout     uint32 // per-element timeout in seconds (0 = no timeout)
-	IntervalEnd bool   // marks the exclusive upper bound of an interval range
+	Value       string        // string representation (IP, port, etc.)
+	Timeout     uint32        // per-element timeout in seconds (0 = no timeout)
+	Expires     time.Duration // remaining kernel expiry from live readback (0 = unset)
+	IntervalEnd bool          // marks the exclusive upper bound of an interval range
 }
 
 // --- Composite types ---
@@ -969,13 +1011,24 @@ func (c Chain) Validate() error {
 }
 
 // Term is a named rule in a chain. Its conditions and actions come from "when" and "then".
+// SuppressCounter tells the kernel backend to omit the automatic anonymous
+// expr.Counter and Rule.UserData on synthetic dispatch and insertion helper
+// rules so the operator term's counter increments strictly once on the final
+// action rule.
+// NFProto optionally restricts an inet rule to FamilyIP or FamilyIP6 so
+// family-specific dynamic rules do not match packets of the other IP family.
 type Term struct {
-	Name    string
-	Matches []Match
-	Actions []Action
+	Name            string
+	Matches         []Match
+	Actions         []Action
+	SuppressCounter bool
+	NFProto         TableFamily
 }
 
 // Set represents a named nftables set within a table.
+//
+// Size bounds the maximum entry count of a dynamic set (0 = unset).
+// Timeout holds the default set-level entry timeout in seconds (0 = unset).
 //
 // RawIntervals marks a SetFlagInterval set whose Elements are already
 // pre-expanded half-open boundary markers (such as CoPP's neighbor sets,
@@ -989,6 +1042,8 @@ type Set struct {
 	Name         string
 	Type         SetType
 	Flags        SetFlags
+	Size         uint32
+	Timeout      uint32
 	RawIntervals bool
 	GroupName    string
 	Elements     []SetElement
@@ -1031,23 +1086,61 @@ func (s Set) Validate() error {
 }
 
 func (s Set) validateFlags() error {
-	if s.Flags&SetFlagConstant == 0 {
-		return nil
-	}
 	var tb textbuf.Buffer
-	if s.Flags&SetFlagDynamic != 0 {
+	if s.Flags&SetFlagConstant != 0 {
+		if s.Flags&SetFlagDynamic != 0 {
+			return opererr.New(
+				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" combines flags-constant and flags-dynamic").String(),
+				"A constant set cannot be modified after creation, so nftables rejects combining flags-constant with flags-dynamic.",
+				tb.Reset().Str("remove flags-constant; or flags-dynamic; from set ").Str(s.Name).String(),
+			)
+		}
+		if s.Flags&SetFlagTimeout != 0 {
+			return opererr.New(
+				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" combines flags-constant and flags-timeout").String(),
+				"A constant set cannot expire elements after creation, so nftables rejects combining flags-constant with flags-timeout.",
+				tb.Reset().Str("remove flags-constant; or flags-timeout; from set ").Str(s.Name).String(),
+			)
+		}
+	}
+	if s.Size > DynamicSizeMax {
 		return opererr.New(
-			tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" combines flags-constant and flags-dynamic").String(),
-			"A constant set cannot be modified after creation, so nftables rejects combining flags-constant with flags-dynamic.",
-			tb.Reset().Str("remove flags-constant; or flags-dynamic; from set ").Str(s.Name).String(),
+			tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" size ").Uint(uint64(s.Size)).Str(" exceeds maximum ").Uint(uint64(DynamicSizeMax)).String(),
+			"A dynamic firewall set holds between 1 and 65536 entries.",
+			tb.Reset().Str("set size between 1 and ").Uint(uint64(DynamicSizeMax)).Str(" for set ").Str(s.Name).String(),
 		)
 	}
-	if s.Flags&SetFlagTimeout != 0 {
-		return opererr.New(
-			tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" combines flags-constant and flags-timeout").String(),
-			"A constant set cannot expire elements after creation, so nftables rejects combining flags-constant with flags-timeout.",
-			tb.Reset().Str("remove flags-constant; or flags-timeout; from set ").Str(s.Name).String(),
-		)
+	if s.Timeout > 0 {
+		if s.Flags&SetFlagTimeout == 0 {
+			return opererr.New(
+				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" sets timeout ").Uint(uint64(s.Timeout)).Str("s without flags-timeout").String(),
+				"Set-level timeouts require flags-timeout on the set.",
+				tb.Reset().Str("enable flags-timeout on set ").Str(s.Name).String(),
+			)
+		}
+		if s.Timeout > DynamicTimeoutMax {
+			return opererr.New(
+				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" timeout ").Uint(uint64(s.Timeout)).Str("s exceeds maximum ").Uint(uint64(DynamicTimeoutMax)).Str("s").String(),
+				"A dynamic firewall set timeout must be between 1 and 86400 seconds.",
+				tb.Reset().Str("set timeout between 1 and ").Uint(uint64(DynamicTimeoutMax)).Str(" for set ").Str(s.Name).String(),
+			)
+		}
+	}
+	if s.Flags&SetFlagDynamic != 0 && s.GroupName != "" {
+		if s.Size < DynamicSizeMin {
+			return opererr.New(
+				tb.Reset().Str("dynamic firewall set ").Quoted(s.Name).Str(" requires size between 1 and 65536").String(),
+				"Dynamic policy address-group sets must declare a bounded capacity.",
+				tb.Reset().Str("set policy address-group ").Str(s.GroupName).Str(" dynamic size 4096").String(),
+			)
+		}
+		if s.Flags&SetFlagTimeout != 0 && s.Timeout < DynamicTimeoutMin {
+			return opererr.New(
+				tb.Reset().Str("dynamic firewall set ").Quoted(s.Name).Str(" requires timeout between 1 and 86400 seconds").String(),
+				"Dynamic policy address-group sets must declare a sliding expiry timeout.",
+				tb.Reset().Str("set policy address-group ").Str(s.GroupName).Str(" dynamic timeout 60").String(),
+			)
+		}
 	}
 	return nil
 }

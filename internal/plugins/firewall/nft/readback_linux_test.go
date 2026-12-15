@@ -8,8 +8,10 @@ import (
 	"net/netip"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/nftables"
+	"github.com/google/nftables/expr"
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/firewall"
@@ -340,5 +342,97 @@ func TestGroupPortRangeTraceAndReadback(t *testing.T) {
 				t.Errorf("%s port %d: verdict = %q, want %q", label, pc.port, res.Verdict, pc.verdict)
 			}
 		}
+	}
+}
+
+// VALIDATES: spec-firewall-dynamic-address-group AC-15 -- readback filters
+// synthetic _ze_dyn_ helper chains so operator chain and term counts stay
+// aligned 1:1 with LastApplied for AuditTables/checkFirewallDrift, recovers
+// operator term names and counters from _ze_dyn_*_act without double-counting
+// across converging goto branches, and decodes Set.Size, Set.Timeout, and
+// per-element Expires from kernel set readback.
+// PREVENTS: false drift alarms from synthetic helper chains, phantom helper
+// chains in counters, or dropped Size/Timeout/Expires metadata on readback.
+func TestDynamicAuditSyntheticHelperChainsClean(t *testing.T) {
+	kt := &nftables.Table{Name: "ze_edge", Family: nftables.TableFamilyINet}
+	pol := nftables.ChainPolicyAccept
+	prio := nftables.ChainPriority(0)
+	chains := []*nftables.Chain{
+		{Name: "input", Table: kt, Hooknum: nftables.ChainHookInput, Priority: &prio, Type: nftables.ChainTypeFilter, Policy: &pol},
+		{Name: "_ze_dyn_abc123_src", Table: kt},
+		{Name: "_ze_dyn_abc123_dst", Table: kt},
+		{Name: "_ze_dyn_abc123_act", Table: kt},
+	}
+	rulesByChain := map[string][]*nftables.Rule{
+		"input": {
+			{Table: kt, Chain: chains[0], UserData: nil, Exprs: []expr.Any{&expr.Verdict{Kind: expr.VerdictJump, Chain: "_ze_dyn_abc123_src"}}},
+			{Table: kt, Chain: chains[0], UserData: []byte("plain"), Exprs: []expr.Any{&expr.Counter{Packets: 3, Bytes: 180}, &expr.Verdict{Kind: expr.VerdictAccept}}},
+		},
+		"_ze_dyn_abc123_src": {
+			{Table: kt, Chain: chains[1], Exprs: []expr.Any{&expr.Verdict{Kind: expr.VerdictGoto, Chain: "_ze_dyn_abc123_dst"}}},
+			{Table: kt, Chain: chains[1], Exprs: []expr.Any{&expr.Verdict{Kind: expr.VerdictGoto, Chain: "_ze_dyn_abc123_dst"}}},
+		},
+		"_ze_dyn_abc123_dst": {
+			{Table: kt, Chain: chains[2], Exprs: []expr.Any{&expr.Verdict{Kind: expr.VerdictGoto, Chain: "_ze_dyn_abc123_act"}}},
+			{Table: kt, Chain: chains[2], Exprs: []expr.Any{&expr.Verdict{Kind: expr.VerdictGoto, Chain: "_ze_dyn_abc123_act"}}},
+		},
+		"_ze_dyn_abc123_act": {
+			{Table: kt, Chain: chains[3], UserData: nil, Exprs: []expr.Any{&expr.Dynset{SrcRegKey: 1, SetName: "pg4_recent", Operation: unix.NFT_DYNSET_OP_UPDATE}}},
+			{Table: kt, Chain: chains[3], UserData: []byte("learn-mixed"), Exprs: []expr.Any{&expr.Counter{Packets: 5, Bytes: 320}, &expr.Verdict{Kind: expr.VerdictDrop}}},
+		},
+	}
+
+	raisedChains := raiseTableChains(nftables.TableFamilyINet, chains, rulesByChain)
+	if len(raisedChains) != 1 {
+		t.Fatalf("len(raisedChains) = %d, want 1 (synthetic _ze_dyn_ helper chains filtered)", len(raisedChains))
+	}
+	if raisedChains[0].Name != "input" {
+		t.Fatalf("raisedChains[0].Name = %q, want input", raisedChains[0].Name)
+	}
+	if len(raisedChains[0].Terms) != 2 {
+		t.Fatalf("len(Terms) = %d, want 2", len(raisedChains[0].Terms))
+	}
+	if raisedChains[0].Terms[0].Name != "learn-mixed" || raisedChains[0].Terms[1].Name != "plain" {
+		t.Fatalf("term names = [%q, %q], want [\"learn-mixed\", \"plain\"]",
+			raisedChains[0].Terms[0].Name, raisedChains[0].Terms[1].Name)
+	}
+
+	counters := collectChainCounters(chains, rulesByChain)
+	if len(counters) != 1 {
+		t.Fatalf("len(counters) = %d, want 1 (no synthetic helper chains)", len(counters))
+	}
+	if counters[0].Chain != "input" || len(counters[0].Terms) != 2 {
+		t.Fatalf("counters[0] = %+v, want chain input with 2 terms", counters[0])
+	}
+	if counters[0].Terms[0] != (firewall.TermCounter{Name: "learn-mixed", Packets: 5, Bytes: 320}) {
+		t.Fatalf("term 0 counter = %+v, want {learn-mixed 5 320}", counters[0].Terms[0])
+	}
+	if counters[0].Terms[1] != (firewall.TermCounter{Name: "plain", Packets: 3, Bytes: 180}) {
+		t.Fatalf("term 1 counter = %+v, want {plain 3 180}", counters[0].Terms[1])
+	}
+
+	ks := &nftables.Set{
+		Name:       "pg4_recent",
+		Table:      kt,
+		KeyType:    nftables.TypeIPAddr,
+		Dynamic:    true,
+		HasTimeout: true,
+		Size:       4096,
+		Timeout:    60 * time.Second,
+	}
+	raisedSet := raiseKernelSet(ks, []nftables.SetElement{
+		{Key: []byte{192, 0, 2, 10}, Timeout: 60 * time.Second, Expires: 42 * time.Second},
+	})
+	if raisedSet.Flags != firewall.SetFlagDynamic|firewall.SetFlagTimeout {
+		t.Fatalf("Flags = %v, want Dynamic|Timeout", raisedSet.Flags)
+	}
+	if raisedSet.Size != 4096 || raisedSet.Timeout != 60 {
+		t.Fatalf("Size/Timeout = (%d, %d), want (4096, 60)", raisedSet.Size, raisedSet.Timeout)
+	}
+	if len(raisedSet.Elements) != 1 {
+		t.Fatalf("len(Elements) = %d, want 1", len(raisedSet.Elements))
+	}
+	if raisedSet.Elements[0].Value != "192.0.2.10" || raisedSet.Elements[0].Expires != 42*time.Second {
+		t.Fatalf("elem[0] = %+v, want {Value:192.0.2.10 Expires:42s}", raisedSet.Elements[0])
 	}
 }

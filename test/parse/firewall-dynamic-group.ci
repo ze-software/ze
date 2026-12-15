@@ -1,0 +1,868 @@
+# Test: `ze config validate` refuses invalid dynamic policy address-group and
+#       `add-to-group` configurations (unknown target, literal/none targets,
+#       non-dynamic cidr/none/placeholder/url/country targets, IPv4/IPv6 table
+#       family mismatches, refused companion actions limit-rate/return/jump/goto/
+#       NAT/non-filter chain, invert yes on dynamic, two firewall tables sharing
+#       one dynamic group, non-capable service allow-from consumer, missing
+#       writer term, out-of-range timeout/size bounds, and VPP backend) while
+#       accepting valid single-table multi-chain dynamic configurations with
+#       boundary values and allowed companion modifiers.
+# Question: Does offline `ze config validate -` enforce every dynamic policy
+#           address-group schema, reference-capability, single-table, invert,
+#           companion-action, writer-present, numeric-bound, and VPP backend
+#           contract with exact problem, reason, and fix messages while
+#           accepting valid dynamic rulesets?
+# VALIDATES: spec-firewall-dynamic-address-group AC-4, AC-5, AC-6, AC-11,
+#            AC-12, AC-14, End-to-End User Story 3.
+# PREVENTS: unknown/non-dynamic/mismatched targets, inverted dynamic groups,
+#           two-table sharing, unsafe companion actions, writerless reads,
+#           out-of-range bounds, or VPP dynamic sets passing offline validation.
+
+stdin=unknown-target:terminator=EOF_UNKNOWN
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @missing; field source; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_UNKNOWN
+
+stdin=literal-ip:terminator=EOF_LIT_IP
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group 192.0.2.1; field source; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_LIT_IP
+
+stdin=literal-none:terminator=EOF_LIT_NONE
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group none; field source; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_LIT_NONE
+
+stdin=target-cidr:terminator=EOF_TGT_CIDR
+policy {
+	address-group static_g {
+		cidr [ 192.0.2.0/24 ];
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @static_g; field source; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_TGT_CIDR
+
+stdin=target-cidr-none:terminator=EOF_TGT_NONE
+policy {
+	address-group nobody_g {
+		cidr [ none ];
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @nobody_g; field source; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_TGT_NONE
+
+stdin=target-placeholder:terminator=EOF_TGT_EMPTY
+policy {
+	address-group empty_g { }
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @empty_g; field source; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_TGT_EMPTY
+
+stdin=target-url:terminator=EOF_TGT_URL
+policy {
+	address-group url_g {
+		url "https://lists.example.net/drop.txt";
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @url_g; field source; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_TGT_URL
+
+stdin=target-country:terminator=EOF_TGT_COUNTRY
+policy {
+	address-group geo_g {
+		country [ NL ];
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @geo_g; field source; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_TGT_COUNTRY
+
+stdin=family-ip-v6:terminator=EOF_FAM_V4_V6
+policy {
+	address-group recent6 {
+		dynamic {
+			family ipv6;
+			timeout 60;
+			size 4096;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family ip;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @recent6; field source; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_FAM_V4_V6
+
+stdin=family-ip6-v4:terminator=EOF_FAM_V6_V4
+policy {
+	address-group recent4 {
+		dynamic {
+			family ipv4;
+			timeout 60;
+			size 4096;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family ip6;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @recent4; field source; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_FAM_V6_V4
+
+stdin=companion-limit-rate:terminator=EOF_COMP_LIMIT
+policy {
+	address-group recent {
+		dynamic {
+			family ipv4;
+			timeout 60;
+			size 4096;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @recent; field source; }
+					limit-rate { rate "10/second"; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_COMP_LIMIT
+
+stdin=companion-return:terminator=EOF_COMP_RET
+policy {
+	address-group recent {
+		dynamic {
+			family ipv4;
+			timeout 60;
+			size 4096;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @recent; field source; }
+					return;
+				}
+			}
+		}
+	}
+}
+EOF_COMP_RET
+
+stdin=companion-jump:terminator=EOF_COMP_JUMP
+policy {
+	address-group recent {
+		dynamic {
+			family ipv4;
+			timeout 60;
+			size 4096;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @recent; field source; }
+					jump other;
+				}
+			}
+		}
+		chain other {
+			term ok {
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_COMP_JUMP
+
+stdin=companion-goto:terminator=EOF_COMP_GOTO
+policy {
+	address-group recent {
+		dynamic {
+			family ipv4;
+			timeout 60;
+			size 4096;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @recent; field source; }
+					goto other;
+				}
+			}
+		}
+		chain other {
+			term ok {
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_COMP_GOTO
+
+stdin=companion-snat:terminator=EOF_COMP_SNAT
+policy {
+	address-group recent {
+		dynamic {
+			family ipv4;
+			timeout 60;
+			size 4096;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @recent; field source; }
+					snat { to 192.0.2.1; }
+				}
+			}
+		}
+	}
+}
+EOF_COMP_SNAT
+
+stdin=companion-nat-chain:terminator=EOF_COMP_NAT_CHAIN
+policy {
+	address-group recent {
+		dynamic {
+			family ipv4;
+			timeout 60;
+			size 4096;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain postrouting {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @recent; field source; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_COMP_NAT_CHAIN
+
+stdin=dynamic-invert:terminator=EOF_DYN_INV
+policy {
+	address-group bad_inv {
+		dynamic {
+			family ipv4;
+			timeout 60;
+			size 4096;
+		}
+		invert yes;
+	}
+}
+EOF_DYN_INV
+
+stdin=two-tables:terminator=EOF_TWO_TABLES
+policy {
+	address-group recent {
+		dynamic {
+			family ipv4;
+			timeout 60;
+			size 4096;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table edge_a {
+		family inet;
+		chain detect {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @recent; field source; }
+					accept;
+				}
+			}
+		}
+	}
+	table edge_b {
+		family inet;
+		chain filter {
+			type filter;
+			hook input;
+			priority 10;
+			policy accept;
+			term drop-recent {
+				when { source-address @recent; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_TWO_TABLES
+
+stdin=ssh-allow-from:terminator=EOF_SSH_ALLOW
+policy {
+	address-group recent {
+		dynamic {
+			family ipv4;
+			timeout 60;
+			size 4096;
+		}
+	}
+}
+environment {
+	ssh {
+		allow-from [ @recent ];
+	}
+}
+EOF_SSH_ALLOW
+
+stdin=missing-writer:terminator=EOF_NO_WRITER
+policy {
+	address-group recent {
+		dynamic {
+			family ipv4;
+			timeout 60;
+			size 4096;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain filter {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-recent {
+				when { source-address @recent; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_NO_WRITER
+
+stdin=timeout-zero:terminator=EOF_TO_ZERO
+policy {
+	address-group bad_to_zero {
+		dynamic {
+			family ipv4;
+			timeout 0;
+			size 100;
+		}
+	}
+}
+EOF_TO_ZERO
+
+stdin=timeout-high:terminator=EOF_TO_HIGH
+policy {
+	address-group bad_to_high {
+		dynamic {
+			family ipv4;
+			timeout 86401;
+			size 100;
+		}
+	}
+}
+EOF_TO_HIGH
+
+stdin=size-zero:terminator=EOF_SZ_ZERO
+policy {
+	address-group bad_sz_zero {
+		dynamic {
+			family ipv4;
+			timeout 60;
+			size 0;
+		}
+	}
+}
+EOF_SZ_ZERO
+
+stdin=size-high:terminator=EOF_SZ_HIGH
+policy {
+	address-group bad_sz_high {
+		dynamic {
+			family ipv4;
+			timeout 60;
+			size 65537;
+		}
+	}
+}
+EOF_SZ_HIGH
+
+stdin=vpp-dynamic:terminator=EOF_VPP_DYN
+interface {
+	backend vpp;
+}
+policy {
+	address-group recent {
+		dynamic {
+			family ipv4;
+			timeout 60;
+			size 4096;
+		}
+	}
+}
+firewall {
+	backend vpp;
+	table wan {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn {
+				when { protocol udp; }
+				then {
+					add-to-group { group @recent; field source; }
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_DYN
+
+stdin=valid-ok:terminator=EOF_VALID_OK
+policy {
+	address-group recent {
+		dynamic {
+			family ipv4;
+			timeout 60;
+			size 4096;
+		}
+	}
+	address-group min_dyn {
+		dynamic {
+			family ipv4;
+			timeout 1;
+			size 1;
+		}
+	}
+	address-group max_dyn {
+		dynamic {
+			family ipv6;
+			timeout 86400;
+			size 65536;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table edge {
+		family inet;
+		chain detect {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term learn-accept {
+				when {
+					protocol udp;
+					destination-port 24801;
+				}
+				then {
+					add-to-group { group @recent; field source; }
+					accept;
+				}
+			}
+			term learn-modifiers {
+				when {
+					protocol udp;
+					destination-port 24802;
+				}
+				then {
+					add-to-group { group @min_dyn; field source; }
+					log { prefix "dyn:"; }
+					mark-set { value 0x10; }
+					dscp-set ef;
+					counter;
+					accept;
+				}
+			}
+			term learn-fallthrough {
+				when {
+					protocol udp;
+					destination-port 24803;
+				}
+				then {
+					add-to-group { group @max_dyn; field destination; }
+				}
+			}
+		}
+		chain filter {
+			type filter;
+			hook input;
+			priority 10;
+			policy accept;
+			term drop-recent {
+				when { source-address @recent; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_VALID_OK
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=unknown-target:exit=1
+expect=stdout:contains=missing
+expect=stdout:contains=no policy address-group missing is defined
+expect=stdout:contains=set policy address-group missing dynamic
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=literal-ip:exit=1
+expect=stdout:contains=192.0.2.1
+expect=stdout:contains=not a dynamic policy address-group reference
+expect=stdout:contains=set policy address-group
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=literal-none:exit=1
+expect=stdout:contains=none
+expect=stdout:contains=not a dynamic policy address-group reference
+expect=stdout:contains=set policy address-group
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=target-cidr:exit=1
+expect=stdout:contains=static_g
+expect=stdout:contains=source cidr
+expect=stdout:contains=configure a dynamic policy address-group
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=target-cidr-none:exit=1
+expect=stdout:contains=nobody_g
+expect=stdout:contains=source cidr
+expect=stdout:contains=configure a dynamic policy address-group
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=target-placeholder:exit=1
+expect=stdout:contains=empty_g
+expect=stdout:contains=empty placeholder
+expect=stdout:contains=configure a dynamic policy address-group
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=target-url:exit=1
+expect=stdout:contains=url_g
+expect=stdout:contains=source url
+expect=stdout:contains=configure a dynamic policy address-group
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=target-country:exit=1
+expect=stdout:contains=geo_g
+expect=stdout:contains=source country
+expect=stdout:contains=configure a dynamic policy address-group
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=family-ip-v6:exit=1
+expect=stdout:contains=IPv4
+expect=stdout:contains=IPv6
+expect=stdout:contains=recent6
+expect=stdout:contains=dynamic family ipv4
+
+cmd=foreground:seq=10:exec=ze config validate -:stdin=family-ip6-v4:exit=1
+expect=stdout:contains=IPv6
+expect=stdout:contains=IPv4
+expect=stdout:contains=recent4
+expect=stdout:contains=dynamic family ipv6
+
+cmd=foreground:seq=11:exec=ze config validate -:stdin=companion-limit-rate:exit=1
+expect=stdout:contains=limit-rate
+expect=stdout:contains=preceding chain
+
+cmd=foreground:seq=12:exec=ze config validate -:stdin=companion-return:exit=1
+expect=stdout:contains=return
+expect=stdout:contains=separate terms
+
+cmd=foreground:seq=13:exec=ze config validate -:stdin=companion-jump:exit=1
+expect=stdout:contains=jump
+expect=stdout:contains=separate terms
+
+cmd=foreground:seq=14:exec=ze config validate -:stdin=companion-goto:exit=1
+expect=stdout:contains=goto
+expect=stdout:contains=separate terms
+
+cmd=foreground:seq=15:exec=ze config validate -:stdin=companion-snat:exit=1
+expect=stdout:contains=NAT
+expect=stdout:contains=filter chain
+
+cmd=foreground:seq=16:exec=ze config validate -:stdin=companion-nat-chain:exit=1
+expect=stdout:contains=nat chain
+expect=stdout:contains=place add-to-group in a filter chain
+
+cmd=foreground:seq=17:exec=ze config validate -:stdin=dynamic-invert:exit=1
+expect=stdout:contains=bad_inv
+expect=stdout:contains=NFT_LOOKUP_F_INV
+expect=stdout:contains=delete policy address-group bad_inv invert
+
+cmd=foreground:seq=18:exec=ze config validate -:stdin=two-tables:exit=1
+expect=stdout:contains=recent
+expect=stdout:contains=edge_a
+expect=stdout:contains=edge_b
+expect=stdout:contains=one inet firewall table
+
+cmd=foreground:seq=19:exec=ze config validate -:stdin=ssh-allow-from:exit=1
+expect=stdout:contains=environment ssh allow-from
+expect=stdout:contains=recent
+expect=stdout:contains=packet-set source dynamic
+expect=stdout:contains=use a literal prefix or a cidr, dns, url, or country address group
+
+cmd=foreground:seq=20:exec=ze config validate -:stdin=missing-writer:exit=1
+expect=stdout:contains=edge
+expect=stdout:contains=recent
+expect=stdout:contains=no add-to-group writer term
+
+cmd=foreground:seq=21:exec=ze config validate -:stdin=timeout-zero:exit=1
+expect=stdout:contains=timeout
+expect=stdout:contains="0" is outside the accepted range
+expect=stdout:contains=1..86400
+
+cmd=foreground:seq=22:exec=ze config validate -:stdin=timeout-high:exit=1
+expect=stdout:contains=timeout
+expect=stdout:contains="86401" is outside the accepted range
+expect=stdout:contains=1..86400
+
+cmd=foreground:seq=23:exec=ze config validate -:stdin=size-zero:exit=1
+expect=stdout:contains=size
+expect=stdout:contains="0" is outside the accepted range
+expect=stdout:contains=1..65536
+
+cmd=foreground:seq=24:exec=ze config validate -:stdin=size-high:exit=1
+expect=stdout:contains=size
+expect=stdout:contains="65537" is outside the accepted range
+expect=stdout:contains=1..65536
+
+cmd=foreground:seq=25:exec=ze config validate -:stdin=vpp-dynamic:exit=1
+expect=stdout:contains=ze_wan
+expect=stdout:contains=named sets not supported by backend vpp
+expect=stdout:contains=non-base chains (jump/goto targets) not supported by backend vpp
+
+cmd=foreground:seq=26:exec=ze config validate -:stdin=valid-ok:exit=0
+expect=stdout:contains=configuration valid

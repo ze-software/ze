@@ -67,7 +67,11 @@ func deepCopyTables(src []Table) []Table {
 					dst[i].Chains[j].Terms = make([]Term, len(c.Terms))
 					for k := range c.Terms {
 						t := c.Terms[k]
-						nt := Term{Name: t.Name}
+						nt := Term{
+							Name:            t.Name,
+							SuppressCounter: t.SuppressCounter,
+							NFProto:         t.NFProto,
+						}
 						if len(t.Matches) > 0 {
 							nt.Matches = make([]Match, len(t.Matches))
 							for mi, m := range t.Matches {
@@ -87,7 +91,15 @@ func deepCopyTables(src []Table) []Table {
 			dst[i].Sets = make([]Set, len(src[i].Sets))
 			for j := range src[i].Sets {
 				s := src[i].Sets[j]
-				ns := Set{Name: s.Name, Type: s.Type, Flags: s.Flags, RawIntervals: s.RawIntervals, GroupName: s.GroupName}
+				ns := Set{
+					Name:         s.Name,
+					Type:         s.Type,
+					Flags:        s.Flags,
+					Size:         s.Size,
+					Timeout:      s.Timeout,
+					RawIntervals: s.RawIntervals,
+					GroupName:    s.GroupName,
+				}
 				if len(s.Elements) > 0 {
 					ns.Elements = make([]SetElement, len(s.Elements))
 					copy(ns.Elements, s.Elements)

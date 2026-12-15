@@ -58,6 +58,9 @@ func FormatTables(tables []firewall.Table) string {
 func formatTable(b *textbuf.Buffer, t *firewall.Table) {
 	b.Str("table ").Str(t.Family.String()).Byte(' ').Str(StripPrefix(t.Name)).Str(" {\n")
 	for i := range t.Chains {
+		if firewall.IsDynamicHelperChain(t.Chains[i].Name) {
+			continue
+		}
 		formatChain(b, &t.Chains[i])
 	}
 	for i := range t.Sets {
@@ -223,6 +226,8 @@ func formatAction(a firewall.Action) string {
 		return tb.Str("snat to ").Str(formatNATTarget(v.Address, v.AddressEnd, v.Port, v.PortEnd)).String()
 	case firewall.DNAT:
 		return tb.Str("dnat to ").Str(formatNATTarget(v.Address, v.AddressEnd, v.Port, v.PortEnd)).String()
+	case firewall.AddToGroup:
+		return tb.Str("add-to-group @").Str(v.Group).Str(" field ").Str(v.Field).String()
 	}
 	return "<unknown action>"
 }

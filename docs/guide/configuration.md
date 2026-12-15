@@ -281,19 +281,81 @@ policy {
 }
 ```
 
-Each populated group carries at most one source (`cidr`, `url`, `dns`, or
-`country`). To combine sources, name multiple groups in the consumer leaf.
-`country` accepts only assigned uppercase ISO 3166-1 alpha-2 country codes (for
-example `NL`, `BE`, `US`, and `GB`) and refuses `EU`, `AP`, and `UK`. It
-matches RIR registration records rather than physical device geolocation.
-Firewall terms follow `url`, `dns`, and `country` refreshes without a commit
-(see [Sourced Address Groups](firewall.md#sourced-address-groups-url-dns-and-country)).
-Consumers that read members only from the commit (policy routes, service
-source access lists, WireGuard `allowed-ips`, BGP prefix lists, and route
-policy) refuse sourced groups at commit and in `ze config validate`, naming
-the group, leaf, reason, and fix.
+Each populated group carries at most one source (`cidr`, `url`, `dns`,
+`country`, or `dynamic`). To combine sources, name multiple groups in the
+consumer leaf. `country` accepts only assigned uppercase ISO 3166-1 alpha-2
+country codes (for example `NL`, `BE`, `US`, and `GB`) and refuses `EU`, `AP`,
+and `UK`. It matches RIR registration records rather than physical device
+geolocation. Firewall terms follow `url`, `dns`, and `country` refreshes
+without a commit (see
+[Sourced Address Groups](firewall.md#sourced-address-groups-url-dns-and-country)).
 <!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- country, url, dns, refresh-interval, retry-interval, ttl-floor, system address-group -->
+
+Consumers that read members only from the commit refuse sourced and `dynamic`
+groups at commit and in `ze config validate`, naming the group, leaf, reason,
+and fix. Those consumers include policy routes, service source access lists,
+WireGuard `allowed-ips`, BGP prefix lists, and route policy.
 <!-- source: internal/component/policy/address_group.go -- addressGroupReference -->
+
+An address group can also declare a packet-learned `dynamic` source for
+firewall filter terms on the Linux `kernel` backend. Populate it with
+`add-to-group` in a `then` block and match it by `@<name>` in any chain of the
+same firewall table:
+
+```text
+policy {
+    address-group recent {
+        dynamic {
+            family ipv4;
+            timeout 60;
+            size 4096;
+        }
+    }
+}
+firewall {
+    backend kernel;
+    table wan {
+        family inet;
+        chain input {
+            type filter;
+            hook input;
+            priority 0;
+            policy accept;
+            term learn {
+                when {
+                    protocol tcp;
+                    destination-port 23;
+                }
+                then {
+                    add-to-group {
+                        group @recent;
+                        field source;
+                    }
+                    drop;
+                }
+            }
+            term block-recent {
+                when {
+                    source-address @recent;
+                }
+                then {
+                    drop;
+                }
+            }
+        }
+    }
+}
+```
+
+All three leaves under `dynamic` are mandatory: `family` (`ipv4` or `ipv6`),
+`timeout` (`1..86400` seconds), and `size` (`1..65536` entries). `add-to-group`
+requires `group @<name>` and `field` (`source` or `destination`). A `dynamic`
+group cannot combine with `invert yes`, belongs to at most one firewall table,
+and does not persist across reboot or daemon shutdown (see
+[Dynamic Address Groups](firewall.md#dynamic-address-groups-packet-learned)).
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- container dynamic, container add-to-group -->
+<!-- source: internal/component/firewall/dynamic_group.go -- parseDynamicPacketSet, parseAddToGroupAction, validateDynamicSingleTable -->
+<!-- source: internal/core/policygroup/packetset.go -- RegisterPacketSetSource, ParsePacketSet -->
 
 ### Typed policy groups
 

@@ -2350,23 +2350,27 @@ ze show firewall group | limit name <name>            # Elements of a named grou
 ze show firewall trace table <name> ...               # Read-only synthetic packet trace against applied rules
 ```
 
-**`show firewall ruleset`** joins the applied desired state (chains +
-terms) with kernel counters read back via the kernel firewall backend's `GetCounters`
-call. Every rule is auto-instrumented with an anonymous counter
-expression when applied. The expression sits after the term's matches
-and ahead of its actions, so the row reports the packets that term
-matched and not the packets the chain saw. The term name is stored in
-nftables' `Rule.UserData` and recovered on readback so the join is
-explicit (not index-based). Rejects when no firewall backend is loaded or when the
-active backend is not `kernel`.
+**`show firewall ruleset`** joins the applied desired state (chains and
+terms) with kernel counters read back through the kernel firewall backend's
+`GetCounters` call. Every operator rule carries an anonymous counter expression
+and stores the term name in nftables' `Rule.UserData`, so the join is explicit.
+Synthetic `_ze_dyn_` helper chains are omitted from `chains`. For `dynamic`
+(`SetFlagDynamic`) sets, each entry under `sets` queries live kernel elements
+and includes `dynamic`, `size`, `timeout`, live occupancy `count`, and
+`elements` (each with `value` and remaining `expires`). Rejects when no
+firewall backend is loaded or when the active backend is not `kernel`.
 
-**`show firewall group`** reads from the applied-state snapshot, not
-the kernel -- groups (nftables named sets) are part of the desired
-state the operator typed into config. Calling with no argument returns
-`{ name, tables[], members }` per group; `| limit name <group>`, or the group
-name alone after the command (`show firewall group web-servers`), returns the
-raw elements. A group that has not been applied is refused, listing the applied
-groups. The same one-word form names a table for `show firewall ruleset`
+**`show firewall group`** reads static and sourced groups from the
+applied-state snapshot, and queries live kernel elements through
+`ReadDynamicSetElements` for `dynamic` (`SetFlagDynamic`) groups. Calling with
+no argument returns `{ name, tables[], members }` per group, adding `dynamic`,
+`size`, `timeout`, and `count` on dynamic groups. Narrowing with
+`| limit name <group>` or the group name alone
+(`show firewall group web-servers`) returns static elements for non-dynamic
+groups, or `{ name, table, type, dynamic, size, timeout, count, elements }`
+(each element carrying `address` and remaining `expires`) for a dynamic group.
+A group that has not been applied is refused, listing the applied groups. The
+same one-word form names a table for `show firewall ruleset`
 (`show firewall ruleset wan` runs as `show firewall ruleset | limit name wan`).
 
 **`show firewall trace`** evaluates a synthetic packet read-only against
@@ -2380,7 +2384,8 @@ and `connection-state <new|established|related|invalid>`. Returns `table`,
 `matched-term`, `default-policy`, and `incomplete` (set when a term relies on a
 kernel-only predicate marked `unevaluated: true`).
 
-<!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallRuleset, handleShowFirewallGroup -->
+<!-- source: internal/plugins/firewall/nft/cmd_show.go -- handleShowFirewallRuleset, handleShowFirewallGroup, readLiveDynamicSetElements -->
+<!-- source: internal/plugins/firewall/nft/readback_linux.go -- backend.ReadDynamicSetElements, raiseKernelSet, raiseTableChains -->
 <!-- source: internal/component/firewall/cmd_trace.go -- handleShowFirewallTrace, parseTraceQuery -->
 <!-- source: internal/component/firewall/explain.go -- EvaluatePacket, TraceQuery, TraceStep, TraceResult -->
 <!-- source: internal/component/firewall/engine.go -- runEngine; OnConfigApply stores LastApplied -->

@@ -71,6 +71,10 @@ const (
 func init() { //nolint:gochecknoinits // plugin registration
 	config.MustRegisterMisplacedBlock([]string{ConfigRoot, "table", "chain", "term"}, "from", "when")
 
+	if err := policygroup.RegisterPacketSetSource(dynamicSourceNode, parseDynamicPacketSet); err != nil {
+		panic("BUG: firewall: register dynamic address-group source failed: " + err.Error())
+	}
+
 	// Read-only grant over sourced policy address-group datasets, pointers, and
 	// the monotonic generation counter. Writes remain exclusive to address-group.
 	statestore.RegisterPluginReadKeys(

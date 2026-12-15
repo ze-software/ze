@@ -66,14 +66,69 @@ func (b *backend) fillChains(kt *nftables.Table, t *firewall.Table) error {
 	if err != nil {
 		return fmt.Errorf("firewallnft: list chains: %w", err)
 	}
+	tableChains := make([]*nftables.Chain, 0, len(chains))
+	helperChains := make([]*nftables.Chain, 0)
 	for _, kc := range chains {
-		if kc.Table == nil || kc.Table.Name != kt.Name {
+		if kc.Table == nil {
+			continue
+		}
+		if kc.Table.Name != kt.Name {
+			continue
+		}
+		if firewall.IsDynamicHelperChain(kc.Name) {
+			helperChains = append(helperChains, kc)
+			continue
+		}
+		tableChains = append(tableChains, kc)
+	}
+
+	rulesByChain := make(map[string][]*nftables.Rule, len(tableChains)+len(helperChains))
+	needsHelpers := false
+	for _, kc := range tableChains {
+		rules, err := b.conn.GetRules(kt, kc)
+		if err != nil {
+			return fmt.Errorf("firewallnft: get rules for chain %q: %w", kc.Name, err)
+		}
+		rulesByChain[kc.Name] = rules
+		if !needsHelpers {
+			for _, r := range rules {
+				if len(r.UserData) == 0 && firewall.IsDynamicHelperChain(ruleJumpTarget(r)) {
+					needsHelpers = true
+					break
+				}
+			}
+		}
+	}
+	if needsHelpers {
+		for _, hc := range helperChains {
+			rules, err := b.conn.GetRules(kt, hc)
+			if err != nil {
+				return fmt.Errorf("firewallnft: get rules for chain %q: %w", hc.Name, err)
+			}
+			rulesByChain[hc.Name] = rules
+		}
+	}
+
+	t.Chains = append(t.Chains, raiseTableChains(kt.Family, tableChains, rulesByChain)...)
+	return nil
+}
+
+// raiseTableChains converts kernel chains and their rules into operator
+// firewall.Chain entries, skipping synthetic _ze_dyn_ helper chains so
+// ListTables stays aligned 1:1 with LastApplied for AuditTables and drift
+// checks (AC-15). When an operator jump rule omits UserData because its term
+// lowered through _ze_dyn_ helper chains, the operator term name is recovered
+// from the target action helper rule.
+func raiseTableChains(family nftables.TableFamily, chains []*nftables.Chain, rulesByChain map[string][]*nftables.Rule) []firewall.Chain {
+	out := make([]firewall.Chain, 0, len(chains))
+	for _, kc := range chains {
+		if firewall.IsDynamicHelperChain(kc.Name) {
 			continue
 		}
 		c := firewall.Chain{Name: kc.Name}
 		if kc.Hooknum != nil && kc.Priority != nil {
 			c.IsBase = true
-			if hook, ok := raiseHook(kc.Hooknum, kt.Family); ok {
+			if hook, ok := raiseHook(kc.Hooknum, family); ok {
 				c.Hook = hook
 			}
 			if pol, ok := raisePolicy(kc.Policy); ok {
@@ -84,16 +139,21 @@ func (b *backend) fillChains(kt *nftables.Table, t *firewall.Table) error {
 			}
 			c.Priority = int32(*kc.Priority)
 		}
-		rules, err := b.conn.GetRules(kt, kc)
-		if err != nil {
-			return fmt.Errorf("firewallnft: get rules for chain %q: %w", kc.Name, err)
+		for _, r := range rulesByChain[kc.Name] {
+			name := string(r.UserData)
+			if name == "" {
+				target := ruleJumpTarget(r)
+				if firewall.IsDynamicHelperChain(target) {
+					if helperRules := collectDynamicHelperRules(target, rulesByChain); len(helperRules) > 0 {
+						name = string(helperRules[0].UserData)
+					}
+				}
+			}
+			c.Terms = append(c.Terms, firewall.Term{Name: name})
 		}
-		for _, r := range rules {
-			c.Terms = append(c.Terms, firewall.Term{Name: string(r.UserData)})
-		}
-		t.Chains = append(t.Chains, c)
+		out = append(out, c)
 	}
-	return nil
+	return out
 }
 
 func (b *backend) fillSets(kt *nftables.Table, t *firewall.Table) error {
@@ -102,51 +162,96 @@ func (b *backend) fillSets(kt *nftables.Table, t *firewall.Table) error {
 		return fmt.Errorf("firewallnft: get sets: %w", err)
 	}
 	for _, ks := range sets {
-		s := firewall.Set{Name: ks.Name}
-		if typ, ok := raiseSetType(ks.KeyType); ok {
-			s.Type = typ
-		}
-		if ks.Interval {
-			s.Flags |= firewall.SetFlagInterval
-		}
-		if ks.HasTimeout {
-			s.Flags |= firewall.SetFlagTimeout
-		}
-		if ks.Constant {
-			s.Flags |= firewall.SetFlagConstant
-		}
-		if ks.Dynamic {
-			s.Flags |= firewall.SetFlagDynamic
+		if ks.Anonymous {
+			continue
 		}
 		elems, err := b.conn.GetSetElements(ks)
 		if err != nil {
 			return fmt.Errorf("firewallnft: get elements for set %q: %w", ks.Name, err)
 		}
-		if s.Type == firewall.SetTypeInetService && ks.Interval {
-			s.Elements = raisePortIntervalElements(elems)
-		} else {
-			for i := range elems {
-				el := &elems[i]
-				// Kernel timeout is a time.Duration; truncate to whole
-				// seconds for the ze model's uint32 field. Negative or
-				// sub-second values cannot occur (kernel represents
-				// timeouts in milliseconds and ze writes whole-second
-				// values), so the truncation is lossless for anything
-				// ze itself programmed.
-				var timeout uint32
-				if el.Timeout > 0 {
-					timeout = uint32(el.Timeout / time.Second)
-				}
-				s.Elements = append(s.Elements, firewall.SetElement{
-					Value:       decodeSetElementKey(s.Type, el.Key),
-					Timeout:     timeout,
-					IntervalEnd: el.IntervalEnd,
-				})
-			}
-		}
-		t.Sets = append(t.Sets, s)
+		t.Sets = append(t.Sets, raiseKernelSet(ks, elems))
 	}
 	return nil
+}
+
+// ReadDynamicSetElements reads the live kernel elements (with remaining
+// Expires durations) of one named dynamic set in tableName. Used by
+// `show firewall group` and `show firewall ruleset` because packet-learned
+// entries live only in the kernel and never in LastApplied (AC-15).
+func (b *backend) ReadDynamicSetElements(tableName string, family firewall.TableFamily, setName string) ([]firewall.SetElement, error) {
+	nftFam, err := lowerFamily(family)
+	if err != nil {
+		return nil, err
+	}
+	kt := &nftables.Table{Name: tableName, Family: nftFam}
+	ks, err := b.conn.GetSetByName(kt, setName)
+	if err != nil {
+		return nil, fmt.Errorf("firewallnft: get set %q in table %q: %w", setName, tableName, asKernelTimeout(err))
+	}
+	elems, err := b.conn.GetSetElements(ks)
+	if err != nil {
+		return nil, fmt.Errorf("firewallnft: get elements for set %q in table %q: %w", setName, tableName, asKernelTimeout(err))
+	}
+	raised := raiseKernelSet(ks, elems).Elements
+	slices.SortFunc(raised, func(a, b firewall.SetElement) int {
+		return strings.Compare(a.Value, b.Value)
+	})
+	return raised, nil
+}
+
+// raiseKernelSet converts a kernel *nftables.Set and its raw elements into a
+// firewall.Set, preserving flags, Size, set-level Timeout, and per-element
+// Timeout and remaining Expires durations.
+func raiseKernelSet(ks *nftables.Set, elems []nftables.SetElement) firewall.Set {
+	s := firewall.Set{
+		Name:    ks.Name,
+		Size:    ks.Size,
+		Timeout: clampDurationSeconds(ks.Timeout),
+	}
+	if typ, ok := raiseSetType(ks.KeyType); ok {
+		s.Type = typ
+	}
+	if ks.Interval {
+		s.Flags |= firewall.SetFlagInterval
+	}
+	if ks.HasTimeout {
+		s.Flags |= firewall.SetFlagTimeout
+	}
+	if ks.Constant {
+		s.Flags |= firewall.SetFlagConstant
+	}
+	if ks.Dynamic {
+		s.Flags |= firewall.SetFlagDynamic
+	}
+	if s.Type == firewall.SetTypeInetService && ks.Interval {
+		s.Elements = raisePortIntervalElements(elems)
+		return s
+	}
+	for i := range elems {
+		el := &elems[i]
+		var expires time.Duration
+		if ks.Dynamic {
+			expires = el.Expires
+		}
+		s.Elements = append(s.Elements, firewall.SetElement{
+			Value:       decodeSetElementKey(s.Type, el.Key),
+			Timeout:     clampDurationSeconds(el.Timeout),
+			Expires:     expires,
+			IntervalEnd: el.IntervalEnd,
+		})
+	}
+	return s
+}
+
+func clampDurationSeconds(d time.Duration) uint32 {
+	if d <= 0 {
+		return 0
+	}
+	secs := d / time.Second
+	if secs > math.MaxUint32 {
+		return math.MaxUint32
+	}
+	return uint32(secs)
 }
 
 // raisePortIntervalElements reconstructs inclusive port and lo-hi range strings

@@ -4,6 +4,7 @@ package firewallnft
 
 import (
 	"bytes"
+	"io"
 	"net/netip"
 	"reflect"
 	"strings"
@@ -12,9 +13,11 @@ import (
 
 	"github.com/google/nftables"
 	"github.com/google/nftables/expr"
+	"github.com/mdlayher/netlink"
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
 // VALIDATES: Category A -- lowerFamily rejects unknown values.
@@ -863,7 +866,7 @@ func TestLowerSetTCPMSS(t *testing.T) {
 // byte-swapped value and never clamps; and a write that is not two bytes at
 // offset 2, which loses the guard that never raises a smaller MSS.
 func TestLowerClampToPMTU(t *testing.T) {
-	exprs, err := lowerAction(firewall.ClampTCPMSSToPMTU{}, unix.NFPROTO_INET)
+	exprs, err := lowerAction(nil, firewall.ClampTCPMSSToPMTU{}, unix.NFPROTO_INET)
 	if err != nil {
 		t.Fatalf("lowerAction: %v", err)
 	}
@@ -2492,7 +2495,7 @@ func TestLowerSetIntervalCIDRExpansion(t *testing.T) {
 		}
 		wantEnds := []bool{false, true, false, true}
 		for i := range wantKeys {
-			if string(elems[i].Key) != string(wantKeys[i][:]) || elems[i].IntervalEnd != wantEnds[i] {
+			if !bytes.Equal(elems[i].Key, wantKeys[i][:]) || elems[i].IntervalEnd != wantEnds[i] {
 				t.Errorf("elem[%d] = (key=%v, end=%v), want (key=%v, end=%v)",
 					i, elems[i].Key, elems[i].IntervalEnd, wantKeys[i], wantEnds[i])
 			}
@@ -2512,7 +2515,7 @@ func TestLowerSetIntervalCIDRExpansion(t *testing.T) {
 		if err != nil {
 			t.Fatalf("lowerSet(overlap_default) failed: %v", err)
 		}
-		if len(defElems) != 1 || string(defElems[0].Key) != string([]byte{0, 0, 0, 0}) || defElems[0].IntervalEnd {
+		if len(defElems) != 1 || !bytes.Equal(defElems[0].Key, []byte{0, 0, 0, 0}) || defElems[0].IntervalEnd {
 			t.Fatalf("default coalesced = %+v, want single unclosed 0.0.0.0 start", defElems)
 		}
 
@@ -2766,5 +2769,405 @@ func TestLowerTCPFlagsMatchEmitsL4ProtoGuard(t *testing.T) {
 				t.Fatalf("lowerMatch(TCPFlags) =\n got: %#v\nwant: %#v", got, want)
 			}
 		})
+	}
+}
+
+// VALIDATES: spec-firewall-dynamic-address-group AC-1, AC-7 -- lowerSet wires
+// Size, Timeout, Dynamic, and HasTimeout onto nftables.Set; lowerAction lowers
+// AddToGroup to the exact IPv4/IPv6 source/destination network-header payload
+// load plus expr.Dynset with unix.NFT_DYNSET_OP_UPDATE, nfproto guard in inet
+// tables, and single-family Term.NFProto suppression of dual-stack DSCP split.
+// PREVENTS: missing Set.Size/Set.Timeout lowering, plain NFT_DYNSET_OP_ADD,
+// wrong saddr/daddr header offsets, or missing family guards on inet tables.
+func TestLowerActionDynset(t *testing.T) {
+	table := &nftables.Table{Name: "ze_edge", Family: nftables.TableFamilyINet}
+
+	t.Run("lowerSet wires Size, Timeout, Dynamic, HasTimeout", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			setType firewall.SetType
+			wantKey string
+		}{
+			{name: "ipv4", setType: firewall.SetTypeIPv4, wantKey: nftables.TypeIPAddr.Name},
+			{name: "ipv6", setType: firewall.SetTypeIPv6, wantKey: nftables.TypeIP6Addr.Name},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				s := &firewall.Set{
+					Name:    "pg_" + tc.name,
+					Type:    tc.setType,
+					Flags:   firewall.SetFlagDynamic | firewall.SetFlagTimeout,
+					Size:    4096,
+					Timeout: 60,
+				}
+				nftSet, elems, err := lowerSet(table, s)
+				if err != nil {
+					t.Fatalf("lowerSet: %v", err)
+				}
+				if !nftSet.Dynamic || !nftSet.HasTimeout {
+					t.Fatalf("flags = (Dynamic:%v HasTimeout:%v), want both true", nftSet.Dynamic, nftSet.HasTimeout)
+				}
+				if nftSet.Interval || nftSet.Constant {
+					t.Fatalf("flags = (Interval:%v Constant:%v), want both false", nftSet.Interval, nftSet.Constant)
+				}
+				if nftSet.KeyType.Name != tc.wantKey {
+					t.Fatalf("KeyType = %q, want %q", nftSet.KeyType.Name, tc.wantKey)
+				}
+				if nftSet.Size != 4096 {
+					t.Fatalf("Size = %d, want 4096", nftSet.Size)
+				}
+				if nftSet.Timeout != 60*time.Second {
+					t.Fatalf("Timeout = %v, want 60s", nftSet.Timeout)
+				}
+				if len(elems) != 0 {
+					t.Fatalf("len(elems) = %d, want 0", len(elems))
+				}
+			})
+		}
+	})
+
+	setV4 := &nftables.Set{Name: "pg4_recent", ID: 11, Table: table, KeyType: nftables.TypeIPAddr, Dynamic: true, HasTimeout: true}
+	setV6 := &nftables.Set{Name: "pg6_recent6", ID: 12, Table: table, KeyType: nftables.TypeIP6Addr, Dynamic: true, HasTimeout: true}
+	ctx := &lowerCtx{
+		table: table,
+		sets: map[string]*nftables.Set{
+			setV4.Name: setV4,
+			setV6.Name: setV6,
+		},
+	}
+
+	t.Run("saddr and daddr offsets for IPv4 and IPv6 with NFT_DYNSET_OP_UPDATE", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			action      firewall.AddToGroup
+			wantNFProto byte
+			wantOffset  uint32
+			wantLen     uint32
+			wantSetID   uint32
+		}{
+			{
+				name:        "ipv4 source",
+				action:      firewall.AddToGroup{Group: "recent", SetName: setV4.Name, Family: firewall.FamilyIP, Field: firewall.DynamicFieldSource, Timeout: 60},
+				wantNFProto: unix.NFPROTO_IPV4,
+				wantOffset:  12,
+				wantLen:     4,
+				wantSetID:   setV4.ID,
+			},
+			{
+				name:        "ipv4 destination",
+				action:      firewall.AddToGroup{Group: "recent", SetName: setV4.Name, Family: firewall.FamilyIP, Field: firewall.DynamicFieldDestination, Timeout: 90},
+				wantNFProto: unix.NFPROTO_IPV4,
+				wantOffset:  16,
+				wantLen:     4,
+				wantSetID:   setV4.ID,
+			},
+			{
+				name:        "ipv6 source",
+				action:      firewall.AddToGroup{Group: "recent6", SetName: setV6.Name, Family: firewall.FamilyIP6, Field: firewall.DynamicFieldSource, Timeout: 30},
+				wantNFProto: unix.NFPROTO_IPV6,
+				wantOffset:  8,
+				wantLen:     16,
+				wantSetID:   setV6.ID,
+			},
+			{
+				name:        "ipv6 destination",
+				action:      firewall.AddToGroup{Group: "recent6", SetName: setV6.Name, Family: firewall.FamilyIP6, Field: firewall.DynamicFieldDestination, Timeout: 45},
+				wantNFProto: unix.NFPROTO_IPV6,
+				wantOffset:  24,
+				wantLen:     16,
+				wantSetID:   setV6.ID,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				// Direct call with UNSPEC emits nfproto guard in inet table.
+				exprs, err := lowerAction(ctx, tc.action, unix.NFPROTO_UNSPEC)
+				if err != nil {
+					t.Fatalf("lowerAction: %v", err)
+				}
+				want := []expr.Any{
+					&expr.Meta{Key: expr.MetaKeyNFPROTO, Register: 1},
+					&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{tc.wantNFProto}},
+					&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: tc.wantOffset, Len: tc.wantLen},
+					&expr.Dynset{
+						SrcRegKey: 1,
+						SetName:   tc.action.SetName,
+						SetID:     tc.wantSetID,
+						Operation: unix.NFT_DYNSET_OP_UPDATE,
+						Timeout:   time.Duration(tc.action.Timeout) * time.Second,
+					},
+				}
+				if !reflect.DeepEqual(exprs, want) {
+					t.Fatalf("lowerAction =\n got: %#v\nwant: %#v", exprs, want)
+				}
+
+				// Via lowerTerm with Term.NFProto set: leading nfproto guard comes once from lowerTermForNFProto.
+				rules, err := lowerTerm(ctx, &firewall.Term{
+					Name:            "_add",
+					Actions:         []firewall.Action{tc.action},
+					SuppressCounter: true,
+					NFProto:         tc.action.Family,
+				})
+				if err != nil {
+					t.Fatalf("lowerTerm: %v", err)
+				}
+				if len(rules) != 1 {
+					t.Fatalf("len(rules) = %d, want 1", len(rules))
+				}
+				if !reflect.DeepEqual(rules[0].exprs, want) {
+					t.Fatalf("lowerTerm exprs =\n got: %#v\nwant: %#v", rules[0].exprs, want)
+				}
+			})
+		}
+	})
+
+	t.Run("Term.NFProto prevents SetDSCP dual-family split in inet table", func(t *testing.T) {
+		rules, err := lowerTerm(ctx, &firewall.Term{
+			Name:    "mark-v4",
+			NFProto: firewall.FamilyIP,
+			Actions: []firewall.Action{firewall.SetDSCP{Value: 46}, firewall.Accept{}},
+		})
+		if err != nil {
+			t.Fatalf("lowerTerm: %v", err)
+		}
+		if len(rules) != 1 {
+			t.Fatalf("len(rules) = %d, want 1 (NFProto pins inet rule to IPv4)", len(rules))
+		}
+		meta, ok := rules[0].exprs[0].(*expr.Meta)
+		if !ok || meta.Key != expr.MetaKeyNFPROTO {
+			t.Fatalf("exprs[0] = %#v, want Meta(NFPROTO)", rules[0].exprs[0])
+		}
+		cmp, ok := rules[0].exprs[1].(*expr.Cmp)
+		if !ok || !bytes.Equal(cmp.Data, []byte{unix.NFPROTO_IPV4}) {
+			t.Fatalf("exprs[1] = %#v, want Cmp(NFPROTO_IPV4)", rules[0].exprs[1])
+		}
+	})
+
+	t.Run("missing set rejects explicitly", func(t *testing.T) {
+		_, err := lowerAction(ctx, firewall.AddToGroup{
+			Group:   "missing",
+			SetName: "pg4_missing",
+			Family:  firewall.FamilyIP,
+			Field:   firewall.DynamicFieldSource,
+			Timeout: 60,
+		}, unix.NFPROTO_IPV4)
+		if err == nil {
+			t.Fatal("expected error for unregistered target set")
+		}
+	})
+}
+
+// decodedRuleSummary captures the chain name, UserData, and expression names
+// from a serialized NFT_MSG_NEWRULE netlink message.
+type decodedRuleSummary struct {
+	chain     string
+	userData  string
+	exprNames []string
+}
+
+func captureAppliedRules(t *testing.T, tbl *firewall.Table) []decodedRuleSummary {
+	t.Helper()
+	var captured []netlink.Message
+	conn, err := nftables.New(nftables.WithTestDial(func(msgs []netlink.Message) ([]netlink.Message, error) {
+		if len(msgs) == 0 {
+			return nil, io.EOF
+		}
+		captured = append(captured, msgs...)
+		return nil, nil
+	}))
+	if err != nil {
+		t.Fatalf("nftables.New: %v", err)
+	}
+	batch := nftBatch{conn: conn}
+	if err := batch.applyTable(tbl); err != nil {
+		t.Fatalf("applyTable: %v", err)
+	}
+	if err := conn.Flush(); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+
+	const newRuleType netlink.HeaderType = (unix.NFNL_SUBSYS_NFTABLES << 8) | unix.NFT_MSG_NEWRULE
+	var out []decodedRuleSummary
+	for _, msg := range captured {
+		if msg.Header.Type != newRuleType {
+			continue
+		}
+		ad, err := netlink.NewAttributeDecoder(msg.Data[4:])
+		if err != nil {
+			t.Fatalf("NewAttributeDecoder: %v", err)
+		}
+		var sum decodedRuleSummary
+		for ad.Next() {
+			switch ad.Type() {
+			case unix.NFTA_RULE_CHAIN:
+				sum.chain = ad.String()
+			case unix.NFTA_RULE_USERDATA:
+				sum.userData = string(ad.Bytes())
+			case unix.NFTA_RULE_EXPRESSIONS:
+				exprAD, err := netlink.NewAttributeDecoder(ad.Bytes())
+				if err != nil {
+					t.Fatalf("expr decoder: %v", err)
+				}
+				for exprAD.Next() {
+					if exprAD.Type() != unix.NFTA_LIST_ELEM {
+						continue
+					}
+					itemAD, err := netlink.NewAttributeDecoder(exprAD.Bytes())
+					if err != nil {
+						t.Fatalf("expr item decoder: %v", err)
+					}
+					for itemAD.Next() {
+						if itemAD.Type() == unix.NFTA_EXPR_NAME {
+							sum.exprNames = append(sum.exprNames, itemAD.String())
+						}
+					}
+				}
+			}
+		}
+		if err := ad.Err(); err != nil {
+			t.Fatalf("rule decoder err: %v", err)
+		}
+		out = append(out, sum)
+	}
+	return out
+}
+
+func countExprName(names []string, want string) int {
+	n := 0
+	for _, s := range names {
+		if s == want {
+			n++
+		}
+	}
+	return n
+}
+
+// VALIDATES: spec-firewall-dynamic-address-group AC-8, AC-10 -- synthetic
+// dispatch and expr.Dynset insertion rules carry zero expr.Counter and empty
+// Rule.UserData, while the final verdict rule in _ze_dyn_*_act carries
+// strictly one expr.Counter and the operator term name in Rule.UserData.
+// PREVENTS: double counting matched packets or skipping verdicts on full sets.
+func TestDynamicHelperChainSingleCounter(t *testing.T) {
+	groups := policygroup.FromSection(map[string]any{
+		"address-group": map[string]any{
+			"recent": map[string]any{
+				"dynamic": map[string]any{"family": "ipv4", "timeout": 60, "size": 256},
+			},
+		},
+	})
+	const cfg = `{"firewall":{"table":{"edge":{"family":"inet","chain":{"input":{` +
+		`"type":"filter","hook":"input","priority":"0","policy":"accept",` +
+		`"term":{"learn-drop":{"when":{"protocol":"udp","destination-port":"24444"},` +
+		`"then":{"add-to-group":{"group":"@recent","field":"source"},"drop":""}}}}}}}}}`
+
+	tables, err := firewall.ParseFirewallConfig(cfg, groups)
+	if err != nil {
+		t.Fatalf("ParseFirewallConfig: %v", err)
+	}
+	if err := firewall.ValidateTables(tables); err != nil {
+		t.Fatalf("ValidateTables: %v", err)
+	}
+	rules := captureAppliedRules(t, &tables[0])
+	if len(rules) != 3 {
+		t.Fatalf("got %d rules, want 3 (operator jump + dynset insert + single-counter verdict): %+v", len(rules), rules)
+	}
+
+	// Rule 0 (operator chain "input"): jump to _ze_dyn_*_act, no counter, no UserData.
+	if rules[0].chain != "input" {
+		t.Fatalf("rule[0].chain = %q, want input", rules[0].chain)
+	}
+	if rules[0].userData != "" {
+		t.Fatalf("rule[0].userData = %q, want empty on suppressed dispatch rule", rules[0].userData)
+	}
+	if c := countExprName(rules[0].exprNames, "counter"); c != 0 {
+		t.Fatalf("rule[0] counter exprs = %d, want 0", c)
+	}
+
+	// Rule 1 (_ze_dyn_*_act): dynset insertion only, no counter, no UserData.
+	if !firewall.IsDynamicHelperChain(rules[1].chain) {
+		t.Fatalf("rule[1].chain = %q, want _ze_dyn_* helper chain", rules[1].chain)
+	}
+	if rules[1].userData != "" {
+		t.Fatalf("rule[1].userData = %q, want empty on dynset rule", rules[1].userData)
+	}
+	if c := countExprName(rules[1].exprNames, "counter"); c != 0 {
+		t.Fatalf("rule[1] counter exprs = %d, want 0", c)
+	}
+	if c := countExprName(rules[1].exprNames, "dynset"); c != 1 {
+		t.Fatalf("rule[1] dynset exprs = %d, want 1", c)
+	}
+
+	// Rule 2 (_ze_dyn_*_act): separate verdict rule with strictly one counter and operator UserData.
+	if rules[2].chain != rules[1].chain {
+		t.Fatalf("rule[2].chain = %q, want %q", rules[2].chain, rules[1].chain)
+	}
+	if rules[2].userData != "learn-drop" {
+		t.Fatalf("rule[2].userData = %q, want learn-drop", rules[2].userData)
+	}
+	if c := countExprName(rules[2].exprNames, "counter"); c != 1 {
+		t.Fatalf("rule[2] counter exprs = %d, want 1", c)
+	}
+	if c := countExprName(rules[2].exprNames, "dynset"); c != 0 {
+		t.Fatalf("rule[2] dynset exprs = %d, want 0 (verdict must stay separated from dynset)", c)
+	}
+}
+
+// VALIDATES: spec-firewall-dynamic-address-group AC-10 -- overlapping literals,
+// placeholders, static groups, and multiple dynamic groups on both source and
+// destination sides lower through goto helper chains (_src -> _dst -> _act)
+// with strictly one counter + UserData on the final action rule and stay within
+// the 1..16 jump-depth bound.
+// PREVENTS: double-execution or double-counting across overlapping alternatives.
+func TestDynamicMixedMatches(t *testing.T) {
+	groups := policygroup.FromSection(map[string]any{
+		"address-group": map[string]any{
+			"dyn-a": map[string]any{
+				"dynamic": map[string]any{"family": "ipv4", "timeout": 60, "size": 128},
+			},
+			"dyn-b": map[string]any{
+				"dynamic": map[string]any{"family": "ipv4", "timeout": 60, "size": 128},
+			},
+			"dyn-dst": map[string]any{
+				"dynamic": map[string]any{"family": "ipv4", "timeout": 60, "size": 128},
+			},
+			"placeholder": map[string]any{},
+		},
+	})
+	const cfg = `{"firewall":{"table":{"edge":{"family":"inet","chain":{"input":{` +
+		`"type":"filter","hook":"input","priority":"0","policy":"accept",` +
+		`"@term":["seed-a","seed-b","seed-dst","mixed"],` +
+		`"term":{` +
+		`"seed-a":{"when":{"protocol":"udp","destination-port":"24001"},"then":{"add-to-group":{"group":"@dyn-a","field":"source"},"accept":""}},` +
+		`"seed-b":{"when":{"protocol":"udp","destination-port":"24002"},"then":{"add-to-group":{"group":"@dyn-b","field":"source"},"accept":""}},` +
+		`"seed-dst":{"when":{"protocol":"udp","destination-port":"24003"},"then":{"add-to-group":{"group":"@dyn-dst","field":"destination"},"accept":""}},` +
+		`"mixed":{"when":{"source-address":["@dyn-a","@dyn-b","@placeholder","10.0.0.0/8"],"destination-address":["@dyn-dst","192.0.2.0/24"]},"then":{"drop":""}}` +
+		`}}}}}}}`
+
+	tables, err := firewall.ParseFirewallConfig(cfg, groups)
+	if err != nil {
+		t.Fatalf("ParseFirewallConfig: %v", err)
+	}
+	if err := firewall.ValidateTables(tables); err != nil {
+		t.Fatalf("ValidateTables: %v", err)
+	}
+
+	rules := captureAppliedRules(t, &tables[0])
+	mixedCounted := 0
+	for _, r := range rules {
+		if r.userData == "mixed" {
+			mixedCounted++
+			if c := countExprName(r.exprNames, "counter"); c != 1 {
+				t.Fatalf("mixed final rule has %d counters, want 1", c)
+			}
+			continue
+		}
+		if firewall.IsDynamicHelperChain(r.chain) && r.userData == "" {
+			if c := countExprName(r.exprNames, "counter"); c != 0 {
+				t.Fatalf("synthetic helper rule in %q has %d counters, want 0", r.chain, c)
+			}
+		}
+	}
+	if mixedCounted != 1 {
+		t.Fatalf("found %d counted rules with UserData=\"mixed\", want strictly 1", mixedCounted)
 	}
 }

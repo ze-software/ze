@@ -36,10 +36,16 @@ func collectTables() []tableEntry {
 
 	entries := make([]tableEntry, 0, len(tables))
 	for _, t := range tables {
+		chainCount := 0
+		for i := range t.Chains {
+			if !firewall.IsDynamicHelperChain(t.Chains[i].Name) {
+				chainCount++
+			}
+		}
 		entries = append(entries, tableEntry{
 			Name:       firewall.StripZeTablePrefix(t.Name),
 			Family:     t.Family.String(),
-			ChainCount: len(t.Chains),
+			ChainCount: chainCount,
 			SetCount:   len(t.Sets),
 		})
 	}
@@ -124,6 +130,9 @@ func collectChains(filterTable, filterHook, filterType string) []chainEntry {
 		}
 
 		for _, c := range t.Chains {
+			if firewall.IsDynamicHelperChain(c.Name) {
+				continue
+			}
 			if filterHook != "" && c.Hook.String() != filterHook {
 				continue
 			}
@@ -271,6 +280,9 @@ func collectRules(filterTable, filterChain string) []ruleEntry {
 		}
 
 		for _, c := range t.Chains {
+			if firewall.IsDynamicHelperChain(c.Name) {
+				continue
+			}
 			if filterChain != "" && c.Name != filterChain {
 				continue
 			}
@@ -461,6 +473,9 @@ func actionSummary(actions []firewall.Action) string {
 			parts = append(parts, bMss.Reset().Str("tcp-mss ").Int(int64(v.Size)).String())
 		case firewall.ClampTCPMSSToPMTU:
 			parts = append(parts, "tcp-mss rt mtu")
+		case firewall.AddToGroup:
+			var bAdd textbuf.Buffer
+			parts = append(parts, bAdd.Reset().Str("add-to-group @").Str(v.Group).Byte(' ').Str(v.Field).String())
 		case firewall.Limit:
 			// An inverted limiter matches the packets ABOVE the rate, which is
 			// the opposite set, so the word is part of the rule rather than a

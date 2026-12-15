@@ -94,7 +94,7 @@ func AuditTables() (int, error) {
 			driftNames = append(driftNames, dt.Name)
 			continue
 		}
-		if len(at.Chains) != len(dt.Chains) {
+		if countOperatorChains(at.Chains) != countOperatorChains(dt.Chains) {
 			driftNames = append(driftNames, dt.Name)
 		}
 	}

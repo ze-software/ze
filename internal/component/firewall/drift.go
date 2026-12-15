@@ -86,15 +86,17 @@ func checkFirewallDrift() rpc.DriftCheckOutput {
 			})
 			continue
 		}
-		if len(at.Chains) != len(dt.Chains) {
+		desiredOpChains := filterOperatorChains(dt.Chains)
+		actualOpChains := filterOperatorChains(at.Chains)
+		if len(actualOpChains) != len(desiredOpChains) {
 			record(rpc.DriftFinding{
 				Subject:  bare,
 				Kind:     string(drift.KindMismatch),
-				Expected: formatDriftCount(len(dt.Chains), driftNounChains),
-				Actual:   formatDriftCount(len(at.Chains), driftNounChains),
+				Expected: formatDriftCount(len(desiredOpChains), driftNounChains),
+				Actual:   formatDriftCount(len(actualOpChains), driftNounChains),
 			})
 		}
-		compareChainTerms(bare, dt.Chains, at.Chains, record)
+		compareChainTerms(bare, desiredOpChains, actualOpChains, record)
 	}
 
 	for _, name := range actualNames {

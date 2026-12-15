@@ -46,9 +46,10 @@ func checkFirewallHealth() (health.Status, string) {
 	case <-ctx.Done():
 		return health.StatusDegraded, "firewall audit timed out"
 	}
-	for _, w := range report.Warnings() {
-		if slices.Contains([]string{"firewall-stale-table", "firewall-drift"}, w.Code) {
-			return health.StatusDegraded, w.Message
+	warnings := report.Warnings()
+	for i := range warnings {
+		if slices.Contains([]string{"firewall-stale-table", "firewall-drift"}, warnings[i].Code) {
+			return health.StatusDegraded, warnings[i].Message
 		}
 	}
 	return health.StatusHealthy, ""

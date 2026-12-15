@@ -53,6 +53,20 @@ func HasSourcedAddressGroupReader(node *model.Node) bool {
 	return hasZeExtension(node, "sourced-address-group-reader")
 }
 
+// HasPacketSetAddressGroupReader reports whether node carries
+// ze:packet-set-address-group-reader, meaning its consumer can match
+// packet-learned (dynamic) policy address groups.
+func HasPacketSetAddressGroupReader(node *model.Node) bool {
+	return hasZeExtension(node, "packet-set-address-group-reader")
+}
+
+// HasPacketSetAddressGroupTarget reports whether node carries
+// ze:packet-set-address-group-target, meaning it requires an @<name> reference
+// to a packet-learned (dynamic) policy address group only.
+func HasPacketSetAddressGroupTarget(node *model.Node) bool {
+	return hasZeExtension(node, "packet-set-address-group-target")
+}
+
 // GetBackendExtension returns ze:backend names in extension order with
 // duplicates removed. It returns nil for an unrestricted node.
 func GetBackendExtension(node *model.Node) []string {

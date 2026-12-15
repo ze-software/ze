@@ -50,6 +50,7 @@ const (
 	tokenNone       = "none"
 	kindGroup       = "group"
 	kindLiteral     = "literal"
+	kindPacketSet   = "packet-set"
 )
 
 // GroupSetName returns the deterministic kernel set name for a policy group
@@ -290,6 +291,10 @@ type ResolvedAddressLeaf struct {
 	IsNobodyOnly  bool
 	HasSourced    bool
 	SourcedGroups []string
+	HasDynamic    bool
+	DynamicGroups []policygroup.PacketSetSpec
+	HasOrdinaryV4 bool
+	HasOrdinaryV6 bool
 	HasIPv4       bool
 	HasIPv6       bool
 	IPv4          []netip.Prefix
@@ -483,6 +488,14 @@ func TermFamilyConstraint(tableName string, tableFamily TableFamily, matches []M
 					c.disallowV4("dnat action (IPv6 target)")
 				}
 			}
+		case AddToGroup:
+			switch v.Family {
+			case FamilyIP:
+				c.disallowV6("add-to-group @" + v.Group + " (IPv4 dynamic group)")
+			case FamilyIP6:
+				c.disallowV4("add-to-group @" + v.Group + " (IPv6 dynamic group)")
+			case familyUnknown, FamilyInet, FamilyARP, FamilyBridge, FamilyNetdev:
+			}
 		}
 	}
 	return c
@@ -635,7 +648,7 @@ func checkLeafAgainstConstraint(leaf *ResolvedAddressLeaf, constraint FamilyCons
 	}
 	for _, c := range leaf.Resolution.Values {
 		switch c.Kind {
-		case kindGroup:
+		case kindGroup, kindPacketSet:
 			v4OK := constraint.AllowV4 && c.HasIPv4
 			v6OK := constraint.AllowV6 && c.HasIPv6
 			if v4OK {

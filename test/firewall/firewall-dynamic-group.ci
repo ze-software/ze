@@ -1,0 +1,33 @@
+# Test: dynamic policy address-group multi-chain learning, destination-field
+#       insertion, full-set drop verdict preservation with single-counter
+#       accounting, live `show firewall group` and `show firewall ruleset`
+#       readback without `_ze_dyn_` helper chain leakage, zero firewall drift
+#       in `show doctor` and `show system drift`, and in-place reload retention.
+# Question: Does a real `ze` daemon with Linux kernel nftables learn packet
+#           source and destination addresses into bounded timed dynamic sets,
+#           share membership immediately across chains in one `inet` table,
+#           preserve `drop` verdicts and single-count operator terms at set
+#           capacity, surface live occupancy and remaining expiry through
+#           `show firewall group` and `show firewall ruleset` without exposing
+#           `_ze_dyn_` helper chains or raising drift, and retain active entries
+#           and remaining timeouts across an unrelated live config reload?
+# VALIDATES: spec-firewall-dynamic-address-group AC-1, AC-2, AC-3, AC-7, AC-8,
+#            AC-9, AC-13, AC-15, End-to-End User Stories 1 and 2, Wiring Test
+#            rows 1 and 2.
+# PREVENTS: full-set saturation skipping drop verdicts, double counting across
+#           helper chains, leaking `_ze_dyn_` helper chains into show or drift
+#           audits, or wiping dynamic entries during unrelated firewall reloads.
+
+option=needs-linux:caps=net-admin
+option=exclusive:group=address-group-nft
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le test fixture firewall/dynamic-group $PORT2:timeout=55s
+expect=exit:code=0
+expect=stdout:contains=pg4_recent
+expect=stdout:contains=pg4_dst_seen
+expect=stdout:contains=127.0.0.2
+expect=stdout:contains=127.0.0.20
+expect=stdout:pattern="dynamic":\s*true
+expect=stdout:contains="expires"
+expect=stdout:contains=OK: firewall-dynamic-group verified multi-chain learning, destination field, full-set verdict, show readback, drift-free audit, and in-place reload retention

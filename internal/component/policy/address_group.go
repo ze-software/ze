@@ -58,7 +58,7 @@ func addressGroupReference(root map[string]any, at []string, ctx yang.ReferenceC
 	}
 	leaf := path.String()
 	var answer yang.ReferenceAnswer
-	if !definition {
+	if !definition && !ctx.PacketSetTargetOnly {
 		answer.EmptyList = policygroup.EmptyListError(leaf)
 	}
 	if ctx.Completion && !definition {
@@ -66,19 +66,31 @@ func addressGroupReference(root map[string]any, at []string, ctx yang.ReferenceC
 			if !policygroup.ValidName(entry.Key) {
 				continue
 			}
-			if !ctx.ReadsSourcedAddressGroups {
-				if _, sourced := liveMemberSource(entry.Key, entry.Fields); sourced {
+			_, isPacketSet, isStored := inspectGroupCapability(entry.Key, entry.Fields)
+			if ctx.PacketSetTargetOnly {
+				if !isPacketSet {
 					continue
 				}
+				answer.Names = append(answer.Names, "@"+entry.Key)
+				continue
+			}
+			if isPacketSet && !ctx.ReadsPacketSetAddressGroups {
+				continue
+			}
+			if isStored && !ctx.ReadsSourcedAddressGroups {
+				continue
 			}
 			answer.Names = append(answer.Names, "@"+entry.Key)
 		}
 	}
-	if ctx.Completion && !ctx.IsKey && ctx.LeafListSize == 0 {
+	if ctx.Completion && !ctx.IsKey && !ctx.PacketSetTargetOnly && ctx.LeafListSize == 0 {
 		answer.Names = append(answer.Names, nobody)
 	}
 	emptyChecked := false
 	answer.Check = func(value string) error {
+		if ctx.PacketSetTargetOnly {
+			return checkPacketSetTarget(leaf, value, lookup, ctx.LeftOut)
+		}
 		if value == nobody {
 			if ctx.IsKey {
 				return policygroup.NoneKeyError(leaf)
@@ -107,10 +119,12 @@ func addressGroupReference(root map[string]any, at []string, ctx yang.ReferenceC
 		if !found {
 			return policygroup.UnknownGroupError(leaf, name)
 		}
-		if !ctx.ReadsSourcedAddressGroups {
-			if sourceNode, sourced := liveMemberSource(name, group); sourced {
-				return sourcedGroupError(leaf, name, sourceNode)
-			}
+		sourceNode, isPacketSet, isStored := inspectGroupCapability(name, group)
+		if isPacketSet && !ctx.ReadsPacketSetAddressGroups {
+			return packetSetGroupError(leaf, name, sourceNode)
+		}
+		if isStored && !ctx.ReadsSourcedAddressGroups {
+			return sourcedGroupError(leaf, name, sourceNode)
 		}
 		// Judge the whole list only once, at its first value. Other
 		// values can still report their own individual errors.
@@ -183,22 +197,59 @@ func emptyGroupNames(values []string, lookup policygroup.Lookup) []string {
 	return names
 }
 
-// liveMemberSource returns the registered non-cidr source node of group when
-// group validates cleanly as a sourced group. Static cidr groups, placeholders,
-// and invalid definitions (which validateAddressGroup reports) return ("", false).
-func liveMemberSource(name string, group map[string]any) (string, bool) {
+// inspectGroupCapability classifies group into a packet-set source (such as
+// dynamic) or a stored-feed source (such as url, dns, or country). Static cidr
+// groups, placeholders, and invalid definitions (which validateAddressGroup
+// reports) return ("", false, false).
+func inspectGroupCapability(name string, group map[string]any) (sourceNode string, isPacketSet, isStored bool) {
 	node, err := policygroup.Source(name, group)
 	// refuse-by-default: guards validateAddressGroup -- the definition reports its own source error before startup checks its users again.
 	if err != nil {
-		return "", false
+		return "", false, false
 	}
 	if node == "" {
-		return "", false
+		return "", false, false
 	}
 	if node == cidrSourceNode {
-		return "", false
+		return "", false, false
 	}
-	return node, true
+	if policygroup.IsPacketSetSource(node) {
+		return node, true, false
+	}
+	return node, false, true
+}
+
+// checkPacketSetTarget validates a leaf carrying ze:packet-set-address-group-target
+// (such as firewall add-to-group group). It requires an @<name> reference to a
+// defined, valid packet-set (dynamic) policy address-group.
+func checkPacketSetTarget(leaf, value string, lookup policygroup.Lookup, leftOut func([]string) error) error {
+	if value == nobody {
+		return packetSetTargetNonRefError(leaf, value)
+	}
+	name, ref := strings.CutPrefix(value, "@")
+	if !ref {
+		return packetSetTargetNonRefError(leaf, value)
+	}
+	if !policygroup.ValidName(name) {
+		return packetSetTargetNonRefError(leaf, value)
+	}
+	if leftOut != nil {
+		if cause := leftOut([]string{RootName, addressGroupList, name}); cause != nil {
+			return cause
+		}
+	}
+	group, found := lookup.Group(addressGroupList, name)
+	if !found {
+		return packetSetUnknownTargetError(leaf, name)
+	}
+	sourceNode, err := policygroup.Source(name, group)
+	if err != nil {
+		return err
+	}
+	if !policygroup.IsPacketSetSource(sourceNode) {
+		return packetSetNonDynamicTargetError(leaf, name, sourceNode)
+	}
+	return nil
 }
 
 // sourcedGroupError builds the G-4 operator refusal when a leaf that does not
@@ -210,5 +261,49 @@ func sourcedGroupError(leaf, name, sourceNode string) error {
 	why := tb.Reset().Str("address group ").Str(name).Str(" takes its members from ").Str(sourceNode).
 		Str(" and they change without a commit, and ").Str(leaf).Str(" reads members only from the commit.").String()
 	fix := tb.Reset().Str("name a group with cidr members, or remove @").Str(name).Str(" from ").Str(leaf).String()
+	return opererr.New(problem, why, fix)
+}
+
+// packetSetGroupError builds the operator refusal when a leaf without
+// ze:packet-set-address-group-reader references a dynamic (packet-set) group.
+func packetSetGroupError(leaf, name, sourceNode string) error {
+	var tb textbuf.Buffer
+	problem := tb.Str("address group ").Str(name).Str(" uses packet-set source ").Str(sourceNode).
+		Str(", which ").Str(leaf).Str(" does not read").String()
+	why := tb.Reset().Str("address group ").Str(name).Str(" learns addresses in the firewall packet path, and ").
+		Str(leaf).Str(" only accepts literals or static/stored address groups.").String()
+	fix := tb.Reset().Str("use a literal prefix or a cidr, dns, url, or country address group, or delete ").
+		Str(leaf).Str(" @").Str(name).String()
+	return opererr.New(problem, why, fix)
+}
+
+func packetSetTargetNonRefError(leaf, value string) error {
+	var tb textbuf.Buffer
+	problem := tb.Str(leaf).Str(" value ").Quoted(value).Str(" is not a dynamic policy address-group reference").String()
+	why := "Packet insertion requires an @<name> reference to a policy address-group configured with dynamic; literals and none cannot receive learned addresses."
+	fix := tb.Reset().Str("set policy address-group <name> dynamic { family ipv4; timeout 60; size 4096; }, then set ").
+		Str(leaf).Str(" @<name>").String()
+	return opererr.New(problem, why, fix)
+}
+
+func packetSetUnknownTargetError(leaf, name string) error {
+	var tb textbuf.Buffer
+	problem := tb.Str(leaf).Str(" targets unknown address group @").Str(name).String()
+	why := tb.Reset().Str("no policy address-group ").Str(name).Str(" is defined.").String()
+	fix := tb.Reset().Str("set policy address-group ").Str(name).
+		Str(" dynamic { family ipv4; timeout 60; size 4096; }").String()
+	return opererr.New(problem, why, fix)
+}
+
+func packetSetNonDynamicTargetError(leaf, name, sourceNode string) error {
+	var tb textbuf.Buffer
+	kindDesc := "an empty placeholder"
+	if sourceNode != "" {
+		kindDesc = "source " + sourceNode
+	}
+	problem := tb.Str(leaf).Str(" targets @").Str(name).Str(", which uses ").Str(kindDesc).Str(" instead of dynamic").String()
+	why := "Packet insertion can only add addresses to a policy address-group configured with dynamic."
+	fix := tb.Reset().Str("configure a dynamic policy address-group (set policy address-group <name> dynamic { family ipv4; timeout 60; size 4096; }) and set ").
+		Str(leaf).Str(" @<name>").String()
 	return opererr.New(problem, why, fix)
 }

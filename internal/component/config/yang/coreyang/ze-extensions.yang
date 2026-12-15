@@ -646,4 +646,26 @@ module ze-extensions {
                      without this extension refuses any sourced address group at
                      commit and in ze config validate.";
     }
+
+    // Extension: packet-set-address-group-reader
+    // Marks a leaf or leaf-list using policy:address-member whose consumer
+    // matches packet-learned address groups (such as dynamic) directly in
+    // the dataplane. Never implied by sourced-address-group-reader.
+    extension packet-set-address-group-reader {
+        description "Marks a leaf or leaf-list using policy:address-member whose
+                     consumer matches packet-learned policy address groups (such
+                     as dynamic). A leaf without this extension refuses any
+                     packet-set address group at commit and in ze config validate.";
+    }
+
+    // Extension: packet-set-address-group-target
+    // Marks a leaf targeting a packet-learned (dynamic) policy address group
+    // by @<name> reference only (such as firewall add-to-group group).
+    extension packet-set-address-group-target {
+        description "Marks a leaf that requires an @<name> reference to a
+                     packet-learned (dynamic) policy address group. Refuses
+                     literals, none, placeholders, static cidr groups, and
+                     stored-feed groups, and offers only dynamic group names
+                     in completion.";
+    }
 }

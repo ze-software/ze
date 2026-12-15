@@ -101,32 +101,70 @@ func (b *backend) PrepareTableRestore(ctx context.Context, previous, candidate [
 	}
 	previousNames := tableNameSet(previous)
 	candidateNames := tableNameSet(candidate)
+	candidateByKey, err := indexDesiredTablesByKey(candidate)
+	if err != nil {
+		return nil, err
+	}
+	previousByKey, err := indexDesiredTablesByKey(previous)
+	if err != nil {
+		return nil, err
+	}
+
 	deletes := make([]*nftables.Table, 0, len(current))
+	candidateInPlace := make(map[tableKey]*inPlaceTableSnapshot)
 	for _, table := range current {
 		if table.Name == restoreReceiptTable && table.Family == nftables.TableFamilyINet && priorReceipt == "" {
 			return nil, errors.New("firewallnft: restore receipt table has no generation")
 		}
-		if _, keep := previousNames[table.Name]; keep || b.shouldDeleteTable(table, candidateNames) {
-			deletes = append(deletes, table)
+		_, keepPrev := previousNames[table.Name]
+		if !keepPrev {
+			if !b.shouldDeleteTable(table, candidateNames) {
+				continue
+			}
 		}
+		key := tableKey{name: table.Name, family: table.Family}
+		if candTbl, ok := candidateByKey[key]; ok && hasDesiredDynamicSet(candTbl) {
+			snap, hasSurviving, snapErr := snapshotInPlaceTable(conn, table, candTbl)
+			if snapErr != nil {
+				return nil, fmt.Errorf("firewallnft: snapshot restore table %q: %w", table.Name, asKernelTimeout(snapErr))
+			}
+			if hasSurviving {
+				candidateInPlace[key] = snap
+				continue
+			}
+		}
+		deletes = append(deletes, table)
 	}
 	if priorReceipt != "" {
 		deletes = append(deletes, nftRestoreReceiptTable())
 	}
-	candidateBatch, err := buildNftRestoreBatch(deletes, candidate, nftRestoreIdentity{intent: receipt, tentative: true, previous: previous})
+	candidateBatch, err := buildNftRestoreBatchInPlace(deletes, candidateInPlace, candidate, nftRestoreIdentity{intent: receipt, tentative: true, previous: previous})
 	if err != nil {
 		return nil, err
 	}
-	deletes = []*nftables.Table{nftRestoreReceiptTable()}
+
+	prevDeletes := []*nftables.Table{nftRestoreReceiptTable()}
+	previousInPlace := make(map[tableKey]*inPlaceTableSnapshot)
 	for i := range candidate {
 		family, err := lowerFamily(candidate[i].Family)
 		if err != nil {
 			return nil, err
 		}
-		deletes = append(deletes, &nftables.Table{Name: candidate[i].Name, Family: family})
+		key := tableKey{name: candidate[i].Name, family: family}
+		if prevTbl, ok := previousByKey[key]; ok && hasDesiredDynamicSet(prevTbl) {
+			snap, hasSurviving, snapErr := snapshotFromModelTable(&candidate[i], prevTbl)
+			if snapErr != nil {
+				return nil, fmt.Errorf("firewallnft: snapshot rollback table %q: %w", candidate[i].Name, snapErr)
+			}
+			if hasSurviving {
+				previousInPlace[key] = snap
+				continue
+			}
+		}
+		prevDeletes = append(prevDeletes, &nftables.Table{Name: candidate[i].Name, Family: family})
 	}
 	preparePrevious := func() (nftRestoreBatch, error) {
-		return buildNftRestoreBatch(deletes, previous, nftRestoreIdentity{intent: receipt})
+		return buildNftRestoreBatchInPlace(prevDeletes, previousInPlace, previous, nftRestoreIdentity{intent: receipt})
 	}
 	previousBatch, err := preparePrevious()
 	if err != nil {
@@ -146,17 +184,17 @@ func (b *backend) PrepareTableRestore(ctx context.Context, previous, candidate [
 	}, nil
 }
 
-func buildNftRestoreBatch(deletes []*nftables.Table, desired []firewall.Table, id nftRestoreIdentity) (nftRestoreBatch, error) {
+func buildNftRestoreBatchInPlace(deletes []*nftables.Table, inPlace map[tableKey]*inPlaceTableSnapshot, desired []firewall.Table, id nftRestoreIdentity) (nftRestoreBatch, error) {
 	var deadline time.Time
-	// Account for deletes plus the receipt table and its metadata/claim chains.
-	spec := batchBufferSpecFor(len(deletes)+4+len(desired)+len(id.previous), desired)
+	// Account for deletes, in-place chain/set operations, and the receipt table plus its metadata/claim chains.
+	spec := batchBufferSpecFor(len(deletes)+inPlaceExtraOps(inPlace)+4+len(desired)+len(id.previous), desired)
 	conn, err := nftables.New(nftables.WithSockOptions(func(c *netlink.Conn) error {
 		return c.SetDeadline(deadline)
 	}, netlinkBatchBuffers(&spec)))
 	if err != nil {
 		return nftRestoreBatch{}, err
 	}
-	receipt, err := stageNftRestoreBatch(conn, deletes, desired, id)
+	receipt, err := stageNftRestoreBatchInPlace(conn, deletes, inPlace, desired, id)
 	if err != nil {
 		return nftRestoreBatch{}, err
 	}
@@ -170,11 +208,26 @@ func buildNftRestoreBatch(deletes []*nftables.Table, desired []firewall.Table, i
 }
 
 func stageNftRestoreBatch(conn *nftables.Conn, deletes []*nftables.Table, desired []firewall.Table, id nftRestoreIdentity) (string, error) {
+	return stageNftRestoreBatchInPlace(conn, deletes, nil, desired, id)
+}
+
+func stageNftRestoreBatchInPlace(conn *nftables.Conn, deletes []*nftables.Table, inPlace map[tableKey]*inPlaceTableSnapshot, desired []firewall.Table, id nftRestoreIdentity) (string, error) {
 	for _, table := range deletes {
 		conn.DelTable(table)
 	}
 	batch := nftBatch{conn: conn}
 	for i := range desired {
+		family, err := lowerFamily(desired[i].Family)
+		if err != nil {
+			return "", fmt.Errorf("firewallnft: prepare restore table %q: %w", desired[i].Name, err)
+		}
+		key := tableKey{name: desired[i].Name, family: family}
+		if snap, ok := inPlace[key]; ok {
+			if err := batch.applyTableInPlace(&desired[i], snap); err != nil {
+				return "", fmt.Errorf("firewallnft: prepare restore table %q: %w", desired[i].Name, err)
+			}
+			continue
+		}
 		if err := batch.applyTable(&desired[i]); err != nil {
 			return "", fmt.Errorf("firewallnft: prepare restore table %q: %w", desired[i].Name, err)
 		}

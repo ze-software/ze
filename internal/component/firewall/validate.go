@@ -27,6 +27,9 @@ func ValidateTables(tables []Table) error {
 }
 
 func validateTables(tables []Table, nftNATPlacement bool) error {
+	if err := validateDynamicSingleTable(tables); err != nil {
+		return err
+	}
 	for i := range tables {
 		tbl := &tables[i]
 		if err := tbl.Validate(); err != nil {
@@ -34,6 +37,7 @@ func validateTables(tables []Table, nftNATPlacement bool) error {
 		}
 		chainNames := collectChainNames(tbl)
 		setNames := collectSetNames(tbl)
+		setDefs := collectSetDefs(tbl)
 		flowtableNames := collectFlowtableNames(tbl)
 
 		for j := range tbl.Sets {
@@ -54,16 +58,30 @@ func validateTables(tables []Table, nftNATPlacement bool) error {
 			if err := ch.Validate(); err != nil {
 				return fmt.Errorf("table %q: %w", tbl.Name, err)
 			}
+			if ch.IsBase && IsDynamicHelperChain(ch.Name) {
+				return refuseReservedDynamicChainPrefix(tbl.Name, ch.Name)
+			}
 			if nftNATPlacement && ch.IsBase && ch.Type == ChainNAT {
 				if err := validateNftNATBaseChain(tbl, ch); err != nil {
 					return err
 				}
 			}
 			for k := range ch.Terms {
-				if err := validateTerm(tbl, ch, &ch.Terms[k], chainNames, setNames, flowtableNames, nftNATPlacement); err != nil {
+				if err := validateTerm(tbl, ch, &ch.Terms[k], chainNames, setNames, setDefs, flowtableNames, nftNATPlacement); err != nil {
 					return err
 				}
+				if IsDynamicHelperChain(ch.Name) {
+					if err := validateDynamicHelperTermActions(tbl.Name, ch.Name, &ch.Terms[k]); err != nil {
+						return err
+					}
+				}
 			}
+		}
+		if err := validateDynamicTableWriters(tbl); err != nil {
+			return err
+		}
+		if err := validateTableJumpDepth(tbl); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -91,6 +109,14 @@ func collectSetNames(t *Table) map[string]SetType {
 	return m
 }
 
+func collectSetDefs(t *Table) map[string]Set {
+	m := make(map[string]Set, len(t.Sets))
+	for i := range t.Sets {
+		m[t.Sets[i].Name] = t.Sets[i]
+	}
+	return m
+}
+
 func collectFlowtableNames(t *Table) map[string]bool {
 	m := make(map[string]bool, len(t.Flowtables))
 	for i := range t.Flowtables {
@@ -99,7 +125,7 @@ func collectFlowtableNames(t *Table) map[string]bool {
 	return m
 }
 
-func validateTerm(tbl *Table, ch *Chain, term *Term, chains map[string]bool, sets map[string]SetType, flowtables map[string]bool, nftNATPlacement bool) error {
+func validateTerm(tbl *Table, ch *Chain, term *Term, chains map[string]bool, sets map[string]SetType, setDefs map[string]Set, flowtables map[string]bool, nftNATPlacement bool) error {
 	if err := ValidateName(term.Name); err != nil {
 		return fmt.Errorf("table %q chain %q: term: %w", tbl.Name, ch.Name, err)
 	}
@@ -113,7 +139,7 @@ func validateTerm(tbl *Table, ch *Chain, term *Term, chains map[string]bool, set
 		}
 	}
 	for _, a := range term.Actions {
-		if err := validateAction(tbl, ch, term, a, chains, flowtables, nftNATPlacement); err != nil {
+		if err := validateAction(tbl, ch, term, a, chains, setDefs, flowtables, nftNATPlacement); err != nil {
 			return err
 		}
 	}
@@ -496,7 +522,7 @@ func validateInterfaceName(tbl *Table, ch *Chain, term *Term, leaf, name string)
 	return nil
 }
 
-func validateAction(tbl *Table, ch *Chain, term *Term, a Action, chains, flowtables map[string]bool, nftNATPlacement bool) error {
+func validateAction(tbl *Table, ch *Chain, term *Term, a Action, chains map[string]bool, setDefs map[string]Set, flowtables map[string]bool, nftNATPlacement bool) error {
 	switch v := a.(type) {
 	case SNAT, DNAT, Masquerade, Redirect:
 		if nftNATPlacement {
@@ -549,6 +575,8 @@ func validateAction(tbl *Table, ch *Chain, term *Term, a Action, chains, flowtab
 		}
 	case ClampTCPMSSToPMTU:
 		return validateClampTCPMSSToPMTU(tbl, ch, term)
+	case AddToGroup:
+		return validateAddToGroupAction(tbl, ch, term, v, setDefs)
 	}
 	return nil
 }

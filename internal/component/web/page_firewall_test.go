@@ -1145,3 +1145,27 @@ func TestFirewallContextNavigation(t *testing.T) {
 	assert.Contains(t, viewRulesAction.URL, "table=filter")
 	assert.Contains(t, viewRulesAction.URL, "chain=")
 }
+
+func TestFirewallWebHidesDynamicHelperChains(t *testing.T) {
+	tables := buildTestFirewallTables()
+	tables[0].Chains = append(tables[0].Chains, firewall.Chain{
+		Name: "_ze_dyn_deadbeef0102_act",
+		Terms: []firewall.Term{
+			{Name: "_add", SuppressCounter: true, Actions: []firewall.Action{firewall.AddToGroup{Group: "recent4", SetName: "pg4_recent4", Field: "source"}}},
+			{Name: "learn", Actions: []firewall.Action{firewall.Accept{}}},
+		},
+	})
+	cleanup := storeTestFirewallState(tables)
+	defer cleanup()
+
+	tableEntries := collectTables()
+	require.Len(t, tableEntries, 2)
+	assert.Equal(t, 3, tableEntries[0].ChainCount, "helper chain must not inflate operator chain count")
+
+	for _, ce := range collectChains("filter", "", "") {
+		assert.False(t, firewall.IsDynamicHelperChain(ce.Name), "helper chain %q must not appear in web chains list", ce.Name)
+	}
+	for _, re := range collectRules("filter", "") {
+		assert.False(t, firewall.IsDynamicHelperChain(re.Chain), "helper chain %q rules must not appear in web rules list", re.Chain)
+	}
+}

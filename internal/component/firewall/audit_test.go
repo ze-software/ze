@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/report"
 )
 
@@ -205,6 +206,129 @@ func TestFirewallAuditIdleBeforeTheFirstApply(t *testing.T) {
 	findings, err := AuditTables()
 	require.NoError(t, err)
 	assert.Equal(t, 0, findings)
+}
+
+// VALIDATES: AC-15 -- Synthetic _ze_dyn_ helper chains in LastApplied() yield
+// zero drift in both AuditTables and checkFirewallDrift when kernel readback
+// filters them out (and when learned dynamic set elements exist in kernel),
+// while real missing tables, chains, or terms still trigger drift.
+// PREVENTS: false firewall-drift warnings on tables using dynamic address groups.
+func TestDynamicAuditSyntheticHelperChainsClean(t *testing.T) {
+	report.ResetForTest()
+	defer report.ResetForTest()
+
+	desired := []Table{{
+		Name:   "ze_edge",
+		Family: FamilyInet,
+		Sets: []Set{{
+			Name:      "pg4_recent",
+			Type:      SetTypeIPv4,
+			Flags:     SetFlagDynamic | SetFlagTimeout,
+			Size:      4096,
+			Timeout:   60,
+			GroupName: "recent",
+		}},
+		Chains: []Chain{
+			{
+				Name:   "detect",
+				IsBase: true,
+				Type:   ChainFilter,
+				Hook:   HookInput,
+				Policy: PolicyAccept,
+				Terms: []Term{{
+					Name:            "learn",
+					Actions:         []Action{Jump{Target: "_ze_dyn_abc123_act"}},
+					SuppressCounter: true,
+				}},
+			},
+			{
+				Name:   "filter",
+				IsBase: true,
+				Type:   ChainFilter,
+				Hook:   HookForward,
+				Policy: PolicyAccept,
+				Terms: []Term{{
+					Name:    "block_recent",
+					Matches: []Match{MatchInSet{SetName: "pg4_recent", MatchField: SetFieldSourceAddr}},
+					Actions: []Action{Drop{}},
+				}},
+			},
+			{
+				Name:   "_ze_dyn_abc123_act",
+				IsBase: false,
+				Terms: []Term{
+					{Name: "_add", Actions: []Action{AddToGroup{Group: "recent", SetName: "pg4_recent", Family: FamilyIP, Field: DynamicFieldSource, Timeout: 60}}, SuppressCounter: true},
+					{Name: "learn", Actions: []Action{Accept{}}},
+				},
+			},
+		},
+	}}
+
+	// Kernel readback filters out _ze_dyn_ helper chains and carries live learned
+	// elements inside pg4_recent.
+	actualClean := []Table{{
+		Name:   "ze_edge",
+		Family: FamilyInet,
+		Sets: []Set{{
+			Name:     "pg4_recent",
+			Type:     SetTypeIPv4,
+			Flags:    SetFlagDynamic | SetFlagTimeout,
+			Size:     4096,
+			Timeout:  60,
+			Elements: []SetElement{{Value: "198.51.100.1", Timeout: 60}},
+		}},
+		Chains: []Chain{
+			{Name: "detect", IsBase: true, Terms: []Term{{Name: ""}}},
+			{Name: "filter", IsBase: true, Terms: []Term{{Name: "block_recent"}}},
+		},
+	}}
+
+	fb := &fakeBackend{tables: actualClean}
+	resetBackendsForTest()
+	_ = RegisterBackend("audit-test-dyn", func() (Backend, error) { return fb, nil })
+	_ = LoadBackend("audit-test-dyn")
+	defer func() { _ = CloseBackend() }()
+
+	StoreLastApplied(desired)
+	defer StoreLastApplied(nil)
+
+	findings, err := AuditTables()
+	require.NoError(t, err)
+	assert.Equal(t, 0, findings, "synthetic _ze_dyn_ chains and learned set elements must report zero audit drift")
+
+	driftOut := checkFirewallDrift()
+	assert.Equal(t, string(drift.StatusClean), driftOut.Status)
+	assert.Equal(t, 0, driftOut.Drifted)
+	assert.Empty(t, driftOut.Findings)
+
+	// Real missing operator chain still triggers drift in both AuditTables and checkFirewallDrift.
+	fb.tables = []Table{{
+		Name:   "ze_edge",
+		Family: FamilyInet,
+		Chains: []Chain{
+			{Name: "detect", IsBase: true, Terms: []Term{{Name: ""}}},
+		},
+	}}
+	findings, err = AuditTables()
+	require.NoError(t, err)
+	assert.Equal(t, 1, findings, "missing operator chain must still trigger AuditTables drift")
+
+	driftOut = checkFirewallDrift()
+	assert.Equal(t, string(drift.StatusDrifted), driftOut.Status)
+	assert.Equal(t, 1, driftOut.Drifted)
+
+	// Real missing operator term still triggers drift in checkFirewallDrift.
+	fb.tables = []Table{{
+		Name:   "ze_edge",
+		Family: FamilyInet,
+		Chains: []Chain{
+			{Name: "detect", IsBase: true, Terms: nil},
+			{Name: "filter", IsBase: true, Terms: []Term{{Name: "block_recent"}}},
+		},
+	}}
+	driftOut = checkFirewallDrift()
+	assert.Equal(t, string(drift.StatusDrifted), driftOut.Status)
+	assert.Equal(t, 1, driftOut.Drifted)
 }
 
 // resetBackendsForTest clears the backend registry for test isolation.

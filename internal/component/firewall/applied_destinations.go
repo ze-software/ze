@@ -104,6 +104,8 @@ func cloneAppliedDestTerms(src []AppliedDestTerm) []AppliedDestTerm {
 			Chain:         t.Chain,
 			Term:          t.Term,
 			SourcedGroups: slices.Clone(t.SourcedGroups),
+			DynamicGroups: slices.Clone(t.DynamicGroups),
+			Indeterminate: t.Indeterminate,
 			IntervalsV4:   slices.Clone(t.IntervalsV4),
 			IntervalsV6:   slices.Clone(t.IntervalsV6),
 		}

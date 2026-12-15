@@ -84,13 +84,19 @@ func parseTableWithDatasets(name string, m map[string]any, groups policygroup.Lo
 	sourcedSeen := make(map[string]struct{})
 	var destTerms []AppliedDestTerm
 
+	var chainKeys []string
 	if chainMap, ok := m["chain"].(map[string]any); ok {
-		for _, cName := range slices.Sorted(maps.Keys(chainMap)) {
+		chainKeys = slices.Sorted(maps.Keys(chainMap))
+	}
+	helpers := newDynamicHelperCollector(chainKeys)
+
+	if chainMap, ok := m["chain"].(map[string]any); ok {
+		for _, cName := range chainKeys {
 			cm, ok := chainMap[cName].(map[string]any)
 			if !ok {
 				continue
 			}
-			chain, chainSourced, chainDests, err := parseChainWithDatasets(name, family, cName, cm, tableSets, groups, datasets)
+			chain, chainSourced, chainDests, err := parseChainWithDatasets(name, family, cName, cm, tableSets, helpers, groups, datasets)
 			if err != nil {
 				return Table{}, nil, nil, fmt.Errorf("chain %q: %w", cName, err)
 			}
@@ -101,6 +107,7 @@ func parseTableWithDatasets(name string, m map[string]any, groups policygroup.Lo
 			destTerms = append(destTerms, chainDests...)
 		}
 	}
+	tbl.Chains = append(tbl.Chains, helpers.helperChains()...)
 
 	tbl.Sets = tableSets.Sets()
 
@@ -125,9 +132,12 @@ func parseTableWithDatasets(name string, m map[string]any, groups policygroup.Lo
 	return tbl, sourcedGroups, destTerms, nil
 }
 
-func parseChainWithDatasets(tableName string, tableFamily TableFamily, name string, m map[string]any, tableSets *TableSetCollector, groups policygroup.Lookup, datasets SourcedDatasetView) (Chain, []string, []AppliedDestTerm, error) {
+func parseChainWithDatasets(tableName string, tableFamily TableFamily, name string, m map[string]any, tableSets *TableSetCollector, helpers *dynamicHelperCollector, groups policygroup.Lookup, datasets SourcedDatasetView) (Chain, []string, []AppliedDestTerm, error) {
 	if err := ValidateName(name); err != nil {
 		return Chain{}, nil, nil, err
+	}
+	if IsDynamicHelperChain(name) {
+		return Chain{}, nil, nil, refuseReservedDynamicChainPrefix(tableName, name)
 	}
 
 	chain := Chain{Name: name}
@@ -188,7 +198,7 @@ func parseChainWithDatasets(tableName string, tableFamily TableFamily, name stri
 	var sourcedGroups []string
 	var destTerms []AppliedDestTerm
 	for _, entry := range terms {
-		emitted, termSourced, termDest, err := parseTermForTableWithDatasets(tableName, tableFamily, name, entry.Key, entry.Map, tableSets, groups, datasets)
+		emitted, termSourced, termDest, err := parseTermForTableWithDatasets(tableName, tableFamily, name, chain.IsBase, chain.Type, entry.Key, entry.Map, tableSets, helpers, groups, datasets)
 		if err != nil {
 			return Chain{}, nil, nil, fmt.Errorf("term %q: %w", entry.Key, err)
 		}
@@ -230,7 +240,19 @@ func twinTermCollisionError(sourceTerm, twinTerm, chainName string) error {
 	)
 }
 
-func parseTermForTableWithDatasets(tableName string, tableFamily TableFamily, chainName, name string, m map[string]any, tableSets *TableSetCollector, groups policygroup.Lookup, datasets SourcedDatasetView) ([]Term, []string, *AppliedDestTerm, error) {
+func parseTermForTableWithDatasets(
+	tableName string,
+	tableFamily TableFamily,
+	chainName string,
+	chainIsBase bool,
+	chainType ChainType,
+	name string,
+	m map[string]any,
+	tableSets *TableSetCollector,
+	helpers *dynamicHelperCollector,
+	groups policygroup.Lookup,
+	datasets SourcedDatasetView,
+) ([]Term, []string, *AppliedDestTerm, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, nil, nil, err
 	}
@@ -242,15 +264,28 @@ func parseTermForTableWithDatasets(tableName string, tableFamily TableFamily, ch
 
 	var actions []Action
 	if thenMap, ok := m["then"].(map[string]any); ok {
-		actions, err = parseThenBlock(thenMap)
+		actions, err = parseThenBlockForTable(thenMap, tableName, tableFamily, groups, tableSets)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("then: %w", err)
 		}
 	}
 
+	if err := validateAddToGroupCompanions(tableName, chainName, name, chainIsBase, chainType, actions); err != nil {
+		return nil, nil, nil, err
+	}
+	hasAdd, addAction, _ := splitAddToGroupActions(actions)
+
 	// refuse-by-default: guards parseChainWithDatasets -- omitted when block matches every packet, as in PacketMatchBlock.
 	if !hasWhen {
-		return []Term{{Name: name, Actions: actions}}, nil, nil, nil
+		if !hasAdd {
+			return []Term{{Name: name, Actions: actions}}, nil, nil, nil
+		}
+		isV6 := addAction.Family == FamilyIP6
+		term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, nil, nil, nil, actions, isV6, tableSets, helpers)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		return []Term{term}, nil, nil, nil
 	}
 
 	var srcLeaf, dstLeaf ResolvedAddressLeaf
@@ -277,6 +312,24 @@ func parseTermForTableWithDatasets(tableName string, tableFamily TableFamily, ch
 	}
 
 	if !srcLeaf.Present && !dstLeaf.Present {
+		if hasAdd {
+			base := TermFamilyConstraint(tableName, tableFamily, nonAddrMatches, actions)
+			if !base.AllowV4 && !base.AllowV6 {
+				var tb textbuf.Buffer
+				problem := tb.Str("add-to-group @").Str(addAction.Group).Str(" (").Str(addAction.Family.String()).
+					Str(") conflicts with the other match conditions in term ").Str(name).String()
+				why := tb.Reset().Str("IPv4 is excluded by ").Str(base.NoV4Reason).
+					Str(", and IPv6 is excluded by ").Str(base.NoV6Reason).Byte('.').String()
+				fix := tb.Reset().Str("target a dynamic policy address-group matching the term's address family, or remove the conflicting match in term ").Str(name).String()
+				return nil, nil, nil, opererr.New(problem, why, fix)
+			}
+			isV6 := addAction.Family == FamilyIP6
+			term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, nil, nil, nonAddrMatches, actions, isV6, tableSets, helpers)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			return []Term{term}, termSourced, nil, nil
+		}
 		if err := reserveProvidedMatches(tableSets, nonAddrMatches); err != nil {
 			return nil, nil, nil, err
 		}
@@ -297,11 +350,18 @@ func parseTermForTableWithDatasets(tableName string, tableFamily TableFamily, ch
 	}
 
 	var destRec *AppliedDestTerm
-	if dstLeaf.Present && dstLeaf.HasSourced {
+	if dstLeaf.Present && (dstLeaf.HasSourced || dstLeaf.HasDynamic) {
 		rec := AppliedDestTerm{
 			Chain:         chainName,
 			Term:          name,
 			SourcedGroups: slices.Clone(dstLeaf.SourcedGroups),
+			Indeterminate: dstLeaf.HasDynamic,
+		}
+		if dstLeaf.HasDynamic {
+			rec.DynamicGroups = make([]string, len(dstLeaf.DynamicGroups))
+			for i, spec := range dstLeaf.DynamicGroups {
+				rec.DynamicGroups[i] = spec.Name
+			}
 		}
 		if surviveV4 {
 			rec.IntervalsV4 = appliedIntervalsFrom(dstLeaf.IntervalsV4)
@@ -313,13 +373,13 @@ func parseTermForTableWithDatasets(tableName string, tableFamily TableFamily, ch
 	}
 
 	if surviveV4 && surviveV6 {
-		v4Term, err := buildAddressTerm(tableName, chainName, name, name, &srcLeaf, &dstLeaf, nonAddrMatches, actions, false, tableSets)
+		v4Term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, &srcLeaf, &dstLeaf, nonAddrMatches, actions, false, tableSets, helpers)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("when: %w", err)
 		}
 		var tb textbuf.Buffer
 		v6Name := tb.Str(name).Str("_v6").String()
-		v6Term, err := buildAddressTerm(tableName, chainName, name, v6Name, &srcLeaf, &dstLeaf, nonAddrMatches, actions, true, tableSets)
+		v6Term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, v6Name, &srcLeaf, &dstLeaf, nonAddrMatches, actions, true, tableSets, helpers)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("when: %w", err)
 		}
@@ -327,38 +387,11 @@ func parseTermForTableWithDatasets(tableName string, tableFamily TableFamily, ch
 	}
 
 	isV6 := surviveV6 && !surviveV4
-	term, err := buildAddressTerm(tableName, chainName, name, name, &srcLeaf, &dstLeaf, nonAddrMatches, actions, isV6, tableSets)
+	term, err := buildTermWithDynamicHelpers(tableName, tableFamily, chainName, name, name, &srcLeaf, &dstLeaf, nonAddrMatches, actions, isV6, tableSets, helpers)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("when: %w", err)
 	}
 	return []Term{term}, termSourced, destRec, nil
-}
-
-func buildAddressTerm(tableName, chainName, baseTermName, termName string, srcLeaf, dstLeaf *ResolvedAddressLeaf, nonAddrMatches []Match, actions []Action, isV6 bool, tableSets *TableSetCollector) (Term, error) {
-	matches := make([]Match, 0, len(nonAddrMatches)+2)
-	if srcLeaf.Present {
-		m, err := LowerAddressLeafForFamilyInTerm(tableName, chainName, baseTermName, srcLeaf, true, isV6, tableSets)
-		if err != nil {
-			return Term{}, err
-		}
-		matches = append(matches, m)
-	}
-	if dstLeaf.Present {
-		m, err := LowerAddressLeafForFamilyInTerm(tableName, chainName, baseTermName, dstLeaf, false, isV6, tableSets)
-		if err != nil {
-			return Term{}, err
-		}
-		matches = append(matches, m)
-	}
-	if isV6 {
-		matches = append(matches, rewriteProvidedMatchesV6(nonAddrMatches)...)
-	} else {
-		matches = append(matches, nonAddrMatches...)
-	}
-	if err := reserveProvidedMatches(tableSets, matches); err != nil {
-		return Term{}, err
-	}
-	return Term{Name: termName, Matches: matches, Actions: actions}, nil
 }
 
 func rewriteProvidedMatchesV6(matches []Match) []Match {
@@ -594,8 +627,18 @@ func thenPresenceMap(name string, v any) (map[string]any, error) {
 		name, flag, name, name)
 }
 
-func parseThenBlock(m map[string]any) ([]Action, error) {
+func parseThenBlockForTable(m map[string]any, tableName string, tableFamily TableFamily, groups policygroup.Lookup, tableSets *TableSetCollector) ([]Action, error) {
 	var actions []Action
+
+	// Packet-learned dynamic address-group insertion (parsed before modifiers/verdicts;
+	// buildTermWithDynamicHelpers isolates it in rule 1 of the action helper chain).
+	if addRaw, ok := m["add-to-group"]; ok {
+		atg, err := parseAddToGroupAction(addRaw, tableName, tableFamily, groups, tableSets)
+		if err != nil {
+			return nil, err
+		}
+		actions = append(actions, atg)
+	}
 
 	// Modifiers (non-terminal, processed first).
 	if counterVal, ok := m["counter"]; ok {
