@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-07 |
+| Updated | 2026-12-15 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -32,7 +32,7 @@ Split on 2026-12-07 from `plan/release/fixes/spec-one-owner-per-domain-fact.md`,
 5. LOCAL_PREF default (umbrella AC-5): one declared value.
 6. BGP surfaces of umbrella AC-7: `update text` EVPN route types, the CIDR family set, the legacy next-hop rails, the mrt `direction` words.
 7. BGP pairs of umbrella AC-10: the blackhole gate is open; simultaneous announce and withdraw landed (fb3251e5b5).
-8. BGP rows the umbrella owned outside an AC: the `peer` selector declared twice, the MP_REACH next-hop reader, the forward pool's open-coded `releaseItem`, `Event.GetPeerGroup`.
+8. BGP rows the umbrella owned outside an AC: the `peer` selector declared twice, the MP_REACH next-hop reader, the forward pool's open-coded `releaseItem`, `Event.GetPeerGroup`, and `Reactor.findPeerByAddr` / `findPeerKeyByAddr` (`bgp/reactor/reactor_peers.go`) selecting one custom-port peer by map order among sessions to one address (transferred from `spec-cli-command-rationalization-show-bgp-peer` on closure).
 
 ## Required Reading
 
@@ -209,6 +209,7 @@ Declared when this spec moves to `design`, one bullet per narrowest directory, f
 | `guard-enumerates-instead-of-subtracting.md` | 2026-10-21 | `mpReachLabeledNLRI` lists the labelled families again beside `nlrisplit` |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-10-09 | `Session.SendAnnounce` bypasses `writeUpdateGated` (held for `spec-wire-or-delete-unreached-code.md`, see Work Not Done) |
 | `helper-bypassed-by-an-open-coded-copy.md` | 2026-10-15 | role `configuredPeerKeys` copies the peer walk (held for `spec-typed-identity-keys.md`, see Work Not Done) |
+| `key-omits-a-fact-the-builder-uses.md` | 2026-12-14 | `Reactor.findPeerByAddr` picks one custom-port peer by map order among sessions to one address (transferred from `spec-cli-command-rationalization-show-bgp-peer`) |
 
 ## Checklist
 

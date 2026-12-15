@@ -11,7 +11,7 @@
 | Depends | `spec-cli-command-rationalization-show-bgp-peer` (ships the `show bgp peer` rows, the compact rows of `show bgp \| summary`, `routes-received` and the state cell this spec fills) |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-14 |
+| Updated | 2026-12-15 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -22,7 +22,7 @@ Two per-peer BGP route counts that Thomas set aside on 2026-12-14 while settling
 1. **The active count.** The number of the peer's routes that are the selected best path. It is the first number of the Junos `State|#Active/Received/Accepted/Damped` state cell, which Ze's cell shows as `-` until Ze counts it (the fourth 2026-12-14 row of `docs/architecture/api/commands.md` forbids "a number in the active position before Ze counts active routes").
 2. **`routes-offered`.** The number of routes Ze would send the peer before export policy, beside `routes-sent`, the count after it. Thomas first asked for this outgoing pair ("Do you also want the same pair for routes going out: yes", typed), then deferred it with the active count.
 
-The record of the rulings is `plan/records/ruling-cli-structured-tree-and-pipes.md`, its last section ("the state cell of `show bgp | summary` takes the Junos form"). The release spec that ships `routes-received` and the cell is `plan/release/features/spec-cli-command-rationalization-show-bgp-peer.md`: its Key Design Decisions and Known Limitations list what was set aside.
+The record of the rulings is `plan/records/ruling-cli-structured-tree-and-pipes.md`, its last section ("the state cell of `show bgp | summary` takes the Junos form"). The release spec that shipped `routes-received` and the cell is `spec-cli-command-rationalization-show-bgp-peer` (closed; durable design in `docs/architecture/api/commands.md` and `docs/architecture/behavior/fsm-established.md`).
 
 This is a skeleton. No design is chosen or approved. The open question is **where each count is produced**. The findings below are where a design starts, not a chosen mechanism.
 
@@ -59,7 +59,7 @@ This is a skeleton. No design is chosen or approved. The open question is **wher
   → Constraint: the precedent for per-peer counting puts no work on accepted routes; a count design states its per-route cost the same way.
 - [ ] `plan/records/ruling-cli-structured-tree-and-pipes.md` - last section
   → Decision: Thomas deferred the active count and `routes-offered`; he rejected the RIB-marking mechanisms as "too complex".
-- [ ] `plan/release/features/spec-cli-command-rationalization-show-bgp-peer.md` - Existing Mechanisms, Key Design Decisions, Known Limitations
+- [ ] `docs/architecture/behavior/fsm-established.md` and `docs/architecture/api/commands.md` (durable design from `spec-cli-command-rationalization-show-bgp-peer`, closed) - received route set, peer rows, state cell
   → Constraint: this spec fills what that spec ships as `-` and leaves out; it changes none of `routes-received`, `routes-accepted` or `routes-sent`.
 
 **Key insights:**
