@@ -208,10 +208,36 @@ func TestBgpSummaryTextShowsPeerColumns(t *testing.T) {
 			require.NoError(t, err)
 			var out string
 			require.NoError(t, json.Unmarshal(encoded, &out))
-			for _, value := range []string{"192.0.2.254", "65000", "Neighbor", "192.0.2.1", "opensent", "connecting", "none", "5m0s", "2026-12-01T15:25:00Z", "MsgRcvd", "InQ (UPDATEs)", "OutQ (work items)", "Out buffer (bytes)"} {
+			// The state cell (AC-7 Q-2) replaces the peer-state, state-reason
+			// and administrative-down columns, so the text shows the FSM state
+			// alone ("opensent": its reason is none). A reason other than none
+			// reaching the text, `idle (notification-received)`, is proved by
+			// TestShowBGPSummaryStateCellTextAndTable (state_cell_test.go).
+			for _, value := range []string{"192.0.2.254", "65000", "Neighbor", "192.0.2.1", "opensent", "5m0s", "2026-12-01T15:25:00Z", "MsgRcvd", "InQ (UPDATEs)", "OutQ (work items)", "Out buffer (bytes)"} {
 				assert.Contains(t, out, value)
 			}
 			assert.NotContains(t, out, "session-messages")
+			assert.NotContains(t, out, "connecting", "the peer state is not shown in the text cell")
+			for _, heading := range []string{"Peer state", "Reason", "Admin down"} {
+				assert.NotContains(t, out, heading, "the cell replaced this column")
+			}
+		})
+		t.Run(path+" json", func(t *testing.T) {
+			// The structured format keeps the four state fields apart.
+			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, path+" | summary | json")
+			require.NoError(t, err)
+			rendered, ok := resp.Data.(plugin.RawJSON)
+			require.True(t, ok)
+			var payload struct {
+				Peers []map[string]any `json:"peers"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(rendered), &payload))
+			require.NotEmpty(t, payload.Peers)
+			row := payload.Peers[0]
+			assert.Equal(t, "opensent", row[fieldState])
+			assert.Equal(t, "connecting", row[fieldPeerState])
+			assert.Equal(t, "none", row[fieldStateReason])
+			assert.Equal(t, false, row[summaryFieldAdministrativeDown])
 		})
 	}
 }

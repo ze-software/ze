@@ -28,18 +28,8 @@ type ColumnOrder []string
 var columnRegistry = newDeclarationRegistry("column order",
 	func(orders []ColumnOrder) bool { return len(orders) == 0 })
 
-var tableColumnValues = newDeclarationRegistry("table column values",
-	func(values map[string]string) bool { return len(values) == 0 })
 var tableColumnLabels = newDeclarationRegistry("table column labels",
 	func(labels map[string]string) bool { return len(labels) == 0 })
-
-// RegisterTableColumnValues lets a command render an object-valued field
-// using one of its child values in text and table cells. The column name stays
-// the outer field name. A missing child leaves the object visible, and the
-// JSON, NDJSON and YAML answers keep the whole object.
-func RegisterTableColumnValues(commands []string, values map[string]string) {
-	tableColumnValues.declare(commands, maps.Clone(values))
-}
 
 // RegisterTableColumnLabels gives text and table columns shorter headings.
 // Field selection and structured formats continue to use the original keys.
@@ -103,8 +93,9 @@ func ResetColumnsForTest() {
 	columnRegistry.reset()
 }
 
-// RegisterChildBoundary confines a parent's shape, columns, address fields,
-// aliases, and declared pipe filters to that parent.
+// RegisterChildBoundary confines a parent's shape, columns, table cells,
+// column labels, address fields, aliases, and declared pipe filters to that
+// parent.
 // Every typed child branch resolves an empty floor at its first keyword unless
 // an equal or longer path declares its own value. Selector tokens inserted
 // farther down the branch therefore cannot expose the parent's declarations.
@@ -128,7 +119,7 @@ func ResetColumnsForTest() {
 func RegisterChildBoundary(parent string) {
 	shapeRegistry.registerChildBoundary(parent)
 	columnRegistry.registerChildBoundary(parent)
-	tableColumnValues.registerChildBoundary(parent)
+	tableCellRegistry.registerChildBoundary(parent)
 	tableColumnLabels.registerChildBoundary(parent)
 	addressFieldRegistry.registerChildBoundary(parent)
 	aliasRegistry.registerChildBoundary(parent)

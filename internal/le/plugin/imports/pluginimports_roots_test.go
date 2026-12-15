@@ -134,7 +134,7 @@ func derivedImports(t *testing.T, root string) map[string]bool {
 	}
 
 	named := map[string]bool{}
-	for _, group := range [][]string{found.Plugins, found.Schemas, found.RPCs, found.Namespaces, found.RootHandlers} {
+	for _, group := range [][]string{found.Plugins, found.Schemas, found.RPCs, found.Namespaces, found.RootHandlers, found.ServiceBlocks} {
 		for _, imp := range group {
 			named[imp] = true
 		}
@@ -250,7 +250,7 @@ var notACommandRegistrar = map[string]string{
 	"RegisterPluginPipeFilters": "records pipe operations on command paths the plugin already declared",
 	"RegisterArgDefSource":      "installs the source the argument judgment reads, for every command",
 	"RegisterCallerPathDirs":    "installs caller-file confinement callbacks without declaring a command",
-	"RegisterTableColumnValues": "records the child value a table cell of a command another registrar declared renders",
+	"RegisterTableCells":        "records the table cells of a command another registrar declared",
 	"RegisterTableColumnLabels": "records the column headings of a command another registrar declared",
 	"RegisterExamples":          "records the example invocations of a command another registrar declared",
 	"RegisterPluginExamples":    "records the example invocations of a plugin's commands, declared elsewhere",

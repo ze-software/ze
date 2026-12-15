@@ -139,7 +139,7 @@ func TestShowBGPRIBTailIsJudgedByTheDispatcher(t *testing.T) {
 	})
 
 	t.Run("former spellings get the ordinary refusal", func(t *testing.T) {
-		// No word is recognised as a former spelling of the command: a word
+		// No word is recognized as a former spelling of the command: a word
 		// that is not an IP form, and two words, get the leftover-word
 		// refusal, and a view word typed inside a longer line the refusal of
 		// a pipe operation typed as an argument (commands.md, the 2026-12-13

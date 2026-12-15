@@ -1213,7 +1213,7 @@ func TestShowBgpCarriesTheSummaryOrder(t *testing.T) {
 	assert.Contains(t, peerOrders[0], "connections-dropped", "the peer-row order carries the counters")
 
 	orders := command.ColumnsForCommand(showBgp)
-	require.Len(t, orders, 3, "`show bgp` renders three record shapes (its record, the peer row, the summary row)")
+	require.Len(t, orders, 4, "`show bgp` renders four record shapes (its record, the peer row, the summary row, the status health row)")
 	assert.Equal(t, "router-id", orders[0][0], "the record holding the rows opens with the router id")
 	assert.Contains(t, orders[0], "peers-established", "the aggregate order carries the peer counts")
 	assert.Contains(t, orders[0], fieldPeersNotEstablished, "the aggregate order carries the non-established peer count")
@@ -1221,6 +1221,13 @@ func TestShowBgpCarriesTheSummaryOrder(t *testing.T) {
 	assert.Equal(t, bgpOverviewPeerRowColumns, orders[1], "peer row order")
 	assert.NotContains(t, orders[1], summaryFieldFamilyNegotiated, "show bgp takes no `| limit family`, so its rows never carry family-negotiated")
 	assert.Equal(t, command.ColumnOrder(bgpSummaryPeerFields), orders[2], "summary row order")
+	// The | status health rows (AC-11(c)), spelled out so a change of the
+	// registration cannot carry the expectation with it.
+	assert.Equal(t, command.ColumnOrder{
+		"address", "name", "remote-as", "state", "peer-state", "state-reason",
+		"reason-detail", "next-retry", "administrative-down", "up-down",
+		"description", "last-error",
+	}, orders[3], "status health row order")
 
 	names := aliasNames(t, showBgpPeer)
 	assert.False(t, names["summary"], "`| summary` is no alias of show bgp peer")

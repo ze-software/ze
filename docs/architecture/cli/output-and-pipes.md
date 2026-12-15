@@ -85,7 +85,7 @@ rules for every `show` and `monitor` command:
 | **List of rows with identity field** | Store collections as JSON arrays where each item carries its own identity field (`address`, `name`, `id`, `prefix`). Never use a map keyed by identity. | Row operators (`\| where`, `\| sort`, `\| select`, `\| limit`) address fields by name and stream cleanly. |
 | **Siblings for aggregates** | Place summary totals (`peers-configured`, `peers-established`, `vrp-count`) as top-level scalar siblings beside the list key. | `\| text` and `\| table` render scalars above and the list full-width below. `\| summary` selects totals cleanly. |
 | **One vocabulary per subject** | Use the same kebab-case field name across every view of a subject. Never rename `address` to `peer`, `description` to `group`, or `next-hop` to `nexthop`. | A pipe chain written for one view works identically on every narrowed or expanded view of that subject. |
-| **Declare metadata once** | Register `answer-shape` (`tab`, `map`, `doc`, `blob`), human-first `column-orders`, and `address-fields` alongside the command. | Operators get logical column order, Tab completion after `\| select` and `\| where`, up-front operator checks, and `\| resolve`/`\| origin`. |
+| **Declare metadata once** | Register `answer-shape` (`tab`, `map`, `doc`, `blob`), human-first `column-orders`, `address-fields`, and any table cells (`RegisterTableCells`) alongside the command. | Operators get logical column order, Tab completion after `\| select` and `\| where`, up-front operator checks, `\| resolve`/`\| origin`, and one readable cell where a human reads several fields as one, while every structured format keeps the fields apart. |
 
 <!-- source: internal/component/command/pipe_table.go -- tableStyle.renderRecord, tableStyle.renderList -->
 <!-- source: internal/component/command/pipe_table_layout.go -- tableStyle.renderTableMatrix, tableStyle.renderAutoFitMatrix, tableStyle.renderTransposedMatrix, tableStyle.renderVerticalBlocks, summarizeMap, summarizeSlice -->
@@ -229,14 +229,29 @@ carry the separate fields, never the combined cell
 (`docs/architecture/api/commands.md`, Design decisions, the fourth 2026-12-14
 row).
 
-The cell is not built yet: today `show bgp | summary` prints `state`,
-`peer-state` and `administrative-down` as separate columns, and no peer row
-carries `routes-received`, the routes a peer holds before import policy, which
-the BGP engine's peer session will count from the exact route set its
-maximum-prefix code keeps
-(`plan/release/features/spec-cli-command-rationalization-show-bgp-peer.md`,
-AC-7). Ze does not count a peer's active routes yet, so the active position of
-the cell reads `-`.
+The cell is the peer command's registered table cell
+(`docs/architecture/api/commands.md`, "Per-command declarations"): anchored on
+the `state` column under its `State` heading, declared for the `| summary` view
+of `show bgp` alone, it replaces the `peer-state`, `state-reason` and
+`administrative-down` columns, while `routes-received`, `routes-accepted`,
+`routes-sent` and every other field of the compact table stay their own
+columns. `routes-received` is the routes a peer holds before import policy,
+counted by the BGP engine's peer session; `routes-accepted` is the RIB's count
+after it, and a count the RIB did not answer reads `-` in its position, never
+`0` (`-/10/-/0`). Ze does not count a peer's active routes yet, so the active
+position of the cell reads `-`, and the damped count is always `0`, because Ze
+does no route flap damping. A configured peer with no session reads `idle`.
+
+`| match` and `| exclude` search what the screen shows: on a chain that renders
+`| text` or `| table`, `show bgp | summary | match disabled` keeps the peer
+whose cell reads `disabled`, and `| match idle` no longer keeps it. On a chain
+ending in a structured format they search the raw fields
+(`show bgp | summary | match operator-shutdown | json`). A `| select` that
+leaves out a field the cell reads (`| select name state`), or names a column it
+replaces, shows the raw columns instead, so the raw `state` words read
+`established`, `idle` and `active`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/state_cell.go -- registerTableCells, renderSummaryStateCell -->
+<!-- source: internal/component/command/table_cell.go -- RegisterTableCells, tableCellSuppressed, projectTableRow -->
 
 ## The pipe language: Nushell, but simpler
 
@@ -253,7 +268,7 @@ whole language in minutes. Every generic operator lives in one catalog
 | **Orientation** | `\| transpose`, `\| vertical`, `\| wide` | Flips columns and rows, stacks vertical cards, or disables auto-fit | Shipped |
 | **Indexed server narrow** | `\| limit <key> <value>` | Narrows rows in the daemon or plugin before serialization on declared `PipeFilter.Keys` | Shipped |
 | **Field-aware filter** | `\| where <field> <op> <value>` | Filters rows generically on any field. Accepts `=` and `==`, plus `!=`, `~`, `>`, `<`, `>=`, `<=` | Shipped |
-| **Text search** | `\| match <text>`, `\| exclude <text>` | Case-insensitive substring include (`\| match`) or exclude (`\| exclude`) over row values, never field names | Shipped |
+| **Text search** | `\| match <text>`, `\| exclude <text>` | Case-insensitive substring include (`\| match`) or exclude (`\| exclude`) over row values, never field names; on a chain rendering `\| text` or `\| table`, over the row as it is rendered, a registered table cell's text in place of the fields it shows | Shipped |
 | **Sort, slice, count** | `\| sort <field> [desc]`, `\| first <n>`, `\| last <n>`, `\| count` | Numeric/duration-aware sorting, head/tail slicing, and row count | Shipped |
 | **Column shaping** | `\| select <fields...>`, `\| hide <fields...>`, `\| fill [alpha] [reverse]` | Selects columns (`\| select` replaced `\| display`), drops columns (`\| hide`), or appends remaining columns (`\| fill`) | Shipped |
 | **IP enrichment** | `\| resolve`, `\| origin` | Adds reverse DNS or ASN/network fields on declared `address-fields` | Shipped |

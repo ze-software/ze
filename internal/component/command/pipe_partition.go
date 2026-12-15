@@ -55,6 +55,13 @@ type pipePartition struct {
 	renderDepth    int
 	answerReplaced bool
 	lateRefused    []int
+	// view names the declared answer-replacing view the command ran (a
+	// declared operation that ends its data, endsCommandData: `summary`,
+	// `status`, a view marked ReplacesAnswer), lowercased, "" when the chain
+	// ran none. A one-word view shorthand is rewritten into its pipe before
+	// the partition, so both spellings record it. The table renderer keeps
+	// the cells registered for that view (tableStyle.forView).
+	view string
 }
 
 // emptyKeyedValue is a keyed operation the partition refused for its empty
@@ -179,6 +186,7 @@ func partitionPipeChainWith(trimmed string, ops []pipeOp, lookupFilters func() (
 		view := endsCommandData(filter)
 		if view {
 			part.answerReplaced = true
+			part.view = strings.ToLower(filter.Name)
 		}
 		if filter.Name == pipeNameGet {
 			part.answerReplaced = true

@@ -229,14 +229,14 @@ func TestScanInvocationLargeInputLowAllocs(t *testing.T) {
 // declaration registries on non-piped commands.
 func TestReadDispatchLineLargeNonPipedLowAllocs(t *testing.T) {
 	t.Cleanup(columnRegistry.emptyForTest())
-	t.Cleanup(tableColumnValues.emptyForTest())
+	t.Cleanup(tableCellRegistry.emptyForTest())
 	t.Cleanup(tableColumnLabels.emptyForTest())
 	t.Cleanup(addressFieldRegistry.emptyForTest())
 	t.Cleanup(EmptyPipeFiltersForTest())
 	t.Cleanup(EmptyAliasesForTest())
 
 	RegisterColumns([]string{"show bgp peer list", "send bgp"}, ColumnOrder{"peer", "state"})
-	RegisterTableColumnValues([]string{"show bgp peer list"}, map[string]string{"peer": "ip"})
+	RegisterTableCells([]string{"show bgp peer list"}, ChildFieldCell("peer", "ip"))
 	RegisterTableColumnLabels([]string{"show bgp peer list"}, map[string]string{"peer": "Peer"})
 	RegisterAddressFields([]string{"show bgp peer list"}, "peer")
 	RegisterPipeFilters([]string{"show bgp peer rib"}, PipeFilter{Name: "received", Description: "received routes"})
@@ -269,7 +269,7 @@ func TestReadDispatchLineLargeNonPipedLowAllocs(t *testing.T) {
 // breaking piped dispatch features.
 func TestReadDispatchLinePipedReusesScannedWords(t *testing.T) {
 	t.Cleanup(columnRegistry.emptyForTest())
-	t.Cleanup(tableColumnValues.emptyForTest())
+	t.Cleanup(tableCellRegistry.emptyForTest())
 	t.Cleanup(tableColumnLabels.emptyForTest())
 	t.Cleanup(addressFieldRegistry.emptyForTest())
 	t.Cleanup(EmptyPipeFiltersForTest())

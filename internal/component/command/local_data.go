@@ -221,7 +221,7 @@ func plainLocalData(path string, handler LocalDataHandler, render func(string, a
 		if validated.chain == nil {
 			return printLocalAnswer(path, answer, render)
 		}
-		return printChainAnswer(path, *validated.chain, answer)
+		return printChainAnswer(path, validated.chain, answer)
 	}
 }
 
@@ -231,7 +231,7 @@ func plainLocalData(path string, handler LocalDataHandler, render func(string, a
 // stderr, and answers the exit code. A failed write of the answer answers 1,
 // whatever the handler's code: the answer did not reach the operator whole,
 // and WriteAnswer has said so on stderr.
-func printChainAnswer(path string, plan documentPipePlan, answer LocalAnswer) int {
+func printChainAnswer(path string, plan *documentPipePlan, answer LocalAnswer) int {
 	writeLocalDiagnostic(answer.Diagnostic)
 	if answer.Payload == nil {
 		return answer.Code
@@ -255,7 +255,7 @@ func printChainAnswer(path string, plan documentPipePlan, answer LocalAnswer) in
 // the handler's own, or 1 with a pipe error (IsPipeError) as the text when the
 // payload, its shape or the chain refused. Both local routes that hold a
 // typed chain render through here (ServeLocalWithOptions, printChainAnswer).
-func renderLocalPayload(path string, plan documentPipePlan, answer LocalAnswer) (string, int) {
+func renderLocalPayload(path string, plan *documentPipePlan, answer LocalAnswer) (string, int) {
 	encoded, err := json.Marshal(answer.Payload)
 	if err != nil {
 		var tb textbuf.Buffer
@@ -546,7 +546,7 @@ func ServeLocalWithOptions(input, sessionFormat string, opts RenderOptions) (ans
 	if result.Payload == nil {
 		return "", result.Code, true
 	}
-	rendered, code := renderLocalPayload(path, plan, result)
+	rendered, code := renderLocalPayload(path, &plan, result)
 	return rendered, code, true
 }
 
@@ -573,14 +573,14 @@ func ReadLocalLine(input, sessionFormat string) (LocalLine, string) {
 // DeclaredOperations answers a copy of the operations the command declares,
 // in chain order. The route MUST attach them to the value its handler receives
 // (ValidatedArgs.WithPipeOperations), and MUST NOT add them to its arguments.
-func (l LocalLine) DeclaredOperations() []PipeOperation {
+func (l *LocalLine) DeclaredOperations() []PipeOperation {
 	return append([]PipeOperation(nil), l.plan.declared...)
 }
 
 // Render runs the residual chain over a handler's encoded answer, or answers
 // the chain's refusal as a pipe error (IsPipeError, IsSaveWriteFailure), as the
 // formatter ProcessPipesDefaultFormatLocal answers does.
-func (l LocalLine) Render(rawJSON string) string {
+func (l *LocalLine) Render(rawJSON string) string {
 	rendered, failure := applyPipesStyled(rawJSON, l.plan.ops, l.plan.meta, l.plan.style)
 	if failure != "" {
 		return pipeError(failure)

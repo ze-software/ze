@@ -105,7 +105,7 @@ func ReadStreamLineWith(input string, rendering StreamRendering, resolve Command
 	line := StreamLine{
 		text:  read.text,
 		words: read.words,
-		style: tableStyleForWords(read.words),
+		style: tableStyleForWords(read.words).forView(read.part.view),
 		part:  read.part,
 	}
 	line.style = applyRenderOptions(line.style, RenderOptions{}, line.part.renderDepth)

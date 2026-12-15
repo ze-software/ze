@@ -499,9 +499,10 @@ func applyEventWhere(event string, op pipeOp) (kept string, remains bool, errMsg
 	return "", false, ""
 }
 
-// applyExclude drops the rows holding pattern, case-insensitively — the exact
-// negation of applyMatch.
-func applyExclude(input, pattern string) (string, string) {
+// applyExcludeShown drops the rows holding pattern, case-insensitively, reading
+// each row as it is rendered through
+// cells, the exact negation of applyMatchShown.
+func applyExcludeShown(input, pattern string, cells []TableCell) (string, string) {
 	var data any
 	if err := decodePipeJSON(strings.NewReader(strings.TrimSpace(input)), &data); err != nil {
 		return applyExcludeLines(input, pattern), ""
@@ -518,7 +519,7 @@ func applyExclude(input, pattern string) (string, string) {
 		if keyed {
 			identity = keys[i]
 		}
-		if !rowHoldsText(identity, keyed, row, lower) {
+		if !rowShowsText(identity, keyed, row, lower, cells) {
 			keep = append(keep, i)
 		}
 	}

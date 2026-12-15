@@ -485,13 +485,19 @@ func registerPipeFilters() {
 			"route-counts", "route-counts-by-owner", "gr-state",
 		},
 	)
-	command.RegisterTableColumnValues([]string{cmdRibShow},
-		map[string]string{
-			fieldASPath: attributeValueKey, fieldOrigin: attributeValueKey, fieldLocalPref: attributeValueKey,
-			fieldMED: attributeValueKey, fieldCommunities: attributeValueKey,
-			"large-community": attributeValueKey, "extended-community": attributeValueKey,
-		})
-	command.RegisterTableColumnValues([]string{cmdRibRPF}, nil)
+	// Each attribute column shows its "value" child in `| text` and `| table`,
+	// the flags staying in every structured format; `show bgp rib rpf`
+	// answers no attributes, so it declares the empty floor.
+	command.RegisterTableCells([]string{cmdRibShow},
+		command.ChildFieldCell(fieldASPath, attributeValueKey),
+		command.ChildFieldCell(fieldOrigin, attributeValueKey),
+		command.ChildFieldCell(fieldLocalPref, attributeValueKey),
+		command.ChildFieldCell(fieldMED, attributeValueKey),
+		command.ChildFieldCell(fieldCommunities, attributeValueKey),
+		command.ChildFieldCell("large-community", attributeValueKey),
+		command.ChildFieldCell("extended-community", attributeValueKey),
+	)
+	command.RegisterTableCells([]string{cmdRibRPF})
 
 	// Declare address fields covering route rows, best-path rows, Adj-RIB-In
 	// rows, and status row arrays so | resolve and | origin walk them uniformly.

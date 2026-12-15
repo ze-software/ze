@@ -1,5 +1,6 @@
 // Design: docs/architecture/api/commands.md — CLI table rendering
 // Detail: pipe_table_layout.go — depth-limited summaries and width-aware table orientation
+// Related: table_cell.go — the registered table cells drawn in an anchor's place
 // Overview: pipe.go — pipe operator framework (table is one operator)
 //
 // pipe_table.go renders JSON data as nushell-style tables with box-drawing
@@ -24,25 +25,69 @@ type tableStyle struct {
 	plain       bool              // true = space-aligned columns, no box-drawing
 	orders      []ColumnOrder     // the command's declared column orders; nil renders alphabetically
 	request     columnRequest     // what `| select` and `| fill` asked for; it replaces orders rather than joining them
-	values      map[string]string // object field to child shown in its cell
 	labels      map[string]string // object field to heading in row tables
 	width       int               // terminal width in columns; <= 0 means unbounded horizontal
 	maxDepth    int               // 0 = default (1 for tables, 2 for single record), >0 = cap, RenderDepthRecursive = unbounded
 	depth       int               // current nesting depth during recursive rendering
 	orientation TableOrientation  // layout orientation override
+	// registered is every table cell the command path declares, for any view
+	// (table_cell.go); cells is those the invocation's view keeps (forView).
+	registered []TableCell
+	cells      []TableCell
+	// chain is the whole residual chain the style renders for, and chainAt the
+	// index in it of the first operation of the segment being applied: a
+	// counted document applies the chain in two segments, and suppression of a
+	// cell reads every operation before the step in both (cellsAt).
+	chain   []pipeOp
+	chainAt int
+	// live is the cells a rendering step draws, after suppression.
+	live []TableCell
 }
 
 func tableStyleForCommand(path string) tableStyle {
-	values, _ := tableColumnValues.lookup(path)
+	cells, _ := tableCellRegistry.lookup(path)
 	labels, _ := tableColumnLabels.lookup(path)
-	return tableStyle{orders: ColumnsForCommand(path), values: values, labels: labels}
+	return tableStyle{orders: ColumnsForCommand(path), labels: labels, registered: cells, cells: tableCellsForView(cells, "")}
 }
 
 func tableStyleForWords(words []string) tableStyle {
-	values, _ := tableColumnValues.lookupWords(words)
+	cells, _ := tableCellRegistry.lookupWords(words)
 	labels, _ := tableColumnLabels.lookupWords(words)
 	orders, _ := columnRegistry.lookupWords(words)
-	return tableStyle{orders: orders, values: values, labels: labels}
+	return tableStyle{orders: orders, labels: labels, registered: cells, cells: tableCellsForView(cells, "")}
+}
+
+// forView keeps the registered cells that apply to an invocation that ran the
+// declared answer-replacing view the chain partition recorded
+// (pipePartition.view), "" for none.
+func (s tableStyle) forView(view string) tableStyle {
+	s.cells = tableCellsForView(s.registered, view)
+	return s
+}
+
+// withChain records the residual chain the style renders for, so the cells a
+// step draws are judged over the operations before it (cellsAt).
+func (s tableStyle) withChain(ops []pipeOp) tableStyle {
+	s.chain = ops
+	s.chainAt = 0
+	return s
+}
+
+// cellsAt answers the cells that survive the `| select` and `| hide` steps
+// before step, an index into the segment being applied.
+func (s tableStyle) cellsAt(step int) []TableCell {
+	end := min(s.chainAt+step, len(s.chain))
+	return liveTableCells(s.cells, s.chain[:end])
+}
+
+// searchCellsAt answers the cells `| match` and `| exclude` at step search the
+// rendered row through: the live cells on a chain that renders `| text` or
+// `| table`, and none on a structured chain, whose raw values are searched.
+func (s tableStyle) searchCellsAt(step int) []TableCell {
+	if !chainRendersHuman(s.chain) {
+		return nil
+	}
+	return s.cellsAt(step)
 }
 
 func hasTableStyleOp(ops []pipeOp) bool {
@@ -62,6 +107,124 @@ func (s tableStyle) heading(field string) string {
 		return label
 	}
 	return field
+}
+
+// tableCellPlan is the projection of the live cells over the rows of one
+// table or record (projectTableRow): what each row shows in a rendered cell's
+// place, which replaced keys leave the table, and the heading of each anchor a
+// row rendered.
+type tableCellPlan struct {
+	rows    []cellProjection
+	dropped map[string]struct{}
+	labels  map[string]string
+}
+
+// planTableCells evaluates the live cells once per row. A replaced key leaves
+// the table only when at least one row rendered the cell and every row
+// carrying that key rendered it, so no row the cell declined loses a value. A
+// nil entry of rows is a row that is no object, which no cell renders.
+func (s tableStyle) planTableCells(rows []map[string]any) tableCellPlan {
+	if len(s.live) == 0 {
+		return tableCellPlan{}
+	}
+	plan := tableCellPlan{rows: make([]cellProjection, len(rows))}
+	var buf textbuf.Buffer
+	for i, row := range rows {
+		if row == nil {
+			continue
+		}
+		plan.rows[i] = projectTableRow(s.live, row, &buf)
+	}
+	for _, cell := range s.live {
+		if !plan.rendered(cell.Column) {
+			continue
+		}
+		if cell.Label != "" {
+			if plan.labels == nil {
+				plan.labels = make(map[string]string)
+			}
+			plan.labels[cell.Column] = cell.Label
+		}
+		for _, key := range cell.Replaces {
+			if !plan.replacedOnEveryRow(rows, cell.Column, key) {
+				continue
+			}
+			if plan.dropped == nil {
+				plan.dropped = make(map[string]struct{})
+			}
+			plan.dropped[key] = struct{}{}
+		}
+	}
+	return plan
+}
+
+// rendered reports whether at least one row rendered the cell on anchor.
+func (p tableCellPlan) rendered(anchor string) bool {
+	for _, row := range p.rows {
+		if _, shown := row.shown[anchor]; shown {
+			return true
+		}
+	}
+	return false
+}
+
+// replacedOnEveryRow reports whether every row carrying key rendered the cell
+// on anchor that replaces it.
+func (p tableCellPlan) replacedOnEveryRow(rows []map[string]any, anchor, key string) bool {
+	for i, row := range rows {
+		if _, carries := row[key]; !carries {
+			continue
+		}
+		if _, shown := p.rows[i].shown[anchor]; !shown {
+			return false
+		}
+	}
+	return true
+}
+
+func (p tableCellPlan) row(i int) cellProjection {
+	if i < len(p.rows) {
+		return p.rows[i]
+	}
+	return cellProjection{}
+}
+
+// visible answers keys less the replaced keys that leave the table. The anchor
+// keeps its slot in the column order, which was chosen over the whole key set.
+func (p tableCellPlan) visible(keys []string) []string {
+	if len(p.dropped) == 0 {
+		return keys
+	}
+	kept := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if _, gone := p.dropped[key]; gone {
+			continue
+		}
+		kept = append(kept, key)
+	}
+	return kept
+}
+
+// planHeading answers the heading of a column: the label of a cell a row
+// rendered in it, else the column label, else the key.
+func (s tableStyle) planHeading(plan tableCellPlan, key string) string {
+	if label := plan.labels[key]; label != "" {
+		return label
+	}
+	return s.heading(key)
+}
+
+// cellAt renders one field of a row: the text of a cell the row rendered in its
+// place, a ChildFieldCell's child by the generic cell formatter, or the value.
+func (s tableStyle) cellAt(projection cellProjection, key string, value any) tableCell {
+	shown, rendered := projection.shown[key]
+	if !rendered {
+		return s.cellFromValue(value)
+	}
+	if shown.child {
+		return s.cellFromValue(shown.value)
+	}
+	return cellFromString(shown.text)
 }
 
 // tableCell holds pre-rendered cell content, potentially multi-line for nested tables.
@@ -181,12 +344,19 @@ func (s tableStyle) renderMapOfMaps(m map[string]any, childKeys []string) string
 	// The parent keys identify rows (a peer address, a family name), so they
 	// stay alphabetical. Only the child keys are columns.
 	parentKeys := tableSortedKeys(m)
-	childKeys = s.orderKeys(childKeys)
+	children := make([]map[string]any, len(parentKeys))
+	for i, parentKey := range parentKeys {
+		children[i], _ = m[parentKey].(map[string]any)
+	}
+	plan := s.planTableCells(children)
+	childKeys = plan.visible(s.orderKeys(childKeys))
 
 	// All columns: parent key header + child key headers.
 	allCols := make([]string, 0, 1+len(childKeys))
 	allCols = append(allCols, "") // first column has no header (it's the key)
-	allCols = append(allCols, childKeys...)
+	for _, childKey := range childKeys {
+		allCols = append(allCols, s.planHeading(plan, childKey))
+	}
 
 	// Initialize widths from header names.
 	widths := make([]int, len(allCols))
@@ -202,10 +372,10 @@ func (s tableStyle) renderMapOfMaps(m map[string]any, childKeys []string) string
 		if row[0].width > widths[0] {
 			widths[0] = row[0].width
 		}
-		child, _ := m[parentKey].(map[string]any)
+		child := children[rowIdx]
 		for colIdx, childKey := range childKeys {
 			if v, ok := child[childKey]; ok {
-				row[colIdx+1] = s.cellFromField(childKey, v)
+				row[colIdx+1] = s.cellAt(plan.row(rowIdx), childKey, v)
 			} else {
 				row[colIdx+1] = cellFromString("")
 			}
@@ -248,7 +418,13 @@ func (s tableStyle) renderRecord(m map[string]any) string {
 
 func (s tableStyle) renderRecordWithHeadings(m map[string]any, useHeadings bool) string {
 	s = s.withDefaultMaxDepth(defaultRecordMaxDepth)
-	keys := s.orderKeys(tableSortedKeys(m))
+	// For each cell the record renders, its replaced keys leave and its text
+	// takes the anchor's value. A record no cell renders (the speaker header
+	// above a table of peers) renders untouched, and its nested lists render
+	// with the same cells.
+	plan := s.planTableCells([]map[string]any{m})
+	projection := plan.row(0)
+	keys := plan.visible(s.orderKeys(tableSortedKeys(m)))
 	if len(keys) == 0 {
 		return emptyMarker
 	}
@@ -261,7 +437,8 @@ func (s tableStyle) renderRecordWithHeadings(m map[string]any, useHeadings bool)
 	var lists []listSection
 	canExpandNested := !s.exceedsMaxDepth(s.depth + 1)
 	for _, k := range keys {
-		if canExpandNested {
+		_, shown := projection.shown[k]
+		if canExpandNested && !shown {
 			if arr, isList := objectList(m[k]); isList {
 				lists = append(lists, listSection{key: k, arr: arr})
 				continue
@@ -271,12 +448,12 @@ func (s tableStyle) renderRecordWithHeadings(m map[string]any, useHeadings bool)
 	}
 
 	if len(lists) == 0 {
-		return s.renderKeyValues(m, scalarKeys, useHeadings)
+		return s.renderKeyValues(m, scalarKeys, useHeadings, plan)
 	}
 
 	var b textbuf.Buffer
 	if len(scalarKeys) > 0 {
-		b.WriteString(s.renderKeyValues(m, scalarKeys, useHeadings))
+		b.WriteString(s.renderKeyValues(m, scalarKeys, useHeadings, plan))
 	}
 	nestedStyle := s.nested()
 	for _, section := range lists {
@@ -294,7 +471,7 @@ func (s tableStyle) renderRecordWithHeadings(m map[string]any, useHeadings bool)
 	return b.String()
 }
 
-func (s tableStyle) renderKeyValues(m map[string]any, keys []string, useHeadings bool) string {
+func (s tableStyle) renderKeyValues(m map[string]any, keys []string, useHeadings bool, plan tableCellPlan) string {
 	keyCells := make([]tableCell, len(keys))
 	valCells := make([]tableCell, len(keys))
 	keyWidth, valWidth := 0, 0
@@ -304,8 +481,11 @@ func (s tableStyle) renderKeyValues(m map[string]any, keys []string, useHeadings
 		if useHeadings {
 			label = s.heading(k)
 		}
+		if cellLabel := plan.labels[k]; cellLabel != "" {
+			label = cellLabel
+		}
 		keyCells[i] = cellFromString(label)
-		valCells[i] = s.cellFromField(k, m[k])
+		valCells[i] = s.cellAt(plan.row(0), k, m[k])
 		if keyCells[i].width > keyWidth {
 			keyWidth = keyCells[i].width
 		}
@@ -357,13 +537,20 @@ func (s tableStyle) renderList(arr []any) string {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	keys = s.orderKeys(keys)
+	// The cells are evaluated once per row, and the matrix holds the rendered
+	// text, so width fitting and every orientation measure a cell as shown.
+	objects := make([]map[string]any, len(arr))
+	for i, item := range arr {
+		objects[i], _ = item.(map[string]any)
+	}
+	plan := s.planTableCells(objects)
+	keys = plan.visible(s.orderKeys(keys))
 
 	// Initialize headings and widths from header names.
 	headings := make([]string, len(keys))
 	widths := make([]int, len(keys))
 	for i, k := range keys {
-		headings[i] = s.heading(k)
+		headings[i] = s.planHeading(plan, k)
 		widths[i] = displayWidth(headings[i])
 	}
 
@@ -375,7 +562,7 @@ func (s tableStyle) renderList(arr []any) string {
 		for colIdx, k := range keys {
 			if ok {
 				if v, exists := m[k]; exists {
-					row[colIdx] = s.cellFromField(k, v)
+					row[colIdx] = s.cellAt(plan.row(rowIdx), k, v)
 				} else {
 					row[colIdx] = cellFromString("")
 				}
@@ -421,17 +608,6 @@ func (s tableStyle) renderPrimitiveList(arr []any) string {
 	}
 	b.WriteString(s.drawBorder(widths, '└', '┴', '┘'))
 	return b.String()
-}
-
-func (s tableStyle) cellFromField(key string, value any) tableCell {
-	if child, declared := s.values[key]; declared {
-		if object, ok := value.(map[string]any); ok {
-			if shown, found := object[child]; found {
-				value = shown
-			}
-		}
-	}
-	return s.cellFromValue(value)
 }
 
 // cellFromValue creates a table cell from any JSON value.
@@ -606,9 +782,9 @@ func (s tableStyle) orderKeys(keys []string) []string {
 // every caller has already sorted alphabetically. Nothing is dropped.
 //
 // A command declares one order per record shape, so the order applied here is
-// the one that names the most of these keys. That is what tells the peer rows
-// of `show bgp` from the record that carries them. Both hold "uptime",
-// and only the key set says which record is being rendered.
+// the one that fits these keys best (bestColumnOrder). That is what tells the
+// peer rows of `show bgp` from the record that carries them. Both hold
+// "uptime", and only the key set says which record is being rendered.
 func (s tableStyle) declaredKeys(keys []string) []string {
 	order := bestColumnOrder(s.orders, keys)
 	if len(order) == 0 {
@@ -678,7 +854,12 @@ func (s tableStyle) fillKeys(keys, rest []string) []string {
 }
 
 // bestColumnOrder returns the declared order that names the most of keys, and
-// nil when no order names any of them. A tie goes to the order declared first.
+// nil when no order names any of them. An equal count goes to the tighter
+// order, the one with fewer of its names absent from keys, and only when that
+// is equal too to the order declared first. So the order a record renders in
+// is the declaration that fits its key set, whichever order a package declares
+// its orders in: a compact row a short order names whole is not drawn in the
+// order of a long one that also names every key it holds.
 func bestColumnOrder(orders []ColumnOrder, keys []string) ColumnOrder {
 	if len(orders) == 0 {
 		return nil
@@ -690,7 +871,7 @@ func bestColumnOrder(orders []ColumnOrder, keys []string) ColumnOrder {
 	}
 
 	var best ColumnOrder
-	bestHits := 0
+	bestHits, bestAbsent := 0, 0
 	for _, order := range orders {
 		hits := 0
 		for _, name := range order {
@@ -698,9 +879,19 @@ func bestColumnOrder(orders []ColumnOrder, keys []string) ColumnOrder {
 				hits++
 			}
 		}
+		absent := len(order) - hits
 		if hits > bestHits {
-			best = order
-			bestHits = hits
+			best, bestHits, bestAbsent = order, hits, absent
+			continue
+		}
+		if hits == 0 {
+			continue
+		}
+		if hits < bestHits {
+			continue
+		}
+		if absent < bestAbsent {
+			best, bestAbsent = order, absent
 		}
 	}
 	return best

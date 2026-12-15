@@ -77,7 +77,7 @@ func RenderRecordsWithOptions(
 	command, ops := parsePipeChain(input)
 	style := tableStyleForCommand(command)
 	part := partitionPipeChain(command, ops)
-	style = applyRenderOptions(style, opts, part.renderDepth)
+	style = applyRenderOptions(style, opts, part.renderDepth).forView(part.view)
 	chain, meta := part.residual, part.meta
 	if msg := ValidatePipes(chain); msg != "" {
 		return RecordAnswer{}, errors.New(msg)

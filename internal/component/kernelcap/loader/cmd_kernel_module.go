@@ -184,10 +184,10 @@ func runKernelModuleLoad(args []string, stdout, stderr io.Writer, runLoad module
 	answer := buildKernelModuleLoadAnswer(rec)
 
 	if pipeStr != "" {
-		return renderKernelModuleLoadPiped(answer, line, stdout, stderr)
+		return renderKernelModuleLoadPiped(answer, &line, stdout, stderr)
 	}
 	if env.Get(envKeyCLIFormat) != "" {
-		return renderKernelModuleLoadPiped(answer, line, stdout, stderr)
+		return renderKernelModuleLoadPiped(answer, &line, stdout, stderr)
 	}
 	return renderKernelModuleLoadText(answer, stdout, stderr)
 }
@@ -228,7 +228,7 @@ func buildKernelModuleLoadAnswer(rec *kernelcap.LoadRecord) KernelModuleLoadAnsw
 	return answer
 }
 
-func renderKernelModuleLoadPiped(answer KernelModuleLoadAnswer, line command.LocalLine, stdout, stderr io.Writer) int {
+func renderKernelModuleLoadPiped(answer KernelModuleLoadAnswer, line *command.LocalLine, stdout, stderr io.Writer) int {
 	encoded, err := json.Marshal(answer)
 	if err != nil {
 		writeOperErr(stderr, opererr.Wrap(err,

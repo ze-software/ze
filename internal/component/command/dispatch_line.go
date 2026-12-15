@@ -185,7 +185,7 @@ func scanDispatchLine(input string) (DispatchLine, int, error) {
 	ops := expandPipeChainWords(scanned.tokens, chainPipeOps(chain.operations))
 	line.part = partitionPipeChainWords(commandPart, scanned.tokens, ops)
 	if hasTableStyleOp(line.part.residual) {
-		line.style = tableStyleForWords(scanned.tokens)
+		line.style = tableStyleForWords(scanned.tokens).forView(line.part.view)
 	}
 	line.style = applyRenderOptions(line.style, RenderOptions{}, line.part.renderDepth)
 	return line, scanned.pipeAt, nil

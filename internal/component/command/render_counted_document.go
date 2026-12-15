@@ -33,9 +33,13 @@ func RenderCountedDocumentWithOptions(
 		// Each selection runs once on the original document. Count its actual
 		// result before a later format adds table lines or wrapper metadata.
 		// Both segments retain the whole chain's field ordering and render options.
+		// The style keeps the whole chain, so a `| match` in the first segment
+		// still knows the chain renders `| text` or `| table` and searches the
+		// rendered row, and the cells the second segment draws are judged over
+		// every operation before its format (tableStyle.cellsAt).
 		style := plan.style
 		style.request = columnsInChain(plan.ops)
-		style = applyRenderModifiers(style, plan.ops)
+		style = applyRenderModifiers(style, plan.ops).withChain(plan.ops)
 		rendered, problem = applyPipesWithStyle(document, plan.ops[:last+1], nil, style, pipeSurfaceOneShot)
 		if problem != "" {
 			return "", RecordAnswer{}, errors.New(problem)
@@ -45,6 +49,7 @@ func RenderCountedDocumentWithOptions(
 		if !chainInjectsMetadata(plan.ops, meta) {
 			meta = nil
 		}
+		style.chainAt = last + 1
 		rendered, problem = applyPipesWithStyle(rendered, plan.ops[last+1:], meta, style, pipeSurfaceOneShot)
 	}
 	if problem != "" {
@@ -120,7 +125,7 @@ func prepareCanonicalDocumentPipes(input, sessionFormat string, saveAllowed bool
 	}
 	plan.style = tableStyleForCommand(plan.command)
 	part := partitionPipeChain(plan.command, plan.ops)
-	plan.style = applyRenderOptions(plan.style, opts, part.renderDepth)
+	plan.style = applyRenderOptions(plan.style, opts, part.renderDepth).forView(part.view)
 	plan.command, plan.declared, plan.ops, plan.meta = part.command, part.declared, part.residual, part.meta
 	if problem := validatePipesForSurfaceAfterReplace(plan.command, plan.ops, pipeSurfaceOneShot, saveAllowed, part.answerReplaced); problem != "" {
 		return plan, problem

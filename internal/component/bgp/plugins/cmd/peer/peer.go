@@ -121,6 +121,19 @@ var bgpOverviewPeerRowColumns = slices.DeleteFunc(slices.Clone(bgpPeerRowColumns
 	return name == summaryFieldFamilyNegotiated
 })
 
+// bgpStatusPeerRowColumns orders the health rows of `show bgp | status`
+// (buildStatusPeerRow): every key such a row can carry, in the relative order
+// the overview order gives them, so a health row renders in one layout whether
+// or not some row carries reason-detail or next-retry. A configured peer with
+// no session (buildConfiguredOnlyPeerRow) also carries group and local-as,
+// which only the overview order names: where such a row is in the table the
+// overview order wins, and every column keeps the same place.
+var bgpStatusPeerRowColumns = command.ColumnOrder{
+	fieldAddress, fieldName, fieldRemoteAS,
+	fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail, fieldNextRetry,
+	summaryFieldAdministrativeDown, summaryFieldUpDown, fieldDescription, summaryFieldLastError,
+}
+
 // bgpPeerColumnLabels are the shorter table headings of the peer row fields,
 // on `show bgp peer` and on bare `show bgp` and its views alike.
 var bgpPeerColumnLabels = map[string]string{
@@ -187,6 +200,7 @@ func init() {
 	registerColumns()
 	registerShapes()
 	registerColumnLabels()
+	registerTableCells()
 	registerBgpPipes()
 	registerBgpPeerPipes()
 
@@ -331,7 +345,12 @@ func registerColumns() {
 	command.RegisterColumns([]string{cmdBgpPeer}, bgpPeerRowColumns)
 	// Bare `show bgp` answers the speaker record beside its "peers" rows, and
 	// its two views answer their own records and rows: the `| summary` header
-	// and compact rows, and the `| status` rollup and health rows.
+	// and compact rows, and the `| status` rollup and health rows. A record is
+	// drawn in the order that names most of its keys, an equal count going to
+	// the order with fewer of its names absent (the tighter fit): a compact row
+	// ties the overview order and the summary order wins it, and a health row
+	// of a peer with a session ties the overview order, and the summary order
+	// unless it carries reason-detail or next-retry, and the status order wins.
 	command.RegisterColumns([]string{cmdBgp},
 		command.ColumnOrder{
 			fieldRouterID, fieldLocalAS, fieldUptime,
@@ -341,6 +360,7 @@ func registerColumns() {
 		},
 		bgpOverviewPeerRowColumns,
 		command.ColumnOrder(bgpSummaryPeerFields),
+		bgpStatusPeerRowColumns,
 	)
 
 	// `create bgp peer` answers one record: which peer was created, what AS it

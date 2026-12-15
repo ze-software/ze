@@ -1,6 +1,6 @@
 # Command Model and Pipes (internal/component/command)
 
-Owns Ze's shared command infrastructure: command argument definitions, scanning, matching, binding, and YANG-driven validation; answer shapes, column ordering, and text/record/JSON/table/stream renderers; the pipe operator catalog, pipe aliases, and tree/filter/sort/save pipeline; local and local-data command registries; surface-availability predicates (`AnswerSurface`); CLI grammar checks (`grammar`); and root-command/commit registries (`registry`). Must remain owner-agnostic and hold no protocol- or plugin-specific commands or help text.
+Owns Ze's shared command infrastructure: command argument definitions, scanning, matching, binding, and YANG-driven validation; answer shapes, column ordering, registered table cells (`RegisterTableCells`, `ChildFieldCell`: one human cell drawn from several fields in `| text` and `| table`, searched by `| match` on a human chain), and text/record/JSON/table/stream renderers; the pipe operator catalog, pipe aliases, and tree/filter/sort/save pipeline; local and local-data command registries; surface-availability predicates (`AnswerSurface`); CLI grammar checks (`grammar`); and root-command/commit registries (`registry`). Must remain owner-agnostic and hold no protocol- or plugin-specific commands or help text.
 
 ## Primary design document (read first)
 

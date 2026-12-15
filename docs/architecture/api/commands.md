@@ -5038,11 +5038,50 @@ built, from the command string the wrapper already holds, and it reaches
 alphabetical keys, because a program reads those three and key order carries no
 meaning for a program.
 
-A command can also declare the child value to display for an object-valued
-column. BGP route tables display each path attribute's value in one cell.
-Structured formats continue to include the attribute flags. A column keeps
-its original field name, and selection and matching still run on the original
-answer.
+A command can also declare table cells, with `RegisterTableCells`: in
+`| text` and `| table` alone, one column of its rows (the anchor, a real JSON
+key the row emits) renders as text a formatter builds from one or more fields
+of the row, and further columns the cell replaces are hidden where it renders.
+A cell carries its anchor (`Column`), the view it applies to (`View`: empty for
+every invocation, or one declared answer-replacing view such as `summary`, so
+`show bgp | summary` and its shorthand `show bgp summary` draw it and bare
+`show bgp` and `show bgp | status` do not), an optional heading (`Label`,
+falling back to the column labels), the keys it replaces (`Replaces`), the keys
+its formatter reads (`Inputs`, empty meaning the anchor alone) and the
+formatter (`Render`), which reads one row through `TableRow` and appends the
+cell's text to a reused buffer, declining a row it does not draw (the speaker
+header of `show bgp | summary`, which has no `state`). `TableRow` answers
+whether each key held a value of the kind read, and its number text keeps the
+digits the pipe decoder kept, so a count no producer answered never reads as
+`0`. The registry inherits and floors as the column orders do, and
+`RegisterChildBoundary` confines it. Registration refuses, with a `BUG:` panic
+at `init()`, an empty path, an empty anchor, no formatter, an anchor among its
+own replaced keys, and two cells whose views overlap and that share an anchor,
+share a replaced key, or where one's anchor is the other's replaced key, so the
+cells of one invocation are disjoint. The chain partition records the declared
+view the chain ran (`pipePartition.view`), and every place that builds the
+table style keeps the cells registered for that view (`tableStyle.forView`).
+
+One row projection (`projectTableRow`) serves three consumers: the multi-row
+table in every orientation, where a replaced key leaves only when at least one
+row drew the cell and every row carrying that key drew it; the one-row card and
+every record, where a record no cell draws renders untouched; and `| match` and
+`| exclude` before the format on a chain that renders `| text` or `| table`
+(explicit or the default, the counted-document route included), which search
+the cell's text in place of its anchor's value with the replaced keys left out,
+so `show bgp | summary | match disabled` keeps the peer whose cell reads
+`disabled`. A chain ending in `| json`, `| yaml`, `| ndjson` or `| raw` searches
+the raw values, and the row itself is never changed, so `| where`, `| sort` and
+every structured format read the separate fields. A `| hide` naming the anchor
+or an input, a `| select` without `| fill` leaving out an input, and a
+`| select` naming a replaced key suppress the cell, judged over the operations
+before the step that draws or searches, so the raw fields render rather than a
+cell drawn from a partial row. `ChildFieldCell` builds the cell that shows one
+child of an object-valued column: BGP route tables display each path
+attribute's `value` in one cell, drawn by the generic cell formatter, while
+the structured formats keep the attribute flags; a row whose column holds no
+such child shows the raw object. On a human chain `| match` searches that
+shown value, and the flags are searched on a structured chain.
 
 A command can also declare a heading for a column of a row table, with
 `RegisterTableColumnLabels`. `show bgp peer` heads its peer rows as an operator
@@ -5067,7 +5106,10 @@ horizontal columns overflow, and fall back to stacked vertical blocks when both
 overflow. Explicit `| transpose` (banded across the screen), `| vertical`, and
 `| wide` override auto-fit. Structured formats (`| json`, `| yaml`, `| ndjson`,
 `| raw`) keep their data shape unchanged across all widths and depths.
-<!-- source: internal/component/command/column_order.go -- RegisterTableColumnValues, RegisterTableColumnLabels -->
+<!-- source: internal/component/command/column_order.go -- RegisterTableColumnLabels, RegisterChildBoundary -->
+<!-- source: internal/component/command/table_cell.go -- TableCell, TableRow, RegisterTableCells, ChildFieldCell, tableCellSuppressed, projectTableRow -->
+<!-- source: internal/component/command/pipe_partition.go -- pipePartition.view -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/state_cell.go -- registerTableCells, renderSummaryStateCell -->
 <!-- source: internal/component/command/pipe_table.go -- tableStyle.heading, tableStyle.renderRecord, tableStyle.renderList -->
 <!-- source: internal/component/command/pipe_table_layout.go -- tableStyle.renderTableMatrix, tableStyle.renderAutoFitMatrix, tableStyle.renderTransposedMatrix, tableStyle.renderVerticalBlocks, summarizeMap, summarizeSlice -->
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
@@ -5075,7 +5117,14 @@ overflow. Explicit `| transpose` (banded across the screen), `| vertical`, and
 A command declares one order per record shape. `show bgp peer` renders an
 outer record and a list of peer rows. Both carry an `uptime` key in a different
 position. So the renderer applies the declaration that names the most of the
-keys in the record it has in hand.
+keys in the record it has in hand (`bestColumnOrder`). An equal count goes to
+the tighter order, the one with fewer of its names absent from the record, and
+only when that is equal too to the order declared first, so the order a record
+renders in does not depend on the order a package declares its orders in: the
+compact rows of `show bgp | summary` tie the overview order of bare `show bgp`
+on hits and render in the summary order, which names fewer keys they lack, and
+the `| status` health rows render in an order of their own for the same
+reason.
 
 ### `| select`, `| hide`, and `| fill`: the operator's own answer
 

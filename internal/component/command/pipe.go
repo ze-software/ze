@@ -516,7 +516,7 @@ func applyRenderModifiers(style tableStyle, ops []pipeOp) tableStyle {
 
 func applyPipesStyled(output string, ops []pipeOp, meta pipeChainMeta, style tableStyle) (string, string) {
 	style.request = columnsInChain(ops)
-	style = applyRenderModifiers(style, ops)
+	style = applyRenderModifiers(style, ops).withChain(ops)
 	return applyPipesWithStyle(output, ops, meta, style, pipeSurfaceOneShot)
 }
 
@@ -525,7 +525,7 @@ func applyPipesStyled(output string, ops []pipeOp, meta pipeChainMeta, style tab
 // event the chain removed, which RunStreamPipes writes nothing for.
 func applyStreamEventPipes(event string, ops []pipeOp, meta pipeChainMeta, style tableStyle) (string, string) {
 	style.request = columnsInChain(ops)
-	style = applyRenderModifiers(style, ops)
+	style = applyRenderModifiers(style, ops).withChain(ops)
 	return applyPipesWithStyle(event, ops, meta, style, pipeSurfaceStream)
 }
 
@@ -594,7 +594,10 @@ func applyPipesWithStyle(output string, ops []pipeOp, meta pipeChainMeta, style 
 				result = kept
 				continue
 			}
-			matched, msg := applyMatch(result, op.arg)
+			// On a chain that renders `| text` or `| table`, the search reads
+			// each row as it is rendered, the text of its table cells in place
+			// of their anchors (searchCellsAt); the row itself is unchanged.
+			matched, msg := applyMatchShown(result, op.arg, style.searchCellsAt(i))
 			if msg != "" {
 				// On a line-rendered surface (where the chain ends in a line
 				// format such as default `| text`), a self-describing answer
@@ -630,7 +633,7 @@ func applyPipesWithStyle(output string, ops []pipeOp, meta pipeChainMeta, style 
 				result = kept
 				continue
 			}
-			excluded, msg := applyExclude(result, op.arg)
+			excluded, msg := applyExcludeShown(result, op.arg, style.searchCellsAt(i))
 			if msg != "" {
 				if hasTextFormatOp(ops) {
 					drawn, found, renderMsg := applyRegisteredText(result)
@@ -687,7 +690,9 @@ func applyPipesWithStyle(output string, ops []pipeOp, meta pipeChainMeta, style 
 			result = applyNDJSON(result)
 			lineFormatExecuted = true
 		case pipeTable:
-			result = applyTableStyled(result, style)
+			drawing := style
+			drawing.live = style.cellsAt(i)
+			result = applyTableStyled(result, drawing)
 			lineFormatExecuted = true
 		case pipeText:
 			// An answer whose owner registered a drawing for its envelope key
@@ -700,8 +705,10 @@ func applyPipesWithStyle(output string, ops []pipeOp, meta pipeChainMeta, style 
 			if found {
 				result = drawn
 			} else {
-				style.plain = true
-				result = applyTableStyled(result, style)
+				drawing := style
+				drawing.plain = true
+				drawing.live = style.cellsAt(i)
+				result = applyTableStyled(result, drawing)
 			}
 			lineFormatExecuted = true
 		case pipeYAML:
@@ -1380,6 +1387,14 @@ func hasLogOp(ops []pipeOp) bool {
 // A rendered answer still greps lines, because after `| text` the rows ARE
 // lines and that is what the reader asked for.
 func applyMatch(input, pattern string) (string, string) {
+	return applyMatchShown(input, pattern, nil)
+}
+
+// applyMatchShown is applyMatch reading each row as it is rendered: cells are
+// the table cells the chain draws (tableStyle.searchCellsAt), whose text is
+// searched in place of their anchors' raw values, the keys they replace left
+// out. With no cells the raw values are searched.
+func applyMatchShown(input, pattern string, cells []TableCell) (string, string) {
 	var data any
 	if err := decodePipeJSON(strings.NewReader(strings.TrimSpace(input)), &data); err != nil {
 		return applyMatchLines(input, pattern), ""
@@ -1388,7 +1403,7 @@ func applyMatch(input, pattern string) (string, string) {
 	if !ok {
 		return "", rowOperatorRefusal("match", pattern, data)
 	}
-	return matchRows(input, data, rows, keys, key, pattern), ""
+	return matchRows(input, data, rows, keys, key, pattern, cells), ""
 }
 
 // applyEventMatch is match over one event of a stream. A stream's rows are its
@@ -1417,7 +1432,7 @@ func applyEventMatch(event, pattern string) (kept string, remains bool) {
 
 // matchRows keeps the rows of data, decoded from input, whose values hold
 // pattern, and answers data with only those rows.
-func matchRows(input string, data any, rows []any, keys []string, key, pattern string) string {
+func matchRows(input string, data any, rows []any, keys []string, key, pattern string, cells []TableCell) string {
 	lower := strings.ToLower(pattern)
 	keyed := keys != nil
 	keep := make([]int, 0, len(rows))
@@ -1426,7 +1441,7 @@ func matchRows(input string, data any, rows []any, keys []string, key, pattern s
 		if keyed {
 			identity = keys[i]
 		}
-		if rowHoldsText(identity, keyed, row, lower) {
+		if rowShowsText(identity, keyed, row, lower, cells) {
 			keep = append(keep, i)
 		}
 	}
@@ -1465,7 +1480,7 @@ func RowHoldsText(row []byte, pattern string) (bool, error) {
 // values, lowercased and written one after the other with a space between
 // them, hold lowerPattern. A text that spans two values is therefore found
 // when the values follow each other in the row, in the sorted order of their
-// field names (appendValueText).
+// field names (appendShownValueText).
 //
 // identity is the key a row is listed under when its answer is keyed by
 // identity (keyed true). It IS a value to a reader: it is the peer address
@@ -1474,11 +1489,21 @@ func RowHoldsText(row []byte, pattern string) (bool, error) {
 // lowerPattern MUST already be lower case: each caller lowers it once for
 // all the rows it judges.
 func rowHoldsText(identity string, keyed bool, row any, lowerPattern string) bool {
+	return rowShowsText(identity, keyed, row, lowerPattern, nil)
+}
+
+// rowShowsText is rowHoldsText over the row as it is rendered: each object of
+// the row, at every depth, is projected through cells (projectTableRow), the
+// one projection the table renderer draws, so `| match` finds the word an
+// operator reads in a cell and no longer finds a replaced key's raw value.
+// With no cells it is rowHoldsText.
+func rowShowsText(identity string, keyed bool, row any, lowerPattern string, cells []TableCell) bool {
 	var hay textbuf.Buffer
 	if keyed {
 		hay.Str(strings.ToLower(identity)).Byte(' ')
 	}
-	appendValueText(&hay, row)
+	var scratch textbuf.Buffer
+	appendShownValueText(&hay, row, cells, &scratch)
 	return strings.Contains(hay.String(), lowerPattern)
 }
 
@@ -1493,25 +1518,36 @@ func applyMatchLines(input, pattern string) string {
 	return b.String()
 }
 
-// appendValueText writes a row's VALUES, lowercased, for matching against.
+// appendShownValueText writes a row's VALUES, lowercased, for matching against,
+// each object projected through
+// cells: a rendered cell's text stands in its anchor's place and the keys it
+// replaces are skipped. scratch is the buffer the cells render into; it MAY be
+// nil when cells is empty.
 //
-// The field NAMES are deliberately left out. Matching the marshaled row would
-// make `| match state` keep every row that has a state field, which is every
-// row, and a filter that always matches is worse than one that never does.
-func appendValueText(buf *textbuf.Buffer, v any) {
+// The field NAMES are deliberately left out: matching them would make
+// `| match state` keep every row that has a state field, which is every row.
+func appendShownValueText(buf *textbuf.Buffer, v any, cells []TableCell, scratch *textbuf.Buffer) {
 	switch typed := v.(type) {
 	case map[string]any:
+		projection := projectTableRow(cells, typed, scratch)
 		keys := make([]string, 0, len(typed))
 		for name := range typed {
 			keys = append(keys, name)
 		}
 		slices.Sort(keys)
 		for _, name := range keys {
-			appendValueText(buf, typed[name])
+			if _, replaced := projection.replaced[name]; replaced {
+				continue
+			}
+			if shown, rendered := projection.shown[name]; rendered {
+				buf.Str(strings.ToLower(shown.text)).Byte(' ')
+				continue
+			}
+			appendShownValueText(buf, typed[name], cells, scratch)
 		}
 	case []any:
 		for _, item := range typed {
-			appendValueText(buf, item)
+			appendShownValueText(buf, item, cells, scratch)
 		}
 	case string:
 		buf.Str(strings.ToLower(typed)).Byte(' ')
@@ -1951,7 +1987,7 @@ func processPipesChecked(input string) (command string, format func(string) stri
 	}
 	style := tableStyleForCommand(command)
 	part := partitionPipeChain(command, ops)
-	style = applyRenderOptions(style, RenderOptions{}, part.renderDepth)
+	style = applyRenderOptions(style, RenderOptions{}, part.renderDepth).forView(part.view)
 	command, ops, meta := part.command, part.residual, part.meta
 	if msg := validatePipesForSurfaceAfterReplace(command, ops, pipeSurfaceOneShot, true, part.answerReplaced); msg != "" {
 		return command, nil, msg
@@ -2074,7 +2110,7 @@ func processStreamPipes(input, sessionFormat string, saveAllowed bool) (cmd stri
 	}
 	style := tableStyleForCommand(cmd)
 	part := partitionPipeChain(cmd, ops)
-	style = applyRenderOptions(style, RenderOptions{}, part.renderDepth)
+	style = applyRenderOptions(style, RenderOptions{}, part.renderDepth).forView(part.view)
 	cmd, ops, meta := part.command, part.residual, part.meta
 	// The caller MUST hand these to the handler it starts, as every route
 	// hands the declared list (ContextWithPipeOperations for a handler that
