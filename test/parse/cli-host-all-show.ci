@@ -2,9 +2,10 @@
 # VALIDATES: offline fallback -- `show host | recursive | json` runs the in-process
 #            host tree when no daemon is reachable, aggregating every section so
 #            the top-level object carries cpu / memory / kernel / platform keys,
-#            and retired `ze show host all` is refused with pipe guidance.
+#            and `ze show host all`, a word show host does not take, gets the
+#            ordinary leftover-word refusal naming its views.
 # PREVENTS: regressions where show host silently requires a daemon, drops one
-#           of its section keys, or silently accepts retired `show host all`.
+#           of its section keys, or silently accepts `show host all`.
 # PLATFORM: host inventory reads /proc + /sys; the non-linux detectors
 # return ErrUnsupported at build time so the underlying feature cannot
 # succeed. Skip on darwin per rules/os-specific-tests.md.
@@ -29,4 +30,8 @@ expect=stdout:contains="platform"
 
 cmd=foreground:seq=2:exec=ze show host all
 expect=exit:code=1
-expect=stderr:contains=show host | recursive
+expect=stderr:contains="show host all" holds the word all, which show host does not take
+expect=stderr:pattern=show host declares no argument or view that takes them; its views, typed after a pipe, are cpu, .*recursive
+expect=stderr:contains=fix: show host | cpu
+reject=stderr:pattern=show host \| recursive
+reject=stdout:pattern=(?s).

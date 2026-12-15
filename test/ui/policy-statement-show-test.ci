@@ -105,7 +105,7 @@ cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start policy-show-test.conf:name=daemon:ready=Ze running.
 
 # Wait for peer establishment before querying show policy commands.
-cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp" established:exit=0
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer" established:exit=0
 expect=stdout:contains=OK:
 
 # 1. `show policy list` reports configured statement (with rule count and default) and pure-data prefix-list.

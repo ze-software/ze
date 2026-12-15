@@ -7,7 +7,8 @@ tmpfs=.support-out-keep:terminator=EOF_KEEP
 placeholder so the runner allocates an isolated working dir
 EOF_KEEP
 
-cmd=foreground:seq=1:exec=ze request support archive --module version --json --output .
+# `| json` renders the manifest the local route answers (support.Answer).
+cmd=foreground:seq=1:exec=ze request support archive --module version --output . | json
 expect=exit:code=0
 expect=stdout:contains="schema-version"
 expect=stdout:contains="archive-path"

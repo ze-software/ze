@@ -1,10 +1,12 @@
-# Does the native commit CLI ignore recorded reds and reject retired red
-# admissions, end to end? Its real argument parser and composition require
+# Does the native commit CLI ignore recorded reds and refuse the words
+# structural-red-ok and broken-head-fix, which commit create does not take,
+# end to end? Its real argument parser and composition require
 # the functional route in addition to callable Create tests.
 #
 # A text carrier is prepared over the original three related/no-path/unreached
-# indexes without admission. Both retired keywords must name their body
-# replacement. Modified-Go carrier coverage, including the same three indexes
+# indexes without admission. Each of the two words gets the ordinary refusal
+# of an argument keyword the action does not declare (keywordOf), naming the
+# word and the keywords commit create takes. Modified-Go carrier coverage, including the same three indexes
 # plus malformed and no-path/unreached controls, is preserved separately in
 # TestRunnerGoCreateIgnoresRecordedReds. The real Go composition guard and its
 # full-checkout error-inventory floors are unchanged.
@@ -17,4 +19,4 @@ expect=stdout:contains=scratch-repo-ready
 expect=stdout:contains=owned-red-not-refused
 expect=stdout:contains=blind-red-not-refused
 expect=stdout:contains=unreached-red-not-refused
-expect=stdout:contains=retired-red-admissions-name-the-body
+expect=stdout:contains=red-admission-keywords-refused

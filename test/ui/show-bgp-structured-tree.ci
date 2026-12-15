@@ -1,20 +1,28 @@
-# Test: Unified `show bgp` structured tree, peer/family narrowing, lazy views, and retired-path refusals.
+# Test: The BGP structured tree: bare `show bgp` answers the whole BGP data,
+#       `show bgp peer` answers the peer rows, with peer/family narrowing, lazy
+#       views, and the answers to words `show bgp` and `show bgp peer` do not take.
 #
-# QUESTION: Through a live daemon and `ze cli -c` over SSH, does unified `show bgp`
-# emit `peers` as a JSON array (carrying `address` and `peer`) beside
-# `peers-not-established`, serve `| status`, `| summary`, `| peers`,
-# `| limit peer`, `| limit family`, `| capabilities`, `| statistics`, and
-# `| history`, and refuse all five retired `show bgp` subcommands with actionable
-# Stage 3 fixes?
+# QUESTION: Through a live daemon and `ze cli -c` over SSH, does bare `show bgp`
+# emit the speaker figures and `peers` as a JSON array of rows (carrying
+# `address` and `name`) beside `peers-not-established`, serve `| status` and
+# `| summary`, does `show bgp peer` answer the peer rows themselves as a JSON
+# array and serve `| limit peer`, `| limit family`, `| capabilities`,
+# `| statistics` and `| history` (also as the one view word
+# `show bgp peer history`), and is a word after `show bgp` that names no child
+# or view refused as a leftover word `show bgp` does not take, never read as a peer?
 # WHY NOT A UNIT TEST: Unit tests dispatch against a mock reactor in-process;
 # only a live daemon with a real BGP session over SSH proves config loading,
 # live FSM history recording, capability negotiation, client/daemon pipe
-# partitioning, and YANG/dispatcher retired-path routing end-to-end.
+# partitioning, and YANG/dispatcher routing end-to-end.
 #
-# VALIDATES: spec-show-bgp-structured-tree User Story 1, AC-1, AC-2, AC-3, AC-K1.
+# VALIDATES: spec-show-bgp-structured-tree User Story 1, AC-1, AC-2, AC-3, AC-K1,
+#   as docs/architecture/api/commands.md, Design decisions, the three 2026-12-14
+#   rows moved the peer rows to `show bgp peer` and left the whole data on
+#   bare `show bgp`.
 # PREVENTS: identity-keyed `peers` maps surviving, missing `peers-not-established`,
 #   eager serialization of lazy `history`, broken `| limit peer` / `| limit family`
-#   or view pipes, or retired paths remaining accepted or lacking Stage 3 fixes.
+#   or view pipes, a word after `show bgp` read as a peer, or bare `show bgp`
+#   refusing instead of answering its data.
 
 option=timeout:value=120s
 option=env:var=ZE_CONFIG_DIR:value=.
@@ -99,106 +107,137 @@ cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start show-bgp.conf:name=daemon:ready=Ze running.
 
 # State barrier: wait until edge1 reaches Established and core2 is visible.
-cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp | json compact" '"peers-established":1' '"peers-not-established":1' '"peer":"edge1"' '"state":"established"':timeout=30s:exit=0
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp | json compact" '"peers-established":1' '"peers-not-established":1' '"name":"edge1"' '"state":"established"':timeout=30s:exit=0
 expect=stdout:contains=OK:
 
-# AC-1, AC-K1: Bare `show bgp | json` emits `peers` as a JSON array holding
-# `address` and `peer` beside `peers-not-established`, omitting lazy `history`.
+# AC-1, AC-K1: Bare `show bgp | json` emits the speaker figures and `peers` as a
+# JSON array holding `address` and `name` beside `peers-not-established`,
+# omitting lazy `history`.
 cmd=foreground:seq=5:exec=ze cli -c "show bgp | json compact":exit=0
 expect=stdout:contains="peers":[
 reject=stdout:contains="peers":{
 expect=stdout:contains="address":"127.0.0.1"
-expect=stdout:contains="peer":"edge1"
+expect=stdout:contains="name":"edge1"
 expect=stdout:contains="address":"192.0.2.2"
-expect=stdout:contains="peer":"core2"
+expect=stdout:contains="name":"core2"
 expect=stdout:contains="peers-configured":2
 expect=stdout:contains="peers-established":1
 expect=stdout:contains="peers-not-established":1
 reject=stdout:contains="history":[
 
-# AC-1: `show bgp | status | json` reports speaker health rollups.
+# AC-1: `show bgp | status | json` reports speaker health rollups: core2, the
+# failed peer, is the one peer down.
 cmd=foreground:seq=6:exec=ze cli -c "show bgp | status | json compact":exit=0
 expect=stdout:contains="peers-configured":2
 expect=stdout:contains="peers-established":1
-expect=stdout:contains="peers-not-established":1
+expect=stdout:contains="peers-down":1
 expect=stdout:contains="healthy":false
 expect=stdout:contains="peers":[
 
-# AC-1: `show bgp | summary | json` returns router aggregates and compact peers.
+# AC-1: `show bgp | summary | json` returns the speaker header and compact peers.
 cmd=foreground:seq=7:exec=ze cli -c "show bgp | summary | json compact":exit=0
 expect=stdout:contains="router-id":"198.51.100.254"
-expect=stdout:contains="peers-not-established":1
+expect=stdout:contains="peers-down":1
 expect=stdout:contains="peers":[
-expect=stdout:contains="peer":"edge1"
+expect=stdout:contains="name":"edge1"
 reject=stdout:contains="timers":{
 reject=stdout:contains="messages":{
 
-# AC-1: `show bgp | peers | json` returns the peer row array without aggregates.
-cmd=foreground:seq=8:exec=ze cli -c "show bgp | peers | json compact":exit=0
+# AC-1: `show bgp peer | json` returns the peer row array without aggregates.
+cmd=foreground:seq=8:exec=ze cli -c "show bgp peer | json compact":exit=0
 expect=stdout:pattern=^\[
-expect=stdout:contains="peer":"edge1"
-expect=stdout:contains="peer":"core2"
+expect=stdout:contains="name":"edge1"
+expect=stdout:contains="name":"core2"
 reject=stdout:contains="peers-configured"
 
-# AC-2: `show bgp | limit peer edge1 | capabilities | json`.
-cmd=foreground:seq=9:exec=ze cli -c "show bgp | limit peer edge1 | capabilities | json compact":exit=0
-expect=stdout:contains="peers":[
+# AC-2: `show bgp peer | limit peer edge1 | capabilities | json`.
+# A `| limit` before `| json` wraps the bare peer row list in `{"data":[...],"pipe":[...]}`.
+cmd=foreground:seq=9:exec=ze cli -c "show bgp peer | limit peer edge1 | capabilities | json compact":exit=0
+expect=stdout:pattern=^\{"data":\[
+expect=stdout:contains="pipe":[{"arg":"peer edge1","op":"limit"}]
 expect=stdout:contains="address":"127.0.0.1"
-expect=stdout:contains="peer":"edge1"
+expect=stdout:contains="name":"edge1"
 expect=stdout:contains="negotiation-complete":true
 reject=stdout:contains="core2"
 reject=stdout:contains="192.0.2.2"
 
-# AC-2: `show bgp | limit peer edge1 | statistics | json`.
-cmd=foreground:seq=10:exec=ze cli -c "show bgp | limit peer edge1 | statistics | json compact":exit=0
-expect=stdout:contains="peers":[
+# AC-2: `show bgp peer | limit peer edge1 | statistics | json`.
+cmd=foreground:seq=10:exec=ze cli -c "show bgp peer | limit peer edge1 | statistics | json compact":exit=0
+expect=stdout:pattern=^\{"data":\[
+expect=stdout:contains="pipe":[{"arg":"peer edge1","op":"limit"}]
 expect=stdout:contains="address":"127.0.0.1"
-expect=stdout:contains="peer":"edge1"
+expect=stdout:contains="name":"edge1"
 expect=stdout:contains="rate-updates-received"
 reject=stdout:contains="core2"
 reject=stdout:contains="192.0.2.2"
 
-# AC-2: `show bgp | limit peer edge1 | history | json`.
-cmd=foreground:seq=11:exec=ze cli -c "show bgp | limit peer edge1 | history | json compact":exit=0
+# AC-2: `show bgp peer | limit peer edge1 | history | json`.
+cmd=foreground:seq=11:exec=ze cli -c "show bgp peer | limit peer edge1 | history | json compact":exit=0
 expect=stdout:contains="transitions":[
 expect=stdout:contains="address":"127.0.0.1"
-expect=stdout:contains="peer":"edge1"
+expect=stdout:contains="name":"edge1"
 expect=stdout:contains="ESTABLISHED"
 reject=stdout:contains="core2"
 reject=stdout:contains="192.0.2.2"
 
-# AC-2: `show bgp | limit family ipv4/unicast | json` narrows to IPv4 peers only.
-cmd=foreground:seq=12:exec=ze cli -c "show bgp | limit family ipv4/unicast | json compact":exit=0
-expect=stdout:contains="family":"ipv4/unicast"
-expect=stdout:contains="peers-in-family":1
-expect=stdout:contains="peer":"edge1"
+# AC-2: `show bgp peer | limit family ipv4/unicast | json` narrows to IPv4 peers
+# only: edge1's row, which negotiated the family, and not core2's.
+cmd=foreground:seq=12:exec=ze cli -c "show bgp peer | limit family ipv4/unicast | json compact":exit=0
+expect=stdout:pattern=^\{"data":\[
+expect=stdout:contains="pipe":[{"arg":"family ipv4/unicast","op":"limit"}]
+expect=stdout:contains="name":"edge1"
 expect=stdout:contains="family-negotiated":true
 reject=stdout:contains="core2"
 reject=stdout:contains="192.0.2.2"
 
-# AC-3: Retired paths fail with non-zero exit and exact Stage 3 replacement fixes.
-cmd=foreground:seq=13:exec=ze cli -c "show bgp peer":exit=1
-expect=stderr:contains=show bgp
-reject=stdout:contains="peers":[
+# AC-2: the same narrowing holds exactly one peer.
+cmd=foreground:seq=13:exec=ze cli -c "show bgp peer | limit family ipv4/unicast | count | json compact":exit=0
+expect=stdout:pattern="count": ?1[,}]
 
-cmd=foreground:seq=14:exec=ze cli -c "show bgp peer history":exit=1
-expect=stderr:contains=show bgp | history
-reject=stdout:contains="transitions":[
+# 2026-12-14, the second row: bare `show bgp` answers the whole BGP data, the
+# speaker figures above every configured peer's row, never a refusal.
+cmd=foreground:seq=14:exec=ze cli -c "show bgp":exit=0
+expect=stdout:contains=198.51.100.254
+expect=stdout:contains=edge1
+expect=stdout:contains=core2
+reject=stderr:contains=is not a whole command
 
-cmd=foreground:seq=15:exec=ze cli -c "show bgp peer rib":exit=1
-expect=stderr:contains=show bgp rib | limit peer
+# 2026-12-09 view-word row: one word naming a view of `show bgp peer` runs
+# that view, so `show bgp peer history` answers as `show bgp peer | history`.
+cmd=foreground:seq=15:exec=ze cli -c "show bgp peer history | json compact":exit=0
+expect=stdout:contains="transitions":[
+expect=stdout:contains="name":"edge1"
+expect=stdout:contains="ESTABLISHED"
+
+# One word that names no view is the peer selector: `rib` is no child of
+# `show bgp peer`, and no peer is named rib.
+cmd=foreground:seq=16:exec=ze cli -c "show bgp peer rib":exit=1
+expect=stderr:contains=no BGP peer matches "rib"
+expect=stderr:contains=fix: show bgp peer | limit peer core2
+reject=stderr:contains=show bgp rib | limit peer
 reject=stdout:contains="routes":[
 
-cmd=foreground:seq=16:exec=ze cli -c "show bgp health":exit=1
-expect=stderr:contains=show bgp | status
+# 2026-12-14: bare `show bgp` answers the whole BGP data and declares no default
+# selector, so a word after it that names no child subject or view gets the
+# ordinary leftover-word refusal, never read as a peer selector.
+cmd=foreground:seq=17:exec=ze cli -c "show bgp health":exit=1
+expect=stderr:contains="show bgp health" holds the word health, which show bgp does not take
+expect=stderr:contains=show bgp declares no argument or view that takes them
+expect=stderr:contains=fix: show bgp | recursive
+reject=stderr:contains=show bgp | status
+reject=stderr:contains=no BGP peer matches
 reject=stdout:contains="healthy"
 
-cmd=foreground:seq=17:exec=ze cli -c "show bgp family ipv4 unicast":exit=1
-expect=stderr:contains=show bgp | limit family ipv4/unicast
+# 2026-12-13: three words after `show bgp peer` get the leftover-word refusal,
+# its fix the `| limit` form with no family made up from the words typed.
+cmd=foreground:seq=18:exec=ze cli -c "show bgp peer family ipv4 unicast":exit=1
+expect=stderr:contains="show bgp peer family ipv4 unicast" holds the words family ipv4 unicast, which show bgp peer does not take
+expect=stderr:contains=fix: show bgp peer | limit peer 192.0.2.1
+reject=stderr:contains=limit family ipv4/unicast
 reject=stdout:contains="peers-in-family"
 
 reject=stderr:pattern=panic
 reject=stderr:pattern=fatal error
 
-cmd=stop:seq=18:name=daemon:signal=term
-cmd=stop:seq=19:name=peer1
+cmd=stop:seq=19:name=daemon:signal=term
+cmd=stop:seq=20:name=peer1

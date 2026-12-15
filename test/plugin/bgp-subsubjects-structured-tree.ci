@@ -169,15 +169,16 @@ expect=stdout:contains=OK:
 cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp healthcheck | status | json compact" '"probes-up":1' '"probes-down":1':timeout=30s:exit=0
 expect=stdout:contains=OK:
 
-# --- Route Server (AC-9) ---
+# --- Route Server (AC-9; AC-4 `name` on peer rows) ---
 cmd=foreground:seq=9:exec=ze cli -c "show bgp rs | json compact":exit=0
 expect=stdout:contains="running":true
 expect=stdout:contains="lifecycle":{
 expect=stdout:contains="peers":[
-expect=stdout:contains="peer":"rs1"
+expect=stdout:contains="name":"rs1"
 expect=stdout:contains="address":"127.0.0.1"
-expect=stdout:contains="peer":"rs2"
+expect=stdout:contains="name":"rs2"
 expect=stdout:contains="address":"127.0.0.2"
+reject=stdout:contains="peer":"
 
 cmd=foreground:seq=10:exec=ze cli -c "show bgp rs | status | json compact":exit=0
 expect=stdout:contains="running":true
@@ -188,9 +189,9 @@ expect=stdout:contains="peers-down":0
 reject=stdout:contains="peers":[
 
 cmd=foreground:seq=11:exec=ze cli -c "show bgp rs | limit peer rs1 | json compact":exit=0
-expect=stdout:contains="peer":"rs1"
+expect=stdout:contains="name":"rs1"
 expect=stdout:contains="address":"127.0.0.1"
-reject=stdout:contains="peer":"rs2"
+reject=stdout:contains="name":"rs2"
 reject=stdout:contains="rs2"
 
 # One word after `show bgp rs` is its default selector's value, so `peers` is
@@ -211,7 +212,7 @@ expect=stdout:contains="peers-total":2
 # One peer typed after the command is the default selector's value: it answers
 # as `show bgp rs | limit peer rs1` (seq 11).
 cmd=foreground:seq=14:exec=ze cli -c "show bgp rs rs1 | json compact":exit=0
-expect=stdout:contains="peer":"rs1"
+expect=stdout:contains="name":"rs1"
 expect=stdout:contains="address":"127.0.0.1"
 reject=stdout:contains="rs2"
 

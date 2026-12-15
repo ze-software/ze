@@ -2,10 +2,11 @@
 # VALIDATES: offline fallback -- `show host | nics | json` runs the in-process
 #            host tree when no daemon is reachable, producing a named JSON
 #            envelope of physical interfaces with link-speed-mbps and carrier
-#            fields sourced from /sys/class/net, and retired `ze show host nic`
-#            is refused with `show host | nics` guidance.
+#            fields sourced from /sys/class/net, and `ze show host nic`, a word
+#            show host does not take, gets the ordinary leftover-word refusal
+#            naming its views.
 # PREVENTS: regressions where show host | nics silently requires a daemon,
-#           drops its canonical kebab-case fields, or accepts retired `show host nic`.
+#           drops its canonical kebab-case fields, or accepts `show host nic`.
 # PLATFORM: host inventory walks /sys/class/net; the darwin detector
 # (nic_other.go) returns ErrUnsupported at build time so the underlying
 # feature cannot succeed. Skip on darwin per rules/os-specific-tests.md.
@@ -28,4 +29,8 @@ expect=stdout:contains="carrier"
 
 cmd=foreground:seq=2:exec=ze show host nic
 expect=exit:code=1
-expect=stderr:contains=show host | nics
+expect=stderr:contains="show host nic" holds the word nic, which show host does not take
+expect=stderr:pattern=show host declares no argument or view that takes them; its views, typed after a pipe, are cpu, .*nics
+expect=stderr:contains=fix: show host | cpu
+reject=stderr:pattern=show host \| nics
+reject=stdout:pattern=(?s).

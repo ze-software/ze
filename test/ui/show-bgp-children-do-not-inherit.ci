@@ -1,23 +1,22 @@
-# Test: no command under `show bgp` answers the `summary` and `peers` aliases.
+# Test: no command under `show bgp` answers the views and aliases `show bgp peer` declares.
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
 #
-# VALIDATES: spec-cli-show-bgp-is-the-command AC-7 and assumption A-1, through
-#            the real daemon rather than the registry. `registerAliases`
-#            (internal/component/bgp/plugins/cmd/peer/peer.go) declares the two
-#            aliases on `show bgp`, and a lookup takes the longest registered
-#            command path that prefixes the command, so every path below the
-#            parent would answer them unless its branch declares emptiness.
-# PREVENTS:  `show bgp peer <selector> detail | peers` selecting a `peers` key
-#            that answer does not carry and printing nothing, instead of saying
-#            the operator named an operator that does not exist here.
+# VALIDATES: `show bgp peer` declares the `history` and `session-facts` views
+#            and the `capabilities` and `statistics` aliases (short names for a
+#            `| select` over the peer row), and `RegisterChildBoundary`
+#            (internal/component/bgp/plugins/cmd/peer/peer.go) keeps each of
+#            them off the sibling subjects `show bgp update-delay` and
+#            `show bgp rib`, through the real daemon rather than the registry.
+#            `peers` is driven too: no `show bgp` subject declares it, so each
+#            refuses it as any name it does not take.
+# PREVENTS:  `show bgp rib | statistics` or `show bgp update-delay | history`
+#            answering through a view inherited from `show bgp peer`, instead of
+#            saying the operator named an operator that does not exist there.
 #
-#            The SELECTOR spellings are the reason this file drives the peer
-#            branch. The registry resolves the string the operator typed, and
-#            the dispatcher folds `192.0.2.1` out of the middle of it to reach
-#            the handler. So `show bgp peer detail` is not a prefix of
-#            `show bgp peer 192.0.2.1 detail`, and a registration per leaf
-#            leaves the typed spelling resolving `show bgp` after all. The unit
-#            table cannot catch a daemon that stops folding selectors.
+#            The control runs first: `show bgp peer | text` must carry the
+#            configured peer 192.0.2.1 and `show bgp | summary | text` the
+#            router-id, so a refusal below is a refusal of the inheritance and
+#            not of a feature that never ran.
 #
 # The daemon runs with an ephemeral SSH listener; ZE_SSH_* carry the credentials
 # `ze cli` has no flags for. The peers never establish, and nothing here needs

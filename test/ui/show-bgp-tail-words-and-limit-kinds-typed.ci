@@ -1,10 +1,10 @@
-# Test: the words typed after `show bgp` and `show bgp rib` get the ordinary
-#       answer of their grammar, and their `| limit family` and
+# Test: the words typed after `show bgp peer` and `show bgp rib` get the
+#       ordinary answer of their grammar, and their `| limit family` and
 #       `| limit protocol` values are judged by the owner's value kinds, each
 #       refusal with its exact fix.
 #
 # QUESTION: Through a live daemon and `ze cli -c` over SSH, does the dispatcher
-# judge the words after `show bgp` and `show bgp rib` by the command's grammar
+# judge the words after `show bgp peer` and `show bgp rib` by the command's grammar
 # alone (one word the default selector's value, a lone view word its view,
 # two or more words the leftover-word refusal, a view word inside a longer line
 # the pipe-operation refusal), recognise no former spelling of either command,
@@ -19,9 +19,11 @@
 # proves what an operator is told on the real route.
 #
 # VALIDATES: spec-cli-command-rationalization-families AC-11 (the `| limit
-#   family` and `| limit protocol` kinds on `show bgp` and `show bgp rib`), and
-#   docs/architecture/api/commands.md, Design decisions, 2026-12-13 (a former
-#   spelling gets the ordinary refusal of the words it holds).
+#   family` and `| limit protocol` kinds on `show bgp peer` and `show bgp rib`),
+#   and docs/architecture/api/commands.md, Design decisions, 2026-12-13 (a
+#   former spelling gets the ordinary refusal of the words it holds) and
+#   2026-12-14 (the peers are the subject `show bgp peer`, whose one word is
+#   the peer selector).
 # PREVENTS: a short form accepted as a family, an unregistered family on
 #   `show bgp rib` answered with no rows, a refused word copied into a fix, a
 #   former spelling recognised and answered with the spelling that replaced it,
@@ -94,20 +96,21 @@ cmd=background:seq=2:exec=ze start tail.conf:name=daemon:ready=Ze running.
 cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show bgp rib | received | count | json compact" '"count":0':timeout=30s:exit=0
 expect=stdout:contains=OK:
 
-# 2026-12-13: one word is the value of the default key `peer`, so the short
-# form `ipv4` runs as `show bgp | limit peer ipv4`, and no peer is named ipv4.
-cmd=foreground:seq=4:exec=ze cli -c "show bgp ipv4":exit=1
+# 2026-12-13, 2026-12-14: one word is the value of the default key `peer`, so
+# the short form `ipv4` runs as `show bgp peer | limit peer ipv4`, and no peer
+# is named ipv4.
+cmd=foreground:seq=4:exec=ze cli -c "show bgp peer ipv4":exit=1
 expect=stderr:contains=no BGP peer matches "ipv4"
 expect=stderr:contains=The peers you may see are peer1 (127.0.0.2)
-expect=stderr:contains=fix: show bgp | limit peer peer1
+expect=stderr:contains=fix: show bgp peer | limit peer peer1
 reject=stderr:contains=limit family
 reject=stderr:contains=retired
 
-# AC-11: `| limit family` on `show bgp` takes registered names only.
-cmd=foreground:seq=5:exec=ze cli -c "show bgp | limit family ipv4":exit=1
+# AC-11: `| limit family` on `show bgp peer` takes registered names only.
+cmd=foreground:seq=5:exec=ze cli -c "show bgp peer | limit family ipv4":exit=1
 expect=stderr:contains=unknown BGP family ipv4
 expect=stderr:contains=Registered address families are
-expect=stderr:contains=fix: show bgp | limit family ipv4/unicast
+expect=stderr:contains=fix: show bgp peer | limit family ipv4/unicast
 
 # AC-11: the same on `show bgp rib`, whose `family` key declares the same kind.
 # Red before AC-11: the RIB matched the raw string and answered no rows.
@@ -146,50 +149,54 @@ reject=stderr:contains=retired
 
 # AC-11: no grammar takes `foo bar`, so the generic leftover refusal answers
 # and no `| limit family` fix is made up.
-cmd=foreground:seq=11:exec=ze cli -c "show bgp foo bar":exit=1
-expect=stderr:contains="show bgp foo bar" holds the words foo bar, which show bgp does not take
-expect=stderr:contains=fix: show bgp | limit peer 192.0.2.1
+cmd=foreground:seq=11:exec=ze cli -c "show bgp peer foo bar":exit=1
+expect=stderr:contains="show bgp peer foo bar" holds the words foo bar, which show bgp peer does not take
+expect=stderr:contains=fix: show bgp peer | limit peer 192.0.2.1
 reject=stderr:contains=limit family
 reject=stderr:contains=is a retired spelling
 
 # 2026-12-13: three words are never the default selector's value, whatever
 # they spell, so `family ipv6 multicast` gets the leftover-word refusal and
 # no `| limit family` fix.
-cmd=foreground:seq=12:exec=ze cli -c "show bgp family ipv6 multicast":exit=1
-expect=stderr:contains="show bgp family ipv6 multicast" holds the words family ipv6 multicast, which show bgp does not take
-expect=stderr:contains=fix: show bgp | limit peer 192.0.2.1
+cmd=foreground:seq=12:exec=ze cli -c "show bgp peer family ipv6 multicast":exit=1
+expect=stderr:contains="show bgp peer family ipv6 multicast" holds the words family ipv6 multicast, which show bgp peer does not take
+expect=stderr:contains=fix: show bgp peer | limit peer 192.0.2.1
 reject=stderr:contains=limit family
 reject=stderr:contains=retired
 
-# 2026-12-13: `history` after two other words is no view of `show bgp`, so the
-# former peer-history spelling gets the leftover-word refusal.
+# 2026-12-13: `history` after a selector word is no view of `show bgp peer`
+# (the word below the subject is the child floor, which declares no pipe
+# operation), so the two words get the leftover-word refusal, never the pipe
+# form of a view the line did not type alone.
 cmd=foreground:seq=13:exec=ze cli -c "show bgp peer 192.0.2.1 history":exit=1
-expect=stderr:contains="show bgp peer 192.0.2.1 history" holds the words peer 192.0.2.1 history, which show bgp does not take
-expect=stderr:contains=fix: show bgp | limit peer 192.0.2.1
-reject=stderr:contains=fix: show bgp | history
+expect=stderr:contains="show bgp peer 192.0.2.1 history" holds the words 192.0.2.1 history, which show bgp peer does not take
+expect=stderr:contains=fix: show bgp peer | limit peer 192.0.2.1
+reject=stderr:contains=fix: show bgp peer | history
 reject=stderr:contains=retired
 
 # AC-11 matching rule: a word is never taken as the leading word of a longer
-# tail.
-cmd=foreground:seq=14:exec=ze cli -c "show bgp health foo":exit=1
-expect=stderr:contains="show bgp health foo" holds the words health foo, which show bgp does not take
+# tail. `| status` is declared on bare `show bgp`, not on `show bgp peer`; followed by a word
+# that is no operation, it is no view typed as an argument either.
+cmd=foreground:seq=14:exec=ze cli -c "show bgp peer status foo":exit=1
+expect=stderr:contains="show bgp peer status foo" holds the words status foo, which show bgp peer does not take
 reject=stderr:contains=is a retired spelling
 reject=stderr:contains=fix: show bgp | status
 
 # The tail is judged before the pipe chain: `ipv4` is the default peer key's
-# value, refused as `show bgp | limit peer ipv4 | capabilities` is, never a
+# value, refused as `show bgp peer | limit peer ipv4 | capabilities` is, never a
 # refusal of the pipe.
-cmd=foreground:seq=15:exec=ze cli -c "show bgp ipv4 | capabilities":exit=1
+cmd=foreground:seq=15:exec=ze cli -c "show bgp peer ipv4 | capabilities":exit=1
 expect=stderr:contains=no BGP peer matches "ipv4"
-expect=stderr:contains=fix: show bgp | limit peer peer1
+expect=stderr:contains=fix: show bgp peer | limit peer peer1
 reject=stderr:contains=limit family
 reject=stderr:contains=retired
 
-# 2026-12-13: a word spelled like a family is a peer selector after `show bgp`,
-# never a family: `ipv4/unicast` runs as `show bgp | limit peer ipv4/unicast`.
-cmd=foreground:seq=16:exec=ze cli -c "show bgp ipv4/unicast":exit=1
+# 2026-12-13: a word spelled like a family is a peer selector after
+# `show bgp peer`, never a family: `ipv4/unicast` runs as
+# `show bgp peer | limit peer ipv4/unicast`.
+cmd=foreground:seq=16:exec=ze cli -c "show bgp peer ipv4/unicast":exit=1
 expect=stderr:contains=no BGP peer matches "ipv4/unicast"
-expect=stderr:contains=fix: show bgp | limit peer peer1
+expect=stderr:contains=fix: show bgp peer | limit peer peer1
 reject=stderr:contains=limit family
 reject=stderr:contains=retired
 

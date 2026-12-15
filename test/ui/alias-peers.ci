@@ -1,12 +1,13 @@
-# Test: `show bgp | peers` answers the peer rows and nothing else.
+# Test: `show bgp | select peers` and `show bgp peer` answer the peer rows and nothing else.
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
 #
-# VALIDATES: spec-cli-pipe-aliases AC-5. The alias expands to
-#            `select peers`, whose value is an array the table renderer draws
-#            as rows. The expansion happens in the client, between ParsePipe and
-#            foldFilters, so this file drives the real daemon to prove the
-#            operator's word reached ApplyPipes rather than a unit test's
-#            renderer.
+# VALIDATES: spec-cli-command-rationalization-show-bgp-peer AC-1, AC-4 and
+#            spec-cli-pipe-aliases AC-5. `show bgp | select peers` selects the
+#            peer rows out of the whole BGP data with no outer aggregate,
+#            `show bgp peer` answers the same peer rows directly, retired
+#            `show bgp peer | peers` is refused as an unknown pipe filter, and
+#            an argument after a pipe alias (`show host | cpu established`) is
+#            refused by name.
 #
 # The daemon runs with an ephemeral SSH listener; ZE_SSH_* carry the credentials
 # `ze cli` has no flags for. The peers never establish, and nothing here needs

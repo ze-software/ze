@@ -1,8 +1,13 @@
-# Test: ze run prints deprecation error with migration hints
-# VALIDATES: ze run is replaced by direct verb dispatch
-# PREVENTS: users silently getting no output from removed command
+# Test: `ze run` is no command, so it gets the ordinary unknown-command refusal
+# VALIDATES: `ze run help` exits 1 naming run as an unknown command, as any word
+#            ze does not know is refused (zeDispatch), with no answer that
+#            recognises run as a former command.
+# PREVENTS: users silently getting no output from a word ze does not know, or a
+#           former spelling answered with the spelling that replaced it
+#           (docs/architecture/api/commands.md, the 2026-12-13 row).
 
 cmd=foreground:seq=1:exec=ze run help
 expect=exit:code=1
-expect=stderr:contains=replaced
-expect=stderr:contains=ze show
+expect=stderr:contains=unknown command: run
+reject=stderr:contains=has been replaced
+reject=stderr:contains=direct verb dispatch

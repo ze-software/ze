@@ -3,7 +3,7 @@
 # out as a checkout (the binary at bin/le, a launcher script at ./le that
 # records any run), and types into bash and zsh at a pseudo-terminal: ./le sp
 # completes to spec, spec cl to claim, commit create lists its live keywords
-# and none of the retired three, a used keyword is not offered again, an enum
+# and no keyword it does not take, a used keyword is not offered again, an enum
 # keyword's values complete, and the same through the word le on PATH. fish
 # answers complete -C for both spellings. The callback writes records only and
 # nothing on stderr, ze le answers the same candidates, and with bin/le absent

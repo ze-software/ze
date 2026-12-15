@@ -1,4 +1,4 @@
-# Test: Unified `show bgp rib | adj-rib-in`, `| adj-rib-in | status`, `| pre-policy`, and retired-path refusals.
+# Test: Unified `show bgp rib | adj-rib-in`, `| adj-rib-in | status`, `| pre-policy`, and refusals of words `show bgp` does not take.
 #
 # QUESTION: Through a live daemon running `bgp-adj-rib-in` with two eBGP peers
 # and opt-in pre-policy retention, does `show bgp rib | adj-rib-in | json` forward
@@ -6,17 +6,21 @@
 # `address`, `peer`, and nested `attributes`, does `show bgp rib | adj-rib-in | status | json`
 # return a `peers[]` row array holding `address` and `routes`, does
 # `show bgp rib | pre-policy | limit peer <sel> | json` return original pre-policy
-# routes, and do retired `show bgp adj-rib-in*` paths refuse with exact Stage 3 fixes?
+# routes, and do words `show bgp` does not take (`show bgp adj-rib-in*`) get the
+# ordinary leftover-word refusal naming no retired replacement?
 # WHY NOT A UNIT TEST: Unit tests invoke `AdjRIBInManager` or stub dispatchers
 # directly; only a live daemon proves `cmd/rib` `forwardRibRoutes` ->
 # `ForwardToPlugin` -> `bgp-adj-rib-in` hidden `request bgp adj-rib-in query-*`
-# commands alongside real wire UPDATE capture, import filtering, and retired-path
-# refusals over SSH.
+# commands alongside real wire UPDATE capture, import filtering, and ordinary
+# leftover-word refusals over SSH.
 #
-# VALIDATES: spec-show-bgp-structured-tree User Story 4, AC-7, AC-K2, R-6.
+# VALIDATES: spec-show-bgp-structured-tree User Story 4, AC-7, AC-K2, R-6;
+#   spec-cli-command-rationalization-show-bgp-peer AC-2 (ordinary refusals of
+#   words `show bgp` does not take, naming no retired replacement).
 # PREVENTS: map-keyed `adj-rib-in` or `status` `peers` payloads surviving, broken
 #   cross-plugin forwarding from `show bgp rib` to `bgp-adj-rib-in`, broken
-#   `| pre-policy | limit peer`, or retired `show bgp adj-rib-in*` paths executing.
+#   `| pre-policy | limit peer`, or `show bgp adj-rib-in*` executing or printing
+#   a retired replacement spelling.
 
 option=timeout:value=120s
 option=env:var=ZE_CONFIG_DIR:value=.
@@ -188,17 +192,31 @@ expect=stdout:contains="prefix":"203.0.113.0/24"
 expect=stdout:contains="med":{"optional":true,"partial":false,"transitive":false,"value":100}
 reject=stdout:contains="192.0.2.0/24"
 
-# AC-7: Retired `show bgp adj-rib-in*` paths refuse with exact Stage 3 fixes.
+# AC-2 (2026-12-13, 2026-12-14): `show bgp` answers the whole BGP data and
+# declares no `adj-rib-in` child or argument, so `show bgp adj-rib-in*` gets the
+# ordinary leftover-word refusal (problem, why, fix) with no retired replacement.
 cmd=foreground:seq=11:exec=ze cli -c "show bgp adj-rib-in":exit=1
-expect=stderr:contains=show bgp rib | adj-rib-in
+expect=stderr:contains="show bgp adj-rib-in" holds the word adj-rib-in, which show bgp does not take
+expect=stderr:contains=show bgp declares no argument or view that takes them
+expect=stderr:contains=fix: show bgp |
+reject=stderr:contains=show bgp rib | adj-rib-in
+reject=stderr:contains=retired
 reject=stdout:contains="routes":[
 
 cmd=foreground:seq=12:exec=ze cli -c "show bgp adj-rib-in status":exit=1
-expect=stderr:contains=show bgp rib | adj-rib-in | status
+expect=stderr:contains="show bgp adj-rib-in status" holds the words adj-rib-in status, which show bgp does not take
+expect=stderr:contains=show bgp declares no argument or view that takes them
+expect=stderr:contains=fix: show bgp |
+reject=stderr:contains=show bgp rib | adj-rib-in | status
+reject=stderr:contains=retired
 reject=stdout:contains="total-routes"
 
 cmd=foreground:seq=13:exec=ze cli -c "show bgp adj-rib-in pre-policy":exit=1
-expect=stderr:contains=show bgp rib | pre-policy
+expect=stderr:contains="show bgp adj-rib-in pre-policy" holds the words adj-rib-in pre-policy, which show bgp does not take
+expect=stderr:contains=show bgp declares no argument or view that takes them
+expect=stderr:contains=fix: show bgp |
+reject=stderr:contains=show bgp rib | pre-policy
+reject=stderr:contains=retired
 reject=stdout:contains="coverage":[
 
 reject=stderr:pattern=panic

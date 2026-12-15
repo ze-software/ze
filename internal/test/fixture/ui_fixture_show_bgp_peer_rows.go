@@ -405,11 +405,11 @@ system {
 			return err
 		}
 
-		several, err := rowsOf(ctx, fixture, cliEnv, severalCommand)
+		several, err := pipedRowsOf(ctx, fixture, cliEnv, severalCommand, pipeLimit)
 		if err != nil {
 			return err
 		}
-		one, err := rowsOf(ctx, fixture, cliEnv, oneCommand)
+		one, err := pipedRowsOf(ctx, fixture, cliEnv, oneCommand, pipeLimit)
 		if err != nil {
 			return err
 		}
@@ -504,11 +504,13 @@ system {
 		if err := json.Unmarshal([]byte(firstText), &answered); err != nil {
 			return fmt.Errorf("decode first-row answer %q: %w", firstText, err)
 		}
-		// `show bgp peer` answers the peer rows themselves, a JSON list, so
-		// `| first 1` answers a list of one row with no record around it.
-		first, err := rowsFromValue(answered)
+		// `show bgp peer` answers a JSON list, and a chain carrying row-shaping
+		// operators (`| limit`, `| first`) wraps that list in the `injectPipeMeta`
+		// envelope `{"data": [...], "pipe": [...]}` because a JSON array has no
+		// member to carry the pipe metadata.
+		first, err := pipedRowsFromValue(answered, pipeLimit, pipeFirst)
 		if err != nil {
-			return fmt.Errorf("`| first 1` did not answer rows: %v: %w", answered, err)
+			return fmt.Errorf("`| first 1` did not answer piped rows: %v: %w", answered, err)
 		}
 		if err := fixture.Observe(
 			len(first) == 1,
@@ -625,6 +627,74 @@ func rowsOf(ctx context.Context, fixture peerRowsFixture, env []string, command 
 		return nil, fmt.Errorf("%s did not answer rows: %q: %w", command, text, err)
 	}
 	return rows, nil
+}
+
+// pipedRowsOf runs a `show bgp peer` command whose pipe chain carries
+// row-shaping operators (`| limit`, `| first`), which `command.injectPipeMeta`
+// wraps in `{"data": [...], "pipe": [...]}` because a JSON array has no member
+// to carry the pipe metadata.
+func pipedRowsOf(ctx context.Context, fixture peerRowsFixture, env []string, command string, wantOps ...string) ([]map[string]any, error) {
+	text, err := cli(ctx, fixture, env, command+" | json compact")
+	if err != nil {
+		return nil, err
+	}
+
+	var parsed any
+	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
+		return nil, fmt.Errorf("decode %s answer %q: %w", command, text, err)
+	}
+	rows, err := pipedRowsFromValue(parsed, wantOps...)
+	if err != nil {
+		return nil, fmt.Errorf("%s did not answer piped rows: %q: %w", command, text, err)
+	}
+	return rows, nil
+}
+
+// pipedRowsFromValue decodes a strict `injectPipeMeta` envelope holding `data`
+// and `pipe` alone, checks that `pipe` lists the expected row-shaping
+// operators in order, and decodes `data` as an array of row objects.
+func pipedRowsFromValue(value any, wantOps ...string) ([]map[string]any, error) {
+	envelope, ok := value.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("got %T, want data/pipe envelope object", value)
+	}
+	if len(envelope) != 2 {
+		return nil, fmt.Errorf("envelope has %d keys, want 2 (data and pipe)", len(envelope))
+	}
+	rawPipe, hasPipe := envelope[pipeCommand]
+	if !hasPipe {
+		return nil, errors.New("envelope omits pipe metadata")
+	}
+	steps, ok := rawPipe.([]any)
+	if !ok {
+		return nil, fmt.Errorf("pipe metadata has type %T, want array", rawPipe)
+	}
+	if len(steps) == 0 {
+		return nil, errors.New("pipe metadata is empty")
+	}
+	ops := make([]string, 0, len(steps))
+	for index, rawStep := range steps {
+		step, ok := rawStep.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("pipe step %d has type %T, want object", index, rawStep)
+		}
+		op, ok := step["op"].(string)
+		if !ok {
+			return nil, fmt.Errorf("pipe step %d op has type %T, want string", index, step["op"])
+		}
+		if op == "" {
+			return nil, fmt.Errorf("pipe step %d omits op", index)
+		}
+		ops = append(ops, op)
+	}
+	if !slices.Equal(ops, wantOps) {
+		return nil, fmt.Errorf("pipe metadata ops %q, want %q", ops, wantOps)
+	}
+	rawData, hasData := envelope["data"]
+	if !hasData {
+		return nil, errors.New("envelope omits data")
+	}
+	return rowsFromValue(rawData)
 }
 
 // peerRowsHoldSelection reports whether every row a pipe alias answered holds

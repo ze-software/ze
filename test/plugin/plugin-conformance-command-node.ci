@@ -1,14 +1,18 @@
 # Test: the conformance checker requires command metadata on the YANG node
 # Spec: spec-cli-command-rationalization-families AC-97 and AC-98
-# Question: Can an external plugin pass conformance with a retired command
-# key or without the summary that belongs on its command node?
+# Question: Can an external plugin pass conformance with a command entry key
+# the declaration does not hold, or without the summary that belongs on its
+# command node?
 # Why not a unit test: the operator runs a program in declare mode. Only the
 # binary proves that the strict decoder, Stage 1 checks, exit status and
 # displayed remedy agree on the declaration the child actually wrote.
-# VALIDATES: the valid declaration passes. Each retired key alone fails
-# decoding, even if empty or false. A missing summary fails help-texts.
-# PREVENTS: an obsolete plugin getting a generic JSON error or an author
-# being sent to change a command entry when its YANG node needs a summary.
+# VALIDATES: the valid declaration passes. Each key the command entry does not
+# hold alone fails decoding with the daemon's own refusal of an unknown key
+# (rpc.DecodeDeclaration), naming the key, even if empty or false. A missing
+# summary fails help-texts.
+# PREVENTS: a key ze does not know being skipped, so the plugin would start
+# without what the key declares, or an author being sent to change a command
+# entry when its YANG node needs a summary.
 
 tmpfs=command-node.sh:terminator=EOF_PLUGIN
 [ "$ZE_PLUGIN_MODE" = declare ] || exit 2
@@ -41,25 +45,35 @@ expect=stdout:contains=add a ze:help statement of one sentence that says what it
 
 cmd=foreground:seq=3:exec=ze show plugin conformance run "sh command-node.sh help" name sample:exit=1
 expect=stdout:pattern=declaration-line +declare +pass
-expect=stdout:pattern=declaration-decodes +declare +fail +the JSON does not decode as a declaration: plugin "sample" sent retired key "help" for command "show sample" at Stage 1
-expect=stdout:contains=remove "help" from the command entry and declare ze:help on the node for "show sample" in the plugin's -cmd module
+expect=stdout:pattern=declaration-decodes +declare +fail +the JSON does not decode as a declaration: plugin "sample" sent a Stage 1 declaration that carries a key ze does not know
+expect=stdout:contains=ze reads every key of a declaration, and a key it skipped would start the plugin without what the key declares
+expect=stdout:contains=json: unknown field "help"
+expect=stdout:contains=fix: remove the key, or spell it as docs/plugin-development/protocol.md lists the keys under "Stage 1: Registration (Plugin to Engine)"
 
 cmd=foreground:seq=4:exec=ze show plugin conformance run "sh command-node.sh short-help" name sample:exit=1
 expect=stdout:pattern=declaration-line +declare +pass
-expect=stdout:pattern=declaration-decodes +declare +fail +the JSON does not decode as a declaration: plugin "sample" sent retired key "short-help" for command "show sample" at Stage 1
-expect=stdout:contains=remove "short-help" from the command entry and declare ze:help on the node for "show sample" in the plugin's -cmd module
+expect=stdout:pattern=declaration-decodes +declare +fail +the JSON does not decode as a declaration: plugin "sample" sent a Stage 1 declaration that carries a key ze does not know
+expect=stdout:contains=ze reads every key of a declaration, and a key it skipped would start the plugin without what the key declares
+expect=stdout:contains=json: unknown field "short-help"
+expect=stdout:contains=fix: remove the key, or spell it as docs/plugin-development/protocol.md lists the keys under "Stage 1: Registration (Plugin to Engine)"
 
 cmd=foreground:seq=5:exec=ze show plugin conformance run "sh command-node.sh description" name sample:exit=1
 expect=stdout:pattern=declaration-line +declare +pass
-expect=stdout:pattern=declaration-decodes +declare +fail +the JSON does not decode as a declaration: plugin "sample" sent retired key "description" for command "show sample" at Stage 1
-expect=stdout:contains=remove "description" from the command entry and declare description on the node for "show sample" in the plugin's -cmd module
+expect=stdout:pattern=declaration-decodes +declare +fail +the JSON does not decode as a declaration: plugin "sample" sent a Stage 1 declaration that carries a key ze does not know
+expect=stdout:contains=ze reads every key of a declaration, and a key it skipped would start the plugin without what the key declares
+expect=stdout:contains=json: unknown field "description"
+expect=stdout:contains=fix: remove the key, or spell it as docs/plugin-development/protocol.md lists the keys under "Stage 1: Registration (Plugin to Engine)"
 
 cmd=foreground:seq=6:exec=ze show plugin conformance run "sh command-node.sh hidden" name sample:exit=1
 expect=stdout:pattern=declaration-line +declare +pass
-expect=stdout:pattern=declaration-decodes +declare +fail +the JSON does not decode as a declaration: plugin "sample" sent retired key "hidden" for command "show sample" at Stage 1
-expect=stdout:contains=remove "hidden" from the command entry and declare ze:hidden on the node for "show sample" in the plugin's -cmd module
+expect=stdout:pattern=declaration-decodes +declare +fail +the JSON does not decode as a declaration: plugin "sample" sent a Stage 1 declaration that carries a key ze does not know
+expect=stdout:contains=ze reads every key of a declaration, and a key it skipped would start the plugin without what the key declares
+expect=stdout:contains=json: unknown field "hidden"
+expect=stdout:contains=fix: remove the key, or spell it as docs/plugin-development/protocol.md lists the keys under "Stage 1: Registration (Plugin to Engine)"
 
 cmd=foreground:seq=7:exec=ze show plugin conformance run "sh command-node.sh args" name sample:exit=1
 expect=stdout:pattern=declaration-line +declare +pass
-expect=stdout:pattern=declaration-decodes +declare +fail +the JSON does not decode as a declaration: plugin "sample" sent retired key "args" for command "show sample" at Stage 1
-expect=stdout:contains=remove "args" from the command entry and declare argument leaves on the node for "show sample" in the plugin's -cmd module
+expect=stdout:pattern=declaration-decodes +declare +fail +the JSON does not decode as a declaration: plugin "sample" sent a Stage 1 declaration that carries a key ze does not know
+expect=stdout:contains=ze reads every key of a declaration, and a key it skipped would start the plugin without what the key declares
+expect=stdout:contains=json: unknown field "args"
+expect=stdout:contains=fix: remove the key, or spell it as docs/plugin-development/protocol.md lists the keys under "Stage 1: Registration (Plugin to Engine)"

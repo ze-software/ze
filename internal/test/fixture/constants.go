@@ -166,9 +166,11 @@ const (
 	fieldFamilyNegotiated    = "family-negotiated" // A peer row's flag, written only under `| limit family`.
 	fieldFile                = "file"
 	fieldFiles               = "files"
+	fieldFlapCount           = "flap-count"
 	fieldImage               = "image"
 	fieldInput               = "input" // The field in a payload.
 	fieldKind                = "kind"
+	fieldLastError           = "last-error"
 	fieldLeaf                = "leaf"
 	fieldLimit               = "limit" // The route limit an L2TP route-overflow diagnostic reports.
 	fieldLocalAS             = "local-as"

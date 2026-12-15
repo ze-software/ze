@@ -29,15 +29,15 @@ var bgpSummaryPeerOrder = []string{
 	"administrative-down", "family-negotiated", "up-down", "established-at",
 	"bgp-version", fieldLocalAS, fieldRouterID, columnUptime,
 	"hostname", "domain", columnDescription, columnGroup,
-	"state-changed", "last-error",
+	"state-changed", fieldLastError,
 	"messages-received", "messages-sent", "session-messages-received", "session-messages-sent",
 	"incoming-queue-updates", "outgoing-queue-work-items", "outgoing-buffer-bytes",
 	"accepted-prefixes", "sent-prefixes",
-	"routes-accepted", "routes-sent",
+	fieldRoutesReceived, fieldRoutesAccepted, "routes-sent",
 	"updates-received", "updates-sent",
 	columnKeepalivesReceived, "keepalives-sent",
 	"eor-received", "eor-sent",
-	"connections-established", columnConnectionsDropped, "flap-count", "connect-retry-counter",
+	"connections-established", columnConnectionsDropped, fieldFlapCount, "connect-retry-counter",
 	"connect", "accept",
 	"timers", "messages", columnCapabilities, columnStatistics,
 }
@@ -63,8 +63,8 @@ var bgpPeerColumnHeadings = map[string]string{
 	"Up/Down": "up-down", "Established (UTC)": "established-at", "Negotiated": "family-negotiated",
 	"MsgRcvd": "messages-received", "MsgSent": "messages-sent", "PfxRcd": "accepted-prefixes",
 	"InQ (UPDATEs)": "incoming-queue-updates", "OutQ (work items)": "outgoing-queue-work-items",
-	"Out buffer (bytes)": "outgoing-buffer-bytes",
-	"PfxSnt":             "sent-prefixes", summaryHeadingUptime: columnUptime, "Description": columnDescription,
+	"Out buffer (bytes)": "outgoing-buffer-bytes", "Flaps": fieldFlapCount, "Last error": fieldLastError,
+	"PfxSnt": "sent-prefixes", summaryHeadingUptime: columnUptime, "Description": columnDescription,
 }
 
 // bgpHeaderCellSeparator is the gap the plain text renderer writes between two

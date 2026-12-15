@@ -1,12 +1,19 @@
 # Test: retired Class S display forms are refused cleanly without compatibility
 #       aliases.
 #
-# The one question: through the live daemon over SSH, are every retired Class S
-# command spelling (`show bgp peer list`, `show bgp peer edge1 detail`,
-# `show bgp peer edge1 history`, `show bgp rib | peer 192.0.2.1`, and
-# `show policy chain peer edge1`) refused cleanly with non-zero exit? Unit tests
-# prove individual handlers; only a live daemon over SSH proves no alias or
-# fallback survives in the full composition root.
+# The one question: through the live daemon over SSH, is every line spelled
+# like a retired Class S display form (`show bgp peer list`,
+# `show bgp peer edge1 detail`, `show bgp peer edge1 history`,
+# `show bgp rib | peer 192.0.2.1`, `show policy chain peer edge1`, and
+# `show interface name eth0 detail`) refused cleanly with non-zero exit by the
+# grammar the command has today, never answered as the form it once was? Unit
+# tests prove individual handlers; only a live daemon over SSH proves no alias
+# or fallback survives in the full composition root.
+#
+# Since `show bgp peer` became the peers' subject (docs/architecture/api/
+# commands.md, Design decisions, 2026-12-14), its one word is the peer selector
+# and two words are left over, so the three `show bgp peer` lines are refused
+# by that grammar, naming no former spelling (2026-12-13).
 #
 # VALIDATES: spec-fixit-selector-narrows-through-a-pipe AC-8, User Story 6.
 # PREVENTS: retired pre-release display forms silently remaining accepted as
@@ -66,20 +73,25 @@ EOF_CONF
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start peers.conf:name=daemon:ready=Ze running.
 
-# 1. Retired `show bgp peer list` is refused.
+# 1. `list` is no view of `show bgp peer`, so it is the peer selector's value,
+#    and no peer is named list.
 cmd=foreground:seq=3:exec=ze cli -c "show bgp peer list":exit=1
-expect=stderr:contains=show bgp
-reject=stdout:contains=192.0.2.1
+expect=stderr:contains=no BGP peer matches "list"
+reject=stdout:contains=65001
 
-# 2. Retired `show bgp peer edge1 detail` is refused.
+# 2. `edge1 detail` is two words, which `show bgp peer` does not take.
 cmd=foreground:seq=4:exec=ze cli -c "show bgp peer edge1 detail":exit=1
 expect=stderr:contains=| limit peer
-reject=stdout:contains=192.0.2.1
+reject=stdout:contains=65001
 
-# 3. Retired `show bgp peer edge1 history` is refused.
+# 3. `edge1 history` is two words, which `show bgp peer` does not take: the
+#    word below the subject is its child floor, so `history` there is no view.
 cmd=foreground:seq=5:exec=ze cli -c "show bgp peer edge1 history":exit=1
-expect=stderr:contains=show bgp | history
-reject=stdout:contains=192.0.2.1
+expect=stderr:contains="show bgp peer edge1 history" holds the words edge1 history, which show bgp peer does not take
+expect=stderr:contains=show bgp peer declares no argument or view that takes them
+expect=stderr:contains=fix: show bgp peer | limit peer 192.0.2.1
+reject=stderr:contains=show bgp | history
+reject=stdout:contains=65001
 
 # 4. Retired `show bgp rib | peer 192.0.2.1` is refused naming unknown pipe filter.
 cmd=foreground:seq=6:exec=ze cli -c "show bgp rib | peer 192.0.2.1":exit=1

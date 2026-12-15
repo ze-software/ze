@@ -1,16 +1,18 @@
-# Test: `show bgp | limit peer <sel>` chains with `| extensive`,
+# Test: `show bgp peer | limit peer <sel>` chains with the peer row,
 #       `| capabilities`, `| statistics`, and residual `| json`, and refuses
-#       declared operations placed after a residual format operator.
+#       declared operations placed after a residual format operator, while the
+#       one-word selector before the pipe is the accepted spelling.
 #
 # The one question: through the live daemon over SSH, do chained declared
 # narrowing and view operations compose cleanly with residual `| json` while
-# placing `| limit` after `| json` is refused naming the reordered command?
+# placing `| limit` after `| json` is refused naming the reordered command, and
+# the selector typed inline (`show bgp peer edge1 | json`) is accepted?
 # Unit tests prove partitioning; only a live daemon proves the SSH exec route
 # preserves full detail/view fields for the narrowed peer and surfaces the
 # reordering fix.
 #
 # VALIDATES: spec-fixit-selector-narrows-through-a-pipe AC-3, AC-4, User Story 3.
-# PREVENTS: chained `| limit` + `| extensive`/`| capabilities`/`| statistics`
+# PREVENTS: chained `| limit` + the row/`| capabilities`/`| statistics`
 #   dropping detail fields, leaking other peers, or accepting out-of-order pipes.
 
 option=timeout:value=60s
@@ -69,8 +71,8 @@ EOF_CONF
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=2:exec=ze start peers.conf:name=daemon:ready=Ze running.
 
-# Narrowed extensive detail formatted as JSON includes full detail fields for edge1 alone.
-cmd=foreground:seq=3:exec=ze cli -c "show bgp | limit peer edge1 | extensive | json":exit=0
+# The narrowed peer row formatted as JSON includes full detail fields for edge1 alone.
+cmd=foreground:seq=3:exec=ze cli -c "show bgp peer | limit peer edge1 | json":exit=0
 expect=stdout:contains=192.0.2.1
 expect=stdout:contains=edge1
 expect=stdout:contains="local-as"
@@ -83,20 +85,29 @@ reject=stdout:contains=192.0.2.2
 reject=stdout:contains=core2
 
 # Narrowed capabilities view returns only edge1.
-cmd=foreground:seq=4:exec=ze cli -c "show bgp | limit peer edge1 | capabilities | json":exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show bgp peer | limit peer edge1 | capabilities | json":exit=0
 expect=stdout:contains=192.0.2.1
 expect=stdout:contains="negotiation-complete"
 reject=stdout:contains=192.0.2.2
 
 # Narrowed statistics view returns only edge1.
-cmd=foreground:seq=5:exec=ze cli -c "show bgp | limit peer edge1 | statistics | json":exit=0
+cmd=foreground:seq=5:exec=ze cli -c "show bgp peer | limit peer edge1 | statistics | json":exit=0
 expect=stdout:contains=192.0.2.1
 expect=stdout:contains="updates-received"
 reject=stdout:contains=192.0.2.2
 
 # Declared operation after a residual format operator is refused naming the reordered command.
-cmd=foreground:seq=6:exec=ze cli -c "show bgp | json | limit peer edge1":exit=1
-expect=stderr:contains=show bgp | limit peer edge1 | json
+cmd=foreground:seq=6:exec=ze cli -c "show bgp peer | json | limit peer edge1":exit=1
+expect=stderr:contains=show bgp peer | limit peer edge1 | json
 reject=stdout:contains=192.0.2.1
 
-cmd=stop:seq=7:name=daemon:signal=term
+# The accepted spelling of the line above: one word after `show bgp peer` is
+# the value of its default key `peer`, so `show bgp peer edge1 | json` runs as
+# `show bgp peer | limit peer edge1 | json` and answers edge1 alone.
+cmd=foreground:seq=7:exec=ze cli -c "show bgp peer edge1 | json":exit=0
+expect=stdout:contains=192.0.2.1
+expect=stdout:contains=edge1
+reject=stdout:contains=192.0.2.2
+reject=stdout:contains=core2
+
+cmd=stop:seq=8:name=daemon:signal=term

@@ -6,8 +6,9 @@
 #            verb-relative command tree and dispatches on the ABSOLUTE path the
 #            daemon is keyed on; a trailing positional value (`ze show log
 #            recent count 5`) reaches the handler that owns it; `ze show host`
-#            answers with the daemon UP and with it DOWN; `ze show bgp peer`
-#            lists its members and exits 1.
+#            answers with the daemon UP and with it DOWN; `ze show policy`, a
+#            grouping container that runs nothing, lists its subcommands and
+#            exits 1.
 # REGRESSION: cmdutil.RunCommand walked cli.BuildVerbCommandTree, which is
 #            RELATIVE to the verb, with the ABSOLUTE argv words. 56 of the 63
 #            `ze show` commands answered `unknown command`. Nothing caught it:

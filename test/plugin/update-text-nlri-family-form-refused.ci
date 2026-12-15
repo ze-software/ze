@@ -1,19 +1,19 @@
-# Test: the removed `nlri <family>` form of update text is refused by name, and
-#       the error names the section keyword to write instead.
+# Test: a family typed after the `nlri` section keyword of update text is
+#       refused like any word that is neither add, del nor eor.
 #
-# VALIDATES: `send bgp * update text ... nlri ipv4/unicast add` and
-#            `... nlri ipv6/unicast add` are refused with the `nlri add` and
-#            `mp ipv6/unicast add` forms named, and the two other refusals the
-#            section keywords carry (`mp ipv4/unicast eor`, `nlri add` with an
-#            IPv6 next hop) name the form to write. The new forms `nlri add`,
-#            `mp ipv6/unicast add`, `nlri eor` and `mp ipv6/unicast eor` are
-#            accepted through the same entry point.
-# PREVENTS:  the old spelling surviving as an alias. Every producer in the tree
-#            now writes `nlri` or `mp <family>`, so a surviving alias would be
-#            reachable and unreached. removedFamilyFormError
-#            (internal/component/bgp/plugins/cmd/update/update_text_nlri.go)
-#            answers both old commands: accept the old form again and the
-#            preceding command succeeds, which fails expect=command-error.
+# VALIDATES: `send bgp * update text ... nlri ipv4/unicast add`,
+#            `... nlri ipv6/unicast add` and `nlri ipv6/unicast eor` are refused
+#            with the ordinary refusal of a word before add or del
+#            (parseINETSection, route.ErrMissingAddDel), which names the word,
+#            and no answer recognises the family as a former form; the two
+#            refusals the section keywords carry (`mp ipv4/unicast eor`,
+#            `nlri add` with an IPv6 next hop) name the form to write. The forms
+#            `nlri add`, `mp ipv6/unicast add`, `nlri eor` and
+#            `mp ipv6/unicast eor` are accepted through the same entry point.
+# PREVENTS:  `nlri <family>` being accepted as an alias of `mp <family>`: every
+#            producer in the tree writes `nlri` or `mp <family>`, so an alias
+#            would be reachable and unreached. Accept the family after nlri
+#            and the command succeeds, which fails expect=command-error.
 #
 # The peer never connects (accept false). The command is parsed before any
 # peer is selected, so the answer depends on the grammar and nothing else, and
@@ -72,15 +72,14 @@ expect=command-error:contains=no End-of-RIB sent for ipv4/unicast: no selected p
 command=send bgp * update text mp ipv6/unicast eor
 expect=command-error:contains=no End-of-RIB sent for ipv6/unicast: no selected peer is established
 
-# The removed forms are refused by name, and the error names the new form.
+# A family after nlri is a word the section does not take: it is refused as
+# any word before add or del is, naming the word.
 command=send bgp * update text origin igp next-hop 10.0.0.1 nlri ipv4/unicast add 10.0.0.0/24
-expect=command-error:contains=nlri ipv4/unicast is no longer accepted
-command=send bgp * update text origin igp next-hop 10.0.0.1 nlri ipv4/unicast add 10.0.0.0/24
-expect=command-error:contains=so write: nlri add|del <prefix>, or nlri eor
+expect=command-error:contains=expected 'add' or 'del' before prefix: got "ipv4/unicast"
 command=send bgp * update text origin igp next-hop 2001:db8::1 nlri ipv6/unicast add 2001:db8:1::/48
-expect=command-error:contains=so write: mp ipv6/unicast add|del ..., or mp ipv6/unicast eor
+expect=command-error:contains=expected 'add' or 'del' before prefix: got "ipv6/unicast"
 command=send bgp * update text nlri ipv6/unicast eor
-expect=command-error:contains=nlri ipv6/unicast is no longer accepted
+expect=command-error:contains=expected 'add' or 'del' before prefix: got "ipv6/unicast"
 
 # The section keyword names the UPDATE section, so a family in the wrong one is
 # refused with the right one named.

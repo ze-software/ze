@@ -1,6 +1,6 @@
 # Test: Tab completion after `show bgp peer | ` offers declared operations
-#       (`limit`, `extensive`, `capabilities`, `statistics`, `session-facts`)
-#       and Tab after `show bgp peer | limit ` and `show bgp rib | limit `
+#       (`limit`, `history`, `session-facts`, `capabilities`, `statistics`)
+#       and not the retired `extensive` view, and Tab after `show bgp peer | limit ` and `show bgp rib | limit `
 #       offers the registered key `peer`, and after
 #       `show bgp reject-asn | limit ` the key `name` that replaced the
 #       retired `show bgp reject-asn name <name>` leaf.
@@ -14,8 +14,8 @@
 # merged command registry.
 #
 # VALIDATES: spec-fixit-selector-narrows-through-a-pipe AC-7, User Story 4.
-# PREVENTS: `| limit ` offering no keys or dropping `limit`/`extensive` from
-#   interactive Tab completion.
+# PREVENTS: `| limit ` offering no keys, dropping `limit`/`capabilities` from
+#   interactive Tab completion, or still offering the retired `| extensive`.
 
 option=timeout:value=90s
 
