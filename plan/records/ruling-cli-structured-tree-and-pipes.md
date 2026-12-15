@@ -335,3 +335,19 @@ Shown that an exact count of the routes a peer holds must remember each route, s
 The reading taken, the main session's and not his words: this replaces the RIB mechanisms above, his "A", and the outgoing pair. The BGP engine's peer session keeps one new count, `routes-received`: the number of routes the peer holds before import policy, taken as the size of the exact route set the maximum-prefix code keeps, now kept for every family of every peer whatever its `count` setting. The prefix limit's enforcement keeps its configured `count` mode. The count before export policy (`routes-offered`) and the active count wait for later work; until the active count exists the cell shows `-` in its place. The counts after policy stay what Ze already reports, the RIB's `routes-accepted` and `routes-sent`. "You can report update received" is read as leaving the existing count of UPDATE messages received (`updates-received`) reported as it is; it is not the route count.
 
 The decision is the fourth 2026-12-14 row, on the state cell of `show bgp | summary`, in the `## Design decisions` table of `docs/architecture/api/commands.md`.
+
+## 2026-12-15: a `show bgp peer | history` row names the configured peer in `name`
+
+Shown a `show bgp peer | history` example whose transition row named the configured peer under `peer`, Thomas wrote (typed):
+
+> show bgp peer | history | json
+> [{"peer": "transit-a", "address": "192.0.2.1", "from": "OPENCONFIRM", "to": "ESTABLISHED", "timestamp": "...", "reason": "..."}]
+>
+> need to be
+>
+> show bgp peer | history | json
+> [{"name": "transit-a", "address": "192.0.2.1", "from": "OPENCONFIRM", "to": "ESTABLISHED", "timestamp": "...", "reason": "..."}]
+
+The reading taken, the main session's and not his words: every transition row of `show bgp peer | history` names the configured peer in `name`, as the peer rows do under the second 2026-12-14 row, and carries no `peer` field, neither beside `name` nor in its place; a peer with no configured name has no `name` on its rows, and `address` is unchanged.
+
+The decision is the 2026-12-15 row, on the `show bgp peer | history` rows, in the `## Design decisions` table of `docs/architecture/api/commands.md`.
