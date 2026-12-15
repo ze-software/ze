@@ -221,11 +221,11 @@ system {
 	return nil
 }
 
-// familyValuesOffered: Tab after `show bgp | limit family ` offers the
+// familyValuesOffered: Tab after `show bgp peer | limit family ` offers the
 // registered families and never the short form `ipv4`; after `ipv4` typed,
 // every family offered starts with `ipv4/`.
 func familyValuesOffered(ctx context.Context, env []string) error {
-	const line = "show bgp | limit family "
+	const line = "show bgp peer | limit family "
 	screen, err := displayFillTabAfter(ctx, env, line, completionsTitle, familyIPv4Unicast, familyIPv6Unicast)
 	if err != nil {
 		return err
@@ -234,7 +234,7 @@ func familyValuesOffered(ctx context.Context, env []string) error {
 		return err
 	}
 
-	const typed = "show bgp | limit family ipv4"
+	const typed = "show bgp peer | limit family ipv4"
 	narrowed, err := displayFillTabAfter(ctx, env, typed, completionsTitle, familyIPv4Unicast, familyIPv4Flow)
 	if err != nil {
 		return err

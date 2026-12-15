@@ -19,8 +19,8 @@ func init() {
 // updates have been processed. The peer script checks the public OTC's exact
 // wire and rejects either NLRI form of the private-OTC route. This observer
 // independently requires both received routes and exactly one forwarded update.
-func rolePrivateOTCFindPeer(data map[string]any, address string) map[string]any {
-	rows, _ := data["peers"].([]any)
+func rolePrivateOTCFindPeer(answer any, address string) map[string]any {
+	rows, _ := answer.([]any)
 	for _, item := range rows {
 		row := plugin14Map(item)
 		if row[columnAddress] == address {
@@ -34,11 +34,11 @@ func rolePrivateOTCBoundary(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := p12WaitPeersEOR(ctx, plugin, "peer1", "dest-peer"); err != nil {
 		return err
 	}
-	_, _, err := plugin14PollCommand(ctx, plugin, 60, "show bgp | extensive", func(status string, value any) bool {
+	_, _, err := plugin14PollCommand(ctx, plugin, 60, "show bgp peer", func(status string, value any) bool {
 		if status != rpc.StatusDone {
 			return false
 		}
-		source := rolePrivateOTCFindPeer(plugin14Map(value), addrLoopback)
+		source := rolePrivateOTCFindPeer(value, addrLoopback)
 		return plugin14Number(source["updates-received"]) >= 2
 	})
 	if err != nil {
@@ -47,7 +47,7 @@ func rolePrivateOTCBoundary(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := plugin14Quiesce(ctx, plugin); err != nil {
 		return fmt.Errorf("the OTC forwarding decisions did not settle: %w", err)
 	}
-	_, detail, err := plugin14DispatchMap(ctx, plugin, "show bgp | extensive")
+	_, detail, err := dispatchJSON(ctx, plugin, "show bgp peer")
 	if err != nil {
 		return err
 	}

@@ -45,7 +45,7 @@ tmpfs=declared.json:terminator=EOF_DECLARED
 EOF_DECLARED
 
 tmpfs=generic.json:terminator=EOF_GENERIC
-{"command":"show bgp | peers | count"}
+{"command":"show bgp peer | statistics | count"}
 EOF_GENERIC
 
 tmpfs=format.json:terminator=EOF_FORMAT

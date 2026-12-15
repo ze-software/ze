@@ -156,13 +156,13 @@ func sleepCalls4(fset *token.FileSet, file *ast.File) []string {
 func TestTacacsMissingCountsOnlyMatchingRecords(t *testing.T) {
 	expectations := []tacacsExpect4{
 		{record: tacacsmock.Record{Kind: tacacsmock.KindAuthen, User: "noc", Pass: true}, count: 1},
-		{record: tacacsmock.Record{Kind: tacacsmock.KindAuthor, User: "admin", Command: "show bgp", Pass: true}, count: 1},
+		{record: tacacsmock.Record{Kind: tacacsmock.KindAuthor, User: "admin", Command: "show bgp peer", Pass: true}, count: 1},
 		{record: tacacsmock.Record{Kind: tacacsmock.KindAcctStop}, count: 2},
 	}
 	records := []tacacsmock.Record{
 		{Kind: tacacsmock.KindAuthen, User: "admin", Pass: true},
 		{Kind: tacacsmock.KindAuthen, User: "noc"},
-		{Kind: tacacsmock.KindAuthor, User: "admin", Command: "show bgp"},
+		{Kind: tacacsmock.KindAuthor, User: "admin", Command: "show bgp peer"},
 		{Kind: tacacsmock.KindAuthor, User: "admin", Command: "clear", Pass: true},
 		{Kind: tacacsmock.KindAcctStart},
 		{Kind: tacacsmock.KindAcctStop},
@@ -172,7 +172,7 @@ func TestTacacsMissingCountsOnlyMatchingRecords(t *testing.T) {
 	}
 	records = append(records,
 		tacacsmock.Record{Kind: tacacsmock.KindAuthen, User: "noc", Pass: true},
-		tacacsmock.Record{Kind: tacacsmock.KindAuthor, User: "admin", Command: "show bgp", Pass: true},
+		tacacsmock.Record{Kind: tacacsmock.KindAuthor, User: "admin", Command: "show bgp peer", Pass: true},
 		tacacsmock.Record{Kind: tacacsmock.KindAcctStop},
 	)
 	if missing := tacacsMissing4(expectations, records); len(missing) != 0 {

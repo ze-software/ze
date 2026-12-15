@@ -225,25 +225,23 @@ func fixture10Update(ctx context.Context, plugin *sdk.Plugin, selector, command 
 }
 
 func fixture10PeerRows(ctx context.Context, plugin *sdk.Plugin, selector string) (map[string]any, bool) {
-	reply := fixture10Call(ctx, plugin, "show bgp | limit peer "+selector+" | extensive")
-	data, err := fixture10Object(reply, "peer detail")
+	// `show bgp peer` answers the peer rows themselves, a list, which the
+	// piped form carries in its data/pipe envelope, and every row carries the
+	// detail fields.
+	reply := fixture10Call(ctx, plugin, "show bgp peer | limit peer "+selector)
+	if err := reply.requireDone("peer detail"); err != nil {
+		return nil, false
+	}
+	list, err := bgpPeerRowsAnswer(reply.raw)
 	if err != nil {
 		return nil, false
 	}
-	list, ok := data["peers"].([]any)
-	if !ok {
-		return nil, false
-	}
 	rows := make(map[string]any, len(list))
-	for _, item := range list {
-		row, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
+	for _, row := range list {
 		if addr, ok := row[fieldAddress].(string); ok && addr != "" {
 			rows[addr] = row
-		} else if peer, ok := row[fieldPeer].(string); ok && peer != "" {
-			rows[peer] = row
+		} else if name, ok := row[fieldName].(string); ok && name != "" {
+			rows[name] = row
 		}
 	}
 	return rows, true
@@ -601,7 +599,7 @@ func fixture10NextHopSelfIPv6(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := fixture10WaitEOR(ctx, plugin, "peer-src", 40); err != nil {
 		return err
 	}
-	reply := fixture10Call(ctx, plugin, "show bgp | limit peer peer-src | extensive")
+	reply := fixture10Call(ctx, plugin, "show bgp peer | limit peer peer-src")
 	if err := reply.requireDone("peer detail"); err != nil {
 		return err
 	}
@@ -619,7 +617,7 @@ func fixture10NextHopMode(ctx context.Context, plugin *sdk.Plugin, mode string) 
 	if err := bestNextHopCover.install(ctx, plugin); err != nil {
 		return err
 	}
-	reply := fixture10Call(ctx, plugin, "show bgp | limit peer peer1 | extensive")
+	reply := fixture10Call(ctx, plugin, "show bgp peer | limit peer peer1")
 	if err := reply.requireDone("peer detail"); err != nil {
 		return err
 	}

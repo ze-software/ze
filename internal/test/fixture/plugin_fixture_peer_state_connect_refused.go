@@ -41,22 +41,17 @@ func observeConnectRefused(ctx context.Context, plugin *sdk.Plugin) error {
 	var dispatchErr error
 	var listRow, summaryRow refusedPeerRow
 	found := Poll(ctx, 60, 200*time.Millisecond, func() bool {
-		// The `| peers` alias expands to `| select peers` (registerAliases,
-		// internal/component/bgp/plugins/cmd/peer/peer.go), which keeps the
-		// `peers` key of the answer and drops the aggregates: the rows arrive
-		// under `peers`, and only `| json` would unwrap that single key.
-		var answer struct {
-			Peers []refusedPeerRow `json:"peers"`
-		}
-		status, err := Dispatch(ctx, plugin, "show bgp | peers", &answer)
-		peers := answer.Peers
+		// `show bgp peer` answers the peer rows themselves, a JSON list with no
+		// record around it, so an object answer fails to decode here.
+		var peers []refusedPeerRow
+		status, err := Dispatch(ctx, plugin, cmdShowBGP, &peers)
 		observedAt := time.Now().UTC()
 		if err != nil {
-			dispatchErr = fmt.Errorf("show bgp | peers: %w", err)
+			dispatchErr = fmt.Errorf("%s: %w", cmdShowBGP, err)
 			return true
 		}
 		if status != statusDone {
-			dispatchErr = fmt.Errorf("show bgp | peers returned status %q", status)
+			dispatchErr = fmt.Errorf("%s returned status %q", cmdShowBGP, status)
 			return true
 		}
 		present := false
@@ -65,7 +60,7 @@ func observeConnectRefused(ctx context.Context, plugin *sdk.Plugin) error {
 				continue
 			}
 			if err := checkConnectRefusedPeer(row, observedAt); err != nil {
-				lastMismatch = fmt.Errorf("show bgp | peers: %w", err)
+				lastMismatch = fmt.Errorf("%s: %w", cmdShowBGP, err)
 				return false
 			}
 			listRow = row
@@ -73,10 +68,13 @@ func observeConnectRefused(ctx context.Context, plugin *sdk.Plugin) error {
 			break
 		}
 		if !present {
-			lastMismatch = fmt.Errorf("show bgp | peers omitted %s", refusedPeerAddress)
+			lastMismatch = fmt.Errorf("%s omitted %s", cmdShowBGP, refusedPeerAddress)
 			return false
 		}
 
+		// Bare `show bgp` answers the whole BGP data, every configured peer's
+		// full row under "peers". Its `| summary` view would not do: the
+		// compact rows it projects carry no reason-detail or next-retry.
 		var summary struct {
 			Peers []refusedPeerRow `json:"peers"`
 		}

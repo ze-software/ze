@@ -6,8 +6,10 @@
 # objects without serializing entry arrays), do `| status`, `| summary`,
 # `| cache`, `| roas`, `| roas | limit prefix <pfx>`, and `| aspas | limit asn <asn>`
 # materialize and filter server-side via Stage 1 `PipeDecl.Keys`, do the view
-# words run as their pipes, and are a former spelling (`roa`, `aspa`) and a
-# malformed `| limit prefix` refused by the dispatcher from the plugin's Stage 1
+# words and a prefix typed inline run as their pipes, and are a former spelling
+# (`roa`, `aspa`) and a
+# malformed prefix, piped to `| limit prefix` or typed inline, refused by the
+# dispatcher from the plugin's Stage 1
 # declarations (default selector, key value kinds), the former spelling with
 # the ordinary refusal of a word the command does not take, naming no view?
 # WHY NOT A UNIT TEST: Unit tests call `rPKIPlugin.handleCommandWithPipes`
@@ -141,8 +143,20 @@ expect=stdout:contains="asn":65001
 reject=stdout:contains=198.51.100.0/24
 reject=stdout:contains=65002
 
+# The one word typed after `show bgp rpki` is the value of its default
+# selector, the `prefix` key, so this line runs as `show bgp rpki | limit
+# prefix 192.0.2.0/24 | roas | json compact` and answers what seq 10 answers:
+# `| limit` narrows the data before the view, wherever the line types it.
+cmd=foreground:seq=11:exec=ze cli -c "show bgp rpki 192.0.2.0/24 | roas | json compact":exit=0
+expect=stdout:contains="prefix":"192.0.2.0/24"
+expect=stdout:contains="covering-vrps":1
+expect=stdout:contains="covered":true
+expect=stdout:contains="asn":65001
+reject=stdout:contains=198.51.100.0/24
+reject=stdout:contains=65002
+
 # AC-4, AC-11: `show bgp rpki | aspas | limit asn <asn> | json` narrows server-side.
-cmd=foreground:seq=11:exec=ze cli -c "show bgp rpki | aspas | limit asn 65001 | json compact":exit=0
+cmd=foreground:seq=12:exec=ze cli -c "show bgp rpki | aspas | limit asn 65001 | json compact":exit=0
 expect=stdout:contains="customer-asn":65001
 expect=stdout:contains="found":true
 expect=stdout:contains="aspas":[
@@ -158,19 +172,19 @@ reject=stdout:contains=65005
 # writes `roas` and `cache-servers`, statusCommand never writes `roas`,
 # summaryCommand never writes `cache-servers`, and cacheCommand writes only
 # `cache-servers` (no `roas`, no `running`).
-cmd=foreground:seq=12:exec=ze cli -c "show bgp rpki status | json compact":exit=0
+cmd=foreground:seq=13:exec=ze cli -c "show bgp rpki status | json compact":exit=0
 expect=stdout:contains="running":true
 expect=stdout:contains="vrp-count-ipv4":2
 expect=stdout:contains="sessions-synced":1
 reject=stdout:contains="roas"
 
-cmd=foreground:seq=13:exec=ze cli -c "show bgp rpki summary | json compact":exit=0
+cmd=foreground:seq=14:exec=ze cli -c "show bgp rpki summary | json compact":exit=0
 expect=stdout:contains="vrp-count":2
 expect=stdout:contains="validation-enabled":true
 expect=stdout:contains="sessions-synced":1
 reject=stdout:contains="cache-servers"
 
-cmd=foreground:seq=14:exec=ze cli -c "show bgp rpki cache | json compact":exit=0
+cmd=foreground:seq=15:exec=ze cli -c "show bgp rpki cache | json compact":exit=0
 expect=stdout:contains="address":"127.0.0.1"
 expect=stdout:contains="synced":true
 reject=stdout:contains="roas"
@@ -180,44 +194,56 @@ reject=stdout:contains="running"
 # is a word `show bgp rpki` does not take: the default selector's ip-prefix
 # kind refuses one such word and two words are refused, with the ordinary
 # refusal, which names no replacement view (commands.md, the 2026-12-13 row).
-cmd=foreground:seq=15:exec=ze cli -c "show bgp rpki roa":exit=1
+cmd=foreground:seq=16:exec=ze cli -c "show bgp rpki roa":exit=1
 expect=stderr:contains=which show bgp rpki does not take
 reject=stderr:contains=| roas
 reject=stdout:contains="roas":[
 
-cmd=foreground:seq=16:exec=ze cli -c "show bgp rpki aspa":exit=1
+cmd=foreground:seq=17:exec=ze cli -c "show bgp rpki aspa":exit=1
 expect=stderr:contains=which show bgp rpki does not take
 reject=stderr:contains=| aspas
 reject=stdout:contains="aspas":[
 
-cmd=foreground:seq=17:exec=ze cli -c "show bgp rpki roa 192.0.2.0/24":exit=1
+cmd=foreground:seq=18:exec=ze cli -c "show bgp rpki roa 192.0.2.0/24":exit=1
 expect=stderr:contains=which show bgp rpki does not take
 reject=stderr:contains=| roas
 reject=stdout:contains="roas":[
 
-cmd=foreground:seq=18:exec=ze cli -c "show bgp rpki roa 65001":exit=1
+cmd=foreground:seq=19:exec=ze cli -c "show bgp rpki roa 65001":exit=1
 expect=stderr:contains=which show bgp rpki does not take
 reject=stderr:contains=| roas
 reject=stdout:contains="roas":[
 
-cmd=foreground:seq=19:exec=ze cli -c "show bgp rpki roa foo":exit=1
+cmd=foreground:seq=20:exec=ze cli -c "show bgp rpki roa foo":exit=1
 expect=stderr:contains=which show bgp rpki does not take
 reject=stderr:contains=limit prefix foo
 reject=stdout:contains="roas":[
 
-cmd=foreground:seq=20:exec=ze cli -c "show bgp rpki aspa 65001":exit=1
+cmd=foreground:seq=21:exec=ze cli -c "show bgp rpki aspa 65001":exit=1
 expect=stderr:contains=which show bgp rpki does not take
 reject=stderr:contains=| aspas
 reject=stdout:contains="aspas":[
 
 # AC-13: `| limit prefix` is of the ip-prefix kind, so the dispatcher refuses a
 # value that is no prefix before bgp-rpki runs, rather than answering no rows.
-cmd=foreground:seq=21:exec=ze cli -c "show bgp rpki | roas | limit prefix foo":exit=1
+cmd=foreground:seq=22:exec=ze cli -c "show bgp rpki | roas | limit prefix foo":exit=1
 expect=stderr:contains=invalid IP prefix in | limit prefix
+reject=stdout:contains="roas":[
+
+# AC-13: typed after the command, the word is the default selector's value and
+# meets the same ip-prefix kind, which refuses it before bgp-rpki runs: the
+# line gets the ordinary refusal of a word the command does not take, its why
+# the kind's form sentence, and its fix the `| limit prefix` form filled with
+# the kind's example, never the typed word.
+cmd=foreground:seq=23:exec=ze cli -c "show bgp rpki foo | roas":exit=1
+expect=stderr:contains="show bgp rpki foo" holds the word foo, which show bgp rpki does not take
+expect=stderr:contains=A prefix is an IPv4 or IPv6 address and a length
+expect=stderr:contains=fix: show bgp rpki | limit prefix 192.0.2.0/24
+reject=stderr:contains=limit prefix foo
 reject=stdout:contains="roas":[
 
 reject=stderr:pattern=panic
 reject=stderr:pattern=fatal error
 
-cmd=stop:seq=22:name=daemon:signal=term
-cmd=stop:seq=23:name=rtr
+cmd=stop:seq=24:name=daemon:signal=term
+cmd=stop:seq=25:name=rtr

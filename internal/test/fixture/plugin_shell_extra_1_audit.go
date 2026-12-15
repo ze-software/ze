@@ -40,7 +40,7 @@ func extra1AuditAuthFail(ctx context.Context, args []string) error {
 		return err
 	}
 	defer os.RemoveAll(configDir) //nolint:errcheck // fixture cleanup
-	if _, err := extra1CLI(ctx, configDir, sshPort, "admin", "wrongpass", "show bgp"); err == nil {
+	if _, err := extra1CLI(ctx, configDir, sshPort, "admin", "wrongpass", "show bgp peer"); err == nil {
 		return fmt.Errorf("wrong SSH password succeeded")
 	}
 	fmt.Fprintln(os.Stderr, "OK: wrong SSH password denied")
@@ -94,7 +94,7 @@ func extra1AuditPersistence(ctx context.Context, args []string) error {
 		return err
 	}
 	defer os.RemoveAll(configDir) //nolint:errcheck // fixture cleanup
-	if _, err := extra1CLI(ctx, configDir, sshPort, "admin", "wrongpass", "show bgp"); err == nil {
+	if _, err := extra1CLI(ctx, configDir, sshPort, "admin", "wrongpass", "show bgp peer"); err == nil {
 		daemon.stop()
 		return fmt.Errorf("wrong SSH password succeeded")
 	}

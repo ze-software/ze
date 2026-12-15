@@ -49,7 +49,7 @@ func commandFailuresProvider(ctx context.Context, _ []string) error {
 					{
 						Message: "replay target session is not active",
 						Why:     "No live BGP session matches the requested destination.",
-						Fix:     "ze show bgp | peers",
+						Fix:     "ze show bgp peer",
 					},
 				},
 			},

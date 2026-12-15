@@ -336,7 +336,7 @@ try:
     await_method("ze-plugin-callback:post-startup")
     deadline = time.monotonic() + 20
     for attempt in range(2000):
-        peers = command("show bgp | extensive")["peers"]
+        peers = command("show bgp peer")
         if len(peers) == N and all(row.get("eor-received", 0) >= 1 for row in peers):
             break
         assert time.monotonic() < deadline, "post-filter EOR fences incomplete"

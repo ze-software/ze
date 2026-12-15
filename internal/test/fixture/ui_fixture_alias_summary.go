@@ -186,7 +186,7 @@ func aliasSummaryRunAssertions(ctx context.Context, daemon *aliasSummaryDaemon, 
 
 	// Fetch the whole answer first so the later assertions measure a change,
 	// rather than an answer that was always narrow.
-	whole, err := cli("show bgp | text")
+	whole, err := cli(cmdShowBGPData + " | text")
 	if err != nil {
 		return err
 	}
@@ -204,7 +204,7 @@ func aliasSummaryRunAssertions(ctx context.Context, daemon *aliasSummaryDaemon, 
 		}
 	}
 
-	only, err := cli("show bgp | summary | text")
+	only, err := cli(cmdShowBGPData + " | summary | text")
 	if err != nil {
 		return err
 	}
@@ -243,7 +243,7 @@ func aliasSummaryRunAssertions(ctx context.Context, daemon *aliasSummaryDaemon, 
 	}
 
 	// The summary override projects the data payload, so JSON output carries it too.
-	asJSON, err := cli("show bgp | summary | json")
+	asJSON, err := cli(cmdShowBGPData + " | summary | json")
 	if err != nil {
 		return err
 	}

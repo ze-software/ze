@@ -111,8 +111,8 @@ const drainShowCommand = "show drain-show status"
 // drain is held (AC-23). Its argument is the daemon's SSH port. Once SSH
 // answers, it stops the daemon with SIGTERM itself, so the drain cannot start
 // before the SSH server is up. From inside its drain handler it sends three
-// commands, each of which MUST be answered within drainShowBound: `show bgp`,
-// the BGP summary, over SSH as an operator types it; `show bgp` again through
+// commands, each of which MUST be answered within drainShowBound: `show bgp peer`,
+// the BGP peer overview, over SSH as an operator types it; `show bgp peer` again through
 // the plugin's own dispatch; and drainShowCommand, which
 // the engine routes back to this plugin's event loop. A stop that shut or
 // blocked the SSH dispatcher before the drain fails the first. An SDK that ran
@@ -144,11 +144,11 @@ func drainShow(ctx context.Context, args []string) error {
 		return statusDone, map[string]any{"draining": true}, nil
 	})
 	answered := drain.ResponderWith(plugin, func() {
-		if drainShowAnswersSSH(creds, "show bgp") {
-			drain.Log("drain-fixture: show bgp over SSH answered during the drain")
+		if drainShowAnswersSSH(creds, "show bgp peer") {
+			drain.Log("drain-fixture: show bgp peer over SSH answered during the drain")
 		}
-		if drainShowAnswers(plugin, "show bgp") {
-			drain.Log("drain-fixture: show bgp answered during the drain")
+		if drainShowAnswers(plugin, "show bgp peer") {
+			drain.Log("drain-fixture: show bgp peer answered during the drain")
 		}
 		if drainShowAnswers(plugin, drainShowCommand) {
 			drain.Log("drain-fixture: plugin command answered during the drain")

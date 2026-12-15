@@ -264,10 +264,12 @@ func serveObserverQuiesce(
 				if err := json.Unmarshal(req.Params, &input); err != nil {
 					return err
 				}
-				if input.Command != "show bgp | limit peer peer1 | extensive" {
+				// fixture10PeerRows sends `show bgp peer | limit peer <selector>`
+				// and reads the peer rows themselves, a list.
+				if input.Command != "show bgp peer | limit peer peer1" {
 					return fmt.Errorf("peer counter command = %q", input.Command)
 				}
-				document := json.RawMessage(`{"peers":[{"address":"127.0.0.1","peer":"peer1","updates-sent":3,"eor-sent":1}]}`)
+				document := json.RawMessage(`[{"address":"127.0.0.1","name":"peer1","updates-sent":3,"eor-sent":1}]`)
 				if err := rpc.WriteDocumentAnswer(mux.AnswerWriter(ctx), req.ID, rpc.AnswerTail{}, document); err != nil {
 					return err
 				}

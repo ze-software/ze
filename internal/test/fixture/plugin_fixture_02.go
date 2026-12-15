@@ -163,18 +163,16 @@ func int02(value any) int {
 
 func eorSent02(ctx context.Context, plugin *sdk.Plugin, selector string, expected, attempts int) bool {
 	return Poll(ctx, attempts, 250*time.Millisecond, func() bool {
-		raw, err := requireDone02(ctx, plugin, "show bgp | limit peer "+selector+" | extensive")
+		raw, err := requireDone02(ctx, plugin, "show bgp peer | limit peer "+selector)
 		if err != nil {
 			return false
 		}
-		data, err := map02(raw)
+		rows, err := bgpPeerRowsJSON(raw)
 		if err != nil {
 			return false
 		}
-		peers, _ := data["peers"].([]any)
 		ready := 0
-		for _, value := range peers {
-			row, _ := value.(map[string]any)
+		for _, row := range rows {
 			if int02(row["eor-sent"]) >= 1 {
 				ready++
 			}
@@ -520,21 +518,16 @@ func adjRIBRouteObserver02(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func peerFields02(ctx context.Context, plugin *sdk.Plugin, selector string) (map[string]any, error) {
-	raw, err := requireDone02(ctx, plugin, "show bgp | limit peer "+selector+" | extensive")
+	raw, err := requireDone02(ctx, plugin, "show bgp peer | limit peer "+selector)
 	if err != nil {
 		return nil, err
 	}
-	data, err := map02(raw)
+	list, err := bgpPeerRowsJSON(raw)
 	if err != nil {
 		return nil, err
 	}
-	list, _ := data["peers"].([]any)
 	peers := make(map[string]any, len(list))
-	for _, value := range list {
-		row, ok := value.(map[string]any)
-		if !ok {
-			continue
-		}
+	for _, row := range list {
 		if addr, ok := row[fieldAddress].(string); ok && addr != "" {
 			peers[addr] = row
 		}

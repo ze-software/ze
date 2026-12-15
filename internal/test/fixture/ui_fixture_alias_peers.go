@@ -1,4 +1,4 @@
-// Design: docs/architecture/api/commands.md -- CLI peers command alias functional fixture
+// Design: docs/architecture/api/commands.md -- CLI peer-row selection functional fixture
 
 package fixture
 
@@ -18,11 +18,17 @@ import (
 	"time"
 )
 
+// aliasPeersFieldAdminDown is the speaker figure counting the administratively
+// down peers, which buildBgpOverviewResponse writes beside the other counts.
+const aliasPeersFieldAdminDown = "peers-admin-down"
+
 // aliasPeersAggregateKeys are the keys of the record `show bgp` answers beside
-// its peer rows. `| peers` keeps the rows alone, so none of them may render.
+// its peer rows. `| select peers` keeps the rows alone, so none of them may
+// render.
 var aliasPeersAggregateKeys = []string{
 	fieldRouterID, fieldLocalAS, columnUptime, fieldPeersConfigured, fieldPeersEstablished, fieldPeersNotEstablished,
-	fieldTableVersion, fieldRIBEntries, fieldRIBRecordBytes, fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes,
+	aliasPeersFieldAdminDown, fieldTableVersion, fieldRIBEntries, fieldRIBRecordBytes, fieldPeerRecordBytes,
+	fieldPeerOutgoingBufferBytes,
 }
 
 func init() {
@@ -287,7 +293,7 @@ system {
 
 		// The whole answer first, so the assertions below measure a CHANGE rather
 		// than an answer that was always narrow.
-		whole, err := cli("show bgp | text")
+		whole, err := cli(cmdShowBGPData + " | text")
 		if err != nil {
 			return err
 		}
@@ -300,15 +306,15 @@ system {
 			return fmt.Errorf("the peer rows are missing: %q", whole)
 		}
 
-		rows, err := cli("show bgp | peers | text")
+		rows, err := cli(cmdShowBGPData + " | select peers | text")
 		if err != nil {
 			return err
 		}
 		if !strings.Contains(rows, "192.0.2.1") {
-			return fmt.Errorf("the alias dropped the first peer row: %q", rows)
+			return fmt.Errorf("`| select peers` dropped the first peer row: %q", rows)
 		}
 		if !strings.Contains(rows, "192.0.2.2") {
-			return fmt.Errorf("the alias dropped the second peer row: %q", rows)
+			return fmt.Errorf("`| select peers` dropped the second peer row: %q", rows)
 		}
 		// A peer row carries its own local-as and router-id, so the aggregate
 		// record is proven gone by its keys: an aggregate renders as an unindented
@@ -322,7 +328,7 @@ system {
 				continue
 			}
 			if slices.Contains(aliasPeersAggregateKeys, fields[0]) {
-				return fmt.Errorf("the aggregate %s survived `| peers`: %q", fields[0], rows)
+				return fmt.Errorf("the aggregate %s survived `| select peers`: %q", fields[0], rows)
 			}
 		}
 
@@ -348,62 +354,124 @@ system {
 			return fmt.Errorf("the peer table lost its state column: %q", header)
 		}
 
-		// The alias is a selection, so every format carries it. A program reading
+		// The selection is data, so every format carries it. A program reading
 		// `| json` sees the same fields the table drew. `| json` unwraps a
-		// single-key wrapper containing an array, so `| peers | json` answers
-		// the peer rows as a bare JSON array with no outer aggregate object.
-		asJSON, err := cli("show bgp | peers | json")
+		// single-key wrapper containing an array, so `| select peers | json`
+		// answers the peer rows as a bare JSON array with no outer aggregate
+		// object.
+		asJSON, err := cli(cmdShowBGPData + " | select peers | json")
 		if err != nil {
 			return err
 		}
 		if !strings.Contains(asJSON, `"address"`) {
-			return fmt.Errorf("`| peers | json` dropped the rows: %q", asJSON)
+			return fmt.Errorf("`| select peers | json` dropped the rows: %q", asJSON)
 		}
 		var jsonRows []map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(asJSON), &jsonRows); err != nil {
-			return fmt.Errorf("`| peers | json` is not a JSON array of peer rows: %w: %q", err, asJSON)
+			return fmt.Errorf("`| select peers | json` is not a JSON array of peer rows: %w: %q", err, asJSON)
 		}
 		if len(jsonRows) == 0 {
-			return fmt.Errorf("`| peers | json` returned no peer rows: %q", asJSON)
+			return fmt.Errorf("`| select peers | json` returned no peer rows: %q", asJSON)
 		}
 		// Decoding as a JSON array already proves no outer aggregate object
 		// survived; each peer row carries its own router-id, local-as and uptime, so
 		// verify every aggregate-only key is absent from every row as well.
 		aggregateOnlyKeys := []string{
-			fieldPeersConfigured, fieldPeersEstablished, fieldPeersNotEstablished, fieldTableVersion,
-			fieldRIBEntries, fieldRIBRecordBytes, fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes,
-			fieldPeers,
+			fieldPeersConfigured, fieldPeersEstablished, fieldPeersNotEstablished, aliasPeersFieldAdminDown,
+			fieldTableVersion, fieldRIBEntries, fieldRIBRecordBytes, fieldPeerRecordBytes,
+			fieldPeerOutgoingBufferBytes, fieldPeers,
 		}
 		for i, row := range jsonRows {
 			if _, ok := row[columnAddress]; !ok {
-				return fmt.Errorf("`| peers | json` row %d has no %s key: %q", i, columnAddress, asJSON)
+				return fmt.Errorf("`| select peers | json` row %d has no %s key: %q", i, columnAddress, asJSON)
 			}
 			if _, ok := row[columnState]; !ok {
-				return fmt.Errorf("`| peers | json` row %d has no %s key: %q", i, columnState, asJSON)
+				return fmt.Errorf("`| select peers | json` row %d has no %s key: %q", i, columnState, asJSON)
 			}
 			for _, key := range aggregateOnlyKeys {
 				if _, ok := row[key]; ok {
-					return fmt.Errorf("`| peers | json` row %d kept the aggregate %s: %q", i, key, asJSON)
+					return fmt.Errorf("`| select peers | json` row %d kept the aggregate %s: %q", i, key, asJSON)
 				}
 			}
 		}
 
-		// An alias takes no argument, and a word after it is refused by name. The
-		// refusal is asserted on the message rather than on the alias name, which
-		// the accepted answer would carry as a column header too.
-		refused, err := uiAliasPeersRun(ctx, []string{"ze", areaCLI, "-c", "show bgp | peers established"}, cliEnv)
+		// `show bgp peer` answers the same rows with no select: the subject is
+		// the peer list itself, a JSON array of rows, so neither an outer record
+		// nor any aggregate key may reach a row, and both configured peers are
+		// listed.
+		peerList, err := cli(cmdShowBGP + " | json")
+		if err != nil {
+			return err
+		}
+		var peerRows []map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(peerList), &peerRows); err != nil {
+			return fmt.Errorf("`show bgp peer | json` is not a JSON array of peer rows: %w: %q", err, peerList)
+		}
+		var peerAddresses []string
+		for i, row := range peerRows {
+			rawAddress, ok := row[columnAddress]
+			if !ok {
+				return fmt.Errorf("`show bgp peer | json` row %d has no %s key: %q", i, columnAddress, peerList)
+			}
+			var peerAddress string
+			if err := json.Unmarshal(rawAddress, &peerAddress); err != nil {
+				return fmt.Errorf("`show bgp peer | json` row %d %s is not a string: %w: %q", i, columnAddress, err, peerList)
+			}
+			peerAddresses = append(peerAddresses, peerAddress)
+			if _, ok := row[columnState]; !ok {
+				return fmt.Errorf("`show bgp peer | json` row %d has no %s key: %q", i, columnState, peerList)
+			}
+			for _, key := range aggregateOnlyKeys {
+				if _, ok := row[key]; ok {
+					return fmt.Errorf("`show bgp peer | json` row %d carries the aggregate %s: %q", i, key, peerList)
+				}
+			}
+		}
+		for _, want := range []string{"192.0.2.1", "192.0.2.2"} {
+			if !slices.Contains(peerAddresses, want) {
+				return fmt.Errorf("`show bgp peer | json` lists no row for %s: %q", want, peerList)
+			}
+		}
+
+		// `show bgp peer` is the peer list, so it declares no `peers` view
+		// (docs/architecture/api/commands.md, Design decisions, 2026-12-14):
+		// the word is an unknown pipe filter of the command, refused by name
+		// with the filters the command takes, and no row is answered. The
+		// refusal is asserted on the message rather than on the word, which the
+		// accepted answer would carry as a section heading too.
+		unknown, err := uiAliasPeersRun(ctx, []string{"ze", areaCLI, "-c", "show bgp peer | peers"}, cliEnv)
+		if err != nil {
+			return fmt.Errorf("run show bgp peer | peers: %w", err)
+		}
+		unknownRefusal := unknown.stdout + unknown.stderr
+		if unknown.code == 0 {
+			return fmt.Errorf("show bgp peer | peers was accepted: %q", unknownRefusal)
+		}
+		if !strings.Contains(unknownRefusal, "unknown pipe filter for show bgp peer: peers") {
+			return fmt.Errorf("show bgp peer | peers was not refused as an unknown filter: %q %q", unknown.stdout, unknown.stderr)
+		}
+		if strings.Contains(unknownRefusal, "192.0.2.1") {
+			return fmt.Errorf("the refused chain answered rows anyway: %q", unknownRefusal)
+		}
+
+		// An alias takes no argument, and a word after it is refused by name.
+		// `show host` declares the `cpu` alias; the refusal comes before
+		// dispatch, so no host inventory is read. The refusal is asserted on the
+		// message rather than on the alias name, which the accepted answer would
+		// carry as a key too.
+		refused, err := uiAliasPeersRun(ctx, []string{"ze", areaCLI, "-c", "show host | cpu established"}, cliEnv)
 		if err != nil {
 			return fmt.Errorf("run refused alias chain: %w", err)
 		}
 		refusal := refused.stdout + refused.stderr
+		if refused.code == 0 {
+			return fmt.Errorf("an argument after the alias was answered: %q", refusal)
+		}
 		if !strings.Contains(refusal, "does not accept an argument") {
 			return fmt.Errorf("an argument after the alias was accepted in silence: %q %q", refused.stdout, refused.stderr)
 		}
-		if !strings.Contains(refusal, "peers") {
+		if !strings.Contains(refusal, "cpu") {
 			return fmt.Errorf("the refusal does not name the alias: %q %q", refused.stdout, refused.stderr)
-		}
-		if strings.Contains(refusal, "192.0.2.1") {
-			return fmt.Errorf("the refused chain answered rows anyway: %q", refusal)
 		}
 		return nil
 	}()

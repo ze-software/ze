@@ -60,7 +60,7 @@ func TestParseSessionEditorScript(t *testing.T) {
 		{"kill twice", "kill\nkill\n", "line 2"},
 		{"stop with text", "kill\nstop now\n", "line 2"},
 		{"stop before kill", "send x\nstop\n", "line 2"},
-		{"step after stop", "cli show bgp\nkill\nstop\nhas peer1\n", "line 4"},
+		{"step after stop", "cli show bgp peer\nkill\nstop\nhas peer1\n", "line 4"},
 	}
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {

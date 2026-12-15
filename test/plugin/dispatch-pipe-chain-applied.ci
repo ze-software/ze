@@ -1,8 +1,8 @@
 # Test: a forked plugin's dispatch-command that carries a pipe chain is answered with it applied
 # VALIDATES: spec-pipe-chain-honored-on-every-command-surface AC-2 (the declared
 #   chain `show bgp rib | received | count` answers done with {"count": 5}),
-#   AC-4 (`show bgp | peers | count`, an alias and the generic count on a
-#   command that declares none) and AC-5 (`| text` on a data caller answers
+#   AC-4 (`show bgp peer | select name | count`, the generic select and count
+#   on a command that declares neither) and AC-5 (`| text` on a data caller answers
 #   done, its data the rendered text). User story 2.
 # PREVENTS: the dispatcher refusal (pipeChainRefusal) answering a plugin a line
 #   SSH answers, with the folded command as its fix line.
@@ -111,6 +111,6 @@ expect=exit:code=0
 # (msg="OK: \"show bgp rib | received | count\" counts 5"). The patterns take
 # the backslash as optional, so they hold for the raw line and the relayed one.
 expect=stderr:pattern=OK: \\?"show bgp rib \| received \| count\\?" counts 5
-expect=stderr:pattern=OK: \\?"show bgp \| peers \| count\\?" counts 1
+expect=stderr:pattern=OK: \\?"show bgp peer \| select name \| count\\?" counts 1
 expect=stderr:pattern=OK: \\?"show bgp rib \| received \| count \| text\\?" answers its rendered text
 reject=stderr:pattern=ZE-OBSERVER-FAIL

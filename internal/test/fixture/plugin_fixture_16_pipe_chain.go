@@ -38,9 +38,9 @@ func plugin16DispatchPipeChainApplied(ctx context.Context, p *sdk.Plugin) error 
 		return err
 	}
 
-	// AC-4: an alias and the generic count on a command that declares none;
-	// the .ci configures one peer.
-	const generic = "show bgp | peers | count"
+	// AC-4: the generic select and count, applied by the engine over the peer
+	// rows `show bgp peer` answers; the .ci configures one peer.
+	const generic = "show bgp peer | select name | count"
 	if err := plugin16ExpectCount(ctx, p, generic, 1); err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func plugin16DispatchPipeChainApplied(ctx context.Context, p *sdk.Plugin) error 
 	tb.Str("OK: ").Quoted(formatted).Str(" answers its rendered text\n").
 		StdErr() //nolint:errcheck // fixture output; the .ci reads it
 
-	if !plugin16WaitEOR(ctx, p, "show bgp | limit peer peer1 | extensive", 40) {
+	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit peer peer1", 40) {
 		return fmt.Errorf("ze never sent EOR to the peer")
 	}
 	return nil

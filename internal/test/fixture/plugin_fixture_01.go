@@ -145,38 +145,26 @@ func plugin01PeerRows(data map[string]any) map[string]any {
 }
 
 func plugin01PeerCounter(ctx context.Context, plugin *sdk.Plugin, peer, counter string) float64 {
-	command := "show bgp | extensive"
-	if peer != "*" && peer != "" {
-		command = "show bgp | limit peer " + peer + " | extensive"
+	selector := ""
+	if peer != "*" {
+		selector = peer
 	}
-	data, _, err := plugin01DispatchMap(ctx, plugin, command)
+	_, rows, err := dispatchBGPPeerRows(ctx, plugin, selector)
 	if err != nil {
 		return -1
 	}
-	rows := plugin01PeerRows(data)
-	if peer != "*" && peer != "" {
-		if row := plugin01Object(rows[peer]); row != nil {
+	if selector != "" {
+		if row, ok := bgpPeerRowFor(rows, peer); ok {
 			return plugin01Number(row[counter])
 		}
-		for _, value := range rows {
-			row := plugin01Object(value)
-			if row["address"] == peer {
-				return plugin01Number(row[counter])
-			}
-			if row["peer"] == peer {
-				return plugin01Number(row[counter])
-			}
-		}
 		if len(rows) == 1 {
-			for _, value := range rows {
-				return plugin01Number(plugin01Object(value)[counter])
-			}
+			return plugin01Number(rows[0][counter])
 		}
 		return 0
 	}
 	var total float64
-	for _, value := range rows {
-		total += plugin01Number(plugin01Object(value)[counter])
+	for _, row := range rows {
+		total += plugin01Number(row[counter])
 	}
 	return total
 }

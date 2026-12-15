@@ -89,8 +89,8 @@ func aliasProvider(which aliasCase) Driver {
 			}
 		case aliasCaseCollision:
 			registration = sdk.Registration{
-				Commands: []sdk.CommandDecl{{Name: cmdShowBGP}},
-				Pipes:    []sdk.PipeDecl{{Command: cmdShowBGP, Name: aliasPeers, Expansion: "select vrp-count", Description: "The name show bgp already answers to"}},
+				Commands: []sdk.CommandDecl{{Name: cmdShowHost}},
+				Pipes:    []sdk.PipeDecl{{Command: cmdShowHost, Name: aliasCPU, Expansion: "select vrp-count", Description: "The name show host already answers to"}},
 			}
 		case aliasCaseShape:
 			registration = sdk.Registration{Commands: []sdk.CommandDecl{{Name: cmdShowShapeTypo, Shape: renderTable, Columns: []string{columnAddress, columnState}}}}
@@ -117,7 +117,7 @@ func aliasProvider(which aliasCase) Driver {
 			registration.Commands = append(registration.Commands, sdk.CommandDecl{Name: aliasGenerationCommand})
 		}
 		// Each command the provider declares is the path of a ze:command node.
-		// show bgp is one of ze's own, and the join refuses a module that
+		// show host is one of ze's own, and the join refuses a module that
 		// declares a command ze holds, so the module carries the provider's
 		// other commands. The collision provider then brings the same module
 		// on both starts, so its replacement reaches the pipe-alias refusal it
@@ -125,7 +125,7 @@ func aliasProvider(which aliasCase) Driver {
 		// the answer-shapes check, which runs before schema-unchanged, still
 		// refuses it first.
 		owned := slices.DeleteFunc(slices.Clone(registration.Commands), func(decl sdk.CommandDecl) bool {
-			return decl.Name == cmdShowBGP
+			return decl.Name == cmdShowHost
 		})
 		registration.Schemas = fixtureCommandSchemas(name, owned)
 		if declared, err := answerQuery(&registration); declared {
@@ -356,7 +356,7 @@ func aliasDriver(which aliasCase) Driver {
 		case aliasCaseBasic, aliasCaseHelp, aliasCaseNamespaced:
 			// These valid declarations start on the first boot.
 		case aliasCaseCollision:
-			refusal = []string{"pipe alias refused", caseNamePipeAliasThief, aliasPeers, cmdShowBGP, "already registered"}
+			refusal = []string{"pipe alias refused", caseNamePipeAliasThief, aliasCPU, cmdShowHost, "already registered"}
 		case aliasCaseShape:
 			refusal = []string{"answer shape", caseNameShapeTypo, cmdShowShapeTypo, renderTable}
 		}
@@ -490,11 +490,13 @@ func checkRefusedAliasCatalog(raw string, which aliasCase) error {
 	if err := json.Unmarshal([]byte(raw), &catalog); err != nil {
 		return err
 	}
-	var hasBGP bool
+	// The collision provider claims ze's own `show host`, and a refused
+	// restart must leave that command in the catalog.
+	var hasOriginal bool
 	for _, row := range catalog.Commands {
 		switch row.Value {
-		case cmdShowBGP:
-			hasBGP = true
+		case cmdShowHost:
+			hasOriginal = true
 		case aliasGenerationCommand:
 			return fmt.Errorf("the command catalog retained the refused plugin's %q", row.Value)
 		case cmdShowShapeTypo:
@@ -503,8 +505,8 @@ func checkRefusedAliasCatalog(raw string, which aliasCase) error {
 			}
 		}
 	}
-	if !hasBGP {
-		return fmt.Errorf("the command catalog lost %q", cmdShowBGP)
+	if !hasOriginal {
+		return fmt.Errorf("the command catalog lost %q", cmdShowHost)
 	}
 	return nil
 }
@@ -564,23 +566,42 @@ func runAliasHelp(ctx context.Context, cli func(string) (string, error)) error {
 	if totals == nil || totals["description"] != descriptionCountersAlone || totals["expansion"] != expansionVRPCount {
 		return fmt.Errorf("bad declared alias help: %v", declared)
 	}
-	builtin, err := helpFor("show bgp")
+	// The in-tree pipe aliases sit on `show host`, which registers them in
+	// init(). `show bgp peer` registers no `| peers` alias since that view went
+	// (docs/architecture/api/commands.md, the 2026-12-14 rows), and no
+	// `| summary` of BGP's own: bare `show bgp` carries `| summary` as a
+	// declared override (the third 2026-12-14 row).
+	host, err := helpFor(cmdShowHost)
 	if err != nil {
 		return err
 	}
-	carried := aliasMap(builtin)
-	overrides := overrideMap(builtin)
-	if carried["peers"] == nil {
-		return fmt.Errorf("bad built-in alias help (missing peers): %v", builtin)
+	carried := aliasMap(host)
+	if carried[aliasCPU] == nil {
+		return fmt.Errorf("bad built-in alias help (missing cpu): %v", host)
 	}
-	if carried["peers"]["expansion"] == "" {
-		return fmt.Errorf("bad built-in alias help (empty peers expansion): %v", builtin)
+	if carried[aliasCPU]["expansion"] == "" {
+		return fmt.Errorf("bad built-in alias help (empty cpu expansion): %v", host)
 	}
+	builtin, err := helpFor(cmdShowBGP)
+	if err != nil {
+		return err
+	}
+	if peerAliases := aliasMap(builtin); peerAliases[aliasPeers] != nil {
+		return fmt.Errorf("built-in alias help still carries the peers alias show bgp peer dropped: %v", builtin)
+	}
+	if peerOverrides := overrideMap(builtin); peerOverrides[aliasSummary] != nil {
+		return fmt.Errorf("show bgp peer declares a summary of BGP's own, which bare show bgp carries: %v", builtin)
+	}
+	speaker, err := helpFor("show bgp")
+	if err != nil {
+		return err
+	}
+	overrides := overrideMap(speaker)
 	if overrides[aliasSummary] == nil {
-		return fmt.Errorf("bad built-in override help (missing summary): %v", builtin)
+		return fmt.Errorf("bad built-in override help (missing summary on show bgp): %v", speaker)
 	}
 	if overrides[aliasSummary]["description"] == "" {
-		return fmt.Errorf("bad built-in override help (empty summary description): %v", builtin)
+		return fmt.Errorf("bad built-in override help (empty summary description on show bgp): %v", speaker)
 	}
 	bare, err := helpFor("system command list")
 	if err != nil {
@@ -645,6 +666,9 @@ func runNamespacedAlias(ctx context.Context, cli func(string) (string, error), r
 }
 
 func runCollisionAlias(_ context.Context, cli func(string) (string, error)) error {
+	// Bare `show bgp` answers the whole BGP data: the router-level object with
+	// every configured peer's row under "peers" (docs/architecture/api/commands.md,
+	// Design decisions, the second 2026-12-14 row).
 	whole, err := cli("show bgp | json")
 	if err != nil {
 		return err
@@ -653,7 +677,7 @@ func runCollisionAlias(_ context.Context, cli func(string) (string, error)) erro
 		return fmt.Errorf("bad whole BGP answer: %q", whole)
 	}
 	// The router-id is a field of the router-level object the whole answer
-	// opens with, the object `| peers` below must drop.
+	// opens with, the object the peer list `show bgp peer` answers without.
 	var router map[string]any
 	if err := json.Unmarshal([]byte(whole), &router); err != nil {
 		return fmt.Errorf("bad whole BGP answer, want the router-level object: %q: %w", whole, err)
@@ -669,6 +693,8 @@ func runCollisionAlias(_ context.Context, cli func(string) (string, error)) erro
 			return fmt.Errorf("the whole BGP answer does not carry %s: %q", key, whole)
 		}
 	}
+	// `show bgp | summary` is the speaker header above the compact peer table
+	// (the third 2026-12-14 row).
 	only, err := cli("show bgp | summary | json")
 	if err != nil {
 		return fmt.Errorf("show bgp | summary: %w", err)
@@ -684,23 +710,23 @@ func runCollisionAlias(_ context.Context, cli func(string) (string, error)) erro
 			return fmt.Errorf("bad summary answer, it kept the counter %s: %q", key, only)
 		}
 	}
-	rows, err := cli("show bgp | peers | json")
+	rows, err := cli("show bgp peer | json")
 	if err != nil {
-		return fmt.Errorf("show bgp | peers: %w", err)
+		return fmt.Errorf("show bgp peer: %w", err)
 	}
 	if !strings.Contains(rows, "192.0.2.1") {
-		return fmt.Errorf("bad peers answer, want the peer rows: %q", rows)
+		return fmt.Errorf("bad show bgp peer answer, want the peer rows: %q", rows)
 	}
-	// The view answers the peer rows alone: the router-level object, and the
-	// router-id at its top, are gone. Each row carries the router-id of its
-	// own session, so finding the address in the text tests nothing about the
-	// view: the shape of the answer does.
+	// `show bgp peer` answers the peer rows alone: the router-level object,
+	// and the router-id at its top, are gone (the second 2026-12-14 row). Each
+	// row carries the router-id of its own session, so finding the address in
+	// the text tests nothing about the shape: the shape of the answer does.
 	var peerRows []map[string]any
 	if err := json.Unmarshal([]byte(rows), &peerRows); err != nil {
-		return fmt.Errorf("bad peers answer, it kept the router-level object, want the peer rows alone: %q: %w", rows, err)
+		return fmt.Errorf("bad show bgp peer answer, it kept the router-level object, want the peer rows alone: %q: %w", rows, err)
 	}
 	if !slices.ContainsFunc(peerRows, func(row map[string]any) bool { return row[fieldAddress] == addrTestNet1First }) {
-		return fmt.Errorf("bad peers answer, no row for peer 192.0.2.1: %q", rows)
+		return fmt.Errorf("bad show bgp peer answer, no row for peer 192.0.2.1: %q", rows)
 	}
 	return nil
 }

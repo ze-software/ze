@@ -90,9 +90,9 @@ expect=stdout:contains="pipe-operations"
 expect=stdout:pattern="source": ?"generic"
 reject=stdout:pattern="source": ?"(override|command)"
 
-# show bgp: its aliases appear in the same list, with their expansion.
-cmd=foreground:seq=5:exec=ze cli -c 'show command help "show bgp" | json':exit=0
-expect=stdout:pattern="name": ?"peers",[^}]*"source": ?"alias"
+# show bgp peer: its aliases appear in the same list, with their expansion.
+cmd=foreground:seq=5:exec=ze cli -c 'show command help "show bgp peer" | json':exit=0
+expect=stdout:pattern="name": ?"capabilities",[^}]*"source": ?"alias"
 expect=stdout:contains="expansion"
 reject=stdout:contains="pipe-aliases"
 

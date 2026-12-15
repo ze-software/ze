@@ -280,13 +280,13 @@ func rfc8212PolicyDualStack(ctx context.Context, plugin *sdk.Plugin) error {
 		} `json:"capabilities"`
 	}
 	var result struct {
-		Peers []dualStackPeer `json:"peers"`
+		Peers []dualStackPeer // The rows `show bgp peer` answers as a list.
 	}
 	var queryErr error
 	matched := Poll(ctx, 60, liveStagesPollDelay, func() bool {
 		var status string
 		result.Peers = nil
-		status, queryErr = Dispatch(ctx, plugin, "show bgp | extensive", &result)
+		status, queryErr = Dispatch(ctx, plugin, "show bgp peer", &result.Peers)
 		if queryErr != nil {
 			return false
 		}

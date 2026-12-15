@@ -261,21 +261,19 @@ func p12NumberAtLeast(value any, minimum int) bool {
 }
 
 func p12PeerRows(ctx context.Context, plugin *sdk.Plugin, selector string) map[string]any {
-	status, data, err := p12DispatchObject(ctx, plugin, "show bgp | limit peer "+selector+" | extensive")
+	// `show bgp peer` answers the peer rows themselves, a list, which the
+	// piped form carries in its data/pipe envelope, and every row carries the
+	// detail fields.
+	status, value, err := dispatchValue(ctx, plugin, "show bgp peer | limit peer "+selector)
 	if err != nil || status != statusDone {
 		return nil
 	}
-	rowsValue, _ := p12FindField(data, "peers")
-	list, ok := rowsValue.([]any)
-	if !ok {
+	list, err := bgpPeerRowsOf(value)
+	if err != nil {
 		return nil
 	}
 	rows := make(map[string]any, len(list))
-	for _, item := range list {
-		row, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
+	for _, row := range list {
 		if addr, ok := row[fieldAddress].(string); ok && addr != "" {
 			rows[addr] = row
 		}

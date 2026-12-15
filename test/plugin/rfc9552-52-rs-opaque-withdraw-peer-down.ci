@@ -52,7 +52,7 @@
 # waiting for adj-rib-in to reach the cut ... ingested=0". The window is wide on
 # darwin, where two peers need 15s or more to establish when one binds 127.0.0.2.
 #
-# The barrier polls "show bgp rs peers", which is the ROUTE SERVER's own view of
+# The barrier polls "show bgp rs", which is the ROUTE SERVER's own view of
 # which peers it will forward to (peerStatus, rs/server_handlers.go), not the
 # reactor's session state. The two are set in different places and the gap
 # between them is exactly what the load run fell into.

@@ -164,10 +164,10 @@ system {
 		displayFillSelectEnvVar{envConfigDir, workDir},
 	)
 
-	// `| get peers` re-roots onto the peer array before `| select` (unlike
-	// `| peers`, which expands to `select peers`), and selecting address keeps
-	// the peer IP beside state and peer.
-	out, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp | get peers | select address state peer | text")
+	// `show bgp peer` answers the peer rows themselves, so `| select` acts on
+	// the rows with no re-rooting, and selecting address keeps the peer IP
+	// beside state and the configured name.
+	out, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer | select address state name | text")
 	if err != nil {
 		return err
 	}
@@ -175,7 +175,7 @@ system {
 	if err != nil {
 		return err
 	}
-	if !displayFillSelectEqualStrings(header, []string{columnAddress, columnState, fieldPeer}) {
+	if !displayFillSelectEqualStrings(header, []string{columnAddress, columnState, fieldName}) {
 		return fmt.Errorf("peer columns %q, want the three selected ones", header)
 	}
 	for _, absent := range []string{summaryHeadingRemoteAS, columnGroup, summaryHeadingUptime} {
@@ -191,11 +191,11 @@ system {
 
 	// The same command with no | select still answers with every column, so
 	// the assertions above are a cut rather than a command that answers little.
-	whole, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp | peers | wide | text")
+	whole, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer | wide | text")
 	if err != nil {
 		return err
 	}
-	for _, present := range []string{summaryHeadingRemoteAS, columnGroup, summaryHeadingUptime, summaryHeadingPeer, summaryHeadingState} {
+	for _, present := range []string{summaryHeadingRemoteAS, columnGroup, summaryHeadingUptime, bgpPeerHeadingName, summaryHeadingState} {
 		if !strings.Contains(whole, present) {
 			return fmt.Errorf("the unfiltered answer is missing %q: %q", present, whole)
 		}
@@ -203,7 +203,7 @@ system {
 
 	// A program reads | json. Selection is data, so it travels; sequence is
 	// presentation, so it does not.
-	asJSON, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp | get peers | select state peer | json")
+	asJSON, err := displayFillSelectCLI(ctx, workDir, cliEnv, "show bgp peer | select state name | json")
 	if err != nil {
 		return err
 	}
@@ -213,8 +213,8 @@ system {
 	if !strings.Contains(asJSON, `"state"`) {
 		return fmt.Errorf("| json dropped selected field state: %q", asJSON)
 	}
-	if !strings.Contains(asJSON, `"peer"`) {
-		return fmt.Errorf("| json dropped selected field peer: %q", asJSON)
+	if !strings.Contains(asJSON, `"name"`) {
+		return fmt.Errorf("| json dropped selected field name: %q", asJSON)
 	}
 	for _, absent := range []string{`"remote-as"`, `"group"`, `"uptime"`} {
 		if strings.Contains(asJSON, absent) {

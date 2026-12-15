@@ -95,16 +95,15 @@ func ribReceivedText(ctx context.Context, p *sdk.Plugin) (string, error) {
 // everyPeerSentEndOfRIB answers whether want peers are listed and each has
 // received an End-of-RIB. A command that does not answer is not yet ready.
 func everyPeerSentEndOfRIB(ctx context.Context, p *sdk.Plugin, want int) bool {
-	status, data, err := dispatchMap11(ctx, p, "show bgp | extensive")
-	if err != nil || status != statusDone || data == nil {
+	_, rows, err := dispatchBGPPeerRows(ctx, p, "")
+	// refuse-by-default: guards Poll -- every caller is a Poll predicate: an answer that cannot be read is not yet ready, and the caller's poll refuses when no attempt is
+	if err != nil {
 		return false
 	}
-	peers, _ := data["peers"].([]any)
-	if len(peers) != want {
+	if len(rows) != want {
 		return false
 	}
-	for _, raw := range peers {
-		row, _ := raw.(map[string]any)
+	for _, row := range rows {
 		switch v := row["eor-received"].(type) {
 		case bool:
 			if !v {

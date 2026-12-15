@@ -417,20 +417,27 @@ func plugin01APIPeerCapabilities(ctx context.Context, plugin *sdk.Plugin) error 
 	if !plugin01WaitPeers(ctx, plugin, 1, 40) {
 		return errors.New("no peer reached established")
 	}
-	data, err := plugin01RequireDone(ctx, plugin, "show bgp | limit peer peer1 | capabilities")
+	const command = "show bgp peer | limit peer peer1 | capabilities"
+	status, value, err := dispatchJSON(ctx, plugin, command)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: %w", command, err)
 	}
-	rows := plugin01Array(data["peers"])
+	if status != statusDone {
+		return fmt.Errorf("%s: status=%s", command, status)
+	}
+	rows, err := bgpPeerRowsOf(value)
+	if err != nil {
+		return fmt.Errorf("%s: %w", command, err)
+	}
 	if len(rows) != 1 {
 		return fmt.Errorf("expected one peer row, got %v", rows)
 	}
-	row := plugin01Object(rows[0])
-	negotiated := plugin01Object(row["negotiated"])
+	row := rows[0]
+	negotiated := plugin01Object(row["capabilities"])
 	if row[fieldAddress] != addrLoopback {
 		return fmt.Errorf("unexpected capability row: %v", row)
 	}
-	if len(negotiated) == 0 {
+	if len(plugin01Array(negotiated["families"])) == 0 {
 		return fmt.Errorf("unexpected capability row: %v", row)
 	}
 	if err := plugin01WaitEORAndQuiesce(ctx, plugin); err != nil {
@@ -462,11 +469,12 @@ func plugin01APIPeerPauseResume(ctx context.Context, plugin *sdk.Plugin) error {
 	if _, err := plugin01RequireDone(ctx, plugin, "request peer peer1 pause"); err != nil {
 		return err
 	}
-	data, err := plugin01RequireDone(ctx, plugin, "show bgp | limit peer peer1 | extensive")
+	_, rows, err := dispatchBGPPeerRows(ctx, plugin, "peer1")
 	if err != nil {
 		return err
 	}
-	state := plugin01Object(plugin01PeerRows(data)["127.0.0.1"])[fieldPeerState]
+	row, _ := bgpPeerRowFor(rows, addrLoopback)
+	state := row[fieldPeerState]
 	fmt.Fprintf(os.Stderr, "peer state after pause: %v\n", state)
 	if _, err := plugin01RequireDone(ctx, plugin, "request peer peer1 resume"); err != nil {
 		return err
@@ -525,11 +533,11 @@ func plugin01APIPeerRemove(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func plugin01APIPeerShow(ctx context.Context, plugin *sdk.Plugin) error {
-	data, err := plugin01RequireDone(ctx, plugin, "show bgp | limit peer peer1 | extensive")
+	_, rows, err := dispatchBGPPeerRows(ctx, plugin, "peer1")
 	if err != nil {
 		return err
 	}
-	peer := plugin01Object(plugin01PeerRows(data)["127.0.0.1"])
+	peer, _ := bgpPeerRowFor(rows, addrLoopback)
 	if _, ok := peer["state"]; !ok {
 		return errors.New("no state in peer detail")
 	}
@@ -581,12 +589,12 @@ func plugin01APIRaw(ctx context.Context, plugin *sdk.Plugin) error {
 // asking, and the caller names the failure when the attempts run out.
 func plugin01WaitSessionDown(ctx context.Context, plugin *sdk.Plugin, peer string) bool {
 	return Poll(ctx, 40, plugin01PollDelay, func() bool {
-		data, _, err := plugin01DispatchMap(ctx, plugin, "show bgp | limit peer "+peer+" | extensive")
+		_, rows, err := dispatchBGPPeerRows(ctx, plugin, peer)
 		if err != nil {
 			return false
 		}
-		for _, value := range plugin01PeerRows(data) {
-			state, named := plugin01Object(value)[fieldPeerState].(string)
+		for _, row := range rows {
+			state, named := row[fieldPeerState].(string)
 			if !named {
 				continue
 			}

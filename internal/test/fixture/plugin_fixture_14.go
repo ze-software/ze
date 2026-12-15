@@ -217,7 +217,7 @@ func plugin14ASPAStateObserver(name, want string) Driver {
 			if want == "valid" {
 				diagnosticCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 				defer cancel()
-				for _, command := range []string{cmdShowBGPRPKIStatus, plugin14AdjRIBInCommand, "show bgp | limit peer 127.0.0.1 | statistics", "show bgp | limit peer 127.0.0.1 | extensive"} {
+				for _, command := range []string{cmdShowBGPRPKIStatus, plugin14AdjRIBInCommand, "show bgp peer | limit peer 127.0.0.1 | statistics", "show bgp peer | limit peer 127.0.0.1"} {
 					status, value, err := plugin14Dispatch(diagnosticCtx, plugin, command)
 					fmt.Fprintf(os.Stderr, "ASPA failure diagnostic: command=%q status=%q error=%v data=%s\n", command, status, err, plugin14Text(value))
 				}
@@ -276,11 +276,17 @@ func plugin14Number(value any) int {
 	}
 }
 
-func plugin14PeerRows(data map[string]any) map[string]any {
-	list := plugin14Maps(data["peers"])
+// plugin14PeerRows keys the rows of a decoded `show bgp peer` answer, bare or
+// in the data/pipe envelope of a piped form, by address. An unreadable answer
+// holds no row.
+func plugin14PeerRows(data any) map[string]any {
+	list, err := bgpPeerRowsOf(data)
+	// refuse-by-default: guards plugin14EORSent -- every caller is a poll predicate or a counter read that a later attempt or the caller's own refusal answers, so an unreadable answer holds no row and is never read as a count
+	if err != nil {
+		return map[string]any{}
+	}
 	rows := make(map[string]any, len(list))
-	for _, value := range list {
-		row := plugin14Map(value)
+	for _, row := range list {
 		if addr, ok := row[fieldAddress].(string); ok && addr != "" {
 			rows[addr] = row
 		}
@@ -289,7 +295,7 @@ func plugin14PeerRows(data map[string]any) map[string]any {
 }
 
 func plugin14PeerCounter(ctx context.Context, plugin *sdk.Plugin, peer, counter string) int {
-	_, data, err := plugin14DispatchMap(ctx, plugin, "show bgp | extensive")
+	_, data, err := plugin14Dispatch(ctx, plugin, "show bgp peer")
 	if err != nil {
 		return 0
 	}
@@ -395,7 +401,7 @@ func plugin14EORSent(status string, value any) bool {
 	if status != rpc.StatusDone {
 		return false
 	}
-	for _, row := range plugin14PeerRows(plugin14Map(value)) {
+	for _, row := range plugin14PeerRows(value) {
 		if plugin14Number(plugin14Map(row)["eor-sent"]) >= 1 {
 			return true
 		}
@@ -407,7 +413,7 @@ func plugin14DestGotRoute(status string, value any) bool {
 	if status != rpc.StatusDone {
 		return false
 	}
-	for _, row := range plugin14PeerRows(plugin14Map(value)) {
+	for _, row := range plugin14PeerRows(value) {
 		peer := plugin14Map(row)
 		if plugin14Number(peer["updates-sent"])-plugin14Number(peer["eor-sent"]) >= 1 {
 			return true
@@ -420,12 +426,12 @@ func plugin14OTCEgressFilter(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := p12WaitPeersEOR(ctx, plugin, "peer1", "dest-peer"); err != nil {
 		return err
 	}
-	_, _, err := plugin14PollCommand(ctx, plugin, 100, "show bgp | extensive", func(status string, value any) bool {
+	_, _, err := plugin14PollCommand(ctx, plugin, 100, "show bgp peer", func(status string, value any) bool {
 		if status != rpc.StatusDone {
 			return false
 		}
 		count := 0
-		for _, row := range plugin14PeerRows(plugin14Map(value)) {
+		for _, row := range plugin14PeerRows(value) {
 			if plugin14Number(plugin14Map(row)["eor-sent"]) >= 1 {
 				count++
 			}
@@ -438,7 +444,7 @@ func plugin14OTCEgressFilter(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := plugin14Quiesce(ctx, plugin); err != nil {
 		return fmt.Errorf("forwarding decision not yet made: %w", err)
 	}
-	_, detail, err := plugin14DispatchMap(ctx, plugin, "show bgp | extensive")
+	_, detail, err := plugin14Dispatch(ctx, plugin, "show bgp peer")
 	if err != nil {
 		return err
 	}
@@ -475,7 +481,7 @@ func plugin14OTCEgressStamp(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := plugin14Quiesce(ctx, plugin); err != nil {
 		return err
 	}
-	status, value, err := plugin14PollCommand(ctx, plugin, 24, "show bgp | limit peer dest-peer | extensive", plugin14DestGotRoute)
+	status, value, err := plugin14PollCommand(ctx, plugin, 24, "show bgp peer | limit peer dest-peer", plugin14DestGotRoute)
 	if err != nil || !plugin14DestGotRoute(status, value) {
 		return fmt.Errorf("dest peer was never sent the OTC-stamped route: %s", plugin14Text(value))
 	}
@@ -527,7 +533,7 @@ func plugin14OTCExportUnknown(ctx context.Context, plugin *sdk.Plugin) error {
 
 func plugin14WaitDestUpdates(ctx context.Context, plugin *sdk.Plugin, count int, what string) error {
 	if !Poll(ctx, 40, plugin14PollDelay, func() bool {
-		_, data, err := plugin14DispatchMap(ctx, plugin, "show bgp | limit peer dest-peer | extensive")
+		_, data, err := plugin14Dispatch(ctx, plugin, "show bgp peer | limit peer dest-peer")
 		if err != nil {
 			return false
 		}
@@ -633,7 +639,7 @@ func plugin14OTCRSWithdrawEOR(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := plugin14WaitDestUpdates(ctx, plugin, 3, "the relayed End-of-RIB"); err != nil {
 		return err
 	}
-	status, value, err := plugin14PollCommand(ctx, plugin, 100, "show bgp | extensive", plugin14EORSent)
+	status, value, err := plugin14PollCommand(ctx, plugin, 100, "show bgp peer", plugin14EORSent)
 	if err != nil || !plugin14EORSent(status, value) {
 		return errors.New("ze did not send the End-of-RIB to the peer before shutdown")
 	}
@@ -647,7 +653,7 @@ func plugin14OTCUnicastScope(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := plugin14Quiesce(ctx, plugin); err != nil {
 		return err
 	}
-	status, value, err := plugin14PollCommand(ctx, plugin, 24, "show bgp | limit peer dest-peer | extensive", plugin14DestGotRoute)
+	status, value, err := plugin14PollCommand(ctx, plugin, 24, "show bgp peer | limit peer dest-peer", plugin14DestGotRoute)
 	if err != nil || !plugin14DestGotRoute(status, value) {
 		return fmt.Errorf("dest peer was never sent the multicast route: %s", plugin14Text(value))
 	}
@@ -670,7 +676,7 @@ func plugin14ModifyLocalpref(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func plugin14RPFMulticast(ctx context.Context, plugin *sdk.Plugin) error {
-	status, value, err := plugin14PollCommand(ctx, plugin, 60, "show bgp | limit peer peer1 | extensive", plugin14EORSent)
+	status, value, err := plugin14PollCommand(ctx, plugin, 60, "show bgp peer | limit peer peer1", plugin14EORSent)
 	if err != nil || !plugin14EORSent(status, value) {
 		return errors.New("peer1 never sent its initial-sync End-of-RIB")
 	}
@@ -853,7 +859,7 @@ func plugin14FindRoute(value any, prefix string) map[string]any {
 }
 
 func plugin14RPKICacheConnect(ctx context.Context, plugin *sdk.Plugin) error {
-	status, value, err := plugin14PollCommand(ctx, plugin, 60, "show bgp | limit peer peer1 | extensive", plugin14EORSent)
+	status, value, err := plugin14PollCommand(ctx, plugin, 60, "show bgp peer | limit peer peer1", plugin14EORSent)
 	if err != nil || !plugin14EORSent(status, value) {
 		return errors.New("peer1 never sent its initial-sync End-of-RIB")
 	}

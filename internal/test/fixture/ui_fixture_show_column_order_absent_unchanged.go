@@ -178,7 +178,7 @@ system {
 		ctx,
 		cliEnv,
 		"",
-		"ze", "cli", "-c", "show bgp | text",
+		"ze", "cli", "-c", cmdShowBGPData+" | text",
 	)
 	if err != nil {
 		return fmt.Errorf("run show bgp: %w", err)

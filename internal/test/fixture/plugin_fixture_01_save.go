@@ -212,7 +212,7 @@ func plugin01SaveSurvivesAReload(ctx context.Context, plugin *sdk.Plugin) error 
 		if _, deleted := rows["127.0.0.1"]; deleted {
 			return false
 		}
-		return plugin01Object(rows["192.0.2.7"])[fieldPeer] == savedPeerName
+		return plugin01Object(rows["192.0.2.7"])[fieldName] == savedPeerName
 	}) {
 		return fmt.Errorf("after the reload no peer 192.0.2.7 named %s is running, and the deleted peer must stay gone",
 			savedPeerName)
@@ -233,7 +233,7 @@ func plugin01SavedFileStarts(ctx context.Context, plugin *sdk.Plugin) error {
 			return false
 		}
 		rows = plugin01PeerRows(current)
-		return plugin01Object(rows["192.0.2.7"])[fieldPeer] == savedPeerName
+		return plugin01Object(rows["192.0.2.7"])[fieldName] == savedPeerName
 	}) {
 		return fmt.Errorf("a daemon started on the saved file runs no peer 192.0.2.7 named %s: %v", savedPeerName, rows)
 	}

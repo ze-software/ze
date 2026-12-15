@@ -5,7 +5,8 @@
 # `show bgp irr`, and `show bgp healthcheck` emit their Stage 3 structured
 # envelopes, narrow server-side via Stage 1 keyed `| limit`, serve `| status`,
 # `| summary`, and lazy `| prefixes`, run a view word or one peer typed after
-# the command as its pipe form, and refuse retired subcommands, a malformed
+# the command as its pipe form, and refuse words a command does not take, a
+# peer the route server does not hold, a malformed
 # `| limit peer` and a peer IRR does not filter with exact fixes, the typed peer
 # filled into a fix only when the key's kind accepts it?
 # WHY NOT A UNIT TEST: Unit tests invoke each plugin's command handler directly;
@@ -17,9 +18,9 @@
 #   spec-cli-command-rationalization-families AC-9, AC-11, AC-13.
 # PREVENTS: bare JSON arrays on `show bgp healthcheck`, missing `| limit` keys
 #   on RS/IRR/healthcheck, eager IRR prefix dumps on bare `show bgp irr`, or
-#   retired `show bgp rs peers` and `show bgp irr prefix`, an unknown IRR peer
-#   answering no rows, and `show bgp healthcheck <probe>` answering anything
-#   but that one probe.
+#   `show bgp rs peers` and `show bgp irr prefix <peer>` answering anything but
+#   their refusal, an unknown route-server or IRR peer answering no rows, and
+#   `show bgp healthcheck <probe>` answering anything but that one probe.
 
 option=timeout:value=120s
 option=env:var=ZE_CONFIG_DIR:value=.
@@ -192,8 +193,13 @@ expect=stdout:contains="address":"127.0.0.1"
 reject=stdout:contains="peer":"rs2"
 reject=stdout:contains="rs2"
 
+# One word after `show bgp rs` is its default selector's value, so `peers` is
+# read as a peer name and refused by bgp-rs naming the peers it holds, as
+# seq 16 refuses nosuchpeer, never answered as a list (AC-9, AC-13).
 cmd=foreground:seq=12:exec=ze cli -c "show bgp rs peers":exit=1
-expect=stderr:contains=show bgp rs
+expect=stderr:contains=no route-server peer matches "peers" in | limit peer
+expect=stderr:contains=the route-server peers are rs1, rs2
+expect=stderr:contains=fix: show bgp rs | limit peer rs1
 reject=stdout:contains="peers":[
 
 # `status` is a view of `show bgp rs`: typed alone it runs as its pipe form and
@@ -254,31 +260,73 @@ expect=stdout:contains="prefixes":[
 expect=stdout:contains="prefix":"10.0.0.0/24"
 reject=stdout:contains="192.0.2.0/24"
 
-cmd=foreground:seq=22:exec=ze cli -c "show bgp irr prefix rs1":exit=1
-expect=stderr:contains=show bgp irr | get prefixes | limit peer
+# The one word typed after `show bgp irr` is the value of its default selector,
+# the `peer` key, so this line runs as `show bgp irr | limit peer rs1 |
+# prefixes | json compact` and answers what seq 21 answers: `| limit` narrows
+# the data before the view, wherever the line types it.
+cmd=foreground:seq=22:exec=ze cli -c "show bgp irr rs1 | prefixes | json compact":exit=0
+expect=stdout:contains="prefixes":[
+expect=stdout:contains="prefix":"10.0.0.0/24"
+reject=stdout:contains="192.0.2.0/24"
+
+# Two words after `show bgp irr` are more than its default selector takes, and
+# `show bgp irr` declares no argument or view named prefix, so the line is
+# refused with the ordinary leftover-word refusal: the words, why, and the
+# selector's `| limit peer` form filled with the peer-selector kind's example,
+# never a copied word (AC-11).
+cmd=foreground:seq=23:exec=ze cli -c "show bgp irr prefix rs1":exit=1
+expect=stderr:contains="show bgp irr prefix rs1" holds the words prefix rs1, which show bgp irr does not take
+expect=stderr:contains=show bgp irr declares no argument or view that takes them; one word after it is the value of its default selector, never two or more
+expect=stderr:contains=fix: show bgp irr | limit peer 192.0.2.1
+reject=stderr:contains=get prefixes
 reject=stdout:contains="10.0.0.0/24"
 
-# AC-11: the word after `prefix` is the typed `<peer>` placeholder, filled into
-# the fix only when the peer-selector kind accepts it; any other word meets
-# `prefix *`, whose fix carries usage text and never the word.
-cmd=foreground:seq=23:exec=ze cli -c "show bgp irr prefix 192.0.2.1":exit=1
-expect=stderr:contains=show bgp irr | get prefixes | limit peer 192.0.2.1
+cmd=foreground:seq=24:exec=ze cli -c "show bgp irr prefix 192.0.2.1":exit=1
+expect=stderr:contains="show bgp irr prefix 192.0.2.1" holds the words prefix 192.0.2.1, which show bgp irr does not take
+expect=stderr:contains=show bgp irr declares no argument or view that takes them; one word after it is the value of its default selector, never two or more
+expect=stderr:contains=fix: show bgp irr | limit peer 192.0.2.1
+reject=stderr:contains=get prefixes
 reject=stdout:contains="10.0.0.0/24"
 
-cmd=foreground:seq=24:exec=ze cli -c "show bgp irr prefix as65001":exit=1
-expect=stderr:contains=show bgp irr | get prefixes | limit peer <peer>
+cmd=foreground:seq=25:exec=ze cli -c "show bgp irr prefix as65001":exit=1
+expect=stderr:contains="show bgp irr prefix as65001" holds the words prefix as65001, which show bgp irr does not take
+expect=stderr:contains=show bgp irr declares no argument or view that takes them; one word after it is the value of its default selector, never two or more
+expect=stderr:contains=fix: show bgp irr | limit peer 192.0.2.1
+reject=stderr:contains=get prefixes
 reject=stderr:contains=limit peer as65001
 reject=stdout:contains="10.0.0.0/24"
 
 # AC-13: as<N> selects every peer of an AS, which the peer-selector kind refuses
 # before bgp-filter-irr runs.
-cmd=foreground:seq=25:exec=ze cli -c "show bgp irr | prefixes | limit peer as65001":exit=1
+cmd=foreground:seq=26:exec=ze cli -c "show bgp irr | prefixes | limit peer as65001":exit=1
 expect=stderr:contains=invalid peer in | limit peer
+reject=stdout:contains="10.0.0.0/24"
+
+# AC-13: typed after the command, as<N> is the default selector's value and
+# meets the same peer-selector kind, which refuses it before bgp-filter-irr
+# runs: the line gets the ordinary refusal of a word the command does not take,
+# its why the kind's form sentence, and its fix the `| limit peer` form filled
+# with the kind's example, never the typed word.
+cmd=foreground:seq=27:exec=ze cli -c "show bgp irr as65001 | prefixes":exit=1
+expect=stderr:contains="show bgp irr as65001" holds the word as65001, which show bgp irr does not take
+expect=stderr:contains=as<N> and a glob select more than one peer
+expect=stderr:contains=fix: show bgp irr | limit peer 192.0.2.1
+reject=stderr:contains=limit peer as65001
 reject=stdout:contains="10.0.0.0/24"
 
 # A well-formed peer IRR does not filter is refused by bgp-filter-irr, naming
 # the enrolled peers, rather than answered with no rows (AC-13).
-cmd=foreground:seq=26:exec=ze cli -c "show bgp irr | prefixes | limit peer nosuchpeer":exit=1
+cmd=foreground:seq=28:exec=ze cli -c "show bgp irr | prefixes | limit peer nosuchpeer":exit=1
+expect=stderr:contains=no peer enrolled in IRR filtering matches "nosuchpeer"
+expect=stderr:contains=rs1, rs2
+expect=stderr:contains=show bgp irr | limit peer rs1
+reject=stdout:contains="10.0.0.0/24"
+
+# Typed after the command, a well-formed peer is the default selector's value,
+# so the line runs as `show bgp irr | limit peer nosuchpeer | prefixes` and
+# bgp-filter-irr refuses it as seq 28 refuses the pipe form, naming the
+# enrolled peers.
+cmd=foreground:seq=29:exec=ze cli -c "show bgp irr nosuchpeer | prefixes":exit=1
 expect=stderr:contains=no peer enrolled in IRR filtering matches "nosuchpeer"
 expect=stderr:contains=rs1, rs2
 expect=stderr:contains=show bgp irr | limit peer rs1
@@ -286,34 +334,34 @@ reject=stdout:contains="10.0.0.0/24"
 
 # --- Healthcheck (AC-10) ---
 # `| raw` verifies the `{"probes": [...]}` envelope directly (AC-10 forbids bare top-level arrays).
-cmd=foreground:seq=27:exec=ze cli -c "show bgp healthcheck | raw":exit=0
+cmd=foreground:seq=30:exec=ze cli -c "show bgp healthcheck | raw":exit=0
 expect=stdout:pattern=^\{\s*"probes":\s*\[
 expect=stdout:contains="name": "probe1"
 expect=stdout:contains="name": "probe2"
 
-cmd=foreground:seq=28:exec=ze cli -c "show bgp healthcheck | limit name probe1 | json compact":exit=0
+cmd=foreground:seq=31:exec=ze cli -c "show bgp healthcheck | limit name probe1 | json compact":exit=0
 expect=stdout:contains="probes":[
 expect=stdout:contains="name":"probe1"
 expect=stdout:contains="state":"UP"
 reject=stdout:contains="probe2"
 
-cmd=foreground:seq=29:exec=ze cli -c "show bgp healthcheck | status | json compact":exit=0
+cmd=foreground:seq=32:exec=ze cli -c "show bgp healthcheck | status | json compact":exit=0
 expect=stdout:contains="probes-total":2
 expect=stdout:contains="probes-up":1
 expect=stdout:contains="probes-down":1
 expect=stdout:contains="healthy":false
 expect=stdout:contains="probes":[
 
-cmd=foreground:seq=30:exec=ze cli -c "show bgp healthcheck | summary | json compact":exit=0
+cmd=foreground:seq=33:exec=ze cli -c "show bgp healthcheck | summary | json compact":exit=0
 expect=stdout:contains="probes-total":2
 expect=stdout:contains="probes-up":1
 expect=stdout:contains="probes-down":1
 reject=stdout:contains="probes":[
 
 # One probe name typed after the command is the default selector's value: it
-# answers as `show bgp healthcheck | limit name probe1` (seq 28), probe1 alone,
+# answers as `show bgp healthcheck | limit name probe1` (seq 31), probe1 alone,
 # never the unnarrowed list that also holds probe2 (AC-9).
-cmd=foreground:seq=31:exec=ze cli -c "show bgp healthcheck probe1 | json compact":exit=0
+cmd=foreground:seq=34:exec=ze cli -c "show bgp healthcheck probe1 | json compact":exit=0
 expect=stdout:contains="probes":[
 expect=stdout:contains="name":"probe1"
 expect=stdout:contains="state":"UP"
@@ -322,7 +370,7 @@ reject=stdout:contains="probe2"
 reject=stderr:pattern=panic
 reject=stderr:pattern=fatal error
 
-cmd=stop:seq=32:name=daemon:signal=term
-cmd=stop:seq=33:name=peer2
-cmd=stop:seq=34:name=peer1
-cmd=stop:seq=35:name=irr
+cmd=stop:seq=35:name=daemon:signal=term
+cmd=stop:seq=36:name=peer2
+cmd=stop:seq=37:name=peer1
+cmd=stop:seq=38:name=irr

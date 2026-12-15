@@ -64,29 +64,38 @@ func TestWordsDeepPath(t *testing.T) {
 		}
 	}
 
-	// Verify surviving show bgp children are offered and retired subcommands stay absent.
+	// Verify the show bgp subjects are offered and retired subcommands stay
+	// absent. The BGP peers are their own subject, `show bgp peer`
+	// (docs/architecture/api/commands.md, Design decisions, the 2026-12-14
+	// rows), so `peer` is a child of `show bgp` beside `rib`.
 	buf.Reset()
 	code = writeWords(&buf, []string{"show", "bgp"})
 	if code != 0 {
 		t.Fatalf("expected exit 0 for 'show bgp', got %d", code)
 	}
 	bgpOut := buf.String()
-	if !strings.Contains(bgpOut, "rib\t") {
-		t.Errorf("expected 'rib' in show bgp subcommands, got: %s", bgpOut)
+	for _, subject := range []string{"rib\t", "peer\t"} {
+		if !strings.Contains(bgpOut, subject) {
+			t.Errorf("expected subject %q in show bgp subcommands, got: %s", subject, bgpOut)
+		}
 	}
-	for _, retired := range []string{"peer\t", "family\t", "health\t"} {
+	for _, retired := range []string{"family\t", "health\t"} {
 		if strings.Contains(bgpOut, retired) {
 			t.Errorf("retired subcommand %q must not appear in show bgp completions, got: %s", retired, bgpOut)
 		}
 	}
 
+	// The word after `show bgp peer` is its peer selector (`show bgp peer edge1`
+	// runs as `show bgp peer | limit peer edge1`), a name only the running
+	// daemon knows. The subject declares no child command, leaf or value hint,
+	// so offline shell completion offers nothing after it.
 	buf.Reset()
 	code = writeWords(&buf, []string{"show", "bgp", "peer"})
 	if code != 0 {
-		t.Fatalf("expected exit 0 for retired 'show bgp peer', got %d", code)
+		t.Fatalf("expected exit 0 for 'show bgp peer', got %d", code)
 	}
 	if buf.String() != "" {
-		t.Errorf("expected empty output for retired 'show bgp peer', got: %q", buf.String())
+		t.Errorf("expected empty output after 'show bgp peer', whose next word is a peer selector, got: %q", buf.String())
 	}
 }
 

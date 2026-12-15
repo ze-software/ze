@@ -1,14 +1,15 @@
-# Test: `show bgp` typed with no subcommand answers the peer summary.
+# Test: `show bgp` typed with no subcommand answers the whole BGP data.
 #
 # VALIDATES: spec-cli-dispatch-child-guard AC-1 and AC-6, and AC-1 of
 #            spec-cli-show-bgp-is-the-command. `container bgp` carries
-#            ze:command "ze-bgp:overview", and since the `summary` child was
-#            removed this is the ONLY spelling of that answer. A word that
-#            names no child or view is the value of the
-#            default key `peer` (docs/architecture/api/commands.md, the
-#            2026-12-09 default-selector row): `show bgp nonsense` runs as
-#            `show bgp | limit peer nonsense`, is refused because no
-#            configured peer matches, and answers what that pipe form answers.
+#            ze:command "ze-bgp:overview": bare `show bgp` answers the router
+#            figures, the peer counts and the row of each configured peer
+#            (docs/architecture/api/commands.md, the 2026-12-14 rows). One word
+#            after `show bgp peer` is the value of its default key `peer`:
+#            `show bgp peer nonsense` runs as `show bgp peer | limit peer
+#            nonsense`, is refused because no configured peer matches, names
+#            the configured peer in its fix, and answers what that pipe form
+#            answers.
 # PREVENTS:  the operator who types the object with no verb getting an
 #            unknown-command error, an unmatched word answered with the
 #            summary or with no rows, and the operator who mistypes a word

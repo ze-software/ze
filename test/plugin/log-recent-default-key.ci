@@ -91,7 +91,7 @@ cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start daemon.conf:name=daemon:ready=Ze running.
 
 # State barrier: member-a Established, so the bgp entries of the session start are in the ring.
-cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp | json compact" '"peers-established":1' '"peer":"member-a"':timeout=30s:exit=0
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp | json compact" '"peers-established":1' '"name":"member-a"':timeout=30s:exit=0
 expect=stdout:contains=OK:
 
 # The count is observable: the ring holds more entries than two, so `| first 2` answers fewer.

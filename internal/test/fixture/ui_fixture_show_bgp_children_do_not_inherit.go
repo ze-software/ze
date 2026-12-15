@@ -150,17 +150,18 @@ system {
 		envConfigDir:   workDir,
 	})
 
-	// The control. The parent DOES answer both aliases, so a refusal below is a
-	// refusal of the inheritance and not of a feature that never ran.
-	result, err := uiShowBgpChildrenDoNotInheritRunZE(ctx, cliEnv, "cli", "-c", "show bgp | peers | text")
+	// The control. `show bgp peer` DOES answer its rows and `show bgp` its
+	// `| summary` view, so a refusal below is a refusal of the inheritance and
+	// not of a feature that never ran.
+	result, err := uiShowBgpChildrenDoNotInheritRunZE(ctx, cliEnv, "cli", "-c", "show bgp peer | text")
 	if err != nil {
 		return err
 	}
 	if result.code != 0 {
-		return fmt.Errorf("show bgp | peers exit=%d: %s%s", result.code, result.stdout, result.stderr)
+		return fmt.Errorf("show bgp peer exit=%d: %s%s", result.code, result.stdout, result.stderr)
 	}
 	if !strings.Contains(result.stdout, "192.0.2.1") {
-		return fmt.Errorf("the parent alias answered no peer rows: %q", result.stdout)
+		return fmt.Errorf("show bgp peer answered no peer rows: %q", result.stdout)
 	}
 
 	result, err = uiShowBgpChildrenDoNotInheritRunZE(ctx, cliEnv, "cli", "-c", "show bgp | summary | text")
@@ -171,7 +172,7 @@ system {
 		return fmt.Errorf("show bgp | summary exit=%d: %s%s", result.code, result.stdout, result.stderr)
 	}
 	if !strings.Contains(result.stdout, "router-id") {
-		return fmt.Errorf("the parent alias answered no aggregates: %q", result.stdout)
+		return fmt.Errorf("show bgp | summary answered no aggregates: %q", result.stdout)
 	}
 
 	// Wait for bgp-rib to finish registering on the bus so `show bgp rib` is
@@ -190,14 +191,16 @@ system {
 		return errors.New("bgp-rib did not become ready")
 	}
 
-	// Each child is driven with every parent-only pipe name of `show bgp`,
-	// because they are registered together and a repair that reaches one can
-	// miss the other. `show bgp` owns the `peers` alias and the `extensive`,
-	// `capabilities`, `statistics`, `history`, and `session-facts` views; none
-	// of them may leak across the child boundary to `show bgp update-delay` or
-	// `show bgp rib`. (`summary` is a standard catalog operator, so it is not
-	// parent-only.)
-	parentOnlyPipes := []string{aliasPeers, pipeExtensive, pipeCapabilities, pipeStatistics, pipeHistory, "session-facts"}
+	// Each sibling subject is driven with every pipe name `show bgp peer` owns
+	// alone, because they are registered together and a repair that reaches
+	// one can miss the other. `show bgp peer` owns the `history` and
+	// `session-facts` views and the `capabilities` and `statistics` aliases
+	// (short names for a `| select` over the row); none of them may leak to
+	// `show bgp update-delay` or `show bgp rib`. (`summary` is a standard
+	// catalog operator, so it is not peer-only.) `peers` is driven too: no
+	// `show bgp` subject declares it, so each refuses it as it refuses any
+	// name it does not take.
+	peerOnlyPipes := []string{aliasPeers, pipeCapabilities, pipeStatistics, pipeHistory, "session-facts"}
 	children := []struct {
 		command        string
 		refusedPipes   []string
@@ -205,12 +208,12 @@ system {
 	}{
 		{
 			command:        cmdShowBGPUpdateDelay,
-			refusedPipes:   parentOnlyPipes,
+			refusedPipes:   peerOnlyPipes,
 			expectedPhrase: "unknown pipe operator",
 		},
 		{
 			command:        cmdShowBGPRIB,
-			refusedPipes:   parentOnlyPipes,
+			refusedPipes:   peerOnlyPipes,
 			expectedPhrase: "unknown pipe filter",
 		},
 	}

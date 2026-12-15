@@ -52,7 +52,7 @@ EOF_PEER
 stdin=mcp:terminator=EOF_MCP
 wait-established
 show bgp rib | received | count
-show bgp | peers | count
+show bgp peer | statistics | count
 EOF_MCP
 
 tmpfs=pipe.conf:terminator=EOF_CONF
@@ -123,7 +123,7 @@ expect=exit:code=0
 # a string. Its keys are sorted, so count leads the pipe metadata:
 # {"count":5,"pipe":[...]}. 5 or 1 followed by , or } keeps each count exact.
 # AC-3: the declared chain, applied: the first line opens on five routes.
-# AC-4 and AC-16: `peers` is an alias of `show bgp` and `count` the generic;
+# AC-4 and AC-16: `statistics` is an alias of `show bgp peer` and `count` the generic;
 # nothing is declared, and the engine applies both: the next line opens on
 # one configured peer.
 expect=stdout:pattern=(?m)^\{"count": ?5[,}].*\n\{"count": ?1[,}]

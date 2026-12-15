@@ -85,7 +85,7 @@ func pluginShellExtra4InitCLI(ctx context.Context, port, username, password stri
 }
 
 // pluginShellExtra4Probe is the command every CLI probe in these fixtures runs.
-const pluginShellExtra4Probe = "show bgp"
+const pluginShellExtra4Probe = "show bgp peer"
 
 func pluginShellExtra4CLI(ctx context.Context, configDir, host, port, userFlag, user, password string, insecure bool) (string, error) {
 	arguments := []string{areaCLI}
@@ -335,7 +335,7 @@ func pluginShellExtra4TacacsDriver(ctx context.Context, name string, args []stri
 
 func pluginShellExtra4TacacsAuth(ctx context.Context, args []string) error {
 	return pluginShellExtra4TacacsDriver(ctx, "tacacs-auth", args, "admin:testpass:15", nil, func(_ context.Context, _ *sdk.Plugin, port string) error {
-		if _, err := pluginShellExtra4RequireCommand(port, "admin", "testpass", "show bgp", "show summary via TACACS+ auth"); err != nil {
+		if _, err := pluginShellExtra4RequireCommand(port, "admin", "testpass", "show bgp peer", "show summary via TACACS+ auth"); err != nil {
 			return err
 		}
 		fmt.Fprintln(os.Stderr, "OK: summary ran via TACACS+ auth")
@@ -345,7 +345,7 @@ func pluginShellExtra4TacacsAuth(ctx context.Context, args []string) error {
 
 func pluginShellExtra4TacacsAccounting(ctx context.Context, args []string) error {
 	return pluginShellExtra4TacacsDriver(ctx, "tacacs-acct", args, "admin:testpass:15", nil, func(_ context.Context, _ *sdk.Plugin, port string) error {
-		if _, err := pluginShellExtra4RequireCommand(port, "admin", "testpass", "show bgp", "show summary via TACACS+ auth"); err != nil {
+		if _, err := pluginShellExtra4RequireCommand(port, "admin", "testpass", "show bgp peer", "show summary via TACACS+ auth"); err != nil {
 			return err
 		}
 		fmt.Fprintln(os.Stderr, "OK: summary ran via TACACS+ auth")
@@ -363,10 +363,10 @@ func pluginShellExtra4TacacsAccounting(ctx context.Context, args []string) error
 
 func pluginShellExtra4TacacsAuthor(ctx context.Context, args []string) error {
 	return pluginShellExtra4TacacsDriver(ctx, "tacacs-author", args, "admin:testpass:15", []string{"clear"}, func(_ context.Context, _ *sdk.Plugin, port string) error {
-		if _, err := pluginShellExtra4RequireCommand(port, "admin", "testpass", "show bgp", "show bgp should have been authorized by TACACS+"); err != nil {
+		if _, err := pluginShellExtra4RequireCommand(port, "admin", "testpass", "show bgp peer", "show bgp peer should have been authorized by TACACS+"); err != nil {
 			return err
 		}
-		fmt.Fprintln(os.Stderr, "OK: 'show bgp' authorized")
+		fmt.Fprintln(os.Stderr, "OK: 'show bgp peer' authorized")
 		_, err := pluginShellExtra4Command(port, "admin", "testpass", "clear interface counters all")
 		if err == nil {
 			return errors.New("clear interface counters should have been blocked by TACACS+ authorization")
@@ -382,7 +382,7 @@ func pluginShellExtra4TacacsAuthor(ctx context.Context, args []string) error {
 
 func pluginShellExtra4TacacsFallback(ctx context.Context, args []string) error {
 	return pluginShellExtra4Observe(ctx, "tacacs-fallback", args, 1, func(_ context.Context, _ *sdk.Plugin, args []string) error {
-		if _, err := pluginShellExtra4RequireCommand(args[0], "admin", "testpass", "show bgp", "show summary via local fallback after TACACS+ unreachable"); err != nil {
+		if _, err := pluginShellExtra4RequireCommand(args[0], "admin", "testpass", "show bgp peer", "show summary via local fallback after TACACS+ unreachable"); err != nil {
 			return err
 		}
 		fmt.Fprintln(os.Stderr, "OK: summary ran via local fallback")
@@ -426,7 +426,7 @@ func pluginShellExtra4AAALocalFailover(ctx context.Context, args []string) error
 	}) {
 		return fmt.Errorf("the ssh server never listened on %s: %w", address, dialErr)
 	}
-	output, err := pluginShellExtra4Command(args[0], "admin", "testpass", "show bgp")
+	output, err := pluginShellExtra4Command(args[0], "admin", "testpass", "show bgp peer")
 	if err != nil {
 		if strings.Contains(err.Error(), "command restricted by access control") {
 			return fmt.Errorf("the local account logged in and the command was REFUSED, so the local backend contributed no authorizer: %w", err)
@@ -434,7 +434,7 @@ func pluginShellExtra4AAALocalFailover(ctx context.Context, args []string) error
 		return fmt.Errorf("the local account could not log in with the tacacs backend dropped: %w", err)
 	}
 	if strings.TrimSpace(output) == "" {
-		return errors.New("show bgp answered nothing, so the command did not actually run")
+		return errors.New("show bgp peer answered nothing, so the command did not actually run")
 	}
 	fmt.Fprintln(os.Stderr, "OK: the local account logged in and ran a command with the tacacs backend dropped")
 	return nil
@@ -442,7 +442,7 @@ func pluginShellExtra4AAALocalFailover(ctx context.Context, args []string) error
 
 func pluginShellExtra4TacacsLocalOnly(ctx context.Context, args []string) error {
 	return pluginShellExtra4Observe(ctx, "tacacs-local-only", args, 1, func(_ context.Context, _ *sdk.Plugin, args []string) error {
-		if _, err := pluginShellExtra4RequireCommand(args[0], "admin", "testpass", "show bgp", "show summary via local auth"); err != nil {
+		if _, err := pluginShellExtra4RequireCommand(args[0], "admin", "testpass", "show bgp peer", "show summary via local auth"); err != nil {
 			return err
 		}
 		fmt.Fprintln(os.Stderr, "OK: summary ran via local auth")
@@ -452,7 +452,7 @@ func pluginShellExtra4TacacsLocalOnly(ctx context.Context, args []string) error 
 
 func pluginShellExtra4TacacsReadonly(ctx context.Context, args []string) error {
 	return pluginShellExtra4TacacsDriver(ctx, "tacacs-readonly", args, "noc:nocpass:1", nil, func(_ context.Context, _ *sdk.Plugin, port string) error {
-		if _, err := pluginShellExtra4RequireCommand(port, "noc", "nocpass", "show bgp", "noc should be allowed to run show bgp"); err != nil {
+		if _, err := pluginShellExtra4RequireCommand(port, "noc", "nocpass", "show bgp peer", "noc should be allowed to run show bgp peer"); err != nil {
 			return err
 		}
 		fmt.Fprintln(os.Stderr, "OK: noc allowed summary (priv-lvl 1 -> read-only)")

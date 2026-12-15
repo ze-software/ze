@@ -17,7 +17,7 @@ import (
 )
 
 // peers outputs tab-separated "selector\tdescription" pairs for peer completion.
-// Connects to the running daemon via SSH, queries `show bgp`, and outputs
+// Connects to the running daemon via SSH, queries `show bgp peer`, and outputs
 // peer names, IP addresses, and deduplicated as<N> ASN selectors.
 // Returns 0 on success or when daemon is unreachable (graceful fallback).
 func peers() int {
@@ -39,7 +39,7 @@ func writePeers(w io.Writer) int {
 	// answer, and the exec channel renders in the operator's configured format.
 	// A table would parse as nothing and completion would silently offer no
 	// peers, which is the failure this call is written to avoid.
-	output, err := sshclient.ExecCommandRaw(creds, "show bgp")
+	output, err := sshclient.ExecCommandRaw(creds, "show bgp peer")
 	if err != nil {
 		return 0 // Graceful fallback: daemon not responding
 	}
@@ -47,12 +47,11 @@ func writePeers(w io.Writer) int {
 	return formatPeerCompletions(w, output)
 }
 
-// peerListResponse is the JSON structure returned by "show bgp".
-type peerListResponse struct {
-	Peers []peerEntry `json:"peers"`
-}
-
-// peerEntry is one peer in the list response.
+// peerEntry is one row of the list "show bgp peer" answers through
+// ExecCommandRaw: the command answers its peer rows as a JSON list, the
+// configured peer named under "name" (docs/architecture/api/commands.md,
+// Design decisions, the second 2026-12-14 row), and the raw exec keeps that
+// list unrendered.
 //
 // This process reads no configuration of its own: writePeers loads SSH
 // credentials and runs a remote command, and nothing here calls asn.Configure.
@@ -61,7 +60,7 @@ type peerListResponse struct {
 // one fact, free to disagree with the show output the operator just read.
 type peerEntry struct {
 	Address string `json:"address"`
-	Peer    string `json:"peer"`
+	Name    string `json:"name"`
 	// RemoteAS is an asn.Number, not a uint32, because the daemon writes it in
 	// the notation bgp/as-notation selected. Under asdot it is the string
 	// "1.10", and a uint32 field fails the whole decode, which this function
@@ -74,13 +73,12 @@ type peerEntry struct {
 // Each peer produces up to 3 entries: name, IP, and as<N>. ASN entries are
 // deduplicated (multiple peers with same ASN produce one as<N> entry).
 func formatPeerCompletions(w io.Writer, jsonData string) int {
-	var data peerListResponse
-	if json.Unmarshal([]byte(jsonData), &data) != nil {
+	var peers []peerEntry
+	if json.Unmarshal([]byte(jsonData), &peers) != nil {
 		return 0
 	}
 
 	// Sort peers by address for deterministic output.
-	peers := slices.Clone(data.Peers)
 	slices.SortFunc(peers, func(a, b peerEntry) int {
 		return cmp.Compare(a.Address, b.Address)
 	})
@@ -97,8 +95,8 @@ func formatPeerCompletions(w io.Writer, jsonData string) int {
 		var tb textbuf.Buffer
 
 		// Name entry
-		if info.Peer != "" {
-			tb.Str(info.Peer).Str("\tpeer name (").Str(ip).Str(" AS ").Str(asnStr).Str(")\n")
+		if info.Name != "" {
+			tb.Str(info.Name).Str("\tpeer name (").Str(ip).Str(" AS ").Str(asnStr).Str(")\n")
 			if _, err := w.Write(tb.Bytes()); err != nil {
 				return 1
 			}
@@ -106,10 +104,10 @@ func formatPeerCompletions(w io.Writer, jsonData string) int {
 
 		// IP entry
 		tb.Reset().Str(ip).Str("\tpeer ip (")
-		if info.Peer == "" {
+		if info.Name == "" {
 			tb.Str("AS ").Str(asnStr).Str(")\n")
 		} else {
-			tb.Str(info.Peer).Str(" AS ").Str(asnStr).Str(")\n")
+			tb.Str(info.Name).Str(" AS ").Str(asnStr).Str(")\n")
 		}
 		if _, err := w.Write(tb.Bytes()); err != nil {
 			return 1
@@ -119,10 +117,10 @@ func formatPeerCompletions(w io.Writer, jsonData string) int {
 		if !seenASN[info.RemoteAS.Value()] {
 			seenASN[info.RemoteAS.Value()] = true
 			tb.Reset().Str("as").Str(asnStr).Str("\tpeer asn (")
-			if info.Peer == "" {
+			if info.Name == "" {
 				tb.Str(ip).Str(")\n")
 			} else {
-				tb.Str(info.Peer).Byte(' ').Str(ip).Str(")\n")
+				tb.Str(info.Name).Byte(' ').Str(ip).Str(")\n")
 			}
 			if _, err := w.Write(tb.Bytes()); err != nil {
 				return 1

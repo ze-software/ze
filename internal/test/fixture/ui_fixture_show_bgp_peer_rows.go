@@ -344,20 +344,31 @@ system {
 		envConfigDir:   workingDirectory,
 	})
 
+	// Each alias is a short name for a `| select` over the peer row
+	// (aliasStatisticsExpansion and aliasCapabilitiesExpansion in
+	// internal/component/bgp/plugins/cmd/peer/peer.go), so every row it answers
+	// holds the selected keys alone, and always the branch the alias is named
+	// for.
 	tests := []struct {
 		commandTemplate string
 		overviewCommand string
 		addressKey      string
+		viewKey         string
+		selectedKeys    []string
 	}{
 		{
-			commandTemplate: "show bgp | limit peer %s | statistics",
-			overviewCommand: "show bgp | statistics",
+			commandTemplate: "show bgp peer | limit peer %s | statistics",
+			overviewCommand: "show bgp peer | statistics",
 			addressKey:      fieldAddress,
+			viewKey:         columnStatistics,
+			selectedKeys:    []string{fieldName, fieldAddress, columnRemoteAS, columnState, "up-down", columnStatistics},
 		},
 		{
-			commandTemplate: "show bgp | limit peer %s | capabilities",
-			overviewCommand: "show bgp | capabilities",
+			commandTemplate: "show bgp peer | limit peer %s | capabilities",
+			overviewCommand: "show bgp peer | capabilities",
 			addressKey:      fieldAddress,
+			viewKey:         columnCapabilities,
+			selectedKeys:    []string{fieldName, fieldAddress, columnState, columnCapabilities},
 		},
 	}
 
@@ -367,6 +378,9 @@ system {
 
 		overviewRows, err := rowsOf(ctx, fixture, cliEnv, test.overviewCommand)
 		if err != nil {
+			return err
+		}
+		if err := peerRowsHoldSelection(test.overviewCommand, overviewRows, test.selectedKeys, test.viewKey); err != nil {
 			return err
 		}
 		if err := fixture.Observe(
@@ -397,6 +411,12 @@ system {
 		}
 		one, err := rowsOf(ctx, fixture, cliEnv, oneCommand)
 		if err != nil {
+			return err
+		}
+		if err := peerRowsHoldSelection(severalCommand, several, test.selectedKeys, test.viewKey); err != nil {
+			return err
+		}
+		if err := peerRowsHoldSelection(oneCommand, one, test.selectedKeys, test.viewKey); err != nil {
 			return err
 		}
 
@@ -484,11 +504,9 @@ system {
 		if err := json.Unmarshal([]byte(firstText), &answered); err != nil {
 			return fmt.Errorf("decode first-row answer %q: %w", firstText, err)
 		}
-		firstValue := answered
-		if envelope, ok := answered.(map[string]any); ok {
-			firstValue = envelope["peers"]
-		}
-		first, err := rowsFromValue(firstValue)
+		// `show bgp peer` answers the peer rows themselves, a JSON list, so
+		// `| first 1` answers a list of one row with no record around it.
+		first, err := rowsFromValue(answered)
 		if err != nil {
 			return fmt.Errorf("`| first 1` did not answer rows: %v: %w", answered, err)
 		}
@@ -510,8 +528,12 @@ system {
 
 		// Under the 2026-12-06 layout decision, selecting one peer renders
 		// vertically as key-value rows while selecting multiple peers renders
-		// horizontally as a columnar table. `show bgp` labels "address" as
-		// "Neighbor" and "state" as "State" in human output.
+		// horizontally as a columnar table. `show bgp peer` labels "name" as
+		// "Name", "address" as "Neighbor" and "state" as "State" in human
+		// output. `| select` answers its fields in the order it names them, and
+		// both aliases select `name` first, so the one-peer render leads with
+		// the peer's name and carries its address on a key-value line of its
+		// own.
 		oneRendered, err := cli(ctx, fixture, cliEnv, oneCommand+" | text")
 		if err != nil {
 			return err
@@ -519,10 +541,26 @@ system {
 		oneFirstLine, _, _ := strings.Cut(oneRendered, "\n")
 		oneFirstFields := strings.Fields(oneFirstLine)
 		if err := fixture.Observe(
-			len(oneFirstFields) >= 2 && oneFirstFields[0] == "Neighbor" && oneFirstFields[1] == addrTestNet1First,
+			len(oneFirstFields) == 2 && oneFirstFields[0] == bgpPeerHeadingName && oneFirstFields[1] == peerNameOne,
 			"%s | text did not render single peer vertically: first line = %q\nfull:\n%s",
 			oneCommand,
 			oneFirstLine,
+			oneRendered,
+		); err != nil {
+			return err
+		}
+		addressLine := false
+		for line := range strings.SplitSeq(oneRendered, "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 2 && fields[0] == "Neighbor" && fields[1] == addrTestNet1First {
+				addressLine = true
+				break
+			}
+		}
+		if err := fixture.Observe(
+			addressLine,
+			"%s | text did not render the peer address on a key-value line of its own:\n%s",
+			oneCommand,
 			oneRendered,
 		); err != nil {
 			return err
@@ -580,15 +618,30 @@ func rowsOf(ctx context.Context, fixture peerRowsFixture, env []string, command 
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		return nil, fmt.Errorf("decode %s answer %q: %w", command, text, err)
 	}
-	value := parsed
-	if envelope, ok := parsed.(map[string]any); ok {
-		value = envelope["peers"]
-	}
-	rows, err := rowsFromValue(value)
+	// `show bgp peer` answers the peer rows themselves, a JSON list: a record
+	// wrapping them is a wrong answer, refused by rowsFromValue.
+	rows, err := rowsFromValue(parsed)
 	if err != nil {
 		return nil, fmt.Errorf("%s did not answer rows: %q: %w", command, text, err)
 	}
 	return rows, nil
+}
+
+// peerRowsHoldSelection reports whether every row a pipe alias answered holds
+// only the keys its `| select` expansion names, and always the branch the
+// alias is named for.
+func peerRowsHoldSelection(command string, rows []map[string]any, selected []string, viewKey string) error {
+	for index, row := range rows {
+		if _, ok := row[viewKey]; !ok {
+			return fmt.Errorf("%s row %d has no %s branch: %v", command, index, viewKey, row)
+		}
+		for key := range row {
+			if !slices.Contains(selected, key) {
+				return fmt.Errorf("%s row %d holds %q, outside its selection %q: %v", command, index, key, selected, row)
+			}
+		}
+	}
+	return nil
 }
 
 func countOf(ctx context.Context, fixture peerRowsFixture, env []string, command string) (int, error) {

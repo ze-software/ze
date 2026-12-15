@@ -38,21 +38,13 @@ func scopedPrefixStatusDriver(ctx context.Context, args []string) error {
 			if fileErr != nil {
 				return fileErr
 			}
-			status, data, err := dispatchMap(ctx, plugin, "show bgp | limit peer receive | extensive")
+			_, peers, err := dispatchBGPPeerRows(ctx, plugin, "receive")
 			if err != nil {
-				return err
-			}
-			if status != statusDone {
-				return fmt.Errorf("scoped-prefix peer detail status=%s", status)
-			}
-			peers, ok := data["peers"].([]any)
-			if !ok {
-				return fmt.Errorf("scoped-prefix detail has no peer list")
+				return fmt.Errorf("scoped-prefix peer detail: %w", err)
 			}
 			var row map[string]any
-			for _, entry := range peers {
-				candidate, isMap := entry.(map[string]any)
-				if isMap && candidate[columnAddress] == scopedPrefixPeer {
+			for _, candidate := range peers {
+				if candidate[columnAddress] == scopedPrefixPeer {
 					row = candidate
 					break
 				}

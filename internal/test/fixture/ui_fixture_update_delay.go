@@ -200,10 +200,10 @@ func uiUpdateDelayWaitReady(ctx context.Context, work, sshAddressPath, readyPath
 // uiUpdateDelayCLI runs one command and REFUSES a non-zero exit.
 //
 // A command the CLI cannot resolve exits 1, which is what makes the refusal
-// worth having. Observed 2026-09-08 by deleting the node from ze-peer-cmd.yang
-// and rebuilding: `show bgp update-delay | json exit=1: error: "show bgp
-// update-delay" names no subcommand and no address family: unknown command`. The
-// tokens fall back to the `show bgp` parent, which refuses the leftover word.
+// worth having. Without the update-delay node in ze-peer-cmd.yang, `show bgp
+// update-delay` names no registered command, and `show bgp` registers nothing
+// of its own to take the word, so the dispatcher refuses the line as an
+// unknown command (ErrUnknownCommand) and the CLI exits 1.
 //
 // This is the CLI's exit code, not the test runner's. The runner answers 0 for a
 // suite verb it does not know (plan/journal/silent-fall-through.md), so the two

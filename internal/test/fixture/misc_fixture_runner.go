@@ -221,8 +221,11 @@ var commitNotRefusedForARedIndexes = []struct{ marker, index string }{
 // that a red prevents a release, never a commit (ai/META-DECISIONS.md, "Ze is
 // pre-release"). In a scratch checkout it records each index in
 // commitNotRefusedForARedIndexes and prepares a commit of mine.txt with no
-// admission: each must succeed. It then names each retired admission, which
-// must be refused naming the keyword and its replacement, the body.
+// admission: each must succeed. It then types structural-red-ok and
+// broken-head-fix, words commit create does not take: each must get the
+// ordinary refusal of an argument keyword the action does not declare
+// (leaction keywordOf), naming the word and listing the keywords commit
+// create takes, body among them.
 // TestRunnerGoCreateIgnoresRecordedReds preserves the modified-Go carrier;
 // this functional carrier does not invoke full-checkout Go inventory floors.
 func commitNotRefusedForARedDriver(ctx context.Context, args []string) error {
@@ -273,10 +276,22 @@ func commitNotRefusedForARedDriver(ctx context.Context, args []string) error {
 	}
 	for position, keyword := range []string{"structural-red-ok", "broken-head-fix"} {
 		output, code, err := runCreate("bbbb000"+strconv.Itoa(position+1), keyword, "a reason")
-		if err != nil || code == 0 || !strings.Contains(output, strconv.Quote(keyword)) || !strings.Contains(output, "use body") {
-			return fmt.Errorf("retired %s was not refused naming the body: exit=%d %w %s", keyword, code, err, output)
+		if err != nil {
+			return fmt.Errorf("%s: le commit create did not run: %w %s", keyword, err, output)
+		}
+		if code == 0 {
+			return fmt.Errorf("%s was accepted by commit create, which does not take it: %s", keyword, output)
+		}
+		for _, part := range []string{
+			"commit create takes no argument keyword " + strconv.Quote(keyword),
+			"; use one of: ",
+			"commit create body <text>",
+		} {
+			if !strings.Contains(output, part) {
+				return fmt.Errorf("%s was not refused as a keyword commit create does not take, the refusal lacks %q: exit=%d %s", keyword, part, code, output)
+			}
 		}
 	}
-	fmt.Fprintln(os.Stdout, "retired-red-admissions-name-the-body") //nolint:errcheck // progress output
+	fmt.Fprintln(os.Stdout, "red-admission-keywords-refused") //nolint:errcheck // progress output
 	return nil
 }

@@ -48,19 +48,31 @@ func summaryFlat04(ctx context.Context, p *sdk.Plugin) error {
 			return fmt.Errorf("%s appeared without a family filter", key)
 		}
 	}
-	filtered, err := requireDone04(ctx, p, "show bgp | limit family ipv4/unicast")
+	// A family selection is a selection of peers, so it is made on `show bgp
+	// peer`, which answers the selected rows as a list with no speaker figures.
+	filtered, err := peerRowsInFamily04(ctx, p, familyIPv4Unicast)
 	if err != nil {
 		return err
 	}
-	if _, ok := filtered["summary"]; ok {
-		return fmt.Errorf("the summary envelope is back under a filter")
+	if len(filtered) != 1 {
+		return fmt.Errorf("show bgp peer | limit family %s = %v, want the one row of %s", familyIPv4Unicast, filtered, peerAddress04)
 	}
-	if filtered["family"] != familyIPv4Unicast || number04(filtered["peers-in-family"]) != 1 {
-		return fmt.Errorf("filtered family/count = %v/%v, want ipv4/unicast/1", filtered["family"], filtered["peers-in-family"])
+	if filtered[0][fieldAddress] != peerAddress04 {
+		return fmt.Errorf("show bgp peer | limit family %s = %v, want the one row of %s", familyIPv4Unicast, filtered, peerAddress04)
 	}
-	for _, key := range []string{fieldRouterID, fieldLocalAS, columnUptime, fieldPeersConfigured, fieldPeersEstablished} {
-		if _, ok := filtered[key]; !ok {
-			return fmt.Errorf("%s left the filtered record", key)
+	// family-negotiated is written only under `| limit family`, so it proves the
+	// answer was scoped to the family, which the one peer's row alone cannot.
+	if filtered[0][fieldFamilyNegotiated] != true {
+		return fmt.Errorf("show bgp peer | limit family %s row has family-negotiated %v, want true: the answer is not scoped to the family", familyIPv4Unicast, filtered[0][fieldFamilyNegotiated])
+	}
+	// The figures only bare `show bgp` writes, over every peer
+	// (buildBgpOverviewResponse). router-id and local-as are not among them: a
+	// full peer row carries the BGP Identifier and the AS this speaker uses for
+	// that session (addPeerDetailFields, addSummarySessionFields), which may
+	// differ from peer to peer.
+	for _, key := range []string{fieldPeersConfigured, fieldPeersEstablished, fieldPeersNotEstablished, fieldPeers} {
+		if _, ok := filtered[0][key]; ok {
+			return fmt.Errorf("speaker figure %s appeared in a peer row: %v", key, filtered[0])
 		}
 	}
 	fmt.Fprintf(os.Stderr, "OK: flat summary payload verified\n")
@@ -74,7 +86,7 @@ func summaryCounts04(ctx context.Context, p *sdk.Plugin) error {
 	_, value, err := pollCommand04(ctx, p, 100, "show bgp", func(status string, value any) bool {
 		data, _ := value.(map[string]any)
 		peer := findPeer04(data)
-		return status == statusDone && peer != nil && number04(peer["routes-received"]) >= 1 && number04(peer["eor-sent"]) >= 1
+		return status == statusDone && peer != nil && number04(peer[fieldRoutesAccepted]) >= 1 && number04(peer["eor-sent"]) >= 1
 	})
 	if err != nil {
 		return err
@@ -84,21 +96,32 @@ func summaryCounts04(ctx context.Context, p *sdk.Plugin) error {
 	if peer == nil {
 		return errors.New("127.0.0.1 not in summary peers")
 	}
-	recv, recvOK := peer["routes-received"]
-	accepted, acceptedOK := peer["routes-accepted"]
+	accepted, acceptedOK := peer[fieldRoutesAccepted]
 	_, sentOK := peer["routes-sent"]
-	if !recvOK || !acceptedOK || !sentOK {
+	if !acceptedOK {
 		return fmt.Errorf("summary peer row missing route-count keys: %v", peer)
 	}
-	if number04(recv) < 1 || number04(accepted) != number04(recv) {
-		return fmt.Errorf("invalid received/accepted counts: %v/%v", recv, accepted)
+	if !sentOK {
+		return fmt.Errorf("summary peer row missing route-count keys: %v", peer)
+	}
+	if number04(accepted) < 1 {
+		return fmt.Errorf("invalid accepted count: %v", accepted)
+	}
+	// routes-received is the peer session's count of the routes the peer holds
+	// before import policy, written beside the RIB's routes-accepted.
+	received, receivedOK := peer[fieldRoutesReceived]
+	if !receivedOK {
+		return fmt.Errorf("summary peer row missing routes-received: %v", peer)
+	}
+	if number04(received) < 1 {
+		return fmt.Errorf("invalid received count: %v", received)
 	}
 	if _, ok := peer["routes-filtered"]; ok {
 		return fmt.Errorf("routes-filtered present; Ze does not track filtered routes")
 	}
 	_, _, err = pollCommand04(ctx, p, 100, "show bgp", func(status string, value any) bool {
 		data, _ := value.(map[string]any)
-		return status == statusDone && number04(findPeer04(data)["routes-received"]) >= 2
+		return status == statusDone && number04(findPeer04(data)[fieldRoutesAccepted]) >= 2
 	})
 	if err != nil {
 		return err
@@ -110,20 +133,27 @@ func summaryCounts04(ctx context.Context, p *sdk.Plugin) error {
 	if err != nil {
 		return err
 	}
-	v4, err := requireDone04(ctx, p, "show bgp | limit family ipv4/unicast")
+	v4Rows, err := peerRowsInFamily04(ctx, p, familyIPv4Unicast)
 	if err != nil {
 		return err
 	}
-	if number04(findPeer04(both)["routes-received"]) != 2 {
-		return fmt.Errorf("all-family routes-received is not 2: %v", both)
+	v4, _ := bgpPeerRowFor(v4Rows, peerAddress04)
+	if number04(findPeer04(both)[fieldRoutesAccepted]) != 2 {
+		return fmt.Errorf("all-family routes-accepted is not 2: %v", both)
 	}
-	if number04(findPeer04(v4)["routes-received"]) != 1 {
-		return fmt.Errorf("ipv4/unicast routes-received is not 1: %v", v4)
+	if number04(v4[fieldRoutesAccepted]) != 1 {
+		return fmt.Errorf("ipv4/unicast routes-accepted is not 1: %v", v4Rows)
+	}
+	// The one IPv4 route the peer sent over its session. The injected IPv6
+	// route reached the RIB without passing the session, so it counts in
+	// routes-accepted alone.
+	if number04(v4[fieldRoutesReceived]) != 1 {
+		return fmt.Errorf("ipv4/unicast routes-received is not 1: %v", v4Rows)
 	}
 	if number04(findPeer04(both)["accepted-prefixes"]) != 2 {
 		return fmt.Errorf("distinct learned prefixes did not stay scoped after synthetic injection: all=%v ipv4=%v", both, v4)
 	}
-	if number04(findPeer04(v4)["accepted-prefixes"]) != 1 {
+	if number04(v4["accepted-prefixes"]) != 1 {
 		return fmt.Errorf("distinct learned prefixes did not stay scoped after synthetic injection: all=%v ipv4=%v", both, v4)
 	}
 	fmt.Fprintln(os.Stderr, "OK: summary route counts merged and family scoped")
@@ -338,4 +368,22 @@ func requireSeries04(ctx context.Context, p *sdk.Plugin, requiredSeries []string
 		return fmt.Errorf("show metrics values lacks %q", missing)
 	}
 	return nil
+}
+
+// peerRowsInFamily04 answers the rows of `show bgp peer | limit family
+// <family>`: the peers that negotiated the family, as a list.
+func peerRowsInFamily04(ctx context.Context, p *sdk.Plugin, family string) ([]map[string]any, error) {
+	command := cmdShowBGP + " | limit family " + family
+	status, value, err := command04(ctx, p, command)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", command, err)
+	}
+	if status != statusDone {
+		return nil, fmt.Errorf("%s: status=%s", command, status)
+	}
+	rows, err := bgpPeerRowsOf(value)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", command, err)
+	}
+	return rows, nil
 }

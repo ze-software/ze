@@ -243,22 +243,18 @@ func fixture10NetlabLabProfile(ctx context.Context, _ []string) error {
 		return fmt.Errorf("daemon did not authenticate request as %s", credential[1])
 	}
 	fmt.Fprintln(os.Stderr, "OK: AC-10 -- the render's own credential logs in over SSH")
-	compact := fixture10Run(ctx, remoteEnv, "ze", "cli", "--user", credential[1], "-c", "show bgp | json compact")
+	compact := fixture10Run(ctx, remoteEnv, "ze", "cli", "--user", credential[1], "-c", "show bgp peer | json compact")
 	if compact.code != 0 {
 		return fmt.Errorf("netlab show command failed: %s%s", compact.stdout, compact.stderr)
 	}
-	var document map[string]any
-	if err := json.Unmarshal([]byte(compact.stdout), &document); err != nil {
-		return fmt.Errorf("netlab show output is not JSON: %w: %s", err, compact.stdout)
-	}
-	peerRows, ok := document["peers"].([]any)
-	if !ok {
-		return fmt.Errorf("parsed JSON lists no peer: %v", document)
+	var peerRows []map[string]any
+	if err := json.Unmarshal([]byte(compact.stdout), &peerRows); err != nil {
+		return fmt.Errorf("netlab show output is not a JSON list of peer rows: %w: %s", err, compact.stdout)
 	}
 	if len(peerRows) == 0 {
-		return fmt.Errorf("parsed JSON lists no peer: %v", document)
+		return fmt.Errorf("parsed JSON lists no peer: %s", compact.stdout)
 	}
-	fmt.Fprintln(os.Stderr, "OK: AC-10 -- show bgp | json compact parses as JSON with a peer")
+	fmt.Fprintln(os.Stderr, "OK: AC-10 -- show bgp peer | json compact parses as JSON with a peer")
 	return nil
 }
 

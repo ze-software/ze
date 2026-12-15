@@ -23,12 +23,12 @@ const (
 	peerListColumnOrderFixture = "ui/show-bgp-peer-list-column-order"
 	// peerListCommand is the command whose declared column orders the fixture
 	// reads back from the daemon and whose peer table it renders.
-	peerListCommand = "show bgp"
+	peerListCommand = "show bgp peer"
 )
 
 // peerRowColumnOrder answers the declared order of the record shape the peer
 // table renders, out of the column orders `show command help` published for
-// `show bgp`. The producer declares one order per record shape
+// `show bgp peer`. The producer declares one order per record shape
 // (registerColumns, internal/component/bgp/plugins/cmd/peer/peer.go), and the
 // fixture reads them from the daemon rather than keeping a copy: a copy here
 // drifted from the declaration and failed on an order the renderer had right.
@@ -70,7 +70,7 @@ func peerRowColumnOrder(help map[string]any, header []string) ([]string, error) 
 	if tied {
 		return nil, fmt.Errorf("two column orders %q declares name %d keys of the peer table %q each, so neither is its shape: %q", peerListCommand, bestHits, header, orders)
 	}
-	for _, key := range []string{fieldPeer, columnRemoteAS, columnGroup} {
+	for _, key := range []string{fieldName, columnRemoteAS, columnGroup} {
 		if !slices.Contains(best, key) {
 			return nil, fmt.Errorf("the peer-row order %q declares lost the key %q the scenario is about: %q", peerListCommand, key, best)
 		}
@@ -80,7 +80,7 @@ func peerRowColumnOrder(help map[string]any, header []string) ([]string, error) 
 
 // peerTableReadingOrder checks the rendered peer table against relations
 // written here, independent of the daemon: the declared order and the rendered
-// one share their source (the column order registered on `show bgp`, which
+// one share their source (the column order registered on `show bgp peer`, which
 // the renderer and `show command help` both read), so a declaration that is
 // wrong passes the comparison between them. A row starts with what identifies
 // the peer, its address when the table renders one and else its name, then
@@ -88,15 +88,15 @@ func peerRowColumnOrder(help map[string]any, header []string) ([]string, error) 
 // Alphabetical order put group before peer, which reads as the group owning
 // the row. These are fixed relations, not a copy of the whole order.
 func peerTableReadingOrder(header []string) error {
-	for _, key := range []string{fieldPeer, columnRemoteAS, columnGroup} {
+	for _, key := range []string{fieldName, columnRemoteAS, columnGroup} {
 		if !slices.Contains(header, key) {
 			return fmt.Errorf("the peer table has no %q column to order: %q", key, header)
 		}
 	}
-	peerAt := slices.Index(header, fieldPeer)
+	peerAt := slices.Index(header, fieldName)
 	remoteASAt := slices.Index(header, columnRemoteAS)
 	groupAt := slices.Index(header, columnGroup)
-	first := fieldPeer
+	first := fieldName
 	if slices.Contains(header, columnAddress) {
 		first = columnAddress
 	}
@@ -104,10 +104,10 @@ func peerTableReadingOrder(header []string) error {
 		return fmt.Errorf("the peer table starts with %q, not %q, the column that identifies the peer: %q", header[0], first, header)
 	}
 	if groupAt < peerAt {
-		return fmt.Errorf("the peer table puts %q (column %d) before %q (column %d), which reads as the group owning the row: %q", columnGroup, groupAt+1, fieldPeer, peerAt+1, header)
+		return fmt.Errorf("the peer table puts %q (column %d) before %q (column %d), which reads as the group owning the row: %q", columnGroup, groupAt+1, fieldName, peerAt+1, header)
 	}
 	if remoteASAt < peerAt {
-		return fmt.Errorf("the peer table puts %q (column %d) before %q (column %d), so the AS is read before the peer it belongs to: %q", columnRemoteAS, remoteASAt+1, fieldPeer, peerAt+1, header)
+		return fmt.Errorf("the peer table puts %q (column %d) before %q (column %d), so the AS is read before the peer it belongs to: %q", columnRemoteAS, remoteASAt+1, fieldName, peerAt+1, header)
 	}
 	if groupAt < remoteASAt {
 		return fmt.Errorf("the peer table puts %q (column %d) before %q (column %d), so the group is read before the peer's own AS: %q", columnGroup, groupAt+1, columnRemoteAS, remoteASAt+1, header)
@@ -377,12 +377,12 @@ system {
 		environmentValue{envConfigDir, cwd},
 	)
 
-	table, err := fixture.Dispatch(ctx, []string{"ze", areaCLI, "-c", "show bgp | peers | wide | table"}, cliEnv, nil)
+	table, err := fixture.Dispatch(ctx, []string{"ze", areaCLI, "-c", peerListCommand + " | wide | table"}, cliEnv, nil)
 	if err != nil {
-		return fmt.Errorf("run show bgp | peers | wide | table: %w", err)
+		return fmt.Errorf("run show bgp peer | wide | table: %w", err)
 	}
 	if table.ExitCode != 0 {
-		return fmt.Errorf("show bgp | peers | wide | table exit=%d: %s%s", table.ExitCode, table.Stdout, table.Stderr)
+		return fmt.Errorf("show bgp peer | wide | table exit=%d: %s%s", table.ExitCode, table.Stdout, table.Stderr)
 	}
 	if !strings.Contains(table.Stdout, "│") {
 		return fmt.Errorf("| table did not answer a table: %q", table.Stdout)
@@ -437,7 +437,7 @@ system {
 	if !uiShowBgpPeerListColumnOrderEqualStrings(header, expected) {
 		return fmt.Errorf("peer list columns %q, want %q", header, expected)
 	}
-	if !uiShowBgpPeerListColumnOrderContainsString(header, fieldPeer) {
+	if !uiShowBgpPeerListColumnOrderContainsString(header, fieldName) {
 		return fmt.Errorf("the fixture lost the peer key the order is about: %q", header)
 	}
 	if !uiShowBgpPeerListColumnOrderContainsString(header, columnGroup) {
@@ -454,25 +454,37 @@ system {
 
 	// A program reads the YAML rendering, so the declared display order must
 	// not have reached it.
-	yaml, err := fixture.Dispatch(ctx, []string{"ze", areaCLI, "-c", "show bgp | peers | yaml"}, cliEnv, nil)
+	yaml, err := fixture.Dispatch(ctx, []string{"ze", areaCLI, "-c", peerListCommand + " | yaml"}, cliEnv, nil)
 	if err != nil {
-		return fmt.Errorf("run show bgp | peers | yaml: %w", err)
+		return fmt.Errorf("run show bgp peer | yaml: %w", err)
 	}
 	if yaml.ExitCode != 0 {
-		return fmt.Errorf("show bgp | peers | yaml exit=%d: %s%s", yaml.ExitCode, yaml.Stdout, yaml.Stderr)
+		return fmt.Errorf("show bgp peer | yaml exit=%d: %s%s", yaml.ExitCode, yaml.Stdout, yaml.Stderr)
 	}
 	if strings.Contains(yaml.Stdout, "│") {
 		return fmt.Errorf("| yaml answered a table: %q", yaml.Stdout)
 	}
-	groupAt := strings.Index(yaml.Stdout, "group:")
-	peerAt := strings.Index(yaml.Stdout, "peer:")
+	// Both keys are found as whole keys of the first row, at the indentation
+	// its "group:" line carries: a bare "name:" also matches "hostname:", and a
+	// branch nested in the row may hold a "name:" of its own.
+	groupAt, indent := -1, ""
+	offset := 0
+	for line := range strings.SplitSeq(yaml.Stdout, "\n") {
+		trimmed := strings.TrimLeft(line, " ")
+		if strings.HasPrefix(trimmed, "group:") {
+			groupAt, indent = offset, line[:len(line)-len(trimmed)]
+			break
+		}
+		offset += len(line) + 1
+	}
 	if groupAt < 0 {
 		return fmt.Errorf("| yaml lost the group key the order is about: %q", yaml.Stdout)
 	}
-	if peerAt < 0 {
-		return fmt.Errorf("| yaml lost the peer key the order is about: %q", yaml.Stdout)
+	nameAt := strings.Index(yaml.Stdout, "\n"+indent+fieldName+":")
+	if nameAt < 0 {
+		return fmt.Errorf("| yaml lost the name key the order is about: %q", yaml.Stdout)
 	}
-	if groupAt >= peerAt {
+	if groupAt >= nameAt {
 		return fmt.Errorf("| yaml took the declared order instead of its alphabetical keys: %q", yaml.Stdout)
 	}
 

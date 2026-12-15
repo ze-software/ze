@@ -4,9 +4,20 @@
 # draft-walton-bgp-hostname-capability) in its OPEN without Ze advertising code 73,
 # does the real daemon propagate the peer's hostname and domain name across the
 # OPEN parser, negotiation, reactor peer snapshot, and SSH CLI dispatch so that
-# `show bgp`, `show bgp | peers`, `show bgp | limit peer <sel> | extensive`, and
-# `show bgp | limit peer <sel> | capabilities` all display them? Unit tests cover each stage
-# separately; only a live daemon proves wire OPEN bytes reach every CLI command.
+# bare `show bgp` (the whole BGP data, its peer rows included), the `show bgp peer`
+# rows themselves, `show bgp peer | limit peer <sel>`, and
+# `show bgp peer | limit peer <sel> | capabilities` all display them? Unit tests
+# cover each stage separately; only a live daemon proves wire OPEN bytes reach
+# every CLI command.
+#
+# Where each value comes from (internal/component/bgp/plugins/cmd/peer):
+# buildPeerRow writes "hostname" and "domain" onto every live peer row
+# (addPeerFQDNRowFields), and buildPeerCapabilitiesBranch writes them again
+# under the row's "capabilities" branch as "fqdn" once negotiation is complete
+# (addFQDNFields). Step 6 selects the row fields alone, so its match cannot
+# come from the capabilities branch; step 8 selects the capabilities branch
+# alone (`| capabilities` expands to `select name address state capabilities`),
+# so its match cannot come from the row fields.
 #
 # VALIDATES: draft-walton-bgp-hostname-capability Section 4 (unilateral receive
 #   and troubleshooting display on BGP show commands).
@@ -15,8 +26,9 @@
 #
 # RFC requirement: DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1 positive -- a peer's
 # advertised code 73 FQDN ("spine-01" / "dc1.example") is displayed by show bgp,
-# show bgp | peers, show bgp | limit peer | extensive, and show bgp | limit peer | capabilities without
-# affecting session establishment.
+# on the show bgp peer rows, by show bgp peer | limit peer, and in the capabilities
+# branch of show bgp peer | limit peer | capabilities, without affecting session
+# establishment.
 
 option=timeout:value=90s
 option=env:var=ZE_CONFIG_DIR:value=.
@@ -83,24 +95,37 @@ EOF_CONF
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=3:exec=ze start fqdn.conf:name=daemon:ready=Ze running.
-cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp" established:timeout=40s:exit=0
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer" established:timeout=40s:exit=0
 expect=stdout:contains=OK:
 
+# Bare `show bgp`: the whole BGP data, whose "peers" rows are the full peer rows
+# (buildBgpOverviewResponse -> buildPeerRows).
 cmd=foreground:seq=5:exec=ze cli -c "show bgp | json":exit=0
 expect=stdout:pattern="hostname": ?"spine-01"
 expect=stdout:pattern="domain": ?"dc1\.example"
 
-cmd=foreground:seq=6:exec=ze cli -c "show bgp | peers | json":exit=0
+# The `show bgp peer` rows carry the hostname and domain as fields of their own
+# (buildPeerRow -> addPeerFQDNRowFields). The select keeps the row fields and
+# drops the capabilities branch, so the reject proves the match is the row's.
+cmd=foreground:seq=6:exec=ze cli -c "show bgp peer | select name hostname domain | json":exit=0
+expect=stdout:pattern="name": ?"peer1"
 expect=stdout:pattern="hostname": ?"spine-01"
 expect=stdout:pattern="domain": ?"dc1\.example"
+reject=stdout:contains="fqdn"
 
-cmd=foreground:seq=7:exec=ze cli -c "show bgp | limit peer peer1 | extensive | json":exit=0
+# One selected peer's full row: the row fields and the capabilities branch's
+# "fqdn" object both.
+cmd=foreground:seq=7:exec=ze cli -c "show bgp peer | limit peer peer1 | json":exit=0
 expect=stdout:pattern="hostname": ?"spine-01"
 expect=stdout:pattern="domain": ?"dc1\.example"
 expect=stdout:contains="fqdn"
 
-cmd=foreground:seq=8:exec=ze cli -c "show bgp | limit peer peer1 | capabilities | json":exit=0
-expect=stdout:contains="negotiated"
+# `| capabilities` is `select name address state capabilities`: the row-level
+# hostname and domain are not selected, so these matches come from the
+# capabilities branch's "fqdn" object, which buildPeerCapabilitiesBranch writes
+# only once negotiation is complete.
+cmd=foreground:seq=8:exec=ze cli -c "show bgp peer | limit peer peer1 | capabilities | json":exit=0
+expect=stdout:pattern="negotiation-complete": ?true
 expect=stdout:contains="fqdn"
 expect=stdout:pattern="hostname": ?"spine-01"
 expect=stdout:pattern="domain": ?"dc1\.example"

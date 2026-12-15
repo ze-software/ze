@@ -33,7 +33,7 @@ func authzBuiltinUsers() string {
 // read-only and admin and defines no profile: noc is allowed a show and refused
 // a mutating command, and chief is allowed both. The second defines its own
 // read-only, which allows only `show version` and every edit: noc is then
-// refused `show bgp` and allowed the mutating command, the reverse of the
+// refused `show bgp peer` and allowed the mutating command, the reverse of the
 // built-in one, while chief keeps the built-in admin.
 func authzBuiltinProfiles(ctx context.Context, args []string) error {
 	if len(args) != 0 {
@@ -94,7 +94,7 @@ func authzBuiltinCheckShipped(port string) error {
 }
 
 // authzBuiltinCheckOverride asserts that the operator's read-only replaced the
-// built-in one: `show bgp`, which the built-in allows, is refused, and the
+// built-in one: `show bgp peer`, which the built-in allows, is refused, and the
 // mutating command, which the built-in refuses, passes authorization.
 func authzBuiltinCheckOverride(port string) error {
 	output, err := extra1Command(port, "noc", "oppass", cmdShowBGP)

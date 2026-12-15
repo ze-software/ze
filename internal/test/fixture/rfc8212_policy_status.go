@@ -3,6 +3,7 @@ package fixture
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -126,27 +127,37 @@ func rfc8212PolicyStatusDirection(ctx context.Context, plugin *sdk.Plugin, peer,
 		Import  *rfc8212PolicyProjection `json:"import-policy"`
 		Export  *rfc8212PolicyProjection `json:"export-policy"`
 	}
-	var detail struct {
-		Peers []detailPeer `json:"peers"`
-	}
-	status, err := Dispatch(ctx, plugin, "show bgp | limit peer "+peer+" | extensive", &detail)
+	// `show bgp peer` answers its rows as a list, and `| limit peer` wraps
+	// that list with its pipe metadata (bgpPeerRowsAnswer reads both).
+	var detail json.RawMessage
+	status, err := Dispatch(ctx, plugin, bgpPeerRowsCommand(peer), &detail)
 	if err != nil {
 		return err
 	}
 	if status != statusDone {
 		return fmt.Errorf("detail %s status=%s", peer, status)
 	}
-	var row detailPeer
-	exists := false
-	for _, candidate := range detail.Peers {
-		if candidate.Address == peer {
-			row = candidate
-			exists = true
+	rows, err := bgpPeerRowsAnswer(detail)
+	if err != nil {
+		return fmt.Errorf("detail %s: %w", peer, err)
+	}
+	var match map[string]any
+	for _, candidate := range rows {
+		if candidate[fieldAddress] == peer {
+			match = candidate
 			break
 		}
 	}
-	if !exists {
+	if match == nil {
 		return fmt.Errorf("detail omitted %s", peer)
+	}
+	encoded, err := json.Marshal(match)
+	if err != nil {
+		return fmt.Errorf("detail %s: encode row: %w", peer, err)
+	}
+	var row detailPeer
+	if err := json.Unmarshal(encoded, &row); err != nil {
+		return fmt.Errorf("detail %s: decode row: %w", peer, err)
 	}
 	policy := row.Import
 	if direction == directionExport {

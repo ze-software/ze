@@ -94,25 +94,18 @@ func number08(v any) float64 {
 }
 
 func peerCounter08(ctx context.Context, p *sdk.Plugin, peer, counter string) (float64, bool) {
-	status, raw, err := command08(ctx, p, "show bgp | limit peer "+peer+" | extensive")
+	status, raw, err := command08(ctx, p, "show bgp peer | limit peer "+peer)
 	if err != nil || status != statusDone {
 		return 0, false
 	}
-	obj, err := object08(raw)
+	rows, err := bgpPeerRowsJSON(raw)
 	if err != nil {
 		return 0, false
 	}
-	peers, ok := obj["peers"].([]any)
-	if !ok {
+	if len(rows) == 0 {
 		return 0, false
 	}
-	for _, value := range peers {
-		row, ok := value.(map[string]any)
-		if ok {
-			return number08(row[counter]), true
-		}
-	}
-	return 0, false
+	return number08(rows[0][counter]), true
 }
 
 func waitPeerCounter08(ctx context.Context, p *sdk.Plugin, peer, counter string, minimum float64, attempts int) bool {

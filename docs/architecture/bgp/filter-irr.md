@@ -254,10 +254,14 @@ one, beside a prefix the list admits.
 Replaying from Adj-RIB-In was the alternative that puts nothing on the wire, and
 it does not exist: the import chain runs before `bgp-adj-rib-in`, which stores
 only the routes the chain accepted, so the rejected route is held by nobody.
-ROUTE-REFRESH is the only path. The worker first reads `show bgp | limit peer
-<peer> | extensive`: a peer that is not established, or that the answer no longer names,
-has its held prefixes dropped, because a session that comes back sends
-everything again. Route Refresh must be negotiated with the peer: ze
+ROUTE-REFRESH is the only path. The worker first reads `show bgp peer | limit peer
+<peer> | recursive`, which answers the peer rows as a list, wrapped as
+`{"data": [...], "pipe": [...]}` because `| limit peer` records pipe metadata
+(`command.injectPipeMeta`): a peer that is not established, or that a
+well-formed answer no longer names, has its held prefixes dropped, because a
+session that comes back sends everything again. An answer of any other shape,
+or a row missing the address, the state or, for an established peer, the
+negotiated `capabilities > route-refresh`, is a read that failed. Route Refresh must be negotiated with the peer: ze
 advertises it only with `session { capability { route-refresh enable } }`
 (`reactor/config_capabilities.go`), and the peer must advertise it too. A peer
 without it, or whose refresh the engine refuses with `errSendNotPermitted`
@@ -293,7 +297,7 @@ address (`connection > remote > ip`), even when the ASN stays enrolled through
 another peer. `test/plugin/filter-irr-readmit.ci` proves the path end to end.
 <!-- source: internal/component/bgp/plugins/filter_irr/config.go -- grantsRefresh, advertisesRouteRefresh -->
 <!-- source: internal/component/bgp/plugins/filter_irr/readmit.go -- readmitter, run, pass, readmit -->
-<!-- source: internal/component/bgp/plugins/filter_irr/readmit_engine.go -- dispatchEngine -->
+<!-- source: internal/component/bgp/plugins/filter_irr/readmit_engine.go -- dispatchEngine, sessionFromPeerAnswer, peerRowsOf -->
 
 Removing the `filter_irr/` directory removes every IRR filter feature. The
 plugin self-containment test proves it.

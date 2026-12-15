@@ -31,9 +31,9 @@ var leCompletionShellsReady = regexp.MustCompile(`(?m)^READY$`)
 // the Tabs.
 var errLeCompletionShellsLost = errors.New("the probe character was not on the line")
 
-// leCompletionShellsRetired are the commit create keywords that are retired,
-// so completion never offers them (AC-33).
-var leCompletionShellsRetired = []string{"push", "unverified", "missing-full-verify-ok"}
+// leCompletionShellsNotTaken are words commit create does not take, so
+// completion never offers them (AC-33).
+var leCompletionShellsNotTaken = []string{"push", "unverified", "missing-full-verify-ok"}
 
 // leCompletionShellsShell is one interactive shell the driver types into.
 type leCompletionShellsShell struct {
@@ -68,7 +68,7 @@ type leCompletionShellsSession struct {
 // binary at bin/le, a launcher script at ./le that records any run), and types
 // into bash and zsh at a pseudo-terminal after loading le's script: a namespace
 // and a verb complete, commit create lists its live keywords and none of the
-// retired ones, a used keyword is not offered again, an enum keyword's values
+// words it does not take, a used keyword is not offered again, an enum keyword's values
 // complete, and the same through the word le on PATH. fish answers complete -C.
 // The callback writes records only, ze le answers the same candidates, and with
 // bin/le absent Tab completes nothing and the launcher never runs.
@@ -223,9 +223,9 @@ func leCompletionShellsInteractive(ctx context.Context, checkout string, env []s
 			return fmt.Errorf("%s: commit create does not list %q:\n%s", shell.name, live, screen)
 		}
 	}
-	for _, retired := range leCompletionShellsRetired {
-		if regexp.MustCompile(`(^|\s)` + regexp.QuoteMeta(retired) + `(\s|$)`).MatchString(screen) {
-			return fmt.Errorf("%s: commit create lists the retired keyword %q:\n%s", shell.name, retired, screen)
+	for _, absent := range leCompletionShellsNotTaken {
+		if regexp.MustCompile(`(^|\s)` + regexp.QuoteMeta(absent) + `(\s|$)`).MatchString(screen) {
+			return fmt.Errorf("%s: commit create lists %q, a keyword it does not take:\n%s", shell.name, absent, screen)
 		}
 	}
 	screen, _, err = session.line(ctx, "./le yang migration path-refactor operation "+shell.list)

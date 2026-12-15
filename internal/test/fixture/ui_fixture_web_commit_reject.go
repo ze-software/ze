@@ -49,7 +49,7 @@ func runWebCommitReject(ctx context.Context) error {
 	})
 
 	// runObserver declares the observer's cli sends: the End-of-RIB wait above
-	// reads `show bgp | limit peer <sel> | extensive`, and an undeclared send
+	// reads `show bgp peer | limit peer <sel>`, and an undeclared send
 	// is refused at the bus.
 	runErr := runObserver(ctx, plugin, declaration)
 	var eorErr error

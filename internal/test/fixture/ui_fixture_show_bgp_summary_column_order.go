@@ -20,11 +20,11 @@ import (
 	"unicode/utf8"
 )
 
-// bgpSummaryPeerOrder is the peer-row order `show bgp` declares, the first
-// ColumnOrder of registerColumns in
+// bgpSummaryPeerOrder is the peer-row order bare `show bgp` declares for its
+// "peers" rows, bgpPeerRowColumns in
 // internal/component/bgp/plugins/cmd/peer/peer.go.
 var bgpSummaryPeerOrder = []string{
-	columnAddress, "peer", columnRemoteAS, "peer-type",
+	columnAddress, fieldName, columnRemoteAS, "peer-type",
 	columnState, fieldPeerState, columnStateReason, "reason-detail", "next-retry",
 	"administrative-down", "family-negotiated", "up-down", "established-at",
 	"bgp-version", fieldLocalAS, fieldRouterID, columnUptime,
@@ -33,7 +33,7 @@ var bgpSummaryPeerOrder = []string{
 	"messages-received", "messages-sent", "session-messages-received", "session-messages-sent",
 	"incoming-queue-updates", "outgoing-queue-work-items", "outgoing-buffer-bytes",
 	"accepted-prefixes", "sent-prefixes",
-	"routes-received", "routes-accepted", "routes-sent",
+	"routes-accepted", "routes-sent",
 	"updates-received", "updates-sent",
 	columnKeepalivesReceived, "keepalives-sent",
 	"eor-received", "eor-sent",
@@ -42,21 +42,22 @@ var bgpSummaryPeerOrder = []string{
 	"timers", "messages", columnCapabilities, columnStatistics,
 }
 
-// bgpSummaryRecordOrder is the order `show bgp` declares for the record that
-// carries the peer rows, the second ColumnOrder of the same registration.
+// bgpSummaryRecordOrder is the order bare `show bgp` declares for the record
+// that carries the peer rows, the first ColumnOrder of its registration in
+// registerColumns.
 var bgpSummaryRecordOrder = []string{
 	fieldRouterID, fieldLocalAS, columnUptime,
-	fieldPeersConfigured, fieldPeersEstablished, fieldPeersNotEstablished,
-	"family", "peers-in-family", "table-version", "rib-entries", "rib-record-bytes",
-	"peer-record-bytes", "peer-outgoing-buffer-bytes", fieldPeers,
+	fieldTableVersion, fieldRIBEntries,
+	fieldPeersConfigured, fieldPeersEstablished, fieldPeersNotEstablished, "peers-down", aliasPeersFieldAdminDown,
+	"healthy", fieldCount, fieldRIBRecordBytes, fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes, fieldPeers,
 }
 
-// bgpPeerColumnHeadings maps each heading `show bgp` declares for a peer-row
-// column back to the key it heads (registerAliases in
-// internal/component/bgp/plugins/cmd/peer/peer.go). A column with no declared
-// heading is headed by its key.
+// bgpPeerColumnHeadings maps each heading `show bgp` and `show bgp peer`
+// declare for a peer-row column back to the key it heads (bgpPeerColumnLabels
+// in internal/component/bgp/plugins/cmd/peer/peer.go). A column with no
+// declared heading is headed by its key.
 var bgpPeerColumnHeadings = map[string]string{
-	"Neighbor": columnAddress, summaryHeadingPeer: "peer", summaryHeadingRemoteAS: columnRemoteAS, "Local AS": fieldLocalAS,
+	"Neighbor": columnAddress, bgpPeerHeadingName: fieldName, summaryHeadingRemoteAS: columnRemoteAS, "Local AS": fieldLocalAS,
 	"V": "bgp-version", summaryHeadingState: columnState, "Peer state": fieldPeerState,
 	"Reason": columnStateReason, "Admin down": "administrative-down",
 	"Up/Down": "up-down", "Established (UTC)": "established-at", "Negotiated": "family-negotiated",
@@ -72,7 +73,7 @@ var bgpPeerColumnHeadings = map[string]string{
 // only, so a run of two or more ends a cell.
 var bgpHeaderCellSeparator = regexp.MustCompile(` {2,}`)
 
-// bgpPeerHeaderKeys splits a `| text` header line of `show bgp` peer rows into
+// bgpPeerHeaderKeys splits a `| text` header line of `show bgp peer` peer rows into
 // its cells and maps each heading to the key it heads. A leading cell naming
 // the record key that holds the rows is dropped.
 func bgpPeerHeaderKeys(line string) []string {
@@ -250,7 +251,7 @@ system {
 		"ZE_CONFIG_DIR", cwd,
 	)
 
-	code, out, stderr, err := runBGPColumnOrderCommand(ctx, cliEnv, "", ze, "cli", "-c", "show bgp | text")
+	code, out, stderr, err := runBGPColumnOrderCommand(ctx, cliEnv, "", ze, "cli", "-c", cmdShowBGPData+" | text")
 	if err != nil {
 		return fmt.Errorf("run show bgp | text: %w", err)
 	}
@@ -281,7 +282,7 @@ system {
 	if len(header) == 0 || header[0] != columnAddress {
 		return fmt.Errorf("the peer row must lead with the peer it is about: %q", header)
 	}
-	// Four identity columns lead every peer row (`address`, `peer`, `remote-as`,
+	// Four identity columns lead every peer row (`address`, `name`, `remote-as`,
 	// `peer-type`), and `state` sits directly after them.
 	if len(header) <= 4 {
 		return fmt.Errorf("state must be the fifth column, directly after the four that identify the peer, not buried: %q", header)
@@ -326,7 +327,7 @@ system {
 	// A program reads JSON, so the column order must not have reached it. JSON
 	// object keys have no order to a parser; this verifies that rendering stayed
 	// JSON rather than becoming a table.
-	code, out, stderr, err = runBGPColumnOrderCommand(ctx, cliEnv, "", ze, "cli", "-c", "show bgp | json")
+	code, out, stderr, err = runBGPColumnOrderCommand(ctx, cliEnv, "", ze, "cli", "-c", cmdShowBGPData+" | json")
 	if err != nil {
 		return fmt.Errorf("run show bgp | json: %w", err)
 	}

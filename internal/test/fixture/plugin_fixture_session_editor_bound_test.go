@@ -152,7 +152,7 @@ exec sleep 30
 	ctx, cancel := context.WithTimeout(t.Context(), 3*sessionEditorTestLimit)
 	defer cancel()
 	start := time.Now()
-	_, err := sessionEditorDaemonRead(ctx, os.Environ(), sessionEditorTestBound, "cli", "-c", "show bgp")
+	_, err := sessionEditorDaemonRead(ctx, os.Environ(), sessionEditorTestBound, "cli", "-c", "show bgp peer")
 	elapsed := time.Since(start)
 	if _, expired := errors.AsType[*sessionEditorReadExpired](err); !expired {
 		t.Fatalf("a command that never answers must fail at its bound: %v", err)
@@ -160,7 +160,7 @@ exec sleep 30
 	if elapsed > sessionEditorTestLimit {
 		t.Fatalf("the read took %s, past its %s bound", elapsed, sessionEditorTestBound)
 	}
-	requireMentions(t, err, "`ze cli -c show bgp`", sessionEditorTestBound.String())
+	requireMentions(t, err, "`ze cli -c show bgp peer`", sessionEditorTestBound.String())
 }
 
 // TestSessionEditorTailKeepsWholeCharacters cuts a transcript of box-drawing

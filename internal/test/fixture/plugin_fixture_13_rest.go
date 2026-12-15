@@ -98,7 +98,7 @@ func restAPICommands13(ctx context.Context, args []string) error {
 		}
 		advertised := false
 		for _, command := range commands {
-			if command[fieldName] == cmdShowBGP {
+			if command[fieldName] == cmdShowBGPData {
 				advertised = true
 				break
 			}
@@ -107,7 +107,7 @@ func restAPICommands13(ctx context.Context, args []string) error {
 			return fmt.Errorf("command list does not advertise show bgp (%d commands)", len(commands))
 		}
 		fmt.Fprintf(os.Stderr, "OK: REST /api/v1/commands returned %d commands\n", len(commands))
-		result, err := httpRequest13(ctx, http.MethodPost, base+"/execute", map[string]string{headerContentType: mediaTypeJSON}, map[string]any{fieldCommand: cmdShowBGP})
+		result, err := httpRequest13(ctx, http.MethodPost, base+"/execute", map[string]string{headerContentType: mediaTypeJSON}, map[string]any{fieldCommand: cmdShowBGPData})
 		if err != nil {
 			return err
 		}
@@ -170,7 +170,7 @@ func restExecute13(ctx context.Context, args []string) error {
 			return fmt.Errorf("show version status=%v HTTP=%d err=%w", version["status"], result.status, err)
 		}
 		fmt.Fprintln(os.Stderr, "OK: REST execute returned status=done")
-		result, err = httpRequest13(ctx, http.MethodPost, base+"/execute", headers, map[string]any{fieldCommand: cmdShowBGP, "params": map[string]any{}})
+		result, err = httpRequest13(ctx, http.MethodPost, base+"/execute", headers, map[string]any{fieldCommand: cmdShowBGPData, "params": map[string]any{}})
 		if err != nil {
 			return err
 		}
@@ -301,7 +301,7 @@ func (r restLifecycle13) commit(ctx context.Context, sid, label string) error {
 }
 
 func peerState13(ctx context.Context, plugin *sdk.Plugin, address string) (string, bool) {
-	result := command13(ctx, plugin, "show bgp | extensive")
+	result := command13(ctx, plugin, "show bgp peer")
 	if !done13(result) {
 		return "", false
 	}
@@ -358,7 +358,7 @@ func restPeerLifecycle13(ctx context.Context, args []string) error {
 		beta, betaPresent := waitPeerPresent13(ctx, plugin, "127.0.0.2")
 		alpha, alphaPresent := waitPeerPresent13(ctx, plugin, "127.0.0.1")
 		if !betaPresent || !alphaPresent {
-			snapshot := command13(ctx, plugin, "show bgp | extensive")
+			snapshot := command13(ctx, plugin, "show bgp peer")
 			running, _ := driver.request(ctx, http.MethodGet, "/config/running", nil)
 			return fmt.Errorf("after add: alpha present=%v beta present=%v peers=%s running=%v", alphaPresent, betaPresent, snapshot.text(), running)
 		}

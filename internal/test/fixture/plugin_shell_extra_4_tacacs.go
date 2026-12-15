@@ -74,7 +74,7 @@ var tacacsExpectations4 = map[string][]tacacsExpect4{
 		tacacsExpect4{record: tacacsmock.Record{Kind: tacacsmock.KindAcctStop}, count: 2},
 	),
 	"tacacs-author": {
-		{record: tacacsmock.Record{Kind: tacacsmock.KindAuthor, User: "admin", Command: "show bgp", Pass: true}, count: 1},
+		{record: tacacsmock.Record{Kind: tacacsmock.KindAuthor, User: "admin", Command: "show bgp peer", Pass: true}, count: 1},
 		{record: tacacsmock.Record{Kind: tacacsmock.KindAuthor, User: "admin", Command: "clear interface counters all"}, count: 1},
 	},
 	"tacacs-readonly": tacacsLogin4("noc"),

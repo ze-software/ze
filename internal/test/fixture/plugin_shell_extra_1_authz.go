@@ -65,10 +65,10 @@ func extra1AuthzAllow(ctx context.Context, args []string) error {
 		return fmt.Errorf("operator should be allowed to run show bgp update-delay: %w", err)
 	}
 	fmt.Fprintln(os.Stderr, "OK: operator allowed show bgp update-delay (entry match)")
-	if err := extra1RequireCommand(port, "operator", "oppass", "show bgp"); err != nil {
-		return fmt.Errorf("operator should be allowed to run show bgp: %w", err)
+	if err := extra1RequireCommand(port, "operator", "oppass", "show bgp peer"); err != nil {
+		return fmt.Errorf("operator should be allowed to run show bgp peer: %w", err)
 	}
-	fmt.Fprintln(os.Stderr, "OK: operator allowed show bgp (entry match)")
+	fmt.Fprintln(os.Stderr, "OK: operator allowed show bgp peer (entry match)")
 	fmt.Fprintln(os.Stderr, "OK: all allow tests passed")
 	return nil
 }

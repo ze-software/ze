@@ -112,7 +112,8 @@ func newStage3IRRPlugin() *irrPlugin {
 // TestShowBGPIRRStructuredWiring verifies Stage 3 Choice C-1(a) consolidation:
 // `show bgp irr prefix` retired into `show bgp irr | get prefixes | limit peer`,
 // ASN boundaries (`1..4294967295`; `0`/`-1`/`4294967296` refused), lazy prefixes,
-// `cli:show bgp peer` bus send declaration, `peers[]` decoding in `peerDetailAnswer`,
+// `cli:show bgp peer` bus send declaration, the readmit worker reading the
+// `show bgp peer` list of rows (`sessionFromPeerAnswer`),
 // and payload contract compliance for `show bgp irr` and `show bgp irr check`.
 //
 // VALIDATES: AC-9, Choice C-1(a) for `filter_irr`.
@@ -150,13 +151,15 @@ func TestShowBGPIRRStructuredWiring(t *testing.T) {
 		t.Errorf("filterIRRBusSends missing cli:show bgp peer")
 	}
 
-	// 3. `peerDetailAnswer` decodes Stage 3 `peers[]` list.
-	var decoded peerDetailAnswer
-	if err := json.Unmarshal([]byte(`{"peers":[{"address":"192.0.2.1","state":"established","capabilities":{"route-refresh":true}}]}`), &decoded); err != nil {
-		t.Fatalf("peerDetailAnswer unmarshal peers[]: %v", err)
+	// 3. The worker reads the rows `show bgp peer` answers, a bare list
+	// (docs/architecture/api/commands.md, Design decisions, the second
+	// 2026-12-14 row); the piped envelope is readmit_engine_test.go's.
+	sess, err := sessionFromPeerAnswer(json.RawMessage(`[{"address":"192.0.2.1","state":"established","capabilities":{"route-refresh":true}}]`), netip.MustParseAddr("192.0.2.1"))
+	if err != nil {
+		t.Fatalf("sessionFromPeerAnswer(list of rows): %v", err)
 	}
-	if len(decoded.Peers) != 1 || decoded.Peers[0].Address != "192.0.2.1" || !decoded.Peers[0].Capabilities.RouteRefresh {
-		t.Errorf("peerDetailAnswer = %+v", decoded.Peers)
+	if !sess.established || !sess.routeRefresh {
+		t.Errorf("sessionFromPeerAnswer(list of rows) = %+v, want established with route-refresh", sess)
 	}
 
 	plug := newStage3IRRPlugin()

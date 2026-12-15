@@ -31,7 +31,7 @@ type plugin16Observer struct {
 
 func plugin16AfterEOR(run plugin16Scenario) plugin16Scenario {
 	return func(ctx context.Context, p *sdk.Plugin) error {
-		if !plugin16WaitEOR(ctx, p, "show bgp | extensive", 100) {
+		if !plugin16WaitEOR(ctx, p, "show bgp peer", 100) {
 			return fmt.Errorf("ze never sent its initial-sync End-of-RIB")
 		}
 		return run(ctx, p)
@@ -311,12 +311,24 @@ func plugin16HasEOR(value any) bool {
 }
 
 func plugin16SystemKernelLog(ctx context.Context, p *sdk.Plugin) error {
-	if !plugin16WaitEOR(ctx, p, "show bgp | limit peer peer1 | extensive", 60) {
+	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit peer peer1", 60) {
 		return fmt.Errorf("peer1 never sent its initial-sync End-of-RIB")
 	}
-	retired := plugin16Dispatch(ctx, p, "show system kernel-log count 5")
-	if retired.err == nil && retired.status == statusDone {
-		return fmt.Errorf("kernel-log: retired 'count 5' path arg was accepted: %s", retired.text())
+	// One word after `show system kernel-log` is the value of its default
+	// selector (level), never two, so `count 5` holds two words the command
+	// does not take and gets the ordinary leftover-word refusal
+	// (command.leftoverRefusal), whose fix is the selector's pipe form.
+	extra := plugin16Dispatch(ctx, p, "show system kernel-log count 5")
+	if extra.err == nil {
+		return fmt.Errorf("kernel-log: the words 'count 5', which the command does not take, were accepted: status=%s %s", extra.status, extra.text())
+	}
+	for _, part := range []string{
+		`"show system kernel-log count 5" holds the words count 5, which show system kernel-log does not take`,
+		"\nfix: show system kernel-log | limit level err",
+	} {
+		if !strings.Contains(extra.err.Error(), part) {
+			return fmt.Errorf("kernel-log: the refusal of 'count 5' does not hold %q: %w", part, extra.err)
+		}
 	}
 	r := plugin16Dispatch(ctx, p, "show system kernel-log | first 5")
 	if strings.Contains(r.text(), "not available on this platform") {
@@ -665,7 +677,7 @@ func plugin16PipeFirstLast(ctx context.Context, p *sdk.Plugin) error {
 		fmt.Fprintf(os.Stderr, "OK: %s = %d\n", check.label, count)
 	}
 	fmt.Fprintln(os.Stderr, "OK: all pipe first/last tests passed")
-	if !plugin16WaitEOR(ctx, p, "show bgp | limit peer peer1 | extensive", 40) {
+	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit peer peer1", 40) {
 		return fmt.Errorf("ze never sent EOR to the peer")
 	}
 	fmt.Fprintln(os.Stderr, "OK: ze sent its EOR")
@@ -673,7 +685,7 @@ func plugin16PipeFirstLast(ctx context.Context, p *sdk.Plugin) error {
 }
 
 func plugin16PeerRealUpdates(ctx context.Context, p *sdk.Plugin, peer string) (int64, bool) {
-	r := plugin16Dispatch(ctx, p, "show bgp | limit peer "+peer+" | extensive")
+	r := plugin16Dispatch(ctx, p, "show bgp peer | limit peer "+peer)
 	if r.status != statusDone {
 		return 0, false
 	}

@@ -7,7 +7,7 @@
 # VALIDATES: family and summary resolve through the live dispatcher. A
 #            supported family with no configured peer gives an empty view.
 #            `show bgp ipv4` and `show bgp ipv4/unicast | summary` run as
-#            `show bgp | limit peer <word>`, are refused because no configured
+#            `show bgp peer | limit peer <word>`, are refused because no configured
 #            peer matches, and name the configured peer in the fix, never the
 #            `| limit family` form (docs/architecture/api/commands.md, the
 #            2026-12-13 row).

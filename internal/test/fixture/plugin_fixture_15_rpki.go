@@ -10,17 +10,6 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-func plugin15PeerRow(m map[string]any, address string) map[string]any {
-	rows, _ := m["peers"].([]any)
-	for _, value := range rows {
-		row, ok := value.(map[string]any)
-		if ok && row[fieldAddress] == address {
-			return row
-		}
-	}
-	return nil
-}
-
 func plugin15RPKIPassthrough(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin15RPKIReady(ctx, p, false); err != nil {
 		return err
@@ -56,9 +45,9 @@ func plugin15RPKICount(ctx context.Context, p *sdk.Plugin) float64 {
 }
 
 func plugin15UpdatesReceived(ctx context.Context, p *sdk.Plugin) float64 {
-	r := plugin15Dispatch(ctx, p, "show bgp | limit peer peer1 | extensive")
-	m, _ := plugin15Map(r)
-	peer := plugin15PeerRow(m, "127.0.0.1")
+	r := plugin15Dispatch(ctx, p, "show bgp peer | limit peer peer1")
+	m, _ := plugin15PeerRows(r)              //nolint:errcheck // an unreadable answer reads as no row, which every caller polls past
+	peer, _ := bgpPeerRowFor(m, "127.0.0.1") // no row reads as a zero count, which every caller polls past
 	return plugin15Number(peer["updates-received"])
 }
 
@@ -331,19 +320,19 @@ func plugin15RPKIPendingWithdrawRelay(ctx context.Context, p *sdk.Plugin) error 
 }
 
 // plugin15SourceMissing builds the error for a source UPDATE ze did not count
-// within its wait, carrying the source session as `show bgp | limit peer source
-// | extensive` shows it at that moment. A stalled read and a budget too tight
+// within its wait, carrying the source session as `show bgp peer | limit peer source`
+// shows it at that moment. A stalled read and a budget too tight
 // under load then read apart: a stalled read shows an established session
 // with no last-read, or one older than the release, while a slow run shows
 // the counters still moving. A missing last-read is printed as never, the
 // producer's omission of a zero read time.
 func plugin15SourceMissing(ctx context.Context, p *sdk.Plugin, message string) error {
-	m, err := plugin15Map(plugin15Dispatch(ctx, p, "show bgp | limit peer source | extensive"))
+	m, err := plugin15PeerRows(plugin15Dispatch(ctx, p, "show bgp peer | limit peer source"))
 	if err != nil {
 		return fmt.Errorf("%s; the source session detail could not be read: %w", message, err)
 	}
-	row := plugin15PeerRow(m, "127.0.0.1")
-	if row == nil {
+	row, found := bgpPeerRowFor(m, "127.0.0.1")
+	if !found {
 		return fmt.Errorf("%s; the source session detail named no peer 127.0.0.1: %v", message, m)
 	}
 	lastRead, ok := row["last-read"]
@@ -415,10 +404,11 @@ func plugin15PeerSent(ctx context.Context, p *sdk.Plugin) float64 {
 	return updates - eor
 }
 
-// plugin15PeerCount reads one counter of `show bgp | limit peer <name> | extensive`.
+// plugin15PeerCount reads one counter of `show bgp peer | limit peer <name>`.
 func plugin15PeerCount(ctx context.Context, p *sdk.Plugin, name, address, counter string) float64 {
-	m, _ := plugin15Map(plugin15Dispatch(ctx, p, "show bgp | limit peer "+name+" | extensive")) //nolint:errcheck // an unreadable answer reads as a zero count, which every caller polls past or refuses
-	return plugin15Number(plugin15PeerRow(m, address)[counter])
+	m, _ := plugin15PeerRows(plugin15Dispatch(ctx, p, "show bgp peer | limit peer "+name)) //nolint:errcheck // an unreadable answer reads as a zero count, which every caller polls past or refuses
+	row, _ := bgpPeerRowFor(m, address)                                                    // no row reads as a zero count, which every caller polls past or refuses
+	return plugin15Number(row[counter])
 }
 
 func plugin15RPKITimeout(ctx context.Context, p *sdk.Plugin) error {

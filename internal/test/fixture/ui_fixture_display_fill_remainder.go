@@ -231,10 +231,10 @@ system {
 	})
 
 	// A bare | fill brings the rest back in the order the command declared.
-	// show bgp declares one, and it is not the alphabet. `| get peers` re-roots
-	// onto the peer array before `| select` (unlike `| peers`, which expands to
-	// `select peers`), and `| wide` keeps horizontal columns on a narrow pipe.
-	out, err := uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp | get peers | select state | fill | wide | text")
+	// show bgp peer declares one, and it is not the alphabet. It answers the
+	// peer rows themselves, so `| select` acts on the rows with no re-rooting,
+	// and `| wide` keeps horizontal columns on a narrow pipe.
+	out, err := uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer | select state | fill | wide | text")
 	if err != nil {
 		return err
 	}
@@ -254,7 +254,7 @@ system {
 	}
 
 	// | fill alpha forces name order over that declaration.
-	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp | get peers | select state | fill alpha | wide | text")
+	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer | select state | fill alpha | wide | text")
 	if err != nil {
 		return err
 	}
@@ -271,7 +271,7 @@ system {
 	}
 
 	// | fill alpha brings the rest back by name, behind the displayed column.
-	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp | get peers | select state | fill alpha | wide | text")
+	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer | select state | fill alpha | wide | text")
 	if err != nil {
 		return err
 	}
@@ -291,7 +291,7 @@ system {
 	filled := append([]string(nil), header...)
 
 	// reverse flips the way in force, and nothing else.
-	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp | get peers | select state | fill alpha reverse | wide | text")
+	out, err = uiDisplayFillRemainderRunCLI(ctx, dir, cliEnv, "show bgp peer | select state | fill alpha reverse | wide | text")
 	if err != nil {
 		return err
 	}
@@ -347,14 +347,19 @@ func uiDisplayFillRemainderRunCLI(ctx context.Context, dir string, env []string,
 }
 
 // tableHeaderMarker names the rendered heading that marks the header row of a
-// `show bgp` peer table.
+// `show bgp peer` peer table.
 const tableHeaderMarker = summaryHeadingState
 
-// bgpStage3HeadingKey maps a rendered `show bgp` table column heading back to
-// its Stage 3 JSON key ("Peer" -> "peer").
+// bgpPeerHeadingName is the heading `show bgp peer` declares for the "name"
+// column of a peer row, the configured peer name (bgpPeerColumnLabels in
+// internal/component/bgp/plugins/cmd/peer/peer.go).
+const bgpPeerHeadingName = "Name"
+
+// bgpStage3HeadingKey maps a rendered `show bgp peer` table column heading back to
+// its Stage 3 JSON key ("Name" -> "name").
 func bgpStage3HeadingKey(heading string) string {
-	if heading == summaryHeadingPeer {
-		return fieldPeer
+	if heading == bgpPeerHeadingName {
+		return fieldName
 	}
 	if key, ok := bgpPeerColumnHeadings[heading]; ok {
 		return key

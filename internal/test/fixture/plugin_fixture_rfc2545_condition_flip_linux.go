@@ -521,21 +521,13 @@ func rfc2545FlipWaitFile(ctx context.Context, name string) error {
 }
 
 func rfc2545FlipCheckPeerDetail(ctx context.Context, plugin *sdk.Plugin, phase int, localPort, remotePort any) (any, any, error) {
-	status, data, err := dispatchMap(ctx, plugin, "show bgp | limit peer receive | extensive")
+	_, peers, err := dispatchBGPPeerRows(ctx, plugin, "receive")
 	if err != nil {
-		return nil, nil, err
-	}
-	if status != statusDone {
-		return nil, nil, fmt.Errorf("rfc2545-condition-flip phase %d peer detail status=%s", phase, status)
-	}
-	peers, ok := data["peers"].([]any)
-	if !ok {
-		return nil, nil, errors.New("rfc2545-condition-flip peer detail missing peers list")
+		return nil, nil, fmt.Errorf("rfc2545-condition-flip phase %d peer detail: %w", phase, err)
 	}
 	var row map[string]any
-	for _, entry := range peers {
-		candidate, isMap := entry.(map[string]any)
-		if isMap && candidate[columnAddress] == rfc2545FlipPeer {
+	for _, candidate := range peers {
+		if candidate[columnAddress] == rfc2545FlipPeer {
 			row = candidate
 			break
 		}

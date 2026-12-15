@@ -125,16 +125,15 @@ func peerRows13(result commandResult13) map[string]any {
 	if !done13(result) {
 		return nil
 	}
-	list, ok := result.object()["peers"].([]any)
-	if !ok {
+	// `show bgp peer` answers the peer rows themselves, a list, which a piped
+	// form carries in its data/pipe envelope, and every row carries the detail
+	// fields.
+	list, err := bgpPeerRowsAnswer(result.raw)
+	if err != nil {
 		return nil
 	}
 	rows := make(map[string]any, len(list))
-	for _, item := range list {
-		row, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
+	for _, row := range list {
 		if addr, ok := row[fieldAddress].(string); ok && addr != "" {
 			rows[addr] = row
 		}
@@ -168,7 +167,7 @@ func peerCounter13(result commandResult13, field string) int {
 const eorSentExpected13 = 1
 
 func waitEORSent13(ctx context.Context, plugin *sdk.Plugin, selector string) error {
-	result := pollCommand13(ctx, plugin, "show bgp | limit peer "+selector+" | extensive", 40, 250*time.Millisecond, func(result commandResult13) bool {
+	result := pollCommand13(ctx, plugin, "show bgp peer | limit peer "+selector, 40, 250*time.Millisecond, func(result commandResult13) bool {
 		count := 0
 		for _, value := range peerRows13(result) {
 			if row, ok := value.(map[string]any); ok && number13(row["eor-sent"]) >= 1 {
@@ -375,7 +374,7 @@ func forwardedPrivateAS13(name, peer, adjective string) Driver {
 			if err := waitEORSent13(ctx, plugin, "source-peer"); err != nil {
 				return err
 			}
-			result := pollCommand13(ctx, plugin, "show bgp | limit peer "+peer+" | extensive", 150, 100*time.Millisecond, func(result commandResult13) bool {
+			result := pollCommand13(ctx, plugin, "show bgp peer | limit peer "+peer, 150, 100*time.Millisecond, func(result commandResult13) bool {
 				return peerCounter13(result, "updates-sent")-peerCounter13(result, "eor-sent") >= 1
 			})
 			if peerCounter13(result, "updates-sent")-peerCounter13(result, "eor-sent") < 1 {
@@ -490,7 +489,7 @@ func waitRouteServerReplay13(ctx context.Context, plugin *sdk.Plugin, events <-c
 		case <-idle.C:
 			return fmt.Errorf("route server did not replay (eor peers=%d, prefix=%q seen=%v)", len(eorPeers), prefix, forwardSeen)
 		case <-statusTicker.C:
-			status := command13(ctx, plugin, "show bgp | extensive")
+			status := command13(ctx, plugin, "show bgp peer")
 			for address, value := range peerRows13(status) {
 				row, ok := value.(map[string]any)
 				if ok && number13(row["eor-sent"]) >= 1 {
@@ -537,14 +536,14 @@ func rfc7606Withdraw13(ctx context.Context, args []string) error {
 	return runPlugin13WithRegistration(ctx, "rfc7606-test", reg, func(plugin *sdk.Plugin) {
 		plugin.SetEventFormat("parsed")
 	}, func(ctx context.Context, plugin *sdk.Plugin) error {
-		pollCommand13(ctx, plugin, "show bgp | limit peer peer1 | extensive", 20, 250*time.Millisecond, func(result commandResult13) bool {
+		pollCommand13(ctx, plugin, "show bgp peer | limit peer peer1", 20, 250*time.Millisecond, func(result commandResult13) bool {
 			state, _ := peerField13(result, fieldPeerState)
 			return state == stateEstablished
 		})
 		if _, _, err := plugin.UpdateRoute(ctx, "*", "update text nhop 10.0.0.1 nlri add 10.0.0.0/24"); err != nil {
 			return err
 		}
-		result := pollCommand13(ctx, plugin, "show bgp | limit peer peer1 | extensive", 100, 100*time.Millisecond, func(result commandResult13) bool {
+		result := pollCommand13(ctx, plugin, "show bgp peer | limit peer peer1", 100, 100*time.Millisecond, func(result commandResult13) bool {
 			return peerCounter13(result, "updates-received") >= 1
 		})
 		if peerCounter13(result, "updates-received") < 1 {
@@ -576,7 +575,7 @@ func opaqueWithdraw13(ctx context.Context, args []string) error {
 			return up
 		}
 		receiverUpdates := func() int {
-			result := command13(ctx, plugin, "show bgp | limit peer "+receiver+" | extensive")
+			result := command13(ctx, plugin, "show bgp peer | limit peer "+receiver)
 			return peerCounter13(result, "updates-sent") - peerCounter13(result, "eor-sent")
 		}
 		both := false

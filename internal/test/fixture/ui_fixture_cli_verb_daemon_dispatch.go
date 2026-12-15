@@ -189,9 +189,11 @@ func runCLIVerbDaemonDispatch(ctx context.Context) (retErr error) {
 		return fmt.Errorf("ze show host (daemon up) returned no inventory: %s", r.out)
 	}
 
-	// 6. Retired `show host all` must be refused with its pipe replacement, and
-	// declaring a bare parent command (`show host`, `show version`) must never
-	// shadow a declared child command (`show host trend`, `show version list`).
+	// 6. `show host all`, a word show host does not take, gets the ordinary
+	// leftover-word refusal (command.leftoverRefusal): the problem names the
+	// word, and the fix is the command piped to its first view. Declaring a
+	// bare parent command (`show host`, `show version`) must never shadow a
+	// declared child command (`show host trend`, `show version list`).
 	r, err = run("show", "host", "all")
 	if err != nil {
 		return err
@@ -199,8 +201,14 @@ func runCLIVerbDaemonDispatch(ctx context.Context) (retErr error) {
 	if r.code == 0 {
 		return fmt.Errorf("ze show host all (daemon up) exit=0, want non-zero refusal: %s", r.out)
 	}
-	if !strings.Contains(r.out, "show host | recursive") {
-		return fmt.Errorf("ze show host all refusal missing pipe fix: %s", r.out)
+	if !strings.Contains(r.out, `"show host all" holds the word all, which show host does not take`) {
+		return fmt.Errorf("ze show host all refusal does not name the word show host does not take: %s", r.out)
+	}
+	if !strings.Contains(r.out, "show host declares no argument or view that takes them") {
+		return fmt.Errorf("ze show host all refusal does not say why: %s", r.out)
+	}
+	if !strings.Contains(r.out, "fix: show host | cpu") {
+		return fmt.Errorf("ze show host all refusal missing the fix show host | cpu: %s", r.out)
 	}
 	r, err = run("show", "host", "trend")
 	if err != nil {

@@ -8,7 +8,7 @@
 # `| limit exact 10.10.0.0/24 | recursive`, emit `route-counts`,
 # `route-counts-by-owner`, and `gr-state` as JSON arrays under `| status`, answer
 # `show bgp rib rpf family ipv4/unicast address <ip>`, and refuse positional RPF,
-# retired RIB subcommands, and legacy bare filters?
+# words `show bgp rib` does not take, and legacy bare filters?
 # WHY NOT A UNIT TEST: Unit tests test RIB pipelines and YANG leaves in isolation;
 # only a live daemon with real BGP sessions, Loc-RIB next-hop resolution, and SSH
 # dispatch proves end-to-end forwarding from `cmd/rib` to `bgp-rib`, lazy
@@ -17,7 +17,7 @@
 # VALIDATES: spec-show-bgp-structured-tree User Story 3, AC-5, AC-6, AC-8, AC-K3.
 # PREVENTS: map-keyed `route-counts`/`route-counts-by-owner`/`gr-state`, dropped
 #   routeDetail provenance fields under `| recursive`, positional RPF acceptance,
-#   or surviving retired RIB subcommands and bare filters.
+#   or words `show bgp rib` does not take, or bare filters, answering.
 
 option=timeout:value=120s
 option=env:var=ZE_CONFIG_DIR:value=.
@@ -182,7 +182,7 @@ reject=stdout:contains="gr-state":{
 expect=stdout:contains="address":"127.0.0.1"
 expect=stdout:contains="owner":"
 
-# AC-5, retired child paths: `status` and `best` are views of `show bgp rib`,
+# AC-5: `status` and `best` are views of `show bgp rib`,
 # so typed alone each runs as its pipe form and answers what seq 12 and the
 # `| best` view answer (spec-cli-command-rationalization-families AC-9).
 cmd=foreground:seq=13:exec=ze cli -c "show bgp rib status | json compact":exit=0
@@ -193,8 +193,14 @@ reject=stdout:contains="route-counts":{
 cmd=foreground:seq=14:exec=ze cli -c "show bgp rib best | json compact":exit=0
 expect=stdout:contains="best-path":[
 
+# AC-5: two words are more than the default selector of `show bgp rib` takes,
+# and it declares no argument named protocol: the ordinary leftover-word
+# refusal names the words, why, and the selector's first key as the fix.
 cmd=foreground:seq=15:exec=ze cli -c "show bgp rib protocol bmp":exit=1
-expect=stderr:contains=show bgp rib | limit protocol bmp
+expect=stderr:contains="show bgp rib protocol bmp" holds the words protocol bmp, which show bgp rib does not take
+expect=stderr:contains=one word after it is the value of its default selector, never two or more
+expect=stderr:contains=fix: show bgp rib | limit longest-match 192.0.2.1
+reject=stderr:contains=limit protocol bmp
 reject=stdout:contains="routes":[
 
 # AC-5: Legacy bare filters refuse cleanly.

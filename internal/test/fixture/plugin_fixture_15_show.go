@@ -19,13 +19,13 @@ func plugin15EORSent(r plugin15Result) bool {
 	if !plugin15Done(r) {
 		return false
 	}
-	m, err := plugin15Map(r)
+	// `show bgp peer` answers the peer rows themselves, a list, which a piped
+	// form carries in its data/pipe envelope.
+	peers, err := plugin15PeerRows(r)
 	if err != nil {
 		return false
 	}
-	peers, _ := m["peers"].([]any)
-	for _, value := range peers {
-		row, _ := value.(map[string]any)
+	for _, row := range peers {
 		if plugin15Number(row["eor-sent"]) >= 1 {
 			return true
 		}
@@ -34,7 +34,7 @@ func plugin15EORSent(r plugin15Result) bool {
 }
 
 func plugin15WaitEOR(ctx context.Context, p *sdk.Plugin, selector string) error {
-	r := plugin15PollCommand(ctx, p, "show bgp | limit peer "+selector+" | extensive", 40, 250*time.Millisecond, plugin15EORSent)
+	r := plugin15PollCommand(ctx, p, "show bgp peer | limit peer "+selector, 40, 250*time.Millisecond, plugin15EORSent)
 	if !plugin15EORSent(r) {
 		return fmt.Errorf("ze never sent its End-of-RIB to %s", selector)
 	}
@@ -48,7 +48,7 @@ func plugin15RRBasic(ctx context.Context, p *sdk.Plugin) error {
 	if err := bestNextHopCover.install(ctx, p); err != nil {
 		return err
 	}
-	detail := plugin15Dispatch(ctx, p, "show bgp | limit peer peer-src | extensive")
+	detail := plugin15Dispatch(ctx, p, "show bgp peer | limit peer peer-src")
 	if !plugin15Done(detail) {
 		return fmt.Errorf("peer detail failed: status=%s data=%s", detail.status, detail.text())
 	}
@@ -96,7 +96,7 @@ func plugin15RRIPv6(ctx context.Context, p *sdk.Plugin) error {
 	if err := plugin15WaitEOR(ctx, p, "peer-src"); err != nil {
 		return err
 	}
-	detail := plugin15Dispatch(ctx, p, "show bgp | limit peer peer-src | extensive")
+	detail := plugin15Dispatch(ctx, p, "show bgp peer | limit peer peer-src")
 	if !plugin15Done(detail) {
 		return fmt.Errorf("peer detail failed: status=%s data=%s", detail.status, detail.text())
 	}
@@ -212,13 +212,13 @@ func plugin15RuntimeMemory(ctx context.Context, p *sdk.Plugin) error {
 }
 
 func plugin15PeerGotRoute(r plugin15Result) bool {
-	m, err := plugin15Map(r)
+	// `show bgp peer` answers the peer rows themselves, a list, which a piped
+	// form carries in its data/pipe envelope.
+	peers, err := plugin15PeerRows(r)
 	if err != nil || !plugin15Done(r) {
 		return false
 	}
-	peers, _ := m["peers"].([]any)
-	for _, value := range peers {
-		row, _ := value.(map[string]any)
+	for _, row := range peers {
 		if plugin15Number(row["updates-sent"])-plugin15Number(row["eor-sent"]) >= 1 {
 			return true
 		}
@@ -242,7 +242,7 @@ func plugin15SendCommunity(ctx context.Context, p *sdk.Plugin) error {
 // plugin15SendCommunityPeer names the destination whose forwarded route the
 // scenario needs on the wire, without requiring an EOR sent to a closing peer.
 func plugin15SendCommunityPeer(ctx context.Context, p *sdk.Plugin, name string) error {
-	r := plugin15PollCommand(ctx, p, "show bgp | limit peer "+name+" | extensive", 24, 250*time.Millisecond, plugin15PeerGotRoute)
+	r := plugin15PollCommand(ctx, p, "show bgp peer | limit peer "+name, 24, 250*time.Millisecond, plugin15PeerGotRoute)
 	if !plugin15PeerGotRoute(r) {
 		return fmt.Errorf("%s was never sent the forwarded route: %s", name, r.text())
 	}
@@ -262,41 +262,47 @@ func plugin15ShowBGPBare(ctx context.Context, p *sdk.Plugin) error {
 	if err != nil {
 		return err
 	}
+	// Bare `show bgp` answers the whole BGP data: the speaker figures and
+	// every configured peer's row under "peers" (docs/architecture/api/commands.md,
+	// Design decisions, the second 2026-12-14 row).
 	for _, key := range []string{fieldRouterID, fieldLocalAS, columnUptime, fieldPeersConfigured, fieldPeersEstablished, fieldPeers} {
 		if _, ok := data[key]; !ok {
-			return fmt.Errorf("show bgp is not the summary, %s is missing", key)
+			return fmt.Errorf("show bgp is not the whole BGP data, %s is missing", key)
 		}
 	}
-	// One word after `show bgp` that names no child or view is the value of
-	// its default key, `peer` (docs/architecture/api/commands.md, the
-	// 2026-12-09 default-selector row): the line runs as
-	// `show bgp | limit peer nonsense`, which no configured peer matches, so it
-	// is refused naming the peers there are, and it answers what the pipe form
-	// answers. It is never the summary and never a family typo.
-	unknown := plugin15Dispatch(ctx, p, "show bgp nonsense")
-	message := unknown.text()
-	if unknown.status != statusError {
-		return fmt.Errorf("show bgp nonsense must be refused as an unmatched peer; status=%s data=%q", unknown.status, message)
+	if rows, _ := data[fieldPeers].([]any); len(rows) != 1 {
+		return fmt.Errorf("show bgp must carry the row of its one configured peer under %s: %v", fieldPeers, data[fieldPeers])
+	}
+	// One word after `show bgp peer` that names no view is the value of its
+	// default key, `peer`: the line runs as `show bgp peer | limit peer
+	// nonsense`, which no configured peer matches, so it is refused naming the
+	// peers there are, and it answers what the pipe form answers. It is never
+	// the summary and never a family typo.
+	unmatched := plugin15Dispatch(ctx, p, "show bgp peer nonsense")
+	message := unmatched.text()
+	if unmatched.status != statusError {
+		return fmt.Errorf("show bgp peer nonsense must be refused as an unmatched peer; status=%s data=%q", unmatched.status, message)
 	}
 	if !strings.Contains(message, `no BGP peer matches "nonsense"`) {
-		return fmt.Errorf("show bgp nonsense must be refused as an unmatched peer; status=%s data=%q", unknown.status, message)
+		return fmt.Errorf("show bgp peer nonsense must be refused as an unmatched peer; status=%s data=%q", unmatched.status, message)
 	}
-	if !strings.Contains(message, "fix: show bgp | limit peer peer1") {
-		return fmt.Errorf("show bgp nonsense must name the configured peer in its fix; got %q", message)
+	if !strings.Contains(message, "fix: show bgp peer | limit peer peer1") {
+		return fmt.Errorf("show bgp peer nonsense must name the configured peer in its fix; got %q", message)
 	}
 	if strings.Contains(message, "invalid family") || strings.Contains(message, "afi/safi") {
 		return fmt.Errorf("an unmatched peer word is not a family typo; got %q", message)
 	}
-	piped := plugin15Dispatch(ctx, p, "show bgp | limit peer nonsense")
-	if piped.status != unknown.status {
-		return fmt.Errorf("show bgp nonsense answered status %s, show bgp | limit peer nonsense answered %s",
-			unknown.status, piped.status)
+	piped := plugin15Dispatch(ctx, p, "show bgp peer | limit peer nonsense")
+	if piped.status != unmatched.status {
+		return fmt.Errorf("show bgp peer nonsense answered status %s, show bgp peer | limit peer nonsense answered %s",
+			unmatched.status, piped.status)
 	}
 	if piped.text() != message {
-		return fmt.Errorf("show bgp nonsense answered differently from show bgp | limit peer nonsense: %q against %q",
+		return fmt.Errorf("show bgp peer nonsense answered differently from show bgp peer | limit peer nonsense: %q against %q",
 			message, piped.text())
 	}
-	fmt.Fprintf(os.Stderr, "OK: show bgp answers the summary for %v peer(s)\n", data["peers-configured"])
+	var tb textbuf.Buffer
+	_ = tb.Str("OK: show bgp answers the whole BGP data\n").StdErr() //nolint:errcheck // best-effort diagnostic line for runner stderr
 	return nil
 }
 
@@ -323,8 +329,12 @@ func plugin15ShowBGPChildren(ctx context.Context, p *sdk.Plugin) error {
 		}
 		fmt.Fprintf(os.Stderr, "OK: %s reached its own handler\n", command)
 	}
-	if r := plugin15Dispatch(ctx, p, "show bgp"); !plugin15Done(r) {
-		failures = append(failures, "show bgp status="+r.status)
+	// Bare `show bgp` still answers beside its children, and so does its peer
+	// child `show bgp peer`.
+	for _, command := range []string{cmdShowBGPData, cmdShowBGP} {
+		if r := plugin15Dispatch(ctx, p, command); !plugin15Done(r) {
+			failures = append(failures, command+" status="+r.status)
+		}
 	}
 	if len(failures) != 0 {
 		return fmt.Errorf("%s", strings.Join(failures, "; "))
@@ -342,41 +352,37 @@ func plugin15ShowBGPFamily(ctx context.Context, p *sdk.Plugin) error {
 		if !plugin15Done(result) {
 			return false
 		}
-		data, _ := plugin15Map(result)
-		rows, _ := data["peers"].([]any)
+		rows, _ := plugin15PeerRows(result) //nolint:errcheck // an unreadable answer reads as no row, which the poll waits past and the caller refuses
 		if len(rows) != 1 {
 			return false
 		}
-		peer, _ := rows[0].(map[string]any)
-		return plugin15Number(peer["session-messages-sent"]) >= 3
+		return plugin15Number(rows[0]["session-messages-sent"]) >= 3
 	}
-	ready := plugin15PollCommand(ctx, p, "show bgp | limit family ipv4/unicast", 40, 25*time.Millisecond, flushed)
+	ready := plugin15PollCommand(ctx, p, "show bgp peer | limit family ipv4/unicast", 40, 25*time.Millisecond, flushed)
 	if !flushed(ready) {
-		return fmt.Errorf("IPv4 family overview did not report the flushed EOR frame: %s", ready.text())
+		return fmt.Errorf("IPv4 family peer rows did not report the flushed EOR frame: %s", ready.text())
 	}
-	for _, command := range []string{"show bgp | limit family ipv4/unicast", "show bgp | limit family ipv4/unicast | summary"} {
+	// `| limit family` narrows the peer rows `show bgp peer` answers, a list,
+	// to the peers that carry the family, and with one family selected each
+	// row says whether the session negotiated it (docs/architecture/api/commands.md,
+	// Design decisions, the second and third 2026-12-14 rows). Bare `show bgp`
+	// takes no `| limit` key.
+	for _, command := range []string{"show bgp peer | limit family ipv4/unicast"} {
 		r := plugin15Dispatch(ctx, p, command)
 		if !plugin15Done(r) {
 			return fmt.Errorf("%s status=%s data=%s", command, r.status, r.text())
 		}
-		data, err := plugin15Map(r)
+		peers, err := plugin15PeerRows(r)
 		if err != nil {
-			return err
-		}
-		if _, ok := data["peers-configured"]; !ok {
-			return fmt.Errorf("%s is not a summary", command)
-		}
-		if data["family"] != familyIPv4Unicast {
-			return fmt.Errorf("%s did not scope to ipv4/unicast: %v", command, data["family"])
-		}
-		peers, ok := data["peers"].([]any)
-		if !ok {
-			return fmt.Errorf("%s did not include one configured peer: %v", command, data)
+			return fmt.Errorf("%s did not answer the peer rows: %w: %s", command, err, r.text())
 		}
 		if len(peers) != 1 {
-			return fmt.Errorf("%s did not include one configured peer: %v", command, data)
+			return fmt.Errorf("%s did not include one configured peer: %s", command, r.text())
 		}
-		peer, _ := peers[0].(map[string]any)
+		peer := peers[0]
+		if peer["family-negotiated"] != true {
+			return fmt.Errorf("%s did not scope to ipv4/unicast, the row does not say the session negotiated it: %v", command, peer)
+		}
 		establishedAt, _ := peer["established-at"].(string)
 		badEstablished := func() error {
 			return fmt.Errorf("%s did not report the established session and complete frame counts: %v", command, peer)
@@ -393,19 +399,21 @@ func plugin15ShowBGPFamily(ctx context.Context, p *sdk.Plugin) error {
 		if plugin15Number(peer["messages-sent"]) < 3 {
 			return badEstablished()
 		}
-		if !strings.Contains(command, "| summary") && (plugin15Number(peer["session-messages-received"]) < 2 ||
-			plugin15Number(peer["session-messages-sent"]) < 3) {
+		if plugin15Number(peer["session-messages-received"]) < 2 {
+			return fmt.Errorf("%s did not report current connection frame counts: %v", command, peer)
+		}
+		if plugin15Number(peer["session-messages-sent"]) < 3 {
 			return fmt.Errorf("%s did not report current connection frame counts: %v", command, peer)
 		}
 	}
-	// A family typed as the one word after `show bgp` gets no special case
-	// (docs/architecture/api/commands.md, the 2026-12-13 row): it is the
+	// A family typed as the one word after `show bgp peer` gets no special
+	// case (docs/architecture/api/commands.md, the 2026-12-13 row): it is the
 	// value of the default key, `peer`, so the line runs as
-	// `show bgp | limit peer <word>`, which no configured peer matches. It is
+	// `show bgp peer | limit peer <word>`, which no configured peer matches. It is
 	// refused naming the configured peer, never read as a family.
 	for _, check := range []struct{ command, word string }{
-		{"show bgp ipv4", "ipv4"},
-		{"show bgp ipv4/unicast | summary", familyIPv4Unicast},
+		{"show bgp peer ipv4", "ipv4"},
+		{"show bgp peer ipv4/unicast | summary", familyIPv4Unicast},
 	} {
 		former := plugin15Dispatch(ctx, p, check.command)
 		message := former.text()
@@ -415,35 +423,27 @@ func plugin15ShowBGPFamily(ctx context.Context, p *sdk.Plugin) error {
 		if !strings.Contains(message, `no BGP peer matches "`+check.word+`"`) {
 			return fmt.Errorf("%s must be refused as an unmatched peer: status=%s data=%q", check.command, former.status, message)
 		}
-		if !strings.Contains(message, "fix: show bgp | limit peer peer1") {
+		if !strings.Contains(message, "fix: show bgp peer | limit peer peer1") {
 			return fmt.Errorf("%s must name the configured peer in its fix: status=%s data=%q", check.command, former.status, message)
 		}
 		if strings.Contains(message, "limit family") {
 			return fmt.Errorf("%s must get no family special case: status=%s data=%q", check.command, former.status, message)
 		}
 	}
-	unconfigured := plugin15Dispatch(ctx, p, "show bgp | limit family ipv6/unicast | summary")
+	// A registered family no peer carries selects no row: the answer is the
+	// empty list, never a refusal and never the unnarrowed rows.
+	unconfigured := plugin15Dispatch(ctx, p, "show bgp peer | limit family ipv6/unicast")
 	if !plugin15Done(unconfigured) {
-		return fmt.Errorf("registered unconfigured family must give an empty view: %s", unconfigured.text())
+		return fmt.Errorf("registered unconfigured family must give no peer rows: %s", unconfigured.text())
 	}
-	data, err := plugin15Map(unconfigured)
+	peers, err := plugin15PeerRows(unconfigured)
 	if err != nil {
-		return err
-	}
-	peers, ok := data["peers"].([]any)
-	badUnconfigured := func() error {
-		return fmt.Errorf("unconfigured IPv6 unicast view reported %v", data)
-	}
-	if data["family"] != "ipv6/unicast" {
-		return badUnconfigured()
-	}
-	if !ok {
-		return badUnconfigured()
+		return fmt.Errorf("unconfigured IPv6 unicast family did not answer the peer rows: %w: %s", err, unconfigured.text())
 	}
 	if len(peers) != 0 {
-		return badUnconfigured()
+		return fmt.Errorf("unconfigured IPv6 unicast family reported peer rows: %s", unconfigured.text())
 	}
-	fmt.Fprintln(os.Stderr, "OK: the family argument reaches the summary handler")
+	fmt.Fprintln(os.Stderr, "OK: the family argument narrows the peer rows")
 	return nil
 }
 
@@ -454,15 +454,16 @@ func plugin15ShowBGPSummaryGone(ctx context.Context, p *sdk.Plugin) error {
 		return fmt.Errorf("show bgp status=%s data=%s", bare.status, bare.text())
 	}
 	if _, ok := bareMap["peers-configured"]; !ok {
-		return fmt.Errorf("show bgp did not answer the replacement summary")
+		return fmt.Errorf("show bgp did not answer the whole BGP data")
 	}
-	// `summary` typed alone is a view word of `show bgp`: the line runs as
-	// `show bgp | summary` and answers what the pipe form answers
-	// (spec-cli-command-rationalization-families AC-9, Choice B). It is no
-	// child command, so nothing answers it as one. The summary carries uptime
-	// and message counters that may tick between the two dispatches, so the
-	// pair is read until both agree. A refusal is not a state that settles, so
-	// it fails on the first answer.
+	// `summary` typed alone is a view word of bare `show bgp`, which declares
+	// `| summary` (docs/architecture/api/commands.md, Design decisions, the third
+	// 2026-12-14 row): the line runs as `show bgp | summary` and answers what
+	// the pipe form answers (spec-cli-command-rationalization-families AC-9,
+	// Choice B). It is no child command, so nothing answers it as one. The
+	// summary carries uptime and message counters that may tick between the two
+	// dispatches, so the pair is read until both agree. A refusal is not a state
+	// that settles, so it fails on the first answer.
 	viewWord := plugin15Dispatch(ctx, p, "show bgp summary")
 	if !plugin15Done(viewWord) {
 		return fmt.Errorf("show bgp summary status=%s data=%s, want the | summary view", viewWord.status, viewWord.text())
@@ -505,13 +506,20 @@ func plugin15ShowBGPSummaryGone(ctx context.Context, p *sdk.Plugin) error {
 	var failures []string
 	for _, check := range []struct {
 		command string
+		typed   string
 		wantFix string
 	}{
-		// Two words after `show bgp` are refused by the dispatcher whatever
-		// they are (docs/architecture/api/commands.md, the 2026-12-13 row):
-		// one word is the default selector's value, never two, so the fix is
-		// the `| limit peer` form with its kind's example.
-		{"show bgp summary ipv4", "show bgp | limit peer 192.0.2.1"},
+		// Two words after bare `show bgp` are refused by the dispatcher: it
+		// takes no argument and no peer word (the first and second 2026-12-14
+		// rows), and `summary` followed by another word is no view typed alone
+		// (tail_judgment.go pipeOperationWordAt), so the leftover-word refusal
+		// answers the line and keeps the view the operator named as its fix.
+		{"show bgp summary ipv4", `"show bgp summary ipv4" holds the words summary ipv4, which show bgp does not take`, "fix: show bgp | summary"},
+		// `show bgp peer` declares no `| summary` of BGP's own (the third
+		// 2026-12-14 row), so one word after it is the value of its default
+		// selector: the line runs as `show bgp peer | limit peer summary`,
+		// which no configured peer matches (selector_refusal.go).
+		{"show bgp peer summary", `no BGP peer matches "summary"`, "fix: show bgp peer | limit peer peer1"},
 	} {
 		r := plugin15Dispatch(ctx, p, check.command)
 		message := r.text()
@@ -519,12 +527,12 @@ func plugin15ShowBGPSummaryGone(ctx context.Context, p *sdk.Plugin) error {
 		switch {
 		case r.status != statusError:
 			failures = append(failures, tb.Str(check.command).Str(" status=").Str(r.status).Str(" want error").String())
-		case !strings.Contains(message, "show bgp summary"):
-			failures = append(failures, tb.Str(check.command).Str(" must name what was typed; got ").Quoted(message).String())
+		case !strings.Contains(message, check.typed):
+			failures = append(failures, tb.Str(check.command).Str(" must name what was typed, ").Quoted(check.typed).Str("; got ").Quoted(message).String())
 		case !strings.Contains(message, check.wantFix):
 			failures = append(failures, tb.Str(check.command).Str(" must name the fix ").Quoted(check.wantFix).Str("; got ").Quoted(message).String())
 		case strings.Contains(message, "invalid family") || strings.Contains(message, "afi/safi") || strings.Contains(message, "negotiated"):
-			failures = append(failures, tb.Str("two words after show bgp are not a family typo; got ").Quoted(message).String())
+			failures = append(failures, tb.Str(check.command).Str(" is not a family typo; got ").Quoted(message).String())
 		default:
 			_ = tb.Str("OK: ").Str(check.command).Str(" answers ").Quoted(message).Byte('\n').StdErr() //nolint:errcheck // best-effort diagnostic line for runner stderr
 		}

@@ -62,7 +62,7 @@ environment { ssh { enabled true; server main { ip 127.0.0.1; port 0; } } }
 	if err := extra1Wait(ctx, 500*time.Millisecond); err != nil {
 		return err
 	}
-	if output, err := extra1CLI(ctx, configDir, sshPort, "admin", "testpass", "show bgp"); err != nil {
+	if output, err := extra1CLI(ctx, configDir, sshPort, "admin", "testpass", "show bgp peer"); err != nil {
 		return fmt.Errorf("show summary via RADIUS auth: %w\nOUTPUT: %s\n%s", err, output, daemon.contents())
 	}
 	fmt.Fprintln(os.Stderr, "OK: summary ran via RADIUS auth")
@@ -122,7 +122,7 @@ environment { ssh { enabled true; server main { ip 127.0.0.1; port 0; } } }
 	if err := extra1Wait(ctx, 500*time.Millisecond); err != nil {
 		return err
 	}
-	if err := extra1RequireCommand(sshPort, "admin", "testpass", "show bgp"); err != nil {
+	if err := extra1RequireCommand(sshPort, "admin", "testpass", "show bgp peer"); err != nil {
 		return fmt.Errorf("show summary via local fallback after RADIUS unreachable: %w\n%s", err, daemon.contents())
 	}
 	fmt.Fprintln(os.Stderr, "OK: summary ran via local fallback")
@@ -253,11 +253,11 @@ environment { ssh { enabled true; server main { ip 127.0.0.1; port 0; } } }
 	if err := extra1Wait(ctx, 500*time.Millisecond); err != nil {
 		return err
 	}
-	if output, err := extra1CLI(ctx, configDir, sshPort, "admin", "testpass", "show bgp"); err != nil {
-		return fmt.Errorf("show bgp via RADIUS CHAP auth: %w\nOUTPUT: %s\nMOCK: %s\n%s",
+	if output, err := extra1CLI(ctx, configDir, sshPort, "admin", "testpass", "show bgp peer"); err != nil {
+		return fmt.Errorf("show bgp peer via RADIUS CHAP auth: %w\nOUTPUT: %s\nMOCK: %s\n%s",
 			err, output, mock.contents(), daemon.contents())
 	}
-	fmt.Fprintln(os.Stderr, "OK: show bgp ran via RADIUS CHAP auth")
+	fmt.Fprintln(os.Stderr, "OK: show bgp peer ran via RADIUS CHAP auth")
 	if err := extra1Wait(ctx, 300*time.Millisecond); err != nil {
 		return err
 	}
@@ -340,11 +340,11 @@ environment { ssh { enabled true; server main { ip 127.0.0.1; port 0; } } }
 	if err := extra1Wait(ctx, 500*time.Millisecond); err != nil {
 		return err
 	}
-	if output, err := extra1CLI(ctx, configDir, sshPort, "admin", "testpass", "show bgp"); err != nil {
-		return fmt.Errorf("show bgp via RADIUS EAP auth: %w\nOUTPUT: %s\nMOCK: %s\n%s",
+	if output, err := extra1CLI(ctx, configDir, sshPort, "admin", "testpass", "show bgp peer"); err != nil {
+		return fmt.Errorf("show bgp peer via RADIUS EAP auth: %w\nOUTPUT: %s\nMOCK: %s\n%s",
 			err, output, mock.contents(), daemon.contents())
 	}
-	fmt.Fprintln(os.Stderr, "OK: show bgp ran via RADIUS EAP auth")
+	fmt.Fprintln(os.Stderr, "OK: show bgp peer ran via RADIUS EAP auth")
 	if err := extra1Wait(ctx, 300*time.Millisecond); err != nil {
 		return err
 	}
@@ -451,8 +451,8 @@ func extra1RadiusUnsignedLogin(ctx context.Context, configName, serverOptions, w
 	if err := extra1Wait(ctx, 500*time.Millisecond); err != nil {
 		return err
 	}
-	if err := extra1RequireCommand(sshPort, "admin", "testpass", "show bgp"); err != nil {
-		return fmt.Errorf("show bgp after login: %w\n%s", err, daemon.contents())
+	if err := extra1RequireCommand(sshPort, "admin", "testpass", "show bgp peer"); err != nil {
+		return fmt.Errorf("show bgp peer after login: %w\n%s", err, daemon.contents())
 	}
 	// The mock answered: without this the refused case is the unreachable
 	// fallback case under another name.

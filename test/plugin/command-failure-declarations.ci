@@ -87,7 +87,7 @@ expect=stdout:pattern=\{\s*"fix": ?"ze show bgp rib \| status",\s*"message": ?"a
 cmd=foreground:seq=4:exec=ze cli -c 'show command help path "show fixture failure hidden" | json':exit=0
 expect=stdout:pattern="command": ?"show fixture failure hidden"
 expect=stdout:contains="failures"
-expect=stdout:pattern=\{\s*"fix": ?"ze show bgp \| peers",\s*"message": ?"replay target session is not active",\s*"why": ?"No live BGP session matches the requested destination\."\s*\}
+expect=stdout:pattern=\{\s*"fix": ?"ze show bgp peer",\s*"message": ?"replay target session is not active",\s*"why": ?"No live BGP session matches the requested destination\."\s*\}
 
 # AC-1 & AC-3: visible child command declaring no failures omits `"failures"`
 # and does not inherit the parent command's failure declarations.

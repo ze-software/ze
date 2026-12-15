@@ -251,24 +251,21 @@ func fixture06StringSlice(v any) ([]string, bool) {
 }
 
 func fixture06WaitEOR(ctx context.Context, p *sdk.Plugin, minimum float64) error {
-	_, err := fixture06PollObject(ctx, p, "show bgp | limit peer peer1 | extensive", 60, func(data map[string]any) bool {
-		peers, ok := data["peers"].([]any)
-		if !ok {
+	var lastErr error
+	if !Poll(ctx, 60, fixture06PollDelay, func() bool {
+		var rows []map[string]any
+		_, rows, lastErr = dispatchBGPPeerRows(ctx, p, "peer1")
+		if lastErr != nil {
 			return false
 		}
-		for _, raw := range peers {
-			peer, ok := raw.(map[string]any)
-			if !ok {
-				continue
-			}
+		for _, peer := range rows {
 			if count, ok := fixture06Number(peer["eor-sent"]); ok && count >= minimum {
 				return true
 			}
 		}
 		return false
-	})
-	if err != nil {
-		return fmt.Errorf("peer1 never sent %.0f End-of-RIB marker(s): %w", minimum, err)
+	}) {
+		return fmt.Errorf("peer1 never sent %.0f End-of-RIB marker(s): last error %v", minimum, lastErr)
 	}
 	return nil
 }

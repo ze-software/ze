@@ -1211,7 +1211,14 @@ func vrrpShowScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := routingRefused(ctx, plugin, "show vrrp | limit name eth0", "no virtual router runs on parent interface"); err != nil {
 		return err
 	}
-	if err := routingRefused(ctx, plugin, "show vrrp interface", "show vrrp | limit name <interface>"); err != nil {
+	// One word after `show vrrp` is the value of its default selector, so
+	// `show vrrp interface` runs as `show vrrp | limit name interface` and gets
+	// that refusal whole for the parent named `interface`: the problem, why
+	// (this system runs none) and the fix (refuseUnhostedParent).
+	if err := routingRefused(ctx, plugin, "show vrrp interface",
+		"show vrrp: no virtual router runs on parent interface \"interface\"\n"+
+			"this system runs no virtual router\n"+
+			"fix: show vrrp"); err != nil {
 		return err
 	}
 	// `statistics` typed alone is a view word of `show vrrp`: the line runs as

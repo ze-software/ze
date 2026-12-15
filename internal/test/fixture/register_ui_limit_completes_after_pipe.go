@@ -145,23 +145,30 @@ system {
 		envNoColor:     "1",
 	})
 
-	peerOps := []string{pipeLimit, pipeExtensive, pipeCapabilities, pipeStatistics, "session-facts"}
-	afterPipe, err := displayFillTabAfter(ctx, cliEnv, "show bgp | ", peerOps...)
+	// The operations `show bgp peer` declares (registerBgpPeerPipes,
+	// internal/component/bgp/plugins/cmd/peer/peer.go): its `| limit` keys, its
+	// two views and its two pipe aliases. `| extensive` is gone, because every
+	// row carries the detail it added, so Tab must not offer it.
+	peerOps := []string{pipeLimit, pipeHistory, "session-facts", pipeCapabilities, pipeStatistics}
+	afterPipe, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | ", peerOps...)
 	if err != nil {
 		return err
 	}
 	for _, op := range peerOps {
 		if !strings.Contains(afterPipe, op) {
-			return fmt.Errorf("tab after `show bgp | ` did not offer %q:\n%s", op, afterPipe)
+			return fmt.Errorf("tab after `show bgp peer | ` did not offer %q:\n%s", op, afterPipe)
 		}
 	}
+	if strings.Contains(afterPipe, pipeExtensive) {
+		return fmt.Errorf("tab after `show bgp peer | ` offered the retired %q view:\n%s", pipeExtensive, afterPipe)
+	}
 
-	afterPeerLimit, err := displayFillTabAfter(ctx, cliEnv, "show bgp | limit ", fieldPeer)
+	afterPeerLimit, err := displayFillTabAfter(ctx, cliEnv, "show bgp peer | limit ", fieldPeer)
 	if err != nil {
 		return err
 	}
 	if !strings.Contains(afterPeerLimit, fieldPeer) {
-		return fmt.Errorf("tab after `show bgp | limit ` did not offer %q:\n%s", fieldPeer, afterPeerLimit)
+		return fmt.Errorf("tab after `show bgp peer | limit ` did not offer %q:\n%s", fieldPeer, afterPeerLimit)
 	}
 
 	afterRIBLimit, err := displayFillTabAfter(ctx, cliEnv, "show bgp rib | limit ", fieldPeer)

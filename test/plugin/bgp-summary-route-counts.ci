@@ -1,12 +1,18 @@
-# Test: Does the BGP summary report routes of the live peer and scope by family?
+# Test: Does the BGP data report routes of the live peer and scope them by family?
 # A unit cannot exercise both wire UPDATE ingest and the RIB status request.
-# VALIDATES: handleBgpSummary dispatches `show bgp rib status` via ForwardToPlugin
-#            and merges the per-peer route-counts into each summary row
-#            (routes-received/routes-accepted from Adj-RIB-In, routes-sent from
-#            Adj-RIB-Out). This is the birdwatcher Phase-4 data source; the LG
-#            consumer (handler_api.go) already reads the keys.
-# PREVENTS: the birdwatcher routes_* fields staying 0 because the summary emitted
-#           no per-peer route counts (Alice-LG showed zeros for every peer).
+# VALIDATES: bare `show bgp` (handleBgpOverview) asks the bgp-rib plugin for
+#            `show bgp rib | status` by runtime dispatch and merges the per-peer
+#            route counts into each row of its `peers` list: routes-accepted (the
+#            Adj-RIB-In size, after import policy), routes-sent (the Adj-RIB-Out
+#            size) and accepted-prefixes; `show bgp peer | limit family
+#            ipv4/unicast` scopes them to the family. Each row also carries
+#            routes-received, the peer session's count of the routes the peer
+#            holds before import policy, scoped the same way. This is the
+#            birdwatcher data source; the LG consumer (handler_api.go) reads
+#            routes-received, routes-accepted and routes-sent.
+# PREVENTS: the birdwatcher routes_* fields staying 0 because the peer rows
+#           carried no per-peer route counts (Alice-LG showed zeros for every
+#           peer), and a post-policy count named as the pre-policy routes-received.
 
 # Send one IPv4 path and one IPv6 path from the same live peer.
 stdin=peer:terminator=EOF_PEER

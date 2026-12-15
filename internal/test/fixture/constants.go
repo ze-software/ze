@@ -163,6 +163,7 @@ const (
 	fieldError               = "error" // The field that carries the message in a payload.
 	fieldErrors              = "errors"
 	fieldFamily              = "family"
+	fieldFamilyNegotiated    = "family-negotiated" // A peer row's flag, written only under `| limit family`.
 	fieldFile                = "file"
 	fieldFiles               = "files"
 	fieldImage               = "image"
@@ -191,7 +192,9 @@ const (
 	fieldRerun               = "rerun"
 	fieldResult              = "result" // The field in a dispatch answer.
 	fieldRouterID            = "router-id"
-	// The aggregate keys of the record `show bgp` answers beside its peer rows.
+	fieldRoutesAccepted      = "routes-accepted" // A peer row's post-import-policy route count.
+	fieldRoutesReceived      = "routes-received" // A peer row's pre-import-policy route count, the session's.
+	// The speaker figures bare `show bgp` answers beside its "peers" rows.
 	fieldTableVersion            = "table-version"
 	fieldRIBEntries              = "rib-entries"
 	fieldRIBRecordBytes          = "rib-record-bytes"
@@ -253,7 +256,8 @@ const (
 
 // Table columns, render operators, pipe operators and answer shapes.
 const (
-	aliasPeers               = "peers"        // The name of a declared pipe alias.
+	aliasCPU                 = "cpu"          // A pipe alias show host registers in init().
+	aliasPeers               = "peers"        // The section heading of the peer rows.
 	aliasSummary             = "summary"      // The name of a declared pipe alias.
 	columnAddress            = "address"      // The column in a rendered table.
 	columnCapabilities       = "capabilities" // The negotiated-capabilities column of a BGP peer row.
@@ -322,7 +326,9 @@ const (
 	cmdAnnounceFirstPrefix       = "update text nhop 101.1.101.1 nlri add 1.1.0.0/24"
 	cmdDocIndex                  = "doc index"
 	cmdRIBInject                 = "request bgp rib inject " // Followed by the peer, the family and the route.
-	cmdShowBGP                   = "show bgp"
+	cmdShowBGP                   = "show bgp peer"           // The BGP peer rows, a list with no speaker figures.
+	cmdShowBGPData               = "show bgp"                // The whole BGP data: speaker figures and every peer row under "peers".
+	cmdShowHost                  = "show host"
 	cmdShowBGPRIB                = "show bgp rib"
 	cmdShowBGPRIBReceived        = "show bgp rib | received"
 	cmdShowBGPRPKIStatus         = "show bgp rpki | status"

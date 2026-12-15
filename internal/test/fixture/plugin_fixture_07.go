@@ -172,8 +172,8 @@ func counter07(text, selector string) (float64, bool) {
 }
 
 func waitEOR07(ctx context.Context, p *sdk.Plugin, expected int) error {
-	result := until07(ctx, p, "show bgp | extensive", 40, 250*time.Millisecond, func(r commandResult07) bool {
-		peers := array07(object07(r.data)["peers"])
+	result := until07(ctx, p, "show bgp peer", 40, 250*time.Millisecond, func(r commandResult07) bool {
+		peers := array07(r.data)
 		ready := 0
 		for _, value := range peers {
 			if number07(object07(value)["eor-sent"]) >= 1 {
@@ -188,7 +188,7 @@ func waitEOR07(ctx context.Context, p *sdk.Plugin, expected int) error {
 		}
 		return fmt.Errorf("initial-sync End-of-RIB did not reach %d peer(s): status=%s error=<nil>", expected, result.status)
 	}
-	peers := array07(object07(result.data)["peers"])
+	peers := array07(result.data)
 	ready := 0
 	for _, value := range peers {
 		if number07(object07(value)["eor-sent"]) >= 1 {
@@ -202,15 +202,19 @@ func waitEOR07(ctx context.Context, p *sdk.Plugin, expected int) error {
 }
 
 func peerRow07(ctx context.Context, p *sdk.Plugin, address string) (map[string]any, error) {
-	result := command07(ctx, p, "show bgp | limit peer "+address+" | extensive")
+	result := command07(ctx, p, "show bgp peer | limit peer "+address)
 	if result.status != statusDone {
 		if result.err != nil {
 			return nil, fmt.Errorf("show peer %s: status=%s error=%w", address, result.status, result.err)
 		}
 		return nil, fmt.Errorf("show peer %s: status=%s error=<nil>", address, result.status)
 	}
-	for _, value := range array07(object07(result.data)["peers"]) {
-		row := object07(value)
+	// The piped form answers its rows in the data/pipe envelope.
+	rows, err := bgpPeerRowsOf(result.data)
+	if err != nil {
+		return nil, fmt.Errorf("show peer %s: %w", address, err)
+	}
+	for _, row := range rows {
 		if row[fieldAddress] == address {
 			return row, nil
 		}
@@ -236,10 +240,10 @@ func waitForPeerUpdate07() ObserverScenario {
 			return number07(row["connections-established"]) >= 1 &&
 				(number07(row["updates-received"]) >= 1 || number07(row["connections-dropped"]) >= 1)
 		}
-		result := until07(ctx, p, "show bgp | extensive", 40, 125*time.Millisecond, func(result commandResult07) bool {
-			return slices.ContainsFunc(array07(object07(result.data)["peers"]), processed) && result.status == statusDone
+		result := until07(ctx, p, "show bgp peer", 40, 125*time.Millisecond, func(result commandResult07) bool {
+			return slices.ContainsFunc(array07(result.data), processed) && result.status == statusDone
 		})
-		if slices.ContainsFunc(array07(object07(result.data)["peers"]), processed) {
+		if slices.ContainsFunc(array07(result.data), processed) {
 			return nil
 		}
 		return fmt.Errorf("peer UPDATE was not processed: status=%s data=%s error=%w", result.status, text07(result.data), result.err)

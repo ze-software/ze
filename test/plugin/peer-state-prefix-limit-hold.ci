@@ -50,12 +50,12 @@ EOF_CONFIG
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze -:stdin=config:timeout=25s
 
-command=show bgp
-expect=output:json=peers.0.state-reason=prefix-limit:timeout=12s
-expect=output:json=peers.0.address=127.0.0.1
-expect=output:json=peers.0.state=idle
-expect=output:json=peers.0.peer-state=idle-hold
-expect=output:json=peers.0.reason-detail=ipv4/unicast
+command=show bgp peer
+expect=output:json=0.state-reason=prefix-limit:timeout=12s
+expect=output:json=0.address=127.0.0.1
+expect=output:json=0.state=idle
+expect=output:json=0.peer-state=idle-hold
+expect=output:json=0.reason-detail=ipv4/unicast
 # Check omission only after the peer row has been positively matched.
 expect=output:absent="next-retry"
 expect=exit:code=0

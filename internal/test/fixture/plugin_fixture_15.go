@@ -80,6 +80,17 @@ func plugin15Slice(r plugin15Result) ([]any, error) {
 	return value, nil
 }
 
+// plugin15PeerRows reads a `show bgp peer` answer as its rows: the bare list,
+// or the data/pipe envelope a piped form such as `| limit peer <selector>`
+// answers (bgpPeerRowsAnswer). An answer of any other shape is refused, never
+// read as no peers.
+func plugin15PeerRows(r plugin15Result) ([]map[string]any, error) {
+	if r.err != nil {
+		return nil, r.err
+	}
+	return bgpPeerRowsAnswer(r.raw)
+}
+
 func plugin15Number(value any) float64 {
 	n, _ := value.(float64)
 	return n

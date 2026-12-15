@@ -96,17 +96,21 @@ type pathsLimitPeerOutput struct {
 func checkPathsLimitPeerOutput(ctx context.Context, session *cliWireSession) error {
 	wantSend := map[string]uint16{familyIPv4Unicast: 1, familyIPv6Unicast: 2}
 	wantReceive := map[string]uint16{familyIPv4Unicast: 9, familyIPv6Unicast: 9}
+	// `show bgp peer` answers the peer rows as a list, and each row carries the
+	// negotiated capabilities, PATHS-LIMIT included. `| capabilities` is the
+	// short name of a `| select` over that row, so both surfaces decode alike.
+	peerArgs := []string{"show", namespaceBGP, fieldPeer, "|", pipeLimit, fieldPeer, addrLoopback}
 	surfaces := []struct {
 		name string
 		args []string
 	}{
 		{
 			name: pipeCapabilities,
-			args: []string{"show", namespaceBGP, "|", pipeLimit, fieldPeer, addrLoopback, "|", pipeCapabilities, "|", renderJSON},
+			args: append(slices.Clone(peerArgs), "|", pipeCapabilities, "|", renderJSON),
 		},
 		{
-			name: pipeExtensive,
-			args: []string{"show", namespaceBGP, "|", pipeLimit, fieldPeer, addrLoopback, "|", pipeExtensive, "|", renderJSON},
+			name: "row",
+			args: append(slices.Clone(peerArgs), "|", renderJSON),
 		},
 	}
 	for _, surface := range surfaces {
@@ -115,59 +119,26 @@ func checkPathsLimitPeerOutput(ctx context.Context, session *cliWireSession) err
 		if result.code != 0 {
 			return fmt.Errorf("peer %s JSON exit=%d: %s", surface.name, result.code, result.out)
 		}
-		var limits *pathsLimitPeerOutput
-		if surface.name == pipeCapabilities {
-			var answer struct {
-				Peers []struct {
-					Address             string `json:"address"`
-					NegotiationComplete bool   `json:"negotiation-complete"`
-					Negotiated          struct {
-						PathsLimit *pathsLimitPeerOutput `json:"paths-limit"`
-					} `json:"negotiated"`
-				} `json:"peers"`
-			}
-			if err := json.Unmarshal([]byte(result.out), &answer); err != nil {
-				return fmt.Errorf("peer capabilities JSON: %w: %s", err, result.out)
-			}
-			if len(answer.Peers) != 1 {
-				return fmt.Errorf("peer capabilities lost established peer: %s", result.out)
-			}
-			if answer.Peers[0].Address != addrLoopback {
-				return fmt.Errorf("peer capabilities named unexpected peer: %s", result.out)
-			}
-			if !answer.Peers[0].NegotiationComplete {
-				return fmt.Errorf("peer capabilities negotiation incomplete: %s", result.out)
-			}
-			limits = answer.Peers[0].Negotiated.PathsLimit
-		} else {
-			var answer struct {
-				Peers []struct {
-					Address      string `json:"address"`
-					Capabilities struct {
-						NegotiationComplete bool                  `json:"negotiation-complete"`
-						PathsLimit          *pathsLimitPeerOutput `json:"paths-limit"`
-					} `json:"capabilities"`
-				} `json:"peers"`
-			}
-			if err := json.Unmarshal([]byte(result.out), &answer); err != nil {
-				return fmt.Errorf("peer extensive JSON: %w: %s", err, result.out)
-			}
-			var found bool
-			for i := range answer.Peers {
-				if answer.Peers[i].Address != addrLoopback {
-					continue
-				}
-				if !answer.Peers[i].Capabilities.NegotiationComplete {
-					return fmt.Errorf("peer extensive negotiation incomplete: %s", result.out)
-				}
-				limits = answer.Peers[i].Capabilities.PathsLimit
-				found = true
-				break
-			}
-			if !found {
-				return fmt.Errorf("peer extensive lost established peer: %s", result.out)
-			}
+		var rows []struct {
+			Address      string `json:"address"`
+			Capabilities struct {
+				NegotiationComplete bool                  `json:"negotiation-complete"`
+				PathsLimit          *pathsLimitPeerOutput `json:"paths-limit"`
+			} `json:"capabilities"`
 		}
+		if err := json.Unmarshal([]byte(result.out), &rows); err != nil {
+			return fmt.Errorf("peer %s JSON: %w: %s", surface.name, err, result.out)
+		}
+		if len(rows) != 1 {
+			return fmt.Errorf("peer %s lost established peer: %s", surface.name, result.out)
+		}
+		if rows[0].Address != addrLoopback {
+			return fmt.Errorf("peer %s named unexpected peer: %s", surface.name, result.out)
+		}
+		if !rows[0].Capabilities.NegotiationComplete {
+			return fmt.Errorf("peer %s negotiation incomplete: %s", surface.name, result.out)
+		}
+		limits := rows[0].Capabilities.PathsLimit
 		if limits == nil || !maps.Equal(limits.Send, wantSend) || !maps.Equal(limits.Receive, wantReceive) {
 			return fmt.Errorf("peer %s lost PATHS-LIMIT send=%v receive=%v: %s", surface.name, wantSend, wantReceive, result.out)
 		}

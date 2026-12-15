@@ -142,11 +142,13 @@ func update11(ctx context.Context, plugin *sdk.Plugin, command string) error {
 
 func peerDetailReady(ctx context.Context, plugin *sdk.Plugin, attempts int, field string, predicate func(any) bool) bool {
 	return Poll(ctx, attempts, 250*time.Millisecond, func() bool {
-		status, data, err := dispatchMap11(ctx, plugin, "show bgp | extensive")
-		if err != nil || status != statusDone || data == nil {
+		// `show bgp peer` answers the peer rows themselves, a list, and every
+		// row carries the detail fields.
+		status, value, err := dispatchValue(ctx, plugin, "show bgp peer")
+		if err != nil || status != statusDone {
 			return false
 		}
-		peers, _ := data["peers"].([]any)
+		peers, _ := value.([]any)
 		for _, raw := range peers {
 			row, _ := raw.(map[string]any)
 			if predicate(row[field]) {
@@ -725,8 +727,11 @@ func policyAS4Suppress(ctx context.Context, _ []string) error {
 		// the pipe: after it, the words are extra values of `| limit peer`.
 		command := "show policy test export filter STRIP update " + update + " source-asn4 false | limit peer test-peer"
 		status, data, err := dispatchMap11(ctx, p, command)
-		if err != nil || status != statusDone {
-			return fmt.Errorf("dry-run status=%s: %w", status, err)
+		if err != nil {
+			return fmt.Errorf("dry-run: %w", err)
+		}
+		if status != statusDone {
+			return fmt.Errorf("dry-run status=%s, want %s", status, statusDone)
 		}
 		changes, _ := data["wire-changes"].([]any)
 		fmt.Printf("OK: action=%v wire-changes=%v\n", data["action"], changes)
