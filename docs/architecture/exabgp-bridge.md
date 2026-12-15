@@ -553,7 +553,7 @@ refuses `status` by name in its log and answers `error`.
 
 <!-- source: internal/exabgp/bridge/bridge_status.go -- StatusPeers, StatusReply, StatusInJSON, errStatusStandalone -->
 <!-- source: internal/plugins/exabgp/bridgerun/script.go -- script.status -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveOverviewPeers -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, collectAuthorizedSessionFacts -->
 <!-- source: internal/exabgp/bridge/bridge.go -- Bridge.zebgpToPluginWithScanner, muxRunner.Status -->
 
 ## `show neighbor` and `peer show` are answered by the bridge
@@ -583,7 +583,7 @@ permitted match returns `[]`, the summary header alone, or empty text. The
 legacy address filter matches the remote address exactly in every view, never a
 prefix or local address.
 
-On the daemon, `handleBgpPeerSessionFacts` returns neutral per-session facts
+On the daemon, `selectPeerEntries` and `buildSessionFactsResponse` return neutral per-session facts
 ordered deterministically by `(address, configured-port, canonical-path)`. Live
 peers authorize against the active compiled delivery graph with zero preview
 compilation. When a selected applied static peer has no live object, a plugin
@@ -611,7 +611,7 @@ the bus endpoint remedy, dispatches nothing, and answers `error`.
 <!-- source: internal/exabgp/bridge/bridge_lines.go -- LineRunner.ShowNeighbor, ScriptLines.Batch -->
 <!-- source: internal/plugins/exabgp/bridgerun/script.go -- scriptRunner.ShowNeighbor, script.showNeighbor -->
 <!-- source: internal/exabgp/bridge/bridge.go -- muxRunner.ShowNeighbor -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- handleBgpPeerSessionFacts, collectAuthorizedSessionFacts -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, buildSessionFactsResponse, collectAuthorizedSessionFacts -->
 <!-- source: internal/component/plugin/server/read_preview.go -- CaptureAppliedBusSnapshot, CompileReadOnlyDeliveryPreview, VerifyAppliedBusSnapshot -->
 <!-- source: internal/component/bgp/reactor/reactor_api_session_facts.go -- populateSessionFactsSnapshot, AppliedStaticPeers -->
 

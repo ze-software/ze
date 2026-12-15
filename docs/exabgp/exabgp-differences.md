@@ -531,7 +531,7 @@ than inside a shared in-daemon fleet. The differences from ExaBGP are:
   name and answers `error`; bus endpoint mode is required.
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, filterShowNeighborPeers, errShowNeighborStandalone -->
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor_render.go -- ShowNeighborReply, showNeighborDurationSeconds, renderShowNeighborConfiguration -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveOverviewPeers, handleBgpPeerSessionFacts, compareSessionFactEntries -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, buildSessionFactsResponse, compareSessionFactEntries -->
 
 **RFC compliance:**
 - N/A - Process API inspection syntax, not BGP wire protocol

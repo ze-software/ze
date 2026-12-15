@@ -51,7 +51,7 @@ Fragmentation hurts operators and code in four ways:
 - Every new presentation view adds a new YANG node, wire method, handler, and
   help entry instead of reusing the pipe engine.
 
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerShapes, registerAliases -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerShapes, registerBgpPipes, registerBgpPeerPipes -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, buildBgpOverviewResponse -->
 
 The target architecture replaces fragmented views with **one rich, logically
@@ -278,7 +278,7 @@ whole language in minutes. Every generic operator lives in one catalog
 <!-- source: internal/component/command/pipe.go -- applyMatch, applyCount, applyTake -->
 <!-- source: internal/component/command/pipe_columns.go -- applySelect, applyHide, selectRecord -->
 <!-- source: internal/component/command/pipe_tree_ops.go -- applyGet, applyStatus, applySummary -->
-<!-- source: internal/component/command/pipe_where_sort.go -- applyWhere, applyExclude, applySort -->
+<!-- source: internal/component/command/pipe_where_sort.go -- applyWhere, applyExcludeShown, applySort -->
 
 ### Grouped Tab completion
 

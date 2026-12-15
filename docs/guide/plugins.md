@@ -559,7 +559,7 @@ peer. A send command with no identified sender increments once with participant
 
 <!-- source: internal/component/bgp/reactor/send_permission.go -- Peer.maySend, sendPermissionDenied, sendNoSenderDenied -->
 <!-- source: internal/component/plugin/server/bus_op_gate.go -- RecordBusSendRefused -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveOverviewPeers, handleBgpPeerSessionFacts -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, collectAuthorizedSessionFacts, buildSessionFactsResponse -->
 
 ### Reading the delivery graph
 

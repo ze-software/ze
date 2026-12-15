@@ -471,7 +471,7 @@ or API 6 `peer [<selector>] show [summary|extensive|configuration]`:
   wrapper instead.
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, errShowNeighborStandalone -->
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor_render.go -- ShowNeighborReply, renderShowNeighborConfiguration -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveOverviewPeers, handleBgpPeerSessionFacts -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, buildSessionFactsResponse -->
 
 When the script exits, the wrapper exits with the script's outcome, and Ze's
 process manager restarts the endpoint according to `external { respawn }`. See

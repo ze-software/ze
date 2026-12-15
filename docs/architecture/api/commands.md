@@ -2272,7 +2272,7 @@ narrowed by a family it lacks are true answers and still answer, with no rows
 when nothing is left.
 <!-- source: internal/component/bgp/plugins/cmd/peer/selector_refusal.go -- unmatchedPeerSelector, unmatchedSelectorResponse -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpPeers -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, isShowBGPPeerBusMessage -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, admitsBusMessage -->
 
 `show bgp`, its `| summary` and `| status` views, `show bgp peer`, and its
 `| capabilities` and `| statistics` short names report two states for each
@@ -2338,7 +2338,7 @@ delivery graph; configured-only static peers authorize through a request-local
 read-only preview guarded by the non-blocking `appliedGen` counter without
 acquiring `txLock`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, addPeerDetailFields -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveOverviewPeers, handleBgpPeerSessionFacts, buildSessionFactsRow, buildConfiguredOnlyFactsRow -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, collectAuthorizedSessionFacts, buildSessionFactsResponse, buildSessionFactsRow, buildConfiguredOnlyFactsRow -->
 <!-- source: internal/component/plugin/server/read_preview.go -- CaptureAppliedBusSnapshot, CompileReadOnlyDeliveryPreview, VerifyAppliedBusSnapshot -->
 
 `show bgp peer | history` (narrowed with `| limit peer <selector>`) reads retained
@@ -2840,7 +2840,7 @@ for all peers). On Ze's own CLI, `show neighbor` displays the host kernel
 neighbor (ARP/ND) table, while native BGP peer inspection uses
 `show bgp peer <selector>` (and `| session-facts`).
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, ShowNeighborCommand -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- handleBgpPeerSessionFacts -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, buildSessionFactsResponse -->
 
 ### Announce/Withdraw
 
@@ -5304,7 +5304,7 @@ holds both, and runs each fix line.
 <!-- source: internal/component/command/pipe_columns.go -- parseSelect, parseHide, parseFill, columnsInChain, narrowSelect, applySelect, applyHide, selectFields, selectRecord, selectAmbiguousError -->
 <!-- source: internal/component/command/pipe.go -- validateSelectNarrowing, validateDeclaredShape, rowOperatorRefusal -->
 <!-- source: internal/component/command/pipe_tree_ops.go -- applyGet, applyStatus, applySummary -->
-<!-- source: internal/component/command/pipe_where_sort.go -- applyWhere, applyExclude, applySort -->
+<!-- source: internal/component/command/pipe_where_sort.go -- applyWhere, applyExcludeShown, applySort -->
 <!-- source: internal/component/command/pipe_table.go -- tableStyle.orderKeys, fillKeys, bestColumnOrder -->
 
 ### A drawing for an answer: the registered text renderer
@@ -5425,7 +5425,7 @@ seven scalar counters directly and skips `cache-servers` serialization.
 
 <!-- source: internal/component/command/alias.go -- RegisterAliases, RegisterPluginAliases, checkAlias, checkedAlias, lookupAlias, AliasesForCommand -->
 <!-- source: internal/component/command/pipe.go -- parsePipeChain, expandAliases, parsePipeOps -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, registerAliases -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, registerBgpPipes, registerBgpPeerPipes -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, projectSummaryPeerRow -->
 <!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes -->
 

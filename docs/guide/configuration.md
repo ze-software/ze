@@ -1642,7 +1642,8 @@ negotiated ADD-PATH identifiers, including zero, distinguish paths. A withdrawal
 for another family, RD or Path Identifier cannot release that slot.
 Both modes use the family's withdrawal framing; `offered` still subtracts each
 withdrawal event rather than checking whether its route was held.
-<!-- source: internal/component/bgp/reactor/session_prefix.go -- forEachPrefixEntry, prefixSetWalk.identity, prefixSetWalk.visit -->
+<!-- source: internal/component/bgp/reactor/session_prefix.go -- forEachPrefixEntry -->
+<!-- source: internal/component/bgp/reactor/session_prefix_set.go -- prefixSetWalk.identity, prefixSetWalk.visit -->
 
 Pick `offered` to bound how much a peer may SEND you, announcement by
 announcement, and accept that a peer which re-announces will reach the bound

@@ -250,7 +250,7 @@ show bgp rib | last 10
 - `| sort <field> [asc|desc]` performs stable numeric, duration, or string
   sorting and places rows missing the field last.
 - `| first <n>`, `| last <n>` and `| count` slice and count the rows.
-<!-- source: internal/component/command/pipe_where_sort.go -- applyWhere, applyExclude, applySort -->
+<!-- source: internal/component/command/pipe_where_sort.go -- applyWhere, applyExcludeShown, applyExcludeLines, applySort -->
 <!-- source: internal/component/command/pipe.go -- applyMatch, applyMatchLines, applyCount, applyTake -->
 
 ### Choose the columns: `| select`, `| hide`, and `| fill`
@@ -350,7 +350,7 @@ over `ze cli -c "<command>"` and SSH sessions. A local client-side pipe parser
 knows only the built-in catalog operators and the compiled-in aliases such as
 `show host | cpu`.
 <!-- source: internal/component/command/alias.go -- RegisterAliases, RegisterPluginAliases, AliasesForCommand -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerAliases -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPipes, registerBgpPeerPipes -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, projectSummaryPeerRow -->
 <!-- source: internal/component/bgp/plugins/rpki/rpki.go -- pipeDecls, handleCommandWithPipes, summaryCommand -->
 <!-- source: internal/component/cli/model_mode.go -- executeOperationalCommand -->
