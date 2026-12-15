@@ -1476,7 +1476,7 @@ func (rs *routeServer) peerRows(selectors []string) (rows []map[string]any, peer
 			peersUp++
 		}
 		row := map[string]any{
-			tokenPeer:         p.Name,
+			tokenName:         p.Name,
 			tokenAddress:      p.Address,
 			tokenRemote:       map[string]any{"as": p.ASN},
 			"up":              p.Up,

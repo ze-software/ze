@@ -327,14 +327,6 @@ func (c *Coordinator) UpdateDelayStatus() UpdateDelayStatus {
 	return UpdateDelayStatus{Reason: UpdateDelayReasonNotReleased}
 }
 
-// PeerNegotiatedCapabilities returns negotiated capabilities for a peer.
-func (c *Coordinator) PeerNegotiatedCapabilities(addr netip.Addr) *PeerCapabilitiesInfo {
-	if r := c.getReactor(); r != nil {
-		return r.PeerNegotiatedCapabilities(addr)
-	}
-	return nil
-}
-
 // --- ReactorPeerController ---
 
 // Stop signals the reactor to shut down.

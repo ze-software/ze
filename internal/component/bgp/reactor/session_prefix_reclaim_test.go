@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- compact prefix-set storage and bucket reclaim on live mass withdrawal.
-// Related: session_prefix.go -- packShortPrefixKey, shortSets, reclaimEmptyPrefixSets, and applyInstalledPrefixSection.
+// Related: session_prefix.go -- packShortPrefixKey, shortSets, reclaimEmptyPrefixSets, and applyPrefixSetSection.
 package reactor
 
 import (
@@ -223,15 +223,15 @@ func TestShortPrefixSetIPv4ZeroAllocAndSemantics(t *testing.T) {
 	nSec := s.collectPrefixSections(wuOverflow, &secBuf)
 	require.Equal(t, 2, nSec)
 	// Warm journal capacity once before measuring.
-	s.applyInstalledPrefixSection(secBuf[0], true)
-	s.applyInstalledPrefixSection(secBuf[1], true)
+	s.applyPrefixSetSection(secBuf[0], true)
+	s.applyPrefixSetSection(secBuf[1], true)
 	s.rollbackPrefixSets()
 	clear(s.prefixSetJournal)
 	s.prefixSetJournal = s.prefixSetJournal[:0]
 
 	rollbackAllocs := testing.AllocsPerRun(100, func() {
-		s.applyInstalledPrefixSection(secBuf[0], true)
-		_, over, _ := s.applyInstalledPrefixSection(secBuf[1], true)
+		s.applyPrefixSetSection(secBuf[0], true)
+		_, over, _ := s.applyPrefixSetSection(secBuf[1], true)
 		if !over {
 			t.Fatal("expected overflow")
 		}

@@ -57,7 +57,11 @@ func TestRFC9687ExpiryFirstLeavesEstablishedForIdle(t *testing.T) {
 
 	var firstDestination string
 	require.Eventually(t, func() bool {
-		for _, transition := range observer.PeerFSMHistory(peer.Settings().Address.String()) {
+		transitions, held := observer.PeerFSMHistory(peer.Settings().PeerKey())
+		if !held {
+			return false
+		}
+		for _, transition := range transitions {
 			if transition.From == fsm.StateEstablished.String() {
 				firstDestination = transition.To
 				return true

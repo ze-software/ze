@@ -150,9 +150,9 @@ func censusTable() []censusRow {
 	peerSelectorNowRefused := []string{"*", "!192.0.2.1", "!edge1", "192.0.2.1,192.0.2.2", "as65001", "192.0.2.*", "!*"}
 
 	return []censusRow{
-		// BGP: show bgp (bgp/plugins/cmd/peer).
+		// BGP: show bgp peer (bgp/plugins/cmd/peer).
 		{
-			command: "show bgp", key: "family", kind: "address-family",
+			command: "show bgp peer", key: "family", kind: "address-family",
 			handler:   "bgp/plugins/cmd/peer summary.go parseLimitFamilies + validateFamilyArg",
 			accepts:   []string{"ipv4/unicast", "IPv4/Unicast", "ipv6/unicast"},
 			canonical: map[string]string{"IPv4/Unicast": "ipv4/unicast"},
@@ -164,7 +164,7 @@ func censusTable() []censusRow {
 			// selector.Parse refuses into a peer name no configured peer
 			// carries (no rows); the census defines peer-selection as what
 			// selector.Parse accepts.
-			command: "show bgp", key: "peer", kind: "peer-selection",
+			command: "show bgp peer", key: "peer", kind: "peer-selection",
 			handler:    "bgp/plugins/cmd/peer peer.go selectPeersBySelector (selector.ParseDefault)",
 			accepts:    []string{"*", "192.0.2.1", "edge1", "!192.0.2.1", "as65001", "192.0.2.*", "192.0.2.1,192.0.2.2"},
 			nowRefused: []string{"!*", "!", "192.0.2.1,,192.0.2.2", "192.0.2.1,edge1", "!192.0.2.1,192.0.2.2"},

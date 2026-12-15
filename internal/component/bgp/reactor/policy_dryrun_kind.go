@@ -51,7 +51,7 @@ func dryRunMissingPeer(owner uint64) error {
 	return opererr.Wrap(errPeerNotFound,
 		"policy test peer owner "+strconv.FormatUint(owner, 10)+" is not available",
 		"The selected peer was not found; resolve a current peer before testing its policy.",
-		"ze show bgp")
+		"ze show bgp peer")
 }
 
 // dryRunFinalAccepts uses the same policy methods as the live import/export

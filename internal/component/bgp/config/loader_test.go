@@ -1403,9 +1403,6 @@ func (m *mockIntrospector) UpdateDelayStatus() plugin.UpdateDelayStatus {
 }
 
 func (m *mockIntrospector) Stats() plugin.ReactorStats { return plugin.ReactorStats{} }
-func (m *mockIntrospector) PeerNegotiatedCapabilities(_ netip.Addr) *plugin.PeerCapabilitiesInfo {
-	return nil
-}
 
 // TestCollectPrefixWarningsOneStale verifies that a single stale peer shows the specific warning.
 // Bus seeded with one prefix-stale entry; banner reads from the bus.

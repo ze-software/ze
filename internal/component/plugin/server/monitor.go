@@ -20,7 +20,7 @@ type MonitorClient struct {
 	id string
 	// peers is the `| limit peer` selection the stream opened with, parsed
 	// once, or nil for every peer. It is matched with the selector semantics
-	// of `show bgp | limit peer` (selectorMatchesPeer), so a list, a glob and
+	// of `show bgp peer | limit peer` (selectorMatchesPeer), so a list, a glob and
 	// `as<N>` select here what they select there.
 	peers *selector.Selector
 	// subscriptions select the event types and the direction. They carry no

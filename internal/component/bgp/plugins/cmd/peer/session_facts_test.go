@@ -59,7 +59,7 @@ func TestSessionFactsPipeDispatchesOrderedAndPreservesSameIPPeers(t *testing.T) 
 	ctx := newDispatchContext(reactor)
 
 	// Bare command returns all 3 peers sorted by numeric IP, then remote port, then canonical path.
-	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp | session-facts")
+	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | session-facts")
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -81,7 +81,7 @@ func TestSessionFactsPipeDispatchesOrderedAndPreservesSameIPPeers(t *testing.T) 
 	assert.Equal(t, "operator-shutdown", all.Peers[2]["state-reason"])
 
 	// Exact IP preserves BOTH same-IP peers on different ports.
-	resp, err = ctx.Server.Dispatcher().Dispatch(ctx, "show bgp | limit peer 192.0.2.2 | session-facts")
+	resp, err = ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit peer 192.0.2.2 | session-facts")
 	require.NoError(t, err)
 	raw, err = json.Marshal(resp.Data)
 	require.NoError(t, err)
@@ -94,8 +94,8 @@ func TestSessionFactsPipeDispatchesOrderedAndPreservesSameIPPeers(t *testing.T) 
 	assert.Equal(t, "/bgp/peer/edge-b", sameIP.Peers[1]["canonical-path"])
 
 	// A selector that selects no visible peer is refused, never answered with no rows.
-	refusal := dispatchRefused(t, ctx.Server.Dispatcher(), ctx, "show bgp | limit peer 198.51.100.1 | session-facts")
+	refusal := dispatchRefused(t, ctx.Server.Dispatcher(), ctx, "show bgp peer | limit peer 198.51.100.1 | session-facts")
 	assert.Equal(t, `no BGP peer matches "198.51.100.1"`, refusal.Problem())
 	assert.Equal(t, "no configured BGP peer that you may see matches it, so the answer would hold no rows. The peers you may see are edge-a (192.0.2.2), edge-b (192.0.2.2), ten (192.0.2.10)", refusal.Why())
-	assert.Equal(t, "show bgp | limit peer edge-a", refusal.Fix())
+	assert.Equal(t, "show bgp peer | limit peer edge-a", refusal.Fix())
 }

@@ -24,13 +24,16 @@ import (
 // The keys NOT named here are written in one or two places, where a reader
 // sees every spelling at once and a name removes no pairing. Two vocabularies
 // stay literal for a stronger reason than that, and MUST NOT be folded in even
-// though they spell the same words: the `| summary` and `| peers` alias names
-// in peer.go are what an OPERATOR types, and the path segments in
+// though they spell the same words: the `| summary` view name
+// in peer.go is what an OPERATOR types, and the path segments in
 // prefix_update.go name YANG schema nodes.
 const (
-	// The peer address, under the two names the answers give it. `show bgp`
-	// and `| statistics` call it "address"; `show bgp | status` and
-	// `| capabilities` call it "peer".
+	// The peer address on every peer row ("address"), and the key the
+	// lifecycle commands (`create bgp peer`, `request peer ... teardown`,
+	// flush, pause, resume) answer the peer's address under ("peer"). A peer
+	// row names the configured peer under fieldName and holds no "peer" field
+	// (docs/architecture/api/commands.md, Design decisions, the second
+	// 2026-12-14 row).
 	fieldAddress = "address"
 	fieldPeer    = "peer"
 

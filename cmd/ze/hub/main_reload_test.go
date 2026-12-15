@@ -75,9 +75,6 @@ func (r *reloadTestReactor) UpdateDelayStatus() plugin.UpdateDelayStatus {
 func (r *reloadTestReactor) Stats() plugin.ReactorStats {
 	return plugin.ReactorStats{}
 }
-func (r *reloadTestReactor) PeerNegotiatedCapabilities(netip.Addr) *plugin.PeerCapabilitiesInfo {
-	return nil
-}
 func (r *reloadTestReactor) Stop()                                               {}
 func (r *reloadTestReactor) DisablePeer(netip.Addr, string) error                { return nil }
 func (r *reloadTestReactor) EnablePeer(netip.Addr) error                         { return nil }

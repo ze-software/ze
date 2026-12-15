@@ -1,5 +1,5 @@
-// VALIDATES: Canonical per-peer authorization on `show bgp | extensive` and
-// `show bgp | session-facts` (AC-2, AC-4, AC-5, AC-8), live-only
+// VALIDATES: Canonical per-peer authorization on `show bgp peer` and
+// `show bgp peer | session-facts` (AC-2, AC-4, AC-5, AC-8), live-only
 // active-graph fast path (R-7), read-only preview for configured-only static
 // peers, non-secret allowlisting, and refusal of staged/unsettled bus grants.
 // PREVENTS: Cross-peer visibility leaks across same-IP peers, unguarded
@@ -85,7 +85,7 @@ func setupShowPeerServer(
 		proc := process.NewProcess(plugin.PluginConfig{Name: name})
 		proc.SetRegistration(&plugin.PluginRegistration{
 			Done:  true,
-			Sends: []rpc.MessageSendDecl{{Message: "cli:show bgp"}},
+			Sends: []rpc.MessageSendDecl{{Message: "cli:show bgp peer"}},
 		})
 		require.NoError(t, pm.AddProcess(name, proc))
 		procs[name] = proc
@@ -185,50 +185,43 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 		Server:              srv,
 		Process:             procs["script-a"],
 		Sender:              plugin.ProcessSender("script-a"),
-		BusCLIMessage:       "cli:show bgp",
-		BusCLIReportMessage: "cli:show bgp",
+		BusCLIMessage:       "cli:show bgp peer",
+		BusCLIReportMessage: "cli:show bgp peer",
 	}
 
 	// Wildcard session-facts returns ONLY canonical target edge-a.
-	rows, _, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp | session-facts")
+	rows, _, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | session-facts")
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "/bgp/peer/edge-a", rows[0]["canonical-path"])
 
 	// Exact shared-IP query returns ONLY authorized edge-a, excluding edge-b.
-	rows, _, err = dispatchSessionFactsRows(t, scriptCtx, "show bgp | limit peer 192.0.2.1 | session-facts")
+	rows, _, err = dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | limit peer 192.0.2.1 | session-facts")
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "/bgp/peer/edge-a", rows[0]["canonical-path"])
 
-	// Restricted script calling `show bgp | extensive` sees ONLY edge-a.
-	detailResp, err := srv.Dispatcher().Dispatch(scriptCtx, "show bgp | extensive")
+	// Restricted script calling `show bgp peer` sees ONLY edge-a.
+	detailResp, err := srv.Dispatcher().Dispatch(scriptCtx, "show bgp peer")
 	require.NoError(t, err)
-	detailData := dispatchedDataMap(t, detailResp)
-	detailPeers, ok := detailData[fieldPeers].([]any)
-	require.True(t, ok)
+	detailPeers := dispatchedPeerRows(t, detailResp)
 	require.Len(t, detailPeers, 1)
-	edgeRow, ok := detailPeers[0].(map[string]any)
-	require.True(t, ok)
+	edgeRow := detailPeers[0]
 	assert.Equal(t, sharedIP.String(), edgeRow[fieldAddress])
-	assert.Equal(t, "edge-a", edgeRow[fieldPeer])
+	assert.Equal(t, "edge-a", edgeRow[fieldName])
 
 	// Operator caller still sees all peers on both detail and session-facts.
 	opCtx := &pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
-	opRows, _, err := dispatchSessionFactsRows(t, opCtx, "show bgp | session-facts")
+	opRows, _, err := dispatchSessionFactsRows(t, opCtx, "show bgp peer | session-facts")
 	require.NoError(t, err)
 	require.Len(t, opRows, 3)
 
-	opDetailResp, err := srv.Dispatcher().Dispatch(opCtx, "show bgp | extensive")
+	opDetailResp, err := srv.Dispatcher().Dispatch(opCtx, "show bgp peer")
 	require.NoError(t, err)
-	opDetailData := dispatchedDataMap(t, opDetailResp)
-	opDetailPeers, ok := opDetailData[fieldPeers].([]any)
-	require.True(t, ok)
+	opDetailPeers := dispatchedPeerRows(t, opDetailResp)
 	require.Len(t, opDetailPeers, 3)
 	var opAddrs []string
-	for _, rawPeer := range opDetailPeers {
-		peerMap, ok := rawPeer.(map[string]any)
-		require.True(t, ok)
+	for _, peerMap := range opDetailPeers {
 		addr, ok := peerMap[fieldAddress].(string)
 		require.True(t, ok)
 		opAddrs = append(opAddrs, addr)
@@ -241,32 +234,41 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 		Server:              srv,
 		Process:             procs["script-ip-alias"],
 		Sender:              plugin.ProcessSender("script-ip-alias"),
-		BusCLIMessage:       "cli:show bgp",
-		BusCLIReportMessage: "cli:show bgp",
+		BusCLIMessage:       "cli:show bgp peer",
+		BusCLIReportMessage: "cli:show bgp peer",
 	}
-	aliasRows, _, err := dispatchSessionFactsRows(t, aliasCtx, "show bgp | session-facts")
+	aliasRows, _, err := dispatchSessionFactsRows(t, aliasCtx, "show bgp peer | session-facts")
 	require.NoError(t, err)
 	assert.Empty(t, aliasRows)
 
 	// Zero-value Sender is refused fail-closed on both paths.
 	unsetCtx := &pluginserver.CommandContext{Server: srv}
-	_, err = srv.Dispatcher().Dispatch(unsetCtx, "show bgp | extensive")
+	_, err = srv.Dispatcher().Dispatch(unsetCtx, "show bgp peer")
 	require.Error(t, err)
-	_, err = srv.Dispatcher().Dispatch(unsetCtx, "show bgp | session-facts")
+	_, err = srv.Dispatcher().Dispatch(unsetCtx, "show bgp peer | session-facts")
 	require.Error(t, err)
 
-	// Plugin sender without BusCLIMessage or with a non-`cli:show bgp` message is refused fail-closed.
+	// Plugin sender without BusCLIMessage or with a non-`cli:show bgp peer` message is refused fail-closed.
 	noMsgCtx := &pluginserver.CommandContext{Server: srv, Sender: plugin.ProcessSender("script-a")}
-	_, err = srv.Dispatcher().Dispatch(noMsgCtx, "show bgp | session-facts")
+	_, err = srv.Dispatcher().Dispatch(noMsgCtx, "show bgp peer | session-facts")
 	require.Error(t, err)
 	wrongMsgCtx := &pluginserver.CommandContext{
 		Server:        srv,
 		Sender:        plugin.ProcessSender("script-a"),
 		BusCLIMessage: "cli:send bgp * update text",
 	}
-	_, err = srv.Dispatcher().Dispatch(wrongMsgCtx, "show bgp | extensive")
+	_, err = srv.Dispatcher().Dispatch(wrongMsgCtx, "show bgp peer")
 	require.Error(t, err)
-	_, err = srv.Dispatcher().Dispatch(wrongMsgCtx, "show bgp | session-facts")
+	// A sibling subject's message is not peer inspection: `show bgp peer` is a
+	// branch, and only `cli:show bgp peer` admits the peers.
+	siblingMsgCtx := &pluginserver.CommandContext{
+		Server:        srv,
+		Sender:        plugin.ProcessSender("script-a"),
+		BusCLIMessage: "cli:show bgp rib",
+	}
+	_, err = srv.Dispatcher().Dispatch(siblingMsgCtx, "show bgp peer")
+	require.Error(t, err)
+	_, err = srv.Dispatcher().Dispatch(wrongMsgCtx, "show bgp peer | session-facts")
 	require.Error(t, err)
 
 	// Swapping the grant on reload from edge-a to edge-b swaps the returned peer.
@@ -282,7 +284,7 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 	})
 	srv.RefreshDeliveryGraph()
 
-	swappedRows, _, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp | session-facts")
+	swappedRows, _, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | session-facts")
 	require.NoError(t, err)
 	require.Len(t, swappedRows, 1)
 	assert.Equal(t, "/bgp/peer/edge-b", swappedRows[0]["canonical-path"])
@@ -379,12 +381,12 @@ func TestPeerInspectionPreservesConfiguredOnlyRows(t *testing.T) {
 		Server:              srv,
 		Process:             procs["script-a"],
 		Sender:              plugin.ProcessSender("script-a"),
-		BusCLIMessage:       "cli:show bgp",
-		BusCLIReportMessage: "cli:show bgp",
+		BusCLIMessage:       "cli:show bgp peer",
+		BusCLIReportMessage: "cli:show bgp peer",
 	}
 
 	// Ordinary live-only query (matching only p1) MUST NOT compile a preview graph (R-7).
-	liveRows, liveRaw, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp | limit peer 192.0.2.1 | session-facts")
+	liveRows, liveRaw, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | limit peer 192.0.2.1 | session-facts")
 	require.NoError(t, err)
 	require.Len(t, liveRows, 1)
 	assert.Equal(t, true, liveRows[0]["live"])
@@ -392,7 +394,7 @@ func TestPeerInspectionPreservesConfiguredOnlyRows(t *testing.T) {
 	assert.NotContains(t, liveRaw, "md5", "session-facts must never leak authentication material")
 
 	// Wildcard query includes configured-only p2 via ONE request-local preview, omits ungranted p3.
-	allRows, allRaw, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp | session-facts")
+	allRows, allRaw, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | session-facts")
 	require.NoError(t, err)
 	require.Len(t, allRows, 2)
 	assert.Equal(t, uint64(1), srv.ReadPreviewCompileCount())
@@ -510,24 +512,24 @@ func TestPeerInspectionRejectsStagedBusGrants(t *testing.T) {
 		Server:              srv,
 		Process:             procs["script-a"],
 		Sender:              plugin.ProcessSender("script-a"),
-		BusCLIMessage:       "cli:show bgp",
-		BusCLIReportMessage: "cli:show bgp",
+		BusCLIMessage:       "cli:show bgp peer",
+		BusCLIReportMessage: "cli:show bgp peer",
 	}
 	aliasCtx := &pluginserver.CommandContext{
 		Server:              srv,
 		Process:             procs["script-alias"],
 		Sender:              plugin.ProcessSender("script-alias"),
-		BusCLIMessage:       "cli:show bgp",
-		BusCLIReportMessage: "cli:show bgp",
+		BusCLIMessage:       "cli:show bgp peer",
+		BusCLIReportMessage: "cli:show bgp peer",
 	}
 
 	// Settled initial view: script-a sees canonical live p1 only; ambiguous IP alias sees NEITHER p1 nor p2.
-	rows, _, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp | session-facts")
+	rows, _, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | session-facts")
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "/bgp/peer/p1", rows[0]["canonical-path"])
 
-	aliasRows, _, err := dispatchSessionFactsRows(t, aliasCtx, "show bgp | session-facts")
+	aliasRows, _, err := dispatchSessionFactsRows(t, aliasCtx, "show bgp peer | session-facts")
 	require.NoError(t, err)
 	assert.Empty(t, aliasRows, "ambiguous secondary IP alias across live+configured-only peers must grant neither name")
 
@@ -558,7 +560,7 @@ func TestPeerInspectionRejectsStagedBusGrants(t *testing.T) {
 	<-stagedCh
 
 	// Query during the paused reload MUST report reload-in-progress and expose ZERO candidate data.
-	pausedRows, _, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp | session-facts")
+	pausedRows, _, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | session-facts")
 	require.Error(t, err)
 	require.ErrorIs(t, err, pluginserver.ErrReloadInProgress)
 	assert.Empty(t, pausedRows)
@@ -568,7 +570,7 @@ func TestPeerInspectionRejectsStagedBusGrants(t *testing.T) {
 	require.Error(t, <-reloadDone)
 
 	// Rolled-back view returns ONLY originally granted live p1; candidate p2 is absent.
-	afterRollbackRows, _, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp | session-facts")
+	afterRollbackRows, _, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | session-facts")
 	require.NoError(t, err)
 	require.Len(t, afterRollbackRows, 1)
 	assert.Equal(t, "/bgp/peer/p1", afterRollbackRows[0]["canonical-path"])
@@ -581,7 +583,7 @@ func TestPeerInspectionRejectsStagedBusGrants(t *testing.T) {
 	deferredCtx, acceptReload := srv.DeferReloadAcceptance(context.Background())
 	require.NoError(t, srv.ReloadConfig(deferredCtx, candidateTree))
 
-	deferredRows, _, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp | session-facts")
+	deferredRows, _, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | session-facts")
 	require.Error(t, err)
 	require.ErrorIs(t, err, pluginserver.ErrReloadInProgress)
 	assert.Empty(t, deferredRows)
@@ -589,7 +591,7 @@ func TestPeerInspectionRejectsStagedBusGrants(t *testing.T) {
 	// Accept the deferred reload -> configured-only p2 now appears alongside live p1!
 	require.NoError(t, acceptReload(true))
 
-	acceptedRows, _, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp | session-facts")
+	acceptedRows, _, err := dispatchSessionFactsRows(t, scriptCtx, "show bgp peer | session-facts")
 	require.NoError(t, err)
 	require.Len(t, acceptedRows, 2)
 	assert.Equal(t, "/bgp/peer/p1", acceptedRows[0]["canonical-path"])
@@ -599,19 +601,19 @@ func TestPeerInspectionRejectsStagedBusGrants(t *testing.T) {
 
 	// Ambiguous secondary IP alias STILL grants neither peer even after acceptance,
 	// whether queried with `*` or by a single peer's name (`p1` or `p2`).
-	aliasRowsAfter, _, err := dispatchSessionFactsRows(t, aliasCtx, "show bgp | session-facts")
+	aliasRowsAfter, _, err := dispatchSessionFactsRows(t, aliasCtx, "show bgp peer | session-facts")
 	require.NoError(t, err)
 	assert.Empty(t, aliasRowsAfter)
 
 	// The alias sees no peer, so a hidden p1 or p2 is refused exactly like a peer
 	// that does not exist: no data, neither name nor their shared address revealed.
 	d := aliasCtx.Server.Dispatcher()
-	missing := dispatchRefused(t, d, aliasCtx, "show bgp | limit peer ghost | session-facts")
+	missing := dispatchRefused(t, d, aliasCtx, "show bgp peer | limit peer ghost | session-facts")
 	for _, tc := range []struct{ name, other string }{{"p1", "p2"}, {"p2", "p1"}} {
-		hidden := dispatchRefused(t, d, aliasCtx, "show bgp | limit peer "+tc.name+" | session-facts")
+		hidden := dispatchRefused(t, d, aliasCtx, "show bgp peer | limit peer "+tc.name+" | session-facts")
 		assert.Equal(t, "no BGP peer matches "+strconv.Quote(tc.name), hidden.Problem())
 		assert.Equal(t, missing.Why(), hidden.Why(), "%s: a hidden peer reads as a missing one", tc.name)
-		assert.Equal(t, "show bgp", hidden.Fix(), "%s: the alias may see no peer", tc.name)
+		assert.Equal(t, "show bgp peer", hidden.Fix(), "%s: the alias may see no peer", tc.name)
 		assert.NotContains(t, hidden.Error(), sharedIP.String(), "%s", tc.name)
 		assert.NotContains(t, hidden.Error(), tc.other, "%s", tc.name)
 	}

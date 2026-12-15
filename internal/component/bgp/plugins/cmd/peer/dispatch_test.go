@@ -38,7 +38,7 @@ func TestDispatchPeerListRequiresShowVerb(t *testing.T) {
 	require.Error(t, err, "read commands require show verb")
 }
 
-// TestDispatchBGPPeerDetail verifies peer extensive detail dispatches through init() registration.
+// TestDispatchBGPPeerDetail verifies the peer row detail dispatches through init() registration.
 func TestDispatchBGPPeerDetail(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
@@ -47,14 +47,14 @@ func TestDispatchBGPPeerDetail(t *testing.T) {
 	}
 	ctx := newDispatchContext(reactor)
 
-	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp | limit peer 192.0.2.1 | extensive")
+	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit peer 192.0.2.1")
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 }
 
 // TestDispatchShowSummary verifies the show-convention summary command.
 //
-// VALIDATES: `show bgp` reaches the BGP summary handler.
+// VALIDATES: `show bgp` reaches the BGP data handler.
 // PREVENTS: summary remaining only as a noun-first command.
 func TestDispatchShowSummary(t *testing.T) {
 	reactor := &mockReactor{
@@ -74,7 +74,7 @@ func TestDispatchShowSummary(t *testing.T) {
 	assert.True(t, ok, "the summary record is flat, so its aggregates are top-level keys")
 }
 
-// TestDispatchShowBGPPeerList verifies unified `show bgp` peer rows AND the
+// TestDispatchShowBGPPeerList verifies unified `show bgp peer` peer rows AND the
 // actionable ordinary refusal of the former `show bgp peer`.
 func TestDispatchShowBGPPeerList(t *testing.T) {
 	reactor := &mockReactor{
@@ -84,29 +84,26 @@ func TestDispatchShowBGPPeerList(t *testing.T) {
 	}
 	ctx := newDispatchContext(reactor)
 
-	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp")
+	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer")
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
-	data, ok := resp.Data.(plugin.Map)
-	require.True(t, ok)
-	peers, ok := data["peers"].([]map[string]any)
-	require.True(t, ok)
+	peers := peerRowList(t, resp)
 	require.Len(t, peers, 1)
 	assert.Equal(t, "192.0.2.1", peers[0][fieldAddress])
-	assert.Equal(t, "edge1", peers[0][fieldPeer])
+	assert.Equal(t, "edge1", peers[0][fieldName])
 
 	// The former `show bgp peer` is the default peer key's value `peer`, which
 	// no peer holds, so it gets the actionable refusal of `| limit peer peer`.
-	formerResp, formerErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer")
+	formerResp, formerErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer peer")
 	require.Error(t, formerErr)
-	assertUnmatchedPeer(t, formerErr, "peer", "show bgp | limit peer edge1")
+	assertUnmatchedPeer(t, formerErr, "peer", "show bgp peer | limit peer edge1")
 	require.NotNil(t, formerResp)
 	assert.Equal(t, plugin.StatusError, formerResp.Status)
-	assert.Contains(t, formerResp.Error, "fix: show bgp | limit peer edge1")
+	assert.Contains(t, formerResp.Error, "fix: show bgp peer | limit peer edge1")
 }
 
-// TestDispatchShowBGPPeerDetail verifies narrowing peer detail through `| limit peer` and `| extensive`.
+// TestDispatchShowBGPPeerDetail verifies narrowing the peer rows through `| limit peer`.
 func TestDispatchShowBGPPeerDetail(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
@@ -116,17 +113,13 @@ func TestDispatchShowBGPPeerDetail(t *testing.T) {
 	}
 	ctx := newDispatchContext(reactor)
 
-	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp | limit peer 192.0.2.2 | extensive")
+	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit peer 192.0.2.2")
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
-	data := dispatchedDataMap(t, resp)
-	peers, ok := data["peers"].([]any)
-	require.True(t, ok)
+	peers := dispatchedPeerRows(t, resp)
 	require.Len(t, peers, 1)
-	row, ok := peers[0].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "192.0.2.2", row[fieldAddress])
+	assert.Equal(t, "192.0.2.2", peers[0][fieldAddress])
 }
 
 // dispatchedDataMap decodes a dispatched response's Data into a map whether the
@@ -143,23 +136,51 @@ func dispatchedDataMap(t *testing.T, resp *plugin.Response) map[string]any {
 	return decoded
 }
 
-// dispatchedPeerRows decodes the peer rows from a dispatched response whose
-// payload may be either a raw plugin.Map or a pipe-decorated plugin.RawJSON.
+// dispatchedPeerRows decodes the peer rows of a dispatched `show bgp peer`
+// answer, the list of rows itself, whose payload may be either the handler's
+// row list or a pipe-decorated plugin.RawJSON.
 func dispatchedPeerRows(t *testing.T, resp *plugin.Response) []map[string]any {
 	t.Helper()
 	raw, isRaw := resp.Data.(plugin.RawJSON)
 	if !isRaw {
-		return []map[string]any{map[string]any(firstPeerRow(t, resp))}
+		list := peerRowList(t, resp)
+		rows := make([]map[string]any, 0, len(list))
+		for _, row := range list {
+			rows = append(rows, map[string]any(row))
+		}
+		return rows
 	}
-	var envelope struct {
-		Peers []map[string]any `json:"peers"`
+	return pipeAnswerRows(t, []byte(raw))
+}
+
+// pipeAnswerRows decodes the peer rows of a `show bgp peer` JSON document. A
+// chain holding no operation that records pipe metadata answers the list of
+// rows itself. A chain holding one (`| limit`, `| where`, `| match`, `| first`
+// and the other row-selection operations) answers the rows under "data", the
+// metadata naming those operations under "pipe", and nothing else, because a
+// list has no member to carry the metadata (command.injectPipeMeta). Any other
+// shape is refused, and so is a wrapper whose metadata names no operation.
+func pipeAnswerRows(t *testing.T, document []byte) []map[string]any {
+	t.Helper()
+	var rows []map[string]any
+	if json.Unmarshal(document, &rows) == nil {
+		return rows
 	}
-	require.NoError(t, json.Unmarshal([]byte(raw), &envelope))
-	return envelope.Peers
+	var wrapped map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(document, &wrapped), "show bgp peer answers a list of rows: %s", document)
+	require.Len(t, wrapped, 2, "a wrapped list holds its rows under data and its pipe metadata alone: %s", document)
+	var steps []map[string]any
+	require.NoError(t, json.Unmarshal(wrapped["pipe"], &steps), "the pipe metadata is a list of steps: %s", document)
+	require.NotEmpty(t, steps, "a wrapped list names the operations that shaped it: %s", document)
+	for _, step := range steps {
+		assert.NotEmpty(t, step["op"], "each pipe metadata step names its operation: %s", document)
+	}
+	require.NoError(t, json.Unmarshal(wrapped["data"], &rows), "show bgp peer answers its rows under data: %s", document)
+	return rows
 }
 
 // TestDispatchShowBGPPeerCapabilities verifies `| capabilities` on unified
-// `show bgp` (bare, `| limit family`, and `| limit peer`), and that the former
+// `show bgp peer` (bare, `| limit family`, and `| limit peer`), and that the former
 // subcommand spelling gets the ordinary leftover-word refusal.
 func TestDispatchShowBGPPeerCapabilities(t *testing.T) {
 	reactor := &mockReactor{
@@ -177,7 +198,6 @@ func TestDispatchShowBGPPeerCapabilities(t *testing.T) {
 				ConfiguredFamilies: []family.Family{family.IPv6Unicast},
 			},
 		},
-		peerCaps: &plugin.PeerCapabilitiesInfo{Families: []string{"ipv4/unicast"}, ASN4: true},
 	}
 	ctx := newDispatchContext(reactor)
 
@@ -185,9 +205,9 @@ func TestDispatchShowBGPPeerCapabilities(t *testing.T) {
 		cmd       string
 		wantCount int
 	}{
-		{"show bgp | capabilities", 2},
-		{"show bgp | limit family ipv4/unicast | capabilities", 1},
-		{"show bgp | limit peer 192.0.2.1 | capabilities", 1},
+		{"show bgp peer | capabilities", 2},
+		{"show bgp peer | limit family ipv4/unicast | capabilities", 1},
+		{"show bgp peer | limit peer 192.0.2.1 | capabilities", 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.cmd, func(t *testing.T) {
@@ -200,14 +220,14 @@ func TestDispatchShowBGPPeerCapabilities(t *testing.T) {
 		})
 	}
 
-	const former = "show bgp peer 192.0.2.1 capabilities"
+	const former = "show bgp peer peer 192.0.2.1 capabilities"
 	_, err := ctx.Server.Dispatcher().Dispatch(ctx, former)
 	require.Error(t, err, "a former subcommand spelling must be refused")
 	assertLeftoverWords(t, err, former)
 }
 
 // TestDispatchShowBGPPeerStatistics verifies `| statistics` on unified
-// `show bgp` (bare, `| limit family`, and `| limit peer`), and that the former
+// `show bgp peer` (bare, `| limit family`, and `| limit peer`), and that the former
 // subcommand spelling gets the ordinary leftover-word refusal and conflicting
 // view pipes are refused.
 func TestDispatchShowBGPPeerStatistics(t *testing.T) {
@@ -235,9 +255,9 @@ func TestDispatchShowBGPPeerStatistics(t *testing.T) {
 		cmd       string
 		wantCount int
 	}{
-		{"show bgp | statistics", 2},
-		{"show bgp | limit family ipv4/unicast | statistics", 1},
-		{"show bgp | limit peer 192.0.2.1 | statistics", 1},
+		{"show bgp peer | statistics", 2},
+		{"show bgp peer | limit family ipv4/unicast | statistics", 1},
+		{"show bgp peer | limit peer 192.0.2.1 | statistics", 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.cmd, func(t *testing.T) {
@@ -250,7 +270,7 @@ func TestDispatchShowBGPPeerStatistics(t *testing.T) {
 		})
 	}
 
-	const former = "show bgp peer 192.0.2.1 statistics"
+	const former = "show bgp peer peer 192.0.2.1 statistics"
 	_, err := ctx.Server.Dispatcher().Dispatch(ctx, former)
 	require.Error(t, err, "a former subcommand spelling must be refused")
 	assertLeftoverWords(t, err, former)
@@ -262,13 +282,15 @@ func TestDispatchShowBGPPeerStatistics(t *testing.T) {
 		// The partition refuses a second view of the command's own name,
 		// its fix the line holding only the later view, since the command
 		// answers one view; a `| limit` after a view moves before it.
-		{"show bgp | capabilities | statistics", "show bgp | statistics"},
-		{"show bgp | limit family ipv4/unicast | capabilities | statistics", "show bgp | limit family ipv4/unicast | statistics"},
-		{"show bgp | limit peer 192.0.2.1 | capabilities | statistics", "show bgp | limit peer 192.0.2.1 | statistics"},
-		{"show bgp | limit peer 192.0.2.1 | session-facts | capabilities", "show bgp | limit peer 192.0.2.1 | capabilities"},
-		{"show bgp | limit peer 192.0.2.1 | extensive | capabilities", "show bgp | limit peer 192.0.2.1 | capabilities"},
-		{"show bgp | summary | capabilities", "show bgp | capabilities"},
-		{"show bgp | statistics | limit peer 192.0.2.1", "show bgp | limit peer 192.0.2.1 | statistics"},
+		// `| capabilities` and `| statistics` are aliases of a `| select`,
+		// not views, so the views `show bgp peer` declares are `| history`
+		// and `| session-facts` (docs/architecture/api/commands.md, Design
+		// decisions, the third 2026-12-14 row).
+		{"show bgp peer | history | session-facts", "show bgp peer | session-facts"},
+		{"show bgp peer | limit family ipv4/unicast | history | session-facts", "show bgp peer | limit family ipv4/unicast | session-facts"},
+		{"show bgp peer | limit peer 192.0.2.1 | history | session-facts", "show bgp peer | limit peer 192.0.2.1 | session-facts"},
+		{"show bgp peer | limit peer 192.0.2.1 | session-facts | history", "show bgp peer | limit peer 192.0.2.1 | history"},
+		{"show bgp peer | history | limit peer 192.0.2.1", "show bgp peer | limit peer 192.0.2.1 | history"},
 	}
 	for _, tc := range conflicts {
 		t.Run("conflict/"+tc.cmd, func(t *testing.T) {
@@ -295,7 +317,7 @@ func TestDispatchShowBGPPeerHistory(t *testing.T) {
 	}
 	ctx := newDispatchContext(reactor)
 
-	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp | limit peer 192.0.2.1 | history")
+	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit peer 192.0.2.1 | history")
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -331,8 +353,11 @@ func TestDispatchBGPPeerTeardown(t *testing.T) {
 func TestDispatchBGPNilReactor(t *testing.T) {
 	ctx := newDispatchContext(nil)
 
-	// show bgp calls authorizeLiveOverviewPeers (nil reactor guard).
+	// Both answers select their peers through selectPeerEntries, whose nil
+	// reactor guard must refuse rather than dereference.
 	_, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp")
+	require.Error(t, err)
+	_, err = ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer")
 	require.Error(t, err)
 }
 

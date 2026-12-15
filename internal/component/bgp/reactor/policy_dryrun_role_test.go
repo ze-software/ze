@@ -63,7 +63,7 @@ func TestPolicyDryRunRemovedOwnerNeverSelectsAlias(t *testing.T) {
 		result, err := api.PolicyDryRun(owner, directionExport, "", dryRunUpdateBody(t), true, "local")
 		require.ErrorIs(t, err, errPeerNotFound)
 		require.Nil(t, result)
-		require.Contains(t, err.Error(), "fix: ze show bgp")
+		require.Contains(t, err.Error(), "fix: ze show bgp peer")
 	}
 	result, err := api.PolicyDryRun(ordinary.sourceOwner, directionExport, "", dryRunUpdateBody(t), true, "local")
 	require.NoError(t, err)

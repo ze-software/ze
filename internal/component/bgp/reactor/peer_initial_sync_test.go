@@ -92,7 +92,7 @@ func newInitialSyncPeer(t *testing.T, established bool, families ...family.Famil
 // VALIDATES: RFC 4724 Section 4 -- an EOR per negotiated family at the end of the
 // initial update -- and that eor-sent reports exactly those frames.
 // PREVENTS: an over-strict error guard silently zeroing a counter that operators
-// (`show bgp peer <sel> detail`) and ~20 functional tests depend on.
+// (`show bgp peer <sel>`) and ~20 functional tests depend on.
 func TestInitialSyncEORCountedOncePerFamilyOnTheWire(t *testing.T) {
 	peer, conn := newInitialSyncPeer(t, true, family.IPv4Unicast, family.IPv6Unicast)
 

@@ -9,7 +9,7 @@ import (
 )
 
 // VALIDATES: `show bgp rs` declares its answer shape from this package's init()
-// (register.go): a tab of rows read against peer, address, remote and up, whose
+// (register.go): a tab of rows read against name, address, remote and up, whose
 // address field is address, the values commandDecls sends at Stage 1. The
 // Stage 1 restatement is accepted and withdrawing it leaves the declaration.
 // PREVENTS: the command the daemon serves through its builtin proxy resolving
@@ -21,8 +21,8 @@ func TestShowBGPRSDeclaresItsShapeInCore(t *testing.T) {
 		t.Errorf("%s = %v/%v, want tab/declared", cmdShowBGPRS, shape, declared)
 	}
 	columns := command.ColumnsForCommand(cmdShowBGPRS)
-	if len(columns) != 1 || !slices.Equal(columns[0], command.ColumnOrder{"peer", "address", "remote", "up"}) {
-		t.Errorf("%s columns = %v, want [[peer address remote up]]", cmdShowBGPRS, columns)
+	if len(columns) != 1 || !slices.Equal(columns[0], command.ColumnOrder{"name", "address", "remote", "up"}) {
+		t.Errorf("%s columns = %v, want [[name address remote up]]", cmdShowBGPRS, columns)
 	}
 	if fields := command.AddressFieldsForCommand(cmdShowBGPRS); !slices.Equal(fields, []string{"address"}) {
 		t.Errorf("%s address fields = %v, want [address]", cmdShowBGPRS, fields)

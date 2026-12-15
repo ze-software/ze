@@ -1,6 +1,8 @@
-// Design: docs/architecture/api/commands.md — BGP summary and capability handlers
+// Design: docs/architecture/api/commands.md — the show bgp and show bgp peer answers and their views
 // RFC: standards/rfc/short/rfc4271.md — NOTIFICATION code/subcode rendered as last-error (Section 4.5)
 // Overview: peer.go — BGP peer lifecycle and introspection handlers
+// Related: health.go — the show bgp | status health rollup
+// Related: session_facts.go — the peer set every answer covers, and its bus authorization
 
 package peer
 
@@ -17,38 +19,44 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+// The wire methods of the two answers: bare `show bgp`, the whole BGP data,
+// and `show bgp peer`, the peer rows (the YANG command nodes in
+// yang/ze-peer-cmd.yang name them).
+const (
+	wireBgpOverview = "ze-bgp:overview"
+	wireBgpPeers    = "ze-bgp:peers"
 )
 
 func init() {
 	registerFleetSourceBGPPeer()
 
 	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:overview", Handler: handleBgpOverview},
+		pluginserver.RPCRegistration{WireMethod: wireBgpOverview, Handler: handleBgpOverview},
+		pluginserver.RPCRegistration{WireMethod: wireBgpPeers, Handler: handleBgpPeers},
 	)
 }
 
-// selectPeerViewPipe answers the view pipe operation (`status`, `summary`,
-// `extensive`, `capabilities`, `statistics`, `history`, or `session-facts`)
-// validated carries, or "" when it carries none. Each view replaces the
-// answer (the catalog's `| status` and `| summary`, and the others marked
-// ReplacesAnswer where peer.go registers them), so the dispatcher's partition
-// hands the command one view at most: it refuses a second view of the
-// command's own name with the later one as the fix, and runs a catalog view
-// typed after a view as its generic over that view's answer. A second,
-// different view handed anyway is a fault between the dispatcher and this
-// handler, answered as one (command.TwoViewsFault) rather than with one view
-// dropped; the same view twice is one view.
-func selectPeerViewPipe(validated command.ValidatedArgs) (string, *opererr.Error) {
+// selectViewPipe answers the one view of views that validated carries, or ""
+// when it carries none. Each view replaces the answer (the catalog's `| status`
+// and `| summary`, and `| history` and `| session-facts`, marked ReplacesAnswer
+// where peer.go registers them), so the dispatcher's partition hands the
+// command one view at most: it refuses a second view of the command's own name
+// with the later one as the fix, and runs a catalog view typed after a view as
+// its generic over that view's answer. A second, different view handed anyway
+// is a fault between the dispatcher and this handler, answered as one
+// (command.TwoViewsFault) rather than with one view dropped; the same view
+// twice is one view.
+func selectViewPipe(validated command.ValidatedArgs, commandName string, views ...string) (string, *opererr.Error) {
 	selected := ""
 	for _, op := range validated.PipeOperations() {
 		name := strings.ToLower(op.Name)
-		switch name {
-		case pipeOpStatus, pipeOpSummary, pipeOpExtensive,
-			pipeOpCapabilities, pipeOpStatistics, pipeOpHistory, pipeOpSessionFacts:
-		default:
+		if !slices.Contains(views, name) {
 			continue
 		}
 		if selected == "" {
@@ -56,7 +64,7 @@ func selectPeerViewPipe(validated command.ValidatedArgs) (string, *opererr.Error
 			continue
 		}
 		if selected != name {
-			return "", command.TwoViewsFault(cmdBgp, selected, name)
+			return "", command.TwoViewsFault(commandName, selected, name)
 		}
 	}
 	return selected, nil
@@ -74,7 +82,7 @@ func selectPeerViewPipe(validated command.ValidatedArgs) (string, *opererr.Error
 // this field is also birdwatcher's `last_error`
 // (internal/component/lg/handler_api.go), whose schema holds one string and no
 // room for a second key. A caller that wants the distinction structured reads
-// last-notification.direction on `show bgp | limit peer <address>`.
+// last-notification.direction on `show bgp peer <address>`.
 //
 // RFC 4271 Section 4.5: "Error code / Error subcode". The rendering goes through
 // message.Notification, whose NotifyErrorCode.String() maps unknown codes to
@@ -129,9 +137,9 @@ func stateChangedString(p *plugin.PeerInfo) string {
 
 // cmdRibShow is the bgp-rib plugin's unified inspection command. Kept as a
 // string constant, not an import: cmd/peer reaches the RIB plugin's per-peer
-// route counts by runtime dispatch (`show bgp rib | status` with optional
-// `| limit family <fam>`), preserving plugin self-containment, exactly as
-// cmd/rib does. See ai/rules/plugins.md.
+// route counts by runtime dispatch (`show bgp rib | status`, narrowed by
+// `| limit peer` and `| limit family`), preserving plugin self-containment,
+// exactly as cmd/rib does. See ai/rules/plugins.md.
 const cmdRibShow = "show bgp rib"
 
 // ribRouteCount is a peer's Adj-RIB-In (in) and Adj-RIB-Out (out) size.
@@ -170,23 +178,40 @@ type ribSummary struct {
 	TableVersion       *uint64
 }
 
-// fetchRIBSummary asks the bgp-rib plugin for its per-peer and table counts via
-// `show bgp rib | status` (or `show bgp rib | limit family <fam> | status` when
-// famFilter is non-empty). Returns an empty snapshot when the plugin is not
-// loaded or on any error, so the overview still renders — the route-count keys
-// are omitted, never faked to 0.
-func fetchRIBSummary(ctx *pluginserver.CommandContext, famFilter string) ribSummary {
-	d := ctx.Dispatcher()
-	if d == nil {
-		return ribSummary{}
-	}
+// ribStatusLine is the line fetchRIBSummary dispatches: `show bgp rib`,
+// narrowed to the selected peers' addresses when selected is non-nil and to
+// famFilter when it is non-empty, then `| status`. A nil selected asks for
+// every peer: bare `show bgp` covers every configured peer. A selection asks
+// for its own peers only, so the RIB works out the figures of the peers the
+// answer shows and of no other.
+func ribStatusLine(famFilter string, selected []netip.Addr) string {
 	var line textbuf.Buffer
 	line.Str(cmdRibShow)
+	if selected != nil {
+		line.Str(" | limit peer ")
+		for i, addr := range selected {
+			if i > 0 {
+				line.Byte(',')
+			}
+			line.Addr(addr)
+		}
+	}
 	if famFilter != "" {
 		line.Str(" | limit family ").Str(famFilter)
 	}
 	line.Str(" | status")
+	return line.String()
+}
 
+// fetchRIBSummary asks the bgp-rib plugin for its per-peer and table counts via
+// the line ribStatusLine builds. Returns an empty snapshot when the plugin is
+// not loaded or on any error, so the answer still renders — the route-count
+// keys are omitted, never faked to 0.
+func fetchRIBSummary(ctx *pluginserver.CommandContext, famFilter string, selected []netip.Addr) ribSummary {
+	d := ctx.Dispatcher()
+	if d == nil {
+		return ribSummary{}
+	}
 	subCtx := &pluginserver.CommandContext{
 		Server:               ctx.Server,
 		RequestContext:       ctx.Context(),
@@ -196,7 +221,7 @@ func fetchRIBSummary(ctx *pluginserver.CommandContext, famFilter string) ribSumm
 		Authorizer:           ctx.Authorizer,
 		RendersResidualChain: true,
 	}
-	resp, err := d.Dispatch(subCtx, line.String())
+	resp, err := d.Dispatch(subCtx, ribStatusLine(famFilter, selected))
 	if err != nil {
 		return ribSummary{}
 	}
@@ -213,7 +238,7 @@ func fetchRIBSummary(ctx *pluginserver.CommandContext, famFilter string) ribSumm
 		return ribSummary{}
 	}
 	encoded, err := json.Marshal(resp.Data)
-	// refuse-by-default: guards buildBgpOverviewResponse -- unavailable RIB snapshot leaves pointer fields nil so overview omits counts rather than faking zero
+	// refuse-by-default: guards buildPeerRows -- unavailable RIB snapshot leaves pointer fields nil so the answer omits counts rather than faking zero
 	if err != nil {
 		return ribSummary{}
 	}
@@ -222,7 +247,7 @@ func fetchRIBSummary(ctx *pluginserver.CommandContext, famFilter string) ribSumm
 
 func parseRIBSummary(raw []byte) ribSummary {
 	var payload ribStatusPayload
-	// refuse-by-default: guards buildBgpOverviewResponse -- unavailable RIB snapshot leaves pointer fields nil so overview omits counts rather than faking zero
+	// refuse-by-default: guards buildPeerRows -- unavailable RIB snapshot leaves pointer fields nil so the answer omits counts rather than faking zero
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return ribSummary{}
 	}
@@ -262,117 +287,118 @@ func parseRIBSummary(raw []byte) ribSummary {
 	return out
 }
 
-// mergeRibRouteCounts keeps the birdwatcher compatibility names for path
-// counts. Both received and accepted describe the post-import paths held by
-// this RIB. The summary uses distinct accepted and sent prefixes instead.
+// mergeRibRouteCounts writes the RIB's path counts for one peer. The RIB's
+// "in" is the paths it holds from the peer (RIBManager.statusWithPrefixCounts,
+// peerRIB.Len), and the RIB holds only what the import policy accepted: the
+// reactor dispatches no UPDATE the import chain denied, only the withdrawal of
+// the routes it names (Reactor.notifyOneMessage, enqueueFilteredIngress). So
+// "in" is the accepted count, written as "routes-accepted". No producer counts
+// the paths a peer sent before that policy for every peer, so
+// "routes-received" is left out: writing "in" under it named a post-policy
+// count as a pre-policy one, a silently wrong value. "out" is the paths the
+// RIB holds to the peer, "routes-sent".
 func mergeRibRouteCounts(row map[string]any, key string, counts map[string]ribRouteCount) {
 	c, ok := counts[key]
 	if !ok {
 		return
 	}
-	row["routes-received"] = c.In
-	row["routes-accepted"] = c.In
-	row["routes-sent"] = c.Out
+	row[fieldRoutesAccepted] = c.In
+	row[fieldRoutesSent] = c.Out
 	if c.AcceptedPrefixes != nil {
-		row["accepted-prefixes"] = *c.AcceptedPrefixes
+		row[summaryFieldAcceptedPrefixes] = *c.AcceptedPrefixes
 	}
 	if c.SentPrefixes != nil {
-		row["sent-prefixes"] = *c.SentPrefixes
+		row[summaryFieldSentPrefixes] = *c.SentPrefixes
 	}
 }
 
-// handleBgpOverview answers the unified `show bgp` tree, all of its declared
-// pipe views (`| status`, `| summary`, `| extensive`, `| capabilities`,
-// `| statistics`, `| history`, `| session-facts`, `| get`, `| depth`,
-// `| recursive`) and server-side narrowing (`| limit peer`, `| limit family`).
-// It reads pipes only: the dispatcher judges every word typed after `show bgp`
-// (a view word, the default `peer` key, or a refusal) and every `| limit`
-// value before this runs.
-// A `| limit peer` selector that selects no peer the caller may see is refused
-// here, on every view, because only the handler holds the peers
-// (selector_refusal.go).
-func handleBgpOverview(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+// handleBgpPeers answers `show bgp peer`: the peer rows themselves, a list, so
+// every pipe acts on the rows (docs/architecture/api/commands.md, Design
+// decisions, the second and third 2026-12-14 rows). It serves the two views
+// that work out data of their own for the selected peers, `| history` and
+// `| session-facts`, the lazy branches `| get`, `| depth` and `| recursive`
+// expand, and the server-side narrowing `| limit peer` and `| limit family`.
+// `| capabilities` and `| statistics` are pipe aliases of a `| select` over the
+// rows, expanded before the chain reaches this handler (peer.go).
+// It reads pipes only: the dispatcher judges every word typed after
+// `show bgp peer` (a view word, the default `peer` key, or a refusal) and
+// every `| limit` value before this runs. A `| limit peer` selector that
+// selects no peer the caller may see is refused here, on every view, because
+// only the handler holds the peers (selector_refusal.go).
+func handleBgpPeers(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	families, errResp, err := parseLimitFamilies(validated)
 	if err != nil {
 		return errResp, err
 	}
-	selectors := peerLimitSelectors(validated)
-	view, viewFault := selectPeerViewPipe(validated)
+	view, viewFault := selectViewPipe(validated, cmdBgpPeer, pipeOpHistory, pipeOpSessionFacts)
 	if viewFault != nil {
 		return plugin.OperatorErrorResponse(viewFault), viewFault
 	}
-
 	ops := validated.PipeOperations()
 	getPaths := command.PipeGetPaths(ops)
 	depth, recursive := command.PipeDepth(ops)
 
-	// Top-level lazy branch re-rooting: `| get capabilities`, `| get statistics`,
-	// `| get history`, and `| get session-facts` return identical data to their
-	// short view names (`| capabilities`, `| statistics`, `| history`, `| session-facts`).
-	if view == "" && len(getPaths) > 0 {
-		switch strings.ToLower(getPaths[0]) {
-		case pipeOpCapabilities, pipeOpStatistics, pipeOpHistory, pipeOpSessionFacts:
-			view = strings.ToLower(getPaths[0])
-			getPaths = getPaths[1:]
-		}
+	entries, errResp, err := selectPeerEntries(ctx, peerLimitSelectors(validated), families, isShowBGPPeerBusMessage)
+	if errResp != nil {
+		return errResp, err
 	}
 
-	if view == pipeOpSessionFacts {
-		resp, sfErr := handleBgpPeerSessionFacts(ctx, selectors, families)
-		if sfErr != nil {
-			return resp, sfErr
+	var resp *plugin.Response
+	switch view {
+	case pipeOpSessionFacts:
+		resp = buildSessionFactsResponse(entries)
+	case pipeOpHistory:
+		resp, err = buildPeerHistoryResponse(ctx.Reactor(), entries)
+		if err != nil {
+			return resp, err
 		}
-		return applyOverviewGetPaths(resp, getPaths)
-	}
-
-	authorizedPeers, authResp, authErr := authorizeLiveOverviewPeers(ctx)
-	if authResp != nil {
-		return authResp, authErr
-	}
-	peers := filterPeersBySelectors(authorizedPeers, selectors)
-	if len(peers) == 0 {
-		// A selector that names no peer the caller may see is refused rather
-		// than answered with no rows. It is judged before the family
-		// narrowing, so a known peer that lacks the family still answers
-		// no rows, and against authorizedPeers, so a peer the caller's grant
-		// hides is neither matched nor listed.
-		if selector, unmatched := unmatchedLivePeerSelector(authorizedPeers, selectors); unmatched {
-			return unmatchedSelectorResponse(selector, liveKnownPeers(authorizedPeers))
+	default:
+		opts := peerRowOptions{
+			history:      wantsLazyBranch(depth, recursive, getPaths, fieldHistory),
+			sessionFacts: wantsLazyBranch(depth, recursive, getPaths, fieldSessionFacts),
 		}
+		if len(families) == 1 {
+			opts.family = families[0]
+		}
+		rib := fetchSelectedRIBSummary(ctx, entries, opts.family)
+		resp = &plugin.Response{Status: plugin.StatusDone, Data: buildPeerRows(ctx, entries, opts, &rib)}
 	}
-	peers = filterPeersByFamilies(peers, families)
+	return applyOverviewGetPaths(resp, getPaths, cmdBgpPeer)
+}
 
-	var selectedFamily family.Family
-	if len(families) == 1 {
-		selectedFamily = families[0]
+// handleBgpOverview answers bare `show bgp`: the whole BGP data, the speaker
+// figures and every configured peer's row, and its two views, `| summary` (the
+// BGP summary as the other NOSes answer it) and `| status` (the health check),
+// each over every configured peer the caller may see. It takes no peer word
+// and no `| limit` key (docs/architecture/api/commands.md, Design decisions,
+// the second and third 2026-12-14 rows).
+func handleBgpOverview(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	view, viewFault := selectViewPipe(validated, cmdBgp, pipeOpSummary, pipeOpStatus)
+	if viewFault != nil {
+		return plugin.OperatorErrorResponse(viewFault), viewFault
+	}
+	ops := validated.PipeOperations()
+	getPaths := command.PipeGetPaths(ops)
+	depth, recursive := command.PipeDepth(ops)
+
+	entries, errResp, err := selectPeerEntries(ctx, nil, nil, isShowBGPBusMessage)
+	if errResp != nil {
+		return errResp, err
 	}
 
 	var resp *plugin.Response
 	switch view {
 	case pipeOpStatus:
-		resp = buildBgpStatusResponse(ctx.Reactor().Stats(), len(authorizedPeers), peers, selectedFamily)
+		resp = buildBgpStatusResponse(ctx.Reactor().Stats(), entries)
 	case pipeOpSummary:
-		resp = buildBgpOverviewResponse(ctx, len(authorizedPeers), peers, selectedFamily, bgpOverviewOptions{
-			compact: true,
-		})
-	case pipeOpCapabilities:
-		resp = buildPeerCapabilitiesResponse(ctx.Reactor(), peers)
-	case pipeOpStatistics:
-		resp = buildPeerStatisticsResponse(peers)
-	case pipeOpHistory:
-		resp, err = buildPeerHistoryResponse(ctx.Reactor(), peers)
-		if err != nil {
-			return resp, err
-		}
+		resp = buildBgpSummaryResponse(ctx, entries)
 	default:
-		opts := bgpOverviewOptions{
-			includeHistory:      wantsLazyBranch(depth, recursive, getPaths, fieldHistory),
-			includeSessionFacts: wantsLazyBranch(depth, recursive, getPaths, fieldSessionFacts),
-		}
-		resp = buildBgpOverviewResponse(ctx, len(authorizedPeers), peers, selectedFamily, opts)
+		resp = buildBgpOverviewResponse(ctx, entries, peerRowOptions{
+			history:      wantsLazyBranch(depth, recursive, getPaths, fieldHistory),
+			sessionFacts: wantsLazyBranch(depth, recursive, getPaths, fieldSessionFacts),
+		})
 	}
-
-	return applyOverviewGetPaths(resp, getPaths)
+	return applyOverviewGetPaths(resp, getPaths, cmdBgp)
 }
 
 // parseLimitFamilies converts the `| limit family` values to families. The
@@ -392,10 +418,10 @@ func parseLimitFamilies(validated command.ValidatedArgs) ([]family.Family, *plug
 		fam, ok := family.LookupFamily(name)
 		if !ok {
 			fault := opererr.New(
-				"show bgp received a | limit family value the dispatcher did not judge",
-				"the dispatcher answers every | limit family value of show bgp as a registered family name "+
+				"show bgp peer received a | limit family value the dispatcher did not judge",
+				"the dispatcher answers every | limit family value of show bgp peer as a registered family name "+
 					"before the handler runs, so this value took a route past it, which is a Ze defect",
-				"show bgp | limit family ipv4/unicast",
+				"show bgp peer | limit family ipv4/unicast",
 			)
 			return nil, plugin.OperatorErrorResponse(fault), fault
 		}
@@ -449,13 +475,14 @@ func wantsLazyBranch(depth int, recursive bool, getPaths []string, branch string
 }
 
 // applyOverviewGetPaths traverses any remaining `| get <dot-path>` operations
-// over resp.Data, matching generic `| get` semantics.
-func applyOverviewGetPaths(resp *plugin.Response, getPaths []string) (*plugin.Response, error) {
+// over resp.Data, matching generic `| get` semantics. commandName is the
+// command whose answer it walks, named in the fix of a path that is not there.
+func applyOverviewGetPaths(resp *plugin.Response, getPaths []string, commandName string) (*plugin.Response, error) {
 	if len(getPaths) == 0 {
 		return resp, nil
 	}
 	if resp == nil {
-		return nil, opererr.New("response is empty", "the overview handler produced no response", "ze show bgp")
+		return nil, opererr.New("response is empty", "the "+commandName+" handler produced no response", commandName)
 	}
 	if resp.Status != plugin.StatusDone {
 		return resp, nil
@@ -469,7 +496,7 @@ func applyOverviewGetPaths(resp *plugin.Response, getPaths []string) (*plugin.Re
 		return nil, err
 	}
 	for _, path := range getPaths {
-		next, errResp, walkErr := traverseOverviewGetPath(current, path)
+		next, errResp, walkErr := traverseOverviewGetPath(current, path, commandName)
 		if walkErr != nil {
 			return errResp, walkErr
 		}
@@ -482,7 +509,7 @@ func applyOverviewGetPaths(resp *plugin.Response, getPaths []string) (*plugin.Re
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.RawJSON(out)}, nil
 }
 
-func traverseOverviewGetPath(root any, path string) (any, *plugin.Response, error) {
+func traverseOverviewGetPath(root any, path, commandName string) (any, *plugin.Response, error) {
 	segments := strings.Split(path, ".")
 	current := root
 	var prefix textbuf.Buffer
@@ -491,27 +518,27 @@ func traverseOverviewGetPath(root any, path string) (any, *plugin.Response, erro
 		case map[string]any:
 			val, found := lookupOverviewMapKey(node, seg)
 			if !found {
-				errResp, err := overviewGetMissingKey(seg, prefix.String(), node)
+				errResp, err := overviewGetMissingKey(seg, prefix.String(), node, commandName)
 				return nil, errResp, err
 			}
 			current = val
 		case []any:
 			idx, err := strconv.Atoi(seg)
 			if err != nil {
-				errResp, idxErr := overviewGetIndexError(seg, prefix.String(), len(node))
+				errResp, idxErr := overviewGetIndexError(seg, prefix.String(), len(node), commandName)
 				return nil, errResp, idxErr
 			}
 			if idx < 0 {
-				errResp, idxErr := overviewGetIndexError(seg, prefix.String(), len(node))
+				errResp, idxErr := overviewGetIndexError(seg, prefix.String(), len(node), commandName)
 				return nil, errResp, idxErr
 			}
 			if idx >= len(node) {
-				errResp, idxErr := overviewGetIndexError(seg, prefix.String(), len(node))
+				errResp, idxErr := overviewGetIndexError(seg, prefix.String(), len(node), commandName)
 				return nil, errResp, idxErr
 			}
 			current = node[idx]
 		default:
-			errResp, err := overviewGetScalarError(seg, prefix.String())
+			errResp, err := overviewGetScalarError(seg, prefix.String(), commandName)
 			return nil, errResp, err
 		}
 		if i > 0 {
@@ -534,7 +561,7 @@ func lookupOverviewMapKey(m map[string]any, key string) (any, bool) {
 	return nil, false
 }
 
-func overviewGetMissingKey(seg, prefix string, obj map[string]any) (*plugin.Response, error) {
+func overviewGetMissingKey(seg, prefix string, obj map[string]any, commandName string) (*plugin.Response, error) {
 	keys := make([]string, 0, len(obj))
 	for k := range obj {
 		keys = append(keys, k)
@@ -548,10 +575,10 @@ func overviewGetMissingKey(seg, prefix string, obj map[string]any) (*plugin.Resp
 	}
 	if len(keys) == 0 {
 		why.Str("The object at this level has no fields")
-		fix.Str("show bgp | json")
+		fix.Str(commandName).Str(" | json")
 	} else {
 		why.Str("Available keys at this level: ").Join(keys, ", ")
-		fix.Str("show bgp | get ")
+		fix.Str(commandName).Str(" | get ")
 		if prefix != "" {
 			fix.Str(prefix).Byte('.')
 		}
@@ -561,7 +588,7 @@ func overviewGetMissingKey(seg, prefix string, obj map[string]any) (*plugin.Resp
 	return plugin.OperatorErrorResponse(fault), fault
 }
 
-func overviewGetIndexError(seg, prefix string, length int) (*plugin.Response, error) {
+func overviewGetIndexError(seg, prefix string, length int, commandName string) (*plugin.Response, error) {
 	var problem, why, fix textbuf.Buffer
 	problem.Str("get could not index list with ").Quoted(seg)
 	if prefix != "" {
@@ -569,10 +596,10 @@ func overviewGetIndexError(seg, prefix string, length int) (*plugin.Response, er
 	}
 	if length == 0 {
 		why.Str("The list at this level is empty")
-		fix.Str("show bgp | json")
+		fix.Str(commandName).Str(" | json")
 	} else {
 		why.Str("The list has ").Int(int64(length)).Str(" entries; valid indices are 0 to ").Int(int64(length - 1))
-		fix.Str("show bgp | get ")
+		fix.Str(commandName).Str(" | get ")
 		if prefix != "" {
 			fix.Str(prefix).Byte('.')
 		}
@@ -582,7 +609,7 @@ func overviewGetIndexError(seg, prefix string, length int) (*plugin.Response, er
 	return plugin.OperatorErrorResponse(fault), fault
 }
 
-func overviewGetScalarError(seg, prefix string) (*plugin.Response, error) {
+func overviewGetScalarError(seg, prefix, commandName string) (*plugin.Response, error) {
 	var problem, why, fix textbuf.Buffer
 	problem.Str("get cannot descend into ").Quoted(seg)
 	if prefix != "" {
@@ -590,9 +617,9 @@ func overviewGetScalarError(seg, prefix string) (*plugin.Response, error) {
 	}
 	why.Str("The value at this level is a scalar and has no child fields")
 	if prefix == "" {
-		fix.Str("show bgp | json")
+		fix.Str(commandName).Str(" | json")
 	} else {
-		fix.Str("show bgp | get ").Str(prefix)
+		fix.Str(commandName).Str(" | get ").Str(prefix)
 	}
 	fault := opererr.New(problem.String(), why.String(), fix.String())
 	return plugin.OperatorErrorResponse(fault), fault
@@ -608,17 +635,25 @@ const (
 	summaryFieldSentPrefixes       = "sent-prefixes"
 	summaryFieldAdministrativeDown = "administrative-down"
 	summaryFieldFamilyNegotiated   = "family-negotiated"
+	summaryFieldFlapCount          = "flap-count"
+	summaryFieldLastError          = "last-error"
 )
 
-// bgpSummaryPeerFields lists the 19 per-peer fields kept by the `| summary`
-// override on `show bgp`.
+// bgpSummaryPeerFields lists the per-peer fields of the compact table
+// `show bgp | summary` answers: the fields the table carried, less
+// family-negotiated, plus the flap count and the last error the third
+// 2026-12-14 row of docs/architecture/api/commands.md adds (administrative-down
+// was already there). family-negotiated is written only under `| limit family`,
+// a key bare `show bgp` does not take, so it lives on `show bgp peer`'s rows.
+// The free-text reason-detail stays on the full peer row and is not a summary
+// column.
 var bgpSummaryPeerFields = []string{
-	fieldAddress, fieldPeer, fieldRemoteAS, summaryFieldBGPVersion,
+	fieldAddress, fieldName, fieldRemoteAS, summaryFieldBGPVersion,
 	fieldState, fieldPeerState, fieldStateReason,
 	summaryFieldUpDown, summaryFieldEstablishedAt, summaryFieldMessagesReceived, summaryFieldMessagesSent,
 	fieldIncomingQueueUpdates, fieldOutgoingQueueWorkItems, fieldOutgoingBufferBytes,
-	summaryFieldAcceptedPrefixes, summaryFieldSentPrefixes, summaryFieldAdministrativeDown, summaryFieldFamilyNegotiated,
-	fieldDescription,
+	summaryFieldAcceptedPrefixes, summaryFieldSentPrefixes, summaryFieldAdministrativeDown,
+	summaryFieldFlapCount, summaryFieldLastError, fieldDescription,
 }
 
 func projectSummaryPeerRow(full map[string]any) map[string]any {
@@ -631,126 +666,262 @@ func projectSummaryPeerRow(full map[string]any) map[string]any {
 	return projected
 }
 
-type bgpOverviewOptions struct {
-	compact             bool
-	includeHistory      bool
-	includeSessionFacts bool
+// peerRowOptions says what a peer row carries beyond its own fields.
+type peerRowOptions struct {
+	// family is the one `| limit family` value, or the zero Family when the
+	// answer is not scoped to one family.
+	family family.Family
+	// history and sessionFacts expand the lazy branches of each live row.
+	history      bool
+	sessionFacts bool
 }
 
-// buildBgpOverviewResponse builds the unified `show bgp` speaker-and-peers tree
-// (or its compact `| summary` projection). `peers` is always a JSON array where
-// every row holds its IP under "address" and its configured name under "peer"
-// when present.
-func buildBgpOverviewResponse(
-	ctx *pluginserver.CommandContext,
-	peersConfigured int,
-	peers []plugin.PeerInfo,
-	selected family.Family,
-	opts bgpOverviewOptions,
-) *plugin.Response {
-	scoped := selected != (family.Family{})
+// peerCounts counts one answer's peers, every count over the same set: the
+// peers that answer covers (bare `show bgp`, its `| summary` and its
+// `| status` cover every configured peer the caller may see).
+type peerCounts struct {
+	configured  int
+	established int
+	// adminDown counts the peers an operator shut down, which are not
+	// established and are not failed either, so they are counted apart.
+	adminDown int
+}
+
+// down counts the configured peers that are neither established nor
+// administratively down: the failed peers, and the configured peers with no
+// live session.
+func (c peerCounts) down() int {
+	return c.configured - c.established - c.adminDown
+}
+
+func countPeers(entries []*sessionFactEntry) peerCounts {
+	counts := peerCounts{configured: len(entries)}
+	for _, entry := range entries {
+		if !entry.live {
+			continue
+		}
+		if entry.peer.State == plugin.PeerStateEstablished {
+			counts.established++
+			continue
+		}
+		if entry.peer.AdministrativeDown {
+			counts.adminDown++
+		}
+	}
+	return counts
+}
+
+// liveAddresses lists the addresses of the live peers among entries, the
+// selection fetchRIBSummary narrows the RIB query to.
+func liveAddresses(entries []*sessionFactEntry) []netip.Addr {
+	addrs := make([]netip.Addr, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.live {
+			continue
+		}
+		if !slices.Contains(addrs, entry.peer.Address) {
+			addrs = append(addrs, entry.peer.Address)
+		}
+	}
+	return addrs
+}
+
+// fetchSelectedRIBSummary asks the RIB for the figures of the live peers of a
+// selection alone, in the family the answer is scoped to. A selection with no
+// live peer asks nothing: the RIB holds no route of a peer with no session.
+func fetchSelectedRIBSummary(ctx *pluginserver.CommandContext, entries []*sessionFactEntry, selected family.Family) ribSummary {
+	addrs := liveAddresses(entries)
+	if len(addrs) == 0 {
+		return ribSummary{}
+	}
 	var familyFilter string
-	if scoped {
+	if selected != (family.Family{}) {
 		familyFilter = selected.String()
 	}
-	reactor := ctx.Reactor()
-	stats := reactor.Stats()
-	rib := fetchRIBSummary(ctx, familyFilter)
+	return fetchRIBSummary(ctx, familyFilter, addrs)
+}
 
+// buildPeerRows builds one row per entry: the full row of a live peer and the
+// configured-only row of a configured static peer with no live session. rib
+// holds the RIB figures of the entries' peers.
+func buildPeerRows(ctx *pluginserver.CommandContext, entries []*sessionFactEntry, opts peerRowOptions, rib *ribSummary) plugin.Slice[plugin.Map] {
+	rows := make(plugin.Slice[plugin.Map], 0, len(entries))
 	var historyProvider plugin.FSMHistoryProvider
-	if opts.includeHistory {
-		if hp, ok := reactor.(plugin.FSMHistoryProvider); ok {
+	if opts.history {
+		if hp, ok := ctx.Reactor().(plugin.FSMHistoryProvider); ok {
 			historyProvider = hp
 		}
 	}
-
-	established := 0
-	var peerOutgoingBufferBytes uint64
-	peerOutgoingBuffersMeasured := true
-	peerRows := make([]map[string]any, 0, len(peers))
-	for i := range peers {
-		p := &peers[i]
-		negotiated := scoped && slices.Contains(p.NegotiatedFamilies, selected)
-		if p.State == plugin.PeerStateEstablished {
-			established++
+	for _, entry := range entries {
+		if !entry.live {
+			rows = append(rows, plugin.Map(buildConfiguredOnlyPeerRow(entry.applied)))
+			continue
 		}
-		if p.OutgoingBufferMeasured {
-			peerOutgoingBufferBytes += p.OutgoingBufferBytes
-		} else {
-			peerOutgoingBuffersMeasured = false
-		}
-		// The description is what the operator wrote and nothing else: a peer
-		// with no `description` leaf answers "", never its group or its name.
-		row := map[string]any{
-			fieldAddress:            p.Address.String(),
-			fieldDescription:        p.Description,
-			fieldGroup:              p.GroupName,
-			fieldPeerType:           p.PeerType,
-			"state-changed":         stateChangedString(p),
-			"last-error":            lastErrorString(p),
-			fieldUptime:             p.Uptime.Truncate(time.Second).String(),
-			fieldUpdatesReceived:    p.UpdatesReceived,
-			fieldUpdatesSent:        p.UpdatesSent,
-			fieldKeepalivesReceived: p.KeepalivesReceived,
-			fieldKeepalivesSent:     p.KeepalivesSent,
-			fieldEORReceived:        p.EORReceived,
-			fieldEORSent:            p.EORSent,
-			fieldConnectionsDropped: p.ConnectionsDropped,
-		}
-		if p.Name != "" {
-			row[fieldPeer] = p.Name
-		}
-		addSummarySessionFields(row, p)
-		if scoped {
-			row[summaryFieldFamilyNegotiated] = negotiated
-		}
-		setRemoteAS(row, p)
-		addPeerFQDNRowFields(row, p.PeerHostname, p.PeerDomainName)
-		mergeRibPeerCounts(row, p, &rib)
-		if opts.compact {
-			row = projectSummaryPeerRow(row)
-		} else {
-			addPeerDetailFields(row, p)
-			if historyProvider != nil {
-				row[fieldHistory] = buildPeerHistoryRows(historyProvider, p)
-			}
-			if opts.includeSessionFacts {
-				row[fieldSessionFacts] = buildSessionFactsRow(p)
+		row := buildPeerRow(entry.peer, rib, opts.family)
+		addPeerDetailFields(row, entry.peer)
+		if historyProvider != nil {
+			if history, held := buildPeerHistoryRows(historyProvider, entry.peer); held {
+				row[fieldHistory] = history
 			}
 		}
-		peerRows = append(peerRows, row)
+		if opts.sessionFacts {
+			row[fieldSessionFacts] = buildSessionFactsRow(entry.peer)
+		}
+		rows = append(rows, plugin.Map(row))
 	}
-
-	// Convert uint32 router-id to dotted-quad IP string. Note: 0 renders
-	// as 0.0.0.0 before the reactor has chosen a router-id; inherited
-	// behavior, not a regression.
-	rid := stats.RouterID
-	routerID := netip.AddrFrom4([4]byte{byte(rid >> 24), byte(rid >> 16), byte(rid >> 8), byte(rid)}).String()
-
-	summary := plugin.Map{
-		fieldRouterID:            routerID,
-		fieldLocalAS:             asn.Of(stats.LocalAS),
-		fieldUptime:              stats.Uptime.Truncate(time.Second).String(),
-		fieldPeersConfigured:     peersConfigured,
-		fieldPeersEstablished:    established,
-		fieldPeersNotEstablished: len(peerRows) - established,
-		fieldPeers:               peerRows,
-	}
-	if scoped {
-		summary[fieldFamily] = familyFilter
-		summary["peers-in-family"] = len(peerRows)
-	}
-	if peerOutgoingBuffersMeasured {
-		summary[fieldPeerOutgoingBufferBytes] = peerOutgoingBufferBytes
-	}
-	if stats.PeerRecordSizeBytes != 0 {
-		summary[fieldPeerRecordBytes] = uint64(len(peerRows)) * stats.PeerRecordSizeBytes
-	}
-	mergeRIBTableStats(summary, &rib)
-	return &plugin.Response{Status: plugin.StatusDone, Data: summary}
+	return rows
 }
 
-func mergeRIBTableStats(summary plugin.Map, rib *ribSummary) {
+// buildPeerRow builds the fields of a live peer's row that the full row and
+// the compact `| summary` row share. Every row holds its IP under "address" and
+// its configured name under "name" when it has one.
+func buildPeerRow(p *plugin.PeerInfo, rib *ribSummary, selected family.Family) map[string]any {
+	// The description is what the operator wrote and nothing else: a peer
+	// with no `description` leaf answers "", never its group or its name.
+	row := map[string]any{
+		fieldAddress:            p.Address.String(),
+		fieldDescription:        p.Description,
+		fieldGroup:              p.GroupName,
+		fieldPeerType:           p.PeerType,
+		"state-changed":         stateChangedString(p),
+		summaryFieldLastError:   lastErrorString(p),
+		summaryFieldFlapCount:   p.FlapCount,
+		fieldUptime:             p.Uptime.Truncate(time.Second).String(),
+		fieldUpdatesReceived:    p.UpdatesReceived,
+		fieldUpdatesSent:        p.UpdatesSent,
+		fieldKeepalivesReceived: p.KeepalivesReceived,
+		fieldKeepalivesSent:     p.KeepalivesSent,
+		fieldEORReceived:        p.EORReceived,
+		fieldEORSent:            p.EORSent,
+		fieldConnectionsDropped: p.ConnectionsDropped,
+	}
+	if p.Name != "" {
+		row[fieldName] = p.Name
+	}
+	addSummarySessionFields(row, p)
+	if selected != (family.Family{}) {
+		row[summaryFieldFamilyNegotiated] = slices.Contains(p.NegotiatedFamilies, selected)
+	}
+	setRemoteAS(row, p)
+	addPeerFQDNRowFields(row, p.PeerHostname, p.PeerDomainName)
+	mergeRibPeerCounts(row, p, rib)
+	return row
+}
+
+// configuredOnlyReason is the reason a configured static peer with no live
+// session is not running, as far as the reactor can tell: it holds no peer for
+// the configured address and port. Nothing records why, so the row says what
+// is known rather than a reason code no producer wrote.
+const configuredOnlyReason = "configured, but the reactor runs no session for this peer"
+
+// buildConfiguredOnlyPeerRow is the row of a configured static peer that has no
+// live session: state idle, no running session, and the reason it is not
+// running, so the peer list shows every configured peer and not only the ones
+// the reactor runs. Fields only a session produces are left out, never zeroed.
+func buildConfiguredOnlyPeerRow(sp *plugin.AppliedPeerInfo) map[string]any {
+	row := map[string]any{
+		fieldAddress:      sp.Address.String(),
+		fieldState:        fsmstate.Idle.LowerString(),
+		fieldPeerState:    plugin.PeerStateStopped.String(),
+		fieldReasonDetail: configuredOnlyReason,
+	}
+	if sp.Name != "" {
+		row[fieldName] = sp.Name
+	}
+	if sp.GroupName != "" {
+		row[fieldGroup] = sp.GroupName
+	}
+	if sp.PeerAS != 0 {
+		row[fieldRemoteAS] = asn.Of(sp.PeerAS)
+	}
+	if sp.LocalAS != 0 {
+		row[fieldLocalAS] = asn.Of(sp.LocalAS)
+	}
+	return row
+}
+
+// speakerFigures writes the router-level figures every `show bgp` answer
+// carries: the router id, the local AS and the daemon uptime.
+func speakerFigures(stats plugin.ReactorStats) plugin.Map {
+	return plugin.Map{
+		fieldRouterID: ipv4FromUint32(stats.RouterID),
+		fieldLocalAS:  asn.Of(stats.LocalAS),
+		fieldUptime:   stats.Uptime.Truncate(time.Second).String(),
+	}
+}
+
+// addPeerMemoryFigures writes the memory the peers of entries hold: their
+// buffered outbound bytes when every live peer measured them, and their
+// records' size when the reactor knows a record's size.
+func addPeerMemoryFigures(figures plugin.Map, stats plugin.ReactorStats, entries []*sessionFactEntry) {
+	var outgoing uint64
+	measured := true
+	live := 0
+	for _, entry := range entries {
+		if !entry.live {
+			continue
+		}
+		live++
+		if !entry.peer.OutgoingBufferMeasured {
+			measured = false
+			continue
+		}
+		outgoing += entry.peer.OutgoingBufferBytes
+	}
+	if measured {
+		figures[fieldPeerOutgoingBufferBytes] = outgoing
+	}
+	if stats.PeerRecordSizeBytes != 0 {
+		figures[fieldPeerRecordBytes] = uint64(live) * stats.PeerRecordSizeBytes
+	}
+}
+
+// buildBgpOverviewResponse builds bare `show bgp`: the speaker figures, the
+// peer counts and the RIB figures over every configured peer, and every
+// configured peer's full row under "peers".
+func buildBgpOverviewResponse(ctx *pluginserver.CommandContext, entries []*sessionFactEntry, opts peerRowOptions) *plugin.Response {
+	stats := ctx.Reactor().Stats()
+	counts := countPeers(entries)
+	data := speakerFigures(stats)
+	data[fieldPeersConfigured] = counts.configured
+	data[fieldPeersEstablished] = counts.established
+	data[fieldPeersNotEstablished] = counts.configured - counts.established
+	data[fieldPeersAdminDown] = counts.adminDown
+	addPeerMemoryFigures(data, stats, entries)
+	rib := fetchRIBSummary(ctx, "", nil)
+	data[fieldPeers] = buildPeerRows(ctx, entries, opts, &rib)
+	mergeRIBTableStats(data, rib)
+	return &plugin.Response{Status: plugin.StatusDone, Data: data}
+}
+
+// buildBgpSummaryResponse builds `show bgp | summary`: the speaker header (the
+// router id, the local AS, the table version, the RIB entries, and the peers
+// configured, established, down and administratively down) above the compact
+// table of every configured peer.
+func buildBgpSummaryResponse(ctx *pluginserver.CommandContext, entries []*sessionFactEntry) *plugin.Response {
+	stats := ctx.Reactor().Stats()
+	counts := countPeers(entries)
+	rib := fetchRIBSummary(ctx, "", nil)
+	rows := make(plugin.Slice[plugin.Map], 0, len(entries))
+	for _, entry := range entries {
+		if !entry.live {
+			rows = append(rows, plugin.Map(projectSummaryPeerRow(buildConfiguredOnlyPeerRow(entry.applied))))
+			continue
+		}
+		rows = append(rows, plugin.Map(projectSummaryPeerRow(buildPeerRow(entry.peer, &rib, family.Family{}))))
+	}
+	data := speakerFigures(stats)
+	data[fieldPeersConfigured] = counts.configured
+	data[fieldPeersEstablished] = counts.established
+	data[fieldPeersDown] = counts.down()
+	data[fieldPeersAdminDown] = counts.adminDown
+	addPeerMemoryFigures(data, stats, entries)
+	data[fieldPeers] = rows
+	mergeRIBTableStats(data, rib)
+	return &plugin.Response{Status: plugin.StatusDone, Data: data}
+}
+
+func mergeRIBTableStats(summary plugin.Map, rib ribSummary) {
 	if rib.RIBEntries != nil {
 		summary["rib-entries"] = *rib.RIBEntries
 	}
@@ -769,18 +940,20 @@ const (
 	fieldPeerOutgoingBufferBytes = "peer-outgoing-buffer-bytes"
 	fieldPeerRecordBytes         = "peer-record-bytes"
 	fieldRIBRecordBytes          = "rib-record-bytes"
+	fieldRoutesAccepted          = "routes-accepted"
+	fieldRoutesSent              = "routes-sent"
 )
 
 func addSummarySessionFields(row map[string]any, p *plugin.PeerInfo) {
 	const bgpVersion = 4
-	row["bgp-version"] = bgpVersion
+	row[summaryFieldBGPVersion] = bgpVersion
 	addPeerStateFields(row, p)
 	row[fieldLocalAS] = asn.Of(p.LocalAS)
-	row["administrative-down"] = p.AdministrativeDown
+	row[summaryFieldAdministrativeDown] = p.AdministrativeDown
 	row[fieldConnectionsEstablished] = p.ConnectionsEstablished
 	if p.WireMessagesMeasured {
-		row["messages-received"] = p.WireMessagesReceived
-		row["messages-sent"] = p.WireMessagesSent
+		row[summaryFieldMessagesReceived] = p.WireMessagesReceived
+		row[summaryFieldMessagesSent] = p.WireMessagesSent
 	}
 	if p.SessionMessagesMeasured {
 		row["session-messages-received"] = p.SessionMessagesReceived
@@ -795,16 +968,26 @@ func addSummarySessionFields(row map[string]any, p *plugin.PeerInfo) {
 	if p.OutgoingBufferMeasured {
 		row[fieldOutgoingBufferBytes] = p.OutgoingBufferBytes
 	}
-	row["up-down"] = "never"
+	if !p.EstablishedAt.IsZero() {
+		row[summaryFieldEstablishedAt] = p.EstablishedAt.UTC().Format(time.RFC3339Nano)
+	}
+	row[summaryFieldUpDown] = peerUpDown(p)
+}
+
+// peerUpDown is the time since the session last went up or down: the session
+// uptime while it is established, the time since it ended once it has been up,
+// "never" for a peer that has never established, and "unavailable" for an
+// established session whose start was not recorded.
+func peerUpDown(p *plugin.PeerInfo) string {
 	switch {
 	case !p.EstablishedAt.IsZero():
-		row["established-at"] = p.EstablishedAt.UTC().Format(time.RFC3339Nano)
-		row["up-down"] = p.Uptime.Truncate(time.Second).String()
+		return p.Uptime.Truncate(time.Second).String()
 	case p.State == plugin.PeerStateEstablished:
-		row["up-down"] = "unavailable"
+		return "unavailable"
 	case p.HasEstablished:
-		row["up-down"] = p.Downtime.Truncate(time.Second).String()
+		return p.Downtime.Truncate(time.Second).String()
 	}
+	return "never"
 }
 
 func mergeRibPeerCounts(row map[string]any, p *plugin.PeerInfo, rib *ribSummary) {
@@ -818,97 +1001,7 @@ func mergeRibPeerCounts(row map[string]any, p *plugin.PeerInfo, rib *ribSummary)
 	owner := tb.String()
 	mergeRibRouteCounts(row, owner, rib.RouteCountsByOwner)
 	if _, found := rib.RouteCountsByOwner[owner]; !found && rib.RouteCountsByOwner != nil {
-		row["accepted-prefixes"] = 0
-		row["sent-prefixes"] = 0
+		row[summaryFieldAcceptedPrefixes] = 0
+		row[summaryFieldSentPrefixes] = 0
 	}
-}
-
-// buildPeerCapabilitiesResponse builds the negotiated capabilities response
-// for peers. If no OPEN exchange completed, negotiation-complete is false per
-// peer.
-//
-// The answer is one row for each matched peer, under "peers", whatever the
-// number matched, so row operators such as `| count` behave identically for
-// one peer and for several.
-func buildPeerCapabilitiesResponse(reactor plugin.ReactorLifecycle, peers []plugin.PeerInfo) *plugin.Response {
-	rows := make(plugin.Slice[plugin.Map], len(peers))
-	for i := range peers {
-		peer := &peers[i]
-		caps := reactor.PeerNegotiatedCapabilities(peer.Address)
-
-		entry := plugin.Map{fieldAddress: peer.Address.String()}
-		if peer.Name != "" {
-			entry[fieldPeer] = peer.Name
-		}
-		addPeerStateFields(entry, peer)
-
-		if caps != nil {
-			entry[fieldNegotiationComplete] = true
-			neg := map[string]any{
-				"families":               caps.Families,
-				"extended-message":       caps.ExtendedMessage,
-				"enhanced-route-refresh": caps.EnhancedRouteRefresh,
-				"asn4":                   caps.ASN4,
-			}
-			if caps.AddPath != nil {
-				neg["add-path"] = caps.AddPath
-			}
-			addPathsLimitFields(neg, caps.PathsLimitSend, caps.PathsLimitReceive)
-			addFQDNFields(neg, caps.Hostname, caps.DomainName)
-			entry["negotiated"] = neg
-		} else {
-			entry[fieldNegotiationComplete] = false
-		}
-		rows[i] = entry
-	}
-
-	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{fieldPeers: rows}}
-}
-
-// buildPeerStatisticsResponse builds per-peer update statistics with rates.
-// Rate is computed from cumulative counters and uptime: counter / uptime_seconds.
-// Returns 0 for all rates when uptime is zero (peer not established).
-//
-// The answer is one row for each matched peer, under "peers", whatever the
-// number matched, for the reason buildPeerCapabilitiesResponse states.
-func buildPeerStatisticsResponse(peers []plugin.PeerInfo) *plugin.Response {
-	rows := make(plugin.Slice[plugin.Map], len(peers))
-	for i := range peers {
-		p := &peers[i]
-		uptimeSec := p.Uptime.Seconds()
-
-		entry := plugin.Map{
-			fieldAddress:            p.Address.String(),
-			fieldUptime:             p.Uptime.Truncate(time.Second).String(),
-			fieldUpdatesReceived:    p.UpdatesReceived,
-			fieldUpdatesSent:        p.UpdatesSent,
-			fieldKeepalivesReceived: p.KeepalivesReceived,
-			fieldKeepalivesSent:     p.KeepalivesSent,
-			fieldEORReceived:        p.EORReceived,
-			fieldEORSent:            p.EORSent,
-		}
-		if p.Name != "" {
-			entry[fieldPeer] = p.Name
-		}
-		addPeerStateFields(entry, p)
-		setRemoteAS(entry, p)
-
-		// Compute rates from cumulative counters / uptime.
-		// Zero uptime (not established) → zero rates.
-		if uptimeSec > 0 {
-			entry[fieldRateUpdatesReceived] = float64(p.UpdatesReceived) / uptimeSec
-			entry[fieldRateUpdatesSent] = float64(p.UpdatesSent) / uptimeSec
-			entry[fieldRateKeepalivesReceived] = float64(p.KeepalivesReceived) / uptimeSec
-			entry[fieldRateKeepalivesSent] = float64(p.KeepalivesSent) / uptimeSec
-		} else {
-			entry[fieldRateUpdatesReceived] = 0.0
-			entry[fieldRateUpdatesSent] = 0.0
-			entry[fieldRateKeepalivesReceived] = 0.0
-			entry[fieldRateKeepalivesSent] = 0.0
-		}
-
-		rows[i] = entry
-	}
-
-	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{fieldPeers: rows}}
 }

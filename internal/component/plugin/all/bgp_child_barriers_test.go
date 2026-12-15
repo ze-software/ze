@@ -21,12 +21,58 @@ import (
 // TestRegisteredShowBGPChildrenDoNotInheritParentAliases derives the population
 // from all command registration channels and reads the aliases operators see.
 // A child may declare its own summary; it must not inherit the parent's chain.
+// A word after `show bgp` is only one of its child subjects, the peers are the
+// subject `show bgp peer`, and bare `show bgp` declares only its `| summary`
+// and `| status` views (docs/architecture/api/commands.md, Design decisions,
+// the 2026-12-14 rows), so `show bgp` declares no alias and no child takes its
+// aliases from `show bgp` or from the peer subject.
+//
+// The aliases to keep off a child are the peer subject's, `| capabilities` and
+// `| statistics` (the third 2026-12-14 row). No shipped command sits below
+// `show bgp peer`, so a probe child is registered there: without it nothing
+// could inherit the peer subject's aliases and the check could not fail.
 func TestRegisteredShowBGPChildrenDoNotInheritParentAliases(t *testing.T) {
-	parent := command.AliasesForCommand("show bgp")
+	if own := command.AliasesForCommand("show bgp"); len(own) != 0 {
+		t.Fatalf("show bgp declares no alias of its own, its views are | summary and | status: %v", own)
+	}
+	parent := command.AliasesForCommand("show bgp peer")
 	if len(parent) < 1 {
-		t.Fatalf("show bgp lost its own aliases: %v", parent)
+		t.Fatalf("show bgp peer lost its own aliases: %v", parent)
+	}
+	for _, name := range []string{"capabilities", "statistics"} {
+		if !slices.ContainsFunc(parent, func(alias command.Alias) bool { return alias.Name == name }) {
+			t.Fatalf("show bgp peer lost its alias %s: %v", name, parent)
+		}
+	}
+	const probe = "show bgp peer ac26-alias-child"
+	registerBGPBarrierProbe(t, probe)
+	probeDeclared := command.DeclaredForCommand(probe)
+	if probeDeclared.AliasesPath == "show bgp peer" {
+		t.Errorf("%s takes its aliases from show bgp peer", probe)
+	}
+	for _, alias := range probeDeclared.Aliases {
+		for _, inherited := range parent {
+			if alias.Name == inherited.Name && alias.Expansion == inherited.Expansion {
+				t.Errorf("%s inherits show bgp peer alias %s: %s", probe, alias.Name, alias.Expansion)
+			}
+		}
 	}
 	paths := registeredShowBGPPaths(t)
+	if !slices.Contains(paths, "show bgp peer") {
+		t.Fatalf("registration population omits the peer subject %q", "show bgp peer")
+	}
+	if !slices.Contains(paths, probe) {
+		t.Fatalf("registration population omits the probe child %q", probe)
+	}
+	for _, path := range paths {
+		declared := command.DeclaredForCommand(path)
+		if declared.AliasesPath == path {
+			continue
+		}
+		if declared.AliasesPath == "show bgp" || declared.AliasesPath == "show bgp peer" {
+			t.Errorf("%s takes its aliases from %s", path, declared.AliasesPath)
+		}
+	}
 	for _, control := range []string{"show bgp reject-asn", "show bgp decode", "show bgp encode", "show bgp rpki"} {
 		if !slices.Contains(paths, control) {
 			t.Fatalf("registration population omits control %q", control)
@@ -42,7 +88,7 @@ func TestRegisteredShowBGPChildrenDoNotInheritParentAliases(t *testing.T) {
 		for _, alias := range declared.Aliases {
 			for _, inherited := range parent {
 				if alias.Name == inherited.Name && alias.Expansion == inherited.Expansion {
-					t.Errorf("%s inherits show bgp alias %s: %s", path, alias.Name, alias.Expansion)
+					t.Errorf("%s inherits show bgp peer alias %s: %s", path, alias.Name, alias.Expansion)
 				}
 			}
 		}
@@ -51,7 +97,8 @@ func TestRegisteredShowBGPChildrenDoNotInheritParentAliases(t *testing.T) {
 
 // TestRegisteredShowBGPChildShapesBlockNewBranches registers a new branch with
 // no answer declarations and checks both its canonical and selector spellings.
-// Parent declarations must survive while the new branch inherits none of them.
+// The declarations of `show bgp` and of `show bgp peer` must survive while the
+// new branch inherits none of them.
 func TestRegisteredShowBGPChildShapesBlockNewBranches(t *testing.T) {
 	const path = "show bgp ac26-child detail"
 	registerBGPBarrierProbe(t, path)
@@ -66,15 +113,28 @@ func TestRegisteredShowBGPChildShapesBlockNewBranches(t *testing.T) {
 			t.Errorf("%s inherits parent address fields %v", spelling, fields)
 		}
 	}
+	// Both parents keep their own declarations, so the probe above has a parent
+	// declaration to inherit and the boundary is what keeps it off. Bare
+	// `show bgp` answers the whole BGP data, the speaker figures beside every
+	// configured peer's row under "peers", and its `| summary` and `| status`
+	// views answer the same named list envelope; `show bgp peer` answers the
+	// peer rows as a bare list. Both are rows read against declared columns,
+	// so both are `tab` (docs/architecture/api/commands.md, Design decisions,
+	// the second and third 2026-12-14 rows).
 	if shape, declared := command.ShapeForCommand("show bgp"); !declared || shape != command.ShapeTab {
 		t.Errorf("show bgp lost its own tab shape: %s/%v", shape, declared)
 	}
-	// A show bgp peer row holds the peer's IP under "address" and its local
-	// bind address under "local-ip"; "peer" is the configured peer name, never
-	// an IP address (docs/architecture/api/commands.md, the 2026-11-24 row on
-	// peer and address), so it is not an address field.
+	if shape, declared := command.ShapeForCommand("show bgp peer"); !declared || shape != command.ShapeTab {
+		t.Errorf("show bgp peer lost its own tab shape: %s/%v", shape, declared)
+	}
+	// A peer row holds the peer's IP under "address" and its local bind
+	// address under "local-ip"; "name" is the configured peer name, never an
+	// IP address (the second 2026-12-14 row), so it is not an address field.
 	if fields := command.AddressFieldsForCommand("show bgp"); !slices.Equal(fields, []string{"address", "local-ip"}) {
-		t.Errorf("show bgp lost its own address field: %v", fields)
+		t.Errorf("show bgp lost its own address fields: %v", fields)
+	}
+	if fields := command.AddressFieldsForCommand("show bgp peer"); !slices.Equal(fields, []string{"address", "local-ip"}) {
+		t.Errorf("show bgp peer lost its own address fields: %v", fields)
 	}
 }
 

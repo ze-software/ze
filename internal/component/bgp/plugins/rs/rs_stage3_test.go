@@ -121,8 +121,11 @@ func TestShowBGPRSStructuredWiring(t *testing.T) {
 	}
 	row0, ok := peers[0].(map[string]any)
 	require.True(t, ok)
-	if row0["peer"] != "edge1" || row0["address"] != "192.0.2.1" {
-		t.Errorf("peers[0] = %#v, want peer=edge1 address=192.0.2.1", row0)
+	if _, hasPeer := row0["peer"]; hasPeer {
+		t.Errorf("peers[0] = %#v holds a peer field; the configured name is under name", row0)
+	}
+	if row0["name"] != "edge1" || row0["address"] != "192.0.2.1" {
+		t.Errorf("peers[0] = %#v, want name=edge1 address=192.0.2.1", row0)
 	}
 
 	// Pipe partitioner accepts `| limit peer`, `| status`, `| summary`.

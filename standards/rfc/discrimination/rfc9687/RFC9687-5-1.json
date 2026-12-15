@@ -25,11 +25,11 @@
     "rid": "RFC9687-5-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc9687_valid_blocked_test.go::TestRFC9687ValidSendHoldExpiresBehindBlockedKeepalive",
-    "unit-sha": "acdca3e9075bebb7",
+    "unit-sha": "2891466819562ca1",
     "claim-sha": "de81dd0f36d62c3a",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_connection.go::dropConn",
     "producer-sha": "b5b570d4e65290cd",
-    "break": "line 1034: \"closeConnQuietly(conn)\" -\u003e \"func() { _ = conn }() // MUTATION-APPLIED\""
+    "break": "line 960: \"closeConnQuietly(conn)\" -\u003e \"func() { _ = conn }()\""
   }
 ]

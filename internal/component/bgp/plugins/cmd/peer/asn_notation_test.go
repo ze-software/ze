@@ -5,17 +5,18 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // TestPeerRowsFollowTheConfiguredNotation proves the AS numbers an operator
-// reads on `show bgp | extensive` are written in the notation
+// reads on `show bgp peer` are written in the notation
 // bgp/as-notation selected. The method builds the rows twice, once per
 // notation, and compares the JSON each answer marshals to.
 //
-// VALIDATES: handleBgpOverview with | extensive writes remote-as and local-as as asn.Number.
+// VALIDATES: handleBgpPeers writes remote-as and local-as as asn.Number.
 // PREVENTS: the leaf reaching the RIB rows and not the peer rows, which is the
 // operator setting a notation and reading two spellings of one AS number.
 func TestPeerRowsFollowTheConfiguredNotation(t *testing.T) {
@@ -76,12 +77,13 @@ func TestCreatedPeerEchoFollowsTheConfiguredNotation(t *testing.T) {
 	}
 }
 
-// marshalPeerDetail runs `show bgp | extensive` and returns its payload JSON.
+// marshalPeerDetail runs `show bgp peer`, whose rows are the detailed rows
+// `| extensive` answered before it went, and returns its payload JSON.
 func marshalPeerDetail(t *testing.T, reactor *mockReactor) string {
 	t.Helper()
-	resp, err := handleBgpOverview(newTestContext(reactor), peerViewArgs(pipeOpExtensive))
+	resp, err := handleBgpPeers(newTestContext(reactor), commandtest.Args())
 	if err != nil {
-		t.Fatalf("handleBgpOverview(| extensive): %v", err)
+		t.Fatalf("handleBgpPeers: %v", err)
 	}
 	encoded, err := json.Marshal(resp.Data)
 	if err != nil {

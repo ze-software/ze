@@ -84,7 +84,7 @@ func handleRibClearAdvertised(ctx *pluginserver.CommandContext, validated comman
 		fault := opererr.New(
 			tb.Str(cmdRibClearAdvertised).Str(": no peer matches ").Str(peers).String(),
 			"no configured peer matches that selector",
-			"ze show bgp",
+			"ze show bgp peer",
 		)
 		return plugin.OperatorErrorResponse(fault), nil
 	}

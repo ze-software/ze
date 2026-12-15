@@ -145,13 +145,13 @@ func TestPendingRefusalDiagnosticRegistration(t *testing.T) {
 
 // TestPendingRefusalFixResolvesPeerList checks both refusal fixes against the
 // peer plugin's registered YANG command paths. The peer list is the BGP
-// overview (`show bgp`, ze-bgp:overview), a grouping prefix cannot stand in for
+// command (`show bgp peer`, ze-bgp:peers), a grouping prefix cannot stand in for
 // it, and the fix must need no omitted peer selector.
 func TestPendingRefusalFixResolvesPeerList(t *testing.T) {
 	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 	paths := yang.WireMethodToPaths(schema)
-	require.Contains(t, paths, "ze-bgp:overview")
+	require.Contains(t, paths, "ze-bgp:peers")
 	args := yang.PathToArgDefs(schema)
 
 	var boundary *opererr.Error
@@ -162,8 +162,8 @@ func TestPendingRefusalFixResolvesPeerList(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := strings.TrimPrefix(fix, "ze ")
-			require.Contains(t, paths["ze-bgp:overview"], path,
-				"the fix must resolve to the BGP overview command (show bgp), not a grouping prefix")
+			require.Contains(t, paths["ze-bgp:peers"], path,
+				"the fix must resolve to the BGP peer command (show bgp peer), not a grouping prefix")
 			require.Empty(t, args[path], "the fix must not omit a required selector")
 		})
 	}

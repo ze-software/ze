@@ -220,11 +220,25 @@ func (c *sessionMessageCounts) snapshot() plugin.SessionMessageCounts {
 }
 
 // sessionPrefixCounts tracks cumulative validated NLRI announcements and
-// withdrawals observed on one physical Session before policy. Safe for
-// concurrent use.
+// withdrawals observed on one physical Session before policy, and publishes
+// each family's routes-received: the size of the session's received route set
+// (prefixCounts.setLen, session_prefix_set.go). Safe for concurrent use.
 type sessionPrefixCounts struct {
 	received  atomic.Uint64
 	withdrawn atomic.Uint64
+
+	// routes holds one counter per family the session has published. The
+	// session read goroutine is its only writer: it stores into a family's
+	// existing counter, and replaces the list, copied, only to add a family it
+	// has not published before, so a reader loads the list and its counters
+	// with no lock and never touches the sets.
+	routes atomic.Pointer[[]familyRouteCounter]
+}
+
+// familyRouteCounter is one family's published routes-received.
+type familyRouteCounter struct {
+	fk     uint32
+	routes *atomic.Int64
 }
 
 func (c *sessionPrefixCounts) add(received, withdrawn uint64) {
@@ -236,11 +250,46 @@ func (c *sessionPrefixCounts) add(received, withdrawn uint64) {
 	}
 }
 
+// publishRoutes publishes fk's routes-received. MUST be called only from the
+// session read goroutine, the list's one writer.
+func (c *sessionPrefixCounts) publishRoutes(fk uint32, routes int) {
+	if list := c.routes.Load(); list != nil {
+		for _, counter := range *list {
+			if counter.fk == fk {
+				counter.routes.Store(int64(routes))
+				return
+			}
+		}
+	}
+	// A family seen for the first time on this session: a cold path, once per
+	// family.
+	var grown []familyRouteCounter
+	if list := c.routes.Load(); list != nil {
+		grown = append(grown, *list...)
+	}
+	counter := familyRouteCounter{fk: fk, routes: new(atomic.Int64)}
+	counter.routes.Store(int64(routes))
+	grown = append(grown, counter)
+	c.routes.Store(&grown)
+}
+
 func (c *sessionPrefixCounts) snapshot() plugin.SessionPrefixCounts {
-	return plugin.SessionPrefixCounts{
+	out := plugin.SessionPrefixCounts{
 		Received:  c.received.Load(),
 		Withdrawn: c.withdrawn.Load(),
 	}
+	list := c.routes.Load()
+	if list == nil {
+		return out
+	}
+	out.RoutesReceived = make([]plugin.FamilyRouteCount, 0, len(*list))
+	for _, counter := range *list {
+		out.RoutesReceived = append(out.RoutesReceived, plugin.FamilyRouteCount{
+			Family: familyFromKey(counter.fk),
+			Routes: uint64(counter.routes.Load()), //nolint:gosec // a set size, never negative
+		})
+	}
+	return out
 }
 
 // Stats returns a snapshot of the peer's counters.
@@ -344,7 +393,7 @@ func (p *Peer) incrEORReceived() {
 // CONTRACT: call this ONLY after the EOR send returned nil. eorSent counts
 // End-of-RIB markers that reached the socket, never sends that were attempted:
 // operators read it as "the peer has been told the initial RIB is complete" via
-// `show bgp | limit peer <sel> | extensive`, `show bgp`, and the CLI dashboard. Compiled
+// `show bgp peer | limit peer <sel>`, `show bgp`, and the CLI dashboard. Compiled
 // functional observers use it as an "end-of-RIB is on the wire" barrier before
 // asserting the frame. Incrementing on a discarded error makes that claim false
 // while looking healthy.

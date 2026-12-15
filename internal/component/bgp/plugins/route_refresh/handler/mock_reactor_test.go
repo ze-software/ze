@@ -24,9 +24,8 @@ var _ bgptypes.BGPReactor = (*mockReactor)(nil)
 // mockReactor implements plugin.ReactorLifecycle and bgptypes.BGPReactor
 // for handler tests in this package.
 type mockReactor struct {
-	peers    []plugin.PeerInfo
-	stats    plugin.ReactorStats
-	peerCaps *plugin.PeerCapabilitiesInfo
+	peers []plugin.PeerInfo
+	stats plugin.ReactorStats
 
 	sendRefreshCalled bool
 	sendBoRRCalled    bool
@@ -46,10 +45,7 @@ func (m *mockReactor) Reload() error                          { return nil }
 func (m *mockReactor) DrainPeerSync(_ context.Context) error  { return nil }
 func (m *mockReactor) VerifyConfig(_ map[string]any) error    { return nil }
 func (m *mockReactor) ApplyConfigDiff(_ map[string]any) error { return nil }
-func (m *mockReactor) PeerNegotiatedCapabilities(_ netip.Addr) *plugin.PeerCapabilitiesInfo {
-	return m.peerCaps
-}
-func (m *mockReactor) GetConfigTree() map[string]any { return nil }
+func (m *mockReactor) GetConfigTree() map[string]any          { return nil }
 
 // ReloadRunning answers the running config: the mock keeps no runtime state across a reload.
 func (m *mockReactor) ReloadRunning(map[string]any) map[string]any { return m.GetConfigTree() }

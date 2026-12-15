@@ -4,11 +4,12 @@ module ze-peer-cmd {
     import ze-extensions { prefix ze; }
     import ze-types { prefix zt; }
     import ze-bgp-api { prefix bgpapi; }
-    // This module owns the show bgp overview and update-delay commands, and the
-    // create bgp peer, delete bgp peer, update bgp, clear bgp rib advertised,
+    // This module owns the show bgp peer and show bgp update-delay commands, and
+    // the create bgp peer, delete bgp peer, update bgp, clear bgp rib advertised,
     // and request peer command surface. Its subtrees container-merge onto the
     // show, create, delete, update, clear, and request verb roots.
     description "BGP peer operations: create, show, delete, and control peer sessions.";
+    revision 2026-12-14 { description "The BGP peers are their own subject, show bgp peer (ze-bgp:peers), answering the peer rows as a list with the configured name under name: one word after it selects peers, | limit peer and | limit family narrow, | history and | session-facts are its views, and | capabilities and | statistics are short names for a | select. show bgp (ze-bgp:overview) answers the whole BGP data, with | summary and | status as its views. | peers and | extensive go."; }
     revision 2026-12-11 { description "The Shutdown Communication of request peer teardown is the message leaf, and the message of request peer disable carries ze:rest-of-line. Both take every word after their grammar, so the dispatcher's refusal of a word left over after a command's declared grammar never refuses a word of the text."; }
     revision 2026-12-08 {description "Unify speaker overview, peer detail, peer history, family scoping, and speaker health onto show bgp via declared pipes (| limit peer, | limit family, | status, | summary, | capabilities, | statistics, | history, | session-facts, | extensive, | get, | depth, | recursive); retire show bgp family, show bgp peer, show bgp peer history, show bgp peer rib, and show bgp health."; }
     revision 2026-12-06 { description "Add endpoint leaf on create bgp peer to grant send access to declared bus endpoints; move peer capabilities and statistics views from subcommands to | capabilities and | statistics pipe operations; convert show bgp peer to a bare display command with | limit peer <selector>, | extensive, | capabilities, | statistics, and | session-facts, removing list, detail, and the display selector leaf."; }
@@ -63,15 +64,40 @@ module ze-peer-cmd {
             config false;
             ze:command "ze-bgp:overview";
             ze:rpc "ze-bgp-api:overview";
-            description "Lists the BGP speaker aggregates and every configured peer as a JSON array of
-peer rows holding address and configured peer name beside nested timers,
-messages, capabilities, statistics, and last-notification branches.
-Pipe to '| limit peer <selector>' or '| limit family <afi/safi>' to narrow on
-the server; '| status' for speaker health rollups; '| summary' for compact peer
-rows; '| peers' for the peer array alone; '| capabilities', '| statistics',
-'| history', or '| session-facts' (or '| get <branch>') for per-peer views; and
-'| depth <n>' or '| recursive' to expand lazy history and session-facts branches.";
-            ze:help "BGP peers, sessions, RIB, and protocol tools.";
+            description "Answers the whole BGP data: the router id, the local AS, the peer counts over
+every configured peer (administratively down peers counted apart), the RIB
+figures, and every configured peer's row under peers, each holding address and
+the configured name under name. It takes no peer word: a word typed after it
+names one of its subjects ('show bgp peer' for the peer rows, and the RIB, the
+startup hold and the BGP protocol tools) or one of its two views. Pipe to
+'| summary' for the BGP summary, the router figures above a compact table of
+every configured peer, or '| status' for the health check; '| depth <n>' or
+'| recursive' expand the lazy history and session-facts branches.";
+            ze:help "BGP data, peers, sessions, RIB, and protocol tools.";
+
+            // The peers are their own subject, so a word typed after
+            // `show bgp` is a child subject or one of its two views and never a
+            // peer name (docs/architecture/api/commands.md, Design decisions,
+            // the three 2026-12-14 rows).
+            container peer {
+                config false;
+                ze:command "ze-bgp:peers";
+                description "Lists the BGP peers as rows, a JSON array, one row for every configured peer,
+each holding address and the configured name under name beside the session
+state, counters and nested timers, messages, capabilities, statistics, and
+last-notification branches; a configured peer with no running session is a row
+in state idle with the reason it is not running. One word typed after the
+command selects peers: 'show bgp peer edge1' runs as
+'show bgp peer | limit peer edge1'. Pipe to '| limit peer <selector>' or
+'| limit family <afi/safi>' to narrow on the server; '| select', '| where' and
+the other row operators act on the rows; '| capabilities' is short for
+'| select name address state capabilities' and '| statistics' for
+'| select name address remote-as state up-down statistics'; '| history' and
+'| session-facts' work out the FSM transitions and the session facts of the
+selected peers; '| depth <n>' or '| recursive' expand the lazy history and
+session-facts branches.";
+                ze:help "Show the BGP peers and their sessions.";
+            }
 
             // The command node lives HERE, in the -cmd module, and not beside the
             // handler's other declarations in ze-bgp-cmd-peer-api.yang.

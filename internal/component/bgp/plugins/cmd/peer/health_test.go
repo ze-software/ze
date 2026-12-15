@@ -14,8 +14,8 @@ import (
 
 // TestBgpHealthRowNamesKnownASOnly proves that a `show bgp | status` row carries
 // the peer's AS under `remote-as` as a number when it is known, and no `remote-as`
-// at all for a dynamic peer whose OPEN has not arrived (and that the former
-// `show bgp health` gets the ordinary refusal of a peer no one holds). Method: encode the rows as JSON, the bytes an operator
+// at all for a dynamic peer whose OPEN has not arrived (and that
+// `show bgp peer health` gets the ordinary refusal of a peer no one holds). Method: encode the rows as JSON, the bytes an operator
 // reads, so a RemoteAS written into the row as a struct (which encodes as `{}`)
 // cannot pass.
 func TestBgpHealthRowNamesKnownASOnly(t *testing.T) {
@@ -30,7 +30,7 @@ func TestBgpHealthRowNamesKnownASOnly(t *testing.T) {
 	require.NoError(t, err)
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
-	rows, ok := data[fieldPeers].([]map[string]any)
+	rows, ok := data[fieldPeers].(plugin.Slice[plugin.Map])
 	require.True(t, ok)
 	require.Len(t, rows, 2)
 
@@ -42,12 +42,12 @@ func TestBgpHealthRowNamesKnownASOnly(t *testing.T) {
 	assert.False(t, named, "a peer whose AS is not yet known carries no remote-as, never AS 0 or {}")
 	assert.NotContains(t, rows[0], "as", "retired key 'as' must not reappear")
 
-	// The former `show bgp health` is the default peer key's value `health`,
-	// which no peer holds, so it gets the refusal of `| limit peer health`.
+	// In `show bgp peer health` the word `health` is the default peer key's
+	// value, which no peer holds, so it gets the refusal of `| limit peer health`.
 	ctx := newDispatchContext(reactor)
-	formerResp, formerErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp health")
+	formerResp, formerErr := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer health")
 	require.Error(t, formerErr)
-	assertUnmatchedPeer(t, formerErr, "health", "show bgp | limit peer 192.0.2.1")
+	assertUnmatchedPeer(t, formerErr, "health", "show bgp peer | limit peer 192.0.2.1")
 	require.NotNil(t, formerResp)
-	assert.Contains(t, formerResp.Error, "fix: show bgp | limit peer 192.0.2.1")
+	assert.Contains(t, formerResp.Error, "fix: show bgp peer | limit peer 192.0.2.1")
 }

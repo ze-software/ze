@@ -250,7 +250,7 @@ func TestSessionProblemDiagnosticRegistration(t *testing.T) {
 	paths := yang.WireMethodToPaths(schema)
 	args := yang.PathToArgDefs(schema)
 	for method, fix := range map[string]string{
-		"ze-bgp:overview": openConnectionRefusalFix,
+		"ze-bgp:peers":    openConnectionRefusalFix,
 		"ze-bfd:show-bfd": bfdWaitHoldExpiryFix,
 	} {
 		path := strings.TrimPrefix(fix, "ze ")

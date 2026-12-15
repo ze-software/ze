@@ -361,10 +361,7 @@ func (m *mockReactor) Peers() []PeerInfo {
 }
 func (m *mockReactor) UpdateDelayStatus() UpdateDelayStatus { return UpdateDelayStatus{} }
 
-func (m *mockReactor) Stats() ReactorStats { return ReactorStats{} }
-func (m *mockReactor) PeerNegotiatedCapabilities(netip.Addr) *PeerCapabilitiesInfo {
-	return nil
-}
+func (m *mockReactor) Stats() ReactorStats                  { return ReactorStats{} }
 func (m *mockReactor) Stop()                                {}
 func (m *mockReactor) DisablePeer(netip.Addr, string) error { return nil }
 func (m *mockReactor) EnablePeer(netip.Addr) error          { return nil }

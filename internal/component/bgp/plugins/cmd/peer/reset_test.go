@@ -96,5 +96,12 @@ func TestResetPeerGroupSoftInBindsOriginalSession(t *testing.T) {
 	response, err := ctx.Dispatcher().Dispatch(ctx, resetPath+" peer-group soft in transit ipv4 unicast")
 	require.NoError(t, err)
 	assert.Equal(t, [][2]uint64{{7, 10}}, reactor.in)
-	assert.Equal(t, resetResultAsked, firstPeerRow(t, response)[resetFieldResult])
+	// A reset answers its peer rows under "peers" beside the selection
+	// figures, unlike `show bgp peer`, whose answer is the rows themselves.
+	data, ok := response.Data.(plugin.Map)
+	require.True(t, ok, "the answer is not a peers envelope: %#v", response.Data)
+	rows, ok := data[fieldPeers].(plugin.Slice[plugin.Map])
+	require.True(t, ok, "the envelope holds no peer rows: %#v", data[fieldPeers])
+	require.NotEmpty(t, rows, "the envelope carries no row")
+	assert.Equal(t, resetResultAsked, rows[0][resetFieldResult])
 }

@@ -50,6 +50,7 @@ ze-bgp:peer-resume
 ze-bgp:peer-save
 ze-bgp:peer-teardown
 ze-bgp:peer-update
+ze-bgp:peers
 ze-bgp:plugin-session-peer-ready
 ze-bgp:pool-stats
 ze-bgp:reset-all

@@ -211,9 +211,9 @@ func TestApplyPipesTable(t *testing.T) {
 // PREVENTS: regressions in real-world output formatting.
 func TestApplyTableBGPPeerList(t *testing.T) {
 	input := `[
-		{"address":"192.168.1.2","remote-as":65002,"state":"established","routes-received":45},
-		{"address":"10.0.0.1","remote-as":65003,"state":"idle","routes-received":0},
-		{"address":"172.16.0.5","remote-as":65004,"state":"established","routes-received":128}
+		{"address":"192.168.1.2","remote-as":65002,"state":"established","routes-accepted":45},
+		{"address":"10.0.0.1","remote-as":65003,"state":"idle","routes-accepted":0},
+		{"address":"172.16.0.5","remote-as":65004,"state":"established","routes-accepted":128}
 	]`
 	result := ApplyTable(input)
 	t.Logf("BGP peer list table:\n%s", result)

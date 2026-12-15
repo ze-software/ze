@@ -225,6 +225,12 @@ attribute raises the count again, so the count can sit above the maximum.
 `count installed` counts the set of prefixes the family currently holds, which
 no re-announcement and no unmatched withdrawal can move.
 
+Whatever `count` says, every family of every peer keeps that set: its size is
+the peer's `routes-received` in `show bgp peer`, the routes the peer holds
+before import policy. `count` chooses only which number the `maximum` judges.
+During an RFC 7313 enhanced route refresh the set keeps the routes the peer has
+not sent again until its End-of-Route-Refresh, then drops them, as the RIB does.
+
 `idle-timeout` doubles on each repeat teardown, up to one hour. An unset
 `reconnect` means `timer` when `idle-timeout` is more than 0, and `never` when
 it is 0.

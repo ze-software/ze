@@ -238,11 +238,16 @@ func TestPeerCmdModule(t *testing.T) {
 	bgp := show.Child("bgp")
 	require.NotNil(t, bgp)
 
-	assert.Equal(t, "ze-bgp:overview", GetCommandExtension(bgp), "`show bgp` carries the command itself")
-	assert.Nil(t, bgp.Child("summary"), "the `summary` container is retired")
-	assert.Nil(t, bgp.Child("peer"), "the `peer` container is retired; peer inspection lives on `show bgp`")
+	// Bare `show bgp` answers the whole BGP data, and the BGP peers are their own
+	// subject, `show bgp peer`, answering the peer rows
+	// (docs/architecture/api/commands.md, Design decisions, the three 2026-12-14
+	// rows).
+	assert.Equal(t, "ze-bgp:overview", GetCommandExtension(bgp), "`show bgp` carries the BGP overview command")
+	require.NotNil(t, bgp.Child("peer"), "the `peer` container is the peer subject")
+	assert.Equal(t, "ze-bgp:peers", GetCommandExtension(bgp.Child("peer")), "`show bgp peer` carries the peer rows command")
+	assert.Nil(t, bgp.Child("summary"), "the `summary` container is retired in favor of `show bgp | summary`")
 	assert.Nil(t, bgp.Child("health"), "the `health` container is retired in favor of `show bgp | status`")
-	assert.Nil(t, bgp.Child("family"), "the `family` container is retired in favor of `show bgp | limit family`")
+	assert.Nil(t, bgp.Child("family"), "the `family` container is retired in favor of `show bgp peer | limit family`")
 	assert.Equal(t, "ze-bgp:update-delay", GetCommandExtension(bgp.Child("update-delay")))
 
 	request := entry.Root("request")

@@ -11,7 +11,7 @@ module ze-filter-irr-cmd {
 
         container bgp {
             config false;
-            ze:help "BGP peers, sessions, RIB, and protocol tools.";
+            ze:help "BGP data, peers, sessions, RIB, and protocol tools.";
 
             container irr {
                 config false;

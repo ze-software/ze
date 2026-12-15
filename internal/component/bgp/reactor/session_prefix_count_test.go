@@ -393,7 +393,7 @@ func TestPrefixCountInstalledRefusalByAnotherFamilyRestoresAWithdrawal(t *testin
 // set either way, and the NOTIFICATION carries the configured upper bound rather
 // than any count (RFC 4486 Section 4 Figure 1), so neither observable tells
 // maximum+1 from 40. The second half therefore reads the set that
-// applyInstalledPrefixSection leaves behind, which is where the bound is decided.
+// applyPrefixSetSection leaves behind, which is where the bound is decided.
 func TestPrefixCountInstalledStopsGrowingAtTheMaximum(t *testing.T) {
 	newInstalledSession := func() *Session {
 		ps := newTestPeerSettingsWithPrefix(testCountMaximum, 0)
@@ -418,7 +418,7 @@ func TestPrefixCountInstalledStopsGrowingAtTheMaximum(t *testing.T) {
 	sections := buf[:s.collectPrefixSections(testWireUpdate(announceBody(t, 0, 40)), &buf)]
 	require.Len(t, sections, 1)
 
-	maximum, over, _ := s.applyInstalledPrefixSection(sections[0], true)
+	maximum, over, _ := s.applyPrefixSetSection(sections[0], true)
 	require.True(t, over, "40 prefixes must cross a maximum of 2")
 	assert.Equal(t, uint32(testCountMaximum), maximum)
 	assert.Equal(t, testCountMaximum+1, s.prefixCounts.setLen(ipv4UKey),

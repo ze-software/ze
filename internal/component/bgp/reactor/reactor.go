@@ -1400,27 +1400,33 @@ func (r *Reactor) BGPCaptureSnapshot(limit int, peer string) []plugin.BGPCapture
 	return out
 }
 
-// PeerFSMHistory returns the FSM transition history for a peer by address.
-// Returns nil when the peer is not found. Satisfies plugin.FSMHistoryProvider.
-func (r *Reactor) PeerFSMHistory(addr string) []plugin.FSMTransitionRecord {
+// PeerFSMHistory returns the FSM transition history of the peer whose identity
+// is key: its address and port, the key r.peers holds it under
+// (PeerSettings.PeerKey). Two sessions configured on one address with
+// different ports are two peers, and each answers its own history; a lookup
+// by the address alone would answer whichever of them a walk met first. The
+// bool is false when no peer holds key. One map read, so a caller asking for
+// every selected peer costs one read per peer. Satisfies
+// plugin.FSMHistoryProvider.
+func (r *Reactor) PeerFSMHistory(key netip.AddrPort) ([]plugin.FSMTransitionRecord, bool) {
 	r.mu.RLock()
-	defer r.mu.RUnlock()
-	for _, p := range r.peers {
-		if p.addrString == addr {
-			internal := p.fSMHistory()
-			out := make([]plugin.FSMTransitionRecord, len(internal))
-			for i, t := range internal {
-				out[i] = plugin.FSMTransitionRecord{
-					Timestamp: t.Timestamp,
-					From:      t.From,
-					To:        t.To,
-					Reason:    t.Reason,
-				}
-			}
-			return out
+	p, ok := r.peers[key]
+	r.mu.RUnlock()
+	if !ok {
+		return nil, false
+	}
+	// The ring has its own lock (fsmHistory), so the snapshot needs no r.mu.
+	internal := p.fSMHistory()
+	out := make([]plugin.FSMTransitionRecord, len(internal))
+	for i, t := range internal {
+		out[i] = plugin.FSMTransitionRecord{
+			Timestamp: t.Timestamp,
+			From:      t.From,
+			To:        t.To,
+			Reason:    t.Reason,
 		}
 	}
-	return nil
+	return out, true
 }
 
 // PluginNames returns the names of all configured plugins.

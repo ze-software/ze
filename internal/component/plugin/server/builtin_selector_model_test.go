@@ -73,8 +73,18 @@ func TestLinkedPeerGuardPaths(t *testing.T) {
 			return plugin.NewResponse(plugin.StatusDone, nil), nil
 		}
 	}
-	read := d.Lookup("show bgp")
+	// Bare `show bgp` is a command of its own that answers the whole BGP data,
+	// and the peer rows are the `show bgp peer` subject. Neither read takes a
+	// selector or an argument, so neither is a guarded path
+	// (docs/architecture/api/commands.md, Design decisions, the 2026-12-14 rows).
+	overview := d.Lookup("show bgp")
+	require.NotNil(t, overview)
+	require.Equal(t, "ze-bgp:overview", overview.Owner)
+	require.False(t, overview.RequiresSelector)
+	require.Empty(t, overview.ArgDefs)
+	read := d.Lookup("show bgp peer")
 	require.NotNil(t, read)
+	require.Equal(t, "ze-bgp:peers", read.Owner)
 	require.False(t, read.RequiresSelector)
 	require.Empty(t, read.ArgDefs)
 	seen := make(map[string]bool)

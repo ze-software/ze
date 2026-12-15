@@ -56,7 +56,7 @@ func TestAnnounceRetiredQueueRefusalExplainsRecovery(t *testing.T) {
 			require.ErrorAs(t, err, &failure)
 			require.NotEmpty(t, failure.Problem())
 			require.Contains(t, failure.Why(), "took only the first of the routes that were not sent")
-			require.Equal(t, "show bgp", failure.Fix())
+			require.Equal(t, "show bgp peer", failure.Fix())
 			require.Contains(t, failure.Error(), "\nfix: show bgp")
 		})
 	}
@@ -108,7 +108,7 @@ func TestAnnounceRetiredQueueRefusalCountsWhatWasTaken(t *testing.T) {
 			require.Contains(t, failure.Why(), tc.why)
 			require.NotContains(t, failure.Why(), "took only the first of the routes",
 				"the one-route wording must not answer when the queue took none or several")
-			require.Equal(t, "show bgp", failure.Fix())
+			require.Equal(t, "show bgp peer", failure.Fix())
 		})
 	}
 }

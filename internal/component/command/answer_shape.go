@@ -417,8 +417,9 @@ func identityValuesShareOneShape(values map[string]any) bool {
 //
 // A map holding SEVERAL row sets is ambiguous, and this reports no rows rather
 // than picking one. countItems used to answer the number of top-level KEYS for
-// that case, so `show bgp | count` answered 6, which is a plausible number and
-// the wrong question. Refusing beats guessing.
+// that case, so `| count` over an answer holding rows beside six aggregates
+// answered 6, which is a plausible number and the wrong question. Refusing
+// beats guessing.
 func rowsIn(v any) (rows []any, key string, ok bool) {
 	rows, _, key, ok = rowsInKeyed(v)
 	return rows, key, ok

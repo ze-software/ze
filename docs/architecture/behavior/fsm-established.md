@@ -148,7 +148,37 @@ clear is still exactly three octets (RFC 8277 Section 2.4). Installed keys come
 from `nlrisplit.GetPrefixKey`. The per-session scratch is reused between
 entries; the rollback journal retains the original message slices and action
 context, not those temporary keys. If any family refuses the UPDATE, rollback
-restores every installed set before publication is skipped.
+restores every set before publication is skipped.
+
+### The received route set of every family
+
+Every family of every peer keeps that set of route identities, whatever its
+`count` setting: its size is the family's `routes-received`, the routes the peer
+holds at Ze before import policy. Which count judges a family is unchanged: an
+`offered` family is judged by its tally and never refused by its set, an
+`installed` family by its set, and a retained rs-client family (`offered` with a
+maximum) by its set at maximum+1. An identity of seven octets or fewer is packed
+into a `uint64` key; a longer one is stored once in a per-family arena of 64 KiB
+chunks that never move, and the set is keyed by a string view into it, so an
+announcement allocates nothing per route. A withdrawal counts the identity's
+octets dead, and the family's arena and map are rebuilt compactly once the dead
+octets exceed the live ones and reach one chunk.
+
+Two kinds of withdraw-only body are delivered on their own, before the primary
+body is checked: a further MP family's body of an RFC 7606 treat-as-withdraw and
+the withdrawal of a malformed typed NLRI. Each is applied to the prefix
+accounting as a withdrawal before its delivery (`settleWithdrawOnlyBody`), final
+whatever happens to the primary body. A received RFC 7313 BoRR moves the
+family's current set into a stale set, a re-sent identity moves back, a
+withdrawal removes it from either, and the EoRR drops the stale set, mirroring
+`bgp-rib`; the count and set-based enforcement read both sets together. The
+subtype of a received ROUTE-REFRESH is decided once, before the set and every
+other reader see it (`normalizeReceivedRouteRefresh`). After each UPDATE and
+each marker, the receive goroutine publishes each family's size for the peer
+snapshot (`SessionPrefixCounts.RoutesReceived`) without a lock.
+
+<!-- source: internal/component/bgp/reactor/session_prefix_set.go -- identityArena, applyPrefixSetSections, settleWithdrawOnlyBody, applyReceivedRefreshMarker, markStale, purgeStale -->
+<!-- source: internal/component/bgp/reactor/peer_stats.go -- sessionPrefixCounts.publishRoutes -->
 
 <!-- source: internal/component/bgp/reactor/session_prefix.go -- forEachPrefixEntry, prefixSetWalk.identity, rollbackPrefixSets -->
 

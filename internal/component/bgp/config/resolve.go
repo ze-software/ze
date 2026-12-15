@@ -613,9 +613,9 @@ func checkDuplicateRemoteIPs(peerMap map[string]any) error {
 // reservedPeerNames prevents peer names from colliding with subcommands under a
 // BGP `peer` container.
 //
-// `show bgp peer` (including `list`, `detail`, `history`, and `rib`) is
-// retired in favor of `show bgp | limit peer <sel>`, `| extensive`,
-// `| history`, and `show bgp rib | limit peer <sel>`, so no BGP `peer`
+// `show bgp peer` (the peer rows) declares no child command: one word after it
+// is the peer selector (`show bgp peer edge1` runs as
+// `show bgp peer | limit peer edge1`) and its views are pipes, so no BGP `peer`
 // subcommand currently collides with a peer name slot. The remaining names are
 // reserved more widely than strict ambiguity: a peer named after a peer
 // subcommand still reads as one even where the mandatory selector keeps the

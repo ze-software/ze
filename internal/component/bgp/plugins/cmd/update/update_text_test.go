@@ -1325,10 +1325,7 @@ func (m *mockReactorBatch) RIBStats() bgptypes.RIBStatsInfo      { return bgptyp
 func (m *mockReactorBatch) SendRoutes(_ *selector.Selector, _ []*rib.Route, _ []nlri.NLRI, _ bool, _ plugin.Sender) (bgptypes.TransactionResult, error) {
 	return bgptypes.TransactionResult{}, nil
 }
-func (m *mockReactorBatch) ClearRIBIn() int { return 0 }
-func (m *mockReactorBatch) PeerNegotiatedCapabilities(_ netip.Addr) *plugin.PeerCapabilitiesInfo {
-	return nil
-}
+func (m *mockReactorBatch) ClearRIBIn() int               { return 0 }
 func (m *mockReactorBatch) GetConfigTree() map[string]any { return nil }
 
 // ReloadRunning answers the running config: the mock keeps no runtime state across a reload.

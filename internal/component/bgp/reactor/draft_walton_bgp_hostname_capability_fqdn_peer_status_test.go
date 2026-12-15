@@ -1,7 +1,6 @@
 package reactor
 
 import (
-	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,8 +20,8 @@ func fqdnCapabilityTLV(hostname, domain string) []byte {
 
 // RFC requirement: DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1 positive -- a peer
 // OPEN carrying FQDN capability (code 73) propagates through session negotiation,
-// format.NegotiatedToDecoded, Reactor.API().Peers(), and
-// Reactor.API().PeerNegotiatedCapabilities(), even when Ze itself did not
+// format.NegotiatedToDecoded, and the NegotiationComplete, PeerHostname and
+// PeerDomainName fields of Reactor.API().Peers(), even when Ze itself did not
 // advertise code 73, and clears when the session tears down.
 func TestReactorSessionPropagatesAndClearsPeerFQDN(t *testing.T) {
 	t.Parallel()
@@ -45,9 +44,8 @@ func TestReactorSessionPropagatesAndClearsPeerFQDN(t *testing.T) {
 	assert.Equal(t, "spine-01", decoded.FQDN.Hostname)
 	assert.Equal(t, "dc1.example", decoded.FQDN.DomainName)
 
-	// Wire the negotiated capabilities into a real Reactor peer and read both API surfaces.
+	// Wire the negotiated capabilities into a real Reactor peer and read its Peers() row.
 	r := New(&Config{})
-	peerAddr := netip.MustParseAddr("192.0.2.1")
 	p := NewPeer(s.settings)
 	p.negotiated.Store(NewNegotiatedCapabilities(neg))
 	r.mu.Lock()
@@ -57,21 +55,17 @@ func TestReactorSessionPropagatesAndClearsPeerFQDN(t *testing.T) {
 	api := &reactorAPIAdapter{r: r}
 	peers := api.Peers()
 	require.Len(t, peers, 1)
+	assert.True(t, peers[0].NegotiationComplete)
 	assert.Equal(t, "spine-01", peers[0].PeerHostname)
 	assert.Equal(t, "dc1.example", peers[0].PeerDomainName)
-
-	capsInfo := api.PeerNegotiatedCapabilities(peerAddr)
-	require.NotNil(t, capsInfo)
-	assert.Equal(t, "spine-01", capsInfo.Hostname)
-	assert.Equal(t, "dc1.example", capsInfo.DomainName)
 
 	// Session teardown clears p.negotiated so stale FQDN metadata never survives disconnect.
 	p.negotiated.Store(nil)
 	peersAfter := api.Peers()
 	require.Len(t, peersAfter, 1)
+	assert.False(t, peersAfter[0].NegotiationComplete)
 	assert.Empty(t, peersAfter[0].PeerHostname)
 	assert.Empty(t, peersAfter[0].PeerDomainName)
-	assert.Nil(t, api.PeerNegotiatedCapabilities(peerAddr))
 }
 
 // TestReactorSessionSanitizesHostilePeerFQDN proves that an OPEN carrying terminal

@@ -430,59 +430,6 @@ func policySessionOf(peerAS uint32, internal bool) policySession {
 	return policySessionExternal
 }
 
-// PeerNegotiatedCapabilities returns negotiated capabilities for a peer.
-// Returns nil if peer not found or negotiation not complete.
-func (a *reactorAPIAdapter) PeerNegotiatedCapabilities(addr netip.Addr) *plugin.PeerCapabilitiesInfo {
-	a.r.mu.RLock()
-	defer a.r.mu.RUnlock()
-
-	peer, ok := a.r.findPeerByAddr(addr)
-	if !ok {
-		return nil
-	}
-
-	neg := peer.negotiated.Load()
-	if neg == nil {
-		return nil
-	}
-
-	families := neg.Families()
-	familyStrs := make([]string, len(families))
-	for i, f := range families {
-		familyStrs[i] = f.String()
-	}
-
-	// Build ADD-PATH map: family → direction for families where we send path-IDs.
-	// RFC 7911: ADD-PATH is negotiated per-family in sendCtx.
-	var addPath map[string]string
-	for _, f := range families {
-		if peer.addPathFor(f) {
-			if addPath == nil {
-				addPath = make(map[string]string)
-			}
-			addPath[f.String()] = addPathSendDirection
-		}
-	}
-
-	var peerHostname, peerDomainName string
-	if neg.PeerFQDN != nil {
-		peerHostname = neg.PeerFQDN.Hostname
-		peerDomainName = neg.PeerFQDN.DomainName
-	}
-
-	return &plugin.PeerCapabilitiesInfo{
-		Families:             familyStrs,
-		ExtendedMessage:      neg.ExtendedMessage,
-		EnhancedRouteRefresh: neg.EnhancedRouteRefresh,
-		ASN4:                 neg.ASN4,
-		AddPath:              addPath,
-		PathsLimitSend:       maps.Clone(neg.pathsLimitSend),
-		PathsLimitReceive:    maps.Clone(neg.pathsLimitReceive),
-		Hostname:             peerHostname,
-		DomainName:           peerDomainName,
-	}
-}
-
 // SoftClearPeer sends ROUTE-REFRESH for all negotiated families of matching peers.
 // RFC 2918 Section 3: soft reset via route refresh.
 //
@@ -1072,8 +1019,8 @@ func (a *reactorAPIAdapter) UpdateDelayStatus() plugin.UpdateDelayStatus {
 
 // PeerFSMHistory exposes the retained transitions through the adapter registered
 // with the coordinator, which is the reactor the command dispatcher receives.
-func (a *reactorAPIAdapter) PeerFSMHistory(addr string) []plugin.FSMTransitionRecord {
-	return a.r.PeerFSMHistory(addr)
+func (a *reactorAPIAdapter) PeerFSMHistory(key netip.AddrPort) ([]plugin.FSMTransitionRecord, bool) {
+	return a.r.PeerFSMHistory(key)
 }
 
 // Stats returns reactor statistics for the API.

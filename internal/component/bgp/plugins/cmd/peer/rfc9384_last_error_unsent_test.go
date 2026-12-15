@@ -74,7 +74,7 @@ func TestBgpSummaryLastErrorSeparatesToldFromCouldNotTell(t *testing.T) {
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
 	summary := map[string]any(data)
-	peers, ok := summary["peers"].([]map[string]any)
+	peers, ok := summary["peers"].(plugin.Slice[plugin.Map])
 	require.True(t, ok)
 	require.Len(t, peers, 3)
 

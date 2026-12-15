@@ -71,7 +71,7 @@ func (a *reactorAPIAdapter) queueRetiredAnnounce(ctx context.Context, target ann
 	queued, err := a.queueAnnounceForPeer(ctx, target.peer, &batch, attrs, userASPath, facts.isIBGP)
 	if err != nil {
 		return opererr.Wrap(err, "BGP announcement could not be queued for the next session",
-			retiredQueueRefusalWhy(queued, len(batch.NLRIs)), "show bgp")
+			retiredQueueRefusalWhy(queued, len(batch.NLRIs)), "show bgp peer")
 	}
 	return nil
 }
@@ -107,7 +107,7 @@ func announceQueueBoundaryFailure(cause error) error {
 	return opererr.Wrap(cause,
 		"BGP announcement could not be completed",
 		"Ze cannot identify the unsent original routes. Some routes can already have reached the peer. Check the session, then repeat the original announcement after it reconnects.",
-		"show bgp")
+		"show bgp peer")
 }
 
 // retiredAnnounceSuffix reuses the same splitter only after a failed write.

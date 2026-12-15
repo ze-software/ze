@@ -462,21 +462,24 @@ func (s *Session) processValidatedMessage(hdr *message.Header, body []byte, buf 
 			typedWithdrawCtxID = fwdContextIDWithASN4(wireUpdate.SourceCtxID(), true)
 		}
 		for _, extra := range validation.typedWithdrawBodies {
-			if s.onMessageReceived == nil {
-				break
-			}
 			// RFC 7606 Section 2 treat-as-withdraw for malformed typed NLRIs, carried
 			// in withdraw-only UPDATEs because this one already holds an
 			// MP_UNREACH_NLRI (Section 3(g)) or would pass the message limit.
 			// Dispatched like the treat-as-withdraw extra bodies below: a fresh heap
 			// body under the noPoolBufID sentinel, so the forward cache finds it and
-			// eviction frees no pool slot.
+			// eviction frees no pool slot. Its withdrawals reach the receive ceiling
+			// and the prefix accounting before it is delivered, final whatever
+			// happens to the primary body.
 			if len(s.pathsLimitRecv) != 0 {
 				s.receiveCeilingWithdrawals(extra)
 			}
 			extraWU := wireu.NewWireUpdate(extra, typedWithdrawCtxID)
 			extraWU.SetSourceID(wireUpdate.SourceID())
-			s.onMessageReceived(s, s.settings.Address, msgtype.TypeUPDATE, extra, extraWU, ctxID, rpc.DirectionReceived, BufHandle{ID: noPoolBufID, Buf: extra}, nil, "", 0)
+			// RFC 7606 Section 2
+			s.settleWithdrawOnlyBody(extraWU)
+			if s.onMessageReceived != nil {
+				s.onMessageReceived(s, s.settings.Address, msgtype.TypeUPDATE, extra, extraWU, ctxID, rpc.DirectionReceived, BufHandle{ID: noPoolBufID, Buf: extra}, nil, "", 0)
+			}
 		}
 
 		observedAction := action
@@ -571,13 +574,19 @@ func (s *Session) processValidatedMessage(hdr *message.Header, body []byte, buf 
 			// into the session pool buffer, so it cannot alias the primary's buffer. The
 			// sentinel makes cache eviction's returnReadBuffer a no-op (the body is GC-owned,
 			// not a pool slot), so there is no double-free and no pool slot is consumed (D-7).
+			//
+			// Each further body's withdrawals reach the prefix accounting before it is
+			// delivered, as they reach the receive ceiling: its routes leave the
+			// family's received route set, final whatever happens to the primary body.
 			for _, extra := range bodies[1:] {
 				if len(s.pathsLimitRecv) != 0 {
 					s.receiveCeilingWithdrawals(extra)
 				}
+				extraWU := wireu.NewWireUpdate(extra, withdrawCtxID)
+				extraWU.SetSourceID(wireUpdate.SourceID())
+				// RFC 7606 Section 2
+				s.settleWithdrawOnlyBody(extraWU)
 				if s.onMessageReceived != nil {
-					extraWU := wireu.NewWireUpdate(extra, withdrawCtxID)
-					extraWU.SetSourceID(wireUpdate.SourceID())
 					s.onMessageReceived(s, s.settings.Address, msgtype.TypeUPDATE, extra, extraWU, ctxID, rpc.DirectionReceived, BufHandle{ID: noPoolBufID, Buf: extra}, nil, "", 0)
 				}
 			}
@@ -697,6 +706,14 @@ func (s *Session) processValidatedMessage(hdr *message.Header, body []byte, buf 
 		if s.routeRefreshBoRRBeforeEOR(body) {
 			return nil, false
 		}
+		// RFC 2918 Section 3, RFC 7313 Sections 4 and 5: whether the third octet
+		// is a Message Subtype or the Reserved octet is decided here, once. Every
+		// reader of the message reads this one body: the received route set
+		// below, the delivered event and the import observation, and
+		// handleRouteRefresh.
+		body = s.normalizeReceivedRouteRefresh(body)
+		// RFC 7313 Section 4
+		s.applyReceivedRefreshMarker(body)
 	}
 
 	// Notify callback after pre-delivery validation for rejectable messages.

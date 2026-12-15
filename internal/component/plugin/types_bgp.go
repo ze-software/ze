@@ -246,9 +246,23 @@ type SessionMessageCounts struct {
 // SessionPrefixCounts holds cumulative validated NLRI prefix counts observed on
 // the selected physical BGP session before policy. Counts reset on session
 // replacement.
+//
+// Received and Withdrawn are event totals: a re-announcement moves Received.
+// RoutesReceived is a count of routes, per family: the routes the peer holds
+// at Ze before import policy, the size of the session's received route set,
+// which no re-announcement and no withdrawal of a route never sent moves. It
+// lists only the families the session has received a route or a withdrawal
+// in, and is nil for a session that has received neither.
 type SessionPrefixCounts struct {
-	Received  uint64
-	Withdrawn uint64
+	Received       uint64
+	Withdrawn      uint64
+	RoutesReceived []FamilyRouteCount
+}
+
+// FamilyRouteCount is one family's count of routes.
+type FamilyRouteCount struct {
+	Family family.Family
+	Routes uint64
 }
 
 // PeerInfo is a snapshot of BGP peer state for API output.
@@ -520,7 +534,7 @@ type PeerInfo struct {
 
 	// NegotiatedFamilies is the list of address families that completed
 	// RFC 4760 multiprotocol negotiation with this peer. Empty until OPEN
-	// exchange finishes. Used by `show bgp | limit family` to report the
+	// exchange finishes. Used by `show bgp peer | limit family` to report the
 	// summary table to peers carrying a given address family.
 	NegotiatedFamilies []family.Family
 
@@ -582,19 +596,6 @@ type ReactorStats struct {
 	PeerRecordSizeBytes uint64 `json:"-"`
 }
 
-// PeerCapabilitiesInfo holds negotiated and configured BGP capability data for API display.
-type PeerCapabilitiesInfo struct {
-	Families             []string          // Negotiated address families (e.g., "ipv4/unicast")
-	ExtendedMessage      bool              // RFC 8654: Extended message support
-	EnhancedRouteRefresh bool              // RFC 7313: Enhanced route refresh
-	ASN4                 bool              // RFC 6793: 4-byte ASN support
-	AddPath              map[string]string // RFC 7911: family -> "send" for families with ADD-PATH (nil if none)
-	PathsLimitSend       map[string]uint16 // Nonzero outbound maximum paths per prefix, from the peer
-	PathsLimitReceive    map[string]uint16 // Locally advertised receive request, not inbound policing
-	Hostname             string            // draft-walton-bgp-hostname-capability: Peer's advertised hostname (code 73)
-	DomainName           string            // draft-walton-bgp-hostname-capability: Peer's advertised domain name (code 73)
-}
-
 // UpdateDelayReasonNotReleased is what the Reason field carries while the hold
 // is still running, and what a daemon with no BGP reactor answers.
 //
@@ -652,10 +653,6 @@ type ReactorIntrospector interface {
 	// never configured `bgp update-delay` answers Configured false, every
 	// count zero, and Reason UpdateDelayReasonNotReleased.
 	UpdateDelayStatus() UpdateDelayStatus
-
-	// PeerNegotiatedCapabilities returns negotiated capabilities for a peer.
-	// Returns nil if peer not found or negotiation not complete.
-	PeerNegotiatedCapabilities(addr netip.Addr) *PeerCapabilitiesInfo
 }
 
 // AppliedPeerBusInfo carries the non-secret bus participant wiring for a
@@ -796,8 +793,14 @@ type FSMTransitionRecord struct {
 // FSMHistoryProvider is an optional interface for reactors that track
 // per-peer FSM transition history. Handlers type-assert to this to
 // avoid widening ReactorLifecycle.
+//
+// PeerFSMHistory reads the history of the peer whose identity is key: its
+// address and its port, as the command snapshot carries them
+// (netip.AddrPortFrom(PeerInfo.Address, PeerInfo.ConfiguredPort)). Two
+// sessions configured on one address with different ports are two peers, and
+// each reads its own history. The bool is false when no peer holds key.
 type FSMHistoryProvider interface {
-	PeerFSMHistory(addr string) []FSMTransitionRecord
+	PeerFSMHistory(key netip.AddrPort) ([]FSMTransitionRecord, bool)
 }
 
 // BGPCaptureRecord is one BGP message for diagnostic display.

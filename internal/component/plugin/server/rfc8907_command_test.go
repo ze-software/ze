@@ -2379,9 +2379,13 @@ func TestGuardSeesSubsystemCommands(t *testing.T) {
 // TestBuiltinPathsResolveToTheirOwnHandler verifies AC-1, AC-3 and AC-5 of
 // spec-cli-dispatch-child-guard against the real YANG command tree.
 //
-// VALIDATES: assumption A-3. `container bgp` carries a ze:command and still has
-// children, the shape `show ospf` already had, and every path under it resolves
-// to the command registered at that path.
+// VALIDATES: assumption A-3. `container bgp` and `container ospf` each carry a
+// ze:command and still have children, and every path under a command resolves
+// to the command registered at that path: bare `show bgp` to ze-bgp:overview,
+// and its child `show bgp peer` to ze-bgp:peers. A word no child takes
+// (`show bgp ipv4`) reaches the parent as an argument; judging it is the
+// tail judgment's job (judgeCommandTail, internal/component/command), which
+// refuses it as left over, never the matcher's.
 //
 // PREVENTS: the parent command stealing a child path, and the guard refusing a
 // parent whose leftover token is a value.
@@ -2391,6 +2395,8 @@ func TestBuiltinPathsResolveToTheirOwnHandler(t *testing.T) {
 
 	wireToPaths := yang.WireMethodToPaths(loader)
 	assert.Contains(t, wireToPaths["ze-bgp:overview"], "show bgp", "the container command must produce the bare path")
+	assert.NotContains(t, wireToPaths["ze-bgp:overview"], "show bgp peer", "the child subject is not the parent's path")
+	assert.Contains(t, wireToPaths["ze-bgp:peers"], "show bgp peer", "the peer subject must produce its own path")
 
 	d := NewDispatcher()
 	if err := loadBuiltinsWithAliases(d, AllBuiltinRPCs(), wireToPaths, yang.PathToDescription(loader), yang.PathToHelp(loader),
@@ -2405,6 +2411,8 @@ func TestBuiltinPathsResolveToTheirOwnHandler(t *testing.T) {
 	}{
 		{input: "show bgp", key: "show bgp"},
 		{input: "show bgp ipv4", key: "show bgp", args: []string{"ipv4"}},
+		{input: "show bgp peer", key: "show bgp peer"},
+		{input: "show bgp peer ipv4", key: "show bgp peer", args: []string{"ipv4"}},
 		{input: "show bgp update-delay", key: "show bgp update-delay"},
 		{input: "show bgp rib", key: "show bgp rib"},
 		{input: "show ospf", key: "show ospf"},
@@ -2433,12 +2441,16 @@ func TestBuiltinPathsResolveToTheirOwnHandler(t *testing.T) {
 // for it and no wire method of its own, so `./le cli list`, which reads the
 // same WireMethodToPath map (internal/le/cli/list/register.go), cannot name
 // it. Typed anyway, it matches `show bgp` and hands `summary` over as an
-// argument, which is what makes handleBgpOverview
-// (internal/component/bgp/plugins/cmd/peer/summary.go) answer the
-// unknown-command error rather than a family-validation error.
+// argument, never as a command path. The dispatcher's tail judgment
+// (judgeCommandTail, internal/component/command/tail_judgment.go) then runs it
+// as `show bgp | summary`, because a lone view word after a command runs that
+// view (docs/architecture/api/commands.md, the 2026-12-09 view-word row) and
+// `show bgp` declares `| summary` (the third 2026-12-14 row). The same holds
+// one level down: `show bgp peer summary` matches `show bgp peer` with
+// `summary` as its argument.
 //
-// PREVENTS: the command surviving as a second spelling of `show bgp`, and the
-// operator who types it being told `summary` is a bad address family.
+// PREVENTS: the command surviving as a registered second spelling of
+// `show bgp | summary`, with a wire method and a path of its own.
 //
 // The registration half of the retirement, the method gone from
 // AllBuiltinRPCs, is held by TestRegisteredWireMethods
@@ -2470,6 +2482,13 @@ func TestShowBgpSummaryIsNotRegistered(t *testing.T) {
 	require.True(t, ok, "the tokens still reach a builtin: the parent")
 	require.NotNil(t, cmd)
 	assert.Equal(t, "show bgp", cmd.Name, "the parent takes the match")
+	assert.Equal(t, []string{"summary"}, args, "`summary` arrives as an argument, not as a command path")
+
+	assert.Nil(t, d.Lookup("show bgp peer summary"), "no dispatcher key answers summary below the peer subject")
+	cmd, args, _, ok = d.matchBuiltinTokens([]string{"show", "bgp", "peer", "summary"})
+	require.True(t, ok, "the tokens reach a builtin: the peer subject")
+	require.NotNil(t, cmd)
+	assert.Equal(t, "show bgp peer", cmd.Name, "the peer subject takes the match")
 	assert.Equal(t, []string{"summary"}, args, "`summary` arrives as an argument, not as a command path")
 }
 

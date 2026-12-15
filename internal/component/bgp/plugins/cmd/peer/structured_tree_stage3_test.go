@@ -1,4 +1,4 @@
-// Design: docs/architecture/api/commands.md — Stage 3 unified `show bgp` structured tree, views, bus authorization, and retired-path refusals.
+// Design: docs/architecture/api/commands.md — Stage 3 unified `show bgp peer` structured tree, views, bus authorization, and retired-path refusals.
 // Related: peer.go, summary.go, health.go, session_facts.go.
 
 package peer
@@ -104,11 +104,6 @@ func newStage3OverviewReactor() *mockReactor {
 				OutgoingBufferMeasured: true,
 			},
 		},
-		peerCaps: &plugin.PeerCapabilitiesInfo{
-			Families:        []string{"ipv4/unicast"},
-			ASN4:            true,
-			ExtendedMessage: true,
-		},
 		history: map[string][]plugin.FSMTransitionRecord{
 			"192.0.2.1": {
 				{
@@ -130,10 +125,13 @@ func newStage3OverviewReactor() *mockReactor {
 	}
 }
 
+// newStage3OverviewDispatcher registers the two answers this package serves,
+// bare `show bgp` and `show bgp peer`, beside `show bgp update-delay`.
 func newStage3OverviewDispatcher(t *testing.T, reactor plugin.ReactorLifecycle) (*pluginserver.Dispatcher, *pluginserver.CommandContext) {
 	t.Helper()
 	d := pluginserver.NewDispatcher()
-	require.NoError(t, d.Register(cmdBgp, handleBgpOverview, "BGP speaker and peer overview"))
+	require.NoError(t, d.Register(cmdBgp, handleBgpOverview, "The whole BGP data"))
+	require.NoError(t, d.Register(cmdBgpPeer, handleBgpPeers, "The BGP peer rows"))
 	require.NoError(t, d.Register(cmdBgpUpdateDelay, handleBgpUpdateDelay, "BGP startup update-delay hold"))
 	return d, newTestContext(reactor)
 }
@@ -152,15 +150,24 @@ func dispatchStage3JSON(t *testing.T, d *pluginserver.Dispatcher, ctx *pluginser
 	return encoded
 }
 
+// dispatchStage3Rows dispatches line and decodes its answer as the list of
+// peer rows `show bgp peer` answers, refusing any other shape.
+func dispatchStage3Rows(t *testing.T, d *pluginserver.Dispatcher, ctx *pluginserver.CommandContext, line string) []map[string]any {
+	t.Helper()
+	return pipeAnswerRows(t, dispatchStage3JSON(t, d, ctx, line))
+}
+
 // VALIDATES: spec-show-bgp-structured-tree AC-1, AC-K1 — `show bgp | json`
 // emits speaker totals (including `peers-not-established`) beside `peers` as a
 // JSON array where each row holds its peer IP under `address`, its configured
-// name under `peer` (omitted when unnamed), nested `timers`/`messages`/
+// name under `name` (omitted when unnamed), nested `timers`/`messages`/
 // `capabilities`/`statistics`/`last-notification`, omits lazy `history` and
-// `session-facts` on bare calls, satisfies `CheckCommandPayloadContract`, and
-// keeps `show bgp update-delay` intact as `ShapeDoc`.
+// `session-facts` on bare calls; `show bgp peer | json` answers the same rows
+// as a bare list; both satisfy `CheckCommandPayloadContract`, and
+// `show bgp update-delay` stays intact as `ShapeDoc`.
 // PREVENTS: identity-keyed `peers` maps, missing `peers-not-established`,
-// eager serialization of lazy branches, or broken payload contracts.
+// eager serialization of lazy branches, a `show bgp peer` answer wrapped in a
+// record, or broken payload contracts.
 func TestShowBGPOverviewStructuredTreeWiring(t *testing.T) {
 	reactor := newStage3OverviewReactor()
 	d, ctx := newStage3OverviewDispatcher(t, reactor)
@@ -184,7 +191,8 @@ func TestShowBGPOverviewStructuredTreeWiring(t *testing.T) {
 	named, ok := peersRaw[0].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "192.0.2.1", named[fieldAddress])
-	assert.Equal(t, "edge1", named[fieldPeer])
+	assert.Equal(t, "edge1", named[fieldName])
+	assert.NotContains(t, named, fieldPeer)
 	assert.Contains(t, named, fieldTimers)
 	assert.Contains(t, named, fieldMessages)
 	assert.Contains(t, named, fieldCapabilities)
@@ -196,16 +204,25 @@ func TestShowBGPOverviewStructuredTreeWiring(t *testing.T) {
 	unnamed, ok := peersRaw[1].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "2001:db8::1", unnamed[fieldAddress])
-	assert.NotContains(t, unnamed, fieldPeer, "unnamed peer row must omit peer key")
+	assert.NotContains(t, unnamed, fieldName, "unnamed peer row must omit the name key")
+	assert.NotContains(t, unnamed, fieldPeer)
 
-	// Gate 4 runtime contract on bare `show bgp`: shape, named list envelope,
+	// `show bgp peer` answers the same rows, as the list itself.
+	peerRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | json")
+	var rows []any
+	require.NoError(t, json.Unmarshal(peerRaw, &rows), "show bgp peer must answer a JSON array: %s", string(peerRaw))
+	assert.Equal(t, peersRaw, rows, "show bgp peer answers the rows bare show bgp carries under peers")
+
+	// Gate 4 runtime contract on bare `show bgp` and `show bgp peer`: shape,
 	// lower-kebab keys, address fields, pipe aliases, and all 5 renderers must
 	// pass with zero violations. Declared column-orders span bare + conditional
-	// views (`| limit family`, `| capabilities`, `| statistics`, RIB merge),
-	// whose bidirectional parity is verified by TestBgpSummaryColumnsMatchPayload.
-	for _, diag := range commandtest.CheckCommandPayloadContract(cmdBgp, raw) {
-		if !strings.HasPrefix(diag, "declared column-orders key ") {
-			t.Errorf("show bgp payload contract violation: %s", diag)
+	// views (`| limit family`, `| summary`, `| status`, RIB merge), whose
+	// bidirectional parity is verified by TestBgpSummaryColumnsMatchPayload.
+	for command, payload := range map[string][]byte{cmdBgp: raw, cmdBgpPeer: peerRaw} {
+		for _, diag := range commandtest.CheckCommandPayloadContract(command, payload) {
+			if !strings.HasPrefix(diag, "declared column-orders key ") {
+				t.Errorf("%s payload contract violation: %s", command, diag)
+			}
 		}
 	}
 
@@ -218,97 +235,73 @@ func TestShowBGPOverviewStructuredTreeWiring(t *testing.T) {
 }
 
 // VALIDATES: spec-show-bgp-structured-tree AC-2, Choices C-2(a) & C-3(a) —
-// server-side `| limit peer`, `| limit family`, `| capabilities`/`| get capabilities`,
-// `| statistics`/`| get statistics`, `| history`/`| get history` (flat array
-// across matched peers), `| session-facts`/`| get session-facts`, `| status`,
-// `| summary`, `| peers`, and `| recursive`/`| depth 2` lazy expansion.
-// PREVENTS: divergent short-view vs `| get` answers, broken family/peer limits,
-// or missing lazy branch expansion.
+// server-side `| limit peer`, `| limit family`, the `| capabilities` and
+// `| statistics` aliases answering exactly their `| select` expansions,
+// `| history` (flat array across matched peers, the same transitions each
+// row's lazy branch holds), `| session-facts` (the same facts each row's lazy
+// branch holds), `show bgp | status`, `show bgp | summary`, `show bgp | select
+// peers`, and `| recursive`/`| depth 2` lazy expansion.
+// PREVENTS: an alias answering anything but its expansion, a view diverging
+// from the branch it projects, broken family/peer limits, or missing lazy
+// branch expansion.
 func TestShowBGPPeerLimitAndViewsWiring(t *testing.T) {
 	reactor := newStage3OverviewReactor()
 	d, ctx := newStage3OverviewDispatcher(t, reactor)
 
-	t.Run("limit peer narrows peers array", func(t *testing.T) {
-		raw := dispatchStage3JSON(t, d, ctx, "show bgp | limit peer edge1 | json")
-		var doc map[string]any
-		require.NoError(t, json.Unmarshal(raw, &doc))
-		peers, ok := doc[fieldPeers].([]any)
-		require.True(t, ok)
-		require.Len(t, peers, 1)
-		row, ok := peers[0].(map[string]any)
-		require.True(t, ok)
-		assert.Equal(t, "192.0.2.1", row[fieldAddress])
-		assert.Equal(t, "edge1", row[fieldPeer])
-		assert.EqualValues(t, 0, doc[fieldPeersNotEstablished])
+	t.Run("limit peer narrows the peer rows", func(t *testing.T) {
+		rows := dispatchStage3Rows(t, d, ctx, "show bgp peer | limit peer edge1 | json")
+		require.Len(t, rows, 1)
+		assert.Equal(t, "192.0.2.1", rows[0][fieldAddress])
+		assert.Equal(t, "edge1", rows[0][fieldName])
+		assert.Equal(t, fsmstate.Established.LowerString(), rows[0][fieldState])
+		assert.NotContains(t, rows[0], fieldPeersNotEstablished, "a peer row holds no speaker aggregate")
 	})
 
 	t.Run("limit family absorbs show bgp family", func(t *testing.T) {
-		raw := dispatchStage3JSON(t, d, ctx, "show bgp | limit family ipv6/unicast | json")
-		var doc map[string]any
-		require.NoError(t, json.Unmarshal(raw, &doc))
-		assert.Equal(t, "ipv6/unicast", doc[fieldFamily])
-		assert.EqualValues(t, 1, doc["peers-in-family"])
-		peers, ok := doc[fieldPeers].([]any)
-		require.True(t, ok)
-		require.Len(t, peers, 1)
-		row, ok := peers[0].(map[string]any)
-		require.True(t, ok)
-		assert.Equal(t, "2001:db8::1", row[fieldAddress])
-		assert.Equal(t, false, row[summaryFieldFamilyNegotiated])
+		rows := dispatchStage3Rows(t, d, ctx, "show bgp peer | limit family ipv6/unicast | json")
+		require.Len(t, rows, 1)
+		assert.Equal(t, "2001:db8::1", rows[0][fieldAddress])
+		assert.Equal(t, false, rows[0][summaryFieldFamilyNegotiated])
 
-		_, err := d.Dispatch(ctx, "show bgp | limit family bogus/safi")
+		_, err := d.Dispatch(ctx, "show bgp peer | limit family bogus/safi")
 		require.Error(t, err)
 		var opErr *opererr.Error
 		require.ErrorAs(t, err, &opErr)
-		assert.Equal(t, "show bgp | limit family ipv4/unicast", opErr.Fix())
+		assert.Equal(t, "show bgp peer | limit family ipv4/unicast", opErr.Fix())
 	})
 
-	stripPipe := func(t *testing.T, raw []byte) map[string]any {
-		t.Helper()
-		var doc map[string]any
-		require.NoError(t, json.Unmarshal(raw, &doc))
-		delete(doc, "pipe")
-		return doc
-	}
+	t.Run("capabilities is its select expansion", func(t *testing.T) {
+		shortRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit peer edge1 | capabilities | json")
+		selectRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit peer edge1 | "+aliasCapabilitiesExpansion+" | json")
+		assert.JSONEq(t, string(selectRaw), string(shortRaw))
 
-	t.Run("capabilities matches get capabilities", func(t *testing.T) {
-		shortRaw := dispatchStage3JSON(t, d, ctx, "show bgp | limit peer edge1 | capabilities | json")
-		getRaw := dispatchStage3JSON(t, d, ctx, "show bgp | limit peer edge1 | get capabilities | json")
-		assert.Equal(t, stripPipe(t, shortRaw), stripPipe(t, getRaw))
-
-		var doc map[string]any
-		require.NoError(t, json.Unmarshal(shortRaw, &doc))
-		peers, ok := doc[fieldPeers].([]any)
-		require.True(t, ok)
-		require.Len(t, peers, 1)
-		row, ok := peers[0].(map[string]any)
-		require.True(t, ok)
-		assert.Equal(t, "192.0.2.1", row[fieldAddress])
-		assert.Equal(t, "edge1", row[fieldPeer])
-		assert.Equal(t, true, row[fieldNegotiationComplete])
+		rows := pipeAnswerRows(t, shortRaw)
+		require.Len(t, rows, 1)
+		assert.Equal(t, "192.0.2.1", rows[0][fieldAddress])
+		assert.Equal(t, "edge1", rows[0][fieldName])
+		caps, ok := rows[0][fieldCapabilities].(map[string]any)
+		require.True(t, ok, "the capabilities alias keeps the row's capabilities branch: %v", rows[0])
+		assert.Equal(t, true, caps[fieldNegotiationComplete])
+		assert.NotContains(t, rows[0], fieldTimers, "the alias selects the capabilities columns only")
 	})
 
-	t.Run("statistics matches get statistics", func(t *testing.T) {
-		shortRaw := dispatchStage3JSON(t, d, ctx, "show bgp | limit peer edge1 | statistics | json")
-		getRaw := dispatchStage3JSON(t, d, ctx, "show bgp | limit peer edge1 | get statistics | json")
-		assert.Equal(t, stripPipe(t, shortRaw), stripPipe(t, getRaw))
+	t.Run("statistics is its select expansion", func(t *testing.T) {
+		shortRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit peer edge1 | statistics | json")
+		selectRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit peer edge1 | "+aliasStatisticsExpansion+" | json")
+		assert.JSONEq(t, string(selectRaw), string(shortRaw))
 
-		var doc map[string]any
-		require.NoError(t, json.Unmarshal(shortRaw, &doc))
-		peers, ok := doc[fieldPeers].([]any)
-		require.True(t, ok)
-		require.Len(t, peers, 1)
-		row, ok := peers[0].(map[string]any)
-		require.True(t, ok)
-		assert.Equal(t, "192.0.2.1", row[fieldAddress])
-		assert.Equal(t, "edge1", row[fieldPeer])
-		assert.Contains(t, row, fieldRateUpdatesReceived)
+		rows := pipeAnswerRows(t, shortRaw)
+		require.Len(t, rows, 1)
+		assert.Equal(t, "192.0.2.1", rows[0][fieldAddress])
+		assert.Equal(t, "edge1", rows[0][fieldName])
+		stats, ok := rows[0][fieldStatistics].(map[string]any)
+		require.True(t, ok, "the statistics alias keeps the row's statistics branch: %v", rows[0])
+		assert.Contains(t, stats, fieldRateUpdatesReceived)
+		assert.NotContains(t, rows[0], fieldTimers, "the alias selects the statistics columns only")
 	})
 
-	t.Run("history matches get history and returns flat transition array across peers", func(t *testing.T) {
-		shortRaw := dispatchStage3JSON(t, d, ctx, "show bgp | history | json")
-		getRaw := dispatchStage3JSON(t, d, ctx, "show bgp | get history | json")
-		assert.Equal(t, stripPipe(t, shortRaw), stripPipe(t, getRaw))
+	t.Run("history returns flat transition array across peers, the rows' history branches", func(t *testing.T) {
+		shortRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | history | json")
 
 		var doc map[string]any
 		require.NoError(t, json.Unmarshal(shortRaw, &doc))
@@ -319,7 +312,8 @@ func TestShowBGPPeerLimitAndViewsWiring(t *testing.T) {
 
 		first, ok := rows[0].(map[string]any)
 		require.True(t, ok)
-		assert.Equal(t, "edge1", first[fieldPeer])
+		assert.Equal(t, "edge1", first[fieldName])
+		assert.NotContains(t, first, fieldPeer)
 		assert.Equal(t, "192.0.2.1", first[fieldAddress])
 		assert.Equal(t, "OpenConfirm", first[fieldFrom])
 		assert.Equal(t, "Established", first[fieldTo])
@@ -328,21 +322,37 @@ func TestShowBGPPeerLimitAndViewsWiring(t *testing.T) {
 
 		second, ok := rows[1].(map[string]any)
 		require.True(t, ok)
-		assert.NotContains(t, second, fieldPeer)
+		assert.NotContains(t, second, fieldName)
 		assert.Equal(t, "2001:db8::1", second[fieldAddress])
 		assert.Equal(t, "Idle", second[fieldFrom])
 		assert.Equal(t, "Active", second[fieldTo])
 
-		narrowRaw := dispatchStage3JSON(t, d, ctx, "show bgp | limit peer edge1 | history | json")
+		// The view's transitions are each row's lazy history branch, with the
+		// row's identity added: the two producers agree.
+		expanded := dispatchStage3Rows(t, d, ctx, "show bgp peer | recursive | json")
+		require.Len(t, expanded, 2)
+		for i, row := range expanded {
+			branch, ok := row[fieldHistory].([]any)
+			require.True(t, ok, "row %d must carry its history branch", i)
+			require.Len(t, branch, 1)
+			transition, ok := branch[0].(map[string]any)
+			require.True(t, ok)
+			flat, ok := rows[i].(map[string]any)
+			require.True(t, ok)
+			for _, key := range []string{fieldFrom, fieldTo, fieldReason, fieldTimestamp} {
+				assert.Equal(t, transition[key], flat[key], "row %d %s", i, key)
+			}
+			assert.Equal(t, row[fieldAddress], flat[fieldAddress])
+		}
+
+		narrowRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit peer edge1 | history | json")
 		var narrowDoc map[string]any
 		require.NoError(t, json.Unmarshal(narrowRaw, &narrowDoc))
 		assert.EqualValues(t, 1, narrowDoc[fieldCount])
 	})
 
-	t.Run("session-facts matches get session-facts", func(t *testing.T) {
-		shortRaw := dispatchStage3JSON(t, d, ctx, "show bgp | limit peer edge1 | session-facts | json")
-		getRaw := dispatchStage3JSON(t, d, ctx, "show bgp | limit peer edge1 | get session-facts | json")
-		assert.Equal(t, stripPipe(t, shortRaw), stripPipe(t, getRaw))
+	t.Run("session-facts is each row's session-facts branch", func(t *testing.T) {
+		shortRaw := dispatchStage3JSON(t, d, ctx, "show bgp peer | limit peer edge1 | session-facts | json")
 
 		var doc map[string]any
 		require.NoError(t, json.Unmarshal(shortRaw, &doc))
@@ -352,16 +362,22 @@ func TestShowBGPPeerLimitAndViewsWiring(t *testing.T) {
 		row, ok := peers[0].(map[string]any)
 		require.True(t, ok)
 		assert.Equal(t, "192.0.2.1", row[fieldAddress])
-		assert.Equal(t, "edge1", row[fieldPeer])
+		assert.Equal(t, "edge1", row[fieldName])
+		assert.NotContains(t, row, fieldPeer)
+
+		expanded := dispatchStage3Rows(t, d, ctx, "show bgp peer | limit peer edge1 | recursive | json")
+		require.Len(t, expanded, 1)
+		assert.Equal(t, row, expanded[0][fieldSessionFacts], "the view's row is the row's session-facts branch")
 	})
 
-	t.Run("status absorbs show bgp health", func(t *testing.T) {
+	t.Run("show bgp status absorbs show bgp health", func(t *testing.T) {
 		raw := dispatchStage3JSON(t, d, ctx, "show bgp | status | json")
 		var doc map[string]any
 		require.NoError(t, json.Unmarshal(raw, &doc))
 		assert.EqualValues(t, 2, doc["peers-configured"])
 		assert.EqualValues(t, 1, doc["peers-established"])
-		assert.EqualValues(t, 1, doc[fieldPeersNotEstablished])
+		assert.EqualValues(t, 1, doc[fieldPeersDown])
+		assert.EqualValues(t, 0, doc[fieldPeersAdminDown])
 		assert.Equal(t, false, doc["healthy"])
 		peers, ok := doc[fieldPeers].([]any)
 		require.True(t, ok)
@@ -369,28 +385,31 @@ func TestShowBGPPeerLimitAndViewsWiring(t *testing.T) {
 		row0, ok := peers[0].(map[string]any)
 		require.True(t, ok)
 		assert.Equal(t, "192.0.2.1", row0[fieldAddress])
-		assert.Equal(t, "edge1", row0[fieldPeer])
+		assert.Equal(t, "edge1", row0[fieldName])
 	})
 
-	t.Run("summary returns router aggregates and compact peer table", func(t *testing.T) {
+	t.Run("show bgp summary returns router aggregates and compact peer table", func(t *testing.T) {
 		raw := dispatchStage3JSON(t, d, ctx, "show bgp | summary | json")
 		var doc map[string]any
 		require.NoError(t, json.Unmarshal(raw, &doc))
 		assert.Equal(t, "192.0.2.254", doc[fieldRouterID])
-		assert.EqualValues(t, 1, doc[fieldPeersNotEstablished])
+		assert.EqualValues(t, 1, doc[fieldPeersDown])
 		peers, ok := doc[fieldPeers].([]any)
 		require.True(t, ok)
 		require.Len(t, peers, 2)
 		row, ok := peers[0].(map[string]any)
 		require.True(t, ok)
 		assert.Equal(t, "192.0.2.1", row[fieldAddress])
-		assert.Equal(t, "edge1", row[fieldPeer])
+		assert.Equal(t, "edge1", row[fieldName])
 		assert.NotContains(t, row, fieldTimers)
 		assert.NotContains(t, row, fieldMessages)
 	})
 
-	t.Run("peers alias returns peer rows array", func(t *testing.T) {
-		raw := dispatchStage3JSON(t, d, ctx, "show bgp | peers | json")
+	// `| peers` went with the move to `show bgp peer` (docs/architecture/api/
+	// commands.md, Design decisions, 2026-12-14); `show bgp | select peers`
+	// still gives the rows bare `show bgp` carries.
+	t.Run("select peers returns peer rows array", func(t *testing.T) {
+		raw := dispatchStage3JSON(t, d, ctx, "show bgp | select peers | json")
 		var rows []map[string]any
 		require.NoError(t, json.Unmarshal(raw, &rows))
 		require.Len(t, rows, 2)
@@ -398,26 +417,21 @@ func TestShowBGPPeerLimitAndViewsWiring(t *testing.T) {
 	})
 
 	t.Run("recursive and depth 2 lazily materialize history and session-facts", func(t *testing.T) {
-		for _, line := range []string{"show bgp | recursive | json", "show bgp | depth 2 | json"} {
-			raw := dispatchStage3JSON(t, d, ctx, line)
-			var doc map[string]any
-			require.NoError(t, json.Unmarshal(raw, &doc))
-			peers, ok := doc[fieldPeers].([]any)
-			require.True(t, ok)
-			require.Len(t, peers, 2)
-			row, ok := peers[0].(map[string]any)
-			require.True(t, ok)
-			assert.Contains(t, row, fieldHistory, "%s must materialize history", line)
-			assert.Contains(t, row, fieldSessionFacts, "%s must materialize session-facts", line)
+		for _, line := range []string{"show bgp peer | recursive | json", "show bgp peer | depth 2 | json"} {
+			rows := dispatchStage3Rows(t, d, ctx, line)
+			require.Len(t, rows, 2)
+			assert.Contains(t, rows[0], fieldHistory, "%s must materialize history", line)
+			assert.Contains(t, rows[0], fieldSessionFacts, "%s must materialize session-facts", line)
 		}
 	})
 }
 
 // VALIDATES: spec-show-bgp-structured-tree AC-2, R-4, Security Review Checklist
-// — `handleBgpOverview` enforces per-peer `cli:show bgp` bus authorization
+// — `handleBgpPeers` enforces per-peer `cli:show bgp peer` bus authorization
+// and `handleBgpOverview` per-peer `cli:show bgp` bus authorization
 // (`compiled.MaySend`) fail-closed for plugin callers and zero-value senders.
 // PREVENTS: unauthorized plugins receiving peer details, history, or
-// session-facts after `show bgp peer` is retired into `show bgp`.
+// session-facts through `show bgp peer` or bare `show bgp`.
 func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 	reactor := &inspectionMockReactor{
 		stats: plugin.ReactorStats{RouterID: 0xc00002fe, LocalAS: 65000},
@@ -453,7 +467,7 @@ func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "scoped-plugin"})
 	proc.SetRegistration(&plugin.PluginRegistration{
 		Done:  true,
-		Sends: []rpc.MessageSendDecl{{Message: "cli:show bgp"}},
+		Sends: []rpc.MessageSendDecl{{Message: "cli:show bgp peer"}, {Message: "cli:show bgp"}},
 	})
 	require.NoError(t, pm.AddProcess("scoped-plugin", proc))
 	srv.SetProcessManagerForTest(pm)
@@ -475,51 +489,61 @@ func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 	}))
 
 	d := pluginserver.NewDispatcher()
-	require.NoError(t, d.Register(cmdBgp, handleBgpOverview, "BGP speaker and peer overview"))
+	require.NoError(t, d.Register(cmdBgp, handleBgpOverview, "The whole BGP data"))
+	require.NoError(t, d.Register(cmdBgpPeer, handleBgpPeers, "The BGP peer rows"))
 
-	authorizedCtx := &pluginserver.CommandContext{
-		Server:              srv,
-		Process:             proc,
-		Sender:              plugin.ProcessSender("scoped-plugin"),
-		BusCLIMessage:       "cli:show bgp",
-		BusCLIReportMessage: "cli:show bgp",
+	authorizedCtx := func(busMessage string) *pluginserver.CommandContext {
+		return &pluginserver.CommandContext{
+			Server:              srv,
+			Process:             proc,
+			Sender:              plugin.ProcessSender("scoped-plugin"),
+			BusCLIMessage:       busMessage,
+			BusCLIReportMessage: busMessage,
+		}
 	}
 
-	for _, line := range []string{
-		"show bgp | json",
-		"show bgp | status | json",
-		"show bgp | summary | json",
-		"show bgp | capabilities | json",
-		"show bgp | statistics | json",
-		"show bgp | session-facts | json",
-		"show bgp | recursive | json",
+	for _, tc := range []struct {
+		line, busMessage string
+	}{
+		{"show bgp peer | json", "cli:show bgp peer"},
+		{"show bgp | json", "cli:show bgp"},
+		{"show bgp | status | json", "cli:show bgp"},
+		{"show bgp | summary | json", "cli:show bgp"},
+		{"show bgp peer | capabilities | json", "cli:show bgp peer"},
+		{"show bgp peer | statistics | json", "cli:show bgp peer"},
+		{"show bgp peer | session-facts | json", "cli:show bgp peer"},
+		{"show bgp peer | recursive | json", "cli:show bgp peer"},
 	} {
-		raw := dispatchStage3JSON(t, d, authorizedCtx, line)
-		assert.Contains(t, string(raw), `"192.0.2.1"`, "%s must include authorized peer edge-a", line)
-		assert.NotContains(t, string(raw), `"192.0.2.2"`, "%s must never leak unauthorized peer edge-b", line)
-		assert.NotContains(t, string(raw), "edge-b", "%s must never leak unauthorized peer name", line)
+		raw := dispatchStage3JSON(t, d, authorizedCtx(tc.busMessage), tc.line)
+		assert.Contains(t, string(raw), `"192.0.2.1"`, "%s must include authorized peer edge-a", tc.line)
+		assert.NotContains(t, string(raw), `"192.0.2.2"`, "%s must never leak unauthorized peer edge-b", tc.line)
+		assert.NotContains(t, string(raw), "edge-b", "%s must never leak unauthorized peer name", tc.line)
 	}
 
-	histRaw := dispatchStage3JSON(t, d, authorizedCtx, "show bgp | history | json")
+	histRaw := dispatchStage3JSON(t, d, authorizedCtx("cli:show bgp peer"), "show bgp peer | history | json")
 	assert.Contains(t, string(histRaw), `"192.0.2.1"`)
 	assert.NotContains(t, string(histRaw), `"192.0.2.2"`)
 	assert.NotContains(t, string(histRaw), "secret-peer")
 
-	// Missing bus message refuses fail-closed.
+	// Missing bus message refuses fail-closed, on both answers.
 	missingBusCtx := &pluginserver.CommandContext{
 		Server: srv,
 		Sender: plugin.ProcessSender("scoped-plugin"),
 	}
-	_, err = d.Dispatch(missingBusCtx, "show bgp | json")
-	require.Error(t, err)
 	var opErr *opererr.Error
-	require.ErrorAs(t, err, &opErr)
+	for _, line := range []string{"show bgp peer | json", "show bgp | json"} {
+		_, err = d.Dispatch(missingBusCtx, line)
+		require.Error(t, err, line)
+		require.ErrorAs(t, err, &opErr)
+	}
 
-	// Zero-value sender refuses fail-closed.
+	// Zero-value sender refuses fail-closed, on both answers.
 	zeroSenderCtx := &pluginserver.CommandContext{Server: srv}
-	_, err = d.Dispatch(zeroSenderCtx, "show bgp | json")
-	require.Error(t, err)
-	require.ErrorAs(t, err, &opErr)
+	for _, line := range []string{"show bgp peer | json", "show bgp | json"} {
+		_, err = d.Dispatch(zeroSenderCtx, line)
+		require.Error(t, err, line)
+		require.ErrorAs(t, err, &opErr)
+	}
 }
 
 // VALIDATES: spec-show-bgp-structured-tree AC-3 — all five retired paths
@@ -545,30 +569,30 @@ func TestShowBGPRetiredPathsRefuseWithFixes(t *testing.T) {
 		assert.False(t, retiredWireMethods[reg.WireMethod], "retired RPC %q must not remain registered", reg.WireMethod)
 	}
 
-	// The dispatcher of newStage3OverviewDispatcher, with the `show bgp`
+	// The dispatcher of newStage3OverviewDispatcher, with the `show bgp peer`
 	// handler counted, so a refusal the handler gave is told apart from one
 	// the dispatcher gave before resolution.
 	overviewCalls := 0
 	d := pluginserver.NewDispatcher()
-	require.NoError(t, d.Register(cmdBgp, func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.Register(cmdBgpPeer, func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		overviewCalls++
-		return handleBgpOverview(ctx, validated)
-	}, "BGP speaker and peer overview"))
+		return handleBgpPeers(ctx, validated)
+	}, "The BGP peer rows"))
 	require.NoError(t, d.Register(cmdBgpUpdateDelay, handleBgpUpdateDelay, "BGP startup update-delay hold"))
 	ctx := newTestContext(newStage3OverviewReactor())
 
-	// word is the default peer key's value one word after `show bgp` is; it is
+	// word is the default peer key's value one word after `show bgp peer` is; it is
 	// "" for two or more words, which are never that value.
 	cases := []struct {
 		input string
 		word  string
 	}{
-		{"show bgp peer", "peer"},
-		{"show bgp peer history", ""},
-		{"show bgp peer rib", ""},
-		{"show bgp health", "health"},
-		{"show bgp family ipv4 unicast", ""},
-		{"show bgp family", "family"},
+		{"show bgp peer peer", "peer"},
+		{"show bgp peer peer history", ""},
+		{"show bgp peer peer rib", ""},
+		{"show bgp peer health", "health"},
+		{"show bgp peer family ipv4 unicast", ""},
+		{"show bgp peer family", "family"},
 	}
 
 	for _, tc := range cases {
@@ -591,8 +615,8 @@ func TestShowBGPRetiredPathsRefuseWithFixes(t *testing.T) {
 					"two or more words are refused before resolution, so the show bgp handler must not run for %q", tc.input)
 				return
 			}
-			assertUnmatchedPeer(t, err, tc.word, "show bgp | limit peer edge1")
-			assert.Contains(t, resp.Error, "fix: show bgp | limit peer edge1")
+			assertUnmatchedPeer(t, err, tc.word, "show bgp peer | limit peer edge1")
+			assert.Contains(t, resp.Error, "fix: show bgp peer | limit peer edge1")
 			assert.Equal(t, before+1, overviewCalls,
 				"one word runs as its pipe form, which the show bgp handler refuses: %q", tc.input)
 		})
@@ -600,7 +624,7 @@ func TestShowBGPRetiredPathsRefuseWithFixes(t *testing.T) {
 
 	// The counter is live: the bare command reaches the handler.
 	before := overviewCalls
-	resp, err := d.Dispatch(ctx, cmdBgp)
+	resp, err := d.Dispatch(ctx, cmdBgpPeer)
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)

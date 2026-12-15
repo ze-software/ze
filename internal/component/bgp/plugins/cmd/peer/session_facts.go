@@ -22,7 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// pipeOpSessionFacts is the declared pipe operation on `show bgp`
+// pipeOpSessionFacts is the declared pipe operation on `show bgp peer`
 // that projects structured, deterministically ordered per-session peer facts.
 const pipeOpSessionFacts = "session-facts"
 
@@ -71,22 +71,33 @@ func peerInspectionMissingSenderError() (*plugin.Response, error) {
 	return plugin.OperatorErrorResponse(fault), fault
 }
 
-// showBGPBusPrefix is the admitted bus command prefix required for plugin
-// peer inspection authorization (`cli:show bgp` or a more specific path
+// showBGPPeerBusPrefix is the admitted bus command prefix required for plugin
+// peer inspection authorization (`cli:show bgp peer` or a more specific path
 // beneath it).
-const showBGPBusPrefix = "cli:show bgp"
+const showBGPPeerBusPrefix = "cli:show bgp peer"
 
-func isShowBGPBusMessage(msg string) bool {
-	if msg == showBGPBusPrefix {
+func isShowBGPPeerBusMessage(msg string) bool {
+	if msg == showBGPPeerBusPrefix {
 		return true
 	}
-	return strings.HasPrefix(msg, showBGPBusPrefix+" ")
+	return strings.HasPrefix(msg, showBGPPeerBusPrefix+" ")
+}
+
+// showBGPBusMessage is the bus message of bare `show bgp`, which answers every
+// configured peer's row too. A plugin caller is admitted on that message alone
+// and sees the peers its grant admits for it: a grant of `cli:show bgp` covers
+// it, and a grant of `cli:show bgp peer` does not, since a grant covers the
+// paths below its own and not the shorter one above it.
+const showBGPBusMessage = "cli:show bgp"
+
+func isShowBGPBusMessage(msg string) bool {
+	return msg == showBGPBusMessage
 }
 
 func peerInspectionMissingBusContextError() (*plugin.Response, error) {
 	fault := opererr.New(
 		"peer inspection refused for plugin caller without bus authorization context",
-		"the server delivery graph or admitted cli:show bgp bus message is missing",
+		"the server delivery graph or admitted cli:show bgp peer bus message is missing",
 		"show bus delivery",
 	)
 	return plugin.OperatorErrorResponse(fault), fault
@@ -112,144 +123,86 @@ func peerInspectionPreviewError(cause error) (*plugin.Response, error) {
 	return plugin.OperatorErrorResponse(fault), fault
 }
 
-// authorizeLiveOverviewPeers enforces canonical per-peer bus authorization for
-// `show bgp` and all of its live pipe views (`| status`, `| summary`,
-// `| extensive`, `| capabilities`, `| statistics`, `| history`, `| recursive`,
-// `| get`). Operator callers see all live peers; plugin callers see only the
-// peers admitted by their compiled `cli:show bgp` grant on the active delivery
-// graph. A zero-value Sender is refused fail-closed.
-func authorizeLiveOverviewPeers(ctx *pluginserver.CommandContext) ([]plugin.PeerInfo, *plugin.Response, error) {
-	if ctx == nil {
-		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
-	}
-	if ctx.Reactor() == nil {
-		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
-	}
-	if _, bareCoord := ctx.Reactor().(*plugin.Coordinator); bareCoord {
-		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
-	}
-	if ctx.Sender.IsOperator() {
-		return ctx.Reactor().Peers(), nil, nil
-	}
-	procName, isProc := ctx.Sender.Process()
-	if !isProc {
-		errResp, err := peerInspectionMissingSenderError()
-		return nil, errResp, err
-	}
-	if ctx.Server == nil {
-		errResp, err := peerInspectionMissingBusContextError()
-		return nil, errResp, err
-	}
-	if !isShowBGPBusMessage(ctx.BusCLIMessage) {
-		errResp, err := peerInspectionMissingBusContextError()
-		return nil, errResp, err
-	}
-
-	senderPath := plugin.EndpointPath(procName)
-	for range maxSnapshotRetries {
-		if ctx.Server.ReloadInProgress() {
-			errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrReloadInProgress)
-			return nil, errResp, err
-		}
-		genBefore := ctx.Server.AppliedGen()
-		graphBefore := ctx.Server.DeliveryGraph()
-		if graphBefore == nil {
-			errResp, err := peerInspectionMissingBusContextError()
-			return nil, errResp, err
-		}
-		compiled := graphBefore.Compiled()
-		if compiled == nil {
-			errResp, err := peerInspectionMissingBusContextError()
-			return nil, errResp, err
-		}
-
-		allPeers := ctx.Reactor().Peers()
-		authorized := make([]plugin.PeerInfo, 0, len(allPeers))
-		for i := range allPeers {
-			targetPath := canonicalPeerPath(&allPeers[i])
-			if targetPath == "" {
-				continue
-			}
-			if ok, _ := compiled.MaySend(senderPath, ctx.BusCLIMessage, targetPath); ok {
-				authorized = append(authorized, allPeers[i])
-			}
-		}
-
-		if ctx.Server.ReloadInProgress() {
-			errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrReloadInProgress)
-			return nil, errResp, err
-		}
-		if ctx.Server.AppliedGen() != genBefore {
-			continue
-		}
-		if ctx.Server.DeliveryGraph() != graphBefore {
-			continue
-		}
-		return authorized, nil, nil
-	}
-
-	errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrAppliedConfigChanged)
-	return nil, errResp, err
-}
-
-// handleBgpPeerSessionFacts projects `show bgp [| limit peer <sel>] [| limit family <fam>] | session-facts`
-// as a deterministically ordered list of authorized neutral peer session rows.
+// selectPeerEntries collects the peers one answer covers, authorized for the
+// caller, narrowed by selectors and families, in deterministic order: the live
+// peers, joined with the resolved applied static peers that have no live
+// session, by canonical path, address and configured port. Every answer of
+// `show bgp` and `show bgp peer` reads its peers here, so a configured static
+// peer with no session is a row of every peer answer and not of the session
+// facts alone, and every count of one answer is over this one set.
 //
-// Live peers are joined with resolved applied static peers by canonical path,
-// address, and configured port. Ordinary live-only queries authorize against
-// the active delivery graph with zero preview compilation. Only when a selected
-// resolved static peer has no live object does a plugin query capture applied
-// inputs without acquiring txLock, compile one request-local read preview, and
-// verify the applied snapshot before serializing. A `| limit peer` selector
-// that selects no peer the caller may see is refused (selector_refusal.go).
-func handleBgpPeerSessionFacts(ctx *pluginserver.CommandContext, selectors []string, families []family.Family) (*plugin.Response, error) {
+// Operator callers see every peer. A plugin caller is admitted only on a bus
+// message admits accepts (`cli:show bgp peer` or below for `show bgp peer`,
+// `cli:show bgp` for bare `show bgp`), and sees only the peers its compiled
+// grant admits for that message on the active delivery graph; a zero-value
+// Sender is refused fail-closed. Ordinary live-only queries authorize against
+// the active delivery graph with zero preview compilation. Only when a
+// selected resolved static peer has no live object does a plugin query capture
+// applied inputs without acquiring txLock, compile one request-local read
+// preview, and verify the applied snapshot before serializing.
+//
+// A `| limit peer` selector that selects no peer the caller may see is refused
+// rather than answered with no rows (selector_refusal.go). It is judged on the
+// peers collected with no selector and no family, so a peer the caller's grant
+// hides is neither matched nor listed, and a known peer that lacks a selected
+// family still answers no rows.
+func selectPeerEntries(
+	ctx *pluginserver.CommandContext,
+	selectors []string,
+	families []family.Family,
+	admits func(busMessage string) bool,
+) ([]*sessionFactEntry, *plugin.Response, error) {
 	if ctx == nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
 	}
 	if ctx.Reactor() == nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
 	}
 	if _, bareCoord := ctx.Reactor().(*plugin.Coordinator); bareCoord {
-		return &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
 	}
 
 	isOperator := ctx.Sender.IsOperator()
 	procName, isProc := ctx.Sender.Process()
 	if !isOperator {
 		if !isProc {
-			return peerInspectionMissingSenderError()
+			errResp, err := peerInspectionMissingSenderError()
+			return nil, errResp, err
 		}
 		if ctx.Server == nil {
-			return peerInspectionMissingBusContextError()
+			errResp, err := peerInspectionMissingBusContextError()
+			return nil, errResp, err
 		}
-		if !isShowBGPBusMessage(ctx.BusCLIMessage) {
-			return peerInspectionMissingBusContextError()
+		if !admits(ctx.BusCLIMessage) {
+			errResp, err := peerInspectionMissingBusContextError()
+			return nil, errResp, err
 		}
 	}
 
 	entries, errResp, err := collectAuthorizedSessionFacts(ctx, selectors, families, isOperator, procName)
 	if errResp != nil {
-		return errResp, err
+		return nil, errResp, err
 	}
 	if len(entries) == 0 {
 		if len(selectors) > 0 {
-			// A selector that names no peer the caller may see is refused, as
-			// on every other `show bgp` view. The entries collected with no
-			// selector and no family are the peers the caller may see, so a
-			// peer its grant hides is neither matched nor listed, and a known
-			// peer that lacks a selected family still answers no rows.
 			visible, visibleResp, visibleErr := collectAuthorizedSessionFacts(ctx, nil, nil, isOperator, procName)
 			if visibleResp != nil {
-				return visibleResp, visibleErr
+				return nil, visibleResp, visibleErr
 			}
 			if selector, unmatched := unmatchedSessionFactSelector(visible, selectors); unmatched {
-				return unmatchedSelectorResponse(selector, sessionFactKnownPeers(visible))
+				refusal, refusalErr := unmatchedSelectorResponse(selector, sessionFactKnownPeers(visible))
+				return nil, refusal, refusalErr
 			}
 		}
 	}
 
 	slices.SortFunc(entries, compareSessionFactEntries)
+	return entries, nil, nil
+}
 
+// buildSessionFactsResponse projects `show bgp peer | session-facts`: one
+// neutral session row for each selected peer, in the order entries holds.
+func buildSessionFactsResponse(entries []*sessionFactEntry) *plugin.Response {
 	rows := make([]map[string]any, 0, len(entries))
 	for _, entry := range entries {
 		if entry.live {
@@ -258,13 +211,12 @@ func handleBgpPeerSessionFacts(ctx *pluginserver.CommandContext, selectors []str
 			rows = append(rows, buildConfiguredOnlyFactsRow(entry.applied))
 		}
 	}
-
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
 			fieldPeers: rows,
 		},
-	}, nil
+	}
 }
 
 func collectAuthorizedSessionFacts(
@@ -812,7 +764,6 @@ func buildSessionFactsRow(p *plugin.PeerInfo) map[string]any {
 
 	if p.Name != "" {
 		row[fieldName] = p.Name
-		row[fieldPeer] = p.Name
 	}
 	if p.GroupName != "" {
 		row[fieldGroup] = p.GroupName
@@ -911,7 +862,6 @@ func buildConfiguredOnlyFactsRow(sp *plugin.AppliedPeerInfo) map[string]any {
 	}
 	if sp.Name != "" {
 		row[fieldName] = sp.Name
-		row[fieldPeer] = sp.Name
 	}
 	if sp.GroupName != "" {
 		row[fieldGroup] = sp.GroupName

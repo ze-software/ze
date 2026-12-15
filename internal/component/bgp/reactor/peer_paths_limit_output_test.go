@@ -17,8 +17,8 @@ import (
 
 // TestPeerPathsLimitOutputAbsence defends the operator distinction between an
 // enforced maximum and no limit. Real negotiation is projected through the peer
-// fact producer, both peer inspection views, and the standard text/JSON
-// renderers. The positive, different-valued directions are exercised over live
+// fact producer, the `show bgp peer` row and its `| capabilities` alias, and the
+// standard text/JSON renderers. The positive, different-valued directions are exercised over live
 // SSH by fixture plugin/paths-limit-live before its independent receiver exits.
 func TestPeerPathsLimitOutputAbsence(t *testing.T) {
 	for _, state := range []string{"absent", "zero", "disconnected"} {
@@ -45,62 +45,62 @@ func TestPeerPathsLimitOutputAbsence(t *testing.T) {
 			require.NoError(t, err)
 			ctx := &pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
 
+			// `show bgp peer` (ze-bgp:peers, handleBgpPeers) answers the selected
+			// peer's row, whose capabilities branch carries negotiation-complete
+			// and any paths-limit. The `| capabilities` alias is expanded by the
+			// dispatcher into a `| select` over that row, so the handler answers
+			// the same rows for both surfaces and the render applies the alias.
+			var handler pluginserver.Handler
+			for _, reg := range pluginserver.AllBuiltinRPCs() {
+				if reg.WireMethod == "ze-bgp:peers" {
+					handler = reg.Handler
+					break
+				}
+			}
+			require.NotNil(t, handler)
+			args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+				{Name: "limit", Args: []string{"peer", p.Settings().Address.String()}},
+			})
+			response, err := handler(ctx, args)
+			require.NoError(t, err)
+			require.Equal(t, plugin.StatusDone, response.Status)
+			payload, err := json.Marshal(response.Data)
+			require.NoError(t, err)
+
 			for _, surface := range []struct {
-				name string
-				pipe string
+				name  string
+				pipes string
 			}{
-				{name: "capabilities", pipe: "capabilities"},
-				{name: "detail", pipe: "extensive"},
+				{name: "capabilities", pipes: " | capabilities"},
+				{name: "row", pipes: ""},
 			} {
 				t.Run(surface.name, func(t *testing.T) {
-					var handler pluginserver.Handler
-					for _, reg := range pluginserver.AllBuiltinRPCs() {
-						if reg.WireMethod == "ze-bgp:overview" {
-							handler = reg.Handler
-							break
-						}
-					}
-					require.NotNil(t, handler)
-					args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
-						{Name: "limit", Args: []string{"peer", p.Settings().Address.String()}},
-						{Name: surface.pipe},
-					})
-					response, err := handler(ctx, args)
-					require.NoError(t, err)
-					require.Equal(t, plugin.StatusDone, response.Status)
-					payload, err := json.Marshal(response.Data)
-					require.NoError(t, err)
-
 					for _, format := range []string{"json", "text"} {
 						_, render, refusal := command.ProcessPipesDefaultFormatChecked(
-							"show bgp | limit peer "+p.Settings().Address.String()+" | "+surface.pipe+" | "+format,
+							"show bgp peer | limit peer "+p.Settings().Address.String()+surface.pipes+" | "+format,
 							"",
 						)
 						require.Empty(t, refusal)
 						answer := render(string(payload))
 						assert.NotContains(t, answer, "paths-limit", "%s must not look enforced in %s", state, format)
 						if format == "json" {
-							var row map[string]any
-							if surface.pipe == "capabilities" {
-								var decoded struct {
-									Peers []map[string]any `json:"peers"`
-								}
-								require.NoError(t, json.Unmarshal([]byte(answer), &decoded))
-								require.Len(t, decoded.Peers, 1)
-								row = decoded.Peers[0]
-							} else {
-								var decoded struct {
-									Peers []struct {
-										Address      string         `json:"address"`
-										Capabilities map[string]any `json:"capabilities"`
-									} `json:"peers"`
-								}
-								require.NoError(t, json.Unmarshal([]byte(answer), &decoded))
-								require.Len(t, decoded.Peers, 1)
-								assert.Equal(t, p.Settings().Address.String(), decoded.Peers[0].Address)
-								row = decoded.Peers[0].Capabilities
+							// `| limit` is a row-shaping step, so `| json` wraps the row
+							// list as {"data": [...], "pipe": [...]} (injectPipeMeta,
+							// internal/component/command/pipe.go).
+							var envelope struct {
+								Data []struct {
+									Address      string         `json:"address"`
+									Capabilities map[string]any `json:"capabilities"`
+								} `json:"data"`
+								Pipe []map[string]any `json:"pipe"`
 							}
-							assert.Equal(t, state != "disconnected", row["negotiation-complete"])
+							require.NoError(t, json.Unmarshal([]byte(answer), &envelope))
+							require.NotEmpty(t, envelope.Pipe, "the json answer must carry the pipe metadata of its row-shaping steps")
+							rows := envelope.Data
+							require.Len(t, rows, 1)
+							assert.Equal(t, p.Settings().Address.String(), rows[0].Address)
+							require.NotNil(t, rows[0].Capabilities, "the %s row holds no capabilities branch", surface.name)
+							assert.Equal(t, state != "disconnected", rows[0].Capabilities["negotiation-complete"])
 						}
 					}
 				})

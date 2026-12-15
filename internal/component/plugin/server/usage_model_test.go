@@ -467,15 +467,15 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			selectors: map[string]string{"selector": "edge1"},
 		},
 		{
-			path:      "show bgp",
-			input:     "show bgp | limit peer edge1",
+			path:      "show bgp peer",
+			input:     "show bgp peer | limit peer edge1",
 			args:      []string{},
 			limitKeys: []string{"peer", "family"},
 			pipeOps:   []command.PipeOperation{{Name: pipeOpLimit, Args: []string{"peer", "edge1"}}},
 		},
 		{
-			path:      "show bgp",
-			input:     "show bgp | limit peer edge1 | history",
+			path:      "show bgp peer",
+			input:     "show bgp peer | limit peer edge1 | history",
 			args:      []string{},
 			limitKeys: []string{"peer", "family"},
 			pipeOps: []command.PipeOperation{
@@ -794,7 +794,7 @@ func TestCommandsThatTakeNoInheritedValueKeepTheirBareForm(t *testing.T) {
 	require.NoError(t, err)
 	argDefs := yang.PathToArgDefs(loader)
 
-	for _, path := range []string{"show bgp", "show bgp rib"} {
+	for _, path := range []string{"show bgp peer", "show bgp rib"} {
 		t.Run(path, func(t *testing.T) {
 			assert.Empty(t, argDefs[path], "the container's leaf reached a command that takes none")
 

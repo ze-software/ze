@@ -774,9 +774,12 @@ func (s *Session) handleRouteRefresh(body []byte) error {
 	// received the 'Enhanced Route Refresh Capability' from a peer." Section 4
 	// scopes the operation half the same way. A peer that did not send
 	// capability 70 is still speaking RFC 2918, so every well-formed message is
-	// a normal ROUTE-REFRESH; when Enhanced Route Refresh is negotiated, only
-	// subtype 0 is a normal request (subtypes 1 and 2 are BoRR and EoRR).
-	if s.negotiated.EnhancedRouteRefresh && rr.Subtype != message.RouteRefreshNormal {
+	// a normal ROUTE-REFRESH; from a peer that sent it, only subtype 0 is a
+	// normal request (subtypes 1 and 2 are BoRR and EoRR). That answer is taken
+	// once, before this handler runs: processValidatedMessage hands it the body
+	// normalizeReceivedRouteRefresh made, whose third octet is 0 for a peer that
+	// did not send the capability, so this handler tests no capability itself.
+	if rr.Subtype != message.RouteRefreshNormal {
 		return nil
 	}
 

@@ -1,4 +1,4 @@
-// Design: docs/architecture/api/commands.md — Stage 2 `summary` override and `peers` alias on `show bgp` and `show bgp family`
+// Design: docs/architecture/api/commands.md — Stage 2 `summary` override on `show bgp`; `show bgp peer` declares no `peers` alias
 package peer
 
 import (
@@ -17,14 +17,15 @@ import (
 )
 
 // VALIDATES: `show bgp` declares `summary` as a PipeFilter override (ArgNone,
-// not an alias) and keeps `peers` as an alias expanding to `select peers`, while
-// retired `show bgp family` carries neither.
-// PREVENTS: `summary` colliding with the catalog operator in checkAlias, or
-// `peers` retaining the retired `display` operator.
+// not an alias), `show bgp peer` declares neither a `summary` override nor a
+// `peers` alias, and a path below `show bgp peer` carries neither
+// (docs/architecture/api/commands.md, Design decisions, the third 2026-12-14
+// row).
+// PREVENTS: `summary` colliding with the catalog operator in checkAlias, or a
+// `| peers` view naming the peer subject a second time.
 func TestBgpSummaryRegisteredAsOverrideAndPeersAsSelectAlias(t *testing.T) {
-	filters := command.PipeFiltersForCommand(cmdBgp)
 	foundSummary := false
-	for _, f := range filters {
+	for _, f := range command.PipeFiltersForCommand(cmdBgp) {
 		if f.Name == pipeOpSummary {
 			foundSummary = true
 			assert.Equal(t, command.ArgNone, f.Argument)
@@ -32,29 +33,36 @@ func TestBgpSummaryRegisteredAsOverrideAndPeersAsSelectAlias(t *testing.T) {
 		}
 	}
 	assert.True(t, foundSummary, "%s must declare a summary override", cmdBgp)
+	for _, f := range command.PipeFiltersForCommand(cmdBgpPeer) {
+		assert.NotEqual(t, pipeOpSummary, f.Name, "%s must leave `| summary` to the generic operator", cmdBgpPeer)
+	}
 
-	aliases := command.AliasesForCommand(cmdBgp)
+	// The subject is the peer list, so it declares no `peers` alias
+	// (docs/architecture/api/commands.md, Design decisions, 2026-12-14).
+	aliases := command.AliasesForCommand(cmdBgpPeer)
 	foundPeers := false
 	for _, a := range aliases {
-		assert.NotEqual(t, pipeOpSummary, a.Name, "summary must not remain an alias on %s", cmdBgp)
-		if a.Name == "peers" {
+		assert.NotEqual(t, pipeOpSummary, a.Name, "summary must not remain an alias on %s", cmdBgpPeer)
+		if a.Name == fieldPeers {
 			foundPeers = true
-			assert.Equal(t, "select peers", a.Expansion)
 		}
 	}
-	assert.True(t, foundPeers, "%s must declare the peers alias", cmdBgp)
+	assert.False(t, foundPeers, "%s is the peer list and must declare no peers alias", cmdBgpPeer)
+	for _, a := range command.AliasesForCommand(cmdBgp) {
+		assert.NotEqual(t, pipeOpSummary, a.Name, "summary must not remain an alias on %s", cmdBgp)
+	}
 
-	assert.Empty(t, command.PipeFiltersForCommand("show bgp family"), "retired show bgp family must not inherit show bgp pipe filters")
-	assert.Empty(t, command.AliasesForCommand("show bgp family"), "retired show bgp family must not inherit show bgp aliases")
+	assert.Empty(t, command.PipeFiltersForCommand("show bgp family"), "a word below show bgp must not inherit its summary and status overrides")
+	assert.Empty(t, command.AliasesForCommand("show bgp family"), "a word below show bgp must not inherit its aliases")
 }
 
-// VALIDATES: `show bgp | summary`, `show bgp | limit family ipv4/unicast | summary`,
-// and `show bgp | peers` work end-to-end through Dispatcher.Dispatch and the
-// pipe engine, emitting router/table aggregates plus compact 19-column peer
-// rows for `summary` and full peer rows alone for `peers`.
+// VALIDATES: `show bgp | summary` and `show bgp | select peers` work end-to-end
+// through Dispatcher.Dispatch
+// and the pipe engine, emitting router/table aggregates plus compact 19-column
+// peer rows for `summary` and full peer rows alone for `| select peers`.
 // PREVENTS: migrating `summary` from alias to override from dropping aggregates,
-// leaking non-summary counters, breaking text column labels, or breaking
-// `| peers`.
+// leaking non-summary counters, breaking text column labels, or losing the
+// full peer rows once `| peers` went.
 func TestBgpSummaryOverrideAndPeersAliasEndToEnd(t *testing.T) {
 	established := time.Date(2026, 12, 1, 15, 30, 0, 123, time.UTC)
 	reactor := &mockReactor{
@@ -103,12 +111,13 @@ func TestBgpSummaryOverrideAndPeersAliasEndToEnd(t *testing.T) {
 	}
 	ctx := newDispatchContext(reactor)
 
+	// `show bgp` takes no `| limit`, so the summary is never scoped to a
+	// family (docs/architecture/api/commands.md, Design decisions, the third
+	// 2026-12-14 row).
 	for _, tc := range []struct {
-		path   string
-		scoped bool
+		path string
 	}{
-		{path: "show bgp", scoped: false},
-		{path: "show bgp | limit family ipv4/unicast", scoped: true},
+		{path: "show bgp"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, tc.path+" | summary | json")
@@ -125,10 +134,6 @@ func TestBgpSummaryOverrideAndPeersAliasEndToEnd(t *testing.T) {
 			assert.EqualValues(t, 1, doc["peers-established"])
 			assert.EqualValues(t, 8192, doc[fieldPeerOutgoingBufferBytes])
 			assert.EqualValues(t, 512, doc[fieldPeerRecordBytes])
-			if tc.scoped {
-				assert.Equal(t, "ipv4/unicast", doc["family"])
-				assert.EqualValues(t, 2, doc["peers-in-family"])
-			}
 
 			peersRaw, ok := doc[fieldPeers].([]any)
 			require.True(t, ok)
@@ -137,7 +142,7 @@ func TestBgpSummaryOverrideAndPeersAliasEndToEnd(t *testing.T) {
 			up, ok := peersRaw[0].(map[string]any)
 			require.True(t, ok)
 			assert.Equal(t, "192.0.2.1", up[fieldAddress])
-			assert.Equal(t, "edge1", up[fieldPeer])
+			assert.Equal(t, "edge1", up[fieldName])
 			assert.Equal(t, "established", up[fieldState])
 			assert.Equal(t, "established", up[fieldPeerState])
 			assert.Equal(t, "none", up[fieldStateReason])
@@ -177,7 +182,8 @@ func TestBgpSummaryOverrideAndPeersAliasEndToEnd(t *testing.T) {
 			assert.NotContains(t, textOut, "session-messages")
 			assert.NotContains(t, textOut, fieldConnectionsDropped)
 
-			peersResp, err := ctx.Server.Dispatcher().Dispatch(ctx, tc.path+" | peers | json")
+			// `| select peers` is what the retired `| peers` alias expanded to.
+			peersResp, err := ctx.Server.Dispatcher().Dispatch(ctx, tc.path+" | select peers | json")
 			require.NoError(t, err)
 			peersJSON, ok := peersResp.Data.(plugin.RawJSON)
 			require.True(t, ok)
@@ -196,23 +202,34 @@ func TestBgpSummaryOverrideAndPeersAliasEndToEnd(t *testing.T) {
 	}
 }
 
-// VALIDATES: `| capabilities` typed after the `| summary` override on
-// `show bgp` is refused when the line is built, its fix the line holding
-// only the later view; `| summary` typed after `| capabilities` is not handed
-// to the command, which is handed the capabilities view alone and the engine
-// runs the generic `| summary` over its answer.
+// VALIDATES: a second view of `show bgp peer`'s own name (`| session-facts`
+// after `| history`) is refused when the line is built, its fix the line
+// holding only the later view; `| status` typed after the `| summary` override
+// on `show bgp` is not handed to the command, since `status` is a generic
+// name and the command's data ends at its first view, so the command is
+// handed `| summary` alone and the engine runs the generic `| status` over
+// that answer; `| summary` typed after `| capabilities` on `show bgp peer` is
+// not handed to the command, since `| capabilities` is an alias of a
+// `| select` and `show bgp peer` declares no `| summary`, so the engine runs
+// the generic `| summary` over its rows.
 // PREVENTS: a multi-view pipe chain reaching the handler, which refuses two
 // views as an internal fault (TestShowBGPTwoViewsAreAnInternalFault).
 func TestBgpSummaryOverrideConflictsWithCapabilitiesView(t *testing.T) {
 	ctx := newDispatchContext(&mockReactor{})
-	_, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp | summary | capabilities")
+	_, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | history | session-facts")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "fix: show bgp | capabilities")
+	assert.Contains(t, err.Error(), "fix: show bgp peer | session-facts")
 
-	line, err := command.ReadDispatchLine("show bgp | capabilities | summary")
+	summaryLine, err := command.ReadDispatchLine("show bgp | summary | status")
+	require.NoError(t, err)
+	require.NoError(t, summaryLine.ResidualRefusal())
+	summaryDeclared := summaryLine.DeclaredOperations()
+	require.Len(t, summaryDeclared, 1, "the command is handed one view: %+v", summaryDeclared)
+	assert.Equal(t, pipeOpSummary, summaryDeclared[0].Name)
+
+	line, err := command.ReadDispatchLine("show bgp peer | capabilities | summary")
 	require.NoError(t, err)
 	require.NoError(t, line.ResidualRefusal())
 	declared := line.DeclaredOperations()
-	require.Len(t, declared, 1, "the command is handed one view: %+v", declared)
-	assert.Equal(t, pipeOpCapabilities, declared[0].Name)
+	assert.Empty(t, declared, "the command is handed no view: %+v", declared)
 }

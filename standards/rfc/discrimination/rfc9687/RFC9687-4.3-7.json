@@ -3,12 +3,12 @@
     "rid": "RFC9687-4.3-7",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc9687_expiry_transition_test.go::TestRFC9687ExpiryFirstLeavesEstablishedForIdle",
-    "unit-sha": "aeb55f58b18819fe",
+    "unit-sha": "9004141b9641d284",
     "claim-sha": "4fe9aa0b06f3c7ab",
     "route": "mutant",
     "producer": "internal/component/bgp/fsm/fsm.go::handleEstablished",
     "producer-sha": "3e7bb5debdb37d11",
-    "break": "line 1275: \"f.change(StateIdle)\" -\u003e \"f.change(StateActive)\""
+    "break": "line 1276: \"f.change(StateIdle)\" -\u003e \"f.change(StateActive)\""
   },
   {
     "rid": "RFC9687-4.3-7",
@@ -36,11 +36,11 @@
     "rid": "RFC9687-4.3-7",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc9687_valid_blocked_test.go::TestRFC9687ValidSendHoldExpiresBehindBlockedKeepalive",
-    "unit-sha": "acdca3e9075bebb7",
+    "unit-sha": "2891466819562ca1",
     "claim-sha": "db9b1288970544e5",
     "route": "mutant",
     "producer": "internal/component/bgp/fsm/fsm.go::handleEstablished",
     "producer-sha": "3e7bb5debdb37d11",
-    "break": "line 1275: \"f.change(StateIdle)\" -\u003e \"f.change(StateActive) // MUTATION-APPLIED\""
+    "break": "line 1276: \"f.change(StateIdle)\" -\u003e \"f.change(StateActive)\""
   }
 ]

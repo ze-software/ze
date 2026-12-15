@@ -1,7 +1,7 @@
 // Design: docs/guide/command-reference.md -- the operator-facing half of
 // PATHS-LIMIT, capability 76 (draft-abraitis-idr-addpath-paths-limit). The
 // number that silently caps what Ze announces to a peer must be readable from
-// `show bgp | extensive` and `show bgp | capabilities`, in both
+// the `show bgp peer` row and `show bgp peer | capabilities`, in both
 // directions, from the negotiated state.
 //
 // VALIDATES: addPathsLimitFields writes capabilities.paths-limit for both
@@ -13,11 +13,13 @@
 package peer
 
 import (
+	"encoding/json"
 	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -40,12 +42,6 @@ func pathsLimitReactor(addPath map[string]string, send, receive map[string]uint1
 			NegotiatedPathsLimitSend:    send,
 			NegotiatedPathsLimitReceive: receive,
 		}},
-		peerCaps: &plugin.PeerCapabilitiesInfo{
-			Families:          []string{"ipv4/unicast"},
-			AddPath:           addPath,
-			PathsLimitSend:    send,
-			PathsLimitReceive: receive,
-		},
 	}
 }
 
@@ -103,20 +99,40 @@ func TestPeerCapabilitiesShowsBothPathsLimitDirections(t *testing.T) {
 		map[string]uint16{"ipv4/unicast": 4},
 		map[string]uint16{"ipv4/unicast": 8},
 	)
-	ctx := newTestContext(reactor)
 
-	response, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpCapabilities))
+	capabilities := capabilitiesAliasBranch(t, reactor)
+	limits, hasLimits := capabilities["paths-limit"].(map[string]any)
+	require.True(t, hasLimits, "the capabilities branch holds no paths-limit: %#v", capabilities)
+	require.Equal(t, map[string]any{"ipv4/unicast": float64(4)}, limits["send"],
+		"send carries the peer's advertised limit, which caps what Ze announces to it")
+	require.Equal(t, map[string]any{"ipv4/unicast": float64(8)}, limits["receive"],
+		"receive carries Ze's own advertised limit, the request the peer is asked to respect")
+}
+
+// capabilitiesAliasBranch answers the capabilities branch of the one row
+// `show bgp peer | limit peer 192.0.2.1 | capabilities` answers: the handler
+// answers the selected peer's row, and the registered `| capabilities` alias,
+// a `| select name address state capabilities` over that row, shapes it. The
+// branch is read from the JSON the alias produced, so a key the select drops
+// is a key the operator never sees.
+func capabilitiesAliasBranch(t *testing.T, reactor *mockReactor) map[string]any {
+	t.Helper()
+
+	response, err := handleBgpPeers(newTestContext(reactor), peerLimitArgs("192.0.2.1"))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, response.Status)
+	encoded, err := json.Marshal(response.Data)
+	require.NoError(t, err)
 
-	negotiated, isMap := firstPeerRow(t, response)["negotiated"].(map[string]any)
-	require.True(t, isMap, "the negotiated block is not a map")
-	limits, hasLimits := negotiated["paths-limit"].(map[string]any)
-	require.True(t, hasLimits, "the negotiated block holds no paths-limit: %#v", negotiated)
-	require.Equal(t, map[string]uint16{"ipv4/unicast": 4}, limits["send"],
-		"send carries the peer's advertised limit, which caps what Ze announces to it")
-	require.Equal(t, map[string]uint16{"ipv4/unicast": 8}, limits["receive"],
-		"receive carries Ze's own advertised limit, the request the peer is asked to respect")
+	line := cmdBgpPeer + " | capabilities | json compact"
+	_, format, refusal := command.ProcessPipesDefaultFormatChecked(line, "")
+	require.Empty(t, refusal, "pipe chain %q must be accepted", line)
+	var rows []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(format(string(encoded))), &rows))
+	require.Len(t, rows, 1, "the selector matches the one configured peer")
+	capabilities, isMap := rows[0][fieldCapabilities].(map[string]any)
+	require.True(t, isMap, "the `| capabilities` row holds no capabilities branch: %#v", rows[0])
+	return capabilities
 }
 
 // TestPeerCapabilitiesOmitsPathsLimitWhenAddPathCarriesNoLimit is the same
@@ -124,13 +140,10 @@ func TestPeerCapabilitiesShowsBothPathsLimitDirections(t *testing.T) {
 // carries no key rather than a zero.
 func TestPeerCapabilitiesOmitsPathsLimitWhenAddPathCarriesNoLimit(t *testing.T) {
 	reactor := pathsLimitReactor(map[string]string{"ipv4/unicast": "both"}, nil, nil)
-	ctx := newTestContext(reactor)
 
-	response, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpCapabilities))
-	require.NoError(t, err)
-
-	negotiated, isMap := firstPeerRow(t, response)["negotiated"].(map[string]any)
-	require.True(t, isMap, "the negotiated block is not a map")
-	_, hasLimits := negotiated["paths-limit"]
-	require.False(t, hasLimits, "the negotiated block holds a paths-limit key: %#v", negotiated)
+	capabilities := capabilitiesAliasBranch(t, reactor)
+	require.Contains(t, capabilities, "add-path",
+		"the branch must carry the negotiated ADD-PATH, or the absent limit proves nothing: %#v", capabilities)
+	_, hasLimits := capabilities["paths-limit"]
+	require.False(t, hasLimits, "the capabilities branch holds a paths-limit key: %#v", capabilities)
 }

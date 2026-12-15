@@ -18,10 +18,10 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// selectorRefusalViews is every view of `show bgp` that narrows by
+// selectorRefusalViews is every view of `show bgp peer` that narrows by
 // `| limit peer`, the bare answer included as "".
 var selectorRefusalViews = []string{
-	"", pipeOpExtensive, pipeOpSummary, pipeOpStatus, pipeOpCapabilities,
+	"", pipeOpSummary, pipeOpStatus, pipeOpCapabilities,
 	pipeOpStatistics, pipeOpHistory, pipeOpSessionFacts,
 }
 
@@ -48,17 +48,16 @@ func selectorRefusalPeers() []plugin.PeerInfo {
 	}
 }
 
-// selectorRefusalDispatcher answers `show bgp` over peers the way the daemon
+// selectorRefusalDispatcher answers `show bgp peer` over peers the way the daemon
 // does, the default-key rewrite of `show bgp <word>` included.
 func selectorRefusalDispatcher(t *testing.T, peers []plugin.PeerInfo) (*pluginserver.Dispatcher, *pluginserver.CommandContext) {
 	t.Helper()
 	reactor := &mockReactor{
-		peers:    peers,
-		peerCaps: &plugin.PeerCapabilitiesInfo{Families: []string{"ipv4/unicast"}},
-		stats:    plugin.ReactorStats{PeerCount: len(peers)},
+		peers: peers,
+		stats: plugin.ReactorStats{PeerCount: len(peers)},
 	}
 	d := pluginserver.NewDispatcher()
-	require.NoError(t, d.Register(cmdBgp, handleBgpOverview, "BGP overview"))
+	require.NoError(t, d.Register(cmdBgpPeer, handleBgpPeers, "The BGP peer rows"))
 	return d, newTestContext(reactor)
 }
 
@@ -71,7 +70,7 @@ func withView(line, view string) string {
 }
 
 // TestShowBgpRefusesAPeerNameNoPeerHolds holds `show bgp <name>` and
-// `show bgp | limit peer <name>` to a refusal, on every view, when no peer
+// `show bgp peer | limit peer <name>` to a refusal, on every view, when no peer
 // holds the name.
 //
 // VALIDATES: the refusal names the selector, says no peer matches it, lists
@@ -81,9 +80,9 @@ func withView(line, view string) string {
 func TestShowBgpRefusesAPeerNameNoPeerHolds(t *testing.T) {
 	d, ctx := selectorRefusalDispatcher(t, selectorRefusalPeers())
 
-	lines := []string{"show bgp ghost"}
+	lines := []string{"show bgp peer ghost"}
 	for _, view := range selectorRefusalViews {
-		lines = append(lines, withView("show bgp | limit peer ghost", view))
+		lines = append(lines, withView("show bgp peer | limit peer ghost", view))
 	}
 	for _, line := range lines {
 		t.Run(line, func(t *testing.T) {
@@ -92,7 +91,7 @@ func TestShowBgpRefusesAPeerNameNoPeerHolds(t *testing.T) {
 			assert.Contains(t, refusal.Why(), "no configured BGP peer that you may see matches it")
 			assert.Contains(t, refusal.Why(), "The peers you may see are edge-1 (192.0.2.1), edge-2 (192.0.2.2), 198.51.100.3")
 			assert.NotContains(t, refusal.Why(), " more")
-			assert.Equal(t, "show bgp | limit peer edge-1", refusal.Fix())
+			assert.Equal(t, "show bgp peer | limit peer edge-1", refusal.Fix())
 		})
 	}
 }
@@ -107,16 +106,16 @@ func TestShowBgpRefusesAnAddressNoPeerHolds(t *testing.T) {
 
 	for _, selector := range []string{"192.0.2.99", "as65099", "203.0.113.*", "192.0.2.98,192.0.2.99"} {
 		for _, view := range selectorRefusalViews {
-			line := withView("show bgp | limit peer "+selector, view)
+			line := withView("show bgp peer | limit peer "+selector, view)
 			t.Run(line, func(t *testing.T) {
 				refusal := dispatchRefused(t, d, ctx, line)
 				assert.Equal(t, "no BGP peer matches "+strconv.Quote(selector), refusal.Problem())
 				assert.Contains(t, refusal.Why(), "edge-1 (192.0.2.1)")
-				assert.Equal(t, "show bgp | limit peer edge-1", refusal.Fix())
+				assert.Equal(t, "show bgp peer | limit peer edge-1", refusal.Fix())
 			})
 		}
 	}
-	refusal := dispatchRefused(t, d, ctx, "show bgp 192.0.2.99")
+	refusal := dispatchRefused(t, d, ctx, "show bgp peer 192.0.2.99")
 	assert.Equal(t, `no BGP peer matches "192.0.2.99"`, refusal.Problem())
 }
 
@@ -134,7 +133,7 @@ func TestShowBgpKnownPeerSelectorsStillAnswer(t *testing.T) {
 
 	for _, view := range selectorRefusalViews {
 		for _, selector := range []string{"edge-2", "192.0.2.2", "198.51.100.3"} {
-			line := withView("show bgp | limit peer "+selector, view)
+			line := withView("show bgp peer | limit peer "+selector, view)
 			t.Run(line, func(t *testing.T) {
 				resp, err := d.Dispatch(ctx, line)
 				require.NoError(t, err)
@@ -143,36 +142,36 @@ func TestShowBgpKnownPeerSelectorsStillAnswer(t *testing.T) {
 			})
 		}
 	}
-	assert.Equal(t, 1, overviewPeerCount(t, d, ctx, "show bgp edge-2"))
-	assert.Equal(t, 1, overviewPeerCount(t, d, ctx, "show bgp 198.51.100.3"))
-	assert.Equal(t, 2, overviewPeerCount(t, d, ctx, "show bgp | limit peer !ghost | limit peer as65001"))
-	assert.Equal(t, 0, overviewPeerCount(t, d, ctx, "show bgp | limit peer edge-1 | limit peer edge-2"),
+	assert.Equal(t, 1, overviewPeerCount(t, d, ctx, "show bgp peer edge-2"))
+	assert.Equal(t, 1, overviewPeerCount(t, d, ctx, "show bgp peer 198.51.100.3"))
+	assert.Equal(t, 2, overviewPeerCount(t, d, ctx, "show bgp peer | limit peer !ghost | limit peer as65001"))
+	assert.Equal(t, 0, overviewPeerCount(t, d, ctx, "show bgp peer | limit peer edge-1 | limit peer edge-2"),
 		"two known peers with none in common answer no rows")
-	assert.Equal(t, 0, overviewPeerCount(t, d, ctx, "show bgp | limit peer edge-1 | limit family ipv6/unicast"),
+	assert.Equal(t, 0, overviewPeerCount(t, d, ctx, "show bgp peer | limit peer edge-1 | limit family ipv6/unicast"),
 		"a known peer that lacks the family answers no rows")
 
 	only, onlyCtx := selectorRefusalDispatcher(t, selectorRefusalPeers()[2:])
-	assert.Equal(t, 0, overviewPeerCount(t, only, onlyCtx, "show bgp | limit peer !edge-1"),
+	assert.Equal(t, 0, overviewPeerCount(t, only, onlyCtx, "show bgp peer | limit peer !edge-1"),
 		"an exclusion of the only peer answers no rows")
 
 	none, noneCtx := selectorRefusalDispatcher(t, nil)
-	assert.Equal(t, 0, overviewPeerCount(t, none, noneCtx, "show bgp | limit peer *"),
+	assert.Equal(t, 0, overviewPeerCount(t, none, noneCtx, "show bgp peer | limit peer *"),
 		"`*` over no peer answers no rows")
 }
 
 // TestShowBgpUnmatchedSelectorWithNoPeerConfigured holds the refusal's fix to
 // the bare command when the caller may see no peer.
 //
-// VALIDATES: the why says no peer is configured and the fix is `show bgp`.
+// VALIDATES: the why says no peer is configured and the fix is `show bgp peer`.
 // PREVENTS: a fix that names a peer that does not exist.
 func TestShowBgpUnmatchedSelectorWithNoPeerConfigured(t *testing.T) {
 	d, ctx := selectorRefusalDispatcher(t, nil)
 
-	for _, line := range []string{"show bgp ghost", "show bgp | limit peer ghost | session-facts"} {
+	for _, line := range []string{"show bgp peer ghost", "show bgp peer | limit peer ghost | session-facts"} {
 		refusal := dispatchRefused(t, d, ctx, line)
 		assert.Equal(t, `no BGP peer matches "ghost"`, refusal.Problem(), "%q", line)
 		assert.Contains(t, refusal.Why(), "no BGP peer that you may see is configured", "%q", line)
-		assert.Equal(t, "show bgp", refusal.Fix(), "%q", line)
+		assert.Equal(t, "show bgp peer", refusal.Fix(), "%q", line)
 	}
 }
 
@@ -194,18 +193,18 @@ func TestShowBgpUnmatchedSelectorListsABoundedNumberOfPeers(t *testing.T) {
 	}
 	d, ctx := selectorRefusalDispatcher(t, peers)
 
-	refusal := dispatchRefused(t, d, ctx, "show bgp ghost")
+	refusal := dispatchRefused(t, d, ctx, "show bgp peer ghost")
 	lastListed := "p" + strconv.Itoa(10+knownPeerListMax-1) + " ("
 	firstUnlisted := "p" + strconv.Itoa(10+knownPeerListMax) + " ("
 	assert.Contains(t, refusal.Why(), "p10 (192.0.2.10)")
 	assert.Contains(t, refusal.Why(), lastListed)
 	assert.NotContains(t, refusal.Why(), firstUnlisted)
 	assert.Contains(t, refusal.Why(), " and 4 more")
-	assert.Equal(t, "show bgp | limit peer p10", refusal.Fix())
+	assert.Equal(t, "show bgp peer | limit peer p10", refusal.Fix())
 }
 
 // TestShowBgpUnmatchedSelectorListsOnlyGrantedPeers holds a plugin caller's
-// refusal to the peers its `cli:show bgp` grant admits.
+// refusal to the peers its `cli:show bgp peer` grant admits.
 //
 // VALIDATES: a peer the grant hides is refused exactly like a peer that does
 // not exist, and neither refusal names a hidden peer, on the live views and
@@ -252,14 +251,14 @@ func TestShowBgpUnmatchedSelectorListsOnlyGrantedPeers(t *testing.T) {
 		Server:              srv,
 		Process:             procs["script-a"],
 		Sender:              plugin.ProcessSender("script-a"),
-		BusCLIMessage:       "cli:show bgp",
-		BusCLIReportMessage: "cli:show bgp",
+		BusCLIMessage:       "cli:show bgp peer",
+		BusCLIReportMessage: "cli:show bgp peer",
 	}
 	d := srv.Dispatcher()
 
-	for _, view := range []string{"", pipeOpExtensive, pipeOpSessionFacts} {
-		hidden := dispatchRefused(t, d, scriptCtx, withView("show bgp | limit peer other", view))
-		missing := dispatchRefused(t, d, scriptCtx, withView("show bgp | limit peer ghost", view))
+	for _, view := range []string{"", pipeOpHistory, pipeOpSessionFacts} {
+		hidden := dispatchRefused(t, d, scriptCtx, withView("show bgp peer | limit peer other", view))
+		missing := dispatchRefused(t, d, scriptCtx, withView("show bgp peer | limit peer ghost", view))
 		for _, refusal := range []string{hidden.Why(), missing.Why()} {
 			assert.Contains(t, refusal, "The peers you may see are edge-a (192.0.2.1)", "view %q", view)
 			assert.NotContains(t, refusal, "edge-b", "view %q", view)
@@ -267,7 +266,7 @@ func TestShowBgpUnmatchedSelectorListsOnlyGrantedPeers(t *testing.T) {
 			assert.NotContains(t, refusal, otherIP.String(), "view %q", view)
 		}
 		assert.Equal(t, missing.Why(), hidden.Why(), "view %q: a hidden peer reads as a missing one", view)
-		assert.Equal(t, "show bgp | limit peer edge-a", hidden.Fix(), "view %q", view)
-		assert.Equal(t, "show bgp | limit peer edge-a", missing.Fix(), "view %q", view)
+		assert.Equal(t, "show bgp peer | limit peer edge-a", hidden.Fix(), "view %q", view)
+		assert.Equal(t, "show bgp peer | limit peer edge-a", missing.Fix(), "view %q", view)
 	}
 }

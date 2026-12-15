@@ -97,15 +97,11 @@ func (s *Session) sourceMessageCallback(next MessageCallback) MessageCallback {
 // messageReceiverForPeer binds lifecycle and policy facts to an exact configured
 // Peer, because two sessions can share an address and use different TCP ports.
 // The caller installs this once before constructing the Peer's first Session.
+// A received ROUTE-REFRESH arrives with its third octet already decided
+// (normalizeReceivedRouteRefresh, called once in processValidatedMessage).
 func (r *Reactor) messageReceiverForPeer(peer *Peer) MessageCallback {
 	return func(captured *Session, address netip.Addr, kind msgtype.MessageType, body []byte, update *wireu.WireUpdate, context bgpctx.ContextID,
 		direction rpc.MessageDirection, buffer BufHandle, meta map[string]any, source string, id uint64) bool {
-		if kind == msgtype.TypeROUTEREFRESH {
-			if direction == rpc.DirectionReceived {
-				// RFC 7313 Section 4 / RFC 2918 Section 3: non-Cap-70 Reserved octet is ignored.
-				body = captured.normalizeReceivedRouteRefresh(body)
-			}
-		}
 		return r.notifyMessageReceiverFrom(peer, captured, address, kind, body, update, context, direction, buffer, meta, source, id)
 	}
 }

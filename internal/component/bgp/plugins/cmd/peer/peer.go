@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strconv"
 	"time"
 
@@ -22,15 +23,20 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// The command path this package's overview handler answers, as an operator types it.
-const cmdBgp = "show bgp"
+// The command paths this package's two inspection handlers answer, as an
+// operator types them: bare `show bgp`, the whole BGP data, and
+// `show bgp peer`, the peer rows.
+const (
+	cmdBgp     = "show bgp"
+	cmdBgpPeer = "show bgp peer"
+)
 
-// Declared command-owned pipe operations and overrides on `show bgp`.
+// Declared command-owned pipe operations, overrides and aliases on `show bgp`
+// and `show bgp peer`.
 const (
 	pipeOpLimit        = "limit"
 	pipeOpStatus       = "status"
 	pipeOpSummary      = "summary"
-	pipeOpExtensive    = "extensive"
 	pipeOpCapabilities = "capabilities"
 	pipeOpStatistics   = "statistics"
 	pipeOpHistory      = "history"
@@ -41,7 +47,17 @@ const (
 	limitKeyFamily     = "family"
 )
 
-// The value kinds of the `| limit` keys of `show bgp`, by the names
+// The expansions of the two pipe aliases of `show bgp peer`: each is a
+// `| select` over the peer rows, so it answers exactly what its expansion
+// answers (docs/architecture/api/commands.md, Design decisions, the third
+// 2026-12-14 row). A peer's capabilities come from the row's one capabilities
+// branch (buildPeerCapabilitiesBranch).
+const (
+	aliasCapabilitiesExpansion = "select name address state capabilities"
+	aliasStatisticsExpansion   = "select name address remote-as state up-down statistics"
+)
+
+// The value kinds of the `| limit` keys of `show bgp peer`, by the names
 // internal/component/bgp/plugin registers them under (ValueKindPeerSelection,
 // ValueKindAddressFamily). A kind is named, never imported: the dispatcher
 // resolves the name when it judges a value.
@@ -50,12 +66,14 @@ const (
 	valueKindAddressFamily = "address-family"
 )
 
-// Additional JSON payload keys written by the unified `show bgp` tree and its
-// pipe views.
+// Additional JSON payload keys written by the `show bgp` and `show bgp peer`
+// answers and their views.
 const (
 	fieldPeersConfigured     = "peers-configured"
 	fieldPeersEstablished    = "peers-established"
 	fieldPeersNotEstablished = "peers-not-established"
+	fieldPeersDown           = "peers-down"
+	fieldPeersAdminDown      = "peers-admin-down"
 	fieldTimers              = "timers"
 	fieldMessages            = "messages"
 	fieldLastNotification    = "last-notification"
@@ -73,22 +91,47 @@ const (
 	fieldReason              = "reason"
 )
 
-// bgpPeerCapabilitiesColumns orders a `| capabilities` row.
-var bgpPeerCapabilitiesColumns = command.ColumnOrder{
-	fieldAddress, fieldPeer, fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail, fieldNextRetry,
-	fieldNegotiationComplete, "negotiated",
-}
-
-// bgpPeerStatisticsColumns orders a `| statistics` row: peer identity and
-// state, cumulative counters, then the per-second rates derived from them.
-var bgpPeerStatisticsColumns = command.ColumnOrder{
-	fieldAddress, fieldPeer, fieldRemoteAS, fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail,
-	fieldNextRetry, fieldUptime,
+// bgpPeerRowColumns orders a full peer row of `show bgp peer`, in the order an
+// operator reads a peer in. Bare `show bgp`'s "peers" list takes the same
+// order less one key (bgpOverviewPeerRowColumns).
+var bgpPeerRowColumns = command.ColumnOrder{
+	fieldAddress, fieldName, fieldRemoteAS, fieldPeerType,
+	fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail, fieldNextRetry,
+	summaryFieldAdministrativeDown, summaryFieldFamilyNegotiated, summaryFieldUpDown, summaryFieldEstablishedAt,
+	summaryFieldBGPVersion, fieldLocalAS, fieldRouterID, fieldUptime,
+	fieldHostname, fieldDomain, fieldDescription, fieldGroup,
+	"state-changed", summaryFieldLastError,
+	summaryFieldMessagesReceived, summaryFieldMessagesSent, "session-messages-received", "session-messages-sent",
+	fieldIncomingQueueUpdates, fieldOutgoingQueueWorkItems, fieldOutgoingBufferBytes,
+	summaryFieldAcceptedPrefixes, summaryFieldSentPrefixes,
+	fieldRoutesAccepted, fieldRoutesSent,
 	fieldUpdatesReceived, fieldUpdatesSent,
 	fieldKeepalivesReceived, fieldKeepalivesSent,
 	fieldEORReceived, fieldEORSent,
-	fieldRateUpdatesReceived, fieldRateUpdatesSent,
-	fieldRateKeepalivesReceived, fieldRateKeepalivesSent,
+	fieldConnectionsEstablished, fieldConnectionsDropped, summaryFieldFlapCount, "connect-retry-counter",
+	fieldConnect, fieldAccept,
+	fieldTimers, fieldMessages, fieldCapabilities, fieldStatistics,
+}
+
+// bgpOverviewPeerRowColumns orders the rows of bare `show bgp`'s "peers" list:
+// the full peer row less family-negotiated, which a row carries only under a
+// `| limit family`, a key `show bgp` does not take (docs/architecture/api/
+// commands.md, Design decisions, the third 2026-12-14 row).
+var bgpOverviewPeerRowColumns = slices.DeleteFunc(slices.Clone(bgpPeerRowColumns), func(name string) bool {
+	return name == summaryFieldFamilyNegotiated
+})
+
+// bgpPeerColumnLabels are the shorter table headings of the peer row fields,
+// on `show bgp peer` and on bare `show bgp` and its views alike.
+var bgpPeerColumnLabels = map[string]string{
+	fieldAddress: "Neighbor", fieldName: "Name", fieldRemoteAS: "Remote AS", fieldLocalAS: "Local AS",
+	summaryFieldBGPVersion: "V", fieldState: "State", fieldPeerState: "Peer state",
+	fieldStateReason: "Reason", summaryFieldAdministrativeDown: "Admin down",
+	summaryFieldUpDown: "Up/Down", summaryFieldEstablishedAt: "Established (UTC)", summaryFieldFamilyNegotiated: "Negotiated",
+	summaryFieldMessagesReceived: "MsgRcvd", summaryFieldMessagesSent: "MsgSent", summaryFieldAcceptedPrefixes: "PfxRcd",
+	fieldIncomingQueueUpdates: "InQ (UPDATEs)", fieldOutgoingQueueWorkItems: "OutQ (work items)",
+	fieldOutgoingBufferBytes: "Out buffer (bytes)", summaryFieldFlapCount: "Flaps", summaryFieldLastError: "Last error",
+	summaryFieldSentPrefixes: "PfxSnt", fieldUptime: "Uptime", fieldDescription: "Description",
 }
 
 // cmdBgpUpdateDelayColumns is the order an operator reads the hold in: is the
@@ -109,7 +152,7 @@ var (
 )
 
 // messageCounters renders one direction of the per-message-type counters that
-// `show bgp` answers under each peer's "messages" object.
+// `show bgp peer` answers under each peer's "messages" object.
 //
 // Both directions go through it, so the received half and the sent half cannot
 // name a message type differently: they were two hand-written tables of the
@@ -129,18 +172,92 @@ func messageCounters(opens, updates, notifications, keepalives, refresh, eor uin
 }
 
 func init() {
-	// Parent overview metadata describes `show bgp` alone. A floor at the next
-	// typed keyword covers all registered branches and sibling subjects without
-	// keeping a second inventory of commands owned by other packages. No word
-	// keeps the metadata: the dispatcher judges every word typed after
-	// `show bgp` (a view, the default `peer` key, or a refusal) before the
-	// pipe chain, so no tail reaches the handler.
+	// Bare `show bgp` answers the whole BGP data and `show bgp peer` the peer
+	// rows (docs/architecture/api/commands.md, Design decisions, the three
+	// 2026-12-14 rows). Each registers a child boundary, so the metadata below
+	// describes that command alone: a floor at the next typed keyword keeps it
+	// off any command another owner registers below it (`show bgp rib`,
+	// `show bgp rpki`, ...), without a second inventory of commands owned by
+	// other packages. No word keeps the metadata: the dispatcher judges every
+	// word typed after either command (a child, a view, the default `peer` key
+	// of `show bgp peer`, or a refusal) before the pipe chain, so no tail
+	// reaches a handler.
 	command.RegisterChildBoundary(cmdBgp)
+	command.RegisterChildBoundary(cmdBgpPeer)
 	registerColumns()
 	registerShapes()
-	registerAliases()
-	command.RegisterDefaultSelector([]string{cmdBgp}, command.SelectByKey(limitKeyPeer))
+	registerColumnLabels()
+	registerBgpPipes()
+	registerBgpPeerPipes()
+
+	pluginserver.RegisterRPCs(
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-teardown", Handler: handleTeardown, RequiresSelector: true},
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-notify", Handler: handlePeerNotify, RequiresSelector: true},
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-disable", Handler: handlePeerDisable, RequiresSelector: true},
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-enable", Handler: handlePeerEnable, RequiresSelector: true},
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-pause", Handler: handleBgpPeerPause, RequiresSelector: true, AcceptsPeerConnection: true},
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-resume", Handler: handleBgpPeerResume, RequiresSelector: true, AcceptsPeerConnection: true},
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-flush", Handler: handleBgpPeerFlush, RequiresSelector: true},
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-clear-advertised", Handler: handleRibClearAdvertised, RequiresSelector: true},
+		// `create bgp peer` and `delete bgp peer` are one pair over one runtime
+		// resource, so the two wire methods carry the create and delete verbs
+		// the verb table pairs, and ze-bgp-api.yang declares both.
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-create", Handler: handleBgpPeerCreate, RequiresSelector: true},
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-delete", Handler: handleBgpPeerDelete, RequiresSelector: true},
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:update-peer-prefix", Handler: handleBgpPeerPrefixUpdate, RequiresSelector: true},
+		// `update bgp config` writes the running peer set to the configuration
+		// file. No selector: the absence of a peer is half of what it
+		// persists, and a selector cannot name a peer that is gone (save.go).
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-save", Handler: handleBgpPeerSave},
+		// The startup convergence hold. No selector: the hold is a property of
+		// the speaker, not of a peer (update_delay.go).
+		pluginserver.RPCRegistration{WireMethod: "ze-bgp:update-delay", Handler: handleBgpUpdateDelay},
+	)
+}
+
+// registerBgpPipes declares the views of bare `show bgp`: `| summary` and the
+// `| status` health check, and the tree walkers over its peer rows. It
+// declares no `| limit` key and so no default selector: a word typed after
+// `show bgp` is a child subject or one of its two views, never a peer.
+func registerBgpPipes() {
 	command.RegisterPipeFilters([]string{cmdBgp},
+		command.PipeFilter{
+			Name:        pipeOpSummary,
+			Description: "The BGP summary: router figures above a compact table of every configured peer",
+			Argument:    command.ArgNone,
+		},
+		command.PipeFilter{
+			Name:        pipeOpStatus,
+			Description: "BGP health: every configured peer, administratively down peers counted apart",
+			Argument:    command.ArgNone,
+		},
+		command.PipeFilter{
+			Name:        pipeOpGet,
+			Description: "Extract a nested branch and re-root it",
+			Argument:    command.ArgText,
+		},
+		command.PipeFilter{
+			Name:        pipeOpDepth,
+			Description: "Expand nested structures and lazy peer branches up to depth N",
+			Argument:    command.ArgCount,
+		},
+		command.PipeFilter{
+			Name:        pipeOpRecursive,
+			Description: "Expand all nested structures including lazy peer history and session facts",
+			Argument:    command.ArgNone,
+		},
+	)
+}
+
+// registerBgpPeerPipes declares the `| limit` keys of `show bgp peer`, its
+// default selector, the two views that work out data of their own for the
+// selected peers, its tree walkers, and the two pipe aliases that are short
+// names for a `| select` over the rows. It declares no `| summary`,
+// `| status` or `| extensive` of BGP's own: the catalog's generic `| summary`
+// and `| status` still answer over the rows, as over any command's rows.
+func registerBgpPeerPipes() {
+	command.RegisterDefaultSelector([]string{cmdBgpPeer}, command.SelectByKey(limitKeyPeer))
+	command.RegisterPipeFilters([]string{cmdBgpPeer},
 		command.PipeFilter{
 			Name:        pipeOpLimit,
 			Description: "Narrow peers by selector or address family",
@@ -151,38 +268,10 @@ func init() {
 				limitKeyFamily: valueKindAddressFamily,
 			},
 		},
-		command.PipeFilter{
-			Name:        pipeOpStatus,
-			Description: "Show BGP speaker health rollups and non-established peer count",
-			Argument:    command.ArgNone,
-		},
-		command.PipeFilter{
-			Name:        pipeOpSummary,
-			Description: "Router statistics and a compact per-peer session table",
-			Argument:    command.ArgNone,
-		},
-		// The views below each build a different answer in place of the peer
-		// rows, as `| status` and `| summary` do: each is marked as replacing
-		// the answer, so the partition hands the command one view at most
-		// (selectPeerViewPipe) and refuses a second with the later one.
-		command.PipeFilter{
-			Name:           pipeOpExtensive,
-			Description:    "Include full peer detail",
-			Argument:       command.ArgNone,
-			ReplacesAnswer: true,
-		},
-		command.PipeFilter{
-			Name:           pipeOpCapabilities,
-			Description:    "Show negotiated capabilities per peer",
-			Argument:       command.ArgNone,
-			ReplacesAnswer: true,
-		},
-		command.PipeFilter{
-			Name:           pipeOpStatistics,
-			Description:    "Show per-peer update statistics with rates",
-			Argument:       command.ArgNone,
-			ReplacesAnswer: true,
-		},
+		// Each view builds a different answer in place of the peer rows: each
+		// is marked as replacing the answer, so the partition hands the
+		// command one view at most (selectViewPipe) and refuses a second with
+		// the later one.
 		command.PipeFilter{
 			Name:           pipeOpHistory,
 			Description:    "Show FSM state transitions across matched peers",
@@ -211,34 +300,22 @@ func init() {
 			Argument:    command.ArgNone,
 		},
 	)
-
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-teardown", Handler: handleTeardown, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-notify", Handler: handlePeerNotify, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-disable", Handler: handlePeerDisable, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-enable", Handler: handlePeerEnable, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-pause", Handler: handleBgpPeerPause, RequiresSelector: true, AcceptsPeerConnection: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-resume", Handler: handleBgpPeerResume, RequiresSelector: true, AcceptsPeerConnection: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-flush", Handler: handleBgpPeerFlush, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-clear-advertised", Handler: handleRibClearAdvertised, RequiresSelector: true},
-		// `create bgp peer` and `delete bgp peer` are one pair over one runtime
-		// resource, so the two wire methods carry the create and delete verbs
-		// the verb table pairs, and ze-bgp-api.yang declares both.
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-create", Handler: handleBgpPeerCreate, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-delete", Handler: handleBgpPeerDelete, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:update-peer-prefix", Handler: handleBgpPeerPrefixUpdate, RequiresSelector: true},
-		// `update bgp config` writes the running peer set to the configuration
-		// file. No selector: the absence of a peer is half of what it
-		// persists, and a selector cannot name a peer that is gone (save.go).
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-save", Handler: handleBgpPeerSave},
-		// The startup convergence hold. No selector: the hold is a property of
-		// the speaker, not of a peer (update_delay.go).
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:update-delay", Handler: handleBgpUpdateDelay},
+	command.RegisterAliases([]string{cmdBgpPeer},
+		command.Alias{
+			Name:        pipeOpCapabilities,
+			Description: "Each peer's negotiated capabilities: " + aliasCapabilitiesExpansion,
+			Expansion:   aliasCapabilitiesExpansion,
+		},
+		command.Alias{
+			Name:        pipeOpStatistics,
+			Description: "Each peer's message statistics and rates: " + aliasStatisticsExpansion,
+			Expansion:   aliasStatisticsExpansion,
+		},
 	)
 }
 
 // registerColumns declares the order the table and text renderers put these
-// commands' columns in. Every name is a JSON key the handler below builds.
+// commands' columns in. Every name is a JSON key the handlers build.
 //
 // The order is the one an operator reads a peer in:
 //
@@ -250,36 +327,20 @@ func init() {
 // It is not alphabetical, which put connections-dropped second and state
 // fifteenth.
 func registerColumns() {
-	// Four orders on `show bgp`: peer rows in human-first reading order, the
-	// router-level overview record beside `peers`, and the `| capabilities` and
-	// `| statistics` row views.
+	// `show bgp peer` answers peer rows alone.
+	command.RegisterColumns([]string{cmdBgpPeer}, bgpPeerRowColumns)
+	// Bare `show bgp` answers the speaker record beside its "peers" rows, and
+	// its two views answer their own records and rows: the `| summary` header
+	// and compact rows, and the `| status` rollup and health rows.
 	command.RegisterColumns([]string{cmdBgp},
 		command.ColumnOrder{
-			fieldAddress, fieldPeer, fieldRemoteAS, fieldPeerType,
-			fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail, fieldNextRetry,
-			summaryFieldAdministrativeDown, summaryFieldFamilyNegotiated, summaryFieldUpDown, summaryFieldEstablishedAt,
-			summaryFieldBGPVersion, fieldLocalAS, fieldRouterID, fieldUptime,
-			fieldHostname, fieldDomain, fieldDescription, fieldGroup,
-			"state-changed", "last-error",
-			summaryFieldMessagesReceived, summaryFieldMessagesSent, "session-messages-received", "session-messages-sent",
-			fieldIncomingQueueUpdates, fieldOutgoingQueueWorkItems, fieldOutgoingBufferBytes,
-			summaryFieldAcceptedPrefixes, summaryFieldSentPrefixes,
-			"routes-received", "routes-accepted", "routes-sent",
-			fieldUpdatesReceived, fieldUpdatesSent,
-			fieldKeepalivesReceived, fieldKeepalivesSent,
-			fieldEORReceived, fieldEORSent,
-			fieldConnectionsEstablished, fieldConnectionsDropped, "flap-count", "connect-retry-counter",
-			fieldConnect, fieldAccept,
-			fieldTimers, fieldMessages, fieldCapabilities, fieldStatistics,
-		},
-		command.ColumnOrder{
 			fieldRouterID, fieldLocalAS, fieldUptime,
-			fieldPeersConfigured, fieldPeersEstablished, fieldPeersNotEstablished,
-			fieldFamily, "peers-in-family", "table-version", "rib-entries", fieldRIBRecordBytes,
-			fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes, fieldPeers,
+			"table-version", "rib-entries",
+			fieldPeersConfigured, fieldPeersEstablished, fieldPeersNotEstablished, fieldPeersDown, fieldPeersAdminDown,
+			"healthy", fieldCount, fieldRIBRecordBytes, fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes, fieldPeers,
 		},
-		bgpPeerCapabilitiesColumns,
-		bgpPeerStatisticsColumns,
+		bgpOverviewPeerRowColumns,
+		command.ColumnOrder(bgpSummaryPeerFields),
 	)
 
 	// `create bgp peer` answers one record: which peer was created, what AS it
@@ -298,23 +359,24 @@ func registerColumns() {
 // registerShapes declares what these commands' answers hold, which decides
 // which pipe operators they are published as supporting and which are refused.
 //
-// `show bgp` carries peer rows in a JSON array (`peers`) beside speaker
-// aggregates, read against the column orders declared above, so it is `tab`.
-// The parent inheritance boundary leaves each branch's shape to its owner.
-// `show bgp update-delay` answers a document here, so this package declares it.
+// `show bgp peer` answers peer rows, a JSON array, and bare `show bgp` the
+// speaker record beside its "peers" rows; both are read against the column
+// orders declared above, so both are `tab`. Each child boundary leaves each
+// branch's shape to its owner. `show bgp update-delay` answers a document
+// here, so this package declares it.
 func registerShapes() {
-	command.RegisterShape([]string{cmdBgp}, command.ShapeTab)
+	command.RegisterShape([]string{cmdBgp, cmdBgpPeer}, command.ShapeTab)
 
-	// `| resolve` and `| origin` act on fields holding an IP address. On
-	// `show bgp`, every peer row holds its IP under "address" and its local
-	// bind address under "local-ip" when known. "peer" holds the configured
-	// peer name, never an IP address. RFC 6286 Section 2.1 makes "router-id"
-	// (and RFC 4456 Section 7 makes "cluster-id") a 4-octet BGP Identifier
-	// rather than an IP address, so neither is declared as an address field.
+	// `| resolve` and `| origin` act on fields holding an IP address. Every
+	// peer row holds its IP under "address" and its local bind address under
+	// "local-ip" when known. "name" holds the configured peer name, never an IP
+	// address. RFC 6286 Section 2.1 makes "router-id" (and RFC 4456 Section 7
+	// makes "cluster-id") a 4-octet BGP Identifier rather than an IP address,
+	// so neither is declared as an address field.
 	//
-	// The parent boundary stops these fields from leaking to sibling `show bgp *`
-	// subjects, each of which declares its own address fields.
-	command.RegisterAddressFields([]string{cmdBgp}, fieldAddress, fieldLocalIP)
+	// Sibling `show bgp *` subjects declare their own address fields; the
+	// boundaries keep these off any command registered below either command.
+	command.RegisterAddressFields([]string{cmdBgp, cmdBgpPeer}, fieldAddress, fieldLocalIP)
 
 	// `update bgp config` answers one record of two string lists and two
 	// scalars (handleBgpPeerSave), which is `doc`. The peer names it lists are
@@ -329,31 +391,15 @@ func registerShapes() {
 	command.RegisterAddressFields([]string{cmdBgpUpdateDelay})
 }
 
-// registerAliases registers table column labels and the `| peers` alias on
-// `show bgp`.
+// registerColumnLabels registers the table column labels of the peer row
+// fields on `show bgp peer` and on bare `show bgp`, whose "peers" rows and
+// views carry the same fields.
 //
-// `| status` and `| summary` are declared overrides on `show bgp` (registered
-// in init), not aliases, because both are standard catalog operators.
-// `| peers` stays an alias expanding to `select peers`, scoped by
-// RegisterChildBoundary so it never leaks onto child commands under `show bgp`.
-func registerAliases() {
-	command.RegisterTableColumnLabels([]string{cmdBgp}, map[string]string{
-		fieldAddress: "Neighbor", fieldPeer: "Peer", fieldRemoteAS: "Remote AS", fieldLocalAS: "Local AS",
-		"bgp-version": "V", fieldState: "State", fieldPeerState: "Peer state",
-		fieldStateReason: "Reason", "administrative-down": "Admin down",
-		"up-down": "Up/Down", "established-at": "Established (UTC)", "family-negotiated": "Negotiated",
-		"messages-received": "MsgRcvd", "messages-sent": "MsgSent", "accepted-prefixes": "PfxRcd",
-		fieldIncomingQueueUpdates: "InQ (UPDATEs)", fieldOutgoingQueueWorkItems: "OutQ (work items)",
-		fieldOutgoingBufferBytes: "Out buffer (bytes)",
-		"sent-prefixes":          "PfxSnt", "uptime": "Uptime", "description": "Description",
-	})
-	command.RegisterAliases([]string{cmdBgp},
-		command.Alias{
-			Name:        fieldPeers,
-			Description: "The peer rows, without the aggregate fields",
-			Expansion:   "select peers",
-		},
-	)
+// `show bgp peer` registers no `| peers` view: the subject is the peer list,
+// so such a view would name the subject a second time
+// (docs/architecture/api/commands.md, Design decisions, 2026-12-14).
+func registerColumnLabels() {
+	command.RegisterTableColumnLabels([]string{cmdBgp, cmdBgpPeer}, bgpPeerColumnLabels)
 }
 
 func peerLimitSelectors(validated command.ValidatedArgs) []string {
@@ -368,14 +414,6 @@ func filterPeersBySelectorValue(ctx *pluginserver.CommandContext, selectorStr st
 		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
 	}
 	return selectPeersBySelector(ctx.Reactor().Peers(), selectorStr), nil, nil
-}
-
-func filterPeersBySelectors(allPeers []plugin.PeerInfo, selectors []string) []plugin.PeerInfo {
-	peers := allPeers
-	for _, selectorStr := range selectors {
-		peers = selectPeersBySelector(peers, selectorStr)
-	}
-	return peers
 }
 
 func selectPeersBySelector(allPeers []plugin.PeerInfo, selectorStr string) []plugin.PeerInfo {
@@ -456,7 +494,7 @@ func excludePeer(all []plugin.PeerInfo, idx int) []plugin.PeerInfo {
 }
 
 // addPeerDetailFields populates the detail and nested operational fields on a
-// `show bgp` peer row, including `timers`, `messages`, `capabilities`,
+// `show bgp peer` peer row, including `timers`, `messages`, `capabilities`,
 // `statistics`, and optional `last-notification`.
 func addPeerDetailFields(row map[string]any, p *plugin.PeerInfo) {
 	rid := p.RouterID
@@ -473,7 +511,6 @@ func addPeerDetailFields(row map[string]any, p *plugin.PeerInfo) {
 		fieldReceived: messageCounters(p.OpensReceived, p.UpdatesReceived, p.NotificationsReceived, p.KeepalivesReceived, p.RefreshReceived, p.EORReceived),
 		fieldSent:     messageCounters(p.OpensSent, p.UpdatesSent, p.NotificationsSent, p.KeepalivesSent, p.RefreshSent, p.EORSent),
 	}
-	row["flap-count"] = p.FlapCount
 	// RFC 4271 §8.1.1 mandatory session attribute 2: "the number of
 	// times a BGP peer has tried to establish a peer session".
 	row["connect-retry-counter"] = p.ConnectRetryCounter
@@ -926,7 +963,7 @@ func flushUnmatchedSelector(flushCtx context.Context, ctx *pluginserver.CommandC
 	if err != nil {
 		var tb textbuf.Buffer
 		msg := tb.Str("flush: no peer matches selector ").Quoted(selector).
-			Str(", so there is no forward-pool queue to drain; give a peer address, a configured peer name or an ASN (see `show bgp`)").String()
+			Str(", so there is no forward-pool queue to drain; give a peer address, a configured peer name or an ASN (see `show bgp peer`)").String()
 		return &plugin.Response{Status: plugin.StatusError, Error: msg}, errFlushNoPeer
 	}
 	if errResp, permErr := pluginserver.PermitSenderPeer(ctx, ip); permErr != nil {
@@ -972,11 +1009,18 @@ func parseRouterID(s string) (uint32, error) {
 	return uint32(n), nil
 }
 
-// buildPeerHistoryResponse builds the flat transition list across matched peers
-// for `show bgp | history` and `show bgp | get history`. Each row carries the
-// peer IP under "address", the configured peer name under "peer" when set, and
-// the transition timestamp, states, and reason.
-func buildPeerHistoryResponse(reactor plugin.ReactorLifecycle, peers []plugin.PeerInfo) (*plugin.Response, error) {
+// peerHistoryKey is the identity the reactor keys a peer's FSM history by: its
+// address and configured port, so two peers on one address read their own.
+func peerHistoryKey(p *plugin.PeerInfo) netip.AddrPort {
+	return netip.AddrPortFrom(p.Address, p.ConfiguredPort)
+}
+
+// buildPeerHistoryResponse builds the flat transition list across the selected
+// peers for `show bgp peer | history`, working out the history of the selected
+// live peers only; a configured peer with no live session has none. Each row
+// carries the peer IP under "address", the configured peer name under "name"
+// when set, and the transition timestamp, states, and reason.
+func buildPeerHistoryResponse(reactor plugin.ReactorLifecycle, entries []*sessionFactEntry) (*plugin.Response, error) {
 	hp, ok := reactor.(plugin.FSMHistoryProvider)
 	if !ok || hp == nil {
 		fault := opererr.New(
@@ -987,13 +1031,19 @@ func buildPeerHistoryResponse(reactor plugin.ReactorLifecycle, peers []plugin.Pe
 		return plugin.OperatorErrorResponse(fault), fault
 	}
 	out := make([]map[string]any, 0)
-	for i := range peers {
-		p := &peers[i]
-		addr := p.Address.String()
-		transitions := hp.PeerFSMHistory(addr)
+	for _, entry := range entries {
+		if !entry.live {
+			continue
+		}
+		// A peer the reactor no longer holds left between the snapshot and
+		// this read: it has no history to show, and the answer says so by
+		// holding no transition of it.
+		transitions, held := hp.PeerFSMHistory(peerHistoryKey(entry.peer))
+		if !held {
+			continue
+		}
 		for j := range transitions {
-			m := buildTransitionRow(p, &transitions[j], true)
-			out = append(out, m)
+			out = append(out, buildTransitionRow(entry.peer, &transitions[j], true))
 		}
 	}
 	return &plugin.Response{
@@ -1006,15 +1056,19 @@ func buildPeerHistoryResponse(reactor plugin.ReactorLifecycle, peers []plugin.Pe
 }
 
 // buildPeerHistoryRows builds the nested per-peer transition slice attached
-// lazily when `show bgp` expands with `| recursive`, `| depth >= 2`, or a
-// `| get` path targeting peer history.
-func buildPeerHistoryRows(hp plugin.FSMHistoryProvider, p *plugin.PeerInfo) []map[string]any {
-	transitions := hp.PeerFSMHistory(p.Address.String())
+// lazily when a peer row expands with `| recursive`, `| depth >= 2`, or a
+// `| get` path targeting peer history. held is false when the reactor no
+// longer holds the peer, and the row then carries no history branch.
+func buildPeerHistoryRows(hp plugin.FSMHistoryProvider, p *plugin.PeerInfo) (rows []map[string]any, held bool) {
+	transitions, held := hp.PeerFSMHistory(peerHistoryKey(p))
+	if !held {
+		return nil, false
+	}
 	out := make([]map[string]any, 0, len(transitions))
 	for i := range transitions {
 		out = append(out, buildTransitionRow(p, &transitions[i], false))
 	}
-	return out
+	return out, true
 }
 
 func buildTransitionRow(p *plugin.PeerInfo, t *plugin.FSMTransitionRecord, includePeerIdentity bool) map[string]any {
@@ -1025,7 +1079,7 @@ func buildTransitionRow(p *plugin.PeerInfo, t *plugin.FSMTransitionRecord, inclu
 	if includePeerIdentity {
 		m[fieldAddress] = p.Address.String()
 		if p.Name != "" {
-			m[fieldPeer] = p.Name
+			m[fieldName] = p.Name
 		}
 	}
 	if !t.Timestamp.IsZero() {

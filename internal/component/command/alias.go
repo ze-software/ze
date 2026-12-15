@@ -16,16 +16,16 @@ import (
 
 // Alias is a name an operator types in place of an operator chain.
 //
-// `show bgp | peers` says what `show bgp | display peers`
-// says. An alias takes no argument and names no other alias, so what it stands
-// for is fixed at registration and readable in one place.
+// `show host | cpu` says what `show host | get cpu` says. An alias takes no
+// argument and names no other alias, so what it stands for is fixed at
+// registration and readable in one place.
 type Alias struct {
 	// Name is the word an operator types after the pipe character.
 	Name string
 	// Description is the line the completer shows beside the name.
 	Description string
 	// Expansion is the operator chain the name stands for, written the way an
-	// operator would type it: "display peers", or "display state | count".
+	// operator would type it: "get cpu", or "select state | count".
 	Expansion string
 }
 

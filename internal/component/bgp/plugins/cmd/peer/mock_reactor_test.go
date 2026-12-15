@@ -28,7 +28,6 @@ type mockReactor struct {
 	// flushedPeers records each address FlushForwardPoolPeer was asked to drain.
 	flushedPeers []string
 	stats        plugin.ReactorStats
-	peerCaps     *plugin.PeerCapabilitiesInfo
 	history      map[string][]plugin.FSMTransitionRecord
 
 	// updateDelay is what `show bgp update-delay` reads. Left unset it means an
@@ -121,11 +120,12 @@ func (m *mockReactor) ApplyConfigDiff(tree map[string]any) error {
 	m.appliedConfigs = append(m.appliedConfigs, tree)
 	return nil
 }
-func (m *mockReactor) PeerNegotiatedCapabilities(_ netip.Addr) *plugin.PeerCapabilitiesInfo {
-	return m.peerCaps
-}
-func (m *mockReactor) PeerFSMHistory(addr string) []plugin.FSMTransitionRecord {
-	return m.history[addr]
+
+// PeerFSMHistory answers the history recorded under the peer's address; the
+// mock holds one peer per address, so the port of key selects nothing more.
+func (m *mockReactor) PeerFSMHistory(key netip.AddrPort) ([]plugin.FSMTransitionRecord, bool) {
+	transitions, held := m.history[key.Addr().String()]
+	return transitions, held
 }
 func (m *mockReactor) GetConfigTree() map[string]any { return m.configTree }
 

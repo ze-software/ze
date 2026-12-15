@@ -71,14 +71,17 @@ Capability Code: 73 (0x49). Capability Length: variable.
   (`internal/component/bgp/reactor/peer.go`), wired at
   `internal/component/bgp/reactor/peer_run.go` `session.SetPluginCapabilityGetter`.
 - Status & display: `reactor.NegotiatedCapabilities.PeerFQDN`
-  (`internal/component/bgp/reactor/negotiated.go`) feeds `plugin.PeerInfo` and
-  `plugin.PeerCapabilitiesInfo` (`internal/component/bgp/reactor/reactor_api.go`),
-  cleared on session teardown. `format.NegotiatedToDecoded` and
-  `(*JSONEncoder).Negotiated` (`internal/component/bgp/format/`) emit `"fqdn"`
-  on `negotiated` events when present. `show bgp`, `show bgp peer list`,
-  `show bgp peer detail`, and `show bgp peer detail | capabilities` (plus `show bgp | capabilities`)
-  (`internal/component/bgp/plugins/cmd/peer/`) display `hostname`, `domain`,
-  and `fqdn` for troubleshooting when present and omit them when absent.
+  (`internal/component/bgp/reactor/negotiated.go`) feeds `plugin.PeerInfo`
+  (`PeerHostname`, `PeerDomainName`, `NegotiationComplete`;
+  `internal/component/bgp/reactor/reactor_api.go`), cleared on session
+  teardown. `format.NegotiatedToDecoded` and `(*JSONEncoder).Negotiated`
+  (`internal/component/bgp/format/`) emit `"fqdn"` on `negotiated` events when
+  present. Every peer row of `show bgp` and `show bgp peer`
+  (`internal/component/bgp/plugins/cmd/peer/`, `addPeerFQDNRowFields`) displays
+  `hostname` and `domain`, and the row's one capabilities branch
+  (`buildPeerCapabilitiesBranch`, reached by `show bgp peer | capabilities`)
+  displays `fqdn`, for troubleshooting when present; each is omitted when
+  absent.
 - Config: `session > capability > hostname > host` and `> domain`.
 
 ## Compliance Checklist

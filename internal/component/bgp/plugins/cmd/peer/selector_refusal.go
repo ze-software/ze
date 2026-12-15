@@ -1,4 +1,4 @@
-// Design: docs/architecture/api/commands.md — show bgp | limit peer selection
+// Design: docs/architecture/api/commands.md — show bgp peer | limit peer selection
 // Overview: summary.go — handleBgpOverview, which refuses an unmatched peer selector
 // Related: session_facts.go — the session-facts view, which refuses one the same way
 
@@ -58,27 +58,9 @@ func unmatchedPeerSelector(selectors []string, selects func(string) bool) (strin
 	return "", false
 }
 
-// unmatchedLivePeerSelector judges selectors against visible, the live peers
-// the caller may see, with the selection every live `show bgp` view applies
-// (selectPeersBySelector).
-func unmatchedLivePeerSelector(visible []plugin.PeerInfo, selectors []string) (string, bool) {
-	return unmatchedPeerSelector(selectors, func(selector string) bool {
-		return len(selectPeersBySelector(visible, selector)) > 0
-	})
-}
-
-// liveKnownPeers lists visible for the refusal of an unmatched selector.
-func liveKnownPeers(visible []plugin.PeerInfo) []knownPeer {
-	known := make([]knownPeer, 0, len(visible))
-	for i := range visible {
-		known = append(known, knownPeer{name: visible[i].Name, address: visible[i].Address})
-	}
-	return known
-}
-
-// unmatchedSessionFactSelector judges selectors against visible, the
-// session-facts entries the caller may see (live peers and configured-only
-// static peers), with the selection the session-facts view applies.
+// unmatchedSessionFactSelector judges selectors against visible, the entries
+// the caller may see (live peers and configured-only static peers), with the
+// selection every `show bgp peer` answer applies (selectPeerEntries).
 func unmatchedSessionFactSelector(visible []*sessionFactEntry, selectors []string) (string, bool) {
 	live := make([]plugin.PeerInfo, 0, len(visible))
 	var configuredOnly []plugin.AppliedPeerInfo
@@ -125,7 +107,7 @@ func unmatchedSelectorResponse(selector string, known []knownPeer) (*plugin.Resp
 	if len(known) == 0 {
 		fault := opererr.New(problem.String(),
 			"no BGP peer that you may see is configured, so a peer selector selects none and the answer would hold no rows",
-			cmdBgp)
+			cmdBgpPeer)
 		return plugin.OperatorErrorResponse(fault), fault
 	}
 
@@ -143,7 +125,7 @@ func unmatchedSelectorResponse(selector string, known []knownPeer) (*plugin.Resp
 	}
 
 	var fix textbuf.Buffer
-	fix.Str(cmdBgp).Str(" | limit peer ").Str(knownPeerSelector(known[0]))
+	fix.Str(cmdBgpPeer).Str(" | limit peer ").Str(knownPeerSelector(known[0]))
 
 	fault := opererr.New(problem.String(), why.String(), fix.String())
 	return plugin.OperatorErrorResponse(fault), fault

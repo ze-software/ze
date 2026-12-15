@@ -52,7 +52,8 @@ func TestBgpSummaryPipeKeepsSessionRows(t *testing.T) {
 		},
 	}}
 	ctx := newDispatchContext(reactor)
-	for _, path := range []string{"show bgp", "show bgp | limit family ipv4/unicast"} {
+	// `show bgp` takes no `| limit`, so its summary is never scoped to a family.
+	for _, path := range []string{"show bgp"} {
 		t.Run(path, func(t *testing.T) {
 			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, path+" | summary | json")
 			require.NoError(t, err)
@@ -103,7 +104,9 @@ func TestBgpSummaryPipeKeepsSessionRows(t *testing.T) {
 			assert.NotContains(t, payload.Peers[0], "reason-detail")
 			assert.NotContains(t, payload.Peers[1], "next-retry")
 
-			selected, err := ctx.Server.Dispatcher().Dispatch(ctx, path+" | peers | json")
+			// `| select peers` is what the retired `| peers` alias expanded to
+			// (docs/architecture/api/commands.md, Design decisions, 2026-12-14).
+			selected, err := ctx.Server.Dispatcher().Dispatch(ctx, path+" | select peers | json")
 			require.NoError(t, err)
 			raw, ok = selected.Data.(plugin.RawJSON)
 			require.True(t, ok)
@@ -120,8 +123,9 @@ func TestBgpSummaryPipeKeepsSessionRows(t *testing.T) {
 	}
 }
 
-// VALIDATES: a family summary sums bytes across its displayed peers and an
-// unmeasured peer suppresses only a total that would include it.
+// VALIDATES: `show bgp` sums buffered bytes across its peers when every live
+// peer measured them, an unmeasured peer suppresses the total that would
+// include it, and a family-selected `show bgp peer` row keeps its own figure.
 func TestBgpSummarySumsMeasuredBuffersForSelectedPeers(t *testing.T) {
 	reactor := &mockReactor{stats: plugin.ReactorStats{PeerRecordSizeBytes: 256}, peers: []plugin.PeerInfo{
 		{
@@ -144,17 +148,25 @@ func TestBgpSummarySumsMeasuredBuffersForSelectedPeers(t *testing.T) {
 	require.NotContains(t, globalData, fieldPeerOutgoingBufferBytes)
 	require.Len(t, globalData["peers"], 2)
 
-	ipv4, err := handleBgpOverview(ctx, familyLimitArgs(family.IPv4Unicast))
+	// `show bgp peer | limit family` answers the selected rows alone, with no
+	// aggregate: the measured peer's row carries its own buffer.
+	ipv4, err := handleBgpPeers(ctx, familyLimitArgs(family.IPv4Unicast))
 	require.NoError(t, err)
-	ipv4Data, ok := ipv4.Data.(plugin.Map)
-	require.True(t, ok)
-	require.Equal(t, uint64(8192), ipv4Data[fieldPeerOutgoingBufferBytes])
-	require.Equal(t, uint64(256), ipv4Data[fieldPeerRecordBytes])
-	rows, ok := ipv4Data["peers"].([]map[string]any)
-	require.True(t, ok)
+	rows := peerRowList(t, ipv4)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "192.0.2.1", rows[0]["address"])
 	assert.Equal(t, true, rows[0]["family-negotiated"])
+	assert.Equal(t, uint64(8192), rows[0][fieldOutgoingBufferBytes])
+
+	// With every live peer measured, `show bgp` sums their buffers.
+	reactor.peers[1].OutgoingBufferMeasured = true
+	reactor.peers[1].OutgoingBufferBytes = 1024
+	measured, err := handleBgpOverview(ctx, commandtest.Args())
+	require.NoError(t, err)
+	measuredData, ok := measured.Data.(plugin.Map)
+	require.True(t, ok)
+	assert.Equal(t, uint64(9216), measuredData[fieldPeerOutgoingBufferBytes])
+	assert.Equal(t, uint64(512), measuredData[fieldPeerRecordBytes])
 }
 
 func TestBgpSummaryTextShowsPeerColumns(t *testing.T) {
@@ -187,7 +199,8 @@ func TestBgpSummaryTextShowsPeerColumns(t *testing.T) {
 		},
 	}
 	ctx := newDispatchContext(reactor)
-	for _, path := range []string{"show bgp", "show bgp | limit family ipv4/unicast"} {
+	// `show bgp` takes no `| limit`, so its summary is never scoped to a family.
+	for _, path := range []string{"show bgp"} {
 		t.Run(path, func(t *testing.T) {
 			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, path+" | summary | text")
 			require.NoError(t, err)
@@ -206,14 +219,14 @@ func TestBgpSummaryTextShowsPeerColumns(t *testing.T) {
 func TestBgpFamilyRejectsKeywordsAndExtraValues(t *testing.T) {
 	ctx := newDispatchContext(&mockReactor{})
 	for _, invocation := range []string{
-		"show bgp family afi ipv4 safi unicast",
-		"show bgp family ipv4 unicast unicast",
-		"show bgp family unicast ipv4",
-		"show bgp family ipv4",
-		"show bgp | limit family bogus/safi",
-		"show bgp | limit family ipv4",
-		"show bgp | limit family ipv4;rm",
-		"show bgp | limit family",
+		"show bgp peer family afi ipv4 safi unicast",
+		"show bgp peer family ipv4 unicast unicast",
+		"show bgp peer family unicast ipv4",
+		"show bgp peer family ipv4",
+		"show bgp peer | limit family bogus/safi",
+		"show bgp peer | limit family ipv4",
+		"show bgp peer | limit family ipv4;rm",
+		"show bgp peer | limit family",
 	} {
 		t.Run(invocation, func(t *testing.T) {
 			_, err := ctx.Server.Dispatcher().Dispatch(ctx, invocation)

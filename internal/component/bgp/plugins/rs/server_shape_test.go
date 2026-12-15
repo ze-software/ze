@@ -34,7 +34,7 @@ var wantShapes = map[string]wantShape{
 	// holding running, lifecycle, and peers[] rows.
 	"show bgp rs": {
 		shape:         "tab",
-		columns:       []string{"peer", "address", "remote", "up"},
+		columns:       []string{"name", "address", "remote", "up"},
 		addressFields: []string{"address"},
 	},
 }

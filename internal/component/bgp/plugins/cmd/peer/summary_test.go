@@ -80,7 +80,7 @@ func TestBgpSummaryFormat(t *testing.T) {
 	assert.Equal(t, 1, summary["peers-established"])
 
 	// Check per-peer rows
-	peers, ok := summary["peers"].([]map[string]any)
+	peers, ok := summary["peers"].(plugin.Slice[plugin.Map])
 	require.True(t, ok)
 	require.Len(t, peers, 2)
 
@@ -148,28 +148,23 @@ func TestBgpSummary_FilterByFamily(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpOverview(ctx, familyLimitArgs(family.IPv6Unicast))
+	// `show bgp peer` answers the rows alone, so the family scope shows in
+	// the rows it keeps and in each row's family-negotiated, not in totals.
+	resp, err := handleBgpPeers(ctx, familyLimitArgs(family.IPv6Unicast))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
-	data, ok := resp.Data.(plugin.Map)
-	require.True(t, ok)
-	summary := map[string]any(data)
-	assert.Equal(t, "ipv6/unicast", summary["family"])
-	assert.Equal(t, 3, summary["peers-configured"])
-	assert.Equal(t, 2, summary["peers-in-family"])
-
-	peers, ok := summary["peers"].([]map[string]any)
-	require.True(t, ok)
-	require.Len(t, peers, 2)
+	peers := peerRowList(t, resp)
+	require.Len(t, peers, 2, "the two peers of the family, of the three configured")
 	assert.Equal(t, "192.0.2.1", peers[0]["address"])
+	assert.Equal(t, true, peers[0]["family-negotiated"])
 	assert.Equal(t, "192.0.2.3", peers[1]["address"])
 	assert.Equal(t, false, peers[1]["family-negotiated"])
 	assert.Equal(t, true, peers[1]["administrative-down"])
 }
 
 // TestBgpSummary_FamilyPath exercises address-family narrowing through the
-// dispatcher on `show bgp | limit family <afi/safi>` and verifies the former
+// dispatcher on `show bgp peer | limit family <afi/safi>` and verifies the former
 // `show bgp family <afi> <safi>` path gets the ordinary leftover-word refusal.
 func TestBgpSummary_FamilyPath(t *testing.T) {
 	reactor := &mockReactor{
@@ -184,14 +179,15 @@ func TestBgpSummary_FamilyPath(t *testing.T) {
 	}
 	ctx := newDispatchContext(reactor)
 
-	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp | limit family ipv4/unicast")
+	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit family ipv4/unicast")
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
-	summary := dispatchedDataMap(t, resp)
-	assert.Equal(t, "ipv4/unicast", summary["family"])
+	rows := dispatchedPeerRows(t, resp)
+	require.Len(t, rows, 1)
+	assert.Equal(t, true, rows[0]["family-negotiated"], "the row is scoped to ipv4/unicast")
 
 	// Three words after `show bgp` are never the default selector's value.
-	const former = "show bgp family ipv4 unicast"
+	const former = "show bgp peer family ipv4 unicast"
 	formerResp, formerErr := ctx.Server.Dispatcher().Dispatch(ctx, former)
 	assertLeftoverWords(t, formerErr, former)
 	require.NotNil(t, formerResp)
@@ -216,7 +212,7 @@ func TestBgpSummary_UnknownFamilyRejects(t *testing.T) {
 	}
 	ctx := newDispatchContext(reactor)
 
-	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp | limit family ipv4/evpn")
+	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer | limit family ipv4/evpn")
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -273,7 +269,7 @@ func TestBgpSummary_FamilyArgValidation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			resp, err := handleBgpOverview(ctx, commandtest.Args().WithPipeOperations([]command.PipeOperation{{
+			resp, err := handleBgpPeers(ctx, commandtest.Args().WithPipeOperations([]command.PipeOperation{{
 				Name: pipeOpLimit,
 				Args: []string{limitKeyFamily, tc.arg},
 			}}))
@@ -290,33 +286,33 @@ func TestBgpSummary_FamilyArgValidation(t *testing.T) {
 
 // TestPeerCapabilitiesHandler verifies capabilities handler returns negotiated data.
 //
-// VALIDATES: AC-2 — `show bgp | capabilities` returns negotiated families, extended-message, enhanced-route-refresh.
+// VALIDATES: AC-2 — `show bgp peer | capabilities` returns negotiated families, extended-message, enhanced-route-refresh.
 // PREVENTS: Capabilities handler returning empty data for established peer.
 func TestPeerCapabilitiesHandler(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
-			{Address: netip.MustParseAddr("192.0.2.1"), State: plugin.PeerStateEstablished},
-		},
-		peerCaps: &plugin.PeerCapabilitiesInfo{
-			Families:             []string{"ipv4/unicast", "ipv6/unicast"},
-			ExtendedMessage:      true,
-			EnhancedRouteRefresh: false,
-			AddPath:              map[string]string{"ipv4/unicast": "send"},
+			{
+				Address: netip.MustParseAddr("192.0.2.1"), State: plugin.PeerStateEstablished,
+				NegotiationComplete: true,
+				NegotiatedFamilies:  []family.Family{family.IPv4Unicast, family.IPv6Unicast},
+				NegotiatedExtMsg:    true,
+				NegotiatedAddPath:   map[string]string{"ipv4/unicast": "send"},
+			},
 		},
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpCapabilities))
+	// `| capabilities` is `| select name address state capabilities` over the
+	// rows (peer.go), so what it shows is the row's capabilities branch.
+	resp, err := handleBgpPeers(ctx, peerLimitArgs("192.0.2.1"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
 	data := firstPeerRow(t, resp)
 
 	assert.Equal(t, "192.0.2.1", data[fieldAddress])
-	assert.Equal(t, true, data["negotiation-complete"])
-
-	neg, ok := data["negotiated"].(map[string]any)
-	require.True(t, ok)
+	neg := peerBranch(t, data, fieldCapabilities)
+	assert.Equal(t, true, neg["negotiation-complete"])
 	assert.Equal(t, []string{"ipv4/unicast", "ipv6/unicast"}, neg["families"])
 	assert.Equal(t, true, neg["extended-message"])
 	assert.Equal(t, false, neg["enhanced-route-refresh"])
@@ -329,7 +325,7 @@ func TestPeerCapabilitiesHandler(t *testing.T) {
 
 // TestPeerShowStatistics verifies statistics handler returns counters and rates.
 //
-// VALIDATES: `show bgp | statistics` returns updates, messages, and rate fields.
+// VALIDATES: `show bgp peer | statistics` returns updates, messages, and rate fields.
 // PREVENTS: Missing counters or rate calculations in statistics output.
 func TestPeerShowStatistics(t *testing.T) {
 	reactor := &mockReactor{
@@ -348,14 +344,16 @@ func TestPeerShowStatistics(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpStatistics))
+	// `| statistics` is a `| select` keeping the row's statistics branch.
+	resp, err := handleBgpPeers(ctx, peerLimitArgs("192.0.2.1"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
-	data := firstPeerRow(t, resp)
+	row := firstPeerRow(t, resp)
+	assert.Equal(t, "192.0.2.1", row["address"])
+	data := peerBranch(t, row, fieldStatistics)
 
 	// Counter fields
-	assert.Equal(t, "192.0.2.1", data["address"])
 	assert.Equal(t, uint32(1000), data["updates-received"])
 	assert.Equal(t, uint32(500), data["updates-sent"])
 	assert.Equal(t, uint32(150), data["keepalives-received"])
@@ -388,10 +386,10 @@ func TestPeerShowStatisticsZeroUptime(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpStatistics))
+	resp, err := handleBgpPeers(ctx, peerLimitArgs("192.0.2.1"))
 	require.NoError(t, err)
 
-	data := firstPeerRow(t, resp)
+	data := peerBranch(t, firstPeerRow(t, resp), fieldStatistics)
 
 	assert.Equal(t, 0.0, data["rate-updates-received"])
 	assert.Equal(t, 0.0, data["rate-updates-sent"])
@@ -435,7 +433,7 @@ func TestBgpSummaryUptimeTruncatedToSecond(t *testing.T) {
 
 	assert.Equal(t, "1h2m3s", summary["uptime"])
 
-	peers, ok := summary["peers"].([]map[string]any)
+	peers, ok := summary["peers"].(plugin.Slice[plugin.Map])
 	require.True(t, ok)
 	require.Len(t, peers, 1)
 	assert.Equal(t, "6m10s", peers[0]["uptime"])
@@ -463,13 +461,13 @@ func TestBgpPeerStatisticsUptimeTruncatedRatesExact(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpStatistics))
+	resp, err := handleBgpPeers(ctx, peerLimitArgs("192.0.2.1"))
 	require.NoError(t, err)
 
 	data := firstPeerRow(t, resp)
 
 	assert.Equal(t, "10s", data["uptime"])
-	assert.Equal(t, 2.0, data["rate-updates-received"])
+	assert.Equal(t, 2.0, peerBranch(t, data, fieldStatistics)["rate-updates-received"])
 }
 
 // TestBgpSummaryEmitsStateChangedAndLastError verifies the summary peer row
@@ -508,7 +506,7 @@ func TestBgpSummaryEmitsStateChangedAndLastError(t *testing.T) {
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
 	summary := map[string]any(data)
-	peers, ok := summary["peers"].([]map[string]any)
+	peers, ok := summary["peers"].(plugin.Slice[plugin.Map])
 	require.True(t, ok)
 	require.Len(t, peers, 1)
 
@@ -541,7 +539,7 @@ func TestBgpSummaryStateChangedAndLastErrorEmpty(t *testing.T) {
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
 	summary := map[string]any(data)
-	peers, ok := summary["peers"].([]map[string]any)
+	peers, ok := summary["peers"].(plugin.Slice[plugin.Map])
 	require.True(t, ok)
 	require.Len(t, peers, 1)
 
@@ -633,17 +631,18 @@ func TestParseRibRouteCounts(t *testing.T) {
 // TestMergeRibRouteCounts verifies the birdwatcher route-count keys are added
 // only for peers the RIB reported, and never faked.
 //
-// VALIDATES: AC-1/AC-3 — routes-received and routes-accepted both = Adj-RIB-In
-// size; routes-sent = Adj-RIB-Out size; a peer absent from the RIB map gets no
-// keys; a nil map (RIB absent) adds nothing.
+// VALIDATES: AC-1/AC-3 — routes-accepted = the RIB's Adj-RIB-In size, which
+// holds only what import policy accepted (so no routes-received is written);
+// routes-sent = Adj-RIB-Out size; a peer absent from the RIB map gets no keys;
+// a nil map (RIB absent) adds nothing.
 // PREVENTS: faking accepted/exported to 0 when the RIB is unavailable (AC-5).
 func TestMergeRibRouteCounts(t *testing.T) {
 	counts := map[string]ribRouteCount{"192.0.2.1": {In: 60, Out: 50}}
 
 	row := map[string]any{"address": "192.0.2.1"}
 	mergeRibRouteCounts(row, "192.0.2.1", counts)
-	assert.Equal(t, 60, row["routes-received"])
-	assert.Equal(t, 60, row["routes-accepted"], "received == accepted (Ze retains only accepted)")
+	assert.Equal(t, 60, row["routes-accepted"], "the RIB holds only what import policy accepted")
+	assert.NotContains(t, row, "routes-received", "no producer counts the routes received before import policy")
 	assert.Equal(t, 50, row["routes-sent"])
 	_, hasFiltered := row["routes-filtered"]
 	assert.False(t, hasFiltered, "routes-filtered is never emitted (AC-4)")
@@ -651,14 +650,12 @@ func TestMergeRibRouteCounts(t *testing.T) {
 	// Peer not in the RIB map: no keys added.
 	other := map[string]any{"address": "192.0.2.9"}
 	mergeRibRouteCounts(other, "192.0.2.9", counts)
-	_, has := other["routes-received"]
-	assert.False(t, has, "absent peer gets no route-count keys")
+	assert.Len(t, other, 1, "absent peer gets no route-count keys")
 
 	// Nil map (RIB absent): no keys added, no panic.
 	nilRow := map[string]any{"address": "192.0.2.1"}
 	mergeRibRouteCounts(nilRow, "192.0.2.1", nil)
-	_, has = nilRow["routes-received"]
-	assert.False(t, has, "nil counts (RIB absent) adds nothing, not a faked 0")
+	assert.Len(t, nilRow, 1, "nil counts (RIB absent) adds nothing, not a faked 0")
 }
 
 // TestBgpSummaryWithoutRibOmitsRouteCounts verifies the end-to-end degradation:
@@ -683,7 +680,7 @@ func TestBgpSummaryWithoutRibOmitsRouteCounts(t *testing.T) {
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
 	summary := map[string]any(data)
-	peers, ok := summary["peers"].([]map[string]any)
+	peers, ok := summary["peers"].(plugin.Slice[plugin.Map])
 	require.True(t, ok)
 	require.Len(t, peers, 1)
 
@@ -702,31 +699,49 @@ func TestPeerCapabilitiesNotEstablished(t *testing.T) {
 		peers: []plugin.PeerInfo{
 			{Address: netip.MustParseAddr("192.0.2.1"), State: plugin.PeerStateStopped},
 		},
-		peerCaps: nil, // No negotiated caps
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpCapabilities))
+	resp, err := handleBgpPeers(ctx, peerLimitArgs("192.0.2.1"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
-	data := firstPeerRow(t, resp)
-	assert.Equal(t, false, data["negotiation-complete"])
+	caps := peerBranch(t, firstPeerRow(t, resp), fieldCapabilities)
+	assert.Equal(t, false, caps["negotiation-complete"])
+	assert.NotContains(t, caps, "families", "no negotiated families before the OPEN exchange completes")
 }
 
-// firstPeerRow answers the first row of a peers envelope. The two per-peer
-// handlers answer one row for each matched peer whatever the number matched,
-// so a test with one peer configured reads its row from the same place a test
-// with several does.
+// peerRowList answers the rows of a `show bgp peer` answer, which is the list
+// of peer rows itself, refusing any other shape.
+func peerRowList(t *testing.T, resp *plugin.Response) plugin.Slice[plugin.Map] {
+	t.Helper()
+
+	rows, isList := resp.Data.(plugin.Slice[plugin.Map])
+	require.True(t, isList, "show bgp peer answers a list of peer rows, got %#v", resp.Data)
+	return rows
+}
+
+// firstPeerRow answers the first row of a `show bgp peer` answer. The handler
+// answers one row for each matched peer whatever the number matched, so a test
+// with one peer configured reads its row from the same place a test with
+// several does.
 func firstPeerRow(t *testing.T, resp *plugin.Response) plugin.Map {
 	t.Helper()
 
-	envelope, isEnvelope := resp.Data.(plugin.Map)
-	require.True(t, isEnvelope, "the answer is not a peers envelope: %#v", resp.Data)
-	rows, hasRows := envelope["peers"].(plugin.Slice[plugin.Map])
-	require.True(t, hasRows, "the envelope holds no peer rows: %#v", envelope["peers"])
-	require.NotEmpty(t, rows, "the peers envelope carries no row")
+	rows := peerRowList(t, resp)
+	require.NotEmpty(t, rows, "the answer carries no row")
 	return rows[0]
+}
+
+// peerBranch answers a nested branch of a peer row (`capabilities`,
+// `statistics`), the data the `| capabilities` and `| statistics` aliases
+// select.
+func peerBranch(t *testing.T, row plugin.Map, branch string) map[string]any {
+	t.Helper()
+
+	nested, ok := row[branch].(map[string]any)
+	require.True(t, ok, "the row holds no %s branch: %#v", branch, row)
+	return nested
 }
 
 // peerRowHandler is the shape of a `show bgp` handler that builds one row
@@ -757,17 +772,20 @@ func testPeers(count int) []plugin.PeerInfo {
 	return peers
 }
 
-// spellingOf runs a peer row handler over peers with the given selector and
-// describes the shape of the answer, taking it through the JSON encoding and
-// the row-counting path an operator's `| count` reaches.
-func spellingOf(t *testing.T, handler peerRowHandler, peers []plugin.PeerInfo, selector string) answerSpelling {
+// spellingOf runs a peer row handler over peers with the given selector, takes
+// its answer through the JSON encoding and the view's pipe chain (an alias's
+// `| select` expansion, as the dispatcher expands it), and describes the shape
+// of what the view answers: the sorted keys of its rows and the number of rows
+// the row-counting path an operator's `| count` reaches finds.
+func spellingOf(t *testing.T, handler peerRowHandler, view string, peers []plugin.PeerInfo, selector string) answerSpelling {
 	t.Helper()
 
-	reactor := &mockReactor{
-		peers:    peers,
-		peerCaps: &plugin.PeerCapabilitiesInfo{Families: []string{"ipv4/unicast"}, ASN4: true},
+	for i := range peers {
+		peers[i].NegotiationComplete = true
+		peers[i].NegotiatedFamilies = []family.Family{family.IPv4Unicast}
+		peers[i].NegotiatedASN4 = true
 	}
-	ctx := newTestContext(reactor)
+	ctx := newTestContext(&mockReactor{peers: peers})
 
 	resp, err := handler(ctx, peerLimitArgs(selector))
 	require.NoError(t, err)
@@ -776,14 +794,15 @@ func spellingOf(t *testing.T, handler peerRowHandler, peers []plugin.PeerInfo, s
 	encoded, err := json.Marshal(resp.Data)
 	require.NoError(t, err)
 
-	var decoded any
-	require.NoError(t, json.Unmarshal(encoded, &decoded))
-
 	// ParsePipe answers the operators and the command half is discarded here,
-	// so one chain serves both handlers.
-	_, ops := command.ParsePipe("command | count")
-	counted, refusal := command.ApplyPipes(string(encoded), ops, nil, nil)
-	require.Empty(t, refusal, "`| count` refused the answer: %s", encoded)
+	// so one chain serves every view.
+	_, viewOps := command.ParsePipe("command | " + view + " | json")
+	viewed, refusal := command.ApplyPipes(string(encoded), viewOps, nil, nil)
+	require.Empty(t, refusal, "`| %s` refused the answer: %s", view, encoded)
+
+	_, countOps := command.ParsePipe("command | " + view + " | count")
+	counted, refusal := command.ApplyPipes(string(encoded), countOps, nil, nil)
+	require.Empty(t, refusal, "`| %s | count` refused the answer: %s", view, encoded)
 
 	var counter struct {
 		Count int `json:"count"`
@@ -791,29 +810,31 @@ func spellingOf(t *testing.T, handler peerRowHandler, peers []plugin.PeerInfo, s
 	require.NoError(t, json.Unmarshal([]byte(counted), &counter))
 
 	spelling := answerSpelling{rows: counter.Count}
-	envelope, isMap := decoded.(map[string]any)
-	require.True(t, isMap, "the answer is not an envelope: %s", encoded)
-	for key := range envelope {
+	var rows []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(viewed), &rows), "the view does not answer a list of rows: %s", viewed)
+	require.NotEmpty(t, rows)
+	for key := range rows[0] {
 		spelling.keys = append(spelling.keys, key)
 	}
 	slices.Sort(spelling.keys)
 	return spelling
 }
 
-// assertOneShapeWhateverTheInput holds a peer row handler to ONE answer shape
-// whatever the number of matched peers.
-func assertOneShapeWhateverTheInput(t *testing.T, handler peerRowHandler) {
+// assertOneShapeWhateverTheInput holds a peer view, the `| select` expansion
+// of one of the `show bgp peer` aliases, to ONE answer shape whatever the
+// number of matched peers: rows holding exactly the expansion's columns.
+func assertOneShapeWhateverTheInput(t *testing.T, handler peerRowHandler, view string, columns []string) {
 	t.Helper()
 
 	several := testPeers(3)
-	severalMatched := spellingOf(t, handler, several, "*")
-	oneOfSeveral := spellingOf(t, handler, several, "192.0.2.1")
-	oneConfigured := spellingOf(t, handler, testPeers(1), "*")
+	severalMatched := spellingOf(t, handler, view, several, "*")
+	oneOfSeveral := spellingOf(t, handler, view, several, "192.0.2.1")
+	oneConfigured := spellingOf(t, handler, view, testPeers(1), "*")
 
 	// The several-peer answer is pinned too. Without it, a later change that
 	// moved the many-peer branch to the one-peer spelling would leave the
 	// equalities below green while both spellings changed together.
-	assert.Equal(t, []string{"peers"}, severalMatched.keys)
+	assert.Equal(t, columns, severalMatched.keys)
 	assert.Equal(t, 3, severalMatched.rows)
 
 	assert.Equal(t, severalMatched.keys, oneOfSeveral.keys)
@@ -836,13 +857,11 @@ func peerViewArgs(pipeName string) command.ValidatedArgs {
 // several matched peers use, and `| count` answers 1 over that answer.
 // PREVENTS: an answer that changes shape with its input. The handler answered a
 // flat object for one matched peer and an array for several, so
-// `show bgp | statistics | count` answered on a three-peer router
+// `show bgp peer | statistics | count` answered on a three-peer router
 // and was refused on a one-peer router, and no declaration can describe both.
 func TestPeerStatisticsAnswersRowsForOnePeer(t *testing.T) {
-	assertOneShapeWhateverTheInput(t, func(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
-		ops := append(slices.Clone(args.PipeOperations()), command.PipeOperation{Name: pipeOpStatistics})
-		return handleBgpOverview(ctx, commandtest.Args().WithPipeOperations(ops))
-	})
+	assertOneShapeWhateverTheInput(t, handleBgpPeers, aliasStatisticsExpansion,
+		[]string{fieldAddress, fieldRemoteAS, fieldState, fieldStatistics, summaryFieldUpDown})
 }
 
 // TestPeerCapabilitiesAnswersRowsForOnePeer holds `| capabilities`
@@ -853,10 +872,8 @@ func TestPeerStatisticsAnswersRowsForOnePeer(t *testing.T) {
 // PREVENTS: the same input-dependent shape on the second of the two views
 // that carried it.
 func TestPeerCapabilitiesAnswersRowsForOnePeer(t *testing.T) {
-	assertOneShapeWhateverTheInput(t, func(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
-		ops := append(slices.Clone(args.PipeOperations()), command.PipeOperation{Name: pipeOpCapabilities})
-		return handleBgpOverview(ctx, commandtest.Args().WithPipeOperations(ops))
-	})
+	assertOneShapeWhateverTheInput(t, handleBgpPeers, aliasCapabilitiesExpansion,
+		[]string{fieldAddress, fieldCapabilities, fieldState})
 }
 
 // declaredColumnNames returns the union of every column name declared across
@@ -875,8 +892,9 @@ func declaredColumnNames(t *testing.T, cmd string) map[string]bool {
 	return names
 }
 
-// VALIDATES: every column `show bgp` declares across its peer-row, overview,
-// capabilities, and statistics orders matches every key its handler builds (R-2, A-4).
+// VALIDATES: every column `show bgp peer` declares matches every key of its
+// peer row, and every column `show bgp` declares across its overview, summary
+// and status records and their rows matches every key its handler builds (R-2, A-4).
 // PREVENTS: a renamed or added key silently drifting out of the declared column order.
 func TestBgpSummaryColumnsMatchPayload(t *testing.T) {
 	establishedAt := time.Date(2026, 12, 1, 13, 42, 0, 0, time.UTC)
@@ -904,51 +922,73 @@ func TestBgpSummaryColumnsMatchPayload(t *testing.T) {
 	}
 	ctx := newTestContext(reactor)
 
-	resp, err := handleBgpOverview(ctx, familyLimitArgs(family.IPv4Unicast))
+	// The peer row of `show bgp peer`, scoped to one family so it carries
+	// family-negotiated, with the RIB's counts merged as the handler merges them.
+	peerResp, err := handleBgpPeers(ctx, familyLimitArgs(family.IPv4Unicast))
 	require.NoError(t, err)
-	data, ok := resp.Data.(plugin.Map)
-	require.True(t, ok)
-	summary := map[string]any(data)
-	peers, ok := summary["peers"].([]map[string]any)
-	require.True(t, ok)
-	require.Len(t, peers, 1)
-
-	row := peers[0]
+	row := firstPeerRow(t, peerResp)
 	in, out := 6, 3
-	mergeRibRouteCounts(row, "192.0.2.1", map[string]ribRouteCount{
+	ribCounts := map[string]ribRouteCount{
 		"192.0.2.1": {In: 7, Out: 3, AcceptedPrefixes: &in, SentPrefixes: &out},
-	})
+	}
+	mergeRibRouteCounts(row, "192.0.2.1", ribCounts)
+
+	// The records of bare `show bgp`, `show bgp | summary` and
+	// `show bgp | status`, with the RIB's table figures merged.
 	rib := parseRIBSummary([]byte(`{"rib-entries":7,"rib-record-bytes":512,"table-version":7}`))
-	mergeRIBTableStats(data, &rib)
-	assert.Equal(t, uint64(512), data[fieldRIBRecordBytes])
+	records := map[string]plugin.Map{}
+	for name, view := range map[string]string{"overview": "", "summary": pipeOpSummary, "status": pipeOpStatus} {
+		args := commandtest.Args()
+		if view != "" {
+			args = peerViewArgs(view)
+		}
+		resp, err := handleBgpOverview(ctx, args)
+		require.NoError(t, err)
+		data, ok := resp.Data.(plugin.Map)
+		require.True(t, ok, "%s answers a record", name)
+		mergeRIBTableStats(data, rib)
+		records[name] = data
+	}
+	assert.Equal(t, uint64(512), records["overview"][fieldRIBRecordBytes])
 
-	reactor.peerCaps = &plugin.PeerCapabilitiesInfo{Families: []string{"ipv4/unicast"}, ASN4: true}
-	capsResp, err := handleBgpOverview(ctx, peerViewArgs(pipeOpCapabilities))
-	require.NoError(t, err)
-	capsRow := firstPeerRow(t, capsResp)
-	statsResp, err := handleBgpOverview(ctx, peerViewArgs(pipeOpStatistics))
-	require.NoError(t, err)
-	statsRow := firstPeerRow(t, statsResp)
-
-	declared := declaredColumnNames(t, "show bgp")
+	// `show bgp peer` declares the peer row's columns, both ways.
+	peerDeclared := declaredColumnNames(t, cmdBgpPeer)
 	for key := range row {
-		assert.True(t, declared[key], "peer row key %q is not declared, so it renders after the ordered columns", key)
+		assert.True(t, peerDeclared[key], "peer row key %q is not declared on show bgp peer, so it renders after the ordered columns", key)
 	}
-	for key := range summary {
-		assert.True(t, declared[key], "summary record key %q is not declared", key)
+	for name := range peerDeclared {
+		_, inRow := row[name]
+		assert.True(t, inRow, "show bgp peer declares column %q that its row does not carry", name)
 	}
-	for key := range capsRow {
-		assert.True(t, declared[key], "capabilities row key %q is not declared", key)
+
+	// `show bgp` declares its records', its rows' and its views' columns. The
+	// `show bgp peer` row above is not one of them: it carries family-negotiated
+	// under `| limit family`, a key `show bgp` does not take, and is checked both
+	// ways against `show bgp peer`'s own declaration.
+	declared := declaredColumnNames(t, cmdBgp)
+	payloads := []map[string]any{}
+	for name, record := range records {
+		payloads = append(payloads, record)
+		rows, ok := record[fieldPeers].(plugin.Slice[plugin.Map])
+		require.True(t, ok, "%s holds its rows under peers", name)
+		require.NotEmpty(t, rows)
+		// The RIB's counts merged into the row as the handler merges them.
+		mergeRibRouteCounts(rows[0], "192.0.2.1", ribCounts)
+		payloads = append(payloads, rows[0])
 	}
-	for key := range statsRow {
-		assert.True(t, declared[key], "statistics row key %q is not declared", key)
+	for _, payload := range payloads {
+		for key := range payload {
+			assert.True(t, declared[key], "show bgp key %q is not declared", key)
+		}
 	}
 	for name := range declared {
-		_, inRow := row[name]
-		_, inSummary := summary[name]
-		_, inCaps := capsRow[name]
-		_, inStats := statsRow[name]
-		assert.True(t, inRow || inSummary || inCaps || inStats, "declared column %q is in no payload the handler builds", name)
+		found := false
+		for _, payload := range payloads {
+			if _, ok := payload[name]; ok {
+				found = true
+			}
+		}
+		assert.True(t, found, "declared column %q is in no payload the handlers build", name)
 	}
 }
 
@@ -980,17 +1020,23 @@ func TestBgpPeerListColumnsMatchPayload(t *testing.T) {
 	require.NoError(t, err)
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
-	rows, ok := data["peers"].([]map[string]any)
+	rows, ok := data["peers"].(plugin.Slice[plugin.Map])
 	require.True(t, ok)
 	require.Len(t, rows, 1)
 	row := rows[0]
 
-	declared := declaredColumnNames(t, cmdBgp)
-	for key := range row {
-		assert.True(t, declared[key], "bare show bgp row key %q is not in any declared column order", key)
+	peerResp, err := handleBgpPeers(ctx, commandtest.Args())
+	require.NoError(t, err)
+	assert.Equal(t, row, firstPeerRow(t, peerResp), "show bgp peer answers the row bare show bgp carries")
+
+	for _, cmd := range []string{cmdBgp, cmdBgpPeer} {
+		declared := declaredColumnNames(t, cmd)
+		for key := range row {
+			assert.True(t, declared[key], "%s row key %q is not in any declared column order", cmd, key)
+		}
 	}
-	assert.Empty(t, command.ColumnsForCommand("show bgp peer"),
-		"retired show bgp peer must not declare or inherit column orders")
+	assert.Equal(t, []command.ColumnOrder{bgpPeerRowColumns}, command.ColumnsForCommand(cmdBgpPeer),
+		"show bgp peer answers peer rows alone, so it declares the peer-row order alone")
 }
 
 // TestBgpSummaryPayloadIsFlat verifies the summary answer carries its
@@ -1033,7 +1079,7 @@ func TestBgpSummaryPayloadIsFlat(t *testing.T) {
 	assert.Equal(t, 1, data["peers-configured"])
 	assert.Equal(t, 1, data["peers-established"])
 
-	peers, ok := data["peers"].([]map[string]any)
+	peers, ok := data["peers"].(plugin.Slice[plugin.Map])
 	require.True(t, ok, "the peer rows are a sibling of the aggregates")
 	require.Len(t, peers, 1)
 	assert.Equal(t, "192.0.2.1", peers[0]["address"])
@@ -1043,14 +1089,15 @@ func TestBgpSummaryPayloadIsFlat(t *testing.T) {
 	assert.NotContains(t, data, "peers-in-family")
 }
 
-// TestBgpSummaryFamilyKeysAreSiblings verifies the two family keys keep their
-// conditional behavior after the flatten. They are present only when the
-// command carried a family filter. They then sit at the top level, beside the
-// other aggregates.
+// TestBgpSummaryFamilyKeysAreSiblings verifies the family scope of
+// `show bgp peer | limit family`: the answer is the rows of the peers of that
+// family, each carrying family-negotiated, with no aggregate beside them
+// (docs/architecture/api/commands.md, Design decisions, the second 2026-12-14
+// row: `show bgp peer` answers the rows themselves).
 //
 // VALIDATES: AC-2.
-// PREVENTS: family and peers-in-family becoming unreachable, or appearing on an
-// unfiltered summary.
+// PREVENTS: a peer outside the family answered, or a family aggregate wrapping
+// the rows.
 func TestBgpSummaryFamilyKeysAreSiblings(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
@@ -1070,19 +1117,24 @@ func TestBgpSummaryFamilyKeysAreSiblings(t *testing.T) {
 		stats: plugin.ReactorStats{PeerCount: 2, RouterID: 0x0a000001, LocalAS: 65000},
 	}
 
-	resp, err := handleBgpOverview(newTestContext(reactor), familyLimitArgs(family.IPv4Unicast))
+	resp, err := handleBgpPeers(newTestContext(reactor), familyLimitArgs(family.IPv4Unicast))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 
-	data, ok := resp.Data.(plugin.Map)
+	rows := peerRowList(t, resp)
+	require.Len(t, rows, 1, "one of the two peers is in the family")
+	assert.Equal(t, "192.0.2.1", rows[0][fieldAddress])
+	assert.Equal(t, true, rows[0][summaryFieldFamilyNegotiated])
+	for _, aggregate := range []string{"family", "peers-in-family", fieldPeersConfigured} {
+		assert.NotContains(t, rows[0], aggregate, "a peer row holds no aggregate")
+	}
+
+	// Bare `show bgp` counts every configured peer whatever a selection.
+	overview, err := handleBgpOverview(newTestContext(reactor), commandtest.Args())
+	require.NoError(t, err)
+	data, ok := overview.Data.(plugin.Map)
 	require.True(t, ok)
-
-	_, wrapped := data["summary"]
-	assert.False(t, wrapped, "the summary envelope must be gone")
-
-	assert.Equal(t, "ipv4/unicast", data["family"])
-	assert.Equal(t, 1, data["peers-in-family"])
-	assert.Equal(t, 2, data["peers-configured"], "peers-configured counts every peer, filter or not")
+	assert.Equal(t, 2, data[fieldPeersConfigured], "peers-configured counts every peer")
 }
 
 // TestBgpOverviewAnswersTheSummary verifies AC-1 and AC-6.
@@ -1113,7 +1165,7 @@ func TestBgpOverviewAnswersTheSummary(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, 1, data["peers-configured"])
 		assert.Equal(t, 1, data["peers-established"])
-		peers, ok := data["peers"].([]map[string]any)
+		peers, ok := data["peers"].(plugin.Slice[plugin.Map])
 		require.True(t, ok)
 		require.Len(t, peers, 1)
 		assert.Equal(t, "192.0.2.1", peers[0]["address"])
@@ -1138,43 +1190,58 @@ func aliasNames(t *testing.T, cmd string) map[string]bool {
 
 // TestShowBgpCarriesTheSummaryOrder verifies AC-1.
 //
-// VALIDATES: the two column orders and the two pipe aliases resolve against
-// `show bgp`, the command that answers the summary.
-// PREVENTS: `show bgp` rendering alphabetically and refusing `| peers`. Both
-// registrations once named a longer path under `show bgp`, and
-// commandMatchesPrefix (internal/component/command/column_order.go) refuses a
-// command shorter than the registered prefix, so the command that answers the
-// summary reached neither.
+// VALIDATES: the column orders and the declared views resolve against
+// `show bgp peer`, the command that answers the summary, and no `| peers`
+// alias remains (docs/architecture/api/commands.md, Design decisions,
+// 2026-12-14).
+// PREVENTS: `show bgp peer` rendering alphabetically. The registrations once
+// named a path other than the one an operator types, and commandMatchesPrefix
+// (internal/component/command/column_order.go) refuses a command shorter than
+// the registered prefix, so the command that answers the summary reached
+// neither.
 func TestShowBgpCarriesTheSummaryOrder(t *testing.T) {
-	// The path an operator types, spelled out rather than read from cmdBgp. A
+	// The path an operator types, spelled out rather than read from cmdBgpPeer. A
 	// lookup through the constant the registration uses moves with it, so it
 	// stays green when the registration goes back onto a longer path.
+	const showBgpPeer = "show bgp peer"
 	const showBgp = "show bgp"
 
+	peerOrders := command.ColumnsForCommand(showBgpPeer)
+	require.Len(t, peerOrders, 1, "`show bgp peer` renders one record shape, the peer row")
+	assert.Equal(t, "address", peerOrders[0][0], "a peer row opens with the peer address")
+	assert.Contains(t, peerOrders[0], "connections-dropped", "the peer-row order carries the counters")
+
 	orders := command.ColumnsForCommand(showBgp)
-	require.Len(t, orders, 4, "`show bgp` renders four record shapes (peer row, overview, capabilities, statistics)")
-	assert.Equal(t, "address", orders[0][0], "a peer row opens with the peer address")
-	assert.Contains(t, orders[0], "connections-dropped", "the peer-row order carries the counters")
-	assert.Equal(t, "router-id", orders[1][0], "the record holding the rows opens with the router id")
-	assert.Contains(t, orders[1], "peers-established", "the aggregate order carries the peer counts")
-	assert.Contains(t, orders[1], fieldPeersNotEstablished, "the aggregate order carries the non-established peer count")
-	assert.Equal(t, bgpPeerCapabilitiesColumns, orders[2], "capabilities view order")
-	assert.Equal(t, bgpPeerStatisticsColumns, orders[3], "statistics view order")
+	require.Len(t, orders, 3, "`show bgp` renders three record shapes (its record, the peer row, the summary row)")
+	assert.Equal(t, "router-id", orders[0][0], "the record holding the rows opens with the router id")
+	assert.Contains(t, orders[0], "peers-established", "the aggregate order carries the peer counts")
+	assert.Contains(t, orders[0], fieldPeersNotEstablished, "the aggregate order carries the non-established peer count")
+	assert.Contains(t, orders[0], fieldPeersAdminDown, "the aggregate order carries the administratively down count")
+	assert.Equal(t, bgpOverviewPeerRowColumns, orders[1], "peer row order")
+	assert.NotContains(t, orders[1], summaryFieldFamilyNegotiated, "show bgp takes no `| limit family`, so its rows never carry family-negotiated")
+	assert.Equal(t, command.ColumnOrder(bgpSummaryPeerFields), orders[2], "summary row order")
 
-	names := aliasNames(t, showBgp)
-	assert.False(t, names["summary"], "`show bgp | summary` is now a declared override, not an alias")
-	assert.True(t, names["peers"], "`show bgp | peers` gives the peer rows")
+	names := aliasNames(t, showBgpPeer)
+	assert.False(t, names["summary"], "`| summary` is no alias of show bgp peer")
+	assert.False(t, names["peers"], "`| peers` is gone: the subject is the peer list")
+	assert.True(t, names[pipeOpCapabilities])
+	assert.True(t, names[pipeOpStatistics])
 
-	filters := command.PipeFiltersForCommand(showBgp)
-	filterNames := make([]string, 0, len(filters))
-	for _, f := range filters {
-		filterNames = append(filterNames, f.Name)
+	filterNames := func(cmd string) []string {
+		filters := command.PipeFiltersForCommand(cmd)
+		out := make([]string, 0, len(filters))
+		for _, f := range filters {
+			out = append(out, f.Name)
+		}
+		return out
 	}
 	assert.Equal(t, []string{
-		pipeOpCapabilities, pipeOpDepth, pipeOpExtensive, pipeOpGet, pipeOpHistory,
-		pipeOpLimit, pipeOpRecursive, pipeOpSessionFacts, pipeOpStatistics,
-		pipeOpStatus, pipeOpSummary,
-	}, filterNames)
+		pipeOpDepth, pipeOpGet, pipeOpHistory,
+		pipeOpLimit, pipeOpRecursive, pipeOpSessionFacts,
+	}, filterNames(showBgpPeer))
+	assert.Equal(t, []string{
+		pipeOpDepth, pipeOpGet, pipeOpRecursive, pipeOpStatus, pipeOpSummary,
+	}, filterNames(showBgp))
 }
 
 // TestChildCommandsDoNotInheritTheSummaryOrder verifies AC-7 and A-1, driven
@@ -1214,7 +1281,7 @@ func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 	// (command.RegisterDeclaredShapes in rs/register.go, rpki/register.go and
 	// healthcheck/register_shapes.go), because the daemon serves each through a
 	// builtin proxy.
-	rsOrders := []command.ColumnOrder{{"peer", "address", "remote", "up"}}
+	rsOrders := []command.ColumnOrder{{"name", "address", "remote", "up"}}
 	rpkiOrders := []command.ColumnOrder{{
 		"address", "port", "preference", "state", "synced", "version",
 		"session-id", "serial", "refresh-interval", "retry-interval",
@@ -1234,7 +1301,6 @@ func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 		{command: "show bgp health"},
 		{command: "show bgp healthcheck", orders: healthcheckOrders},
 		{command: "show bgp irr", orders: []command.ColumnOrder{irrEntries}},
-		{command: "show bgp peer"},
 		{command: "show bgp rib", orders: ribOrders},
 		{command: "show bgp rpki", orders: rpkiOrders},
 		{command: "show bgp rs", orders: rsOrders},
@@ -1360,7 +1426,7 @@ func TestSummaryCarriesDescriptionAndGroup(t *testing.T) {
 
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
-	peers, ok := map[string]any(data)["peers"].([]map[string]any)
+	peers, ok := map[string]any(data)["peers"].(plugin.Slice[plugin.Map])
 	require.True(t, ok)
 	require.Len(t, peers, 3)
 

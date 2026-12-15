@@ -847,20 +847,20 @@ type Session struct {
 	// Only the session read goroutine accesses it.
 	prefixExceeded prefixLimitError
 
-	// prefixSetJournal records the changes one UPDATE makes to an installed
-	// family's prefix set, so a message the prefix maximum refuses can be undone
-	// whole (applyInstalledPrefixSections, session_prefix.go). It is reused
-	// across messages and holds views into the message payload only while that
-	// message is being checked. Empty for a peer with no installed family, and
-	// on the session read goroutine like prefixCounts.
+	// prefixSetJournal records the changes one UPDATE makes to the received
+	// route set of each family it names, every family keeping one, so a message
+	// the prefix maximum refuses or drops can be undone whole
+	// (applyPrefixSetSections, session_prefix_set.go). It is reused across
+	// messages and holds views into the message payload only while that message
+	// is being checked, on the session read goroutine like prefixCounts.
 	prefixSetJournal []prefixSetChange
 
-	// prefixSetWalk holds the state of the NLRI section being applied to an
-	// installed family's set, and prefixSetVisit is the visitor that reads it.
-	// Both are set up once in NewSession, because the visitor is handed to a
+	// prefixSetWalk holds the state of the NLRI section being applied to a
+	// family's received route set, and prefixSetVisit is the visitor that reads
+	// it. Both are set up once in NewSession, because the visitor is handed to a
 	// registered NLRI splitter through a func value and would otherwise be a
 	// heap allocation for every section of every inbound UPDATE
-	// (applyInstalledPrefixSection, session_prefix.go). Read goroutine only.
+	// (applyPrefixSetSection, session_prefix_set.go). Read goroutine only.
 	prefixSetWalk  prefixSetWalk
 	prefixSetVisit func(entry []byte) bool
 

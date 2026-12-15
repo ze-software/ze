@@ -10,8 +10,8 @@ import (
 
 // TestPeersAnswersSortedOrder proves that Peers() answers one deterministic order.
 //
-// Goal: the row operators the answer shapes publish on `show bgp`
-// (`| first`, `| last`, `| display`) must select the same peer on every run.
+// Goal: the row operators the answer shapes publish on `show bgp peer`
+// (`| first`, `| last`, `| select`) must select the same peer on every run.
 // Method: register eight peers in an order that is not sorted, call Peers()
 // many times, and require the peer-key order on every call.
 //

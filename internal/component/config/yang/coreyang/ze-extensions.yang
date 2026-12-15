@@ -510,7 +510,7 @@ module ze-extensions {
     // plan/spec-web-2-operator-workbench.md (Argument Wire Format):
     //
     //     id=peer-detail; label="Peer Detail"; \
-    //     command="show bgp | limit peer ${path:connection/remote/ip|key} | extensive"; \
+    //     command="show bgp peer | limit peer ${path:connection/remote/ip|key}"; \
     //     placement=row; presentation=drawer
     //
     // Field separator is `;`, key/value separator is `=`, and values that

@@ -68,7 +68,9 @@ func TestRFC9687ValidSendHoldExpiresBehindBlockedKeepalive(t *testing.T) {
 	require.Equal(t, fsm.StateEstablished, session.State(), "479 seconds is before Send Hold expiry")
 	require.Equal(t, deadline, session.sendHoldDeadline.Load(), "inbound liveness must not renew send liveness")
 	require.NoError(t, closeCause(session))
-	for _, transition := range observer.PeerFSMHistory(peer.Settings().Address.String()) {
+	transitions, held := observer.PeerFSMHistory(peer.Settings().PeerKey())
+	require.True(t, held, "the reactor must hold the configured peer's FSM history")
+	for _, transition := range transitions {
 		require.NotEqual(t, fsm.StateEstablished.String(), transition.From,
 			"a valid live session must not have left Established before the deadline")
 	}
@@ -102,7 +104,11 @@ func TestRFC9687ValidSendHoldExpiresBehindBlockedKeepalive(t *testing.T) {
 
 	var firstDestination string
 	require.Eventually(t, func() bool {
-		for _, transition := range observer.PeerFSMHistory(peer.Settings().Address.String()) {
+		transitions, held := observer.PeerFSMHistory(peer.Settings().PeerKey())
+		if !held {
+			return false
+		}
+		for _, transition := range transitions {
 			if transition.From == fsm.StateEstablished.String() {
 				firstDestination = transition.To
 				return true

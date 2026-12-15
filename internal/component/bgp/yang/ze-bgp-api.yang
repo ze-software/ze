@@ -425,13 +425,15 @@ the session FSM state, peer lifecycle and current reason.";
     }
 
     rpc overview {
-        description "Reports router context, speaker health counts, and all matched peers as a JSON
-array of peer rows holding address, configured peer name, and nested timers,
-messages, capabilities, statistics, and last-notification branches. Supports
-server-side narrowing (| limit peer, | limit family) and standard views
-(| status, | summary, | capabilities, | statistics, | history, | session-facts,
-| extensive, | get, | depth, | recursive).";
-        ze:help "Show the BGP speaker and peer overview.";
+        description "Bare show bgp: reports the router context, the peer counts over every
+configured peer, the RIB figures, and every configured peer as a JSON array of
+peer rows holding address, the configured name under name, and nested timers,
+messages, capabilities, statistics, and last-notification branches. Its views
+are | summary (the router figures above a compact table of every configured
+peer) and | status (the health check, administratively down peers counted
+apart); | get, | depth and | recursive walk the tree. The peer rows alone are
+show bgp peer.";
+        ze:help "Show the BGP speaker figures and every configured peer.";
         output {
             uses overview-output;
         }

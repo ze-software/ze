@@ -1,9 +1,9 @@
 // Design: docs/guide/command-reference.md -- operator display of peer FQDN
 // (draft-walton-bgp-hostname-capability, code 73).
 //
-// VALIDATES: show bgp, show bgp | limit peer, show bgp | extensive, and
-//            show bgp | capabilities display a peer's advertised
-//            hostname and domain name when present and omit those keys when absent.
+// VALIDATES: show bgp, show bgp peer | limit peer, and show bgp peer | capabilities
+//            display a peer's advertised hostname and domain name when present and
+//            omit those keys when absent.
 // PREVENTS:  received code 73 FQDN values being dropped before operator display,
 //            or emitting empty hostname/domain/fqdn keys for peers that did not
 //            advertise code 73.
@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/family"
@@ -37,20 +38,14 @@ func fqdnReactor(hostname, domain string) *mockReactor {
 			PeerHostname:        hostname,
 			PeerDomainName:      domain,
 		}},
-		peerCaps: &plugin.PeerCapabilitiesInfo{
-			Families:   []string{"ipv4/unicast"},
-			ASN4:       true,
-			Hostname:   hostname,
-			DomainName: domain,
-		},
 		stats: plugin.ReactorStats{PeerCount: 1, RouterID: 0x0a000001, LocalAS: 65000},
 	}
 }
 
 // RFC requirement: DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1 positive -- standard
-// BGP show commands (summary, peer list, peer detail, peer capabilities) display
-// the peer's advertised hostname and/or domain name for troubleshooting and omit
-// empty or absent fields.
+// BGP show commands (show bgp, show bgp peer, and the `| capabilities` view of the
+// peer row) display the peer's advertised hostname and/or domain name for
+// troubleshooting and omit empty or absent fields.
 func TestPeerShowCommandsDisplayFQDN(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -110,39 +105,31 @@ func TestPeerShowCommandsDisplayFQDN(t *testing.T) {
 			require.True(t, ok)
 			assertCapFQDN(t, "show bgp capabilities", sumCaps, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
 
-			// 2. show bgp | limit peer <sel>
-			listResp, err := handleBgpOverview(ctx, peerLimitArgs("192.0.2.1"))
+			// 2. show bgp peer | limit peer <sel>
+			listResp, err := handleBgpPeers(ctx, peerLimitArgs("192.0.2.1"))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, listResp.Status)
-			listRow := overviewPeerRow(t, listResp)
-			assertRowFQDN(t, "show bgp | limit peer", listRow, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain)
+			listRow := firstPeerRow(t, listResp)
+			assertRowFQDN(t, "show bgp peer | limit peer", listRow, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain)
 
-			// 3. show bgp | limit peer <sel> | extensive
-			detailResp, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpExtensive))
-			require.NoError(t, err)
-			require.Equal(t, plugin.StatusDone, detailResp.Status)
-			detailRow := overviewPeerRow(t, detailResp)
-			assertRowFQDN(t, "show bgp | extensive", detailRow, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain)
-			detailCaps, ok := detailRow["capabilities"].(map[string]any)
-			require.True(t, ok)
-			assertCapFQDN(t, "show bgp | extensive capabilities", detailCaps, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
+			// 3. The peer row's capabilities: the detail the deleted `| extensive`
+			// view added, which every row now carries.
+			listCaps := peerBranch(t, listRow, fieldCapabilities)
+			assertCapFQDN(t, "show bgp peer | limit peer capabilities", listCaps, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
 
-			// 4. show bgp | limit peer <sel> | capabilities
-			capsResp, err := handleBgpOverview(ctx, peerLimitAndViewArgs("192.0.2.1", pipeOpCapabilities))
+			// 4. show bgp peer | limit peer <sel> | capabilities: the registered
+			// alias expansion applied to that answer.
+			capsLine := cmdBgpPeer + " | limit peer 192.0.2.1 | capabilities | json compact"
+			capsCommand, capsFormat, errMsg := command.ProcessPipesDefaultFormatChecked(capsLine, "")
+			require.Empty(t, errMsg, "pipe chain %q must be accepted", capsLine)
+			require.Equal(t, cmdBgpPeer, capsCommand)
+			listRaw, err := json.Marshal(listResp.Data)
 			require.NoError(t, err)
-			require.Equal(t, plugin.StatusDone, capsResp.Status)
-			capsRaw, err := json.Marshal(capsResp.Data)
-			require.NoError(t, err)
-			var capsDoc map[string]any
-			require.NoError(t, json.Unmarshal(capsRaw, &capsDoc))
-			capsPeers, ok := capsDoc["peers"].([]any)
-			require.True(t, ok)
-			require.NotEmpty(t, capsPeers)
-			capsRow, ok := capsPeers[0].(map[string]any)
-			require.True(t, ok)
-			neg, ok := capsRow["negotiated"].(map[string]any)
-			require.True(t, ok)
-			assertCapFQDN(t, "show bgp | capabilities negotiated", neg, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
+			capsRows := pipeAnswerRows(t, []byte(capsFormat(string(listRaw))))
+			require.NotEmpty(t, capsRows)
+			capsMap, ok := capsRows[0][fieldCapabilities].(map[string]any)
+			require.True(t, ok, "show bgp peer | capabilities row holds no capabilities: %#v", capsRows[0])
+			assertCapFQDN(t, "show bgp peer | capabilities", capsMap, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
 		})
 	}
 }
@@ -151,8 +138,8 @@ func overviewPeerRow(t *testing.T, resp *plugin.Response) map[string]any {
 	t.Helper()
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok, "expected plugin.Map response, got %T", resp.Data)
-	rows, ok := data[fieldPeers].([]map[string]any)
-	require.True(t, ok, "expected []map[string]any under peers, got %T", data[fieldPeers])
+	rows, ok := data[fieldPeers].(plugin.Slice[plugin.Map])
+	require.True(t, ok, "expected plugin.Slice[plugin.Map] under peers, got %T", data[fieldPeers])
 	require.NotEmpty(t, rows, "peers array is empty")
 	return rows[0]
 }

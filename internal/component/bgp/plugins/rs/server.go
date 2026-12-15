@@ -112,9 +112,13 @@ const (
 	eventRefresh = "refresh"
 
 	// Text format field tokens used in text event parsing.
-	tokenRemote       = "remote"
-	tokenAddress      = "address"
-	tokenPeer         = "peer"
+	tokenRemote  = "remote"
+	tokenAddress = "address"
+	tokenPeer    = "peer"
+	// tokenName is the field holding the configured peer name on a peer row
+	// (docs/architecture/api/commands.md, Design decisions, the second
+	// 2026-12-14 row); tokenPeer stays the `| limit peer` key.
+	tokenName         = "name"
 	tokenAS           = "as"
 	tokenCap          = "cap"
 	tokenRouterID     = "router-id"
@@ -368,7 +372,7 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:          cmdShowBGPRS,
 			Shape:         "tab",
-			Columns:       []string{tokenPeer, tokenAddress, tokenRemote, "up"},
+			Columns:       []string{tokenName, tokenAddress, tokenRemote, "up"},
 			AddressFields: []string{tokenAddress},
 			// One word after the command is a peer: `show bgp rs edge1`
 			// answers as `show bgp rs | limit peer edge1`; `status` is a view
