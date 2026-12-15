@@ -21,6 +21,8 @@ func TestDoctorLeavesKeepTheLocalGrammar(t *testing.T) {
 		{"config", "/etc/ze/ze.conf"},
 		{"config", "-"},
 		{"kernel-capabilities"},
+		{"kernel-capabilities", "subsystem", "ipsec"},
+		{"kernel-capabilities", "subsystem", "ipsec", "subsystem", "ipsec-esp-*", "subsystem", "ipsec-transform-*"},
 	}
 	for _, path := range []string{"doctor", "show doctor"} {
 		for _, words := range spellings {

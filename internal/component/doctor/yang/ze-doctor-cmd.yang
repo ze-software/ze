@@ -3,6 +3,7 @@ module ze-doctor-cmd {
     prefix doctorcmd;
     import ze-extensions { prefix ze; }
     description "show doctor command tree. Owned by the doctor plugin because the handler calls diagnostic.RunDoctorChecks which is registered by this plugin. See ai/rules/plugin-self-containment.md.";
+    revision 2026-12-15 { description "Declare the repeatable subsystem modifier group on show doctor so ze doctor kernel-capabilities subsystem <name> passes YANG tail judgment."; }
     revision 2026-11-02 { description "Declare the config and kernel-capabilities leaves that select what show doctor answers. show doctor is the daemon form of the offline root ze doctor, which carries no node of its own: doctor is not a verb, so no command path may start with it."; }
     revision 2026-06-06 { description "Relocated show doctor out of the central show schema (plugin self-containment)."; }
 
@@ -29,6 +30,18 @@ daemon the file must lie in a config directory of the daemon's host.";
                 description "Probe every kernel feature Ze enrolls, whatever the configuration uses. The
 answer is ready only when every feature is present.";
                 ze:help "Probe every kernel feature Ze enrolls.";
+            }
+            container subsystem {
+                config false;
+                ze:modifier "repeat";
+                description "Narrow kernel-capabilities to one exact enrolled subsystem name or trailing-wildcard prefix such as ipsec-esp-*. Repeatable.";
+                ze:help "Narrow kernel-capabilities to matching subsystem(s).";
+                leaf name {
+                    type string { length "1..128"; }
+                    mandatory true;
+                    description "Exact enrolled kernel capability subsystem name or trailing-wildcard prefix, such as ipsec or ipsec-esp-*.";
+                    ze:help "Enrolled kernel capability subsystem selector.";
+                }
             }
         }
     }
