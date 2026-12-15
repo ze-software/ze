@@ -67,15 +67,84 @@ func (l Lookup) Group(kind, name string) (map[string]any, bool) {
 // as an error. An authoritative empty dataset is a successful empty slice.
 type Resolver func(name string, group map[string]any) ([]netip.Prefix, error)
 
+// SourceIdentity identifies the configured source of a sourced address-group.
+// Kind names the registered source node, and either URL or DNSNames carries
+// the canonical target for that source.
+type SourceIdentity struct {
+	Kind     string   `json:"kind"`
+	URL      string   `json:"url,omitempty"`
+	DNSNames []string `json:"dns-names,omitempty"`
+}
+
+// Equal reports whether s and other name the same source kind and target.
+func (s SourceIdentity) Equal(other SourceIdentity) bool {
+	if s.Kind != other.Kind {
+		return false
+	}
+	if s.URL != other.URL {
+		return false
+	}
+	return slices.Equal(s.DNSNames, other.DNSNames)
+}
+
+// CanonicalKey returns a stable canonical string identifying s's source.
+func (s SourceIdentity) CanonicalKey() string {
+	var tb textbuf.Buffer
+	if s.URL != "" {
+		return tb.Str(s.Kind).Byte(':').Str(s.URL).String()
+	}
+	if len(s.DNSNames) > 0 {
+		return tb.Str(s.Kind).Byte(':').Join(s.DNSNames, ",").String()
+	}
+	return s.Kind
+}
+
+// Valid reports whether s carries a non-empty kind and exactly one well-formed
+// target payload within dataset key bounds.
+func (s SourceIdentity) Valid() bool {
+	if s.Kind == "" {
+		return false
+	}
+	if len(s.Kind) > datasetNameMax {
+		return false
+	}
+	hasURL := s.URL != ""
+	hasDNS := len(s.DNSNames) > 0
+	if hasURL == hasDNS {
+		return false
+	}
+	if slices.Contains(s.DNSNames, "") {
+		return false
+	}
+	return len(s.CanonicalKey()) <= datasetSourceKeyMax
+}
+
+// SourceIdentityFunc extracts the canonical SourceIdentity from a configured
+// address-group map for its registered source node. It MUST be safe for
+// concurrent use and leave group unchanged.
+type SourceIdentityFunc func(group map[string]any) (SourceIdentity, error)
+
+type registeredSource struct {
+	resolve  Resolver
+	identity SourceIdentityFunc
+}
+
 var sources = struct {
 	sync.RWMutex
 	nodes  []string
-	byNode map[string]Resolver
-}{byNode: make(map[string]Resolver)}
+	byNode map[string]registeredSource
+}{byNode: make(map[string]registeredSource)}
 
 // RegisterSource adds a node owned by a linked source during init.
 // Safe for concurrent use. Readers never hold the lock during resolution.
 func RegisterSource(node string, resolve Resolver) error {
+	return RegisterSourceWithIdentity(node, resolve, nil)
+}
+
+// RegisterSourceWithIdentity adds a node owned by a linked source during init,
+// with an optional identity extractor used to match stored pointers against
+// candidate configuration. Safe for concurrent use.
+func RegisterSourceWithIdentity(node string, resolve Resolver, identity SourceIdentityFunc) error {
 	if node == "" {
 		return errors.New("address group source requires a node name")
 	}
@@ -91,10 +160,18 @@ func RegisterSource(node string, resolve Resolver) error {
 	if _, found := sources.byNode[node]; found {
 		return errors.New("duplicate address group source " + node)
 	}
-	sources.byNode[node] = resolve
+	sources.byNode[node] = registeredSource{resolve: resolve, identity: identity}
 	sources.nodes = append(sources.nodes, node)
 	slices.Sort(sources.nodes)
 	return nil
+}
+
+// RegisteredSourceNodes returns a sorted copy of registered non-cidr source
+// node names. Safe for concurrent use.
+func RegisteredSourceNodes() []string {
+	sources.RLock()
+	defer sources.RUnlock()
+	return slices.Clone(sources.nodes)
 }
 
 type definition struct {
@@ -102,6 +179,7 @@ type definition struct {
 	members  []string
 	inverted bool
 	resolve  Resolver
+	identity SourceIdentityFunc
 }
 
 // Source validates source selection and inversion without reading a live
@@ -109,6 +187,62 @@ type definition struct {
 func Source(name string, group map[string]any) (string, error) {
 	d, err := inspect(name, group)
 	return d.node, err
+}
+
+// IsSourced reports whether the address-group definition uses a registered
+// non-cidr member source. When err is nil, sourceNode holds the detected
+// source node name ("" for a placeholder, "cidr" for written prefixes, or the
+// registered source node) and sourced is true only for registered sources.
+func IsSourced(name string, group map[string]any) (sourceNode string, sourced bool, err error) {
+	d, err := inspect(name, group)
+	if err != nil {
+		return "", false, err
+	}
+	if d.node == "" {
+		return "", false, nil
+	}
+	if d.node == cidrNode {
+		return d.node, false, nil
+	}
+	return d.node, true, nil
+}
+
+// SourceIdentityFromNode inspects group and extracts its SourceIdentity when
+// it uses a registered non-cidr source. For placeholders and cidr groups it
+// returns (SourceIdentity{}, false, nil). If the registered source carries no
+// identity extractor, it returns an error.
+func SourceIdentityFromNode(name string, group map[string]any) (SourceIdentity, bool, error) {
+	d, err := inspect(name, group)
+	if err != nil {
+		return SourceIdentity{}, false, err
+	}
+	if d.node == "" {
+		return SourceIdentity{}, false, nil
+	}
+	if d.node == cidrNode {
+		return SourceIdentity{}, false, nil
+	}
+	if d.identity == nil {
+		var tb textbuf.Buffer
+		return SourceIdentity{}, false, opererr.New(
+			tb.Str(groupPath).Str(name).Str(" source ").Str(d.node).Str(" has no registered identity extractor").String(),
+			"Every sourced address-group type must declare its source identity.",
+			tb.Reset().Str("register ").Str(d.node).Str(" with RegisterSourceWithIdentity").String(),
+		)
+	}
+	id, err := d.identity(group)
+	if err != nil {
+		return SourceIdentity{}, false, err
+	}
+	if !id.Valid() {
+		var tb textbuf.Buffer
+		return SourceIdentity{}, false, opererr.New(
+			tb.Str(groupPath).Str(name).Str(" source ").Str(d.node).Str(" produced an invalid source identity").String(),
+			"A source identity must name its kind and one non-empty target.",
+			tb.Reset().Str("check the ").Str(d.node).Str(" configuration for ").Str(name).String(),
+		)
+	}
+	return id, true, nil
 }
 
 func inspect(name string, group map[string]any) (definition, error) {
@@ -145,8 +279,10 @@ func inspect(name string, group map[string]any) (definition, error) {
 				tb.Reset().Str("delete ").Str(groupPath).Str(name).Byte(' ').Str(node).Str(" or delete ").Str(groupPath).Str(name).Byte(' ').Str(d.node).String(),
 			)
 		}
+		entry := sources.byNode[node]
 		d.node = node
-		d.resolve = sources.byNode[node]
+		d.resolve = entry.resolve
+		d.identity = entry.identity
 	}
 	if raw, present := group[invertNode]; present {
 		switch raw {

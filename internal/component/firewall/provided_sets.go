@@ -1,5 +1,5 @@
 // Design: docs/architecture/firewall/README.md -- firewall table registry
-// Related: config.go -- irrV4Prefix, domainV4Prefix, providedV6Twin: the names another owner fills
+// Related: config.go -- irrV4Prefix, providedV6Twin: the names another owner fills
 
 package firewall
 
@@ -7,19 +7,14 @@ import "strings"
 
 // providedSetOwners names the plugin that fills each family of set whose name
 // carries the prefix, beside the config leaf that asks for it. The prefixes are
-// the ones the parser builds those set names from (irrSetMatch, domainSetMatch),
-// so the two cannot spell one differently.
+// the ones the parser builds those set names from (irrSetMatch), so the two
+// cannot spell one differently.
 var providedSetOwners = [...]struct{ prefix, plugin, leaf string }{
 	{irrV4Prefix, "firewall-irr", irrLeaves},
 	{irrV6Prefix, "firewall-irr", irrLeaves},
-	{domainV4Prefix, "firewall-domain", domainLeaves},
-	{domainV6Prefix, "firewall-domain", domainLeaves},
 }
 
-const (
-	irrLeaves    = "source-asn, source-as-set, destination-asn or destination-as-set"
-	domainLeaves = "source-domain-group or destination-domain-group"
-)
+const irrLeaves = "source-asn, source-as-set, destination-asn or destination-as-set"
 
 // ProvidedSetOwner reports whether a set name is one another plugin fills at
 // run time rather than one a firewall table declares, and answers that plugin

@@ -44,7 +44,6 @@ var (
 	KeyMachineID                = MustRegister(KeyEntry{Pattern: "meta/instance/machine-id", Description: "Stable machine identity (hex string)"})
 	KeyDebugProfile             = MustRegister(KeyEntry{Pattern: "debug/profile/{name}", Description: "Named debug profile (JSON)"})
 	KeyIRRPrefixCache           = MustRegister(KeyEntry{Pattern: "meta/irr/{name}", Description: "Legacy firewall IRR prefix list, per ASN/AS-SET (JSON); the irr plugin converts each to a dataset and removes it"})
-	KeyFirewallDomainGroup      = MustRegister(KeyEntry{Pattern: "meta/firewall/domain-group/{group}/{name}/{family}", Description: "Firewall domain-group last-good addresses, per DNS name and family (JSON)"})
 
 	// Persisted runtime state (see ai/rules/architecture.md). These live in
 	// the shared store instead of loose files so appliance state is managed.
@@ -91,12 +90,15 @@ var (
 // reads a pointer to nothing, and a pointer write that fails leaves the old
 // pointer naming the old copy.
 //
-// IRRDatasetValueMax bounds one dataset value: 500,000 IPv4 prefixes at five
-// bytes and 500,000 IPv6 prefixes at seventeen bytes are 11,000,000 bytes, and
-// the header and digest fit in what is left. Its base64 form is 16,000,000
-// bytes, which leaves room for the JSON envelope inside the 16 MiB RPC message
-// (rpc.MaxMessageSize).
-const IRRDatasetValueMax = 12_000_000
+// DatasetValueMax bounds one binary prefix dataset value shared by the IRR and
+// address-group owners: 500,000 IPv4 prefixes at five bytes and 500,000 IPv6
+// prefixes at seventeen bytes are 11,000,000 bytes, and the header and digest
+// fit in what is left. Its base64 form is 16,000,000 bytes, which leaves room
+// for the JSON envelope inside the 16 MiB RPC message (rpc.MaxMessageSize).
+const DatasetValueMax = 12_000_000
+
+// IRRDatasetValueMax is the IRR dataset key bound, derived from DatasetValueMax.
+const IRRDatasetValueMax = DatasetValueMax
 
 var (
 	KeyIRRDataset    = MustRegister(KeyEntry{Pattern: "meta/irr-data/{server}/{as-set}/{digest}", Description: "IRR prefix dataset of one AS-SET from one server, keyed by its own SHA-256 (binary, digest-checked)", ValueMax: IRRDatasetValueMax})
@@ -104,6 +106,23 @@ var (
 	KeyIRRASN        = MustRegister(KeyEntry{Pattern: "meta/irr-asn/{asn}", Description: "The AS-SET PeeringDB named for a bare ASN (JSON)"})
 	KeyIRRGeneration = MustRegister(KeyEntry{Pattern: "meta/irr-generation", Description: "IRR dataset generation, raised on every pointer write or removal (4-byte counter)"})
 	KeyIRRInterest   = MustRegister(KeyEntry{Pattern: "meta/irr-interest/{consumer}", Description: "The AS-SETs and ASNs one IRR consumer enforces (JSON)"})
+)
+
+// AddressGroupHistoryValueMax bounds the JSON-lines membership change history
+// stored per sourced policy address-group (64 KiB).
+const AddressGroupHistoryValueMax = 64 << 10
+
+// Sourced policy address-group state keys owned by the address-group plugin
+// (internal/plugins/addressgroup). The owner is their sole writer; consumers
+// such as the firewall hold read-only grants on dataset, pointer, and
+// generation keys. Kept in its own declaration so documentation drift checks
+// read each key group separately.
+var (
+	KeyAddressGroupDataset    = MustRegister(KeyEntry{Pattern: "meta/address-group/data/{group}/{digest}", Description: "Sourced policy address-group raw prefix dataset keyed by its own SHA-256 (binary, digest-checked)", ValueMax: DatasetValueMax})
+	KeyAddressGroupSet        = MustRegister(KeyEntry{Pattern: "meta/address-group/set/{group}", Description: "The stored dataset pointer and HTTP/DNS metadata currently enforced for one sourced policy address-group (JSON)"})
+	KeyAddressGroupGeneration = MustRegister(KeyEntry{Pattern: "meta/address-group/generation", Description: "Sourced policy address-group dataset generation, raised on every pointer write or removal (4-byte counter)"})
+	KeyAddressGroupDNS        = MustRegister(KeyEntry{Pattern: "meta/address-group/dns/{group}/{name}/{family}", Description: "Last-good DNS resolution answer and expiry for one name and family of a DNS-sourced policy address-group (JSON)"})
+	KeyAddressGroupHistory    = MustRegister(KeyEntry{Pattern: "meta/address-group/history/{group}", Description: "Bounded JSON-lines history of membership changes for one sourced policy address-group", ValueMax: AddressGroupHistoryValueMax})
 )
 
 // The container image store's records (internal/plugins/container/imagestore).

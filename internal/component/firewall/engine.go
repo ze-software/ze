@@ -17,10 +17,12 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/policygroup"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -40,21 +42,73 @@ const backendLeafPath = "/firewall/backend"
 
 // firewallConfig carries parsed firewall state from OnConfigVerify into
 // OnConfigApply. Backend is the selected backend name; Tables is the
-// desired kernel state. RawData carries the JSON for global-options extraction.
-// FlushOnShutdown mirrors the `flush-on-shutdown` leaf (default true): remove
-// ze-owned tables on a clean daemon stop. Configured says the operator wrote a
-// `firewall {}` block; without one the engine runs only for the conntrack
-// helpers. Helpers is `system conntrack module`, and HelperTables the tables
-// it lowers to (ConntrackHelperTables), which the engine registers under
+// desired kernel state. StaticTables holds tables with no sourced-group
+// references (applied immediately in Step A OnConfigure); SourcedTables holds
+// metadata for tables referencing sourced policy address-groups (applied in
+// Step B OnStarted and on live notices). RawData carries the JSON for
+// global-options extraction and per-table re-lowering. FlushOnShutdown mirrors
+// the `flush-on-shutdown` leaf (default true): remove ze-owned tables on a
+// clean daemon stop. Configured says the operator wrote a `firewall {}` block;
+// without one the engine runs only for the conntrack helpers. Helpers is
+// `system conntrack module`, and HelperTables the tables it lowers to
+// (ConntrackHelperTables), which the engine registers under
 // conntrackHelperOwner beside its own.
 type firewallConfig struct {
-	Backend         string
-	Tables          []Table
-	RawData         string
-	FlushOnShutdown bool
-	Configured      bool
-	Helpers         []string
-	HelperTables    []Table
+	Backend           string
+	Tables            []Table
+	StaticTables      []Table
+	SourcedTables     []SourcedTableMeta
+	SourcedByTable    map[string]Table
+	DestTermsByTable  map[string][]AppliedDestTerm
+	AllSourcedGroups  []string
+	SourcedIdentities map[string]policygroup.SourceIdentity
+	VerifiedDatasets  map[string]policygroup.StoredDataset
+	PolicySection     map[string]any
+	RawData           string
+	FlushOnShutdown   bool
+	Configured        bool
+	Helpers           []string
+	HelperTables      []Table
+}
+
+func (c *firewallConfig) policyLookup() policygroup.Lookup {
+	if c == nil {
+		return policygroup.FromSection(map[string]any{})
+	}
+	if c.PolicySection == nil {
+		return policygroup.FromSection(map[string]any{})
+	}
+	return policygroup.FromSection(c.PolicySection)
+}
+
+func (c *firewallConfig) attachLoweredSourced(parsed *ParsedFirewallConfig, datasets map[string]policygroup.StoredDataset) {
+	c.Tables = parsed.Tables
+	c.StaticTables = parsed.StaticTables
+	c.SourcedTables = parsed.SourcedTables
+	c.AllSourcedGroups = parsed.AllSourcedGroups()
+	c.DestTermsByTable = parsed.DestTermsByTable
+	c.SourcedByTable = sourcedTablesByBareName(parsed)
+	c.VerifiedDatasets = datasets
+}
+
+func sourcedTablesByBareName(parsed *ParsedFirewallConfig) map[string]Table {
+	if parsed == nil {
+		return nil
+	}
+	if len(parsed.SourcedTables) == 0 {
+		return nil
+	}
+	byName := make(map[string]Table, len(parsed.SourcedTables))
+	sourcedSet := make(map[string]string, len(parsed.SourcedTables))
+	for _, meta := range parsed.SourcedTables {
+		sourcedSet[tableNamePrefix+meta.BareName] = meta.BareName
+	}
+	for _, tbl := range parsed.Tables {
+		if bare, ok := sourcedSet[tbl.Name]; ok {
+			byName[bare] = tbl
+		}
+	}
+	return byName
 }
 
 // parseConfigSections reads one delivery onto base, the running config. A
@@ -77,16 +131,23 @@ func parseConfigSections(sections []sdk.ConfigSection, base *firewallConfig) (*f
 		fw.Helpers, fw.HelperTables = cfg.Helpers, cfg.HelperTables
 		cfg = fw
 	} else if base != nil && base.Configured {
-		groups, hasPolicy, err := policyLookupFromSections(sections)
+		policySec, hasPolicy, err := policySectionFromSections(sections)
 		if err != nil {
 			return nil, err
 		}
 		if hasPolicy {
-			tables, err := ParseFirewallConfig(base.RawData, groups)
+			groups := policygroup.FromSection(policySec)
+			parsed, err := ParseFirewallConfigWithDatasets(base.RawData, groups, nil)
 			if err != nil {
 				return nil, err
 			}
-			cfg.Tables = tables
+			identities, err := extractSourcedIdentities(parsed.AllSourcedGroups(), groups)
+			if err != nil {
+				return nil, err
+			}
+			cfg.PolicySection = policySec
+			cfg.SourcedIdentities = identities
+			cfg.attachLoweredSourced(parsed, nil)
 		}
 	}
 	modules, delivered, err := conntrackSectionModules(sections)
@@ -112,43 +173,47 @@ func (c *firewallConfig) desiredTables() []Table {
 // registerConfigTables registers both of the engine's table owners for cfg
 // and reconciles. A possible helper refusal names the helper fixes.
 func registerConfigTables(cfg *firewallConfig) error {
-	if err := RegisterTables("firewall", cfg.Tables); err != nil {
+	return registerFirewallAndHelperTables(cfg.Tables, cfg.HelperTables, cfg.Helpers)
+}
+
+func registerFirewallAndHelperTables(fwTables, helperTables []Table, helperNames []string) error {
+	if err := RegisterTables("firewall", fwTables); err != nil {
 		return err
 	}
-	if err := RegisterTables(conntrackHelperOwner, cfg.HelperTables); err != nil {
+	if err := RegisterTables(conntrackHelperOwner, helperTables); err != nil {
 		return err
 	}
 	if err := ApplyAll(); err != nil {
-		return conntrackHelperApplyError(cfg.Helpers, err)
+		return conntrackHelperApplyError(helperNames, err)
 	}
 	return nil
 }
 
-// policyLookupFromSections extracts the delivered policy section from one
+// policySectionFromSections extracts the delivered policy section map from one
 // transaction's sections. It never reuses a previous transaction's lookup:
 // an absent policy section (when the candidate config holds no policy block)
-// returns an empty delivered lookup so any @group reference fails closed with
-// an unknown-group diagnostic rather than reusing stale definitions.
-func policyLookupFromSections(sections []sdk.ConfigSection) (policygroup.Lookup, bool, error) {
+// returns an empty map so any @group reference fails closed with an
+// unknown-group diagnostic rather than reusing stale definitions.
+func policySectionFromSections(sections []sdk.ConfigSection) (map[string]any, bool, error) {
 	for _, s := range sections {
 		if s.Root != configRootPolicy {
 			continue
 		}
 		if strings.TrimSpace(s.Data) == "" {
-			return policygroup.FromSection(map[string]any{}), true, nil
+			return map[string]any{}, true, nil
 		}
 		var root map[string]any
 		if err := json.Unmarshal([]byte(s.Data), &root); err != nil {
-			return policygroup.Lookup{}, true, fmt.Errorf("firewall config: decode policy: %w", err)
+			return nil, true, fmt.Errorf("firewall config: decode policy: %w", err)
 		}
 		section := configvalue.Section(configRootPolicy, root)
 		if section == nil {
 			// The engine delivers {} when the last policy block was removed.
 			section = map[string]any{}
 		}
-		return policygroup.FromSection(section), true, nil
+		return section, true, nil
 	}
-	return policygroup.FromSection(map[string]any{}), false, nil
+	return map[string]any{}, false, nil
 }
 
 // parseFirewallSections extracts the firewall section from the SDK
@@ -157,10 +222,11 @@ func policyLookupFromSections(sections []sdk.ConfigSection) (policygroup.Lookup,
 // name -- callers distinguish via hasFirewallSection.
 func parseFirewallSections(sections []sdk.ConfigSection) (*firewallConfig, error) {
 	cfg := &firewallConfig{Backend: defaultBackendName, FlushOnShutdown: true}
-	groups, _, err := policyLookupFromSections(sections)
+	policySec, _, err := policySectionFromSections(sections)
 	if err != nil {
 		return nil, err
 	}
+	groups := policygroup.FromSection(policySec)
 	for _, s := range sections {
 		if s.Root != ConfigRoot {
 			continue
@@ -177,11 +243,17 @@ func parseFirewallSections(sections []sdk.ConfigSection) (*firewallConfig, error
 			return nil, err
 		}
 		cfg.FlushOnShutdown = flush
-		tables, err := ParseFirewallConfig(s.Data, groups)
+		parsed, err := ParseFirewallConfigWithDatasets(s.Data, groups, nil)
 		if err != nil {
 			return nil, err
 		}
-		cfg.Tables = tables
+		identities, err := extractSourcedIdentities(parsed.AllSourcedGroups(), groups)
+		if err != nil {
+			return nil, err
+		}
+		cfg.PolicySection = policySec
+		cfg.SourcedIdentities = identities
+		cfg.attachLoweredSourced(parsed, nil)
 		cfg.RawData = s.Data
 		configured, err := firewallRootPresent(s.Data)
 		if err != nil {
@@ -421,22 +493,27 @@ func configureAtStart(sections []sdk.ConfigSection, activeCfg *atomic.Pointer[fi
 		log.Info("firewall backend loaded", "backend", cfg.Backend)
 	}
 
-	// ApplyAll runs the backend's verifier over the merged set before it
-	// applies, so a helper the backend cannot hold stops the boot here.
-	if err := registerConfigTables(cfg); err != nil {
+	// Step A (OnConfigure): apply static tables and conntrack helpers now with
+	// zero StateGet calls; tables referencing sourced policy address-groups stay
+	// pending until Step B (OnStarted) binds the state reader.
+	if err := registerFirewallAndHelperTables(cfg.StaticTables, cfg.HelperTables, cfg.Helpers); err != nil {
 		return fmt.Errorf("firewall config apply: %w", err)
 	}
 	activeCfg.Store(cfg)
-	log.Info("firewall config applied", "tables", len(cfg.Tables), "conntrack-helpers", cfg.Helpers)
+	log.Info("firewall config applied",
+		"tables", len(cfg.StaticTables),
+		"sourced-tables-pending", len(cfg.SourcedTables),
+		"conntrack-helpers", cfg.Helpers)
 
 	emitGlobalOptionsSysctlDefaults(eb, cfg.RawData, false, log)
 	return nil
 }
 
 // runEngine is the engine-mode entry point for the firewall plugin.
-// Mirrors the traffic plugin's 5-stage lifecycle: the first Apply
-// happens in OnConfigure; subsequent reloads go through
-// OnConfigVerify + OnConfigApply with rollback support.
+// Mirrors the traffic plugin's 5-stage lifecycle: Step A applies static tables
+// in OnConfigure; Step B binds the state reader in OnStarted to lower sourced
+// policy address-group tables and follow dataset notices; subsequent reloads
+// go through OnConfigVerify + OnConfigApply with rollback support.
 func runEngine(conn net.Conn) int {
 	log := loggerPtr.Load()
 	log.Debug("firewall plugin starting")
@@ -445,6 +522,7 @@ func runEngine(conn net.Conn) int {
 	defer func() { _ = p.Close() }()
 
 	eb := getEventBusRef()
+	reader := newSourcedReader(log)
 
 	// pendingCfg carries the verified config from OnConfigVerify into
 	// OnConfigApply. Cleared once OnConfigApply consumes it.
@@ -457,6 +535,7 @@ func runEngine(conn net.Conn) int {
 	stageConfig := func(cfg *firewallConfig) bool {
 		return deferRestoredFirewallConfig(func() {
 			activeCfg.Store(cfg)
+			reader.setInitialConfig(cfg)
 			setFlushOnShutdown(cfg.FlushOnShutdown)
 			emitGlobalOptionsSysctlDefaults(eb, cfg.RawData, true, log)
 		})
@@ -464,7 +543,11 @@ func runEngine(conn net.Conn) int {
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
 		if !restoredFirewallConfigPending() {
-			return configureAtStart(sections, &activeCfg, eb, log)
+			if err := configureAtStart(sections, &activeCfg, eb, log); err != nil {
+				return err
+			}
+			reader.setInitialConfig(activeCfg.Load())
+			return nil
 		}
 		cfg, err := parseAndVerifyFirewallSections(sections, nil)
 		if err != nil {
@@ -476,14 +559,40 @@ func runEngine(conn net.Conn) int {
 		return errors.New("firewall restore ended before candidate startup staged its configuration")
 	})
 
+	p.OnStarted(func(ctx context.Context) error {
+		reader.bind(p, p)
+		reader.start()
+		reader.reconcileInitial(ctx)
+		return nil
+	})
+
+	p.OnEvent(func(event string) error {
+		reader.onNotice(event)
+		return nil
+	})
+
+	p.OnExecuteCommand(func(_, command string, args []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
+		return handleFirewallPluginCommand(context.Background(), reader, command, args)
+	})
+
+	p.OnDoctorCheck(reader.answerDoctorCheck)
+	reader.registerRestore(p, &activeCfg)
+
 	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
 		cfg, err := parseAndVerifyFirewallSections(sections, activeCfg.Load())
 		if err != nil {
 			return err
 		}
+		if reader.isBound() && len(cfg.AllSourcedGroups) > 0 {
+			datasets, parsed, err := reader.verifyCandidate(context.Background(), cfg)
+			if err != nil {
+				return err
+			}
+			cfg.attachLoweredSourced(parsed, datasets)
+		}
 		pendingCfg = cfg
 		log.Debug("firewall config verified", "backend", cfg.Backend, "tables", len(cfg.Tables),
-			"conntrack-helpers", cfg.Helpers)
+			"sourced-tables", len(cfg.SourcedTables), "conntrack-helpers", cfg.Helpers)
 		return nil
 	})
 
@@ -522,14 +631,18 @@ func runEngine(conn net.Conn) int {
 		}
 
 		// The journal restores both owners, the firewall tables and the
-		// conntrack helper tables, so a failed reload or a rollback puts the
-		// previous helper set back rather than leaving the new one assigned.
+		// conntrack helper tables, as well as the sourced-group reader state,
+		// so a failed reload or a rollback puts the exact prior ruleset back.
+		var previousSnap sourcedSnapshot
+		var snapRecorded bool
 		j := sdk.NewJournal()
 		err := j.Record(
 			func() error {
 				if applyErr := registerConfigTables(cfg); applyErr != nil {
 					return fmt.Errorf("firewall reload: %w", applyErr)
 				}
+				previousSnap = reader.installVerifiedConfig(context.Background(), cfg)
+				snapRecorded = true
 				return nil
 			},
 			func() error {
@@ -537,8 +650,19 @@ func runEngine(conn net.Conn) int {
 				if previousCfg != nil {
 					previous = previousCfg
 				}
-				if rollbackErr := registerConfigTables(previous); rollbackErr != nil {
+				prevTables := previous.Tables
+				if snapRecorded {
+					prevTables = assembleDesiredFirewallTables(previous.StaticTables, previousSnap.enforcedSourcedTables)
+				}
+				if rollbackErr := registerFirewallAndHelperTables(prevTables, previous.HelperTables, previous.Helpers); rollbackErr != nil {
 					return fmt.Errorf("firewall rollback: %w", rollbackErr)
+				}
+				if snapRecorded {
+					reader.restoreSnapshot(context.Background(), previousSnap)
+				}
+				if previousCfg != nil {
+					activeCfg.Store(previousCfg)
+					setFlushOnShutdown(previousCfg.FlushOnShutdown)
 				}
 				return nil
 			},
@@ -573,15 +697,24 @@ func runEngine(conn net.Conn) int {
 
 	ctx := context.Background()
 	if err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:     []string{ConfigRoot, configRootConntrack},
-		Sends:           firewallSends(),
-		DriftSubsystems: []string{driftSubsystemFirewall},
-		VerifyBudget:    2,
-		ApplyBudget:     10,
+		WantsConfig:      []string{ConfigRoot, configRootConntrack},
+		Sends:            firewallSends(),
+		Receives:         firewallReceives(),
+		Commands:         firewallCommandDecls(),
+		DoctorChecks:     []rpc.DoctorCheckDecl{sourcedGroupsDoctorCheckDecl()},
+		ConfigOperations: transaction.FilterRestoreOperations(ConfigRoot),
+		DriftSubsystems:  []string{driftSubsystemFirewall},
+		VerifyBudget:     2,
+		ApplyBudget:      10,
 	}); err != nil {
+		reader.stop()
 		log.Error("firewall plugin failed", "error", err)
 		return 1
 	}
+
+	// Stop the sourced-group worker before flushing or closing the backend so
+	// no concurrent ApplyAll races with orderly teardown.
+	reader.stop()
 
 	// Orderly-stop table teardown. This runs only when the ze process stops
 	// cleanly (p.Run returned because the context was canceled by a signal); a

@@ -25,6 +25,7 @@ func containerSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: sysctlevents.Namespace + ":" + sysctlevents.EventDefault},
 		{Message: sysctlevents.Namespace + ":" + sysctlevents.EventClearSourceDefaults},
+		{Message: "cli:show firewall applied-destinations"},
 	}
 }
 

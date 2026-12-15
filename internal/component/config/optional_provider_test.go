@@ -335,3 +335,137 @@ func TestRefuseAbsentProviderAnyListEntry(t *testing.T) {
 		t.Fatalf("isis registered: the build meets the need, want nil, got %v", err)
 	}
 }
+
+// TestConfigNeedAnyValuePresence proves that registry.AnyValue matches any
+// present non-empty string leaf, non-empty leaf-list, or non-nil container
+// while returning false for sibling-only groups (such as cidr-only address
+// groups) or empty values, omits trailing " *" from unmet-need messages, and
+// drives AddConfigNeed + ResolveDependencies cleanly.
+//
+// VALIDATES: leafCarries (AnyValue), leafPresent, ConfigNeedHolds,
+// refusalOfUnmetNeed (omitting trailing " *"), registry.AddConfigNeed.
+// PREVENTS: Auto-loading a sourced-group plugin on cidr-only address groups or
+// printing a raw "*" wildcard in operator refusals.
+func TestConfigNeedAnyValuePresence(t *testing.T) {
+	urlPath := []string{"policy", "address-group", registry.AnyEntry, "url"}
+	dnsPath := []string{"policy", "address-group", registry.AnyEntry, "dns"}
+	dynPath := []string{"policy", "address-group", registry.AnyEntry, "dynamic"}
+	urlNeed := registry.ConfigNeed{Path: urlPath, Value: registry.AnyValue, Providers: []string{"address-group"}}
+	dnsNeed := registry.ConfigNeed{Path: dnsPath, Value: registry.AnyValue, Providers: []string{"address-group"}}
+	dynNeed := registry.ConfigNeed{Path: dynPath, Value: registry.AnyValue, Providers: []string{"address-group"}}
+
+	policyTree := func(groups map[string]any) map[string]any {
+		return map[string]any{"policy": map[string]any{"address-group": groups}}
+	}
+
+	cidrOnly := policyTree(map[string]any{
+		"noc":     map[string]any{"cidr": []string{"198.51.100.0/24"}},
+		"standby": map[string]any{},
+	})
+	if ConfigNeedHolds(cidrOnly)("policy", urlNeed) {
+		t.Fatal("ConfigNeedHolds(url) returned true for cidr-only groups")
+	}
+	if ConfigNeedHolds(cidrOnly)("policy", dnsNeed) {
+		t.Fatal("ConfigNeedHolds(dns) returned true for cidr-only groups")
+	}
+
+	// Empty values do not hold AnyValue.
+	emptyCases := map[string]map[string]any{
+		"empty string":       policyTree(map[string]any{"g": map[string]any{"url": ""}}),
+		"empty string slice": policyTree(map[string]any{"g": map[string]any{"dns": []string{}}}),
+		"empty any slice":    policyTree(map[string]any{"g": map[string]any{"dns": []any{}}}),
+		"nil map":            policyTree(map[string]any{"g": map[string]any{"dynamic": map[string]any(nil)}}),
+		"unsupported int":    policyTree(map[string]any{"g": map[string]any{"url": 42}}),
+	}
+	for name, tree := range emptyCases {
+		for _, need := range []registry.ConfigNeed{urlNeed, dnsNeed, dynNeed} {
+			if ConfigNeedHolds(tree)("policy", need) {
+				t.Errorf("%s: ConfigNeedHolds(%v) = true, want false", name, need.Path)
+			}
+		}
+	}
+
+	// Non-empty string leaf, []string leaf-list, []any leaf-list, and non-nil container map all hold.
+	urlTree := policyTree(map[string]any{
+		"drop-list": map[string]any{"url": "https://lists.example.net/drop.txt"},
+	})
+	if !ConfigNeedHolds(urlTree)("policy", urlNeed) {
+		t.Fatal("ConfigNeedHolds(url) returned false for string url leaf")
+	}
+	dnsStringsTree := policyTree(map[string]any{
+		"partners": map[string]any{"dns": []string{"api.partner.example"}},
+	})
+	if !ConfigNeedHolds(dnsStringsTree)("policy", dnsNeed) {
+		t.Fatal("ConfigNeedHolds(dns) returned false for []string dns leaf-list")
+	}
+	dnsAnyTree := policyTree(map[string]any{
+		"partners": map[string]any{"dns": []any{"api.partner.example"}},
+	})
+	if !ConfigNeedHolds(dnsAnyTree)("policy", dnsNeed) {
+		t.Fatal("ConfigNeedHolds(dns) returned false for []any dns leaf-list")
+	}
+	dynTree := policyTree(map[string]any{
+		"scanners": map[string]any{"dynamic": map[string]any{}},
+	})
+	if !ConfigNeedHolds(dynTree)("policy", dynNeed) {
+		t.Fatal("ConfigNeedHolds(dynamic) returned false for non-nil container map")
+	}
+
+	// End-to-end AddConfigNeed + refusal formatting (no trailing " *") + ResolveDependencies.
+	isolateRegistry(t)
+	registerProvider(t, "policy")
+	if err := registry.AddConfigNeed("policy", urlNeed); err != nil {
+		t.Fatalf("AddConfigNeed(url): %v", err)
+	}
+	if err := registry.AddConfigNeed("policy", dnsNeed); err != nil {
+		t.Fatalf("AddConfigNeed(dns): %v", err)
+	}
+
+	// Unmet need omits trailing " *" in both problem and fix lines.
+	err := refuseAbsentOptionalProviders(configOf(urlTree))
+	if !errors.Is(err, ErrAbsentOptionalProvider) {
+		t.Fatalf("unmet AnyValue need: err = %v, want ErrAbsentOptionalProvider", err)
+	}
+	firstLine, _, _ := strings.Cut(err.Error(), "\n")
+	wantProblem := `config: "policy address-group drop-list url" needs plugin address-group, and this build does not include it`
+	if firstLine != wantProblem {
+		t.Fatalf("problem line = %q, want %q", firstLine, wantProblem)
+	}
+	if strings.Contains(err.Error(), " *") {
+		t.Fatalf("AnyValue refusal leaked trailing wildcard:\n%s", err)
+	}
+	wantFix := `  fix: remove "policy address-group drop-list url" from the config`
+	if got := fixLine(t, err.Error()); got != wantFix {
+		t.Fatalf("fix line = %q, want %q", got, wantFix)
+	}
+
+	// Register provider: ResolveDependencies pulls it only when url or dns is present, never for cidr-only.
+	registerProvider(t, "address-group")
+	if err := refuseAbsentOptionalProviders(configOf(urlTree)); err != nil {
+		t.Fatalf("provider registered: want nil, got %v", err)
+	}
+	resolvedCIDR, err := registry.ResolveDependencies([]string{"policy"}, nil, ConfigNeedHolds(cidrOnly))
+	if err != nil {
+		t.Fatalf("ResolveDependencies(cidrOnly): %v", err)
+	}
+	for _, name := range resolvedCIDR {
+		if name == "address-group" {
+			t.Fatalf("address-group pulled for cidr-only config: %v", resolvedCIDR)
+		}
+	}
+	for label, tree := range map[string]map[string]any{"url": urlTree, "dns": dnsStringsTree} {
+		resolved, err := registry.ResolveDependencies([]string{"policy"}, nil, ConfigNeedHolds(tree))
+		if err != nil {
+			t.Fatalf("ResolveDependencies(%s): %v", label, err)
+		}
+		found := false
+		for _, name := range resolved {
+			if name == "address-group" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("address-group not pulled for %s config: %v", label, resolved)
+		}
+	}
+}

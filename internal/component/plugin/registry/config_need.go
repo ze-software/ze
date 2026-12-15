@@ -23,12 +23,19 @@ var ErrInvalidConfigNeed = errors.New("registry: invalid config need")
 // cannot be read as a container name.
 const AnyEntry = "*"
 
+// AnyValue matches any present non-empty leaf, non-empty leaf-list, or
+// container at Path, so an owner plugin can pull a provider only when an
+// augmented source leaf (such as `policy address-group * url`) is present in
+// the config without naming the provider inside the parent component.
+const AnyValue = "*"
+
 // ConfigNeed is one config value of the owner's that needs a provider plugin.
 //
-// A config holds the need when the leaf at Path carries Value. The build meets
-// the need when any plugin Providers names is registered in it. The config
-// component refuses a config that holds a need its build does not meet
-// (internal/component/config/optional_provider.go).
+// A config holds the need when the leaf at Path carries Value (or, when Value
+// is AnyValue, holds any present non-empty leaf, non-empty leaf-list, or
+// container). The build meets the need when any plugin Providers names is
+// registered in it. The config component refuses a config that holds a need its
+// build does not meet (internal/component/config/optional_provider.go).
 //
 // The registry stays a leaf: it holds the declaration only. The config
 // component reads it through All() and evaluates it over the parsed tree.
@@ -39,7 +46,8 @@ type ConfigNeed struct {
 	// AnyEntry MUST NOT be the first or the last element.
 	Path []string
 	// Value is the leaf's config text that needs a provider: "true" for a
-	// boolean, "vpp" for a backend name. It MUST NOT be empty.
+	// boolean, "vpp" for a backend name, or AnyValue to match any present
+	// non-empty leaf, non-empty leaf-list, or container. It MUST NOT be empty.
 	Value string
 	// Providers are plugin names, any one of which meets the need. There MUST
 	// be at least one, and each MUST also be in the owner's
@@ -137,4 +145,14 @@ func optionalProviderPulled(reg *Registration, provider string, needHolds NeedHo
 		}
 	}
 	return !named
+}
+
+func equalConfigNeed(a, b ConfigNeed) bool {
+	if a.Value != b.Value {
+		return false
+	}
+	if !slices.Equal(a.Path, b.Path) {
+		return false
+	}
+	return slices.Equal(a.Providers, b.Providers)
 }

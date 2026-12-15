@@ -706,7 +706,7 @@ func TestGroupSetNameLength(t *testing.T) {
 }
 
 // VALIDATES: spec-address-group-consumers-1-forwarding R-1 & R-2 -- a term
-// combining a dual-stack policy address-group with a provided IRR/domain set
+// combining a dual-stack policy address-group with a provided IRR set
 // splits ONCE into allow (v4 + v4) and allow_v6 (v6 + v6); an IPv6-only group
 // with a provided set emits one IPv6 term; and a generated <name>_v6 twin
 // colliding with an explicit term name is refused.
@@ -720,8 +720,8 @@ func TestGroupMixedWithProvidedTwin(t *testing.T) {
 		},
 	})
 
-	// Dual-stack @corp + destination-domain-group cdn splits ONCE into 2 terms.
-	tables, err := ParseFirewallConfig(wrapSingleTermTable("inet", `"source-address":"@corp","destination-domain-group":"cdn"`, ""), groups)
+	// Dual-stack @corp + destination-as-set AS-CDN splits ONCE into 2 terms.
+	tables, err := ParseFirewallConfig(wrapSingleTermTable("inet", `"source-address":"@corp","destination-as-set":"AS-CDN"`, ""), groups)
 	if err != nil {
 		t.Fatalf("dual-stack + provided failed: %v", err)
 	}
@@ -738,18 +738,18 @@ func TestGroupMixedWithProvidedTwin(t *testing.T) {
 	if terms[0].Matches[0] != (MatchInSet{SetName: "pg4_corp", MatchField: SetFieldSourceAddr}) {
 		t.Errorf("v4 src = %+v, want pg4_corp", terms[0].Matches[0])
 	}
-	if terms[0].Matches[1] != (MatchInSet{SetName: "domain_v4_cdn", MatchField: SetFieldDestAddr, ProvidedType: SetTypeIPv4}) {
-		t.Errorf("v4 dst = %+v, want domain_v4_cdn", terms[0].Matches[1])
+	if terms[0].Matches[1] != (MatchInSet{SetName: "irr_v4_AS-CDN", MatchField: SetFieldDestAddr, ProvidedType: SetTypeIPv4}) {
+		t.Errorf("v4 dst = %+v, want irr_v4_AS-CDN", terms[0].Matches[1])
 	}
 	if terms[1].Matches[0] != (MatchInSet{SetName: "pg6_corp", MatchField: SetFieldSourceAddr}) {
 		t.Errorf("v6 src = %+v, want pg6_corp", terms[1].Matches[0])
 	}
-	if terms[1].Matches[1] != (MatchInSet{SetName: "domain_v6_cdn", MatchField: SetFieldDestAddr, ProvidedType: SetTypeIPv6}) {
-		t.Errorf("v6 dst = %+v, want domain_v6_cdn", terms[1].Matches[1])
+	if terms[1].Matches[1] != (MatchInSet{SetName: "irr_v6_AS-CDN", MatchField: SetFieldDestAddr, ProvidedType: SetTypeIPv6}) {
+		t.Errorf("v6 dst = %+v, want irr_v6_AS-CDN", terms[1].Matches[1])
 	}
 
-	// IPv6-only @v6only + destination-domain-group cdn emits 1 IPv6 term.
-	v6Tables, err := ParseFirewallConfig(wrapSingleTermTable("inet", `"source-address":"@v6only","destination-domain-group":"cdn"`, ""), groups)
+	// IPv6-only @v6only + destination-as-set AS-CDN emits 1 IPv6 term.
+	v6Tables, err := ParseFirewallConfig(wrapSingleTermTable("inet", `"source-address":"@v6only","destination-as-set":"AS-CDN"`, ""), groups)
 	if err != nil {
 		t.Fatalf("v6only + provided failed: %v", err)
 	}
@@ -760,8 +760,8 @@ func TestGroupMixedWithProvidedTwin(t *testing.T) {
 	if len(v6Terms) != 1 || v6Terms[0].Name != "allow" {
 		t.Fatalf("v6only + provided terms = %+v, want 1 term named allow", v6Terms)
 	}
-	if v6Terms[0].Matches[1] != (MatchInSet{SetName: "domain_v6_cdn", MatchField: SetFieldDestAddr, ProvidedType: SetTypeIPv6}) {
-		t.Errorf("v6only provided match = %+v, want domain_v6_cdn", v6Terms[0].Matches[1])
+	if v6Terms[0].Matches[1] != (MatchInSet{SetName: "irr_v6_AS-CDN", MatchField: SetFieldDestAddr, ProvidedType: SetTypeIPv6}) {
+		t.Errorf("v6only provided match = %+v, want irr_v6_AS-CDN", v6Terms[0].Matches[1])
 	}
 
 	// Generated allow_v6 colliding with an explicit allow_v6 term is refused.

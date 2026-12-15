@@ -95,8 +95,8 @@ func tableReservedBy(name string) (string, bool) {
 // TableControlOf answers what decides the rules of the kernel table name, and
 // whether a producer reserved it. A ze_ table no producer reserved belongs to
 // the operator's firewall config: its kernel name is ze_ and the config's table
-// name, and the firewall-irr and firewall-domain producers that also register
-// into such a table add sets to it, never a chain. The reservations are filled
+// name, and the firewall-irr producer that also registers into such a table
+// adds sets to it, never a chain. The reservations are filled
 // from init(), so every process of the ze binary holds the same set, a forked
 // plugin's included. Safe for concurrent use.
 func TableControlOf(name string) (TableControl, bool) {

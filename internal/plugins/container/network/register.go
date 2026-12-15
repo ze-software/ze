@@ -49,7 +49,10 @@ func init() {
 	}
 	container.RegisterSiblingDoctorCheck(container.SiblingDoctorCheck{
 		Decl: rpc.DoctorCheckDecl{
-			Name: checkPortBlocked, Phase: rpc.DoctorPhaseRuntime, Order: orderPortBlocked, Codes: []string{codePortBlocked},
+			Name:  checkPortBlocked,
+			Phase: rpc.DoctorPhaseRuntime,
+			Order: orderPortBlocked,
+			Codes: []string{codePortBlocked, codePortPolicyIndeterminate},
 		},
 		Answer: registered.answerPortBlocked,
 	})

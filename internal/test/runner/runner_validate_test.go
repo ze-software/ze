@@ -268,9 +268,8 @@ func TestHTTPCheckWithoutHeadersSetsNone(t *testing.T) {
 // VALIDATES: validateFileChecks reads the directory the child ran in, which is
 // the only place a daemon writes.
 // PREVENTS: the base falling back to the .ci file's own directory for a record
-// that declares no tmpfs block, which is what
-// test/plugin/firewall-domain-group-update.ci met: the daemon wrote its change
-// log into its work directory and the check read test/plugin/ in the checkout.
+// that declares no tmpfs block, which caused a plugin test writing an artifact
+// into its work directory to be checked against test/plugin/ in the checkout.
 // It is the second half of the pair ZE_READY_FILE's arming repaired on
 // 2026-09-03 (plan/journal/guard-added-to-one-half-of-a-pair.md).
 func TestFileCheckResolvesAgainstTheWorkDirectory(t *testing.T) {

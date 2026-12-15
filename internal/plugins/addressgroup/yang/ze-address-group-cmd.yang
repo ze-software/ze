@@ -1,0 +1,100 @@
+module ze-address-group-cmd {
+    namespace "urn:ze:address-group:cmd";
+    prefix agcmd;
+
+    import ze-extensions { prefix ze; }
+
+    description "Operational commands for inspecting, updating, and clearing
+                 URL- and DNS-sourced policy address groups. Owned by the
+                 address-group plugin so removing the plugin removes these
+                 commands together with their handlers and config schema.";
+
+    revision 2026-12-15 {
+        description "Initial revision: show, update, and clear policy address-group.";
+    }
+
+    container show {
+        config false;
+
+        container policy {
+            config false;
+
+            container address-group {
+                config false;
+                ze:command "ze-address-group:show";
+                description "Lists each configured URL- or DNS-sourced policy
+                             address group with its source, IPv4 and IPv6 member
+                             counts, fetch and validation times, last outcome,
+                             next scheduled attempt, stale timestamp, skipped line
+                             diagnostics, members, and bounded change history.
+                             Narrow to one group with a group name or '| limit name <group>'.";
+                ze:help "Show sourced policy address-group status, members, and history.";
+            }
+        }
+    }
+
+    container update {
+        config false;
+
+        container policy {
+            config false;
+            description "Refreshes external data referenced by policy definitions
+                         without modifying configured policy rules.";
+            ze:help "Refresh live policy data sources.";
+
+            container address-group {
+                config false;
+                ze:command "ze-address-group:update";
+                description "Fetches a URL-sourced policy address group or resolves
+                             every name in a DNS-sourced group immediately, stores
+                             the updated dataset, notifies consumers, and resumes
+                             scheduled polling if the group was previously cleared.";
+                ze:help "Fetch or resolve a sourced policy address group now.";
+
+                leaf name {
+                    type string {
+                        length "1..255";
+                    }
+                    mandatory true;
+                    description "Name of a configured URL- or DNS-sourced policy
+                                 address group. Static cidr-only groups and unknown
+                                 names are refused.";
+                    ze:help "Sourced policy address-group name.";
+                }
+            }
+        }
+    }
+
+    container clear {
+        config false;
+
+        container policy {
+            config false;
+            description "Removes stored data owned by policy sources without
+                         editing the configured policy entries.";
+            ze:help "Clear stored policy source datasets.";
+
+            container address-group {
+                config false;
+                ze:command "ze-address-group:clear";
+                description "Cancels any in-flight fetch, writes a durable clear
+                             tombstone that pauses automatic polling, removes the
+                             stored dataset and DNS answers, notifies consumers,
+                             and waits for firewall enforcement withdrawal. Polling
+                             resumes only on an explicit 'update policy address-group <name>'.";
+                ze:help "Clear stored members of a sourced policy address group.";
+
+                leaf name {
+                    type string {
+                        length "1..255";
+                    }
+                    mandatory true;
+                    description "Name of a configured URL- or DNS-sourced policy
+                                 address group. Static cidr-only groups and unknown
+                                 names are refused.";
+                    ze:help "Sourced policy address-group name.";
+                }
+            }
+        }
+    }
+}

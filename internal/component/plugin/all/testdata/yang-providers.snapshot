@@ -1,3 +1,4 @@
+address-group
 anomaly-detect
 anomaly-observe
 anomaly-shape
@@ -42,7 +43,6 @@ fib-kernel
 fib-p4
 fib-vpp
 firewall
-firewall-domain
 firewall-irr
 firewall-wireguard
 flow-export

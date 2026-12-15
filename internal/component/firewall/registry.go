@@ -112,8 +112,8 @@ var reconcileMu sync.Mutex
 //
 // A name another owner reserved (MustReserveTableNames) is refused too, before
 // the registry changes, so the reserving owner's tables stay as they were. An
-// unreserved name stays shareable: firewall-irr and firewall-domain register
-// sets into an operator table's name, and ApplyAll merges them.
+// unreserved name stays shareable: firewall-irr registers sets into an operator
+// table's name, and ApplyAll merges them.
 func RegisterTables(owner string, tables []Table) error {
 	if err := verifyTableOwner(owner, tables); err != nil {
 		return err

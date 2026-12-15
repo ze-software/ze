@@ -6,6 +6,7 @@ package container
 
 import (
 	"context"
+	"encoding/json"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -43,6 +44,10 @@ type EngineClient interface {
 	// many subscribers it reached. The sysctl plugin's handler of a default or
 	// a clear runs before it returns, internal and forked alike.
 	EmitEvent(ctx context.Context, namespace, eventType, direction, peerAddress, event string) (int, error)
+	// DispatchCommand dispatches a read-only CLI command through the engine's
+	// command dispatcher (such as `show firewall applied-destinations`) and
+	// returns its status and JSON payload.
+	DispatchCommand(ctx context.Context, command string) (status string, data json.RawMessage, err error)
 }
 
 // The plugin's own connection answers every call of the client.
@@ -125,4 +130,11 @@ func (e *startedEngine) EmitEvent(ctx context.Context, namespace, eventType, dir
 		return 0, err
 	}
 	return e.engine.EmitEvent(ctx, namespace, eventType, direction, peerAddress, event)
+}
+
+func (e *startedEngine) DispatchCommand(ctx context.Context, command string) (string, json.RawMessage, error) {
+	if err := e.refuseBeforeOpen("the " + command + " command"); err != nil {
+		return "", nil, err
+	}
+	return e.engine.DispatchCommand(ctx, command)
 }

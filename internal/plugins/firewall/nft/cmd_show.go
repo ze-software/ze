@@ -281,9 +281,9 @@ func buildRulesetTable(b firewall.Backend, target *firewall.Table, bareName stri
 	}
 
 	// A registered enricher may now add what only its owner knows: the
-	// firewall-domain plugin attaches the DNS name that supplied each address.
+	// address-group plugin attaches the source name that supplied each address.
 	// An owner with nothing to add returns nothing and the payload is
-	// unchanged, so a node running neither plugin renders exactly as before.
+	// unchanged, so a node running no enricher renders exactly as before.
 	show.Enrich(showFirewallRulesetCommand, data)
 	return data, nil
 }

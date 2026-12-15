@@ -3,7 +3,9 @@ package artifact_test
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,6 +18,7 @@ import (
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -211,11 +214,13 @@ func TestArtifactSelectedRestoreUsesNativeReload(t *testing.T) {
 // VALIDATES: spec-config-restore-filter-inputs AC-2 and AC-6.
 // PREVENTS: a private restore that retains a source path or copies only config text.
 func TestArtifactRestoreCarriesFilterInputs(t *testing.T) {
-	const config = `firewall {
-    backend kernel;
-    domain-group cdn {
-        domain-names [ api.example.com ];
+	const config = `policy {
+    address-group cdn {
+        dns [ api.example.com ];
     }
+}
+firewall {
+    backend kernel;
     table wan {
         family inet;
         chain inbound {
@@ -224,34 +229,64 @@ func TestArtifactRestoreCarriesFilterInputs(t *testing.T) {
             priority 0;
             policy accept;
             term from-cdn {
-                when { source-domain-group cdn; }
+                when { source-address "@cdn"; }
                 then { accept; }
             }
         }
     }
 }
 `
-	const sourceV4 = `{"addresses":["192.0.2.8"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
-	const sourceV6 = `{"addresses":["2001:db8::8"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
-	const previousV4 = `{"addresses":["192.0.2.9"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
-	const previousV6 = `{"addresses":["2001:db8::9"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
-	keyV4 := zefs.KeyFirewallDomainGroup.Key("cdn", "api.example.com", "ipv4")
-	keyV6 := zefs.KeyFirewallDomainGroup.Key("cdn", "api.example.com", "ipv6")
+	when := time.Date(2026, time.November, 1, 12, 0, 0, 0, time.UTC)
+	sourceID := policygroup.SourceIdentity{Kind: "dns", DNSNames: []string{"api.example.com"}}
+	buildEntry := func(v4, v6 string, gen uint32) (string, []byte, []byte) {
+		ds, err := policygroup.NewDataset(policygroup.DatasetInput{
+			Group:       "cdn",
+			SourceKind:  sourceID.Kind,
+			SourceKey:   sourceID.CanonicalKey(),
+			IPv4:        []netip.Prefix{netip.MustParsePrefix(v4)},
+			IPv6:        []netip.Prefix{netip.MustParsePrefix(v6)},
+			FetchedAt:   when,
+			ValidatedAt: when,
+		})
+		require.NoError(t, err)
+		dsBytes := make([]byte, ds.EncodedLen())
+		ds.WriteTo(dsBytes, 0)
+		digest := policygroup.DatasetDigest(dsBytes)
+		ptr := policygroup.Pointer{
+			Group:       "cdn",
+			Source:      sourceID,
+			Digest:      hex.EncodeToString(digest[:]),
+			Generation:  gen,
+			FetchedAt:   when,
+			ValidatedAt: when,
+		}
+		ptrBytes, err := policygroup.EncodePointer(ptr)
+		require.NoError(t, err)
+		return ptr.DatasetKey(), dsBytes, ptrBytes
+	}
+	ptrKey := policygroup.PointerKey("cdn")
+	sourceDSKey, sourceDSBytes, sourcePtrBytes := buildEntry("192.0.2.8/32", "2001:db8::8/128", 9)
+	previousDSKey, previousDSBytes, previousPtrBytes := buildEntry("192.0.2.9/32", "2001:db8::9/128", 4)
+
 	fixture := newPolicyHTTP(t, nil, false)
 	id := artifactOperationUpload(t, fixture)
 	require.NoError(t, fixture.owner.ChangeStore(t.Context(), "alice", id, func(source storage.Storage) error {
 		if _, err := storage.RestoreConfig(source, "router.conf", []byte(config)); err != nil {
 			return err
 		}
-		if err := source.WriteKey(keyV4, []byte(sourceV4)); err != nil {
+		if err := source.WriteKey(sourceDSKey, sourceDSBytes); err != nil {
 			return err
 		}
-		return source.WriteKey(keyV6, []byte(sourceV6))
+		if err := source.WriteKey(policygroup.GenerationKey(), []byte{0, 0, 0, 9}); err != nil {
+			return err
+		}
+		return source.WriteKey(ptrKey, sourcePtrBytes)
 	}))
 
 	store, target := selectedRestoreTarget(t)
-	require.NoError(t, store.WriteKey(keyV4, []byte(previousV4)))
-	require.NoError(t, store.WriteKey(keyV6, []byte(previousV6)))
+	require.NoError(t, store.WriteKey(previousDSKey, previousDSBytes))
+	require.NoError(t, store.WriteKey(ptrKey, previousPtrBytes))
+	require.NoError(t, store.WriteKey(policygroup.GenerationKey(), []byte{0, 0, 0, 52}))
 	const unrelatedKey = "meta/test/unrelated"
 	require.NoError(t, store.WriteKey(unrelatedKey, []byte("retained")))
 	target.Reload = func(context.Context) error {
@@ -281,11 +316,19 @@ func TestArtifactRestoreCarriesFilterInputs(t *testing.T) {
 	current, err := storage.ReadActiveConfig(store, "device.conf")
 	require.NoError(t, err)
 	require.Equal(t, config, string(current))
-	for key, want := range map[string]string{keyV4: sourceV4, keyV6: sourceV6, unrelatedKey: "retained"} {
-		got, err := store.ReadKey(key)
-		require.NoError(t, err, key)
-		require.Equal(t, want, string(got), key)
-	}
+	gotDS, err := store.ReadKey(sourceDSKey)
+	require.NoError(t, err, sourceDSKey)
+	require.Equal(t, sourceDSBytes, gotDS, sourceDSKey)
+	gotPtrBytes, err := store.ReadKey(ptrKey)
+	require.NoError(t, err, ptrKey)
+	gotPtr, err := policygroup.DecodePointer(gotPtrBytes)
+	require.NoError(t, err)
+	require.Equal(t, sourceDSKey, gotPtr.DatasetKey())
+	require.True(t, gotPtr.Source.Equal(sourceID))
+	require.Greater(t, gotPtr.Generation, uint32(52))
+	gotUnrelated, err := store.ReadKey(unrelatedKey)
+	require.NoError(t, err, unrelatedKey)
+	require.Equal(t, "retained", string(gotUnrelated), unrelatedKey)
 }
 
 // TestArtifactSelectedRestoreRefusesUnsafeTargets preserves selection,

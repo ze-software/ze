@@ -143,7 +143,7 @@ func resolvePolicyRuleMatch(rule *PolicyRule, groups policygroup.Lookup) (Resolv
 	}
 
 	base := ruleFamilyConstraint(rule.Action)
-	surviveV4, surviveV6, err := firewall.ResolveTermAddressFamilies(base, srcLeaf, dstLeaf)
+	surviveV4, surviveV6, err := firewall.ResolveTermAddressFamilies(base, &srcLeaf, &dstLeaf)
 	if err != nil {
 		return ResolvedPolicyMatch{}, err
 	}
@@ -158,14 +158,14 @@ func resolvePolicyRuleMatch(rule *PolicyRule, groups policygroup.Lookup) (Resolv
 
 	if resolved.HasAddr {
 		if surviveV4 {
-			matches, lowerErr := lowerRuleAddresses(srcLeaf, dstLeaf, false, ruleSets)
+			matches, lowerErr := lowerRuleAddresses(&srcLeaf, &dstLeaf, false, ruleSets)
 			if lowerErr != nil {
 				return ResolvedPolicyMatch{}, lowerErr
 			}
 			resolved.V4Addr = matches
 		}
 		if surviveV6 {
-			matches, lowerErr := lowerRuleAddresses(srcLeaf, dstLeaf, true, ruleSets)
+			matches, lowerErr := lowerRuleAddresses(&srcLeaf, &dstLeaf, true, ruleSets)
 			if lowerErr != nil {
 				return ResolvedPolicyMatch{}, lowerErr
 			}
@@ -218,7 +218,7 @@ func ruleFamilyConstraint(action PolicyAction) firewall.FamilyConstraint {
 	return base
 }
 
-func lowerRuleAddresses(srcLeaf, dstLeaf firewall.ResolvedAddressLeaf, isV6 bool, sets *firewall.TableSetCollector) ([]firewall.Match, error) {
+func lowerRuleAddresses(srcLeaf, dstLeaf *firewall.ResolvedAddressLeaf, isV6 bool, sets *firewall.TableSetCollector) ([]firewall.Match, error) {
 	matches := make([]firewall.Match, 0, 2)
 	if srcLeaf.Present {
 		m, err := firewall.LowerAddressLeafForFamily(srcLeaf, true, isV6, sets)

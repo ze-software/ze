@@ -19,13 +19,15 @@ import (
 // from an in-memory state store. failLink names a container link name whose
 // creation is refused.
 type fakeEngine struct {
-	mu       sync.Mutex
-	state    map[string][]byte
-	bridges  [][]rpc.OwnedBridge
-	sections []string
-	created  []rpc.OwnedLinkCreateInput
-	removed  []string
-	failLink string
+	mu            sync.Mutex
+	state         map[string][]byte
+	bridges       [][]rpc.OwnedBridge
+	sections      []string
+	dispatchCalls []string
+	dispatchFn    func(context.Context, string) (string, json.RawMessage, error)
+	created       []rpc.OwnedLinkCreateInput
+	removed       []string
+	failLink      string
 	// events are the events emitted, as "TYPE PAYLOAD", in order.
 	events []string
 }
@@ -96,6 +98,23 @@ func (f *fakeEngine) emitted() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.events...)
+}
+
+func (f *fakeEngine) DispatchCommand(ctx context.Context, command string) (string, json.RawMessage, error) {
+	f.mu.Lock()
+	f.dispatchCalls = append(f.dispatchCalls, command)
+	fn := f.dispatchFn
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, command)
+	}
+	return "", nil, errors.New("unexpected DispatchCommand in fakeEngine: " + command)
+}
+
+func (f *fakeEngine) dispatched() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.dispatchCalls...)
 }
 
 // sections wraps a container section body with an interface and a firewall

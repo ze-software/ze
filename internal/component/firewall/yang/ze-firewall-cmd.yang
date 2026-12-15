@@ -4,6 +4,7 @@ module ze-firewall-cmd {
     import ze-extensions { prefix ze; }
     description "Firewall show commands: ruleset inspection and address/port group listing.
          Relocated from the central show schema for plugin self-containment.";
+    revision 2026-12-15 { description "Add hidden show firewall applied-destinations and request firewall address-group clear-barrier commands."; }
     revision 2026-12-09 { description "Moved show firewall group name narrowing onto | limit name."; }
     revision 2026-11-27 { description "Add read-only show firewall trace decision-trace command."; }
     revision 2026-08-29 { description "Declare the value the description spelled in prose, so the model states the grammar and the generated usage line reads it."; }
@@ -109,6 +110,14 @@ to the lowest-priority base chain when omitted.";
                     ze:help "Packet connection tracking state.";
                 }
             }
+            container applied-destinations {
+                config false;
+                ze:hidden true;
+                ze:command "ze-firewall:applied-destinations";
+                description "Returns the applied generation and concrete destination address
+intervals for firewall tables referencing sourced policy address-groups.";
+                ze:help "Show applied destination intervals for sourced address groups.";
+            }
         }
 
         container system {
@@ -121,6 +130,47 @@ to the lowest-priority base chain when omitted.";
 and loaded modules. Requires the kernel backend. Check this when you suspect
 conntrack table exhaustion is dropping traffic.";
                 ze:help "Show the kernel connection tracking table.";
+            }
+        }
+    }
+
+    container request {
+        config false;
+        ze:help "Perform operational actions.";
+
+        container firewall {
+            config false;
+            ze:hidden true;
+            description "Internal firewall coordination commands.";
+            ze:help "Internal firewall coordination commands.";
+
+            container address-group {
+                config false;
+                ze:hidden true;
+                description "Internal sourced address-group coordination commands.";
+                ze:help "Internal sourced address-group coordination commands.";
+
+                container clear-barrier {
+                    config false;
+                    ze:hidden true;
+                    ze:command "ze-firewall:address-group-clear-barrier";
+                    description "Synchronously reconciles withdrawal of firewall tables referencing
+a cleared sourced policy address-group at or past the given generation.";
+                    ze:help "Await withdrawal of a cleared sourced address group.";
+
+                    leaf group {
+                        type string { length "1..255"; }
+                        mandatory true;
+                        description "Name of the cleared policy address-group.";
+                        ze:help "Policy address-group name.";
+                    }
+                    leaf generation {
+                        type uint32 { range "1..4294967295"; }
+                        mandatory true;
+                        description "Generation counter recorded for the clear removal.";
+                        ze:help "Clear removal generation.";
+                    }
+                }
             }
         }
     }

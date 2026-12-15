@@ -1283,6 +1283,58 @@ func AddConfigRead(name, root string) error {
 	return nil
 }
 
+// AddConfigNeed adds need (and each provider it names as an optional
+// dependency) to the registered plugin owner, from the init() of an augmenting
+// package whose config leaf needs a provider plugin without the parent
+// component naming that provider. Adding an identical need already present is a
+// no-op. An unregistered owner or invalid need returns an error without
+// mutating the registry. After Seal it refuses with ErrRegistrySealed and
+// changes nothing.
+//
+// It stores a new registration rather than writing the stored one, so a
+// Snapshot taken before it keeps the registration it recorded.
+func AddConfigNeed(owner string, need ConfigNeed) error {
+	mu.Lock()
+	defer mu.Unlock()
+	if err := refuseSealedLocked("plugin "+strconv.Quote(owner)+" config need", strings.Join(need.Path, " ")); err != nil {
+		return err
+	}
+	reg, ok := plugins[owner]
+	if !ok {
+		return fmt.Errorf("plugin %q is not registered, so it cannot declare config need %q", owner, strings.Join(need.Path, " "))
+	}
+	for _, provider := range need.Providers {
+		if provider == "" {
+			return fmt.Errorf("%w: plugin %q", ErrEmptyDependency, owner)
+		}
+		if provider == owner {
+			return fmt.Errorf("%w: plugin %q", ErrSelfDependency, owner)
+		}
+	}
+	updated := cloneRegistration(reg)
+	for _, provider := range need.Providers {
+		if !slices.Contains(updated.OptionalDependencies, provider) {
+			updated.OptionalDependencies = append(updated.OptionalDependencies, provider)
+		}
+	}
+	clonedNeed := ConfigNeed{
+		Path:      slices.Clone(need.Path),
+		Value:     need.Value,
+		Providers: slices.Clone(need.Providers),
+	}
+	if !slices.ContainsFunc(updated.ConfigNeeds, func(existing ConfigNeed) bool {
+		return equalConfigNeed(existing, clonedNeed)
+	}) {
+		updated.ConfigNeeds = append(updated.ConfigNeeds, clonedNeed)
+	}
+	if err := validateConfigNeeds(updated); err != nil {
+		return err
+	}
+	plugins[owner] = updated
+	rebuildFamilyIndexLocked()
+	return nil
+}
+
 // ConfigSectionRoots returns every root the plugin receives config for: the
 // roots it owns, then the roots it only reads. Auto-loading uses ConfigRoots
 // alone, because a root the plugin only reads says nothing about whether the

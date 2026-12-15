@@ -1702,3 +1702,139 @@ func TestResolveDependenciesPullsNeededProviderOnlyWhenNeedHolds(t *testing.T) {
 		}
 	})
 }
+
+// TestAddConfigNeed proves that an augmenting plugin can register a ConfigNeed
+// and its optional dependency onto an already-registered owner, that invalid
+// needs fail without mutating the registry, and that ResolveDependencies pulls
+// the provider only when the matching path holds a value and not for sibling
+// leaves such as cidr.
+//
+// VALIDATES: AddConfigNeed, AnyValue, optionalProviderPulled, ResolveDependencies.
+// PREVENTS: Pulling a live-source provider on a cidr-only policy config or
+// mutating a registration on a rejected ConfigNeed.
+func TestAddConfigNeed(t *testing.T) {
+	t.Cleanup(func() { Reset() })
+
+	if err := Register(validReg("policy-owner")); err != nil {
+		t.Fatalf("register policy-owner: %v", err)
+	}
+	if err := Register(validReg("address-group")); err != nil {
+		t.Fatalf("register address-group: %v", err)
+	}
+
+	if err := AddConfigNeed("unknown-owner", ConfigNeed{
+		Path:      []string{"policy", "address-group", AnyEntry, "url"},
+		Value:     AnyValue,
+		Providers: []string{"address-group"},
+	}); err == nil {
+		t.Fatal("AddConfigNeed on unregistered owner succeeded, want error")
+	}
+
+	invalidCases := []struct {
+		name string
+		need ConfigNeed
+		want error
+	}{
+		{
+			name: "empty path",
+			need: ConfigNeed{Value: AnyValue, Providers: []string{"address-group"}},
+			want: ErrInvalidConfigNeed,
+		},
+		{
+			name: "empty value",
+			need: ConfigNeed{Path: []string{"policy", "address-group", AnyEntry, "url"}, Providers: []string{"address-group"}},
+			want: ErrInvalidConfigNeed,
+		},
+		{
+			name: "no providers",
+			need: ConfigNeed{Path: []string{"policy", "address-group", AnyEntry, "url"}, Value: AnyValue},
+			want: ErrInvalidConfigNeed,
+		},
+		{
+			name: "empty provider",
+			need: ConfigNeed{Path: []string{"policy", "address-group", AnyEntry, "url"}, Value: AnyValue, Providers: []string{""}},
+			want: ErrEmptyDependency,
+		},
+		{
+			name: "self dependency",
+			need: ConfigNeed{Path: []string{"policy", "address-group", AnyEntry, "url"}, Value: AnyValue, Providers: []string{"policy-owner"}},
+			want: ErrSelfDependency,
+		},
+	}
+	for _, tc := range invalidCases {
+		t.Run("invalid/"+tc.name, func(t *testing.T) {
+			err := AddConfigNeed("policy-owner", tc.need)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("AddConfigNeed(%s) = %v, want %v", tc.name, err, tc.want)
+			}
+			stored := Lookup("policy-owner")
+			if len(stored.ConfigNeeds) != 0 || len(stored.OptionalDependencies) != 0 {
+				t.Fatalf("invalid AddConfigNeed mutated registration: needs=%+v optDeps=%v", stored.ConfigNeeds, stored.OptionalDependencies)
+			}
+		})
+	}
+
+	urlPath := []string{"policy", "address-group", AnyEntry, "url"}
+	urlProviders := []string{"address-group"}
+	urlNeed := ConfigNeed{Path: urlPath, Value: AnyValue, Providers: urlProviders}
+	if err := AddConfigNeed("policy-owner", urlNeed); err != nil {
+		t.Fatalf("AddConfigNeed(url): %v", err)
+	}
+	// Mutating caller slices after AddConfigNeed must not reach stored state.
+	urlPath[3] = "mutated"
+	urlProviders[0] = "mutated"
+
+	// Adding an identical need again is a no-op (no duplicate entry or dep).
+	if err := AddConfigNeed("policy-owner", ConfigNeed{
+		Path:      []string{"policy", "address-group", AnyEntry, "url"},
+		Value:     AnyValue,
+		Providers: []string{"address-group"},
+	}); err != nil {
+		t.Fatalf("duplicate AddConfigNeed(url): %v", err)
+	}
+
+	// Adding a second need for the same provider adds the need once and keeps one optional dep.
+	if err := AddConfigNeed("policy-owner", ConfigNeed{
+		Path:      []string{"policy", "address-group", AnyEntry, "dns"},
+		Value:     AnyValue,
+		Providers: []string{"address-group"},
+	}); err != nil {
+		t.Fatalf("AddConfigNeed(dns): %v", err)
+	}
+
+	stored := Lookup("policy-owner")
+	if !slices.Equal(stored.OptionalDependencies, []string{"address-group"}) {
+		t.Fatalf("OptionalDependencies = %v, want [address-group]", stored.OptionalDependencies)
+	}
+	if len(stored.ConfigNeeds) != 2 {
+		t.Fatalf("ConfigNeeds len = %d, want 2: %+v", len(stored.ConfigNeeds), stored.ConfigNeeds)
+	}
+	if !slices.Equal(stored.ConfigNeeds[0].Path, []string{"policy", "address-group", AnyEntry, "url"}) {
+		t.Fatalf("stored path mutated by caller: %v", stored.ConfigNeeds[0].Path)
+	}
+
+	// A config with only sibling leaves (cidr) does not satisfy either need, so
+	// address-group is not pulled.
+	cidrOnlyHolds := func(_ string, need ConfigNeed) bool {
+		return need.Path[len(need.Path)-1] == "cidr"
+	}
+	resolved, err := ResolveDependencies([]string{"policy-owner"}, nil, cidrOnlyHolds)
+	if err != nil {
+		t.Fatalf("ResolveDependencies(cidr only): %v", err)
+	}
+	if slices.Contains(resolved, "address-group") {
+		t.Fatalf("address-group pulled for cidr-only config: %v", resolved)
+	}
+
+	// A config with a url leaf satisfies the url need and pulls address-group.
+	urlPresentHolds := func(_ string, need ConfigNeed) bool {
+		return need.Path[len(need.Path)-1] == "url" && need.Value == AnyValue
+	}
+	resolved, err = ResolveDependencies([]string{"policy-owner"}, nil, urlPresentHolds)
+	if err != nil {
+		t.Fatalf("ResolveDependencies(url present): %v", err)
+	}
+	if !slices.Contains(resolved, "address-group") {
+		t.Fatalf("address-group not pulled when url need holds: %v", resolved)
+	}
+}

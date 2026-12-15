@@ -18,9 +18,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
-	_ "github.com/ze-software/ze/internal/component/firewall/plugins/domain"
+	_ "github.com/ze-software/ze/internal/component/firewall"
 	_ "github.com/ze-software/ze/internal/component/firewall/plugins/irr"
 	irrstore "github.com/ze-software/ze/internal/component/resolve/irr/store"
+	"github.com/ze-software/ze/internal/core/policygroup"
+	_ "github.com/ze-software/ze/internal/plugins/addressgroup"
 	_ "github.com/ze-software/ze/internal/plugins/irr"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -35,15 +37,16 @@ const (
 	filterRestoreASN         = 65001
 	filterRestoreExplicit    = "AS-EXPLICIT"
 	filterRestoreBound       = "AS-BOUND"
-	filterRestoreDNS4        = `{"addresses":["192.0.2.8"],"resolved-at":"2026-11-01T12:00:00Z","status":"SERVFAIL","failing-since":"2026-11-01T12:05:00Z","expires-at":"2026-11-01T13:00:00Z"}`
-	filterRestoreDNS6        = `{"addresses":null,"resolved-at":"2026-11-01T12:00:00Z","status":"NXDOMAIN"}`
-	filterRestoreExistingDNS = `{"addresses":["192.0.2.9"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR"}`
+	filterRestoreGroup       = "restore"
+	filterRestoreUnusedGroup = "unused"
 )
 
-const filterRestoreConfig = `firewall {
+const filterRestoreConfig = `policy {
+	address-group restore { dns [ api.example.com ]; }
+	address-group unused { dns [ unused.example.com ]; }
+}
+firewall {
 	backend kernel;
-	domain-group restore { domain-names [ api.example.com ]; }
-	domain-group unused { domain-names [ unused.example.com ]; }
 	table restore {
 		family inet;
 		chain inbound {
@@ -52,7 +55,7 @@ const filterRestoreConfig = `firewall {
 			priority 0;
 			policy accept;
 			term from-dns {
-				when { source-domain-group restore; }
+				when { source-address "@restore"; }
 				then { accept; }
 			}
 			term from-set {
@@ -68,10 +71,7 @@ const filterRestoreConfig = `firewall {
 }
 `
 
-var (
-	filterRestoreV4Key = zefs.KeyFirewallDomainGroup.Key("restore", "api.example.com", "ipv4")
-	filterRestoreV6Key = zefs.KeyFirewallDomainGroup.Key("restore", "api.example.com", "ipv6")
-)
+var filterRestoreGroupPointerKey = policygroup.PointerKey(filterRestoreGroup)
 
 // VALIDATES: AC-1, AC-2, AC-4 and AC-7 through the standalone restore path.
 // PREVENTS: text-only restore, copying unrelated records, and updating a writable artifact in place.
@@ -81,7 +81,10 @@ func TestOfflineRestorePublishesSelectedFilterInputs(t *testing.T) {
 	for _, backend := range []string{"tree", "zefs"} {
 		t.Run(backend, func(t *testing.T) {
 			target, path := filterRestoreTarget(t, backend)
-			require.NoError(t, target.WriteKey(filterRestoreV4Key, []byte(filterRestoreExistingDNS)))
+			when := time.Date(2026, time.November, 1, 12, 0, 0, 0, time.UTC)
+			priorPtrKey, priorPtr, priorDSKey, priorDS := filterRestoreAddressGroupEntry(t, filterRestoreGroup, "api.example.com", "192.0.2.9/32", "", 4, when)
+			require.NoError(t, target.WriteKey(priorDSKey, priorDS))
+			require.NoError(t, target.WriteKey(priorPtrKey, priorPtr))
 			prior, err := os.Open(path)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, prior.Close()) })
@@ -132,11 +135,18 @@ func TestOfflineRestoreRefusesIncompleteFilterInputs(t *testing.T) {
 		{"missing-asn-binding", "65001", func(_ *testing.T, inputs map[string][]byte) {
 			delete(inputs, irrstore.BindingKey(filterRestoreASN))
 		}},
-		{"uninitialized-dns", "api.example.com", func(_ *testing.T, inputs map[string][]byte) {
-			inputs[filterRestoreV6Key] = []byte(`{"addresses":null}`)
+		{"removed-address-group", filterRestoreGroup, func(t *testing.T, inputs map[string][]byte) {
+			removed, err := policygroup.EncodePointer(policygroup.Pointer{
+				Group:      filterRestoreGroup,
+				Source:     policygroup.SourceIdentity{Kind: "dns", DNSNames: []string{"api.example.com"}},
+				Generation: 9,
+				Removed:    true,
+			})
+			require.NoError(t, err)
+			inputs[filterRestoreGroupPointerKey] = removed
 		}},
-		{"missing-dns-family", "api.example.com", func(_ *testing.T, inputs map[string][]byte) {
-			delete(inputs, filterRestoreV6Key)
+		{"missing-address-group-dataset", filterRestoreGroup, func(t *testing.T, inputs map[string][]byte) {
+			delete(inputs, filterRestoreAddressGroupDatasetKey(t, inputs, filterRestoreGroup))
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -225,8 +235,8 @@ func TestOfflineRestoreResumesAfterInputPublicationFailure(t *testing.T) {
 func TestOfflineRestoreLeavesZeFSBackingOnFailedMaterialization(t *testing.T) {
 	args := filterRestoreArtifact(t, filterRestoreSourceKeys(t))
 	target, path := filterRestoreTarget(t, "zefs")
-	// A value at this key prevents making its descendant key for the answers.
-	require.NoError(t, target.WriteKey("meta/firewall/domain-group/restore", []byte("existing value")))
+	// A value at this key prevents making its descendant key for the dataset.
+	require.NoError(t, target.WriteKey("meta/address-group/data/restore", []byte("existing value")))
 	before, err := os.ReadFile(path)
 	require.NoError(t, err)
 	priorFile, err := os.Stat(path)
@@ -292,13 +302,13 @@ type filterRestoreFaultGuard struct {
 }
 
 func (g *filterRestoreFaultGuard) WriteKey(key string, data []byte) error {
-	if key == filterRestoreV6Key {
+	if key == filterRestoreGroupPointerKey {
 		active, err := storage.ReadActiveConfigWithGuard(g.target, g.WriteGuard, filterRestoreDevice)
 		if err != nil {
 			return err
 		}
 		*g.selected = string(active) == filterRestoreConfig
-		return errors.New("interrupted materialization of the selected DNS input")
+		return errors.New("interrupted materialization of the selected address-group input")
 	}
 	return g.WriteGuard.WriteKey(key, data)
 }
@@ -320,8 +330,9 @@ func filterRestoreTarget(t *testing.T, backend string) (storage.Storage, string)
 	_, err = storage.RestoreConfig(target, filterRestoreDevice, []byte(filterRestoreBefore))
 	require.NoError(t, err)
 	require.NoError(t, target.WriteKey(filterRestoreOther, []byte("target sentinel")))
-	// The source's coordination generation should never be installed on a target.
+	// The source's coordination generations should never be installed on a target.
 	require.NoError(t, target.WriteKey(irrstore.GenerationKey(), []byte{0, 0, 0, 52}))
+	require.NoError(t, target.WriteKey(policygroup.GenerationKey(), []byte{0, 0, 0, 52}))
 	return target, path
 }
 
@@ -347,18 +358,61 @@ func filterRestoreArtifact(t *testing.T, inputs map[string][]byte) restoreArgs {
 	return restoreArgs{file: path, sourceName: filterRestoreSource, mode: restoreModeConfig}
 }
 
+func filterRestoreAddressGroupEntry(t *testing.T, group, dnsName, v4, v6 string, gen uint32, when time.Time) (string, []byte, string, []byte) {
+	t.Helper()
+	sourceID := policygroup.SourceIdentity{Kind: "dns", DNSNames: []string{dnsName}}
+	var ipv4, ipv6 []netip.Prefix
+	if v4 != "" {
+		ipv4 = []netip.Prefix{netip.MustParsePrefix(v4)}
+	}
+	if v6 != "" {
+		ipv6 = []netip.Prefix{netip.MustParsePrefix(v6)}
+	}
+	dataset, err := policygroup.NewDataset(policygroup.DatasetInput{
+		Group:       group,
+		SourceKind:  sourceID.Kind,
+		SourceKey:   sourceID.CanonicalKey(),
+		IPv4:        ipv4,
+		IPv6:        ipv6,
+		FetchedAt:   when,
+		ValidatedAt: when,
+	})
+	require.NoError(t, err)
+	dsBytes := make([]byte, dataset.EncodedLen())
+	dataset.WriteTo(dsBytes, 0)
+	digest := policygroup.DatasetDigest(dsBytes)
+	pointer := policygroup.Pointer{
+		Group:       group,
+		Source:      sourceID,
+		Digest:      hex.EncodeToString(digest[:]),
+		Generation:  gen,
+		FetchedAt:   when,
+		ValidatedAt: when,
+	}
+	ptrBytes, err := policygroup.EncodePointer(pointer)
+	require.NoError(t, err)
+	return policygroup.PointerKey(group), ptrBytes, pointer.DatasetKey(), dsBytes
+}
+
 func filterRestoreSourceKeys(t *testing.T) map[string][]byte {
 	t.Helper()
+	when := time.Date(2026, time.November, 1, 12, 0, 0, 0, time.UTC)
 	inputs := map[string][]byte{
-		filterRestoreV4Key:               []byte(filterRestoreDNS4),
-		filterRestoreV6Key:               []byte(filterRestoreDNS6),
 		filterRestoreOther:               []byte("source sentinel"),
 		filterRestoreSourceOnly:          []byte("source-only sentinel"),
 		filterRestoreOldGRMarker:         []byte("old source restart permission"),
 		irrstore.GenerationKey():         {0, 0, 0, 9},
+		policygroup.GenerationKey():      {0, 0, 0, 9},
 		zefs.KeyLocalAdminUsername.Key(): []byte("source-admin"),
 	}
-	when := time.Date(2026, time.November, 1, 12, 0, 0, 0, time.UTC)
+	for _, ag := range []struct{ name, dnsName, v4, v6 string }{
+		{filterRestoreGroup, "api.example.com", "192.0.2.8/32", "2001:db8::8/128"},
+		{filterRestoreUnusedGroup, "unused.example.com", "203.0.113.8/32", ""},
+	} {
+		ptrKey, ptrBytes, dsKey, dsBytes := filterRestoreAddressGroupEntry(t, ag.name, ag.dnsName, ag.v4, ag.v6, 9, when)
+		inputs[dsKey] = dsBytes
+		inputs[ptrKey] = ptrBytes
+	}
 	for _, item := range []struct{ name, prefix string }{
 		{filterRestoreExplicit, "192.0.2.0/24"},
 		{filterRestoreBound, "198.51.100.0/24"},
@@ -392,10 +446,18 @@ func filterRestoreDatasetKey(t *testing.T, keys map[string][]byte, name string) 
 	return pointer.DatasetKey(name)
 }
 
+func filterRestoreAddressGroupDatasetKey(t *testing.T, keys map[string][]byte, name string) string {
+	t.Helper()
+	pointer, err := policygroup.DecodePointer(keys[policygroup.PointerKey(name)])
+	require.NoError(t, err)
+	return pointer.DatasetKey()
+}
+
 func verifyFilterRestoreInputs(t *testing.T, target storage.Storage, inputs map[string][]byte) {
 	t.Helper()
 	for _, key := range []string{
-		filterRestoreV4Key, filterRestoreV6Key, irrstore.BindingKey(filterRestoreASN),
+		filterRestoreAddressGroupDatasetKey(t, inputs, filterRestoreGroup),
+		irrstore.BindingKey(filterRestoreASN),
 		filterRestoreDatasetKey(t, inputs, filterRestoreExplicit),
 		filterRestoreDatasetKey(t, inputs, filterRestoreBound),
 	} {
@@ -403,6 +465,12 @@ func verifyFilterRestoreInputs(t *testing.T, target storage.Storage, inputs map[
 		assert.NoError(t, err, key)
 		assert.Equal(t, inputs[key], got, key)
 	}
+	agPtrBytes, err := target.ReadKey(filterRestoreGroupPointerKey)
+	require.NoError(t, err)
+	agPtr, err := policygroup.DecodePointer(agPtrBytes)
+	require.NoError(t, err)
+	assert.Equal(t, filterRestoreAddressGroupDatasetKey(t, inputs, filterRestoreGroup), agPtr.DatasetKey())
+	assert.Greater(t, agPtr.Generation, uint32(52), "the target assigns its own address-group coordination generation")
 	for _, name := range []string{filterRestoreExplicit, filterRestoreBound} {
 		value, err := target.ReadKey(irrstore.PointerKey(name))
 		require.NoError(t, err)
@@ -414,7 +482,13 @@ func verifyFilterRestoreInputs(t *testing.T, target storage.Storage, inputs map[
 	got, err := target.ReadKey(filterRestoreOther)
 	require.NoError(t, err)
 	assert.Equal(t, "target sentinel", string(got))
-	for _, key := range []string{filterRestoreSourceOnly, filterRestoreOldGRMarker, irrstore.PointerKey("AS-UNUSED"), zefs.KeyLocalAdminUsername.Key()} {
+	for _, key := range []string{
+		filterRestoreSourceOnly,
+		filterRestoreOldGRMarker,
+		policygroup.PointerKey(filterRestoreUnusedGroup),
+		irrstore.PointerKey("AS-UNUSED"),
+		zefs.KeyLocalAdminUsername.Key(),
+	} {
 		_, err := target.ReadKey(key)
 		require.ErrorIs(t, err, os.ErrNotExist, key)
 	}

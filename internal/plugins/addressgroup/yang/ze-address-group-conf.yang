@@ -1,0 +1,118 @@
+module ze-address-group-conf {
+    namespace "urn:ze:address-group:conf";
+    prefix ag;
+
+    import ze-extensions { prefix ze; }
+    import ze-policy-conf { prefix policy; }
+    import ze-system-conf { prefix sys; }
+
+    description "Live member sources (URL lists and DNS resolution) for policy
+                 address-group and system-wide refresh and retry defaults.
+                 Owned by the address-group plugin so removing the plugin
+                 removes URL and DNS sourcing together with its commands and
+                 defaults.";
+
+    revision 2026-12-15 {
+        description "Initial revision: url and dns sources under policy address-group and system address-group defaults.";
+    }
+
+    augment "/policy:policy/policy:address-group" {
+        leaf url {
+            type string {
+                length "1..2048";
+                pattern 'https?://.+';
+            }
+            description "HTTP or HTTPS URL of a plain-text address and prefix list.
+                         Each non-blank, non-comment line supplies one IPv4 or IPv6
+                         host address or CIDR prefix in its first field (before
+                         whitespace or ';'). Both http:// and https:// URLs are
+                         accepted without an opt-in; other schemes and embedded
+                         userinfo credentials are refused. Mutually exclusive with
+                         cidr and dns.";
+            ze:help "HTTP or HTTPS URL of a plain-text address and prefix list.";
+        }
+
+        leaf refresh-interval {
+            type uint32 {
+                range "60..604800";
+            }
+            units "seconds";
+            description "Seconds between automatic refreshes of this URL address
+                         group after a successful fetch or revalidation. When
+                         omitted, inherits system address-group refresh-interval
+                         (default 3600 seconds).";
+            ze:help "Seconds between automatic URL refreshes (60..604800).";
+        }
+
+        leaf retry-interval {
+            type uint32 {
+                range "10..86400";
+            }
+            units "seconds";
+            description "Initial retry delay in seconds after a failed URL fetch.
+                         Consecutive failures double the delay with jitter, capped
+                         at the effective refresh-interval. When omitted, inherits
+                         system address-group retry-interval (default 60 seconds).";
+            ze:help "Initial retry delay in seconds after a failed URL fetch (10..86400).";
+        }
+
+        leaf-list dns {
+            type string {
+                length "1..253";
+                pattern '[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.?';
+            }
+            ordered-by user;
+            description "DNS names resolved through Ze's internal resolver (A and
+                         AAAA records). Each name and address family keeps its own
+                         TTL-driven schedule bounded below by ttl-floor and capped
+                         at 24 hours. At most 64 addresses are kept per name and
+                         family. Mutually exclusive with cidr and url.";
+            ze:help "DNS names whose resolved addresses populate this address group.";
+        }
+
+        leaf ttl-floor {
+            type uint32 {
+                range "1..86400";
+            }
+            default "60";
+            units "seconds";
+            description "Minimum interval in seconds before Ze re-queries a DNS
+                         name in this group, even when the DNS response carries a
+                         shorter or zero TTL.";
+            ze:help "Minimum refresh interval in seconds for DNS answers (1..86400).";
+        }
+    }
+
+    augment "/sys:system" {
+        container address-group {
+            description "System-wide default refresh and retry intervals for
+                         URL-sourced policy address groups that do not set their
+                         own refresh-interval or retry-interval.";
+            ze:help "Default refresh and retry settings for sourced policy address groups.";
+
+            leaf refresh-interval {
+                type uint32 {
+                    range "60..604800";
+                }
+                default "3600";
+                units "seconds";
+                description "Default seconds between automatic refreshes for any
+                             URL-sourced policy address group that omits its own
+                             refresh-interval.";
+                ze:help "Default URL address-group refresh interval in seconds (60..604800).";
+            }
+
+            leaf retry-interval {
+                type uint32 {
+                    range "10..86400";
+                }
+                default "60";
+                units "seconds";
+                description "Default initial retry delay in seconds after a failed
+                             URL fetch for any URL-sourced policy address group
+                             that omits its own retry-interval.";
+                ze:help "Default URL address-group initial retry delay in seconds (10..86400).";
+            }
+        }
+    }
+}

@@ -59,8 +59,8 @@ func TestRegisterTablesRefusesAReservedName(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-22 -- an unreserved name stays shareable, so firewall-irr and
-// firewall-domain still register sets into an operator table's name.
+// VALIDATES: AC-22 -- an unreserved name stays shareable, so firewall-irr still
+// registers sets into an operator table's name.
 // PREVENTS: the reservation check refusing the set contributions ApplyAll
 // merges into operator tables.
 func TestRegisterTablesAcceptsSetsIntoAnUnreservedName(t *testing.T) {

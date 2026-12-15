@@ -41,6 +41,10 @@ type manager struct {
 	// policy is what the last apply recorded for the port-blocked doctor
 	// check: the ports it translated and the forward chains they cross.
 	policy portPolicy
+	// destViewQuery overrides the firewall applied-destinations command query
+	// in unit tests. Nil in production, where answerPortBlocked calls
+	// client.DispatchCommand when sourced destination groups are configured.
+	destViewQuery func(context.Context) (appliedDestinationsView, error)
 }
 
 // linkPlan is one link of an instance: the request the created call sends.

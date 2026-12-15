@@ -126,6 +126,20 @@ func sealedCalls() map[string]sealedCall {
 			unchanged:    func() bool { return !slices.Contains(Lookup("seal-reader").ConfigReads, "seal-root") },
 			returnsError: true,
 		},
+		"AddConfigNeed": {
+			call: func() error {
+				return AddConfigNeed("seal-reader", ConfigNeed{
+					Path:      []string{"seal-root"},
+					Value:     AnyValue,
+					Providers: []string{"seal-provider"},
+				})
+			},
+			unchanged: func() bool {
+				reg := Lookup("seal-reader")
+				return len(reg.ConfigNeeds) == 0 && !slices.Contains(reg.OptionalDependencies, "seal-provider")
+			},
+			returnsError: true,
+		},
 		"RegisterDataPlaneFeature": {
 			call: func() error {
 				return RegisterDataPlaneFeature(DataPlaneFeature{

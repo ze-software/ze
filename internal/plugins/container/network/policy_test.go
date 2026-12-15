@@ -2,13 +2,18 @@ package network
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -534,5 +539,185 @@ func TestAcceptsRejectsUnmatchableDestinationBesideBridge(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+var registerNetTestURLOnce sync.Once
+
+func ensureTestURLSourceRegistered() {
+	registerNetTestURLOnce.Do(func() {
+		if slices.Contains(policygroup.RegisteredSourceNodes(), "url") {
+			return
+		}
+		_ = policygroup.RegisterSourceWithIdentity("url",
+			func(_ string, _ map[string]any) ([]netip.Prefix, error) {
+				return nil, errors.New("test url resolver unused")
+			},
+			func(group map[string]any) (policygroup.SourceIdentity, error) {
+				u, _ := group["url"].(string)
+				return policygroup.SourceIdentity{Kind: "url", URL: u}, nil
+			},
+		)
+	})
+}
+
+// TestContainerNetworkSourcedDestinationView validates AC-28:
+//   - Static-only configs make zero engine calls (no DispatchCommand).
+//   - A forward-accepting term referencing a sourced policy address-group queries
+//     `show firewall applied-destinations` and evaluates concrete applied intervals.
+//   - Membership updates across generations are reflected immediately.
+//   - A held-back table or unavailable applied-destinations query yields
+//     doctor-container-port-policy-indeterminate naming container, port, table,
+//     chain, sourced group, and update policy address-group fix (never wildcard
+//     accept and never false port-blocked).
+func TestContainerNetworkSourcedDestinationView(t *testing.T) {
+	ensureTestURLSourceRegistered()
+
+	t.Run("static-only config makes zero engine calls", func(t *testing.T) {
+		cfg, err := parseSections(policySections(webContainer, forwardPolicy(policyDrop, termToAddress)))
+		if err != nil {
+			t.Fatalf("parse static config: %v", err)
+		}
+		eng := newFakeEngine()
+		m := newManager()
+		m.receive(eng)
+		if err := m.apply(context.Background(), cfg); err != nil {
+			t.Fatalf("apply: %v", err)
+		}
+		findings, err := m.answerPortBlocked()
+		if err != nil {
+			t.Fatalf("answerPortBlocked: %v", err)
+		}
+		if len(findings) != 0 {
+			t.Fatalf("got findings %+v, want none", findings)
+		}
+		if got := eng.dispatched(); len(got) != 0 {
+			t.Fatalf("static-only config dispatched commands %v, want zero", got)
+		}
+	})
+
+	sourcedPolicy := `{"address-group":{"web-targets":{"url":"https://lists.example.net/web.txt"}}}`
+	sourcedTerms := `,"term":[{"name":"to-web-feed","when":{"destination-address":"@web-targets"},"then":{"accept":{}}}]`
+	sections := append(
+		policySections(webContainer, forwardPolicy(policyDrop, sourcedTerms)),
+		sdk.ConfigSection{Root: policyRoot, Data: `{"policy":` + sourcedPolicy + `}`},
+	)
+
+	cfg, err := parseSections(sections)
+	if err != nil {
+		t.Fatalf("parse sourced destination config: %v", err)
+	}
+	if len(cfg.Forward) != 1 || len(cfg.Forward[0].Accepts) != 1 {
+		t.Fatalf("got forward %+v, want 1 chain with 1 sourced accept", cfg.Forward)
+	}
+	if !slices.Equal(cfg.Forward[0].Accepts[0].SourcedGroups, []string{"web-targets"}) {
+		t.Fatalf("got sourced groups %v, want [web-targets]", cfg.Forward[0].Accepts[0].SourcedGroups)
+	}
+	if cfg.Forward[0].Accepts[0].Term != "to-web-feed" {
+		t.Fatalf("got term %q, want to-web-feed", cfg.Forward[0].Accepts[0].Term)
+	}
+
+	eng := newFakeEngine()
+	var currentView appliedDestinationsView
+	var currentErr error
+	eng.dispatchFn = func(_ context.Context, cmd string) (string, json.RawMessage, error) {
+		if cmd != cmdShowFirewallAppliedDestinations {
+			return "", nil, errors.New("unexpected command " + cmd)
+		}
+		if currentErr != nil {
+			return "", nil, currentErr
+		}
+		raw, marshalErr := json.Marshal(currentView)
+		return "done", raw, marshalErr
+	}
+
+	m := newManager()
+	m.receive(eng)
+	if err := m.apply(context.Background(), cfg); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+
+	// Generation 1: applied intervals contain container address 10.88.0.2 -> accepted!
+	currentView = appliedDestinationsView{
+		Generation: 1,
+		Tables: []appliedDestTable{{
+			Table:  "wan",
+			Family: "inet",
+			Terms: []appliedDestTerm{{
+				Chain:         "forward",
+				Term:          "to-web-feed",
+				SourcedGroups: []string{"web-targets"},
+				IntervalsV4:   []appliedInterval{{Lo: "10.88.0.0", Hi: "10.88.0.255"}},
+			}},
+		}},
+	}
+	findings, err := m.answerPortBlocked()
+	if err != nil {
+		t.Fatalf("gen 1 answerPortBlocked: %v", err)
+	}
+	if len(findings) != 0 {
+		t.Fatalf("gen 1 covering container IP reported findings %+v, want none", findings)
+	}
+	if got := eng.dispatched(); len(got) != 1 || got[0] != cmdShowFirewallAppliedDestinations {
+		t.Fatalf("expected 1 dispatch of %q, got %v", cmdShowFirewallAppliedDestinations, got)
+	}
+
+	// Generation 2: refresh removes 10.88.0.2 -> immediately reported as port-blocked!
+	currentView = appliedDestinationsView{
+		Generation: 2,
+		Tables: []appliedDestTable{{
+			Table:  "wan",
+			Family: "inet",
+			Terms: []appliedDestTerm{{
+				Chain:         "forward",
+				Term:          "to-web-feed",
+				SourcedGroups: []string{"web-targets"},
+				IntervalsV4:   []appliedInterval{{Lo: "198.51.100.0", Hi: "198.51.100.255"}},
+			}},
+		}},
+	}
+	findings, err = m.answerPortBlocked()
+	if err != nil {
+		t.Fatalf("gen 2 answerPortBlocked: %v", err)
+	}
+	if len(findings) != 1 || findings[0].Code != codePortBlocked {
+		t.Fatalf("gen 2 missing container IP: got %+v, want 1 %s", findings, codePortBlocked)
+	}
+
+	// Generation 3: table held back -> indeterminate (never wildcard accept, never false port-blocked).
+	currentView = appliedDestinationsView{
+		Generation: 3,
+		Tables: []appliedDestTable{{
+			Table:      "wan",
+			Family:     "inet",
+			HeldBack:   true,
+			HeldGroups: []string{"web-targets"},
+		}},
+	}
+	findings, err = m.answerPortBlocked()
+	if err != nil {
+		t.Fatalf("held-back answerPortBlocked: %v", err)
+	}
+	if len(findings) != 1 || findings[0].Code != codePortPolicyIndeterminate {
+		t.Fatalf("held-back table: got %+v, want 1 %s", findings, codePortPolicyIndeterminate)
+	}
+	if !strings.Contains(findings[0].Message, webPortNamed) || !strings.Contains(findings[0].Message, "web-targets") {
+		t.Fatalf("indeterminate message %q must name container port and sourced group", findings[0].Message)
+	}
+	if !strings.Contains(findings[0].Fix, "update policy address-group web-targets") {
+		t.Fatalf("indeterminate fix %q must name update policy address-group web-targets", findings[0].Fix)
+	}
+
+	// Query failure -> indeterminate naming group and fix.
+	currentErr = errors.New("firewall plugin unavailable")
+	findings, err = m.answerPortBlocked()
+	if err != nil {
+		t.Fatalf("query-error answerPortBlocked: %v", err)
+	}
+	if len(findings) != 1 || findings[0].Code != codePortPolicyIndeterminate {
+		t.Fatalf("query error: got %+v, want 1 %s", findings, codePortPolicyIndeterminate)
+	}
+	if !strings.Contains(findings[0].Message, "web-targets") || !strings.Contains(findings[0].Fix, "update policy address-group web-targets") {
+		t.Fatalf("query error finding %+v must name group and fix", findings[0])
 	}
 }

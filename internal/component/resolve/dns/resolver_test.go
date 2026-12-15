@@ -519,8 +519,8 @@ func TestResolveMultipleRecords(t *testing.T) {
 // server that answers each name with a different RCODE, and asserts the Status
 // each one produces.
 //
-// VALIDATES: the domain-group refresh classification -- NXDOMAIN empties a
-// firewall set, SERVFAIL and REFUSED keep the last-good addresses.
+// VALIDATES: the sourced policy address-group DNS refresh classification --
+// NXDOMAIN empties a name's addresses, SERVFAIL and REFUSED keep the last-good addresses.
 // PREVENTS: the pre-2026-09 behavior, where query discarded resp.Rcode and
 // returned (nil, 0, nil) for every non-success code, so a refused server and a
 // deleted name were the same signal.

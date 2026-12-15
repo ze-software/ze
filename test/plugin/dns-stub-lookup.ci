@@ -8,10 +8,10 @@
 #            internal/component/resolve/dns/resolver.go) and the answer is
 #            rendered by handleDNSLookup (internal/component/resolve/cmd/show_dns.go).
 # PREVENTS: a stub that answers NXDOMAIN for the AAAA of an IPv4-only name.
-#           resolveAndRecord (internal/component/firewall/plugins/domain/domain.go)
+#           refreshDNSUnit (internal/plugins/addressgroup/owner.go)
 #           reads NXDOMAIN as "this name is gone" and empties what the name
 #           contributes to a live firewall set, so that answer would make every
-#           domain-group test that uses this stub lie.
+#           DNS address-group test that uses this stub lie.
 #
 # The stub binds port 53, because `system name-server` is declared
 # `type zt:ip-address` (internal/component/config/system/yang/ze-system-conf.yang)

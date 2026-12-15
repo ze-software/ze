@@ -6,6 +6,7 @@ package imagestore
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -58,6 +59,10 @@ func (f *fakeEngine) FirewallTablesReplace(context.Context, *rpc.FirewallTablesR
 
 func (f *fakeEngine) EmitEvent(context.Context, string, string, string, string, string) (int, error) {
 	return 0, errFakeEngine
+}
+
+func (f *fakeEngine) DispatchCommand(context.Context, string) (string, json.RawMessage, error) {
+	return "", nil, errFakeEngine
 }
 
 func (f *fakeEngine) StateGet(_ context.Context, key string) ([]byte, bool, error) {

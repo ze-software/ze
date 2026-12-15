@@ -4,12 +4,11 @@
 // UDP, which is the path a daemon takes.
 //
 // VALIDATES: AC-3, AC-4, AC-5.
-// PREVENTS: the failure this stub exists to avoid making. resolveAndRecord
-// (internal/component/firewall/plugins/domain/domain.go) empties a name's
-// contribution on NXDOMAIN and keeps the last good answer on SERVFAIL and
-// REFUSED, so a stub that answered NXDOMAIN for the AAAA of an IPv4-only name
-// would delete a live address from a firewall set and the test would call that
-// correct.
+// PREVENTS: the failure this stub exists to avoid making. refreshDNSUnit
+// (internal/plugins/addressgroup/owner.go) empties a name's contribution on
+// NXDOMAIN and keeps the last good answer on SERVFAIL and REFUSED, so a stub
+// that answered NXDOMAIN for the AAAA of an IPv4-only name would delete a live
+// address from a policy address group and the test would call that correct.
 
 package dns
 

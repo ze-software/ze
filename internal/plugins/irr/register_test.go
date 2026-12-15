@@ -64,12 +64,12 @@ func TestIRROwnerGrantsItsKeysOnly(t *testing.T) {
 	if statestore.PluginKeyWritable(pluginName, interest) {
 		t.Errorf("owner can write %s, which only its consumer writes", interest)
 	}
-	// The refusals name a key a live plugin owns, firewall-domain's stored DNS
+	// The refusals name a key a live plugin owns, address-group's stored DNS
 	// answer: meta/bgp/irr-cache, which firewall-irr owned, is now owned by
 	// nobody, so it alone would no longer show the owner refused another
 	// plugin's key.
 	for _, key := range []string{
-		zefs.KeyFirewallDomainGroup.Key("office", "www.example.com", "ipv4"),
+		zefs.KeyAddressGroupDNS.Key("office", "www.example.com", "ipv4"),
 		"meta/bgp/irr-cache",
 		"meta/irr-data/whois.radb.net",
 		"meta/irr-data/whois.radb.net/AS-TEST",

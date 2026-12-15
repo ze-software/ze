@@ -132,9 +132,14 @@ func appendHeldSettings(held [][]string, node any, path, setting []string, value
 }
 
 // leafCarries reports whether leaf, as ToPluginMap lowers it, carries value: a
-// leaf whose string is value, or a leaf-list with value among its members. Any
-// other node (absent, a container, a list) does not carry it.
+// leaf whose string is value, or a leaf-list with value among its members. When
+// value is registry.AnyValue, any present non-empty string leaf, non-empty
+// leaf-list, or non-nil container holds the need. Any other node (absent, empty
+// string, empty slice) does not carry it.
 func leafCarries(leaf any, value string) bool {
+	if value == registry.AnyValue {
+		return leafPresent(leaf)
+	}
 	if text, isLeaf := leaf.(string); isLeaf {
 		return text == value
 	}
@@ -142,6 +147,24 @@ func leafCarries(leaf any, value string) bool {
 		return slices.Contains(members, value)
 	}
 	return false
+}
+
+// leafPresent reports whether leaf holds a present non-empty value for
+// registry.AnyValue matching: a non-empty string, a non-empty leaf-list
+// ([]string or []any), or a non-nil container map.
+func leafPresent(leaf any) bool {
+	switch v := leaf.(type) {
+	case string:
+		return v != ""
+	case []string:
+		return len(v) > 0
+	case []any:
+		return len(v) > 0
+	case map[string]any:
+		return v != nil
+	default:
+		return false
+	}
 }
 
 // absentProvider is one provider of a held need that this build does not
@@ -177,7 +200,10 @@ func refusalOfUnmetNeed(owner string, setting []string, need registry.ConfigNeed
 		tags, gated := registry.GatedPluginTags(name)
 		absent = append(absent, absentProvider{name: name, tags: tags, gated: gated})
 	}
-	written := strings.Join(setting, " ") + " " + need.Value
+	written := strings.Join(setting, " ")
+	if need.Value != registry.AnyValue {
+		written += " " + need.Value
+	}
 	return &unmetConfigNeedError{message: unmetNeedMessage(owner, written, absent)}
 }
 

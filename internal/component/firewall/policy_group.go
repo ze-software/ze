@@ -18,14 +18,16 @@ import (
 )
 
 // Generated kernel set name prefixes and empty-set names for policy groups.
-// Prefixes are distinct from irr_v4_/irr_v6_ and domain_v4_/domain_v6_ so
-// policy group sets never collide with plugin-provided sets.
+// Prefixes are distinct from irr_v4_/irr_v6_ so policy group sets never collide
+// with plugin-provided sets.
 const (
-	GroupSetPrefixIPv4      = "pg4_"
-	GroupSetPrefixIPv6      = "pg6_"
+	GroupSetPrefixIPv4      = policygroup.GroupSetPrefixIPv4
+	GroupSetPrefixIPv6      = policygroup.GroupSetPrefixIPv6
 	GroupSetPrefixPort      = "pgp_"
 	GroupSetPrefixInterface = "pgi_"
-	GroupSetPrefixHash      = "pgh_"
+	GroupSetPrefixHash      = policygroup.GroupSetPrefixHash
+	groupSetPrefixMixedIPv4 = "pg4m_"
+	groupSetPrefixMixedIPv6 = "pg6m_"
 
 	// EmptySetNameIPv4 and EmptySetNameIPv6 name the empty interval sets used
 	// when an address leaf resolves to nobody or an empty complement. The
@@ -57,11 +59,11 @@ func GroupSetName(kind, family, groupName string) string {
 	var prefix string
 	switch kind {
 	case policygroup.KindAddress:
+		v4, v6 := policygroup.SetNames(groupName)
 		if family == familyLabelIPv6 {
-			prefix = GroupSetPrefixIPv6
-		} else {
-			prefix = GroupSetPrefixIPv4
+			return v6
 		}
+		return v4
 	case policygroup.KindPort:
 		prefix = GroupSetPrefixPort
 	case policygroup.KindInterface:
@@ -218,7 +220,7 @@ func CollapsePrefixes(prefixes []netip.Prefix) []netip.Prefix {
 
 // TableSetCollector deduplicates table-local sets generated from policy groups
 // and refuses any generated-name collision between distinct origins (including
-// plugin-provided IRR or domain sets).
+// plugin-provided IRR sets).
 // NOT safe for concurrent use; one collector is created per parsed table.
 type TableSetCollector struct {
 	origins map[string]string
@@ -248,7 +250,7 @@ func (c *TableSetCollector) Add(s Set, origin string) error {
 }
 
 // ReserveProvided records a plugin-provided set name (such as irr_v4_* or
-// domain_v4_*) so any collision with a generated policy-group set name is
+// irr_v6_*) so any collision with a generated policy-group set name is
 // refused before apply.
 func (c *TableSetCollector) ReserveProvided(setName string) error {
 	origin := "provided set " + setName
@@ -286,16 +288,23 @@ type ResolvedAddressLeaf struct {
 	IsLoneGroup   bool
 	LoneGroupName string
 	IsNobodyOnly  bool
+	HasSourced    bool
+	SourcedGroups []string
 	HasIPv4       bool
 	HasIPv6       bool
 	IPv4          []netip.Prefix
 	IPv6          []netip.Prefix
+	IntervalsV4   []policygroup.AddrInterval
+	IntervalsV6   []policygroup.AddrInterval
 	Resolution    policygroup.Resolution
 }
 
 // UsesGroupOrNone reports whether the leaf carries any @group reference or
 // explicit none keyword (rather than literal prefixes/hosts alone).
-func (l ResolvedAddressLeaf) UsesGroupOrNone() bool {
+func (l *ResolvedAddressLeaf) UsesGroupOrNone() bool {
+	if l == nil {
+		return false
+	}
 	return l.Present && !l.LiteralOnly
 }
 
@@ -493,7 +502,10 @@ func (c *FamilyConstraint) disallowV6(reason string) {
 	}
 }
 
-func narrowConstraintByPeer(base FamilyConstraint, peer ResolvedAddressLeaf, peerLeaf string) FamilyConstraint {
+func narrowConstraintByPeer(base FamilyConstraint, peer *ResolvedAddressLeaf, peerLeaf string) FamilyConstraint {
+	if peer == nil {
+		return base
+	}
 	if !peer.Present {
 		return base
 	}
@@ -515,7 +527,14 @@ func narrowConstraintByPeer(base FamilyConstraint, peer ResolvedAddressLeaf, pee
 // nonempty group with no representation in the narrowed family set is refused
 // even beside usable literals or mixed groups) and returns the surviving IPv4
 // and IPv6 flags.
-func ResolveTermAddressFamilies(base FamilyConstraint, src, dst ResolvedAddressLeaf) (surviveV4, surviveV6 bool, err error) {
+func ResolveTermAddressFamilies(base FamilyConstraint, src, dst *ResolvedAddressLeaf) (surviveV4, surviveV6 bool, err error) {
+	var empty ResolvedAddressLeaf
+	if src == nil {
+		src = &empty
+	}
+	if dst == nil {
+		dst = &empty
+	}
 	if !src.Present {
 		if !dst.Present {
 			return base.AllowV4, base.AllowV6, nil
@@ -552,10 +571,37 @@ func ResolveTermAddressFamilies(base FamilyConstraint, src, dst ResolvedAddressL
 			return false, false, noSurvivingFamilyError(base, src, dst)
 		}
 	}
+
+	// Preserve the inet IPv4+IPv6 twin whenever a sourced address-group participates
+	// so future refreshes that add or remove a family never drop or rename the twin.
+	if src.HasSourced || dst.HasSourced {
+		if base.AllowV4 && leafCanEmitFamily(src, false) && leafCanEmitFamily(dst, false) {
+			surviveV4 = true
+		}
+		if base.AllowV6 && leafCanEmitFamily(src, true) && leafCanEmitFamily(dst, true) {
+			surviveV6 = true
+		}
+	}
 	return surviveV4, surviveV6, nil
 }
 
-func checkLeafAgainstConstraint(leaf ResolvedAddressLeaf, constraint FamilyConstraint) error {
+func leafCanEmitFamily(leaf *ResolvedAddressLeaf, isV6 bool) bool {
+	if !leaf.Present {
+		return true
+	}
+	if leaf.IsNobodyOnly {
+		return true
+	}
+	if leaf.HasSourced {
+		return true
+	}
+	if isV6 {
+		return leaf.HasIPv6
+	}
+	return leaf.HasIPv4
+}
+
+func checkLeafAgainstConstraint(leaf *ResolvedAddressLeaf, constraint FamilyConstraint) error {
 	if leaf.LiteralOnly {
 		if leaf.HasIPv4 {
 			if !constraint.AllowV4 {
@@ -657,7 +703,7 @@ func incompatibleLiteralError(leaf, literal, litFamily, reason string) error {
 	return opererr.New(problem, why, fix)
 }
 
-func noSurvivingFamilyError(base FamilyConstraint, src, dst ResolvedAddressLeaf) error {
+func noSurvivingFamilyError(base FamilyConstraint, src, dst *ResolvedAddressLeaf) error {
 	var tb textbuf.Buffer
 	if src.Present {
 		if dst.Present {
@@ -686,7 +732,17 @@ func noSurvivingFamilyError(base FamilyConstraint, src, dst ResolvedAddressLeaf)
 // LowerAddressLeafForFamily lowers a resolved address leaf for one surviving
 // IP family (IPv4 or IPv6), registering any required named or empty sets into
 // sets and returning the resulting Match.
-func LowerAddressLeafForFamily(leaf ResolvedAddressLeaf, isSource, isV6 bool, sets *TableSetCollector) (Match, error) {
+func LowerAddressLeafForFamily(leaf *ResolvedAddressLeaf, isSource, isV6 bool, sets *TableSetCollector) (Match, error) {
+	return LowerAddressLeafForFamilyInTerm("", "", "", leaf, isSource, isV6, sets)
+}
+
+// LowerAddressLeafForFamilyInTerm lowers a resolved address leaf within a
+// specific (table, chain, term) context so mixed lists containing sourced
+// address-groups receive deterministic private named interval sets.
+func LowerAddressLeafForFamilyInTerm(tableName, chainName, termName string, leaf *ResolvedAddressLeaf, isSource, isV6 bool, sets *TableSetCollector) (Match, error) {
+	if leaf.HasSourced {
+		return lowerSourcedAddressLeaf(tableName, chainName, termName, leaf, isSource, isV6, sets)
+	}
 	field := SetFieldDestAddr
 	if isSource {
 		field = SetFieldSourceAddr
@@ -744,7 +800,7 @@ func expandedSetCapError(subject, groupName string, count int) error {
 	)
 }
 
-func mixedListCapError(leaf ResolvedAddressLeaf, count int) error {
+func mixedListCapError(leaf *ResolvedAddressLeaf, count int) error {
 	var groupNames []string
 	for _, c := range leaf.Resolution.Values {
 		if c.Kind != kindGroup {

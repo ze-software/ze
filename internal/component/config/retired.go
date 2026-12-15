@@ -34,6 +34,11 @@ var retiredKeywords = map[string]string{
 	// A pin names one certificate and dies with it. The client now names the
 	// hub's certificate authority instead, so a reissued leaf still validates.
 	"certificate-fingerprint": "ca <pki-ca-name>, naming the certificate authority root exported from the hub",
+	// DNS-fed address lists moved from firewall domain-group to policy
+	// address-group with a dns member source, referenced as @<name>.
+	"domain-group":             "policy address-group <name> dns [ ... ] and source-address @<name> (or destination-address @<name>)",
+	"source-domain-group":      "source-address @<name> with policy address-group <name> dns [ ... ]",
+	"destination-domain-group": "destination-address @<name> with policy address-group <name> dns [ ... ]",
 }
 
 // UnknownKeywordHint returns the sentence a parse error carries for an unknown

@@ -398,7 +398,12 @@ func censusTable() []censusRow {
 		nameRow("show firewall ruleset", "name", "plugins/firewall/nft cmd_show.go handleShowFirewallRuleset", "filter"),
 		nameRow("show firewall group", "name", "plugins/firewall/nft cmd_show.go handleShowFirewallGroup", "web-servers"),
 		nameRow("show firewall irr prefix", "name", "firewall/plugins/irr command.go limitNameFromPipe", "AS-EXAMPLE"),
-		nameRow("show firewall domain-group", "name", "firewall/plugins/domain command.go limitGroupNameFromPipe", "blocked"),
+		{
+			command: "show policy address-group", key: "name", kind: "address-group-name",
+			handler: "plugins/addressgroup register_cmd.go checkAddressGroupName",
+			accepts: []string{"blocklist", "cdn_1", "nosuch"},
+			refuses: []string{"", "-leading", "two words", "ctl\x01char", "has.dot"},
+		},
 		// Forwarding: interfaces, routes, kernel tables.
 		nameRow("show interface", "name", "iface/cmd show_interface.go iface.GetInterface", "eth0", "lo"),
 		{

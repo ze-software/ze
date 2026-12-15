@@ -634,4 +634,16 @@ module ze-extensions {
                      the inherited value wholesale during config inheritance
                      instead of deep-merging key by key.";
     }
+
+    // Extension: sourced-address-group-reader
+    // Marks a leaf or leaf-list using policy:address-member whose consumer
+    // reads sourced policy address groups (such as url or dns) and follows
+    // their refreshes without a commit.
+    extension sourced-address-group-reader {
+        description "Marks a leaf or leaf-list using policy:address-member whose
+                     consumer reads sourced policy address groups (such as url or
+                     dns) and follows their refreshes without a commit. A leaf
+                     without this extension refuses any sourced address group at
+                     commit and in ze config validate.";
+    }
 }

@@ -14,9 +14,9 @@ import (
 )
 
 // maxAddressesPerAnswer bounds how many addresses one name answers for one
-// record type. It is the cap the first consumer of this stub applies to what
-// one name contributes to one family (maxAddressesPerName,
-// internal/component/firewall/plugins/domain/sets.go), so a larger answer would
+// record type. It is the cap the address-group owner applies to what one name
+// contributes to one family (maxAddressesPerName,
+// internal/plugins/addressgroup/dns_cache.go), so a larger answer would
 // exercise a path that product truncates anyway.
 const maxAddressesPerAnswer = 64
 
@@ -28,9 +28,9 @@ type Answer struct {
 	// (internal/component/resolve/dns/cache.go) returns before storing a
 	// zero-TTL answer, so a fixture that changes an answer sees the change on
 	// the next lookup instead of reading the daemon's own cache back. A zero
-	// TTL does not disarm a TTL-driven refresh either, because refreshInterval
-	// (internal/component/firewall/plugins/domain/schedule.go) takes the
-	// maximum of the TTL and the group's floor.
+	// TTL does not disarm a TTL-driven refresh either, because dnsRefreshInterval
+	// (internal/plugins/addressgroup/schedule.go) takes the maximum of the TTL
+	// and the group's floor.
 	TTL uint32
 	// Addresses are the records the reply carries. Empty is legal and answers
 	// NOERROR with an empty answer section.
@@ -65,7 +65,7 @@ type Name struct {
 // which RFC 6761 Section 6.2 reserves for testing.
 func defaultZone() map[string]Name {
 	return map[string]Name{
-		// The dual-family name the firewall domain-group tests already name.
+		// The dual-family name the policy address-group DNS tests already name.
 		canonical("web.example.test"): {
 			Rcode: mdns.RcodeSuccess,
 			Answers: map[uint16]Answer{

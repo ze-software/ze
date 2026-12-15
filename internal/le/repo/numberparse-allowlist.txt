@@ -88,7 +88,6 @@
 1 internal/component/config/yang/compiler/enum_assignment.go
 2 internal/component/doctor/checks_as112_coordination.go
 6 internal/component/firewall/config.go
-1 internal/component/firewall/plugins/domain/config.go
 7 internal/component/iface/config.go
 2 internal/component/iface/config_ra.go
 1 internal/component/ike/cmd/show_dataplane.go

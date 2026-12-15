@@ -19,6 +19,9 @@ type ContextReferenceSource func(root map[string]any, at []string, ctx Reference
 type ReferenceContext struct {
 	Leaf  *model.Node
 	IsKey bool
+	// ReadsSourcedAddressGroups reports whether the leaf carries
+	// ze:sourced-address-group-reader.
+	ReadsSourcedAddressGroups bool
 	// SchemaOnly asks only for EmptyList. The root is nil and every
 	// ancestor list has an empty key in the data path.
 	SchemaOnly bool
@@ -50,7 +53,13 @@ type referenceKeys struct {
 
 // sourceContext selects values by the same branch rule as checkValue.
 func (w *referenceWalk) sourceContext(leaf Cursor, name string, frames []dataNode) (ReferenceContext, error) {
-	ctx := ReferenceContext{Leaf: leaf.Node(), LeftOut: w.leftOut, Completion: w.completion}
+	node := leaf.Node()
+	ctx := ReferenceContext{
+		Leaf:                      node,
+		ReadsSourcedAddressGroups: HasSourcedAddressGroupReader(node),
+		LeftOut:                   w.leftOut,
+		Completion:                w.completion,
+	}
 	parent := frames[len(frames)-1]
 	var keys []string
 	if len(parent.entries) != 0 {
@@ -145,7 +154,11 @@ func RejectsEmptyLeafList(leaf Cursor) bool {
 		at = append(at, node.Node().Name)
 	}
 	slices.Reverse(at)
-	ctx := ReferenceContext{Leaf: leaf.Node(), SchemaOnly: true}
+	ctx := ReferenceContext{
+		Leaf:                      leaf.Node(),
+		ReadsSourcedAddressGroups: HasSourcedAddressGroupReader(leaf.Node()),
+		SchemaOnly:                true,
+	}
 	for _, name := range sources {
 		source, held := referenceSources[name]
 		if held && source(nil, at, ctx).EmptyList != nil {

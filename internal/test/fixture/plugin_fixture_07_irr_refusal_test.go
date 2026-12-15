@@ -1,6 +1,6 @@
 // Design: docs/architecture/irr-owner.md -- a refused IRR commit must leave its table out of the kernel.
 // Related: plugin_fixture_07_irr.go -- firewallIRRRefusedCommit07, the observer under test.
-// Related: netfilter_fixture_domain_group_inventory.go -- an answered kernel inventory proves absence.
+// Related: netfilter_fixture_address_group_inventory.go -- an answered kernel inventory proves absence.
 
 package fixture
 

@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -548,15 +549,17 @@ func TestRestoreClientConfigLive(t *testing.T) {
 }
 
 // TestManagedRestoreRequiresFilterInputDelivery exercises managed admission
-// with the real restore handler and a retained active answer for each family.
+// with the real restore handler and a retained sourced policy address-group dataset.
 // VALIDATES: spec-config-restore-filter-inputs AC-6.
 // PREVENTS: publishing a client config whose filter inputs cannot be delivered.
 func TestManagedRestoreRequiresFilterInputDelivery(t *testing.T) {
-	const inputConfig = `firewall {
-    backend kernel;
-    domain-group cdn {
-        domain-names [ api.example.com ];
+	const inputConfig = `policy {
+    address-group cdn {
+        dns [ api.example.com ];
     }
+}
+firewall {
+    backend kernel;
     table wan {
         family inet;
         chain inbound {
@@ -565,28 +568,28 @@ func TestManagedRestoreRequiresFilterInputDelivery(t *testing.T) {
             priority 0;
             policy accept;
             term from-cdn {
-                when { source-domain-group cdn; }
+                when { source-address "@cdn"; }
                 then { accept; }
             }
         }
     }
 }
 `
-	const sourceV4 = `{"addresses":["192.0.2.8"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
-	const sourceV6 = `{"addresses":["2001:db8::8"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
-	const priorV4 = `{"addresses":["192.0.2.9"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
-	const priorV6 = `{"addresses":["2001:db8::9"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
-	keyV4 := zefs.KeyFirewallDomainGroup.Key("cdn", "api.example.com", "ipv4")
-	keyV6 := zefs.KeyFirewallDomainGroup.Key("cdn", "api.example.com", "ipv6")
+	when := time.Date(2026, time.November, 1, 12, 0, 0, 0, time.UTC)
+	ptrKey, sourcePtr, sourceDSKey, sourceDS := filterRestoreAddressGroupEntry(t, "cdn", "api.example.com", "192.0.2.8/32", "2001:db8::8/128", 9, when)
+	_, priorPtr, priorDSKey, priorDS := filterRestoreAddressGroupEntry(t, "cdn", "api.example.com", "192.0.2.9/32", "2001:db8::9/128", 4, when)
 	path := filepath.Join(t.TempDir(), "backup.zefs")
 	artifact, err := storage.CreateBlobPopulated(path, func(source storage.Storage) error {
 		if _, err := storage.RestoreConfig(source, "router.conf", []byte(inputConfig)); err != nil {
 			return err
 		}
-		if err := source.WriteKey(keyV4, []byte(sourceV4)); err != nil {
+		if err := source.WriteKey(sourceDSKey, sourceDS); err != nil {
 			return err
 		}
-		return source.WriteKey(keyV6, []byte(sourceV6))
+		if err := source.WriteKey(policygroup.GenerationKey(), []byte{0, 0, 0, 9}); err != nil {
+			return err
+		}
+		return source.WriteKey(ptrKey, sourcePtr)
 	}, false, zefs.Spare(0))
 	require.NoError(t, err)
 	require.NoError(t, artifact.Close())
@@ -598,8 +601,8 @@ func TestManagedRestoreRequiresFilterInputDelivery(t *testing.T) {
 	require.NoError(t, err)
 	_, err = storage.RestoreConfig(store, sibling, []byte("sibling before"))
 	require.NoError(t, err)
-	require.NoError(t, store.WriteKey(keyV4, []byte(priorV4)))
-	require.NoError(t, store.WriteKey(keyV6, []byte(priorV6)))
+	require.NoError(t, store.WriteKey(priorDSKey, priorDS))
+	require.NoError(t, store.WriteKey(ptrKey, priorPtr))
 	versionsBefore, err := store.ListVersions(edge)
 	require.NoError(t, err)
 	var published []string
@@ -634,9 +637,9 @@ func TestManagedRestoreRequiresFilterInputDelivery(t *testing.T) {
 	requireActive(t, store, edge, inputFree)
 	requireActive(t, store, sibling, "sibling before")
 	requireActive(t, store, configPath, "current")
-	for key, want := range map[string]string{keyV4: priorV4, keyV6: priorV6} {
+	for key, want := range map[string][]byte{priorDSKey: priorDS, ptrKey: priorPtr} {
 		got, err := store.ReadKey(key)
 		require.NoError(t, err, key)
-		assert.Equal(t, want, string(got), key)
+		assert.Equal(t, want, got, key)
 	}
 }

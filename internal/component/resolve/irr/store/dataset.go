@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -53,10 +54,10 @@ const (
 	datasetDigest   = sha256.Size
 	// datasetFixedLen is every byte a dataset holds whatever its content.
 	datasetFixedLen = 1 + datasetTimesLen + 2 + 2 + 4 + 4 + datasetDigest
-	// DatasetFamilyMax bounds the prefixes of one family in one dataset; it is
-	// the largest per-family list any consumer accepts (firewall-irr), and with
-	// it both families together fit zefs.IRRDatasetValueMax.
-	DatasetFamilyMax = 500_000
+	// DatasetFamilyMax bounds the prefixes of one family in one dataset; it
+	// reads the single core bound declared in policygroup, and with it both
+	// families together fit zefs.IRRDatasetValueMax.
+	DatasetFamilyMax = policygroup.DatasetFamilyMax
 	// datasetNameMax bounds a stored AS-SET or server name; a state key is at
 	// most rpc.StateKeyMax bytes, so neither segment can be longer.
 	datasetNameMax = 512

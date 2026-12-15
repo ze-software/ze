@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -287,5 +288,16 @@ func TestServerIdentityNormalised(t *testing.T) {
 		if got, err := DatasetServer(server); !errors.Is(err, ErrDatasetServer) {
 			t.Fatalf("DatasetServer(%q) = %q, %v, want ErrDatasetServer", server, got, err)
 		}
+	}
+}
+
+// VALIDATES: DatasetFamilyMax reads policygroup.DatasetFamilyMax and remains 500,000.
+// PREVENTS: IRR and sourced address-group family bounds drifting apart.
+func TestDatasetFamilyMaxReadsCoreBound(t *testing.T) {
+	if DatasetFamilyMax != policygroup.DatasetFamilyMax {
+		t.Fatalf("DatasetFamilyMax = %d, want policygroup.DatasetFamilyMax (%d)", DatasetFamilyMax, policygroup.DatasetFamilyMax)
+	}
+	if DatasetFamilyMax != 500_000 {
+		t.Fatalf("DatasetFamilyMax = %d, want 500000", DatasetFamilyMax)
 	}
 }

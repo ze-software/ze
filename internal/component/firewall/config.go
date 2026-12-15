@@ -48,44 +48,21 @@ const tableNamePrefix = "ze_"
 // The JSON is wrapped: {"firewall": {"table": {...}}}.
 // Returns nil, nil if no firewall section is present.
 func ParseFirewallConfig(data string, groups policygroup.Lookup) ([]Table, error) {
-	var root map[string]any
-	if err := json.Unmarshal([]byte(data), &root); err != nil {
-		return nil, fmt.Errorf("firewall config: unmarshal: %w", err)
+	parsed, err := ParseFirewallConfigWithDatasets(data, groups, nil)
+	if err != nil {
+		return nil, err
 	}
-
-	fwMap, ok := root["firewall"].(map[string]any)
-	if !ok {
-		return nil, nil
-	}
-
-	tableMap, ok := fwMap["table"].(map[string]any)
-	if !ok {
-		return nil, nil
-	}
-
-	var tables []Table
-	for name, v := range tableMap {
-		tblMap, ok := v.(map[string]any)
-		if !ok {
-			continue
-		}
-		tbl, err := parseTable(name, tblMap, groups)
-		if err != nil {
-			return nil, fmt.Errorf("firewall table %q: %w", name, err)
-		}
-		tables = append(tables, tbl)
-	}
-	return tables, nil
+	return parsed.Tables, nil
 }
 
-func parseTable(name string, m map[string]any, groups policygroup.Lookup) (Table, error) {
+func parseTableWithDatasets(name string, m map[string]any, groups policygroup.Lookup, datasets SourcedDatasetView) (Table, []string, []AppliedDestTerm, error) {
 	if err := ValidateName(name); err != nil {
-		return Table{}, err
+		return Table{}, nil, nil, err
 	}
 
 	if _, hasSet := m["set"]; hasSet {
 		var tb textbuf.Buffer
-		return Table{}, opererr.New(
+		return Table{}, nil, nil, opererr.New(
 			tb.Str("firewall table ").Str(name).Str(" set is removed").String(),
 			"Named sets are no longer declared inside a firewall table; policy groups supply reusable address, port, and interface lists across tables.",
 			tb.Reset().Str("move set definitions under policy address-group, policy port-group, or policy interface-group, and delete firewall table ").Str(name).Str(" set").String(),
@@ -95,7 +72,7 @@ func parseTable(name string, m map[string]any, groups policygroup.Lookup) (Table
 	familyStr, _ := m["family"].(string)
 	family, ok := parseTableFamily(familyStr)
 	if !ok {
-		return Table{}, fmt.Errorf("invalid family %q", familyStr)
+		return Table{}, nil, nil, fmt.Errorf("invalid family %q", familyStr)
 	}
 
 	tbl := Table{
@@ -104,18 +81,24 @@ func parseTable(name string, m map[string]any, groups policygroup.Lookup) (Table
 	}
 
 	tableSets := NewTableSetCollector()
+	sourcedSeen := make(map[string]struct{})
+	var destTerms []AppliedDestTerm
 
 	if chainMap, ok := m["chain"].(map[string]any); ok {
-		for cName, cv := range chainMap {
-			cm, ok := cv.(map[string]any)
+		for _, cName := range slices.Sorted(maps.Keys(chainMap)) {
+			cm, ok := chainMap[cName].(map[string]any)
 			if !ok {
 				continue
 			}
-			chain, err := parseChain(name, family, cName, cm, tableSets, groups)
+			chain, chainSourced, chainDests, err := parseChainWithDatasets(name, family, cName, cm, tableSets, groups, datasets)
 			if err != nil {
-				return Table{}, fmt.Errorf("chain %q: %w", cName, err)
+				return Table{}, nil, nil, fmt.Errorf("chain %q: %w", cName, err)
 			}
 			tbl.Chains = append(tbl.Chains, chain)
+			for _, g := range chainSourced {
+				sourcedSeen[g] = struct{}{}
+			}
+			destTerms = append(destTerms, chainDests...)
 		}
 	}
 
@@ -129,18 +112,22 @@ func parseTable(name string, m map[string]any, groups policygroup.Lookup) (Table
 			}
 			ft, err := parseFlowtable(ftName, fm)
 			if err != nil {
-				return Table{}, fmt.Errorf("flowtable %q: %w", ftName, err)
+				return Table{}, nil, nil, fmt.Errorf("flowtable %q: %w", ftName, err)
 			}
 			tbl.Flowtables = append(tbl.Flowtables, ft)
 		}
 	}
 
-	return tbl, nil
+	var sourcedGroups []string
+	if len(sourcedSeen) > 0 {
+		sourcedGroups = slices.Sorted(maps.Keys(sourcedSeen))
+	}
+	return tbl, sourcedGroups, destTerms, nil
 }
 
-func parseChain(tableName string, tableFamily TableFamily, name string, m map[string]any, tableSets *TableSetCollector, groups policygroup.Lookup) (Chain, error) {
+func parseChainWithDatasets(tableName string, tableFamily TableFamily, name string, m map[string]any, tableSets *TableSetCollector, groups policygroup.Lookup, datasets SourcedDatasetView) (Chain, []string, []AppliedDestTerm, error) {
 	if err := ValidateName(name); err != nil {
-		return Chain{}, err
+		return Chain{}, nil, nil, err
 	}
 
 	chain := Chain{Name: name}
@@ -155,20 +142,20 @@ func parseChain(tableName string, tableFamily TableFamily, name string, m map[st
 
 		ct, ok := parseChainType(typeStr)
 		if !ok {
-			return Chain{}, fmt.Errorf("invalid chain type %q", typeStr)
+			return Chain{}, nil, nil, fmt.Errorf("invalid chain type %q", typeStr)
 		}
 		chain.Type = ct
 
 		hook, ok := parseChainHook(hookStr)
 		if !ok {
-			return Chain{}, fmt.Errorf("invalid chain hook %q", hookStr)
+			return Chain{}, nil, nil, fmt.Errorf("invalid chain hook %q", hookStr)
 		}
 		chain.Hook = hook
 
 		if hasPolicy {
 			pol, ok := parsePolicy(policyStr)
 			if !ok {
-				return Chain{}, fmt.Errorf("invalid policy %q", policyStr)
+				return Chain{}, nil, nil, fmt.Errorf("invalid policy %q", policyStr)
 			}
 			chain.Policy = pol
 		}
@@ -176,7 +163,7 @@ func parseChain(tableName string, tableFamily TableFamily, name string, m map[st
 		if priStr, ok := m["priority"].(string); ok {
 			pri, err := strconv.ParseInt(priStr, 10, 32)
 			if err != nil {
-				return Chain{}, fmt.Errorf("invalid priority %q: %w", priStr, err)
+				return Chain{}, nil, nil, fmt.Errorf("invalid priority %q: %w", priStr, err)
 			}
 			chain.Priority = int32(pri)
 		}
@@ -191,33 +178,39 @@ func parseChain(tableName string, tableFamily TableFamily, name string, m map[st
 	// randomized map iteration and shuffled it on each config load.
 	terms, err := configorder.Entries(m, "term", "name")
 	if err != nil {
-		return Chain{}, err
+		return Chain{}, nil, nil, err
 	}
 	explicitTerms := make(map[string]bool, len(terms))
 	for _, entry := range terms {
 		explicitTerms[entry.Key] = true
 	}
 	seenTerms := make(map[string]bool, len(terms))
+	var sourcedGroups []string
+	var destTerms []AppliedDestTerm
 	for _, entry := range terms {
-		emitted, err := parseTermForTable(tableName, tableFamily, entry.Key, entry.Map, tableSets, groups)
+		emitted, termSourced, termDest, err := parseTermForTableWithDatasets(tableName, tableFamily, name, entry.Key, entry.Map, tableSets, groups, datasets)
 		if err != nil {
-			return Chain{}, fmt.Errorf("term %q: %w", entry.Key, err)
+			return Chain{}, nil, nil, fmt.Errorf("term %q: %w", entry.Key, err)
+		}
+		sourcedGroups = append(sourcedGroups, termSourced...)
+		if termDest != nil {
+			destTerms = append(destTerms, *termDest)
 		}
 		for _, term := range emitted {
 			if term.Name != entry.Key {
 				if err := ValidateName(term.Name); err != nil {
 					var tb textbuf.Buffer
-					return Chain{}, opererr.Wrap(err,
+					return Chain{}, nil, nil, opererr.Wrap(err,
 						tb.Str("generated IPv6 twin term name ").Quoted(term.Name).Str(" is invalid").String(),
 						"Dual-stack terms in an inet table synthesize a <name>_v6 twin term.",
 						tb.Reset().Str("shorten term ").Str(entry.Key).Str(" so ").Str(entry.Key).Str("_v6 fits within 255 characters").String(),
 					)
 				}
 				if explicitTerms[term.Name] {
-					return Chain{}, twinTermCollisionError(entry.Key, term.Name, name)
+					return Chain{}, nil, nil, twinTermCollisionError(entry.Key, term.Name, name)
 				}
 				if seenTerms[term.Name] {
-					return Chain{}, twinTermCollisionError(entry.Key, term.Name, name)
+					return Chain{}, nil, nil, twinTermCollisionError(entry.Key, term.Name, name)
 				}
 			}
 			seenTerms[term.Name] = true
@@ -225,7 +218,7 @@ func parseChain(tableName string, tableFamily TableFamily, name string, m map[st
 		}
 	}
 
-	return chain, nil
+	return chain, sourcedGroups, destTerms, nil
 }
 
 func twinTermCollisionError(sourceTerm, twinTerm, chainName string) error {
@@ -237,101 +230,121 @@ func twinTermCollisionError(sourceTerm, twinTerm, chainName string) error {
 	)
 }
 
-func parseTermForTable(tableName string, tableFamily TableFamily, name string, m map[string]any, tableSets *TableSetCollector, groups policygroup.Lookup) ([]Term, error) {
+func parseTermForTableWithDatasets(tableName string, tableFamily TableFamily, chainName, name string, m map[string]any, tableSets *TableSetCollector, groups policygroup.Lookup, datasets SourcedDatasetView) ([]Term, []string, *AppliedDestTerm, error) {
 	if err := ValidateName(name); err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 
 	when, hasWhen, err := PacketMatchBlock(m)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 
 	var actions []Action
 	if thenMap, ok := m["then"].(map[string]any); ok {
 		actions, err = parseThenBlock(thenMap)
 		if err != nil {
-			return nil, fmt.Errorf("then: %w", err)
+			return nil, nil, nil, fmt.Errorf("then: %w", err)
 		}
 	}
 
-	// refuse-by-default: guards parseChain -- omitted when block matches every packet, as in PacketMatchBlock.
+	// refuse-by-default: guards parseChainWithDatasets -- omitted when block matches every packet, as in PacketMatchBlock.
 	if !hasWhen {
-		return []Term{{Name: name, Actions: actions}}, nil
+		return []Term{{Name: name, Actions: actions}}, nil, nil, nil
 	}
 
 	var srcLeaf, dstLeaf ResolvedAddressLeaf
 	if v, ok := when[leafSourceAddr]; ok {
-		srcLeaf, err = ResolveAddressLeaf(leafSourceAddr, configvalue.LeafList(v), groups)
+		srcLeaf, err = ResolveAddressLeafWithDatasets(leafSourceAddr, configvalue.LeafList(v), groups, datasets)
 		if err != nil {
-			return nil, fmt.Errorf("when: source address: %w", err)
+			return nil, nil, nil, fmt.Errorf("when: source address: %w", err)
 		}
 	}
 	if v, ok := when[leafDestAddr]; ok {
-		dstLeaf, err = ResolveAddressLeaf(leafDestAddr, configvalue.LeafList(v), groups)
+		dstLeaf, err = ResolveAddressLeafWithDatasets(leafDestAddr, configvalue.LeafList(v), groups, datasets)
 		if err != nil {
-			return nil, fmt.Errorf("when: destination address: %w", err)
+			return nil, nil, nil, fmt.Errorf("when: destination address: %w", err)
 		}
 	}
 
+	termSourced := make([]string, 0, len(srcLeaf.SourcedGroups)+len(dstLeaf.SourcedGroups))
+	termSourced = append(termSourced, srcLeaf.SourcedGroups...)
+	termSourced = append(termSourced, dstLeaf.SourcedGroups...)
+
 	nonAddrMatches, err := parseNonAddressWhenBlock(when, groups, tableSets)
 	if err != nil {
-		return nil, fmt.Errorf("when: %w", err)
+		return nil, nil, nil, fmt.Errorf("when: %w", err)
 	}
 
 	if !srcLeaf.Present && !dstLeaf.Present {
 		if err := reserveProvidedMatches(tableSets, nonAddrMatches); err != nil {
-			return nil, err
+			return nil, nil, nil, err
 		}
 		term := Term{Name: name, Matches: nonAddrMatches, Actions: actions}
 		if v6 := expandProvidedTermV6(term); v6 != nil {
 			if err := reserveProvidedMatches(tableSets, v6.Matches); err != nil {
-				return nil, err
+				return nil, nil, nil, err
 			}
-			return []Term{term, *v6}, nil
+			return []Term{term, *v6}, termSourced, nil, nil
 		}
-		return []Term{term}, nil
+		return []Term{term}, termSourced, nil, nil
 	}
 
 	base := TermFamilyConstraint(tableName, tableFamily, nonAddrMatches, actions)
-	surviveV4, surviveV6, err := ResolveTermAddressFamilies(base, srcLeaf, dstLeaf)
+	surviveV4, surviveV6, err := ResolveTermAddressFamilies(base, &srcLeaf, &dstLeaf)
 	if err != nil {
-		return nil, fmt.Errorf("when: %w", err)
+		return nil, nil, nil, fmt.Errorf("when: %w", err)
+	}
+
+	var destRec *AppliedDestTerm
+	if dstLeaf.Present && dstLeaf.HasSourced {
+		rec := AppliedDestTerm{
+			Chain:         chainName,
+			Term:          name,
+			SourcedGroups: slices.Clone(dstLeaf.SourcedGroups),
+		}
+		if surviveV4 {
+			rec.IntervalsV4 = appliedIntervalsFrom(dstLeaf.IntervalsV4)
+		}
+		if surviveV6 {
+			rec.IntervalsV6 = appliedIntervalsFrom(dstLeaf.IntervalsV6)
+		}
+		destRec = &rec
 	}
 
 	if surviveV4 && surviveV6 {
-		v4Term, err := buildAddressTerm(name, srcLeaf, dstLeaf, nonAddrMatches, actions, false, tableSets)
+		v4Term, err := buildAddressTerm(tableName, chainName, name, name, &srcLeaf, &dstLeaf, nonAddrMatches, actions, false, tableSets)
 		if err != nil {
-			return nil, fmt.Errorf("when: %w", err)
+			return nil, nil, nil, fmt.Errorf("when: %w", err)
 		}
 		var tb textbuf.Buffer
 		v6Name := tb.Str(name).Str("_v6").String()
-		v6Term, err := buildAddressTerm(v6Name, srcLeaf, dstLeaf, nonAddrMatches, actions, true, tableSets)
+		v6Term, err := buildAddressTerm(tableName, chainName, name, v6Name, &srcLeaf, &dstLeaf, nonAddrMatches, actions, true, tableSets)
 		if err != nil {
-			return nil, fmt.Errorf("when: %w", err)
+			return nil, nil, nil, fmt.Errorf("when: %w", err)
 		}
-		return []Term{v4Term, v6Term}, nil
+		return []Term{v4Term, v6Term}, termSourced, destRec, nil
 	}
 
 	isV6 := surviveV6 && !surviveV4
-	term, err := buildAddressTerm(name, srcLeaf, dstLeaf, nonAddrMatches, actions, isV6, tableSets)
+	term, err := buildAddressTerm(tableName, chainName, name, name, &srcLeaf, &dstLeaf, nonAddrMatches, actions, isV6, tableSets)
 	if err != nil {
-		return nil, fmt.Errorf("when: %w", err)
+		return nil, nil, nil, fmt.Errorf("when: %w", err)
 	}
-	return []Term{term}, nil
+	return []Term{term}, termSourced, destRec, nil
 }
 
-func buildAddressTerm(termName string, srcLeaf, dstLeaf ResolvedAddressLeaf, nonAddrMatches []Match, actions []Action, isV6 bool, tableSets *TableSetCollector) (Term, error) {
+func buildAddressTerm(tableName, chainName, baseTermName, termName string, srcLeaf, dstLeaf *ResolvedAddressLeaf, nonAddrMatches []Match, actions []Action, isV6 bool, tableSets *TableSetCollector) (Term, error) {
 	matches := make([]Match, 0, len(nonAddrMatches)+2)
 	if srcLeaf.Present {
-		m, err := LowerAddressLeafForFamily(srcLeaf, true, isV6, tableSets)
+		m, err := LowerAddressLeafForFamilyInTerm(tableName, chainName, baseTermName, srcLeaf, true, isV6, tableSets)
 		if err != nil {
 			return Term{}, err
 		}
 		matches = append(matches, m)
 	}
 	if dstLeaf.Present {
-		m, err := LowerAddressLeafForFamily(dstLeaf, false, isV6, tableSets)
+		m, err := LowerAddressLeafForFamilyInTerm(tableName, chainName, baseTermName, dstLeaf, false, isV6, tableSets)
 		if err != nil {
 			return Term{}, err
 		}
@@ -454,13 +467,6 @@ func parseNonAddressWhenBlock(m map[string]any, groups policygroup.Lookup, table
 	}
 	if v, ok := m["destination-as-set"].(string); ok {
 		matches = append(matches, irrSetMatch(v, true, false))
-	}
-
-	if v, ok := m["source-domain-group"].(string); ok {
-		matches = append(matches, domainSetMatch(v, true))
-	}
-	if v, ok := m["destination-domain-group"].(string); ok {
-		matches = append(matches, domainSetMatch(v, false))
 	}
 
 	if v, ok := m["source-port"].(string); ok {
@@ -825,9 +831,6 @@ func irrSetMatch(v string, isASSet, isSource bool) MatchInSet {
 const irrV4Prefix = "irr_v4_"
 const irrV6Prefix = "irr_v6_"
 
-const domainV4Prefix = "domain_v4_"
-const domainV6Prefix = "domain_v6_"
-
 // IRRASNName renders the element name an `asn` firewall field names.
 //
 // It is exported because the firewall-irr plugin BUILDS the set under this
@@ -853,55 +856,12 @@ func IRRASNName(v string) string {
 	return tb.Str("AS").Str(v).String()
 }
 
-// DomainGroupSetNames returns the two nftables set names a domain group
-// produces.
-//
-// It is exported because the firewall-domain plugin BUILDS those sets and this
-// parser MATCHES them, in two different packages. One declaration is what keeps
-// them from drifting: a divergence would leave every rule naming a set no owner
-// supplies, so dropTablesMissingAProvidedSet would hold back each table
-// carrying one while the commit still reported success.
-func DomainGroupSetNames(groupName string) (v4, v6 string) {
-	var tb textbuf.Buffer
-	v4 = tb.Str(domainV4Prefix).Str(groupName).String()
-	tb.Reset()
-	v6 = tb.Str(domainV6Prefix).Str(groupName).String()
-	return v4, v6
-}
-
-// domainSetMatch builds a MatchInSet for a DNS-resolved address set.
-//
-// The set is registered by the firewall-domain plugin and merged at ApplyAll,
-// so it is absent from this table's own Sets. ProvidedType carries the element
-// type that owner will supply, which is what lets verify-time validation check
-// the field against it rather than report an unknown set (validate.go,
-// validateMatch). Without it a rule could not name a set another owner
-// supplies at all.
-//
-// The set name comes from DomainGroupSetNames, which the plugin also calls, so
-// the two sides cannot spell it differently.
-func domainSetMatch(v string, isSource bool) MatchInSet {
-	v4Name, _ := DomainGroupSetNames(v)
-	field := SetFieldSourceAddr
-	if !isSource {
-		field = SetFieldDestAddr
-	}
-	return MatchInSet{SetName: v4Name, MatchField: field, ProvidedType: SetTypeIPv4}
-}
-
 // providedV6Twin names the IPv4 and IPv6 set prefixes of each owner that
 // supplies both families for one config leaf. A term written against the IPv4
 // leaf gets an IPv6 twin built from the same value, because the operator wrote
 // one rule and means both families.
-//
-// Two entries rather than one because the two owners are two plugins. They sit
-// together here, in the parser that produces both matches, rather than in a
-// registry a plugin writes to: this is the same file that already enumerates
-// source-asn, source-as-set and source-domain-group, so a third owner edits it
-// once in the place it already had to edit.
 var providedV6Twin = [...]struct{ v4, v6 string }{
 	{irrV4Prefix, irrV6Prefix},
-	{domainV4Prefix, domainV6Prefix},
 }
 
 // expandProvidedTermV6 returns the IPv6 twin of a term matching against a set

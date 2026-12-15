@@ -1,4 +1,7 @@
 ze-aaa:show-accounting
+ze-address-group:clear
+ze-address-group:show
+ze-address-group:update
 ze-anomaly:show-anomaly
 ze-anomaly:show-observe
 ze-anomaly:show-shape
@@ -234,15 +237,14 @@ ze-fib:show-fib-dummy
 ze-fib:show-fib-kernel
 ze-fib:show-fib-p4
 ze-fib:show-fib-vpp
-ze-firewall:clear-domain-group
-ze-firewall:show-domain-group-status
+ze-firewall:address-group-clear-barrier
+ze-firewall:applied-destinations
 ze-firewall:show-group
 ze-firewall:show-irr-prefix
 ze-firewall:show-irr-status
 ze-firewall:show-ruleset
 ze-firewall:show-system-conntrack
 ze-firewall:show-trace
-ze-firewall:update-domain-group
 ze-flowexport:show-flow-export
 ze-flowexport:show-flow-recent
 ze-geodns:show-geodns

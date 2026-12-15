@@ -27,7 +27,6 @@ import (
 	_ "github.com/ze-software/ze/internal/component/config/system/yang"
 	_ "github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	_ "github.com/ze-software/ze/internal/component/doctor/yang"
-	_ "github.com/ze-software/ze/internal/component/firewall/plugins/domain/yang"
 	_ "github.com/ze-software/ze/internal/component/firewall/plugins/irr/yang"
 	_ "github.com/ze-software/ze/internal/component/firewall/plugins/wireguard/yang"
 	_ "github.com/ze-software/ze/internal/component/firewall/yang"
@@ -49,6 +48,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/trafficstat/cmd/yang"
 	_ "github.com/ze-software/ze/internal/core/ipc/yang"
 	_ "github.com/ze-software/ze/internal/plugins/aaa-cmd/yang"
+	_ "github.com/ze-software/ze/internal/plugins/addressgroup/yang"
 	_ "github.com/ze-software/ze/internal/plugins/config-archive-cmd/yang"
 	_ "github.com/ze-software/ze/internal/plugins/config-cli/yang"
 	_ "github.com/ze-software/ze/internal/plugins/config-schema/yang"
@@ -83,7 +83,6 @@ import (
 	_ "github.com/ze-software/ze/internal/plugins/update-cmd/yang"
 
 	// Plugin packages — plugin + schema registration.
-	_ "github.com/ze-software/ze/internal/component/firewall/plugins/domain"
 	_ "github.com/ze-software/ze/internal/component/firewall/plugins/irr"
 	_ "github.com/ze-software/ze/internal/component/firewall/plugins/wireguard"
 	_ "github.com/ze-software/ze/internal/component/iface"
@@ -93,6 +92,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/sysctl/cli"
 	_ "github.com/ze-software/ze/internal/component/sysrib"
 	_ "github.com/ze-software/ze/internal/component/traffic"
+	_ "github.com/ze-software/ze/internal/plugins/addressgroup"
 	_ "github.com/ze-software/ze/internal/plugins/connected"
 	_ "github.com/ze-software/ze/internal/plugins/crashes"
 	_ "github.com/ze-software/ze/internal/plugins/crashes/cmd"

@@ -7,10 +7,14 @@
 package network
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"maps"
 	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/configvalue"
@@ -18,20 +22,27 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // The doctor check of a published port the operator's firewall policy blocks,
-// and its one code.
+// and its codes.
 const (
-	checkPortBlocked = "container-port-blocked"
-	codePortBlocked  = "doctor-container-port-blocked"
+	checkPortBlocked            = "container-port-blocked"
+	codePortBlocked             = "doctor-container-port-blocked"
+	codePortPolicyIndeterminate = "doctor-container-port-policy-indeterminate"
 	// orderPortBlocked follows the runtime's and the store's container checks
 	// (791 to 797).
 	orderPortBlocked = 798
 	// severityPortBlocked: the container runs and the port is published, and
 	// a client beyond the router cannot reach it.
 	severityPortBlocked = "warning"
+
+	cmdShowFirewallAppliedDestinations = "show firewall applied-destinations"
+	appliedDestinationsTimeout         = 5 * time.Second
+	groupRefPrefix                     = "@"
+	literalNone                        = "none"
 )
 
 // The words of the firewall schema the check reads and its fix line writes
@@ -77,6 +88,10 @@ type ForwardChain struct {
 // ForwardAccept is what the check reads of one accepting term: the two
 // matches the judgment is made on, and nothing else of the term.
 type ForwardAccept struct {
+	// Term is the term name inside the forward chain, recorded when the term
+	// references a sourced policy address-group so the doctor check can look up
+	// its applied destination intervals from the firewall component.
+	Term string
 	// OutputInterface is a literal output-interface match (exact name or
 	// prefix before a trailing asterisk). Empty when the term has no literal
 	// output-interface match: that emptiness is the guard namesBridge reads.
@@ -85,11 +100,13 @@ type ForwardAccept struct {
 	// @interface-group output-interface match, in definition order. Empty
 	// when the term has no grouped output-interface match.
 	OutputInterfaces []string
-	// Destinations holds the resolved prefixes of the term's
-	// destination-address match, in order. Empty when the term has no
-	// destination-address match: that emptiness is the guard namesAddress
-	// reads.
+	// Destinations holds the resolved prefixes of the term's static
+	// destination-address match, in order. Empty when the term has no static
+	// destination-address match or defers to SourcedGroups.
 	Destinations []netip.Prefix
+	// SourcedGroups holds the sorted sourced policy address-group names
+	// referenced by destination-address. Empty for static-only terms.
+	SourcedGroups []string
 }
 
 // parseForwardChains reads the operator's firewall config for the chains the
@@ -235,22 +252,109 @@ func acceptOf(when map[string]any, table, chain, term string, groups policygroup
 	}
 	if raw, hasDest := when[leafDestinationAddress]; hasDest {
 		leafPath := termWhenLeafPath(table, chain, term, leafDestinationAddress)
-		res, err := policygroup.ResolveStatic(leafPath, configvalue.LeafList(raw), groups)
+		tokens := configvalue.LeafList(raw)
+		sourcedGroups, hasSourced, err := detectSourcedDestinationTokens(leafPath, tokens, groups)
 		if err != nil {
 			return ForwardAccept{}, false, err
 		}
-		if res.LiteralNone {
-			return ForwardAccept{}, false, nil
+		if hasSourced {
+			accept.Term = term
+			accept.SourcedGroups = sourcedGroups
+			named = true
+		} else {
+			res, err := policygroup.ResolveStatic(leafPath, tokens, groups)
+			if err != nil {
+				return ForwardAccept{}, false, err
+			}
+			if res.LiteralNone {
+				return ForwardAccept{}, false, nil
+			}
+			if len(res.IPv4)+len(res.IPv6) == 0 {
+				return ForwardAccept{}, false, nil
+			}
+			accept.Destinations = make([]netip.Prefix, 0, len(res.IPv4)+len(res.IPv6))
+			accept.Destinations = append(accept.Destinations, res.IPv4...)
+			accept.Destinations = append(accept.Destinations, res.IPv6...)
+			named = true
 		}
-		if len(res.IPv4)+len(res.IPv6) == 0 {
-			return ForwardAccept{}, false, nil
-		}
-		accept.Destinations = make([]netip.Prefix, 0, len(res.IPv4)+len(res.IPv6))
-		accept.Destinations = append(accept.Destinations, res.IPv4...)
-		accept.Destinations = append(accept.Destinations, res.IPv6...)
-		named = true
 	}
 	return accept, named, nil
+}
+
+// detectSourcedDestinationTokens checks whether tokens reference at least one
+// sourced policy address-group. When none is referenced it returns (nil, false,
+// nil) so the caller runs policygroup.ResolveStatic unchanged. When at least
+// one sourced group is referenced it validates every token's syntax and group
+// references without lowering datasets and returns the sorted unique sourced
+// group names.
+func detectSourcedDestinationTokens(leafPath string, tokens []string, groups policygroup.Lookup) ([]string, bool, error) {
+	var sourcedSeen map[string]struct{}
+	for _, tok := range tokens {
+		name, isRef := strings.CutPrefix(tok, groupRefPrefix)
+		if !isRef {
+			continue
+		}
+		node, ok := groups.Group(policygroup.KindAddress, name)
+		if !ok {
+			continue
+		}
+		_, isSourced, err := policygroup.IsSourced(name, node)
+		if err != nil {
+			return nil, false, err
+		}
+		if !isSourced {
+			continue
+		}
+		if sourcedSeen == nil {
+			sourcedSeen = make(map[string]struct{})
+		}
+		sourcedSeen[name] = struct{}{}
+	}
+	if len(sourcedSeen) == 0 {
+		return nil, false, nil
+	}
+	if slices.Contains(tokens, literalNone) {
+		return nil, false, opererr.New(
+			leafPath+" combines literal none with sourced address-group members",
+			"literal none matches no address and cannot appear beside another address or group",
+			"delete "+leafPath+" "+literalNone,
+		)
+	}
+	for _, tok := range tokens {
+		if name, isRef := strings.CutPrefix(tok, groupRefPrefix); isRef {
+			node, ok := groups.Group(policygroup.KindAddress, name)
+			if !ok {
+				if _, err := policygroup.ResolveStatic(leafPath, []string{tok}, groups); err != nil {
+					return nil, false, err
+				}
+				continue
+			}
+			_, isSourced, err := policygroup.IsSourced(name, node)
+			if err != nil {
+				return nil, false, err
+			}
+			if isSourced {
+				if _, _, err := policygroup.SourceIdentityFromNode(name, node); err != nil {
+					return nil, false, err
+				}
+				continue
+			}
+			if _, err := policygroup.ResolveStatic(leafPath, []string{tok}, groups); err != nil {
+				return nil, false, err
+			}
+			continue
+		}
+		if _, err := netip.ParsePrefix(tok); err == nil {
+			continue
+		}
+		if _, err := netip.ParseAddr(tok); err == nil {
+			continue
+		}
+		if _, err := policygroup.ResolveStatic(leafPath, []string{tok}, groups); err != nil {
+			return nil, false, err
+		}
+	}
+	return slices.Sorted(maps.Keys(sourcedSeen)), true, nil
 }
 
 // termWhenLeafPath builds the operator config path of one leaf inside a
@@ -471,14 +575,319 @@ func acceptingTerm(port publishedPort, chain ForwardChain) string {
 }
 
 // answerPortBlocked answers show doctor's request for the port-blocked
-// check from what the last apply recorded. It only reads and makes no engine
-// call. It judges the committed firewall config, which is what the firewall
-// component applied at the same commit.
+// check from what the last apply recorded. For static-only firewall configs it
+// makes zero engine calls. When any forward chain references a sourced policy
+// address-group in destination-address, it queries the firewall component's
+// read-only applied destinations view and evaluates concrete applied intervals.
 func (m *manager) answerPortBlocked() ([]rpc.DoctorCheckDiagnostic, error) {
 	m.mu.Lock()
 	policy := m.policy
+	client := m.client
+	queryFn := m.destViewQuery
 	m.mu.Unlock()
-	return policy.findings(), nil
+
+	if !policy.hasSourcedDestinations() {
+		return policy.findings(), nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), appliedDestinationsTimeout)
+	defer cancel()
+
+	var view appliedDestinationsView
+	var queryErr error
+	if queryFn != nil {
+		view, queryErr = queryFn(ctx)
+	} else {
+		view, queryErr = queryAppliedDestinations(ctx, client)
+	}
+	return policy.findingsWithAppliedView(view, queryErr), nil
+}
+
+// appliedInterval mirrors one closed inclusive interval from the firewall's
+// `show firewall applied-destinations` JSON document.
+type appliedInterval struct {
+	Lo string `json:"lo"`
+	Hi string `json:"hi"`
+}
+
+type appliedDestTerm struct {
+	Chain         string            `json:"chain"`
+	Term          string            `json:"term"`
+	SourcedGroups []string          `json:"sourced-groups,omitempty"`
+	IntervalsV4   []appliedInterval `json:"intervals-v4,omitempty"`
+	IntervalsV6   []appliedInterval `json:"intervals-v6,omitempty"`
+}
+
+type appliedDestTable struct {
+	Table      string            `json:"table"`
+	Family     string            `json:"family"`
+	HeldBack   bool              `json:"held-back,omitempty"`
+	HeldGroups []string          `json:"held-groups,omitempty"`
+	Terms      []appliedDestTerm `json:"terms,omitempty"`
+}
+
+type appliedDestinationsView struct {
+	Generation uint32             `json:"generation"`
+	Tables     []appliedDestTable `json:"tables,omitempty"`
+}
+
+func (a ForwardAccept) hasOutputInterface() bool {
+	return a.OutputInterface != "" || len(a.OutputInterfaces) > 0
+}
+
+func (c ForwardChain) hasSourcedDestinations() bool {
+	for _, accept := range c.Accepts {
+		if len(accept.SourcedGroups) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (p portPolicy) hasSourcedDestinations() bool {
+	if len(p.ports) == 0 {
+		return false
+	}
+	for _, chain := range p.chains {
+		if chain.hasSourcedDestinations() {
+			return true
+		}
+	}
+	return false
+}
+
+func queryAppliedDestinations(ctx context.Context, client container.EngineClient) (appliedDestinationsView, error) {
+	if client == nil {
+		return appliedDestinationsView{}, errors.New("container plugin holds no engine connection")
+	}
+	status, raw, err := client.DispatchCommand(ctx, cmdShowFirewallAppliedDestinations)
+	if err != nil {
+		return appliedDestinationsView{}, err
+	}
+	if status != "done" {
+		return appliedDestinationsView{}, errors.New("firewall applied-destinations returned status " + status)
+	}
+	var view appliedDestinationsView
+	if err := json.Unmarshal(raw, &view); err != nil {
+		return appliedDestinationsView{}, err
+	}
+	return view, nil
+}
+
+type sourcedChainVerdict uint8
+
+const (
+	verdictAccepted sourcedChainVerdict = iota
+	verdictBlocked
+	verdictIndeterminate
+)
+
+func (p portPolicy) findingsWithAppliedView(view appliedDestinationsView, queryErr error) []rpc.DoctorCheckDiagnostic {
+	var findings []rpc.DoctorCheckDiagnostic
+	for _, port := range p.ports {
+		for _, chain := range p.chains {
+			if !chain.hasSourcedDestinations() {
+				if !chain.blocks(port) {
+					continue
+				}
+				findings = append(findings, rpc.DoctorCheckDiagnostic{
+					Code:     codePortBlocked,
+					Severity: severityPortBlocked,
+					Message:  blockedMessage(port, chain),
+					Fix:      acceptingTerm(port, chain),
+				})
+				continue
+			}
+			verdict, groups, reason := chain.evaluateWithAppliedView(port, view, queryErr)
+			switch verdict {
+			case verdictAccepted:
+				// Accepted by the chain; no finding.
+			case verdictBlocked:
+				findings = append(findings, rpc.DoctorCheckDiagnostic{
+					Code:     codePortBlocked,
+					Severity: severityPortBlocked,
+					Message:  blockedMessage(port, chain),
+					Fix:      acceptingTerm(port, chain),
+				})
+			case verdictIndeterminate:
+				findings = append(findings, rpc.DoctorCheckDiagnostic{
+					Code:     codePortPolicyIndeterminate,
+					Severity: severityPortBlocked,
+					Message:  indeterminateMessage(port, chain, groups, reason),
+					Fix:      indeterminateFix(groups),
+				})
+			}
+		}
+	}
+	return findings
+}
+
+func (c ForwardChain) evaluateWithAppliedView(port publishedPort, view appliedDestinationsView, queryErr error) (sourcedChainVerdict, []string, string) {
+	for _, target := range port.targets {
+		if !c.carries(target) {
+			continue
+		}
+		if c.acceptsStatically(port.bridge, target) {
+			continue
+		}
+		verdict, groups, reason := c.evaluateSourcedTarget(port.bridge, target, view, queryErr)
+		if verdict != verdictAccepted {
+			return verdict, groups, reason
+		}
+	}
+	return verdictAccepted, nil, ""
+}
+
+func (c ForwardChain) acceptsStatically(bridge string, target netip.Addr) bool {
+	for _, accept := range c.Accepts {
+		if len(accept.SourcedGroups) > 0 {
+			continue
+		}
+		if accept.namesBridge(bridge) {
+			return true
+		}
+		if accept.namesAddress(target) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c ForwardChain) evaluateSourcedTarget(bridge string, target netip.Addr, view appliedDestinationsView, queryErr error) (sourcedChainVerdict, []string, string) {
+	indeterminate := false
+	indetGroups := make(map[string]struct{})
+	var indetReason string
+
+	for _, accept := range c.Accepts {
+		if len(accept.SourcedGroups) == 0 {
+			continue
+		}
+		if accept.hasOutputInterface() && !accept.namesBridge(bridge) {
+			continue
+		}
+		if queryErr != nil {
+			indeterminate = true
+			for _, g := range accept.SourcedGroups {
+				indetGroups[g] = struct{}{}
+			}
+			indetReason = "applied destinations for the sourced group are unavailable: " + queryErr.Error()
+			continue
+		}
+		tbl, foundTable := findAppliedDestTable(view.Tables, c.Table)
+		if !foundTable {
+			indeterminate = true
+			for _, g := range accept.SourcedGroups {
+				indetGroups[g] = struct{}{}
+			}
+			indetReason = "firewall table " + c.Table + " is not present in the applied destinations view"
+			continue
+		}
+		if tbl.HeldBack {
+			indeterminate = true
+			groups := tbl.HeldGroups
+			if len(groups) == 0 {
+				groups = accept.SourcedGroups
+			}
+			for _, g := range groups {
+				indetGroups[g] = struct{}{}
+			}
+			indetReason = "firewall table " + c.Table + " is held back while its sourced policy address-group has no stored members"
+			continue
+		}
+		term, foundTerm := findAppliedDestTerm(tbl.Terms, c.Chain, accept.Term)
+		if !foundTerm {
+			indeterminate = true
+			for _, g := range accept.SourcedGroups {
+				indetGroups[g] = struct{}{}
+			}
+			indetReason = "term " + accept.Term + " in chain " + c.Chain + " is not present in the applied destinations view"
+			continue
+		}
+		rawIntervals := term.IntervalsV4
+		if target.Is6() {
+			rawIntervals = term.IntervalsV6
+		}
+		intervals, err := parseAppliedIntervals(rawIntervals)
+		if err != nil {
+			indeterminate = true
+			for _, g := range accept.SourcedGroups {
+				indetGroups[g] = struct{}{}
+			}
+			indetReason = "applied destinations for term " + accept.Term + " could not be decoded: " + err.Error()
+			continue
+		}
+		if policygroup.IntervalsContain(intervals, target) {
+			return verdictAccepted, nil, ""
+		}
+	}
+	if indeterminate {
+		return verdictIndeterminate, slices.Sorted(maps.Keys(indetGroups)), indetReason
+	}
+	return verdictBlocked, nil, ""
+}
+
+func findAppliedDestTable(tables []appliedDestTable, name string) (appliedDestTable, bool) {
+	for _, tbl := range tables {
+		if tbl.Table == name {
+			return tbl, true
+		}
+	}
+	return appliedDestTable{}, false
+}
+
+func findAppliedDestTerm(terms []appliedDestTerm, chain, term string) (appliedDestTerm, bool) {
+	for _, t := range terms {
+		if t.Chain == chain && t.Term == term {
+			return t, true
+		}
+	}
+	return appliedDestTerm{}, false
+}
+
+func parseAppliedIntervals(raw []appliedInterval) ([]policygroup.AddrInterval, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	out := make([]policygroup.AddrInterval, 0, len(raw))
+	for _, iv := range raw {
+		lo, err := netip.ParseAddr(iv.Lo)
+		if err != nil {
+			return nil, err
+		}
+		hi, err := netip.ParseAddr(iv.Hi)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, policygroup.AddrInterval{Lo: lo, Hi: hi})
+	}
+	return out, nil
+}
+
+func indeterminateMessage(port publishedPort, chain ForwardChain, groups []string, reason string) string {
+	var tb textbuf.Buffer
+	tb.Str("container ").Str(port.instance).Str(" port ").Str(port.port).
+		Str(" firewall policy check is indeterminate for chain ").Str(chain.Chain).
+		Str(" of firewall table ").Str(chain.Table)
+	if len(groups) > 0 {
+		tb.Str(" (sourced address-group ").Join(groups, ", ").Byte(')')
+	}
+	tb.Str(": ").Str(reason)
+	return tb.String()
+}
+
+func indeterminateFix(groups []string) string {
+	var tb textbuf.Buffer
+	for i, g := range groups {
+		if i > 0 {
+			tb.Str("; ")
+		}
+		tb.Str("update policy address-group ").Str(g)
+	}
+	if len(groups) > 0 {
+		tb.Str("; ")
+	}
+	tb.Str("show policy address-group")
+	return tb.String()
 }
 
 // diagnosticCodes is the explanation of each code this package owns. It is
@@ -493,5 +902,12 @@ var diagnosticCodes = []diagnostic.CodeMeta{
 			"It reads the forward hook only: a chain at the output or input hook that blocks a connection the router itself opens is not reported. " +
 			"The finding names the container, the port entry, the chain and the table, and its fix lines add the accepting term. The replies need a term too, by connection state established,related or by input interface the bridge.",
 		Examples: []string{"ze show doctor", "ze show diagnostic " + codePortBlocked},
+	},
+	{
+		Code:  codePortPolicyIndeterminate,
+		Title: "A published container port's firewall policy cannot be judged because a sourced address group is unavailable",
+		Description: "A published container port crosses a forward-hook drop chain whose accepting destination-address term references a sourced policy address-group, and the firewall component's applied destination view is unavailable or the table is held back because the group has no stored members yet. " +
+			"The container network check refuses to treat an unavailable sourced destination group either as a wildcard accept or as proof that the port is blocked.",
+		Examples: []string{"ze show doctor", "ze show policy address-group", "ze show diagnostic " + codePortPolicyIndeterminate},
 	},
 }

@@ -278,3 +278,116 @@ func TestTypedefReferenceEquivalentBranches(t *testing.T) {
 	assert.Equal(t, "probe-paint", NewValidator(schema).ReferenceForValue(leaf, "red"))
 	assert.ErrorContains(t, CheckAllReferenceSourcesRegistered(schema), "probe-unheld")
 }
+
+// TestReaderExtensionReachesSource compiles a fixture module with two
+// ze:reference leaves (one annotated with ze:sourced-address-group-reader via a
+// grouping, one unannotated) and verifies HasSourcedAddressGroupReader and
+// ReferenceContext.ReadsSourcedAddressGroups on both validation and completion
+// paths, including after joining an external module.
+//
+// VALIDATES: ze:sourced-address-group-reader reaches ReferenceContext on reader
+// leaves and stays false on unannotated leaves across built-in and external modules.
+// PREVENTS: dropping the consumer reader annotation during compilation, grouping
+// expansion, or external module join.
+func TestReaderExtensionReachesSource(t *testing.T) {
+	const module = `module ze-reader-probe-conf {
+    namespace "urn:ze:reader-probe";
+    prefix rp;
+    import ze-extensions { prefix ze; }
+    typedef addr-member {
+        type string;
+        ze:reference "reader-probe";
+    }
+    grouping match-fields {
+        leaf-list live-reader {
+            type addr-member;
+            ze:sourced-address-group-reader;
+        }
+        leaf-list commit-only {
+            type addr-member;
+        }
+    }
+    container consumer {
+        uses match-fields;
+    }
+}`
+	schema, err := compileTypedProbe(t, module)
+	require.NoError(t, err)
+
+	consumer := schema.ModuleRoot("ze-reader-probe-conf").DataChild("consumer")
+	assert.False(t, HasSourcedAddressGroupReader(nil))
+	assert.True(t, HasSourcedAddressGroupReader(consumer.DataChild("live-reader").Node()))
+	assert.False(t, HasSourcedAddressGroupReader(consumer.DataChild("commit-only").Node()))
+
+	seenValidate := make(map[string]bool)
+	seenComplete := make(map[string]bool)
+	RegisterContextReferenceSource("reader-probe", func(_ map[string]any, at []string, ctx ReferenceContext) ReferenceAnswer {
+		key := strings.Join(at, "/")
+		if ctx.Completion {
+			seenComplete[key] = ctx.ReadsSourcedAddressGroups
+		} else if !ctx.SchemaOnly {
+			seenValidate[key] = ctx.ReadsSourcedAddressGroups
+		}
+		return ReferenceAnswer{
+			Names: []string{"@feed"},
+			Check: func(string) error { return nil },
+		}
+	})
+	t.Cleanup(func() { delete(referenceSources, "reader-probe") })
+
+	v := NewValidator(schema)
+	root := map[string]any{
+		"consumer": map[string]any{
+			"live-reader": []string{"@feed"},
+			"commit-only": []string{"@feed"},
+		},
+	}
+	require.Empty(t, v.ValidateReferences(root))
+	assert.Equal(t, map[string]bool{
+		"consumer/live-reader": true,
+		"consumer/commit-only": false,
+	}, seenValidate)
+
+	assert.Equal(t, []string{"@feed"}, v.ReferenceInstances(root, []string{"consumer", "live-reader"}))
+	assert.Equal(t, []string{"@feed"}, v.ReferenceInstances(root, []string{"consumer", "commit-only"}))
+	assert.Equal(t, map[string]bool{
+		"consumer/live-reader": true,
+		"consumer/commit-only": false,
+	}, seenComplete)
+
+	// Verify external module compilation and join preserve the extension too.
+	const extModule = `module acme-reader-probe-conf {
+    namespace "urn:acme:reader-probe";
+    prefix arp;
+    import ze-extensions { prefix ze; }
+    container acme-consumer {
+        leaf-list live {
+            type string;
+            ze:reference "reader-probe";
+            ze:sourced-address-group-reader;
+        }
+        leaf-list static-only {
+            type string;
+            ze:reference "reader-probe";
+        }
+    }
+}`
+	base := joinCompiled(t)
+	external := acmeModule("acme-reader-probe-conf", "urn:acme:reader-probe", extModule)
+	joined, err := joinFixture(base, []ExternalModule{external}, joinValidators())
+	require.NoError(t, err)
+
+	clear(seenValidate)
+	extValidator := NewValidator(joined)
+	extRoot := map[string]any{
+		"acme-consumer": map[string]any{
+			"live":        []string{"@feed"},
+			"static-only": []string{"@feed"},
+		},
+	}
+	require.Empty(t, extValidator.ValidateReferences(extRoot))
+	assert.Equal(t, map[string]bool{
+		"acme-consumer/live":        true,
+		"acme-consumer/static-only": false,
+	}, seenValidate)
+}

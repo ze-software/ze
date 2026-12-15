@@ -149,6 +149,7 @@ module ze-firewall-conf {
         leaf-list source-address {
             type policy:address-member;
             ordered-by user;
+            ze:sourced-address-group-reader;
             description "Each member is a prefix, a bare host address, a @name policy address-group reference,
                 or the lone keyword none to match nobody. One member is written source-address 10.0.0.0/8;
                 and several are written source-address [ 10.0.0.0/8 @noc ];. In the editor, set adds one
@@ -166,6 +167,7 @@ module ze-firewall-conf {
         leaf-list destination-address {
             type policy:address-member;
             ordered-by user;
+            ze:sourced-address-group-reader;
             description "The members take the same forms, and follow the same rules and refusals, as the
                 members of the source-address leaf-list: prefixes, bare hosts, @name policy address-group
                 references, or none alone. Verify refuses host bits, more than 128 written members,

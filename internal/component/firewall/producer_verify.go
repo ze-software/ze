@@ -80,13 +80,15 @@ func RestoreTableBuilderOwners() []string {
 	return slices.Sorted(maps.Keys(restoreTableBuilders))
 }
 
-// RestoreConfigRoots names both built-in table owner's config roots.
-func RestoreConfigRoots() []string { return []string{ConfigRoot, configRootConntrack} }
+// RestoreConfigRoots names the built-in firewall config roots read during restore.
+func RestoreConfigRoots() []string {
+	return []string{ConfigRoot, configRootConntrack, configRootPolicy}
+}
 
 // RestoreConfigTables lowers both built-in firewall owners from the candidate.
 // The same parser and exact backend verifier run at ordinary reload.
 func RestoreConfigTables(tree *config.Tree) (string, map[string][]Table, error) {
-	sections, err := config.BuildPluginConfigSections(tree.ToPluginMap(), []string{ConfigRoot, configRootConntrack})
+	sections, err := config.BuildPluginConfigSections(tree.ToPluginMap(), RestoreConfigRoots())
 	if err != nil {
 		return "", nil, err
 	}

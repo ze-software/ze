@@ -46,6 +46,13 @@ func MakeHelpExtension(argument string) model.Extension {
 	}
 }
 
+// HasSourcedAddressGroupReader reports whether node carries
+// ze:sourced-address-group-reader, meaning its consumer reads sourced policy
+// address groups and follows their refreshes without a commit.
+func HasSourcedAddressGroupReader(node *model.Node) bool {
+	return hasZeExtension(node, "sourced-address-group-reader")
+}
+
 // GetBackendExtension returns ze:backend names in extension order with
 // duplicates removed. It returns nil for an unrestricted node.
 func GetBackendExtension(node *model.Node) []string {

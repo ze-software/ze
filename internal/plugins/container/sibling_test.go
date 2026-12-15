@@ -4,6 +4,7 @@ package container
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -434,6 +435,11 @@ func (f *fakeEngine) StatePut(_ context.Context, key string, _ []byte) error {
 func (f *fakeEngine) EmitEvent(_ context.Context, namespace, eventType, _, _, _ string) (int, error) {
 	f.requests = append(f.requests, "emit "+namespace+" "+eventType)
 	return 1, nil
+}
+
+func (f *fakeEngine) DispatchCommand(_ context.Context, command string) (string, json.RawMessage, error) {
+	f.requests = append(f.requests, "dispatch "+command)
+	return "done", json.RawMessage(`{}`), nil
 }
 
 // TestEngineClientIsHandedAndRefusesUntilStarted proves a sibling receives

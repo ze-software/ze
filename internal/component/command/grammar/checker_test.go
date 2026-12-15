@@ -592,11 +592,11 @@ func TestCheckerRefusesDisplaySelector(t *testing.T) { // R10
 			wantChecked: true,
 		},
 		{
-			name: "optional key leaf on non-selector container show firewall domain-group",
-			path: "show firewall domain-group",
+			name: "optional key leaf on non-selector container show policy address-group",
+			path: "show policy address-group",
 			node: &command.Node{
-				Name:       "domain-group",
-				WireMethod: "ze-firewall:show-domain-group",
+				Name:       "address-group",
+				WireMethod: "ze-address-group:show",
 				ArgDefs: []command.ArgDef{
 					mustStr("name", command.ArgOptions{Mandatory: false}),
 				},

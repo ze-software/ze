@@ -187,3 +187,55 @@ func TestAdminDistanceIsRetiredNotSilent(t *testing.T) {
 		t.Errorf("a name that was never a keyword produced a hint: %q", got)
 	}
 }
+
+// VALIDATES: spec-firewall-remote-group AC-11 -- the retired domain-group
+// keywords produce parse errors pointing the operator to policy address-group
+// <name> dns and source-address/destination-address @<name>.
+// PREVENTS: removing firewall domain-group without leaving clear migration
+// guidance when an operator parses a config carrying the old keywords.
+func TestDomainGroupKeywordsAreRetiredNotSilent(t *testing.T) {
+	cases := []struct {
+		keyword string
+		wants   []string
+	}{
+		{
+			keyword: "domain-group",
+			wants:   []string{"policy address-group <name> dns", "source-address @<name>", "destination-address @<name>"},
+		},
+		{
+			keyword: "source-domain-group",
+			wants:   []string{"source-address @<name>", "policy address-group <name> dns"},
+		},
+		{
+			keyword: "destination-domain-group",
+			wants:   []string{"destination-address @<name>", "policy address-group <name> dns"},
+		},
+	}
+	for _, tc := range cases {
+		hint := RetiredKeywordHint(tc.keyword)
+		require.NotEmpty(t, hint, "%s must produce a retired-keyword hint", tc.keyword)
+		for _, want := range tc.wants {
+			require.Contains(t, hint, want, "%s hint missing %q", tc.keyword, want)
+		}
+	}
+
+	t.Cleanup(ResetDeclaredSchemasForTest())
+	registerRealYANGModuleForTest(t, "ze-firewall-conf.yang", "../firewall/yang/ze-firewall-conf.yang")
+	schema, err := YANGSchema()
+	require.NoError(t, err)
+
+	_, err = NewParser(schema).Parse(`firewall { domain-group cdn { domain-names [ example.net ]; } }`)
+	require.ErrorContains(t, err, "domain-group is retired")
+	require.ErrorContains(t, err, "policy address-group <name> dns")
+	require.ErrorContains(t, err, "source-address @<name>")
+
+	_, err = NewParser(schema).Parse(`firewall { table t { family inet; chain c { term allow { when { source-domain-group cdn; } then { accept; } } } } }`)
+	require.ErrorContains(t, err, "source-domain-group is retired")
+	require.ErrorContains(t, err, "source-address @<name>")
+	require.ErrorContains(t, err, "policy address-group <name> dns")
+
+	_, err = NewParser(schema).Parse(`firewall { table t { family inet; chain c { term allow { when { destination-domain-group cdn; } then { accept; } } } } }`)
+	require.ErrorContains(t, err, "destination-domain-group is retired")
+	require.ErrorContains(t, err, "destination-address @<name>")
+	require.ErrorContains(t, err, "policy address-group <name> dns")
+}

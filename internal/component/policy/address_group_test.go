@@ -6,12 +6,14 @@ package policy
 import (
 	"errors"
 	"net/netip"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/test/yangtest"
 )
@@ -33,10 +35,15 @@ func groupValidator(t *testing.T) *yang.Validator {
 		"ze-address-test-conf.yang": `module ze-address-test-conf {
 			namespace "urn:ze:address-test";
 			prefix at;
+			import ze-extensions { prefix ze; }
 			import ze-policy-conf { prefix policy; }
 			container fixture {
 				leaf-list allow { type policy:address-member; }
 				leaf-list deny { type policy:address-member; }
+				leaf-list reader {
+					type policy:address-member;
+					ze:sourced-address-group-reader;
+				}
 				leaf-list choice {
 					type union {
 						type enumeration { enum any; }
@@ -474,10 +481,147 @@ func TestAddressGroupInvertRequiresMembers(t *testing.T) {
 // VALIDATES: A registered source provides members without a live read.
 // PREVENTS: Refusing a sourced group as empty before its reader starts.
 func TestAddressGroupSourcedMember(t *testing.T) {
-	root := groupRoot(t, map[string]any{"allow": []string{"@remote"}})
+	root := groupRoot(t, map[string]any{"reader": []string{"@remote"}})
 	groups := fixtureAddressGroups(t, root)
 	groups["remote"] = map[string]any{"fixture-src": "source"}
 	require.Empty(t, groupValidator(t).ValidateReferences(root))
+}
+
+var registerSourcedFeedOnce sync.Once
+
+// VALIDATES: Non-reader leaves refuse a sourced address group with problem,
+// why, and fix naming the group, source, and leaf, and omit sourced groups from
+// completion, while reader leaves accept and complete them.
+// PREVENTS: Silently accepting a live-sourced address group on a commit-only
+// consumer leaf (policy routes, service allow/deny lists, BGP prefix-lists).
+func TestSourcedGroupRefusedOnNonReaderLeaf(t *testing.T) {
+	const testSourceNode = "test-sourced-feed"
+	registerSourcedFeedOnce.Do(func() {
+		err := policygroup.RegisterSource(testSourceNode, func(string, map[string]any) ([]netip.Prefix, error) {
+			return nil, errors.New("validation must never read a live address source")
+		})
+		if err != nil {
+			panic("BUG: policy: test sourced feed registration failed: " + err.Error())
+		}
+	})
+
+	v := groupValidator(t)
+
+	// Non-reader leaves in the schema refuse @feed and omit it from completion.
+	for _, tc := range []struct {
+		name    string
+		fixture map[string]any
+		leaf    string
+	}{
+		{
+			name:    "allow leaf-list",
+			fixture: map[string]any{"allow": []string{"@feed"}},
+			leaf:    "fixture allow",
+		},
+		{
+			name:    "deny leaf-list beside cidr",
+			fixture: map[string]any{"deny": []string{"10.0.0.0/8", "@feed"}},
+			leaf:    "fixture deny",
+		},
+		{
+			name:    "keyed list entry",
+			fixture: map[string]any{"entry": map[string]any{"@feed": map[string]any{"label": "blocked"}}},
+			leaf:    "fixture entry",
+		},
+	} {
+		t.Run("schema/"+tc.name, func(t *testing.T) {
+			root := groupRoot(t, tc.fixture)
+			fixtureAddressGroups(t, root)["feed"] = map[string]any{testSourceNode: "https://lists.example.net/feed.txt"}
+
+			errs := v.ValidateReferences(root)
+			require.Len(t, errs, 1)
+			require.Contains(t, errs[0].Message, "address group feed uses member source "+testSourceNode+", which "+tc.leaf+" does not read")
+			require.Contains(t, errs[0].Message, "address group feed takes its members from "+testSourceNode+" and they change without a commit, and "+tc.leaf+" reads members only from the commit.")
+			require.Contains(t, errs[0].Message, "name a group with cidr members, or remove @feed from "+tc.leaf)
+		})
+	}
+
+	// Completion omits sourced groups on non-reader leaves and offers them on reader leaves.
+	t.Run("completion", func(t *testing.T) {
+		root := groupRoot(t, map[string]any{})
+		fixtureAddressGroups(t, root)["feed"] = map[string]any{testSourceNode: "https://lists.example.net/feed.txt"}
+
+		nonReaderChoices := v.ReferenceInstances(root, []string{"fixture", "allow"})
+		require.NotContains(t, nonReaderChoices, "@feed")
+		require.Contains(t, nonReaderChoices, "@noc-1_a")
+
+		readerChoices := v.ReferenceInstances(root, []string{"fixture", "reader"})
+		require.Contains(t, readerChoices, "@feed")
+		require.Contains(t, readerChoices, "@noc-1_a")
+	})
+
+	// Reader leaf accepts @feed through the schema walk.
+	t.Run("schema/reader leaf accepts", func(t *testing.T) {
+		root := groupRoot(t, map[string]any{"reader": []string{"@feed"}})
+		fixtureAddressGroups(t, root)["feed"] = map[string]any{testSourceNode: "https://lists.example.net/feed.txt"}
+		require.Empty(t, v.ValidateReferences(root))
+	})
+
+	// Direct reference-source checks across concrete consumer leaf paths.
+	root := groupRoot(t, map[string]any{})
+	fixtureAddressGroups(t, root)["feed"] = map[string]any{testSourceNode: "https://lists.example.net/feed.txt"}
+
+	for _, tc := range []struct {
+		name string
+		at   []string
+		leaf string
+	}{
+		{
+			name: "policy route source-address",
+			at:   []string{"policy", "route", "pbr1", "source-address"},
+			leaf: "policy route pbr1 source-address",
+		},
+		{
+			name: "service allow-from",
+			at:   []string{"environment", "ssh", "allow-from"},
+			leaf: "environment ssh allow-from",
+		},
+		{
+			name: "service deny-from",
+			at:   []string{"environment", "ssh", "deny-from"},
+			leaf: "environment ssh deny-from",
+		},
+		{
+			name: "bgp prefix-list entry",
+			at:   []string{"policy", "prefix-list", "pl1", "entry", "10", "prefix"},
+			leaf: "policy prefix-list pl1 entry 10 prefix",
+		},
+	} {
+		t.Run("direct/"+tc.name, func(t *testing.T) {
+			nonReader := addressGroupReference(root, tc.at, yang.ReferenceContext{
+				Values:                    []string{"@feed"},
+				LeafListSize:              1,
+				SiblingCount:              1,
+				ReadsSourcedAddressGroups: false,
+				Completion:                true,
+			})
+			require.NotContains(t, nonReader.Names, "@feed")
+			require.Contains(t, nonReader.Names, "@noc-1_a")
+
+			err := nonReader.Check("@feed")
+			require.Error(t, err)
+			opErr, isOperErr := errors.AsType[*opererr.Error](err)
+			require.True(t, isOperErr, "refusal must be an *opererr.Error")
+			require.Equal(t, "address group feed uses member source "+testSourceNode+", which "+tc.leaf+" does not read", opErr.Problem())
+			require.Equal(t, "address group feed takes its members from "+testSourceNode+" and they change without a commit, and "+tc.leaf+" reads members only from the commit.", opErr.Why())
+			require.Equal(t, "name a group with cidr members, or remove @feed from "+tc.leaf, opErr.Fix())
+
+			reader := addressGroupReference(root, tc.at, yang.ReferenceContext{
+				Values:                    []string{"@feed"},
+				LeafListSize:              1,
+				SiblingCount:              1,
+				ReadsSourcedAddressGroups: true,
+				Completion:                true,
+			})
+			require.Contains(t, reader.Names, "@feed")
+			require.NoError(t, reader.Check("@feed"))
+		})
+	}
 }
 
 // VALIDATES: A linked source never bypasses name or source-count checks.

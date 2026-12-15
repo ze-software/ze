@@ -8,20 +8,31 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	firewallyang "github.com/ze-software/ze/internal/component/firewall/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/ze"
+	"github.com/ze-software/ze/pkg/zefs"
 )
 
 func firewallSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: sysctlevents.Namespace + ":" + sysctlevents.EventDefault},
 		{Message: sysctlevents.Namespace + ":" + sysctlevents.EventClearSourceDefaults},
+	}
+}
+
+func firewallReceives() []rpc.MessageReceiveDecl {
+	return []rpc.MessageReceiveDecl{
+		{Message: policygroup.NoticeNamespace + ":" + policygroup.EventDatasetStored},
 	}
 }
 
@@ -60,6 +71,24 @@ const (
 func init() { //nolint:gochecknoinits // plugin registration
 	config.MustRegisterMisplacedBlock([]string{ConfigRoot, "table", "chain", "term"}, "from", "when")
 
+	// Read-only grant over sourced policy address-group datasets, pointers, and
+	// the monotonic generation counter. Writes remain exclusive to address-group.
+	statestore.RegisterPluginReadKeys(
+		"firewall",
+		zefs.KeyAddressGroupDataset,
+		zefs.KeyAddressGroupSet,
+		zefs.KeyAddressGroupGeneration,
+	)
+	if err := transaction.RegisterFilterRestoreConfigRoot(ConfigRoot, ConfigRoot); err != nil {
+		panic("BUG: firewall: restore operation registration failed: " + err.Error())
+	}
+	if err := storage.RegisterRestoreInputSelector(ConfigRoot, []string{ConfigRoot, configRootPolicy}, selectSourcedGroupRestoreInputs); err != nil {
+		panic("BUG: firewall: restore input selector registration failed: " + err.Error())
+	}
+	if err := RegisterRestoreTableBuilder(ConfigRoot, buildRestoredFirewallTables); err != nil {
+		panic("BUG: firewall: restore table builder registration failed: " + err.Error())
+	}
+
 	// The helper tables are this engine's own, registered under
 	// conntrackHelperOwner; an operator table of the same name would merge
 	// into them (reservation.go).
@@ -97,6 +126,8 @@ func init() { //nolint:gochecknoinits // plugin registration
 		HoldsBoot:               true,
 		InProcessConfigVerifier: VerifyConfig,
 		Sends:                   firewallSends(),
+		Receives:                firewallReceives(),
+		Commands:                firewallCommandDecls(),
 		RunEngine:               runEngine,
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
@@ -120,10 +151,22 @@ func init() { //nolint:gochecknoinits // plugin registration
 		command.ColumnOrder{traceLeafTable, "family", traceLeafChain, "verdict", "matched-chain", "matched-term", "default-policy", "incomplete", "steps"},
 	)
 	command.RegisterAddressFields([]string{cmdShowFirewallTrace})
+	command.RegisterShape([]string{cmdAppliedDestinations}, command.ShapeDoc)
+	command.RegisterShape([]string{cmdClearBarrier}, command.ShapeDoc)
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-firewall:show-trace",
 			Handler:    handleShowFirewallTrace,
+		},
+		pluginserver.RPCRegistration{
+			WireMethod:    wireMethodAppliedDestinations,
+			Handler:       forwardAppliedDestinations,
+			PluginCommand: cmdAppliedDestinations,
+		},
+		pluginserver.RPCRegistration{
+			WireMethod:    wireMethodClearBarrier,
+			Handler:       forwardClearBarrier,
+			PluginCommand: cmdClearBarrier,
 		},
 	)
 }

@@ -1,5 +1,5 @@
 // Design: docs/architecture/storage-backends.md -- restoring a configuration with its filter inputs.
-// Related: netfilter_fixture_domain_group.go -- the controlled DNS authority and nftables read-back.
+// Related: netfilter_fixture_address_group.go -- the controlled DNS authority and nftables read-back.
 // Related: atomic_aggregate_policy.go -- the real BGP wire session and UPDATE sender.
 // Related: misc_fixture_managed_cached_boot.go -- starting the daemon from the stored active configuration.
 
@@ -26,6 +26,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	dnsmock "github.com/ze-software/ze/internal/test/mock/dns"
@@ -74,14 +75,14 @@ func restoreFilterInputs(ctx context.Context, args []string, live bool) error {
 		return err
 	}
 
-	dns, err := startDomainGroupStub()
+	dns, err := startAddressGroupStub()
 	if err != nil {
 		return err
 	}
 	var targetIRR atomic.Bool
 	stopIRR, err := restoreFilterIRR(ctx, scenario.irrPort, &targetIRR)
 	if err != nil {
-		closeDomainGroupStub(dns)
+		closeAddressGroupStub(dns)
 		return err
 	}
 	closeAuthorities := sync.OnceValue(func() error {
@@ -233,9 +234,9 @@ func (s restoreFilterScenario) startAndCheck(ctx context.Context, dir string, ad
 	_ = peer.Close() //nolint:errcheck // The fixture owns this connection.
 	stopManagedProcess(daemon.command, daemon.done)
 	var kernelErr error
-	if !Poll(ctx, domainGroupPollAttempts, netfilterPollDelay, func() bool {
+	if !Poll(ctx, addressGroupPollAttempts, netfilterPollDelay, func() bool {
 		var absent bool
-		absent, kernelErr = domainGroupTableAbsent(ctx, domainGroupTablePrefix+restoreFilterTable)
+		absent, kernelErr = addressGroupTableAbsent(ctx, addressGroupTablePrefix+restoreFilterTable)
 		// refuse-by-default: guards Poll -- unreadable kernel state cannot prove this daemon removed its table.
 		return kernelErr == nil && absent
 	}) {
@@ -279,12 +280,12 @@ func (s restoreFilterScenario) start(ctx context.Context, dir string) (*cachedBo
 
 func (s restoreFilterScenario) command(ctx context.Context, command string) (string, error) {
 	// le-ci-dispatch: dynamic -- the call sites state the operator commands.
-	return sshclient.ExecCommandRawContext(ctx, extra1Credentials(s.sshPort, "admin", domainGroupPassword), command)
+	return sshclient.ExecCommandRawContext(ctx, extra1Credentials(s.sshPort, "admin", addressGroupPassword), command)
 }
 
 // checkRestoreTransports gets each live PID from the plugin's runtime reply.
-// The forked IRR publisher and BGP filter and the in-daemon firewall
-// consumers then take part in restore.
+// The forked IRR publisher and BGP filter and the in-daemon address-group and
+// firewall consumers then take part in restore.
 func (s restoreFilterScenario) checkRestoreTransports(ctx context.Context, daemonPID int) error {
 	for _, endpoint := range []struct {
 		name string
@@ -292,7 +293,7 @@ func (s restoreFilterScenario) checkRestoreTransports(ctx context.Context, daemo
 	}{
 		{restoreIRREndpoint, pluginModeExternal},
 		{"bgp-filter-irr", pluginModeExternal},
-		{"firewall-domain", pluginModeInternal},
+		{policygroup.OwnerPlugin, pluginModeInternal},
 		{"firewall-irr", pluginModeInternal},
 	} {
 		// le-ci-dispatch: dynamic -- the endpoint name selects the runtime process.
@@ -338,16 +339,16 @@ func (s restoreFilterScenario) learnOnline(ctx context.Context) error {
 	// authority is online. Restored starts never issue this command.
 	var out string
 	var err error
-	if !Poll(ctx, domainGroupCLIAttempts, 150*time.Millisecond, func() bool {
-		attempt, cancel := context.WithTimeout(ctx, domainGroupCLITimeout)
+	if !Poll(ctx, addressGroupCLIAttempts, 150*time.Millisecond, func() bool {
+		attempt, cancel := context.WithTimeout(ctx, addressGroupCLITimeout)
 		defer cancel()
-		out, err = s.command(attempt, "update firewall domain-group "+restoreFilterGroup)
+		out, err = s.command(attempt, "update policy address-group "+restoreFilterGroup)
 		if err != nil {
 			return false // refuse-by-default: guards Poll -- a refusal did not seed the group.
 		}
 		var answer struct {
-			IPv4 int `json:"ipv4-count"`
-			IPv6 int `json:"ipv6-count"`
+			IPv4 int `json:"members-ipv4"`
+			IPv6 int `json:"members-ipv6"`
 		}
 		if err = json.Unmarshal([]byte(out), &answer); err != nil {
 			return false // refuse-by-default: guards Poll -- an unreadable answer cannot prove both families resolved.
@@ -365,7 +366,7 @@ func (s restoreFilterScenario) waitIRR(ctx context.Context) error {
 	var out string
 	var err error
 	if !Poll(ctx, 50, 150*time.Millisecond, func() bool {
-		attempt, cancel := context.WithTimeout(ctx, domainGroupCLITimeout)
+		attempt, cancel := context.WithTimeout(ctx, addressGroupCLITimeout)
 		defer cancel()
 		out, err = s.command(attempt, "show bgp irr")
 		var answer struct {
@@ -406,7 +407,7 @@ func (s restoreFilterScenario) routes(ctx context.Context, peer net.Conn, permit
 	var out string
 	var err error
 	if !Poll(ctx, 50, 150*time.Millisecond, func() bool {
-		attempt, cancel := context.WithTimeout(ctx, domainGroupCLITimeout)
+		attempt, cancel := context.WithTimeout(ctx, addressGroupCLITimeout)
 		defer cancel()
 		out, err = s.command(attempt, "show bgp rib | received")
 		// refuse-by-default: guards Poll -- a failed or empty answer does not demonstrate import.
@@ -421,25 +422,32 @@ func (s restoreFilterScenario) routes(ctx context.Context, peer net.Conn, permit
 }
 
 func restoreFilterSets(ctx context.Context, addresses [2]string) error {
-	for family, set := range [2]string{"domain_v4_" + restoreFilterGroup, "domain_v6_" + restoreFilterGroup} {
+	v4Set, v6Set := policygroup.SetNames(restoreFilterGroup)
+	masks := [2]string{"/32", "/128"}
+	for family, set := range [2]string{v4Set, v6Set} {
 		element := "elements = { " + addresses[family] + " }"
+		elementCIDR := "elements = { " + addresses[family] + masks[family] + " }"
 		var out string
 		var err error
-		if !Poll(ctx, domainGroupPollAttempts, netfilterPollDelay, func() bool {
-			out, err = netfilterCommandOutput(ctx, "nft", "list", "set", "inet", domainGroupTablePrefix+restoreFilterTable, set)
+		if !Poll(ctx, addressGroupPollAttempts, netfilterPollDelay, func() bool {
+			out, err = netfilterCommandOutput(ctx, "nft", "list", "set", "inet", addressGroupTablePrefix+restoreFilterTable, set)
 			// refuse-by-default: guards Poll -- a failed nft read cannot satisfy the required complete set.
-			return err == nil && strings.Contains(strings.Join(strings.Fields(out), " "), element)
+			if err != nil {
+				return false
+			}
+			normalized := strings.Join(strings.Fields(out), " ")
+			return strings.Contains(normalized, element) || strings.Contains(normalized, elementCIDR)
 		}) {
 			return fmt.Errorf("kernel set %s must contain exactly %s; last read: %q (%w)", set, addresses[family], out, err)
 		}
 	}
-	rules, err := netfilterCommandOutput(ctx, "nft", "list", "table", "inet", domainGroupTablePrefix+restoreFilterTable)
+	rules, err := netfilterCommandOutput(ctx, "nft", "list", "table", "inet", addressGroupTablePrefix+restoreFilterTable)
 	if err != nil {
 		return err
 	}
-	for _, match := range []string{"ip saddr @domain_v4_", "ip6 saddr @domain_v6_"} {
-		if !strings.Contains(rules, match+restoreFilterGroup) {
-			return fmt.Errorf("kernel rules do not match %q: %s", match+restoreFilterGroup, rules)
+	for _, match := range []string{"ip saddr @" + v4Set, "ip6 saddr @" + v6Set} {
+		if !strings.Contains(rules, match) {
+			return fmt.Errorf("kernel rules do not match %q: %s", match, rules)
 		}
 	}
 	return nil
@@ -457,8 +465,8 @@ func restoreFilterIRRSets(ctx context.Context, first, second, last string) error
 	}
 	var rules string
 	var err error
-	if !Poll(ctx, domainGroupPollAttempts, netfilterPollDelay, func() bool {
-		rules, err = netfilterCommandOutput(ctx, "nft", "-n", "list", "table", "inet", domainGroupTablePrefix+restoreFilterTable)
+	if !Poll(ctx, addressGroupPollAttempts, netfilterPollDelay, func() bool {
+		rules, err = netfilterCommandOutput(ctx, "nft", "-n", "list", "table", "inet", addressGroupTablePrefix+restoreFilterTable)
 		// refuse-by-default: guards Poll -- the same table must contain both IRR sets and the rules that use them.
 		if err != nil {
 			return false
@@ -506,7 +514,7 @@ func restoreFilterCheckReceipt(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read the installed ruleset and restore receipt: %w", err)
 	}
-	policyTable := domainGroupTablePrefix + restoreFilterTable
+	policyTable := addressGroupTablePrefix + restoreFilterTable
 	policy, found := restoreFilterNFTTable(out, policyTable)
 	if !found {
 		return fmt.Errorf("kernel ruleset lacks the merged policy table %s: %s", policyTable, out)
@@ -529,7 +537,8 @@ func restoreFilterCheckReceipt(ctx context.Context) error {
 		return fmt.Errorf("kernel ruleset has %d restore generations, want one: %s", generations, receipt)
 	}
 	policy = strings.ReplaceAll(strings.Join(strings.Fields(policy), " "), `"`, "")
-	for _, set := range []string{"domain_v4_" + restoreFilterGroup, "domain_v6_" + restoreFilterGroup, "irr_v4_AS-TEST", "irr_v6_AS-TEST"} {
+	v4Set, v6Set := policygroup.SetNames(restoreFilterGroup)
+	for _, set := range []string{v4Set, v6Set, "irr_v4_AS-TEST", "irr_v6_AS-TEST"} {
 		if !strings.Contains(policy, "set "+set+" {") {
 			return fmt.Errorf("restored table %s lacks set %s in the ruleset holding the receipt", policyTable, set)
 		}
@@ -669,9 +678,11 @@ bgp {
 		}
 	}
 }
+policy {
+	address-group `).Str(restoreFilterGroup).Str(" { dns [ ").Str(restoreFilterName).Str(` ]; ttl-floor 3600; }
+}
 firewall {
 	backend kernel;
-	domain-group `).Str(restoreFilterGroup).Str(" { domain-names [ ").Str(restoreFilterName).Str(` ]; ttl-floor 3600; }
 	table `).Str(restoreFilterTable).Str(` {
 		family inet;
 		chain input {
@@ -680,7 +691,7 @@ firewall {
 			priority 0;
 			policy accept;
 			term allow-restored-dns {
-				when { source-domain-group `).Str(restoreFilterGroup).Str(`; }
+				when { source-address @`).Str(restoreFilterGroup).Str(`; }
 				then { accept; }
 			}`).Str(irrTerm).Str(`
 		}

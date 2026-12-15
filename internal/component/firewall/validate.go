@@ -355,9 +355,8 @@ func ipHeaderMatchLeaf(m Match) (string, bool) {
 	return "", false
 }
 
-// setMatchLeaf names the leaf that produced a set match: the IRR and
-// domain-group leaves build their set names from irrV4Prefix and
-// domainV4Prefix (irrSetMatch, domainSetMatch), and every other set match is
+// setMatchLeaf names the leaf that produced a set match: the IRR leaves build
+// their set names from irrV4Prefix (irrSetMatch), and every other set match is
 // an address, port, or interface leaf naming "@set".
 func setMatchLeaf(m MatchInSet) string {
 	source := m.MatchField == SetFieldSourceAddr || m.MatchField == SetFieldSourcePort
@@ -366,12 +365,6 @@ func setMatchLeaf(m MatchInSet) string {
 			return "source-asn or source-as-set"
 		}
 		return "destination-asn or destination-as-set"
-	}
-	if strings.HasPrefix(m.SetName, domainV4Prefix) {
-		if source {
-			return "source-domain-group"
-		}
-		return "destination-domain-group"
 	}
 	switch m.MatchField {
 	case SetFieldSourceAddr:

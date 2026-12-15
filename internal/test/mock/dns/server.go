@@ -274,9 +274,9 @@ func (s *Server) handle(w mdns.ResponseWriter, query *mdns.Msg) {
 	// section empty and the code NOERROR. RFC 2308 Section 2.2: "NODATA is
 	// indicated by an answer with the RCODE set to NOERROR and no relevant
 	// answers in the answer section." Answering NXDOMAIN instead would say the
-	// name is gone, and resolveAndRecord
-	// (internal/component/firewall/plugins/domain/domain.go) would empty what
-	// that name contributes to a live firewall set.
+	// name is gone, and refreshDNSUnit
+	// (internal/plugins/addressgroup/owner.go) would empty what that name
+	// contributes to a live policy address group.
 	if rcode == mdns.RcodeSuccess && carries {
 		for _, address := range answer.Addresses {
 			reply.Answer = append(reply.Answer, record(question, address, answer.TTL))

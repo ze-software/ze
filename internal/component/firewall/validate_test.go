@@ -851,7 +851,6 @@ func TestValidateClampToPMTUHook(t *testing.T) {
 func TestValidateARPFamilyRefusesIPHeaderMatches(t *testing.T) {
 	irrSource := irrSetMatch("AS65000", false, true)
 	irrDest := irrSetMatch("AS-EXAMPLE", true, false)
-	domainSource := domainSetMatch("cdn", true)
 	tests := []struct {
 		name  string
 		match Match
@@ -869,7 +868,6 @@ func TestValidateARPFamilyRefusesIPHeaderMatches(t *testing.T) {
 		{"port set", MatchInSet{SetName: "ports", MatchField: SetFieldDestPort}, "destination-port set"},
 		{"irr source", irrSource, "source-asn or source-as-set"},
 		{"irr destination", irrDest, "destination-asn or destination-as-set"},
-		{"domain group", domainSource, "source-domain-group"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -922,5 +920,64 @@ func TestValidateARPFamilyAcceptsMetadataMatches(t *testing.T) {
 				t.Fatalf("family arp: expected accept, got %v", err)
 			}
 		})
+	}
+}
+
+// VALIDATES: expandProvidedTermV6 produces the IPv6 twin of an IRR provided-set
+// term and v6TwinName separates "no twin" from an empty suffix.
+// PREVENTS: dropping IPv6 twin expansion for IRR leaves or twinning a bare
+// prefix with no group name.
+func TestExpandProvidedTermV6TwinsIRRTermAndChecksPrefixBounds(t *testing.T) {
+	matches, err := parseWhenBlock(map[string]any{"source-asn": "65001"})
+	if err != nil {
+		t.Fatalf("parseWhenBlock(source-asn): %v", err)
+	}
+	twin := expandProvidedTermV6(Term{Name: "permit-asn", Matches: matches, Actions: []Action{Accept{}}})
+	if twin == nil {
+		t.Fatal("expandProvidedTermV6 returned nil for IRR term")
+	}
+	if twin.Name != "permit-asn_v6" {
+		t.Errorf("twin name = %q, want permit-asn_v6", twin.Name)
+	}
+	if len(twin.Matches) != 1 {
+		t.Fatalf("twin matches len = %d, want 1", len(twin.Matches))
+	}
+	inSet, ok := twin.Matches[0].(MatchInSet)
+	if !ok {
+		t.Fatalf("twin match = %T, want MatchInSet", twin.Matches[0])
+	}
+	if inSet.SetName != irrV6Prefix+"AS65001" || inSet.ProvidedType != SetTypeIPv6 {
+		t.Errorf("twin match = %+v, want SetName=%s ProvidedType=IPv6", inSet, irrV6Prefix+"AS65001")
+	}
+
+	name, ok := v6TwinName(irrV4Prefix + "AS1")
+	if !ok || name != irrV6Prefix+"AS1" {
+		t.Errorf("v6TwinName(irr_v4_AS1) = (%q, %v), want (%sAS1, true)", name, ok, irrV6Prefix)
+	}
+	if _, ok := v6TwinName("ports"); ok {
+		t.Error("v6TwinName(ports) = true, want false")
+	}
+	if _, ok := v6TwinName(irrV4Prefix); ok {
+		t.Error("v6TwinName(bare prefix) = true, want false")
+	}
+
+	// ProvidedType gates expansion, not the set name prefix: a hand-written
+	// `@irr_v4_*` address match carries ProvidedType == 0 and is never twinned.
+	handMatches, err := parseWhenBlock(map[string]any{"source-address": "@" + irrV4Prefix + "AS65001"})
+	if err != nil {
+		t.Fatalf("parseWhenBlock(hand-written @irr_v4_*): %v", err)
+	}
+	if len(handMatches) != 1 {
+		t.Fatalf("handMatches len = %d, want 1", len(handMatches))
+	}
+	handSet, ok := handMatches[0].(MatchInSet)
+	if !ok {
+		t.Fatalf("handMatches[0] = %T, want MatchInSet", handMatches[0])
+	}
+	if handSet.ProvidedType != SetType(0) {
+		t.Errorf("hand-written set ProvidedType = %v, want 0", handSet.ProvidedType)
+	}
+	if handTwin := expandProvidedTermV6(Term{Name: "hand", Matches: handMatches}); handTwin != nil {
+		t.Errorf("expandProvidedTermV6(hand-written @irr_v4_*) = %+v, want nil", handTwin)
 	}
 }

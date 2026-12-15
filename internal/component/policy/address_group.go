@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -19,6 +20,7 @@ const (
 	addressGroupList   = "address-group"
 	addressGroupPath   = RootName + "/" + addressGroupList + "[*]"
 	addressGroupSource = "policy-address-group"
+	cidrSourceNode     = "cidr"
 	nobody             = "none"
 )
 
@@ -35,7 +37,7 @@ func validateAddressGroup(entry *config.Tree, name string) error {
 // addressGroupReference checks one leaf in the candidate snapshot. It never
 // reads a live dataset. A registered source supplies membership by its presence.
 func addressGroupReference(root map[string]any, at []string, ctx yang.ReferenceContext) yang.ReferenceAnswer {
-	definition := len(at) == 4 && at[0] == RootName && at[1] == addressGroupList && at[3] == "cidr"
+	definition := len(at) == 4 && at[0] == RootName && at[1] == addressGroupList && at[3] == cidrSourceNode
 	section, ok := root[RootName].(map[string]any)
 	if !ok {
 		// This is the whole candidate, so an omitted section means
@@ -61,9 +63,15 @@ func addressGroupReference(root map[string]any, at []string, ctx yang.ReferenceC
 	}
 	if ctx.Completion && !definition {
 		for _, entry := range configvalue.ListEntries(section[addressGroupList]) {
-			if policygroup.ValidName(entry.Key) {
-				answer.Names = append(answer.Names, "@"+entry.Key)
+			if !policygroup.ValidName(entry.Key) {
+				continue
 			}
+			if !ctx.ReadsSourcedAddressGroups {
+				if _, sourced := liveMemberSource(entry.Key, entry.Fields); sourced {
+					continue
+				}
+			}
+			answer.Names = append(answer.Names, "@"+entry.Key)
 		}
 	}
 	if ctx.Completion && !ctx.IsKey && ctx.LeafListSize == 0 {
@@ -95,8 +103,14 @@ func addressGroupReference(root map[string]any, at []string, ctx yang.ReferenceC
 				return cause
 			}
 		}
-		if _, found := lookup.Group(addressGroupList, name); !found {
+		group, found := lookup.Group(addressGroupList, name)
+		if !found {
 			return policygroup.UnknownGroupError(leaf, name)
+		}
+		if !ctx.ReadsSourcedAddressGroups {
+			if sourceNode, sourced := liveMemberSource(name, group); sourced {
+				return sourcedGroupError(leaf, name, sourceNode)
+			}
 		}
 		// Judge the whole list only once, at its first value. Other
 		// values can still report their own individual errors.
@@ -167,4 +181,34 @@ func emptyGroupNames(values []string, lookup policygroup.Lookup) []string {
 		}
 	}
 	return names
+}
+
+// liveMemberSource returns the registered non-cidr source node of group when
+// group validates cleanly as a sourced group. Static cidr groups, placeholders,
+// and invalid definitions (which validateAddressGroup reports) return ("", false).
+func liveMemberSource(name string, group map[string]any) (string, bool) {
+	node, err := policygroup.Source(name, group)
+	// refuse-by-default: guards validateAddressGroup -- the definition reports its own source error before startup checks its users again.
+	if err != nil {
+		return "", false
+	}
+	if node == "" {
+		return "", false
+	}
+	if node == cidrSourceNode {
+		return "", false
+	}
+	return node, true
+}
+
+// sourcedGroupError builds the G-4 operator refusal when a leaf that does not
+// read sourced address groups references one.
+func sourcedGroupError(leaf, name, sourceNode string) error {
+	var tb textbuf.Buffer
+	problem := tb.Str("address group ").Str(name).Str(" uses member source ").Str(sourceNode).
+		Str(", which ").Str(leaf).Str(" does not read").String()
+	why := tb.Reset().Str("address group ").Str(name).Str(" takes its members from ").Str(sourceNode).
+		Str(" and they change without a commit, and ").Str(leaf).Str(" reads members only from the commit.").String()
+	fix := tb.Reset().Str("name a group with cidr members, or remove @").Str(name).Str(" from ").Str(leaf).String()
+	return opererr.New(problem, why, fix)
 }
