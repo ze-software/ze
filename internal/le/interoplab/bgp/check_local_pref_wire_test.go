@@ -252,7 +252,7 @@ func (lab *localPrefWireLab) Query(_ context.Context, peer string, command []str
 
 // localPrefRecordingDirectory holds the reviewed recording of one passing lab
 // run of bgp-local-pref-strip-gobgp, copied from the session scratch
-// (interoplab.RecordingDirectory). The run of 2026-12-09 relays through
+// (interoplab.RecordingDirectory). The run of 2026-12-15 relays through
 // bgp-rib with next-hop self and sends the three subjects and the fence in
 // four UPDATEs.
 const localPrefRecordingDirectory = "testdata/bgp-local-pref-strip-gobgp"
