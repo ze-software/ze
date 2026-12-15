@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRInjects": "2645da313ae7191d",
     "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesOriginator": "2645da313ae7191d",
-    "internal/le/interoplab/bgp/check_special.go::checkReflectorWithdrawal": "62425859dd380d07",
-    "internal/le/interoplab/bgp/check_special.go::checkReflectorWithdrawal#2": "62425859dd380d07"
+    "internal/le/interoplab/bgp/check_special.go::checkReflectorWithdrawal": "1780ff84b57a9808",
+    "internal/le/interoplab/bgp/check_special.go::checkReflectorWithdrawal#2": "1780ff84b57a9808"
   },
   "units": {
     "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRInjects": "12fecf3624468e58",

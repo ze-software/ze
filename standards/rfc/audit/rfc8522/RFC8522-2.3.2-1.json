@@ -1,13 +1,13 @@
 {
-  "note": "Re-audited against RFC 8522 Section 2.3.2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts 0% ping (recFail) and missing route (recMiss) return HTTP 200, exact status \"fail\", strict two-key JSend envelope, performed_at, runtime, format, non-empty output, and rate 0 on ping. Negative reachable ping and found route assert status \"success\", not \"fail\".",
+  "note": "Re-audited against RFC 8522 Section 2.3.2 ('The response message must set the \"status\" field to \"fail\" and must contain the \"data\" object with command-specific content listed in Section 2.3.1.') and handler_rfc8522.go (writeRFC8522Fail) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive 0% ping (recFail) and missing route (recMiss) assert HTTP 200, exact status \"fail\", two-key JSend envelope, performed_at, runtime, format, non-empty output, and rate 0 on ping; negative reachable ping and found route assert status \"success\", not \"fail\".",
   "requirement_sha": "c40cd4b03db1ccc1",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "f9138b95bf84684a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "f9138b95bf84684a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "30b9af19c554f9da",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "30b9af19c554f9da"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "175fec212960bbaf"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "caac136fa5a59a0a",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "caac136fa5a59a0a"
   },
   "verdict": "enforced"
 }

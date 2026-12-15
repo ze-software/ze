@@ -1,13 +1,13 @@
 {
-  "note": "Re-audited against RFC 8522 Section 2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request (which still populates req.TLS via rfc8522RequestFrom(..., true)). TestRFC8522WellKnownPrefixAndRejections isolates the /.well-known/looking-glass prefix in both polarities: positive GET /.well-known/looking-glass/v1/routers asserts HTTP 200, no Location redirect, and jsendSuccess; negative GET /looking-glass/v1/routers asserts HTTP 404.",
+  "note": "Re-audited against RFC 8522 Section 2 ('The path component of the resource URI must use the prefix of \".well- known/looking-glass\" (see Section 5.1) to stay namespace neutral.') and handler_rfc8522.go (isRFC8522Path, routeRFC8522) after commits 63f3a8c948 (checked string assertion on errPayload[\"message\"]) and 7823db2e84 (mock command update). TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive GET /.well-known/looking-glass/v1/routers asserts HTTP 200, empty Location header, and jsendSuccess; negative GET /looking-glass/v1/routers asserts HTTP 404.",
   "requirement_sha": "a1974089924a4797",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "f9138b95bf84684a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "f9138b95bf84684a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "30b9af19c554f9da",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "30b9af19c554f9da"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "a4b03f1ee6a1e457",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "a4b03f1ee6a1e457"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "e51e94a50739ec09",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "e51e94a50739ec09"
   },
   "verdict": "enforced"
 }

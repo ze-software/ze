@@ -1,13 +1,13 @@
 {
-  "note": "Re-audited against RFC 8522 Section 2.3.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts exact HTTP 200 on success and operational-fail responses (recOK, recRouteOK, recSlow, recBoundary, recFail, recMiss). Negative error paths assert exact non-200 status codes (400, 401, 500, 502, 504).",
+  "note": "Re-audited against RFC 8522 Section 2.3.1 ('The HTTP status code should be 200.') and handler_rfc8522.go (writeRFC8522Success, writeRFC8522Fail) after commits 63f3a8c948 (checked JSON helpers) and 7823db2e84. TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive checks assert exact HTTP 200 on success and operational-fail responses (recOK, recRouteOK, recSlow, recBoundary, recFail, recMiss); negative error paths assert exact non-200 status codes (400, 401, 500, 502, 504).",
   "requirement_sha": "2e6f455c6152ae4a",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "f9138b95bf84684a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "f9138b95bf84684a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "30b9af19c554f9da",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "30b9af19c554f9da"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "175fec212960bbaf"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "caac136fa5a59a0a",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "caac136fa5a59a0a"
   },
   "verdict": "enforced"
 }

@@ -1,13 +1,13 @@
 {
-  "note": "Re-audited against RFC 8522 Section 3.3.2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522MandatoryCommands proves both polarities: positive GET /.well-known/looking-glass/v1/routers/0 asserts HTTP 200, jsendSuccess, data.name == testRFC8522Hostname, and data.id == 0; negative /v1/routers/1, /v1/routers/abc, and /v1/routers/0/extra return HTTP 400 JSend error.",
+  "note": "Re-audited against RFC 8522 Section 3.3.2 ('The response must contain the router's hostname and router index.') and handler_rfc8522.go (handleRFC8522RouterDetails) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. TestRFC8522MandatoryCommands proves both polarities: positive GET /.well-known/looking-glass/v1/routers/0 asserts HTTP 200, jsendSuccess, data.name == testRFC8522Hostname, and data.id == 0; negative /v1/routers/1, /v1/routers/abc, and /v1/routers/0/extra return HTTP 400 JSend error.",
   "requirement_sha": "bff36ed856c5c998",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "f9138b95bf84684a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "f9138b95bf84684a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "30b9af19c554f9da",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "30b9af19c554f9da"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "058b28250ca158f4",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "058b28250ca158f4"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "1033e31a1f787118",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "1033e31a1f787118"
   },
   "verdict": "enforced"
 }

@@ -1,13 +1,13 @@
 {
-  "note": "Re-audited against RFC 8522 Section 3.1.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522MandatoryCommands proves both polarities: positive pingCases executes IPv4, IPv6 (protocol=2,1), and DNS hostname targets asserting HTTP 200, jsendSuccess, exact min/avg/max, rate 100, and non-empty output; negative badPing rejects protocol mismatch and invalid host with HTTP 400 JSend error.",
+  "note": "Re-audited against RFC 8522 Section 3.1.1 ('Implementation of the ping command is mandatory.') and handler_rfc8522.go (handleRFC8522Ping) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84 (mock update for unrelated BGP neighbor command). TestRFC8522MandatoryCommands proves both polarities: positive pingCases executes IPv4, IPv6 (protocol=2,1), and DNS hostname targets asserting HTTP 200, jsendSuccess, exact min/avg/max, rate 100, and non-empty output; negative badPing rejects protocol mismatch and invalid host with HTTP 400 JSend error.",
   "requirement_sha": "82a78e98d1a60496",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "f9138b95bf84684a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "f9138b95bf84684a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "30b9af19c554f9da",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "30b9af19c554f9da"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "058b28250ca158f4",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "058b28250ca158f4"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "1033e31a1f787118",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "1033e31a1f787118"
   },
   "verdict": "enforced"
 }

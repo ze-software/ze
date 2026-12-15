@@ -1,13 +1,13 @@
 {
-  "note": "Re-audited against RFC 8522 Section 3.2.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522MandatoryCommands proves both polarities: positive IPv4/IPv6 CIDR and bare IP lookups assert HTTP 200, jsendSuccess, and expected prefix/gateway in output while missing routes return jsendFail; negative malformed address and protocol mismatch return HTTP 400 JSend error.",
+  "note": "Re-audited against RFC 8522 Section 3.2.1 ('Implementation of the \"show route\" command is mandatory.') and handler_rfc8522.go (handleRFC8522ShowRoute dispatching show route | limit prefix / show route lookup) after commits 1f9d2214f7 (pipe command spelling), 63f3a8c948 (rfc8522Data checked helper), and 7823db2e84. TestRFC8522MandatoryCommands proves both polarities: positive IPv4/IPv6 CIDR and bare IP lookups assert HTTP 200, jsendSuccess, and expected prefix/gateway in data.output while missing routes return jsendFail; negative malformed address and protocol mismatch return HTTP 400 JSend error.",
   "requirement_sha": "5f70b5ae9969ba35",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "f9138b95bf84684a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "f9138b95bf84684a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "30b9af19c554f9da",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "30b9af19c554f9da"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "058b28250ca158f4",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "058b28250ca158f4"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "1033e31a1f787118",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "1033e31a1f787118"
   },
   "verdict": "enforced"
 }

@@ -1,11 +1,11 @@
 {
-  "note": "Re-audited against RFC 8522 Section 2.3.3 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming verifies optional MAY data on 502 router error and 504 timeout error responses includes valid UTC ISO 8601 performed_at and numeric elapsed runtime. {single-polarity: positive} fits an optional MAY permission.",
+  "note": "Re-audited against RFC 8522 Section 2.3.3 ('The response may contain the \"data\" key with required values listed in Section 2.3.1.') and handler_rfc8522.go (writeRFC8522EngineFailure, writeRFC8522Error) after commits 63f3a8c948 (rfc8522Data/rfc8522Number checked helpers) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming verifies optional MAY data on 502 router error and 504 timeout error responses carries valid UTC ISO 8601 performed_at and numeric elapsed runtime (bounded on 20ms timeout). {single-polarity: positive} fits an optional MAY permission.",
   "requirement_sha": "d3f6aa4e20c32a07",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "f9138b95bf84684a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "30b9af19c554f9da"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "caac136fa5a59a0a"
   },
   "verdict": "enforced"
 }

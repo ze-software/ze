@@ -1,12 +1,12 @@
 {
-  "note": "Re-audited against RFC 8522 Section 2.3 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts exact status values (\"success\", \"fail\", \"error\") via assertJSendKeys across every response class. Negative TestRFC8522NonCanonicalPathAnswersJSend proves non-canonical paths under /.well-known/looking-glass/ return JSend JSON with status \"error\" instead of a ServeMux redirect lacking a status field.",
+  "note": "Re-audited against RFC 8522 Section 2.3 ('Consequently, every response must contain a \"status\" field of either \"success\", \"fail\", or \"error\" as explained in the following sections.') and handler_rfc8522.go / auth.go after commits 63f3a8c948 (checked JSON helpers in TestRFC8522JSendEnvelopeAndTiming) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming asserts exact status strings (\"success\", \"fail\", \"error\") via assertJSendKeys across every response class; negative TestRFC8522NonCanonicalPathAnswersJSend (unchanged) proves non-canonical paths under /.well-known/looking-glass/ return JSend JSON with status \"error\" instead of a ServeMux redirect lacking a status field.",
   "requirement_sha": "7cebeb5bc4c45180",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "f9138b95bf84684a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend": "f9138b95bf84684a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "30b9af19c554f9da",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend": "30b9af19c554f9da"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "caac136fa5a59a0a",
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend": "6f9c5b1e77ea9862"
   },
   "verdict": "enforced"

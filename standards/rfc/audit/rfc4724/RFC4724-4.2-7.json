@@ -17,7 +17,7 @@
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerTimerExpiry": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithinRestartTimeKeepsTheRoutes": "8cad4182f5cd12f0",
     "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724RestartTimeExpiryDeletesTheStaleRoutes": "8cad4182f5cd12f0",
-    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724ZeroRestartTimeExpiresAfterStaleMarking": "398743d2d03dc53d"
+    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724ZeroRestartTimeExpiresAfterStaleMarking": "e137aefc043ab63e"
   },
   "units": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerReconnectWithFBit": "de286e2a37ad3a5b",

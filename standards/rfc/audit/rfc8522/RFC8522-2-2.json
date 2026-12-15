@@ -1,13 +1,13 @@
 {
-  "note": "Re-audited against RFC 8522 Section 2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive allowlisted GET /.well-known/looking-glass/v1/ping/192.0.2.1 returns HTTP 200 and dispatches exact \"show ping 192.0.2.1\", while negative unknown commands, POST method, shell/pipe/space injection payloads, and unknown router/routerindex return HTTP 400 JSend error with len(calls) == 0.",
+  "note": "Re-audited against RFC 8522 Section 2 ('The client must not be able to execute random commands on the targeting router.') and handler_rfc8522.go (handleRFC8522 closed switch, validateRFC8522Host, parsePrefixLookup) after commits 63f3a8c948 and 7823db2e84. TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive allowlisted GET /.well-known/looking-glass/v1/ping/192.0.2.1 returns HTTP 200 and dispatches exact [\"show ping 192.0.2.1\"]; negative unknown commands, arbitrary show, bare prefix, POST method, semicolon/pipe/space injection payloads, and unknown router/routerindex all return HTTP 400 JSend error with len(calls) == 0.",
   "requirement_sha": "b31938d699a143b3",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "f9138b95bf84684a",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "f9138b95bf84684a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "30b9af19c554f9da",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "30b9af19c554f9da"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "a4b03f1ee6a1e457",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "a4b03f1ee6a1e457"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "e51e94a50739ec09",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "e51e94a50739ec09"
   },
   "verdict": "enforced"
 }

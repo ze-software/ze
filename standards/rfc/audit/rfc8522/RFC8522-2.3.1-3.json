@@ -1,11 +1,11 @@
 {
-  "note": "Re-audited against RFC 8522 Section 2.3.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming pins time.Local to TEST+02 to catch missing .UTC(), asserts UTC ISO 8601 Z-suffix and RFC3339 parse within [before, after], and uses boundarySrv sleeping past a UTC second boundary to prove performed_at reflects completion time rather than start time. {single-polarity: positive} holds against rfc8522BaseData.",
+  "note": "Re-audited against RFC 8522 Section 2.3.1 ('Combined date and time in UTC ISO 8601 [iso8601] indicating when the operation finished. This information must be present.') and handler_rfc8522.go (rfc8522BaseData) after commits 63f3a8c948 (rfc8522Data/rfc8522String checked helpers) and 7823db2e84. Positive TestRFC8522JSendEnvelopeAndTiming pins time.Local to TEST+02 to catch missing .UTC(), asserts UTC ISO 8601 Z-suffix and RFC3339 parse within [before, after], and uses boundarySrv sleeping past a UTC second boundary to prove performed_at reflects completion time rather than start time. {single-polarity: positive} holds.",
   "requirement_sha": "270dcaff7399a43f",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "f9138b95bf84684a"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "30b9af19c554f9da"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "caac136fa5a59a0a"
   },
   "verdict": "enforced"
 }
