@@ -133,17 +133,15 @@ func readAIGPSourceFence(output, address string) (aigpSourceFence, error) {
 		Established *uint64 `json:"connections-established"`
 		Dropped     *uint64 `json:"connections-dropped"`
 	}
-	var detail struct {
-		Peers []peerRow `json:"peers"`
-	}
-	if err := json.Unmarshal([]byte(output), &detail); err != nil {
+	rows, err := decodeZePeerRows[peerRow](output)
+	if err != nil {
 		return aigpSourceFence{}, err
 	}
 	var (
 		peer peerRow
 		ok   bool
 	)
-	for _, entry := range detail.Peers {
+	for _, entry := range rows {
 		if entry.Address == address {
 			peer, ok = entry, true
 			break

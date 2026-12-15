@@ -46,7 +46,7 @@ func (r *releaseLab) Query(_ context.Context, peer string, argv []string, _ []in
 	for address, state := range r.states {
 		peers = append(peers, `{"address":"`+address+`","state":"established","peer-state":"`+state+`"}`)
 	}
-	return `{"peers":[` + strings.Join(peers, ",") + `]}`, nil
+	return `[` + strings.Join(peers, ",") + `]`, nil
 }
 
 func (r *releaseLab) Logs(context.Context, string, int) (interoplab.LogResult, error) {

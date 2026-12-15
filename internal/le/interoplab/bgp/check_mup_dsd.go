@@ -233,7 +233,7 @@ func checkMUPDSDGoBGP(ctx context.Context, check *interoplab.CheckContext) error
 	}
 
 	// Assertion 7: Session stayed Established with zero drops on both Ze and GoBGP.
-	detailCmd := zeCommand("show bgp | limit peer " + gobgpAddress + " | extensive")
+	detailCmd := zeCommand("show bgp peer | limit peer " + gobgpAddress)
 	detailOut, err := check.Lab.Query(ctx, "ze", detailCmd, queryEnvironment("ze", detailCmd))
 	if err != nil {
 		return fail(7, err)

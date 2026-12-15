@@ -191,7 +191,7 @@ func checkPathsLimitFRR(ctx context.Context, check *interoplab.CheckContext) err
 	if err := requireFRRPathsLimit(neighbor, zeAddress); err != nil {
 		return err
 	}
-	command := zeCommand("show bgp | limit peer " + frrAddress + " | capabilities")
+	command := zeCommand("show bgp peer | limit peer " + frrAddress + " | capabilities")
 	negotiated, err := check.Lab.Query(ctx, "ze", command, queryEnvironment("ze", command))
 	if err != nil {
 		return err
@@ -269,22 +269,23 @@ func requireFRRPathsLimit(output, address string) error {
 }
 
 func requireZePathsLimit(output, address string) error {
-	var envelope struct {
-		Peers []struct {
-			Address    string `json:"address"`
-			Negotiated struct {
-				PathsLimit struct {
-					Send    map[string]uint16 `json:"send"`
-					Receive map[string]uint16 `json:"receive"`
-				} `json:"paths-limit"`
-			} `json:"negotiated"`
-		} `json:"peers"`
+	// `| capabilities` selects each row's negotiated "capabilities" branch,
+	// where buildPeerCapabilitiesBranch puts "paths-limit".
+	type peerRow struct {
+		Address      string `json:"address"`
+		Capabilities struct {
+			PathsLimit struct {
+				Send    map[string]uint16 `json:"send"`
+				Receive map[string]uint16 `json:"receive"`
+			} `json:"paths-limit"`
+		} `json:"capabilities"`
 	}
-	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+	rows, err := decodeZePeerRows[peerRow](output)
+	if err != nil {
 		return fmt.Errorf("decode Ze negotiated capabilities: %w", err)
 	}
-	for _, peer := range envelope.Peers {
-		if peer.Address == address && peer.Negotiated.PathsLimit.Send[zeIPv4Unicast] == 2 && peer.Negotiated.PathsLimit.Receive[zeIPv4Unicast] == 10 {
+	for _, peer := range rows {
+		if peer.Address == address && peer.Capabilities.PathsLimit.Send[zeIPv4Unicast] == 2 && peer.Capabilities.PathsLimit.Receive[zeIPv4Unicast] == 10 {
 			return nil
 		}
 	}

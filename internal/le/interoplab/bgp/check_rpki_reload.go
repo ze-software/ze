@@ -130,6 +130,21 @@ func queryRPKIReloadJSON(ctx context.Context, lab interoplab.CheckerLab, command
 	return nil
 }
 
+// queryRPKIReloadPeerRows reads the rows of `show bgp peer | limit peer <address>`.
+func queryRPKIReloadPeerRows(ctx context.Context, lab interoplab.CheckerLab, address string) ([]map[string]any, error) {
+	command := "show bgp peer | limit peer " + address
+	argv := zeCommand(command)
+	output, err := lab.Query(ctx, "ze", argv, queryEnvironment("ze", argv))
+	if err != nil {
+		return nil, err
+	}
+	rows, err := decodeZePeerRows[map[string]any](output)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w; output: %s", command, err, output)
+	}
+	return rows, nil
+}
+
 // applyZeReload replaces ze's running config with config, a file mounted in
 // ze's container (zeMountedReloadConfig or zeMountedConfig), sends SIGHUP, and
 // waits until `show system reload | status` reports exactly one more generation with
@@ -333,15 +348,13 @@ func requireRPKIReloadCache(ctx context.Context, lab interoplab.CheckerLab) erro
 
 func readRPKIReloadSource(ctx context.Context, check *interoplab.CheckContext) (rpkiReloadSource, error) {
 	var result rpkiReloadSource
-	var document struct {
-		Peers []map[string]any `json:"peers"`
-	}
 	source := networkHostAddress(check.Network, 3)
-	if err := queryRPKIReloadJSON(ctx, check.Lab, "show bgp | limit peer "+source+" | extensive", &document); err != nil {
+	rows, err := queryRPKIReloadPeerRows(ctx, check.Lab, source)
+	if err != nil {
 		return result, err
 	}
 	var peer map[string]any
-	for _, entry := range document.Peers {
+	for _, entry := range rows {
 		if addr, ok := entry["address"].(string); ok && addr == source {
 			peer = entry
 			break
@@ -420,15 +433,13 @@ func readRPKIReloadSink(ctx context.Context, check *interoplab.CheckContext) (rp
 		detail["Neighbor address"] != networkHostAddress(check.Network, 2) || detail["Source address"] != networkHostAddress(check.Network, 4) {
 		return result, fmt.Errorf("BIRD sink has no established session identity: %s", output)
 	}
-	var document struct {
-		Peers []map[string]any `json:"peers"`
-	}
 	sink := networkHostAddress(check.Network, 4)
-	if err := queryRPKIReloadJSON(ctx, check.Lab, "show bgp | limit peer "+sink+" | extensive", &document); err != nil {
+	rows, err := queryRPKIReloadPeerRows(ctx, check.Lab, sink)
+	if err != nil {
 		return result, err
 	}
 	var peer map[string]any
-	for _, entry := range document.Peers {
+	for _, entry := range rows {
 		if addr, ok := entry["address"].(string); ok && addr == sink {
 			peer = entry
 			break

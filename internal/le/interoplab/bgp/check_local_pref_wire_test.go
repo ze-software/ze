@@ -202,7 +202,7 @@ func (lab *localPrefWireLab) Exec(_ context.Context, peer string, command []stri
 
 func (lab *localPrefWireLab) Query(_ context.Context, peer string, command []string, _ []interoplab.EnvironmentVariable) (string, error) {
 	if peer == "ze" {
-		if !slices.Equal(command, zeCommand("show bgp")) {
+		if !slices.Equal(command, zeCommand("show bgp peer")) {
 			return "", fmt.Errorf("unexpected ze query %q", command)
 		}
 		states := map[string]string{"172.30.0.3": peerStateEstablished, "172.30.0.10": peerStateEstablished}
@@ -217,7 +217,7 @@ func (lab *localPrefWireLab) Query(_ context.Context, peer string, command []str
 				fieldPeerState: state,
 			})
 		}
-		body, err := json.Marshal(map[string]any{"peers": rows})
+		body, err := json.Marshal(rows)
 		return string(body), err
 	}
 	if peer == peerSpeaker {

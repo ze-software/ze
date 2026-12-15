@@ -37,7 +37,7 @@ func grRetentionBIRDCheckerBranches(t *testing.T) {
 }
 
 func grRetentionPeerDetailBranches(t *testing.T) {
-	const valid = `{"peers":[{"address":"172.30.0.4","state":"established","peer-state":"established","connections-established":1,"connections-dropped":0,"eor-received":1,"messages":{"received":{"notifications":0},"sent":{"notifications":0}},"capabilities":{"graceful-restart":{"restart-time":120}}}]}`
+	const valid = `{"data":[{"address":"172.30.0.4","state":"established","peer-state":"established","connections-established":1,"connections-dropped":0,"eor-received":1,"messages":{"received":{"notifications":0},"sent":{"notifications":0}},"capabilities":{"graceful-restart":{"restart-time":120}}}],"pipe":[{"op":"limit","arg":"peer 172.30.0.4"}]}`
 	detail, err := decodeGRRetentionPeerDetail(valid, grRetentionTestBIRDAddr)
 	if err != nil {
 		t.Fatalf("valid peer detail refused: %v", err)
@@ -87,7 +87,8 @@ func grRetentionPeerDetailBranches(t *testing.T) {
 		reason string
 	}{
 		{"wrong peer", strings.Replace(valid, grRetentionTestBIRDAddr, "172.30.0.9", 1), "omits peer"},
-		{"missing peers list", `{}`, "omits peers list"},
+		{"missing data list", `{}`, "neither a list of peer rows"},
+		{"retired peers record", strings.Replace(valid, `{"data":`, `{"peers":`, 1), "neither a list of peer rows"},
 		{"missing state", strings.Replace(strings.Replace(valid, `"state":"established",`, "", 1), `"peer-state":"established",`, "", 1), "omits state"},
 		{"missing connections-established", strings.Replace(valid, `"connections-established":1,`, "", 1), "connections-established"},
 		{"missing connections-dropped", strings.Replace(valid, `"connections-dropped":0,`, "", 1), "connections-dropped"},
@@ -304,8 +305,8 @@ func TestGRRetentionBIRDReplaysTheLabRecording(t *testing.T) {
 
 // projectGRRetentionPeerDetail maps the pre-migration `show bgp peer <bird> detail`
 // and `show bgp rib status` argvs and map-shaped envelopes recorded in the
-// committed BIRD lab capture onto the converted `show bgp | limit peer <bird> |
-// extensive` and `show bgp rib | status` argvs and row-array envelopes while
+// committed BIRD lab capture onto the converted `show bgp peer | limit peer <bird>`
+// and `show bgp rib | status` argvs and row-array envelopes while
 // leaving the checked-in recording, all other answers, and the verdict unchanged.
 func projectGRRetentionPeerDetail(t *testing.T, recording string) string {
 	t.Helper()
@@ -314,7 +315,7 @@ func projectGRRetentionPeerDetail(t *testing.T, recording string) string {
 		t.Fatal(err)
 	}
 	oldPeerArgv := zeCommand("show bgp peer " + grRetentionTestBIRDAddr + " detail")
-	newPeerArgv, err := json.Marshal(zeCommand("show bgp | limit peer " + grRetentionTestBIRDAddr + " | extensive"))
+	newPeerArgv, err := json.Marshal(zeCommand("show bgp peer | limit peer " + grRetentionTestBIRDAddr))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +391,11 @@ func projectGRRetentionPeerDetailLine(t *testing.T, line []byte, newArgv json.Ra
 		row["address"] = encodedAddr
 		rows = append(rows, row)
 	}
-	encodedStdout, err := json.Marshal(map[string]any{"peers": rows})
+	// `show bgp peer` answers the rows as a list, and the `| limit` the check
+	// types makes the pipe layer wrap it with the chain it ran
+	// (command.injectPipeMeta).
+	limit := []map[string]string{{"op": "limit", "arg": "peer " + grRetentionTestBIRDAddr}}
+	encodedStdout, err := json.Marshal(map[string]any{"data": rows, "pipe": limit})
 	if err != nil {
 		t.Fatal(err)
 	}

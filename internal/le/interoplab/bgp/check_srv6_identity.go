@@ -108,7 +108,7 @@ func checkSRv6Identity(ctx context.Context, check *interoplab.CheckContext) (res
 		if err := waitZePeerState(readiness, check.Lab, address, 60*time.Second); err != nil {
 			return err
 		}
-		command := zeCommand("show bgp | limit peer " + address + " | extensive")
+		command := zeCommand("show bgp peer | limit peer " + address)
 		last, _, err := interoplab.Wait(readiness, interoplab.WaitOptions{
 			Timeout: 60 * time.Second, Interval: time.Second, Description: "SRv6 initial EOR for " + address,
 		}, func(probe context.Context) (string, error) {
@@ -205,7 +205,7 @@ func checkSRv6Identity(ctx context.Context, check *interoplab.CheckContext) (res
 	}
 	for _, host := range []uint8{9, 10, 11} {
 		address := networkHostAddress(check.Network, host)
-		command := zeCommand("show bgp | limit peer " + address + " | extensive")
+		command := zeCommand("show bgp peer | limit peer " + address)
 		// The injector sends its marker after the FIFO fence. Wait only
 		// while that source still reports the three accepted routes alone.
 		output, report, err := interoplab.Wait(ctx, interoplab.WaitOptions{
@@ -302,17 +302,15 @@ func requireSRv6IdentityZeSession(output, address string) error {
 		Established *uint64 `json:"connections-established"`
 		Dropped     *uint64 `json:"connections-dropped"`
 	}
-	var detail struct {
-		Peers []peerRow `json:"peers"`
-	}
-	if err := json.Unmarshal([]byte(output), &detail); err != nil {
+	rows, err := decodeZePeerRows[peerRow](output)
+	if err != nil {
 		return err
 	}
 	var (
 		peer  peerRow
 		found bool
 	)
-	for _, entry := range detail.Peers {
+	for _, entry := range rows {
 		if entry.Address == address {
 			peer, found = entry, true
 			break

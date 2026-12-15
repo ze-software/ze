@@ -308,7 +308,7 @@ func runWireEditAnnouncements(ctx context.Context, plugin *sdk.Plugin) error {
 }
 
 func peerDetail(ctx context.Context, plugin *sdk.Plugin, selector string) (map[string]any, error) {
-	status, data, err := plugin.DispatchCommand(ctx, "show bgp | limit peer "+selector+" | extensive")
+	status, data, err := plugin.DispatchCommand(ctx, "show bgp peer | limit peer "+selector)
 	if err != nil {
 		return nil, err
 	}

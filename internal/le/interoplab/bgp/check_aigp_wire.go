@@ -20,7 +20,7 @@ import (
 func releaseSynchronizedAIGPSource(ctx context.Context, check *interoplab.CheckContext) error {
 	for _, host := range []uint8{3, 5, 9, 10} {
 		address := networkHostAddress(check.Network, host)
-		command := zeCommand("show bgp | limit peer " + address + " | extensive")
+		command := zeCommand("show bgp peer | limit peer " + address)
 		_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 			Timeout: 45 * time.Second, Interval: time.Second, Description: "AIGP initial EOR for " + address,
 		}, func(probe context.Context) (string, error) {
@@ -49,19 +49,19 @@ func releaseSynchronizedAIGPSource(ctx context.Context, check *interoplab.CheckC
 }
 
 func aigpPeerSynchronized(output, address string) bool {
-	var detail struct {
-		Peers []struct {
-			Address     string  `json:"address"`
-			PeerState   string  `json:"peer-state"`
-			EOR         uint64  `json:"eor-sent"`
-			Established uint64  `json:"connections-established"`
-			Dropped     *uint64 `json:"connections-dropped"`
-		} `json:"peers"`
+	type peerRow struct {
+		Address     string  `json:"address"`
+		PeerState   string  `json:"peer-state"`
+		EOR         uint64  `json:"eor-sent"`
+		Established uint64  `json:"connections-established"`
+		Dropped     *uint64 `json:"connections-dropped"`
 	}
-	if json.Unmarshal([]byte(output), &detail) != nil {
+	rows, err := decodeZePeerRows[peerRow](output)
+	// refuse-by-default: guards releaseSynchronizedAIGPSource -- the predicate of an interoplab.Wait: an answer that cannot be read is not yet synchronized, and the wait refuses with its description when no answer is
+	if err != nil {
 		return false
 	}
-	for _, peer := range detail.Peers {
+	for _, peer := range rows {
 		if peer.Address == address {
 			return peer.PeerState == peerStateEstablished && peer.EOR > 0 && peer.Established > 0 && peer.Dropped != nil
 		}

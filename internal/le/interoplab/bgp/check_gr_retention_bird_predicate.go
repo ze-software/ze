@@ -32,9 +32,10 @@ var (
 	grRetentionAfterPrefixes   = []string{grRetentionPrefix1, grRetentionPrefix2}
 )
 
-// zeGRRetentionPeerDetail is the subset of Ze's `show bgp | limit peer <address> | extensive`
-// JSON answer produced by handleBgpOverview (cmd/peer/summary.go). Pointer fields
-// ensure missing counters fail closed instead of defaulting to zero.
+// zeGRRetentionPeerDetail is the subset of one row of Ze's `show bgp peer | limit
+// peer <address>` JSON answer produced by handleBgpPeers (cmd/peer/summary.go).
+// Every row carries its messages and capabilities branches by default. Pointer
+// fields ensure missing counters fail closed instead of defaulting to zero.
 type zeGRRetentionPeerDetail struct {
 	Address     string  `json:"address"`
 	State       *string `json:"state"`
@@ -78,23 +79,18 @@ type grRetentionPeerDetail struct {
 	grRestartTime         uint16
 }
 
-// decodeGRRetentionPeerDetail decodes Ze's `show bgp | limit peer <address> | extensive`
+// decodeGRRetentionPeerDetail decodes Ze's `show bgp peer | limit peer <address>`
 // JSON answer and refuses any missing peer entry or omitted counter.
 func decodeGRRetentionPeerDetail(output, address string) (grRetentionPeerDetail, error) {
-	var document struct {
-		Peers []zeGRRetentionPeerDetail `json:"peers"`
-	}
-	if err := json.Unmarshal([]byte(output), &document); err != nil {
+	rows, err := decodeZePeerRows[zeGRRetentionPeerDetail](output)
+	if err != nil {
 		return grRetentionPeerDetail{}, fmt.Errorf("decode ze peer detail JSON: %w", err)
-	}
-	if document.Peers == nil {
-		return grRetentionPeerDetail{}, errors.New("ze peer detail JSON omits peers list")
 	}
 	var (
 		row   zeGRRetentionPeerDetail
 		found bool
 	)
-	for _, entry := range document.Peers {
+	for _, entry := range rows {
 		if entry.Address == address {
 			row, found = entry, true
 			break

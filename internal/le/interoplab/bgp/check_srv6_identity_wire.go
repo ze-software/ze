@@ -262,17 +262,16 @@ func requireSRv6IdentitySourceMarker(fixture string) error {
 }
 
 func requireSRv6IdentityIngress(output, source string, updates, markers uint64) error {
-	var detail struct {
-		Peers []struct {
-			Address string  `json:"address"`
-			Updates *uint64 `json:"updates-received"`
-			Markers *uint64 `json:"eor-received"`
-		} `json:"peers"`
+	type peerRow struct {
+		Address string  `json:"address"`
+		Updates *uint64 `json:"updates-received"`
+		Markers *uint64 `json:"eor-received"`
 	}
-	if err := json.Unmarshal([]byte(output), &detail); err != nil {
+	rows, err := decodeZePeerRows[peerRow](output)
+	if err != nil {
 		return err
 	}
-	for _, peer := range detail.Peers {
+	for _, peer := range rows {
 		if peer.Address != source {
 			continue
 		}

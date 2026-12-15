@@ -41,8 +41,8 @@ func ospfRedistributeDefaultDiagnostics(ctx context.Context, lab interoplab.Chec
 	for _, command := range []string{
 		"show log recent | limit component bgp.redistribute | first 100",
 		"show log recent | limit component redistribute.orchestrator | first 100",
-		"show bgp | limit peer " + frrHop + " | extensive",
-		"show bgp | limit peer " + frrHop + " | statistics",
+		"show bgp peer | limit peer " + frrHop,
+		"show bgp peer | limit peer " + frrHop + " | statistics",
 		"show bgp rib | limit peer " + frrHop + " | advertised",
 		"show bgp rib | status",
 		"show ospf route",
