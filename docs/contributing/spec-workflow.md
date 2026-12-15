@@ -23,7 +23,7 @@ validates it on every write.
 | Implementation tier | The model tier for the agents that implement, test and review the implementation | `development tier` or `strongest tier`, as for Design tier. An absent row means each agent's tier follows its work: the strongest tier for the creative parts, under the same authorization, and the development tier for legwork (`ai/META-DECISIONS.md`, "Delegate to subagents") |
 | Depends | Blocking prerequisite | A spec filename, or `-` |
 | Phase | Multi-phase progress | `N/M`, or `-` for single-phase |
-| Updated | Date of the last status change | `YYYY-MM-DD`, not the last file edit |
+| Updated | Date of the last status change, except the move to ready of an approved design, which leaves it as it was | `YYYY-MM-DD`, not the last file edit |
 
 | Status | Meaning |
 |--------|---------|
@@ -89,7 +89,7 @@ unjudged cell is not a valid one. The empty and repeated items stay warnings.
 | Event | Status change | Phase | Updated |
 |-------|--------------|-------|---------|
 | Start research | `skeleton` to `design` | - | Yes |
-| Spec approved: Thomas ran `./le spec design approve`, then the main session sets the Status | `design` to `ready` | - | Yes |
+| Spec approved: Thomas ran `./le spec design approve`, then the main session sets the Status | `design` to `ready` | - | No: the move changes the Status row alone, because his approval already covers the design |
 | Start coding: `./le spec claim`, which re-checks the approval | `ready` to `in-progress` | Set `1/N` | Yes |
 | Finish a phase | - | Increment | Yes |
 | Hand off for review (`Handoff: verify` only) | `in-progress` to `verification` | - | Yes |
