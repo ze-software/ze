@@ -433,7 +433,12 @@ rule: it goes in the spec or commit it applies to.
   gate let it through, and the commit gate still refuses an unknown id. The
   other is a plain relocation: a spec moved between plan/ subfolders with
   nothing changed but its own path and the citations that point at it makes
-  no new claim, so the gate stands aside for it. Its cost
+  no new claim, so the gate stands aside for it. A third is the move to ready
+  of a design Thomas approved: when the spec's text before the edit matches
+  the digest his approval recorded and the edit changes only the `Status` row
+  from `design` to `ready`, the main session makes it without the read gates,
+  because his approval already covers the design and the status makes no new
+  claim. Its cost
   is paid once per session, so spec bookkeeping is batched into a session or
   agent that has already read the doors rather than spread across fresh
   agents, and a spec whose edits need many doors is split into narrower
