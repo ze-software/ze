@@ -1182,7 +1182,7 @@ func TestAgentDocsReadBriefOwesEntryPagesForDirectories(t *testing.T) {
 		entryPagesOnly(t, "sess-brief-new", subDir+"/codec.go", "Create")
 	})
 
-	t.Run("README without primary design doc owes the spawner its README and the prompt the full set", func(t *testing.T) {
+	t.Run("README without primary design doc keeps the full set read and cited", func(t *testing.T) {
 		const session = "sess-brief-noprimary"
 		root := t.TempDir()
 		readmeRel := subDir + "/README.md"
@@ -1199,8 +1199,10 @@ func TestAgentDocsReadBriefOwesEntryPagesForDirectories(t *testing.T) {
 		if code != 2 {
 			t.Fatalf("primary-less directory brief with README unread: code=%d, want 2 (msg=%q)", code, msg)
 		}
-		if !strings.Contains(unreadBySpawner(msg), readmeRel) {
-			t.Errorf("primary-less directory brief with README unread does not owe %q:\n%s", readmeRel, msg)
+		for _, want := range []string{readmeRel, wireRel, stateRel} {
+			if !strings.Contains(unreadBySpawner(msg), want) {
+				t.Errorf("primary-less directory brief unread does not owe %q:\n%s", want, msg)
+			}
 		}
 
 		markDocsRead(t, root, session, "", readmeRel)
@@ -1209,8 +1211,10 @@ func TestAgentDocsReadBriefOwesEntryPagesForDirectories(t *testing.T) {
 		if code != 2 {
 			t.Fatalf("primary-less directory brief citing only README: code=%d, want 2 (msg=%q)", code, msg)
 		}
-		if unread := unreadBySpawner(msg); unread != "" {
-			t.Errorf("primary-less directory brief with README read still owes the spawner:%s\n%s", unread, msg)
+		for _, want := range []string{wireRel, stateRel} {
+			if !strings.Contains(unreadBySpawner(msg), want) {
+				t.Errorf("primary-less directory brief with README read still owes spawner %q:\n%s", want, msg)
+			}
 		}
 		for _, want := range []string{"Not named in brief prompt:", wireRel, stateRel} {
 			if !strings.Contains(msg, want) {
@@ -1218,9 +1222,21 @@ func TestAgentDocsReadBriefOwesEntryPagesForDirectories(t *testing.T) {
 			}
 		}
 
-		// Every page cited, only the README read: allowed.
+		// Every page cited, but design docs unread: still refused when no primary doc is declared.
+		code, msg = spawn(t, root, session, cited)
+		if code != 2 {
+			t.Fatalf("primary-less directory brief with only README read: code=%d, want 2 (msg=%q)", code, msg)
+		}
+		for _, want := range []string{wireRel, stateRel} {
+			if !strings.Contains(unreadBySpawner(msg), want) {
+				t.Errorf("primary-less directory brief citing all but reading only README missing unread %q:\n%s", want, msg)
+			}
+		}
+
+		// Every page read and cited: allowed.
+		markDocsRead(t, root, session, "", wireRel, stateRel)
 		if code, msg = spawn(t, root, session, cited); code != 0 {
-			t.Fatalf("primary-less directory brief with README read and every page cited: code=%d, want 0 (msg=%q)", code, msg)
+			t.Fatalf("primary-less directory brief with every page read and cited: code=%d, want 0 (msg=%q)", code, msg)
 		}
 	})
 
