@@ -1,0 +1,149 @@
+# QUESTION: Does a peer's routes-received, read with `show bgp peer`, fall at an
+# RFC 7313 EoRR by exactly the routes the peer did not re-send during the
+# enhanced route refresh, and match what the RIB holds for the peer?
+# A unit test cannot decide it: the units in bgp/reactor drive the session's
+# received route set directly, while this asks whether the count an operator
+# reads through the real command follows the ROUTE-REFRESH markers a live peer
+# sends on the wire, beside the RIB's own purge (bgp-rib handleEoRRForPeer).
+#
+# RFC 7313 Section 4: "When a BGP speaker receives an EoRR message from a peer,
+# it MUST immediately remove any routes from the peer that are still marked as
+# stale for that <AFI, SAFI>."
+#
+# VALIDATES: spec-cli-command-rationalization-show-bgp-peer AC-9. The peer
+# mirrors Ze's capabilities, so Enhanced Route Refresh (code 70) is negotiated.
+# It announces 10.0.0.0/24 to 10.0.9.0/24: routes-received 10. Behind a fence
+# route Ze sends it (192.0.2.0/24), it sends a BoRR for ipv4/unicast,
+# re-announces 10.0.0.0/24 to 10.0.6.0/24 with no withdrawal, and sends the
+# EoRR: routes-received 7, and the RIB holds the 7 re-sent routes and none of
+# the 3 left to the purge. Behind a second fence (198.51.100.0/24) it announces
+# 10.0.10.0/24 to 10.0.12.0/24: routes-received 10, the family's maximum, and
+# the session stays Established (the reject below guards the whole session).
+# The answer of `show bgp peer 127.0.0.1 | json` is {"data":[row],"pipe":[...]};
+# the needle matches the one row's field.
+# PREVENTS: a session that keeps the stale set past the EoRR: routes-received
+# stays 10 where the RIB holds 7, and the 3 new routes cross the maximum and
+# tear the session down with Cease 6/1.
+#
+# Red walk (the main thread's): make Session.applyReceivedRefreshMarker skip
+# purgeStale at the EoRR, rebuild, and the step expecting "routes-received":7
+# fails while the RIB holds 7; restore, rebuild, green.
+#
+# Route hex (AS_PATH [65001], ORIGIN IGP, NEXT_HOP 127.0.0.1):
+#   10.0.0.0/24 .. 10.0.9.0/24 in one UPDATE (length 0x53)
+#   10.0.0.0/24 .. 10.0.6.0/24 in one UPDATE (length 0x47)
+#   10.0.10.0/24 .. 10.0.12.0/24 in one UPDATE (length 0x37)
+#   BoRR ipv4/unicast (AFI 1, Subtype 1, SAFI 1): ...00170500010101
+#   EoRR ipv4/unicast (AFI 1, Subtype 2, SAFI 1): ...00170500010201
+#   Ze's maximum-prefix Cease 6/1, data AFI 1 SAFI 1 bound 10: ...001C0306010001010000000A
+
+option=timeout:value=60s
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=50s
+option=linger:value=true
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+# Stage 0: 10 routes, then Ze's End-of-RIB.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF005302000000144001010040020602010000FDE9400304C6336401180A0000180A0001180A0002180A0003180A0004180A0005180A0006180A0007180A0008180A0009
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=stage-initial
+# Stage 1: behind fence 192.0.2.0/24, BoRR, 7 of the 10 routes again, EoRR.
+expect=bgp:conn=1:seq=2:contains=18C00002
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF004702000000144001010040020602010000FDE9400304C6336401180A0000180A0001180A0002180A0003180A0004180A0005180A0006
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=stage-refreshed
+# Stage 2: behind fence 198.51.100.0/24, 3 new routes: the family reaches its maximum.
+expect=bgp:conn=1:seq=3:contains=18C63364
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003702000000144001010040020602010000FDE9400304C6336401180A000A180A000B180A000C
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=stage-full
+# Ze's maximum-prefix Cease never reaches the peer.
+reject=bgp:conn=1:pattern=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001C0306010001010000000A
+EOF_PEER
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# Stage 0: Enhanced Route Refresh negotiated, 10 routes received.
+await-file stage-initial
+has show bgp peer 127.0.0.1 | session-facts => "enhanced-route-refresh":true
+has show bgp peer 127.0.0.1 | json => "routes-received":10
+
+# Stage 1: the EoRR drops the 3 routes the peer did not re-send.
+route 127.0.0.1 update text origin igp nhop 10.0.0.1 nlri add 192.0.2.0/24
+await-file stage-refreshed
+has show bgp peer 127.0.0.1 | json => "routes-received":7
+has show bgp rib | received | limit peer 127.0.0.1 => 10.0.0.0/24
+has show bgp rib | received | limit peer 127.0.0.1 => 10.0.1.0/24
+has show bgp rib | received | limit peer 127.0.0.1 => 10.0.2.0/24
+has show bgp rib | received | limit peer 127.0.0.1 => 10.0.3.0/24
+has show bgp rib | received | limit peer 127.0.0.1 => 10.0.4.0/24
+has show bgp rib | received | limit peer 127.0.0.1 => 10.0.5.0/24
+has show bgp rib | received | limit peer 127.0.0.1 => 10.0.6.0/24
+lacks show bgp rib | received | limit peer 127.0.0.1 => 10.0.7.0/24
+lacks show bgp rib | received | limit peer 127.0.0.1 => 10.0.8.0/24
+lacks show bgp rib | received | limit peer 127.0.0.1 => 10.0.9.0/24
+
+# Stage 2: 3 new routes bring the family to its maximum, and the session stays up.
+route 127.0.0.1 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file stage-full
+has show bgp peer 127.0.0.1 | json => "routes-received":10
+has show bgp rib | received | limit peer 127.0.0.1 => 10.0.12.0/24
+has show bgp peer 127.0.0.1 | json => "state":"established"
+say ENHANCED-REFRESH-EORR: routes-received followed the EoRR purge
+EOF_SCRIPT
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast {
+					prefix {
+						maximum 10
+						count installed
+					}
+				}
+			}
+			capability {
+				graceful-restart disable
+				route-refresh enable
+			}
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=ENHANCED-REFRESH-EORR: routes-received followed the EoRR purge
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL
