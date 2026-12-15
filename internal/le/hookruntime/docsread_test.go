@@ -1310,3 +1310,96 @@ func TestDocsGateMessagesHonorNoColor(t *testing.T) {
 	}
 	assertPlainSTE(t, "writeDocsRead-warn", msg)
 }
+
+// TestWriteDocsReadTestFileOwesWhatItsProductionSiblingOwes proves a _test.go
+// edit owes the subsystem README.md, the primary design doc and the pages its
+// own // Design: header names, as a production file of the same package does.
+// The pages docindex adds for a test file (its stem file's header, or with no
+// stem file the header of every production file in the package) are listed as
+// advisory, and a production file still owes its own declared pages.
+// VALIDATES: writeDocsRead on an Edit of a test file with no stem file and of
+// one with a stem file, before and after the owed reads, and on an Edit of the
+// production sibling with the same reads.
+// PREVENTS: a test file in a large package (the BGP reactor) owing the union
+// of every page its production files declare, which no agent could read.
+func TestWriteDocsReadTestFileOwesWhatItsProductionSiblingOwes(t *testing.T) {
+	const (
+		subDir      = "internal/component/sample"
+		primaryRel  = "docs/architecture/component/sample.md"
+		advisoryRel = "docs/architecture/component/sample-advisory.md"
+		crossARel   = "docs/architecture/component/sample-cross-a.md"
+		crossBRel   = "docs/architecture/component/sample-cross-b.md"
+		ownRel      = "docs/architecture/component/sample-test.md"
+		sampleRel   = subDir + "/sample.go"
+		otherRel    = subDir + "/other.go"
+		noStemRel   = subDir + "/sample_reclaim_test.go"
+		stemRel     = subDir + "/sample_test.go"
+	)
+	root := t.TempDir()
+	readmeRel := seedCoveredSubsystemFixture(t, root, subDir, primaryRel, advisoryRel)
+	for _, page := range []string{crossARel, crossBRel, ownRel} {
+		writeFixtureFile(t, root, page, "# "+page+"\n\nCross-cutting page.\n")
+	}
+	writeFixtureFile(t, root, sampleRel,
+		"// Design: "+primaryRel+" -- primary\n// Design: "+crossARel+" -- cross a\n\npackage sample\n\nconst value = 1\n")
+	writeFixtureFile(t, root, otherRel,
+		"// Design: "+crossBRel+" -- cross b\n\npackage sample\n\nconst other = 1\n")
+	testFile := "// Design: " + ownRel + " -- the test's own page\n\npackage sample\n\nconst probe = 1\n"
+	writeFixtureFile(t, root, noStemRel, testFile)
+	writeFixtureFile(t, root, stemRel, testFile)
+
+	judge := func(sessionID, rel, oldText, newText string) *verdict {
+		t.Helper()
+		ctx, ok := newContext(Payload{SessionID: sessionID, ToolName: toolEdit, ToolInput: map[string]any{
+			toolInputFilePath: filepath.Join(root, filepath.FromSlash(rel)),
+			"old_string":      oldText,
+			"new_string":      newText,
+		}}, root)
+		if !ok {
+			t.Fatal("newContext failed")
+		}
+		return writeDocsRead(ctx)
+	}
+
+	cases := []struct {
+		name     string
+		rel      string
+		advisory []string
+	}{
+		{"no-stem-file", noStemRel, []string{crossARel, crossBRel}},
+		{"stem-file", stemRel, []string{crossARel}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sessionID := "sess-docsread-testfile-" + tc.name
+			refused := judge(sessionID, tc.rel, "probe = 1", "probe = 2")
+			if refused == nil || refused.code != 2 {
+				t.Fatalf("unread test-file edit = %+v, want BLOCKED exit 2", refused)
+			}
+			var owed string
+			for _, page := range tc.advisory {
+				owed = requireOwedThenAdvisory(t, "test-file refusal", refused.message, page)
+			}
+			for _, want := range []string{readmeRel, primaryRel, ownRel} {
+				if !strings.Contains(owed, want) {
+					t.Errorf("test-file refusal does not owe %q:\n%s", want, refused.message)
+				}
+			}
+
+			markDocsRead(t, root, sessionID, "", readmeRel, primaryRel, ownRel)
+			if after := judge(sessionID, tc.rel, "probe = 1", "probe = 2"); after != nil {
+				t.Fatalf("test-file edit after README, primary and own pages = %+v, want allowed", after)
+			}
+
+			// The production sibling, with the same reads, still owes its own declared page.
+			sibling := judge(sessionID, sampleRel, "value = 1", "value = 2")
+			if sibling == nil || sibling.code != 2 {
+				t.Fatalf("production edit without its declared page = %+v, want BLOCKED exit 2", sibling)
+			}
+			siblingOwed, _, _ := strings.Cut(sibling.message, "Advisory cross-cutting pages (optional):")
+			if !strings.Contains(siblingOwed, crossARel) {
+				t.Errorf("production refusal does not owe %q:\n%s", crossARel, sibling.message)
+			}
+		})
+	}
+}

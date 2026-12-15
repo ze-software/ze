@@ -174,7 +174,8 @@ func writeDocsRead(ctx context) *verdict {
 }
 
 // checkCodeDocsRead enforces required subsystem README.md, primary design doc,
-// and declared // Design: reads for one code edit.
+// and declared // Design: reads for one code edit. A _test.go file owes what a
+// production file of its package owes (codeEditOwedPages).
 func checkCodeDocsRead(ctx context, checkout documentCheckout, rel string) *verdict {
 	if isGeneratedGoTarget(ctx, checkout.root, rel) {
 		return nil
@@ -184,7 +185,8 @@ func checkCodeDocsRead(ctx context, checkout documentCheckout, rel string) *verd
 		return docsGateErrorVerdict(checkout.root, "could not resolve required design docs for "+checkout.name(rel)+": "+err.Error(),
 			"Repair the unreadable header, README, or anchor index, then try again.")
 	}
-	if len(cov.RequiredPages) == 0 {
+	required, candidates := codeEditOwedPages(ctx, checkout.root, rel, cov)
+	if len(required) == 0 {
 		return nil
 	}
 	mode, modeErr := resolveDocsGateMode(checkout.root)
@@ -200,11 +202,11 @@ func checkCodeDocsRead(ctx context, checkout documentCheckout, rel string) *verd
 		return docsGateErrorVerdict(checkout.root, "could not read the doc-read ledger for "+checkout.name(rel)+": "+err.Error(),
 			"Read the required pages again with the Read tool, then try again.")
 	}
-	unread := collectUnreadPages(ctx, checkout, ledger, cov.RequiredPages)
+	unread := collectUnreadPages(ctx, checkout, ledger, required)
 	if len(unread) == 0 {
 		return nil
 	}
-	advisory := collectAdvisoryPages(cov.AnchorPages, cov.RequiredPages)
+	advisory := collectAdvisoryPages(candidates, required)
 	return &verdict{mode.code, formatCodeUnreadMessage(checkout, rel, unread, advisory, mode)}
 }
 

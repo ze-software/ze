@@ -294,6 +294,32 @@ func resolveCodePathCoverage(
 	return cov, nil
 }
 
+// codeEditOwedPages returns the pages a code edit of rel owes and the
+// candidates its refusal lists as advisory. A production file owes
+// cov.RequiredPages, which resolveCodePathCoverage narrowed to its own
+// // Design: header, and lists its anchor pages. A _test.go file owes what a
+// production file of its package owes: the subsystem README.md, the primary
+// design doc, and the pages its own // Design: header names. docindex gives a
+// test file its stem file's pages too, or, with no stem file, the pages every
+// production file of the package declares; for the BGP reactor that union is
+// some 44 cross-cutting pages. Those stay in cov for writeDocsCovered, and here
+// they join the anchor pages as advisory.
+func codeEditOwedPages(ctx context, root, rel string, cov docindex.PathCoverage) (required, candidates []string) {
+	if !strings.HasSuffix(rel, docsTestGoSuffix) {
+		return cov.RequiredPages, cov.AnchorPages
+	}
+	candidates = slices.Concat(cov.DeclaredPages, cov.AnchorPages)
+	proposed, ok := proposedEditContent(ctx)
+	// An Edit whose old_string does not match keeps the on-disk coverage, as
+	// resolveCodePathCoverage does for a production file.
+	if !ok {
+		return cov.RequiredPages, candidates
+	}
+	own := validatedDesignPages(root, proposed)
+	required = docindex.BuildRequiredPages(cov.SubsystemReadme, cov.PrimaryDesignDoc, own, nil, false)
+	return required, candidates
+}
+
 // validatedDesignPages extracts deduplicated, checkout-contained regular file
 // paths from // Design: headers in content.
 func validatedDesignPages(root, content string) []string {
