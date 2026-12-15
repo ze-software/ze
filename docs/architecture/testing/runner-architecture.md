@@ -781,7 +781,7 @@ of them has to start that one.
 | `chaos` | `le chaos run --in-process --web :<port>` | `http` | 1 |
 | `daemon` | `ze start <config> --web <port>`, adding `--insecure-web` only without auth declarations; one BGP peer never connects | `https` | 1 |
 
-The looking glass gets a peer because its pages read `show bgp`: without
+The looking glass gets a peer because its pages read `show bgp peer`: without
 one, every assertion would run against an empty table. `le chaos run` is a second
 compile of `cmd/ze` under different tags, so it is built only when a selected
 test asks for it, beside the `ze` binary the run is using.

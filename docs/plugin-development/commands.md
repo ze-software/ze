@@ -677,7 +677,7 @@ Three rules decide whether your command CAN have an alias.
 - **The pipe layer selects. It does not compute.** `select` keeps named keys and
   drops the rest, and no operator renames a key, adds two numbers, or counts
   matching rows. Your handler MUST emit the aggregate fields beside the detail
-  rows, as siblings at one level. `show bgp | peers` (`select peers`) is the
+  rows, as siblings at one level. `show host | cpu` (`get cpu`) is the
   worked alias example, while `show bgp rpki | summary` uses a declared
   `summary` override (`Argument: "none"`) to skip serializing `cache-servers`.
 - **The name MUST be free.** It cannot be a built-in operator name, a pipe filter

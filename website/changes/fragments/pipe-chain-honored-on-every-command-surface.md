@@ -24,7 +24,7 @@ and REST and gRPC streams apply it to each event. A double-quoted value is one
 argument anywhere on the line, and an unfinished quote is refused with its
 column. The RIB's scope, filter and count words are pipe operations only:
 `show bgp rib received count` is refused with `show bgp rib | received |
-count` as the fix, and `show bgp peer <name> rib | received` replaces the
+count` as the fix, and `show bgp rib | limit peer <name> | received` replaces the
 scope typed after `rib`. `show command help <command>` and
 `ze help command '|' json` list every pipe operation a command answers to in one
 `pipe-operations` list, which `|` completion offers. REST, gRPC and the MCP

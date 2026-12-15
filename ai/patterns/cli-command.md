@@ -64,22 +64,22 @@ ze data list
 
 The YANG tree defines the dispatch path. Display commands and action commands follow two distinct selector rules, enforced by static grammar rules `R10` and `R11` (`./le cli grammar`):
 
-- **Display commands (`show`, `monitor`):** Stop at the subject with no item selector before the pipe. Bare `show <noun>` enumerates all items in lightweight form (`show bgp peer`, `show interface`, `show l2tp session`). Single-item narrowing uses a command-declared server-side pipe operation `| limit <key> <val>` naming its registered YANG key(s) (`PipeFilter.Keys`, autocompleted on Tab after `| limit `). Full detail uses declared server-side `| extensive` (`ArgNone`), never a `detail` subcommand. Static rule `R10` forbids mandatory item-selector leaves on visible `show`/`monitor` commands (exempting Class A computation inputs like `show route lookup <ip>` and `ze:modifier` groups).
+- **Display commands (`show`, `monitor`):** Stop at the subject with no item selector before the pipe. Bare `show <noun>` enumerates all items in lightweight form (`show interface`, `show l2tp session`); `show bgp peer` answers every peer's full row. Single-item narrowing uses a command-declared server-side pipe operation `| limit <key> <val>` naming its registered YANG key(s) (`PipeFilter.Keys`, autocompleted on Tab after `| limit `). Full detail uses declared server-side `| extensive` (`ArgNone`), never a `detail` subcommand. Static rule `R10` forbids mandatory item-selector leaves on visible `show`/`monitor` commands (exempting Class A computation inputs like `show route lookup <ip>` and `ze:modifier` groups).
 - **Action commands (`request`, `create`, `delete`, `update`, `clear`, `send`, `set`, `debug`):** Keep their mandatory selector before the pipe, because an action has no answer to narrow and an omitted pipe must never turn a mutation into a wildcard. Typed-member actions introduce the selector with a keyword (`clear interface name <n> counters`, `request plugin restart name <n>`). Peer actions keep the peer selector positionally immediately after `peer` or `send bgp` (`request peer <sel> teardown`, `delete bgp peer <sel>`, `update bgp peer <sel> prefix`, `send bgp <sel> ...`). Action commands never declare `limit` or `extensive`.
 
 Do not expose a user-facing `selector` keyword on any command.
 
 #### Peer Selector Mechanism
 
-- **Display peer commands** (`show bgp peer`, `show bgp peer history`, `show bgp peer rib`, `show bgp rib`, `show policy chain`, `show policy test`) take no selector on the command path. They declare `limit` with `Keys: []string{"peer"}` via `command.RegisterPipeFilters`; `partitionPipeChain` delivers `PipeOperation{Name: "limit", Args: ["peer", "<sel>"]}` in `ValidatedArgs.PipeOperations()` (and `rpc.ExecuteCommandInput.Pipe` for plugins), and handlers pass `<sel>` to `peersel.ParseDefault`.
+- **Display peer commands** (`show bgp peer`, `show bgp rib`, `show policy chain`, `show policy test`) take no selector on the command path. They declare `limit` with `Keys: []string{"peer"}` via `command.RegisterPipeFilters`; `partitionPipeChain` delivers `PipeOperation{Name: "limit", Args: ["peer", "<sel>"]}` in `ValidatedArgs.PipeOperations()` (and `rpc.ExecuteCommandInput.Pipe` for plugins), and handlers pass `<sel>` to `peersel.ParseDefault`.
 - **Action peer commands** (`request peer <sel> ...`, `delete bgp peer <sel>`, `update bgp peer <sel> ...`, `clear bgp rib ... <sel>`, `send bgp <sel> ...`) declare or inherit a mandatory YANG `leaf selector` and set `RequiresSelector: true` on `RPCRegistration` so the dispatcher rejects any invocation without an explicit peer selector before the handler runs.
 
 ```
 # Display commands (selector narrows through a pipe):
-show bgp peer                                       # lightweight overview of every peer
-show bgp peer | limit peer edge1 | extensive        # full detail for edge1, gathered server-side
+show bgp peer                                       # every peer's row, with every detail field
+show bgp peer | limit peer edge1                    # edge1's row alone
 show bgp peer | limit peer edge1 | capabilities     # negotiated capabilities for edge1
-show bgp peer history | limit peer edge1            # FSM transition history for edge1
+show bgp peer | limit peer edge1 | history          # FSM transition history for edge1
 show bgp rib | limit peer 10.0.0.1                  # RIB routes for 10.0.0.1
 
 # Action commands (mandatory positional selector before the pipe):
@@ -94,7 +94,7 @@ Accepted peer selector values (`peersel.ParseDefault`): `*` (all), `192.168.1.1`
 
 | Class | Pattern | Examples |
 |-------|---------|----------|
-| **Display query** | `show\|monitor <subject> [\| limit <key> <val>] [\| extensive]` | `show version`, `show bgp peer`, `show bgp peer \| limit peer edge1 \| extensive`, `show interface \| limit name eth0 \| extensive`, `show interface \| limit type dummy`, `show l2tp session \| limit id 42` |
+| **Display query** | `show\|monitor <subject> [\| limit <key> <val>] [\| extensive]` | `show version`, `show bgp peer`, `show bgp peer \| limit peer edge1`, `show interface \| limit name eth0 \| extensive`, `show interface \| limit type dummy`, `show l2tp session \| limit id 42` |
 | **Display Class A (subject input)** | `show\|monitor <subject> <input-args>` | `show route lookup <ip>`, `show tcp-check <host> <port>` |
 | **Typed-selector action** | `ACTION <subject> <selector-kind> <val> [ARGS]` | `create interface dummy name d0`, `clear interface name eth0 counters`, `request plugin restart name bgp-rs`, `update fleet divergence name edge-01 adopt version <hash>` |
 | **Peer-scoped action** | `ACTION peer <sel> <verb> [ARGS]` / `send bgp <sel> <form>` | `request peer 192.0.2.1 teardown`, `delete bgp peer edge1`, `update bgp peer * prefix`, `send bgp * unicast <prefix>` |
@@ -105,13 +105,12 @@ Accepted peer selector values (`peersel.ParseDefault`): `*` (all), `192.168.1.1`
 **show (read-only display — bare enumeration + `| limit <key> <val>` / `| extensive`):**
 ```
 show version
-show bgp                         show bgp | summary
-show bgp family <afi> <safi>     show bgp peer
-show bgp peer | limit peer <sel> | extensive
+show bgp                         show bgp | summary           show bgp | status
+show bgp peer                    show bgp peer | limit family <afi/safi>
+show bgp peer | limit peer <sel>
 show bgp peer | limit peer <sel> | capabilities
 show bgp peer | limit peer <sel> | statistics
-show bgp peer history | limit peer <sel>
-show bgp peer rib | limit peer <sel>
+show bgp peer | limit peer <sel> | history
 show bgp rib | limit peer <sel>
 show policy chain [import|export] | limit peer <sel>
 show policy test <import|export> update <hex> | limit peer <sel>

@@ -271,7 +271,7 @@ the OpenSent path.
 
 A sub-state is cleared by any transition out of its parent state in `FSM.change`,
 so no handler can leave one behind. `Peer.bfdSubState` reads `FSM.BfdSubState` and
-`show bgp` and `show bgp | extensive` render it as `bfd-sub-state`, which is the
+`show bgp peer` renders it as `bfd-sub-state`, which is the
 visibility Section 11 asks for. The key is written only while a session is
 waiting, so a peer that is not carries none.
 
@@ -301,7 +301,7 @@ KEEPALIVEs keep their existing fast path without this additional lock.
 <!-- source: internal/component/bgp/reactor/peer_bfd.go -- bfdSubState -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- addPeerDetailFields, fieldBFDSubState -->
 
-`show bgp` and `show bgp | extensive` leave the `remote-as` field out of a peer's row while a dynamic peer's AS is not yet negotiated, as the JSON events omit `remote.as`, rather than showing AS 0. An AS selector matches no such peer.
+`show bgp peer` leaves the `remote-as` field out of a peer's row while a dynamic peer's AS is not yet negotiated, as the JSON events omit `remote.as`, rather than showing AS 0. An AS selector matches no such peer.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- setRemoteAS, addPeerDetailFields, filterPeersBySelectorValue -->
 
 <!-- source: internal/component/bgp/fsm/state.go -- BfdSubState, SubStateOpenSentBfdUpPending, SubStateOpenSentConfirmedBfdUpPending -->
@@ -363,7 +363,7 @@ in each arm:
 
 ### Reading it
 
-`show bgp | limit peer <address> | extensive` carries it as `connect-retry-counter`, and
+`show bgp peer | limit peer <address>` carries it as `connect-retry-counter`, and
 Prometheus publishes it as the `ze_bgp_connect_retry_counter` gauge
 (`docs/guide/monitoring.md`). It is a gauge rather than a counter because the
 zeroing clauses make the value go down, which a Prometheus counter may not do.

@@ -40,7 +40,7 @@ Query the API:
 curl http://localhost:8081/api/v1/commands
 curl -X POST http://localhost:8081/api/v1/execute \
     -H "Content-Type: application/json" \
-    -d '{"command":"show bgp"}'
+    -d '{"command":"show bgp peer"}'
 ```
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- module ze-peer-cmd -->
 
@@ -209,8 +209,8 @@ selector value.
 
 | Method | Path | Maps to |
 |--------|------|---------|
-| `GET` | `/api/v1/peers` | `show bgp` |
-| `GET` | `/api/v1/peers/{name}` | `show bgp \| limit peer {name} \| extensive` |
+| `GET` | `/api/v1/peers` | `show bgp peer` |
+| `GET` | `/api/v1/peers/{name}` | `show bgp peer \| limit peer {name}` |
 | `DELETE` | `/api/v1/peers/{name}` | `request peer {name} teardown` |
 | `POST` | `/api/v1/peers/{name}/refresh/{family}` | `request peer {name} refresh family {family}` |
 | `GET` | `/api/v1/rib/{family}` | `show bgp rib \| limit family {family}` |
@@ -413,7 +413,7 @@ the `authorization` metadata key:
 
 ```python
 metadata = [('authorization', 'Bearer alice:password123')]
-stub.Execute(CommandRequest(command='show bgp'), metadata=metadata)
+stub.Execute(CommandRequest(command='show bgp peer'), metadata=metadata)
 ```
 
 `CommandRequest` carries the same optional pipe list as REST execute, as
@@ -434,7 +434,7 @@ plaintext loopback listener:
 ```
 grpcurl -plaintext localhost:50051 list
 grpcurl -plaintext localhost:50051 describe ze.api.v1.ZeService
-grpcurl -plaintext -d '{"command":"show bgp"}' \
+grpcurl -plaintext -d '{"command":"show bgp peer"}' \
     -H "authorization: Bearer alice:password123" \
     localhost:50051 ze.api.v1.ZeService/Execute
 ```

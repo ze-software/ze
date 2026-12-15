@@ -194,8 +194,8 @@ success. This confirms acceptance; completion still follows clean teardown.
 
 ```bash
 ze cli                                       # interactive CLI
-ze cli -c "show bgp"                         # single command
-ze show bgp                                  # read-only shorthand
+ze cli -c "show bgp peer"                    # single command
+ze show bgp peer                             # read-only shorthand
 ze cli -c "request peer transit teardown 2"  # one-shot command
 ```
 <!-- source: internal/component/cli/client/main.go -- Run -->
@@ -429,8 +429,7 @@ fi
 ### Peer Health
 
 ```bash
-ze cli -c "show bgp | peers"    # peer rows alone
-ze cli -c "show bgp"            # summary table with uptime and prefix counts
+ze cli -c "show bgp peer"            # peer rows with uptime and prefix counts
 ```
 
 Run `ze show doctor` against the running daemon when a peer is missing routes.
@@ -944,8 +943,7 @@ For bug reports, collect:
 ze --version                   # ze version
 ze config validate config.conf        # config validity
 ze status                      # daemon state
-ze cli -c "show bgp | peers"    # peer states
-ze cli -c "show bgp"            # session summary
+ze cli -c "show bgp peer"      # peer states and session summary
 ze env list -v                 # effective configuration
 ze signal quit                 # goroutine dump (kills daemon!)
 ```

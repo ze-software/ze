@@ -147,7 +147,7 @@ the authorization string is `"peer show routes"`, not
 `"peer 10.0.0.1 show routes"`.
 
 For operational commands entered at the CLI (the common case), the
-authorization string is exactly what the user typed: `show bgp`,
+authorization string is exactly what the user typed: `show bgp peer`,
 `clear counters`, etc. Configuration mode is different, and the next section
 covers it.
 <!-- source: internal/component/plugin/server/command.go -- isAuthorized -->
@@ -568,7 +568,7 @@ system {
 }
 ```
 
-For user `ops`, the command `show bgp` matches entry 10 in
+For user `ops`, the command `show bgp peer` matches entry 10 in
 `restricted` (allow). The command `kill` matches entry 10 in
 `ops-extra` (deny). An unmatched command like `summary` falls to the
 first profile's default (deny).
@@ -693,7 +693,7 @@ profile "test" run: entry 10: invalid regex "[broken": error parsing regexp: mis
 
 | Attempt | Why it fails | Use this instead |
 |---------|-------------|------------------|
-| Matching on IP addresses with prefix mode | Prefix matches the command stem, not individual tokens in the middle | Use `regex true` with a pattern like `"^show bgp \\| limit peer 10\\.0\\.0\\.1$"` |
+| Matching on IP addresses with prefix mode | Prefix matches the command stem, not individual tokens in the middle | Use `regex true` with a pattern like `"^show bgp peer \\| limit peer 10\\.0\\.0\\.1$"` |
 | Using `match "show"` to allow all show commands and denying specific ones with higher entry numbers | The first match wins; entry 10 `allow "show"` matches before entry 20 `deny "show bgp secret"` | Put the more specific `deny` entry at a lower number than the broader `allow` |
 | Expecting regex to be anchored by default | Go regex `MatchString` matches anywhere in the string; `"restart"` matches `"show restart status"` | Anchor explicitly: `"^restart( \|$)"` |
 | Referencing a profile name that does not exist | Commit and `ze config validate` refuse it with `no profile "<name>" is configured: name one of "<names>"` (`default-profile` for RADIUS), listing the defined profiles and the built-in `admin` and `read-only`, which are always accepted. A user's `profile`, a `tacacs-profile`'s `profile` and the RADIUS `default-profile` declare the `authz-profile` reference source | Define the profile in the same commit, or name one that exists |

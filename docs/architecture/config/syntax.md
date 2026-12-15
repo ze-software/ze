@@ -2205,7 +2205,7 @@ Every auto-inserted member — built-in `loop-detection` on import, trailing
 `next-hop:auto` on export, and plugin-declared `FilterInsertions` — is published
 through the shared `filterapi.ImpliedFilter` seam (`Policy.Implied`) carrying
 direction, position (`head`/`tail`), reference, and `implied-by` reason for
-`| implied` (`spec-bus-2`), while `show bgp | extensive` displays the effective
+`| implied` (`spec-bus-2`), while `show bgp peer` displays the effective
 `export-policy` filter list including `next-hop:auto`.
 
 There is no mandatory filter an operator cannot configure, and no `overrides`

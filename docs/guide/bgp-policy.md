@@ -58,7 +58,7 @@ group, and peer references, and on export Ze appends built-in `next-hop:auto` at
 the tail unless an unconditional `next-hop:self`, `next-hop:unchanged`, or
 `next-hop:auto` is already present. All auto-inserted chain members (built-in
 steps and plugin insertions alike) are exposed through `Policy.Implied` for
-`| implied` (`spec-bus-2`), and `show bgp | extensive` shows the effective
+`| implied` (`spec-bus-2`), and `show bgp peer` shows the effective
 `export-policy` list including `next-hop:auto`.
 The most-specific configured direction supplies its final decision; references
 inherited from less-specific levels are not replaced. Each configured direction

@@ -1960,7 +1960,7 @@ plugin-declared `FilterInsertions` (`insertDeclaredFilters`) — is recorded on
 `filterapi.Policy` as a `filterapi.ImpliedFilter` (carrying direction, position
 `head` or `tail`, reference, and `implied-by` reason) so `| implied`
 (`spec-bus-2`) displays every extra chain member alongside the operator's
-written filter list without hardcoding BGP names, while `show bgp peer | extensive` displays
+written filter list without hardcoding BGP names, while `show bgp peer` displays
 the effective `export-policy` filter list including `next-hop:auto`. A plugin can ask the config
 loader to insert a member into the list of each peer whose config needs it, in a daemon that
 runs the plugin (`registry.LoadedPlugins`): its Stage 1

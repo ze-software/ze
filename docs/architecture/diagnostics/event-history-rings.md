@@ -6,7 +6,7 @@ no debug logging and no external tooling. Three rings supply it.
 | Ring | Records | Command |
 |------|---------|---------|
 | global event ring | every event that reaches `deliverEvent()` | `show event recent [\| limit namespace <name>] [\| limit operation <id>] [\| first <N>]`, `show event namespaces` |
-| per-peer BGP FSM | session FSM transitions | `show bgp \| history` (narrow with `\| limit peer <sel>`) |
+| per-peer BGP FSM | session FSM transitions | `show bgp peer \| history` (narrow with `\| limit peer <sel>`) |
 | per-tunnel and per-session L2TP FSM | tunnel and session state transitions | `show l2tp tunnel history \| limit id <tid>`, `show l2tp session history \| limit id <sid>` |
 
 <!-- source: internal/component/plugin/server/event_ring.go -- EventRing, Append, EventRecord, AppendWithMeta, appendWithOp, SnapshotWithOp -->
@@ -59,6 +59,15 @@ even when every subscriber rejected the event.
 **BGP peer history belongs to the `Peer` struct instance.** Remove a peer and
 add it back and the history starts fresh, because the old struct is collected.
 
+**BGP peer history is read by the peer's full identity, its address and port.**
+The reactor keys its peers by address and port, so two sessions configured on
+one address with different ports are two peers with two rings, and the history
+lookup takes the same key (`netip.AddrPortFrom(PeerInfo.Address,
+PeerInfo.ConfiguredPort)`) in one map read. A lookup by the address alone would
+answer one of the two peers for both.
+<!-- source: internal/component/bgp/reactor/reactor.go -- Reactor.PeerFSMHistory -->
+<!-- source: internal/component/plugin/types_bgp.go -- FSMHistoryProvider -->
+
 **L2TP rings hold 16 entries per tunnel and per session.** A tunnel handshake
 produces 3 to 5 transitions, so a ring covers several lifecycle iterations.
 
@@ -66,4 +75,4 @@ produces 3 to 5 transitions, so a ring covers several lifecycle iterations.
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
-| `show bgp \| history` returns uppercase session FSM names in `from` and `to`, together with `peer`, `address`, and the recorded `reason`. | internal/component/bgp/reactor/peer_run.go Peer.runOnce, internal/component/bgp/reactor/peer_session_end.go Peer.leaveSession, internal/component/bgp/reactor/peer_session_end.go Peer.sessionDown, internal/component/bgp/plugins/cmd/peer/peer.go buildPeerHistoryResponse | verified: traced the transition producers and command serializer | 2026-12-08 |
+| `show bgp peer \| history` returns uppercase session FSM names in `from` and `to`, together with `peer`, `address`, and the recorded `reason`. | internal/component/bgp/reactor/peer_run.go Peer.runOnce, internal/component/bgp/reactor/peer_session_end.go Peer.leaveSession, internal/component/bgp/reactor/peer_session_end.go Peer.sessionDown, internal/component/bgp/plugins/cmd/peer/peer.go buildPeerHistoryResponse | verified: traced the transition producers and command serializer | 2026-12-08 |

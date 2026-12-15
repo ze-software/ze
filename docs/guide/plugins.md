@@ -544,9 +544,9 @@ an OPEN or a NOTIFICATION included. `bgp:update` does not imply it.
 An operator at the CLI, over SSH or through the REST API is not a plugin
 participant and is not gated by this: their authority is the one AAA checks.
 
-For `cli:show bgp` reads from external endpoints (including ExaBGP scripts
+For `cli:show bgp peer` reads from external endpoints (including ExaBGP scripts
 running under `ze exabgp plugin` that issue `show neighbor`, `peer show`, or
-`status`), the overview handler enforces the same canonical per-peer bus
+`status`), the peer handler enforces the same canonical per-peer bus
 grant so a restricted endpoint sees only the peers its compiled bus policy
 admits. See [ExaBGP Compatibility Wrapper — `show neighbor` and `peer show`](../architecture/exabgp-bridge.md#show-neighbor-and-peer-show-are-answered-by-the-bridge)
 for the wrapper's reply profiles, configuration allowlist, and standalone
@@ -779,6 +779,7 @@ no drain of its own (`static`, `connected`, `kernel`, `as112`, `ipsec`, `l2tp`,
 | `fib-dummy` | FIB dummy: holds selected system RIB routes in memory and installs none. Refuses MPLS label batches so label protocols never advertise unforwarded labels. `show fib dummy`, `show fib dummy \| counters`, `ze_fibdummy_*` metrics. | -- (Bus events, no peer binding) |
 | `fib-p4` | FIB P4: programs P4 switch from system RIB via gRPC/P4Runtime (noop backend) | -- (Bus events, no peer binding) |
 | `fib-vpp` | FIB VPP: programs VPP FIB from system RIB via GoVPP. MPLS label push (IPRouteAddDel with LabelStack), swap/pop (MplsRouteAddDel), interface enable (SwInterfaceSetMplsEnable). | -- (Bus events, no peer binding) |
+| `address-group` | Sourced `policy address-group` owner (`url` and `dns` feeds, `system address-group` defaults): downloads HTTP/HTTPS prefix lists with conditional `ETag`/`Last-Modified` requests, resolves DNS names through `resolve:dns` on TTL, persists raw datasets and bounded change history in `statestore`, emits `address-group:dataset-stored`, enriches `show firewall ruleset`, and serves `show`/`update`/`clear policy address-group`. Auto-loads only when a `url` or `dns` group or `system address-group` is configured (`ConfigReads` on `policy`) | -- (Config-driven, `resolve:dns`, `address-group:dataset-stored`) |
 | `firewall-vpp` | VPP ACL backend for firewall: translates ze Match/Action types to VPP ACL rules, read-merge-write bindings preserving foreign ACLs | -- (registered as firewall backend) |
 | `firewall-wireguard` | Firewall-enforced [source access lists](source-access-lists.md#wireguard-source-access-through-the-firewall) for `interface wireguard <name>`: augments WireGuard interfaces with `allow-from`/`deny-from` (`ConfigReads` on `policy`), lowers disjoint winning regions into reserved table `ze_wireguard_source_access`, holds boot on data-plane mismatch | -- (Config-driven, depends on firewall, in-process only) |
 | `policy-routes` | Policy-based routing via nftables packet marking and kernel ip rules. Steers traffic to alternate routing tables or next-hops based on L3/L4 match criteria. [Guide](policy-routing.md) | -- (Config-driven, depends on firewall) |
@@ -808,6 +809,7 @@ no drain of its own (`static`, `connected`, `kernel`, `as112`, `ipsec`, `l2tp`,
 <!-- source: internal/plugins/fib/p4/register.go -- fib-p4 registration -->
 <!-- source: internal/plugins/fib/kernel/register.go -- fib-kernel registration -->
 <!-- source: internal/plugins/fib/dummy/register.go -- init, commandDecls -->
+<!-- source: internal/plugins/addressgroup/register.go -- address-group registration -->
 <!-- source: internal/plugins/firewall/vpp/register.go -- firewall-vpp backend registration -->
 <!-- source: internal/component/firewall/plugins/wireguard/register.go -- firewall-wireguard registration -->
 <!-- source: internal/plugins/imageserver/register.go -- imageserver registration -->

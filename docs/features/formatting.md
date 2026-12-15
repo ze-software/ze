@@ -56,8 +56,8 @@ also be set permanently through YANG config.
 Append a format operator to one command, shell-like:
 
 ```
-show bgp | table
-show bgp | json compact
+show bgp peer | table
+show bgp peer | json compact
 ```
 
 A chain takes one format operator: `json`, `ndjson`, `table`, `text`, `yaml`
@@ -101,7 +101,7 @@ still apply `resolve` and `origin` to their legend addresses through the shared
 ### Scripting against the daemon: `| raw`
 
 The SSH exec channel is two surfaces at once. An operator running
-`ssh <host> 'show bgp'` gets the format `environment cli format
+`ssh <host> 'show bgp peer'` gets the format `environment cli format
 default` names. A program that parses the answer wants the data behind that
 rendering, and it must not change the day an operator changes the default.
 
@@ -112,7 +112,7 @@ totals, as in `show interface`'s `{"interfaces": [...]}` or `show bfd`'s
 `{"sessions": [...]}`:
 
 ```
-ssh ze-host 'show bgp | raw'
+ssh ze-host 'show bgp peer | raw'
 ```
 
 `| json` is a renderer, not this. It unwraps a single-key object holding an
@@ -148,10 +148,10 @@ operators to any captured JSON via `ze pipe`:
 
 ```
 ze show host | ze pipe table
-ze show bgp | ze pipe match established
-ze show bgp | ze pipe count
-ze show bgp | ze pipe yaml
-ze show bgp | ze pipe first 5
+ze show bgp peer | ze pipe match established
+ze show bgp peer | ze pipe count
+ze show bgp peer | ze pipe yaml
+ze show bgp peer | ze pipe first 5
 ```
 
 `ze pipe` reads stdin (up to 256 MB), applies the pipe chain given as
@@ -202,7 +202,7 @@ writes: a `blob` command's answer travels in a `doc` head.
 still shows it:
 
 ```
-show bgp | json | save /tmp/peers.json
+show bgp peer | json | save /tmp/peers.json
 ```
 
 It writes the answer you are looking at, wherever `| save` sits in the chain.
@@ -254,8 +254,8 @@ command that declares nothing renders every column alphabetically, as before.
 `| select`, `| hide` and `| fill` change that order for one answer
 ([Choose the columns](../guide/cli.md#choose-the-columns-select-hide-and-fill)).
 
-`show bgp` declares the order an operator reads a peer in, and
-`ze help command "show bgp" '|' json` prints it whole under `column-orders`. The
+`show bgp peer` declares the order an operator reads a peer in, and
+`ze help command "show bgp peer" '|' json` prints it whole under `column-orders`. The
 columns come in the order you read a peer in:
 
 - which peer the row is about

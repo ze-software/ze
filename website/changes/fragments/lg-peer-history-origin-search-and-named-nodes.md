@@ -6,7 +6,7 @@ feature: looking-glass
 
 ## Before
 
-In `show bgp` output, each peer's `description` held the name of the group the
+In `show bgp peer` output, each peer's `description` held the name of the group the
 peer belongs to. The text written in a peer's `description` configuration leaf
 appeared nowhere: the daemon accepted it and never showed it. A peer outside
 any group had an empty `description`.
@@ -38,7 +38,7 @@ until the neighbor timed out and connected again.
 
 ## After
 
-In `show bgp` output, `description` no longer holds the group name. It holds
+In `show bgp peer` output, `description` no longer holds the group name. It holds
 the text of the peer's `description` configuration leaf, written on the peer or
 inherited from its group, and it is empty when the configuration states none.
 A new `group` key holds the group name that `description` used to carry, and

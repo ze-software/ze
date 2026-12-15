@@ -188,7 +188,7 @@ unmarshal it back into a `map[string]any` for template rendering.
     (`renderGraphText`, `graph.go`).
 14. **Looking glass live peers.** `GET /lg/events` → `handleUIEvents`
     (`internal/component/lg/handler_ui.go`) is its own poll-and-render SSE
-    loop (not `sseSnapshotStream`): every 5s it re-dispatches `show bgp`
+    loop (not `sseSnapshotStream`): every 5s it re-dispatches `show bgp peer`
     (`cmdBGPOverview`, `internal/component/lg/handler_api.go`), renders `peersTableBody` to a string (`renderToString`,
     `internal/component/lg/render.go`), and pushes it as an UNNAMED message
     with each embedded newline continued as its own `data:` line. htmx 4 swaps

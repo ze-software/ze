@@ -220,8 +220,8 @@ The exact policy is an IXP decision. Keep policy objects named and reviewable ra
 After applying the configuration:
 
 ```console
-ze cli -c "show bgp"
-ze cli -c "show bgp | limit peer member-a | capabilities"
+ze cli -c "show bgp peer"
+ze cli -c "show bgp peer | limit peer member-a | capabilities"
 ze cli -c "show bgp rib | status"
 ze cli -c "show bgp rib | limit peer member-a"
 ze cli -c "show warnings"

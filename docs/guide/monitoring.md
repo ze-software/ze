@@ -25,7 +25,7 @@ streams BGP events.
 The dashboard, and the `monitor ping` and `monitor traceroute` views, are
 authorized as the command you typed, the same way the streams are: a user
 whose authorization profile denies `monitor bgp` sees the authorization
-refusal and no dashboard opens, even when the profile allows the `show bgp`
+refusal and no dashboard opens, even when the profile allows the `show bgp peer`
 the dashboard reads. The
 command is recorded in the accounting log from the moment the view opens to
 the moment it closes.
@@ -82,7 +82,7 @@ at most once:
 
 | Filter | Example | Description |
 |--------|---------|-------------|
-| `peer` | `\| limit peer upstream1` | Show events for the peers a selector matches, as `show bgp \| limit peer` reads it: an address, a name, a list, a glob or `as<N>`, and `!` excludes |
+| `peer` | `\| limit peer upstream1` | Show events for the peers a selector matches, as `show bgp peer \| limit peer` reads it: an address, a name, a list, a glob or `as<N>`, and `!` excludes |
 | `event` | `\| limit event update,state` | Keep the listed event types (comma-separated) |
 | `event` | `\| limit event !keepalive` | Leave the listed event types out |
 | `direction` | `\| limit direction received` | Only received or sent events |
@@ -668,7 +668,7 @@ It is a GAUGE, not a counter. Those operator resets make the value go down, and
 a Prometheus counter that goes down reads as a counter reset to `rate()`. Use
 the value directly, not a rate: it already IS a count.
 
-Read the same number per peer with `show bgp | limit peer <address> | extensive`, field
+Read the same number per peer with `show bgp peer | limit peer <address>`, field
 `connect-retry-counter`.
 <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics -->
 <!-- source: internal/component/bgp/reactor/session_handlers.go -- handleOpen -->
@@ -934,7 +934,7 @@ Untrusted wire parse errors and IKE datagram send failures are counted here rath
 For scripting, use `-c` to execute a single command and exit:
 
 ```
-ze cli -c "show bgp"
+ze cli -c "show bgp peer"
 ze cli -c "show bgp rib | received"
 ze cli -c "show bgp rpki | status"
 ```

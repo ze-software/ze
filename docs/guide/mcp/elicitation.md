@@ -97,14 +97,14 @@ that client will get an error rather than a prompt.
         "method": "elicitation/create",
         "params": {
           "mode": "form",
-          "message": "Which ze command should be run? For example: show bgp",
+          "message": "Which ze command should be run? For example: show bgp peer",
           "requestedSchema": {
             "type": "object",
             "properties": {
               "command": {
                 "type": "string",
                 "title": "ze command",
-                "description": "The ze command to execute, for example 'show bgp'."
+                "description": "The ze command to execute, for example 'show bgp peer'."
               }
             },
             "required": ["command"]
@@ -138,7 +138,7 @@ The retry is the original request plus `inputResponses`, under a new id.
     "inputResponses": {
       "ze_execute_command": {
         "action": "accept",
-        "content": { "command": "show bgp" }
+        "content": { "command": "show bgp peer" }
       }
     },
     "_meta": { "...": "the same required per-request fields" }
@@ -235,7 +235,7 @@ le test mcp --port 8080 --elicit form
 with stdin directives:
 
 ```
-elicit-answer accept show bgp
+elicit-answer accept show bgp peer
 @ze_execute {}
 ```
 

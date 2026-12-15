@@ -97,7 +97,7 @@ in `internal/component/bgp/plugins/cmd/peer/prefix_update.go`).
 - **Staleness is fixed at 180 days.** Six months is a defensible interval for
   every operator, and a configurable threshold is one more knob to explain.
 
-`show bgp peer | limit peer <selector> | extensive` reports `prefix-updated` and
+`show bgp peer | limit peer <selector>` reports `prefix-updated` and
 `prefix-stale`, the `ze_bgp_prefix_ratio` and `ze_bgp_prefix_stale` gauges
 follow the same data, and startup logs a warning per peer with stale data.
 

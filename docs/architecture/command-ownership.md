@@ -119,6 +119,7 @@ The codegen (`internal/le/plugin/imports.Write`) scans the directory tree for:
 - Packages containing `yang.RegisterCompiledModule` calls -> adds to `all.go` schema imports
 - Packages containing `pluginserver.RegisterRPCs` calls -> adds to `all.go` RPC imports
 - Packages calling a `command` or `command/registry` registrar, resolved through the file's imports -> adds to `all.go` CLI command imports
+- Packages under `internal/component/` calling `config.RegisterServiceBlock` or `config.RegisterServiceChildren`, resolved through the file's imports -> adds to `all.go` (or their feature-gate `all_<tag>.go`) service block imports
 - `yang/` directories containing `.yang` files -> generates `compiled.go` and `register.go`
 
 Because discovery is directory-based, copying a plugin folder in (or deleting it)
@@ -246,8 +247,10 @@ func init() {
 
 The package must be blank-imported (directly or transitively) from
 `internal/component/plugin/all/all.go`. The codegen scans for packages
-containing `pluginserver.RegisterRPCs` or `yang.RegisterCompiledModule` calls, or a
-`command` or `command/registry` registrar call, and generates the import list.
+containing `pluginserver.RegisterRPCs` or `yang.RegisterCompiledModule` calls, a
+`command` or `command/registry` registrar call, or a `config.RegisterServiceBlock`
+/ `config.RegisterServiceChildren` call under `internal/component/`, and generates
+the import list.
 A registrar call counts when its qualifier names an import of one of those two
 packages (under any alias, or unqualified through a dot import); the two
 declaring packages are never owners themselves.
@@ -421,7 +424,7 @@ The first instance is `TestShowSchemaHasNoBGPPluginCommands` in
 `internal/component/cmd/show/yang/self_containment_test.go`. It asserts the
 central `show` verb schema declares no part of the `show bgp ...` subtree
 (`ze-rib-api:`, `ze-bgp:peer-`, `ze-bgp:show-decode`, `ze-bgp:show-encode`),
-because `show bgp rib ...` and `show bgp` (and its peer actions) are owned by
+because `show bgp rib ...` and `show bgp peer` (and its peer actions) are owned by
 `internal/component/bgp/plugins/cmd/{rib,peer}/yang`, and the offline
 `show bgp decode` and `show bgp encode` diagnostics are owned by
 `internal/component/bgp/cli/yang`. The owner half is

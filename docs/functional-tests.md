@@ -785,8 +785,8 @@ its later steps assert the doctor row and the health row.
 
 ### Comparing two spellings of one command
 
-A shorthand such as `show bgp edge1` must answer exactly what its pipe form
-`show bgp | limit peer edge1` answers. `le test fixture daemon/same-answer
+A shorthand such as `show bgp peer edge1` must answer exactly what its pipe form
+`show bgp peer | limit peer edge1` answers. `le test fixture daemon/same-answer
 <needle> <pipe-form> <shorthand>` runs `ze cli -c <pipe-form>`, then
 `ze cli -c <shorthand>`, then the pipe form again. The shorthand sits between
 the two pipe-form runs so a state that moves while the test runs (an uptime, a
@@ -806,7 +806,7 @@ daemon's address and credentials from the environment, as
 holding double quotes is single-quoted:
 
 ```
-cmd=foreground:seq=5:exec=le test fixture daemon/same-answer '"peer":"edge1"' "show bgp | limit peer edge1 | json compact" "show bgp edge1 | json compact":exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/same-answer '"peer":"edge1"' "show bgp peer | limit peer edge1 | json compact" "show bgp peer edge1 | json compact":exit=0
 ```
 
 <!-- source: internal/test/fixture/daemon_same_answer_fixture.go -- daemonSameAnswer, judgeSameAnswer, sameAnswerMismatch -->
@@ -1597,7 +1597,7 @@ never performed. `NETLAB=/path/to/netlab` names a specific install.
 `test/plugin/netlab-lab-profile.ci` is the second half and runs inside the normal plugin
 suite, because it needs no netlab. It reads `deploy/netlab/golden/r3.conf` through
 `ZE_REPO_ROOT`, starts a daemon from it, logs in as the user that render declared, and
-parses `show bgp | json compact` with `json.loads`. The render check proves the
+parses `show bgp peer | json compact` with `json.loads`. The render check proves the
 templates still emit what ze accepts. The functional test proves ze still runs what they
 emitted.
 <!-- source: internal/le/test/netlab/actions.go -- Actions -->
@@ -3983,7 +3983,7 @@ connection from that peer, and waits for that connection to close. The filtered
 case must deliver no NOTIFICATION and must retain one
 `doctor-bgp-pending-refusal-undelivered` event in both `show errors` and
 `show doctor`, naming the second connection's endpoint, `write NOTIFICATION`,
-the EIO cause and `ze show bgp`. The unfiltered control must send the
+the EIO cause and `ze show bgp peer`. The unfiltered control must send the
 exact 21-byte Cease / Connection Collision response and retain no such event.
 Both runs then send an UPDATE over the original socket and require the received
 route, one connection establishment, no dropped connection and Established
@@ -4450,12 +4450,12 @@ Six UI functional tests cover operational display narrowing through `| limit <ke
 
 | Scenario | What it proves |
 |----------|----------------|
-| `test/ui/limit-bare-peer-answers-all.ci` | Bare `show bgp` returns peer rows for every configured peer and keeps lazy branches summarized |
-| `test/ui/limit-narrows-to-one-peer.ci` | `show bgp \| limit peer <sel> \| raw` narrows server-side before serialization so the wire payload contains only matched peers |
+| `test/ui/limit-bare-peer-answers-all.ci` | Bare `show bgp peer` returns peer rows for every configured peer and keeps lazy branches summarized |
+| `test/ui/limit-narrows-to-one-peer.ci` | `show bgp peer \| limit peer <sel> \| raw` narrows server-side before serialization so the wire payload contains only matched peers |
 | `test/ui/limit-then-shape-chains.ci` | Chained `\| limit peer <sel>` composes with `\| extensive`, `\| capabilities`, `\| statistics`, and residual `\| json`, and refuses declared pipes placed after residual formatting |
 | `test/ui/limit-completes-after-pipe.ci` | Interactive Tab completion over SSH offers `limit`/`extensive`/view pipes after `\|` and registered YANG key names after `\| limit ` (`peer`/`family` on BGP, `name`/`type` on `show interface`) |
 | `test/ui/limit-class-k-and-rib.ci` | `show bgp rib \| limit peer <sel>` across the `bgp-rib` bus and Class K commands (`show bfd profile`, `show env get`, `show skill`, `show interface`) narrow by registered key and refuse unknown keys |
-| `test/ui/limit-old-form-is-refused.ci` | Retired display spellings (`show bgp peer`, `show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> history`, `show bgp rib \| peer <sel>`, `show policy chain peer <sel>`, `show interface name <n> detail`) fail without compatibility aliases |
+| `test/ui/limit-old-form-is-refused.ci` | Retired display spellings (`show bgp peer list`, `show bgp peer <sel> detail`, `show bgp peer <sel> history`, `show bgp rib \| peer <sel>`, `show policy chain peer <sel>`, `show interface name <n> detail`) fail without compatibility aliases |
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, validateKeyedDeclaredArgument -->
 <!-- source: internal/component/command/completer.go -- completePipeForCommand, completePipeArg, completePipeKeys -->
 <!-- source: internal/test/fixture/register_ui_limit_completes_after_pipe.go -- limitCompletesAfterPipe -->
@@ -4713,9 +4713,17 @@ answers A and AAAA on 127.0.0.1 over UDP, from a fixed zone.
 A name the zone carries, queried for a record type it does not hold, answers
 NOERROR with an empty answer section (RFC 2308 Section 2.2). `v4only.example.test`
 is that case for AAAA, and it is the answer a caller must not read as NXDOMAIN:
-`resolveAndRecord` (`internal/component/firewall/plugins/domain/domain.go`)
-empties a name's contribution to a firewall set on NXDOMAIN and keeps its last
-good answer on SERVFAIL and REFUSED.
+`refreshDNSUnit` (`internal/plugins/addressgroup/owner.go`)
+empties a name's contribution to a sourced `policy address-group` on NXDOMAIN
+and keeps its last good answer on SERVFAIL and REFUSED. For URL-sourced
+`policy address-group` tests, compiled fixtures drive an in-process HTTP/HTTPS
+fixture server (serving `ETag` and `Last-Modified` validators through Go's
+`http.ServeContent` and mutable list payloads) beside the DNS stub so
+conditional `304 Not Modified`, `200 OK` refreshes, and restart recovery run
+deterministically without external network access.
+<!-- source: internal/plugins/addressgroup/owner.go -- refreshDNSUnit -->
+<!-- source: internal/test/fixture/netfilter_fixture_address_group.go -- addressGroupDNSUpdate, addressGroupClear, addressGroupShow -->
+<!-- source: internal/test/fixture/netfilter_fixture_address_group_restart.go -- addressGroupRestartKeepsAnswers -->
 
 A TTL of 0 keeps the answer out of the daemon's resolver cache, so a second
 lookup reaches the stub rather than the cache. That is what lets a test change an

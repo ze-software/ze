@@ -495,7 +495,7 @@ The `auth-method` enum is pinned against the schema by
 `internal/component/config/rfc7950_radius_auth_method_enum_test.go`.
 
 For ad-hoc verification, point the daemon at a real RADIUS server and run any
-command via `ze cli -c "show bgp"` -- the daemon log tags the satisfying
+command via `ze cli -c "show bgp peer"` -- the daemon log tags the satisfying
 backend on every login, e.g.:
 
 ```

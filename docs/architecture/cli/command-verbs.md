@@ -192,7 +192,7 @@ interface` commands (`plan/records/ruling-no-request-interface-mutations.md`).
 ### The boundary case an operator gets wrong
 
 `request peer <sel> teardown` closes a BGP session and leaves the peer in the
-running config. The peer exists after the command, and `show bgp` still
+running config. The peer exists after the command, and `show bgp peer` still
 lists it. Nothing stopped existing, so `delete` does not answer and the command
 is the residual. An operator arriving from any of the five reference CLIs
 reaches for `delete` or `clear` here, and both are wrong. `delete bgp peer
@@ -527,18 +527,20 @@ as an argument.
 <!-- source: internal/component/command/pipe_operations.go -- PipeOperationsForCommand -->
 
 **Display narrowing uses the uniform keyed operator `| limit <key> <val>`, and
-full detail uses server-side `| extensive`.** Bare display commands (`show bgp
-peer`, `show interface`, `show l2tp session`) stop at the subject and enumerate
-all items in lightweight form, with no item selector before the pipe (`R10`).
+full detail uses server-side `| extensive` where a subject declares it.** Bare
+display commands (`show bgp peer`, `show interface`, `show l2tp session`) stop at
+the subject and enumerate all items, with no item selector before the pipe
+(`R10`).
 Each narrowing command declares `limit` with its registered YANG key names
 (`PipeFilter.Keys`, offered on Tab after `| limit `), so single-item and
-keyed selection takes one shape everywhere: `show bgp | limit peer edge1`,
+keyed selection takes one shape everywhere: `show bgp peer | limit peer edge1`,
 `show bgp rib | limit peer 10.0.0.1`, `show interface | limit name eth0`,
 `show interface | limit type bridge`, `show l2tp session | limit id 42`. Where
 a subject offers a richer detail view, the command declares `| extensive`
-(`ArgNone`) so the daemon gathers full fields only when asked (`show bgp |
-limit peer edge1 | extensive`, `show interface | limit name eth0 | extensive`)
-rather than using a `detail` subcommand. RIB attribute filters (`family`,
+(`ArgNone`) so the daemon gathers full fields only when asked
+(`show interface | limit name eth0 | extensive`) rather than using a `detail`
+subcommand. `show bgp peer` declares no `| extensive`: its rows always carry
+the detail fields, and its views are `| history` and `| session-facts`. RIB attribute filters (`family`,
 `prefix`, `exact`, `covering`, `path`, `regexp`, `community`, `community-list`,
 `as-path-list`, `protocol`) also live under `| limit <key> <value>` on
 `show bgp rib`.
@@ -682,7 +684,7 @@ The read-verb rows are in the section above.
 
 | # | Command or symbol | The rule it breaks | Evidence |
 |---|-------------------|--------------------|----------|
-| T-3 | `show bgp peer list` (closed) | Resolved: `show bgp peer` is now the bare lightweight overview with no `leaf selector`, no `list`/`detail` subcommands, and zero `ze:inherit "none"` nodes in the merged YANG tree. Single-peer narrowing uses `\| limit peer <sel>`, full detail uses `\| extensive`, and `R10`/`R11` enforce the rule across all display commands | `internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang`, `internal/component/command/grammar/checker.go` (`R10`), `internal/component/command/grammar/positions.go` (`R11`) |
+| T-3 | `show bgp peer list` (closed) | Resolved: `show bgp peer` now answers the peer rows with no `leaf selector`, no `list`/`detail` subcommands, and zero `ze:inherit "none"` nodes in the merged YANG tree. Single-peer narrowing uses `\| limit peer <sel>`, every row carries full detail with no `\| extensive`, and `R10`/`R11` enforce the rule across all display commands | `internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang`, `internal/component/command/grammar/checker.go` (`R10`), `internal/component/command/grammar/positions.go` (`R11`) |
 | T-4 | `peer raw`, `peer update`, `peer announce`, `peer withdraw` | One object has one action root. These four sit at the top-level `peer` root while every other peer action sits under `request peer` | `internal/component/bgp/plugins/cmd/raw/yang/ze-raw-cmd.yang`. Fix: the same spec moves all four to `request peer <sel> <verb>` |
 | T-5 | `peer raw` arguments | Every argument a handler reads MUST be declared. The schema declares `selector` alone, and the handler reads a message type, an encoding and the data | `internal/component/bgp/plugins/cmd/raw/raw.go` `handleRaw` |
 | T-6 | `request peer <sel> clear soft` | One concept carries one name. It sends ROUTE-REFRESH for every negotiated family. `request peer <sel> refresh <family>` sends it for one. The word `clear` is also a root verb, used here as a leaf word | `internal/component/bgp/plugins/route_refresh/handler/clear_soft.go` `handleBgpPeerClearSoft`, beside `refresh.go` `handleRefresh` |

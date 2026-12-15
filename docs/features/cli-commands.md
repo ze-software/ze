@@ -8,7 +8,7 @@ The words after the verb follow the command's declared path. A bare form with no
 command tree, and the dispatcher answers `unknown command` for it. `daemon
 reload` is now `request reload`, `daemon status` is `show status`, `daemon quit`
 is `request halt`, `daemon shutdown` is `request shutdown`, and `bgp summary` is
-`show bgp`.
+`show bgp peer`.
 <!-- source: internal/component/command/verbs.go -- Verbs -->
 
 `stop`, `restart`, and `reboot` retain their bare SSH exec spelling as controls.
@@ -132,7 +132,7 @@ runtime cannot disagree. `| resolve` and `| origin` are listed only where the
 command declares a field that holds an address.
 
 Every `show bgp` command declares one. Go compiled into the daemon declares
-ten paths (`show bgp`, `show bgp update-delay`, `show bgp rib`,
+ten paths (`show bgp peer`, `show bgp update-delay`, `show bgp rib`,
 `show bgp rib rpf`, `show bgp irr`, `show bgp irr check`, `show bgp reject-asn`,
 `show bgp reject-asn known transit-free`, `show bgp decode`, and
 `show bgp encode`). A plugin process declares the other three in its startup

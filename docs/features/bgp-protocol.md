@@ -162,7 +162,7 @@ every AS number as `X.Y`.
 The leaf reaches every surface an operator reads an AS number on:
 
 - the route rows of `show bgp rib`
-- the peer rows of `show bgp` and `show bgp | extensive`
+- the peer rows of `show bgp peer` and of bare `show bgp`
 - the ROA and ASPA rows of `show bgp rpki`
 - the `show bgp irr` rows
 - the CLI dashboard
@@ -413,7 +413,7 @@ peer selector), `| limit asn`, `| limit family`, or `| limit exact` pipes.
 
 ### Per-family peer overview and bulk session resets
 
-`show bgp | limit family <afi/safi>` lists sessions configured for one registered
+`show bgp peer | limit family <afi/safi>` lists sessions configured for one registered
 address family, including sessions that are down or have not negotiated that
 family.
 

@@ -4599,7 +4599,7 @@ destinations on the problem line, listing one why line per failed destination
 naming its peer, family, and cause, and selecting one fix command by strict
 precedence (plugin restart on fatal `selectedDispatch`, `ze clear bgp rib out
 <peer> family <afi/safi>` for one live failure, the command as typed for two or more
-live failures, or `ze show bgp | limit peer <peer> | recursive` when every failed session
+live failures, or `ze show bgp peer | limit peer <peer> | recursive` when every failed session
 ended); another destination's success does not clear it. A destination whose
 replay settles an engine refusal with `failure-cause` 1 counts as refused at
 once, never as refreshed.
