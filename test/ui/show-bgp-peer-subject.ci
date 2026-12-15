@@ -1,0 +1,550 @@
+# Test: The BGP peers are their own subject, `show bgp peer`, answering the
+#       peer rows; bare `show bgp` answers the whole BGP data and its
+#       `| summary` shows one Junos-form state cell per peer; the received
+#       count is taken before import policy.
+#
+# QUESTION: Through a live daemon and `ze cli -c` over SSH, with three peers
+# (edge1 established, rib passive and waiting in `active`, maint3 held
+# administratively down) and an import policy that denies one route edge1
+# sends, does every spelling the spec settles answer what it says: `show bgp
+# peer <peer>` as its pipe form, each view left on `show bgp peer` there, bare
+# `show bgp` its data, `show bgp | summary` the speaker header above one state
+# cell per peer in `| text` and `| table` and the separate fields in every
+# structured format, `| match` and `| exclude` over what the screen shows,
+# `routes-received` one more than `routes-accepted` for the denied route and
+# unmoved by its re-announcement, and every former peer spelling refused with
+# a problem, a why and a fix that respells nothing?
+# WHY NOT A UNIT TEST: the unit tests build the answers from a mock reactor and
+# render them in process. Only a live daemon proves the dispatcher's rewrite of
+# the typed line, the pipe partition across the SSH client and the daemon, the
+# registered cell reaching the CLI rendering, the RIB's accepted count read
+# across the plugin boundary, and the peer session counting a route the import
+# chain then denies, on one real BGP session.
+#
+# VALIDATES: spec-cli-command-rationalization-show-bgp-peer AC-1, AC-4, AC-7
+#   (8b: the denied-route steps; 8c: the state cell), AC-11 (the summary column
+#   order), AC-12 (`| match disabled`), and End-to-End User Stories 1 to 5;
+#   docs/architecture/api/commands.md, Design decisions, the four 2026-12-14
+#   rows.
+# PREVENTS: a peer selected by a word typed after `show bgp`; `show bgp peer`
+#   answering the overview record or a `peer` field; a view lost in the move;
+#   a refusal that respells the typed line; the summary rendering separate
+#   state columns, a capitalised state, a `0` for an absent count or a number
+#   in the active position; a structured format carrying the combined cell;
+#   `| match disabled` finding nothing while the screen shows `disabled`; a
+#   received count taken after import policy, or moved by a re-announcement.
+#
+# The denied route and its re-announcement. edge1 sends, in one session and in
+# this order: 203.0.113.0/24 (accepted), 198.51.100.0/24 (denied by DENY-ONE),
+# 198.51.100.0/24 again (the re-announcement of the denied route), then
+# 10.0.0.0/24 (accepted, the fence). The peer session publishes its received
+# count before it delivers an UPDATE to the RIB (settlePrefixSets runs in
+# checkPrefixLimits, before delivery), and the session handles its UPDATEs in
+# order, so once the RIB holds 10.0.0.0/24 the session has settled all four:
+# `routes-received` is then 3 (each identity once) and `routes-accepted` 2.
+# A count taken after import policy reads 2, one that a re-announcement moves
+# reads 4; either is red. No step polls the counts, so no transient value can
+# satisfy them.
+#
+# The failed peer is `rib`, a passive peer (`connect false`) that nobody
+# dials: its state is `active` with the reason `passive-wait` for the whole run
+# (peer_reason.go), so its cell reads `active (passive-wait)` and
+# `| where state == active` selects it deterministically. It also proves a peer
+# named like a child of `show bgp` is reached as `show bgp peer rib`. It listens
+# on $PORT3, the test's own third port.
+option=timeout:value=240s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=240s
+option=asn:value=65001
+option=linger:value=true
+# 203.0.113.0/24, MED 100, AS_PATH [65001], next hop 1.1.1.1: accepted.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304010101018004040000006418CB0071
+# 198.51.100.0/24, MED 200, AS_PATH [65001], next hop 1.1.1.1: denied by DENY-ONE.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE940030401010101800404000000C818C63364
+# The same UPDATE again: the re-announcement of the denied route.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE940030401010101800404000000C818C63364
+# 10.0.0.0/24, AS_PATH [65001], next hop 1.1.1.1: accepted, the fence.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+# The End-of-RIB ze sends edge1 (IPv4 unicast, empty UPDATE).
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+tmpfs=show-bgp-peer-subject.conf:terminator=EOF_CONF
+bus {
+	endpoint bgp-rib { internal bgp-rib; }
+	endpoint bgp-filter-prefix { internal bgp-filter-prefix; }
+}
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+policy {
+	statement DENY-ONE {
+		rule screen {
+			when { prefix 198.51.100.0/24; }
+			action deny;
+		}
+		default continue;
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	session {
+		asn { local 65000; }
+	}
+	peer edge1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { remote 65001; }
+			family {
+				ipv4/unicast { prefix { maximum 100; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { filters [ DENY-ONE ]; final accept; }
+			export { final deny; }
+		}
+	}
+	peer rib {
+		connection {
+			local { ip 127.0.0.1; port $PORT3; }
+			remote { ip 127.0.0.3; connect false; }
+		}
+		session {
+			asn { remote 65003; }
+			family {
+				ipv4/unicast { prefix { maximum 100; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { final accept; }
+			export { final deny; }
+		}
+	}
+	peer maint3 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { remote 65002; }
+			family {
+				ipv4/unicast { prefix { maximum 100; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { final accept; }
+			export { final deny; }
+		}
+		shutdown {
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start show-bgp-peer-subject.conf:name=daemon:ready=Ze running.
+
+# State barrier: edge1 established, rib waiting passively, maint3 held down.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer | json compact" '"state":"established"' '"state-reason":"passive-wait"' '"state-reason":"operator-shutdown"':timeout=60s:exit=0
+expect=stdout:contains=OK:
+
+# Route barrier: the RIB holds the fence route, so the session settled all
+# four UPDATEs before it (see the header). The needle is a prefix; no later
+# step asserts on this command's answer.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json compact" 10.0.0.0/24 203.0.113.0/24:timeout=60s:exit=0
+expect=stdout:contains=OK:
+
+# ---------------------------------------------------------------------------
+# `show bgp peer` answers the peer rows (AC-4, the second 2026-12-14 row)
+# ---------------------------------------------------------------------------
+
+# A bare JSON list of rows, each carrying `name` and `address`, no `peer`
+# field, no aggregate and no `data`/`pipe` wrap (no row-shaping step).
+cmd=foreground:seq=6:exec=ze cli -c "show bgp peer | json compact":exit=0
+expect=stdout:pattern=^\[
+expect=stdout:contains="name":"edge1"
+expect=stdout:contains="name":"rib"
+expect=stdout:contains="name":"maint3"
+expect=stdout:contains="address":"127.0.0.1"
+expect=stdout:contains="address":"127.0.0.3"
+expect=stdout:contains="address":"127.0.0.2"
+reject=stdout:contains="peer":"
+reject=stdout:contains="peers-configured"
+reject=stdout:contains="data":
+
+# A `| limit` before `| json` answers the data and pipe wrap around edge1's row.
+cmd=foreground:seq=7:exec=ze cli -c "show bgp peer | limit peer edge1 | json compact":exit=0
+expect=stdout:contains="data":[
+expect=stdout:contains="pipe":[{"arg":"peer edge1","op":"limit"}]
+expect=stdout:contains="name":"edge1"
+reject=stdout:contains="name":"rib"
+reject=stdout:contains="name":"maint3"
+
+# User story 1 and AC-1: `show bgp peer edge1` answers byte for byte as its
+# pipe form, in JSON and in the default text. The full row carries the
+# `statistics` rates, recomputed on every read, so its two pipe-form runs never
+# hold still and daemon/same-answer never judges the shorthand: both spellings
+# project the same stable fields, the JSON one keeping the `pipe` meta.
+cmd=foreground:seq=8:exec=le test fixture daemon/same-answer '"name":"edge1"' "show bgp peer | limit peer edge1 | select name address remote-as state routes-received routes-accepted | json compact" "show bgp peer edge1 | select name address remote-as state routes-received routes-accepted | json compact":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=9:exec=le test fixture daemon/same-answer edge1 "show bgp peer | limit peer edge1 | select name address remote-as state" "show bgp peer edge1 | select name address remote-as state":exit=0
+expect=stdout:contains=OK:
+
+# Pipes act on the rows: `| select` keeps the named fields of every row.
+cmd=foreground:seq=10:exec=ze cli -c "show bgp peer | select name state | json compact":exit=0
+expect=stdout:contains="name":"edge1","state":"established"
+expect=stdout:contains="name":"rib","state":"active"
+expect=stdout:contains="name":"maint3","state":"idle"
+reject=stdout:contains="address"
+
+# User story 4: the peers that are not established.
+cmd=foreground:seq=11:exec=ze cli -c "show bgp peer | where state != established | select name address state | json compact":exit=0
+expect=stdout:contains="name":"rib"
+expect=stdout:contains="name":"maint3"
+reject=stdout:contains="name":"edge1"
+
+# AC-7: the failed peer is selected by the word its cell shows (`active`).
+cmd=foreground:seq=12:exec=ze cli -c "show bgp peer | where state == active | json compact":exit=0
+expect=stdout:contains="name":"rib"
+reject=stdout:contains="name":"edge1"
+reject=stdout:contains="name":"maint3"
+
+# User story 3: a peer named `rib` is the selector's value, not a child.
+cmd=foreground:seq=13:exec=ze cli -c "show bgp peer rib | json compact":exit=0
+expect=stdout:contains="name":"rib"
+expect=stdout:contains="address":"127.0.0.3"
+reject=stdout:contains="name":"edge1"
+reject=stdout:contains="name":"maint3"
+reject=stdout:contains="routes":[
+
+# AC-4: `| limit family` scopes the rows and writes `family-negotiated`.
+cmd=foreground:seq=14:exec=ze cli -c "show bgp peer | limit family ipv4/unicast | json compact":exit=0
+expect=stdout:contains="name":"edge1"
+expect=stdout:contains="family-negotiated":true
+
+# ---------------------------------------------------------------------------
+# The views left on `show bgp peer` (the third 2026-12-14 row)
+# ---------------------------------------------------------------------------
+
+# `| history` runs for the selected peer, and the view word answers as the pipe.
+cmd=foreground:seq=15:exec=ze cli -c "show bgp peer | limit peer edge1 | history | json compact":exit=0
+expect=stdout:contains="transitions":[
+expect=stdout:contains="name":"edge1"
+expect=stdout:contains=ESTABLISHED
+reject=stdout:contains="name":"rib"
+cmd=foreground:seq=16:exec=le test fixture daemon/same-answer '"transitions"' "show bgp peer | history | json compact" "show bgp peer history | json compact":exit=0
+expect=stdout:contains=OK:
+
+# `| session-facts` runs for the selected peer, and its view word.
+cmd=foreground:seq=17:exec=ze cli -c "show bgp peer edge1 | session-facts | json compact":exit=0
+expect=stdout:contains="name":"edge1"
+expect=stdout:contains="route-refresh"
+reject=stdout:contains="name":"rib"
+cmd=foreground:seq=18:exec=le test fixture daemon/same-answer '"name":"edge1"' "show bgp peer | session-facts | json compact" "show bgp peer session-facts | json compact":exit=0
+expect=stdout:contains=OK:
+
+# User story 1: `show bgp peer edge1 | capabilities`.
+cmd=foreground:seq=19:exec=ze cli -c "show bgp peer edge1 | capabilities | json compact":exit=0
+expect=stdout:contains="name":"edge1"
+expect=stdout:contains="capabilities"
+reject=stdout:contains="name":"rib"
+
+# `| capabilities` and `| statistics` answer byte for byte as their `| select`
+# expansions, and each view word answers as its pipe. The `statistics` pair is
+# compared in text: three rows render as a table at depth 1, which summarises
+# the rate branch, while JSON carries rates that move on every read.
+cmd=foreground:seq=20:exec=le test fixture daemon/same-answer '"capabilities"' "show bgp peer | select name address state capabilities | json compact" "show bgp peer | capabilities | json compact":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=21:exec=le test fixture daemon/same-answer edge1 "show bgp peer | select name address remote-as state up-down statistics" "show bgp peer | statistics":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=22:exec=le test fixture daemon/same-answer '"capabilities"' "show bgp peer | capabilities | json compact" "show bgp peer capabilities | json compact":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=23:exec=le test fixture daemon/same-answer edge1 "show bgp peer | statistics" "show bgp peer statistics":exit=0
+expect=stdout:contains=OK:
+
+# The generic `| summary` and `| status` over the peer rows: no speaker header,
+# no administrative-down split.
+cmd=foreground:seq=24:exec=ze cli -c "show bgp peer | summary | json compact":exit=0
+expect=stdout:pattern="count": ?3[,}]
+reject=stdout:contains="router-id"
+reject=stdout:contains="peers-admin-down"
+cmd=foreground:seq=25:exec=ze cli -c "show bgp peer | status | json compact":exit=0
+expect=stdout:pattern="count": ?3[,}]
+expect=stdout:pattern="established": ?1[,}]
+reject=stdout:contains="router-id"
+reject=stdout:contains="peers-admin-down"
+
+# ---------------------------------------------------------------------------
+# The received and accepted counts (AC-7, step 8b)
+# ---------------------------------------------------------------------------
+
+# edge1 holds 3 routes before import policy and 2 after it: the denied route
+# counts once in `routes-received`, its re-announcement moves nothing, and it
+# never reaches `routes-accepted`. The row carries the three counts and no
+# active or offered count.
+cmd=foreground:seq=26:exec=ze cli -c "show bgp peer edge1 | json compact":exit=0
+expect=stdout:pattern="routes-received": ?3[,}]
+expect=stdout:pattern="routes-accepted": ?2[,}]
+expect=stdout:pattern="routes-sent": ?[0-9]+[,}]
+reject=stdout:contains="routes-active"
+reject=stdout:contains="routes-offered"
+
+# The RIB holds the two accepted routes and not the denied one (`show bgp rib`
+# answers as before, AC-1).
+cmd=foreground:seq=27:exec=ze cli -c "show bgp rib | received | json compact":exit=0
+expect=stdout:contains=203.0.113.0/24
+expect=stdout:contains=10.0.0.0/24
+reject=stdout:contains=198.51.100.0/24
+
+# ---------------------------------------------------------------------------
+# Bare `show bgp` and its two views (AC-4, the second and third 2026-12-14 rows)
+# ---------------------------------------------------------------------------
+
+# User story 5: bare `show bgp` answers the whole BGP data, never a refusal.
+cmd=foreground:seq=28:exec=ze cli -c "show bgp | json compact":exit=0
+expect=stdout:contains="router-id":"198.51.100.254"
+expect=stdout:pattern="peers-configured": ?3[,}]
+expect=stdout:pattern="peers-established": ?1[,}]
+expect=stdout:contains="peers":[
+expect=stdout:contains="name":"edge1"
+cmd=foreground:seq=29:exec=ze cli -c "show bgp":exit=0
+expect=stdout:contains=198.51.100.254
+expect=stdout:contains=edge1
+expect=stdout:contains=maint3
+
+# `show bgp | summary | json`: the speaker header, one compact row per
+# configured peer, the four state fields apart, maint3 counted apart from the
+# failed rib, the three counts on edge1's row, no active or offered count, no
+# `family-negotiated`, and no combined cell.
+cmd=foreground:seq=30:exec=ze cli -c "show bgp | summary | json compact":exit=0
+expect=stdout:contains="router-id":"198.51.100.254"
+expect=stdout:pattern="peers-configured": ?3[,}]
+expect=stdout:pattern="peers-established": ?1[,}]
+expect=stdout:pattern="peers-down": ?1[,}]
+expect=stdout:pattern="peers-admin-down": ?1[,}]
+expect=stdout:contains="name":"edge1"
+expect=stdout:contains="name":"rib"
+expect=stdout:contains="name":"maint3"
+expect=stdout:contains="administrative-down":true
+expect=stdout:contains="peer-state":"idle-hold"
+expect=stdout:contains="state-reason":"operator-shutdown"
+expect=stdout:contains="state-reason":"passive-wait"
+expect=stdout:contains="state":"active"
+expect=stdout:contains="flap-count":
+expect=stdout:contains="last-error":
+expect=stdout:pattern="routes-accepted": ?2,[^{}]*"routes-received": ?3,[^{}]*"routes-sent": ?[0-9]+[,}]
+reject=stdout:contains="routes-active"
+reject=stdout:contains="routes-offered"
+reject=stdout:contains="family-negotiated"
+reject=stdout:contains=-/3/2/0
+reject=stdout:contains="disabled"
+
+# `show bgp | status` counts maint3 apart from the failed peer.
+cmd=foreground:seq=31:exec=ze cli -c "show bgp | status | json compact":exit=0
+expect=stdout:pattern="peers-configured": ?3[,}]
+expect=stdout:pattern="peers-down": ?1[,}]
+expect=stdout:pattern="peers-admin-down": ?1[,}]
+expect=stdout:contains="healthy":false
+
+# ---------------------------------------------------------------------------
+# The state cell of `show bgp | summary` (AC-7 step 8c, AC-11, AC-12)
+# ---------------------------------------------------------------------------
+
+# Default text: the speaker header, one `State` cell per peer in the Junos
+# form, no Peer state, Reason or Admin down column, `routes-sent` its own
+# column, and the columns in the summary order.
+cmd=foreground:seq=32:exec=ze cli -c "show bgp | summary":exit=0
+expect=stdout:contains=198.51.100.254
+expect=stdout:contains=-/3/2/0
+expect=stdout:contains=disabled
+expect=stdout:contains=active (passive-wait)
+expect=stdout:pattern=Neighbor +Name +Remote AS +V +State +Up/Down
+expect=stdout:pattern=routes-received +routes-accepted +routes-sent
+reject=stdout:contains=Peer state
+reject=stdout:contains=Reason
+reject=stdout:contains=Admin down
+reject=stdout:contains=Active
+reject=stdout:contains=Idle
+
+# The same cell inside the table borders.
+cmd=foreground:seq=33:exec=ze cli -c "show bgp | summary | table":exit=0
+expect=stdout:contains=-/3/2/0
+expect=stdout:contains=disabled
+expect=stdout:contains=active (passive-wait)
+expect=stdout:contains=State
+reject=stdout:contains=Peer state
+reject=stdout:contains=Admin down
+
+# `show bgp summary` answers as `show bgp | summary`, cell included.
+cmd=foreground:seq=34:exec=le test fixture daemon/same-answer disabled "show bgp | summary" "show bgp summary":exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=35:exec=le test fixture daemon/same-answer '"peers-admin-down"' "show bgp | summary | json compact" "show bgp summary | json compact":exit=0
+expect=stdout:contains=OK:
+
+# YAML carries the fields apart and no cell.
+cmd=foreground:seq=36:exec=ze cli -c "show bgp | summary | yaml":exit=0
+expect=stdout:contains=administrative-down
+expect=stdout:contains=state-reason
+expect=stdout:contains=peer-state
+expect=stdout:contains=operator-shutdown
+reject=stdout:contains=disabled
+reject=stdout:contains=-/
+
+# AC-12: `| match` and `| exclude` search the row as the screen shows it.
+cmd=foreground:seq=37:exec=ze cli -c "show bgp | summary | match disabled":exit=0
+expect=stdout:contains=198.51.100.254
+expect=stdout:contains=maint3
+reject=stdout:contains=edge1
+reject=stdout:contains=127.0.0.3
+cmd=foreground:seq=38:exec=ze cli -c "show bgp | summary | exclude disabled":exit=0
+expect=stdout:contains=edge1
+expect=stdout:contains=127.0.0.3
+reject=stdout:contains=maint3
+# The disabled peer's cell reads `disabled`, never `idle`.
+cmd=foreground:seq=39:exec=ze cli -c "show bgp | summary | match idle":exit=0
+reject=stdout:contains=maint3
+reject=stdout:contains=edge1
+cmd=foreground:seq=40:exec=ze cli -c "show bgp | summary | match 3/2/0":exit=0
+expect=stdout:contains=edge1
+reject=stdout:contains=maint3
+reject=stdout:contains=127.0.0.3
+# The line-rendered chain filters the rendered lines the same way.
+cmd=foreground:seq=41:exec=ze cli -c "show bgp | summary | text | match disabled":exit=0
+expect=stdout:contains=maint3
+reject=stdout:contains=edge1
+# On a structured chain the raw values are searched.
+cmd=foreground:seq=42:exec=ze cli -c "show bgp | summary | match operator-shutdown | json compact":exit=0
+expect=stdout:contains="name":"maint3"
+reject=stdout:contains="name":"edge1"
+# A cell suppressed only after the `| match` still decides the match.
+cmd=foreground:seq=43:exec=ze cli -c "show bgp | summary | match disabled | select name address":exit=0
+expect=stdout:contains=maint3
+expect=stdout:contains=Name
+expect=stdout:contains=Neighbor
+reject=stdout:contains=edge1
+
+# `| where` acts on the real field: the peer whose cell reads `active`.
+cmd=foreground:seq=44:exec=ze cli -c "show bgp | summary | where state == active":exit=0
+expect=stdout:contains=active (passive-wait)
+reject=stdout:contains=edge1
+reject=stdout:contains=maint3
+
+# `| select` leaving out a cell input shows the raw state words.
+cmd=foreground:seq=45:exec=ze cli -c "show bgp | summary | select name state":exit=0
+expect=stdout:contains=established
+expect=stdout:contains=active
+expect=stdout:contains=idle
+reject=stdout:contains=-/3/2/0
+reject=stdout:contains=disabled
+# `| select` naming a replaced column shows that raw column.
+cmd=foreground:seq=46:exec=ze cli -c "show bgp | summary | select name administrative-down | fill":exit=0
+expect=stdout:contains=Admin down
+reject=stdout:contains=disabled
+# `| hide` of an input suppresses the cell; of an unrelated key keeps it.
+cmd=foreground:seq=47:exec=ze cli -c "show bgp | summary | hide administrative-down":exit=0
+expect=stdout:contains=Peer state
+expect=stdout:contains=operator-shutdown
+reject=stdout:contains=disabled
+reject=stdout:contains=-/3/2/0
+cmd=foreground:seq=48:exec=ze cli -c "show bgp | summary | hide description":exit=0
+expect=stdout:contains=disabled
+expect=stdout:contains=-/3/2/0
+reject=stdout:contains=Admin down
+
+# ---------------------------------------------------------------------------
+# Refusals: no peer word, peer key or peer view on `show bgp`, no `| peers` or
+# `| extensive`; each with a problem, a why and a fix that respells nothing
+# (AC-1, AC-4, AC-6)
+# ---------------------------------------------------------------------------
+
+# User story 2: a peer typed after `show bgp` is a leftover word.
+cmd=foreground:seq=49:exec=ze cli -c "show bgp edge1":exit=1
+expect=stderr:contains=holds the word edge1, which show bgp does not take
+expect=stderr:contains=show bgp declares no argument or view that takes them
+expect=stderr:contains=fix:
+reject=stderr:contains=limit peer edge1
+reject=stderr:contains=show bgp peer edge1
+reject=stderr:contains=fix: show bgp peer
+reject=stdout:contains="name":"edge1"
+
+cmd=foreground:seq=50:exec=ze cli -c "show bgp peers":exit=1
+expect=stderr:contains=holds the word peers, which show bgp does not take
+expect=stderr:contains=show bgp declares no argument or view that takes them
+expect=stderr:contains=fix:
+reject=stderr:contains=fix: show bgp peer
+reject=stdout:contains="name":"edge1"
+
+cmd=foreground:seq=51:exec=ze cli -c "show bgp | capabilities":exit=1
+expect=stderr:contains=unknown pipe filter for show bgp: capabilities
+expect=stderr:contains=show bgp declares no pipe operation named capabilities, and no generic pipe operation has that name
+expect=stderr:contains=fix: show command help "show bgp"
+reject=stderr:contains=show bgp peer | capabilities
+
+cmd=foreground:seq=52:exec=ze cli -c "show bgp | limit peer edge1":exit=1
+expect=stderr:contains=unknown pipe filter for show bgp: limit
+expect=stderr:contains=show bgp declares no pipe operation named limit, and no generic pipe operation has that name
+expect=stderr:contains=fix: show command help "show bgp"
+reject=stderr:contains=show bgp peer | limit peer edge1
+
+cmd=foreground:seq=53:exec=ze cli -c "show bgp peer | peers":exit=1
+expect=stderr:contains=unknown pipe filter for show bgp peer: peers
+expect=stderr:contains=show bgp peer declares no pipe operation named peers, and no generic pipe operation has that name
+expect=stderr:contains=fix: show command help "show bgp peer"
+reject=stdout:contains="name":"edge1"
+
+cmd=foreground:seq=54:exec=ze cli -c "show bgp peer | extensive":exit=1
+expect=stderr:contains=unknown pipe filter for show bgp peer: extensive
+expect=stderr:contains=show bgp peer declares no pipe operation named extensive, and no generic pipe operation has that name
+expect=stderr:contains=fix: show command help "show bgp peer"
+reject=stdout:contains="name":"edge1"
+
+cmd=foreground:seq=55:exec=ze cli -c "show bgp | extensive":exit=1
+expect=stderr:contains=unknown pipe filter for show bgp: extensive
+expect=stderr:contains=fix: show command help "show bgp"
+
+# `| limit family` moved to `show bgp peer`, so `show bgp` refuses it.
+cmd=foreground:seq=56:exec=ze cli -c "show bgp | limit family ipv4/unicast | summary":exit=1
+expect=stderr:contains=unknown pipe filter for show bgp: limit
+expect=stderr:contains=fix: show command help "show bgp"
+reject=stdout:contains="router-id"
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=57:name=daemon:signal=term

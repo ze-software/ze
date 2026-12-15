@@ -1,0 +1,82 @@
+# Test: a line no registered command takes is refused on the SSH CLI with a
+# problem, a why and a fix, and the fix answers when typed.
+#
+# QUESTION: does an operator who types `show nosuch thing` at a running ze read
+# what is wrong, why, and a command that works, on the CLI route
+# (`ze cli -c`) and on the shell route (`ze show ...`), each once? A unit test
+# proves the dispatcher builds the refusal (TestUnknownCommandRefusal* in
+# internal/component/plugin/server); it cannot prove the refusal crosses the
+# SSH not-understood answer intact, that the shell shows it once with no
+# second problem line, or that `show command help`, which the meta plugin
+# serves, answers the prefix the fix names in the shipped daemon.
+#
+# VALIDATES: AC-5 of spec-cli-command-rationalization-show-bgp-peer: problem
+#            `unknown command "show nosuch thing"`, why naming `"show" takes no
+#            word "nosuch"`, fix `show command help "show"` alone on the last
+#            line; the shell route prints the daemon's refusal once; the fix
+#            line exits 0 and lists commands below `show`.
+# PREVENTS: the bare "unknown command" with no why and no fix; a fix that
+#           names a help which refuses; the shell printing its own problem line
+#           above the daemon's.
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=unknown.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start unknown.conf:name=daemon:ready=Ze running.
+
+# The CLI route: the daemon's refusal, problem, why and fix.
+cmd=foreground:seq=3:exec=ze cli -c 'show nosuch thing':exit=1
+expect=stderr:contains=unknown command "show nosuch thing"
+expect=stderr:contains=no registered command takes these words: "show" takes no word "nosuch"
+expect=stderr:contains=fix: show command help "show"
+
+# A first word that starts no command: the fix is the catalog. The needle
+# names this line's own word, so the step above cannot satisfy it.
+cmd=foreground:seq=4:exec=ze cli -c 'zzqqnosuch thing':exit=1
+expect=stderr:contains=unknown command "zzqqnosuch thing"
+expect=stderr:contains=no command starts with the word "zzqqnosuch"
+expect=stderr:contains=fix: show command catalog
+
+# The shell route: the running ze's refusal, shown once, with no hint of its
+# own and no second problem line.
+cmd=foreground:seq=5:exec=ze show nosuchshell thing:exit=1
+expect=stderr:contains=error: unknown command "show nosuchshell thing"
+expect=stderr:contains=fix: show command help "show"
+reject=stderr:contains=error: unknown command: show nosuchshell thing
+reject=stderr:contains=hint: the running ze answered
+
+# The fix answers: the help of the prefix lists the commands below it.
+cmd=foreground:seq=6:exec=ze cli -c 'show command help "show" | json':exit=0
+expect=stdout:pattern="command": ?"show"
+expect=stdout:contains="show command help"
+
+cmd=stop:seq=7:name=daemon:signal=term

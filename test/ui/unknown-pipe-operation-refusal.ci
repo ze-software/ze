@@ -1,0 +1,109 @@
+# Test: a pipe operation a command does not take is refused with a problem, a
+#       why and a fix line that answers when the operator types it.
+#
+# The one question: through the live daemon over the SSH exec path
+# (`ze cli -c`), and through the standalone `ze pipe` chain over standard
+# input, is an operation that is neither declared by the command nor generic
+# refused as an operator error (problem, why, `fix:` alone on the last line),
+# and does the fix line it names answer when it is run? Unit tests prove the
+# refusal text the partition builds; only the live daemon proves the refusal
+# reaches the operator through the dispatcher and the SSH transport, and that
+# `show command help "<command>"` answers for the command the refusal names.
+#
+# VALIDATES: spec-cli-command-rationalization-show-bgp-peer AC-6.
+# PREVENTS: a bare "unknown pipe filter" / "unknown pipe operator" string with
+#   no why and no fix, and a fix line that names no help page.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze_test_bgp_port:value=$PORT2
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+stdin=json:terminator=EOF_JSON
+{"peers":[{"name":"alpha","state":"idle"}]}
+EOF_JSON
+
+tmpfs=peers.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bgp {
+	router-id 198.51.100.254;
+	session {
+		asn { local 65000; }
+	}
+	peer alpha {
+		connection {
+			remote { ip 192.0.2.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session { asn { remote 65010; } }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start peers.conf:name=daemon:ready=Ze running.
+
+# `show bgp peer` declares pipe operations, and `extensive` is none of them and
+# no generic: refused with the problem, the why naming the command, and the
+# command's help as the fix, alone on the last line.
+cmd=foreground:seq=3:exec=ze cli -c "show bgp peer | extensive":exit=1
+expect=stderr:contains=unknown pipe filter for show bgp peer: extensive (valid:
+expect=stderr:contains=show bgp peer declares no pipe operation named extensive, and no generic pipe operation has that name
+expect=stderr:pattern=(?m)^fix: show command help "show bgp peer"$
+reject=stdout:contains=192.0.2.1
+
+# The fix line, typed exactly as the refusal printed it, answers the command's
+# help.
+cmd=foreground:seq=4:exec=ze cli -c 'show command help "show bgp peer"':exit=0
+expect=stdout:contains=show bgp peer
+
+# The same help as JSON names the command and lists the pipe operations it
+# takes, which is what the refusal sends the operator to read
+# (PipeOperationsForCommand): a view `show bgp peer` declares itself
+# (`history`, registerBgpPeerPipes), the catalog's generic `summary` that
+# answers over its rows, and no `extensive`.
+cmd=foreground:seq=5:exec=ze cli -c 'show command help "show bgp peer" | json':exit=0
+expect=stdout:contains="command": "show bgp peer"
+expect=stdout:contains="pipe-operations"
+expect=stdout:pattern="name": ?"history",[^}]*"source": ?"command"
+expect=stdout:pattern="name": ?"summary",[^}]*"source": ?"generic"
+reject=stdout:pattern="name": ?"extensive"
+
+# The standalone chain owns no command: the same problem, the why that the pipe
+# language has no such operation, and `ze pipe help` as the fix.
+cmd=foreground:seq=6:exec=ze pipe nosuchop:stdin=json:exit=1
+expect=stderr:contains=unknown pipe operator: nosuchop
+expect=stderr:contains=the pipe language has no operation named nosuchop
+expect=stderr:pattern=(?m)^fix: ze pipe help$
+reject=stdout:contains=alpha
+
+# That fix line, typed exactly, answers: the page of every operator of the
+# pipe language.
+cmd=foreground:seq=7:exec=ze pipe help:exit=0
+expect=stderr:contains=Global Operators (act on any answer)
+
+cmd=stop:seq=8:name=daemon:signal=term
