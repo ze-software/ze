@@ -19,16 +19,16 @@ ze# exit
 ze> exit
 
 The customer announces both disputed routes and two controls. Inspect show bgp
-irr, show bgp irr prefix customer and show bgp irr check customer for each prefix.
+irr, show bgp irr | prefixes | limit peer customer and show bgp irr check customer for each prefix.
 Adj-RIB-In must contain 10.0.0.0/24 and the final accepted 10.0.1.0/24 control,
 but omit both 192.168.0.0/24 and the wrong-set 192.0.2.0/24 control.
 
 $ ze-demo card topic-irr proof
 $ ze cli -c 'show bgp irr | yaml | no-more'
-$ ze cli -c 'show bgp irr prefix customer | yaml | no-more'
+$ ze cli -c 'show bgp irr | prefixes | limit peer customer | yaml | no-more'
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
 $ ze cli -c 'show bgp irr check customer 192.168.0.0/24 | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | no-more'
+$ ze cli -c 'show bgp rib | adj-rib-in | no-more'
 
 Load 4-wrong-as-set.conf in the SSH editor and commit. The local AS-V4ONLY
 object is valid, but its 192.0.2.0/24 prefix does not authorize this customer.
@@ -44,8 +44,8 @@ ze# commit now
 ze# exit
 ze> exit
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
-$ ze cli -c 'show bgp irr prefix customer | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | no-more'
+$ ze cli -c 'show bgp irr | prefixes | limit peer customer | yaml | no-more'
+$ ze cli -c 'show bgp rib | adj-rib-in | no-more'
 
 Load 2-as-set.conf again and commit the repair. Run update irr as-set
 AS-TEST, then ze-demo run showcase-lab control customer reannounce. Inspect
@@ -62,7 +62,7 @@ ze> exit
 $ ze cli -c 'update irr as-set AS-TEST | yaml | no-more'
 $ ze-demo run showcase-lab control customer reannounce
 $ ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | no-more'
+$ ze cli -c 'show bgp rib | adj-rib-in | no-more'
 
 These are the authored walkthrough steps. Runtime validation and recording
 must succeed before this source is published as a recording.

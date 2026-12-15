@@ -113,8 +113,8 @@ Wait+Screen /peers-configured/
 Sleep 3500ms
 Type "clear"
 Enter
-# peers is an alias: a name for a pipe expression, so the rows come back alone.
-Type "ze cli -c 'show bgp | peers'"
+# The peers are their own subject, so show bgp peer answers their rows alone.
+Type "ze cli -c 'show bgp peer'"
 Enter
 Wait+Screen /address/
 Sleep 3500ms

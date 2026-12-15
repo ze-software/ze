@@ -165,6 +165,10 @@ func validateZeFSConfig() error {
 	if err := runZeFSConfig(commandStart); err != nil {
 		return err
 	}
+	// The demo reads the speaker figures (router-id, local-as, the peer
+	// counts), which bare `show bgp` answers, and then the peer rows alone,
+	// which `show bgp peer` answers (docs/architecture/api/commands.md, Design
+	// decisions, the 2026-12-14 rows). Each probe runs what demo.tape types.
 	before, err := cli(env, "show bgp")
 	if err != nil {
 		return err
@@ -215,7 +219,7 @@ func validateZeFSConfig() error {
 	if err := contains(filled, "peers-configured"); err != nil {
 		return err
 	}
-	peers, _ := cli(env, "show bgp | peers")
+	peers, _ := cli(env, "show bgp peer")
 	if err := contains(peers, ipAddress); err != nil {
 		return err
 	}
@@ -359,7 +363,7 @@ func validateHealthReports() error {
 	for range 100 {
 		var warningsErr, peersErr error
 		warnings, warningsErr = cli(env, "show warnings | limit source bgp | no-more | yaml")
-		peers, peersErr = cli(env, "show bgp | no-more | json")
+		peers, peersErr = cli(env, "show bgp peer | no-more | json")
 		if hung := hungCommand(warningsErr, peersErr); hung != nil {
 			return hung
 		}

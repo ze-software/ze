@@ -105,7 +105,10 @@ var formAPIKeys = map[string]bool{
 var declaredCommandPrefixes = []string{
 	events.NamespaceCLI + ":send bgp",
 	events.NamespaceCLI + ":request peer",
-	events.NamespaceCLI + ":show bgp",
+	// Every read the bridge dispatches is a `show bgp peer` line (StatusPeerCommand,
+	// showNeighborAllCommand, the per-peer `| limit peer` form), so the grant
+	// stops at that subject and reaches no other `show bgp` child.
+	events.NamespaceCLI + ":show bgp peer",
 	events.NamespaceCLI + ":clear bgp rib in",
 	events.NamespaceCLI + ":clear bgp rib advertised",
 	events.NamespaceCLI + ":clear bgp rib out",

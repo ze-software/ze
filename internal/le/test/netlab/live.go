@@ -244,7 +244,7 @@ func nodeProofs(node liveNode) []liveProof {
 	}
 	// enumeration: exempt (these are the adjacency proofs this lab supports, not a plugin inventory)
 	return []liveProof{
-		{bgpModule, "show bgp", "established", "bgp.json", bgp},
+		{bgpModule, "show bgp peer", "established", "bgp.json", bgp},
 		{"ospf", "show ospf neighbor", "full", "ospf-neighbor.json", ospf},
 		{"isis", "show isis neighbor", "up", "isis-neighbor.json", isis},
 		{"bfd", "show bfd", "up", "bfd.json", bfd},

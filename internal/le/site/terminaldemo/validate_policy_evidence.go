@@ -182,24 +182,24 @@ func requireIRRRoutes(document string, accepted bool) error {
 // The control calls this while the previous fixture is stopped, before starting
 // its successor. A cleared RIB and departed session fence retained control routes.
 func requireIRRCustomerCleared() error {
-	document, err := showcaseCLI("show bgp | limit peer customer | extensive | json | no-more")
+	// `show bgp peer` answers the peer rows as a list, which `| raw` prints
+	// unchanged (docs/architecture/api/json-format.md).
+	document, err := showcaseCLI("show bgp peer | limit peer customer | raw | no-more")
 	if err != nil {
 		return err
 	}
-	var peers struct {
-		Peers []struct {
-			Address   string `json:"address"`
-			PeerState string `json:"peer-state"`
-		} `json:"peers"`
+	var rows []struct {
+		Address   string `json:"address"`
+		PeerState string `json:"peer-state"`
 	}
-	if err := json.Unmarshal([]byte(document), &peers); err != nil {
-		return err
+	if err := json.Unmarshal([]byte(document), &rows); err != nil {
+		return fmt.Errorf("decode customer peer rows: %w; answer: %s", err, document)
 	}
 	var (
 		peerState string
 		found     bool
 	)
-	for _, entry := range peers.Peers {
+	for _, entry := range rows {
 		if entry.Address == loopbackSecondPeerAddress {
 			peerState, found = entry.PeerState, true
 			break
@@ -265,7 +265,7 @@ func requireIRRCustomerStarted() error {
 	if err := requireAll(string(data), "sending route 10.0.1.0/24 origin-as=65001", "sending route 192.0.2.0/24 origin-as=65001"); err != nil {
 		return err
 	}
-	peers, err := showcaseCLI("show bgp | json | no-more")
+	peers, err := showcaseCLI("show bgp peer | json | no-more")
 	if err != nil {
 		return err
 	}

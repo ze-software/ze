@@ -1,12 +1,12 @@
 RPKI: live policy, failure diagnosis and recovery
 
 The lab has one running Ze, transit AS 65001 and a local test RTR cache.
-Before the change, inspect show bgp rpki status and the retained transit routes.
+Before the change, inspect show bgp rpki | status and the retained transit routes.
 Transit negotiated Route Refresh at boot; no RPKI topic binding was preloaded.
 
 $ ze-demo card topic-rpki lab
-$ ze cli -c 'show bgp rpki status | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | no-more'
+$ ze cli -c 'show bgp rpki | status | yaml | no-more'
+$ ze cli -c 'show bgp rib | adj-rib-in | no-more'
 
 In the SSH editor, load the cache, validation policy and transit binding sections:
 $ ze-demo card topic-rpki overview
@@ -19,42 +19,42 @@ ze# commit now
 ze# exit
 ze> exit
 
-Inspect show bgp rpki status, show bgp rpki summary and show bgp adj-rib-in.
+Inspect show bgp rpki | status, show bgp rpki | summary and show bgp rib | adj-rib-in.
 The expected states are Valid for 9.43.0.0/24, NotFound for 11.43.0.0/24,
 and Invalid for 10.43.0.0/24. Invalid remains visible but ineligible.
-show bgp rpki roa 10.43.0.0/24 explains the origin mismatch: the VRP names
+show bgp rpki | roas | limit prefix 10.43.0.0/24 explains the origin mismatch: the VRP names
 AS 65099 while transit announces AS 65001.
 
 $ ze-demo card topic-rpki proof
-$ ze cli -c 'show bgp rpki status | yaml | no-more'
-$ ze cli -c 'show bgp rpki summary | yaml | no-more'
-$ ze cli -c 'show bgp adj-rib-in | yaml | no-more'
+$ ze cli -c 'show bgp rpki | status | yaml | no-more'
+$ ze cli -c 'show bgp rpki | summary | yaml | no-more'
+$ ze cli -c 'show bgp rib | adj-rib-in | yaml | no-more'
 $ ze-demo card topic-rpki origin
-$ ze cli -c 'show bgp rpki roa 10.43.0.0/24 | yaml | no-more'
+$ ze cli -c 'show bgp rpki | roas | limit prefix 10.43.0.0/24 | yaml | no-more'
 
 Capture this outage's log boundary, then stop only the RTR service with
 ze-demo run showcase-lab control rtr-cache stop.
-Use show log recent | limit component bgp.rpki, show bgp rpki cache and status to
+Use show log recent | limit component bgp.rpki, show bgp rpki | cache and show bgp rpki | status to
 diagnose a failed poll newer than that boundary. Idle is the state between polls, not
 proof of an outage. The last complete VRP set remains valid until expiry.
 
 $ ze-demo card topic-rpki failure
 $ ze-demo run showcase-lab control rtr-cache stop
 $ ze cli -c 'show log recent | limit component bgp.rpki | limit level warn | first 3 | yaml | no-more'
-$ ze cli -c 'show bgp rpki cache | yaml | no-more'
-$ ze cli -c 'show bgp rpki status | yaml | no-more'
+$ ze cli -c 'show bgp rpki | cache | yaml | no-more'
+$ ze cli -c 'show bgp rpki | status | yaml | no-more'
 
 Restart the cache with ze-demo run showcase-lab control rtr-cache start.
 Require a sync-complete log strictly newer than this outage's failed poll and
-recheck the route states. show bgp peer | limit peer transit | extensive exposes its counter;
+recheck the route states. show bgp peer | limit peer transit exposes its counter;
 the external fixture must also have accepted exactly one connection over the
 whole chapter, so replacing a Ze Peer cannot hide a reconnect.
 
 $ ze-demo card topic-rpki recovery
 $ ze-demo run showcase-lab control rtr-cache start
 $ ze cli -c 'show log recent | limit component bgp.rpki | first 4 | yaml | no-more'
-$ ze cli -c 'show bgp rpki status | yaml | no-more'
-$ ze cli -c 'show bgp peer | limit peer transit | extensive | yaml | match connections-established | no-more'
+$ ze cli -c 'show bgp rpki | status | yaml | no-more'
+$ ze cli -c 'show bgp peer | limit peer transit | yaml | match connections-established | no-more'
 
 These are the authored walkthrough steps. Runtime validation and recording
 must succeed before this source is published as a recording.

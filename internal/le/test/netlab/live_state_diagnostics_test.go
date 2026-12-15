@@ -33,7 +33,7 @@ func TestFailedLiveProofRetainsRoutingStateBeforeCleanup(t *testing.T) {
 		file string
 		body string
 	}{
-		"ze cli -c show bgp | json compact":                               {"bgp.json", `{"peers":[{"address":"10.0.0.2","state":"connecting"}]}`},
+		"ze cli -c show bgp peer | json compact":                          {"bgp.json", `{"peers":[{"address":"10.0.0.2","state":"connecting"}]}`},
 		"ze cli -c show ospf interface | json compact":                    {"ospf-interface.json", `[{"interface":"eth1","state":"point-to-point"}]`},
 		"ze cli -c show ospf neighbor | json compact":                     {"ospf-neighbor.json", `[{"router-id":"10.0.0.2","state":"full"}]`},
 		"ze cli -c show ospf database | limit type router | json compact": {"ospf-database-router.json", `{"areas":[{"lsas":[{"advertising-router":"10.0.0.2","links":["10.0.0.2/32"]}]}],"as-external":[]}`},
@@ -87,7 +87,7 @@ func TestFailedLiveProofRetainsRoutingStateBeforeCleanup(t *testing.T) {
 		case "exec":
 			query := strings.Join(command.Argv[3:], " ")
 			if !proofFailed {
-				if query != "ze cli -c show bgp | json compact" {
+				if query != "ze cli -c show bgp peer | json compact" {
 					t.Fatalf("unexpected adjacency proof: %v", command.Argv)
 				}
 				proofFailed = true
@@ -119,7 +119,7 @@ func TestFailedLiveProofRetainsRoutingStateBeforeCleanup(t *testing.T) {
 					for _, essential := range []string{
 						"ip -j address show",
 						"ip -j route show table main",
-						"ze cli -c show bgp | json compact",
+						"ze cli -c show bgp peer | json compact",
 						"ze cli -c show ospf neighbor | json compact",
 						"ze cli -c show isis neighbor | json compact",
 						"ze cli -c show bfd | json compact",
@@ -268,7 +268,7 @@ func TestFailedLiveStateQueryLeavesExplicitFailureArtifact(t *testing.T) {
 			return CommandResult{Code: 1}
 		case "ip -j route show table main":
 			return CommandResult{Err: context.DeadlineExceeded, Stderr: "Docker transport stalled"}
-		case "ze cli -c show bgp | json compact":
+		case "ze cli -c show bgp peer | json compact":
 			return CommandResult{Code: 1, Stdout: "partial BGP response", Stderr: "daemon socket unavailable"}
 		case "ze cli -c show rib | json compact":
 			return CommandResult{Stdout: `[{"prefix":"10.0.0.2/32","protocol":"ospf"}]`}
@@ -288,7 +288,7 @@ func TestFailedLiveStateQueryLeavesExplicitFailureArtifact(t *testing.T) {
 	for file, phrases := range map[string][]string{
 		"r1.addresses.json": {"ip -j address show", "exited 1"},
 		"r1.routes.json":    {"ip -j route show table main", "deadline exceeded", "Docker transport stalled"},
-		"r1.bgp.json":       {"show bgp | json compact", "partial BGP response", "daemon socket unavailable"},
+		"r1.bgp.json":       {"show bgp peer | json compact", "partial BGP response", "daemon socket unavailable"},
 	} {
 		path := filepath.Join(directory, file)
 		if _, statErr := os.Stat(path); !errors.Is(statErr, os.ErrNotExist) {

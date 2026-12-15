@@ -5,7 +5,7 @@ Sleep 2500ms
 Type "ze cli -c 'show bgp irr | yaml | no-more'"
 Enter
 Wait+Screen /status: ok/
-Type "ze cli -c 'show bgp irr prefix customer | yaml | no-more'"
+Type "ze cli -c 'show bgp irr | prefixes | limit peer customer | yaml | no-more'"
 Enter
 Wait+Screen /2001:db8::\/32/
 Sleep 1500ms
@@ -15,7 +15,7 @@ Wait+Screen /accepted: true/
 Type "ze cli -c 'show bgp irr check customer 192.168.0.0/24 | yaml | no-more'"
 Enter
 Wait+Screen /accepted: false/
-Type "ze cli -c 'show bgp adj-rib-in | no-more'"
+Type "ze cli -c 'show bgp rib | adj-rib-in | no-more'"
 Enter
 Wait+Screen /10\.0\.0\.0\/24/
 Wait+Screen /10\.0\.1\.0\/24/
@@ -56,10 +56,10 @@ Show
 Type "ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'"
 Enter
 Wait+Screen /accepted: false/
-Type "ze cli -c 'show bgp irr prefix customer | yaml | no-more'"
+Type "ze cli -c 'show bgp irr | prefixes | limit peer customer | yaml | no-more'"
 Enter
 Wait+Screen /192\.0\.2\.0\/24/
-Type "ze cli -c 'show bgp adj-rib-in | no-more'"
+Type "ze cli -c 'show bgp rib | adj-rib-in | no-more'"
 Enter
 Wait+Screen /192\.0\.2\.0\/24/
 Sleep 2s
@@ -102,7 +102,7 @@ Show
 Type "ze cli -c 'show bgp irr check customer 10.0.0.0/24 | yaml | no-more'"
 Enter
 Wait+Screen /accepted: true/
-Type "ze cli -c 'show bgp adj-rib-in | no-more'"
+Type "ze cli -c 'show bgp rib | adj-rib-in | no-more'"
 Enter
 Wait+Screen /10\.0\.0\.0\/24/
 Wait+Screen /10\.0\.1\.0\/24/

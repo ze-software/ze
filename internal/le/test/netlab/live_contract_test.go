@@ -19,7 +19,7 @@ func TestLiveProofAcceptsCanonicalProtocolJSON(t *testing.T) {
 		command string
 		json    string
 	}{
-		{"bgp", "show bgp", `{"peers":[{"address":"10.0.0.2","state":"established"}]}`},
+		{"bgp", "show bgp peer", `{"peers":[{"address":"10.0.0.2","state":"established"}]}`},
 		{"ospf", "show ospf neighbor", `[{"interface":"eth1","router-id":"10.0.0.2","state":"full"}]`},
 		{"isis", "show isis neighbor", `[{"interface":"eth1","system-id":"0000.0000.0002","state":"up"}]`},
 		{"bfd", "show bfd", `[{"peer":"10.1.0.2","state":"up"}]`},
@@ -174,7 +174,7 @@ func TestFreshLiveProofCanSucceedAgainAfterTeardown(t *testing.T) {
 		case "ze":
 			protocolQueries++
 			switch command.Argv[len(command.Argv)-1] {
-			case "show bgp | json compact":
+			case "show bgp peer | json compact":
 				if command.Argv[2] == "clab-owned-r1" {
 					return CommandResult{Stdout: `{"peers":[{"state":"established"},{"state":"established"}]}`}
 				}

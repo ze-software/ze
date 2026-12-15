@@ -35,9 +35,12 @@ type networkBGPPeer struct {
 }
 
 func networkFRRPeer() (networkBGPPeer, error) {
+	// `show bgp peer` answers the peer rows as a list. After `| limit`, `| json`
+	// wraps that list with the pipe chain as {"data":[...],"pipe":[...]}
+	// (docs/architecture/api/json-format.md).
 	answer, err := networkJSON[struct {
-		Peers []networkBGPPeer `json:"peers"`
-	}]("show bgp | limit peer 172.29.0.2 | extensive")
+		Data []networkBGPPeer `json:"data"`
+	}]("show bgp peer | limit peer 172.29.0.2")
 	if err != nil {
 		return networkBGPPeer{}, err
 	}
@@ -45,7 +48,7 @@ func networkFRRPeer() (networkBGPPeer, error) {
 		peer networkBGPPeer
 		ok   bool
 	)
-	for _, entry := range answer.Peers {
+	for _, entry := range answer.Data {
 		if entry.Address == showcaseFRRPeerAddress {
 			peer, ok = entry, true
 			break
@@ -236,7 +239,7 @@ func checkTopicBFD() error {
 	if elapsed := time.Since(cut); elapsed >= time.Duration(before.NegotiatedHoldTime)*time.Second {
 		return fmt.Errorf("BFD failure took %s, outside negotiated BGP hold time %ds", elapsed, before.NegotiatedHoldTime)
 	}
-	history, err := networkJSON[networkBGPHistory]("show bgp | limit peer 172.29.0.2 | history")
+	history, err := networkJSON[networkBGPHistory]("show bgp peer | limit peer 172.29.0.2 | history")
 	if err != nil {
 		return err
 	}

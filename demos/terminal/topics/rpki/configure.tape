@@ -2,11 +2,11 @@ Type "ze-demo card topic-rpki lab"
 Enter
 Wait+Screen /====/
 Sleep 3s
-Type "ze cli -c 'show bgp rpki status | yaml | no-more'"
+Type "ze cli -c 'show bgp rpki | status | yaml | no-more'"
 Enter
 Wait+Screen /running: false/
 Sleep 1500ms
-Type "ze cli -c 'show bgp adj-rib-in | no-more'"
+Type "ze cli -c 'show bgp rib | adj-rib-in | no-more'"
 Enter
 Wait+Screen /11\.43\.0\.0\/24/
 Sleep 1500ms

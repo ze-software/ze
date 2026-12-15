@@ -171,7 +171,7 @@ in place of its `nlri` list (`docs/architecture/api/json-format.md`, "Operation
 Format"). Neither ExaBGP encoding has a member for that, so both encoders leave
 the operation out, and the bridge logs a warning on the `exabgp-bridge` logger
 naming the peer, the family, the action, the reason, what to check next
-(the family and ADD-PATH negotiation, through `show bgp | limit peer <peer> |
+(the family and ADD-PATH negotiation, through `show bgp peer | limit peer <peer> |
 capabilities`) and the field's bytes. The bytes stop at 256 hex characters,
 with `raw-octets` giving the whole length, because a peer can repeat the field
 in every UPDATE. The JSON encoder creates an `announce` family only with its
@@ -527,18 +527,25 @@ Peers: 1
 {"version": "6.0.0", "uuid": "<uuid>", "pid": 4242, "uptime": 65, "start_time": 1760960000.2499998, "peers": {"<name>": "ESTABLISHED"}}
 ```
 
-The peer list is read from `show bgp | extensive`. For plugin callers, the
-overview handler enforces canonical per-peer bus authorization against the
-script's compiled `cli:show bgp` grant, so a restricted endpoint sees only
-the peers its bus policy admits (operator callers continue to see all peers).
+The peer list is read from `show bgp peer`, whose answer is the list of peer
+rows, each carrying its detail fields (`local-ip`, `local-as`, `remote-as`,
+`router-id`, `state`). For plugin callers, the `show bgp peer` handler admits
+only the `cli:show bgp peer` bus message (or a path beneath it) and enforces
+canonical per-peer bus authorization on it. The script declares the
+`cli:show bgp peer` send prefix and no wider one, because every read the bridge
+dispatches is a `show bgp peer` line, so a restricted endpoint sees only the
+peers its bus policy admits (operator callers continue to see all peers). An
+operator's `send > allow` list for such an endpoint names `cli:show bgp peer`:
+`cli:show bgp` is wider than what the endpoint declares and is refused.
 Each name is ExaBGP's
 `Neighbor.name()`, with `auto` for an absent local address or AS. The bridge
 reads the peer's lowercase `state` and uses the RFC 4271 Section 8.2.2 state
 name as ExaBGP prints it (`IDLE`, `ACTIVE`, `CONNECT`, `OPENSENT`,
 `OPENCONFIRM`, `ESTABLISHED`). ExaBGP
-lists its peers in configuration order; ze's answer is a map keyed by address,
-so the bridge lists them by address. A row without its state answers the line
-with `error`, never with a guessed state.
+lists its peers in configuration order; ze's row list does not follow it, so
+the bridge lists them by address. A row without its state, or an answer that
+is not the row list, answers the line with `error`, never with a guessed state
+or an empty peer list.
 
 The bus endpoint wrapper answers this query. The standalone runner reads the
 verdict from the dispatch terminator and discards the response records. It
@@ -554,7 +561,7 @@ refuses `status` by name in its log and answers `error`.
 Legacy `show neighbor [<ip>] [summary|extensive|configuration] [json]` (API 4)
 and API 6 `peer [<selector>] show [summary|extensive|configuration]` are parsed
 before `v4ControlSpelling` and `servedSelector` so each API keeps its own
-semantics and uses its daemon `cli:show bgp` read grant rather than its
+semantics and uses its daemon `cli:show bgp peer` read grant rather than its
 route-sending scope.
 
 | API / Input | Reply format | Notes |
@@ -567,8 +574,8 @@ route-sending scope.
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, ShowNeighborCommand, ParseShowNeighborPeers, filterShowNeighborPeers -->
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor_render.go -- ShowNeighborReply, renderShowNeighborSummary, renderShowNeighborExtensive, renderShowNeighborConfiguration, renderShowNeighborJSON -->
 
-The bus endpoint wrapper queries `show bgp | limit peer <sel> | session-facts`
-(narrowing `<sel>` only for a single exact IP; using `show bgp | session-facts` otherwise and
+The bus endpoint wrapper queries `show bgp peer | limit peer <sel> | session-facts`
+(narrowing `<sel>` only for a single exact IP; using `show bgp peer | session-facts` otherwise and
 evaluating API 6 single/bracket conjunction qualifiers and `family-allowed
 in-open` in the wrapper). An explicit API 6 narrowing selector with no
 permitted match returns `error`; an admitted legacy address query with no

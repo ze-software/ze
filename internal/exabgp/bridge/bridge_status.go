@@ -22,9 +22,10 @@ import (
 )
 
 // StatusPeerCommand is the ze command whose answer names every peer and its
-// FSM state. ExaBGP's status lists reactor._peers, every peer the daemon
+// FSM state: `show bgp peer` answers the list of peer rows, each carrying its
+// detail fields. ExaBGP's status lists reactor._peers, every peer the daemon
 // holds, so no peer limit is applied.
-const StatusPeerCommand = "show bgp | extensive"
+const StatusPeerCommand = "show bgp peer"
 
 // daemonStart is when this daemon started, as ExaBGP's
 // reactor.daemon_start_time is (src/exabgp/reactor/loop.py, `time.time()` in
@@ -75,8 +76,8 @@ func StatusReply(peers []StatusPeer, asJSON bool) []byte {
 	return out.Bytes()
 }
 
-// statusDetailRow is the part of one `show bgp | extensive` row the status
-// line reads. Local-ip is absent when ze holds no local address.
+// statusDetailRow is the part of one `show bgp peer` row the status line
+// reads. Local-ip is absent when ze holds no local address.
 type statusDetailRow struct {
 	Address  string      `json:"address"`
 	LocalIP  string      `json:"local-ip"`
@@ -100,6 +101,10 @@ var errStatusStandalone = errors.New("`status` needs the peer list, which only t
 // errStatusDetail names the answer StatusPeers could not read.
 var errStatusDetail = errors.New("the bridge cannot list the peers for `status`")
 
+// errStatusNoRows is a `show bgp peer` answer that is JSON null rather than
+// the list of peer rows.
+var errStatusNoRows = errors.New("the `show bgp peer` answer holds no list of peer rows")
+
 // StatusPeers reads the answer of StatusPeerCommand into ExaBGP's peer list.
 //
 // Each name is ExaBGP's Neighbor.name() (src/exabgp/bgp/neighbor/neighbor.py):
@@ -109,7 +114,10 @@ var errStatusDetail = errors.New("the bridge cannot list the peers for `status`"
 //
 // `in-open` because ze negotiates no multi-session. ExaBGP lists its peers in
 // configuration order, which ze's answer does not guarantee, so the peers are
-// ordered by address. A missing or unrecognized FSM state is an error.
+// ordered by address. The answer is the list of peer rows itself; any other
+// document, the record that once wrapped the rows under "peers" included, is
+// an error rather than an empty peer list. A missing or unrecognized FSM
+// state is an error.
 func StatusPeers(detail json.RawMessage) ([]StatusPeer, error) {
 	// The engine may carry the document as one JSON string; it is unwrapped
 	// once, as every other reader of a dispatch answer does.
@@ -117,14 +125,18 @@ func StatusPeers(detail json.RawMessage) ([]StatusPeer, error) {
 	if json.Unmarshal(detail, &encoded) == nil {
 		detail = json.RawMessage(encoded)
 	}
-	var answer struct {
-		Peers []statusDetailRow `json:"peers"`
-	}
+	var answer []statusDetailRow
 	if err := json.Unmarshal(detail, &answer); err != nil {
 		return nil, errors.Join(errStatusDetail, err)
 	}
-	rows := make([]parsedStatusRow, 0, len(answer.Peers))
-	for _, row := range answer.Peers {
+	// refuse-by-default: guards StatusPeers -- a JSON null decodes to a nil
+	// list with no error, and ze answers a daemon with no peer as [], so nil
+	// is an answer that carried no rows at all, never "no peers".
+	if answer == nil {
+		return nil, errors.Join(errStatusDetail, errStatusNoRows)
+	}
+	rows := make([]parsedStatusRow, 0, len(answer))
+	for _, row := range answer {
 		address, err := netip.ParseAddr(row.Address)
 		if err != nil {
 			return nil, errors.Join(errStatusDetail, err)

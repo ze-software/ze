@@ -40,22 +40,22 @@ func TestStatusAnswersInJSONAsExaBGPDecides(t *testing.T) {
 	assert.True(t, StatusInJSON(APIVersionAuto, "status   json "))
 }
 
-// statusDetail is what `show bgp | extensive` answers for two peers, cut to
-// the fields the status line reads.
-const statusDetail = `{"peers":[
- {"address":"192.0.2.9","remote-as":65002,"local-as":65001,"router-id":"10.0.0.1","state":"opensent","peer-state":"connecting"},
- {"address":"127.0.0.1","remote-as":65535,"local-as":65535,"router-id":"127.0.0.1","local-ip":"127.0.0.1","state":"established","peer-state":"established"}]}`
+// statusDetail is what `show bgp peer` answers for two peers, the list of peer
+// rows cut to the fields the status line reads.
+const statusDetail = `[
+ {"name":"edge","address":"192.0.2.9","remote-as":65002,"local-as":65001,"router-id":"10.0.0.1","state":"opensent","peer-state":"connecting"},
+ {"address":"127.0.0.1","remote-as":65535,"local-as":65535,"router-id":"127.0.0.1","local-ip":"127.0.0.1","state":"established","peer-state":"established"}]`
 
-// TestBridgeStatusUsesExtensive proves ExaBGP `status` dispatches the
-// post-conversion `show bgp | extensive` command and parses its peer
-// detail rows into ExaBGP status peers identically.
+// TestBridgeStatusUsesThePeerRows proves ExaBGP `status` dispatches
+// `show bgp peer` and reads its answer, the list of peer rows, into ExaBGP
+// status peers identically.
 //
-// VALIDATES: StatusPeerCommand is "show bgp | extensive" and StatusPeers
-// decodes its peer detail payload into ExaBGP neighbor names and FSM states.
-// PREVENTS: ExaBGP `status` dispatching the retired `show bgp peer * detail`
-// command after display selectors moved onto pipes.
-func TestBridgeStatusUsesExtensive(t *testing.T) {
-	assert.Equal(t, "show bgp | extensive", StatusPeerCommand)
+// VALIDATES: StatusPeerCommand is "show bgp peer" and StatusPeers decodes its
+// row list into ExaBGP neighbor names and FSM states.
+// PREVENTS: ExaBGP `status` dispatching the retired `| extensive` view, which
+// the dispatcher refuses, so every status line answered `error`.
+func TestBridgeStatusUsesThePeerRows(t *testing.T) {
+	assert.Equal(t, "show bgp peer", StatusPeerCommand)
 
 	peers, err := StatusPeers(json.RawMessage(statusDetail))
 	require.NoError(t, err)
@@ -65,12 +65,38 @@ func TestBridgeStatusUsesExtensive(t *testing.T) {
 	}, peers)
 }
 
+// TestStatusPeersRefuseAnAnswerThatIsNotTheRowList proves an answer that is not
+// the list of peer rows is an error, never an empty peer list: the record that
+// once wrapped the rows under "peers", a JSON null, and a scalar.
+//
+// VALIDATES: StatusPeers refuses every document but the row list.
+// PREVENTS: `status` answering "Peers: 0" for a daemon whose peers it could
+// not read.
+func TestStatusPeersRefuseAnAnswerThatIsNotTheRowList(t *testing.T) {
+	for _, detail := range []string{
+		`{"peers":[{"address":"127.0.0.1","state":"established"}]}`,
+		`null`,
+		`"null"`,
+		`42`,
+	} {
+		peers, err := StatusPeers(json.RawMessage(detail))
+		require.Error(t, err, detail)
+		assert.ErrorIs(t, err, errStatusDetail, detail)
+		assert.Nil(t, peers, detail)
+	}
+
+	peers, err := StatusPeers(json.RawMessage(`[]`))
+	require.NoError(t, err)
+	assert.Empty(t, peers, "a daemon with no peer answers [] and lists none")
+}
+
 // TestStatusPeersNameEachPeerAsExaBGPDoes holds ExaBGP's peer key and state:
 // the key of reactor._peers is Neighbor.name() (src/exabgp/bgp/neighbor/neighbor.py,
 // `neighbor {ip} local-ip {local} local-as {as} peer-as {as} router-id {id}
 // family-allowed in-open`, `auto` for an unset local address), and the state is
-// FSM.name(), the RFC 4271 Section 8.2.2 state in upper case. ze's peer detail
-// is a map, so the peers are ordered by address.
+// FSM.name(), the RFC 4271 Section 8.2.2 state in upper case. ze's row list
+// does not follow ExaBGP's configuration order, so the peers are ordered by
+// address.
 func TestStatusPeersNameEachPeerAsExaBGPDoes(t *testing.T) {
 	peers, err := StatusPeers(json.RawMessage(statusDetail))
 	require.NoError(t, err)
@@ -83,7 +109,7 @@ func TestStatusPeersNameEachPeerAsExaBGPDoes(t *testing.T) {
 // TestStatusPeersRefuseARowWithoutItsState proves a peer row with no FSM state
 // is an error, never a peer printed with an empty or invented state.
 func TestStatusPeersRefuseARowWithoutItsState(t *testing.T) {
-	_, err := StatusPeers(json.RawMessage(`{"peers":[{"address":"127.0.0.1","remote-as":1,"local-as":1,"router-id":"1.1.1.1","peer-state":"stopped"}]}`))
+	_, err := StatusPeers(json.RawMessage(`[{"address":"127.0.0.1","remote-as":1,"local-as":1,"router-id":"1.1.1.1","peer-state":"stopped"}]`))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "carries no state")
 }
@@ -105,7 +131,7 @@ func TestStatusPeersReadsFSMState(t *testing.T) {
 		{"ESTABLISHED", ""},
 	} {
 		t.Run(test.native, func(t *testing.T) {
-			detail := json.RawMessage(`{"peers":[{"address":"127.0.0.1","state":"` + test.native + `"}]}`)
+			detail := json.RawMessage(`[{"address":"127.0.0.1","state":"` + test.native + `"}]`)
 			peers, err := StatusPeers(detail)
 			if test.want == "" {
 				require.ErrorContains(t, err, "unrecognized state")
@@ -117,7 +143,7 @@ func TestStatusPeersReadsFSMState(t *testing.T) {
 		})
 	}
 
-	peers, err := StatusPeers(json.RawMessage(`{"peers":[{"address":"127.0.0.1","state":"idle","peer-state":"idle-hold","state-reason":"operator-shutdown"}]}`))
+	peers, err := StatusPeers(json.RawMessage(`[{"address":"127.0.0.1","state":"idle","peer-state":"idle-hold","state-reason":"operator-shutdown"}]`))
 	require.NoError(t, err)
 	require.Len(t, peers, 1)
 	assert.Equal(t, "IDLE", peers[0].State)
@@ -127,7 +153,7 @@ func TestStatusPeersReadsFSMState(t *testing.T) {
 // the pinned ExaBGP, in both forms. Text: one processes.write per line.
 // JSON: json.dumps with its default separators, start_time a float.
 func TestStatusReplyUnchangedAcrossStateRename(t *testing.T) {
-	peers, err := StatusPeers(json.RawMessage(`{"peers":[{"address":"127.0.0.1","remote-as":65535,"local-as":65535,"router-id":"127.0.0.1","local-ip":"127.0.0.1","state":"established","peer-state":"established"}]}`))
+	peers, err := StatusPeers(json.RawMessage(`[{"address":"127.0.0.1","remote-as":65535,"local-as":65535,"router-id":"127.0.0.1","local-ip":"127.0.0.1","state":"established","peer-state":"established"}]`))
 	require.NoError(t, err)
 	start := time.Unix(1760960000, 250000000)
 	info := statusInfo{
@@ -176,7 +202,7 @@ func TestStatusReplyUnchangedAcrossStateRename(t *testing.T) {
 func TestBridgeOutputCarriesNoLifecycleName(t *testing.T) {
 	for _, state := range []string{"stopped", "connecting", "passive", "idle-hold"} {
 		t.Run(state, func(t *testing.T) {
-			peers, err := StatusPeers(json.RawMessage(`{"peers":[{"address":"127.0.0.1","state":"idle","peer-state":"` + state + `"}]}`))
+			peers, err := StatusPeers(json.RawMessage(`[{"address":"127.0.0.1","state":"idle","peer-state":"` + state + `"}]`))
 			require.NoError(t, err)
 			assert.NotContains(t, string(StatusReply(peers, false)), state)
 			assert.NotContains(t, string(StatusReply(peers, true)), state)

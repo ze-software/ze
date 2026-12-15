@@ -148,31 +148,28 @@ func policyTransitConnections() (uint32, error) {
 	if err := requireTransitConnectionLog(); err != nil {
 		return 0, err
 	}
-	document, err := showcaseCLI("show bgp | limit peer transit | extensive | json | no-more")
+	// `show bgp peer` answers the peer rows as a list. `| raw` prints that
+	// list unchanged, where `| json` after `| limit` wraps it with the pipe
+	// chain as {"data":[...],"pipe":[...]} (docs/architecture/api/json-format.md).
+	document, err := showcaseCLI("show bgp peer | limit peer transit | raw | no-more")
 	if err != nil {
 		return 0, err
 	}
-	var answer struct {
-		Peers []struct {
-			Address     string `json:"address"`
-			Peer        string `json:"peer"`
-			PeerState   string `json:"peer-state"`
-			Connections uint32 `json:"connections-established"`
-		} `json:"peers"`
+	type transitRow struct {
+		Address     string `json:"address"`
+		Name        string `json:"name"`
+		PeerState   string `json:"peer-state"`
+		Connections uint32 `json:"connections-established"`
 	}
-	if err := json.Unmarshal([]byte(document), &answer); err != nil {
-		return 0, err
+	var rows []transitRow
+	if err := json.Unmarshal([]byte(document), &rows); err != nil {
+		return 0, fmt.Errorf("decode transit peer rows: %w; answer: %s", err, document)
 	}
 	var (
-		peer struct {
-			Address     string `json:"address"`
-			Peer        string `json:"peer"`
-			PeerState   string `json:"peer-state"`
-			Connections uint32 `json:"connections-established"`
-		}
+		peer  transitRow
 		found bool
 	)
-	for _, entry := range answer.Peers {
+	for _, entry := range rows {
 		if entry.Address == loopbackPeerAddress {
 			peer, found = entry, true
 			break
@@ -181,7 +178,7 @@ func policyTransitConnections() (uint32, error) {
 	if !found {
 		return 0, fmt.Errorf("transit peer missing: %s", document)
 	}
-	if peer.Peer != showcaseTransit {
+	if peer.Name != showcaseTransit {
 		return 0, fmt.Errorf("wrong peer at the transit address: %s", document)
 	}
 	if peer.PeerState != peerEstablished {
@@ -265,7 +262,7 @@ func awaitTopicIRR(stage string) error {
 }
 
 func requireIRRState(asSet string, accepted bool) error {
-	peers, err := showcaseCLI("show bgp | json | no-more")
+	peers, err := showcaseCLI("show bgp peer | json | no-more")
 	if err != nil {
 		return err
 	}

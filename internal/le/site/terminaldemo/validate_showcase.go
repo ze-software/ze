@@ -73,7 +73,7 @@ func validateShowcaseLab() (err error) {
 func awaitShowcasePeers(environ []string, names ...string) error {
 	var last error
 	for range 300 {
-		answer, err := cli(environ, "show bgp | json | no-more")
+		answer, err := cli(environ, "show bgp peer | json | no-more")
 		if err == nil {
 			err = requireShowcasePeers(answer, names)
 		}
@@ -91,20 +91,22 @@ func awaitShowcasePeers(environ []string, names ...string) error {
 	return fmt.Errorf("showcase BGP readiness: %w", last)
 }
 
+// requireShowcasePeers judges the answer of `show bgp peer | json`, the peer
+// rows as a list, each holding the configured peer name under "name". With no
+// row-shaping pipe, `| json` prints the list itself
+// (docs/architecture/api/json-format.md).
 func requireShowcasePeers(document string, names []string) error {
-	var answer struct {
-		Peers []struct {
-			Peer      string `json:"peer"`
-			PeerState string `json:"peer-state"`
-		} `json:"peers"`
+	var rows []struct {
+		Name      string `json:"name"`
+		PeerState string `json:"peer-state"`
 	}
-	if err := json.Unmarshal([]byte(document), &answer); err != nil {
+	if err := json.Unmarshal([]byte(document), &rows); err != nil {
 		return fmt.Errorf("decode showcase peers: %w; answer: %s", err, document)
 	}
 	for _, name := range names {
 		found := false
-		for _, peer := range answer.Peers {
-			if peer.Peer == name {
+		for _, peer := range rows {
+			if peer.Name == name {
 				if peer.PeerState != peerEstablished {
 					return fmt.Errorf("showcase peer %s has peer-state %q, want established", name, peer.PeerState)
 				}
