@@ -388,6 +388,11 @@ func (a *reactorAPIAdapter) sendRouteRefresh(sel *selector.Selector, afi uint16,
 	return a.sendRouteRefreshContext(context.Background(), sel, afi, safi, subtype, sender)
 }
 
+// SendRefreshBound sends a normal ROUTE-REFRESH message bound to the exact
+// captured destination peer owner and session carried on sender. Operator
+// requests carry no plugin process incarnation; plugin process requests must
+// carry their authenticated OriginProducerFromContext and stay bound to its
+// process context cancellation.
 func (a *reactorAPIAdapter) SendRefreshBound(ctx context.Context, sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) error {
 	owner, session := sender.Destination()
 	if owner == 0 {
@@ -395,6 +400,9 @@ func (a *reactorAPIAdapter) SendRefreshBound(ctx context.Context, sel *selector.
 	}
 	if session == 0 {
 		return errAdjOutSession
+	}
+	if sender.IsOperator() {
+		return a.sendRouteRefreshContext(ctx, sel, afi, safi, message.RouteRefreshNormal, sender)
 	}
 	lifetime, err := plugin.OriginProducerFromContext(ctx)
 	if err != nil {
