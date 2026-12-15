@@ -43,7 +43,9 @@ const specDoorReason = "a spec's design is written against\n" +
 // written through a Bash heredoc never reaches this check; bashGovernedWrite
 // refuses that. A write that only re-files specs or adds the Subsystem row
 // (ctx.relocated) owes no read: the doors bind a design being written, and
-// such a write writes none.
+// such a write writes none. Nor does the main session's move to ready of a
+// design Thomas approved (ctx.approvedReady), which changes its Status row
+// alone.
 func writeSpecDoorsRead(ctx context) *verdict {
 	if !oneOf(ctx.tool, toolWrite, "Edit", "MultiEdit") {
 		return nil
@@ -56,6 +58,9 @@ func writeSpecDoorsRead(ctx context) *verdict {
 		return nil
 	}
 	if _, only := ctx.relocated(); only {
+		return nil
+	}
+	if ctx.approvedReady() {
 		return nil
 	}
 	current, err := os.ReadFile(absolutePath(ctx))

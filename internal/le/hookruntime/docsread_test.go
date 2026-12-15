@@ -534,8 +534,18 @@ func TestWriteDocsCoveredNamesProposedReadmeAndDesignDoc(t *testing.T) {
 		writeFixtureFile(t, nomRoot, "ai/doors/system.md", "# System door\n\n<!-- door-base: pkg cmd internal -->\n")
 		writeFixtureFile(t, nomRoot, "ai/doors/README.md", "# Doors\n")
 		writeFixtureFile(t, nomRoot, patternRel, "# Registration Pattern\n\nNo Design decisions section.\n")
+		// internal/le is the required subsystem directory enclosing
+		// internal/le/nominal (FindSubsystemReadme stops there), so its
+		// README.md and primary design doc are what cover the helper.
+		const nomPrimaryRel = "docs/architecture/le-tooling.md"
+		writeFixtureFile(t, nomRoot, nomPrimaryRel, "# Development Tooling (le)\n\nPrimary design doc.\n")
+		writeFixtureFile(t, nomRoot, "internal/le/README.md",
+			"# le (`internal/le`)\n\nOwns development tooling.\n\n"+
+				"## Primary design document (read first)\n\n- `"+nomPrimaryRel+"`\n\n"+
+				"## What to read before editing\n\n| Document | Why |\n|---|---|\n| `"+nomPrimaryRel+"` | Tooling design |\n\n"+
+				"## Packages here\n\n- `internal/le/nominal` -- nominal package\n")
 		writeFixtureFile(t, nomRoot, helperRel, "// Design: "+patternRel+" -- nominal\n\npackage nominal\n\nfunc Value() int { return 1 }\n")
-		markDocsRead(t, nomRoot, sessionID, "", styleGuidePath, "ai/doors/system.md", patternRel)
+		markDocsRead(t, nomRoot, sessionID, "", styleGuidePath, "ai/doors/system.md", patternRel, "internal/le/README.md", nomPrimaryRel)
 
 		editInput := map[string]any{
 			toolInputFilePath: filepath.Join(nomRoot, filepath.FromSlash(helperRel)),

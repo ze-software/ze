@@ -225,7 +225,9 @@ func writePointLanguage(ctx context) *verdict {
 // spec in a worktree owes reads of the worktree's producers, and a file in no
 // checkout is no design of this repository. A write that only re-files specs
 // or adds the Subsystem row (ctx.relocated) writes no design, so it owes no
-// read, and a producer the text named before is not resolved again.
+// read, and a producer the text named before is not resolved again. Nor does
+// the main session's move to ready of a design Thomas approved
+// (ctx.approvedReady): his approval covers the design it leaves unchanged.
 func writeDesignEvidence(ctx context) *verdict {
 	checkout, relative, inside := gatedCheckout(ctx, absolutePath(ctx))
 	if !inside {
@@ -236,6 +238,9 @@ func writeDesignEvidence(ctx context) *verdict {
 		return nil
 	}
 	if _, only := ctx.relocated(); only {
+		return nil
+	}
+	if ctx.approvedReady() {
 		return nil
 	}
 	id := resolvedSessionID(ctx)

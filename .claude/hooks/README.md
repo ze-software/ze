@@ -214,10 +214,36 @@ the table of bases and what each gate does.
 | `writeSpecWIP` and every check that judges the path or the caller | Judge the write as before. |
 
 Any other changed line, a `Status` change included, makes the write an edit
-that every gate judges. A base git cannot read is no base.
+that every gate judges, except the move to ready below. A base git cannot
+read is no base.
 
 <!-- source: internal/le/hookruntime/specrelocation.go -- relocated, writeRelocation, landedRelocation, committedSpec -->
 <!-- source: internal/le/spec/status/relocation.go -- Relocated -->
+
+### Move to ready of an approved design (`internal/le/hookruntime/specapprovedready.go`)
+
+The main session's write that only marks a design Thomas approved `ready`
+makes no new claim, so the spec-edit read gates stand aside for it.
+`approvedReady` judges the write once per hook call and every read gate reads
+that answer. It is this move when the caller is no subagent, the text the
+write leaves differs from the file on disk in the metadata `Status` row alone,
+from `design` to `ready` (`specstatus.MovesOnlyToReady`), and the approval
+lookup (`specdesign.Approved`) finds Thomas's approval of the design digest of
+the text on disk, an admission recorded while he was away excluded.
+
+| Gate | On the move |
+|---|---|
+| `writeDesignEvidence`, `writeSpecDoorsRead`, `writeDocsRead` (`checkPlanDocsRead`) | Stand aside. |
+| `writeSpecReady` | Judges it as before: it admits the approved text and refuses a subagent. |
+| Every other check | Judges the write as before. |
+
+Any other changed line, the `Updated` row included, a text whose digest the
+approval does not hold, a spec with no approval, a record or history that
+cannot be read, and a subagent's write make the write an edit that every gate
+judges.
+
+<!-- source: internal/le/hookruntime/specapprovedready.go -- approvedReady, writeApprovedReady -->
+<!-- source: internal/le/spec/status/statusmove.go -- MovesOnlyToReady -->
 
 
 ### Spec door gate (`internal/le/hookruntime/specdoors.go`)

@@ -99,6 +99,28 @@ unjudged cell is not a valid one. The empty and repeated items stay warnings.
 `./le spec status` prints the whole inventory, and `./le spec status | json`
 gives the machine-readable form.
 
+The move to ready of a design Thomas approved makes no new claim, so the
+main session makes it without the spec-edit read gates: the door and Design
+decisions reads (`writeSpecDoorsRead`), the subsystem `README.md` and primary
+design document reads (`writeDocsRead`) and the producing-source reads
+(`writeDesignEvidence`) stand aside for it. Two conditions make a write this
+move, and `writeApprovedReady` judges them once per hook call. The text the
+write leaves differs from the file on disk in one line, the metadata `Status`
+row, from `design` to `ready` (`specstatus.MovesOnlyToReady`). The text on
+disk is one Thomas approved: the approval lookup (`specdesign.Approved`)
+finds his approval of its design digest, and an admission recorded while he
+was away is not one. The same write with any other line changed, the
+`Updated` row included, a text whose digest his approval does not hold, a
+spec with no approval, and a subagent's write are judged by every gate as
+before, and `writeSpecReady` still refuses a subagent's move to ready. Every
+other gate judges the move as before.
+<!-- source: internal/le/hookruntime/specapprovedready.go -- approvedReady, writeApprovedReady -->
+<!-- source: internal/le/spec/status/statusmove.go -- MovesOnlyToReady -->
+<!-- source: internal/le/spec/design/approval.go -- Approved -->
+<!-- source: internal/le/hookruntime/docsread.go -- checkPlanDocsRead -->
+<!-- source: internal/le/hookruntime/specdoors.go -- writeSpecDoorsRead -->
+<!-- source: internal/le/hookruntime/writeedit.go -- writeDesignEvidence -->
+
 ## Design approval
 
 A spec reaches `ready` only once Thomas approved its design, as the spec

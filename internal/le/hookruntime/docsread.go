@@ -221,9 +221,13 @@ func checkCodeDocsRead(ctx context, checkout documentCheckout, rel string) *verd
 // from `## Subsystems changed`, `## Files to Modify`, and `## Files to Create`
 // of the resulting spec text are checked; `## Current Behavior` and prose owe
 // nothing (matching writeSpecDoorsRead). Non-spec plan files scan newly added
-// edit text. Plain spec relocations are skipped.
+// edit text. Plain spec relocations are skipped, and so is the main session's
+// move to ready of a design Thomas approved (ctx.approvedReady).
 func checkPlanDocsRead(ctx context, checkout documentCheckout, rel string) *verdict {
 	if _, only := ctx.relocated(); only {
+		return nil
+	}
+	if ctx.approvedReady() {
 		return nil
 	}
 	paths, refusal := planCheckedRepoPaths(ctx, checkout, rel)

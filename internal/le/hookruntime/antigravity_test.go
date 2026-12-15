@@ -118,7 +118,7 @@ func TestAntigravityReadGateAndGoEditWorkflow(t *testing.T) {
 	root := t.TempDir()
 	const convID = "conv-readgate-1"
 	const targetRel = "internal/le/sample/sample.go"
-	const readmeRel = "internal/le/sample/README.md"
+	const readmeRel = "internal/le/README.md" // the enclosing required subsystem directory: FindSubsystemReadme never reaches internal/le/sample
 	const primaryRel = "docs/architecture/sample.md"
 	const designRel = "docs/architecture/core-design.md"
 
@@ -128,7 +128,7 @@ func TestAntigravityReadGateAndGoEditWorkflow(t *testing.T) {
 	writeFixtureFile(t, root, "ai/doors/README.md", "# Doors\n")
 	writeFixtureFile(t, root, primaryRel, "<!-- source: internal/le/sample/ -->\n# Sample\n\nSample tooling design.\n")
 	writeFixtureFile(t, root, readmeRel,
-		"# Sample (`internal/le/sample`)\n\nOwns sample tooling.\n\n"+
+		"# le (`internal/le`)\n\nOwns sample tooling.\n\n"+
 			"## Primary design document (read first)\n\n- `"+primaryRel+"`\n\n"+
 			"## What to read before editing\n\n| Document | Why |\n|---|---|\n| `"+primaryRel+"` | Sample design |\n\n"+
 			"## Packages here\n\n- `internal/le/sample` -- sample package\n")
@@ -392,7 +392,7 @@ func TestAntigravityWriteFileAppendPreservesExistingTextAndPassesWeakening(t *te
 	root := t.TempDir()
 	const convID = "conv-append-1"
 	const rel = "internal/le/sample/sample_test.go"
-	const readmeRel = "internal/le/sample/README.md"
+	const readmeRel = "internal/le/README.md" // the enclosing required subsystem directory: FindSubsystemReadme never reaches internal/le/sample
 	const primaryRel = "docs/architecture/sample.md"
 	const existing = "// VALIDATES: sample\n// PREVENTS: regression\npackage sample\n\nimport \"testing\"\n\nfunc TestExisting(t *testing.T) {\n\tif 1 != 1 {\n\t\tt.Fatal(\"broken\")\n\t}\n}\n"
 	const appended = "\nfunc TestAdded(t *testing.T) {\n\tif 2 != 2 {\n\t\tt.Fatal(\"broken\")\n\t}\n}\n"
@@ -403,7 +403,7 @@ func TestAntigravityWriteFileAppendPreservesExistingTextAndPassesWeakening(t *te
 	writeFixtureFile(t, root, "ai/doors/README.md", "# Doors\n")
 	writeFixtureFile(t, root, primaryRel, "<!-- source: internal/le/sample/ -->\n# Sample\n\nSample tooling design.\n")
 	writeFixtureFile(t, root, readmeRel,
-		"# Sample (`internal/le/sample`)\n\nOwns sample tooling.\n\n"+
+		"# le (`internal/le`)\n\nOwns sample tooling.\n\n"+
 			"## Primary design document (read first)\n\n- `"+primaryRel+"`\n\n"+
 			"## What to read before editing\n\n| Document | Why |\n|---|---|\n| `"+primaryRel+"` | Sample design |\n\n"+
 			"## Packages here\n\n- `internal/le/sample` -- sample package\n")

@@ -125,6 +125,12 @@ type callState struct {
 	// gates that judge a design and stand aside for a relocation. nil until
 	// the first check asks.
 	relocation *relocationState
+	// approvedReady holds the one judgment of whether a write call is the
+	// main session's move to ready of a design Thomas approved, made by the
+	// first read gate that asks (ctx.approvedReady, specapprovedready.go)
+	// and read by every later one of the same call. nil until the first
+	// gate asks.
+	approvedReady *bool
 	// antigravity reports that this hook call arrived in Antigravity's
 	// protojson hook envelope. bashAgentIdentity and commandIdentityPrefix read
 	// it: Antigravity natively exports ANTIGRAVITY_CONVERSATION_ID and
