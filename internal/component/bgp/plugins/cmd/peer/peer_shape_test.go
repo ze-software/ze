@@ -2,6 +2,7 @@ package peer
 
 import (
 	"encoding/json"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -322,9 +323,7 @@ func TestDeclaredColumnsExistInPayload(t *testing.T) {
 			mergeOverviewRIB(resp)
 			data, ok := resp.Data.(plugin.Map)
 			require.True(t, ok)
-			for key, value := range data {
-				union[key] = value
-			}
+			maps.Copy(union, data)
 		}
 		return &plugin.Response{Status: plugin.StatusDone, Data: union}, nil
 	}

@@ -292,11 +292,11 @@ func parseRIBSummary(raw []byte) ribSummary {
 // peerRIB.Len), and the RIB holds only what the import policy accepted: the
 // reactor dispatches no UPDATE the import chain denied, only the withdrawal of
 // the routes it names (Reactor.notifyOneMessage, enqueueFilteredIngress). So
-// "in" is the accepted count, written as "routes-accepted". No producer counts
-// the paths a peer sent before that policy for every peer, so
-// "routes-received" is left out: writing "in" under it named a post-policy
-// count as a pre-policy one, a silently wrong value. "out" is the paths the
-// RIB holds to the peer, "routes-sent".
+// "in" is the accepted count, written as "routes-accepted", never as
+// "routes-received": the count before import policy is the peer session's
+// (addSessionRoutesReceived), and writing "in" under its name would present a
+// post-policy count as a pre-policy one. "out" is the paths the RIB holds to
+// the peer, "routes-sent".
 func mergeRibRouteCounts(row map[string]any, key string, counts map[string]ribRouteCount) {
 	c, ok := counts[key]
 	if !ok {
@@ -338,7 +338,7 @@ func handleBgpPeers(ctx *pluginserver.CommandContext, validated command.Validate
 	getPaths := command.PipeGetPaths(ops)
 	depth, recursive := command.PipeDepth(ops)
 
-	entries, errResp, err := selectPeerEntries(ctx, peerLimitSelectors(validated), families, isShowBGPPeerBusMessage)
+	entries, errResp, err := selectPeerEntries(ctx, peerLimitSelectors(validated), families, showBGPPeerBusMessage)
 	if errResp != nil {
 		return errResp, err
 	}
@@ -381,7 +381,7 @@ func handleBgpOverview(ctx *pluginserver.CommandContext, validated command.Valid
 	getPaths := command.PipeGetPaths(ops)
 	depth, recursive := command.PipeDepth(ops)
 
-	entries, errResp, err := selectPeerEntries(ctx, nil, nil, isShowBGPBusMessage)
+	entries, errResp, err := selectPeerEntries(ctx, nil, nil, showBGPBusMessage)
 	if errResp != nil {
 		return errResp, err
 	}
@@ -646,13 +646,17 @@ const (
 // was already there). family-negotiated is written only under `| limit family`,
 // a key bare `show bgp` does not take, so it lives on `show bgp peer`'s rows.
 // The free-text reason-detail stays on the full peer row and is not a summary
-// column.
+// column. The three route counts follow the prefix counts: the routes the peer
+// holds before import policy, after it, and the routes sent to it (the fourth
+// 2026-12-14 row).
 var bgpSummaryPeerFields = []string{
 	fieldAddress, fieldName, fieldRemoteAS, summaryFieldBGPVersion,
 	fieldState, fieldPeerState, fieldStateReason,
 	summaryFieldUpDown, summaryFieldEstablishedAt, summaryFieldMessagesReceived, summaryFieldMessagesSent,
 	fieldIncomingQueueUpdates, fieldOutgoingQueueWorkItems, fieldOutgoingBufferBytes,
-	summaryFieldAcceptedPrefixes, summaryFieldSentPrefixes, summaryFieldAdministrativeDown,
+	summaryFieldAcceptedPrefixes, summaryFieldSentPrefixes,
+	fieldRoutesReceived, fieldRoutesAccepted, fieldRoutesSent,
+	summaryFieldAdministrativeDown,
 	summaryFieldFlapCount, summaryFieldLastError, fieldDescription,
 }
 
@@ -805,7 +809,33 @@ func buildPeerRow(p *plugin.PeerInfo, rib *ribSummary, selected family.Family) m
 	setRemoteAS(row, p)
 	addPeerFQDNRowFields(row, p.PeerHostname, p.PeerDomainName)
 	mergeRibPeerCounts(row, p, rib)
+	addSessionRoutesReceived(row, p, selected)
 	return row
+}
+
+// addSessionRoutesReceived writes "routes-received", the routes the peer holds
+// at Ze before import policy: the size of the peer session's received route
+// set (plugin.SessionPrefixCounts.RoutesReceived, one count per family),
+// summed over the families the answer is scoped to, every family when selected
+// is the zero Family, so a `| limit family` answer pairs the family's
+// received count with the family's "routes-accepted". A family the session
+// lists no count for holds an empty set, a measured 0.
+func addSessionRoutesReceived(row map[string]any, p *plugin.PeerInfo, selected family.Family) {
+	// refuse-by-default: guards buildPeerRow -- a peer with no session holds no received set, so its row carries no count rather than a 0; SessionMessagesMeasured records that the snapshot read the session that also filled SessionPrefixCounts (populateSessionFactsSnapshot)
+	if !p.SessionMessagesMeasured {
+		return
+	}
+	var routes uint64
+	for _, held := range p.SessionPrefixCounts.RoutesReceived {
+		if selected == (family.Family{}) {
+			routes += held.Routes
+			continue
+		}
+		if held.Family == selected {
+			routes += held.Routes
+		}
+	}
+	row[fieldRoutesReceived] = routes
 }
 
 // configuredOnlyReason is the reason a configured static peer with no live
@@ -940,6 +970,7 @@ const (
 	fieldPeerOutgoingBufferBytes = "peer-outgoing-buffer-bytes"
 	fieldPeerRecordBytes         = "peer-record-bytes"
 	fieldRIBRecordBytes          = "rib-record-bytes"
+	fieldRoutesReceived          = "routes-received"
 	fieldRoutesAccepted          = "routes-accepted"
 	fieldRoutesSent              = "routes-sent"
 )

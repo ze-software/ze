@@ -12,8 +12,9 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 )
 
-// TestMockSummaryRouteCountsAreProducerValues rejects quoted counts and a
-// pre-policy/filtered split that mergeRibRouteCounts cannot produce.
+// TestMockSummaryRouteCountsAreProducerValues rejects quoted counts, an
+// accepted count above the received one, and a filtered count, none of which
+// the producers (addSessionRoutesReceived, mergeRibRouteCounts) can answer.
 func TestMockSummaryRouteCountsAreProducerValues(t *testing.T) {
 	summary := mockSummaryAnswer(t)
 	peers := summaryPeers(summary)
@@ -29,8 +30,15 @@ func TestMockSummaryRouteCountsAreProducerValues(t *testing.T) {
 			t.Errorf("fixture %s is %T, want a JSON number", field, peer[field])
 		}
 	}
-	if peer["routes-received"] != peer["routes-accepted"] {
-		t.Errorf("fixture received = %v, accepted = %v; both must be Adj-RIB-In size", peer["routes-received"], peer["routes-accepted"])
+	// routes-received is the peer session's count before import policy and
+	// routes-accepted the RIB's Adj-RIB-In size after it, and the RIB holds
+	// only what the policy accepted, so a producer-shaped row never accepts
+	// more routes than it received (Graceful Restart's stale routes aside,
+	// which this fixture does not model).
+	received, _ := peer["routes-received"].(float64)
+	accepted, _ := peer["routes-accepted"].(float64)
+	if accepted > received {
+		t.Errorf("fixture accepted = %v exceeds received = %v, which the producers cannot answer", accepted, received)
 	}
 	if _, present := peer["routes-filtered"]; present {
 		t.Error("fixture carries routes-filtered, which mergeRibRouteCounts never emits")

@@ -816,19 +816,18 @@ func TestDashboardRatesUseMeasuredElapsedTime(t *testing.T) {
 }
 
 // TestDashboardParsePeerDetailAndRenderExtended verifies parsePeerDetail reads
-// the Stage 3 `peers[]` array and renderDashboardDetail displays `timers` and
-// `peer` fields from `show bgp | limit peer <addr> | extensive`.
+// the list of peer rows `show bgp peer | limit peer <addr>` answers, and
+// renderDashboardDetail displays its `timers` and `name` fields.
 //
 // VALIDATES: Stage 3 AC-1/AC-2/AC-K1 TUI dashboard detail decoding and rendering.
-// PREVENTS: peer name or timer fields silently disappearing after renaming
-// `name` -> `peer` and `timer` -> `timers` on `show bgp`.
+// PREVENTS: peer name or timer fields silently disappearing after the peer
+// rows became the answer itself and the configured name moved to `name`.
 func TestDashboardParsePeerDetailAndRenderExtended(t *testing.T) {
-	raw := `{
-		"peers": [
-			{"address": "10.0.0.9", "peer": "other-peer"},
+	raw := `[
+			{"address": "10.0.0.9", "name": "other-peer"},
 			{
 				"address": "10.0.0.10",
-				"peer": "edge-10",
+				"name": "edge-10",
 				"group": "transit",
 				"router-id": "192.0.2.10",
 				"local-as": 65000,
@@ -841,20 +840,37 @@ func TestDashboardParsePeerDetailAndRenderExtended(t *testing.T) {
 				"accept": false,
 				"local-ip": "192.0.2.1"
 			}
-		]
-	}`
+		]`
 
-	got := parsePeerDetail(raw, "10.0.0.10")
+	got, err := parsePeerDetail(raw, "10.0.0.10")
+	if err != nil {
+		t.Fatalf("parsePeerDetail refused the matching peer row: %v", err)
+	}
 	if got == nil {
 		t.Fatal("parsePeerDetail returned nil for matching peer row")
 	}
-	if got["peer"] != "edge-10" {
-		t.Fatalf("peer = %v, want edge-10", got["peer"])
+	if got["name"] != "edge-10" {
+		t.Fatalf("name = %v, want edge-10", got["name"])
 	}
-	if parsePeerDetail(raw, "10.0.0.99") != nil {
+	overview, err := parsePeerDetail(`{"peers":[{"address":"10.0.0.10","name":"edge-10"}]}`, "10.0.0.10")
+	if err == nil {
+		t.Fatal("parsePeerDetail accepted the retired overview record as the peer rows")
+	}
+	if overview != nil {
+		t.Fatal("parsePeerDetail read the retired overview record as the peer rows")
+	}
+	missing, err := parsePeerDetail(raw, "10.0.0.99")
+	if err == nil {
+		t.Fatal("parsePeerDetail accepted an answer with no row for the address")
+	}
+	if missing != nil {
 		t.Fatal("parsePeerDetail returned non-nil for non-matching address")
 	}
-	if parsePeerDetail("{not-json", "10.0.0.10") != nil {
+	malformed, err := parsePeerDetail("{not-json", "10.0.0.10")
+	if err == nil {
+		t.Fatal("parsePeerDetail accepted malformed JSON")
+	}
+	if malformed != nil {
 		t.Fatal("parsePeerDetail returned non-nil for malformed JSON")
 	}
 

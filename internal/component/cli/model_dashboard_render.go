@@ -392,7 +392,7 @@ func renderDashboardDetail(ds *dashboardState) string {
 		if lip, ok := d["local-ip"].(string); ok {
 			rows = append(rows, struct{ label, value string }{"Local IP", lip})
 		}
-		if name, ok := d["peer"].(string); ok {
+		if name, ok := d["name"].(string); ok {
 			rows = append(rows, struct{ label, value string }{"Name", name})
 		}
 		if group, ok := d["group"].(string); ok {

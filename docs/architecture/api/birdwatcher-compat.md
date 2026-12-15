@@ -174,7 +174,8 @@ scope and MUST NOT rely on the default.
 | `routes/export/{name}` | `sent` | `show bgp rib \| sent \| limit peer <address>` |
 | `routes/prefix`, `routes/search`, given a prefix with its length | `received` | `show bgp rib \| received \| limit exact <prefix>` |
 | `routes/prefix`, `routes/search`, given a bare address | `received` | `show bgp rib \| received \| limit covering <address>` |
-| `routes_received`, `routes_imported` (Section 5) | `received` | `route-counts[].in` of `show bgp rib \| status` |
+| `routes_received` (Section 5) | none: the routes the peer sent before import policy | the peer row's `routes-received`, the peer session's count |
+| `routes_imported` (Section 5) | `received` | `route-counts[].in` of `show bgp rib \| status`, the peer row's `routes-accepted` |
 | `routes_exported` (Section 5) | `sent` | `route-counts[].out` of `show bgp rib \| status` |
 | UI peer page, its route rows, histogram and CSV download | `received` | `show bgp rib \| received \| limit peer <address>` |
 | UI peer page, sent count | `sent` | `show bgp rib \| sent \| limit peer <address> \| count` |
@@ -318,7 +319,7 @@ clients differ in which they read.
 If the selected NOTIFICATION could not be written, its text ends with
 ` (not sent)`. RFC 9384 Section 4 recommends reporting the BFD Down reason in
 operational state even when Ze could not send the Cease. The command
-`show bgp | limit peer <address> | extensive` also reports `last-notification.direction`.
+`show bgp peer | limit peer <address>` also reports `last-notification.direction`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- lastErrorString, closedWithoutNotification -->
 <!-- source: internal/component/lg/handler_api.go -- transformProtocols, transformProtocolsShort, bgpProtocolInfo -->
 
@@ -450,10 +451,15 @@ Because that zero is not a measurement, the server MUST also emit
 
 <!-- source: internal/component/lg/handler_api.go -- routeCountsAvailable -->
 
-The server MUST preserve the producer's distinction. When `bgp-rib` is
-unavailable, `fetchRIBSummary` returns an empty snapshot and
-`mergeRibRouteCounts` leaves the per-peer count keys absent.
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- fetchRIBSummary, mergeRibRouteCounts -->
+The server MUST preserve the producers' distinction. The counts come from two
+producers. When `bgp-rib` is unavailable, `fetchRIBSummary` returns an empty
+snapshot and `mergeRibRouteCounts` leaves `routes-accepted` and `routes-sent`
+absent. A peer with no session holds no received route set, so
+`addSessionRoutesReceived` leaves `routes-received` absent. The server reports
+`routes_counts_available` as `true` only when the row carries both
+`routes-accepted` and `routes-received` as numbers: a row with one of them
+would publish the other as a zero no producer measured.
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- fetchRIBSummary, mergeRibRouteCounts, addSessionRoutesReceived -->
 
 For a BMP-monitored peer the server MUST report `routes_counts_available` as
 `false`: no source is consulted for those four members at all.
@@ -464,12 +470,19 @@ For a BMP-monitored peer the server MUST report `routes_counts_available` as
 `routes_exported` is the Adj-RIB-Out size for the session: the routes Ze sent
 it, never added to the two counts below.
 
-`routes_imported` MUST be expected to equal `routes_received`. Both are the
-Adj-RIB-In size, because Ze drops rejected routes before storage and keeps no
-separate pre-policy count. A client MUST NOT infer a policy drop from the
-difference, which is always zero. BIRD reports received greater than or equal to
-imported, so this is a real behavioral difference and not a naming one.
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- mergeRibRouteCounts -->
+`routes_received` comes from the peer row's `routes-received`: the routes the
+peer holds at Ze before import policy, counted by the BGP engine's peer session
+as the size of the route set its maximum-prefix code keeps, as BIRD's received
+count is counted before the import filter. `routes_imported`, and the nested
+`routes.imported` and `routes.preferred`, come from the peer row's
+`routes-accepted`: the Adj-RIB-In size, counted after import policy, as BIRD's
+imported count is counted after the import filter. So `routes_received` is at
+least `routes_imported`, and exceeds it by the routes the import policy denied,
+as BIRD's received count does. The one exception: while the RIB keeps a
+restarting peer's stale routes (RFC 4724 Graceful Restart), they count in
+`routes_imported` and in no current session's `routes_received`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- addSessionRoutesReceived, mergeRibRouteCounts -->
+<!-- source: internal/component/lg/handler_api.go -- transformProtocols, routeCountsAvailable -->
 
 `routes_filtered` MUST be expected to be `0`. Ze retains no filtered routes: the
 reject gate drops the route rather than storing it, so nothing can produce the
@@ -488,11 +501,10 @@ exactly these differences.
 | # | Divergence | Deliberate |
 |---|-----------|-----------|
 | 1 | Unavailable counts are `0` rather than absent, with `routes_counts_available` carrying the truth | Yes, Section 7.2 |
-| 2 | `routes_imported` always equals `routes_received` | Yes, Section 7.3 |
-| 3 | `routes_filtered` is always `0` and `routes/filtered/{name}` is always empty | Yes, Section 7.3 |
-| 4 | `interface` is always empty | Yes, Section 6 |
-| 5 | `api.result_from_cache` is always `false` | Yes, Section 4 |
-| 6 | `age` is `0` with `age_available` `false` on sent routes and best-path rows, and every age starts again when the daemon restarts | Yes, Section 6.2 |
+| 2 | `routes_filtered` is always `0` and `routes/filtered/{name}` is always empty | Yes, Section 7.3 |
+| 3 | `interface` is always empty | Yes, Section 6 |
+| 4 | `api.result_from_cache` is always `false` | Yes, Section 4 |
+| 5 | `age` is `0` with `age_available` `false` on sent routes and best-path rows, and every age starts again when the daemon restarts | Yes, Section 6.2 |
 
 ## 9. Testing
 
@@ -506,8 +518,10 @@ before the looking glass translates them into the birdwatcher format.
 
 `TestMockSummaryMatchesRegisteredProducer` runs the registered BGP overview
 producer and compares its encoded payload with the handler golden's fixture.
-The RIB-owned additions have a separate contract test: received and accepted
-are equal numeric counts, sent is numeric, and filtered is absent.
+The additions this server cannot produce, the peer session's received count
+and the RIB's accepted and sent counts, have a separate contract test
+(`TestMockSummaryRouteCountsAreProducerValues`): each is a number, the accepted
+count is not above the received one, and the row carries no filtered count.
 `TestAPIProtocolsMockPreservesProducerNumbers` checks those values through the
 public HTTP handler, including count availability and uptime in seconds.
 <!-- source: internal/component/lg/summary_producer_test.go -- TestMockSummaryMatchesRegisteredProducer -->

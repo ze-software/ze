@@ -1,4 +1,5 @@
 // Design: docs/architecture/fleet-interface.md -- the commands the sample console answers
+// Design: docs/architecture/api/commands.md -- the show bgp peer and show bgp answers the sample gives
 // Overview: source.go -- the sample data source
 // Related: views.go -- the peers and interfaces the answers print
 //
@@ -43,7 +44,7 @@ var consoleCommands = []consoleCommand{
 	{commandHelp, consoleHelp},
 	{"show version", consoleVersion},
 	{"show health", consoleHealth},
-	{"show bgp", consolePeers},
+	{"show bgp | summary", consolePeers},
 	{"show interface | summary", consoleInterfaces},
 	{"show system cpu", consoleCPU},
 }

@@ -33,11 +33,15 @@
 | The one word typed after `show bgp rib` is an IP form and only an IP form, as on other routers, where the word after the route-table command is an address or a prefix and the peer is named by its own keyword: an address runs as `show bgp rib \| limit longest-match <address>`, the longest match as `show ip bgp <address>` answers on other routers: the received paths of the most specific prefix containing the address, that prefix taken over every selected peer, one per address family, each row marked `best` or not, and no row when no route contains the address; a prefix runs as `show bgp rib \| limit exact <prefix>`, the received paths of that prefix alone; and the start of an IPv4 or IPv6 prefix as Ze prints it (`10.0.`, `10`, `2001:db8:`, `10.0.0.0/2`) as `show bgp rib \| limit prefix <text>`, judged in that order. Any other word (a peer name, an AS number, a glob, a family, a community, a word with no colon that only an IPv6 prefix could begin, such as `fe80`) is refused with a problem, a why and the explicit `\| limit` form of the key it most likely meant: `show bgp rib member-a` is fixed by `show bgp rib \| limit peer member-a`, `show bgp rib 65000` by `show bgp rib \| limit asn 65000`. `show bgp rib` gains `\| limit asn <N>`, the routes learned from the peers whose remote AS is N; it is a key, never the default. `show bgp` keeps `peer` as its default key. Thomas answered (voice-transcribed): "use the IP as default and only the IP and if you want the other field you have to be explicit with \| limit", then "we can be clever for all form of IP 10.0. or /8 but nothing but IP ..", and on the AS: "can show bgp rib 65000 be show bgp rib \| limit asn 65000 ?? not as as shortcut, can the \| limit asn be a feature or not ?", then "ok I want it then". Told that `\| limit covering` lists every prefix containing the address, Thomas answered (voice-transcribed): "longest match", and then "match other vendors behaviour". The fragment grammar, the refusal's keys, the meaning of `asn` (the neighbour's AS, not the origin or the path), and the reading of "longest match" and "match other vendors behaviour" (the new key `\| limit longest-match`, the longest prefix taken over the whole selection rather than per peer, the received scope that carries the best mark, `\| limit covering` kept as the key listing every covering prefix, the prefix form an exact match) are the main session's reading, not his words. The vendor behaviour is in the 2026-12-12 rows of `## Facts` on this page. Cisco IOS XR is verified on its `show bgp` command reference page, which says that an address with no mask or prefix length displays the longest matching prefix. FRR is verified from its source: `show_ip_bgp_route` answers `A.B.C.D` through `bgp_node_match`, the longest match. Junos is unverified: its `show route` reference says only "Display active entries for the specified address or range of addresses", and a `show route <address>` run on a Junos router holding a covering /8 and /24, or a Juniper page that defines the behaviour, settles it | A word after `show bgp rib` that is not an IP form taken as the value of any key; a peer name, an AS number or a glob read as prefix text that answers no rows; refusing an address, a prefix or the start of one; a refusal that does not name the explicit `\| limit` form; `\| limit asn` as the default key of `show bgp rib`; a selector that picks its key by a case in the dispatcher naming the RIB instead of a registration (`command.SelectByFirstAccepting`); the address form answering every covering prefix, or a longest match taken per peer; the address or prefix form answering a refusal with no scope typed; changing `\| limit covering` to answer the longest match | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-12 |
 | `\| limit` is pre-processing: it narrows the command's own data, in the daemon or the plugin, before the command answers. `\| where` is post-processing: it filters any answer. So a `\| limit` typed after a view that replaces the command's answer (`\| status`, `\| summary`, `\| count`, or a view of the command's own name, such as VRRP `\| statistics`) is always refused when the pipeline is built, with a problem, a why and the reordered line as its fix, the `\| limit` before the view: `show bgp rib \| status \| limit peer edge1` is refused with the fix `show bgp rib \| limit peer edge1 \| status`. A view's answer is filtered with `\| where` (`show bgp rib \| status \| where peer == edge1`). The rows "The pipe wins" and "A pipe operation works on the answer of the command before it" hold: the `\| limit` is accepted where it narrows the command's data, and the refusal names that line. Thomas said (voice-transcribed): "I am fine to require order limit first status second", then: "for show bgp rib \| status \| limit family ipv4/unicast .. the status output would be passed to limit, if there is a way to apply limit on the keys of the json ok, if not it should have been applied in the other order", then: "that is why I asked you to have the limit declare the keys it can filter so it can be checked when the pipeline is created", then, told that `\| limit` narrows the command's data and `\| where` filters an answer: "correct it is indeed pre vs post processing", and "yes" to the reading this row states. The examples and the refusal's problem and why are the main session's reading, not his words | Narrowing a view's answer with a `\| limit` typed after the view, or folding that `\| limit` into the command's narrowing as if it were typed before the view; ignoring a `\| limit` typed after a view; refusing it with a fix other than the reordered line | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-12 |
 | The BGP peers are their own subject, `show bgp peer`, singular as every command is: one word after it is the peer selector (`show bgp peer edge1` runs as `show bgp peer \| limit peer edge1`), and it carries the peer views and keys `show bgp` carried (`\| capabilities`, `\| statistics`, `\| summary`, `\| status`, `\| limit peer`, `\| limit family`). `show bgp` itself becomes a branch whose words are only its child subjects, so a word typed after it is never a peer and no peer name competes with a child command. This supersedes the 2026-12-08 row's folding of `show bgp peer` into `show bgp` and `show bgp`'s default `peer` key in the 2026-12-09 and 2026-12-12 rows; the `\| peers` view, redundant on a subject that is the peer list, goes. `show bgp rib` is not moved here, because the RIB moves to its own `show rib`. Asked whether to move the peers off `show bgp`, Thomas asked (typed): "should we move the peer things under show bgp session to not have a mix of command and peer under show bgp ??", then "session(s) or peer(s) ?", and, offered `show bgp peer` singular: "ok please move the command and tests", then "do not move rib as rib is moving to show rib so let's not do the work twice if possible (unless it complexify the change)". The view list and the removal of `\| peers` are the main session's reading, not his words | A peer selected by a word typed directly after `show bgp`; peer views or keys declared on `show bgp` beside a child subject; a plural `show bgp peers` command; a `\| peers` view on `show bgp peer`; moving `show bgp rib` under this change | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-14 |
+| `show bgp peer` answers the peer rows themselves, a list, not the overview record, so pipes act on the rows (`show bgp peer \| select name state`, `show bgp peer \| where state != established`). The field holding the configured peer name is `name`, not `peer`, on every peer-row answer (the five commands the 2026-11-24 row on `peer` and `address` names); `address` is unchanged, and the `\| limit peer` key keeps its name, because it is a selector, not a field. Bare `show bgp` answers the whole BGP data (the speaker figures and the rest of the tree), with no peer word and no peer view. This supersedes the 2026-11-24 row's field name `peer` for the configured name, and the 2026-12-14 row above only where it makes `show bgp` a branch with no answer of its own: bare `show bgp` now answers data, while a word after it is still never a peer. Thomas wrote (typed): "but the command show bgp peer should be the content of peers not the overall, so slect should work on the data and "peer" is the wrong name it should be "name"", then, to the main session's stated reading, "1. my reading", and "show bgp can get the whole data ..". The examples, the scope of the rename (the five commands, `address` and the `\| limit peer` key unchanged) and what "the whole data" holds are the main session's reading, not his words. Where the per-peer views (`\| capabilities`, `\| statistics`, `\| history`, `\| session-facts`, `\| status`, `\| summary`, `\| extensive`) live is still open with Thomas | `show bgp peer` answering the overview record, or pipes acting on a record that wraps the rows; a peer row naming the configured peer `peer`; renaming `address` or the `\| limit peer` key under this decision; bare `show bgp` refusing, or answering a list of its children in place of its data; a peer word or a peer view on `show bgp` | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-14 |
+| `show bgp \| summary` answers the BGP summary as the summary command of the other NOSes does (`show bgp summary` on Junos, IOS XR, EOS, FRR and the others): the speaker header (the router id, the local AS, the table version, the RIB entries, and the peers configured, established and down) above a compact table of every configured peer. The compact table keeps every field it carries, and is not cut to the ten or so columns the other NOSes show; it gains the administrative-down marking, the flap count and the last error. The other per-peer views are split: `\| capabilities` and `\| statistics` become short names for a `\| select` over the peer row; `\| history` and `\| session-facts` stay views of `show bgp peer` that work out their data for the selected peers; the `\| status` health check moves to bare `show bgp`; `\| extensive` goes. This amends the first 2026-12-14 row above, which lists `\| capabilities`, `\| statistics`, `\| summary` and `\| status` among the views of `show bgp peer` and forbids peer views declared on `show bgp`, and the second 2026-12-14 row above, which forbids a peer view on `show bgp` and leaves the place of the per-peer views open: `show bgp` declares `\| summary` and `\| status` and no other peer view, and still takes no peer word and no `\| limit peer`. Asked "A (recommended): `show bgp \| summary`, as on every other NOS, or B: `show bgp peer \| summary`", Thomas answered (typed): "yes, show bgp \| summary like other NOS". Asked whether to cut the compact table to the industry set, he answered (typed): "more info is good", and confirmed the reading "keep the extra fields" with "yes". Asked "`\| capabilities` and `\| statistics` become short names for a `\| select` over the row; `\| history` and `\| session-facts` stay real views that work out data for the selected peers; the `\| status` health check moves to bare `show bgp`; `\| extensive` goes.", he answered (typed): "yes, that split is fine". Everything in this row but his quoted words is the main session's reading, not his words: the vendor list and the header fields; that `\| summary` is declared on `show bgp` and not on `show bgp peer`; that this places BGP's declared views and refuses no generic operation, so the generic `\| summary` and `\| status` of the 2026-11-30 row, which work on any answer, still answer on `show bgp peer` over its rows as they do over any command's rows, with no speaker header and no administrative-down split; that `\| capabilities` is `\| select name address state capabilities` over the row's one capabilities branch, the second producer of a peer's capabilities (`PeerNegotiatedCapabilities`) going so that one source remains, and `\| statistics` is `\| select name address remote-as state up-down statistics`; that `\| history` and `\| session-facts` compute only for the selected peers; that `\| status` on bare `show bgp` counts over every configured peer, the administratively down peers counted apart; that in `\| text` and `\| table` the FSM state, the peer state, the reason and the administrative-down flag render as one human state cell (the prefix count when the session is established, `idle (admin)` style otherwise), while `\| json` and the other structured formats keep them as separate fields; and that every configured peer is listed, the administratively down peers marked and counted apart from the failed ones | A `\| summary` view of BGP's own, the speaker header above the compact peer table, declared on `show bgp peer`; a summary with no speaker header, or one that leaves out a configured peer; cutting the compact table's fields to the set the other NOSes show; a compact table with no administrative-down marking, flap count or last error; counting an administratively down peer as a failed one; folding the state fields into one field in a structured format; a peer word, a `\| limit peer` or a peer view other than `\| summary` and `\| status` on `show bgp`; a `\| status` health view of BGP's own declared on `show bgp peer`, or `\| extensive` on `show bgp peer`; `\| capabilities` or `\| statistics` answering anything but their `\| select` over the peer row; a second producer of a peer's capabilities; `\| history` or `\| session-facts` working out data for peers outside the selection | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-14 |
+| In `\| text` and `\| table`, the state cell of each peer of `show bgp \| summary` takes the Junos `State\|#Active/Received/Accepted/Damped` form: the session state name when the session is not established, in lower case as Ze's `state` field writes it (`idle`, `connect`, `active`), with a reason in parentheses (`idle (<reason>)`, the form Junos writes `Idle (<reason>)`); an administratively disabled peer reads `disabled`; when it is established, that peer's active, received, accepted and damped route counts, damped always 0 because Ze does no route flap damping. The compact table keeps its other fields. Structured formats keep the separate state fields. Every peer row of `show bgp peer` and every compact row of `show bgp \| summary` gains one count, `routes-received`: the routes the peer holds before import policy, counted by the BGP engine's peer session as the size of the exact route set its maximum-prefix code keeps, kept for every family of every peer, beside the RIB's `routes-accepted` after import policy. The active count and the count before export policy wait for later work, and until the active count exists the cell shows `-` in its place. Offered A (this), B (cut the table to the Junos columns) or C (A with only the counts Ze has today), Thomas answered (typed): "A". Asked how a disabled peer is shown, which the Junos page does not say, he answered (typed): "how a disabled peer is shown: disabled"; asked whether the names are capitalised as on Junos or lower case as Ze's `state` field, he answered (typed): "lower"; asked where the received count is taken, he answered (typed): "we should provide both counts pre and post filtering", and asked whether the outgoing side gets the same pair: "Do you also want the same pair for routes going out: yes"; asked where the count before export policy is taken, with counting from the reactor's answers to the routes the RIB offers recommended as A, he answered (typed): "A"; shown that counting in the RIB needed marked withdrawals and a new engine-to-RIB message, he answered (typed): "keep a counter on the peer do not use the rib - too complex", "give only the number pre-filtering", "we will deal with the other number another time", then "correct and you can report update received"; asked whether every peer keeps the exact route set, he answered (typed), quoting the recommendation: "I recommend that every peer keeps the exact set, so the cell always shows the true count. It costs about 15 MB per full-table peer and uses code that already exists: ok". The cell's form and the count are the main session's reading, not his words; the Junos facts are the 2026-12-14 `## Facts` row on `show bgp summary` | A state cell in `\| text` or `\| table` that is not the Junos form; a capitalised state name, or one that differs from the `state` field's value; dropping the compact table's other fields to match Junos; a combined state field in a structured format; leaving received out of the established cell; a number in the active position before Ze counts active routes; a received count taken after import policy, or one a re-announcement or a withdrawal of a route never sent can move | plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-14 |
 
 ## Facts
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
+| Junos `show bgp summary` prints a header (`Groups`, `Peers`, `Down peers`) and per-table counts (`Tot Paths`, `Act Paths`, `Suppressed`, `History`, `Damp State`, `Pending`), then one row per peer with the columns `Peer`, `AS`, `InPkt`, `OutPkt`, `OutQ`, `Flaps`, `Last Up/Down` and `State\|#Active/Received/Accepted/Damped`. That last cell holds the state name (`Active`, `Connect`, `Idle`, sometimes with a reason in parentheses such as `Idle (Removal in progress)`) when the session is not established, and the per-table active/received/accepted/damped counts (`8/10/10/2`) when it is. The page does not say how an administratively disabled peer is shown | https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-bgp-summary.html 2026-12-14 output-fields | unverified: the page (moved from juniper.net to this HPE address) was read only through a fetch that returned an extracted summary of its "Output Fields" section, and its sample output blocks did not come through; reading the verbatim page and its sample output settles it | 2026-12-14 |
 | A daemon with an installed host reboot action accepts `request reboot` even when the plugin server has no BGP reactor. The transport releases that action after delivering the successful response. | internal/component/plugin/server/system.go handleDaemonReboot, cmd/ze/hub/main.go runYANGConfig | verified: handleDaemonReboot checks the installed callback. TestRebootWithoutBGP reproduced the former reactor requirement. | 2026-12-01 |
 | `request reboot` answers "reboot not available" unless the plugin server's reboot function is set. Two places set it: `infraSetup`, inside the post-start callback it registers on the BGP reactor, which the BGP config loader reaches through `infra.Run`, and `runYANGConfig`, beside the restart function, for a daemon whose config holds no `bgp` block. On such a daemon the function records the host reboot request and the drain cause `reboot` and stops no session, and `runYANGConfig` calls the host reboot (`rebootHost`) after teardown. A daemon with a `bgp` block refuses `request reboot` until its reactor has started. | internal/component/plugin/server/system.go handleDaemonReboot, cmd/ze/hub/infra_setup.go infraSetup, internal/component/bgp/config/loader_create.go, cmd/ze/hub/main.go runYANGConfig, cmd/ze/hub/drain.go requestRebootStop, cmd/ze/hub/daemon_reboot_reactorless_test.go TestReactorlessDaemonRebootReachesHostReboot | verified: the functions read on 2026-11-29 after the fix to `runYANGConfig`, and a search of the Go under `cmd` and `internal`, tests left out, for `SetRebootFunc(` finds the two calls, in `infraSetup` and `runYANGConfig`; the behaviour through the real boot is what `TestReactorlessDaemonRebootReachesHostReboot` checks, written that day and not yet run when this row was written; no daemon was run | 2026-11-29 |
 | Full-store restore captures the daemon's restart action before staging the backup. Once the private snapshot is verified, the storage owner passes its identity to restart preparation. A preparation failure rejects the restore and preserves the running store. | internal/component/config/storage/cli/data_rpc_full_restore.go acceptFullRestore, internal/component/plugin/server/daemon_restart.go CaptureRestoreRestart, internal/component/config/storage/daemon_recovery.go RecoveryAdmission.StageWriter | verified: TestFullRestoreGRMarkerAdmission exercises a refused restore followed by a successful retry | 2026-12-01 |
@@ -209,7 +213,7 @@ registered PATH, never the presence of leftover tokens, because leftovers are ho
 every argument-taking command works. `show bgp rib rpf family ipv4/unicast address 192.0.2.1`
 reaches the registered `show bgp rib rpf` command with its required `family` and
 `address` leaves, while BGP family narrowing and per-peer views live as pipe
-operations on `show bgp` (`| limit family <afi/safi>`, `| summary`, `| capabilities`,
+operations on `show bgp peer` (`| limit family <afi/safi>`, `| summary`, `| capabilities`,
 `| statistics`).
 
 A command whose required leaves carry `ze:positional-only` consumes them
@@ -395,7 +399,7 @@ Before such a path is refused, `cmdutil.RunCommand` asks the running ze:
 | What answers | What the operator gets |
 |--------------|------------------------|
 | A running ze that holds the command | Its answer, as for a compiled-in command: the line goes through the same one-shot route as `ze cli -c` (`cli.RunReached`), so the output, the exit code, a refusal of a value, and the format keyword (`ze show acme-monitor status json`) are the daemon's |
-| A running ze that holds no such command either | `error: unknown command: <path>`, the nearest compiled-in command, and `ze <verb> help`, as with no daemon; the daemon's own text follows as a hint when it says more than "unknown command" |
+| A running ze that holds no such command either | The daemon's refusal, once, after `error: `: its problem (`unknown command "<path>"`), why no registered command takes the words, and its fix alone on the last line (see "A line no registered command takes"). A daemon text that is not an operator error keeps the refusal of the row below, with that text as a hint when it says more than "unknown command" |
 | No running ze, and the stored config (the one a bare `ze start` boots) declares an external plugin | An operator error: the path is not available, may belong to an external plugin, which only a running ze holds, why no ze answered, and one fix: `ze start` when nothing listens, `ze status` when the address cannot be read, `ze cli --user <name> -c "<path>"` when a ze listens and this account cannot log in |
 | No running ze, and the stored config declares no external plugin | `error: unknown command: <path>` with its hints, unchanged |
 
@@ -1515,7 +1519,7 @@ monitor bgp 192.0.2.1                                             # One word: | 
 | `event` | `event-selection` / `bgp-event-selection`: comma-separated event types (of any namespace / of BGP), after a leading `!` to stream every type but those; spaces around the `!` and each type are trimmed, and a `!` anywhere but at the head of the list is refused | all types |
 | `direction` | `event-direction`: `received` or `sent` | both directions |
 
-Each key is given at most once. The value is judged by its key's kind before the stream opens, and a refused value names the problem, why and the fix. The `peer` value is parsed once, when the stream opens, and every event's peer is matched against it with the selector semantics `show bgp | limit peer` uses: a list selects the listed addresses, a glob the IPv4 addresses whose fields it matches, `as<N>` the peers whose AS is N (a peer whose AS is not yet negotiated is in no AS), a name the peer of that name, and `!` the peers the rest of the value does not select. The default selector, the key one word after the command fills, is `event` on `monitor event` and `peer` on `monitor bgp`. Any other word typed after the command is refused as a word the command does not take.
+Each key is given at most once. The value is judged by its key's kind before the stream opens, and a refused value names the problem, why and the fix. The `peer` value is parsed once, when the stream opens, and every event's peer is matched against it with the selector semantics `show bgp peer | limit peer` uses: a list selects the listed addresses, a glob the IPv4 addresses whose fields it matches, `as<N>` the peers whose AS is N (a peer whose AS is not yet negotiated is in no AS), a name the peer of that name, and `!` the peers the rest of the value does not select. The default selector, the key one word after the command fills, is `event` on `monitor event` and `peer` on `monitor bgp`. Any other word typed after the command is refused as a word the command does not take.
 
 Event types span all namespaces: BGP (update, open, notification, keepalive, refresh, state, negotiated, eor, congested, resumed, rpki) and RIB (cache, route).
 <!-- source: internal/component/bgp/plugins/cmd/monitor/register.go -- registerMonitorLimits -->
@@ -2231,14 +2235,16 @@ applied. Given no file, it refuses and names `show config running`. REST
 ### Peer Commands
 
 ```
-show bgp                                                      # Router summary and peers[] array (also | status, | summary, | peers, | extensive, | recursive)
-show bgp | limit family <afi/safi>                            # Narrow peers to one address family
-show bgp | limit peer <sel>                                   # Narrow to matching peer(s)
-show bgp | limit peer <sel> | extensive                       # Show full peer detail
-show bgp | limit peer <sel> | session-facts                   # Structured ordered per-session facts (live + configured-only)
-show bgp | limit peer <sel> | capabilities                    # Show negotiated capabilities for matched peers
-show bgp | limit peer <sel> | statistics                      # Show per-peer update statistics with rates
-show bgp | limit peer <sel> | history                         # Show FSM transition history (omit | limit peer for all peers)
+show bgp                                                      # The whole BGP data: router figures, peer counts, RIB figures, peers[]
+show bgp | summary                                            # Speaker header above a compact table of every configured peer
+show bgp | status                                             # Health check over every configured peer
+show bgp peer                                                 # The peer rows with full detail, a list (also | recursive)
+show bgp peer | limit family <afi/safi>                       # Narrow peers to one address family
+show bgp peer | limit peer <sel>                              # Narrow to matching peer(s); show bgp peer <sel> is short for it
+show bgp peer | limit peer <sel> | session-facts              # Structured ordered per-session facts (live + configured-only)
+show bgp peer | limit peer <sel> | capabilities               # Short for | select name address state capabilities
+show bgp peer | limit peer <sel> | statistics                 # Short for | select name address remote-as state up-down statistics
+show bgp peer | limit peer <sel> | history                    # Show FSM transition history (omit | limit peer for all peers)
 show bgp rib | limit peer <sel>                               # Show peer Adj-RIB routes
 request peer <selector> teardown <cease-subcode> [<message>]  # Disconnect peer with a Cease
 request peer <selector> disable [<message>]                   # Hold the peer administratively down
@@ -2252,23 +2258,24 @@ request peer <sel> flush                                      # Wait for forward
 <!-- source: internal/component/bgp/yang/ze-bgp-api.yang -- peer RPCs -->
 
 The `peer` key's value kind judges only the selector's form; whether it names
-a peer is runtime state, so `handleBgpOverview` and the `| session-facts` view
-judge each `| limit peer` selector, alone, against the peers the caller may see
-(a plugin caller sees only the peers its `cli:show bgp` grant admits). A
+a peer is runtime state, so `handleBgpPeers`, on every view of `show bgp peer`,
+judges each `| limit peer` selector, alone, against the peers the caller may see
+(a plugin caller sees only the peers its `cli:show bgp peer` grant admits). A
 selector that names peers and selects none is refused, on every view, with
 the selector in the problem, at most 16 of the peers the caller may see in
 the why (named peers first, then how many more), and a fix selecting the
-first of them, or `show bgp` when the caller may see none. A peer the grant
+first of them, or `show bgp peer` when the caller may see none. A peer the grant
 hides is refused exactly like one that does not exist. `*`, an exclusion,
 selectors that each select a peer but none in common, and a known peer
 narrowed by a family it lacks are true answers and still answer, with no rows
 when nothing is left.
 <!-- source: internal/component/bgp/plugins/cmd/peer/selector_refusal.go -- unmatchedPeerSelector, unmatchedSelectorResponse -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- handleBgpPeerSessionFacts -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpPeers -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, isShowBGPPeerBusMessage -->
 
-`show bgp` and its `| status`, `| summary`, `| extensive`, `| capabilities`, and
-`| statistics` views report two states for each peer:
+`show bgp`, its `| summary` and `| status` views, `show bgp peer`, and its
+`| capabilities` and `| statistics` short names report two states for each
+peer:
 
 | Key | Meaning |
 |-----|---------|
@@ -2278,12 +2285,13 @@ when nothing is left.
 | `reason-detail` | Additional reason text, when available. |
 | `next-retry` | The next retry deadline as an RFC 3339 timestamp, when available. |
 
-`show bgp | history` reports recorded transitions with uppercase names in `from`
+`show bgp peer | history` reports recorded transitions with uppercase names in `from`
 and `to` and the recorded transition `reason`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- addPeerDetailFields, buildPeerHistoryResponse -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, buildPeerCapabilitiesResponse, buildPeerStatisticsResponse -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, handleBgpPeers -->
 
-`show bgp` answers one row per peer in the `peers` array. Two of its keys carry
+`show bgp peer` answers one row per peer, a list, and bare `show bgp` holds the
+same rows in its `peers` array. Two of its keys carry
 what the operator configured to identify the peer, and each has one source:
 
 | Key | Source | Empty when |
@@ -2300,17 +2308,23 @@ object of a BGP event has `group` and no `description`.
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- Peers -->
 <!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- hotSwappableSettings -->
 
-`show bgp | extensive` (narrowed with `| limit peer <selector>`) reports each
+`show bgp peer` (narrowed with `| limit peer <selector>`) reports each
 peer's effective `import-policy` and `export-policy` chains — including built-in
 `next-hop:auto`, `next-hop:self`, or `next-hop:unchanged` in `export-policy` —
 rather than a separate session `next-hop` field (`session { next-hop }` is
 removed). For plugin senders (including the ExaBGP wrapper's `status` query),
-`handleBgpOverview` enforces canonical per-peer bus authorization through
-`authorizeLiveOverviewPeers` against the sender's compiled `cli:show bgp` grant
-and refuses a zero-value sender fail-closed. Operator callers continue to see
-all matching peers.
+`selectPeerEntries` enforces canonical per-peer bus authorization against the
+sender's compiled grant (`cli:show bgp peer` for `show bgp peer`, `cli:show bgp`
+for bare `show bgp`) and refuses a zero-value sender fail-closed. The bus
+message a plugin's line carries is the line as sent, so it is admitted when it
+is the command's message or one below it at a word boundary: `show bgp summary`
+arrives as `cli:show bgp summary` and `show bgp | status` as
+`cli:show bgp | status`, both bare `show bgp`'s own lines (`admitsBusMessage`).
+A message that is neither is refused, naming the message the command's peers
+are granted on. Operator callers continue to see all matching peers.
+<!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, peerInspectionMissingSenderError -->
 
-`show bgp | session-facts` (optionally narrowed with `| limit peer <selector>`) is a command-owned pipe
+`show bgp peer | session-facts` (optionally narrowed with `| limit peer <selector>`) is a command-owned pipe
 operation that returns a deterministically ordered `peers` list sorted by
 `(address, configured-port, canonical-path)` rather than an address-keyed map,
 preserving multiple peers sharing an IP on different ports and joining live
@@ -2326,8 +2340,10 @@ acquiring `txLock`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveOverviewPeers, handleBgpPeerSessionFacts, buildSessionFactsRow, buildConfiguredOnlyFactsRow -->
 <!-- source: internal/component/plugin/server/read_preview.go -- CaptureAppliedBusSnapshot, CompileReadOnlyDeliveryPreview, VerifyAppliedBusSnapshot -->
 
-`show bgp | history` (narrowed with `| limit peer <selector>`) reads retained
-FSM transitions through the registered BGP adapter. Each row carries `peer`,
+`show bgp peer | history` (narrowed with `| limit peer <selector>`) reads retained
+FSM transitions through the registered BGP adapter, read for each selected peer
+by its address and port, so two sessions on one address each answer their own
+transitions. Each row carries `peer`,
 `address`, `from`, `to`, `timestamp`, and `reason` when recorded.
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- PeerFSMHistory -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- buildPeerHistoryResponse, buildPeerHistoryRows -->
@@ -2503,13 +2519,13 @@ unicast in the NLRI and Withdrawn Routes fields (RFC 4271 Section 4.3). `mp
 <family>` is MP_REACH_NLRI and MP_UNREACH_NLRI (RFC 4760). IPv4 unicast takes
 `mp ipv4/unicast add` only with an explicit IPv6 next hop (RFC 8950 Section 3);
 its `del`, its `eor` and any other next hop are refused with the `nlri` form to
-write. The removed form `nlri <family>` is refused by name, with the form to
-write instead:
+write. A family typed after `nlri` is a word the section does not take, refused
+as any word before `add` or `del` is:
 
 ```
-nlri ipv6/unicast is no longer accepted: nlri means IPv4 unicast in the NLRI and Withdrawn Routes fields, and ipv6/unicast travels in MP_REACH_NLRI and MP_UNREACH_NLRI, so write: mp ipv6/unicast add|del ..., or mp ipv6/unicast eor
+expected 'add' or 'del' before prefix: got "ipv6/unicast"
 ```
-<!-- source: internal/component/bgp/plugins/cmd/update/update_text_nlri.go -- parseNLRISection, removedFamilyFormError, checkMPIPv4Unicast -->
+<!-- source: internal/component/bgp/plugins/cmd/update/update_text_nlri.go -- parseNLRISection, parseINETSection, checkMPIPv4Unicast -->
 
 #### A withdrawal can be answered with the peers it was withheld from
 
@@ -2817,10 +2833,10 @@ show adj-rib out [<afi> <safi>]
 The `show neighbor` and `peer show` forms above are ExaBGP process-API commands
 answered by the `ze exabgp plugin` bus endpoint wrapper in ExaBGP's 5.0.15 or
 6.0 format (`docs/architecture/exabgp-bridge.md`), backed by Ze's native
-`show bgp | limit peer <selector> | session-facts` (or `show bgp | session-facts`
+`show bgp peer | limit peer <selector> | session-facts` (or `show bgp peer | session-facts`
 for all peers). On Ze's own CLI, `show neighbor` displays the host kernel
 neighbor (ARP/ND) table, while native BGP peer inspection uses
-`show bgp | limit peer <selector> | extensive` (and `| session-facts`).
+`show bgp peer <selector>` (and `| session-facts`).
 <!-- source: internal/exabgp/bridge/bridge_show_neighbor.go -- parseShowNeighbor, ShowNeighborCommand -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- handleBgpPeerSessionFacts -->
 
@@ -3184,25 +3200,24 @@ message is rejected and the walk continues. That row reaches the operator under
 
 ### Show BGP peer detail
 
-`GET /api/v1/peers/rs1` dispatches `show bgp | limit peer rs1 | extensive` and
-maps the matching row from `peers[]` into the REST response. This excerpt from
-`show bgp | limit peer rs1 | extensive | json` shows a peer waiting to retry
-after a refused TCP connection.
+`GET /api/v1/peers/rs1` dispatches `show bgp peer | limit peer rs1` and answers
+its result unchanged: the list of peer rows, holding the one row of the selected
+peer, which carries every detail field, its configured name under `name`. This
+excerpt from `show bgp peer | limit peer rs1 | json` shows a peer waiting to
+retry after a refused TCP connection.
 
 ```json
-{
-  "peers": [
-    {
-      "peer": "rs1",
-      "address": "127.0.0.1",
-      "state": "idle",
-      "peer-state": "connecting",
-      "state-reason": "connect-refused",
-      "reason-detail": "dial tcp 127.0.0.1:0->127.0.0.1:63459: connect: connection refused",
-      "next-retry": "2026-12-03T14:55:04.289040639Z"
-    }
-  ]
-}
+[
+  {
+    "name": "rs1",
+    "address": "127.0.0.1",
+    "state": "idle",
+    "peer-state": "connecting",
+    "state-reason": "connect-refused",
+    "reason-detail": "dial tcp 127.0.0.1:0->127.0.0.1:63459: connect: connection refused",
+    "next-retry": "2026-12-03T14:55:04.289040639Z"
+  }
+]
 ```
 <!-- source: internal/component/api/rest/server.go -- RESTServer.handlePeerByName -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- addPeerDetailFields -->
@@ -3230,7 +3245,7 @@ after a refused TCP connection.
 
 > **Note:** This tree shows the **internal noun-first dispatch structure**, not
 > the user-facing grammar. User-facing commands are verb-first
-> (`show`/`request`/`clear`/`update`/`monitor` roots, such as `show bgp | limit peer <sel> | extensive`,
+> (`show`/`request`/`clear`/`update`/`monitor` roots, such as `show bgp peer | limit peer <sel>`,
 > `send bgp <sel> cached <id>`, `clear bgp rib in`); the noun-first RPCs below remain
 > only for internal dispatch. Nodes such as `peer/<selector>/announce` and
 > `peer/<selector>/withdraw` reflect removed verbs (see "Removed Commands").
@@ -3323,8 +3338,8 @@ refused with its column before anything resolves.
 
 The reader judges the words after the command the dispatcher itself runs
 (`Dispatcher.resolveLine`, the `command.CommandResolver` it passes): a builtin
-first, so a selector value typed inside the command (`show bgp peer edge1
-detail`) is a word of the command and never of its tail, and that match is
+first, so a selector value typed inside the command (`show bgp peer edge1`)
+is a word of the command and never of its tail, and that match is
 the one `dispatchLine` runs (`lineMatch`), its arguments the words after it
 on the line as read, so the line is matched once; else the longest leading
 run of words that is a builtin, plugin or subsystem command path, so a child a
@@ -4192,7 +4207,7 @@ share one `selector` leaf on the `peer` container. `inheritArgDefs`
 module is merged, anchored to the container's name (`WithAnchor`), and the renderer
 places the value right after that keyword. The command under such a container
 that acts on no single member of the set can state `ze:inherit "none"` (no in-tree
-command currently uses it, since display commands such as `show bgp` carry no path
+command currently uses it, since display commands such as `show bgp peer` carry no path
 selector leaf). The dispatcher binds the bare token after the anchor
 keyword to the leaf anchored there (`anchoredDef`, `plugin/server/command.go`),
 and a surface that builds a command from a name-to-value map writes the value
@@ -4282,6 +4297,44 @@ For an external plugin, a line no registered command reaches but that reaches a 
 of the plugin's module answers the same refusal with the restart of that
 plugin (`externalCommandRefusal`). A command no single compiled-in plugin
 serves names `ze show plugin list`.
+
+#### A line no registered command takes
+
+A line that matches no registered command, is no strict prefix of a visible
+command (`IncompleteCommandError`) and reaches no external plugin's node is
+refused last by `dispatchPlugin` with an operator error that wraps
+`ErrUnknownCommand`, so every caller that branches on it keeps doing so and
+the plugin-to-engine route keeps the code `command-not-available`:
+
+```
+unknown command "show nosuch thing"
+no registered command takes these words: "show" takes no word "nosuch": unknown command
+fix: show command help "show"
+```
+
+The problem echoes the words typed and the why names the nearest registered
+prefix, the longest run of leading words that is a visible command or a
+strict prefix of visible commands, and the first word nothing below it takes.
+Both pass through `config.DisplayCommand`, so a mistyped secret is masked. The
+prefix is read from the commands completion and help offer
+(`discoveredCommands`, hidden ones left out), so no hidden command is named and
+a command registered later is found with no edit. The fix is the help of that
+prefix; when no leading word starts a command it is `show command catalog`. It
+names no near-miss spelling, so it never respells a former spelling of a
+command (the 2026-12-13 row of `## Design decisions`). `show command help`
+(and `system command help`, one producer) answers such a prefix with the
+visible commands below it under `commands`, so the fix answers when typed. A
+plugin that matches the text across the process boundary (`bgp-rs`'s
+soft-dependency check) still finds `unknown command` in the first line.
+<!-- source: internal/component/plugin/server/unknown_command.go -- unknownCommandRefusal, nearestCommandPrefix, visibleCommandNames -->
+<!-- source: internal/component/plugin/server/system.go -- lookupCommandHelp, commandPrefixHelp -->
+<!-- test: internal/component/plugin/server/plugin_command_absence_test.go TestUnknownCommandRefusalNamesTheNearestPrefixHelp, TestUnknownCommandRefusalMasksASecret, TestUnknownCommandRefusalNamesNoHiddenCommand -->
+
+The `ze` binary's own refusal of a first word no verb or command of the
+binary takes (`zeDispatch`) has the same three parts: `unknown command:
+<word>`, why no verb or command is named that (with the nearest one
+`suggest.Command` finds), and the fix `ze help`.
+<!-- source: cmd/ze/ze_core_dispatch.go -- unknownRootWord -->
 
 A plugin that sends the same command to the engine over its RPC connection
 gets the same refusal, word for word, under the code `command-not-available`:
@@ -4950,7 +5003,7 @@ as an address.
 
 Every `show bgp` command declares a shape, and two channels write them. Go
 compiled into the daemon declares the ten builtin and shim-backed paths
-(`show bgp`, `show bgp update-delay`, `show bgp rib`, `show bgp rib rpf`,
+(`show bgp peer`, `show bgp update-delay`, `show bgp rib`, `show bgp rib rpf`,
 `show bgp irr`, `show bgp irr check`, `show bgp reject-asn`,
 `show bgp reject-asn known transit-free`, `show bgp decode`, and
 `show bgp encode`). `show bgp rib` (including its `| adj-rib-in` and
@@ -4964,7 +5017,7 @@ Stage 1 repeats the same declarations. The shapes remain available while the
 plugins are stopped. See "A plugin declares its own answer shape" below.
 
 A SELECTOR spelling on an action path declares nothing of its own. Display
-commands (`show bgp`, `show bgp rib`, `show bgp rs`, `show bgp irr`) carry no
+commands (`show bgp peer`, `show bgp rib`, `show bgp rs`, `show bgp irr`) carry no
 selector inside the command path and instead narrow through `| limit peer <sel>`,
 so their declared shape sits directly on the registered command path and applies
 before dispatch.
@@ -4992,7 +5045,7 @@ its original field name, and selection and matching still run on the original
 answer.
 
 A command can also declare a heading for a column of a row table, with
-`RegisterTableColumnLabels`. `show bgp` heads its peer rows as an operator
+`RegisterTableColumnLabels`. `show bgp peer` heads its peer rows as an operator
 expects to read a session summary: `address` as `Neighbor`, `remote-as` as
 `Remote AS`, `accepted-prefixes` as `PfxRcd`, and so on. A heading may hold
 spaces. It replaces the key in the header row of `| table` and `| text` alone,
@@ -5019,7 +5072,7 @@ overflow. Explicit `| transpose` (banded across the screen), `| vertical`, and
 <!-- source: internal/component/command/pipe_table_layout.go -- tableStyle.renderTableMatrix, tableStyle.renderAutoFitMatrix, tableStyle.renderTransposedMatrix, tableStyle.renderVerticalBlocks, summarizeMap, summarizeSlice -->
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
 
-A command declares one order per record shape. `show bgp` renders an
+A command declares one order per record shape. `show bgp peer` renders an
 outer record and a list of peer rows. Both carry an `uptime` key in a different
 position. So the renderer applies the declaration that names the most of the
 keys in the record it has in hand.
@@ -5062,7 +5115,7 @@ otherwise kept whole. Thus `select peers` keeps the peer rows, while
 `select peers state` keeps their state fields. A record kept whole was not
 the one the operator chose columns for, so the command's declared order still
 sequences it: the rows `select peers` keeps lead with the peer's address, as
-they do in `show bgp | text`.
+they do in `show bgp peer | text`.
 
 Without an explicit container, the record holding the most requested fields
 wins. This distinguishes the peer rows' `uptime` from the outer record's
@@ -5160,9 +5213,43 @@ filters of its own, and nothing reported the loss.
 `TestAliasSurvivesFoldFiltersOnFilteredCommand` and
 `test/ui/display-fill-filtered-command.ci` are what hold that.
 
+**An operation that is neither declared nor generic is refused when the line
+is built.** An operation the command does not declare runs its generic when
+the catalog holds one (the 2026-11-30 decision row), so `show bgp peer |
+summary` answers the generic summary over the peer rows. An operation with no
+generic and no declaration has nothing to run, and `partitionPipeChain`
+refuses it as an operator error. On a command that declares pipe operations
+the problem is `unknown pipe filter for <command>: <name> (valid: ...)`, the
+list being the command's declared set (`unknownFilterError`). On one that
+declares none it is `unknown pipe operator: <name>` (`unknownOperatorError`).
+The why says that the command declares no pipe operation of that name and that
+no generic one has it. The fix, alone on the last line, is
+`show command help "<command>"`, which lists every pipe operation the command
+takes, generic and declared:
+
+```
+unknown pipe filter for show bgp peer: extensive (valid: ...)
+show bgp peer declares no pipe operation named extensive, and no generic pipe operation has that name
+fix: show command help "show bgp peer"
+```
+
+The command named in the why and the fix is the longest recorded command path
+that leads the line's words (`RegisterCommandPath`, which the dispatcher calls
+for every command it registers), so a selector typed inside the line
+(`show bgp peer edge1`) is not handed to `show command help`, which looks up
+exact paths. A command part no recorded path leads is named as typed, masked
+by `redact.Command`, as is the command in the problem. The fix names no
+operation, so no refusal answers a near miss of what was typed (the
+2026-12-13 decision row). A chain no command owns, the standalone `ze pipe`
+chain or one typed with no command part, has no command to name: it is
+refused by `validatePipeLanguage` with the same problem, the why that the pipe
+language has no operation of that name, and the fix `ze pipe help`
+(`pipeLanguageUnknownOperation`). `test/ui/unknown-pipe-operation-refusal.ci`
+holds both, and runs each fix line.
+
 <!-- source: internal/component/command/column_order.go -- RegisterColumns, ColumnsForCommand, commandRegistry -->
 <!-- source: internal/component/command/pipe_filter.go -- RegisterPipeFilters, lookupPipeFilters, PipeDepth, PipeGetPaths, replacesAnswerRefusal -->
-<!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, renderDepthInOps, endsCommandData, lateOperationRefusal -->
+<!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, renderDepthInOps, endsCommandData, lateOperationRefusal, unknownFilterError, unknownOperatorError, pipeRefusalCommand, pipeLanguageUnknownOperation -->
 <!-- source: internal/component/command/pipe_columns.go -- parseSelect, parseHide, parseFill, columnsInChain, narrowSelect, applySelect, applyHide, selectFields, selectRecord, selectAmbiguousError -->
 <!-- source: internal/component/command/pipe.go -- validateSelectNarrowing, validateDeclaredShape, rowOperatorRefusal -->
 <!-- source: internal/component/command/pipe_tree_ops.go -- applyGet, applyStatus, applySummary -->
@@ -5207,14 +5294,14 @@ reads the answer alone.
 ### Pipe aliases: a name for an operator chain
 
 An alias is a name an operator types in the operator slot, standing for a chain
-they would otherwise retype. `show bgp | peers` says what
-`show bgp | select peers` says.
+they would otherwise retype. `show host | cpu` says what
+`show host | get cpu` says.
 
 Two callers declare one, and both write the same registry.
 
 | Registration | Table | Resolved |
 |--------------|-------|----------|
-| `RegisterAliases([]string{"show bgp"}, ...)`, from Go compiled into the daemon | `aliasRegistry`, the same `commandRegistry[T]` the two registries above use | by the longest command path that is a prefix of the command |
+| `RegisterAliases([]string{"show host"}, ...)`, from Go compiled into the daemon | `aliasRegistry`, the same `commandRegistry[T]` the two registries above use | by the longest command path that is a prefix of the command |
 | `RegisterAliases(nil, ...)`, from the same Go | `globalAliases`, a table of its own | for every command, when the per-command lookup carries no alias of that name |
 | `RegisterPluginAliases(owner, commands, declared)`, from a plugin's Stage 1 message | `aliasRegistry`, on the command paths that plugin declared | the same longest-prefix rule. A plugin reaches no global table |
 
@@ -5252,15 +5339,32 @@ the chain it stands for. The chain is expanded in the process that PARSES it,
 and for a plugin's alias that process MUST be the daemon. Read "Where an alias
 resolves, and where it does not" below.
 
-`show bgp` registers `peers` as a pipe alias (`select peers`) and declares
-`status`, `summary`, `capabilities`, `statistics`, `history`, `session-facts`,
-`extensive`, `get`, `depth`, `recursive`, and keyed `limit` (`peer`, `family`)
-as command-owned pipe operations.
+Bare `show bgp` (wire method `ze-bgp:overview`) answers the whole BGP data:
+the router id, the local AS, the uptime, the peer counts over every configured
+peer (`peers-configured`, `peers-established`, `peers-not-established`,
+`peers-admin-down`), the RIB figures, and every configured peer's full row
+under `peers`. It declares `summary`, `status`, `get`, `depth` and `recursive`,
+and no `limit` key, so it has no default selector. `show bgp peer` (wire
+method `ze-bgp:peers`) answers the peer rows themselves, a JSON array, each
+naming the configured peer under `name` beside its `address`; a configured
+static peer with no live session is a row in state `idle` whose
+`reason-detail` says no session runs for it. It declares keyed `limit`
+(`peer`, `family`, default selector `peer`), `history`, `session-facts`, `get`,
+`depth` and `recursive`, and two aliases.
 
-| Pipe | Kind | Fields returned |
-|------|------|-----------------|
-| `summary` | declared override (`ArgNone`) | Router and family aggregates plus a compact peer table (`state`, `peer-state`, `state-reason`, establishment time, wire counters, queue depths, and prefix counts). |
-| `peers` | alias (`select peers`) | The complete peer rows under `peers`. |
+| Command | Pipe | Kind | Fields returned |
+|---------|------|------|-----------------|
+| `show bgp` | `summary` | declared override (`ArgNone`) | The speaker header (`router-id`, `local-as`, `uptime`, `table-version`, `rib-entries`, `peers-configured`, `peers-established`, `peers-down`, `peers-admin-down`) above a compact row for every configured peer: `name`, `address`, `state`, `peer-state`, `state-reason`, establishment time and `up-down`, wire counters, queue depths, prefix counts, `administrative-down`, `flap-count`, `last-error` and `description`, each a field of its own. The free-text `reason-detail` stays on the full row of `show bgp` and `show bgp peer`. |
+| `show bgp` | `status` | declared override (`ArgNone`) | The same peer counts and `healthy` (no configured peer down for a reason other than an operator's shutdown), and one health row per configured peer with `up-down`, `administrative-down`, `last-error` and `description`. |
+| `show bgp peer` | `capabilities` | alias (`select name address state capabilities`) | Each selected peer's capabilities branch. |
+| `show bgp peer` | `statistics` | alias (`select name address remote-as state up-down statistics`) | Each selected peer's message statistics and rates. |
+| `show bgp peer` | `history`, `session-facts` | declared views (`ReplacesAnswer`) | The FSM transitions, or the session facts, worked out for the selected peers alone. |
+
+The generic `| summary` and `| status` of the catalog still answer on
+`show bgp peer`, over its rows, as over any command's rows. In `| text` and
+`| table` the summary's state fields render as separate columns: the renderer
+has no declared way to draw a column derived from several fields, so the one
+state cell the third 2026-12-14 row describes is not drawn yet.
 
 The BGP RPKI plugin declares `status`, `summary`, `get`, `depth`, `recursive`,
 and keyed `limit` (`prefix`, `asn`) as pipe operations plus `cache`, `roas`,
@@ -5346,7 +5450,7 @@ the second plugin fails on the COMMAND and never reaches its alias.
 
 What the check confirms is that the plugin DECLARED the path, not that the
 daemon routes that path to it. A plugin that declares a name the daemon serves
-itself, `show bgp` for one, passes here. The dispatcher's own registry rejects
+itself, `show bgp peer` for one, passes here. The dispatcher's own registry rejects
 that command entry later as a builtin conflict, and the plugin keeps running, so
 its alias sits on a command path the daemon answers. It can only ADD a name
 there, never take one: the exact-path check refuses a name the path already
@@ -5393,7 +5497,7 @@ set straight into the registry drops every alias that path already answered to.
 An in-tree package or another plugin can already declare aliases on that path.
 `mergedAliases` adds the declared names to what the path holds. Every declared
 name is checked against that same set first, so nothing merged this way replaces
-anything. The `show bgp` parent boundary supplies an empty lookup floor without
+anything. The `show bgp peer` boundary supplies an empty lookup floor without
 occupying the child's registration slot.
 
 Removal is by ENTRY for the same reason. `UnregisterPluginAliases` takes back the
@@ -5446,8 +5550,7 @@ operators render one payload a different way.
 
 None of them renames a key or computes new aggregates that the handler did not
 emit. A command whose second view is a pipe alias MUST EMIT the fields that the
-alias selects as siblings at one level. `show bgp` emits its aggregates beside
-`peers`, so `show bgp | peers` (`select peers`) selects the peer rows alone.
+alias selects as siblings at one level.
 When a view names a standard catalog operator such as `summary`, or skips heavy
 work on the server, declare an override instead. `show bgp rpki | summary`
 declares a `summary` override (`pipeDecls`, `Argument: "none"`).

@@ -71,33 +71,47 @@ func peerInspectionMissingSenderError() (*plugin.Response, error) {
 	return plugin.OperatorErrorResponse(fault), fault
 }
 
-// showBGPPeerBusPrefix is the admitted bus command prefix required for plugin
-// peer inspection authorization (`cli:show bgp peer` or a more specific path
-// beneath it).
-const showBGPPeerBusPrefix = "cli:show bgp peer"
-
-func isShowBGPPeerBusMessage(msg string) bool {
-	if msg == showBGPPeerBusPrefix {
-		return true
-	}
-	return strings.HasPrefix(msg, showBGPPeerBusPrefix+" ")
-}
+// showBGPPeerBusMessage is the bus message of `show bgp peer`, on which a
+// plugin caller's peer visibility is granted.
+const showBGPPeerBusMessage = "cli:show bgp peer"
 
 // showBGPBusMessage is the bus message of bare `show bgp`, which answers every
-// configured peer's row too. A plugin caller is admitted on that message alone
-// and sees the peers its grant admits for it: a grant of `cli:show bgp` covers
-// it, and a grant of `cli:show bgp peer` does not, since a grant covers the
-// paths below its own and not the shorter one above it.
+// configured peer's row too. A grant of `cli:show bgp` covers it, and a grant
+// of `cli:show bgp peer` does not, since a grant covers the paths below its own
+// and not the shorter one above it.
 const showBGPBusMessage = "cli:show bgp"
 
-func isShowBGPBusMessage(msg string) bool {
-	return msg == showBGPBusMessage
+// admitsBusMessage reports whether msg, the bus message the dispatch gate
+// admitted for the caller (CommandContext.BusCLIMessage), is the command's own
+// message or one below it at a word boundary, as a grant covers the paths
+// below its own. The gate builds msg from the line as the plugin sent it
+// (Server.dispatchCommandPeerResponse), so a view word, a selector word or a
+// pipe typed after the command follows the command's message: `show bgp
+// summary` arrives as `cli:show bgp summary` and `show bgp | status` as
+// `cli:show bgp | status`, and both are bare `show bgp`'s own lines.
+func admitsBusMessage(commandMessage, msg string) bool {
+	if msg == commandMessage {
+		return true
+	}
+	return strings.HasPrefix(msg, commandMessage+" ")
 }
 
 func peerInspectionMissingBusContextError() (*plugin.Response, error) {
 	fault := opererr.New(
 		"peer inspection refused for plugin caller without bus authorization context",
-		"the server delivery graph or admitted cli:show bgp peer bus message is missing",
+		"the server delivery graph is missing, so the peers the caller's grant admits cannot be known",
+		"show bus delivery",
+	)
+	return plugin.OperatorErrorResponse(fault), fault
+}
+
+// peerInspectionBusMessageError refuses a plugin caller whose request carries
+// no bus message at or below commandMessage, the message the command's peer
+// visibility is granted on.
+func peerInspectionBusMessageError(commandMessage string) (*plugin.Response, error) {
+	fault := opererr.New(
+		"peer inspection refused for plugin caller without bus authorization context",
+		"the request carries no bus message at or below "+commandMessage+", the message this command's peer visibility is granted on",
 		"show bus delivery",
 	)
 	return plugin.OperatorErrorResponse(fault), fault
@@ -132,8 +146,8 @@ func peerInspectionPreviewError(cause error) (*plugin.Response, error) {
 // facts alone, and every count of one answer is over this one set.
 //
 // Operator callers see every peer. A plugin caller is admitted only on a bus
-// message admits accepts (`cli:show bgp peer` or below for `show bgp peer`,
-// `cli:show bgp` for bare `show bgp`), and sees only the peers its compiled
+// message at or below commandMessage (admitsBusMessage: `cli:show bgp peer`
+// for `show bgp peer`, `cli:show bgp` for bare `show bgp`), and sees only the peers its compiled
 // grant admits for that message on the active delivery graph; a zero-value
 // Sender is refused fail-closed. Ordinary live-only queries authorize against
 // the active delivery graph with zero preview compilation. Only when a
@@ -150,7 +164,7 @@ func selectPeerEntries(
 	ctx *pluginserver.CommandContext,
 	selectors []string,
 	families []family.Family,
-	admits func(busMessage string) bool,
+	commandMessage string,
 ) ([]*sessionFactEntry, *plugin.Response, error) {
 	if ctx == nil {
 		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
@@ -173,8 +187,8 @@ func selectPeerEntries(
 			errResp, err := peerInspectionMissingBusContextError()
 			return nil, errResp, err
 		}
-		if !admits(ctx.BusCLIMessage) {
-			errResp, err := peerInspectionMissingBusContextError()
+		if !admitsBusMessage(commandMessage, ctx.BusCLIMessage) {
+			errResp, err := peerInspectionBusMessageError(commandMessage)
 			return nil, errResp, err
 		}
 	}

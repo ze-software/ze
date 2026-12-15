@@ -1,4 +1,5 @@
 // Design: docs/architecture/web-interface.md -- HTMX looking glass UI handlers
+// Design: docs/architecture/api/commands.md -- show bgp peer rows the peer pages read
 // Overview: server.go -- LG server and route registration
 // Related: handler_api.go -- Birdwatcher REST API handlers
 
@@ -819,9 +820,9 @@ func (s *LGServer) extractPeers(ctx context.Context, ze map[string]any) []peerRo
 		return nil
 	}
 
-	// handleBgpSummary answers the aggregates and the rows as siblings, so the
-	// rows are at ze["peers"] (bgp/plugins/cmd/peer/summary.go,
-	// handleBgpSummary).
+	// Bare `show bgp` answers the speaker figures and the rows as siblings, so
+	// the rows are at ze["peers"] (bgp/plugins/cmd/peer/summary.go,
+	// handleBgpOverview).
 	peers, _ := ze[fieldPeers].([]any)
 	var result []peerRow
 
@@ -1070,9 +1071,6 @@ func findPeer(ze map[string]any, address string) map[string]any {
 			addr = getStr(peer, "peer-address")
 		}
 		if addr == address {
-			return peer
-		}
-		if getStr(peer, "peer") == address {
 			return peer
 		}
 		if getStr(peer, "name") == address {

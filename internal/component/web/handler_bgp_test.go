@@ -361,17 +361,18 @@ func TestBGPSummaryWithLiveData(t *testing.T) {
 }
 
 // PREVENTS: fetchBGPSummaryPeers silently returning empty map when the path it
-// reads does not match the actual "show bgp" output shape.
+// reads does not match the actual "show bgp peer" output shape.
 func TestFetchBGPSummaryPeersJSON(t *testing.T) {
-	// Matches the actual JSON shape from handleBgpSummary:
-	// resp.Data = {"router-id": ..., "peers": [...]}, aggregates and rows as
-	// siblings. The dispatcher marshals resp.Data, so the output is this record.
-	jsonOutput := `{"router-id":"10.0.0.1","local-as":65000,"peers":[` +
-		`{"name":"peer-a","state":"established","peer-state":"established","uptime":"1h30m",` +
+	// Matches the actual JSON shape from handleBgpPeers: resp.Data is the
+	// list buildPeerRows returns, one row per peer with its configured name
+	// under "name". The dispatcher marshals resp.Data, so the output is this
+	// list, never the `show bgp` overview record that wraps it.
+	jsonOutput := `[` +
+		`{"name":"peer-a","address":"10.0.0.2","state":"established","peer-state":"established","uptime":"1h30m",` +
 		`"updates-received":40,"updates-sent":8,"keepalives-received":2,"keepalives-sent":2},` +
-		`{"name":"peer-b","state":"idle","peer-state":"connecting","uptime":"0s",` +
+		`{"name":"peer-b","address":"10.0.0.3","state":"idle","peer-state":"connecting","uptime":"0s",` +
 		`"updates-received":0,"updates-sent":0,"keepalives-received":0,"keepalives-sent":0}` +
-		`]}`
+		`]`
 	dispatch := func(_ context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(jsonOutput)), nil
 	}
@@ -390,6 +391,38 @@ func TestFetchBGPSummaryPeersJSON(t *testing.T) {
 	b := live["peer-b"]
 	assert.Equal(t, "idle", b.State)
 	assert.Equal(t, "0", b.MsgIn)
+}
+
+// VALIDATES: a figure the `show bgp peer` row does not carry shows as unknown
+// ("--"), never as 0: a configured peer with no session answers no uptime and
+// no message counts (buildConfiguredOnlyPeerRow), and a row missing one count
+// of a direction shows that direction's total as unknown.
+// PREVENTS: the summary page showing Msg In 0 and Msg Out 0 for a peer whose
+// counts no producer sent, a zero read as a measurement.
+// Red before the fix: the counts decoded into uint64 and an absent one read 0.
+func TestFetchBGPSummaryPeersUnknownFigures(t *testing.T) {
+	jsonOutput := `[` +
+		`{"name":"peer-c","address":"10.0.0.4","state":"idle","peer-state":"stopped"},` +
+		`{"name":"peer-d","address":"10.0.0.5","state":"established","uptime":"5m0s",` +
+		`"updates-received":3,"updates-sent":4,"keepalives-received":5}` +
+		`]`
+	dispatch := func(_ context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {
+		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(jsonOutput)), nil
+	}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+	live := fetchBGPSummaryPeers(r, dispatch)
+	require.Len(t, live, 2)
+
+	c := live["peer-c"]
+	assert.Equal(t, "idle", c.State)
+	assert.Equal(t, summaryUnknown, c.Uptime, "no uptime was sent")
+	assert.Equal(t, summaryUnknown, c.MsgIn, "no message count was sent")
+	assert.Equal(t, summaryUnknown, c.MsgOut, "no message count was sent")
+
+	d := live["peer-d"]
+	assert.Equal(t, "5m0s", d.Uptime)
+	assert.Equal(t, "8", d.MsgIn)
+	assert.Equal(t, summaryUnknown, d.MsgOut, "keepalives-sent is missing, so the total is not known")
 }
 
 func TestBGPSummaryEmptyState(t *testing.T) {
@@ -535,7 +568,7 @@ var peerDetailButton = regexp.MustCompile(`<button class="wb-action wb-action--i
 //
 // VALIDATES: the Detail row button names the peer-detail tool and the peer's
 // escaped config path, opens its answer in the tool overlays, and the runner
-// resolves it to the peer's extensive show command.
+// resolves it to the peer's show command.
 // PREVENTS: a Detail button that posts no tool_id or context_path, which the
 // runner refuses with "missing tool_id", so no operator ever saw a peer's detail.
 func TestWorkbench_BGPPeerDetailButtonRunsPeerDetail(t *testing.T) {
@@ -563,7 +596,7 @@ func TestWorkbench_BGPPeerDetailButtonRunsPeerDetail(t *testing.T) {
 	run.ServeHTTP(answer, toolsRequest(t, "/tools/related/run", form, "alice"))
 
 	require.Equal(t, http.StatusOK, answer.Code, answer.Body.String())
-	assert.Equal(t, "show bgp | limit peer 10.0.0.1 | extensive", disp.command)
+	assert.Equal(t, "show bgp peer | limit peer 10.0.0.1", disp.command)
 	assert.Contains(t, answer.Body.String(), "Peer Detail", "the overlay is titled with the tool's label")
 }
 

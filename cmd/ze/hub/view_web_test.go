@@ -88,10 +88,13 @@ func TestWebViewBindingRetainsCallerForPollAndDetail(t *testing.T) {
 		assert.True(t, originalFound)
 		assert.Equal(t, original, deadline)
 		inputs <- input
+		// The dashboard polls bare `show bgp`, the speaker record with every
+		// peer's row under `peers`; its detail reads `show bgp peer`, which
+		// answers the peer rows themselves, a list.
 		if input == "show bgp" {
 			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"router-id": "192.0.2.1", "peers": []any{map[string]any{"address": "10.0.0.9", "remote-as": 9}}}), nil
 		}
-		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"peers": []any{map[string]any{"address": "10.0.0.9", "description": "bound-peer"}}}), nil
+		return plugin.NewResponse(plugin.StatusDone, plugin.Slice[map[string]any]{{"address": "10.0.0.9", "description": "bound-peer"}}), nil
 	})
 	actions := make(chan cli.BrowserViewAction, cli.BrowserViewActionQueueMax)
 	frames := make(chan cli.BrowserViewFrame, 1)
@@ -139,7 +142,7 @@ func TestWebViewBindingRetainsCallerForPollAndDetail(t *testing.T) {
 		return false
 	})
 	assert.Equal(t, "show bgp", <-inputs)
-	assert.Equal(t, "show bgp | limit peer 10.0.0.9 | extensive", <-inputs)
+	assert.Equal(t, "show bgp peer | limit peer 10.0.0.9", <-inputs)
 	actions <- cli.BrowserViewAction{ID: "stop"}
 	select {
 	case err := <-done:

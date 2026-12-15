@@ -118,8 +118,13 @@ func webGoldenDispatch() CommandDispatcher {
 		var out string
 
 		switch {
-		case cmd == "show bgp":
-			out = `[{"peer":"alpha","address":"127.0.0.1","remote-as":"65002","state":"established",` +
+		case cmd == "show bgp peer":
+			// The figures a live peer's row carries (buildPeerRow): the summary
+			// page shows its uptime and message totals, and the terminal the
+			// whole row, routes-received from the peer session beside the
+			// RIB's routes-accepted and routes-sent.
+			out = `[{"name":"alpha","address":"127.0.0.1","remote-as":"65002","state":"established",` +
+				`"uptime":"1h2m3s","updates-received":12,"updates-sent":7,"keepalives-received":30,"keepalives-sent":31,` +
 				`"routes-received":"100","routes-accepted":"95","routes-sent":"50"}]`
 		case strings.HasPrefix(cmd, "show ospf"), strings.HasPrefix(cmd, "show isis"):
 			out = `{"rows":[{"neighbor":"10.0.0.2","state":"full"}]}`

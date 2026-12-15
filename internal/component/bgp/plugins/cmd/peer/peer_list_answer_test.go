@@ -94,8 +94,8 @@ func TestShowBgpPeerSelectionAnswersOneRow(t *testing.T) {
 // says. The RIB's "in" is the paths it holds from the peer, and the RIB holds
 // only what the import policy accepted (the reactor dispatches no denied
 // UPDATE: Reactor.notifyOneMessage, enqueueFilteredIngress), so "in" is written
-// as "routes-accepted"; no producer counts the paths a peer sent before import
-// policy, so "routes-received" is absent.
+// as "routes-accepted"; the count before import policy, "routes-received", is
+// the peer session's (addSessionRoutesReceived), so the RIB merge writes none.
 // PREVENTS: the post-policy count named as the pre-policy "routes-received",
 // and the same count written under two names. Red before the fix:
 // mergeRibRouteCounts wrote row["routes-received"] = c.In and
@@ -110,7 +110,7 @@ func TestRoutesAcceptedIsNotACopyOfRoutesReceived(t *testing.T) {
 	assert.Equal(t, 5, row["routes-sent"])
 	assert.Equal(t, 7, row[summaryFieldAcceptedPrefixes])
 	assert.Equal(t, 4, row[summaryFieldSentPrefixes])
-	assert.NotContains(t, row, "routes-received", "no producer counts the paths a peer sent before import policy")
+	assert.NotContains(t, row, "routes-received", "the RIB merge never writes the session's pre-policy count")
 	assert.Len(t, row, 4, "the four counts the RIB answers, and no copy under a second name")
 }
 
@@ -197,7 +197,7 @@ func TestBgpSummaryRowCarriesAdminDownFlapsAndLastError(t *testing.T) {
 // fix: the peer list was built from the live peers alone.
 func TestConfiguredStaticPeerWithoutSessionIsARow(t *testing.T) {
 	reactor := &inspectionMockReactor{
-		mockReactor: mockReactor{peers: threePeerStates()[:1]},
+		peers: threePeerStates()[:1],
 		appliedStatic: []plugin.AppliedPeerInfo{
 			{Name: "up1", Address: netip.MustParseAddr("192.0.2.1"), CanonicalPath: "/bgp/peer/up1"},
 			{Name: "cold1", Address: netip.MustParseAddr("192.0.2.9"), ConfiguredPort: 179, PeerAS: 65009, CanonicalPath: "/bgp/peer/cold1"},

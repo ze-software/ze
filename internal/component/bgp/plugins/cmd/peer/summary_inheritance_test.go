@@ -16,7 +16,7 @@ import (
 
 // TestShowBGPFamilyArgumentsKeepSummaryMetadata checks that the former
 // `show bgp family <afi> <safi>` gets the ordinary leftover-word refusal for
-// every registered family (no former spelling is recognised,
+// every registered family (no former spelling is recognized,
 // docs/architecture/api/commands.md, Design decisions, 2026-12-13), while
 // `show bgp peer | limit family <afi/safi>` resolves against `show bgp peer`'s declared
 // metadata.

@@ -1,4 +1,5 @@
 // Design: docs/architecture/web-interface.md -- RFC 8522 Looking Glass Command Set API
+// Design: docs/architecture/api/commands.md -- show bgp peer rows the RFC 8522 answers read
 // Overview: server.go -- LG server and route registration
 // Related: handler_api.go -- Birdwatcher REST API handlers
 // Related: prefix_lookup.go -- prefix and address validation for route queries
@@ -1208,7 +1209,10 @@ func formatRFC8522BGPSummaryLines(zeData map[string]any) []string {
 		if up := getStr(peer, "uptime"); up != "" {
 			tb.Byte(' ').Str(up)
 		}
-		if pfx, hasPfx := numValue(peer, "routes-received"); hasPfx {
+		// PfxRcd is the Adj-RIB-In count after import policy, the row's
+		// routes-accepted, not the peer session's count before that policy
+		// (routes-received).
+		if pfx, hasPfx := numValue(peer, "routes-accepted"); hasPfx {
 			tb.Byte(' ').Int(int64(pfx))
 		}
 		lines = append(lines, tb.String())
@@ -1240,7 +1244,7 @@ func (s *LGServer) handleRFC8522ShowBGPNeighbors(w http.ResponseWriter, r *http.
 	}
 
 	var tb textbuf.Buffer
-	tb.Str(cmdBGPOverview).Str(pipePeer).Str(addr.String()).Str(" | extensive")
+	tb.Str(cmdBGPPeer).Str(pipePeer).Str(addr.String())
 
 	ctx, cancel := rfc8522DispatchCtx(r.Context(), q)
 	defer cancel()

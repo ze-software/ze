@@ -10,8 +10,8 @@ Ze provides an interactive CLI and single-command execution for runtime queries 
 
 ```bash
 ze cli                                                          # Interactive CLI with tab completion
-ze cli -c "show bgp"                                            # Execute single command and exit
-ze cli -c "show bgp | limit peer upstream1 | extensive"         # Read-only query (safe for scripts)
+ze cli -c "show bgp peer"                                       # Execute single command and exit
+ze cli -c "show bgp peer | limit peer upstream1"    # Read-only query (safe for scripts)
 ze cli -c "request peer upstream1 teardown 2"                   # One-shot command (full access)
 ze start --cli                                                  # Start the daemon and attach a console
 ```
@@ -102,7 +102,7 @@ way is in [CLI output design](../architecture/cli/output-and-pipes.md).
 ### Start with the bare command
 
 A bare command prints the overview an operator needs most of the time:
-`show bgp`, `show interface`, `show host`, `show ospf`, `show isis`,
+`show bgp peer`, `show interface`, `show host`, `show ospf`, `show isis`,
 `show bfd`, `show vrrp`, `show l2tp`, `show vpn ipsec`, `show ddos`. A view,
 a filter or a nested section is never a word of the command. It is a pipe
 operator, such as `show interface | summary` or `show host | cpu`. A view
@@ -113,7 +113,7 @@ pipe form to type, and any other word the command does not take is refused
 with its problem, why and fix.
 <!-- source: internal/component/command/tail_judgment.go -- judgeTailWords, isViewOf, operationWordRefusal -->
 
-A record that carries totals beside a list (such as `show bgp`) prints the
+A record that carries totals beside a list (such as `show bgp peer`) prints the
 totals as key-value rows first, and each list full-width below under its
 `<key>:` heading. A list that holds one object renders as key-value rows, and
 a list of several renders as a table. Rendering stops at a bounded depth
@@ -157,7 +157,7 @@ show host | get cpu        # the CPU section of the host tree
 show host | cpu            # the same, through the alias
 show host | nics           # also memory, storage, thermal, dmi, kernel, platform
 show ddos | incidents      # the recent incident ring, newest first
-show bgp | get peers | count
+show bgp peer | get peers | count
 ```
 
 A heavy branch is collected only when you ask for it: the bare `show host`
@@ -175,7 +175,7 @@ and `| recursive` expands everything:
 show host | recursive              # every hardware section, expanded
 show ospf neighbor | recursive     # every neighbor field, nested ones included
 show isis database | depth 2       # each LSP one level deeper
-show bgp | depth 3
+show bgp peer | depth 3
 ```
 <!-- source: internal/component/command/pipe_filter.go -- PipeDepth -->
 <!-- source: internal/plugins/ospf/cmd_pipes.go -- pipeDecls -->
@@ -231,11 +231,11 @@ it drops. `| where` works on any command's rows with no code in the command.
 ### Filter, search, sort and count rows
 
 ```
-show bgp | where state == established
-show bgp | where uptime > 1h
-show bgp | get peers | where peer-state == established | sort uptime desc
-show bgp | match established
-show bgp | exclude idle | count
+show bgp peer | where state == established
+show bgp peer | where uptime > 1h
+show bgp peer | get peers | where peer-state == established | sort uptime desc
+show bgp peer | match established
+show bgp peer | exclude idle | count
 show bgp rib | last 10
 ```
 
@@ -260,8 +260,8 @@ the question you asked, and `| hide` drops specific columns and keeps the
 rest in declared order:
 
 ```
-show bgp | select state peer
-show bgp | hide router-id local-ip
+show bgp peer | select state name
+show bgp peer | hide router-id local-ip
 ```
 
 With `| select`, those named columns render in that order, and no other column
@@ -271,9 +271,9 @@ the command declared.
 `| fill` brings the rest back, behind what you selected:
 
 ```
-show bgp | select state | fill          # then the command's own order
-show bgp | select state | fill alpha    # then by field name
-show bgp | fill alpha reverse           # every column, reverse by name
+show bgp peer | select state | fill        # then the command's own order
+show bgp peer | select state | fill alpha  # then by field name
+show bgp peer | fill alpha reverse         # every column, reverse by name
 ```
 
 | Written | The remaining columns come back |
@@ -307,7 +307,7 @@ the answer you asked for. The sequence of JSON keys carries no meaning for a
 program, so it stays alphabetical.
 
 ```
-show bgp | select state peer | json     # two fields per peer
+show bgp peer | select state name | json  # two fields per peer
 ```
 <!-- source: internal/component/command/pipe_columns.go -- parseSelect, parseHide, parseFill, applySelect, applyHide -->
 <!-- source: internal/component/command/pipe_table.go -- tableStyle.orderKeys, fillKeys -->
@@ -325,16 +325,16 @@ depth.
 ### Pipe aliases and command views
 
 An alias is a short name for a chain, fixed when the command registers it.
-`show bgp | peers` expands to `show bgp | select peers`. An alias:
+`show host | cpu` expands to `show host | get cpu`. An alias:
 
-- takes no argument. `| peers established` is refused by name.
+- takes no argument. `| cpu 0` is refused by name.
 - never stands for another alias, so what you see is one substitution.
 - is expanded before the command runs, so `| json`, `| text` and every other
   format carry it.
 
 `| summary` and `| status` are catalog operators that a command may override
-in its handler. `show bgp`, `show bgp rib`, `show bgp rpki`, `show bgp rs`,
-`show bgp irr` and `show bgp healthcheck` override `| summary`. On `show bgp`
+in its handler. `show bgp peer`, `show bgp rib`, `show bgp rpki`, `show bgp rs`,
+`show bgp irr` and `show bgp healthcheck` override `| summary`. On `show bgp peer`
 the override answers the router and table aggregates plus a compact peer
 session table; on `show bgp rpki` it answers the seven validation counters
 and skips the cache server rows:
@@ -348,7 +348,7 @@ show bgp rpki | summary   # the seven counters alone
 A custom alias declared by a plugin is registered in the daemon and resolves
 over `ze cli -c "<command>"` and SSH sessions. A local client-side pipe parser
 knows only the built-in catalog operators and the compiled-in aliases such as
-`show bgp | peers`.
+`show host | cpu`.
 <!-- source: internal/component/command/alias.go -- RegisterAliases, RegisterPluginAliases, AliasesForCommand -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerAliases -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, projectSummaryPeerRow -->
@@ -372,20 +372,22 @@ most N rows), so a script reads the same shape either way.
 
 | Command | Description |
 |---------|-------------|
-| `show bgp` | Speaker summary and peer list (narrow with `\| limit peer <sel>` or `\| limit family <afi/safi>`) |
-| `show bgp \| extensive` | Show full peer details and statistics (narrow with `\| limit peer <sel>`) |
+| `show bgp` | The whole BGP data: router figures, peer counts, RIB figures and every configured peer's row |
+| `show bgp \| summary` | BGP summary: the speaker header above a compact table of every configured peer |
+| `show bgp \| status` | Health check: peer counts (administratively down peers apart) and one row per peer |
+| `show bgp peer` | The peer rows with full detail, a list, each with its route counts `routes-received` (before import policy), `routes-accepted` (after it) and `routes-sent` (narrow with `\| limit peer <sel>` or `\| limit family <afi/safi>`; `show bgp peer <sel>` is short for `\| limit peer <sel>`) |
 | `request peer <sel> teardown <code>` | Graceful session closure with NOTIFICATION |
 | `delete bgp peer <name>` | Remove peer |
 | `update bgp config` | Write the running peer set to the configuration file |
 | `request peer <sel> pause` | Pause reading from peer (flow control) |
 | `request peer <sel> resume` | Resume reading from peer |
-| `show bgp \| limit peer <sel> \| capabilities` | Show negotiated capabilities (omit `\| limit peer` for all peers) |
-| `show bgp \| limit peer <sel> \| statistics` | Show per-peer update statistics with rates (omit `\| limit peer` for all peers) |
-| `show bgp \| status` | Speaker health rollups and non-established peer count |
-| `show bgp \| summary` | Compact BGP summary table |
+| `show bgp peer \| limit peer <sel> \| capabilities` | Show negotiated capabilities, short for `\| select name address state capabilities` (omit `\| limit peer` for all peers) |
+| `show bgp peer \| limit peer <sel> \| statistics` | Show per-peer update statistics with rates, short for `\| select name address remote-as state up-down statistics` (omit `\| limit peer` for all peers) |
+| `show bgp peer \| limit peer <sel> \| history` | Show FSM state transitions of the selected peers |
 
 **Peer selector:** `*` (all), exact IP, glob patterns (`192.168.*.*`), exclusion (`!addr`), or peer name.
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- module ze-peer-cmd -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
 ## Route Commands
 

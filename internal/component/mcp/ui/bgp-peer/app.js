@@ -11,17 +11,17 @@
 
   function renderPeers(data) {
     peersEl.textContent = "";
-    if (!data || !data.peers) {
+    if (!Array.isArray(data)) {
       peersEl.textContent = "No peer data available.";
       return;
     }
-    data.peers.forEach(function (p) {
+    data.forEach(function (p) {
       var card = document.createElement("div");
       card.className = "peer-card";
 
       var nameEl = document.createElement("div");
       nameEl.className = "name";
-      nameEl.textContent = p.peer || p.name || p.address || "unknown";
+      nameEl.textContent = p.name || p.address || "unknown";
       card.appendChild(nameEl);
 
       var stateEl = document.createElement("div");
@@ -35,7 +35,7 @@
   }
 
   if (window.McpHost) {
-    window.McpHost.callTool("ze_execute", { command: "show bgp" })
+    window.McpHost.callTool("ze_execute", { command: "show bgp peer" })
       .then(function (result) {
         var answer = result.content[0].text;
         if (result.isError) {

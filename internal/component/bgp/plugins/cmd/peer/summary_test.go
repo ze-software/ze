@@ -632,7 +632,8 @@ func TestParseRibRouteCounts(t *testing.T) {
 // only for peers the RIB reported, and never faked.
 //
 // VALIDATES: AC-1/AC-3 — routes-accepted = the RIB's Adj-RIB-In size, which
-// holds only what import policy accepted (so no routes-received is written);
+// holds only what import policy accepted (so the RIB's count is never written
+// as routes-received, the peer session's count before import policy);
 // routes-sent = Adj-RIB-Out size; a peer absent from the RIB map gets no keys;
 // a nil map (RIB absent) adds nothing.
 // PREVENTS: faking accepted/exported to 0 when the RIB is unavailable (AC-5).
@@ -642,7 +643,7 @@ func TestMergeRibRouteCounts(t *testing.T) {
 	row := map[string]any{"address": "192.0.2.1"}
 	mergeRibRouteCounts(row, "192.0.2.1", counts)
 	assert.Equal(t, 60, row["routes-accepted"], "the RIB holds only what import policy accepted")
-	assert.NotContains(t, row, "routes-received", "no producer counts the routes received before import policy")
+	assert.NotContains(t, row, "routes-received", "the RIB's count is after import policy; routes-received is the session's")
 	assert.Equal(t, 50, row["routes-sent"])
 	_, hasFiltered := row["routes-filtered"]
 	assert.False(t, hasFiltered, "routes-filtered is never emitted (AC-4)")

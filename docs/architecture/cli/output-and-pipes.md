@@ -97,7 +97,7 @@ Order declared columns in the sequence an operator reads a row:
 
 1. **Identity** (`address`, `name`, `prefix`, `id`)
 2. **Health and state** (`state`, `status`, `uptime`, `state-reason`, `last-error`)
-3. **Primary operational numbers** (`remote-as`, `routes-accepted`, `routes-sent`, `rx-packets`, `tx-packets`)
+3. **Primary operational numbers** (`remote-as`, `routes-received`, `routes-accepted`, `routes-sent`, `rx-packets`, `tx-packets`)
 4. **Secondary diagnostic fields** (timers, flags, internal counters)
 
 ## Depth-limited rendering, nested summaries, and lazy evaluation

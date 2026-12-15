@@ -1,4 +1,5 @@
 // Design: docs/architecture/web-interface.md -- Birdwatcher REST API handlers
+// Design: docs/architecture/api/commands.md -- show bgp peer rows the birdwatcher answers read
 // Overview: server.go -- LG server and route registration
 // Related: handler_ui.go -- HTMX web UI handlers
 //
@@ -43,8 +44,15 @@ const (
 // router id and an empty version (plan/journal/zero-value-as-valid-answer.md,
 // 2026-09-17).
 const (
-	// cmdBGPOverview answers the router id, the local AS and the peer rows.
+	// cmdBGPOverview answers the whole BGP data: the router id, the local AS
+	// and every configured peer's row under "peers" (bare `show bgp`,
+	// docs/architecture/api/commands.md, Design decisions, the second
+	// 2026-12-14 row). `show bgp peer` answers the rows alone, with no router
+	// id, so the status endpoint and the RFC 8522 summary could not read it.
 	cmdBGPOverview = "show bgp"
+	// cmdBGPPeer answers the peer rows, a list; one peer is
+	// `show bgp peer | limit peer <address>`.
+	cmdBGPPeer = "show bgp peer"
 	// cmdShowVersion answers the running version and build date.
 	cmdShowVersion = "show version"
 	// cmdShowUptime answers the daemon start time.
@@ -305,9 +313,6 @@ func (s *LGServer) protocolSession(ctx context.Context, w http.ResponseWriter, i
 // protocolID is the name protocols/bgp lists a session under: its configured
 // name, else its address. protocolSession resolves the same id back.
 func protocolID(peer map[string]any) string {
-	if name := getStr(peer, "peer"); name != "" {
-		return name
-	}
 	if name := getStr(peer, "name"); name != "" {
 		return name
 	}
@@ -895,8 +900,14 @@ func transformProtocols(ze map[string]any) map[string]any {
 		name := protocolID(peer)
 		state := getStr(peer, fieldState)
 
+		// The peer row's "routes-received" is the routes the peer holds at Ze
+		// before import policy, counted by the peer session; routes_received,
+		// BIRD's count before the import filter, reads it. "routes-accepted"
+		// is the Adj-RIB-In size, after import policy; routes_imported,
+		// BIRD's count after the import filter, reads it
+		// (birdwatcher-compat.md, Sections 3.2 and 7.3).
 		received := getNum(peer, "routes-received")
-		accepted := getNum(peer, "routes-accepted")
+		imported := getNum(peer, "routes-accepted")
 		sent := getNum(peer, "routes-sent")
 		filtered := getNum(peer, "routes-filtered")
 
@@ -911,7 +922,7 @@ func transformProtocols(ze map[string]any) map[string]any {
 			fieldTable:         "master",
 			// Flat fields for simple consumers.
 			"routes_received": received,
-			"routes_imported": accepted,
+			"routes_imported": imported,
 			"routes_exported": sent,
 			"routes_filtered": filtered,
 			// Says whether the four counts above mean anything. See
@@ -921,10 +932,10 @@ func transformProtocols(ze map[string]any) map[string]any {
 			"uptime":                  uptimeSeconds(peer),
 			// Nested routes object for Alice-LG.
 			"routes": map[string]any{
-				"imported":  accepted,
+				"imported":  imported,
 				"filtered":  filtered,
 				"exported":  sent,
-				"preferred": accepted,
+				"preferred": imported,
 			},
 		}
 		setNeighborAS(protocol, peer, "remote-as", name)
@@ -1172,13 +1183,14 @@ func getStr(m map[string]any, key string) string {
 	}
 }
 
-// summaryPeers extracts the peer rows from a "show bgp" response.
+// summaryPeers extracts the peer rows from a "show bgp" or "show bgp peer"
+// response.
 //
-// handleBgpSummary (internal/component/bgp/plugins/cmd/peer/summary.go) answers
-// the aggregates and the rows as siblings, so the rows live at ze["peers"].
-// parseJSON promotes a bare JSON array to the same key, so a producer that
-// answers only the rows lands here too. Mirrors the navigation in
-// handler_ui.go.
+// handleBgpOverview (internal/component/bgp/plugins/cmd/peer/summary.go)
+// answers bare `show bgp` with the speaker figures and the rows as siblings,
+// so the rows live at ze["peers"]. `show bgp peer` answers the rows alone, a
+// list, and parseJSON promotes a bare JSON array to the same key, so both
+// land here. Mirrors the navigation in handler_ui.go.
 func summaryPeers(ze map[string]any) []any {
 	peers, _ := ze[fieldPeers].([]any)
 	return peers
@@ -1215,9 +1227,10 @@ func uptimeSeconds(peer map[string]any) float64 {
 // all, as opposed to Ze being unable to produce them.
 //
 // The producer is deliberate here and this preserves its decision.
-// fetchRibRouteCounts (internal/component/bgp/plugins/cmd/peer/summary.go)
-// OMITS routes-received and its siblings when the bgp-rib plugin is not loaded,
-// and records that they are "never faked to 0". getNum then returns 0 for the
+// fetchRIBSummary (internal/component/bgp/plugins/cmd/peer/summary.go) OMITS
+// routes-accepted and its siblings when the bgp-rib plugin is not loaded, and
+// records that they are "never faked to 0"; the peer session's routes-received
+// is omitted for a peer with no session (addSessionRoutesReceived). getNum then returns 0 for the
 // missing key, so the transform below publishes a zero the producer refused to
 // invent, and an operator cannot tell "this peer sent no routes" from "Ze cannot
 // tell you" (ai/rules/evidence.md: a zero value must never be a valid-looking
@@ -1239,11 +1252,18 @@ func uptimeSeconds(peer map[string]any) float64 {
 // engine sends uptime as a duration string and getNum answered 0 for every real
 // response, so this summary payload has produced that mismatch once already.
 //
-// routes-received is the probe key: mergeRibRouteCounts emits all three counts
-// together or none, so one key answers for the set.
+// The counts come from two producers, so each is probed: routes-accepted
+// answers for the RIB's counts (mergeRibRouteCounts emits them together or
+// none), and routes-received for the peer session's. The counts are available
+// only when both answered: a row with one of them would publish the other as a
+// zero no producer measured.
 func routeCountsAvailable(m map[string]any) bool {
-	_, ok := numValue(m, "routes-received")
-	return ok
+	_, accepted := numValue(m, "routes-accepted")
+	if !accepted {
+		return false
+	}
+	_, received := numValue(m, "routes-received")
+	return received
 }
 
 // getNum extracts a numeric value from a map, returning 0 when the key is

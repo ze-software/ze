@@ -129,7 +129,7 @@ func overviewPeerCount(t *testing.T, d *pluginserver.Dispatcher, ctx *pluginserv
 // `| limit family` value is judged by the address-family kind.
 // PREVENTS: `show bgp ipv4 rubbish` answering the ipv4 summary (a different
 // question's answer, plan/journal/silent-fall-through.md, 2026-08-21), a
-// former spelling recognised and answered with the spelling that replaced it,
+// former spelling recognized and answered with the spelling that replaced it,
 // and a short form accepted as a family.
 func TestShowBgpTailIsJudgedByTheDispatcher(t *testing.T) {
 	d, ctx := showBgpDispatcher(t)

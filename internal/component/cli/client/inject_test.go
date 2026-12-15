@@ -16,11 +16,11 @@ import (
 func TestInjectPluginCommands(t *testing.T) {
 	// Build a tree with one existing YANG-backed command
 	tree := cmd.BuildTree([]cmd.RPCInfo{
-		{CLICommand: "show bgp health"},
+		{CLICommand: "show bgp peer"},
 	}, false)
 
 	commands := []commandEntry{
-		{Value: "show bgp health", ShortHelp: "BGP health"},        // already in tree
+		{Value: "show bgp peer", ShortHelp: "BGP peers"},           // already in tree
 		{Value: "show bgp irr", ShortHelp: "Show IRR filter data"}, // new plugin command
 		{Value: "update bgp irr", ShortHelp: "Update IRR data"},    // new plugin command
 	}
@@ -30,7 +30,7 @@ func TestInjectPluginCommands(t *testing.T) {
 	// Existing command still present
 	assert.NotNil(t, tree.Children["show"])
 	assert.NotNil(t, tree.Children["show"].Children["bgp"])
-	assert.NotNil(t, tree.Children["show"].Children["bgp"].Children["health"])
+	assert.NotNil(t, tree.Children["show"].Children["bgp"].Children["peer"])
 
 	// Plugin commands injected
 	assert.NotNil(t, tree.Children["show"].Children["bgp"].Children["irr"],
@@ -78,20 +78,20 @@ func TestInjectPluginCommandsSkipsHidden(t *testing.T) {
 // PREVENTS: Plugin injection overwriting YANG descriptions or tree structure.
 func TestInjectPluginCommandsPreservesExisting(t *testing.T) {
 	tree := cmd.BuildTree([]cmd.RPCInfo{
-		{CLICommand: "show bgp health"},
+		{CLICommand: "show bgp peer"},
 	}, false)
 	// Set a YANG-sourced description
-	tree.Children["show"].Children["bgp"].Children["health"].ShortHelp = "YANG description"
+	tree.Children["show"].Children["bgp"].Children["peer"].ShortHelp = "YANG description"
 
 	commands := []commandEntry{
-		{Value: "show bgp health", ShortHelp: "Plugin description"},
+		{Value: "show bgp peer", ShortHelp: "Plugin description"},
 	}
 
 	injectPluginCommands(tree, commands, nil)
 
 	// YANG description preserved (not overwritten)
 	assert.Equal(t, "YANG description",
-		tree.Children["show"].Children["bgp"].Children["health"].ShortHelp)
+		tree.Children["show"].Children["bgp"].Children["peer"].ShortHelp)
 }
 
 // TestInjectPluginCommandsNilTree verifies that injection handles a nil tree

@@ -104,7 +104,7 @@ var bgpPeerRowColumns = command.ColumnOrder{
 	summaryFieldMessagesReceived, summaryFieldMessagesSent, "session-messages-received", "session-messages-sent",
 	fieldIncomingQueueUpdates, fieldOutgoingQueueWorkItems, fieldOutgoingBufferBytes,
 	summaryFieldAcceptedPrefixes, summaryFieldSentPrefixes,
-	fieldRoutesAccepted, fieldRoutesSent,
+	fieldRoutesReceived, fieldRoutesAccepted, fieldRoutesSent,
 	fieldUpdatesReceived, fieldUpdatesSent,
 	fieldKeepalivesReceived, fieldKeepalivesSent,
 	fieldEORReceived, fieldEORSent,

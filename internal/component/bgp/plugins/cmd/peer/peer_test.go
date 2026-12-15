@@ -151,14 +151,6 @@ func peerLimitArgs(selector string) command.ValidatedArgs {
 	}})
 }
 
-// peerLimitAndViewArgs returns ValidatedArgs carrying `| limit peer <selector>` and a peer view pipe.
-func peerLimitAndViewArgs(selector, view string) command.ValidatedArgs {
-	return commandtest.Args().WithPipeOperations([]command.PipeOperation{
-		{Name: pipeOpLimit, Args: []string{limitKeyPeer, selector}},
-		{Name: view},
-	})
-}
-
 // TestBarePeerAnswersEveryPeerLightweight verifies that `show bgp peer`
 // answers every peer's row without eagerly serializing lazy branches,
 // `show bgp | summary` keeps the compact peer row without detail-only blocks,

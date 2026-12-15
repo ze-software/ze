@@ -1,4 +1,5 @@
 // Design: docs/architecture/web-workbench-pages.md -- BGP Peers table page
+// Design: docs/architecture/api/commands.md -- the show bgp peer rows this page reads
 // Related: workbench_table.go -- Reusable table component
 // Related: handler_tools.go -- Related-tool runner the row Detail and Teardown buttons post to
 // Related: page_interfaces.go -- Sibling page (pattern reference)
@@ -170,7 +171,7 @@ func peerFlagFromState(pe peerEntry, state string) (string, string) {
 
 // buildBGPPeersTableData constructs a WorkbenchTableData from a list
 // of peer entries. filterGroup restricts the table to peers in that group.
-// live provides operational state from "show bgp" (nil when unavailable).
+// live provides operational state from "show bgp peer" (nil when unavailable).
 func buildBGPPeersTableData(peers []peerEntry, filterGroup string, live map[string]bgpSummaryPeer) WorkbenchTableData {
 	columns := []WorkbenchTableColumn{
 		{Key: colName, Label: labelName, Sortable: true},

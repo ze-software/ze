@@ -33,10 +33,12 @@ func mockDispatch() CommandDispatcher {
 		switch {
 		case cmd == cmdBGPOverview:
 			// Match handleBgpOverview's encoded answer, including numeric AS
-			// and count values, address, and duration-string uptime. The RIB
-			// adds equal received/accepted counts and no filtered count.
-			out = `{"router-id":"1.2.3.4","local-as":65000,"uptime":"1h0m0s","peers-configured":1,"peers-established":1,"peers-not-established":0,` +
-				`"peers":[{"peer":"peer1","address":"10.0.0.1","remote-as":65001,"description":"","group":"","peer-type":"external",` +
+			// and count values, address, and duration-string uptime. The peer
+			// session adds routes-received (addSessionRoutesReceived), the RIB
+			// adds routes-accepted and routes-sent (mergeRibRouteCounts), and
+			// no producer writes a filtered count.
+			out = `{"router-id":"1.2.3.4","local-as":65000,"uptime":"1h0m0s","peers-configured":1,"peers-established":1,"peers-not-established":0,"peers-admin-down":0,` +
+				`"peers":[{"name":"peer1","address":"10.0.0.1","remote-as":65001,"description":"","group":"","peer-type":"external",` +
 				`"accept":false,"connect":false,"connect-retry-counter":0,"flap-count":0,"router-id":"0.0.0.0",` +
 				`"capabilities":{"asn4":false,"enhanced-route-refresh":false,"extended-message":false,"negotiation-complete":false,"route-refresh":false},` +
 				`"messages":{"received":{"eor":0,"keepalives":0,"notifications":0,"opens":0,"route-refresh":0,"total":0,"updates":0},` +

@@ -195,19 +195,23 @@ var webPortTemplates = map[string]string{
 // went with the script, because neither value is JavaScript any more.
 const portSnapshotScript = "the snapshot page's live view is an external script, which script-src 'self' allows"
 
-// portCLITerminalKnowsShowBgp is why the web terminal's response moved, and it
-// is the one entry below that the templ port did not produce.
+// portCLITerminalKnowsShowBgpPeer is why the web terminal's response moved, and
+// it is one of the entries below that the templ port did not produce.
 //
-// fetchBGPSummaryPeers (page_bgp_summary.go) asks for `show bgp`, where it
-// asked for `show bgp summary` before spec-cli-show-bgp-is-the-command moved
-// every caller onto the shorter spelling. webGoldenDispatch
+// fetchBGPSummaryPeers (page_bgp_summary.go) asks for `show bgp peer`, the
+// subject that answers the peer rows as a list (docs/architecture/api/
+// commands.md, Design decisions, the 2026-12-14 rows). webGoldenDispatch
 // (handler_golden_input_test.go) answers whatever the pages ask for, so it
-// answers `show bgp` now. post-cli-terminal.txt posts that same command,
-// because an operator types it, so the fixture stopped falling through to the
-// mock's generic answer and started reading the peer table. The daemon has
-// always answered that command with the peer table; only the mock was blind
-// to it.
-const portCLITerminalKnowsShowBgp = "the terminal running `show bgp` reads the peer table, where the mock knew only the longer spelling"
+// answers `show bgp peer`. post-cli-terminal.txt posts that same command, an
+// operator's line, so the fixture does not fall through to the mock's generic
+// answer and renders the peer row the daemon answers.
+const portCLITerminalKnowsShowBgpPeer = "the terminal running `show bgp peer` reads the peer row, where the mock knew only an older spelling"
+
+// portBGPPagesReadPeerRows is why the BGP summary and peer pages show peer
+// alpha established. fetchBGPSummaryPeers decodes the `show bgp peer` row list
+// the mock answers. Before, it decoded a record the mock never answered, found
+// no live peer, and showed every peer as only configured.
+const portBGPPagesReadPeerRows = "the BGP summary and peer pages read the mock's `show bgp peer` rows, so peer alpha shows its live state"
 
 // portCLIModeConfigRoots names the configuration schema changes since the port.
 // The listing follows the loaded root schema. EPE and BGP-LS export are
@@ -257,9 +261,9 @@ var webPortHandlers = map[string]string{
 	"nav-show-api.txt":                  portErrorToggle,
 	"nav-show-bgp-family.txt":           portEmptyRowColspan + ", " + portErrorToggle,
 	"nav-show-bgp-group.txt":            portEmptyRowColspan + ", " + portErrorToggle,
-	"nav-show-bgp-peer.txt":             portErrorToggle,
+	"nav-show-bgp-peer.txt":             portErrorToggle + ", " + portBGPPagesReadPeerRows,
 	"nav-show-bgp-policy.txt":           portEmptyRowColspan + ", " + portErrorToggle,
-	"nav-show-bgp-summary.txt":          portErrorToggle,
+	"nav-show-bgp-summary.txt":          portErrorToggle + ", " + portBGPPagesReadPeerRows,
 	"nav-show-firewall-chain.txt":       portEmptyRowColspan + ", " + portErrorToggle,
 	"nav-show-firewall-connections.txt": portEmptyRowColspan + ", " + portErrorToggle,
 	"nav-show-firewall-rule.txt":        portEmptyRowColspan + ", " + portErrorToggle,
@@ -299,7 +303,7 @@ var webPortHandlers = map[string]string{
 	"nav-show.txt":                      portErrorToggle,
 	"post-login-ok.txt":                 portSecurityHeaders,
 
-	"post-cli-terminal.txt":           portCLITerminalKnowsShowBgp,
+	"post-cli-terminal.txt":           portCLITerminalKnowsShowBgpPeer,
 	"get-config-download.txt":         "the interface and firewall backends the download carries are named kernel since the data-plane compatibility guard renamed the retired selectors (1f82b2727d), and firewall terms now use when for packet matches",
 	"post-cli-mode.txt":               portCLIModeConfigRoots,
 	"get-admin-htmx.txt":              "fragment links encode schema paths as query values, and the mode switch labels Workbench experimental",

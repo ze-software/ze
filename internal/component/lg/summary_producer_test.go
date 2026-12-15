@@ -69,9 +69,12 @@ func TestMockSummaryMatchesRegisteredProducer(t *testing.T) {
 	if !ok {
 		t.Fatalf("fixture peer = %T, want object", fixturePeers[0])
 	}
-	// These are the only additions made by mergeRibRouteCounts when a RIB
-	// exists. Keep every other field, including unrecognized extras, so the
-	// comparison catches both missing producer fields and invented ones.
+	// These are the only additions the producers make that this server cannot:
+	// routes-received, written from a peer session (addSessionRoutesReceived),
+	// which the contract reactor's peer has none of, and the counts
+	// mergeRibRouteCounts writes when a RIB exists. Keep every other field,
+	// including unrecognized extras, so the comparison catches both missing
+	// producer fields and invented ones.
 	for _, key := range []string{"routes-received", "routes-accepted", "routes-sent"} {
 		delete(peer, key)
 	}

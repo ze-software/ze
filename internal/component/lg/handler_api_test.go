@@ -17,7 +17,7 @@ import (
 // the top level, the peer IP under "address" (not "peer-address"), and uptime
 // as a Go duration string (not a number).
 //
-// Producer: internal/component/bgp/plugins/cmd/peer/summary.go, handleBgpSummary.
+// Producer: internal/component/bgp/plugins/cmd/peer/summary.go, handleBgpOverview (bare `show bgp`).
 // Keep this in sync with that handler -- it is the contract this transform
 // consumes in production.
 const realSummaryJSON = `{` +
@@ -28,7 +28,7 @@ const realSummaryJSON = `{` +
 	`"state-changed":"2026-07-15T10:30:00Z","last-error":"Cease/Administrative Shutdown",` +
 	`"uptime":"6m10s","updates-received":10,"updates-sent":5,` +
 	`"keepalives-received":100,"keepalives-sent":50,` +
-	`"routes-received":60,"routes-accepted":60,"routes-sent":50,` +
+	`"routes-received":64,"routes-accepted":60,"routes-sent":50,` +
 	`"eor-received":1,"eor-sent":1,"connections-dropped":0}]}`
 
 // TestTransformProtocolsRealSummaryShape feeds transformProtocols the payload
@@ -111,9 +111,12 @@ func TestTransformProtocolsStateChangedAndLastError(t *testing.T) {
 // TestTransformProtocolsRouteCountsFromRealSummary verifies the birdwatcher
 // route-count fields are populated from the summary's per-peer keys.
 //
-// VALIDATES: AC-7 — routes_received/routes_imported come from routes-received/
-// routes-accepted, routes_exported from routes-sent, and routes_filtered stays 0
-// (Ze does not retain filtered routes).
+// VALIDATES: AC-7 — routes_received comes from routes-received (the peer
+// session's count before import policy) and routes_imported from
+// routes-accepted (the Adj-RIB-In size after it, birdwatcher-compat.md
+// Sections 3.2 and 7.3), so routes_received exceeds routes_imported by the
+// routes the import policy denied; routes_exported comes from routes-sent, and
+// routes_filtered stays 0 (Ze does not retain filtered routes).
 // PREVENTS: the endpoint reporting all-zero route counts, which is what it did
 // before summary.go emitted the keys (the consumer was always wired).
 func TestTransformProtocolsRouteCountsFromRealSummary(t *testing.T) {
@@ -132,8 +135,8 @@ func TestTransformProtocolsRouteCountsFromRealSummary(t *testing.T) {
 		t.Fatal("missing peer1 in protocols")
 	}
 
-	if got, _ := peer["routes_received"].(float64); got != 60 {
-		t.Errorf("routes_received = %v, want 60", got)
+	if got, _ := peer["routes_received"].(float64); got != 64 {
+		t.Errorf("routes_received = %v, want 64, the row's routes-received", got)
 	}
 	if got, _ := peer["routes_imported"].(float64); got != 60 {
 		t.Errorf("routes_imported = %v, want 60", got)
@@ -240,7 +243,7 @@ func TestTransformProtocolsShortCarriesFSMStateAndReason(t *testing.T) {
 // PREVENTS: exposing dial diagnostics or administrative text in the public API.
 func TestAPIBGPProtocolsCarryFSMStateAndReason(t *testing.T) {
 	dispatch := func(_ context.Context, _ plugin.CallerIdentity, cmd string) (*plugin.Response, error) {
-		if cmd != "show bgp" {
+		if cmd != cmdBGPOverview {
 			return nil, errUnknownCommand
 		}
 		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(bgpSummaryReasonJSON)), nil
@@ -395,6 +398,10 @@ func TestTransformStatusFields(t *testing.T) {
 
 func TestTransformProtocolsFields(t *testing.T) {
 	// VALIDATES: birdwatcher protocol field mapping, including name fallback.
+	// routes_received is the row's routes-received, the peer session's count
+	// before import policy, and routes_imported the row's routes-accepted, the
+	// Adj-RIB-In size after it: set apart at 120 and 100 so neither can be
+	// read for the other.
 	// PREVENTS: missing or wrong field values in peer list.
 	ze := map[string]any{
 		"peers": []any{
@@ -406,8 +413,8 @@ func TestTransformProtocolsFields(t *testing.T) {
 				"state-changed":   "2026-01-15T10:00:00Z",
 				"description":     "test peer",
 				"last-error":      "hold timer expired",
-				"routes-received": float64(100),
-				"routes-accepted": float64(95),
+				"routes-accepted": float64(100),
+				"routes-received": float64(120),
 				"routes-sent":     float64(50),
 				"routes-filtered": float64(5),
 				"uptime":          float64(3600),
@@ -450,8 +457,8 @@ func TestTransformProtocolsFields(t *testing.T) {
 	}
 
 	numChecks := map[string]float64{
-		"routes_received": 100,
-		"routes_imported": 95,
+		"routes_received": 120,
+		"routes_imported": 100,
 		"routes_exported": 50,
 		"routes_filtered": 5,
 		"uptime":          3600,
@@ -468,8 +475,8 @@ func TestTransformProtocolsFields(t *testing.T) {
 	if !ok {
 		t.Fatal("missing nested routes object")
 	}
-	if routes["imported"] != float64(95) {
-		t.Errorf("routes.imported = %v, want 95", routes["imported"])
+	if routes["imported"] != float64(100) {
+		t.Errorf("routes.imported = %v, want 100, the row's routes-accepted, not its routes-received", routes["imported"])
 	}
 	if routes["filtered"] != float64(5) {
 		t.Errorf("routes.filtered = %v, want 5", routes["filtered"])
@@ -1061,7 +1068,7 @@ func lgCountsDispatch() CommandDispatcher {
 	return func(_ context.Context, _ plugin.CallerIdentity, cmd string) (*plugin.Response, error) {
 		var out string
 		switch cmd {
-		case "show bgp":
+		case cmdBGPOverview:
 			out = `{"router-id":"10.0.0.1","local-as":65000,"peers":[` +
 				`{"address":"192.0.2.1","name":"with-counts","remote-as":65001,"state":"established",` +
 				`"routes-received":60,"routes-accepted":60,"routes-sent":50},` +
@@ -1301,5 +1308,69 @@ func TestAPIPrefixRefusesAnInvalidPrefix(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestTransformProtocolsReceivedIsPrePolicy pins the birdwatcher received count
+// to the peer session's count before import policy.
+//
+// VALIDATES: AC-7 — a row carrying routes-received 10 and routes-accepted 8
+// answers routes_received 10 and routes_imported, routes.imported and
+// routes.preferred 8, with routes_counts_available true; a row carrying
+// routes-accepted alone (a peer with no session, whose row has no
+// routes-received) answers routes_received with the compatibility 0 and
+// routes_counts_available false (birdwatcher-compat.md Section 7.2).
+// PREVENTS: routes_received copying routes-accepted, a client's received count
+// answered with the accepted one, and a 0 presented as a measured count.
+// Red before AC-7: transformProtocols wrote received := imported.
+func TestTransformProtocolsReceivedIsPrePolicy(t *testing.T) {
+	protocol := func(row map[string]any) map[string]any {
+		t.Helper()
+		bw := transformProtocols(map[string]any{"peers": []any{row}})
+		protocols, ok := bw["protocols"].(map[string]any)
+		if !ok {
+			t.Fatal("missing protocols map")
+		}
+		m, ok := protocols["peer1"].(map[string]any)
+		if !ok {
+			t.Fatalf("missing peer1 in protocols: %v", protocols)
+		}
+		return m
+	}
+
+	both := protocol(map[string]any{
+		"address": "192.0.2.1", "name": "peer1", "state": "established",
+		"routes-received": float64(10), "routes-accepted": float64(8), "routes-sent": float64(3),
+	})
+	if both["routes_received"] != float64(10) {
+		t.Errorf("routes_received = %v, want 10, the routes before import policy", both["routes_received"])
+	}
+	if both["routes_imported"] != float64(8) {
+		t.Errorf("routes_imported = %v, want 8, the routes after import policy", both["routes_imported"])
+	}
+	routes, ok := both["routes"].(map[string]any)
+	if !ok {
+		t.Fatal("missing nested routes object")
+	}
+	if routes["imported"] != float64(8) {
+		t.Errorf("routes.imported = %v, want 8", routes["imported"])
+	}
+	if routes["preferred"] != float64(8) {
+		t.Errorf("routes.preferred = %v, want 8", routes["preferred"])
+	}
+	if both["routes_counts_available"] != true {
+		t.Errorf("routes_counts_available = %v, want true: both producers answered", both["routes_counts_available"])
+	}
+
+	acceptedOnly := protocol(map[string]any{
+		"address": "192.0.2.1", "name": "peer1", "state": "established",
+		"routes-accepted": float64(8), "routes-sent": float64(3),
+	})
+	if acceptedOnly["routes_received"] != float64(0) {
+		t.Errorf("routes_received = %v, want the compatibility 0", acceptedOnly["routes_received"])
+	}
+	if acceptedOnly["routes_counts_available"] != false {
+		t.Errorf("routes_counts_available = %v, want false: no producer answered the received count",
+			acceptedOnly["routes_counts_available"])
 	}
 }

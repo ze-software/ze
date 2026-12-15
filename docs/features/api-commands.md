@@ -6,16 +6,16 @@ Commands sent through `ze cli`, `ze cli -c`, `ze show`, or process stdin.
 
 | Command | Description |
 |---------|-------------|
-| `show bgp` | Speaker summary and peer list (narrow with `\| limit peer <sel>` or `\| limit family <afi/safi>`) |
-| `show bgp \| extensive` | Show full peer details and statistics (narrow with `\| limit peer <sel>`) |
+| `show bgp` | The whole BGP data: the speaker figures and every configured peer's row under `peers`; `\| summary` for the BGP summary, `\| status` for the health check |
+| `show bgp peer` | The peer rows as a list, each with `name`, `address`, and every detail field, the route counts `routes-received` (before import policy), `routes-accepted` (after it) and `routes-sent` included (narrow with `\| limit peer <sel>` or `\| limit family <afi/safi>`) |
 | `request peer <addr> teardown <code>` | Graceful session closure with NOTIFICATION |
 | `create bgp peer <addr> asn <asn>` | Add a peer to the running daemon |
 | `delete bgp peer <name>` | Remove peer |
 | `update bgp config` | Write the running peer set to the configuration file |
 | `request peer <addr> pause` | Pause reading from peer (flow control) |
 | `request peer <addr> resume` | Resume reading from peer |
-| `show bgp \| limit peer <addr> \| capabilities` | Show negotiated capabilities (omit `\| limit peer` for all peers) |
-| `show bgp \| limit peer <addr> \| statistics` | Show per-peer update statistics with rates (omit `\| limit peer` for all peers) |
+| `show bgp peer \| limit peer <addr> \| capabilities` | Show negotiated capabilities (omit `\| limit peer` for all peers) |
+| `show bgp peer \| limit peer <addr> \| statistics` | Show per-peer update statistics with rates (omit `\| limit peer` for all peers) |
 | `show bgp \| status` | Speaker health rollups and non-established peer count |
 | `show bgp \| summary` | Compact BGP summary table with statistics |
 

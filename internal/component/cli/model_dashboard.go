@@ -33,7 +33,9 @@ import (
 const dashboardPollInterval = 1 * time.Second
 
 // DashboardFactory creates a dashboard polling function.
-// The returned function calls commandExecutor("show bgp") and returns the JSON.
+// The returned function calls commandExecutor("show bgp") and returns the JSON:
+// the dashboard reads the speaker figures beside the peer rows, which only
+// bare `show bgp` answers.
 // Type alias of contract.DashboardFactory so ssh, web, and hub use the same type.
 type DashboardFactory = contract.DashboardFactory
 
@@ -85,8 +87,9 @@ type dashboardSnapshot struct {
 	Peers            []dashboardPeer
 }
 
-// parseDashboardSnapshot parses the JSON output of "show bgp" via commandExecutor.
-// The format is: {"router-id": ..., "peers": [...]}, aggregates and rows as siblings.
+// parseDashboardSnapshot parses the JSON output of bare "show bgp" via
+// commandExecutor: the whole BGP data, {"router-id": ..., "peers": [...]},
+// the speaker figures and every configured peer's row as siblings.
 func parseDashboardSnapshot(data string) (*dashboardSnapshot, error) {
 	var raw struct {
 		RouterID         string     `json:"router-id"`
@@ -498,7 +501,7 @@ func (m *Model) fetchPeerDetail(addr string) {
 		return
 	}
 	var tb textbuf.Buffer
-	data, err := m.commandExecutor(tb.Str("show bgp | limit peer ").Str(addr).Str(" | extensive").String())
+	data, err := m.commandExecutor(tb.Str("show bgp peer | limit peer ").Str(addr).String())
 	if data.TransportComplete != nil {
 		defer data.TransportComplete()
 	}
@@ -506,24 +509,31 @@ func (m *Model) fetchPeerDetail(addr string) {
 		m.activeDashboard().pollError = err.Error()
 		return
 	}
-	m.activeDashboard().detailData = parsePeerDetail(data.Text, addr)
+	detail, err := parsePeerDetail(data.Text, addr)
+	if err != nil {
+		m.activeDashboard().pollError = err.Error()
+		return
+	}
+	m.activeDashboard().detailData = detail
 }
 
 // parsePeerDetail extracts the detail map for a specific peer from the RPC response.
-// Response format: {"peers": [{"address": "<ip>", ...}]}.
-func parsePeerDetail(data, addr string) map[string]any {
-	var raw struct {
-		Peers []map[string]any `json:"peers"`
+// `show bgp peer` answers the peer rows themselves, a list:
+// [{"address": "<ip>", "name": "<name>", ...}], each row the peer's full tree.
+// It refuses an answer that is not a list of peer rows, and one that holds no
+// row for addr, so the caller never reads either as a peer with no detail.
+func parsePeerDetail(data, addr string) (map[string]any, error) {
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(data), &rows); err != nil {
+		return nil, fmt.Errorf("peer %s detail: the answer of show bgp peer is not a list of peer rows: %w", addr, err)
 	}
-	if err := json.Unmarshal([]byte(data), &raw); err != nil {
-		return nil
-	}
-	for _, row := range raw.Peers {
+	for _, row := range rows {
 		if rowAddr, ok := row["address"].(string); ok && rowAddr == addr {
-			return row
+			return row, nil
 		}
 	}
-	return nil
+	return nil, fmt.Errorf("peer %s detail: show bgp peer has no row for this peer, "+
+		"it may have been removed from the configuration; press Esc to return to the peer table", addr)
 }
 
 // renderDashboard renders the full dashboard screen.

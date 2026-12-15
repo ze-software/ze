@@ -284,7 +284,7 @@ differently, so a reader tells them apart at a glance:
 
 | What the address is | How the graphs draw it | Why |
 |---------------------|------------------------|-----|
-| A router of your AS: a peer whose session with Ze is internal (`peer-type` `internal` in `show bgp`) | By its address, with the name of its `next-hop-range` when it is in one. Green when it is an egress | Inside your AS the address is what tells one router from another |
+| A router of your AS: a peer whose session with Ze is internal (`peer-type` `internal` in `show bgp peer`) | By its address, with the name of its `next-hop-range` when it is in one. Green when it is an egress | Inside your AS the address is what tells one router from another |
 | A neighbour outside your AS: a peer whose session with Ze is external (`peer-type` `external`) | By its AS number only, `AS<n>`, in a dashed box, with the AS name on mouse-over as the AS path graph shows it. Its address is nowhere in the graph. Two neighbours of one AS are one node, and the edges to either meet on it | Outside your AS the looking glass states who the traffic is handed to, never which address of theirs |
 | An address that is no peer of Ze: a next hop with no session, or a route held for a peer with no session | By its address, as a route wrote it | Ze knows no AS for it, and nothing is derived |
 
@@ -315,7 +315,7 @@ The same graph is at `/lg/graph?prefix=<prefix>&mode=trace`, and
 `&format=text` answers it as text.
 
 A walk starts at each router of the AS that sent a route for the prefix. A
-router of the AS is a peer whose session with Ze is internal (iBGP): `show bgp`
+router of the AS is a peer whose session with Ze is internal (iBGP): `show bgp peer`
 lists it with `peer-type` `internal`. The walk reads the router's
 next hop, moves to the router whose session address that is, and repeats.
 Routers are drawn left to right in the order a walk crosses them, the exit
@@ -341,7 +341,7 @@ counts: the peers of the looking glass, the routers of the AS among them, and
 the routes the query answered. Zero routers means no peer has an internal
 session. Zero routes means Ze holds no received route for the prefix. The line
 names no command, because a visitor of a public looking glass cannot run one:
-as the operator, read the peers and their `peer-type` with `ze show bgp`.
+as the operator, read the peers and their `peer-type` with `ze show bgp peer`.
 
 **A router is matched by its session address.** The trace finds the next
 router by comparing a next hop with the address each router's session with Ze
@@ -473,17 +473,19 @@ pages, for example `show bmp | peers: engine error` on the first line from
 empty result. The last line names the command that shows the full reason.
 <!-- source: internal/component/lg/handler_api.go -- engineAnswer, writeEngineFailure -->
 
-The per-peer route counts on `/protocols/bgp` come from the `bgp-rib` plugin's
-Adj-RIB-In and Adj-RIB-Out sizes, merged into `show bgp`:
-`routes_received` and `routes_imported` are both the Adj-RIB-In size (Ze retains
-only accepted routes, so there is no distinct pre-policy received count here),
-and `routes_exported` is the Adj-RIB-Out size. `routes_filtered` is always `0`:
+The per-peer route counts on `/protocols/bgp` come from the `show bgp peer`
+row. `routes_received` is the row's `routes-received`: the routes the peer holds
+at Ze before import policy, counted by the BGP session itself. `routes_imported`
+is the row's `routes-accepted`, the `bgp-rib` plugin's Adj-RIB-In size after
+import policy, so it can be lower than `routes_received` when policy rejects
+routes. `routes_exported` is the Adj-RIB-Out size. `routes_filtered` is always `0`:
 Ze does not retain import-filtered routes (unlike BIRD's "import keep filtered"),
 so the `/routes/filtered/{name}` endpoint also returns an empty list.
 
 Ze emits the four counts on every peer, whatever it knows. When it has no
 source, each count is `0` and `routes_counts_available` is `false`. That happens
-when the `bgp-rib` plugin is not loaded, and on every BMP-monitored peer. A
+when the `bgp-rib` plugin is not loaded, when the peer has no session (so no
+received count exists), and on every BMP-monitored peer. A
 client that must tell "no routes" from "unknown" reads
 `routes_counts_available`, never a count of `0` on its own. The normative
 statement is [Birdwatcher compatibility](../architecture/api/birdwatcher-compat.md),
@@ -518,7 +520,7 @@ The looking glass also implements the [RFC 8522](https://www.rfc-editor.org/info
 | `GET /.well-known/looking-glass/v1/show/route/{addr}` | Mandatory | Queries `show route \| limit prefix <cidr>` or `show route lookup <ip>`. |
 | `GET /.well-known/looking-glass/v1/show/bgp/{addr}` | Optional | Queries received BGP routes for a prefix or covering address. |
 | `GET /.well-known/looking-glass/v1/show/bgp/summary` | Optional | Returns BGP peer summary (`show bgp`). |
-| `GET /.well-known/looking-glass/v1/show/bgp/neighbors/{addr}` | Optional | Returns BGP peer details (`show bgp \| limit peer <addr> \| extensive`). |
+| `GET /.well-known/looking-glass/v1/show/bgp/neighbors/{addr}` | Optional | Returns BGP peer details (`show bgp peer \| limit peer <addr>`). |
 | `GET /.well-known/looking-glass/v1/routers` | Mandatory | Lists the router available on this looking glass. |
 | `GET /.well-known/looking-glass/v1/routers/{number}` | Mandatory | Returns router details (`id`, `name`, supported `format`, `vendor`, `autonomous_system`). |
 | `GET /.well-known/looking-glass/v1/cmd` | Mandatory | Lists all supported commands and their URI templates. |

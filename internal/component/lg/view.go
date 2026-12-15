@@ -1,4 +1,5 @@
 // Design: docs/architecture/web-interface.md -- LG view models
+// Design: docs/architecture/api/commands.md -- the show bgp peer row fields these view models carry
 // Overview: server.go -- LG server and route registration
 // Related: handler_ui.go -- the handlers that build these structs
 // Related: peers.templ -- the peer table that renders peerRow and peersColumns
@@ -37,11 +38,15 @@ type layoutView struct {
 // (bgp/plugins/cmd/peer/summary.go, handleBgpSummary). The looking glass shows
 // them as given and computes nothing from them.
 type peerRow struct {
-	Address         string
-	RemoteAS        string
-	RemoteASName    string
-	State           string
-	Uptime          string
+	Address      string
+	RemoteAS     string
+	RemoteASName string
+	State        string
+	Uptime       string
+	// RoutesReceived is the routes the peer holds at Ze before the import
+	// policy (`routes-received`, the peer session's count); RoutesAccepted is
+	// the routes after it (`routes-accepted`, the Adj-RIB-In size). A peer
+	// with no session carries no `routes-received`, and its cell is empty.
 	RoutesReceived  string
 	RoutesAccepted  string
 	RoutesSent      string

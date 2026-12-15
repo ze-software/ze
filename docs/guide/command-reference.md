@@ -1835,8 +1835,8 @@ with its pipes and its one-word forms (`ze show interface <name>`,
 daemon's `show interface` answers from, so one line answers alike on both
 routes. `show interface` is a local handler registered at two words
 (internal/component/iface/cli/register.go). A word typed after it is judged
-before the handler runs, into its view or its `| limit name`, and the handler
-takes only `--json` besides. command.LookupLocal refuses it for any argv that
+before the handler runs, into its view or its `| limit name`, and the command
+declares no flag. command.LookupLocal refuses it for any argv that
 reaches a declared command below it, so `scan`, `rate`, `pppoe-client` and
 `delegated-prefix` are answered by the daemon. Before that rule existed,
 subcommands reached the in-process handler and were read as interface names:
@@ -2450,43 +2450,49 @@ entry carries `as-set`, `server`, `generation`, `ipv4-count`, `ipv6-count`,
 
 <!-- source: internal/component/firewall/plugins/irr/command.go -- handleCommand, showIRR, writeShowEntry, showIRRPrefix -->
 
-### show, update and clear firewall domain-group
+### show, update and clear policy address-group
 
-DNS-resolved addresses behind firewall rules that name a domain group. Provided
-by the `firewall-domain` plugin.
+Live status, members, and change history for URL- and DNS-sourced
+`policy address-group` definitions. Provided by the `address-group` plugin.
 
 ```
-ze show firewall domain-group           # Every group: addresses, freshness, last answer
-ze show firewall domain-group | limit name <name>    # One group
-ze update firewall domain-group <name>  # Resolve the group's names now
-ze clear firewall domain-group <name>   # Remove the group's cached addresses
+ze show policy address-group                         # Every sourced group: source, counts, times, outcome
+ze show policy address-group | limit name <name>     # One sourced group (or: ze show policy address-group <name>)
+ze show policy address-group <name> | get members    # Stored IPv4/IPv6 members (and per-name DNS status)
+ze show policy address-group <name> | get history    # Bounded membership change history
+ze update policy address-group <name>                # Fetch URL list or resolve DNS names now
+ze clear policy address-group <name>                 # Clear stored members and pause automatic polling
 ```
 
-One word after `show firewall domain-group` is the group
-(`ze show firewall domain-group cdn` runs as `| limit name cdn`). A group the
-config does not hold is refused, listing the configured groups.
+One word after `show policy address-group` selects the group
+(`ze show policy address-group drop-list` runs as `| limit name drop-list`).
+An unknown or static `cidr`-only group name is refused, listing the configured
+sourced groups. Tab completion after `update policy address-group `,
+`clear policy address-group `, and `show policy address-group | limit name `
+offers the running config's sourced groups.
 
-**`show firewall domain-group`** reports one row per configured group, and
-within it one entry per DNS name and address family. `status` carries what the
-last answer said: `NOERROR`, `NXDOMAIN`, `SERVFAIL`, `REFUSED`, or `missing`
-when that name and family have never been asked for. `missing` and a `NOERROR`
-holding no address are different facts: the first says nothing was asked, the
-second says the name holds no address of that family. An entry whose name has
-stopped answering also carries `failing-since`.
+**`show policy address-group`** reports one row per configured sourced group
+carrying `name`, `source` (`url` or `dns`), `members-ipv4`, `members-ipv6`,
+`fetched-at`, `validated-at`, `last-outcome`, `next-attempt`, `stale-since`,
+`unparsed-lines`, `first-bad-line`, nested `members` (including per-name DNS
+status: `NOERROR`, `NXDOMAIN`, `SERVFAIL`, `REFUSED`, or `missing` and
+`failing-since`), and `history`.
 
-**`update firewall domain-group <name>`** resolves every name in the group at
-once rather than waiting for a TTL. Resolve a new group before committing a
-rule that names it. When every name and family has returned an empty answer,
-Ze installs both empty sets with the rules. A name that fails keeps its
-previous answer, and the command reports which names resolved.
+**`update policy address-group <name>`** fetches a URL list or resolves every
+DNS name in the group immediately, persists the validated raw dataset,
+notifies consumers, and resumes automatic polling if the group was previously
+cleared. Populate a new sourced group before committing a firewall term that
+names it.
 
-**`clear firewall domain-group <name>`** is how addresses are removed. It drops
-them from memory and from ZeFS and re-applies the tables. Use it when a name is
-gone upstream for good: only an NXDOMAIN removes addresses on its own, and a
-failing server never does.
+**`clear policy address-group <name>`** cancels any in-flight fetch, writes a
+durable clear tombstone that pauses automatic polling, removes the stored
+dataset, validators, and DNS answers, notifies consumers, and waits on the
+firewall clear barrier so tables naming the group are withdrawn (reporting
+storage and enforcement outcomes separately). Polling resumes only on an
+explicit `update policy address-group <name>`.
 
-<!-- source: internal/component/firewall/plugins/domain/command.go -- handleCommand, showDomainGroup, updateDomainGroup, clearDomainGroup -->
-<!-- source: internal/component/firewall/plugins/domain/domain.go -- resolveAndRecord, the four outcomes -->
+<!-- source: internal/plugins/addressgroup/command.go -- handleCommand, showAddressGroup, updateAddressGroup, clearAddressGroup -->
+<!-- source: internal/plugins/addressgroup/owner.go -- refreshURLGroup, refreshDNSUnit -->
 
 ### show system uptime
 
@@ -3133,24 +3139,94 @@ either form. See [self-update](self-update.md).
 
 ```
 ze show bgp
-ze cli -c "show bgp | limit family ipv4/unicast"
-ze cli -c "show bgp | limit family ipv6/unicast"
-ze cli -c "show bgp | limit family l2vpn/evpn"
+ze cli -c "show bgp | summary"
+ze cli -c "show bgp | status"
 ```
 
-`| limit family <afi/safi>` narrows `show bgp` to a registered address family.
-It shows configured peers including those that are down, with
-`family-negotiated` indicating whether the selected family was negotiated. When
-no peer is configured for a registered family, the peer table is empty. A
-rejected pair lists the registered families.
-
-The answer carries the aggregate fields and the peer rows as siblings, with no
-wrapper around them:
+Bare `show bgp` answers the whole BGP data: the router figures, the peer counts
+and, with the BGP RIB running, the RIB figures, with every configured peer's row
+under `peers`. Each row is the row `show bgp peer` answers. The peer counts
+cover every configured peer, and `peers-admin-down` counts the peers an
+operator shut down apart from the others:
 
 ```json
 {"router-id": "…", "local-as": 64500, "uptime": "4h",
- "peers-configured": 2, "peers-established": 1, "peers": [ … ]}
+ "peers-configured": 2, "peers-established": 1, "peers-not-established": 1,
+ "peers-admin-down": 0, "table-version": 12, "rib-entries": 9, "peers": [ … ]}
 ```
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- buildBgpOverviewResponse, speakerFigures, mergeRIBTableStats -->
+
+`show bgp | summary` is the BGP summary, as `show bgp summary` is on other
+NOSes: a speaker header above a compact table of every configured peer. The
+header holds the router id, the local AS, the uptime, the table version, the RIB
+entries, and the peers configured, established, down (`peers-down`) and
+administratively down (`peers-admin-down`). A peer an operator shut down is not
+counted as down. The compact row keeps every field it carries, more than other
+NOSes show: `address`, `name`, `remote-as`, `bgp-version`, the state fields,
+`up-down`, `established-at`, the message counters, the queue depths,
+`accepted-prefixes`, `sent-prefixes`, the route counts `routes-received`,
+`routes-accepted` and `routes-sent` (as on a `show bgp peer` row),
+`administrative-down`, `flap-count`, `last-error` and `description`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- buildBgpSummaryResponse, bgpSummaryPeerFields -->
+
+An Established session has an `established-at` UTC timestamp. Message counters
+count complete frames read or accepted by the transport. The End-of-RIB UPDATE
+counts once. The `messages-received` and `messages-sent` totals follow the
+configured peer across reconnects. The rows of `show bgp` and `show bgp peer`
+also carry the current connection's `session-messages-received` and
+`session-messages-sent` totals.
+
+`InQ (UPDATEs)` counts UPDATEs waiting in the peer's receive queue.
+`OutQ (work items)` counts entries waiting in the outbound worker's queue and
+overflow buffer, including synchronization entries. Both depths cover the
+whole peer.
+
+With the BGP RIB running, the summary shows distinct accepted and sent prefixes
+per peer. The table revision and destination count describe the learned
+best-path records across all families. The byte totals `rib-record-bytes` and
+`peer-record-bytes` cover the inline records. `peer-outgoing-buffer-bytes`
+measures the backing arrays allocated for the peers' outbound buffers.
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- addSummarySessionFields, addPeerMemoryFigures -->
+<!-- source: internal/component/bgp/reactor/reactor_api.go -- Peers, peerSnapshots, Stats -->
+<!-- source: internal/component/bgp/reactor/forward_pool.go -- outboundSnapshot -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- RIBManager.statusWithPrefixCounts -->
+<!-- source: internal/component/bgp/plugins/rib/bestprev_shard.go -- bestPrevShards.selectedTableStatus -->
+
+`show bgp | status` is the health check. It answers `peers-configured`,
+`peers-established`, `peers-down`, `peers-admin-down`, and `healthy`, which is
+true when no configured peer is down for a reason other than an operator
+shutdown. Each configured peer has a row with `address`, `name`, `remote-as`,
+the state fields, `administrative-down`, `last-error` where it has one, and
+`up-down`, the time since the session last went up or down.
+<!-- source: internal/component/bgp/plugins/cmd/peer/health.go -- buildBgpStatusResponse, buildStatusPeerRow -->
+
+`show bgp` takes no peer word. A word typed after it names one of its subjects
+(`peer`, `rib`, `rpki`, `irr`, `rs` and the others) or one of its two views:
+`show bgp summary` runs as `show bgp | summary`, and `show bgp edge1` is refused
+as unknown. It takes no `| limit` key: narrow the peers with `show bgp peer`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- container show bgp -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview -->
+
+### show bgp peer
+
+```
+ze show bgp peer
+ze cli -c "show bgp peer edge1"
+ze cli -c "show bgp peer | limit family ipv4/unicast"
+ze cli -c "show bgp peer | select name state routes-received routes-accepted"
+ze cli -c "show bgp peer | where state != established"
+```
+
+`show bgp peer` answers the peer rows themselves: a list with no wrapper and no
+totals, so every row operator acts on the rows. It has one row for every
+configured peer. A configured peer with no running session is a row in state
+`idle`, with the reason it is not running.
+
+```json
+[{"address": "192.0.2.1", "name": "edge1", "state": "established",
+  "routes-received": 125, "routes-accepted": 120, "routes-sent": 40, … }]
+```
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpPeers, buildPeerRows -->
 
 Each peer row names the peer with four keys before its session state and
 counters:
@@ -3167,56 +3243,53 @@ the session stays up.
 
 Until 2026-11 `description` held the group name and the row had no `group`
 key. A script that read the group from `description` reads `group` now.
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpPeers -->
 <!-- source: internal/component/bgp/reactor/config.go -- parsePeerSettings -->
 <!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- hotSwappableSettings -->
 
-Narrowing with `| limit family <afi/safi>` adds `family` and `peers-in-family`
-beside the overview totals, and composes with the same pipe views and aliases.
+A row always carries the peer's detail: its configuration, state, counters,
+timers, `capabilities`, `statistics`, the `prefix-updated` date, and the
+`doctor-bgp-prefix-stale` warning. `routes-received` counts the routes the
+peer holds at Ze before the import policy: each route its current session
+announced and did not withdraw, counted once, accepted or denied by the policy.
+The BGP engine's peer session counts it, so it is there whether or not the RIB
+runs, and a peer with no session has none. With `| limit family` it counts
+that family alone. With the BGP RIB running, `routes-accepted` counts the
+routes the peer sent that the import policy accepted (the Adj-RIB-In), and
+`routes-sent` counts the routes Ze sent the peer; without the RIB the row has
+neither, never a 0. `routes-received` minus `routes-accepted` is the routes the
+import policy denied, except while the RIB keeps a restarting peer's stale
+routes (Graceful Restart), which count only in `routes-accepted`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- addPeerDetailFields -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- addSessionRoutesReceived, mergeRibRouteCounts -->
 
-```
-ze cli -c "show bgp | peers"
-ze cli -c "show bgp | summary"
-ze cli -c "show bgp | limit family ipv4/unicast | summary"
-```
+`| limit family <afi/safi>` narrows the rows to the peers configured for a
+registered address family, including those that are down, and each row then
+carries `family-negotiated`, which says whether the session negotiated it. When
+no peer is configured for the family, the list is empty. `| limit family`
+takes registered names only, so `show bgp peer | limit family ipv4` is refused
+with `unknown BGP family ipv4` and the fix
+`show bgp peer | limit family ipv4/unicast`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- parseLimitFamilies, filterPeersByFamilies -->
 
-`| peers` selects the complete peer rows. `| summary` keeps router and table
-context and the peer session fields, including the actual BGP FSM state,
-administrative status, and elapsed up or down time. An Established session has
-an `established-at` UTC timestamp. Message counters count complete frames read
-or accepted by the transport. The End-of-RIB UPDATE counts once. The
-`messages-received` and `messages-sent` totals follow the configured peer across
-reconnects. Use either overview without `| summary` for the current connection's
-`session-messages-received` and `session-messages-sent` totals. The family view
-includes peers configured for the family and reports whether each negotiated it.
+`show bgp peer` has two views and two short names. `| history` answers the FSM
+transitions and `| session-facts` the session facts of the selected peers, and
+each works them out for those peers only. `| capabilities` is short for
+`| select name address state capabilities`, and `| statistics` for
+`| select name address remote-as state up-down statistics`. The generic
+`| summary` and `| status`, which work on any answer, still answer over the
+rows, with no speaker header: the BGP summary and health check are
+`show bgp | summary` and `show bgp | status`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 
-`InQ (UPDATEs)` counts UPDATEs waiting in the peer's receive queue.
-`OutQ (work items)` counts entries waiting in the outbound worker's queue and
-overflow buffer, including synchronization entries. Both depths cover the
-whole peer, including in a family summary.
-
-With the BGP RIB running, the summary shows distinct accepted and sent prefixes
-per peer. The table revision and destination count describe the learned
-best-path records in the selected family or across all families. The byte
-totals `rib-record-bytes` and `peer-record-bytes` cover the inline records
-in the displayed scope. `peer-outgoing-buffer-bytes` measures the backing
-arrays allocated for the selected peers' outbound buffers.
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview, addSummarySessionFields -->
-<!-- source: internal/component/bgp/reactor/reactor_api.go -- Peers, peerSnapshots, Stats -->
-<!-- source: internal/component/bgp/reactor/forward_pool.go -- outboundSnapshot -->
-<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- RIBManager.statusWithPrefixCounts -->
-<!-- source: internal/component/bgp/plugins/rib/bestprev_shard.go -- bestPrevShards.selectedTableStatus -->
-
-The bare output retains the underlying peer diagnostics.
-`| limit family` itself takes registered names only, so
-`show bgp | limit family ipv4` is refused with `unknown BGP family ipv4` and the
-fix `show bgp | limit family ipv4/unicast`. One other word after `show bgp` is
-the peer selector: `show bgp edge1` runs as `show bgp | limit peer edge1`, and a
-lone view word runs as its view (`show bgp summary` as `show bgp | summary`).
+One word after `show bgp peer` is the peer selector:
+`show bgp peer edge1` runs as `show bgp peer | limit peer edge1`, and a lone
+view word runs as its view (`show bgp peer history` as
+`show bgp peer | history`).
 A peer selector that selects no peer you may see is refused on every view,
-never answered with no rows: `show bgp ghost` reports `no BGP peer matches
+never answered with no rows: `show bgp peer ghost` reports `no BGP peer matches
 "ghost"`, lists the peers you may see (at most 16, then how many more), and
-its fix selects the first of them (`show bgp | limit peer edge1`). `*`, an
+its fix selects the first of them (`show bgp peer | limit peer edge1`). `*`, an
 exclusion such as `!edge1`, two selectors that each select a peer but none in
 common, and a known peer narrowed by a family it lacks still answer, with no
 rows when nothing is left.
@@ -3224,21 +3297,18 @@ rows when nothing is left.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init -->
 <!-- source: internal/component/bgp/plugin/register_limit_value_kinds.go -- checkAddressFamily, checkPeerSelection -->
 
-`show bgp` declares its columns, pipes, and aliases, while `RegisterChildBoundary`
-confines them so sibling `show bgp *` subjects declare their own metadata. No
-word typed after `show bgp` keeps its metadata: the dispatcher judges that word
-before the pipe chain, so it is never read by a pipe of `show bgp`. A branch with its own declaration
-takes precedence.
+`show bgp` and `show bgp peer` declare their columns and pipes, and the other `show bgp`
+subjects (`show bgp rib`, `show bgp rpki` and the rest) declare their own
+metadata. A branch with its own declaration takes precedence.
 <!-- source: internal/component/command/column_order.go -- RegisterChildBoundary, lookupPath -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, registerAliases -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init, registerColumns -->
 
 `ze help command "<path>" '|' json` shows a command's declared metadata.
 <!-- source: internal/component/command/column_order.go -- declarationRegistry.declare -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerColumns, registerShapes -->
 
-`show bgp rpki` declares a `summary` override of its own on that same branch
-root, so `show bgp rpki | summary` answers the RPKI counters and not the peer
-aggregates.
+`show bgp rpki` declares a `summary` override of its own, so
+`show bgp rpki | summary` answers the RPKI counters.
 
 The bare command answers the seven validation counters and one row for each
 cache server as siblings. When `| summary` is requested, the handler skips
@@ -3255,12 +3325,12 @@ RPKI command list is in `docs/guide/rpki.md`.
 <!-- source: internal/le/cli/list/report.go -- joinAliases -->
 <!-- source: internal/plugins/help/help_command.go -- collectCommands, pipeOperationsFor -->
 
-`show bgp summary` is no longer a command of its own: the word runs as the
-view, so it answers what `show bgp | summary` answers, the spelling this
-reference uses. An authorization entry for this view keys on `show bgp`.
+`show bgp summary` runs as the view, so it answers what `show bgp | summary`
+answers, the spelling this reference uses. An authorization entry for this view
+keys on `show bgp`.
 
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- module ze-peer-cmd; internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerAliases, registerColumns -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerColumns -->
 <!-- source: internal/component/command/column_order.go -- ColumnsForCommand, commandMatchesPrefix -->
 
 ### ping / traceroute
@@ -3895,8 +3965,7 @@ These debug commands, and `show diagnostic`, `show skills`, `show skill` and
 `request wireguard keypair`, answer data rather than printed text. `ze <command>`
 prints the same text as before, and `ze cli -c "<command> | json"` (or any other
 pipe) applies the operator to the answer's fields: `show debug profile | limit name default | json`
-gives one `module`, `level`, `flags`, `scopes` object per row. `--json` on
-`show diagnostic` and `show skill(s)` stays a local spelling of the same output.
+gives one `module`, `level`, `flags`, `scopes` object per row.
 <!-- source: internal/plugins/debug/show.go -- debugModulesAnswer, drawDebugModules -->
 <!-- source: internal/plugins/explain/main.go -- Run, render, drawText -->
 <!-- source: internal/plugins/skills/main.go -- showSkills, showSkill, render -->
@@ -4674,7 +4743,7 @@ calls the same producer, so the answer is the one `ze <verb>` prints.
 `--format <format>`. The flag has no default of its own. A command that names no
 format is rendered in the configured default, the `environment cli format
 default` leaf. A format pipe inside the command wins over the flag, so
-`ze cli -c "show bgp | json compact"` prints JSON.
+`ze cli -c "show bgp peer | json compact"` prints JSON.
 <!-- source: internal/component/cli/client/main.go -- Run, commandWithFormat -->
 <!-- source: internal/component/command/pipe.go -- HasFormatPipe -->
 
@@ -4685,7 +4754,7 @@ Many commands take a `peer <selector>` argument:
 | Selector | Example | Description |
 |----------|---------|-------------|
 | `*` | `peer *` | All peers |
-| Name | `peer upstream1` | By configured peer name, compared exactly: the config holds `edge-A` and `edge-a` as two peers, so a name in another case selects the other peer, in every command and view (`show bgp`, `show bgp rib`, `\| adj-rib-in`, `\| pre-policy`). A peer configured without a name is selected by no name, and by every `!<name>` <!-- source: internal/core/selector/selector.go -- MatchesPeerName --> |
+| Name | `peer upstream1` | By configured peer name, compared exactly: the config holds `edge-A` and `edge-a` as two peers, so a name in another case selects the other peer, in every command and view (`show bgp peer`, `show bgp rib`, `\| adj-rib-in`, `\| pre-policy`). A peer configured without a name is selected by no name, and by every `!<name>` <!-- source: internal/core/selector/selector.go -- MatchesPeerName --> |
 | IP address | `peer 10.0.0.1` | By peer IP |
 | ASN | `peer as65001` | By remote ASN, case-insensitive (matches all peers with that ASN) |
 | Glob | `peer 192.168.*.*` | Pattern match |
@@ -4696,15 +4765,15 @@ Many commands take a `peer <selector>` argument:
 
 | Command | Access | Purpose |
 |---------|--------|---------|
-| `show bgp` | read-only | Speaker summary and peer list (`peers[]` array holding `peer` and `address`). Narrow with `\| limit peer <sel>` or `\| limit family <afi/safi>`. A dynamic peer whose OPEN has not arrived has no AS yet, so its row omits `remote-as` rather than showing AS 0 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- setRemoteAS; internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview --> |
-| `show bgp \| status` | read-only | Speaker health rollups (`peers-configured`, `peers-established`, `peers-not-established`) and non-established peer list |
-| `show bgp \| summary` | read-only | Router and table totals plus a compact per-peer session table |
-| `show bgp \| extensive` | read-only | Full peer details (config, state, counters, `prefix-updated` date, `doctor-bgp-prefix-stale` warning). Narrow with `\| limit peer <sel>`. Plugin callers see only peers admitted by their compiled `cli:show bgp` bus grant; operator callers see all matching peers <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- addPeerDetailFields; internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveOverviewPeers --> |
-| `show bgp \| limit peer <sel> \| session-facts` | read-only | Deterministically ordered (`address`, `configured-port`, `canonical-path`) neutral per-session peer projection joining live peers with authorized configured-only static peers, carrying configured/remote OPEN facts, directional ADD-PATH, selected-session message counts, and validated receive-boundary prefix counts while omitting authentication secrets <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- handleBgpPeerSessionFacts --> |
-| `show bgp \| limit peer <sel> \| capabilities` | read-only | Negotiated capabilities for matched peers (also `show bgp \| capabilities` or `show bgp \| get capabilities`) |
-| `show bgp \| limit peer <sel> \| statistics` | read-only | Per-peer update statistics with rates for matched peers (also `show bgp \| statistics` or `show bgp \| get statistics`) |
-| `show bgp \| limit peer <sel> \| history` | read-only | FSM transition history across matched peers (omit `\| limit peer` for all peers; also `\| get history`) |
-| `show bgp \| limit family <afi/safi>` | read-only | Select peers configured for the registered family, including down sessions, and show whether they negotiated it. The payload adds `family` and `peers-in-family`. Combine with `\| summary` for a compact session view |
+| `show bgp` | read-only | The whole BGP data: the router figures, the peer counts, the RIB figures, and every configured peer's row under `peers` <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- buildBgpOverviewResponse --> |
+| `show bgp \| summary` | read-only | The speaker header (router id, local AS, table version, RIB entries, and the peers configured, established, down and administratively down) above a compact table of every configured peer, with its administrative-down marking, flap count and last error <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- buildBgpSummaryResponse --> |
+| `show bgp \| status` | read-only | The health check over every configured peer: `peers-configured`, `peers-established`, `peers-down`, `peers-admin-down`, `healthy`, and one row per peer with `up-down` <!-- source: internal/component/bgp/plugins/cmd/peer/health.go -- buildBgpStatusResponse --> |
+| `show bgp peer` | read-only | The peer rows as a list, each with `name` and `address` and every detail field (configuration, state, counters, `routes-received`, `routes-accepted`, `routes-sent`, `prefix-updated` date, `doctor-bgp-prefix-stale` warning). Narrow with `\| limit peer <sel>` or `\| limit family <afi/safi>`. A dynamic peer whose OPEN has not arrived has no AS yet, so its row omits `remote-as` rather than showing AS 0. Plugin callers see only the peers their compiled `cli:show bgp peer` bus grant admits; operator callers see all matching peers <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- setRemoteAS, addPeerDetailFields; internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries --> |
+| `show bgp peer \| limit peer <sel> \| session-facts` | read-only | Deterministically ordered (`address`, `configured-port`, `canonical-path`) neutral per-session peer projection joining live peers with authorized configured-only static peers, carrying configured/remote OPEN facts, directional ADD-PATH, selected-session message counts, and validated receive-boundary prefix counts while omitting authentication secrets <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- handleBgpPeerSessionFacts --> |
+| `show bgp peer \| limit peer <sel> \| capabilities` | read-only | Short for `\| select name address state capabilities`: the `capabilities` branch of each matched peer's row (omit `\| limit peer` for all peers) <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes --> |
+| `show bgp peer \| limit peer <sel> \| statistics` | read-only | Short for `\| select name address remote-as state up-down statistics`: each matched peer's update statistics with rates (omit `\| limit peer` for all peers) |
+| `show bgp peer \| limit peer <sel> \| history` | read-only | FSM transition history across matched peers (omit `\| limit peer` for all peers; also `\| get history`) |
+| `show bgp peer \| limit family <afi/safi>` | read-only | Select peers configured for the registered family, including down sessions. Each row carries `family-negotiated`, which says whether the session negotiated it |
 | `show bgp update-delay` | read-only | The startup convergence hold: whether this speaker is withholding its first advertisement, which condition ended a hold that has finished (`converged`, `establish-wait`, `max-delay`), and how many of the expected peers have converged. Read it when a speaker has come up and advertised nothing: it separates a working hold from a wedged daemon <!-- source: internal/component/bgp/plugins/cmd/peer/update_delay.go -- handleBgpUpdateDelay --> |
 | `request peer <sel> pause` | write | Pause read loop (flow control) |
 | `request peer <sel> resume` | write | Resume read loop |
@@ -4715,44 +4784,46 @@ Many commands take a `peer <selector>` argument:
 | `request peer <sel> enable` | write | Release the hold of `disable` or of the config `shutdown` container; the peer connects straight away. Takes no argument <!-- source: internal/component/bgp/reactor/peer_admin.go -- Peer.Enable --> |
 | `request peer <sel> flush` | write | Block until all queued updates for peer are on the wire <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- peer command handlers; internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang --> |
 
-The `| capabilities` and `| statistics` pipes on `show bgp` (optionally
-narrowed with `| limit peer <sel>` or `| limit family <afi/safi>`) answer one
-row for each matched peer, under a `peers` key, whatever the number of matched
-peers:
+The `| capabilities` and `| statistics` pipes on `show bgp peer` (optionally
+narrowed with `| limit peer <sel>` or `| limit family <afi/safi>`) select
+fields of the peer rows, so they answer the list of rows, one for each matched
+peer, whatever the number of matched peers:
 
 ```json
-{"peers": [{"peer": "192.0.2.1", "state": "idle", "negotiation-complete": false}]}
+[{"name": "edge1", "address": "192.0.2.1", "state": "idle",
+  "capabilities": {"negotiation-complete": false, … }}]
 ```
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, buildPeerCapabilitiesBranch -->
 
-A capabilities row adds a `negotiated` object once the session negotiates.
+Once the session negotiates, the `capabilities` branch of a peer row adds the
+negotiated `families`, and `add-path` and `graceful-restart` when negotiated.
 
-The `negotiated` object carries `paths-limit` when the session negotiated
+The `capabilities` branch carries `paths-limit` when the session negotiated
 PATHS-LIMIT (capability 76) for a family that also negotiated ADD-PATH. The
 `send` map holds the limit the peer advertised, which caps the number of paths
 Ze announces to that peer for each prefix. The `receive` map holds the limit Ze
 advertised, which is what Ze asked the peer for. A family with ADD-PATH and no
-limit is in neither map, because no limit is not a limit of zero. The same
-object appears under `capabilities` on `show bgp | extensive`.
+limit is in neither map, because no limit is not a limit of zero.
 <!-- source: internal/component/bgp/plugins/cmd/peer/fields.go -- addPathsLimitFields -->
 
 When a peer advertised a valid FQDN capability (code 73,
-`draft-walton-bgp-hostname-capability`), `show bgp` and `show bgp | extensive`
-include its `hostname` and/or `domain` on the peer row, and
-`show bgp | extensive` (`capabilities.fqdn`) and `show bgp | capabilities`
-(`negotiated.fqdn`) carry the same fields under `fqdn`. Empty halves and absent
+`draft-walton-bgp-hostname-capability`), `show bgp peer` includes its
+`hostname` and/or `domain` on the peer row, and the row's `capabilities` branch
+(`capabilities.fqdn`, which `show bgp peer | capabilities` selects) carries the
+same fields under `fqdn`. Empty halves and absent
 capabilities are omitted, and strings containing invalid UTF-8 or control
 characters are withheld.
 <!-- source: internal/component/bgp/plugins/cmd/peer/fields.go -- addPeerFQDNRowFields, addFQDNFields -->
 
-Until 2026-08 each view answered a bare object for one matched peer and an
-array for several. `show bgp | statistics | count` therefore
-answers consistently whether a router has one peer or many. A script that
-reads the single-peer form reads the first element of `peers`.
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- buildPeerCapabilitiesResponse, buildPeerStatisticsResponse -->
+Every answer of `show bgp peer` is the list of rows, so
+`show bgp peer | statistics | count` counts the matched peers whether a router
+has one peer or many. A script that reads one peer reads the first element of
+the list.
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpPeers -->
 
 Peer rows come in ascending order of peer address and port. This holds for every
-command that reads the reactor's peer table, `show bgp`, `show bgp | status` and
-these two included. The order was the Go map order until 2026-08, so `| first 1`
+command that reads the reactor's peer table, `show bgp`, `show bgp peer`,
+`show bgp | status` and these two included. The order was the Go map order until 2026-08, so `| first 1`
 answered a different peer on each call.
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- reactorAPIAdapter.Peers -->
 
@@ -5338,7 +5409,7 @@ active after enabling debug or applying a profile.
 |---------|--------|---------|
 | `help` | read-only | List available subcommands |
 | `system command list [verbose]` | read-only | List each command once with its help. Add `verbose` to see the registered plugin instance or `builtin`. |
-| `show command help <name>` | read-only | Detailed help for a command |
+| `show command help <name>` | read-only | Detailed help for a command; for a word or words that start commands (`show command help "show bgp"`), the commands below them. It is the fix an unknown command names |
 | `show command catalog [filter <text>]` | read-only | Every command this binary carries, with its grammar and summary: the daemon form of `ze help command` |
 | `show command reference [cli] [api] [mcp] [dispatch] [all]` | read-only | The agent reference built from this binary's registries: the daemon form of `ze help ai` <!-- source: internal/plugins/help/yang/ze-help-cmd.yang -- module ze-help-cmd --> |
 | `show doctor [config <file>] [kernel-capabilities]` | read-only | The readiness checks, with the daemon's plugin checks: the daemon form of `ze doctor` <!-- source: internal/component/doctor/yang/ze-doctor-cmd.yang -- container doctor --> |

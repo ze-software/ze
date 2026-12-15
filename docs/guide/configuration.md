@@ -252,6 +252,41 @@ in it. You cannot invert an empty group or a group that holds `none`.
 <!-- source: internal/core/policygroup/source.go -- inspect -->
 <!-- source: internal/core/policygroup/resolve.go -- expand -->
 
+An address group may instead populate its members from a live HTTP/HTTPS list
+(`url`) or from DNS names (`dns`), owned by the `address-group` plugin, with
+system-wide URL defaults under `system address-group`:
+
+```text
+system {
+    address-group {
+        refresh-interval 3600;
+        retry-interval 60;
+    }
+}
+policy {
+    address-group drop-list {
+        url https://lists.example.net/drop.txt;
+        refresh-interval 1800;
+        retry-interval 60;
+    }
+    address-group partners {
+        dns [ api.partner.example ];
+        ttl-floor 300;
+    }
+}
+```
+
+Each populated group carries at most one source (`cidr`, `url`, or `dns`); to
+combine sources, name multiple groups in the consumer leaf. Firewall terms
+follow `url` and `dns` refreshes without a commit (see
+[Sourced Address Groups](firewall.md#sourced-address-groups-url-and-dns)).
+Consumers that read members only from the commit (policy routes, service
+source access lists, WireGuard `allowed-ips`, BGP prefix lists, and route
+policy) refuse sourced groups at commit and in `ze config validate`, naming
+the group, leaf, reason, and fix.
+<!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- url, dns, refresh-interval, retry-interval, ttl-floor, system address-group -->
+<!-- source: internal/component/policy/address_group.go -- addressGroupReference -->
+
 ### Typed policy groups
 
 Alongside `address-group`, `policy` defines four typed scalar groups, each with
@@ -957,7 +992,7 @@ The leaf changes the text alone. The wire value is the same 4-octet number
 The notation reaches every AS number an operator reads:
 
 - `show bgp rib`
-- `show bgp` and `show bgp | extensive`
+- `show bgp peer`
 - `show bgp rpki | roas` and `show bgp rpki | aspas`
 - `show bgp irr`
 - the CLI dashboard
@@ -1607,12 +1642,13 @@ without ever holding that many routes. Pick `installed` to bound how many
 distinct prefixes a peer may advertise to you at once, which is the number that
 stops moving when the peer only churns attributes.
 
-Neither value is the size of the RIB, and neither is the number
-`show bgp` reports. Both counts are taken before import policy runs.
-`show bgp` reports `routes-received` and `routes-accepted`, and both are
-the Adj-RIB-In size AFTER that policy, because Ze stores no route the policy
-rejected. A peer whose prefixes the policy rejects therefore reads lower there
-than in either count. Neither value changes enforcement, either: both drop the
+Neither value is the size of the RIB. Both counts are taken before import
+policy runs. `show bgp peer` reports `routes-accepted`, the Adj-RIB-In size
+AFTER that policy, because Ze stores no route the policy rejected, so a peer
+whose prefixes the policy rejects reads lower there than in either count. It
+also reports `routes-received`, the routes the peer holds before that policy,
+each counted once: the number `installed` judges, which the session now keeps
+for every family whatever its `count` setting. Neither value changes enforcement, either: both drop the
 same UPDATE whole, and both send the same NOTIFICATION under `teardown true`.
 
 `installed` keeps one entry per prefix for that family, so it costs memory in
@@ -4058,7 +4094,7 @@ The web config editor checks the user's profile before `set`, `add`,
 they mutate a draft.
 
 REST and gRPC without a token or per-user authenticator use the `api`
-identity as read-only. Reads such as `show version` and `show bgp` work;
+identity as read-only. Reads such as `show version` and `show bgp peer` work;
 write commands and config sessions return 403. Configure
 `environment.api-server.token` or per-user credentials when API clients need
 write access.

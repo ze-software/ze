@@ -211,7 +211,7 @@ var webHandlerGoldenCases = []webHandlerCase{
 	{Name: "post-cli", Method: http.MethodPost, Target: "/cli", Form: "command=show+bgp&path="},
 	{Name: "get-cli-complete", Method: http.MethodGet, Target: "/cli/complete?input=sh&path=&mode=operational"},
 	{Name: "post-cli-terminal", Method: http.MethodPost, Target: "/cli/terminal",
-		Form: "command=show+bgp&path=&mode=operational"},
+		Form: "command=show+bgp+peer&path=&mode=operational"},
 	{Name: "post-cli-stream", Method: http.MethodPost, Target: "/cli/stream",
 		Form: "command=monitor+fixture&path=&mode=operational"},
 	{Name: "post-cli-mode", Method: http.MethodPost, Target: "/cli/mode", Form: "mode=configure&path="},

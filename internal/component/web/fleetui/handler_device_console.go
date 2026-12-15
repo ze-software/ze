@@ -1,4 +1,5 @@
 // Design: docs/architecture/fleet-interface.md -- the Console tab of a device and its command route
+// Design: docs/architecture/api/commands.md -- the show bgp peer and show bgp spellings the console runs
 // Related: register_device_pages.go -- registers the page and the command route
 // Related: page_device.templ -- deviceConsole, which draws the tab
 // Related: component_terminal.templ -- Terminal and TerminalEntry
@@ -57,7 +58,7 @@ const consoleConfigure = "configure"
 // consoleSuggestions are the commands the Console tab suggests under the
 // terminal. The sample source answers each, and its tests check that it does.
 var consoleSuggestions = []string{
-	consoleHelp, "show version", "show health", "show bgp", "show interface | summary", "show system cpu",
+	consoleHelp, "show version", "show health", "show bgp | summary", "show interface | summary", "show system cpu",
 }
 
 // ConsoleSuggestionsForTest answers the commands the Console tab suggests, for

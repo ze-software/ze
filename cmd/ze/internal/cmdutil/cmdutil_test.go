@@ -822,9 +822,10 @@ func TestLocalFormatWordBecomesThePipe(t *testing.T) {
 // now goes through the native interop runner, which dispatches `ze cli -c` and
 // therefore never enters RunCommand at all. `show isis neighbor` is asked of
 // FRR's vtysh, not of ze. `show bgp rib` (the base of `show bgp rib | status`)
-// and `show bgp` (the session-state waits in
-// internal/le/interoplab/bgp/checkers.go, and the base of every
-// `show bgp | limit peer <address> | extensive` the BGP checks send) are
+// and `show bgp` (the command the RADIUS checks in
+// internal/le/interoplab/radius/checkers.go expect the operator profile to
+// deny, and the parent of `show bgp peer`, which the session-state waits in
+// internal/le/interoplab/bgp/checkers.go and the per-peer BGP checks send) are
 // live harness queries, and they reach the daemon by the `ze cli -c` path this
 // test does not exercise.
 //

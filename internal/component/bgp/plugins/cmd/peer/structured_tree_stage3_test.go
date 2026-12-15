@@ -520,6 +520,40 @@ func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 		assert.NotContains(t, string(raw), "edge-b", "%s must never leak unauthorized peer name", tc.line)
 	}
 
+	// The bus message the dispatch gate hands a plugin's line is the line as
+	// the plugin sent it, "cli:" before it (Server.dispatchCommandPeerResponse),
+	// so a view word or a pipe typed after bare `show bgp` follows its message.
+	// Each such line is bare `show bgp`'s own, and answers the peers the grant
+	// admits rather than a refusal.
+	for _, line := range []string{
+		"show bgp summary | json",
+		"show bgp status | json",
+		"show bgp | summary | json",
+		"show bgp | status | json",
+		"show bgp peer edge-a | json",
+	} {
+		raw := dispatchStage3JSON(t, d, authorizedCtx("cli:"+line), line)
+		assert.Contains(t, string(raw), `"192.0.2.1"`, "%s must include authorized peer edge-a", line)
+		assert.NotContains(t, string(raw), `"192.0.2.2"`, "%s must never leak unauthorized peer edge-b", line)
+		assert.NotContains(t, string(raw), "edge-b", "%s must never leak unauthorized peer name", line)
+	}
+
+	// A message that only starts with the command's words, with no word
+	// boundary, is not the command's message, and the refusal names the message
+	// the command's peers are granted on.
+	for _, tc := range []struct {
+		line, busMessage, granted string
+	}{
+		{"show bgp | json", "cli:show bgpx", "cli:show bgp,"},
+		{"show bgp peer | json", "cli:show bgp peers", "cli:show bgp peer,"},
+	} {
+		_, err = d.Dispatch(authorizedCtx(tc.busMessage), tc.line)
+		require.Error(t, err, tc.line)
+		var refusal *opererr.Error
+		require.ErrorAs(t, err, &refusal)
+		assert.Contains(t, err.Error(), "at or below "+tc.granted, "%s refused on %s must name the message it is granted on", tc.line, tc.busMessage)
+	}
+
 	histRaw := dispatchStage3JSON(t, d, authorizedCtx("cli:show bgp peer"), "show bgp peer | history | json")
 	assert.Contains(t, string(histRaw), `"192.0.2.1"`)
 	assert.NotContains(t, string(histRaw), `"192.0.2.2"`)
@@ -551,7 +585,7 @@ func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 // `show bgp health`, `show bgp family`) are unregistered and return actionable
 // `opererr` refusals with exact fixes. Since the owner decision of 2026-12-13
 // (docs/architecture/api/commands.md, Design decisions) no former spelling is
-// recognised: one word is the default `peer` key's value, so the handler runs
+// recognized: one word is the default `peer` key's value, so the handler runs
 // and refuses a peer no one holds, naming a visible peer in its fix, and two or
 // more words get the leftover-word refusal before resolution, so the handler
 // never runs for them.

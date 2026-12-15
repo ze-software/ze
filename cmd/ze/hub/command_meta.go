@@ -370,8 +370,8 @@ func buildTaskSupportMap(schema *yangloader.Resolved) map[string]string {
 }
 
 // lookupUIResource checks if a command path or any of its parent paths has a
-// ze:ui-resource annotation. Commands like "show bgp peer list" inherit the UI
-// resource from the "peer" grouping container.
+// ze:ui-resource annotation. Commands like "request peer teardown" inherit the
+// UI resource from the "request peer" grouping container.
 func lookupUIResource(cmdPath string, m map[string]yangloader.UIResourceEntry) (yangloader.UIResourceEntry, bool) {
 	if m == nil {
 		return yangloader.UIResourceEntry{}, false
