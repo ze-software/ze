@@ -33,6 +33,52 @@ type rfc8212ReloadFault struct {
 	fired     map[string]bool
 }
 
+// A plugin cannot inspect peers through show bgp peer while the reload is
+// settling its bus grants. The import chain reads the same effective final
+// from the live source peer and stays available during apply.
+func rfc8212AppliedImport(ctx context.Context, p *sdk.Plugin) error {
+	var answer struct {
+		Chains []struct {
+			Peer   string                   `json:"peer"`
+			Import *rfc8212PolicyProjection `json:"import"`
+		} `json:"chains"`
+	}
+	const command = "show policy chain import | limit peer " + addrLoopback
+	status, err := Dispatch(ctx, p, command, &answer)
+	if err != nil {
+		return fmt.Errorf("%s: %w", command, err)
+	}
+	if status != statusDone {
+		return fmt.Errorf("%s status=%s", command, status)
+	}
+	if len(answer.Chains) != 1 {
+		return fmt.Errorf("%s returned %d chains, want one", command, len(answer.Chains))
+	}
+	chain := answer.Chains[0]
+	if chain.Peer != addrLoopback {
+		return fmt.Errorf("%s selected %s", command, chain.Peer)
+	}
+	return rfc8212PolicyProjectionCheck(chain.Import, actionDeny, "")
+}
+
+// Peer.incrUpdatesReceived increments both this series and the peer detail
+// counter. The observer checks agreement before and after each transaction.
+func rfc8212SourceUpdates(ctx context.Context, p *sdk.Plugin) (int64, error) {
+	data, err := done03(ctx, p, "show metrics values")
+	if err != nil {
+		return 0, err
+	}
+	const series = `ze_peer_messages_received_total{peer="` + addrLoopback + `",type="update"}`
+	number, ok := counter07(metricsText07(data), series)
+	if !ok {
+		return 0, errors.New("missing " + series)
+	}
+	if number != float64(uint32(number)) {
+		return 0, fmt.Errorf("%s=%v, want a uint32 UPDATE count", series, number)
+	}
+	return int64(number), nil
+}
+
 func rfc8212ReloadFaultDriver(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("rfc8212 fault participant takes no arguments")
@@ -105,7 +151,7 @@ func rfc8212ReloadFaultDriver(ctx context.Context, args []string) error {
 		}
 		// The graph consumes the actual BGP modify's produced peer. Verify the
 		// runtime boundary too: a reordered test must fail, not test preflight.
-		if err := rfc8212ReloadRunning(ctx, p, actionDeny); err != nil {
+		if err := rfc8212AppliedImport(ctx, p); err != nil {
 			return nil, fmt.Errorf("fault ran before import apply: %w", err)
 		}
 		if err := os.WriteFile("fault.reached-"+mode, []byte(input.TransactionID), 0o600); err != nil {
@@ -122,7 +168,7 @@ func rfc8212ReloadFaultDriver(ctx context.Context, args []string) error {
 		}
 		if mode == rfc8212FaultApply || mode == rfc8212FaultCommit || mode == rfc8212FaultOuter {
 			epoch := map[string]string{rfc8212FaultApply: "2", rfc8212FaultCommit: "3", rfc8212FaultOuter: "4"}[mode]
-			prior, err := rfc8212ReloadInput(ctx, p)
+			prior, err := rfc8212SourceUpdates(ctx, p)
 			if err != nil {
 				return nil, err
 			}
@@ -132,7 +178,7 @@ func rfc8212ReloadFaultDriver(ctx context.Context, args []string) error {
 			if !waitForFile(ctx, "source.buffered-"+epoch, 80, liveStagesPollDelay) {
 				return nil, errors.New("source never wrote buffered input on its original socket")
 			}
-			after, err := rfc8212ReloadInput(ctx, p)
+			after, err := rfc8212SourceUpdates(ctx, p)
 			if err != nil {
 				return nil, err
 			}

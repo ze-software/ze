@@ -31,6 +31,13 @@ func rfc8212ReloadRollback(ctx context.Context, p *sdk.Plugin, wire *rfc8212Relo
 		if err != nil {
 			return err
 		}
+		sourceBefore, err := rfc8212ReloadCounter(before, directionReceived, "updates")
+		if err != nil {
+			return err
+		}
+		if err := rfc8212CheckSourceUpdates(ctx, p, sourceBefore); err != nil {
+			return fmt.Errorf("before %s: %w", mode, err)
+		}
 		running, err := done03(ctx, p, "show config running")
 		if err != nil {
 			return err
@@ -108,6 +115,9 @@ func rfc8212ReloadRollback(ctx context.Context, p *sdk.Plugin, wire *rfc8212Relo
 		if err := rfc8212ReloadInputDelta(ctx, p, before, 1); err != nil {
 			return fmt.Errorf("%s buffered input: %w", mode, err)
 		}
+		if err := rfc8212CheckSourceUpdates(ctx, p, sourceBefore+1); err != nil {
+			return fmt.Errorf("after %s: %w", mode, err)
+		}
 		if err := rfc8212ReloadSessions(ctx, p, before, 0); err != nil {
 			return err
 		}
@@ -117,6 +127,17 @@ func rfc8212ReloadRollback(ctx context.Context, p *sdk.Plugin, wire *rfc8212Relo
 		if err := wire.path(ctx, "10.72.3.0/24", false); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func rfc8212CheckSourceUpdates(ctx context.Context, p *sdk.Plugin, want int64) error {
+	got, err := rfc8212SourceUpdates(ctx, p)
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return fmt.Errorf("source UPDATE metric=%d, peer detail=%d", got, want)
 	}
 	return nil
 }
@@ -241,8 +262,9 @@ func rfc8212ReloadActive() ([]byte, error) {
 	// The daemon records the boot configuration asynchronously after startup
 	// (cmd/ze/hub/main.go bootRecord.Start), so an external observer reading the
 	// disk store directly right after peers come up can arrive before file/active
-	// lands. Poll briefly while the boot record finishes.
-	deadline := time.Now().Add(5 * time.Second)
+	// lands. Poll up to storage.bootRecordWaitMax (30s) while the boot record
+	// finishes under heavy disk or CPU load.
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		store, err := openDaemonStoreReadOnly(os.Environ(), ".")
 		if err != nil {
