@@ -1,0 +1,73 @@
+# Test: `ze config validate` refuses retired `firewall domain-group`,
+#       `source-domain-group`, and `destination-domain-group` with migration
+#       hints naming `policy address-group <name> dns` and `@<name>`.
+# Question: After replacing `firewall domain-group` with `policy address-group
+#           <name> dns`, does `ze config validate` refuse all three retired
+#           keywords and print the exact replacement syntax? A unit test of
+#           retiredKeywords alone does not prove the live parser and schema
+#           removed the old nodes and surface the hint end to end.
+# VALIDATES: spec-firewall-remote-group AC-11.
+# PREVENTS: leaving legacy `firewall domain-group` schema nodes alive or
+#           failing with an unhelpful unknown-field error lacking the migration hint.
+
+stdin=old-group:terminator=EOF_GROUP
+firewall {
+	backend kernel;
+	domain-group web {
+		domain-names [ web.example.test ];
+	}
+}
+EOF_GROUP
+
+stdin=old-src:terminator=EOF_SRC
+firewall {
+	backend kernel;
+	table wan {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term allow-web {
+				when { source-domain-group web; }
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_SRC
+
+stdin=old-dst:terminator=EOF_DST
+firewall {
+	backend kernel;
+	table wan {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term allow-web {
+				when { destination-domain-group web; }
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_DST
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=old-group:exit=1
+expect=stdout:contains=domain-group is retired
+expect=stdout:contains=policy address-group <name> dns
+expect=stdout:contains=source-address @<name>
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=old-src:exit=1
+expect=stdout:contains=source-domain-group is retired
+expect=stdout:contains=source-address @<name>
+expect=stdout:contains=policy address-group <name> dns
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=old-dst:exit=1
+expect=stdout:contains=destination-domain-group is retired
+expect=stdout:contains=destination-address @<name>
+expect=stdout:contains=policy address-group <name> dns

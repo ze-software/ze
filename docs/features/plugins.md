@@ -90,6 +90,7 @@ Three filter categories:
 
 | Plugin | Description |
 |--------|-------------|
+| address-group | Sourced `policy address-group` owner (`url` HTTP/HTTPS prefix lists and `dns` TTL-scheduled names): persists validated raw datasets and bounded change history in `statestore`, emits `address-group:dataset-stored`, enriches `show firewall ruleset`, and serves `show`/`update`/`clear policy address-group`. |
 | interface | OS network interface monitoring and management via kernel or VPP. Publishes interface and address events to the bus. |
 | iface-ra | IPv6 Router Advertisement sender (RFC 4861) for a LAN interface unit: prefixes for SLAAC, the M and O flags, and RDNSS resolvers (RFC 8106). Linux and kernel backend only. |
 | static | Config-driven static routes with ECMP. A main-table route is a Loc-RIB path that `rib { distance { static } }` ranks against other protocols, and the FIB plugin programs the winner; a named-table route is programmed directly into its table. |
@@ -106,6 +107,7 @@ Three filter categories:
 | crashes | Crash capture: recovers the kernel crash record the previous boot left, once at daemon start, and serves `show crashes`. Its engine is a no-op that nothing auto-loads. |
 | bgp-nlri-srpolicy | SR-Policy NLRI (SAFI 73) with Tunnel Encapsulation attribute. |
 
+<!-- source: internal/plugins/addressgroup/register.go -- address-group -->
 <!-- source: internal/component/iface/register.go -- interface -->
 <!-- source: internal/plugins/crashes/register.go -- crashes -->
 <!-- source: internal/plugins/dnsresolver/register.go -- dnsresolver -->

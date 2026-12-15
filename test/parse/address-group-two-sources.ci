@@ -1,0 +1,92 @@
+# Test: `ze config validate` refuses any policy address-group declaring more
+#       than one membership source among cidr, url, and dns, including
+#       `cidr [ none ]` beside url or dns, while accepting single-source groups.
+# Question: Does the scoped group validator behind `ze config validate` reject
+#           every two-source combination naming the group and both source nodes
+#           even when the group is unreferenced? A unit test does not prove the
+#           YANG schema and offline validator pipeline wire the check on every pair.
+# VALIDATES: spec-firewall-remote-group AC-20, Wiring Test row 8.
+# PREVENTS: one address group carrying two freshness models or allowing
+#           `cidr [ none ]` alongside a live url or dns source.
+
+stdin=cidr-url:terminator=EOF_CU
+policy {
+	address-group bad-cu {
+		cidr [ 192.0.2.0/24 ];
+		url "https://lists.example.net/drop.txt";
+	}
+}
+EOF_CU
+
+stdin=cidr-dns:terminator=EOF_CD
+policy {
+	address-group bad-cd {
+		cidr [ 192.0.2.0/24 ];
+		dns [ api.example.test ];
+	}
+}
+EOF_CD
+
+stdin=dns-url:terminator=EOF_DU
+policy {
+	address-group bad-du {
+		dns [ api.example.test ];
+		url "https://lists.example.net/drop.txt";
+	}
+}
+EOF_DU
+
+stdin=none-url:terminator=EOF_NU
+policy {
+	address-group bad-nu {
+		cidr [ none ];
+		url "https://lists.example.net/drop.txt";
+	}
+}
+EOF_NU
+
+stdin=none-dns:terminator=EOF_ND
+policy {
+	address-group bad-nd {
+		cidr [ none ];
+		dns [ api.example.test ];
+	}
+}
+EOF_ND
+
+stdin=single-ok:terminator=EOF_OK
+policy {
+	address-group ok-cidr {
+		cidr [ 192.0.2.0/24 ];
+	}
+	address-group ok-url {
+		url "https://lists.example.net/drop.txt";
+	}
+	address-group ok-dns {
+		dns [ api.example.test ];
+	}
+}
+EOF_OK
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=cidr-url:exit=1
+expect=stdout:contains=bad-cu
+expect=stdout:contains=has both cidr and url
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=cidr-dns:exit=1
+expect=stdout:contains=bad-cd
+expect=stdout:contains=has both cidr and dns
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=dns-url:exit=1
+expect=stdout:contains=bad-du
+expect=stdout:contains=has both dns and url
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=none-url:exit=1
+expect=stdout:contains=bad-nu
+expect=stdout:contains=has both cidr and url
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=none-dns:exit=1
+expect=stdout:contains=bad-nd
+expect=stdout:contains=has both cidr and dns
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=single-ok:exit=0
+expect=stdout:contains=configuration valid

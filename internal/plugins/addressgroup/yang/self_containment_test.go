@@ -17,9 +17,9 @@ import (
 // modules or drifting from registered RPC names.
 func TestAddressGroupSchemaOwnsItsSurface(t *testing.T) {
 	for _, want := range []string{
-		`ze:command "ze-address-group:show"`,
-		`ze:command "ze-address-group:update"`,
-		`ze:command "ze-address-group:clear"`,
+		`ze:command "ze-addressgroup:show"`,
+		`ze:command "ze-addressgroup:update"`,
+		`ze:command "ze-addressgroup:clear"`,
 	} {
 		if !strings.Contains(ZeAddressGroupCmd.SourceText(), want) {
 			t.Errorf("ze-address-group-cmd.yang must declare %q", want)

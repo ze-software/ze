@@ -364,7 +364,7 @@ are kebab-case. Address families are `"afi/safi"` strings (`"ipv4/unicast"`,
 | `fib-p4` | FIB route installation via P4 backend |
 | `fib-vpp` | FIB route installation via VPP binary API |
 | `firewall` | Firewall management via nftables |
-| `firewall-domain` | nftables address sets filled from DNS names, re-resolved on each answer TTL |
+| `address-group` | Sourced `policy address-group` owner: downloads URL prefix lists, resolves DNS names on TTL, stores datasets in `statestore`, and notifies consumers |
 | `firewall-wireguard` | Per-interface WireGuard source access-list (`allow-from` / `deny-from`) firewall tables |
 | `flowspec-firewall` | Translate BGP FlowSpec routes into nftables firewall rules |
 | `traffic` | Traffic control (TC qdisc/class) via kernel or VPP backend |

@@ -4820,6 +4820,23 @@ order: a plugin MUST drop a `snapshot` whose `sequence` is below the last
 one it applied.
 <!-- source: internal/component/config/system/resolv.go -- PublishOn, emitDNSSnapshot -->
 
+### The `address-group` namespace
+
+The `address-group` owner plugin publishes membership changes for URL- and
+DNS-sourced `policy address-group` definitions on the `address-group`
+namespace so consumers (`firewall` and any future reader) pull the updated
+dataset from `statestore` without receiving member lists inline in events.
+
+| Event | Direction | Payload |
+|-------|-----------|---------|
+| `dataset-stored` | `address-group` plugin to engine and subscribed consumers (`firewall`) | `group` (group name), `generation` (monotonic `uint32` from `meta/address-group/generation`), `digest` (hex SHA-256 of the raw stored dataset, empty on removal), and `removed` (`bool`, true after `clear policy address-group`) |
+
+A consumer that observes a `generation` more than one past the last generation
+it applied re-reads every pointer it uses to recover any missed notice.
+<!-- source: internal/core/policygroup/notice.go -- NoticeNamespace, EventDatasetStored, DatasetNotice -->
+<!-- source: internal/plugins/addressgroup/register.go -- addressGroupSends -->
+<!-- source: internal/component/firewall/register.go -- firewallReceives -->
+
 ### Enveloped Delivery
 
 The opt-in `ReadyInput.envelope` (SDK `SetEnvelope(true)`) or runtime `SubscribeEventsInput.envelope`

@@ -213,6 +213,7 @@ recorded nothing is listed as `unknown`.
 | `fib-dummy` | Holds selected system RIB routes in memory and installs none |
 | `fib-p4` | FIB route installation via P4 backend |
 | `fib-vpp` | FIB route installation via VPP binary API |
+| `address-group` | Sourced `policy address-group` owner: fetches URL prefix lists, resolves DNS names on TTL, stores datasets in `statestore`, and notifies consumers |
 | `firewall` | Firewall management via nftables |
 | `flowspec-firewall` | BGP FlowSpec to nftables bridge |
 | `flow-export` | sFlow, NetFlow v9, and IPFIX export |

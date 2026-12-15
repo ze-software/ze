@@ -1,0 +1,19 @@
+# Test: interactive SSH Tab completion after `update policy address-group `,
+#       `clear policy address-group `, and `show policy address-group | limit
+#       name ` offers configured URL and DNS sourced groups, omits static
+#       cidr-only groups, and tracks live add, rename, and remove reloads.
+# Question: Over the daemon-hosted interactive SSH session model, does pressing
+#           Tab on all three sourced address-group command positions dynamically
+#           reflect the running config's sourced groups before and after a live
+#           SIGHUP reload without offering static cidr groups? A unit test of
+#           `completeGroupName` alone cannot prove daemon registration, pipe
+#           ValueKind enumeration, and live SSH session completion agree.
+# VALIDATES: spec-firewall-remote-group AC-18, Wiring Test row 11.
+# PREVENTS: missing Tab completion on update/clear/show | limit name, offering
+#           static cidr groups, or stale completion candidates after reload.
+
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture ui/address-group-source-completion $PORT:timeout=85s
+expect=exit:code=0
+expect=stdout:contains=address-group-source-completion verified update, clear, and show | limit name across live reload

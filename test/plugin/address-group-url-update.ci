@@ -1,0 +1,26 @@
+# Test: a URL-sourced policy address-group fetches IPv4 and IPv6 prefixes,
+#       programs pg4_drop-list and pg6_drop-list into nftables, and reports
+#       counts and outcome via `show policy address-group drop-list | json`.
+# Question: Does the full operator path (policy address-group url -> address-group
+#           owner fetch & statestore persistence -> dataset-stored notice ->
+#           firewall lowering into kernel nftables sets + show output) work end
+#           to end? A unit test cannot prove the real daemon plugin bus, store
+#           grants, and kernel nftables set programming agree.
+# VALIDATES: spec-firewall-remote-group AC-1, End-to-End User Story 1, Wiring Test row 1.
+# PREVENTS: a URL fetch that persists without notifying the firewall, or a
+#           firewall lowering that fails to populate both IPv4 and IPv6 sets.
+
+option=needs-linux:caps=net-admin
+option=exclusive:group=address-group-nft
+option=timeout:value=45s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/address-group-url-update $PORT2:timeout=40s
+expect=exit:code=0
+expect=stdout:contains=pg4_drop-list
+expect=stdout:contains=198.51.100.0/24
+expect=stdout:contains=pg6_drop-list
+expect=stdout:pattern=2001.db8.bad../48
+expect=stdout:contains="members-ipv4"
+expect=stdout:contains="members-ipv6"
+expect=stdout:contains="updated"
+expect=stdout:contains=address-group-url-update verified nftables sets and show output

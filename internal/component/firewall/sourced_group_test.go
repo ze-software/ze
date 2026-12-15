@@ -951,3 +951,118 @@ func TestFirewallClearBarrier(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, pluginCmdStatusDone, status)
 }
+
+type blockingStateStore struct {
+	*memStateStore
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingStateStore) StateGet(ctx context.Context, key string) ([]byte, bool, error) {
+	b.once.Do(func() {
+		close(b.entered)
+		<-b.release
+	})
+	return b.memStateStore.StateGet(ctx, key)
+}
+
+// VALIDATES: live reload applyAndInstallVerifiedConfig and rollbackAndRestoreSnapshot
+// serialize under sourcedReader.passMu so an in-flight notice pass for cfg1
+// cannot overwrite cfg2 in the backend or table registry after reload, and
+// rollback restores cfg1 atomically under the same lock.
+func TestSourcedReloadAndRollbackSerializeWithNoticePass(t *testing.T) {
+	registerTestSourcedSources(t)
+	backend := installRecordingBackend(t, "test-reload-race")
+
+	mem := newMemStateStore()
+	reporter := newFakeIssueReporter()
+	reader := newSourcedReader(slogutil.DiscardLogger())
+	reader.bind(mem, reporter)
+
+	id := policygroup.SourceIdentity{Kind: "url", URL: "https://lists.example.net/race.txt"}
+	mem.putDataset(t, "race", id, 1, []netip.Prefix{mustTestPrefix("198.51.100.0/24")}, nil)
+
+	fwV1 := `{"firewall":{"backend":"test-reload-race","table":{"edge_v1":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":[{"name":"drop-race","when":{"source-address":"@race"},"then":{"drop":{}}}]}}}}}}`
+	fwV2 := `{"firewall":{"backend":"test-reload-race","table":{"edge_v2":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"accept","term":[{"name":"drop-race","when":{"source-address":"@race"},"then":{"drop":{}}}]}}}}}}`
+	polJSON := `{"policy":{"address-group":{"race":{"url":"https://lists.example.net/race.txt"}}}}`
+
+	cfg1, err := parseAndVerifyFirewallSections([]sdk.ConfigSection{
+		{Root: ConfigRoot, Data: fwV1},
+		{Root: configRootPolicy, Data: polJSON},
+	}, nil)
+	require.NoError(t, err)
+	reader.setInitialConfig(cfg1)
+	require.False(t, reader.reconcileInitial(context.Background()))
+
+	// Verify candidate cfg2 against stored dataset at gen 1.
+	cfg2, err := parseAndVerifyFirewallSections([]sdk.ConfigSection{
+		{Root: ConfigRoot, Data: fwV2},
+		{Root: configRootPolicy, Data: polJSON},
+	}, cfg1)
+	require.NoError(t, err)
+	datasets2, parsed2, err := reader.verifyCandidate(context.Background(), cfg2)
+	require.NoError(t, err)
+	cfg2.attachLoweredSourced(parsed2, datasets2)
+
+	// Publish gen 2 dataset and swap in a blocking store so an in-flight notice
+	// pass holds passMu inside StateGet while cfg2 reload begins.
+	mem.putDataset(t, "race", id, 2, []netip.Prefix{mustTestPrefix("203.0.113.0/24")}, nil)
+	blocking := &blockingStateStore{
+		memStateStore: mem,
+		entered:       make(chan struct{}),
+		release:       make(chan struct{}),
+	}
+	reader.bind(blocking, reporter)
+
+	passDone := make(chan struct{})
+	go func() {
+		defer close(passDone)
+		reader.executePass(context.Background(), sourcedPassReq{
+			groups:      map[string]struct{}{"race": {}},
+			generations: []uint32{2},
+		})
+	}()
+	<-blocking.entered
+
+	reloadDone := make(chan sourcedSnapshot, 1)
+	reloadErr := make(chan error, 1)
+	go func() {
+		snap, applyErr := reader.applyAndInstallVerifiedConfig(context.Background(), cfg2)
+		if applyErr != nil {
+			reloadErr <- applyErr
+			return
+		}
+		reloadDone <- snap
+	}()
+
+	// Give reload goroutine a moment to contend on passMu, then release the
+	// notice pass. Because reload acquires passMu before registering/applying
+	// cfg2, the notice pass finishes applying cfg1 first and cfg2 wins cleanly.
+	time.Sleep(15 * time.Millisecond)
+	close(blocking.release)
+	<-passDone
+
+	var prevSnap sourcedSnapshot
+	select {
+	case err := <-reloadErr:
+		require.NoError(t, err)
+	case prevSnap = <-reloadDone:
+	}
+
+	applied := backend.snapshot()
+	_, hasV1 := findTable(applied, "edge_v1")
+	_, hasV2 := findTable(applied, "edge_v2")
+	assert.False(t, hasV1, "in-flight cfg1 notice pass must not survive reload to cfg2")
+	assert.True(t, hasV2, "cfg2 table must be the applied ruleset after serialized reload")
+
+	// Now roll back atomically under passMu and verify cfg1 (with gen 2 dataset
+	// that prevSnap captured after the notice pass finished) is restored.
+	require.NoError(t, reader.rollbackAndRestoreSnapshot(context.Background(), cfg1, prevSnap))
+	applied = backend.snapshot()
+	_, hasV1 = findTable(applied, "edge_v1")
+	_, hasV2 = findTable(applied, "edge_v2")
+	assert.True(t, hasV1, "rollback must restore edge_v1")
+	assert.False(t, hasV2, "rollback must remove edge_v2")
+	assert.Equal(t, uint32(2), reader.appliedGeneration())
+}

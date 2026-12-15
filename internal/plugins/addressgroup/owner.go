@@ -871,12 +871,17 @@ func (o *owner) recordProblem(subject, code string, err error, fix string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), issueReportTimeout)
 	defer cancel()
+	trimmedSubject := cutAtRune(subject, rpc.ReportSubjectMax)
+	if prevCode, hadRaised := o.raisedProb[subject]; hadRaised && prevCode != code {
+		_ = o.issues.ClearIssue(ctx, prevCode, trimmedSubject) //nolint:errcheck // best-effort clear before raising replacement code
+		delete(o.raisedProb, subject)
+	}
 	var msg textbuf.Buffer
 	msg.Str("address-group: ").Str(subject).Str(": ").Err(err)
 	if raiseErr := o.issues.RaiseIssue(ctx, sdk.Issue{
 		Severity: rpc.ReportWarning,
 		Code:     code,
-		Subject:  cutAtRune(subject, rpc.ReportSubjectMax),
+		Subject:  trimmedSubject,
 		Message:  cutAtRune(msg.String(), rpc.ReportMessageMax),
 		Fix:      fix,
 	}); raiseErr == nil {

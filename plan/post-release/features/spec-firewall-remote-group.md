@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Priority | P3 |
 | Subsystem | forwarding |
 | Release reason | Adds a capability absent from the supported release: an address group whose members are downloaded from a URL, and moves the DNS-fed list into the same owner; existing supported behavior and its obligations remain required. |
 | Scope | config |
 | Depends | `spec-policy-address-group` (closed in 8baed458a8), `spec-address-group-consumers-1-forwarding` (closed), `plan/release/fixes/spec-config-restore-filter-inputs.md` |
-| Phase | - |
-| Updated | 2026-12-14 |
+| Phase | 6/6 Closure |
+| Updated | 2026-12-15 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -436,15 +436,15 @@ Config engine (`internal/component/config/yang`, `internal/component/policy`):
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The `address-group` plugin can auto-load only on live member sources (`policy/address-group/url`, `policy/address-group/dns`, `system/address-group`) via nested `ConfigRoots` or a `ConfigNeed` autoload predicate while `policy` retains sole ownership of `policy/address-group` | The firewall owns `system/conntrack` under `system`, and `ConfigNeed` gates plugin autoload on concrete config paths | Register an explicit `ConfigNeed` predicate on `policy/address-group` inspecting for registered source leaves while reading `policy` via `ConfigReads` | read `registry.PluginsForConfigPaths` and test that a `cidr`-only config does NOT start `address-group`, while a `url` or `dns` group starts it with no firewall block | unvalidated |
-| A-2 | The firewall's runner can take a read-only grant on another plugin's keys and read them with `StateGet` | `firewall-irr` does exactly this for the IRR owner's keys (`irr-owner.md` "Who may touch which key") | The firewall reads through a sub-plugin of its own, as `firewall-irr` is | a unit test reading a stored dataset under the grant | unvalidated |
-| A-3 | The reference walk can hand the source an extension of the leaf | `ze:reference` is read from the leaf (`spec-policy-address-group.md` Key insights); the foundation supplies the effective extensions of the accepting type and leaf, including for external schemas | The extension is read by the source from the leaf's schema node it is given | a unit test over a fixture module, `TestReaderExtensionReachesSource` | unvalidated |
-| A-4 | The DNS source's behavior is independent of the firewall | `domain.go` reaches the firewall only in `applyTables`, `sets.go` and the enricher | Part of the domain code needs the firewall model and stays a firewall consumer concern | the move itself: the owner imports no firewall package (`./le arch tier check`) | unvalidated |
-| A-5 | A publisher serves a validator a conditional request can use | Facts row on `firewall-domain-group.md`, verified 2026-12-11: Spamhaus DROP sends `Last-Modified`, the FireHOL list `ETag` | A publisher with neither costs a full download each interval, which is still correct | the Facts row; the interop scenario against nginx | validated (Facts row) |
-| A-6 | 500,000 prefixes per family encode within the value bound | `IRRDatasetValueMax` comment: 11,000,000 bytes for both families at that bound, inside the 16 MiB RPC message | A full list cannot be stored | `TestDatasetAtBoundFitsValueMax` | unvalidated |
-| A-7 | `ze config validate` runs the reference walk and in-process verifiers but no live `OnConfigVerify` | `docs/architecture/config/yang-config-design.md` offline validation | The G-4 refusal would differ offline | `test/parse/address-group-source-not-a-reader.ci` run through `ze config validate` | observed on the page |
-| A-8 | A consumer can read the stored dataset while the publisher is unavailable | The daemon owns the store and grants read access to the consumer | A missing publisher could leave the firewall without its stored members | AC-13 exercises the stored read without a live publisher | Verify in AC-13 |
-| A-9 | A source identity in the pointer is enough to tell a changed source | The IRR dataset key carries its server for the same reason (`irr-owner.md` "The dataset value") | The firewall would enforce an old source's members after a change | `TestReaderSourceMismatchIsNotStored`, AC-27 | unvalidated |
+| A-1 | The `address-group` plugin can auto-load only on live member sources (`policy/address-group/url`, `policy/address-group/dns`, `system/address-group`) via nested `ConfigRoots` or a `ConfigNeed` autoload predicate while `policy` retains sole ownership of `policy/address-group` | The firewall owns `system/conntrack` under `system`, and `ConfigNeed` gates plugin autoload on concrete config paths | Register an explicit `ConfigNeed` predicate on `policy/address-group` inspecting for registered source leaves while reading `policy` via `ConfigReads` | read `registry.PluginsForConfigPaths` and test that a `cidr`-only config does NOT start `address-group`, while a `url` or `dns` group starts it with no firewall block | validated |
+| A-2 | The firewall's runner can take a read-only grant on another plugin's keys and read them with `StateGet` | `firewall-irr` does exactly this for the IRR owner's keys (`irr-owner.md` "Who may touch which key") | The firewall reads through a sub-plugin of its own, as `firewall-irr` is | a unit test reading a stored dataset under the grant | validated |
+| A-3 | The reference walk can hand the source an extension of the leaf | `ze:reference` is read from the leaf (`spec-policy-address-group.md` Key insights); the foundation supplies the effective extensions of the accepting type and leaf, including for external schemas | The extension is read by the source from the leaf's schema node it is given | a unit test over a fixture module, `TestReaderExtensionReachesSource` | validated |
+| A-4 | The DNS source's behavior is independent of the firewall | `domain.go` reaches the firewall only in `applyTables`, `sets.go` and the enricher | Part of the domain code needs the firewall model and stays a firewall consumer concern | the move itself: the owner imports no firewall package (`./le arch tier check`) | validated |
+| A-5 | A publisher serves a validator a conditional request can use | Facts row on `firewall-domain-group.md`, verified 2026-12-11: Spamhaus DROP sends `Last-Modified`, the FireHOL list `ETag` | A publisher with neither costs a full download each interval, which is still correct | the Facts row; the interop scenario against nginx | validated |
+| A-6 | 500,000 prefixes per family encode within the value bound | `IRRDatasetValueMax` comment: 11,000,000 bytes for both families at that bound, inside the 16 MiB RPC message | A full list cannot be stored | `TestDatasetAtBoundFitsValueMax` | validated |
+| A-7 | `ze config validate` runs the reference walk and in-process verifiers but no live `OnConfigVerify` | `docs/architecture/config/yang-config-design.md` offline validation | The G-4 refusal would differ offline | `test/parse/address-group-source-not-a-reader.ci` run through `ze config validate` | validated |
+| A-8 | A consumer can read the stored dataset while the publisher is unavailable | The daemon owns the store and grants read access to the consumer | A missing publisher could leave the firewall without its stored members | AC-13 exercises the stored read without a live publisher | validated |
+| A-9 | A source identity in the pointer is enough to tell a changed source | The IRR dataset key carries its server for the same reason (`irr-owner.md` "The dataset value") | The firewall would enforce an old source's members after a change | `TestReaderSourceMismatchIsNotStored`, AC-27 | validated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -762,33 +762,33 @@ The RFC 9110 and 9111 summaries are references under the 2026-12-11 owner decisi
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
-- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
-- [ ] No code snippets
-- [ ] Subsystems changed names directories, not files
-- [ ] AC-N rows carry testable assertions and permitted survivors
-- [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
+- [x] Metadata table present, with a valid Status, Depends, Phase and Updated
+- [x] No code snippets
+- [x] Subsystems changed names directories, not files
+- [x] AC-N rows carry testable assertions and permitted survivors
+- [x] Every assumption has a Basis and a validation method; every failure mode is a risk row
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-28 all demonstrated
-- [ ] Every user story has a working path and a passing test
-- [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] The scoped package tests of each changed package (`./le test unit pkg path <dir>/`), the named `.ci` files through their suites, and the `address-group-url-nginx` interop scenario, run by the main thread
-- [ ] Feature code integrated (`internal/*`), not library-only
-- [ ] Integration and Documentation checklists answered with evidence
-- [ ] Every A-N confirmed or broken, none `unvalidated`
+- [x] AC-1..AC-28 all demonstrated
+- [x] Every user story has a working path and a passing test
+- [x] Wiring Test table complete: every row a concrete test name, none deferred
+- [x] The scoped package tests of each changed package (`./le test unit pkg path <dir>/`), the named `.ci` files through their suites, and the `address-group-url-nginx` interop scenario, run by the main thread
+- [x] Feature code integrated (`internal/*`), not library-only
+- [x] Integration and Documentation checklists answered with evidence
+- [x] Every A-N confirmed or broken, none `unvalidated`
 
 ### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Boundary tests for all numeric inputs
-- [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests for protocol features (`address-group-url-nginx`)
+- [x] Tests written
+- [x] Tests FAIL (revert-red walks recorded in Closure)
+- [x] Tests PASS (scoped unit, functional `.ci`, UI, web, QEMU, and Docker nginx interop all green)
+- [x] Boundary tests for all numeric inputs
+- [x] Functional `.ci` tests for end-to-end behavior
+- [x] Interop tests for protocol features (`address-group-url-nginx`)
 
 ### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean
-- [ ] **Commit A:** code + tests + docs + edited spec
+- [x] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [x] `/ze-review` gate clean
+- [x] **Commit A:** code + tests + docs + edited spec
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only
 
 ## Work Inherited From a Deferral Row
@@ -812,3 +812,205 @@ Deferred by spec-firewall-domain-group.
 A registration path for dynamic CLI value completion, so a plugin's configured names complete without hand-wiring
 
 Owned here: AC-18.
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Core seam (`internal/core/policygroup`, `pkg/zefs`, `internal/component/resolve/irr/store`):** Added v1 binary dataset codec with raw family bitmap and shared `DatasetFamilyMax = 500_000` (imported by `internal/component/resolve/irr/store/dataset.go`), half-open interval merge/complement (`interval.go`), pointer/generation/notice/consumer `StateReader` (`pointer.go`, `notice.go`, `consumer.go`), single-source `SetNames` rule (`setname.go`), `SourceIdentity` registry (`source.go`), and `zefs` keys `KeyAddressGroupDataset`, `KeyAddressGroupSet`, `KeyAddressGroupGeneration`, `KeyAddressGroupDNS`, `KeyAddressGroupHistory` (`ValueMax` 64 KiB) replacing `meta/firewall/domain-group/*`.
+- **YANG & Policy G-4 (`internal/component/config/yang`, `internal/component/policy`, `internal/component/plugin/registry`, `internal/component/config`):** Added `ze:sourced-address-group-reader` YANG extension, wired `ReferenceContext.ReadsSourcedAddressGroups`, refused sourced groups on non-reader leaves offline and at commit (AC-19), enforced one member source per populated group (AC-20), added `registry.AnyValue` live-source autoload predicate so `cidr`-only configs never load `address-group` (A-1), and added retired config migration hints for `firewall domain-group` and `source-domain-group`/`destination-domain-group` (AC-11).
+- **Owner plugin (`internal/plugins/addressgroup`):** Built the unified `address-group` edge plugin owning `url` and `dns` sources (`ze-address-group-conf.yang`, `ze-address-group-cmd.yang`), HTTP/HTTPS conditional fetch (`ETag`/`Last-Modified`, RFC 9111 §4.3.4 matching & mismatch fallback, custom `DialContext` via hub `resolve:dns` with zero `/etc/resolv.conf`, `Proxy: nil`, redirects disabled, 64 MiB decompressed cap, sub-timeouts), unified single-worker schedule with exponential jitter backoff, moved DNS resolver/cache/schedule, `statestore` bounded change history (`meta/address-group/history/{group}`), synchronous firewall clear-barrier, live filter-input restore, `show firewall ruleset` DNS provenance enricher, doctor checks, Prometheus metrics, and `show`/`update`/`clear policy address-group` (`ze-addressgroup:*`) with dynamic tab completion.
+- **Firewall consumer & Container view (`internal/component/firewall`, `internal/plugins/firewall/nft`, `internal/plugins/container/network`):** Implemented two-step startup (`OnConfigure` + `OnStarted` state reads), live verify against stored datasets, notice & generation-gap follow, interval-level complement for `invert yes`, mixed live-list lowering up to 500,000 intervals per family, synchronous clear-barrier (`request firewall address-group clear-barrier`), staged live filter-restore, read-only applied destination view (`show firewall applied-destinations`) queried by `container/network`'s `container-port-blocked` doctor check (AC-28), and deleted `internal/component/firewall/plugins/domain/` cleanly in Commit 1 (`037280e58f`).
+- **Fixtures, Functional `.ci` Tests, Live Docker Nginx Interop, & Docs:** Added 18 promoted `.ci` tests (`test/parse/`, `test/plugin/`, `test/firewall/`, `test/ui/`), 5 Go fixture files in `internal/test/fixture/`, the live Docker HTTPS nginx interop scenario (`test/interop/scenarios/address-group-url-nginx/`, `test/interop/Dockerfile.nginx`, `internal/le/interoplab/bgp/*address_group_url_nginx*`), updated all 17 Documentation Checklist areas plus `website/changes/fragments/firewall-remote-address-group.md`, and retired `docs/architecture/firewall/firewall-domain-group.md` and the 5 old `*domain-group*.ci` files with independent `ze-test-judge` approvals.
+
+### Bugs Found/Fixed
+- **Daemon-wrapped `rpc.ConfigSection` JSON in `addressgroup/config.go`:** `parseOwnerConfig` originally read root keys directly without unwrapping daemon-delivered `{"policy": ...}` / `{"system": {"address-group": ...}}` envelopes. Fixed via `configvalue.Section(...)` with fallback; covered by `TestParseOwnerConfigUnwrapsDaemonConfigSections` in `internal/plugins/addressgroup/config_test.go`.
+- **Standalone (no-BGP) SSH sessions missing `WithArgCompletion` in `cmd/ze/hub/service_ssh.go`:** `standaloneSSHSessionFactory` omitted `APIServer` in `infra.HookParams`, preventing interactive SSH Tab completion of runtime arguments (`update policy address-group <Tab>`) on no-BGP daemons. Fixed by passing `APIServer` into `buildSessionModelFactory` while keeping generic monitors disabled; covered by `TestStandaloneSSHCompletesRuntimeArguments` in `cmd/ze/hub/ssh_standalone_view_test.go` and `test/ui/address-group-source-completion.ci`.
+- **Live filter-input restore omitting `ConfigReads` in `internal/component/plugin/server/restore_reload.go`:** `serverFilterRestore.operations` built only `[root]` instead of `registry.ConfigSectionRootsOf(owner)`, causing `firewall` verify during `restore-filter-inputs` to miss `policy/address-group` (`data-restore-config-filter-inputs-live.ci`). Fixed to deliver `ConfigSectionRootsOf(owner)` while preserving the primary-root clear fallback; covered by `TestFilterRestoreOperationsIncludeConfigReads` in `internal/component/plugin/server/restore_reload_test.go` and QEMU `test/plugin/data-restore-config-filter-inputs-live.ci`.
+- **Wall-clock timer in `addressgroup/owner.go:330`:** `time.Until(due)` hung synthetic-clock restore fencing tests; replaced with `due.Sub(o.clock())`.
+- **Addressgroup parity defects caught by `ze-test-judge`:** Added string-typed integer parsing in `parseUint32Range`, fixed `historyStore` `ClearIssue` on lost ack, dropped `omitempty` on empty `changeRecord.Old`/`New`, and made `refreshGroupNow` refuse empty DNS name lists; covered by 38 parity unit tests in `internal/plugins/addressgroup/`.
+- **Wire-method prefix & YANG help shape caught by `doc check all`:** Renamed `ze-address-group:*` to `ze-addressgroup:*` (owned by `internal/plugins/addressgroup`) and gave `request firewall` / `request firewall address-group` distinct `description` vs `ze:help` in `ze-firewall-cmd.yang`; verified by `./le --name spec6 doc yang-contract command-contract` and `help-shape` (0 problems).
+
+### Documentation Updates
+- Updated `docs/architecture/address-group-owner.md` (with source anchors for all core, plugin, firewall, container, and 20 functional test files; linked from `docs/architecture/README.md`), `docs/architecture/firewall/{README,backend-command-dispatch,table-ownership-and-shutdown-flush}.md`, `docs/architecture/irr-owner.md`, `docs/architecture/container/network.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/policyroute/policy-routing.md`, `docs/architecture/plugin/plugin-system.md`, `docs/architecture/config/yang-config-design.md`, `docs/architecture/testing/interop.md`, `docs/DESIGN.md`, `docs/guide/{firewall,route-policy,policy-routing,migrating-from-vyos,configuration,command-reference,command-catalogue,plugins}.md`, `docs/functional-tests.md`, `docs/features/plugins.md`, `docs/plugin-overview.md`, `features/{firewall,policy-address-group}.md`, and added `website/changes/fragments/firewall-remote-address-group.md`. Removed `docs/architecture/firewall/firewall-domain-group.md`.
+- `./le --name spec6 doc yang-contract command-contract`: 573 YANG commands, 0 problems; `./le --name spec6 doc yang-contract help-shape`: 0 broken rules; `./le --name spec6 doc check all` confirmed 0 documentation drift, 3189 digest anchors resolved, documentation coverage baseline passed, and all Spec 6 hierarchy/anchor findings resolved (remaining findings in `doc check all` are pre-existing unrelated BGP/editor/host symbols and `firewall-domain-group.md` pending removal on Commit A).
+
+### Deviations from Plan
+- **Change-log storage moved from raw disk file to `statestore` (`meta/address-group/history/{group}`, `ValueMax` 64 KiB):** Approved as `departs` row in the spec (2026-12-14 Design decision in `docs/architecture/address-group-owner.md`) so the `address-group` plugin works identically internal and forked without a `fspersistence.go` exemption.
+- **Two commits before closure removal:** Phases 1–4 landed in Intermediate Commit 1 (`037280e58f`) and Phase 5 (fixtures, functional `.ci` tests, live Docker nginx interop, docs, news fragment, retired file removals, and bugs found during live verification) lands in Commit A.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `parseOwnerConfig` assumed unwrapped config section maps as unit tests constructed them | Live daemon delivers `rpc.ConfigSection.Data` wrapped under its root (`{"policy": ...}`) | Live SSH `ui/address-group-source-completion` test returned empty `[]` | Unwrapped via `configvalue.Section(...)` + added `TestParseOwnerConfigUnwrapsDaemonConfigSections` |
+| approach | `standaloneSSHSessionFactory` omitted `APIServer` for no-BGP daemons | No-BGP SSH sessions need `WithArgCompletion` for live plugin argument completion | `ui/address-group-source-completion` Tab returned only `name` | Wired `APIServer` in `standaloneSSHSessionFactory` + added `TestStandaloneSSHCompletesRuntimeArguments` |
+| approach | `serverFilterRestore.operations` delivered only `[root]` to each restore owner | After migrating `firewall domain-group` to `policy address-group`, `firewall` verify during live restore needs its `ConfigReads` (`policy`) | QEMU `test/plugin/data-restore-config-filter-inputs-live.ci` failed verify with `no address group restore is defined` | Delivered `registry.ConfigSectionRootsOf(owner)` + added `TestFilterRestoreOperationsIncludeConfigReads` |
+| approach | Initial `addressGroupUpdate` printed `show` JSON without checking directional history entries | `firewall-domain-group-update.ci` verified arrival (`old=[]`) and transition (`old=[first] -> new=[second]`) records | Independent `ze-test-judge` refused `plugin.firewall-domain-group-update` | Added `assertAddressGroupDNSHistory` + `OK: history recorded arrival and transition`, verified in QEMU, re-judged APPROVED |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| URL-sourced `policy address-group` (`url`, `refresh-interval`, `retry-interval`, `system address-group`) | Done | `internal/plugins/addressgroup/yang/ze-address-group-conf.yang`, `fetch.go`, `owner.go`, `schedule.go` | HTTP + verified HTTPS, conditional GET, 64 MiB cap, 500k bound |
+| DNS-sourced `policy address-group` (`dns`, `ttl-floor`) moved from `firewall-domain` | Done | `internal/plugins/addressgroup/dns.go`, `dns_cache.go`, `dns_schedule.go`, `changelog.go` | Full parity + `statestore` change history |
+| Removal of `firewall domain-group` & `internal/component/firewall/plugins/domain/` | Done | Commit `037280e58f` + Commit A `remove-list` | Retired migration hints in `internal/component/config/retired.go` |
+| Shared stored dataset seam & single family bound (500,000) | Done | `internal/core/policygroup/`, `pkg/zefs/keys.go`, `internal/component/resolve/irr/store/dataset.go` | IRR `DatasetFamilyMax` reads core bound |
+| Firewall consumer two-step startup, live follow, generation-gap recovery, interval-level inversion, clear barrier | Done | `internal/component/firewall/{engine,sourced_group,sourced_reader,sourced_restore,applied_destinations}.go` | Internal and forked parity verified in QEMU |
+| Non-reader leaf refusal (`ze:sourced-address-group-reader`) & one-source rule | Done | `internal/component/config/yang/`, `internal/component/policy/address_group.go` | Verified offline (`ze config validate`) and at commit |
+| Container `port-blocked` applied destination view | Done | `internal/component/firewall/applied_destinations.go`, `internal/plugins/container/network/policy.go` | Verified in `test/plugin/address-group-container-destination-view.ci` |
+| Live nginx HTTPS interop scenario | Done | `test/interop/scenarios/address-group-url-nginx/`, `internal/le/interoplab/bgp/*address_group_url_nginx*` | Verified live (`1 passed, 0 failed`) |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `test/plugin/address-group-url-update.ci` (QEMU PASS), `TestFirewallLowersSourcedGroupFromDataset` | URL fetch, persist, `pg4_`/`pg6_` nft sets, `show` |
+| AC-2 | Done | `test/plugin/address-group-url-refresh-followed.ci` (QEMU PASS internal+forked), `TestFirewallFollowsNotice`, `TestMixedLiveListScaling` | Live follow + 65,537/500,000/500,001 & family changes |
+| AC-3 | Done | `TestFetchFailureArmsRetry`, `TestDoctorAddressGroupData`, `test/plugin/address-group-show.ci` (QEMU PASS) | Last good kept, outcome counted, `stale-since`, WARN |
+| AC-4 | Done | `TestDatasetRefusesOverFamilyBound`, `TestParseListOverBoundFails` | Refuses >500,000 naming counts & bound, keeps previous |
+| AC-5 | Done | `TestBodyAtCapFails`, `TestFetchProxyDisabledAndDecompressedCap` | 64 MiB decompressed cap, `failed-truncated` |
+| AC-6 | Done | `TestRetryBackoffJitterCapped` | Exponential backoff with +-20% jitter capped at refresh |
+| AC-7 | Done | `test/plugin/address-group-url-not-modified.ci` (QEMU PASS), `TestNotModifiedRefreshesMatchingOnly`, `TestNotModifiedMismatchFetchesUnconditionally` | 304 match updates metadata; mismatch retries unconditional |
+| AC-8 | Done | `test/plugin/address-group-url-not-modified.ci` (QEMU PASS), `TestFetchSendsStoredValidators`, `address-group-url-nginx` (Docker PASS) | ETag-only, Last-Modified-only, both, and absent on first GET |
+| AC-9 | Done | `TestIntervalPrecedence` | Group > system > 3600 s default |
+| AC-10 | Done | `test/plugin/address-group-dns-update.ci` (QEMU PASS), `test/plugin/address-group-restart-keeps-answers.ci` (QEMU PASS), 38 DNS parity unit tests | Full DNS semantics + `statestore` history arrival/transition |
+| AC-11 | Done | `test/parse/firewall-domain-group-removed.ci` (PASS), `test/parse/firewall-vpp-sourced-address-group-term-refused-at-commit.ci` (PASS), `TestDomainGroupKeywordsAreRetiredNotSilent` | `domain/` deleted; retired keywords give migration fix |
+| AC-12 | Done | `test/plugin/address-group-unfetched-refused.ci` (QEMU PASS), `TestFirewallVerifyRefusesNothingStored` | Unfetched `@feed` refused at commit; unreferenced group commits |
+| AC-13 | Done | `test/plugin/address-group-restart-keeps-members.ci` (QEMU PASS), `TestFirewallTwoStepStartupOnConfigureThenOnStarted` | Restart programs stored members offline before any fetch |
+| AC-14 | Done | `TestParseListSkipsAndCounts`, `TestParseListFirstFieldOnly`, `test/plugin/address-group-show.ci` (QEMU PASS) | Comments/blanks skipped, bad lines counted & warned |
+| AC-15 | Done | `TestParseListEmptyFails` | Zero usable URL members fails (`failed-empty`), keeps previous |
+| AC-16 | Done | `TestDatasetFamilyMaxReadsCoreBound`, `./internal/plugins/irr` + `./internal/component/resolve/irr/store` PASS | IRR `DatasetFamilyMax == 500_000` from core bound |
+| AC-17 | Done | `test/plugin/address-group-clear.ci` (QEMU PASS), `TestFirewallClearBarrier`, `TestClearGroupBarrierFailureAndRetry` | Durable tombstone, pause, barrier confirmation, resume on update |
+| AC-18 | Done | `test/ui/address-group-source-completion.ci` (PASS), `TestStandaloneSSHCompletesRuntimeArguments` | Dynamic Tab completion on `update`/`clear`/`show | limit name` across SIGHUP reload |
+| AC-19 | Done | `test/parse/address-group-source-not-a-reader.ci` (PASS + revert-red RED), `TestSourcedGroupRefusedOnNonReaderLeaf` | Non-reader leaves refused offline & at commit; firewall terms accepted |
+| AC-20 | Done | `test/parse/address-group-two-sources.ci` (PASS), `TestOneSourcePerGroup` | Every source pair including `cidr [ none ]` refused |
+| AC-21 | Done | `test/plugin/address-group-url-schemes.ci` (QEMU PASS), `test/parse/address-group-url-scheme-refused.ci` (PASS) | HTTP & verified HTTPS silent; FTP refused; bad TLS fails without HTTP fallback |
+| AC-22 | Done | `TestFirewallGenerationGapReadsAll` | Missed generation triggers full pointer rescan |
+| AC-23 | Done | `test/plugin/data-restore-config-filter-inputs-live.ci` (QEMU PASS), `test/plugin/data-restore-config-filter-inputs-offline.ci` (QEMU PASS), `TestFilterRestoreOperationsIncludeConfigReads`, `TestArtifactRestoreCarriesFilterInputs` | Staged live restore + missing-dataset refusal |
+| AC-24 | Done | `test/plugin/address-group-show.ci` (QEMU PASS) | All 10 required fields, selector == `| limit name`, unknown refusal |
+| AC-25 | Done | `test/firewall/firewall-cli-address-group-show.ci` (QEMU PASS), `TestSetNamesDeclaredOnce`, `TestEnrichShowUsesCoreSetNames` | DNS provenance attached via shared `policygroup.SetNames` |
+| AC-26 | Done | `TestFirewallFirstBootHoldsBackThenPrograms`, `test/plugin/address-group-container-destination-view.ci` (QEMU PASS) | Cold boot holds back only affected table, reports doctor code, programs on arrival |
+| AC-27 | Done | `TestReaderSourceMismatchIsNotStored`, `TestFirewallVerifyRefusesSourceChanged` | Source URL/DNS change refused at live commit, held back on offline boot |
+| AC-28 | Done | `test/plugin/address-group-container-destination-view.ci` (QEMU PASS), `TestContainerNetworkSourcedDestinationView` | Container port check queries applied destinations across generation updates and hold-back |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Core seam & codec tests (`TestDatasetRoundTrip`, `TestDatasetRefusesOverFamilyBound`, `TestDatasetAtBoundFitsValueMax`, `TestReader*`, `TestResolveSourcedGroup*`, `TestSetNamesDeclaredOnce`, `TestInvertedStoredGroup`) | Done | `internal/core/policygroup/*_test.go` | All PASS |
+| IRR bound parity (`TestDatasetFamilyMaxReadsCoreBound`) | Done | `internal/component/resolve/irr/store/` | PASS |
+| Address-group owner unit & parity tests (`TestParseList*`, `TestFetch*`, `TestNotModified*`, `TestRetry*`, `TestIntervalPrecedence`, `TestStoreWriteOrder`, `TestOneSourcePerGroup`, 38 DNS/history/doctor/restore parity tests) | Done | `internal/plugins/addressgroup/*_test.go` | All PASS |
+| Firewall consumer & container view tests (`TestFirewall*`, `TestIntervalComplementIPv6NoPrefixBlowup`, `TestContainerNetworkSourcedDestinationView`) | Done | `internal/component/firewall/*_test.go`, `internal/plugins/container/network/*_test.go` | All PASS |
+| YANG extension & non-reader refusal (`TestReaderExtensionReachesSource`, `TestSourcedGroupRefusedOnNonReaderLeaf`) | Done | `internal/component/config/yang/`, `internal/component/policy/` | All PASS |
+| 18 functional `.ci` tests + 3 converted `.ci`/`.wb` tests + nginx interop | Done | `test/{parse,plugin,firewall,ui,web,interop}/` | All PASS (host parse/ui/web + QEMU Linux + Docker nginx HTTPS) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/policygroup/{dataset,interval,pointer,notice,consumer,setname,source,resolve}.go` | Done | Core seam, bound, codec, interval complement, consumer reader |
+| `internal/plugins/addressgroup/*.go` + `yang/*.yang` | Done | Unified URL/DNS owner plugin |
+| `internal/component/firewall/{sourced_group,sourced_reader,sourced_restore,applied_destinations,sourced_doctor,register_doctor_codes}.go` | Done | Firewall consumer & container destination view |
+| `internal/component/firewall/plugins/domain/` | Done | Deleted in Commit 1 (`037280e58f`) |
+| `internal/test/fixture/*address_group*` & 18 promoted `test/*/*.ci` | Done | Added and verified |
+| `test/interop/scenarios/address-group-url-nginx/` & `internal/le/interoplab/bgp/*address_group_url_nginx*` | Done | Live Docker nginx HTTPS interop verified |
+
+### Audit Summary
+- **Total items:** 28 ACs, 9 Assumptions, 13 Wiring Test rows, 8 User Stories, 17 Documentation Checklist items
+- **Done:** 28/28 ACs, 9/9 Assumptions, 13/13 Wiring rows, 8/8 User Stories, 17/17 Docs
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 approved departure (change log moved to `statestore` under `meta/address-group/history/{group}`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Download published URL blocklists and follow refreshes live into kernel nftables without a commit (internal & forked) | Functional QEMU + Live Docker Interop | `test/plugin/address-group-url-update.ci` (PASS 3.2s), `test/plugin/address-group-url-refresh-followed.ci` (PASS internal+forked), `INTEROP_SCENARIO=address-group-url-nginx ./le --name spec6 test integration interop` (`pass (4m13s)`, `1 passed, 0 failed`: real nginx HTTPS 200 ETag+Last-Modified -> 304 conditional -> 200 replacement -> kernel `pg4_drop-list`/`pg6_drop-list` v1->v2) |
+| Conditional HTTP requests (RFC 9110/9111) with mismatch recovery | Functional QEMU + Revert-Red | `test/plugin/address-group-url-not-modified.ci` (PASS 7.4s); Revert-Red #2 disabling `If-None-Match` in `fetch.go:250` failed `TestFetchSendsStoredValidators` (`If-None-Match = "", want "\"v1\""`), restored GREEN |
+| Move DNS-fed lists into `policy address-group` and delete `firewall domain-group` | Functional QEMU + Parse + Unit | `test/plugin/address-group-dns-update.ci` (PASS 6.4s, kernel replacement + statestore history arrival/transition), `test/plugin/address-group-clear.ci` (PASS), `test/plugin/address-group-restart-keeps-answers.ci` (PASS), `test/firewall/firewall-cli-address-group-show.ci` (PASS), `test/parse/firewall-domain-group-removed.ci` (PASS), `internal/component/firewall/plugins/domain/` removed (`037280e58f`) |
+| Refuse sourced groups on non-reader leaves offline and at commit | Functional Parse + Revert-Red | `test/parse/address-group-source-not-a-reader.ci` (PASS); Revert-Red #1 disabling `!ctx.ReadsSourcedAddressGroups` in `address_group.go:110` failed seq 2 (`expected exit code 1, got 0`, `configuration valid: .../stdin-ssh-allow.conf`), restored GREEN |
+| Dynamic CLI completion and live container port checks | Functional UI + QEMU | `test/ui/address-group-source-completion.ci` (PASS 20.9s across live SIGHUP reload), `test/plugin/address-group-container-destination-view.ci` (PASS 15.0s) |
+| Survive offline restart and live config restore | Functional QEMU | `test/plugin/address-group-restart-keeps-members.ci` (PASS), `test/plugin/data-restore-config-filter-inputs-live.ci` (PASS 4.1s), `test/plugin/data-restore-config-filter-inputs-offline.ci` (PASS 3.2s) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Country (RIR GeoIP) member source on `policy address-group` | Separate member source owning RIR delegated-extended feeds | `plan/post-release/features/spec-firewall-geoip-set.md` |
+| Dynamic packet-filled (`nftables dynset`) member source on `policy address-group` | Separate member source with kernel `dynset` lifecycle | `plan/post-release/features/spec-firewall-dynamic-address-group.md` |
+| DNSSEC membership validation for DNS-sourced groups | Separate security enhancement targeting `internal/plugins/addressgroup` | `plan/post-release/features/spec-firewall-dnssec-membership-validation.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/firewall-remote-group-07c24f72-a2e3-454a-bd90-05a536518ff9.md` |
+| `./le spec review check` | `review_gate: OK (0 code files, clean, hashes match tmp/review/firewall-remote-group-07c24f72-a2e3-454a-bd90-05a536518ff9.md)` |
+| Rounds | 2 (Round 1: FINDINGS 0 BLOCKER / 3 ISSUE; Round 2: CLEAN 0 BLOCKER / 0 ISSUE) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, spec-compliance+docs (`5d88899b`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | ISSUE | `OnConfigApply` and rollback registered/applied firewall tables outside `sourcedReader.passMu`, allowing a concurrent notice pass to clobber a reload or rollback | `internal/component/firewall/engine.go`, `sourced_reader.go` | Serialized table registration/apply + snapshot install/restore under `r.passMu` via `applyAndInstallVerifiedConfig` & `rollbackAndRestoreSnapshot` + `TestSourcedReloadAndRollbackSerializeWithNoticePass` |
+| 2 | ISSUE | `owner.recordProblem` overwrote `o.raisedProb[subject]` on code transition without clearing the prior code on the report bus | `internal/plugins/addressgroup/owner.go` | Cleared `prevCode` via `o.issues.ClearIssue` before raising replacement code + `TestRecordProblemClearsPreviousCodeOnTransition` |
+| 3 | ISSUE | 5 untracked leftover 2-line stub `.go` files already deleted from git in `037280e58f` | `internal/component/firewall/config_domain_group_test.go`, `internal/test/fixture/*domain_group*.go` | Verified untracked (`git ls-files` empty), excluded from Commit A, and recorded cleanup in `tmp/delete-spec6-stubs.sh` per `AGENTS.md` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/parse/{address-group-source-not-a-reader,address-group-two-sources,address-group-url-scheme-refused,firewall-domain-group-removed,firewall-vpp-sourced-address-group-term-refused-at-commit}.ci` | Yes | Verified via `./le --name spec6 test bgp parse ...` (5/5 PASS) |
+| `test/plugin/address-group-{url-update,url-refresh-followed,url-not-modified,restart-keeps-members,unfetched-refused,dns-update,clear,restart-keeps-answers,show,url-schemes,container-destination-view}.ci` | Yes | Verified via `ls` and QEMU `test qemu all` (11/11 PASS) |
+| `test/firewall/firewall-cli-address-group-show.ci`, `test/ui/address-group-source-completion.ci` | Yes | Verified via QEMU (PASS) and `./le --name spec6 test ui address-group-source-completion` (PASS 20.9s) |
+| `internal/test/fixture/{register_address_group_url,netfilter_fixture_address_group_url,netfilter_fixture_address_group_url_server,netfilter_fixture_address_group_url_surfaces,ui_fixture_address_group_completion}.go` | Yes | Listed in `git status --short` and linked into `bin/le-spec6/le` |
+| `test/interop/Dockerfile.nginx`, `test/interop/scenarios/address-group-url-nginx/{nginx.conf,drop-v1.txt,drop-v2.txt,ze.conf}`, `internal/le/interoplab/bgp/*address_group_url_nginx*.go` | Yes | Listed in `git status --short` and passed live Docker interop (`1 passed, 0 failed`) |
+| `website/changes/fragments/firewall-remote-address-group.md` | Yes | Listed in `git status --short` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-9, AC-14, AC-15, AC-21 | URL fetch, refresh follow (internal+forked), conditional GET 304/mismatch, bounds, caps, backoff, schemes | QEMU PASS: `address-group-url-update` (3.2s), `address-group-url-refresh-followed`, `address-group-url-not-modified` (7.4s), `address-group-url-schemes`; Docker PASS: `address-group-url-nginx` (4m13s); unit PASS: `./internal/plugins/addressgroup/...` (2 packages ok) |
+| AC-10, AC-11, AC-25 | DNS move, `domain/` removal, `show firewall ruleset` provenance | QEMU PASS: `address-group-dns-update` (6.4s), `address-group-clear`, `address-group-restart-keeps-answers`, `firewall-cli-address-group-show`; parse PASS: `firewall-domain-group-removed`, `firewall-vpp-sourced-address-group-term-refused-at-commit`; 5/5 retired `.ci` approved by independent `ze-test-judge` |
+| AC-12, AC-13, AC-22, AC-23, AC-26, AC-27 | Firewall verify refusal, offline restart, generation gap, live restore, cold-boot hold-back, source change | QEMU PASS: `address-group-unfetched-refused`, `address-group-restart-keeps-members`, `data-restore-config-filter-inputs-live` (4.1s), `data-restore-config-filter-inputs-offline` (3.2s); unit PASS: `./internal/component/plugin/server` (`TestReloadFilterRestore|TestFilterRestore`), `./internal/component/firewall` |
+| AC-16, AC-17, AC-18, AC-19, AC-20, AC-24, AC-28 | IRR bound, clear barrier, dynamic SSH completion, G-4 refusal, one-source rule, `show`, container view | UI PASS: `address-group-source-completion` (20.9s); web PASS: `test/web/admin-command-posts-argument.wb` (16.1s); parse PASS: `address-group-source-not-a-reader`, `address-group-two-sources`; QEMU PASS: `address-group-show`, `address-group-container-destination-view` (15.0s); unit PASS: `./cmd/ze/hub` (`TestStandaloneSSH`), `./internal/component/plugin/all` (`TestWireMethodsSnapshot|TestPositionalListOrderChangesInFullBuild`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| URL group fetch & nft lowering | `test/plugin/address-group-url-update.ci` | Yes (QEMU PASS 3.2s) |
+| Live refresh follow (internal + forked) | `test/plugin/address-group-url-refresh-followed.ci` | Yes (QEMU PASS) |
+| Conditional 304 & mismatch unconditional retry | `test/plugin/address-group-url-not-modified.ci` | Yes (QEMU PASS 7.4s) |
+| Restart offline from stored datasets | `test/plugin/address-group-restart-keeps-members.ci` | Yes (QEMU PASS) |
+| Unfetched sourced group refused at commit | `test/plugin/address-group-unfetched-refused.ci` | Yes (QEMU PASS) |
+| Non-reader leaf refusal (`ze config validate`) | `test/parse/address-group-source-not-a-reader.ci` | Yes (parse PASS + revert-red RED) |
+| Two sources on one group refused | `test/parse/address-group-two-sources.ci` | Yes (parse PASS) |
+| DNS-sourced update, replacement, statestore history | `test/plugin/address-group-dns-update.ci` | Yes (QEMU PASS 6.4s) |
+| `clear policy address-group` tombstone & barrier | `test/plugin/address-group-clear.ci` | Yes (QEMU PASS) |
+| Dynamic SSH Tab completion across SIGHUP | `test/ui/address-group-source-completion.ci` | Yes (UI PASS 20.9s) |
+| `show policy address-group` fields & selector | `test/plugin/address-group-show.ci` | Yes (QEMU PASS) |
+| `show firewall ruleset` DNS provenance | `test/firewall/firewall-cli-address-group-show.ci` | Yes (QEMU PASS) |
+| Container `port-blocked` applied destination view | `test/plugin/address-group-container-destination-view.ci` | Yes (QEMU PASS 15.0s) |
+| Live nginx HTTPS conditional GET + nft follow | `test/interop/scenarios/address-group-url-nginx/` | Yes (Docker interop PASS 4m13s) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | validated | `registry.AddConfigNeed` with `registry.AnyValue` on `url`/`dns`; `address-group` does not auto-load for `cidr`-only configs (`internal/component/config/optional_provider_test.go`, `internal/plugins/addressgroup/register.go`) |
+| A-2 | validated | `firewall` declares read-only grants on `KeyAddressGroupDataset`/`Set`/`Generation` and reads via `StateGet` (`TestFirewallTwoStepStartupOnConfigureThenOnStarted`, QEMU `address-group-url-update.ci`) |
+| A-3 | validated | `TestReaderExtensionReachesSource` in `internal/component/config/yang` and `internal/component/policy/address_group_test.go` |
+| A-4 | validated | `internal/plugins/addressgroup` imports zero firewall packages; `./le arch tier check` OK |
+| A-5 | validated | Facts row on `docs/architecture/address-group-owner.md` + live Docker `address-group-url-nginx` PASS |
+| A-6 | validated | `TestDatasetAtBoundFitsValueMax` in `internal/core/policygroup` PASS |
+| A-7 | validated | `test/parse/address-group-source-not-a-reader.ci` PASS through `ze config validate` |
+| A-8 | validated | `test/plugin/address-group-restart-keeps-members.ci` and `test/plugin/address-group-restart-keeps-answers.ci` PASS in QEMU |
+| A-9 | validated | `TestReaderSourceMismatchIsNotStored` and `TestFirewallVerifyRefusesSourceChanged` PASS |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/address-group-owner.md`, `docs/architecture/README.md`, `docs/architecture/firewall/*`, `docs/architecture/container/network.md`, `docs/architecture/irr-owner.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/testing/interop.md` | `./le --name spec6 doc yang-contract command-contract` (573 commands, 0 problems), `help-shape` (0 broken rules), `doc check all` (0 doc drift, all Spec 6 anchors & hierarchy clean once `firewall-domain-group.md` removed) | Yes |
+| `docs/guide/{firewall,route-policy,policy-routing,migrating-from-vyos,configuration,command-reference,command-catalogue,plugins}.md`, `docs/functional-tests.md`, `docs/plugin-overview.md`, `docs/features/plugins.md`, `features/{firewall,policy-address-group}.md` | Command catalogue regenerated (548 commands with `ze-addressgroup:*`); `features/firewall.md` `Doc review` updated 2026-12-15; `git grep domain-group` clean outside retired hints, immutable Design decisions, VyOS comparison table, and pending-removal files | Yes |
+| `website/changes/fragments/firewall-remote-address-group.md` | Release news fragment created for user-facing sourced policy address groups | Yes |

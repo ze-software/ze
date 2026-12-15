@@ -1,0 +1,21 @@
+# Test: URL address-group fetches succeed over plain http:// (with no scheme
+#       warning) and verified https:// (trusted via SSL_CERT_FILE), while an
+#       untrusted TLS certificate fails without HTTP fallback and preserves
+#       the previous valid copy in nftables.
+# Question: Does the live address-group plugin accept http:// silently, verify
+#           https:// against the system trust store (`SSL_CERT_FILE`), and fail
+#           closed without downgrading to HTTP or dropping enforced firewall
+#           members when a TLS certificate becomes untrusted? A unit test cannot
+#           prove the daemon child's real TLS trust loading and nftables
+#           preservation together.
+# VALIDATES: spec-firewall-remote-group AC-21 (live HTTP/HTTPS transport and TLS verification).
+# PREVENTS: spurious scheme warnings on http://, broken HTTPS verification,
+#           insecure downgrade to HTTP, or losing enforced prefixes on TLS errors.
+
+option=needs-linux:caps=net-admin
+option=exclusive:group=address-group-nft
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/address-group-url-schemes $PORT2:timeout=55s
+expect=exit:code=0
+expect=stdout:contains=address-group-url-schemes verified HTTP, trusted HTTPS, and TLS failure preserving last good copy

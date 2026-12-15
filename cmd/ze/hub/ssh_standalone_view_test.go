@@ -6,6 +6,7 @@ package hub
 
 import (
 	"context"
+	"net"
 	"path/filepath"
 	"testing"
 	"time"
@@ -15,7 +16,11 @@ import (
 
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/ipc"
+	"github.com/ze-software/ze/internal/component/plugin/process"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zessh "github.com/ze-software/ze/internal/component/ssh"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // VALIDATES: AC-46, the standalone session admits a live view as its user.
@@ -68,4 +73,77 @@ func TestStandaloneSSHLiveViewAdmission(t *testing.T) {
 			assert.Len(t, accounting.stops, 1)
 		})
 	}
+}
+
+type standaloneCompletionPolicy struct{}
+
+func (standaloneCompletionPolicy) Authorize(username, _, _ string, _ bool) bool {
+	return username == "operator"
+}
+
+// TestStandaloneSSHCompletesRuntimeArguments verifies that the standalone
+// (no-bgp) SSH session factory wires APIServer into the session completer so
+// Tab offers runtime argument candidates from the daemon's plugin server under
+// the caller's authorization policy.
+//
+// VALIDATES: standalone SSH runtime argument completion parity with BGP-backed SSH.
+// PREVENTS: no-bgp daemons omitting WithArgCompletion on interactive SSH sessions.
+func TestStandaloneSSHCompletesRuntimeArguments(t *testing.T) {
+	const cmdName = "show standalone completion"
+	publishFixtureCommands(t, "standalone-completion", []rpc.CommandDecl{{Name: cmdName}}, nil)
+	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	require.NoError(t, err)
+	t.Cleanup(server.Stop)
+
+	engineEnd, pluginEnd := net.Pipe()
+	mux := rpc.NewMuxConn(rpc.NewConn(engineEnd, engineEnd))
+	workerDone := make(chan error, 1)
+	t.Cleanup(func() {
+		_ = mux.Close()       //nolint:errcheck // test-owned mux teardown
+		_ = pluginEnd.Close() //nolint:errcheck // test-owned peer teardown
+		require.NoError(t, <-workerDone)
+	})
+	proc := process.NewProcess(plugin.PluginConfig{Name: "standalone-completion"})
+	proc.SetConn(ipc.NewMuxPluginConn(mux))
+	proc.SetRunning(true)
+	go func() {
+		conn := rpc.NewConn(pluginEnd, pluginEnd)
+		req, readErr := conn.ReadRequest(t.Context())
+		if readErr != nil {
+			workerDone <- readErr
+			return
+		}
+		workerDone <- rpc.WriteDocumentAnswer(conn.AnswerWriter(t.Context()), req.ID, rpc.AnswerTail{}, []byte(`{"completions":[{"value":"alpha","short-help":"Live standalone value"}]}`))
+	}()
+	registered := server.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: cmdName, Completable: true}})
+	require.True(t, registered[0].OK, registered[0].Error)
+
+	srv, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
+	require.NoError(t, err)
+	dispatch := serverDispatcher(server, "ssh")
+	srv.SetExecutorFactory(standaloneSSHExecutorFactory(dispatch))
+	factory := standaloneSSHSessionFactory(srv, &sshStandaloneInputs{
+		APIServer: server, ConfigOwner: &configMutationOwner{},
+	})
+
+	created, err := factory(t.Context(), "operator", "192.0.2.25:1234", standaloneCompletionPolicy{}, zessh.SessionRequest{})
+	require.NoError(t, err)
+	model, ok := created.(cli.Model)
+	require.True(t, ok)
+	t.Cleanup(func() { require.NoError(t, model.Close()) })
+
+	model.SetInput(cmdName + " ")
+	model.UpdateCompletions()
+	assert.True(t, hasSSHCompletion(model.Completions()), "standalone SSH session must offer live runtime argument candidates (status=%q completions=%+v)", model.StatusMessage(), model.Completions())
+
+	deniedCreated, err := factory(t.Context(), "reader", "192.0.2.25:1234", standaloneCompletionPolicy{}, zessh.SessionRequest{})
+	require.NoError(t, err)
+	deniedModel, ok := deniedCreated.(cli.Model)
+	require.True(t, ok)
+	t.Cleanup(func() { require.NoError(t, deniedModel.Close()) })
+
+	deniedModel.SetInput(cmdName + " ")
+	deniedModel.UpdateCompletions()
+	assert.False(t, hasSSHCompletion(deniedModel.Completions()))
+	assert.Contains(t, deniedModel.StatusMessage(), plugin.UnauthorizedMessage)
 }

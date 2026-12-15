@@ -1,0 +1,127 @@
+# Test: `ze config validate` refuses a sourced policy address-group on every
+#       non-reader leaf (policy route, service allow-from/deny-from, BGP
+#       prefix-list) while accepting it on a firewall term leaf.
+# Question: Does the YANG reference walk enforce the `ze:sourced-address-group-reader`
+#           extension offline in `ze config validate`, refusing `@drop-list` and
+#           `@partners` on non-reader leaves with problem, why, and fix while
+#           accepting them on firewall terms? A unit test exercises the reference
+#           function directly without the compiled YANG schema walk.
+# VALIDATES: spec-firewall-remote-group AC-19, End-to-End User Story 6, Wiring Test row 7.
+# PREVENTS: non-reader consumers silently accepting dynamically refreshed groups
+#           whose members change without a config commit.
+
+stdin=pbr:refused=config-yang-reference:terminator=EOF_PBR
+policy {
+	address-group drop-list {
+		url "https://lists.example.net/drop.txt";
+	}
+	route web {
+		interface "eth*";
+		rule r1 {
+			when {
+				source-address @drop-list;
+			}
+			then {
+				drop;
+			}
+		}
+	}
+}
+EOF_PBR
+
+stdin=ssh-allow:refused=config-yang-reference:terminator=EOF_ALLOW
+policy {
+	address-group drop-list {
+		url "https://lists.example.net/drop.txt";
+	}
+}
+environment {
+	ssh {
+		allow-from [ @drop-list ];
+	}
+}
+EOF_ALLOW
+
+stdin=ssh-deny:refused=config-yang-reference:terminator=EOF_DENY
+policy {
+	address-group partners {
+		dns [ api.partner.example ];
+	}
+}
+environment {
+	ssh {
+		deny-from [ @partners ];
+	}
+}
+EOF_DENY
+
+stdin=prefix-list:refused=config-yang-reference:terminator=EOF_PL
+policy {
+	address-group drop-list {
+		url "https://lists.example.net/drop.txt";
+	}
+	prefix-list pl1 {
+		entry e1 {
+			prefix @drop-list;
+		}
+	}
+}
+EOF_PL
+
+stdin=firewall-ok:terminator=EOF_FW
+policy {
+	address-group drop-list {
+		url "https://lists.example.net/drop.txt";
+	}
+	address-group partners {
+		dns [ api.partner.example ];
+	}
+}
+firewall {
+	backend kernel;
+	table wan {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-feed {
+				when { source-address @drop-list; }
+				then { drop; }
+			}
+			term allow-partners {
+				when { source-address @partners; }
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_FW
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=pbr:exit=1
+expect=stdout:contains=drop-list
+expect=stdout:contains=source-address
+expect=stdout:contains=change without a commit
+expect=stdout:contains=name a group with cidr members
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=ssh-allow:exit=1
+expect=stdout:contains=drop-list
+expect=stdout:contains=environment ssh allow-from
+expect=stdout:contains=change without a commit
+expect=stdout:contains=name a group with cidr members
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=ssh-deny:exit=1
+expect=stdout:contains=partners
+expect=stdout:contains=environment ssh deny-from
+expect=stdout:contains=change without a commit
+expect=stdout:contains=name a group with cidr members
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=prefix-list:exit=1
+expect=stdout:contains=drop-list
+expect=stdout:contains=policy prefix-list pl1 entry e1 prefix
+expect=stdout:contains=change without a commit
+expect=stdout:contains=name a group with cidr members
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=firewall-ok:exit=0
+expect=stdout:contains=configuration valid

@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -86,11 +87,24 @@ func (r *serverFilterRestore) operations(schema *yang.Resolved) ([]transaction.C
 	operations := make([]transaction.ConfigOperation, 0, len(r.plan.OwnerRoots))
 	for _, owner := range slices.Sorted(maps.Keys(r.plan.OwnerRoots)) {
 		root := r.plan.OwnerRoots[owner]
-		sections, err := config.BuildEndpointSections(schema.Projection(owner), nil, r.candidate, []string{root})
+		roots := []string{root}
+		for _, extra := range registry.ConfigSectionRootsOf(owner) {
+			if !slices.Contains(roots, extra) {
+				roots = append(roots, extra)
+			}
+		}
+		sections, err := config.BuildEndpointSections(schema.Projection(owner), nil, r.candidate, roots)
 		if err != nil {
 			return nil, err
 		}
-		if len(sections) == 0 {
+		hasPrimary := false
+		for _, sec := range sections {
+			if sec.Root == root {
+				hasPrimary = true
+				break
+			}
+		}
+		if !hasPrimary {
 			// A staged input owner always gets a replacement, even when
 			// neither snapshot contains its section.
 			clear := rpc.ConfigSection{Root: root, Data: "{}"}
@@ -100,7 +114,7 @@ func (r *serverFilterRestore) operations(schema *yang.Resolved) ([]transaction.C
 					return nil, err
 				}
 			}
-			sections = []rpc.ConfigSection{clear}
+			sections = append([]rpc.ConfigSection{clear}, sections...)
 		}
 		data, err := json.Marshal(sections)
 		if err != nil {

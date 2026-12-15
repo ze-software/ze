@@ -596,7 +596,7 @@ func TestCheckerRefusesDisplaySelector(t *testing.T) { // R10
 			path: "show policy address-group",
 			node: &command.Node{
 				Name:       "address-group",
-				WireMethod: "ze-address-group:show",
+				WireMethod: "ze-addressgroup:show",
 				ArgDefs: []command.ArgDef{
 					mustStr("name", command.ArgOptions{Mandatory: false}),
 				},

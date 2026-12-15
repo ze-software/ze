@@ -428,7 +428,7 @@ such read makes them a participant in every transaction that changes that root
 (section 7). Examples: `interface` reads `class-of-service` to resolve unit QoS
 profiles against the candidate; `static` reads `routing-table`, `bfd` and
 `interface`; `bgp` and `ospf` read `bfd`; `bgp-rpki` reads `pki`; `bgp-bmp`
-reads `environment` and `system`. To list them, grep `ConfigReads:` and
+reads `environment`, `system` and `policy`; `imageserver` reads `policy`. To list them, grep `ConfigReads:` and
 `WantsConfig:` in the non-test Go files.
 
 ---
@@ -569,7 +569,7 @@ plugin's registration changes.
 | bgp-rs | Yes (`bgp`) | transaction helper: `route-server { worker-queue-size }` for workers created afterwards; the `ze.bgp.route-server.worker-queue-size` env var still wins |
 | bgp-watchdog | Yes (`bgp`) | own handlers: merges pools, keeps announce state, withdraws removed announced entries |
 | bgp-rpki | Yes (`bgp`; reads `pki`) | own handlers |
-| bgp-bmp | Yes (`bgp`, `environment`, `system`) | own handlers |
+| bgp-bmp | Yes (`bgp`, `environment`, `system`; reads `policy`) | own handlers |
 | bgp-epe, bgp-ls-export | Yes (`bgp epe`, `bgp ls-export`) | own handlers |
 | bgp-gr, bgp-hostname, bgp-llnh, bgp-softver | Yes (`bgp`) | applies nothing: their config is a capability declaration, and a change to it is refused by `DeclareCapabilitiesFrom` |
 | bgp-route-refresh | Yes (`bgp`) | applies nothing: reads no leaf; the engine advertises route-refresh |

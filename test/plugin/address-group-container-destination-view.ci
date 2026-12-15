@@ -1,0 +1,23 @@
+# Test: `show firewall applied-destinations` and the container network
+#       `container-port-blocked` doctor check track sourced destination groups
+#       across held-back, blocked, accepted, and cleared states.
+# Question: When a container publishes a port behind a forward drop chain whose
+#           accept term names `destination-address @feed`, does `show doctor`
+#           query the firewall's live applied destination view and report
+#           indeterminate while held back, blocked when applied prefixes miss
+#           the container, clear when refreshed prefixes cover the container,
+#           and indeterminate again after `clear policy address-group feed`? A
+#           unit test stubs the firewall command query instead of running the
+#           real firewall, address-group, and container plugins together.
+# VALIDATES: spec-firewall-remote-group AC-28.
+# PREVENTS: treating an unfetched/held-back sourced destination group as a
+#           wildcard or proof of a blocked port, or failing to reflect live
+#           generation advances in `show doctor`.
+
+option=needs-linux:caps=net-admin
+option=exclusive:group=container
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/address-group-container-destination-view $PORT2 $PORT3:timeout=85s
+expect=exit:code=0
+expect=stdout:contains=address-group-container-destination-view verified held-back, blocked, accepted, and cleared states for 10.88.0.2

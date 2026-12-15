@@ -1,0 +1,24 @@
+# Test: updating a published URL blocklist and refreshing replaces nftables set
+#       members with no config commit, both with address-group in-process and forked.
+# Question: When the upstream HTTP list changes and the owner refreshes in
+#           either internal or separate-process mode, does the firewall follow
+#           the address-group:dataset-stored notice and swap nftables set
+#           members without any config reload generation advance? A unit test
+#           cannot exercise the real forked plugin process boundary and kernel
+#           nftables reconciliation.
+# VALIDATES: spec-firewall-remote-group AC-2, End-to-End User Story 2, Wiring Test row 2.
+# PREVENTS: an owner-to-firewall notification or state-store read path that
+#           works only in-process, or leaves replaced prefixes behind in nftables.
+
+option=needs-linux:caps=net-admin
+option=exclusive:group=address-group-nft
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/address-group-url-refresh-followed $PORT2:timeout=85s
+expect=exit:code=0
+expect=stdout:contains=pass internal followed refresh
+expect=stdout:contains=pass forked followed refresh
+expect=stdout:contains=203.0.113.0/24
+expect=stdout:contains=198.51.100.7
+expect=stdout:contains=address-group-url-refresh-followed verified internal and forked
+reject=stdout:contains=192.0.2.0/24

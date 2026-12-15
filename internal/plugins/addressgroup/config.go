@@ -197,11 +197,25 @@ func parseOwnerConfig(sections []rpc.ConfigSection) (ownerConfig, error) {
 		}
 		switch sec.Root {
 		case configRootSystem:
-			systemMap = raw
+			if unwrapped := configvalue.Section(configRootSystem, raw); unwrapped != nil {
+				systemMap = unwrapped
+			} else {
+				systemMap = raw
+			}
 		case configPathSystem:
-			systemMap = map[string]any{leafAddressGroup: raw}
+			if unwrapped := configvalue.Section(configPathSystem, raw); unwrapped != nil {
+				systemMap = map[string]any{leafAddressGroup: unwrapped}
+			} else if unwrapped := configvalue.Section(configRootSystem, raw); unwrapped != nil {
+				systemMap = unwrapped
+			} else {
+				systemMap = map[string]any{leafAddressGroup: raw}
+			}
 		case policy.RootName:
-			policyMap = raw
+			if unwrapped := configvalue.Section(policy.RootName, raw); unwrapped != nil {
+				policyMap = unwrapped
+			} else {
+				policyMap = raw
+			}
 		}
 	}
 

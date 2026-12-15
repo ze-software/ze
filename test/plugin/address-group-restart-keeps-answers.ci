@@ -1,0 +1,20 @@
+# Test: a daemon restart over stored DNS address-group answers resolves only
+#       expired names and programs unexpired groups directly from disk store.
+# Question: Does a second real daemon boot (handshake, OnStarted, statestore
+#           read, DNS schedule reset, and firewall lowering) honor the stored
+#           expiry written by the previous run without re-querying unexpired
+#           names? A unit test drives the worker over a seeded store; only two
+#           real daemon starts prove expiry survives across process boundaries.
+# VALIDATES: spec-firewall-remote-group AC-10 and AC-13 (moved DNS restart contract).
+# PREVENTS: a reboot re-querying every DNS name immediately and discarding
+#           still-valid stored answers.
+
+option=needs-linux:caps=net-admin,net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/address-group-restart-keeps-answers:timeout=85s
+expect=exit:code=0
+expect=stdout:contains=pg4_alpha
+expect=stdout:contains=203.0.113.20
+expect=stdout:contains=restart-asked-for zulu.example.test not alpha.example.test

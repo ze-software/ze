@@ -390,12 +390,36 @@ func readVerifiedGroupForCandidate(ctx context.Context, state policygroup.StateR
 	return stored, nil
 }
 
-// installVerifiedConfig commits a live reload's verified sourced-group tables
-// into sourcedReader and returns the previous snapshot for rollback.
-func (r *sourcedReader) installVerifiedConfig(ctx context.Context, cfg *firewallConfig) sourcedSnapshot {
+// applyAndInstallVerifiedConfig serializes a live reload's table registration,
+// ApplyAll, and sourcedReader snapshot installation under r.passMu so a
+// concurrent notice pass cannot overwrite the reloaded config in the kernel
+// or table registry.
+func (r *sourcedReader) applyAndInstallVerifiedConfig(ctx context.Context, cfg *firewallConfig) (sourcedSnapshot, error) {
 	r.passMu.Lock()
 	defer r.passMu.Unlock()
 
+	if err := registerConfigTables(cfg); err != nil {
+		return sourcedSnapshot{}, err
+	}
+	return r.installVerifiedConfigLocked(ctx, cfg), nil
+}
+
+// rollbackAndRestoreSnapshot serializes a reload rollback's table registration,
+// ApplyAll, and sourcedReader snapshot restoration under r.passMu so a
+// concurrent notice pass cannot interleave with the rolled-back ruleset.
+func (r *sourcedReader) rollbackAndRestoreSnapshot(ctx context.Context, previous *firewallConfig, snap sourcedSnapshot) error {
+	r.passMu.Lock()
+	defer r.passMu.Unlock()
+
+	prevTables := assembleDesiredFirewallTables(previous.StaticTables, snap.enforcedSourcedTables)
+	if err := registerFirewallAndHelperTables(prevTables, previous.HelperTables, previous.Helpers); err != nil {
+		return err
+	}
+	r.restoreSnapshotLocked(ctx, snap)
+	return nil
+}
+
+func (r *sourcedReader) installVerifiedConfigLocked(ctx context.Context, cfg *firewallConfig) sourcedSnapshot {
 	prev := r.captureSnapshot()
 
 	nextDatasets := make(map[string]policygroup.StoredDataset, len(cfg.VerifiedDatasets))
@@ -431,11 +455,7 @@ func (r *sourcedReader) installVerifiedConfig(ctx context.Context, cfg *firewall
 	return prev
 }
 
-// restoreSnapshot reverts sourcedReader to a previous snapshot on rollback.
-func (r *sourcedReader) restoreSnapshot(ctx context.Context, snap sourcedSnapshot) {
-	r.passMu.Lock()
-	defer r.passMu.Unlock()
-
+func (r *sourcedReader) restoreSnapshotLocked(ctx context.Context, snap sourcedSnapshot) {
 	r.stateMu.Lock()
 	r.cfg = snap.cfg
 	r.enforcedDatasets = snap.enforcedDatasets

@@ -39,10 +39,13 @@ elements at all, so an operator reading a ruleset saw the chains that named a
 set and nothing about what was in it. It now returns `sets` beside them.
 
 It then calls `show.Enrich("show firewall ruleset", data)` before returning. A
-registered enricher adds what only its owner knows: `firewall-domain` attaches
-the DNS name that supplied each address, which is why the addresses had to be
-in the payload first. An owner with nothing to add returns nothing, so a node
-running neither plugin renders exactly as before.
+registered enricher adds what only its owner knows: `address-group` attaches
+the DNS name that supplied each address for DNS-sourced `policy address-group`
+sets (matching set names via `policygroup.SetNames`), which is why the
+addresses had to be in the payload first. An owner with nothing to add returns
+nothing, so a node without that plugin renders exactly as before.
+<!-- source: internal/plugins/addressgroup/enrich.go -- enrichShow -->
+<!-- source: internal/core/policygroup/setname.go -- SetNames -->
 
 The alternative was a provenance field on the shared `firewall.SetElement`,
 carried unused by copp, policy-routes, flowspec, vrrp and firewall-irr. That is

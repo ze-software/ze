@@ -1238,15 +1238,30 @@ The literal `none` must stand alone. An unknown name is always an error.
 <!-- test: internal/component/policy/address_group_test.go TestSoleEmptyReferenceRefused -->
 
 `Classify` checks host and network literals. `Resolve` keeps each token's
-contribution separate by family. A group has at most one member source.
-Apply `invert yes` to the group's combined prefixes in each populated
-family. An IPv4-only group never acquires IPv6 members through inversion.
-An empty placeholder or `none` cannot be inverted.
+contribution separate by family. A group has at most one member source
+(counting static `cidr` and every registered live source such as `url` or
+`dns` from `internal/plugins/addressgroup`). Apply `invert yes` to the group's
+combined prefixes in each populated family. An IPv4-only group never acquires
+IPv6 members through inversion. An empty placeholder or `none` cannot be
+inverted.
+
+Consumer leaves that can follow live membership changes without a config commit
+declare the `ze:sourced-address-group-reader` YANG extension (currently the
+firewall term `source-address` and `destination-address` leaves). During the
+reference walk, `ReferenceContext.ReadsSourcedAddressGroups` carries that
+declaration to the `policy-address-group` source (`HasSourcedAddressGroupReader`);
+any leaf without it refuses a sourced (`url` or `dns`) address group at commit,
+reload, and `ze config validate`, naming the group, the leaf, why it cannot
+read a live source, and the fix.
 <!-- source: internal/core/policygroup/member.go -- Classify, HostBitsError -->
 <!-- source: internal/core/policygroup/member_test.go -- TestClassifyMember -->
-<!-- source: internal/core/policygroup/source.go -- Source, inspect, RegisterSource -->
+<!-- source: internal/core/policygroup/source.go -- Source, inspect, RegisterSource, RegisterSourceWithIdentity -->
 <!-- source: internal/core/policygroup/resolve.go -- Resolve, resolveList, Contribution.expand -->
 <!-- source: internal/core/policygroup/complement.go -- complement -->
+<!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- extension sourced-address-group-reader -->
+<!-- source: internal/component/config/yang/metadata_extensions.go -- HasSourcedAddressGroupReader -->
+<!-- source: internal/component/config/yang/reference_context.go -- ReadsSourcedAddressGroups -->
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- ze:sourced-address-group-reader on source-address and destination-address -->
 <!-- source: internal/core/policygroup/resolve_test.go -- TestResolvePerFamily, TestAddressGroupInversion -->
 <!-- test: internal/core/policygroup/resolve_test.go TestAddressGroupInversion -->
 <!-- test: internal/component/policy/address_group_test.go TestAddressGroupInvertRequiresMembers -->

@@ -1,0 +1,76 @@
+# Test: `show firewall ruleset | limit name <table>` over the real SSH `ze cli`
+#       path attaches the supplying DNS name to each element of a sourced
+#       policy address-group's nftables set (`pg4_web`).
+# Question: Does the `address-group` show enricher find the set via
+#           `policygroup.SetNames` (`pg4_web`), attach `source-name` across the
+#           plugin boundary, and deliver `web.example.test` beside `203.0.113.10`
+#           to `ze cli`? A unit test of `enrichShow` alone cannot prove the
+#           registration key, firewall show handler call, and SSH rendering agree.
+# VALIDATES: spec-firewall-remote-group AC-25, Wiring Test row 13.
+# PREVENTS: set-name mismatch between firewall lowering and the address-group
+#           enricher, or provenance being dropped before reaching the operator.
+
+option=needs-linux:caps=net-admin,net-bind
+option=exclusive:group=dns-stub-port-53
+option=env:var=ze.log.firewall:value=error
+option=env:var=ze.config.dir:value=.
+option=timeout:value=30s
+
+stdin=ze-fw:terminator=EOF_CONF
+system {
+	name-server 127.0.0.1;
+	dns {
+		resolv-conf-path "";
+	}
+	authentication {
+		user operator {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+
+policy {
+	address-group web {
+		dns [ web.example.test ];
+		ttl-floor 60;
+	}
+}
+
+firewall {
+	backend kernel;
+	table fw_ag {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term allow-loopback {
+				when { input-interface lo; }
+				then { accept; }
+			}
+			term allow-web {
+				when { source-address @web; }
+				then { accept; }
+			}
+		}
+	}
+}
+
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze -:stdin=ze-fw
+cmd=foreground:seq=2:exec=le test fixture firewall/firewall-cli-address-group-show $PORT2:timeout=25s
+expect=exit:code=0
+expect=stdout:contains=pg4_web
+expect=stdout:contains=203.0.113.10
+expect=stdout:pattern=(203\.0\.113\.10[^}]*web\.example\.test|web\.example\.test[^}]*203\.0\.113\.10)

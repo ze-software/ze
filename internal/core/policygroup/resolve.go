@@ -174,8 +174,8 @@ func (c *Contribution) expand(leaf, name string, lookup Lookup, live bool) error
 		if !live {
 			return opererr.New(
 				tb.Str(leaf).Str(" names @").Str(name).Str(" with source ").Str(d.node).String(),
-				"This list reads addresses only when configuration is applied.",
-				tb.Reset().Str("replace @").Str(name).Str(" with a group that uses cidr").String(),
+				"its members change without a commit, and this leaf reads only the commit",
+				tb.Reset().Str("name a group with cidr members, or remove @").Str(name).String(),
 			)
 		}
 		prefixes, err = d.resolve(name, group)

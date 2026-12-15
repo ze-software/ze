@@ -1,0 +1,20 @@
+# Test: a live config reload adding a firewall term referencing an unfetched
+#       URL address group is refused naming the group and update command,
+#       leaving the firewall table unprogrammed.
+# Question: When `policy address-group feed` is committed alone while its URL
+#           returns 503 (nothing stored), and a subsequent live SIGHUP reload
+#           adds a firewall term naming `@feed`, does live verification refuse
+#           the commit naming `update policy address-group feed` without
+#           programming the table? A unit test cannot prove the full daemon
+#           config-transaction verify path and kernel table absence.
+# VALIDATES: spec-firewall-remote-group AC-12, Wiring Test row 6.
+# PREVENTS: accepting a live firewall commit that references an unpopulated
+#           sourced group and silently weakening or holding back rules.
+
+option=needs-linux:caps=net-admin
+option=exclusive:group=address-group-nft
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/address-group-unfetched-refused $PORT2:timeout=55s
+expect=exit:code=0
+expect=stdout:contains=address-group-unfetched-refused rejected @feed commit naming update policy address-group feed

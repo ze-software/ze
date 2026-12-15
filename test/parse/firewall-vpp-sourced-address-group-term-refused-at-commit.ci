@@ -1,0 +1,48 @@
+# Test: a firewall table term referencing a sourced policy address-group stays
+#       refused under `firewall backend vpp`.
+# Question: Does `ze config validate` refuse a firewall table term matching
+#           `source-address @web` (where `web` is a DNS-sourced policy
+#           address-group) under `firewall backend vpp` via the firewall's own
+#           verifier (`MatchInSet` on `pg4_web`)? A unit test cannot prove the
+#           full firewall parser + VPP verifier path in `ze config validate`
+#           preserves this refusal.
+# VALIDATES: spec-firewall-remote-group AC-11 and Design documents (VPP
+#            firewall verifier refuses sourced-group MatchInSet `pg4_web`).
+# PREVENTS: a regression in sourced address-group lowering or VPP verifier
+#           wiring allowing `@web` terms through under `firewall backend vpp`.
+
+stdin=config:terminator=EOF_CONF
+interface {
+	backend vpp;
+}
+policy {
+	address-group web {
+		dns [ web.example.test ];
+	}
+}
+firewall {
+	backend vpp;
+	table wan {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term allow-web {
+				when {
+					source-address @web;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=config
+expect=exit:code=1
+expect=stdout:contains=pg4_web
+expect=stdout:contains=not supported by backend vpp

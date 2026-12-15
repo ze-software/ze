@@ -239,8 +239,14 @@ at commit, naming the leaf and the accepted values. Before this check existed
 the commit succeeded and the rule failed later, inside the firewall reconcile,
 where the failure was not local to the rule that caused it.
 
-Group references (`@name`) resolve directly against `policy address-group` and
-`policy port-group` definitions in the `policy` config section.
+Group references (`@name`) resolve directly against static `cidr`
+`policy address-group` and `policy port-group` definitions in the `policy`
+config section. Policy routes read members only from the committed
+configuration and do not follow live refreshes, so referencing a `url`- or
+`dns`-sourced `policy address-group` is refused at commit and in
+`ze config validate`, naming the group, the leaf, why it cannot be used, and
+the fix (name a group with `cidr` members or remove the reference).
+<!-- source: internal/component/policy/address_group.go -- addressGroupReference -->
 
 TCP flag names: `fin`, `syn`, `rst`, `psh`, `ack`, `urg`.
 <!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- leaf-list source-address, destination-address, leaf source-port, destination-port -->

@@ -73,7 +73,7 @@ environment {
 var containerRoles = []string{
 	"ze", peerFRR, peerBIRD, peerGoBGP, peerBMP, peerRPKI, peerInject, peerSpeaker,
 	peerSpeaker2, peerKeepalived, peerStayRTR, peerStayRTRStandby, peerPMACCT, peerFRRTransit, peerFRRSink,
-	peerDnsmasq, peerDnsmasqB, peerKea, peerZePeer,
+	peerDnsmasq, peerDnsmasqB, peerKea, peerNginx, peerZePeer,
 }
 
 // scenarioKernelCapabilities declares the kernel capabilities needed by
@@ -81,8 +81,9 @@ var containerRoles = []string{
 // dataplane features. Pure control-plane BGP/OSPF/IS-IS/BFD/RPKI/BMP scenarios
 // omit entries and require no special Ze kernel capabilities.
 var scenarioKernelCapabilities = map[string][]string{
-	"ospf-ipsec-frr":    {"ipsec", "ipsec-esp-ipv6", "ipsec-transform-hmac-sha256"},
-	"ospf-ipsec-ah-frr": {"ipsec", "ipsec-transform-hmac-sha256"},
+	"ospf-ipsec-frr":             {"ipsec", "ipsec-esp-ipv6", "ipsec-transform-hmac-sha256"},
+	"ospf-ipsec-ah-frr":          {"ipsec", "ipsec-transform-hmac-sha256"},
+	scenarioAddressGroupURLNginx: {"firewall-nftables"},
 }
 
 func scenarioPlans(root, producer, suffix string, sources []interoplab.ScenarioSource) ([]interoplab.ScenarioPlan, error) {
@@ -558,7 +559,25 @@ func scenarioPeers(producer, scenario, suffix string, network interoplab.Network
 			Arguments: []string{dockerEntrypointFlag, leBinary}, Command: command})
 	}
 
+	// A scenario carrying nginx.conf runs an HTTPS file server peer ahead of Ze
+	// so nginx is listening on :443 before Ze's initial address-group fetch.
+	// Ephemeral CA + IP-SAN leaf TLS material is generated for the run's subnet,
+	// mounted into nginx and trusted in Ze via SSL_CERT_FILE.
+	var nginxTLS nginxLabTLS
+	hasNginx := regularFile(filepath.Join(scenario, nginxConfigFile))
+	if hasNginx {
+		nginxPeer, tlsPaths, nginxErr := prepareNginxPeer(scenario, suffix, network)
+		if nginxErr != nil {
+			return nil, nginxErr
+		}
+		nginxTLS = tlsPaths
+		peers = append(peers, nginxPeer)
+	}
+
 	zeMounts := []interoplab.Mount{mount(filepath.Join(scenario, zeConfigFile), zeMountedConfig)}
+	if hasNginx {
+		zeMounts = append(zeMounts, mount(nginxTLS.caCert, nginxZeCAMountPath))
+	}
 	zeArguments := ipv6Sysctls()
 	sysctls, sysctlErr := zeSysctlArguments(scenario)
 	if sysctlErr != nil {
@@ -626,6 +645,9 @@ func scenarioPeers(producer, scenario, suffix string, network interoplab.Network
 	zeDaemon, zeDaemonErr := zeDaemonPeer("ze", suffix, zeHostNumber, zeConfig, zeConfigFile, zeMounts, zeArguments, zeCommand, timeout)
 	if zeDaemonErr != nil {
 		return nil, zeDaemonErr
+	}
+	if hasNginx {
+		zeDaemon.Environment = append(zeDaemon.Environment, interoplab.EnvironmentVariable{Name: "SSL_CERT_FILE", Value: nginxZeCAMountPath})
 	}
 	zeDaemon.AppArmorProfile = appArmorProfile
 	peers = append(peers, zeDaemon)

@@ -1,8 +1,9 @@
 # Firewall Table Ownership and Shutdown Flush
 
 Producers across components and plugins register firewall tables or sets with
-one shared registry: the firewall engine (including conntrack helpers), copp,
-policy-routes, ddos-local, firewall-irr, firewall-domain, firewall-wireguard,
+one shared registry: the firewall engine (including conntrack helpers and
+sourced `policy address-group` lowering), copp,
+policy-routes, ddos-local, firewall-irr, firewall-wireguard,
 the FlowSpec bridge, the anomaly-shape responder, GTSM, the IKE tunnel-source
 guard, and the VRRP accept, owner and backup filters (with `iface-rpf`
 reserving its table name without registering tables). All of them run in
@@ -105,12 +106,17 @@ owner and no held-back table:
   complement
 
 Mixed address lists (groups beside literals or multiple groups) collapse per
-family into anonymous constant interval sets rather than generated named sets.
+family into anonymous constant interval sets rather than generated named sets
+for static lists, and into one private named interval set per table, term,
+field, and family when any member is a sourced (`url` or `dns`) address group
+(lowered directly by the firewall from the `address-group` owner's stored
+datasets, with no separate table-registry owner).
 The kernel-facing `firewall.Set` model retains its flags (`SetFlagInterval`,
 `SetFlagTimeout`, `SetFlagConstant`, `SetFlagDynamic`), validation
 (`Set.Validate`), and per-element timeout support for internal producers
 (CoPP, IRR, policy routes) and dynamic packet-filled sets.
 <!-- source: internal/component/firewall/policy_group.go -- GroupSetPrefixIPv4, GroupSetPrefixIPv6, GroupSetPrefixPort, GroupSetPrefixInterface, GroupSetPrefixHash, EmptySetNameIPv4, EmptySetNameIPv6, GroupSetName, TableSetCollector -->
+<!-- source: internal/component/firewall/sourced_group.go -- lowerSourcedAddressLeaf, resolveSourcedAddressList -->
 <!-- source: internal/component/firewall/config.go -- ParseFirewallConfig, parseTable -->
 <!-- source: internal/component/firewall/model.go -- Set, SetFlags, SetElement, Set.Validate -->
 
@@ -193,7 +199,6 @@ rules quietly.
 | copp | `copp` | `ze_copp` | `coppTableName` |
 | ddos-local | `ze_ddos-local` | `ze_ddos-local` | `tableName` |
 | firewall-irr | `firewall-irr` | `ze_irr_iface`, and sets into config names via `tableNamePrefix` | `ifaceTableName` |
-| firewall-domain | `firewall-domain` | sets into config names only | `DomainGroupSetNames` |
 | firewall-wireguard | `firewall-wireguard` | `ze_wireguard_source_access` | `tableName` |
 | FlowSpec bridge | `flowspec` | `ze_flowspec` | `tableName` |
 | anomaly-shape | `anomaly-shape` | `ze_anomaly-shape`, `ze_anomaly-shape6` | `tableNameV4`, `tableNameV6` |
@@ -241,7 +246,7 @@ with two chains.
 `ApplyAll` merges tables of the same name and family from different owners, so
 an operator table `vrrp_owner_nd` (kernel name `ze_vrrp_owner_nd`) used to be
 merged into the VRRP owner table, giving one kernel table two owners' base
-chains. Each producer above except firewall-domain therefore reserves its own
+chains. Each producer above therefore reserves its own
 names with `firewall.MustReserveTableNames(owner, control, names...)`, called
 from the `init()` of its own `register_tables.go` (the firewall engine reserves
 the conntrack-helper tables from `register.go`, and the iface kernel backend
@@ -269,8 +274,8 @@ Two checks read the reservation:
 | Registry | `RegisterTables` | A table name another owner reserved, before the registry changes, naming both owners; the reserving owner keeps its tables |
 | Operator config | `refuseReservedTableNames`, from `parseAndVerifyFirewallSections` and the configure path | An operator table whose kernel name any owner reserved, in any family, whether or not that owner is active, naming the table, its kernel name and the owner |
 
-A name nobody reserved stays shareable: firewall-irr and firewall-domain
-register sets into an operator table's name, and `ApplyAll` merges them as
+A name nobody reserved stays shareable: `firewall-irr`
+registers sets into an operator table's name, and `ApplyAll` merges them as
 before. A second owner reserving a held name panics at init, because it is a
 defect in that package.
 <!-- source: internal/component/firewall/reservation.go -- TableControl, MustReserveTableNames, TableControlOf, refuseForeignReservations, refuseReservedTableNames -->
@@ -463,7 +468,7 @@ dataplane in its own process and takes no hold.
 ### Filter-input restore
 
 The registry verifies one complete replacement from the candidate and the
-saved IRR and DNS records. It holds the normal writer through the nftables
+saved IRR and sourced `policy address-group` records. It holds the normal writer through the nftables
 result, active configuration selection and any compensation. Ordinary
 registrations by unrelated owners remain queued for reconciliation after
 settlement. The backend replaces the tables and writes a generation to a
@@ -482,6 +487,8 @@ completion runs only once the backend confirms the physical outcome.
 Compensation uses that writer to replace the entire prior merge in its own
 atomic batch.
 <!-- source: internal/component/firewall/restore.go -- TableRestore -->
+<!-- source: internal/component/firewall/sourced_restore.go -- buildRestoredFirewallTables -->
+<!-- source: internal/plugins/addressgroup/live_restore.go -- registerRestore -->
 <!-- source: internal/plugins/firewall/nft/restore_linux.go -- PrepareTableRestore, nftRestorePlan.Select -->
 <!-- test: internal/plugins/firewall/nft/restore_batch_linux_test.go TestNftRestoreSendsCompleteBatchWithOrderedRecovery -->
 

@@ -1,0 +1,76 @@
+# Test: `update policy address-group <name>` resolves a DNS-sourced address
+#       group's names, programs pg4_<name> in nftables, and records the address
+#       transition in managed statestore history (`show policy address-group`).
+# Question: Does the operator path (`ze cli` over SSH -> address-group owner ->
+#           hub resolve:dns -> statestore dataset + history -> dataset-stored
+#           notice -> firewall lowering into nftables) replace old addresses
+#           with new ones and preserve the transition in history? A unit test
+#           cannot prove the real SSH CLI, hub DNS RPC, statestore, and kernel
+#           nftables set update work together end to end.
+# VALIDATES: spec-firewall-remote-group AC-10, End-to-End User Story 5, Wiring Test row 9.
+# PREVENTS: a DNS update that reports counts while nftables stays empty, leaves
+#           replaced addresses behind, or loses change history in statestore.
+
+option=needs-linux:caps=net-admin,net-bind
+option=exclusive:group=dns-stub-port-53
+option=env:var=ze.log.firewall:value=error
+option=env:var=ze.config.dir:value=.
+option=timeout:value=30s
+
+stdin=ze-fw:terminator=EOF_CONF
+system {
+	name-server 127.0.0.1;
+	dns {
+		resolv-conf-path "";
+	}
+	authentication {
+		user operator {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+
+policy {
+	address-group web {
+		dns [ web.example.test ];
+		ttl-floor 60;
+	}
+}
+
+firewall {
+	backend kernel;
+	table fw_agu {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term allow-web {
+				when { source-address @web; }
+				then { accept; }
+			}
+		}
+	}
+}
+
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze -:stdin=ze-fw
+cmd=foreground:seq=2:exec=le test fixture plugin/address-group-dns-update $PORT2:timeout=25s
+expect=exit:code=0
+expect=stdout:contains=pg4_web
+expect=stdout:contains=203.0.113.11
+expect=stdout:contains="history"
+expect=stdout:contains="203.0.113.10"
+expect=stdout:contains="web.example.test"
+expect=stdout:contains=OK: history recorded arrival and transition

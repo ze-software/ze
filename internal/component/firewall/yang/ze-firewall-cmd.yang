@@ -141,13 +141,13 @@ conntrack table exhaustion is dropping traffic.";
         container firewall {
             config false;
             ze:hidden true;
-            description "Internal firewall coordination commands.";
+            description "Hidden internal coordination commands dispatched by sibling plugins to the firewall engine.";
             ze:help "Internal firewall coordination commands.";
 
             container address-group {
                 config false;
                 ze:hidden true;
-                description "Internal sourced address-group coordination commands.";
+                description "Hidden internal coordination commands synchronizing firewall tables with sourced policy address-group lifecycle events.";
                 ze:help "Internal sourced address-group coordination commands.";
 
                 container clear-barrier {

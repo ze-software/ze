@@ -25,7 +25,7 @@ Architecture documents describe how the current implementation is wired. Prefer 
 | Testing architecture | [testing/](testing/README.md) | `internal/test/cli/*.go`, `internal/test/`, `test/` |
 | Development tooling | [le-tooling.md](le-tooling.md), [le/](le/README.md) | `internal/le/` |
 | Session and signal behavior | [behavior/](behavior/README.md) | `internal/component/bgp/fsm/`, `internal/plugins/signal/` |
-| BGP plugin behavior | [bgp/](bgp/README.md), [irr-owner.md](irr-owner.md), [mrt.md](mrt.md) | `internal/component/bgp/plugins/`, `internal/component/bgp/reactor/` |
+| BGP plugin behavior | [bgp/](bgp/README.md), [irr-owner.md](irr-owner.md), [address-group-owner.md](address-group-owner.md), [mrt.md](mrt.md) | `internal/component/bgp/plugins/`, `internal/component/bgp/reactor/`, `internal/plugins/addressgroup/` |
 | Local RIB internals | [rib/](rib/README.md) | `internal/core/rib/locrib/`, `internal/core/bgp/nlri/nlrisplit/` |
 | Protocol edge cases | [edge-cases/](edge-cases/README.md) | `internal/component/bgp/` |
 | Route metadata keys | [meta/](meta/README.md) | `internal/component/bgp/plugins/role/` |

@@ -9,6 +9,16 @@ period says so. This is section 22 of `core-design.md` (sources and read views)
 applied literally: the owner is the builder, the stored dataset is the read
 view, and a notice tells a consumer to pull it.
 
+The `address-group` plugin ([address-group-owner.md](address-group-owner.md))
+reuses this same stored-dataset seam through `internal/core/policygroup` for
+URL- and DNS-sourced `policy address-group` definitions (`meta/address-group/*`
+keys and the `address-group:dataset-stored` notice), and both owners share one
+per-family prefix bound (`policygroup.DatasetFamilyMax`, 500,000 prefixes per
+family) and one dataset value bound (`zefs.DatasetValueMax`, 12,000,000 bytes).
+<!-- source: internal/core/policygroup/dataset.go -- DatasetFamilyMax -->
+<!-- source: internal/component/resolve/irr/store/dataset.go -- DatasetFamilyMax -->
+<!-- source: pkg/zefs/keys.go -- DatasetValueMax, IRRDatasetValueMax -->
+
 ## What is in place, and what is not
 
 | Part | State |

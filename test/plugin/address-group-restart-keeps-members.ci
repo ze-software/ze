@@ -1,0 +1,21 @@
+# Test: after a daemon restart with the HTTP publisher unreachable, the firewall
+#       programs the URL address group's stored IPv4 and IPv6 members from disk.
+# Question: Does a second real daemon boot read the persisted URL dataset from
+#           statestore during OnStarted and program nftables sets even when the
+#           HTTP server has been shut down? A unit test cannot prove statestore
+#           durability across process boundaries and real firewall startup.
+# VALIDATES: spec-firewall-remote-group AC-13, End-to-End User Story 4, Wiring Test row 5.
+# PREVENTS: a reboot while the feed server is offline leaving sourced firewall
+#           tables held back or empty despite valid stored datasets on disk.
+
+option=needs-linux:caps=net-admin
+option=exclusive:group=address-group-nft
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/address-group-restart-keeps-members $PORT2:timeout=85s
+expect=exit:code=0
+expect=stdout:contains=pg4_drop-list
+expect=stdout:contains=198.51.100.0/24
+expect=stdout:contains=pg6_drop-list
+expect=stdout:pattern=2001.db8.bad../48
+expect=stdout:contains=address-group-restart-keeps-members programmed stored prefixes with publisher down

@@ -1,0 +1,21 @@
+# Test: conditional HTTP GET sends stored ETag / Last-Modified validators,
+#       handles matching 304 by refreshing stored metadata without rewriting
+#       the dataset, and recovers from a mismatched 304 with one immediate
+#       unconditional GET while preserving enforced firewall members.
+# Question: Against a real net/http `http.ServeContent` server serving ETag-only,
+#           Last-Modified-only, and dual-validator lists, does the running owner
+#           persist validators across fetches, honor RFC 9111 Section 4.3.4 on
+#           both matching and mismatched 304 responses, and keep nftables intact?
+#           A unit test drives the fetcher in isolation without statestore
+#           persistence or the live firewall consumer.
+# VALIDATES: spec-firewall-remote-group AC-7 and AC-8, Wiring Test row 3.
+# PREVENTS: missing or mangled conditional headers, dataset rewrites on 304,
+#           or dropping enforced firewall members on a mismatched 304.
+
+option=needs-linux:caps=net-admin
+option=exclusive:group=address-group-nft
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/address-group-url-not-modified $PORT2:timeout=55s
+expect=exit:code=0
+expect=stdout:contains=address-group-url-not-modified verified validators, 304 header refresh, and revalidate-mismatch retry

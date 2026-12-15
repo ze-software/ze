@@ -1,0 +1,26 @@
+# nginx HTTPS file server for interoperability testing of Ze's URL-sourced
+# policy address groups (scenario address-group-url-nginx).
+#
+# Owner decision (ai/META-DECISIONS-SITUATIONAL.md, "Test systems and labs"):
+# every lab peer runs its latest stable upstream release. nginx 1.30.9 is the
+# stable release published 2026-12-09, pinned here by exact patch tag rather
+# than a moving `stable` or `latest` tag.
+#
+# The lab mounts the scenario's nginx.conf, drop-v1.txt, drop-v2.txt, and
+# per-run IP-SAN server certificate/key read-only. Every start copies
+# drop-v1.txt into the writable /srv/lists/drop.txt with a deterministic UTC
+# mtime (2026-01-01 00:00:00 UTC) so the checker can later replace it with
+# drop-v2.txt at a different size and mtime and observe both 304 and 200
+# responses from nginx.
+#
+# iproute2 supplies `ss` for the :443 listener readiness probe (sending zero
+# HTTP traffic before Ze starts); tini forwards SIGTERM cleanly; coreutils
+# ensures uniform POSIX utilities alongside Alpine's busybox.
+
+FROM nginx:1.30.9-alpine
+
+RUN apk add --no-cache coreutils iproute2 tini \
+    && mkdir -p /srv/lists /etc/nginx/tls /etc/nginx/lists /run/nginx \
+    && chown -R nginx:nginx /srv/lists /run/nginx
+
+ENTRYPOINT ["tini", "--", "/bin/sh", "-c", "cp /etc/nginx/lists/drop-v1.txt /srv/lists/drop.txt && chmod 0644 /srv/lists/drop.txt && TZ=UTC touch -t 202601010000.00 /srv/lists/drop.txt && exec nginx -g 'daemon off;' -c /etc/nginx/nginx.conf"]

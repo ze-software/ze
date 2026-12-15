@@ -6,7 +6,9 @@
 package fixture
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -14,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -194,14 +197,18 @@ func (s *addressGroupSession) cli(ctx context.Context, command string) (string, 
 		attemptCtx, cancel := context.WithTimeout(ctx, addressGroupCLITimeout)
 		cmd := exec.CommandContext(attemptCtx, "ze", "cli", "--user", addressGroupUser, "-c", command) //nolint:gosec // the fixture chooses the program and its arguments
 		cmd.Env = s.env
-		out, runErr := cmd.CombinedOutput()
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		runErr := cmd.Run()
 		cancel()
 		if runErr == nil {
-			return string(out), nil
+			return stdout.String(), nil
 		}
 
 		var tb textbuf.Buffer
-		tb.Str("attempt ").Int(int64(attempt)).Str(": ").Str(string(out)).Str(": ").Err(runErr)
+		tb.Str("attempt ").Int(int64(attempt)).Str(": stdout=").Str(stdout.String()).
+			Str(" stderr=").Str(stderr.String()).Str(": ").Err(runErr)
 		last = tb.String()
 
 		if !sleepContext(ctx, 100*time.Millisecond) {
@@ -222,7 +229,7 @@ func startAddressGroupStub() (*dnsmock.Server, error) {
 	}
 
 	var tb textbuf.Buffer
-	tb.Str("OK: dns stub listening on ").Str(server.Addr().String()).Byte('\n').StdErr() //nolint:errcheck // fixture progress output
+	_ = tb.Str("OK: dns stub listening on ").Str(server.Addr().String()).Byte('\n').StdErr()
 
 	return server, nil
 }
@@ -238,7 +245,7 @@ func closeAddressGroupStub(server *dnsmock.Server) {
 	}
 
 	var tb textbuf.Buffer
-	tb.Str("dns stub close: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // fixture diagnostic output
+	_ = tb.Str("dns stub close: ").Err(err).Byte('\n').StdErr()
 }
 
 // addressGroupSetRead reads a policy address group's IPv4 set out of the
@@ -329,15 +336,78 @@ func addressGroupDNSUpdate(ctx context.Context, args []string) error {
 	}
 	fmt.Print(final)
 
-	// Print the persisted change history from managed statestore
-	// (meta/address-group/history/<group>) through `show policy address-group`.
+	// Read and verify the persisted change history from managed statestore
+	// (meta/address-group/history/<group>) through `show policy address-group`:
+	// both the arrival record (old=[] -> new=[203.0.113.10]) and the transition
+	// record (old=[203.0.113.10] -> new=[203.0.113.11]) must be present with
+	// group="web" and name="web.example.test".
 	shown, err := session.cli(ctx, "show policy address-group "+addressGroupName+addressGroupJSONPipe)
 	if err != nil {
 		return err
 	}
+	if err := assertAddressGroupDNSHistory(shown, addressGroupName, addressGroupDNSName, addressGroupAddressFirst, addressGroupAddressSecond); err != nil {
+		return err
+	}
 	fmt.Print(shown)
+	fmt.Println("OK: history recorded arrival and transition")
 
 	return signalProcess(session.pid, syscall.SIGTERM)
+}
+
+func assertAddressGroupDNSHistory(raw, group, dnsName, firstAddr, secondAddr string) error {
+	type historyEntry struct {
+		Group string   `json:"group"`
+		Name  string   `json:"name"`
+		Old   []string `json:"old"`
+		New   []string `json:"new"`
+	}
+	type showGroupWithHistory struct {
+		Name    string         `json:"name"`
+		History []historyEntry `json:"history"`
+	}
+	trimmed := strings.TrimSpace(raw)
+	var rows []showGroupWithHistory
+	if strings.HasPrefix(trimmed, "[") {
+		if err := json.Unmarshal([]byte(trimmed), &rows); err != nil {
+			return fmt.Errorf("decode show policy address-group array: %w\n%s", err, raw)
+		}
+	} else {
+		var env struct {
+			Groups []showGroupWithHistory `json:"groups"`
+		}
+		if err := json.Unmarshal([]byte(trimmed), &env); err != nil {
+			return fmt.Errorf("decode show policy address-group envelope: %w\n%s", err, raw)
+		}
+		rows = env.Groups
+	}
+	if len(rows) != 1 {
+		return fmt.Errorf("expected 1 show row for %q, got %d:\n%s", group, len(rows), raw)
+	}
+	if rows[0].Name != group {
+		return fmt.Errorf("expected show row for %q, got %q:\n%s", group, rows[0].Name, raw)
+	}
+	var sawArrival, sawTransition bool
+	for _, rec := range rows[0].History {
+		if rec.Group != group {
+			continue
+		}
+		if rec.Name != dnsName {
+			continue
+		}
+		if rec.Old != nil && len(rec.Old) == 0 && slices.Equal(rec.New, []string{firstAddr}) {
+			sawArrival = true
+		}
+		if slices.Equal(rec.Old, []string{firstAddr}) && slices.Equal(rec.New, []string{secondAddr}) {
+			sawTransition = true
+		}
+	}
+	if !sawArrival {
+		return fmt.Errorf("history missing arrival record (group=%q name=%q old=[] new=[%q]):\n%s", group, dnsName, firstAddr, raw)
+	}
+	if !sawTransition {
+		return fmt.Errorf("history missing transition record (group=%q name=%q old=[%q] new=[%q]):\n%s", group, dnsName, firstAddr, secondAddr, raw)
+	}
+	return nil
 }
 
 // addressGroupClear proves the deliberate exit from last-known-good: the stored

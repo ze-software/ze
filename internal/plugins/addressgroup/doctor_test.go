@@ -822,3 +822,65 @@ func TestDNSOutageMarkerAndEmptyFirstAnswer(t *testing.T) {
 		t.Errorf("after recovery: entry = %+v, want non-failing NOERROR", recovered)
 	}
 }
+
+type keyedIssueBus struct {
+	mu      sync.Mutex
+	active  map[[2]string]sdk.Issue
+	cleared [][2]string
+}
+
+func (k *keyedIssueBus) RaiseIssue(_ context.Context, issue sdk.Issue) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.active == nil {
+		k.active = make(map[[2]string]sdk.Issue)
+	}
+	k.active[[2]string{issue.Code, issue.Subject}] = issue
+	return nil
+}
+
+func (k *keyedIssueBus) ClearIssue(_ context.Context, code, subject string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	key := [2]string{code, subject}
+	k.cleared = append(k.cleared, key)
+	delete(k.active, key)
+	return nil
+}
+
+// TestRecordProblemClearsPreviousCodeOnTransition proves that when one subject
+// transitions from one problem code to another (for example fetch-failed ->
+// oversize) and later recovers, the previous code is cleared on the report bus
+// before the replacement code is raised, leaving zero leaked active issues.
+//
+// VALIDATES: report-bus (code, subject) hygiene on problem code transitions.
+// PREVENTS: stale report-bus codes lingering forever after recovery.
+func TestRecordProblemClearsPreviousCodeOnTransition(t *testing.T) {
+	st := newMemStateStore()
+	bus := &keyedIssueBus{}
+	o := newOwner(st, &memNoticeSink{store: st}, nil, nil, bus)
+
+	o.recordProblem(testDoctorURLGroup, codeAddressGroupFetchFailed, errors.New("upstream 503"), "show policy address-group")
+	if len(bus.active) != 1 {
+		t.Fatalf("after first raise: active = %d, want 1", len(bus.active))
+	}
+
+	o.recordProblem(testDoctorURLGroup, codeAddressGroupOversize, errors.New("response exceeds 4 MiB"), "show policy address-group")
+	if _, stillA := bus.active[[2]string{codeAddressGroupFetchFailed, testDoctorURLGroup}]; stillA {
+		t.Fatalf("previous code %q leaked on report bus after transition to %q", codeAddressGroupFetchFailed, codeAddressGroupOversize)
+	}
+	if _, hasB := bus.active[[2]string{codeAddressGroupOversize, testDoctorURLGroup}]; !hasB {
+		t.Fatalf("replacement code %q missing from report bus", codeAddressGroupOversize)
+	}
+
+	o.clearProblem(testDoctorURLGroup, "")
+	if len(bus.active) != 0 {
+		t.Fatalf("after recovery clear: %d issues still active on report bus: %v", len(bus.active), bus.active)
+	}
+	if !slices.Contains(bus.cleared, [2]string{codeAddressGroupFetchFailed, testDoctorURLGroup}) {
+		t.Errorf("expected ClearIssue for %q, got cleared = %v", codeAddressGroupFetchFailed, bus.cleared)
+	}
+	if !slices.Contains(bus.cleared, [2]string{codeAddressGroupOversize, testDoctorURLGroup}) {
+		t.Errorf("expected ClearIssue for %q, got cleared = %v", codeAddressGroupOversize, bus.cleared)
+	}
+}

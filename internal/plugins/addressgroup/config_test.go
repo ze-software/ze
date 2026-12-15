@@ -366,3 +366,41 @@ func TestUpdateDomainGroupRefusesAGroupWithNoNames(t *testing.T) {
 		t.Errorf("error = %q, want mention of no DNS names", err.Error())
 	}
 }
+
+// TestParseOwnerConfigUnwrapsDaemonConfigSections proves parseOwnerConfig reads
+// wrapped daemon-delivered rpc.ConfigSection JSON payloads (e.g.
+// {"policy":{"address-group":...}} and {"system":{"address-group":...}}) just as
+// the plugin server sends them at startup and reload.
+//
+// VALIDATES: configvalue.Section unwrapping in parseOwnerConfig.
+// PREVENTS: a live daemon silently loading zero sourced groups when sections
+// arrive wrapped under their root path.
+func TestParseOwnerConfigUnwrapsDaemonConfigSections(t *testing.T) {
+	sections := []rpc.ConfigSection{
+		{
+			Root: configPathSystem,
+			Data: `{"system":{"address-group":{"refresh-interval":900,"retry-interval":45}}}`,
+		},
+		{
+			Root: policy.RootName,
+			Data: `{"policy":{"address-group":{"feed":{"url":"https://lists.example.net/feed.txt"},"web":{"dns":["a.example.net"]},"static":{"cidr":["192.0.2.0/24"]}}}}`,
+		},
+	}
+
+	cfg, err := parseOwnerConfig(sections)
+	if err != nil {
+		t.Fatalf("parseOwnerConfig failed: %v", err)
+	}
+	if cfg.systemRefresh != 900 || cfg.systemRetry != 45 {
+		t.Fatalf("system intervals = (%d, %d), want (900, 45)", cfg.systemRefresh, cfg.systemRetry)
+	}
+	if len(cfg.groups) != 2 {
+		t.Fatalf("groups count = %d, want 2 (feed and web)", len(cfg.groups))
+	}
+	if cfg.groups[0].Name != "feed" || cfg.groups[0].Source.Kind != sourceKindURL {
+		t.Errorf("group[0] = %+v, want feed/url", cfg.groups[0])
+	}
+	if cfg.groups[1].Name != "web" || cfg.groups[1].Source.Kind != sourceKindDNS {
+		t.Errorf("group[1] = %+v, want web/dns", cfg.groups[1])
+	}
+}

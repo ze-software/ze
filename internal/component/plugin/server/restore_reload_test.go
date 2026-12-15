@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -318,4 +319,50 @@ func TestFilterRestoreRespawnAfterTransactionEndConfiguresNormally(t *testing.T)
 	require.False(t, activeRestore.transactionActive.Load(), "transaction is no longer active after rollback completes")
 	require.False(t, transaction.HasFilterRestoreStartup(deliverToRespawn()),
 		"respawned owner must configure normally once no ConfigComplete will ever be sent")
+}
+
+// TestFilterRestoreOperationsIncludeConfigReads proves serverFilterRestore.operations
+// delivers an owner's declared ConfigReads alongside its primary restore root so
+// consumers like firewall receive policy/address-group during live restore verify.
+//
+// VALIDATES: ConfigSectionRootsOf delivery in restore-filter-inputs operations.
+// PREVENTS: live config restore verify failing with "no address group ... is defined"
+// when a restored firewall references a restored policy address-group.
+func TestFilterRestoreOperationsIncludeConfigReads(t *testing.T) {
+	const (
+		owner     = "restore-reads-consumer"
+		ownedRoot = "restore-consumer-owned"
+		readRoot  = "restore-consumer-read"
+	)
+	snap := registry.Snapshot()
+	t.Cleanup(func() { registry.Restore(snap) })
+	require.NoError(t, registry.Register(registry.Registration{
+		Name:        owner,
+		Description: "test restore reads consumer",
+		RunEngine:   func(net.Conn) int { return 0 },
+		CLIHandler:  func([]string) int { return 0 },
+		ConfigRoots: []string{ownedRoot},
+		ConfigReads: []string{readRoot},
+	}))
+
+	r := &serverFilterRestore{
+		plan: FilterRestorePlan{
+			OwnerRoots: map[string]string{owner: ownedRoot},
+		},
+		candidate: map[string]any{
+			ownedRoot: map[string]any{"enabled": true},
+			readRoot:  map[string]any{"group": "restore"},
+		},
+	}
+	ops, err := r.operations(&yang.Resolved{})
+	require.NoError(t, err)
+	require.Len(t, ops, 1)
+
+	var sections []rpc.ConfigSection
+	require.NoError(t, json.Unmarshal(ops[0].Params.Config, &sections))
+	roots := make([]string, 0, len(sections))
+	for _, sec := range sections {
+		roots = append(roots, sec.Root)
+	}
+	require.Equal(t, []string{ownedRoot, readRoot}, roots)
 }

@@ -271,8 +271,8 @@ A table of family `arp` sees the ARP header where the other families see the
 IP header, so a match that reads the IP header or the transport header behind
 it is refused there at verify: `source-address`, `destination-address`,
 `source-port`, `destination-port`, `protocol`, `connection-state`,
-`connection-mark`, `tcp-flags`, a named-set match, and the IRR and
-domain-group leaves. The error names the leaf and says "family arp carries no
+`connection-mark`, `tcp-flags`, a named-set match, and the IRR
+leaves. The error names the leaf and says "family arp carries no
 IP header"; move the term to a table of family `ip`, `ip6` or `inet`.
 `icmp-type`, `icmpv6-type` and `dscp` keep their own family refusals.
 <!-- source: internal/component/firewall/validate.go -- validateMatch, ipHeaderMatchLeaf -->
@@ -1141,36 +1141,87 @@ Same fail-closed semantics apply: config commit rejects if any bound AS-SET
 has no cached prefix data. Removing an interface binding removes its filter
 on the next apply.
 
-## DNS-Sourced Address Groups
+## Sourced Address Groups (URL and DNS)
 
-<!-- source: internal/component/firewall/plugins/domain/domain.go -- firewall-domain plugin entry point -->
+<!-- source: internal/plugins/addressgroup/owner.go -- owner, run, refreshDNSUnit -->
+<!-- source: internal/plugins/addressgroup/fetch.go -- fetchURL -->
+<!-- source: internal/component/firewall/sourced_reader.go -- verifyCandidate, onNotice -->
+<!-- source: internal/component/firewall/sourced_group.go -- lowerSourcedAddressLeaf, resolveSourcedAddressList -->
 
-A domain group holds one or more DNS names, and its nftables set holds the
-addresses those names resolve to. The `firewall-domain` plugin asks the daemon's
-resolver for each name, programs the answers, and asks again when that answer
-expires. An operator who wants to permit or deny a service that publishes its
-addresses in DNS writes the name once instead of transcribing addresses and
-re-transcribing them each time they move.
+A `policy address-group` can take its members from a remote plain-text prefix
+list (`url`) or from DNS names (`dns`) instead of listing static `cidr`
+entries. The `address-group` plugin downloads URL lists on a configurable
+interval and resolves DNS names through the daemon's shared resolver on each
+answer's TTL, persists the validated raw datasets in Ze's managed store, and
+notifies the firewall on `address-group:dataset-stored`. Firewall terms
+reference sourced groups as `@<name>` on `source-address` and
+`destination-address`, and the firewall follows each refresh automatically
+with no config commit.
 
-A permit rule keyed on a DNS name trusts whoever controls that name. Ze caps
-what one name may contribute at 64 addresses per family and honors the hub's
-DNSSEC setting, and it does not otherwise constrain what a name resolves to.
-That is an operator decision, and `dnssecDecision` does no signature validation
-of its own: it sets the EDNS0 DO bit and trusts an upstream validating resolver.
+Each group carries at most one member source (`cidr`, `url`, or `dns`). To
+combine two sources or combine a feed with static prefixes, define separate
+groups and list them together (for example `source-address [ @drop-list 192.0.2.0/24 ]`).
+An optional `invert yes` on the group complements each represented family at
+the interval level in nftables; an empty or unavailable source never produces
+a universal match.
+
+### Security Considerations
+
+- **Trust boundary:** A permit rule keyed on a `url` or `dns` address group
+  trusts whoever serves that URL or controls that DNS name. For URLs, Ze
+  verifies the TLS certificate chain and hostname against the system trust
+  store for `https://`, disables HTTP redirects and environment proxies,
+  resolves non-IP URL hostnames exclusively through the hub DNS resolver (never
+  `/etc/resolv.conf`), enforces a 64 MiB decompressed body cap, and refuses
+  any list exceeding 500,000 raw prefixes per family without truncating. For
+  DNS, Ze caps each name at 64 addresses per family and honors the hub
+  resolver's DNSSEC setting (`DO` bit toward an upstream validating resolver).
+- **Hold-back blast radius:** On a cold start or after `clear policy
+  address-group <name>`, any firewall table referencing an unpopulated sourced
+  group is held back whole until the group has a stored dataset (matching
+  `dropTablesMissingAProvidedSet`). Every other table in the configuration is
+  programmed normally, and the held-back table is reported with a WARN log,
+  report-bus warning, and `ze doctor` finding (`doctor-firewall-sourced-group-pending`).
+  Because holding back a table withholds every other rule in that same table
+  until the feed lands, place baseline safety and management rules in a
+  separate firewall table from sourced-group rules.
 
 ### Operator Workflow
 
-1. Resolve the group: `update firewall domain-group cdn`
-2. Inspect what it holds: `show firewall domain-group | limit name cdn`
-3. Commit a term whose when-block names the group:
+1. Define the sourced group under `policy` and commit it (or let its initial
+   fetch complete):
+
+```
+system {
+    address-group {
+        refresh-interval 3600;
+        retry-interval 60;
+    }
+}
+policy {
+    address-group drop-list {
+        url https://lists.example.net/drop.txt;
+        refresh-interval 1800;
+        retry-interval 60;
+    }
+    address-group cdn {
+        dns [ api.example.com cdn.example.com ];
+        ttl-floor 300;
+    }
+}
+```
+
+2. Fetch or resolve immediately (optional if the first scheduled run has
+   already completed) and inspect what is stored:
+   - `update policy address-group drop-list`
+   - `show policy address-group drop-list`
+   - `update policy address-group cdn`
+   - `show policy address-group cdn`
+3. Commit firewall terms referencing the groups with `@<name>`:
 
 ```
 firewall {
     backend kernel;
-    domain-group cdn {
-        domain-names [ api.example.com cdn.example.com ];
-        ttl-floor 300;
-    }
     table wan {
         family inet;
         chain input {
@@ -1178,9 +1229,17 @@ firewall {
             hook input;
             priority 0;
             policy drop;
+            term block-feed {
+                when {
+                    source-address @drop-list;
+                }
+                then {
+                    drop;
+                }
+            }
             term from-cdn {
                 when {
-                    source-domain-group cdn;
+                    source-address @cdn;
                 }
                 then {
                     accept;
@@ -1191,131 +1250,125 @@ firewall {
 }
 ```
 
-Resolve the group first. The commit is refused while its names have never
-resolved, and the refusal names the group and the command that resolves it. A
-term reaches the kernel as two rules, one for the IPv4 addresses and one for the
-IPv6 addresses, so the table family must be `inet`. After every name and family
-has a saved empty answer, both rules and their empty sets stay installed, even
-when the DNS server later fails to answer.
+Populate the group before committing a firewall term that references it. A
+live commit is refused while a referenced sourced group has no stored dataset
+for its current source, naming `update policy address-group <name>` as the
+fix. Changing the `url` or `dns` list of an already-referenced group is also
+refused at commit because the new source has no stored dataset yet; add a new
+group with the new source, fetch it, and switch the references.
 
-The sets belong to the `firewall-domain` plugin, not to the table that names
-them, so the same hold-back behavior the IRR section describes applies here.
+In an `inet` table, a term referencing a sourced group lowers to named
+interval sets per family (`pg4_<name>` and `pg6_<name>`) with an adjacent
+IPv6 twin rule (`<term>_v6`). For mixed lists containing any sourced group
+beside literals or other groups, the firewall builds one private named
+interval set per table, term, field, and family bounded at 500,000 merged
+intervals per family.
 
 ### Config Leaves
 
 | Leaf | Type | Description |
 |------|------|-------------|
-| `domain-group <name>` | list | An address group whose members are what its DNS names resolve to |
-| `domain-names` | leaf-list of string (1-255) | The DNS names whose addresses fill the group |
-| `ttl-floor` | uint32 (1-86400), units seconds | Shortest interval Ze waits before resolving a name again. Default 60 |
-| `source-domain-group` | string (1-64) | Match source address against the group's addresses |
-| `destination-domain-group` | string (1-64) | Match destination address against the group's addresses |
+| `policy address-group <name> url` | string (`http://` or `https://`, 1..2048) | Plain-text address/prefix list URL (blank and `#` lines skipped; first field before whitespace or `;` parsed). Refuses userinfo and other schemes |
+| `policy address-group <name> refresh-interval` | uint32 (60..604800), seconds | Seconds between URL refreshes after success. Inherits `system address-group refresh-interval` (default `3600`) |
+| `policy address-group <name> retry-interval` | uint32 (10..86400), seconds | Initial URL retry delay after failure; doubles with up to 20% jitter up to `refresh-interval`. Inherits `system address-group retry-interval` (default `60`) |
+| `policy address-group <name> dns` | leaf-list of DNS names (1..253) | DNS names resolved through Ze's hub resolver (`A` and `AAAA`, up to 64 addresses per name and family) |
+| `policy address-group <name> ttl-floor` | uint32 (1..86400), seconds | Shortest interval Ze waits before re-querying a DNS name, even on TTL 0. Default `60` (ceiling 24 hours) |
+| `system address-group refresh-interval` | uint32 (60..604800), seconds | System-wide default URL refresh interval. Default `3600` |
+| `system address-group retry-interval` | uint32 (10..86400), seconds | System-wide default URL initial retry delay. Default `60` |
 
-### Refresh Schedule
+<!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- url, dns, refresh-interval, retry-interval, ttl-floor, system address-group -->
 
-Each name is re-resolved on its OWN answer TTL, and each family keeps its own
-schedule: a name with an A record at 60 seconds and an AAAA record at an hour is
-asked for on both clocks, and a change in one family does not reprogram the
-other. `ttl-floor` is the shortest Ze will wait whatever the answer says. A TTL
-of 0 means "do not cache" rather than "expired now", so it waits the floor too
-and does not spin.
+### URL Conditional Requests, Parsing, and Failures
 
-Ze programs the sets when addresses change or the last missing answer completes
-an empty group. A name that keeps answering the same addresses costs one query
-and one write of its stored expiry (Restart and Recovery, below).
+Ze stores the server's `ETag` and `Last-Modified` validators alongside the
+dataset and sends `If-None-Match` and `If-Modified-Since` on subsequent
+refreshes (RFC 9110 §13.1.2, RFC 9111 §4.3.1). On a matching `304 Not
+Modified`, Ze updates stored validation metadata without re-parsing or
+notifying consumers; on a mismatched validator in a `304`, Ze keeps the stored
+dataset, records `revalidate-mismatch`, and immediately runs one unconditional
+`GET`.
 
-### What a Failed Lookup Does
+Invalid lines in a `200` response are skipped and counted (`unparsed-lines`
+and `first-bad-line` in `show policy address-group`). A response yielding zero
+usable members (`failed-empty`), exceeding the 64 MiB decompressed cap
+(`failed-truncated`), exceeding 500,000 raw prefixes per family
+(`failed-oversize`), returning a redirect or non-200 status, or failing TLS or
+transport keeps the last good stored dataset enforced and retries with
+exponential backoff up to `refresh-interval`.
 
-The response code decides, and the four outcomes are different:
+### DNS Refresh Schedule and Outcomes
 
-| The answer | What Ze does |
-|------------|--------------|
-| NOERROR | The addresses are what the group holds. An empty answer is an empty set for that family |
-| NXDOMAIN | The name is gone. Its addresses are emptied and the change is recorded |
-| SERVFAIL, REFUSED, any other code | The server could not answer. The last good addresses stay |
-| No answer at all | The query never reached a server. The last good addresses stay |
+Each `(group, name, family)` tuple keeps its own TTL-driven schedule clamped
+between `ttl-floor` and 24 hours, so an `A` record with a 60-second TTL and an
+`AAAA` record with a 3600-second TTL refresh independently.
 
-Only NXDOMAIN empties a set, because only NXDOMAIN says something about the
-NAME. Emptying on a SERVFAIL would enforce a DNS outage: for a permit rule that
-blocks every source the rule was written to allow.
+| The DNS answer | What Ze does |
+|----------------|--------------|
+| `NOERROR` | Replaces that name and family's addresses. An empty `NOERROR` records an empty family answer |
+| `NXDOMAIN` | Empties only that name's addresses and records the change |
+| `SERVFAIL`, `REFUSED`, other codes | Keeps the last good addresses for that name and family |
+| Transport error or timeout | Keeps the last good addresses for that name and family |
 
-Addresses are removed on purpose with `clear firewall domain-group <name>`,
-which drops them from memory and from zefs and re-applies the tables. Use it
-when a name is gone upstream for good.
+Only authoritative `NXDOMAIN` empties a DNS name's addresses, so a DNS server
+outage never empties an active firewall rule. Once every configured name and
+family holds a saved empty answer, Ze publishes an empty dataset (which
+remains nobody even under `invert yes`) so the rule stays installed.
 
-### The Change Log
+### Clearing Stored Data
 
-Every change in what a name resolves to is appended to
-`<config-dir>/firewall-domain-group.dns.jsonl`, one JSON object per line,
-carrying the group, the name, the family, the addresses before, the addresses
-after, and the time. It answers "what did this name point at last week".
+Run `clear policy address-group <name>` to remove a sourced group's stored
+dataset, validators, and DNS answers on purpose. Ze cancels any in-flight
+fetch, writes a durable clear tombstone that pauses automatic polling, emits
+the removal notice, and waits on the firewall clear barrier so tables naming
+the group are withdrawn (held back with `doctor-firewall-sourced-group-pending`)
+and storage and enforcement outcomes are reported separately. Polling resumes
+only when you run `update policy address-group <name>`.
 
-Only a CHANGE is recorded. A refresh that confirmed the same addresses writes
-nothing. The log keeps its most recent 10000 records and drops the oldest past
-that, so a name whose addresses rotate cannot fill the disk.
+### Change History and Restart Recovery
 
-It is deliberately not the operator audit log (`<config>.audit.jsonl`). That log
-records operator actions and is bounded by how often a person acts; a rotating
-name is neither, and sharing the file would evict commit history.
+Every membership change is recorded in a bounded JSON-lines history ring in
+Ze's managed state store under `meta/address-group/history/{group}` (64 KiB
+cap, separate from the operator audit log) and viewed with
+`show policy address-group <name> | get history`. Confirming refreshes that do
+not change membership write no history entry.
 
-### Restart and Recovery
-
-Resolved addresses are kept in zefs, so a box that reboots with its upstream DNS
-unreachable programs its domain-group sets from what it learned last time and
-resumes filtering without waiting for a query.
-
-Each stored answer also keeps when it expires: the time it arrived plus its TTL,
-never less than `ttl-floor` and never more than a day. A restart asks again
-only for the names whose stored answer has expired, and asks for each of the
-others when its own expiry comes, so a reboot enforces the same addresses it
-enforced before. Every answer renews the stored expiry, including one that
-confirms the same addresses, so a name at the 60-second floor writes its entry
-up to 1,440 times a day per family. A name stored by a Ze that predates the
-expiry is asked for once at start.
-
-The plugin runs as its own
-process: a panic while handling an answer costs one refresh cycle rather than
-the process, and a crash starts the plugin again with the cache intact: the
-plugin declares `failure-policy: restart`, and the cache is in the shared zefs
-store rather than in the process.
+Because datasets, pointers, validators, and DNS answers live in `statestore`,
+a router that restarts with upstream URLs or DNS servers unreachable programs
+its firewall sets directly from the stored copies before any network fetch
+runs. On restart, URL groups resume at their stored next refresh time, and DNS
+entries are re-queried only when their stored `expires-at` has passed. The
+firewall keeps enforcing stored copies even while the `address-group` plugin
+is stopped.
 
 ### Observability
 
-`show firewall domain-group [<name>]` reports each group with its names, the
-addresses being enforced per family, when those addresses were recorded
-(`last-resolved`), and what the last answer said. A family reads `missing` until
-it has been asked for once, which is a different fact from a family that
-answered and holds nothing.
+- **`show policy address-group [<name>]`** reports each configured sourced
+  group with `source`, `members-ipv4`, `members-ipv6`, `fetched-at`,
+  `validated-at`, `last-outcome`, `next-attempt`, `stale-since`,
+  `unparsed-lines`, `first-bad-line`, nested `members` (and per-name DNS
+  status), and `history`. Use `show policy address-group <name> | get members`
+  or `| get history` to drill in.
+- **`show firewall ruleset`** displays the supplying DNS name beside each
+  address of a DNS-sourced `policy address-group` set via the `address-group`
+  show enricher.
+- **`ze doctor`** reports owner diagnostics (`doctor-address-group-stale`,
+  `doctor-address-group-no-data`, `doctor-address-group-unreadable`,
+  `doctor-address-group-unsaved`, `doctor-address-group-change-log`,
+  `doctor-address-group-fetch-failed`, `doctor-address-group-oversize`) and
+  firewall consumer diagnostics (`doctor-firewall-sourced-group-pending`,
+  `doctor-firewall-sourced-group-unreadable`,
+  `doctor-firewall-sourced-group-apply-failed`). Run
+  `ze show diagnostic <code>` for the full explanation.
+- **Prometheus metrics:** `ze_address_group_refresh_outcomes_total{source,outcome}`,
+  `ze_address_group_members{group,family}`, and
+  `ze_address_group_data_age_seconds{group}`.
 
-`ze doctor` reports four codes:
-
-- `doctor-firewall-domain-group-no-data`: a referenced group has no addresses,
-  so the rules naming it filter nothing.
-- `doctor-firewall-domain-group-stale-data`: a name in a referenced group has
-  not resolved for more than a day, and Ze is still enforcing the addresses it
-  learned before.
-- `doctor-firewall-domain-group-unreadable-data`: a stored answer of a
-  referenced group cannot be read, so its name's addresses are missing from the
-  set until the next answer rewrites it. `update firewall domain-group <name>`
-  resolves it now.
-- `doctor-firewall-domain-group-unsaved-answer`: an answer could not be
-  written to the store. The name goes on enforcing the addresses it held
-  before, and a restart does not have the newer answer. The finding names the
-  store error. Fix that cause, then run `update firewall domain-group <name>`.
-  The next write that succeeds clears the finding. Only the running daemon
-  reports this one, because only the plugin's process knows the write failed.
-
-Run `ze show diagnostic <code>` for the full description. Four metrics carry the same
-state: `ze_firewall_domain_group_addresses_cached`,
-`ze_firewall_domain_group_refresh_outcomes_total` (labels `unchanged`,
-`changed`, `nxdomain`, `error`, `panic`),
-`ze_firewall_domain_group_last_refresh_timestamp`, which moves only when a
-refresh changed the addresses, and `ze_firewall_domain_group_data_age_seconds`.
-
-<!-- source: internal/component/firewall/plugins/domain/schedule.go -- per-name, per-family TTL schedule -->
-<!-- source: internal/component/firewall/plugins/domain/changelog.go -- the bounded JSON-lines change log -->
-<!-- source: internal/component/firewall/plugins/domain/doctor.go -- checkDomainGroupData -->
-<!-- source: internal/component/firewall/plugins/domain/doctor.go -- unsavedAnswerFindings -->
+<!-- source: internal/plugins/addressgroup/dns_schedule.go -- dnsSchedule, reset -->
+<!-- source: internal/plugins/addressgroup/changelog.go -- historyStore -->
+<!-- source: internal/plugins/addressgroup/doctor.go -- checkAddressGroupData, answerDoctorCheck, addressGroupDiagnosticCodes -->
+<!-- source: internal/plugins/addressgroup/metrics.go -- setMetricsRegistry -->
+<!-- source: internal/plugins/addressgroup/enrich.go -- enrichShow -->
+<!-- source: internal/component/firewall/register_doctor_codes.go -- codeSourcedGroupPending, codeSourcedGroupUnreadable, codeSourcedGroupApplyFailed -->
 
 ## VPP Backend: Compatibility and Limits
 
@@ -1361,9 +1414,9 @@ term.
 | `update irr all` | Fetch every referenced list again now |
 | `clear irr asn <N>` | Remove an ASN's binding and stored list |
 | `clear irr as-set <name>` | Remove an AS-SET's stored list |
-| `show firewall domain-group [<name>]` | Show what each domain group's DNS names resolve to |
-| `update firewall domain-group <name>` | Resolve a domain group's names now and program its set |
-| `clear firewall domain-group <name>` | Remove a domain group's cached addresses |
+| `show policy address-group [<name>]` | Show sourced (`url` and `dns`) policy address-group status, members, and change history |
+| `update policy address-group <name>` | Fetch a URL list or resolve DNS names for a sourced policy address group immediately |
+| `clear policy address-group <name>` | Clear a sourced policy address group's stored members and pause automatic polling |
 
 <!-- source: internal/component/firewall/yang/ze-firewall-cmd.yang -- show firewall ruleset, group, trace, system conntrack -->
 

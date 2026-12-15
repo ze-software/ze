@@ -1,0 +1,75 @@
+# Test: `clear policy address-group <name>` writes a durable clear tombstone,
+#       confirms withdrawal through the firewall clear-barrier command, and
+#       removes the referencing table from nftables.
+# Question: Does `clear policy address-group web` over SSH purge stored members,
+#           report both storage `"cleared"` and enforcement `"confirmed"` from
+#           the clear-barrier round-trip, and leave the kernel without the
+#           referencing table or address? A unit test cannot prove the cross-plugin
+#           clear-barrier command dispatch and actual kernel nftables removal.
+# VALIDATES: spec-firewall-remote-group AC-17, End-to-End User Story 7, Wiring Test row 10.
+# PREVENTS: a clear that empties owner memory while leaving addresses enforced
+#           in nftables or returning success without barrier confirmation.
+
+option=needs-linux:caps=net-admin,net-bind
+option=exclusive:group=dns-stub-port-53
+option=env:var=ze.log.firewall:value=error
+option=env:var=ze.config.dir:value=.
+option=timeout:value=30s
+
+stdin=ze-fw:terminator=EOF_CONF
+system {
+	name-server 127.0.0.1;
+	dns {
+		resolv-conf-path "";
+	}
+	authentication {
+		user operator {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+
+policy {
+	address-group web {
+		dns [ web.example.test ];
+		ttl-floor 60;
+	}
+}
+
+firewall {
+	backend kernel;
+	table fw_agc {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term allow-web {
+				when { source-address @web; }
+				then { accept; }
+			}
+		}
+	}
+}
+
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze -:stdin=ze-fw
+cmd=foreground:seq=2:exec=le test fixture plugin/address-group-clear $PORT2:timeout=25s
+expect=exit:code=0
+expect=stdout:contains="members-ipv4"
+expect=stdout:contains="cleared"
+expect=stdout:contains="confirmed"
+expect=stdout:contains=after the clear
+reject=stdout:contains=203.0.113.10
+reject=stdout:contains=pg4_web

@@ -126,28 +126,43 @@ router itself opens is translated at the output hook and does not cross the
 forward hook.
 
 The doctor check `container-port-blocked` reports a published port the policy
-blocks, as a warning under `doctor-container-port-blocked`. It runs in the
-plugin's process, internal and forked alike, and makes no engine call: the
-parse reads the `firewall` and `policy` roots beside the container root
-(`container.RegisterSiblingConfigRead`), resolves `@group` references on each
-accepting term through `policygroup`, and keeps, in the network config, each
-base chain at the forward hook whose policy is drop, with the resolved output
-interfaces and destination prefixes of each of its usable accepting terms. The
-apply records those chains beside the ports it translated, with the address
-each port is translated to, and the check judges that record.
+blocks, as a warning under `doctor-container-port-blocked`, and reports
+`doctor-container-port-policy-indeterminate` when a sourced destination group
+cannot be evaluated against the firewall's applied state. It runs in the
+plugin's process, internal and forked alike. For static-only firewall configs
+it makes no engine call: the parse reads the `firewall` and `policy` roots
+beside the container root (`container.RegisterSiblingConfigRead`), resolves
+static `@group` references on each accepting term through `policygroup`, and
+keeps, in the network config, each base chain at the forward hook whose policy
+is drop, with the resolved output interfaces, destination prefixes, and any
+sourced `policy address-group` names of each usable accepting term. When an
+accepting term names a sourced (`url` or `dns`) address group on
+`destination-address`, the check queries the firewall's read-only
+`show firewall applied-destinations` command over the engine client (declared
+via `cli:show firewall applied-destinations`), evaluates the concrete applied
+destination intervals for that generation, and re-evaluates on each check run
+so generation advances take effect immediately. If the table is held back or
+the applied-destination view is unavailable, the check emits
+`doctor-container-port-policy-indeterminate` naming the group and fix rather
+than treating an unknown destination as a wildcard or proof of a blocked port.
 
 | Fact | Behaviour |
 |------|-----------|
-| What it reads | The committed `firewall` and `policy` config sections delivered together in the same transaction (`acceptOf` resolves `destination-address` via `policygroup.ResolveStatic` and `output-interface` via `policygroup.ResolveInterface`). Missing or invalid policy-group definitions propagate an error. It does not read the kernel's ruleset, so a rule written with another tool is not seen |
-| When a port is reported | A dropping forward chain whose table carries the family of the port's target (`inet` both, `ip` IPv4, `ip6` IPv6) holds no usable accepting term that names the bridge as `output-interface` (exact name, trailing-asterisk prefix, or resolved `@interface-group` member) or a resolved `destination-address` prefix (literal or `@address-group` member) that holds the target. Because nftables ANDs every match in a `when` block, a term whose present `destination-address` resolves to zero effective prefixes — explicit `none`, a group holding `none`, or an empty complement (`EmptyComplements`) — matches no packets and `acceptOf` excludes it from `ForwardChain.Accepts` even when `output-interface` matches the container bridge |
-| What it does not judge | The rest of a term (protocol, port, source address, or runtime-sourced address groups outside commit-only groups). It reports a port a term accepts by another match; it does not see a drop term ahead of the accepting one, or a chain at the input or output hook |
+| What it reads | The committed `firewall` and `policy` config sections delivered together in the same transaction (`acceptOf` resolves static `destination-address` via `policygroup.ResolveStatic`, records sourced `destination-address` group names on `ForwardAccept.SourcedGroups`, and resolves `output-interface` via `policygroup.ResolveInterface`), plus the read-only `show firewall applied-destinations` snapshot when any forward accepting term names a sourced address group. Missing or invalid policy-group definitions propagate an error. It does not read arbitrary non-Ze nftables rules written with another tool |
+| When a port is reported | A dropping forward chain whose table carries the family of the port's target (`inet` both, `ip` IPv4, `ip6` IPv6) holds no usable accepting term that names the bridge as `output-interface` (exact name, trailing-asterisk prefix, or resolved `@interface-group` member) or a resolved `destination-address` prefix/interval (literal, static `@address-group` member, or applied sourced `@address-group` interval) that holds the target. Because nftables ANDs every match in a `when` block, a term whose present `destination-address` resolves to zero effective prefixes — explicit `none`, a group holding `none`, or an empty complement (`EmptyComplements`) — matches no packets and `acceptOf` excludes it from `ForwardChain.Accepts` even when `output-interface` matches the container bridge |
+| When a port is indeterminate | A dropping forward chain holds an accepting term naming a sourced `policy address-group` on `destination-address`, no other static term already accepts the target, and either that firewall table is held back (unpopulated sourced group) or the `show firewall applied-destinations` query is unavailable. Emits `doctor-container-port-policy-indeterminate` naming the group and fix (`update policy address-group <name>`), never assuming wildcard allow or confirmed block |
+| What it does not judge | The rest of a term (protocol, port, or source address). It reports a port a term accepts by another match; it does not see a drop term ahead of the accepting one, or a chain at the input or output hook |
 | The finding | One per port entry and blocking chain: the container, the port entry, the chain and the table, the bridge and the address |
 | The fix | The accepting term as `set firewall table T chain C term container_INSTANCE_PORT ...` lines (protocol, destination port the container port, output interface the bridge, `then accept`) followed by `commit now`, to paste into `ze config edit` |
-| A policy commit | A commit that changes only the `firewall` or `policy` section is delivered to the plugin with the container root, gives a network config that differs when resolved chains change, and is applied, so the finding follows both firewall rules and policy-group edits |
+| A policy commit | A commit that changes only the `firewall` or `policy` section is delivered to the plugin with the container root, gives a network config that differs when resolved chains change, and is applied, so the finding follows both firewall rules and policy-group edits; sourced group generation changes are observed on the next `show firewall applied-destinations` query without a commit |
 | A disabled container | Has no translation and no finding |
 
-<!-- source: internal/plugins/container/network/policy.go -- parseForwardChains, acceptOf, ForwardChain, ForwardAccept, portPolicy, publishedPorts, acceptingTerm, answerPortBlocked -->
+<!-- source: internal/plugins/container/network/policy.go -- parseForwardChains, acceptOf, ForwardChain, ForwardAccept, portPolicy, publishedPorts, acceptingTerm, answerPortBlocked, codePortPolicyIndeterminate -->
+<!-- source: internal/plugins/container/network/apply.go -- applied destination view plumbing -->
 <!-- source: internal/plugins/container/network/register.go -- init -->
+<!-- source: internal/plugins/container/register.go -- cli:show firewall applied-destinations send declaration -->
+<!-- source: internal/plugins/container/sibling_engine.go -- DispatchCommand -->
+<!-- source: internal/component/firewall/applied_destinations.go -- appliedDestinations, handleFirewallPluginCommand -->
 <!-- source: internal/core/policygroup/resolve.go -- ResolveStatic -->
 <!-- source: internal/core/policygroup/typed.go -- ResolveInterface -->
 <!-- source: internal/test/containerprobe/policy.go -- blocked, adopt -->

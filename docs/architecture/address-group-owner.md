@@ -32,17 +32,41 @@ consumers keep enforcing the last good stored copy while the owner is stopped.
 <!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- policy address-group url/dns and system address-group -->
 <!-- source: internal/plugins/addressgroup/yang/ze-address-group-cmd.yang -- show/update/clear policy address-group -->
 
-## Placement and autoload
+## Placement, process boundary, and autoload
 
 `address-group` is an edge plugin under `internal/plugins/addressgroup/`:
-nothing imports it, and it imports no firewall package. `policy` retains sole
-ownership of `policy/address-group` (including static `cidr` and placeholder
-groups). `address-group` owns `system/address-group`, reads `policy` via
-`ConfigReads`, and attaches `registry.ConfigNeed` presence rules (`AnyValue`)
-for `policy/address-group/*/url` and `policy/address-group/*/dns` so a
-`cidr`-only configuration never auto-loads `address-group`, while any `url` or
-`dns` group starts it even without a `firewall {}` or `system address-group`
-block.
+nothing imports it, and it imports no firewall package. Running as its own
+process isolates attacker-influenced HTTP and DNS parsers so a panic costs one
+refresh cycle rather than the daemon, while `FailureRestart` restarts the
+plugin with its stored datasets intact.
+
+`policy` retains sole ownership of `policy/address-group` (including static
+`cidr` and placeholder groups). `address-group` owns `system/address-group`,
+reads `policy` via `ConfigReads`, and attaches `registry.ConfigNeed` presence
+rules (`registry.AnyValue`) for `policy/address-group/*/url` and
+`policy/address-group/*/dns` so a `cidr`-only configuration never auto-loads
+`address-group`, while any `url` or `dns` group starts it even without a
+`firewall {}` or `system address-group` block.
+
+## One resolver, reached over RPC
+
+The owner never builds its own DNS resolver and never reads `/etc/resolv.conf`
+or calls `net.DefaultResolver`. Both the `dns` member source and the `url`
+fetcher's custom HTTP `DialContext` resolve non-IP hostnames exclusively
+through the hub's `resolve:dns` RPC (`MethodResolveDNS` in `pkg/plugin/rpc`,
+dispatched by `opResolveDNS` in `internal/component/plugin/server/dispatch_resolve.go`,
+wired to the hub's shared resolver in `cmd/ze/hub/main_system.go`).
+
+`ResolveWithTTL` (`internal/component/resolve/dns/resolver.go`) returns a typed
+`dns.Status` alongside records and TTL (zero value `StatusUnspecified` on
+error, `Authoritative` distinguishing name-level answers from server errors) so
+a DNS outage never empties a live firewall rule.
+<!-- source: pkg/plugin/rpc/types.go -- MethodResolveDNS -->
+<!-- source: pkg/plugin/rpc/bridge.go -- RegisterDNSResolver, GetDNSResolver -->
+<!-- source: pkg/plugin/sdk/sdk_engine.go -- Plugin.ResolveDNS -->
+<!-- source: internal/component/plugin/server/dispatch_resolve.go -- opResolveDNS -->
+<!-- source: cmd/ze/hub/main_system.go -- registerPluginDNSResolver -->
+<!-- source: internal/component/resolve/dns/resolver.go -- ResolveWithTTL, Status -->
 
 ## Member sources
 
@@ -51,21 +75,28 @@ block.
   environment proxies, unexpected `Content-Encoding`, and bodies reaching the
   64 MiB decompressed cap). Uses a custom `DialContext` that dials IP literals
   directly and resolves non-IP hostnames exclusively through the hub's
-  `resolve:dns` RPC (never `/etc/resolv.conf` or `net.DefaultResolver`) while
-  preserving HTTP `Host` and TLS `ServerName`. Sends stored `ETag` in
-  `If-None-Match` and stored `Last-Modified` in `If-Modified-Since`
-  (RFC 9110 §13.1.2, RFC 9111 §4.3.1, §4.3.4); a mismatched 304 preserves the
-  stored copy, records `revalidate-mismatch`, and runs one immediate
-  unconditional GET. Skips blank/`#` lines, parses the first field before
-  whitespace or `;`, counts invalid lines, refuses 0 usable members
+  `resolve:dns` RPC while preserving HTTP `Host` and TLS `ServerName`. Sends
+  stored `ETag` in `If-None-Match` and stored `Last-Modified` in
+  `If-Modified-Since` (RFC 9110 §13.1.2, RFC 9111 §4.3.1, §4.3.4); a mismatched
+  304 preserves the stored copy, records `revalidate-mismatch`, and runs one
+  immediate unconditional GET. Skips blank/`#` lines, parses the first field
+  before whitespace or `;`, counts invalid lines, refuses 0 usable members
   (`failed-empty`) and >500,000 raw prefixes per family (`failed-oversize`).
-- **`dns`:** Moves every behavior of the retired `firewall-domain` plugin into
-  the owner: per-(group, name, family) schedule driven by TTL with `ttl-floor`
-  (1..86400s, default 60s, capped at 24h), 64 addresses per name and family,
-  authoritative NXDOMAIN emptying only that name, non-authoritative/transport
-  failures keeping the last answer, start asking only for expired answers, and
-  `enforceableLocked` publishing a complete negative answer as an empty raw
-  dataset with an empty raw family bitmap so `invert yes` remains nobody.
+- **`dns`:** Carries the full DNS-sourcing behavior under `policy address-group`:
+  each `(group, name, family)` tuple (`dnsNameKey`) keeps its own TTL-driven
+  schedule with `ttl-floor` (1..86400s, default 60s, capped at 24h) and up to
+  64 addresses per name and family. One schedule worker sleeps until the
+  earliest-due unit and starts only from `OnStarted` (never `OnConfigure`,
+  because `resolve:dns` and state RPCs are not configure-safe). Every
+  authoritative answer writes its entry to renew `expires-at` (up to 1,440
+  in-place writes/day per family at the 60s floor) while keeping `resolved-at`
+  stable on confirming answers; first answers (including NOERROR-empty) and
+  failing-state flips write once. Authoritative NXDOMAIN empties only that
+  name; SERVFAIL, REFUSED, and transport failures keep the last good answer.
+  On restart, `schedule.reset` asks upstream only for entries whose stored
+  `expires-at` has passed (or is missing/unreadable). `enforceableLocked`
+  publishes a complete negative answer as an empty raw dataset with an empty
+  raw family bitmap so `invert yes` remains nobody.
 
 ## Stored keys, notice, and clear barrier
 
@@ -74,9 +105,15 @@ block.
 | `meta/address-group/data/{group}/{digest}` | `address-group` | `firewall`, `address-group`, doctor, restore | Raw (uninverted) IPv4/IPv6 prefix dataset + raw family bitmap, SHA-256 digest checked (`zefs.DatasetValueMax`) |
 | `meta/address-group/set/{group}` | `address-group` | `firewall`, `address-group`, doctor, restore | JSON pointer carrying source identity, digest, generation, HTTP validators, times, outcome, and durable clear tombstone (`Removed`) |
 | `meta/address-group/generation` | `address-group` | `firewall` | Monotonic 4-byte counter raised on every pointer write or clear |
-| `meta/address-group/dns/{group}/{name}/{family}` | `address-group` | `address-group`, doctor, restore | Last-good per-name/family DNS answer and expiry |
-| `meta/address-group/history/{group}` | `address-group` | `address-group` (`show \| get history`) | Bounded JSONL change log (`zefs.AddressGroupHistoryValueMax`, 64 KiB) replacing `<config-dir>/firewall-domain-group.dns.jsonl` |
+| `meta/address-group/dns/{group}/{name}/{family}` | `address-group` | `address-group`, doctor, restore | Last-good per-name/family DNS answer and `expires-at` |
+| `meta/address-group/history/{group}` | `address-group` | `address-group` (`show \| get history`) | Bounded JSONL membership change log (`zefs.AddressGroupHistoryValueMax`, 64 KiB, separate from the operator audit log) |
 | event `address-group:dataset-stored` | `address-group` | `firewall` | Group name, generation, digest, removed flag |
+
+When the state store refuses a write, the owner keeps memory and store equal:
+the previous answer stays enforced, no change-log entry is appended, and the
+failure is recorded under `doctor-address-group-unsaved` on both the Stage 1
+runtime check (`address-group-runtime`) and the daemon report bus via SDK
+`RaiseIssue`/`ClearIssue` (so forked plugins surface warnings in `show warnings`).
 
 On `clear policy address-group <name>`, the owner cancels in-flight work for
 the group, writes a durable clear tombstone at a raised generation, emits
@@ -85,6 +122,32 @@ the group, writes a durable clear tombstone at a raised generation, emits
 store locks so storage and firewall enforcement outcomes are reported
 separately. Polling resumes only on an explicit `update policy address-group <name>`.
 
+## Firewall verify, cold start, hold-back, and restore
+
+- **Commit verify:** `OnConfigVerify` reads each referenced sourced group's
+  stored pointer (matching its candidate source identity) with no network I/O
+  and refuses a commit when nothing is stored (`ErrNotStored`), naming
+  `update policy address-group <name>`. Source edits on a referenced group also
+  refuse because the new source identity has no stored dataset.
+- **Two-step startup and hold-back blast radius:** Because the firewall sets
+  `HoldsBoot: true`, `OnConfigure` programs all static tables and holds sourced
+  tables pending; `OnStarted` binds the read-only state client, lowers sourced
+  tables from stored datasets (using interval-level inversion for `invert yes`),
+  and reconciles via `ApplyAll`. On a cold start or after `clear`, any table
+  naming an unpopulated sourced group is held back whole (matching
+  `dropTablesMissingAProvidedSet`) with a WARN, report-bus issue, and
+  `doctor-firewall-sourced-group-pending`, and programs automatically once the
+  owner publishes data. Because holding back a table withholds every other rule
+  in that same table until the feed lands, operators should keep baseline
+  safety and management rules in a separate table from sourced-group rules, and
+  keep in mind that any permit rule keyed on a URL or DNS name trusts whoever
+  serves it.
+- **Live configuration restore:** Restore stages saved address-group datasets
+  and pointers beside the candidate configuration (`prepareRestoreAddressGroupInputs`),
+  fences refresh and clear publication (`live_restore.go`), switches the
+  complete firewall ruleset atomically (`sourced_restore.go`), and adopts the
+  restored schedule on acceptance or restores the prior state on refusal.
+
 ## Show, completion, enricher, metrics, and doctor
 
 - `show policy address-group` declares `name` as its default selector and
@@ -92,15 +155,23 @@ separately. Polling resumes only on an explicit `update policy address-group <na
 - `update` and `clear policy address-group <name>` complete configured sourced
   group names via registered command completion (never static `cidr`-only
   groups).
-- The `address-group` show enricher augments `show firewall ruleset` by
-  matching set names via `policygroup.SetNames` (the single rule firewall
-  lowering calls).
-- Prometheus metrics: `ze_address_group_refresh_outcomes_total{source,outcome}`,
-  `ze_address_group_members{group,family}`, and
-  `ze_address_group_data_age_seconds{group}`.
-- Doctor codes (`doctor-address-group-*`) cover stale data, missing data,
-  unreadable stored records, unsaved writes, change-log access failures, fetch
-  failures, and oversized lists.
+- The `address-group` show enricher (`EnricherDecl{Command: "show firewall ruleset", Key: "address-group"}`)
+  augments `show firewall ruleset` with DNS provenance without adding a
+  per-feature field to `firewall.SetElement`, matching set names via
+  `policygroup.SetNames` (the single rule firewall lowering calls).
+- Prometheus metrics:
+  - `ze_address_group_refresh_outcomes_total{source,outcome}` (Counter)
+  - `ze_address_group_members{group,family}` (Gauge)
+  - `ze_address_group_data_age_seconds{group}` (Gauge)
+- Doctor codes:
+  - Owner post-config and Stage 1 runtime check (`address-group-data`,
+    `address-group-runtime`): `doctor-address-group-stale`,
+    `doctor-address-group-no-data`, `doctor-address-group-unreadable`,
+    `doctor-address-group-unsaved`, `doctor-address-group-change-log`,
+    `doctor-address-group-fetch-failed`, `doctor-address-group-oversize`.
+  - Firewall consumer runtime check: `doctor-firewall-sourced-group-pending`,
+    `doctor-firewall-sourced-group-unreadable`,
+    `doctor-firewall-sourced-group-apply-failed`.
 <!-- source: internal/core/policygroup/consumer.go -- StateReader, ReadPointerForSource, ReadDataset, ReadGroup -->
 <!-- source: internal/core/policygroup/dataset.go -- v1 binary dataset codec, RawFamilies bitmap, DatasetFamilyMax -->
 <!-- source: internal/core/policygroup/interval.go -- AddrInterval, MergeIntervals, ComplementIntervals, IntervalsContain -->
@@ -117,24 +188,24 @@ separately. Polling resumes only on an explicit `update policy address-group <na
 <!-- source: internal/component/plugin/registry/config_need.go -- AnyValue live-source autoload predicate -->
 <!-- source: internal/component/plugin/registry/registry.go -- AddConfigNeed -->
 <!-- source: internal/component/config/optional_provider.go -- AnyValue presence evaluation -->
-<!-- source: internal/component/config/retired.go -- retired domain-group, source-domain-group, destination-domain-group migration hints -->
+<!-- source: internal/component/config/retired.go -- retired config migration hints -->
 <!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- ze:sourced-address-group-reader on firewall term address leaves -->
 <!-- source: internal/component/firewall/yang/ze-firewall-cmd.yang -- applied-destinations and address-group-clear-barrier hidden commands -->
 <!-- source: internal/component/firewall/applied_destinations.go -- read-only applied destination view for container network -->
-<!-- source: internal/component/firewall/config.go -- sourced group parsing and domain-group removal -->
+<!-- source: internal/component/firewall/config.go -- sourced group parsing -->
 <!-- source: internal/component/firewall/engine.go -- two-step OnConfigure/OnStarted sourced table startup -->
 <!-- source: internal/component/firewall/policy_group.go -- policygroup.SetNames delegation and pointer-passed leaf lowering -->
 <!-- source: internal/component/firewall/producer_verify.go -- verifyCandidate delegation for sourced groups -->
-<!-- source: internal/component/firewall/provided_sets.go -- removal of domain_v4_/domain_v6_ provided set prefix -->
+<!-- source: internal/component/firewall/provided_sets.go -- provided set owner registration -->
 <!-- source: internal/component/firewall/register.go -- read-only address-group state grants and dataset-stored subscription -->
 <!-- source: internal/component/firewall/register_doctor_codes.go -- doctor-firewall-sourced-group-* codes -->
-<!-- source: internal/component/firewall/registry.go -- domain-group comment cleanup -->
-<!-- source: internal/component/firewall/reservation.go -- domain-group reservation cleanup -->
+<!-- source: internal/component/firewall/registry.go -- RegisterTables, ApplyAll, dropTablesMissingAProvidedSet -->
+<!-- source: internal/component/firewall/reservation.go -- MustReserveTableNames, refuseReservedTableNames -->
 <!-- source: internal/component/firewall/sourced_doctor.go -- Stage 1 runtime check for sourced firewall groups -->
 <!-- source: internal/component/firewall/sourced_group.go -- interval-level inversion and mixed live-list lowering -->
 <!-- source: internal/component/firewall/sourced_reader.go -- live verify, notice follow, generation-gap recovery, and clear barrier -->
 <!-- source: internal/component/firewall/sourced_restore.go -- staged filter-restore selection and atomic table switch -->
-<!-- source: internal/component/firewall/validate.go -- removal of domain-group set-match leaf branch -->
+<!-- source: internal/component/firewall/validate.go -- validateMatch -->
 <!-- source: internal/plugins/firewall/nft/cmd_show.go -- address-group show ruleset enricher dispatch -->
 <!-- source: internal/plugins/policyroute/sets.go -- pointer-passed ResolvedAddressLeaf callers -->
 <!-- source: internal/plugins/container/register.go -- cli:show firewall applied-destinations send declaration -->
@@ -144,6 +215,24 @@ separately. Polling resumes only on an explicit `update policy address-group <na
 <!-- source: internal/plugins/container/network/register.go -- container network destination-view query wiring -->
 <!-- source: test/plugin/dns-stub-lookup.ci -- DNS stub NOERROR-without-records contract required by DNS-sourced address groups -->
 <!-- source: test/web/admin-command-posts-argument.wb -- admin form argument posting against clear policy address-group -->
+<!-- source: test/parse/address-group-source-not-a-reader.ci -- AC-19 refusal of sourced address groups on non-reader leaves -->
+<!-- source: test/parse/address-group-two-sources.ci -- AC-17 refusal of multiple member sources on one address group -->
+<!-- source: test/parse/address-group-url-scheme-refused.ci -- AC-21 refusal of non-http/https URL schemes at commit -->
+<!-- source: test/parse/firewall-domain-group-removed.ci -- AC-11 retired firewall domain-group refusal with migration hints -->
+<!-- source: test/parse/firewall-vpp-sourced-address-group-term-refused-at-commit.ci -- AC-11 VPP refusal of sourced address groups -->
+<!-- source: test/plugin/address-group-url-update.ci -- AC-1 URL fetch, statestore persistence, nftables lowering, and show -->
+<!-- source: test/plugin/address-group-url-refresh-followed.ci -- AC-2 live firewall refresh follow in internal and forked modes -->
+<!-- source: test/plugin/address-group-url-not-modified.ci -- AC-7/AC-8 ETag/Last-Modified conditional 304 and mismatch fallback -->
+<!-- source: test/plugin/address-group-restart-keeps-members.ci -- AC-13 restart loads stored URL members without network -->
+<!-- source: test/plugin/address-group-unfetched-refused.ci -- AC-12 live commit refusal for unfetched sourced groups -->
+<!-- source: test/plugin/address-group-dns-update.ci -- AC-11 DNS update, nftables replacement, and statestore history -->
+<!-- source: test/plugin/address-group-clear.ci -- AC-11 clear tombstone, pause, firewall withdrawal, and resume -->
+<!-- source: test/plugin/address-group-restart-keeps-answers.ci -- AC-11 restart preserves stored DNS answers offline -->
+<!-- source: test/plugin/address-group-show.ci -- AC-24 show policy address-group fields, selector parity, and refusal -->
+<!-- source: test/plugin/address-group-url-schemes.ci -- AC-21 plain HTTP and verified HTTPS transport without HTTP fallback -->
+<!-- source: test/plugin/address-group-container-destination-view.ci -- AC-28 container port check over applied firewall destinations -->
+<!-- source: test/firewall/firewall-cli-address-group-show.ci -- AC-11 show firewall ruleset DNS provenance enrichment -->
+<!-- source: test/ui/address-group-source-completion.ci -- AC-18 dynamic SSH tab completion of sourced address-group names -->
 
 ## Design decisions
 

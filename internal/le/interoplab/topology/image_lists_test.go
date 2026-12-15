@@ -72,6 +72,7 @@ func TestSuiteImageListsUnchanged(t *testing.T) {
 			{"unbound-interop", filepath.Join(interop, "Dockerfile.unbound"), interop, false, false},
 			{"stayrtr-interop", filepath.Join(interop, "Dockerfile.stayrtr"), interop, false, false},
 			{"pmacct/pmbmpd:v1.8.0", "", "", false, true},
+			{"nginx-interop", filepath.Join(interop, "Dockerfile.nginx"), interop, false, false},
 		}},
 		{"interop-l2tp", []buildShape{
 			{"ze-l2tp-interop", filepath.Join(l2tp, "Dockerfile.ze"), root, true, false},

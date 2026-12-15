@@ -17,19 +17,18 @@ module ze-address-group-conf {
     }
 
     augment "/policy:policy/policy:address-group" {
-        leaf url {
+        leaf-list dns {
             type string {
-                length "1..2048";
-                pattern 'https?://.+';
+                length "1..253";
+                pattern '[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.?';
             }
-            description "HTTP or HTTPS URL of a plain-text address and prefix list.
-                         Each non-blank, non-comment line supplies one IPv4 or IPv6
-                         host address or CIDR prefix in its first field (before
-                         whitespace or ';'). Both http:// and https:// URLs are
-                         accepted without an opt-in; other schemes and embedded
-                         userinfo credentials are refused. Mutually exclusive with
-                         cidr and dns.";
-            ze:help "HTTP or HTTPS URL of a plain-text address and prefix list.";
+            ordered-by user;
+            description "DNS names resolved through Ze's internal resolver (A and
+                         AAAA records). Each name and address family keeps its own
+                         TTL-driven schedule bounded below by ttl-floor and capped
+                         at 24 hours. At most 64 addresses are kept per name and
+                         family. Mutually exclusive with cidr and url.";
+            ze:help "DNS names whose resolved addresses populate this address group.";
         }
 
         leaf refresh-interval {
@@ -56,20 +55,6 @@ module ze-address-group-conf {
             ze:help "Initial retry delay in seconds after a failed URL fetch (10..86400).";
         }
 
-        leaf-list dns {
-            type string {
-                length "1..253";
-                pattern '[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.?';
-            }
-            ordered-by user;
-            description "DNS names resolved through Ze's internal resolver (A and
-                         AAAA records). Each name and address family keeps its own
-                         TTL-driven schedule bounded below by ttl-floor and capped
-                         at 24 hours. At most 64 addresses are kept per name and
-                         family. Mutually exclusive with cidr and url.";
-            ze:help "DNS names whose resolved addresses populate this address group.";
-        }
-
         leaf ttl-floor {
             type uint32 {
                 range "1..86400";
@@ -80,6 +65,21 @@ module ze-address-group-conf {
                          name in this group, even when the DNS response carries a
                          shorter or zero TTL.";
             ze:help "Minimum refresh interval in seconds for DNS answers (1..86400).";
+        }
+
+        leaf url {
+            type string {
+                length "1..2048";
+                pattern 'https?://.+';
+            }
+            description "HTTP or HTTPS URL of a plain-text address and prefix list.
+                         Each non-blank, non-comment line supplies one IPv4 or IPv6
+                         host address or CIDR prefix in its first field (before
+                         whitespace or ';'). Both http:// and https:// URLs are
+                         accepted without an opt-in; other schemes and embedded
+                         userinfo credentials are refused. Mutually exclusive with
+                         cidr and dns.";
+            ze:help "HTTP or HTTPS URL of a plain-text address and prefix list.";
         }
     }
 

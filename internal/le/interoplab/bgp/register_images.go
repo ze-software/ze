@@ -44,4 +44,5 @@ func init() {
 		Build: func(interoplab.ImageContext) interoplab.ImageBuild {
 			return interoplab.ImageBuild{Name: peerPMACCT, Tag: defaultPMACCTImage, Pull: true}
 		}})
+	interoplab.RegisterImage(bgpImage(peerNginx, "nginx-interop", "Dockerfile.nginx", false, false, nil))
 }

@@ -90,7 +90,11 @@ references, mixed lists, empty standby groups beside real members, or explicit
 `none`) and scalar `source-port`/`destination-port` leaves (`@port-group` or
 literal port specs) through `firewall`'s shared policy-group helpers
 (`ResolveAddressLeaf`, `ResolveTermAddressFamilies`,
-`LowerAddressLeafForFamily`, and `ResolvePortMatch`). A `next-hop` action
+`LowerAddressLeafForFamily`, and `ResolvePortMatch`). Policy-routing address
+leaves do not declare `ze:sourced-address-group-reader`, so referencing a
+`url`- or `dns`-sourced `policy address-group` is refused by the config
+reference walk at commit and in `ze config validate`, naming the group, leaf,
+reason, and fix. A `next-hop` action
 narrows the rule's family constraint to that next-hop's address family.
 Nonempty groups with zero members in the narrowed family set are refused even
 beside usable members, and disjoint source/destination families are refused.

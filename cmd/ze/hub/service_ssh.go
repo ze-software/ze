@@ -308,20 +308,23 @@ func responseExecErr(resp *plugin.Response, formatted string) error {
 	return errStatusErrorNoMessage
 }
 
-// standaloneSSHSessionFactory supplies admission for registered live views.
-// This server does not install a generic monitor or streaming executor.
+// standaloneSSHSessionFactory wires the plugin server into the standalone
+// (no-bgp) SSH session model for live-view admission, operational command
+// recognition, and runtime argument completion. This server does not install
+// a generic monitor or streaming executor.
 func standaloneSSHSessionFactory(srv *zessh.Server, in *sshStandaloneInputs) zessh.SessionModelFactory {
 	server := in.APIServer
 	if server != nil {
 		srv.SetLineResolver(server.Dispatcher().LineResolver())
 	}
-	return buildSSHSessionModels(srv, infra.HookParams{
+	return buildSessionModelFactory(srv, infra.HookParams{
 		RunningConfig: in.ConfigOwner.runningConfig,
 		ConfigPath:    in.ConfigPath,
 		Store:         in.Storage,
+		APIServer:     func() *pluginserver.Server { return server },
 	}, in.Recorder, func() error {
 		return in.ConfigOwner.Reload(context.Background())
-	}, func() *pluginserver.Server { return server })
+	})
 }
 
 // sshBuildStandaloneImpl builds, wires (session model + dispatch executor), and

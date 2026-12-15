@@ -101,6 +101,16 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"another meaning: veth veth0 veth1 gold; sets class-of-service under " +
 			"the old rule and description under definition order",
 	},
+	"interface/wireguard": {
+		slots: "listen-port fwmark private-key -> listen-port fwmark private-key last:deny-from",
+		reason: "The firewall-wireguard augment appends uses policy:source-access " +
+			"(allow-from, deny-from) after interface/wireguard's own children, so " +
+			"deny-from is now the last child where name order ended on unit (a list " +
+			"that holds no inline value). Only a bracket reaches last:deny-from; " +
+			"all three plain positional slots (listen-port, fwmark, private-key) " +
+			"stay unchanged, and no repository config uses a bracketed positional " +
+			"line on interface wireguard",
+	},
 	"interface/xfrm": {
 		slots: "if-id dev description disable mtu os-name -> if-id dev description mtu os-name disable",
 		reason: "uses interface-common at its position, after if-id and dev: disable " +

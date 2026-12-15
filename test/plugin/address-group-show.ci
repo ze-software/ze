@@ -1,0 +1,26 @@
+# Test: `show policy address-group` reports rows for URL and DNS sourced groups
+#       (never static cidr groups) with all 10 required fields, honors the
+#       default selector `name`, and refuses unknown names listing configured
+#       sourced groups.
+# Question: Over the real SSH CLI dispatcher and address-group plugin command
+#           handler, does `show policy address-group | json` emit all 10 AC-24
+#           fields for sourced groups while omitting static groups, match
+#           `show policy address-group <name>` against `| limit name <name>`,
+#           and refuse an unknown name with the configured sourced groups? A
+#           unit test cannot prove CLI default-selector translation, pipe
+#           value-kind validation, and live plugin command dispatch together.
+# VALIDATES: spec-firewall-remote-group AC-24, End-to-End User Story 8, Wiring Test row 12.
+# PREVENTS: missing show fields, leaking static cidr groups into sourced-group
+#           show output, broken default selector, or silent empty output for
+#           unknown group names.
+
+option=needs-linux:caps=net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/address-group-show $PORT2:timeout=55s
+expect=exit:code=0
+expect=stdout:contains=feed-url
+expect=stdout:contains=feed-dns
+expect=stdout:contains=address-group-show verified all 10 fields, selector parity, and unknown-name refusal
+reject=stdout:contains=static-only

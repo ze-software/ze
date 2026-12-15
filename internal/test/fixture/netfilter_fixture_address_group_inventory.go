@@ -20,10 +20,6 @@ func domainGroupTableAbsent(ctx context.Context, table string) (bool, error) {
 	return addressGroupTableAbsent(ctx, table)
 }
 
-func domainGroupTableInventoryAbsent(output, name string) (bool, error) {
-	return addressGroupTableInventoryAbsent(output, name)
-}
-
 // addressGroupTableAbsent asks nftables(8) for the kernel's table inventory in
 // its text form. It does not ask for JSON: the QEMU guest's nft binary is built
 // --without-json (internal/le/setup/docker/host/static.go), so `nft --json`

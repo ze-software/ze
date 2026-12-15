@@ -1,7 +1,7 @@
 ze-aaa:show-accounting
-ze-address-group:clear
-ze-address-group:show
-ze-address-group:update
+ze-addressgroup:clear
+ze-addressgroup:show
+ze-addressgroup:update
 ze-anomaly:show-anomaly
 ze-anomaly:show-observe
 ze-anomaly:show-shape

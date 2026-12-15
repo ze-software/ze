@@ -21,7 +21,7 @@ module ze-address-group-cmd {
 
             container address-group {
                 config false;
-                ze:command "ze-address-group:show";
+                ze:command "ze-addressgroup:show";
                 description "Lists each configured URL- or DNS-sourced policy
                              address group with its source, IPv4 and IPv6 member
                              counts, fetch and validation times, last outcome,
@@ -44,7 +44,7 @@ module ze-address-group-cmd {
 
             container address-group {
                 config false;
-                ze:command "ze-address-group:update";
+                ze:command "ze-addressgroup:update";
                 description "Fetches a URL-sourced policy address group or resolves
                              every name in a DNS-sourced group immediately, stores
                              the updated dataset, notifies consumers, and resumes
@@ -56,9 +56,7 @@ module ze-address-group-cmd {
                         length "1..255";
                     }
                     mandatory true;
-                    description "Name of a configured URL- or DNS-sourced policy
-                                 address group. Static cidr-only groups and unknown
-                                 names are refused.";
+                    description "Name of a configured URL- or DNS-sourced policy address group. Static cidr-only groups and unknown names are refused.";
                     ze:help "Sourced policy address-group name.";
                 }
             }
@@ -76,7 +74,7 @@ module ze-address-group-cmd {
 
             container address-group {
                 config false;
-                ze:command "ze-address-group:clear";
+                ze:command "ze-addressgroup:clear";
                 description "Cancels any in-flight fetch, writes a durable clear
                              tombstone that pauses automatic polling, removes the
                              stored dataset and DNS answers, notifies consumers,
@@ -89,9 +87,7 @@ module ze-address-group-cmd {
                         length "1..255";
                     }
                     mandatory true;
-                    description "Name of a configured URL- or DNS-sourced policy
-                                 address group. Static cidr-only groups and unknown
-                                 names are refused.";
+                    description "Name of a configured URL- or DNS-sourced policy address group. Static cidr-only groups and unknown names are refused.";
                     ze:help "Sourced policy address-group name.";
                 }
             }

@@ -1,0 +1,59 @@
+# Test: `ze config validate` refuses unsupported URL schemes (ftp://, file://)
+#       and malformed scheme-less URLs offline while accepting both http://
+#       and https:// without warnings.
+# Question: Does offline YANG schema validation behind `ze config validate`
+#           reject non-HTTP(S) schemes and malformed URLs on `policy address-group
+#           <name> url` while accepting http:// and https:// cleanly? A unit test
+#           of validateURL alone does not prove the compiled YANG pattern is
+#           enforced in offline validation.
+# VALIDATES: spec-firewall-remote-group AC-21 (offline URL scheme validation).
+# PREVENTS: unsupported schemes such as ftp:// or malformed URLs passing
+#           `ze config validate` or http:// triggering a warning.
+
+stdin=ftp:terminator=EOF_FTP
+policy {
+	address-group bad-ftp {
+		url "ftp://lists.example.net/drop.txt";
+	}
+}
+EOF_FTP
+
+stdin=file:terminator=EOF_FILE
+policy {
+	address-group bad-file {
+		url "file:///etc/hosts";
+	}
+}
+EOF_FILE
+
+stdin=malformed:terminator=EOF_BAD
+policy {
+	address-group bad-url {
+		url "lists.example.net/drop.txt";
+	}
+}
+EOF_BAD
+
+stdin=valid-schemes:terminator=EOF_OK
+policy {
+	address-group plain-http {
+		url "http://lists.example.net/drop.txt";
+	}
+	address-group secure-https {
+		url "https://lists.example.net/drop.txt";
+	}
+}
+EOF_OK
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=ftp:exit=1
+expect=stdout:contains=url
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=file:exit=1
+expect=stdout:contains=url
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=malformed:exit=1
+expect=stdout:contains=url
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=valid-schemes:exit=0
+expect=stdout:contains=configuration valid
+reject=stdout:contains=warning

@@ -520,9 +520,9 @@ func TestCommandNamesMatchCompiledYANGTree(t *testing.T) {
 	walk(nil, addressgroupyang.ZeAddressGroupCmd.Nodes)
 
 	want := map[string]yangCmd{
-		cmdShowAddressGroup:   {wireMethod: "ze-address-group:show", mandatoryName: false},
-		cmdUpdateAddressGroup: {wireMethod: "ze-address-group:update", mandatoryName: true},
-		cmdClearAddressGroup:  {wireMethod: "ze-address-group:clear", mandatoryName: true},
+		cmdShowAddressGroup:   {wireMethod: "ze-addressgroup:show", mandatoryName: false},
+		cmdUpdateAddressGroup: {wireMethod: "ze-addressgroup:update", mandatoryName: true},
+		cmdClearAddressGroup:  {wireMethod: "ze-addressgroup:clear", mandatoryName: true},
 	}
 	if len(found) != len(want) {
 		t.Fatalf("compiled YANG commands = %+v, want %+v", found, want)

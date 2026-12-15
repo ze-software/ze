@@ -40,18 +40,18 @@ func init() {
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{
-			WireMethod:    "ze-address-group:show",
+			WireMethod:    "ze-addressgroup:show",
 			Handler:       forwardShowAddressGroup,
 			PluginCommand: cmdShowAddressGroup,
 		},
 		pluginserver.RPCRegistration{
-			WireMethod:    "ze-address-group:update",
+			WireMethod:    "ze-addressgroup:update",
 			Handler:       forwardUpdateAddressGroup,
 			PluginCommand: cmdUpdateAddressGroup,
 			Complete:      completeGroupName,
 		},
 		pluginserver.RPCRegistration{
-			WireMethod:    "ze-address-group:clear",
+			WireMethod:    "ze-addressgroup:clear",
 			Handler:       forwardClearAddressGroup,
 			PluginCommand: cmdClearAddressGroup,
 			Complete:      completeGroupName,

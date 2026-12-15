@@ -638,10 +638,11 @@ func runEngine(conn net.Conn) int {
 		j := sdk.NewJournal()
 		err := j.Record(
 			func() error {
-				if applyErr := registerConfigTables(cfg); applyErr != nil {
+				snap, applyErr := reader.applyAndInstallVerifiedConfig(context.Background(), cfg)
+				if applyErr != nil {
 					return fmt.Errorf("firewall reload: %w", applyErr)
 				}
-				previousSnap = reader.installVerifiedConfig(context.Background(), cfg)
+				previousSnap = snap
 				snapRecorded = true
 				return nil
 			},
@@ -650,15 +651,12 @@ func runEngine(conn net.Conn) int {
 				if previousCfg != nil {
 					previous = previousCfg
 				}
-				prevTables := previous.Tables
 				if snapRecorded {
-					prevTables = assembleDesiredFirewallTables(previous.StaticTables, previousSnap.enforcedSourcedTables)
-				}
-				if rollbackErr := registerFirewallAndHelperTables(prevTables, previous.HelperTables, previous.Helpers); rollbackErr != nil {
+					if rollbackErr := reader.rollbackAndRestoreSnapshot(context.Background(), previous, previousSnap); rollbackErr != nil {
+						return fmt.Errorf("firewall rollback: %w", rollbackErr)
+					}
+				} else if rollbackErr := registerFirewallAndHelperTables(previous.Tables, previous.HelperTables, previous.Helpers); rollbackErr != nil {
 					return fmt.Errorf("firewall rollback: %w", rollbackErr)
-				}
-				if snapRecorded {
-					reader.restoreSnapshot(context.Background(), previousSnap)
 				}
 				if previousCfg != nil {
 					activeCfg.Store(previousCfg)
