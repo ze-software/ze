@@ -309,13 +309,15 @@ registers its YANG module. The command-contract gate
 
 | WireMethod | YANG path | Selector? |
 |------------|-----------|-----------|
-| `ze-bgp:peer-list` | `show bgp peer` | No (narrows via `\| limit peer <sel>`, full detail via `\| extensive`) |
+| `ze-bgp:peers` | `show bgp peer` | No (narrows via `\| limit peer <sel>`, full row by default; lazy branches via `\| depth <n>` / `\| recursive`) |
 | `ze-bgp:peer-teardown` | `request peer teardown` | Yes (`RequiresSelector: true`) |
 | `ze-cmd:show-version` | `show version` | No |
 | `ze-cmd:show-warnings` | `show warnings` | No |
 | `ze-env:show-list` | `show env list` | No (local handler; `ze-env-cmd.yang` is registered from `internal/plugins/env/yang`) |
 
-<!-- source: internal/component/plugin/all/testdata/wire-methods.snapshot -- ze-bgp:peer-teardown -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- wireBgpPeers, handleBgpPeers -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
+<!-- source: internal/component/plugin/all/testdata/wire-methods.snapshot -- ze-bgp:peers, ze-bgp:peer-teardown -->
 <!-- source: internal/component/plugin/server/rpc_register.go -- OwnerPrefix -->
 
 ## Conventions
