@@ -49,7 +49,8 @@ type ReviewResult struct {
 //
 // A REMOVED spec file is the closure, and it is the only signal. Removals still
 // refuse a second one: one commit closes one spec. A removal that is a move
-// between release buckets or a rename is no closure (specpath.ClosedStems).
+// between release buckets, a rename or a split is no closure
+// (specpath.ClosedStems).
 //
 // A journal row is evidence ABOUT a spec and never says the spec is closing.
 // Reading a row as a closure fired outside its own population for a year, in

@@ -30,22 +30,28 @@ type Sides struct {
 // deletes.
 //
 // A REMOVED spec file is the closure, and it is the only signal. A removal that
-// relocatedSpecs or renamedSpecs explains is no closure.
+// relocatedSpecs, renamedSpecs or splitSpecs explains is no closure.
 //
 // This is the one statement of the rule. The commit gate applies it to the
 // commit in hand and to a commit a discharge re-derives months later, and the
 // record of closed specs (internal/le/spec/status) applies it to every commit
 // of the history, so none of them holds a copy. Each caller supplies the sides
 // it can see: a prepared commit reads HEAD and the working tree, a landed
-// commit reads its parent and itself, and the rename judgement is the same
-// over either pair. The gate's own refusal of a second closure in one commit
-// is the gate's, not the rule's: history holds commits that closed several.
+// commit reads its parent and itself, and the rename and split judgements are
+// the same over either pair. The gate's own refusal of a second closure in one
+// commit is the gate's, not the rule's: history holds commits that closed
+// several.
 func ClosedStems(paths, removed []string, sides Sides) ([]string, error) {
 	moved := relocatedSpecs(paths, removed)
-	renamed, err := renamedSpecs(paths, removed, moved, sides)
+	added, err := addedSpecTexts(paths, removed, moved, sides)
 	if err != nil {
 		return nil, err
 	}
+	renamed, err := renamedSpecs(removed, moved, added, sides)
+	if err != nil {
+		return nil, err
+	}
+	split := splitSpecs(removed, moved, renamed, added)
 	var stems []string
 	for _, path := range removed {
 		if _, isSpec := HistoricalBucket(path); !isSpec {
@@ -54,7 +60,10 @@ func ClosedStems(paths, removed []string, sides Sides) ([]string, error) {
 		if moved[filepath.Base(path)] {
 			continue
 		}
-		if renamed[path] {
+		if _, isRenamed := renamed[path]; isRenamed {
+			continue
+		}
+		if split[path] {
 			continue
 		}
 		if stem := Stem(path); !slices.Contains(stems, stem) {
@@ -110,7 +119,8 @@ func relocatedSpecs(paths, removed []string) map[string]bool {
 }
 
 // renamedSpecs answers the removed spec paths this commit RENAMES rather than
-// closes (Thomas, 2026-10-18: a rename is allowed and is not a closure).
+// closes (Thomas, 2026-10-18: a rename is allowed and is not a closure), each
+// with the added spec it was renamed to.
 //
 // A removed spec is renamed only when the commit adds exactly one NEW spec, one
 // its parent does not hold, whose text equals the removed spec's text at the
@@ -123,12 +133,10 @@ func relocatedSpecs(paths, removed []string) map[string]bool {
 // its work elsewhere, never its text verbatim under a new name.
 //
 // A relocation (moved) is judged before this and is never a rename candidate
-// on either side.
-func renamedSpecs(paths, removed []string, moved map[string]bool, sides Sides) (map[string]bool, error) {
+// on either side: added (addedSpecTexts) already leaves its target out.
+func renamedSpecs(removed []string, moved map[string]bool, added map[string]string, sides Sides) (map[string]string, error) {
 	gone := make([]string, 0, len(removed))
-	removedSet := make(map[string]bool, len(removed))
 	for _, path := range removed {
-		removedSet[path] = true
 		if _, isSpec := HistoricalBucket(path); !isSpec {
 			continue
 		}
@@ -136,11 +144,7 @@ func renamedSpecs(paths, removed []string, moved map[string]bool, sides Sides) (
 			gone = append(gone, path)
 		}
 	}
-	added, err := addedSpecTexts(paths, removedSet, moved, sides)
-	if err != nil {
-		return nil, err
-	}
-	renamed := make(map[string]bool)
+	renamed := make(map[string]string)
 	if len(gone) == 0 {
 		return renamed, nil
 	}
@@ -175,22 +179,155 @@ func renamedSpecs(paths, removed []string, moved map[string]bool, sides Sides) (
 			continue
 		}
 		if claims[targets[0]] == 1 {
-			renamed[path] = true
+			renamed[path] = targets[0]
 		}
 	}
 	return renamed, nil
 }
 
+// SplitFromField is the metadata row by which a spec declares that it is one
+// of the specs a removed spec was split into. Its one value cell names that
+// spec by its file name without the suffix, `spec-<stem>`, bare or in back
+// quotes: `| Split from | `spec-show-rib-every-protocol` |`.
+const SplitFromField = "Split from"
+
+// splitPiecesMin is the fewest declaring specs a split takes. One new spec
+// that names a removed one is its continuation, which is a rename at most and
+// otherwise a closure that left follow-up work.
+const splitPiecesMin = 2
+
+// splitSpecs answers the removed spec paths this commit SPLITS rather than
+// closes (docs/contributing/spec-workflow.md: moving or splitting a spec is not
+// closure).
+//
+// A removed spec is split only when the commit adds at least splitPiecesMin
+// NEW specs, ones its parent does not hold (added, from addedSpecTexts), each
+// declaring in its metadata table one SplitFromField row that names the
+// removed spec (splitDeclaration). A spec that declares nothing, declares
+// another spec, or declares twice counts for nothing. A spec the parent
+// already holds is no piece however it reads, and neither is a relocation's
+// target nor a rename's target, each of which carries a spec of its own
+// forward. The failure this guards is a real closure passing as a split: a
+// closure removes its spec and adds no two new specs that each name it as
+// their origin in their own metadata.
+//
+// A relocation (moved) and a rename (renamed) are judged before this, so a
+// removal either of them explains is not judged here.
+func splitSpecs(removed []string, moved map[string]bool, renamed, added map[string]string) map[string]bool {
+	renameTargets := make(map[string]bool, len(renamed))
+	for _, target := range renamed {
+		renameTargets[target] = true
+	}
+	pieces := make(map[string]int)
+	for path, text := range added {
+		if renameTargets[path] {
+			continue
+		}
+		if origin, declared := splitDeclaration(text); declared {
+			pieces[origin]++
+		}
+	}
+
+	split := make(map[string]bool)
+	for _, path := range removed {
+		if _, isSpec := HistoricalBucket(path); !isSpec {
+			continue
+		}
+		if moved[filepath.Base(path)] {
+			continue
+		}
+		if _, isRenamed := renamed[path]; isRenamed {
+			continue
+		}
+		if pieces[Stem(path)] >= splitPiecesMin {
+			split[path] = true
+		}
+	}
+	return split
+}
+
+// splitDeclaration answers the stem of the spec text declares it was split
+// from, and whether it declares exactly one: the value of the one
+// SplitFromField row of its metadata table (MetadataSpan), read by
+// SplitFromValue. A table with no such row, two of them, or a row whose value
+// SplitFromValue refuses declares nothing, because a declaration that has to
+// be guessed at is no declaration.
+func splitDeclaration(text string) (stem string, declared bool) {
+	lines := strings.Split(text, "\n")
+	first, end, found := MetadataSpan(lines)
+	if !found {
+		return "", false
+	}
+	cells := ""
+	rows := 0
+	for _, line := range lines[first:end] {
+		field, rest, separated := MetadataRowField(line)
+		if !separated {
+			continue
+		}
+		if field != SplitFromField {
+			continue
+		}
+		rows++
+		cells = rest
+	}
+	if rows != 1 {
+		return "", false
+	}
+	return SplitFromValue(cells)
+}
+
+// SplitFromValue answers the stem a SplitFromField row names, from rest, the
+// row's text after its field cell (MetadataRowField), and whether the row is
+// well formed: exactly one value cell, closed by `|`, holding one spec name,
+// `spec-<stem>` bare or wholly in back quotes, with no suffix, blank, back
+// quote, pipe or slash in the stem. This is the one grammar of the row: the
+// split rule (splitDeclaration) reads it, and so does the spec-edit exemption
+// for an added row (internal/le/spec/status, ExemptRowAdded).
+func SplitFromValue(rest string) (stem string, ok bool) {
+	value, trailing, closed := strings.Cut(rest, "|")
+	if !closed {
+		return "", false
+	}
+	if strings.TrimSpace(trailing) != "" {
+		return "", false
+	}
+	origin := strings.TrimSpace(value)
+	if len(origin) > 1 {
+		if strings.HasPrefix(origin, "`") {
+			if strings.HasSuffix(origin, "`") {
+				origin = origin[1 : len(origin)-1]
+			}
+		}
+	}
+	stem, named := strings.CutPrefix(origin, namePrefix)
+	if !named {
+		return "", false
+	}
+	if stem == "" {
+		return "", false
+	}
+	if strings.ContainsAny(stem, " \t`|/") {
+		return "", false
+	}
+	// The row names the spec without its file suffix: `spec-x.md` is the
+	// file, not the name, and is refused rather than read as stem "x.md".
+	if strings.HasSuffix(stem, nameSuffix) {
+		return "", false
+	}
+	return stem, true
+}
+
 // addedSpecTexts answers the text of every spec the commit ADDS: named in the
 // population, not removed, not a relocation's target, and absent from the
 // parent.
-func addedSpecTexts(paths []string, removed, moved map[string]bool, sides Sides) (map[string]string, error) {
+func addedSpecTexts(paths, removed []string, moved map[string]bool, sides Sides) (map[string]string, error) {
 	added := make(map[string]string)
 	for _, path := range paths {
 		if _, isSpec := HistoricalBucket(path); !isSpec {
 			continue
 		}
-		if removed[path] {
+		if slices.Contains(removed, path) {
 			continue
 		}
 		if moved[filepath.Base(path)] {

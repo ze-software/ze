@@ -1,5 +1,5 @@
 // Design: docs/contributing/spec-workflow.md -- a relocation re-files a spec and edits no design
-// Related: specstatus.go -- metaSpan and rowField, the metadata table the re-filing rows sit in
+// Related: ../path/metadata.go -- MetadataSpan and MetadataRowField, the metadata table the re-filing rows sit in
 // Related: ../path/specpath.go -- ReferenceExpression and Cited, what a citation of a spec is and the path it names
 // Related: ../path/closure.go -- relocatedSpecs, the same move read from a commit's file population
 // Related: ../path/closedcitation.go -- ClosedCitation, the form that may replace the path of a closed spec
@@ -89,9 +89,9 @@ func RefileRow(text, field, value string) (string, bool) {
 		panic("BUG: specstatus.RefileRow: the value would break the metadata table")
 	}
 	lines := strings.Split(text, "\n")
-	first, end, _ := metaSpan(lines)
+	first, end, _ := specpath.MetadataSpan(lines)
 	for index := first; index < end; index++ {
-		named, _, separated := rowField(lines[index])
+		named, _, separated := specpath.MetadataRowField(lines[index])
 		if !separated {
 			continue
 		}
@@ -108,7 +108,7 @@ func RefileRow(text, field, value string) (string, bool) {
 // and including the pipe that closes its first cell, then the value, then
 // the rest of the row from the pipe that closes the value cell, so a cell
 // after it stays as written. A row whose value cell has no closing pipe gets
-// one. A carriage return the row ended with stays. rowField has already found
+// one. A carriage return the row ended with stays. specpath.MetadataRowField has already found
 // the pipe that closes the first cell.
 func refiledCell(row, value string) string {
 	ending := ""
@@ -180,7 +180,7 @@ func Relocated(before, after, file string, moves bool, holds func(path string) b
 	// and for one with no metadata table, so no row of either is re-filed.
 	first, end := 0, 0
 	if moves {
-		first, end, _ = metaSpan(old)
+		first, end, _ = specpath.MetadataSpan(old)
 	}
 	differing := 0
 	for index, line := range old {
@@ -217,11 +217,11 @@ func Relocated(before, after, file string, moves bool, holds func(path string) b
 // the metadata table. A row turned into another field is an edit: the field a
 // row names is part of the design's record, and only its value is re-filed.
 func refiledRow(row, written string) bool {
-	field, _, separated := rowField(row)
+	field, _, separated := specpath.MetadataRowField(row)
 	if !separated {
 		return false
 	}
-	other, _, separated := rowField(written)
+	other, _, separated := specpath.MetadataRowField(written)
 	if !separated {
 		return false
 	}

@@ -448,7 +448,13 @@ path before the script is written:
   occurrence of the old stem replaced by the new stem. Pairing is one to one.
   Other edits in a stem rename make the removal a closure: rename first and
   edit later (`renamedSpecs`, `docs/contributing/spec-workflow.md`).
-<!-- source: internal/le/spec/path/closure.go -- renamedSpecs -->
+  A removed spec is split, not closed, when the same commit adds two or more
+  specs absent at HEAD whose metadata tables each carry the one row
+  ``| Split from | `spec-<removed stem>` |``. Name every piece with `file` and
+  the original with `remove`, and give no `no-news`: a split closes no spec,
+  so it owes no review and no departure correction (`splitSpecs`,
+  `docs/contributing/spec-workflow.md`, "What each closure gate reads").
+<!-- source: internal/le/spec/path/closure.go -- renamedSpecs, splitSpecs -->
 
 - A directory. Scripts stage explicit files. A symlink is one Git entry and
   can be committed even when its target is absent.
@@ -626,7 +632,7 @@ is prepared, since that text is not its news. A closure that carries its own
 fragment and also gives `no-news` says two opposite things and is refused. A
 fragment whose `spec` key names another spec is refused, naming the key to
 set. `no-news` on a commit that closes no spec states nothing and is refused,
-naming the keyword to drop; a spec relocation or rename is not a closure.
+naming the keyword to drop; a spec relocation, rename or split is not a closure.
 
 Every commit that carries a file under `website/changes/fragments/`, a closure
 or not, has each one judged, so a fix outside a spec owes a valid fragment

@@ -489,7 +489,7 @@ func TestTheReadOnlyRecordSaysNotComputed(t *testing.T) {
 	// In this order: the absent case runs before any file is written.
 	for _, state := range []struct{ name, text string }{
 		{"absent", ""},
-		{"corrupt", "ze-closed-specs 1\ncommit nope\nend\n"},
+		{"corrupt", closedRecordHeader + "\ncommit nope\nend\n"},
 	} {
 		if state.text != "" {
 			writeRecordText(t, root, state.text)

@@ -1,13 +1,14 @@
-// Related: closure.go -- ClosedStems, relocatedSpecs, renamedSpecs
+// Related: closure.go -- ClosedStems, relocatedSpecs, renamedSpecs, splitSpecs, splitDeclaration
 //
 // The goal is the one rule every reader of a closure applies: a removed spec
-// is a closure, a move between buckets and a pure stem rename are not. Each
-// test drives ClosedStems over a population and two in-memory sides, so the
-// rule is judged without git; the commit gate's tests drive the same rule
-// through a fixture repository.
+// is a closure, a move between buckets, a pure stem rename and a declared
+// split are not. Each test drives ClosedStems over a population and two
+// in-memory sides, so the rule is judged without git; the commit gate's tests
+// drive the same rule through a fixture repository.
 package specpath
 
 import (
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -88,5 +89,151 @@ func TestASideThatCannotBeReadRefuses(t *testing.T) {
 	sides := Sides{Before: broken, After: broken}
 	if _, err := ClosedStems([]string{added, gone}, []string{gone}, sides); err == nil {
 		t.Fatal("ClosedStems answered over a side it could not read")
+	}
+}
+
+// splitPiece is a new spec's text that declares, in its metadata table, the
+// origin cell given: the Split from row a split piece carries.
+func splitPiece(stem, origin string) string {
+	return "# Spec: " + stem + "\n\n| Field | Value |\n|-------|-------|\n| Status | skeleton |\n" +
+		"| Split from | " + origin + " |\n\nCarry part of the work.\n"
+}
+
+// TestADeclaredSplitIsNoClosure: a removed spec whose work two new specs each
+// declare they were split from is split, not closed, whether the declaration
+// names it bare or in back quotes.
+// PREVENTS: the owner's split of a spec into a set being refused as a closure
+// with no review and an uncorrected departure (spec-workflow.md: moving or
+// splitting a spec is not closure).
+func TestADeclaredSplitIsNoClosure(t *testing.T) {
+	const gone = "plan/post-release/features/spec-whole.md"
+	const one = "plan/release/features/spec-whole-1-part.md"
+	const two = "plan/release/features/spec-whole-2-part.md"
+	sides := memorySides(map[string]string{gone: "# Spec: whole\n"}, map[string]string{
+		one: splitPiece("whole-1-part", "`spec-whole`"),
+		two: splitPiece("whole-2-part", "spec-whole"),
+	})
+	stems, err := ClosedStems([]string{one, two, gone}, []string{gone}, sides)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stems) != 0 {
+		t.Fatalf("ClosedStems = %v, want none: two new specs declare they split spec-whole", stems)
+	}
+}
+
+// TestWhatIsNoSplitStaysAClosure: each population short of a split, by one
+// condition, leaves the removal a closure. A real closure must never pass as
+// a split because some spec was added beside it.
+func TestWhatIsNoSplitStaysAClosure(t *testing.T) {
+	const gone = "plan/post-release/features/spec-whole.md"
+	const one = "plan/release/features/spec-whole-1-part.md"
+	const two = "plan/release/features/spec-whole-2-part.md"
+	declared := splitPiece("whole-1-part", "`spec-whole`")
+	for name, tc := range map[string]struct {
+		before map[string]string
+		second string
+	}{
+		"one declaring spec":                {second: ""},
+		"second spec declares nothing":      {second: "# Spec: whole-2-part\n\n| Field | Value |\n|-------|-------|\n| Status | skeleton |\n"},
+		"second spec declares another spec": {second: splitPiece("whole-2-part", "`spec-other`")},
+		"second spec held by the parent":    {before: map[string]string{two: "# Spec: whole-2-part\n"}, second: splitPiece("whole-2-part", "spec-whole")},
+		"second spec declares twice": {second: "# Spec: whole-2-part\n\n| Field | Value |\n|-------|-------|\n| Status | skeleton |\n" +
+			"| Split from | spec-whole |\n| Split from | spec-whole |\n"},
+		"declaration outside the metadata table": {second: "# Spec: whole-2-part\n\n| Field | Value |\n|-------|-------|\n| Status | skeleton |\n\n" +
+			"## Notes\n\n| Field | Value |\n|-------|-------|\n| Split from | spec-whole |\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			second := tc.second
+			before := map[string]string{gone: "# Spec: whole\n"}
+			maps.Copy(before, tc.before)
+			after := map[string]string{one: declared}
+			paths := []string{one, gone}
+			if second != "" {
+				after[two] = second
+				paths = append(paths, two)
+			}
+			stems, err := ClosedStems(paths, []string{gone}, memorySides(before, after))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := []string{"whole"}; !reflect.DeepEqual(stems, want) {
+				t.Fatalf("ClosedStems = %v, want %v: this population is no split", stems, want)
+			}
+		})
+	}
+}
+
+// TestASplitExcusesOnlyTheSpecItNames: of two removed specs, the one the new
+// specs declare they split is excused and the other still closes.
+func TestASplitExcusesOnlyTheSpecItNames(t *testing.T) {
+	const gone = "plan/post-release/features/spec-whole.md"
+	const finished = "plan/release/fixes/spec-finished.md"
+	const one = "plan/release/features/spec-whole-1-part.md"
+	const two = "plan/release/features/spec-whole-2-part.md"
+	sides := memorySides(map[string]string{gone: "# Spec: whole\n", finished: "# Spec: finished\n"}, map[string]string{
+		one: splitPiece("whole-1-part", "spec-whole"),
+		two: splitPiece("whole-2-part", "spec-whole"),
+	})
+	stems, err := ClosedStems([]string{one, two, gone, finished}, []string{gone, finished}, sides)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"finished"}; !reflect.DeepEqual(stems, want) {
+		t.Fatalf("ClosedStems = %v, want %v: only spec-whole was split", stems, want)
+	}
+}
+
+// TestARenameTargetIsNoSplitPiece: a spec that is another removal's rename
+// carries that spec forward, so its Split from row counts for nothing, and
+// with one other piece the split falls short and the removal closes. The
+// rename itself is unchanged.
+func TestARenameTargetIsNoSplitPiece(t *testing.T) {
+	const gone = "plan/post-release/features/spec-whole.md"
+	const renamedFrom = "plan/release/fixes/spec-old-name.md"
+	const renamedTo = "plan/release/fixes/spec-new-name.md"
+	const one = "plan/release/features/spec-whole-1-part.md"
+	// The renamed spec carries a body line of its own: splitPiece bodies differ
+	// only by stem, so without it old-name's text with its stem replaced would
+	// also equal the whole-1-part piece, and the one-to-one rename rule would
+	// (rightly) refuse a rename with two candidate targets.
+	oldText := splitPiece("old-name", "spec-whole") + "Work only the renamed spec carries.\n"
+	sides := memorySides(map[string]string{gone: "# Spec: whole\n", renamedFrom: oldText}, map[string]string{
+		renamedTo: strings.ReplaceAll(oldText, "old-name", "new-name"),
+		one:       splitPiece("whole-1-part", "spec-whole"),
+	})
+	stems, err := ClosedStems([]string{renamedTo, one, gone, renamedFrom}, []string{gone, renamedFrom}, sides)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"whole"}; !reflect.DeepEqual(stems, want) {
+		t.Fatalf("ClosedStems = %v, want %v: old-name is renamed, and spec-whole has one piece", stems, want)
+	}
+}
+
+// TestASplitDeclarationNamesOneSpec pins the form of the Split from cell: the
+// removed spec's file name without its suffix, bare or wholly in back quotes,
+// and nothing else.
+func TestASplitDeclarationNamesOneSpec(t *testing.T) {
+	for origin, want := range map[string]string{
+		"spec-whole":    "whole",
+		"`spec-whole`":  "whole",
+		"`spec-whole":   "",
+		"spec-whole.md": "",
+		"plan/post-release/features/spec-whole.md": "",
+		"whole":                     "",
+		"spec-":                     "",
+		"``":                        "",
+		"spec-whole and spec-other": "",
+		"spec-whole | spec-other":   "",
+	} {
+		stem, declared := splitDeclaration(splitPiece("piece", origin))
+		if declared != (want != "") {
+			t.Errorf("splitDeclaration(%q) declared = %v, want %v", origin, declared, want != "")
+			continue
+		}
+		if stem != want {
+			t.Errorf("splitDeclaration(%q) = %q, want %q", origin, stem, want)
+		}
 	}
 }

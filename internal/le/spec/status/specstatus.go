@@ -107,7 +107,7 @@ func MetadataStatus(content string) (string, error) {
 	status := ""
 	count := 0
 	for _, row := range rows {
-		field, rest, separated := rowField(row)
+		field, rest, separated := specpath.MetadataRowField(row)
 		if !separated {
 			continue
 		}
@@ -170,53 +170,15 @@ func skeletonStale(updated string, now time.Time) bool {
 	return ageDays > float64(SkeletonTTLDays)
 }
 
-// headerRE matches the header row of a spec's metadata table.
-var headerRE = regexp.MustCompile(`^\|\s*Field\s*\|\s*Value\s*\|`)
-
 // metaRows returns the body rows of a spec's metadata table and reports whether
 // that table was found.
 //
-// The scan is anchored on the "| Field | Value |" header row rather than on a
-// line count, because plan/templates/TEMPLATE.md opens with a six-line authoring comment
-// that pushes the table past any fixed window. It stops at the first "## "
-// heading and at the first line that leaves the table, so the trailing header
-// rows of the Assumptions, TDD and Interop tables further down the file are
-// never matched.
+// Where the table starts and ends is specpath.MetadataSpan, the one statement
+// of its extent, which the split rule of a closure reads too.
 func metaRows(content string) ([]string, bool) {
 	lines := strings.Split(content, "\n")
-	first, end, found := metaSpan(lines)
+	first, end, found := specpath.MetadataSpan(lines)
 	return lines[first:end], found
-}
-
-// metaSpan answers where the body rows metaRows returns sit in lines, as the
-// half-open range first to end, and whether the table was found. The range is
-// empty when it was not. The relocation rule (Relocated) reads it to tell a
-// metadata row from a row of the same shape further down the file.
-func metaSpan(lines []string) (first, end int, found bool) {
-	for index, line := range lines {
-		if strings.HasPrefix(line, "## ") {
-			break
-		}
-		if !found {
-			if headerRE.MatchString(line) {
-				found = true
-				first, end = index+1, index+1
-			}
-			continue
-		}
-		if !strings.HasPrefix(strings.TrimSpace(line), "|") {
-			break
-		}
-		end = index + 1
-	}
-	return first, end, found
-}
-
-// rowField answers the field a metadata row names, the text after its first
-// cell, and whether the row separates the two with a `|`.
-func rowField(row string) (field, rest string, separated bool) {
-	field, rest, separated = strings.Cut(strings.TrimPrefix(strings.TrimSpace(row), "|"), "|")
-	return strings.TrimSpace(field), rest, separated
 }
 
 // metaField returns the value of one metadata field from the rows metaRows

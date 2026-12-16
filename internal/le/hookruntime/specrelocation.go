@@ -37,7 +37,8 @@ type relocationState struct {
 }
 
 // relocated answers whether the write of this call only re-files specs, only
-// adds a spec's Subsystem row, or both, and the metadata rows it rewrote or
+// adds a spec's Subsystem row, or both, or only adds a spec's Split from row
+// (specstatus.ExemptRowAdded), and the metadata rows it rewrote or
 // added, one a line: the only prose such a write adds. The gates that judge a
 // design ask it and stand aside for such a write, because it edits no design:
 // the text they would refuse is text the spec already held. A gate that judges
@@ -62,9 +63,12 @@ func (ctx context) relocated() (rows string, only bool) {
 // (specstatus.Relocated). A cited spec is filed where the write says when the
 // checkout holds a file there, or when it is the spec this write creates.
 // A spec whose base holds no Subsystem row may gain one in its metadata table
-// (specstatus.SubsystemAdded): the text without that row must be the base
+// (specstatus.ExemptRowAdded): the text without that row must be the base
 // itself, or a relocation of it, as the commit gate reads the same write
 // (internal/le/commit, specTextUnedited), and the row joins the rows answered.
+// A spec whose base holds no Split from row may gain one with a value the
+// split rule reads, and only alone: the text without it must be the file as
+// it is on disk, written in place.
 // A base holding a merge conflict over the Subsystem row alone is read
 // without that block (specstatus.SubsystemConflictRemoved), so resolving the
 // conflict to one row is the same row-only write.
@@ -100,20 +104,41 @@ func writeRelocation(ctx context) (rows string, only bool) {
 	if resolved, conflicted := specstatus.SubsystemConflictRemoved(before); conflicted {
 		base = resolved
 	}
-	unrowed, added := specstatus.SubsystemAdded(base, proposed)
+	unrowed, withMove, added := specstatus.ExemptRowAdded(base, proposed)
 	if !added {
 		return judgeRelocation(checkout.root, file, before, proposed, moves)
 	}
-	row := subsystemRow(proposed, unrowed)
-	// A spec that only gains its Subsystem row adds no design: the row names
-	// the component the homepage countdown counts it in. A rebase conflict
-	// over that row, resolved to one row, adds none either.
-	if !moves {
+	row := addedRow(proposed, unrowed)
+	if withMove {
+		// A spec that only gains its Subsystem row adds no design: the row
+		// names the component the homepage countdown counts it in. A rebase
+		// conflict over that row, resolved to one row, adds none either. A
+		// move that also adds the row is judged as a relocation of base.
+		if moves {
+			return rowRelocation(checkout.root, file, base, unrowed, row, moves)
+		}
 		if unrowed == base {
 			return row, true
 		}
+		return rowRelocation(checkout.root, file, base, unrowed, row, moves)
 	}
-	rows, only = judgeRelocation(checkout.root, file, base, unrowed, moves)
+	// A Split from row passes only alone: no move, no conflict resolution and
+	// no other changed line (Thomas, 2026-12-16). The commit gate's split
+	// rule still judges the split it declares.
+	if moves {
+		return "", false
+	}
+	if unrowed != before {
+		return "", false
+	}
+	return row, true
+}
+
+// rowRelocation judges unrowed, the written text without row, the Subsystem
+// row the write added, as a relocation of base (judgeRelocation), and answers
+// the rows that relocation rewrote with row joined to them.
+func rowRelocation(root, file, base, unrowed, row string, moves bool) (rows string, only bool) {
+	rows, only = judgeRelocation(root, file, base, unrowed, moves)
 	if !only {
 		return "", false
 	}
@@ -123,10 +148,10 @@ func writeRelocation(ctx context) (rows string, only bool) {
 	return rows + "\n" + row, true
 }
 
-// subsystemRow answers the line of proposed that unrowed lacks: the Subsystem
-// row specstatus.SubsystemAdded removed, the one line it removes, so unrowed
+// addedRow answers the line of proposed that unrowed lacks: the exempt row
+// specstatus.ExemptRowAdded removed, the one line it removes, so unrowed
 // holds every other line of proposed in order.
-func subsystemRow(proposed, unrowed string) string {
+func addedRow(proposed, unrowed string) string {
 	lines := strings.Split(proposed, "\n")
 	for index, line := range strings.Split(unrowed, "\n") {
 		if lines[index] != line {

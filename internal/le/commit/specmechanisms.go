@@ -73,7 +73,8 @@ func specMechanismsRefusal(root string, paths, removed []string, selection hunks
 // text with its stem replaced by path's stem, or either of them with nothing
 // changed but where specs are filed (specstatus.Relocated, the rule the write
 // hooks ask too), each also with one Subsystem row added to its metadata
-// table (specstatus.SubsystemAdded). A removed spec of the same file name is the spec moving
+// table, or HEAD's text at path with only one Split from row added to it
+// (specstatus.ExemptRowAdded). A removed spec of the same file name is the spec moving
 // between buckets, whose Priority and Release reason rows may change with it.
 // A cited spec is filed at a path this commit carries, or at one HEAD holds
 // and this commit does not remove. A closed citation replaces a path when
@@ -92,10 +93,15 @@ func specTextUnedited(root, head, path, text string, paths, removed []string, si
 	closed := specClosed(root, head, paths, sides)
 	if present {
 		// A spec that only gains its Subsystem row adds no design: the row
-		// names the component the homepage countdown counts it in.
-		unrowed, added := specstatus.SubsystemAdded(before, text)
+		// names the component the homepage countdown counts it in. Nor does
+		// one that only gains its Split from row, which the split rule
+		// (specpath.ClosedStems) judges; that row passes only alone.
+		unrowed, withMove, added := specstatus.ExemptRowAdded(before, text)
 		if added && unrowed == before {
 			return true, ""
+		}
+		if !withMove {
+			unrowed = text
 		}
 		if _, only := specstatus.Relocated(before, unrowed, path, false, filed, closed); only {
 			return true, ""
@@ -121,8 +127,11 @@ func specTextUnedited(root, head, path, text string, paths, removed []string, si
 			continue
 		}
 		// A move may add the Subsystem row too, so the moved text is judged
-		// without the row it gained.
-		unrowed, _ := specstatus.SubsystemAdded(old, text)
+		// without the row it gained. A Split from row never rides a move.
+		unrowed, withMove, _ := specstatus.ExemptRowAdded(old, text)
+		if !withMove {
+			unrowed = text
+		}
 		if _, only := specstatus.Relocated(old, unrowed, path, true, filed, closed); only {
 			return true, ""
 		}

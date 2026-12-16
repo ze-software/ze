@@ -159,7 +159,7 @@ func newsFragmentRefusal(root string, options *Options, paths, removed []string,
 		return "", err
 	}
 	// The closure is read as the review gate reads it: from HEAD and the
-	// selected working-tree blobs, so a relocation or a rename is no closure
+	// selected working-tree blobs, so a relocation, a rename or a split is no closure
 	// here either (closedSpecStem).
 	stem, err := closedSpecStem(paths, removed, workingTreeSides(root, content.before, selection))
 	if err != nil {
@@ -169,7 +169,7 @@ func newsFragmentRefusal(root string, options *Options, paths, removed []string,
 	if stem == "" {
 		if noNews {
 			return "", errors.New(keywordNoNews + " was given to a commit that closes no spec, so it states nothing " +
-				"(no spec is removed, or the removal is a relocation or a rename): drop " + keywordNoNews +
+				"(no spec is removed, or the removal is a relocation, a rename or a split): drop " + keywordNoNews +
 				" and prepare the commit again")
 		}
 		return "", nil

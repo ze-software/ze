@@ -204,11 +204,13 @@ moves, is the `Priority` or the `Release reason` row of its metadata table.
 The base is the file on disk, or, for a spec the checkout does not hold yet,
 the text HEAD holds for the same file name in exactly one other bucket.
 `docs/contributing/spec-workflow.md`, "Moving a spec between queues", holds
-the table of bases and what each gate does.
+the table of bases and what each gate does. An added `Subsystem` row, or a
+lone well-formed `Split from` row with no other changed line, is read as a
+relocation too (`specstatus.ExemptRowAdded`).
 
 | Gate | On a relocation |
 |---|---|
-| `writeLineCitation` | Reads the rewritten metadata rows only. |
+| `writeLineCitation` | Reads the rewritten metadata rows, and an added `Subsystem` or `Split from` row, only. |
 | `writeDesignEvidence`, `writeSpecDoorsRead`, `writeSpecMechanisms`, `writeSpecReady` | Stand aside. |
 | `validate-spec` (`hookValidateSpec`, after the write) | Reports nothing when the spec differs from its committed text by a relocation alone (`landedRelocation`). |
 | `writeSpecWIP` and every check that judges the path or the caller | Judge the write as before. |
@@ -219,6 +221,7 @@ read is no base.
 
 <!-- source: internal/le/hookruntime/specrelocation.go -- relocated, writeRelocation, landedRelocation, committedSpec -->
 <!-- source: internal/le/spec/status/relocation.go -- Relocated -->
+<!-- source: internal/le/spec/status/subsystem.go -- ExemptRowAdded -->
 
 ### Move to ready of an approved design (`internal/le/hookruntime/specapprovedready.go`)
 

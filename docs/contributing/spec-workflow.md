@@ -59,7 +59,7 @@ for a spec with no row.
 
 An edit that only adds one `Subsystem` row to a header table that had none
 adds no design, and neither does a move that adds the row
-(`specstatus.SubsystemAdded`). The pre-write hooks read such a write as they
+(`specstatus.ExemptRowAdded`). The pre-write hooks read such a write as they
 read a relocation (`writeRelocation`, "Moving a spec between queues"): the
 gates that judge a design stand aside for it, the door and Design decisions
 reads, the source reads and cited paths, the Existing Mechanisms section and
@@ -73,8 +73,22 @@ judge its Existing Mechanisms either, and still refuses a `Subsystem` value
 the spec's tree does not admit: an unknown id anywhere, and a component
 after the release in a release spec. The row
 plus any other changed line is an edit, judged by every gate.
-<!-- source: internal/le/spec/status/subsystem.go -- SubsystemAdded, SubsystemRows, SubsystemConflictRemoved -->
-<!-- source: internal/le/hookruntime/specrelocation.go -- writeRelocation, subsystemRow -->
+
+One added `Split from` row, naming the spec this one was split from ("What
+each closure gate reads"), adds no design either, and the same gates read it
+the same way, `writeLineCitation` judging the row. It passes only alone: one
+row, in the header table, to a table that held no `Split from` row, with a
+value `specpath.SplitFromValue` accepts, and no other changed line, no move
+and no conflict resolution in the same write. A second `Split from` row, a
+row below the header table, a malformed value, or the row with any other
+change is an edit, judged by every gate. The commit gate does not judge the
+spec's Existing Mechanisms for it either, and its split rule
+(`specpath.ClosedStems`) still judges the split itself: the row declares a
+split only in the commit that removes the named spec.
+<!-- source: internal/le/spec/status/subsystem.go -- ExemptRowAdded, SubsystemRows, SubsystemConflictRemoved -->
+<!-- source: internal/le/hookruntime/specrelocation.go -- writeRelocation, addedRow -->
+<!-- source: internal/le/spec/path/closure.go -- SplitFromValue -->
+<!-- source: internal/le/commit/specmechanisms.go -- specTextUnedited -->
 
 <!-- source: internal/le/spec/status/specstatus.go -- ResolveRFCGaps, UnknownRFCGap -->
 <!-- source: internal/le/hookruntime/lifecycle.go -- validateSpecRFCGaps -->
@@ -740,7 +754,9 @@ derive from it. Lifecycle status is independent of placement.
 Current inventory refuses specs at the root or in the retired `immediate`,
 `pre-release` and `to-review` directories; it never quietly omits them.
 Duplicate stems are errors. A filename remains the identity when work moves,
-and moving or splitting a spec is not closure.
+and moving or splitting a spec is not closure. A split removes the original
+spec in the commit that adds its pieces, and each piece declares the split in
+a `Split from` metadata row ("What each closure gate reads").
 
 Priority ranks work within the queue, but dependencies take precedence. A
 required behavior of an implemented capability cannot be deferred as an absent
@@ -901,7 +917,7 @@ The base text, and what "filed" means, follow from what the asker can see:
 
 | Asker | Base text | A spec is filed at a path when |
 |-------|-----------|--------------------------------|
-| Pre-write hooks, a file on disk (`writeRelocation`) | The file as it is on disk. Only citation lines may differ, and one `Subsystem` row may be added to a header table that had none | A regular file is there |
+| Pre-write hooks, a file on disk (`writeRelocation`) | The file as it is on disk. Only citation lines may differ, and one `Subsystem` row may be added to a header table that had none; or one `Split from` row alone is added (above) | A regular file is there |
 | Pre-write hooks, a spec the checkout does not hold yet | The text HEAD holds for the same file name in exactly one other bucket directory (`committedSpec`) | A regular file is there, or the path is the spec being written |
 | Post-write validation (`landedRelocation`) | The text HEAD holds at the path. When HEAD holds none, the text of the same file name in exactly one other bucket | A regular file is there, or the path is the spec just written |
 | Commit gate (`specTextUnedited`) | The text HEAD holds at the path, or the text of a removed spec of the same file name | The commit carries a text there, or HEAD holds one and the commit does not remove it (`specFiled`) |
@@ -914,7 +930,7 @@ For a recognized relocation the gates do this:
 
 | Gate | On a relocation | Why |
 |------|-----------------|-----|
-| `writeLineCitation` | Reads the rewritten metadata rows, and an added `Subsystem` row, only | They are the only prose the write adds. A citation the text held before the move is not this write's |
+| `writeLineCitation` | Reads the rewritten metadata rows, and an added `Subsystem` or `Split from` row, only | They are the only prose the write adds. A citation the text held before the move is not this write's |
 | `writeDesignEvidence` | Stands aside | The write names no producer the text did not name before, so there is no new source to read, and a stale producer path is not resolved again |
 | `writeSpecDoorsRead` | Stands aside | The doors and the Design decisions sections bind a design being written, and no design line changes |
 | `writeSpecMechanisms` | Stands aside | The Existing Mechanisms section, the census, the criteria and the functional-proof reference are as HEAD holds them |
@@ -1097,7 +1113,7 @@ A closed spec's file is gone, so which children of a set closed is read from
 git history: every first-parent commit reachable from HEAD that removes a spec
 is judged by `specpath.ClosedStems`, the rule the commit gate applies (next
 section), with that commit's own blobs as the two sides. A move between
-buckets and a pure rename are not closures. A merge is judged by its diff
+buckets, a pure rename and a declared split are not closures. A merge is judged by its diff
 against its first parent.
 
 The answer is kept in one file every session of the checkout shares,
@@ -1105,7 +1121,7 @@ The answer is kept in one file every session of the checkout shares,
 so a record kept there would be walked again by each one.
 
 ```
-ze-closed-specs 1
+ze-closed-specs 2
 commit <the full commit id it was computed at>
 stem <stem>
 end
@@ -1196,7 +1212,33 @@ stem and added under another in the same commit is a RENAME, not a closure, and
 parent) and its text equals the removed spec's text at the parent with every
 occurrence of the old stem replaced by the new stem, and the pairing is one to
 one. Any other edit leaves the removal a closure, because the failure the rule
-guards is a real closure passing as a rename. Preparation records HEAD before
+guards is a real closure passing as a rename.
+
+A spec removed in the same commit that adds two or more new specs, each
+declaring that it was split from the removed spec, is a SPLIT, not a closure,
+and `splitSpecs` excludes it. The declaration is one row of the new spec's
+metadata table, the table `specpath.MetadataSpan` reads, naming the removed
+spec by its file name without `.md`, bare or in back quotes:
+
+```
+| Split from | `spec-<removed stem>` |
+```
+
+Every piece of the split carries the row, the umbrella of a set included. Each
+piece must be new (absent from the parent) and neither a relocation's nor a
+rename's target, and its row must be its table's only `Split from` row with
+one value cell naming one spec. A row further down the file, outside the
+metadata table, declares nothing, and neither does a prose mention of the
+split. One declaring spec is not enough: a closure that leaves one follow-up
+spec naming its origin is still a closure and owes its review, so the failure
+the rule guards, a real closure passing as a split, needs two specs that each
+declare it. A split removes the spec without its work being done, so it owes
+no closure gate: no review artifact, no departure correction, and no
+`no-news`, which a commit that closes no spec refuses.
+<!-- source: internal/le/spec/path/closure.go -- splitSpecs, splitDeclaration, SplitFromField -->
+<!-- source: internal/le/spec/path/metadata.go -- MetadataSpan, MetadataRowField -->
+
+Preparation records HEAD before
 content selection and reads whole files and hunks from immutable snapshots.
 Closure review judges the prospective tree: recorded HEAD, earlier script blocks
 in order, current snapshots and hunks, then removals

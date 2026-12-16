@@ -48,7 +48,7 @@ import (
 // corrupt, and the record is recomputed.
 const (
 	closedRecordName   = ".closed-specs"
-	closedRecordHeader = "ze-closed-specs 1"
+	closedRecordHeader = "ze-closed-specs 2"
 	closedRecordCommit = "commit "
 	closedRecordStem   = "stem "
 	closedRecordEnd    = "end"
@@ -59,7 +59,7 @@ const (
 const notComputed = "not computed"
 
 // ClosedSpecs is the record of which specs closed: the stems whose spec file a
-// commit removed and did not relocate or rename (specpath.ClosedStems), and the
+// commit removed and did not relocate, rename or split (specpath.ClosedStems), and the
 // commit the record was computed at.
 //
 // The zero value is the record not computed, and Known answers false for it:
@@ -237,9 +237,9 @@ func writableStem(stem string) bool {
 // bounded by the commits that touched the plan tree. A commit is judged only
 // when it removes a spec. Judging one resolves its parent's tree and reads the
 // parent's blob of every spec path the commit carries without removing, to
-// learn which are new; for each new spec it reads the commit's blob, and when
-// any is new it reads the parent's blob of each removed spec, for the rename
-// test.
+// learn which are new; for each new spec it reads the commit's blob, for the
+// rename and split tests, and when any is new it reads the parent's blob of
+// each removed spec, for the rename test.
 //
 // The first-parent line is the history this checkout's main holds, and a merge
 // is judged by its diff against its first parent, which is what it brought to
@@ -335,8 +335,9 @@ func (change closedCommit) removesSpec() bool {
 	return false
 }
 
-// sides reads a landed commit's rename evidence from its own blobs: its first
-// parent holds the removed spec's text and the commit holds the added spec's.
+// sides reads a landed commit's rename and split evidence from its own blobs:
+// its first parent holds the removed spec's text, and the commit holds the
+// added specs' texts and the Split from rows they declare.
 func (change closedCommit) sides(ctx context.Context, root string) specpath.Sides {
 	return specpath.Sides{Before: treeSide(ctx, root, change.parent), After: treeSide(ctx, root, change.commit)}
 }
