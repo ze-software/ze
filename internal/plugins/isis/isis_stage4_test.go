@@ -263,6 +263,13 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 		d := decls[i]
 		path := strings.Fields(d.Name)
 		require.NotNil(t, command.FindNode(tree, path), "command %q has no node in the registered command schema", d.Name)
+		// The hidden command of the isis provider of show rib is plumbing a
+		// show rib line is forwarded to, never typed: its node MUST be hidden,
+		// and every other command's node MUST NOT be.
+		if d.Name == cmdShowRIBProvider {
+			require.True(t, command.HiddenAtPath(tree, path), "command %q must be hidden", d.Name)
+			continue
+		}
 		require.False(t, command.HiddenAtPath(tree, path), "command %q must not be hidden", d.Name)
 		if strings.HasPrefix(d.Name, "show ") {
 			showFound[d.Name] = d
@@ -284,7 +291,7 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 	// 2. Stage 1 shape conversion succeeds on every declared command.
 	shapes, err := command.PluginShapesFromDecls(decls)
 	require.NoError(t, err)
-	require.Len(t, shapes, len(wantShow))
+	require.Len(t, shapes, len(wantShow)+1, "the six show isis* commands and the provider's hidden command declare a shape")
 
 	// 3. registry.Registration matches commandDecls() and pipeDecls() 100%.
 	reg := registry.Lookup(componentName)
@@ -308,6 +315,7 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 		"ze-isis:show-spf-log":    cmdShowSPFLog,
 		"ze-isis:clear-adjacency": cmdClearAdjacency,
 		"ze-isis:clear-counters":  cmdClearCounters,
+		"ze-isis:show-rib":        cmdShowRIBProvider,
 	} {
 		r, exists := byMethod[method]
 		require.True(t, exists, "missing builtin RPC %q", method)

@@ -34,6 +34,7 @@ import (
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	isisredistribute "github.com/ze-software/ze/internal/plugins/isis/redistribute"
 	"github.com/ze-software/ze/internal/plugins/isis/transport"
@@ -222,6 +223,11 @@ func registerISIS() {
 
 	// The dispatcher judges each typed selector before the command runs.
 	registerIdentityKinds()
+
+	// IS-IS answers `show rib isis` (show rib | limit protocol isis) as the
+	// isis protocol provider of show rib, through its hidden command
+	// (show_rib_provider.go).
+	command.RegisterProtocolProvider(ribProvider())
 
 	reg := registry.Registration{
 		Name:        componentName,
@@ -737,6 +743,17 @@ func commandDecls() []sdk.CommandDecl {
 				{Command: cmdShowSPFLog, Summary: "Show recent IS-IS SPF runs"},
 				{Command: cmdShowSPFLog + " | summary", Summary: "Show SPF run totals by level"},
 			},
+		},
+		{
+			// The hidden command of the isis provider of show rib: its answer
+			// is show rib's routes envelope, so it declares show rib's columns.
+			Name:  cmdShowRIBProvider,
+			Shape: shapeTab,
+			Columns: []string{
+				ribrows.KeyPrefix, ribrows.KeyFamily, ribrows.KeyProtocol, "selected", ribrows.KeyNextHop, colInterface,
+				"distance", "metric", "age", ribrows.KeyTable, "route-type", "hidden", "hidden-reason", "ecmp-paths",
+			},
+			AddressFields: []string{ribrows.KeyPrefix, ribrows.KeyNextHop},
 		},
 		{Name: cmdClearAdjacency},
 		{Name: cmdClearCounters},

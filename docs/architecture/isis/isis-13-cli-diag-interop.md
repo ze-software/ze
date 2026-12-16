@@ -10,6 +10,7 @@ canonical metric set, and registers config-sanity diagnostic codes.
 | Show and clear RPC proxies | `cmd_show.go` |
 | Engine-side snapshot render and clear | `show.go` |
 | Engine command dispatch | `register.go` |
+| The `isis` provider of `show rib` | `show_rib_provider.go` |
 | Config-sanity doctor check | `doctor.go` |
 | Owned diagnostic code metadata | `codes.go` |
 | SPF run log render | `spf/spflog.go` |
@@ -38,6 +39,56 @@ that the IS-IS plugin does not provide it. The refusal ends with
 **Never re-dispatch.** The builtin RPC and the engine command share the command
 string, so `Dispatch` re-matches the builtin and recurses to a stack overflow.
 The file header comment says so; keep it.
+
+## Decision: IS-IS routes are the isis provider of `show rib`
+
+IS-IS's computed routes have no `show isis` command. IS-IS registers the
+`isis` protocol provider of `show rib` from `init()`. The provider is keyed by
+the name IS-IS gave the redistribution protocol registry. It names the hidden
+command `show isis rib` and supports `ipv4/unicast` and `ipv6/unicast`. It adds
+no `| limit` key and no view. `show rib isis` and `show rib | limit protocol
+isis` are forwarded to the hidden command with every stage of the line except
+the one that selected the provider. Its node carries `ze:hidden`, and a
+builtin proxy forwards it to the plugin, as every other `show isis` command is
+forwarded, so the answer is the same when IS-IS runs forked. Typed directly,
+the dispatcher refuses it, and the fix is the canonical line.
+
+The answer is `show rib`'s routes envelope, read from the IPv4 and IPv6 SPF
+snapshots. Each equal-cost next hop of a route is one row. The core fields sit
+at top level:
+
+- `protocol` is `isis`.
+- `family` is the canonical name (`ipv4/unicast`, `ipv6/unicast`).
+- `prefix`, `next-hop`, `interface` and `metric` come from the route and its
+  next hop.
+- `selected` is true on every row, because SPF keeps one route per prefix.
+- `ecmp-paths` is the route's next-hop count when it has two or more, and null
+  otherwise.
+- `distance`, `age`, `route-type` and `hidden-reason` are null.
+- `hidden` is false.
+- `table` is `default`.
+
+An unsupported hop has a null `next-hop` and a null `interface`. That hop is an
+Up adjacency that cannot forward the family. The IS-IS fields go under
+`attributes`: `level`, `up-down`, `external`, `external-metric`,
+`unsupported`, and `internal-metric` on an external-metric route only.
+
+Beside `routes-total` (rows), `prefixes-total` (routes) and `routes-selected`,
+the answer counts routes by family (`routes-ipv4`, `routes-ipv6`) and by level
+(`routes-l1`, `routes-l2`). The generic `| status` and `| summary` of `show rib`
+answer the top-level counters, so these four counts are still answered now that
+`show isis route` is deleted. The forwarded keys `family`, `longest-match`,
+`exact`, `covering`, `longer`, `prefix`, `next-hop`, `protocol` and `table`, and
+the views `best`, `hidden`, `ecmp`, `totals` and `histogram`, narrow or replace
+the rows with the meaning they have on bare `show rib`. A key or view the
+provider does not know is refused. The provider builds its rows as
+`ribrows.Row` and applies the keys, the views and the envelope through
+`internal/core/rib/ribrows`, the package bare `show rib` uses, so it holds no
+copy of them. The four IS-IS counters are its prefix counters there.
+
+<!-- source: internal/plugins/isis/show_rib_provider.go -- ribProvider, showRIBProvider, parseRIBProviderQuery, ribProviderAnswer, appendRIBRows, ribPrefixCounters -->
+<!-- source: internal/plugins/isis/cmd_show.go -- forwardShowRIBProvider -->
+<!-- source: internal/plugins/isis/register.go -- registerISIS, commandDecls -->
 
 ## Decision: no per-component API YANG module
 

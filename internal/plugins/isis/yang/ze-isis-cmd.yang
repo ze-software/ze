@@ -13,7 +13,7 @@ module ze-isis-cmd {
     // show isis [neighbor | database | interface | hostname | spf-log]
     // and clear isis adjacency all and counters.
     revision 2026-12-16 {
-        description "Remove the route child of show isis together with its handler and its route-family value kind.";
+        description "Remove the route child of show isis together with its handler and its route-family value kind. Add the hidden rib child, the command a show rib line selecting the protocol isis is forwarded to.";
     }
     revision 2026-12-12 {
         description "The descriptions of show isis and its neighbor, database, route, interface, hostname and spf-log commands carry what the isis plugin declared for them before the command node became the one source of a command's help: the metric style in the overview, the array each answer is wrapped in, the neighbor rollup views, the family typed alone after show isis route, and the newest-first order of the bounded SPF history.";
@@ -84,6 +84,16 @@ hostnames array.";
 duration, and node count, newest first, from a bounded history, wrapped in an entries
 array.";
                 ze:help "Show recent IS-IS SPF runs.";
+            }
+            container rib {
+                config false;
+                ze:hidden true;
+                ze:command "ze-isis:show-rib";
+                description "Answers show rib isis, which the dispatcher forwards here with the operations
+of the line: the computed IS-IS routes of both families in the show rib routes envelope, one row per
+equal-cost next hop, the IS-IS fields under attributes. Typed directly it is refused; show rib isis
+is the line to type.";
+                ze:help "IS-IS routes for show rib isis (reached through show rib).";
             }
         }
     }

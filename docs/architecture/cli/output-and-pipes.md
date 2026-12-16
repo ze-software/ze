@@ -367,8 +367,9 @@ A command its owner opens to protocol providers answers for every protocol
 without naming one. Each protocol's plugin registers a provider on it, keyed
 by the command and the protocol, and `| limit protocol <p>` (or the one word
 `<command> <p>` its default selector rewrites to that stage) hands the whole
-query to `<p>`'s provider. No command is open to providers yet; `show rib` is
-the one this is built for.
+query to `<p>`'s provider. `show rib` is the command open to providers: its
+owner, `sysrib`, opens it, and IS-IS registers the `isis` provider on it
+(`docs/architecture/isis/isis-13-cli-diag-interop.md`).
 
 The line, not the command path, decides what may follow a pipe. A line that
 selects `<p>` reads one merged set: the command's own `| limit` keys and views

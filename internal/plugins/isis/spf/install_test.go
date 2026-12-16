@@ -167,8 +167,8 @@ func TestISISSPFRoute(t *testing.T) {
 
 	// Snapshot reflects the installed route.
 	snap := c.Snapshot()
-	if len(snap) != 1 || snap[0].Prefix != "10.30.0.0/24" || snap[0].Level != "l1" {
-		t.Errorf("snapshot = %+v, want one l1 route for 10.30.0.0/24", snap)
+	if len(snap) != 1 || snap[0].Prefix != pfx || snap[0].Level != Level1 {
+		t.Errorf("snapshot = %+v, want one l1 route for %s", snap, pfx)
 	}
 
 	// Stop forward-removes it.

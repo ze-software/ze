@@ -306,8 +306,8 @@ func BuildRoutes(results []*Result, graphs map[Level]*Graph, resolver NextHopRes
 	// lexicographic String() order (e.g. it orders "10.2.0.0/16" before
 	// "10.10.0.0/16", which a string sort reverses). That is harmless here: this
 	// order is non-load-bearing -- Apply re-derives the diff via prefix-keyed maps
-	// (DiffRoutes/IndexByPrefix), and the CLI Snapshot re-sorts by String() for
-	// display. We only need SOME stable total order, and Compare is the cheaper one.
+	// (DiffRoutes/IndexByPrefix), and Snapshot sorts again for the CLI. We
+	// only need SOME stable total order, and Compare is the cheaper one.
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].Prefix.Compare(out[j].Prefix) < 0
 	})
@@ -440,29 +440,34 @@ func IndexByPrefix(routes []RouteEntry) map[netip.Prefix]RouteEntry {
 
 // ---- Snapshot (the computed-route snapshot, rendered by isis-13) ----
 
-// RouteSnapshotEntry is one row of the computed-route snapshot: the prefix,
-// metric, level, up/down flag, and the resolved next-hops (address + interface).
-// Flat value with no pointers so it crosses the CLI/RPC boundary cleanly.
+// RouteSnapshotEntry is one route of the computed-route snapshot: the prefix,
+// metric, level, up/down flag, external provenance and the resolved next-hops.
+// It is a flat value that shares no memory with the Computer, so the `show rib`
+// provider (show_rib_provider.go) reads it without holding the Computer's lock.
 type RouteSnapshotEntry struct {
-	Prefix         string             `json:"prefix"`
-	Metric         uint64             `json:"metric"`
-	Level          string             `json:"level"`
-	UpDown         bool               `json:"up-down,omitempty"`
-	External       bool               `json:"external,omitempty"`
-	ExternalMetric bool               `json:"external-metric,omitempty"`
-	InternalMetric uint64             `json:"internal-metric,omitempty"`
-	NextHops       []RouteSnapshotHop `json:"next-hops"`
+	Prefix         netip.Prefix
+	Metric         uint64
+	Level          Level
+	UpDown         bool
+	External       bool
+	ExternalMetric bool
+	// InternalMetric is meaningful only where ExternalMetric is set
+	// (RouteEntry.InternalMetric).
+	InternalMetric uint64
+	NextHops       []RouteSnapshotHop
 }
 
-// RouteSnapshotHop is one next-hop in a snapshot row.
+// RouteSnapshotHop is one next-hop of a snapshot route. Addr is the invalid
+// address and Interface empty on an Unsupported hop (NextHop.Unsupported).
 type RouteSnapshotHop struct {
-	NextHop     string `json:"next-hop"`
-	Interface   string `json:"interface,omitempty"`
-	Unsupported bool   `json:"unsupported,omitempty"`
+	Addr        netip.Addr
+	Interface   string
+	Unsupported bool
 }
 
-// Snapshot renders a route set as the computed-route snapshot, sorted by prefix.
-// It is a pure projection of the installed RouteEntry set (the engine holds the
+// Snapshot renders a route set as the computed-route snapshot, in
+// netip.Prefix.Compare order (address family, then address, then length). It
+// is a pure projection of the installed RouteEntry set (the engine holds the
 // set and calls this for the CLI).
 func Snapshot(routes []RouteEntry) []RouteSnapshotEntry {
 	out := make([]RouteSnapshotEntry, 0, len(routes))
@@ -470,15 +475,15 @@ func Snapshot(routes []RouteEntry) []RouteSnapshotEntry {
 		hops := make([]RouteSnapshotHop, 0, len(r.NextHops))
 		for _, nh := range r.NextHops {
 			hops = append(hops, RouteSnapshotHop{
-				NextHop:     nh.Addr.String(),
+				Addr:        nh.Addr,
 				Interface:   nh.Interface,
 				Unsupported: nh.Unsupported,
 			})
 		}
 		out = append(out, RouteSnapshotEntry{
-			Prefix:         r.Prefix.String(),
+			Prefix:         r.Prefix,
 			Metric:         r.Metric,
-			Level:          r.Level.String(),
+			Level:          r.Level,
 			UpDown:         r.UpDown,
 			External:       r.External,
 			ExternalMetric: r.ExternalMetric,
@@ -486,6 +491,6 @@ func Snapshot(routes []RouteEntry) []RouteSnapshotEntry {
 			NextHops:       hops,
 		})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Prefix < out[j].Prefix })
+	sort.Slice(out, func(i, j int) bool { return out[i].Prefix.Compare(out[j].Prefix) < 0 })
 	return out
 }

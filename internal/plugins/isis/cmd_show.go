@@ -51,6 +51,8 @@ func init() {
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-interface", Handler: forwardShowInterface, PluginCommand: cmdShowInterface},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-hostname", Handler: forwardShowHostname, PluginCommand: cmdShowHostname},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-spf-log", Handler: forwardShowSPFLog, PluginCommand: cmdShowSPFLog},
+		// The hidden command `show rib isis` is forwarded to (show_rib_provider.go).
+		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-rib", Handler: forwardShowRIBProvider, PluginCommand: cmdShowRIBProvider},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:clear-adjacency", Handler: forwardClearAdjacency, PluginCommand: cmdClearAdjacency},
 		pluginserver.RPCRegistration{WireMethod: "ze-isis:clear-counters", Handler: forwardClearCounters, PluginCommand: cmdClearCounters},
 	)
@@ -84,6 +86,13 @@ func forwardShowHostname(ctx *pluginserver.CommandContext, _ command.ValidatedAr
 
 func forwardShowSPFLog(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forwardToISIS(ctx, cmdShowSPFLog)
+}
+
+// forwardShowRIBProvider is reached only by the dispatcher's provider
+// forwarding of a `show rib` line that selects isis, which hands it the
+// line's operations; typed directly, the dispatcher refuses it first.
+func forwardShowRIBProvider(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	return forwardToISIS(ctx, cmdShowRIBProvider)
 }
 
 func forwardClearAdjacency(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {

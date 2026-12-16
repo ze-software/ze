@@ -177,7 +177,7 @@ selectable result across the shards wins.
 `Path.HiddenBy` names the chain that hid it (`ChainRoleSource` or
 `ChainRoleCentral`), copied from the `RejectedBy` field of the verdict
 `Snapshot.Evaluate` returned. It is one byte, in `Equal` and out of `key()`, so
-`show rib candidates` reports the verdict the RIB acted on rather than a fresh
+`show rib` reports the verdict the RIB acted on rather than a fresh
 evaluation. A path no chain rejected carries `ChainRoleUnspecified`.
 
 The policy metrics are kept in the same shard lock as the upsert, with no
@@ -515,8 +515,51 @@ collects forwarding changes until the final permission sweep can replace each
 prefix's pending result. Only those final values are published and acknowledged.
 <!-- source: internal/component/sysrib/route_view_worker_operations.go -- Candidates, configure, candidates -->
 
+Bare `show rib` answers from that candidate scan, in either placement. Each
+scanned path becomes one flat row of the `routes` envelope, and a path with
+equal-cost next hops becomes one row per next hop. The counters
+`routes-total`, `prefixes-total` and `routes-selected` are taken after every
+`| limit` and view. Each prefix's rows are joined with the consumer's selected
+state under one read of it. The Loc-RIB's selected path carries `selected`,
+the group's member count in `ecmp-paths`, and the forwarding action and
+installed priority under `attributes`. Every member of the forwarding group
+`ecmpRIBGroup` joins to the winner is marked `selected` with the same count. A
+member from another protocol is shown by its own candidate row, so no path or
+next hop is listed twice. When the scan and the selected state name different
+winners, as they can while a change is in flight, no group is joined.
+Every row carries the fourteen core keys:
+
+- `prefix`, `family`, `protocol`, `selected`, `next-hop`, `interface`
+- `distance`, `metric`, `age`, `table`, `route-type`
+- `hidden`, `hidden-reason`, `ecmp-paths`
+
+A key the path holds no value for is JSON `null`. `age` is always `null`,
+because the Loc-RIB keeps no per-path age. `table` is always `default`, because
+the Loc-RIB holds main-table routes only. `route-type` is the OSPF path type,
+the field a `rib import` filter matches. `| limit` keys narrow the rows before
+any view runs. `| best`, `| hidden` and `| ecmp` keep the selected, hidden and
+equal-cost selected rows. `| totals` and `| histogram` replace the answer with
+the counters per protocol and family and the prefix count per prefix length.
+<!-- source: internal/component/sysrib/show_rib.go -- ShowRIB, showRIBAnswer, showRIBRowBuilder.prefixRows, parseShowRIBQuery -->
+
+The row, its null encoding, the `| limit` keys and the views are declared once,
+in `internal/core/rib/ribrows`, a core package that names no protocol. The
+system RIB builds its Loc-RIB rows and hands them to it, and every protocol
+provider of `show rib` does the same with its own rows, carrying its own
+fields under `attributes`. So every producer reads a key and applies a view
+the same way. A producer whose read is indexed asks the query for the prefix
+of `| limit exact`. A producer whose envelope carries counters of its own, as
+IS-IS counts its routes per family and per level, declares each as a prefix
+counter: a key and the test a prefix's first row must pass. `AnswerCounting`
+counts them over the rows the views kept and writes them as top-level keys
+after the envelope's own, where the generic `| status` and `| summary` read
+them. `| totals` and `| histogram` carry no producer counter.
+<!-- source: internal/core/rib/ribrows/row.go -- Core, Row, Distance -->
+<!-- source: internal/core/rib/ribrows/query.go -- Query.Add, Query.Exact, Query.Keeps -->
+<!-- source: internal/core/rib/ribrows/answer.go -- Answer, AnswerCounting, PrefixCounter, CountedRoutes, Narrow, RoutesOf, TotalsOf, HistogramOf -->
+
 Unknown system-RIB commands return a complete operator refusal listing
-`show rib`, `show rib candidates`, `show nexthop-table` and `show ecmp-groups`,
+`show rib`, `show nexthop-table` and `show ecmp-groups`,
 with `ze show rib` as the recovery command.
 <!-- source: internal/component/sysrib/register.go -- routeViewCommandHandler -->
 

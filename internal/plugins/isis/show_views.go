@@ -130,6 +130,8 @@ func (e *engine) executeCommand(cmd string, pipes []sdk.PipeOperation) (string, 
 		return e.showHostname(pipes)
 	case cmdShowSPFLog:
 		return e.showSPFLog(pipes)
+	case cmdShowRIBProvider:
+		return e.showRIBProvider(pipes)
 	case cmdClearAdjacency:
 		n := e.clearAdjacencies()
 		return rpc.StatusDone, clearResult{Action: cmdClearAdjacency, Cleared: n}, nil
