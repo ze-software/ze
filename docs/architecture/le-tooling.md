@@ -114,3 +114,57 @@ Claude/agent hook runtime.
 | `./le test weakened selftest` | Weakening detector refuses unapproved weakening and accepts approved records |
 | `./le test smoke check`, `./le test smoke selftest` | Every shipped plugin carries a valid `testdata/smoke.ci` fixture |
 | `./le doc check all` | Documentation links, source anchors, hierarchy, and consistency |
+
+## Codex CLI probe
+
+On Linux, run `codex --version` and `codex features list`. Use an empty trusted
+project and a fresh CODEX_HOME with a loopback Responses provider. In the
+project's `.codex/hooks.json`, put a synchronous command under each event in
+`hooks`, with an inner `hooks` list. Record its stdin, working directory and
+thread variable.
+
+Compare the file effects, next model request and session rollout by call ID.
+Grant trust only to the fixture handlers, and repeat without hook trust. These
+are observations of the local CLI, independent of whether Ze has installed
+handlers.
+
+The first run read x with cat, updated x and added y together. It then denied a
+shell call, a patch and a spawn, and then let a child run a command.
+The second repeated the read with exit 9, printed 200 lines with a 30-token
+budget, returned different hook decisions and continued one Stop. The third
+changed the command directory, ran a patch through a shell heredoc and
+polled a delayed command. The controls below identify the distinguishing
+observations. The [hook reference](https://developers.openai.com/codex/hooks/)
+describes other paths, including hosted tools outside local tool hooks.
+
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| Codex CLI 0.177.4 reports hooks stable and enabled here. The user hooks.json under CODEX_HOME had only an empty SessionStart list. | docs/architecture/le-tooling.md Codex CLI probe | verified: Compared version, feature list and user file before the probe. | 2026-12-14 |
+| The CLI loaded project .codex/hooks.json with trusted hooks. Project trust alone left the handlers inactive. | docs/architecture/le-tooling.md Codex CLI probe | verified: The same command ran without a single event in the unreviewed control. | 2026-12-14 |
+| Command hooks read a JSON object with hook_event_name, session_id, transcript_path, cwd and model. Tool events also had permission_mode, turn_id, tool_name, tool_input and tool_use_id. | docs/architecture/le-tooling.md Codex CLI probe | verified: Compared SessionStart and both tool events for the first read. | 2026-12-14 |
+| Child tool calls kept the parent session_id and added agent_id and agent_type. The child transcript_path identified the child thread. | docs/architecture/le-tooling.md Codex CLI probe | verified: Matched the returned child ID to SubagentStart and its shell events. | 2026-12-14 |
+| CODEX_THREAD_ID in the hook environment was absent or inherited unchanged across parent and child. The main tool shell instead received its thread ID. | docs/architecture/le-tooling.md Codex CLI probe | verified: Compared a clean environment, an inherited sentinel and shell output. | 2026-12-14 |
+| exec_command appeared as Bash with tool_input.command. The requested workdir became stdin cwd while the hook process stayed in the project directory. | docs/architecture/le-tooling.md Codex CLI probe | verified: Compared pwd in .codex with both recorded directories. | 2026-12-14 |
+| The advertised local tools had no separate text Read, Write or Edit. A cat read produced Bash events and raw text in PostToolUse tool_response without exit status. | docs/architecture/le-tooling.md Codex CLI probe | verified: Compared the provider tool inventory and the same text after exits 0 and 9. | 2026-12-14 |
+| The shell output budget was absent from tool_input. A token limit cut the returned text and inserted a truncation warning. | docs/architecture/le-tooling.md Codex CLI probe | verified: Compared seq output under max_output_tokens 30 with the requested 200 lines. | 2026-12-14 |
+| The direct CLI rollout stored CommandExecution status and a later function_call_output string with process metadata and the output body. | docs/architecture/le-tooling.md Codex CLI probe | verified: Matched call_1 in the rollout and the next model request. | 2026-12-14 |
+| Polling with write_stdin delivered the original Bash post event without another preflight. | docs/architecture/le-tooling.md Codex CLI probe | verified: Matched the delayed command ID across the poll. | 2026-12-14 |
+| A two-file apply_patch sent one PreToolUse and one PostToolUse with the full patch in tool_input.command and tool_target_is_remote false. Its text response included exit code and affected paths. | docs/architecture/le-tooling.md Codex CLI probe | verified: Observed M x and A y and checked both files. | 2026-12-14 |
+| A shell patch heredoc produced a Bash preflight followed by apply_patch events with a distinct tool_use_id, parent_tool_use_id and workspace_cwd. | docs/architecture/le-tooling.md Codex CLI probe | verified: Matched the nested patch to the shell call adding z. | 2026-12-14 |
+| spawn_agent carried tool_input.message. Its post response was a JSON string containing agent_id and nickname. | docs/architecture/le-tooling.md Codex CLI probe | verified: Decoded the successful response and matched the ID to SubagentStart. | 2026-12-14 |
+| PreToolUse exit 2 with stderr blocked Bash. Exit 0 with hookSpecificOutput.hookEventName PreToolUse, permissionDecision deny and permissionDecisionReason blocked patch and spawn. | docs/architecture/le-tooling.md Codex CLI probe | verified: The next requests contained the reasons and denied calls had no posts or effects. | 2026-12-14 |
+| PreToolUse exit 1 reported a hook failure and allowed execution. | docs/architecture/le-tooling.md Codex CLI probe | verified: The echo command still produced a post event. | 2026-12-14 |
+| PostToolUse exit 0 with hookSpecificOutput.additionalContext added developer context. systemMessage alone was not the text delivered to the model. | docs/architecture/le-tooling.md Codex CLI probe | verified: Compared the two distinct strings in the next request. | 2026-12-14 |
+| PostToolUse exit 2 with stderr or exit 0 with decision block and reason replaced the result. The patch remained applied. | docs/architecture/le-tooling.md Codex CLI probe | verified: Compared shell and patch feedback with x and y on disk. | 2026-12-14 |
+| SessionStart carried source startup and UserPromptSubmit carried prompt. SessionEnd reported reason other. | docs/architecture/le-tooling.md Codex CLI probe | verified: Compared the initial and terminal records of codex exec. | 2026-12-14 |
+| Stop carried last_assistant_message and stop_hook_active. Exit 0 with decision block and reason continued the turn and the next Stop set the flag true. | docs/architecture/le-tooling.md Codex CLI probe | verified: Matched the continuation prompt and the two Stop records. | 2026-12-14 |
+| SubagentStart carried agent_id and agent_type. SubagentStop also supplied agent_transcript_path, stop_hook_active and last_assistant_message. | docs/architecture/le-tooling.md Codex CLI probe | verified: Matched the child lifecycle records to the successful spawn. | 2026-12-14 |
+| The local code-mode rollout used custom_tool_call_output with input_text blocks. The enclosing call ID differed from the nested CommandExecution ID. | docs/architecture/le-tooling.md Codex CLI probe | verified: Compared this session's completed command, enclosing call and response blocks with the direct CLI string control. | 2026-12-14 |
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| For Codex CLI, use the in-process adapter and verified reads. Keep one check chain with zero duplicated policy. | A second set of checks, a separate patch preview process, or credit for a read based on the command alone. | plan/records/ruling-codex-live-hooks.md | 2026-12-14 |
