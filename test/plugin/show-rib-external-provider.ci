@@ -1,0 +1,168 @@
+# Test: an external plugin's protocol provider on `show rib` (spec-show-rib-2-plugin-declaration).
+# QUESTION: When a separate plugin process declares at Stage 1 a protocol
+# provider on `show rib`, does an operator's line through the real CLI path
+# reach that process's hidden command (both spellings, the selecting stage
+# consumed), is the hidden command refused when typed, and is every spelling
+# authorized as the canonical line `show rib | limit protocol <p> ...`?
+# WHY NOT A UNIT TEST: the unit tests drive Dispatcher.Dispatch with a provider
+# registered in the test process (protocol_provider_forward_test.go). Only a
+# running daemon joins the Stage 1 declaration of a forked SDK plugin, its
+# registration in the provider registry, the forwarding over the plugin
+# connection, the SSH exec path of `ze cli -c` and the login-resolved profiles.
+# VALIDATES: spec-show-rib-2-plugin-declaration Wiring Test rows 2 and 4,
+#            stories 1 and 2;
+#            AC-1 (the external plugin's Stage 1 provider for fakeredist, a
+#            protocol the zetest build registers and no in-tree plugin
+#            provides, is accepted and registered: without it no line below
+#            answers the fixture's row);
+#            AC-4 forked (`show rib fakeredist` and
+#            `show rib | limit protocol fakeredist` answer the same bytes,
+#            which hold the fixture's row, next hop 198.51.100.77, that sysrib
+#            never answers; the provider receives no declared operation for
+#            that line, and receives `limit family ipv4/unicast` alone when the
+#            line also narrows the family, so the selecting stage is consumed
+#            wherever it was typed; bare `show rib` runs sysrib's handler and
+#            never answers the fixture's row);
+#            AC-5 (the hidden command `show provider-fixture rib`, a plugin
+#            command, typed by an operator is refused with the fix
+#            `show rib | limit protocol fakeredist` and answers no row);
+#            AC-6 (a profile allowing `show rib` and denying
+#            `show rib | limit protocol fakeredist` refuses the shorthand, the
+#            pipe form and the form typing the family stage first, and allows
+#            `show rib` and `show rib | best`; a profile allowing `show rib`
+#            alone reaches the provider, so the forwarded call is not
+#            authorized again on the hidden command's path).
+# PREVENTS: a Stage 1 provider the daemon ignores; `show rib <p>` answered by
+#            sysrib, or refused, when an external plugin provides <p>; the
+#            selecting stage handed to the provider; the provider's hidden
+#            command answering an operator; a deny entry on the canonical line
+#            that the shorthand or a reordered line slips past; the forwarded
+#            call judged on the hidden command's path.
+#
+# The fixture plugin/show-rib-provider (internal/test/fixture) is an ordinary
+# external SDK plugin run as a bus endpoint. Its answer row carries
+# provider-pipe, the declared operations its call received ("none" for none).
+# The three users share the password testpass, so `ze cli --user <name>` logs
+# in with the ze.ssh.password the environment sets.
+
+option=timeout:value=90s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authorization {
+		profile no-fakeredist {
+			run {
+				default-action allow
+				entry 10 { action deny; match "show rib | limit protocol fakeredist"; }
+			}
+			edit { default-action deny; }
+		}
+		profile rib-only {
+			run {
+				default-action deny
+				entry 10 { action allow; match "show rib"; }
+			}
+			edit { default-action deny; }
+		}
+	}
+	authentication {
+		# bcrypt cost-4 hash of "testpass", for each user.
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile admin
+		}
+		user noc {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile no-fakeredist
+		}
+		user ribonly {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile rib-only
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+# The system RIB serves show rib's own handler; static 10 is the default
+# distance, written so the rib root, and with it sysrib, is configured.
+rib {
+	distance {
+		static 10
+	}
+}
+bus {
+	endpoint show-rib-provider {
+		external {
+			run "le test fixture plugin/show-rib-provider";
+		}
+		encoding json;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Barrier: the external provider answers once its Stage 1 has registered it.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer '"next-hop":"198.51.100.77"' "show rib fakeredist | json compact":exit=0
+
+# AC-1, AC-4: the shorthand reaches the forked provider's hidden command, which
+# received no declared operation: the selecting stage was consumed.
+cmd=foreground:seq=3:exec=ze cli -c "show rib fakeredist | json compact":exit=0
+expect=stdout:contains="next-hop":"198.51.100.77"
+expect=stdout:contains="protocol":"fakeredist"
+expect=stdout:contains="provider-pipe":"none"
+
+# AC-4, story 1: the pipe form and the shorthand answer the same bytes.
+cmd=foreground:seq=4:exec=le test fixture daemon/same-answer '"next-hop":"198.51.100.77"' "show rib | limit protocol fakeredist | json compact" "show rib fakeredist | json compact":exit=0
+expect=stdout:contains=OK:
+
+# AC-4: typed after the family stage, the selecting stage is still consumed and
+# the family stage reaches the provider, the only declared operation it gets.
+cmd=foreground:seq=5:exec=ze cli -c "show rib | limit family ipv4/unicast | limit protocol fakeredist | json compact":exit=0
+expect=stdout:contains="next-hop":"198.51.100.77"
+expect=stdout:contains="provider-pipe":"limit family ipv4/unicast"
+
+# AC-4: bare show rib runs sysrib's own handler, never the provider.
+cmd=foreground:seq=6:exec=ze cli -c "show rib | json compact":exit=0
+reject=stdout:contains=198.51.100.77
+
+# AC-5: the provider's hidden command, a plugin command, typed by an operator
+# is refused before it runs, its fix the canonical line.
+cmd=foreground:seq=7:exec=ze cli -c "show provider-fixture rib":exit=1
+expect=stderr:contains=is the hidden command of the fakeredist provider of show rib, which is not typed directly
+expect=stderr:contains=fix: show rib | limit protocol fakeredist
+reject=stdout:contains=198.51.100.77
+
+# AC-6, story 2: one deny entry on the canonical line refuses the shorthand,
+# the pipe form and the form typing the family stage first.
+cmd=foreground:seq=8:exec=ze cli --user noc -c "show rib fakeredist | json compact":exit=1
+expect=stderr:contains=command restricted by access control
+reject=stdout:contains=198.51.100.77
+cmd=foreground:seq=9:exec=ze cli --user noc -c "show rib | limit protocol fakeredist | json compact":exit=1
+expect=stderr:contains=command restricted by access control
+reject=stdout:contains=198.51.100.77
+cmd=foreground:seq=10:exec=ze cli --user noc -c "show rib | limit family ipv4/unicast | limit protocol fakeredist | json compact":exit=1
+expect=stderr:contains=command restricted by access control
+reject=stdout:contains=198.51.100.77
+
+# AC-6: the same profile still allows show rib and show rib | best.
+cmd=foreground:seq=11:exec=ze cli --user noc -c "show rib | json compact":exit=0
+reject=stderr:contains=command restricted by access control
+cmd=foreground:seq=12:exec=ze cli --user noc -c "show rib | best | json compact":exit=0
+reject=stderr:contains=command restricted by access control
+
+# AC-6, D-3: a profile allowing show rib alone reaches the provider; the
+# forwarded call is not authorized again on the hidden command's path, which
+# this profile does not allow.
+cmd=foreground:seq=13:exec=ze cli --user ribonly -c "show rib fakeredist | json compact":exit=0
+expect=stdout:contains="next-hop":"198.51.100.77"
+expect=stdout:contains="provider-pipe":"none"

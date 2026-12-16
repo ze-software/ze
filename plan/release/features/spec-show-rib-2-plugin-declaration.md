@@ -9,7 +9,7 @@
 | Release reason | Rationalising the CLI command tree (one command per subject, old spellings deleted, such as the unified `show rib`) is release work filed under `plan/release/`: the commands that ship in the first release are the ones Ze then supports, so the tree is settled before it ships (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"; Thomas 2026-12-14, transcribed: "This work is a rationalisation before release so that we can make sure it is all support the cli once released") |
 | RFC gaps | - |
 | Depends | `spec-show-rib-1-command-providers` (the protocol provider registry this child registers into and reads, its single validator of a provider declaration and its collision refusals, and the reading of the line that names the selected provider). Closure also waits for `spec-show-rib-3-sysrib`, which opens `show rib` to providers: this child's code lands before child 3 (child 3 depends on its forwarding), and its functional test over `show rib` runs once child 3 has landed (D-2). Not `spec-cli-retired-command-hint`: Thomas (2026-12-14, transcribed): "spec-cli-retired-command-hint is post release ATM we do not need this feaure for the rib move" |
-| Phase | 3/5 |
+| Phase | 5/5 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
@@ -116,7 +116,7 @@ This is child 2 of the `show-rib` spec set, whose umbrella is `plan/release/feat
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/plugin/server` | "Narrow exception to the 2026-11-23 bus-filter profile rule" | agrees | No grant is added; the new member grants nothing |
 | `docs/architecture/cli/command-completion.md` | Design decisions | `internal/component/plugin/server` | "key that declares a value check completes its value from that declaration" | agrees | Each extra key a Stage 1 provider declares carries a registered value kind (AC-2), so it completes from the same registry as a compiled-in key; completion itself is child 1's |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin/server` | "a command path names the subject and stops" | agrees | The protocol is a `\| limit` stage, never a path word; the provider RPC is plumbing an operator cannot type (AC-5) |
-| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin/server` | "A pipe operation works on the answer of the command before it. It may narrow that answer, extend it, transform it, or deliver it somewhere, such as to a file, and it never changes what the command does. Every pipe operation has a generic implementation that works on any answer. A command may replace the generic implementation of any operation that works on its data with its own, provided its answer has the same data format as the generic's. The output format, paging, `save` and `log` only shape or deliver the answer, so a command never replaces them" | departs | The forwarding of this child hands a line whose `\| limit protocol <p>` selects a provider to that provider's hidden RPC instead of the command's own handler, the departure the umbrella records for the set ("Documents departed from"); the answer keeps the envelope's data format, so generic operations still run over it. Child 1 edits this row's page, as the umbrella assigns |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin/server` | "hands the whole query to the provider the plugin that owns protocol `<p>` registered" | agrees | The amended 2026-11-30 row now states the hand-off this child's forwarding performs: the line selecting the provider goes, after authorization, to the provider's hidden RPC (D-10), the provider's keys and views join the command's on that line alone (child 1's merge), and the answer keeps the command's data format |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin/server` | "reserve storage for its restart marker before it is needed" | agrees | No storage or restart path changes |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin/server` | "a record holding scalar keys beside a nested list renders its scalar key-value block above" | agrees | No rendering changes |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin/server` | "`show bgp peer` and `show bgp family` are retired into `show bgp`" | agrees | No `show bgp` change |
@@ -180,6 +180,7 @@ This is child 2 of the `show-rib` spec set, whose umbrella is `plan/release/feat
 | `docs/architecture/config/syntax.md` | Design decisions | `internal/component/plugin/server` | "refuses a config name the folder's store holds as a stored config" | agrees | No editor change |
 | `docs/architecture/meta/role.md` | Design decisions | `internal/component/plugin/server` | "Follow the RFC, BIRD and FRR for a private-ASN OTC at the Internet edge" | agrees | No egress change |
 | `docs/architecture/plugin/rib-storage-design.md` | Design decisions | `internal/component/plugin/server` | "The RIB owes no order between different prefixes it sends together" | agrees | No RIB output change |
+| `docs/architecture/rib/unified-locrib.md` | Design decisions | `internal/component/plugin/server` | "Owing work for a forked system RIB, or any other forked plugin, to decode an address family the daemon implements" | agrees | This child adds no address-family decoding to the system RIB or to any forked plugin: the families a Stage 1 provider declares are judged at Stage 1 (AC-2, D-8) and narrow `\| limit family` only on the line the provider itself answers (D-10) |
 | `docs/architecture/address-group-owner.md` | Design decisions | `internal/component/plugin/server` | "Replace `firewall domain-group` with an address group" | agrees | No address-group change |
 | `docs/architecture/address-group-owner.md` | Design decisions | `internal/component/plugin/server` | "Move the bounded change log for sourced address groups" | agrees | No address-group history change |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin/server` | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | No data-plane verdict change |
@@ -417,7 +418,7 @@ This is child 2 of the `show-rib` spec set, whose umbrella is `plan/release/feat
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `show-rib-external-provider` | `test/plugin/` | AC-1, AC-4 (forked), AC-5, AC-6, stories 1 and 2: an external SDK test plugin declares a provider for a registered protocol no in-tree plugin provides; `show rib <p>` answers its rows; typing its RPC is refused; a profile denying `show rib \| limit protocol <p>` refuses `show rib <p>`. Runs once child 3 has opened `show rib` to providers (D-2) | |
+| `show-rib-external-provider` | `test/plugin/` | AC-1, AC-4 (forked), AC-5, AC-6, stories 1 and 2: an external SDK test plugin declares a provider for a registered protocol no in-tree plugin provides; `show rib <p>` answers its rows; typing its RPC is refused; a profile denying `show rib \| limit protocol <p>` refuses `show rib <p>`. Runs once child 3 has opened `show rib` to providers (D-2) | pass, promoted to `test/plugin/` (2026-12-16, main thread): fixture unit tests `TestShowRIBProviderDeclarationJudged` and `TestShowRIBProviderAnswerEchoesItsPipe` green; lint clean on the new fixture files (the package's other findings predate this work); draft run PASS (2.6s); stress-repro of 80 invocations under load, 80 PASS, no flake reproduced; red walk by `./le test redwalk` (Go overlay) of three breaks, each red at its own step and green once restored: forwarding to the provider disabled on both dispatch paths, red at seq 2 (the await of the provider's next hop); `hiddenProviderRefusal` made to answer nil, red at seq 7 (the typed hidden command exits 0); authorization fed the line as typed instead of the line as read, red at seq 8 (noc's `show rib fakeredist` allowed) |
 
 ### Interop Tests (Scope: protocol)
 N-A: no wire-visible protocol behavior changes; the plugin protocol change is internal to Ze.
@@ -539,9 +540,9 @@ N-A: no wire-visible protocol behavior changes; the plugin protocol change is in
 
 ### Documents departed from
 
-| Page, row | Departure | Who edits the page |
-|-----------|-----------|--------------------|
-| `docs/architecture/api/commands.md`, 2026-11-30 ("A pipe operation works on the answer of the command before it") | A line whose `\| limit protocol <p>` selects a provider is answered by the provider's hidden RPC, which this child's forwarding reaches; the envelope keeps the data format, so generic operations still run over it | Child 1, as the umbrella's "Documents departed from" assigns; this child's forwarding realises the departure and edits no row of that page |
+None live: this design departs from no page.
+
+History: the 2026-11-30 row of `docs/architecture/api/commands.md` ("A pipe operation works on the answer of the command before it") was once departed from, because a line whose `| limit protocol <p>` selects a provider is answered by the provider's hidden RPC, which this child's forwarding reaches. Child 1 amended that row, as the umbrella's "Documents departed from" assigned, and it now carries the provider hand-off, so the Design documents table holds an `agrees` verdict for it and no departure remains.
 
 ### Choices for Thomas
 
@@ -557,6 +558,7 @@ None open.
    - Tests: `TestProtocolProviderForwarding`, `TestProtocolProviderEngineSideRPC`, `TestProtocolProviderPluginCommandRPC`, `TestProviderHiddenRPCRefusedWhenTyped`, `TestProtocolProviderAuthorizedOnCanonicalLine`
 4. **Phase: docs** -- the pages of the Documentation Update Checklist.
 5. **Phase: functional proof after child 3 lands** -- `show-rib-external-provider`.
+   - Progress (2026-12-16): done. The fixture plugin (`internal/test/fixture`: `show_rib_provider_fixture.go`, `register_show_rib_provider.go`, `show_rib_provider_fixture_test.go`), the test `test/plugin/show-rib-external-provider.ci` and its paragraph in `docs/functional-tests.md` are written; the main thread ran the evidence the Functional Tests row records (fixture unit tests green, lint clean on the new files, draft PASS, 80 of 80 PASS under load, three-break red walk red at seq 2, 7 and 8 and green restored) and promoted the test to `test/plugin/`. Not yet committed.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |

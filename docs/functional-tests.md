@@ -882,6 +882,10 @@ Five UI session fixtures start a daemon with `plugin/external-yang` and drive an
 <!-- source: internal/test/fixture/ui_fixture_external_yang_save.go -- externalYANGSessionSave -->
 <!-- source: internal/test/fixture/ui_fixture_external_yang_command_help.go -- externalYANGCommandHelp, externalYANGCommandCompletion -->
 
+`le test fixture plugin/show-rib-provider` is an external plugin process built on `pkg/plugin/sdk` that declares at Stage 1 a protocol provider on `show rib` for `fakeredist`, the protocol the zetest build registers and no in-tree plugin provides. Its hidden command `show provider-fixture rib` is the one command it declares, a `ze:hidden` node of the `-cmd` module it brings (`externalyang.FixtureCommands`). It answers one route whose next hop, 198.51.100.77, no other source answers, and whose `provider-pipe` names the declared operations the forwarded call carried, in order, or `none`, so a test sees what the dispatcher handed the provider. `test/plugin/show-rib-external-provider.ci` runs it.
+<!-- source: internal/test/fixture/show_rib_provider_fixture.go -- showRIBProviderRegistration, showRIBProviderAnswer, showRIBProviderPipe -->
+<!-- source: internal/test/fixture/register_show_rib_provider.go -- init -->
+
 ### Final-policy wire probes
 
 `bgp-best-route-transit-default.ci` exercises ordinary transit with explicit
