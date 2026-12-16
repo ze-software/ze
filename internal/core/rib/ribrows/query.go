@@ -101,7 +101,10 @@ type Query struct {
 // spelling. A value that kind refuses is not judged again: where a key must
 // parse the value it meets one only through a line that skipped the
 // dispatcher, and that guard says so (unjudgedValue) rather than reading it
-// as no narrowing.
+// as no narrowing. The dispatcher's partition hands the command only the
+// operations it declares, and one view that replaces the answer at most, so
+// an operation show rib does not declare and a second answer-replacing view
+// are guards too (whyUnjudged).
 func (q *Query) Add(name string, args []string) error {
 	name = strings.ToLower(name)
 	switch name {
@@ -115,14 +118,21 @@ func (q *Query) Add(name string, args []string) error {
 		q.views = append(q.views, func(row *Core) bool { return row.Selected && row.ECMPPaths != 0 })
 	case ViewTotals, ViewHistogram:
 		if q.replace != "" {
+			// A guard: both views are declared ReplacesAnswer
+			// (sysrib showRIBPipeDecls), and the dispatcher's partition
+			// refuses a second such view before any producer reads the line,
+			// with the same fix, the line ending in the view typed last.
 			return opererr.New("show rib answers one of | totals and | histogram",
-				"Each replaces the rows with its own answer, so the second has no rows to count",
+				"Each replaces the rows with its own answer, so the second has no rows to count; "+whyUnjudged,
 				"ze show rib | "+name)
 		}
 		q.replace = name
 	default:
+		// A guard: the dispatcher's partition hands show rib only the
+		// operations it declares, and refuses an operation that is neither
+		// declared nor generic.
 		return opererr.New("show rib has no operation "+name,
-			"show rib applies | limit, | best, | hidden, | ecmp, | totals and | histogram itself",
+			"show rib applies | limit, | best, | hidden, | ecmp, | totals and | histogram itself; "+whyUnjudged,
 			"ze show rib | best")
 	}
 	return nil

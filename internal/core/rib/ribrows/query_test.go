@@ -87,8 +87,10 @@ func TestQueryLimitKeysKeepTheirRows(t *testing.T) {
 // its key cannot parse (host bits set, not an address, a family not named
 // `<afi>/<safi>`). The refusals of what
 // the dispatcher refuses first (a missing value, an undeclared key, a value
-// its kind refuses) are guards, and their why names the dispatcher defect
-// that let the line through.
+// its kind refuses, an undeclared operation, a second answer-replacing view)
+// are guards, and their why names the dispatcher defect that let the line
+// through; the key given twice, which the dispatcher does not refuse, is the
+// one real refusal.
 // PREVENTS: a line read as no narrowing, which answers rows the operator
 // excluded, and a guard that reads as an ordinary operator refusal.
 func TestQueryRefusals(t *testing.T) {
@@ -100,8 +102,8 @@ func TestQueryRefusals(t *testing.T) {
 		"missing value":  {[][]string{{OperationLimit, KeyExact}}, "takes one key and one value", true},
 		"key twice":      {[][]string{{OperationLimit, KeyProtocol, "bgp"}, {OperationLimit, KeyProtocol, "ospf"}}, "is given twice", false},
 		"unknown key":    {[][]string{{OperationLimit, "peer", "edge1"}}, "has no | limit key peer", true},
-		"unknown view":   {[][]string{{"detail"}}, "has no operation detail", false},
-		"two answers":    {[][]string{{ViewTotals}, {ViewHistogram}}, "answers one of", false},
+		"unknown view":   {[][]string{{"detail"}}, "has no operation detail", true},
+		"two answers":    {[][]string{{ViewTotals}, {ViewHistogram}}, "answers one of", true},
 		"host bits":      {[][]string{{OperationLimit, KeyExact, "10.0.0.1/24"}}, "limit exact was handed 10.0.0.1/24", true},
 		"not address":    {[][]string{{OperationLimit, KeyCovering, "10.0.0.0/8"}}, "limit covering was handed 10.0.0.0/8", true},
 		"family":         {[][]string{{OperationLimit, KeyFamily, "ipv4"}}, "limit family was handed ipv4", true},
@@ -123,8 +125,12 @@ func TestQueryRefusals(t *testing.T) {
 		if !strings.Contains(refusal.Problem(), tc.want) || !strings.HasPrefix(refusal.Fix(), "ze show rib") {
 			t.Errorf("%s: refusal %v, want a problem naming %q and a show rib fix", name, err, tc.want)
 		}
-		if tc.guard && !strings.Contains(refusal.Why(), "the dispatcher refuses it before show rib reads the line") {
+		namesDefect := strings.Contains(refusal.Why(), "the dispatcher refuses it before show rib reads the line")
+		if tc.guard && !namesDefect {
 			t.Errorf("%s: why %q does not name the dispatcher defect the guard catches", name, refusal.Why())
+		}
+		if !tc.guard && namesDefect {
+			t.Errorf("%s: why %q names a dispatcher defect for a line the dispatcher does not refuse", name, refusal.Why())
 		}
 	}
 }

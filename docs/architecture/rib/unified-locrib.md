@@ -571,8 +571,12 @@ bare `show rib` is refused there while the Loc-RIB holds one (open,
 
 The query's own refusals of what the dispatcher refuses first (a stage with
 no key or no value, a key show rib does not declare, an address or prefix
-that does not parse, a family not named `<afi>/<safi>`) are guards: each says
-that the line reached show rib unjudged, a defect in Ze. Each one fixes the
+that does not parse, a family not named `<afi>/<safi>`, an operation show rib
+does not declare, and `| totals` with `| histogram`, two views that each
+replace the answer, of which the dispatcher's partition hands a command one)
+are guards: each says that the line reached show rib unjudged, a defect in
+Ze. The one real refusal the query keeps is a `| limit` key given twice on
+one line, which the dispatcher does not refuse. Each `| limit` guard fixes the
 line with the key the operator typed and an example value of that key:
 `| limit exact` with no value is fixed by
 `ze show rib | limit exact 192.0.2.0/24`, and a key show rib does not have by
