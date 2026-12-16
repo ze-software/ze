@@ -62,6 +62,7 @@ var knownModelFields = map[string]bool{
 	"activeView": true, "viewFactories": true,
 	"loginWarnings": true,
 	"auditRecorder": true, "auditSurface": true, "auditUsername": true, "auditRemoteAddr": true,
+	"commitOrigin": true, "commitOriginSet": true,
 	"transcript":  true,
 	"confirmStop": true, "confirmRestart": true,
 }
