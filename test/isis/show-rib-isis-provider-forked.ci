@@ -1,0 +1,78 @@
+# Test: `show rib isis` with the IS-IS plugin forked (spec-show-rib-8-isis AC-7).
+# QUESTION: When the IS-IS plugin runs in its own process, does `show rib isis`
+# still reach its provider, forwarded over the plugin connection to the hidden
+# command, and answer the same bytes as the in-process run?
+# WHY NOT A UNIT TEST: only a daemon that forks the plugin crosses the process
+# boundary; an in-process call would succeed through shared memory and prove
+# nothing about forwarding (ai/doors/system.md, "A plugin can run in another
+# process").
+# VALIDATES: spec-show-rib-8-isis Wiring Test row 2 and AC-7: the plugin runs
+#            external (process-mode external), and `show rib isis | json
+#            compact` answers the line test/isis/show-rib-isis-provider.ci
+#            asserts for the in-process run, byte for byte; a canonical family
+#            stage is forwarded and answered the same way.
+# PREVENTS: a provider that answers only in-process, so a forked IS-IS makes
+#            `show rib isis` time out, answer sysrib's rows, or refuse the
+#            protocol.
+#
+# Like the in-process twin, the engine forms no adjacency (passive interface
+# only), so the answer is the provider's empty envelope; its routes-l1 and
+# routes-l2 counters exist only in the isis provider's answer.
+
+option=timeout:value=90s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint isis {
+		internal isis;
+		process separate;
+	}
+}
+isis {
+	net 49.0001.0000.0000.0001.00
+	level l1-l2
+	hostname r1-isis
+	interfaces {
+		interface lo {
+			passive true
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Barrier: the forked isis provider answers.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer '"routes-l1":0' "show rib isis | json compact":exit=0
+
+# The plugin really runs in a separate OS process.
+cmd=foreground:seq=3:exec=ze cli -c "show system subsystem list | json compact":exit=0
+expect=stdout:pattern="name":"isis"[^}]*"process-mode":"external"
+
+# AC-7: the same bytes as the in-process run (show-rib-isis-provider.ci, seq 3).
+cmd=foreground:seq=4:exec=ze cli -c "show rib isis | json compact":exit=0
+expect=stdout:pattern=^\{("pipe":\[\{"arg":"protocol isis","op":"limit"\}\],)?"prefixes-total":0,"routes":\[\],"routes-ipv4":0,"routes-ipv6":0,"routes-l1":0,"routes-l2":0,"routes-selected":0,"routes-total":0\}\n$
+
+# A forwarded `| limit family` stage reaches the forked provider.
+cmd=foreground:seq=5:exec=ze cli -c "show rib isis | limit family ipv6/unicast | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-l2":0

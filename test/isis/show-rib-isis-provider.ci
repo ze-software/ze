@@ -1,0 +1,126 @@
+# Test: `show rib isis` reaches the IS-IS provider of show rib (spec-show-rib-8-isis).
+# QUESTION: Does an operator's `show rib isis` line travel the real CLI path
+# (selector, partition, canonical authorization, forwarding to the IS-IS hidden
+# command) and come back as the IS-IS provider's show rib envelope, with the
+# provider's `| limit` stages judged before dispatch and its hidden command
+# refused when typed?
+# WHY NOT A UNIT TEST: the provider's answer is unit-tested over the SPF
+# snapshots (show_rib_provider_test.go); only a running daemon joins the
+# provider registry the IS-IS plugin fills, the dispatcher's tail judgment and
+# value kinds, the hidden-command refusal and the SSH completer.
+# VALIDATES: spec-show-rib-8-isis Wiring Test row 1 and story 1; AC-1 (D-1: the
+#            shorthand and `| limit protocol isis` answer the same bytes; the
+#            envelope carries the IS-IS route counters routes-l1 and routes-l2,
+#            which only the isis provider answers, so the answer cannot be
+#            sysrib's), AC-2 (`| limit family ipv4/unicast` and `ipv6/unicast`
+#            accepted), AC-3 (`ipv6`, `ipv6-unicast` refused by the family
+#            key's kind; `ipv4/multicast`, registered but not an IS-IS family,
+#            refused naming the provider's families; Tab offers exactly
+#            ipv4/unicast and ipv6/unicast), AC-4 (`| limit table default`
+#            answered, `| limit table nosuch` refused by the routing-table kind),
+#            AC-10 (the hidden command `show isis rib` typed directly is refused
+#            with the canonical line as its fix).
+# PREVENTS: `show rib isis` answered by sysrib alone or refused as an unknown
+#            protocol, a short family form reaching the provider, a family the
+#            provider does not answer returning an empty envelope instead of a
+#            refusal, and the hidden command answering an operator.
+#
+# The engine has only a passive interface, so it forms no adjacency and SPF
+# computes no route: every row-bearing answer is the empty envelope. The row
+# content (one row per equal-cost next hop, canonical family, attributes, null
+# core fields) is AC-1's unit test, TestISISProviderUnifiedEnvelope; a remote
+# IS-IS route needs raw Layer 2 and is the interop scenarios' (isis-*-frr).
+
+option=timeout:value=90s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+isis {
+	net 49.0001.0000.0000.0001.00
+	level l1-l2
+	hostname r1-isis
+	interfaces {
+		interface lo {
+			passive true
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Barrier: the isis provider answers. routes-l1 is an IS-IS counter that
+# sysrib's own show rib envelope does not carry.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer '"routes-l1":0' "show rib isis | json compact":exit=0
+
+# AC-1: the whole answer. `| json compact` re-encodes the answer with sorted
+# keys, so the bytes are fixed; the pipe metadata, when present, names the
+# selecting stage. The forked twin asserts the same line (AC-7).
+cmd=foreground:seq=3:exec=ze cli -c "show rib isis | json compact":exit=0
+expect=stdout:pattern=^\{("pipe":\[\{"arg":"protocol isis","op":"limit"\}\],)?"prefixes-total":0,"routes":\[\],"routes-ipv4":0,"routes-ipv6":0,"routes-l1":0,"routes-l2":0,"routes-selected":0,"routes-total":0\}\n$
+
+# AC-1, D-1: the shorthand and the pipe form answer the same bytes.
+cmd=foreground:seq=4:exec=le test fixture daemon/same-answer '"routes-l1":0' "show rib | limit protocol isis | json compact" "show rib isis | json compact":exit=0
+expect=stdout:contains=OK:
+
+# AC-2: each canonical IS-IS family is accepted and answered by the provider.
+cmd=foreground:seq=5:exec=ze cli -c "show rib isis | limit family ipv6/unicast | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-l2":0
+cmd=foreground:seq=6:exec=ze cli -c "show rib isis | limit family ipv4/unicast | json compact":exit=0
+expect=stdout:contains="routes":[]
+expect=stdout:contains="routes-l2":0
+
+# AC-3: the short and hyphen forms are refused by the family key's kind before
+# dispatch; the fix types a canonical IS-IS family.
+cmd=foreground:seq=7:exec=ze cli -c "show rib isis | limit family ipv6":exit=1
+expect=stderr:pattern=fix: show rib.*\| limit family ipv[46]/unicast
+reject=stdout:contains="routes"
+cmd=foreground:seq=8:exec=ze cli -c "show rib isis | limit family ipv6-unicast":exit=1
+expect=stderr:pattern=fix: show rib.*\| limit family ipv[46]/unicast
+reject=stdout:contains="routes"
+
+# AC-3: a registered family IS-IS does not compute routes for is refused with
+# the provider's families, never answered with an empty envelope.
+cmd=foreground:seq=9:exec=ze cli -c "show rib isis | limit family ipv4/multicast":exit=1
+expect=stderr:contains=of show rib does not answer the family
+expect=stderr:contains=the protocol provider isis answers the families ipv4/unicast, ipv6/unicast
+reject=stdout:contains="routes"
+
+# AC-3: Tab in the family value position offers exactly the two IS-IS families.
+cmd=foreground:seq=10:exec=le test fixture isis/show-rib-isis-family-completion:exit=0
+expect=stdout:contains=OK: tab after `show rib isis | limit family ` offered exactly
+
+# AC-4: the main table keeps the IS-IS answer; an undeclared table is refused
+# by the routing-table kind, never answered with no rows.
+cmd=foreground:seq=11:exec=ze cli -c "show rib isis | limit table default | json compact":exit=0
+expect=stdout:contains="routes-l1":0
+cmd=foreground:seq=12:exec=ze cli -c "show rib isis | limit table nosuch":exit=1
+expect=stderr:contains=unknown routing table nosuch
+expect=stderr:pattern=fix: show rib.*\| limit table default
+reject=stdout:contains="routes"
+
+# AC-10: the provider's hidden command typed directly is refused, its fix the
+# canonical line.
+cmd=foreground:seq=13:exec=ze cli -c "show isis rib":exit=1
+expect=stderr:contains=is the hidden command of the isis provider of show rib, which is not typed directly
+expect=stderr:contains=fix: show rib | limit protocol isis
+reject=stdout:contains="routes"
