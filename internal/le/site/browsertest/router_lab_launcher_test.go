@@ -17,6 +17,11 @@ import (
 	"time"
 )
 
+// fullArm64Archive is the preview's unstripped arm64 archive, published beside
+// the lab archive under this name (third_party/unkernel/nightly.py,
+// ZE_ARCHIVES), which the guest never downloads.
+const fullArm64Archive = "ze-linux-arm64.tar.gz"
+
 // okLine matches a line the Startup log marks [ OK ], with its UTC time,
 // whose message starts with message, read literally.
 func okLine(message string) *regexp.Regexp {
@@ -73,7 +78,10 @@ func requireNoRouter(t *testing.T, run *labRun, log string) {
 // writes it and boots the image of a real lab build, both from a second
 // origin answering only access-control-allow-origin: *, as the nightly site
 // does. Inside the guest, ze-lab start downloads SHA256SUMS and both archives
-// from the nightly host name once each, verifies both archives, unpacks Ze
+// from the nightly host name once each, the Ze archive being the lab's
+// stripped ze-linux-arm64-lab.tar.gz, which publish-ze wrote from the preview
+// bundle; it never asks for the full ze-linux-arm64.tar.gz the site also
+// holds. It verifies both archives, unpacks the stripped Ze
 // and the configs and reports the version and commit of the preview build the
 // site was assembled from, in that order, then starts Ze1 and Ze2, whose BGP
 // session reaches Established. The page runs cross-origin isolated, the
@@ -104,6 +112,14 @@ func TestRouterLabLauncherDownloadsNightly(t *testing.T) {
 		}
 	}
 	requireDownloaded(t, run, log)
+	// The site holds the full arm64 archive beside the lab's, so the guest
+	// could ask for it; it never does (AC-4).
+	if _, err := os.Stat(filepath.Join(run.root, run.launcher.directory, fullArm64Archive)); err != nil {
+		t.Fatalf("the assembled nightly site holds no %s, so its absence from the guest's requests proves nothing: %v", fullArm64Archive, err)
+	}
+	if requested := run.site.count(run.launcher.path(fullArm64Archive)); requested != 0 {
+		t.Errorf("the guest asked the site for the full %s %d times; it downloads only the lab archive %s", fullArm64Archive, requested, run.launcher.zeArchive)
+	}
 	if len(run.ze.Commit) < 12 {
 		t.Fatalf("ze/build.json names the commit %q", run.ze.Commit)
 	}
@@ -131,7 +147,7 @@ func TestRouterLabLauncherDownloadsNightly(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-5. The site serves ze-linux-arm64.tar.gz with one byte
+// VALIDATES: AC-5. The site serves ze-linux-arm64-lab.tar.gz with one byte
 // changed and SHA256SUMS as published. The launcher downloads all three
 // files, refuses the archive by its checksum, names the archive, the digest
 // SHA256SUMS lists and the one it received, says that pressing Start lab

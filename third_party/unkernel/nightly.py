@@ -3,7 +3,9 @@
 
 Every path, file name and key of the nightly site is declared here once. The
 layout and the commands are documented in third_party/unkernel/README.md,
-"Publish the nightly site". Run with Python 3 and its standard library only:
+"Publish the nightly site". Run with Python 3 and its standard library, and
+Git; publish-ze also runs LLVM's llvm-strip, found in the --bindir of the
+llvm-config that LLVM_CONFIG names, or of the llvm-config on PATH:
 
   python3 third_party/unkernel/nightly.py publish-ze PREVIEW_BUNDLE SITE
   python3 third_party/unkernel/nightly.py publish-router-lab LAB_BUILD SITE
@@ -15,7 +17,9 @@ renames it into place once every file is written, so a failed run leaves no
 project directory behind.
 """
 
+import collections
 import contextlib
+import copy
 import datetime
 import gzip
 import hashlib
@@ -25,6 +29,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -48,11 +53,23 @@ CHECKSUMS = "SHA256SUMS"
 INDEX_HTML = "index.html"
 INDEX_JSON = "index.json"
 
-# The Ze project: the preview bundle's archives under fixed names, the lab
-# configs and the preview manifest.
+# The Ze project: the preview bundle's archives under fixed names, the router
+# lab's stripped copy of the arm64 archive, the lab configs and the preview
+# manifest.
 ZE_PROJECT = "ze"
 ZE_ARCHIVES = (("amd64", "ze-linux-amd64.tar.gz"), ("arm64", "ze-linux-arm64.tar.gz"))
+# The router lab's Ze: the arm64 archive with its ze stripped of every section
+# no segment loads. Only the guest launcher downloads it.
+ZE_LAB_ARCHIVE = "ze-linux-arm64-lab.tar.gz"
+ZE_LAB_ARCH = "arm64"
+ZE_MEMBER = "ze"
 ZE_LAB_CONFIGS = "ze-lab-configs.tar.gz"
+# Where publish-ze finds llvm-strip: the --bindir of this llvm-config, the way
+# publish-router-lab reads LLVM's version (LAB_TOOLCHAIN).
+LLVM_CONFIG_VARIABLE = "LLVM_CONFIG"
+LLVM_CONFIG_PROGRAM = "llvm-config"
+LLVM_STRIP = "llvm-strip"
+TOOLCHAIN_INSTALL = 'eval "$(sudo bash third_party/unkernel/install-toolchain.sh)"'
 PREVIEW_MANIFEST = "preview-manifest.json"
 PREVIEW_MANIFEST_NOTE = (
     'preview-manifest.json is the preview producer\'s own record of this build, kept '
@@ -102,7 +119,7 @@ LAB_NOTICES = (
 # The toolchain the image build reads, through the variables build-kernel.sh
 # and build-guest.sh honour.
 LAB_TOOLCHAIN = (
-    ("llvm", "LLVM_CONFIG", "llvm-config", "--version"),
+    ("llvm", LLVM_CONFIG_VARIABLE, LLVM_CONFIG_PROGRAM, "--version"),
     ("zig", "ZIG", "zig", "version"),
     ("binaryen", "WASM_OPT", "wasm-opt", "--version"),
     ("node", None, "node", "--version"),
@@ -364,8 +381,23 @@ def unchecked_bundle(bundle, detail):
     )
 
 
+def checked_artifact(bundle, sums, artifact, label):
+    """Refuse an artifact the manifest and SHA256SUMS do not both describe, and answer its file name."""
+    name = artifact.get("file")
+    if not isinstance(name, str) or "/" in name or name in ("", ".", ".."):
+        unchecked_bundle(bundle, f"manifest.json names the {label} {name!r}")
+    if sums.get(name) != artifact.get("sha256"):
+        unchecked_bundle(bundle, f"SHA256SUMS does not match the manifest for {name}")
+    if not os.path.isfile(os.path.join(bundle, name)):
+        unchecked_bundle(bundle, f"{name} is missing")
+    if sha256_file(os.path.join(bundle, name)) != artifact.get("sha256"):
+        unchecked_bundle(bundle, f"{name} does not match its SHA-256")
+    return name
+
+
 def read_bundle(bundle):
-    """Answer the manifest's bytes, its parsed value and the archive per architecture."""
+    """Answer the manifest's bytes, its parsed value, the archive per
+    architecture and the checked arm64 binary the lab's copy is stripped from."""
     manifest_path = os.path.join(bundle, "manifest.json")
     try:
         with open(manifest_path, "rb") as stream:
@@ -402,43 +434,281 @@ def read_bundle(bundle):
     if sums.get("manifest.json") != hashlib.sha256(body).hexdigest():
         unchecked_bundle(bundle, "SHA256SUMS does not match manifest.json")
     archives = {}
+    lab_binary = None
     for artifact in manifest.get("artifacts") or ():
-        if not isinstance(artifact, dict) or artifact.get("kind") != "archive" or artifact.get("os") != "linux":
+        if not isinstance(artifact, dict) or artifact.get("os") != "linux":
             continue
-        arch, name = artifact.get("arch"), artifact.get("file")
+        arch = artifact.get("arch")
+        if artifact.get("kind") == "binary" and arch == ZE_LAB_ARCH:
+            if lab_binary is not None:
+                unchecked_bundle(bundle, f"manifest.json lists two {arch} binaries")
+            lab_binary = artifact
+            checked_artifact(bundle, sums, artifact, f"{arch} binary")
+            continue
+        if artifact.get("kind") != "archive":
+            continue
         if arch not in dict(ZE_ARCHIVES):
             unchecked_bundle(bundle, f"manifest.json lists an archive for the architecture {arch!r}")
         if arch in archives:
             unchecked_bundle(bundle, f"manifest.json lists two {arch} archives")
-        if not isinstance(name, str) or "/" in name or name in ("", ".", ".."):
-            unchecked_bundle(bundle, f"manifest.json names the {arch} archive {name!r}")
-        if sums.get(name) != artifact.get("sha256"):
-            unchecked_bundle(bundle, f"SHA256SUMS does not match the manifest for {name}")
-        if not os.path.isfile(os.path.join(bundle, name)):
-            unchecked_bundle(bundle, f"{name} is missing")
-        if sha256_file(os.path.join(bundle, name)) != artifact.get("sha256"):
-            unchecked_bundle(bundle, f"{name} does not match its SHA-256")
+        checked_artifact(bundle, sums, artifact, f"{arch} archive")
         archives[arch] = artifact
     for arch, _ in ZE_ARCHIVES:
         if arch not in archives:
             unchecked_bundle(bundle, f"manifest.json lists no Linux {arch} archive")
-    return body, manifest, archives
+    if lab_binary is None:
+        unchecked_bundle(bundle, f"manifest.json lists no Linux {ZE_LAB_ARCH} binary")
+    return body, manifest, archives, lab_binary
 
 
-def archived_ze_bytes(path):
-    """Answer the size of the ze binary inside a preview archive."""
-    with tarfile.open(path, "r:gz") as archive:
-        try:
-            member = archive.getmember("ze")
-        except KeyError:
-            member = None
-        if member is None or not member.isfile():
-            refuse(
-                f"{path} holds no ze binary.",
-                "The start card shows the unpacked size of the arm64 binary, and the lab unpacks it.",
-                f"./le build preview check path {os.path.dirname(path)}",
-            )
-        return member.size
+# The lab's stripped Ze. llvm-strip --strip-all removes the sections no
+# segment maps (the debug sections, .symtab and .strtab) and writes a shorter
+# section header table after the last loaded byte. The copy is refused unless
+# it holds no symbol table and no debug section, keeps the program header
+# table, changes no loaded byte but the ELF header's e_shoff, e_shnum and
+# e_shstrndx, and keeps every section carrying the alloc flag that has bytes
+# in the file (third_party/unkernel/README.md, Facts, the strip comparison row).
+
+ELF_MAGIC = b"\x7fELF"
+ELF_CLASS_64 = 2
+ELF_DATA_LSB = 1
+ELF_MACHINE_AARCH64 = 183
+ELF_HEADER = struct.Struct("<16sHHIQQQIHHHHHH")
+PROGRAM_HEADER = struct.Struct("<IIQQQQQQ")
+SECTION_HEADER = struct.Struct("<IIQQQQIIQQ")
+ElfHeader = collections.namedtuple(
+    "ElfHeader",
+    "ident type machine version entry phoff shoff flags ehsize phentsize phnum shentsize shnum shstrndx",
+)
+ProgramHeader = collections.namedtuple("ProgramHeader", "type flags offset vaddr paddr filesz memsz align")
+SectionHeader = collections.namedtuple("SectionHeader", "name type flags addr offset size link info addralign entsize")
+Elf = collections.namedtuple("Elf", "header programs sections")
+PT_LOAD = 1
+SHT_SYMTAB = 2
+SHT_NOBITS = 8
+SHF_ALLOC = 0x2
+SHN_XINDEX = 0xFFFF
+# The byte ranges of e_shoff (8 bytes at 40), and of e_shnum and e_shstrndx
+# (2 bytes each at 60 and 62): the only loaded bytes the strip may change.
+STRIP_HEADER_FIELDS = ((40, 48), (60, 64))
+SYMBOL_TABLE = ".symtab"
+DEBUG_SECTION_PREFIXES = (".debug_", ".zdebug_")
+COMPARE_CHUNK_BYTES = 64 * 1024
+
+
+def find_llvm_strip():
+    """Answer the llvm-strip in the --bindir of LLVM_CONFIG, or of the llvm-config on PATH."""
+    named = os.environ.get(LLVM_CONFIG_VARIABLE)
+    config = named if named is not None else LLVM_CONFIG_PROGRAM
+    source = f"{LLVM_CONFIG_VARIABLE}={named}" if named is not None else f"{LLVM_CONFIG_VARIABLE} unset, so {LLVM_CONFIG_PROGRAM} on PATH"
+    why = (
+        f"publish-ze strips the router lab's copy of the {ZE_LAB_ARCH} binary with LLVM's {LLVM_STRIP}, found in"
+        f" the --bindir of the {LLVM_CONFIG_PROGRAM} that {LLVM_CONFIG_VARIABLE} names, or of the"
+        f" {LLVM_CONFIG_PROGRAM} on PATH when {LLVM_CONFIG_VARIABLE} is unset."
+    )
+    fix = (
+        f"Install the LLVM the lab build pins, which sets {LLVM_CONFIG_VARIABLE}: {TOOLCHAIN_INSTALL}"
+        " (or, for the tests, Ubuntu's llvm package: sudo apt-get install llvm), then publish again."
+    )
+    try:
+        result = subprocess.run([config, "--bindir"], capture_output=True, text=True, check=False)
+    except OSError as error:
+        refuse(f"Could not run {config} --bindir ({source}): {error.strerror}.", why, fix)
+    bindir = result.stdout.strip()
+    if result.returncode != 0 or not os.path.isabs(bindir):
+        detail = (result.stderr or result.stdout).strip()
+        refuse(f"{config} --bindir ({source}) named no directory: {detail!r}.", why, fix)
+    strip = os.path.join(bindir, LLVM_STRIP)
+    if not os.path.isfile(strip) or not os.access(strip, os.X_OK):
+        refuse(f"{bindir}, the --bindir of {config} ({source}), holds no {LLVM_STRIP}.", why, fix)
+    return strip
+
+
+def read_elf(data, fail):
+    """Answer the headers of the 64-bit little-endian ARM ELF file data, calling fail with what is wrong."""
+    if len(data) < ELF_HEADER.size or data[: len(ELF_MAGIC)] != ELF_MAGIC:
+        fail("it does not start with an ELF header")
+    header = ElfHeader(*ELF_HEADER.unpack_from(data, 0))
+    if header.ident[4] != ELF_CLASS_64 or header.ident[5] != ELF_DATA_LSB:
+        fail("it is not a 64-bit little-endian ELF file")
+    if header.machine != ELF_MACHINE_AARCH64:
+        fail(f"its machine is {header.machine}, not 64-bit ARM ({ELF_MACHINE_AARCH64})")
+    if header.phentsize != PROGRAM_HEADER.size or header.phoff + header.phnum * header.phentsize > len(data):
+        fail("its program header table does not fit the file")
+    programs = [
+        ProgramHeader(*PROGRAM_HEADER.unpack_from(data, header.phoff + index * header.phentsize))
+        for index in range(header.phnum)
+    ]
+    for program in programs:
+        if program.type == PT_LOAD and program.offset + program.filesz > len(data):
+            fail("a loaded segment ends past the end of the file")
+    sections = []
+    if header.shoff == 0:
+        return Elf(header, programs, sections)
+    if header.shentsize != SECTION_HEADER.size or header.shoff + SECTION_HEADER.size > len(data):
+        fail("its section header table does not fit the file")
+    first = SectionHeader(*SECTION_HEADER.unpack_from(data, header.shoff))
+    # Past SHN_LORESERVE sections, the count and the name table's index live
+    # in the first section header.
+    count = header.shnum or first.size
+    names_index = first.link if header.shstrndx == SHN_XINDEX else header.shstrndx
+    if header.shoff + count * header.shentsize > len(data) or names_index >= count:
+        fail("its section header table does not fit the file")
+    headers = [SectionHeader(*SECTION_HEADER.unpack_from(data, header.shoff + index * header.shentsize)) for index in range(count)]
+    names = headers[names_index]
+    names_end = names.offset + names.size
+    if names_end > len(data):
+        fail("its section name table ends past the end of the file")
+    for section in headers:
+        if section.type != SHT_NOBITS and section.offset + section.size > len(data):
+            fail("a section ends past the end of the file")
+        start = names.offset + section.name
+        end = data.find(b"\0", start, names_end)
+        if start >= names_end or end < 0:
+            fail("a section name lies outside the section name table")
+        sections.append((data[start:end].decode("utf-8", errors="replace"), section))
+    return Elf(header, programs, sections)
+
+
+def first_difference(checked, stripped, start, end):
+    """Answer the first offset in [start, end) where the two views differ, or None."""
+    for chunk in range(start, end, COMPARE_CHUNK_BYTES):
+        stop = min(chunk + COMPARE_CHUNK_BYTES, end)
+        if checked[chunk:stop] != stripped[chunk:stop]:
+            return next(offset for offset in range(chunk, stop) if checked[offset] != stripped[offset])
+    return None
+
+
+def outside_strip_fields(start, end):
+    """Split [start, end) around the ELF header fields llvm-strip rewrites."""
+    ranges, cursor = [], start
+    for field_start, field_end in STRIP_HEADER_FIELDS:
+        if field_end <= cursor or field_start >= end:
+            continue
+        if field_start > cursor:
+            ranges.append((cursor, field_start))
+        cursor = max(cursor, field_end)
+    if cursor < end:
+        ranges.append((cursor, end))
+    return ranges
+
+
+def strip_lab_binary(strip, binary, target):
+    """Write the lab's copy of binary, stripped of every section no segment loads, to target."""
+    command = [strip, "--strip-all", "-o", target, binary]
+    why = f"The router lab downloads the {ZE_LAB_ARCH} binary stripped, in {ZE_LAB_ARCHIVE}."
+    fix = f"Run the strip by hand to see why: {' '.join(command)}"
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
+    except OSError as error:
+        refuse(f"Could not run {strip}: {error.strerror}.", why, fix)
+    if result.returncode != 0:
+        refuse(f"{strip} --strip-all of {binary} failed: {result.stderr.strip()}", why, fix)
+
+
+def check_lab_strip(bundle, binary, stripped):
+    """Refuse a stripped copy that is not the checked binary less the sections no segment loads."""
+    with open(binary, "rb") as stream:
+        checked_data = stream.read()
+    with open(stripped, "rb") as stream:
+        copy_data = stream.read()
+
+    def broken(condition):
+        refuse(
+            f"The lab's stripped copy of {binary} {condition}.",
+            "The router lab runs the binary the preview checker accepted, less only the sections no segment loads:"
+            " the copy holds no symbol table and no debug section, and keeps the program header table, every"
+            " loaded byte but the ELF header's e_shoff, e_shnum and e_shstrndx, and every section carrying the"
+            " alloc flag that has bytes in the file.",
+            f"Strip with the LLVM the lab build pins, then publish again: {TOOLCHAIN_INSTALL};"
+            f" python3 {SCRIPT} publish-ze {bundle} <new site directory>",
+        )
+
+    def not_arm(detail):
+        unchecked_bundle(bundle, f"{os.path.basename(binary)} is not a 64-bit little-endian ARM ELF executable: {detail}")
+
+    checked = read_elf(checked_data, not_arm)
+    lab = read_elf(copy_data, lambda detail: broken(f"is not a 64-bit little-endian ARM ELF executable: {detail}"))
+    for name, section in lab.sections:
+        if section.type == SHT_SYMTAB or name == SYMBOL_TABLE:
+            broken(f"still holds a symbol table ({name})")
+        if name.startswith(DEBUG_SECTION_PREFIXES):
+            broken(f"still holds the debug section {name}")
+    if len(copy_data) >= len(checked_data):
+        broken(f"is not smaller than the checked binary ({len(copy_data)} bytes, the checked binary {len(checked_data)})")
+    checked_view, copy_view = memoryview(checked_data), memoryview(copy_data)
+    table = (checked.header.phoff, checked.header.phoff + checked.header.phnum * checked.header.phentsize)
+    if (lab.header.phoff, lab.header.phentsize, lab.header.phnum) != (
+        checked.header.phoff,
+        checked.header.phentsize,
+        checked.header.phnum,
+    ) or first_difference(checked_view, copy_view, *table) is not None:
+        broken("changes the program header table")
+    for program in checked.programs:
+        if program.type != PT_LOAD:
+            continue
+        if program.offset + program.filesz > len(copy_data):
+            broken(f"ends at byte {len(copy_data)}, inside the loaded segment that ends at {program.offset + program.filesz}")
+        for start, end in outside_strip_fields(program.offset, program.offset + program.filesz):
+            offset = first_difference(checked_view, copy_view, start, end)
+            if offset is not None:
+                broken(f"changes the loaded byte at offset {offset}, which is not in the ELF header's e_shoff, e_shnum or e_shstrndx")
+    kept = dict(lab.sections)
+    for name, section in checked.sections:
+        if not section.flags & SHF_ALLOC or section.type == SHT_NOBITS:
+            continue
+        mate = kept.get(name)
+        if mate is None:
+            broken(f"drops the section {name}, which carries the alloc flag")
+        if (mate.offset, mate.size) != (section.offset, section.size) or checked_view[
+            section.offset : section.offset + section.size
+        ] != copy_view[mate.offset : mate.offset + mate.size]:
+            broken(f"changes the section {name}, which carries the alloc flag")
+
+
+def write_lab_archive(source, checked_sha256, stripped, target):
+    """Write the lab archive: the members of the arm64 archive in their order,
+    every one unchanged but ze, which is the stripped copy."""
+
+    def unfit(detail):
+        refuse(
+            f"{source} cannot carry the lab's Ze: {detail}.",
+            f"{ZE_LAB_ARCHIVE} is the {ZE_LAB_ARCH} archive with only its {ZE_MEMBER} replaced by the stripped copy of the checked binary.",
+            f"./le build preview check path {os.path.dirname(source)}",
+        )
+
+    with tarfile.open(source, "r:gz") as archive:
+        members = archive.getmembers()
+        found = [member.name for member in members].count(ZE_MEMBER)
+        if found != 1:
+            unfit(f"it holds {found} members named {ZE_MEMBER}, want one")
+        with open(target, "wb") as raw:
+            with gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=9, mtime=0) as packed:
+                with tarfile.open(fileobj=packed, mode="w", format=tarfile.USTAR_FORMAT) as lab:
+                    for member in members:
+                        if member.name != ZE_MEMBER:
+                            add_member(lab, member, archive.extractfile(member) if member.isfile() else None, unfit)
+                            continue
+                        if not member.isfile():
+                            unfit(f"its {ZE_MEMBER} is not a regular file")
+                        digest = hashlib.sha256()
+                        with archive.extractfile(member) as stream:
+                            for chunk in iter(lambda stream=stream: stream.read(1024 * 1024), b""):
+                                digest.update(chunk)
+                        if digest.hexdigest() != checked_sha256:
+                            unfit(f"its {ZE_MEMBER} is not the checked {ZE_LAB_ARCH} binary the manifest lists")
+                        replaced = copy.copy(member)
+                        replaced.size = os.path.getsize(stripped)
+                        with open(stripped, "rb") as stream:
+                            add_member(lab, replaced, stream, unfit)
+    os.chmod(target, 0o644)
+
+
+def add_member(archive, member, stream, unfit):
+    try:
+        archive.addfile(member, stream)
+    except ValueError as error:
+        unfit(f"its member {member.name} does not fit a USTAR header ({error})")
 
 
 def ze_index(build):
@@ -469,6 +739,9 @@ def ze_index(build):
         "</pre>\n"
         "<p>Each archive holds <code>ze</code>, its licence and a README with the installation steps."
         " Review the initial configuration and set up authentication before you open management access.</p>\n"
+        f"<p><code>{ZE_LAB_ARCHIVE}</code> is the homepage router lab's copy of <code>{ZE_ARCHIVES[1][1]}</code>:"
+        f" the same members, its <code>{ZE_MEMBER}</code> stripped of the symbol table, string tables and debug sections,"
+        " which the program never loads. Only the router lab downloads it; it is not the download to install.</p>\n"
         f"<p><code>{ZE_LAB_CONFIGS}</code> holds the two configs the homepage router lab runs.</p>\n"
         "<h2>Preview manifest</h2>\n"
         f'<p><a href="{PREVIEW_MANIFEST}">{PREVIEW_MANIFEST}</a>: {html.escape(build["preview-manifest-note"])}</p>\n',
@@ -478,7 +751,8 @@ def ze_index(build):
 def publish_ze(bundle, site):
     bundle = os.path.abspath(bundle)
     site = os.path.abspath(site)
-    body, manifest, archives = read_bundle(bundle)
+    body, manifest, archives, lab_binary = read_bundle(bundle)
+    strip = find_llvm_strip()
     source = manifest["source"]
     commit = source["commit"]
     configs = []
@@ -501,16 +775,32 @@ def publish_ze(bundle, site):
                     "The fixed-name archive must be byte for byte the archive the preview manifest lists.",
                     f"./le build preview check path {bundle}",
                 )
+        binary = os.path.join(bundle, lab_binary["file"])
+        # The stripped copy is not published on its own, so it is written
+        # beside the stage, not in it, and removed with its directory.
+        with tempfile.TemporaryDirectory(prefix=f".{ZE_PROJECT}-strip.", dir=site) as scratch:
+            stripped = os.path.join(scratch, ZE_MEMBER)
+            strip_lab_binary(strip, binary, stripped)
+            check_lab_strip(bundle, binary, stripped)
+            write_lab_archive(
+                os.path.join(bundle, archives[ZE_LAB_ARCH]["file"]),
+                lab_binary["sha256"],
+                stripped,
+                os.path.join(stage, ZE_LAB_ARCHIVE),
+            )
+            lab_binary_bytes = os.path.getsize(stripped)
         write_lab_configs(os.path.join(stage, ZE_LAB_CONFIGS), configs)
         write_bytes(os.path.join(stage, PREVIEW_MANIFEST), body)
+        published = (*(name for _, name in ZE_ARCHIVES), ZE_LAB_ARCHIVE, ZE_LAB_CONFIGS, PREVIEW_MANIFEST)
         build = {
             "project": ZE_PROJECT,
             "version": manifest["version"],
             "commit": commit,
             "build-date": source["build-date"],
-            "files": [file_entry(stage, name) for name in (*(name for _, name in ZE_ARCHIVES), ZE_LAB_CONFIGS, PREVIEW_MANIFEST)],
-            # The lab guest is 64-bit ARM; the start card shows that binary.
-            "ze-binary-bytes": archived_ze_bytes(os.path.join(stage, dict(ZE_ARCHIVES)["arm64"])),
+            "files": [file_entry(stage, name) for name in published],
+            # The lab guest unpacks the stripped ze of the lab archive; the
+            # start card shows its size.
+            "ze-binary-bytes": lab_binary_bytes,
             "lab-config-bytes": sum(len(data) for _, data in configs),
             "preview-manifest-note": PREVIEW_MANIFEST_NOTE,
         }

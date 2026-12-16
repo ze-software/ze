@@ -30,8 +30,10 @@ const nightlyHost = start.dataset.nightlyHost;
 const labDescriptorURL = new URL("router-lab/build.json", nightlyBase).href;
 const zeDescriptorURL = new URL("ze/build.json", nightlyBase).href;
 // The two Ze files the guest downloads at start, under the names
-// third_party/unkernel/nightly.py publishes (ZE_ARCHIVES, ZE_LAB_CONFIGS).
-const zeArchive = "ze-linux-arm64.tar.gz";
+// third_party/unkernel/nightly.py publishes (ZE_LAB_ARCHIVE, ZE_LAB_CONFIGS):
+// the router lab's stripped arm64 archive, not the preview's full one.
+// TestNightlyHostNameAgrees compares zeArchive with nightly.py.
+const zeArchive = "ze-linux-arm64-lab.tar.gz";
 const labConfigsArchive = "ze-lab-configs.tar.gz";
 const download = intro.querySelector("#router-lab-download");
 const sizeBar = sizes?.querySelector(".router-lab-download-bar");

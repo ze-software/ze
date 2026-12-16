@@ -391,7 +391,9 @@ checkout"). The publication step writes `router-lab/` into
 `../gh-pages/tmp/nightly/`, and the carry-forward copies the live nightly's
 `ze/` beside it, so the guest downloads the published Ze. A review of a Ze
 change publishes a local preview bundle instead of the carry-forward
-(`third_party/unkernel/README.md`, "Publish the nightly site"). Each step
+(`third_party/unkernel/README.md`, "Publish the nightly site"); `publish-ze`
+strips the lab's copy of the arm64 binary with LLVM's `llvm-strip`, so that
+machine needs an `llvm-config` on `PATH` or in `LLVM_CONFIG`. Each step
 refuses a site that already holds its project, so a second review starts
 from an empty directory: remove `../gh-pages/tmp/nightly` first.
 

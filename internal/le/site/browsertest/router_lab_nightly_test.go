@@ -138,7 +138,7 @@ func (lab nightlyLab) descriptor(t *testing.T) string {
 // nightlyZe describes one fixture Ze build the way nightly.py's publish_ze
 // writes ze/build.json.
 type nightlyZe struct {
-	arm64Archive, configsArchive, binary, configs int64
+	labArchive, configsArchive, binary, configs int64
 }
 
 func (ze nightlyZe) descriptor(t *testing.T) string {
@@ -147,7 +147,7 @@ func (ze nightlyZe) descriptor(t *testing.T) string {
 		"project": "ze",
 		"files": []map[string]any{
 			{"name": "ze-linux-amd64.tar.gz", "bytes": 41_000_000},
-			{"name": "ze-linux-arm64.tar.gz", "bytes": ze.arm64Archive},
+			{"name": "ze-linux-arm64-lab.tar.gz", "bytes": ze.labArchive},
 			{"name": "ze-lab-configs.tar.gz", "bytes": ze.configsArchive},
 		},
 		"ze-binary-bytes":  ze.binary,
@@ -245,7 +245,8 @@ const readStartCard = `(() => {
 // second origin with only access-control-allow-origin: *, router-lab/build.json
 // gives the kernel and compressed filesystem rows under the VM image subtotal
 // and the SDK size added to the build's terminal bytes in the browser assets
-// row; ze/build.json gives the Ze arm64 archive and lab configs archive rows.
+// row; ze/build.json gives the Ze lab archive (the stripped arm64 archive the
+// guest downloads) and lab configs archive rows.
 // Every row is in MB to two decimals, the subtotal and the total are the sums
 // of the displayed amounts, the bar's segments follow the legend in proportion
 // to the displayed amounts, and the unpacked Ze, base tools and configs sizes stand beside
@@ -265,7 +266,7 @@ func TestRouterLabDownloadSizeFromNightly(t *testing.T) {
 		imageSHA256: "88007bcdefa0123488007bcdefa0123488007bcdefa0123488007bcdefa01234",
 		kernel:      1_105_100, filesystem: 2_505_100, baseArchive: 1_985_388, sdkKB: 400,
 	}
-	ze := nightlyZe{arm64Archive: 38_765_432, configsArchive: 5_000, binary: 114_163_872, configs: 2_646}
+	ze := nightlyZe{labArchive: 38_765_432, configsArchive: 5_000, binary: 114_163_872, configs: 2_646}
 	nightly.set("/router-lab/build.json", lab.descriptor(t))
 	nightly.set("/ze/build.json", ze.descriptor(t))
 	page := httptest.NewServer(http.FileServer(http.Dir(paths.Output)))
@@ -290,7 +291,7 @@ func TestRouterLabDownloadSizeFromNightly(t *testing.T) {
 	card := load(`!document.querySelector('#router-lab-start').disabled`)
 	kernel, filesystem := hundredthsMB(lab.kernel), hundredthsMB(lab.filesystem)
 	browser := hundredthsMB(lab.sdkKB*1000 + terminal)
-	zeArchive, configsArchive := hundredthsMB(ze.arm64Archive), hundredthsMB(ze.configsArchive)
+	zeArchive, configsArchive := hundredthsMB(ze.labArchive), hundredthsMB(ze.configsArchive)
 	want := map[string]string{
 		"kernel": "1.11 MB", "filesystem": "2.51 MB", "image": formatMB(kernel + filesystem),
 		"browser": formatMB(browser), "ze-archive": "38.77 MB", "configs-archive": "0.01 MB",
@@ -404,7 +405,7 @@ func TestRouterLabResumeFollowsTheLabBuild(t *testing.T) {
 	}
 	rebuilt := saved
 	rebuilt.identity = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
-	ze := nightlyZe{arm64Archive: 150_000, configsArchive: 1_200, binary: 2_700_000, configs: 2_400}
+	ze := nightlyZe{labArchive: 150_000, configsArchive: 1_200, binary: 2_700_000, configs: 2_400}
 	nightly.set("/ze/build.json", ze.descriptor(t))
 	for _, lab := range []nightlyLab{saved, rebuilt} {
 		nightly.set("/router-lab/"+lab.directory()+"/web.mjs", pausableSDK)

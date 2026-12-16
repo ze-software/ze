@@ -1,6 +1,7 @@
 #!/bin/sh
-# Download Ze and the two lab configs from the nightly site, then start the
-# homepage console's router first. Both daemons share guest loopback.
+# Download the lab's stripped Ze and the two lab configs from the nightly
+# site, then start the homepage console's router first. Both daemons share
+# guest loopback.
 set -eu
 
 # The nightly site as the guest reaches it: the host name the page maps to the
@@ -59,12 +60,16 @@ if ! flock -n 9; then
 fi
 
 # The files the nightly Ze directory publishes under these names
-# (third_party/unkernel/nightly.py, ZE_ARCHIVES, ZE_LAB_CONFIGS and
+# (third_party/unkernel/nightly.py, ZE_LAB_ARCHIVE, ZE_LAB_CONFIGS and
 # CHECKSUMS). The configs archive holds etc/ze-lab/Ze1/ze.conf and
-# etc/ze-lab/Ze2/ze.conf; the Ze archive holds ze at its root.
+# etc/ze-lab/Ze2/ze.conf. The Ze archive is the router lab's own: the arm64
+# preview archive with its ze stripped of the sections no segment loads,
+# which holds ze at its root. The full arm64 archive and its binary do not
+# fit the guest's root tmpfs together while it unpacks, so the launcher never
+# downloads it.
 nightly_url=http://$nightly_host/$nightly_directory
 checksums=SHA256SUMS
-ze_archive=ze-linux-arm64.tar.gz
+ze_archive=ze-linux-arm64-lab.tar.gz
 config_archive=ze-lab-configs.tar.gz
 # Downloads and the unpacked binary stay on the root file system with
 # /usr/bin, so the binary is renamed into place. The record of a finished

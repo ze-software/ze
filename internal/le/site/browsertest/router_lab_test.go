@@ -38,9 +38,9 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 		imageSHA256: "9a1c4e7b2d5f8a0c3e6b9d2f5a8c1e4b7d0a3c6f9b2e5d8a1c4f7b0e3d6a9c2f",
 		kernel:      500_000, filesystem: 1_000_000, baseArchive: 320_000, sdkKB: 100,
 	}
-	ze := nightlyZe{arm64Archive: 150_000, configsArchive: 1_200, binary: 2_700_000, configs: 2_400}
+	ze := nightlyZe{labArchive: 150_000, configsArchive: 1_200, binary: 2_700_000, configs: 2_400}
 	summary := "About " + formatMB(hundredthsMB(lab.kernel)+hundredthsMB(lab.filesystem)+hundredthsMB(lab.sdkKB*1000+terminal)+
-		hundredthsMB(ze.arm64Archive)+hundredthsMB(ze.configsArchive)) + " to download"
+		hundredthsMB(ze.labArchive)+hundredthsMB(ze.configsArchive)) + " to download"
 	nightly.set("/router-lab/build.json", lab.descriptor(t))
 	nightly.set("/ze/build.json", ze.descriptor(t))
 	sdkPath := "/router-lab/" + lab.directory() + "/web.mjs"

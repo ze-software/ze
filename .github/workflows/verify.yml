@@ -187,6 +187,9 @@ jobs:
       # archive has one; the modprobe step below names any module still absent.
       # zsh and fish are driven by test/ui le-completion-shells, which refuses
       # rather than skips when a shell is missing.
+      # llvm puts llvm-config and llvm-strip in /usr/bin: the strip tests of
+      # internal/le/site run nightly.py publish-ze, which strips the router
+      # lab's Ze with it (docs/architecture/testing/ci-workflows.md).
       - name: Install system packages
         run: |
           sudo apt-get update
@@ -195,7 +198,7 @@ jobs:
             extra=""
           fi
           sudo apt-get install -y --no-install-recommends \
-            build-essential curl fish git iproute2 iptables nftables util-linux zsh \
+            build-essential curl fish git iproute2 iptables llvm nftables util-linux zsh \
             $extra
 
       # Ubuntu 24.04 lets AppArmor restrict unprivileged user namespaces, so

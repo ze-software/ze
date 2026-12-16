@@ -132,9 +132,12 @@ func (launcher launcherSite) downloads() []string {
 }
 
 // assembleNightlySite writes a nightly site with nightly.py as the nightly
-// workflow does: Ze from the preview bundle, then the lab build. The toolchain
-// versions publish-router-lab records come from stubs: the lab is built in a
-// container this test does not run in, and the page never reads them.
+// workflow does: Ze from the preview bundle, then the lab build. publish-ze
+// strips the lab's Ze with the host's real llvm-strip, found as the nightly
+// finds it (LLVM_CONFIG, or the llvm-config on PATH), so it runs with the
+// test's own environment. The toolchain versions publish-router-lab records
+// come from stubs: the lab is built in a container this test does not run in,
+// and the page never reads them.
 func assembleNightlySite(t *testing.T, repository string) string {
 	t.Helper()
 	build := labBuildInput.directory(t, repository)
@@ -150,7 +153,7 @@ func assembleNightlySite(t *testing.T, repository string) string {
 			t.Fatal(err)
 		}
 	}
-	env := []string{
+	stubs := []string{
 		"LLVM_CONFIG=" + filepath.Join(tools, "llvm-config"),
 		"ZIG=" + filepath.Join(tools, "zig"),
 		"WASM_OPT=" + filepath.Join(tools, "wasm-opt"),
@@ -161,12 +164,18 @@ func assembleNightlySite(t *testing.T, repository string) string {
 		t.Fatal(err)
 	}
 	script := filepath.Join(repository, "third_party", "unkernel", "nightly.py")
-	for _, args := range [][]string{{"publish-ze", preview, site}, {"publish-router-lab", build, site}} {
-		command := exec.CommandContext(t.Context(), "python3", append([]string{"-I", script}, args...)...)
+	for _, run := range []struct {
+		args []string
+		env  []string
+	}{
+		{[]string{"publish-ze", preview, site}, nil},
+		{[]string{"publish-router-lab", build, site}, stubs},
+	} {
+		command := exec.CommandContext(t.Context(), "python3", append([]string{"-I", script}, run.args...)...)
 		command.Dir = repository
-		command.Env = append(os.Environ(), env...)
+		command.Env = append(os.Environ(), run.env...)
 		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("python3 %s %s: %v\n%s", script, strings.Join(args, " "), err, output)
+			t.Fatalf("python3 %s %s: %v\n%s", script, strings.Join(run.args, " "), err, output)
 		}
 	}
 	return site

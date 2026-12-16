@@ -71,8 +71,14 @@ The page maps one host name, `nightly.ze-software.net`, to the nightly site
 and answers plain HTTP on port 80 for it. The guest cannot reach any other
 name or address. The launcher declares that host name and Ze's directory
 `ze` once, at its top. It waits for the guest's DHCP lease, then downloads
-`SHA256SUMS`, `ze-linux-arm64.tar.gz` and `ze-lab-configs.tar.gz` from
-`http://nightly.ze-software.net/ze/` with BusyBox `wget`. Each file comes
+`SHA256SUMS`, `ze-linux-arm64-lab.tar.gz` and `ze-lab-configs.tar.gz` from
+`http://nightly.ze-software.net/ze/` with BusyBox `wget`. The Ze archive is
+the router lab's own: the preview's arm64 archive with its `ze` stripped of
+the symbol table, the string tables and the debug sections, which the program
+never loads, by `publish-ze` ("Publish the nightly site", below). The
+launcher never downloads the full `ze-linux-arm64.tar.gz`: in the guest's
+root tmpfs the full archive and its binary do not fit together while it
+unpacks (Facts, the unpack failure row). Each file comes
 whole, with a 20-second timeout for the connection and each read. The
 launcher checks both archives against their `SHA256SUMS` lines before it
 unpacks either. It then puts `ze` at `/usr/bin/ze` and the configs under
@@ -326,8 +332,9 @@ published".
 The nightly site, deployed by GitHub Pages from the `ze-software/nightly`
 repository at `https://nightly.ze-software.net/`, holds one directory per
 project and only the latest build of each. Nothing on it is a release.
-`nightly.py` writes it, with Python 3's standard library and Git alone, and
-declares every path, file name and key of the site once. Each command
+`nightly.py` writes it with Python 3's standard library and Git, and
+`publish-ze` also runs LLVM's `llvm-strip`. It declares every path, file name
+and key of the site once. Each command
 writes its project directory under a hidden name first and renames it into
 place when every file is written, so a refused run leaves no project
 directory behind. A command refuses a site that already holds its project.
@@ -336,6 +343,7 @@ directory behind. A command refuses a site that already holds its project.
 |------|-------|
 | `index.html`, `index.json` | One entry per project: version, commit, build date and link, from each project's `build.json` |
 | `ze/ze-linux-amd64.tar.gz`, `ze/ze-linux-arm64.tar.gz` | The preview bundle's archives, byte for byte, under fixed names |
+| `ze/ze-linux-arm64-lab.tar.gz` | The router lab's Ze: the arm64 archive's members with the same names and in the same order, each byte for byte but `ze`, which is the bundle's checked arm64 binary stripped by `llvm-strip --strip-all`. Only the router lab downloads it; it is not the download to install |
 | `ze/ze-lab-configs.tar.gz` | The two lab configs, `etc/ze-lab/Ze1/ze.conf` and `etc/ze-lab/Ze2/ze.conf` (mode 600, owner root), for the launcher to unpack at the guest's root |
 | `ze/preview-manifest.json` | The bundle's `manifest.json`, byte for byte, `"published": false` included |
 | `router-lab/<build12>/` | The SDK (`web.mjs`, `web/`, `core/`), `unkernel-base.wasm`, `LICENSE`, `LICENSE-MIT`, `THIRD-PARTY.md`, `LICENSE-BusyBox`, `LICENSE-strace`, `NOTICE-strace` and `SOURCE.md`. `<build12>` is the first twelve digits of the lab build identity |
@@ -344,7 +352,8 @@ directory behind. A command refuses a site that already holds its project.
 Every `build.json` carries `project`, `version`, `commit`, `build-date` and
 `files`, each file with its `name` relative to the project, `bytes` and
 `sha256`. In `ze/build.json`, `version` is the preview version. It also
-carries `ze-binary-bytes`, the unpacked size of the arm64 `ze`,
+carries `ze-binary-bytes`, the unpacked size of the stripped `ze` in the lab
+archive,
 `lab-config-bytes`, the size of both lab configs, and
 `preview-manifest-note`, which says that the preview manifest's
 `"published": false` is the preview producer's own flag and that neither
@@ -364,6 +373,7 @@ reaches the homepage", above).
 ```sh
 ./le build preview run output /absolute/path/to/new-preview
 ./le build preview check path /absolute/path/to/new-preview
+eval "$(sudo bash third_party/unkernel/install-toolchain.sh)"
 python3 third_party/unkernel/nightly.py publish-ze /absolute/path/to/new-preview ../gh-pages/tmp/nightly
 python3 third_party/unkernel/nightly.py publish-router-lab tmp/browser-router-lab ../gh-pages/tmp/nightly
 python3 third_party/unkernel/nightly.py index ../gh-pages/tmp/nightly
@@ -378,6 +388,23 @@ tree's configs instead, while the checkout is at the bundle's commit or
 while each working-tree config is byte for byte the commit's own, since
 other sessions move HEAD in a shared checkout. Otherwise it refuses and
 names the config that differs.
+
+`publish-ze` writes the lab archive from the bundle's arm64 binary, which the
+manifest lists with its SHA-256, after the preview checker accepted the
+bundle; the bundle and its archives are not touched. It finds `llvm-strip`
+in the `--bindir` of the `llvm-config` that `LLVM_CONFIG` names, or of the
+`llvm-config` on `PATH` when `LLVM_CONFIG` is unset, and refuses, naming
+`LLVM_CONFIG` and `install-toolchain.sh`, when there is none. The nightly
+workflow strips with the LLVM 22.1.8 `install-toolchain.sh` installs; any
+LLVM's `llvm-strip` writes the same file (Facts, the strip comparison row),
+so Ubuntu's `llvm` package serves the tests. It then checks the copy against
+the checked binary with Python's `struct` and refuses, naming the condition,
+a copy that still holds `.symtab` or a `.debug_*` section, that is not
+smaller, whose program header table differs, that changes a loaded byte
+other than the ELF header's `e_shoff`, `e_shnum` and `e_shstrndx`, or that
+changes or drops a section carrying the alloc flag that has bytes in the file
+(`.bss` and `.noptrbss` are `SHT_NOBITS` and have none). It refuses an arm64
+archive whose `ze` is not that binary. A refusal writes no `ze/` directory.
 
 `publish-router-lab` reads the lab build's `dist/`: the SDK, the image and
 its record `unkernel-base.json`, whose `labIdentity` names the build
@@ -406,12 +433,17 @@ to `https://nightly.ze-software.net/` and may be given as a third argument.
 python3 third_party/unkernel/nightly.py carry-forward ze ../gh-pages/tmp/nightly
 ```
 
-`TestNightlySiteLayout`, `TestNightlyRouterLabLayout`,
+`TestNightlySiteLayout`, `TestNightlyZeRefusesWithoutStrip`,
+`TestNightlyZeRefusesAnAlteredStrip`, `TestNightlyRouterLabLayout`,
 `TestNightlyRouterLabRefusesMismatch`, `TestNightlyRouterLabImageSizeBoundary`,
 `TestNightlyCarryForwardCopiesTheLiveProject` and `TestNightlySiteIndex` run
-these commands on fixtures.
+these commands on fixtures. The Ze tests build a small arm64 Go program for
+the bundle's arm64 binary and strip it with the real `llvm-strip`, found as
+`publish-ze` finds it, so they fail rather than skip on a host without LLVM;
+the `verify` workflow installs Ubuntu's `llvm` package for them.
 <!-- source: third_party/unkernel/nightly.py -- publish_ze, publish_router_lab, carry_forward, site_index -->
-<!-- source: internal/le/site/nightly_publish_test.go -- TestNightlySiteLayout, TestNightlyRouterLabLayout, TestNightlyRouterLabRefusesMismatch -->
+<!-- source: third_party/unkernel/nightly.py -- find_llvm_strip, strip_lab_binary, check_lab_strip, write_lab_archive -->
+<!-- source: internal/le/site/nightly_publish_test.go -- TestNightlySiteLayout, TestNightlyZeRefusesWithoutStrip, TestNightlyZeRefusesAnAlteredStrip, TestNightlyRouterLabLayout, TestNightlyRouterLabRefusesMismatch -->
 
 ## Test the lab end to end
 
@@ -423,6 +455,8 @@ read from the repository root. Each test assembles a nightly site from both
 with `nightly.py`, serves it from a second origin that answers as Pages
 does, points the homepage at it and presses **Start lab**. A run with the
 tag and without an input fails and names the command that makes it.
+`publish-ze` strips the lab's Ze, so the host needs an LLVM (`llvm-config`
+on `PATH`, or `LLVM_CONFIG`).
 
 ```sh
 ./le build preview run output /absolute/path/to/new-preview
@@ -494,4 +528,5 @@ installed when it was run.
 | Upstream's own package is built by obuild: the `build` script of `upstream/package.json` is `obuild`, a development dependency at `^0.4.45`. | third_party/unkernel/upstream/package.json | verified: read on 2026-12-16 at unkernel 3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56 | 2026-12-16 |
 | A module Worker started from a Blob URL that a page or a worker created is same-origin with its creator, keeps its creator's embedder policy, and fetches the modules its script imports in "cors" mode, so it may import a module from another origin that answers CORS. | https://url.spec.whatwg.org/ 2026-12-16 origin, https://html.spec.whatwg.org/multipage/workers.html 2026-12-16 set-up-a-worker-environment-settings-object, https://html.spec.whatwg.org/multipage/browsers.html 2026-12-16 create-a-policy-container-from-a-fetch-response, https://html.spec.whatwg.org/multipage/webappapis.html 2026-12-16 fetch-a-single-module-script | verified: read in the URL, HTML and Fetch Living Standards as served on 2026-12-16. URL 4.7, Origin, scheme "blob": "If url's blob URL entry is non-null, then return url's blob URL entry's environment's origin." HTML 10.2.4, "set up a worker environment settings object": "Let origin be a unique opaque origin if worker global scope's url's scheme is "data"; otherwise outside settings's origin." HTML 7.1, "create a policy container from a fetch response": "If response's URL's scheme is "blob", then return a clone of response's URL's blob URL entry's environment's policy container." HTML 8.1.4.2: "fetch a single module script" makes a request whose "mode is "cors"" and sets it to "same-origin" only "If destination is "worker", "sharedworker", or "serviceworker", and isTopLevel is true"; isTopLevel is "false for the fetches resulting from import statements encountered throughout the graph or from import() expressions". The Worker constructor row above quotes "Any same-origin URL (including blob: URLs) can be used" | 2026-12-16 |
 | BusyBox 1.37.0 compiled by Zig 0.16.0's Clang for aarch64 with the default `BB_GLOBAL_CONST` (`const`) loads `ptr_to_globals` before `SET_PTR_TO_GLOBALS` stores the newly allocated globals, then writes through the old NULL value: `awk` and `wget` die with SIGSEGV before doing anything. With `CONFIG_EXTRA_CFLAGS="-DBB_GLOBAL_CONST="`, the remedy `include/libbb.h` names for toolchains this optimisation breaks, both run. | https://busybox.net/downloads/busybox-1.37.0.tar.bz2 1.37.0 include/libbb.h, third_party/unkernel/build-guest.sh | verified: on 2026-12-16 the guest kernel logged `awk[110]: segfault at 4 pc 101ceac` and `wget[107]: segfault at 44`; the disassembly at that pc loads the pointer (`ldr x26, [x8]`) before storing the `xzalloc` result to it (`str x10, [x9]`) and then stores through x26; the same BusyBox rebuilt with the empty `BB_GLOBAL_CONST` printed `2` for `awk 'BEGIN{print 1+1}'` and `wget` reported "Connection refused" in the same guest | 2026-12-16 |
+| In the `ze-lab-toolchain` image built by `install-toolchain.sh`, `llvm-config-22 --bindir` prints `/usr/lib/llvm-22/bin`, and `/usr/lib/llvm-22/bin/llvm-strip` is a symbolic link to `llvm-objcopy` that reports "Ubuntu LLVM version 22.1.8" for `--version`. | third_party/unkernel/install-toolchain.sh | verified: by the main session on 2026-12-16 in the `ze-lab-toolchain:local` image, with `llvm-config-22 --bindir`, `ls -l` and `llvm-strip --version` | 2026-12-16 |
 | In a fresh `ubuntu:24.04` container, `install-toolchain.sh` installed LLVM 22.1.8 (apt version `1:22.1.8~++20260714014902+ca7933e47d3a-1~exp1~20260714135019.80` from apt.llvm.org), Zig 0.16.0, Binaryen 133 and Node.js 24.24.0. | third_party/unkernel/install-toolchain.sh | verified: run by the main session on 2026-12-16 in a fresh `ubuntu:24.04` container; the script printed those versions | 2026-12-16 |

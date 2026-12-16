@@ -71,7 +71,13 @@ host name to the nightly base URL, and the launcher declares that name
 (`nightly_host`) and Ze's directory on the site (`nightly_directory`) once,
 at its top, beside the Go declaration the page renders, which a test compares
 with it. After the guest's DHCP lease it downloads `SHA256SUMS` and the two
-archives whole over plain HTTP, never resumed or conditional, because the page
+archives (`ze_archive` and `config_archive`, the names `nightly.py`
+publishes). The Ze archive is the router lab's own,
+`ze-linux-arm64-lab.tar.gz`: the preview's arm64 archive with its `ze`
+stripped by `llvm-strip --strip-all` of the sections no segment loads. The
+launcher never downloads the full `ze-linux-arm64.tar.gz`, whose archive and
+binary do not fit the guest's root tmpfs together while it unpacks. It
+downloads each file whole over plain HTTP, never resumed or conditional, because the page
 forwards those headers to a site that answers no CORS preflight. It checks
 both archives against their lines before it unpacks either, and starts no
 daemon when a download or a check fails. A record written last,

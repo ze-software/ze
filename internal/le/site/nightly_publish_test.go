@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
+	"debug/elf"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -23,6 +25,7 @@ import (
 	"testing"
 
 	buildpreview "github.com/ze-software/ze/internal/le/build/preview"
+	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
@@ -35,6 +38,7 @@ const (
 	nightlyIdentity   = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	nightlyBuildDir   = "0123456789ab"
 	nightlyImageLimit = 100 * 1024 * 1024
+	nightlyLabArchive = "ze-linux-arm64-lab.tar.gz"
 )
 
 // nightlyRoot answers the checkout the publication script lives in.
@@ -244,11 +248,74 @@ func nightlyDecode(t *testing.T, path string, value any) {
 
 // nightlyBundle is a preview bundle laid out as ./le build preview run writes
 // one: per-architecture binaries and archives, manifest.json and SHA256SUMS.
+// Its arm64 binary is a real arm64 ELF executable (nightlyArm64ELF), which
+// publish-ze strips for the lab archive.
 type nightlyBundle struct {
 	dir      string
 	manifest []byte
 	archives map[string]string
-	zeArm64  int
+	binaries map[string][]byte
+}
+
+// nightlyArm64ELF builds a small Go program for linux/arm64 with the patched
+// toolchain and answers the binary: a real arm64 ELF executable with a symbol
+// table and compressed DWARF, laid out by Go's linker as the preview's ze is,
+// its section header table inside the first PT_LOAD segment and its .bss and
+// .noptrbss SHT_NOBITS (third_party/unkernel/README.md, Facts, the preview
+// ELF and SHT_NOBITS rows). The test fails when that layout is not there, so
+// a strip test never runs on a fixture that lacks what it checks.
+func nightlyArm64ELF(t *testing.T) []byte {
+	t.Helper()
+	toolchain, err := gotoolchain.New(nightlyRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	nightlyWrite(t, filepath.Join(dir, "main.go"), []byte("package main\n\nvar version = \"dev\"\n\nvar counted [4096]int\n\nfunc main() {\n\tcounted[len(version)]++\n\tprintln(version, counted[3])\n}\n"))
+	program := filepath.Join(dir, "ze")
+	build := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-buildvcs=false", "-o", program, "main.go") //nolint:gosec // the test owns its fixture, output and compiler arguments
+	build.Dir = dir
+	build.Env = append(toolchain.EnvironmentContext(t.Context(), gotoolchain.EnvOptions{GOOS: "linux", GOARCH: "arm64"}),
+		"GO111MODULE=off", "GOWORK=off", "GOENV=off", "GOFLAGS=-trimpath", "GOEXPERIMENT=", "GOARM64=v8.0", "CGO_ENABLED=0")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("compile the arm64 fixture binary: %v\n%s", err, output)
+	}
+	data, err := os.ReadFile(program) //nolint:gosec // the binary the test just built
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := elf.NewFile(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("the arm64 fixture binary is not an ELF file: %v", err)
+	}
+	if file.Machine != elf.EM_AARCH64 || file.Class != elf.ELFCLASS64 || file.ByteOrder != binary.LittleEndian {
+		t.Fatalf("the fixture binary is %v %v %v, want a 64-bit little-endian arm64 ELF file", file.Machine, file.Class, file.ByteOrder)
+	}
+	if file.Section(".symtab") == nil {
+		t.Fatal("the arm64 fixture binary has no .symtab, so the strip has nothing to remove")
+	}
+	nobits := 0
+	for _, section := range file.Sections {
+		if section.Type == elf.SHT_NOBITS && section.Flags&elf.SHF_ALLOC != 0 {
+			nobits++
+		}
+	}
+	if nobits == 0 {
+		t.Fatal("the arm64 fixture binary has no alloc SHT_NOBITS section, so the check that skips them is not exercised")
+	}
+	sectionTable := binary.LittleEndian.Uint64(data[40:48])
+	inFirstLoad := false
+	for _, prog := range file.Progs {
+		if prog.Type != elf.PT_LOAD {
+			continue
+		}
+		inFirstLoad = prog.Off == 0 && sectionTable < prog.Filesz
+		break
+	}
+	if !inFirstLoad {
+		t.Fatalf("the arm64 fixture binary's section header table at %d is not in its first loaded segment, as the preview's ze holds it", sectionTable)
+	}
+	return data
 }
 
 // writeNightlyBundle writes a bundle prepared at commit, from uncommitted
@@ -271,17 +338,21 @@ func writeNightlyBundle(t *testing.T, commit string, dirty bool) nightlyBundle {
 		version += "-dirty"
 	}
 	manifest := buildpreview.Manifest{Schema: 1, Channel: "preview", Version: version, Source: source}
-	bundle := nightlyBundle{dir: dir, archives: map[string]string{}, zeArm64: 5003}
-	for index, arch := range []string{"amd64", "arm64"} {
+	bundle := nightlyBundle{dir: dir, archives: map[string]string{}, binaries: map[string][]byte{
+		// publish-ze copies the amd64 archive and strips only the arm64 binary.
+		"amd64": bytes.Repeat([]byte{'a'}, 3001),
+		"arm64": nightlyArm64ELF(t),
+	}}
+	for _, arch := range []string{"amd64", "arm64"} {
 		name := "ze-" + version + "-linux-" + arch
-		binary := bytes.Repeat([]byte{byte('a' + index)}, 3001+index*2002)
+		program := bundle.binaries[arch]
 		archive := nightlyTarGz(t, []string{"ze", "README", "LICENSE"}, map[string][]byte{
-			"ze": binary, "README": []byte("install " + arch + "\n"), "LICENSE": []byte("licence\n"),
+			"ze": program, "README": []byte("install " + arch + "\n"), "LICENSE": []byte("licence\n"),
 		})
-		nightlyWrite(t, filepath.Join(dir, name), binary)
+		nightlyWrite(t, filepath.Join(dir, name), program)
 		nightlyWrite(t, filepath.Join(dir, name+".tar.gz"), archive)
 		manifest.Artifacts = append(manifest.Artifacts,
-			buildpreview.Artifact{File: name, Kind: "binary", OS: "linux", Arch: arch, SHA256: nightlySum(binary)},
+			buildpreview.Artifact{File: name, Kind: "binary", OS: "linux", Arch: arch, SHA256: nightlySum(program)},
 			buildpreview.Artifact{File: name + ".tar.gz", Kind: "archive", OS: "linux", Arch: arch, SHA256: nightlySum(archive)})
 		bundle.archives[arch] = name + ".tar.gz"
 	}
@@ -357,11 +428,17 @@ func nightlyLabConfigs(t *testing.T, path string) (map[string]int64, map[string]
 
 // VALIDATES: AC-1 and AC-10, the Ze publication step on a checked preview
 // bundle writes ze/ as the site layout declares: fixed-name archives byte for
-// byte the versioned ones, the lab configs derived from the quickstart of the
-// bundle's commit, the preview manifest unchanged, build.json, index.html
-// generated from it, and SHA256SUMS over every other file.
+// byte the versioned ones, the lab's stripped arm64 archive, the lab configs
+// derived from the quickstart of the bundle's commit, the preview manifest
+// unchanged, build.json, index.html generated from it, and SHA256SUMS over
+// every other file. The bundle's arm64 binary is a real arm64 ELF executable,
+// stripped by the real llvm-strip found as publish-ze finds it (LLVM_CONFIG,
+// or the llvm-config on PATH); the lab archive holds the arm64 archive's
+// members, every one byte for byte but ze, whose strip meets the invariant
+// nightlyCheckStripped states, and ze-binary-bytes is that ze's size.
 // PREVENTS: a nightly whose fixed names, checksums or descriptor disagree with
-// the bundle the preview producer checked.
+// the bundle the preview producer checked, and a lab Ze that is anything but
+// the checked binary less the sections no segment loads.
 func TestNightlySiteLayout(t *testing.T) {
 	commit := nightlyHead(t)
 	bundle := writeNightlyBundle(t, commit, false)
@@ -371,7 +448,7 @@ func TestNightlySiteLayout(t *testing.T) {
 	}
 	ze := filepath.Join(site, "ze")
 	want := []string{nightlyChecksums, nightlyBuildJSON, nightlyIndexHTML, "preview-manifest.json",
-		"ze-lab-configs.tar.gz", "ze-linux-amd64.tar.gz", "ze-linux-arm64.tar.gz"}
+		"ze-lab-configs.tar.gz", "ze-linux-amd64.tar.gz", "ze-linux-arm64.tar.gz", nightlyLabArchive}
 	slices.Sort(want)
 	if got := nightlyFiles(t, ze); !slices.Equal(got, want) {
 		t.Fatalf("ze/ holds %v, want %v", got, want)
@@ -438,9 +515,11 @@ func TestNightlySiteLayout(t *testing.T) {
 			build.Project, build.Version, build.Commit, build.BuildDate, version, commit)
 	}
 	nightlyCheckEntries(t, ze, build.Files, []string{"ze-linux-amd64.tar.gz", "ze-linux-arm64.tar.gz",
-		"ze-lab-configs.tar.gz", "preview-manifest.json"})
-	if build.ZeBinaryBytes != int64(bundle.zeArm64) {
-		t.Errorf("build.json gives the arm64 ze %d bytes, the archive holds %d", build.ZeBinaryBytes, bundle.zeArm64)
+		nightlyLabArchive, "ze-lab-configs.tar.gz", "preview-manifest.json"})
+	stripped := nightlyCheckLabArchive(t, filepath.Join(bundle.dir, bundle.archives["arm64"]), filepath.Join(ze, nightlyLabArchive))
+	nightlyCheckStripped(t, bundle.binaries["arm64"], stripped)
+	if build.ZeBinaryBytes != int64(len(stripped)) {
+		t.Errorf("build.json gives the lab's ze %d bytes, the lab archive's stripped ze has %d", build.ZeBinaryBytes, len(stripped))
 	}
 	configBytes := int64(len(configs["etc/ze-lab/Ze1/ze.conf"]) + len(configs["etc/ze-lab/Ze2/ze.conf"]))
 	if build.LabConfigBytes != configBytes {
@@ -459,6 +538,7 @@ func TestNightlySiteLayout(t *testing.T) {
 	text := string(page)
 	phrases := []string{"unsigned development build", "<code>main</code>", "rebuilt each night", "It is not a release",
 		build.Commit, build.Version, build.BuildDate, "sha256sum --check", "sudo ./ze install",
+		"<code>" + nightlyLabArchive + "</code> is the homepage router lab", "it is not the download to install",
 		strings.NewReplacer(`"`, "&quot;", "'", "&#x27;").Replace(build.PreviewManifestNote)}
 	for _, entry := range build.Files {
 		phrases = append(phrases, `href="`+entry.Name+`"`, entry.SHA256, ">"+strconv.FormatInt(entry.Bytes, 10)+"<")
@@ -488,6 +568,291 @@ func TestNightlyZeRefusesUncheckedBundle(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(site); err == nil && len(entries) != 0 {
 		t.Errorf("a refused publication left %v in the site", entries)
+	}
+}
+
+// nightlyTarMembers answers the names of a gzip tar archive's members, in
+// order, and each regular file's content.
+func nightlyTarMembers(t *testing.T, path string) ([]string, map[string][]byte) {
+	t.Helper()
+	file, err := os.Open(path) //nolint:gosec // a file under the test's temporary directories
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close() //nolint:errcheck // read-only file
+	zip, err := gzip.NewReader(file)
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	archive := tar.NewReader(zip)
+	var names []string
+	contents := map[string][]byte{}
+	for {
+		header, err := archive.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		names = append(names, header.Name)
+		if header.Typeflag != tar.TypeReg {
+			continue
+		}
+		data, err := io.ReadAll(archive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents[header.Name] = data
+	}
+	return names, contents
+}
+
+// nightlyCheckLabArchive checks that the lab archive holds the arm64
+// archive's members with the same names in the same order, each byte for
+// byte but ze, and answers the lab archive's ze.
+func nightlyCheckLabArchive(t *testing.T, arm64, lab string) []byte {
+	t.Helper()
+	wantNames, want := nightlyTarMembers(t, arm64)
+	gotNames, got := nightlyTarMembers(t, lab)
+	if !slices.Equal(gotNames, wantNames) {
+		t.Errorf("%s holds the members %v, the arm64 archive %v", nightlyLabArchive, gotNames, wantNames)
+	}
+	for name, data := range want {
+		if name == "ze" {
+			continue
+		}
+		if !bytes.Equal(got[name], data) {
+			t.Errorf("%s's %s differs from the arm64 archive's", nightlyLabArchive, name)
+		}
+	}
+	stripped, found := got["ze"]
+	if !found {
+		t.Fatalf("%s holds no ze", nightlyLabArchive)
+	}
+	return stripped
+}
+
+// nightlyStripField reports whether offset lies in a field of the ELF header
+// llvm-strip rewrites: e_shoff (8 bytes at 40), e_shnum and e_shstrndx (2
+// bytes each at 60 and 62).
+func nightlyStripField(offset uint64) bool {
+	for _, field := range [][2]uint64{{40, 48}, {60, 64}} {
+		if offset < field[0] {
+			continue
+		}
+		if offset < field[1] {
+			return true
+		}
+	}
+	return false
+}
+
+// nightlyCheckStripped checks the lab's ze against the checked binary it was
+// stripped from, as AC-10 states: no .symtab and no .debug_* section,
+// smaller, the program header table byte for byte, every loaded byte the
+// checked binary's but e_shoff, e_shnum and e_shstrndx, and every section
+// carrying the alloc flag that has bytes in the file byte for byte. The
+// SHT_NOBITS sections (.bss, .noptrbss) occupy no byte of the file and
+// debug/elf refuses their data, so they are skipped.
+func nightlyCheckStripped(t *testing.T, checked, stripped []byte) {
+	t.Helper()
+	original, err := elf.NewFile(bytes.NewReader(checked))
+	if err != nil {
+		t.Fatalf("the checked arm64 binary: %v", err)
+	}
+	lab, err := elf.NewFile(bytes.NewReader(stripped))
+	if err != nil {
+		t.Fatalf("the lab archive's ze is not an ELF file: %v", err)
+	}
+	for _, section := range lab.Sections {
+		if section.Type == elf.SHT_SYMTAB || section.Name == ".symtab" {
+			t.Errorf("the lab's ze still holds a symbol table (%s)", section.Name)
+		}
+		if strings.HasPrefix(section.Name, ".debug_") {
+			t.Errorf("the lab's ze still holds the debug section %s", section.Name)
+		}
+	}
+	if len(stripped) >= len(checked) {
+		t.Errorf("the lab's ze has %d bytes, not fewer than the checked binary's %d", len(stripped), len(checked))
+	}
+	phoff := binary.LittleEndian.Uint64(checked[32:40])
+	phend := phoff + uint64(binary.LittleEndian.Uint16(checked[54:56]))*uint64(binary.LittleEndian.Uint16(checked[56:58]))
+	if !bytes.Equal(stripped[phoff:phend], checked[phoff:phend]) {
+		t.Error("the lab's ze changes the program header table")
+	}
+	size := uint64(len(stripped))
+	for _, prog := range original.Progs {
+		if prog.Type != elf.PT_LOAD {
+			continue
+		}
+		end := prog.Off + prog.Filesz
+		if end > size {
+			t.Errorf("the lab's ze ends at %d, inside the loaded segment ending at %d", size, end)
+			continue
+		}
+		for offset := prog.Off; offset < end; offset++ {
+			if nightlyStripField(offset) {
+				continue
+			}
+			if stripped[offset] != checked[offset] {
+				t.Errorf("the lab's ze changes the loaded byte at offset %d", offset)
+				break
+			}
+		}
+	}
+	for _, section := range original.Sections {
+		if section.Flags&elf.SHF_ALLOC == 0 {
+			continue
+		}
+		if section.Type == elf.SHT_NOBITS {
+			continue
+		}
+		mate := lab.Section(section.Name)
+		if mate == nil {
+			t.Errorf("the lab's ze drops the alloc section %s", section.Name)
+			continue
+		}
+		want, err := section.Data()
+		if err != nil {
+			t.Fatalf("read %s of the checked binary: %v", section.Name, err)
+		}
+		got, err := mate.Data()
+		if err != nil {
+			t.Fatalf("read %s of the lab's ze: %v", section.Name, err)
+		}
+		if mate.Offset != section.Offset {
+			t.Errorf("the lab's ze moves the alloc section %s from offset %d to %d", section.Name, section.Offset, mate.Offset)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("the lab's ze changes the alloc section %s", section.Name)
+		}
+	}
+}
+
+// nightlyExecutable writes a script the publication runs.
+func nightlyExecutable(t *testing.T, path, script string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil { //nolint:gosec // G306: a stub nightly.py must execute
+		t.Fatal(err)
+	}
+}
+
+// nightlyRequireNoProject checks that a refused publication left the site
+// without a project directory, or any other entry.
+func nightlyRequireNoProject(t *testing.T, site string) {
+	t.Helper()
+	if entries, err := os.ReadDir(site); err == nil && len(entries) != 0 {
+		t.Errorf("a refused publication left %v in the site", entries)
+	}
+}
+
+// VALIDATES: AC-10, publish-ze without an llvm-strip: LLVM_CONFIG names an
+// llvm-config whose --bindir holds no llvm-strip, so publish-ze exits
+// non-zero, names LLVM_CONFIG, the directory it looked in and
+// install-toolchain.sh, and leaves no ze/ directory in the site.
+// PREVENTS: a nightly that publishes no lab archive, or the full one in its
+// place, when its Ze job has no LLVM.
+func TestNightlyZeRefusesWithoutStrip(t *testing.T) {
+	bundle := writeNightlyBundle(t, nightlyHead(t), false)
+	bindir := t.TempDir()
+	config := filepath.Join(t.TempDir(), "llvm-config")
+	nightlyExecutable(t, config, "#!/bin/sh\nprintf '%s\\n' '"+bindir+"'\n")
+	site := filepath.Join(t.TempDir(), "site")
+	output, err := nightlyRun(t, []string{"LLVM_CONFIG=" + config}, "publish-ze", bundle.dir, site)
+	if err == nil {
+		t.Fatalf("publish-ze published with no llvm-strip in %s:\n%s", bindir, output)
+	}
+	for _, phrase := range []string{
+		bindir + ", the --bindir of " + config, "holds no llvm-strip", "LLVM_CONFIG", "install-toolchain.sh",
+	} {
+		if !strings.Contains(output, phrase) {
+			t.Errorf("the refusal lacks %q:\n%s", phrase, output)
+		}
+	}
+	nightlyRequireNoProject(t, site)
+}
+
+// VALIDATES: AC-10, publish-ze refuses a stripped copy that breaks the strip
+// invariant. LLVM_CONFIG names an llvm-config whose --bindir holds an
+// llvm-strip that runs the real one, found by nightly.py's own
+// find_llvm_strip, then changes its output in one way per case: a loaded byte
+// of .text, outside the three ELF header fields the strip rewrites; a byte of
+// the program header table; or a kept .symtab (--strip-debug in place of
+// --strip-all). Each run exits non-zero, names the condition the copy breaks,
+// and leaves no ze/ directory in the site.
+// PREVENTS: a lab Ze that is not the checked binary less only the sections no
+// segment loads reaching visitors.
+func TestNightlyZeRefusesAnAlteredStrip(t *testing.T) {
+	bundle := writeNightlyBundle(t, nightlyHead(t), false)
+	checked := bundle.binaries["arm64"]
+	file, err := elf.NewFile(bytes.NewReader(checked))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := file.Section(".text")
+	if text == nil {
+		t.Fatal("the arm64 fixture binary has no .text")
+	}
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unkernel := filepath.Join(nightlyRoot(t), "third_party", "unkernel")
+	// The real llvm-strip is the one publish-ze would find in the test's own
+	// environment: LLVM_CONFIG when it is set, the llvm-config on PATH when not.
+	realConfig, realSet := os.LookupEnv("LLVM_CONFIG")
+	for _, change := range []struct {
+		name, kind string
+		offset     uint64
+		refusal    string
+	}{
+		{"loaded byte", "byte", text.Offset + 16, "changes the loaded byte at offset " + strconv.FormatUint(text.Offset+16, 10)},
+		{"program header", "byte", binary.LittleEndian.Uint64(checked[32:40]) + 48, "changes the program header table"},
+		{"symbol table", "symtab", 0, "still holds a symbol table (.symtab)"},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			bindir := t.TempDir()
+			nightlyExecutable(t, filepath.Join(bindir, "llvm-strip"), "#!"+python+" -I\n"+
+				"import os, subprocess, sys\n"+
+				"sys.path.insert(0, "+strconv.Quote(unkernel)+")\n"+
+				"import nightly\n"+
+				"real = os.environ.pop(\"NIGHTLY_TEST_LLVM_CONFIG\", None)\n"+
+				"os.environ.pop(\"LLVM_CONFIG\", None)\n"+
+				"if real is not None:\n"+
+				"    os.environ[\"LLVM_CONFIG\"] = real\n"+
+				"try:\n"+
+				"    strip = nightly.find_llvm_strip()\n"+
+				"except nightly.Refusal as refusal:\n"+
+				"    sys.exit(f\"the test's llvm-strip found no real one: {refusal}\")\n"+
+				"arguments = sys.argv[1:]\n"+
+				"if "+strconv.Quote(change.kind)+" == \"symtab\":\n"+
+				"    arguments = [\"--strip-debug\" if word == \"--strip-all\" else word for word in arguments]\n"+
+				"subprocess.run([strip, *arguments], check=True)\n"+
+				"if "+strconv.Quote(change.kind)+" == \"byte\":\n"+
+				"    with open(arguments[arguments.index(\"-o\") + 1], \"r+b\") as stream:\n"+
+				"        stream.seek("+strconv.FormatUint(change.offset, 10)+")\n"+
+				"        old = stream.read(1)[0]\n"+
+				"        stream.seek("+strconv.FormatUint(change.offset, 10)+")\n"+
+				"        stream.write(bytes([old ^ 0xFF]))\n")
+			config := filepath.Join(t.TempDir(), "llvm-config")
+			nightlyExecutable(t, config, "#!/bin/sh\nprintf '%s\\n' '"+bindir+"'\n")
+			env := []string{"LLVM_CONFIG=" + config}
+			if realSet {
+				env = append(env, "NIGHTLY_TEST_LLVM_CONFIG="+realConfig)
+			}
+			site := filepath.Join(t.TempDir(), "site")
+			output, err := nightlyRun(t, env, "publish-ze", bundle.dir, site)
+			if err == nil {
+				t.Fatalf("publish-ze accepted a strip that %s:\n%s", change.refusal, output)
+			}
+			for _, phrase := range []string{"The lab's stripped copy of", change.refusal} {
+				if !strings.Contains(output, phrase) {
+					t.Errorf("the refusal lacks %q:\n%s", phrase, output)
+				}
+			}
+			nightlyRequireNoProject(t, site)
+		})
 	}
 }
 
