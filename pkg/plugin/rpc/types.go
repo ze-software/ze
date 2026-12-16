@@ -407,6 +407,11 @@ type DeclareRegistrationInput struct {
 	ResolverCaches []string       `json:"resolver-caches,omitempty"`
 	Enrichers      []EnricherDecl `json:"enrichers,omitempty"`
 	Pipes          []PipeDecl     `json:"pipes,omitempty"`
+	// ProtocolProviders are the protocol providers this plugin declares on
+	// commands another owner opened to providers (ProtocolProviderDecl), at
+	// most ProtocolProvidersMax. A compiled-in plugin registers its providers
+	// from init() and sends none here.
+	ProtocolProviders []ProtocolProviderDecl `json:"protocol-providers,omitempty"`
 	// Claims are exclusive runtime roles this plugin takes over from another
 	// plugin's default behavior (e.g. "bgp-peer-up-replay"). The engine unions
 	// the claims of every plugin in the startup set and delivers the result to
@@ -860,6 +865,17 @@ type CommandDecl struct {
 	// than two choices, and with a key that is undeclared, named twice or
 	// untyped in key-values.
 	DefaultSelectorChoices []SelectorChoiceDecl `json:"default-selector-choices,omitempty"`
+
+	// LeftoverRedirect is the command's leftover-word redirect, in order: the
+	// entries a word left over after the command's declared grammar is judged
+	// against, the first that takes the word deciding the key the refusal's
+	// fix names. It sits beside the default selector, and it is the
+	// declaration an in-process owner makes with
+	// command.RegisterLeftoverRedirect. ValidateCommandDeclarations refuses
+	// more than RedirectEntriesMax entries, a why that is empty, longer than
+	// RedirectWhyLenMax or holds a control character, and a key the command's
+	// `| limit` operation does not declare.
+	LeftoverRedirect []RedirectEntryDecl `json:"leftover-redirect,omitempty"`
 }
 
 // CommandTimeoutCeilingSeconds is the largest bound a plugin command may

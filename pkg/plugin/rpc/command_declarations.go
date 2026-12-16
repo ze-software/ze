@@ -72,8 +72,8 @@ type commandLimit struct {
 
 // ValidateCommandDeclarations judges the per-command members of a Stage 1
 // message that only the message itself can answer: `key-values` on a pipe
-// entry, and `default-selector` and `default-selector-choices` on a command
-// entry.
+// entry, and `default-selector`, `default-selector-choices` and
+// `leftover-redirect` on a command entry.
 // Whether a named value kind is registered is the engine's question, asked
 // after this one.
 //
@@ -87,7 +87,11 @@ type commandLimit struct {
 //   - default-selector-choices beside a default-selector, of fewer than two
 //     choices, naming a key the command's `| limit` operation does not declare
 //     or one key twice, naming a key that declares no value kind, or giving a
-//     malformed kind.
+//     malformed kind;
+//   - leftover-redirect of more than RedirectEntriesMax entries, an entry
+//     whose why is empty, longer than RedirectWhyLenMax or holds a control
+//     character, or an entry naming a key the command's `| limit` operation
+//     does not declare.
 //
 // A keyed `| limit` operation with no key-values at all, and a command with
 // `| limit` keys and no default-selector, are not refused here yet: every
@@ -123,6 +127,40 @@ func ValidateCommandDeclarations(commands []CommandDecl, pipes []PipeDecl) error
 		if err := validateDefaultSelector(c, limit); err != nil {
 			return err
 		}
+		if err := validateLeftoverRedirect(c, limit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateLeftoverRedirect judges what the message alone answers of the
+// leftover-redirect member of one command: its bounds (ValidateRedirectBounds),
+// because it is read off a connection, and each key it names among the keys
+// of the command's `| limit` operation in this message, which the registry
+// walk judges for an in-process owner after every init() but a Stage 1 plugin
+// arrives too late for. The shape of each entry and whether each kind is
+// registered are the engine's to answer, after this. The loop ends at the
+// first refusal, and ValidateRedirectBounds has bounded the entries it walks.
+func validateLeftoverRedirect(c *CommandDecl, limit commandLimit) error {
+	if len(c.LeftoverRedirect) == 0 {
+		return nil
+	}
+	var head textbuf.Buffer
+	head.Str("command ").Quoted(declaredEcho(c.Name)).Str(" leftover-redirect ")
+	if err := ValidateRedirectBounds(c.LeftoverRedirect); err != nil {
+		return errors.New(head.Str(err.Error()).String())
+	}
+	for i := range c.LeftoverRedirect {
+		entry := &c.LeftoverRedirect[i]
+		if entry.Key == "" {
+			continue
+		}
+		if limit.keys[strings.ToLower(entry.Key)] {
+			continue
+		}
+		return errors.New(head.Str("entry ").Int(int64(i + 1)).Str(" names key ").Quoted(declaredEcho(entry.Key)).
+			Str(", which the command's | limit operation does not declare; a leftover word is redirected to a key the operator can type").String())
 	}
 	return nil
 }

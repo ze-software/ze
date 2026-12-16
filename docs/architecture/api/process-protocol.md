@@ -1770,13 +1770,14 @@ refusal (`command.ViewChildClash`) names the command, the word and the fix.
 
 **Default Selector Declaration (Stage 1):**
 
-Each entry of the `commands` list carries two optional members the dispatcher
-reads to judge the words typed after the command.
+Each entry of the `commands` list carries three optional members the
+dispatcher reads to judge the words typed after the command.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `commands[].default-selector` | string | What one word typed after the command stands for: a key of the command's `\| limit` operation, or `first` for the count of `\| first <n>` |
 | `commands[].default-selector-choices` | {key, kind}[] | In place of `default-selector`, the `\| limit` keys one word may be the value of, in order: the word becomes the value of the first choice whose kind accepts it, and a word no choice accepts is refused. `kind` is optional: absent, the key's own kind from `key-values` judges the word; present, a registered value kind narrower than the key's judges it first, and the key's own kind then judges its answer. Example: `[{"key":"covering"},{"key":"exact"}]` runs `10.1.1.1` as `\| limit covering 10.1.1.1` and `10.0.0.0/8` as `\| limit exact 10.0.0.0/8` when `key-values` types `covering` as `ip-address` and `exact` as `ip-prefix`. It is the declaration an in-process owner makes with `command.SelectByFirstAccepting` |
+| `commands[].leftover-redirect` | {key, kind, why}[] | The command's leftover-word redirect, in order: a word left over after the command's declared grammar is judged against each entry, and the first that takes it decides the `\| limit` key the refusal's fix names, with the entry's `why` as the refusal's why. An entry names a key, a kind or both; a kind alone names no key, so a word it takes is a mistyped form of the command's own selector. It is the declaration an in-process owner makes with `command.RegisterLeftoverRedirect`. Example: `[{"key":"asn","kind":"as-number","why":"an AS number selects the routes of the peers in that AS"}]` |
 
 The `command-declarations` check (`validateCommandDeclarations`, which calls
 `rpc.ValidateCommandDeclarations`) refuses a selector naming neither a key of
@@ -1789,7 +1790,12 @@ no kind in `key-values` (an untyped key would take every word and leave the
 choices after it unjudged), a choice `kind` that is not a lowercase token of 1
 to 64 bytes, and a choice `kind` no package in this build registers (the last
 judged by the engine, `validateCommandDeclarations`; the rest by
-`validateSelectorChoices`). A keyed `\| limit` operation that sends no `key-values`
+`validateSelectorChoices`). From the message alone, `validateLeftoverRedirect`
+refuses a `leftover-redirect` of more than 16 entries (`rpc.RedirectEntriesMax`),
+an entry whose `why` is empty, longer than 512 bytes (`rpc.RedirectWhyLenMax`)
+or holds a control character (`rpc.ValidateRedirectBounds`, because the
+declaration is read off a connection and the why reaches a terminal), and an
+entry naming a key the command's `\| limit` operation does not declare. A keyed `\| limit` operation that sends no `key-values`
 at all, and a command with `\| limit` keys that sends no `default-selector`,
 are still accepted while the in-tree plugins type their keys.
 
@@ -1797,8 +1803,9 @@ are still accepted while the in-tree plugins type their keys.
 `command.RegisterPluginCommandDeclarations`, which also records the plugin's
 command paths for the view check above. Every path that takes the shapes back
 calls `command.UnregisterPluginCommandDeclarations` beside it.
-<!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations, KeyValueDecl, SelectorChoiceDecl, validateSelectorChoices -->
-<!-- source: pkg/plugin/rpc/types.go -- CommandDecl.DefaultSelectorChoices -->
+<!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations, KeyValueDecl, SelectorChoiceDecl, validateSelectorChoices, validateLeftoverRedirect -->
+<!-- source: pkg/plugin/rpc/protocol_providers.go -- RedirectEntryDecl, ValidateRedirectBounds, RedirectEntriesMax, RedirectWhyLenMax -->
+<!-- source: pkg/plugin/rpc/types.go -- CommandDecl.DefaultSelectorChoices, CommandDecl.LeftoverRedirect -->
 <!-- source: internal/component/plugin/server/startup.go -- validateCommandDeclarations, registerPluginShapes, pipeKeyKinds -->
 <!-- source: internal/component/command/command_scope.go -- RegisterPluginCommandDeclarations, UnregisterPluginCommandDeclarations, declaredSelector -->
 <!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->

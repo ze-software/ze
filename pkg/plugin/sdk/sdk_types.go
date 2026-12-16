@@ -272,6 +272,19 @@ type DecodeUpdateOutput = rpc.DecodeUpdateOutput
 // Expansion) or a pipe operation its handler runs (an Argument).
 type PipeDecl = rpc.PipeDecl
 
+// ProtocolProviderDecl declares that the plugin answers, for one protocol, a
+// command another owner opened to protocol providers (Registration.ProtocolProviders).
+type ProtocolProviderDecl = rpc.ProtocolProviderDecl
+
+// ProviderViewDecl declares one view a protocol provider adds to the command
+// it answers.
+type ProviderViewDecl = rpc.ProviderViewDecl
+
+// RedirectEntryDecl is one entry of a leftover-word redirect, a protocol
+// provider's (ProtocolProviderDecl.Redirect) or a command's
+// (CommandDecl.LeftoverRedirect).
+type RedirectEntryDecl = rpc.RedirectEntryDecl
+
 // EnricherDecl declares a show enricher the plugin provides.
 type EnricherDecl = rpc.EnricherDecl
 

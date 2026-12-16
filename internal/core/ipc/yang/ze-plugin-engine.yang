@@ -652,6 +652,84 @@ module ze-plugin-engine {
                          and a selector on a command whose | limit operation declares no keys.";
                     ze:help "Key of | limit, or first, that one word after the command fills.";
                 }
+                list default-selector-choices {
+                    key "key";
+                    ordered-by user;
+                    max-elements 16;
+                    description
+                        "In place of default-selector, the keys of the command's | limit operation
+                         one word typed after the command may be the value of, in order: the word
+                         becomes the value of the first choice whose kind accepts it, and a word no
+                         choice accepts is refused. The engine refuses choices beside
+                         default-selector, fewer than two choices, a key the | limit operation does
+                         not declare or names twice, a key with no kind in key-values, and a kind no
+                         package in the build registers. The engine registers the selector under
+                         this plugin's name and removes it when the plugin stops.";
+                    ze:help "Keys one word after the command may fill, tried in order.";
+                    leaf key {
+                        type string {
+                            length "1..64";
+                            pattern '[a-z][a-z0-9-]*';
+                        }
+                        description "A key of the command's | limit operation, typed in key-values.";
+                        ze:help "Key of | limit.";
+                    }
+                    leaf kind {
+                        type string {
+                            length "1..64";
+                            pattern '[a-z][a-z0-9-]*';
+                        }
+                        description
+                            "A registered value kind, narrower than the key's own, that judges whether
+                             the word is meant for this key. Absent, the key's own kind judges it.";
+                        ze:help "Value kind that recognizes the word.";
+                    }
+                }
+                list leftover-redirect {
+                    ordered-by user;
+                    max-elements 16;
+                    description
+                        "The command's leftover-word redirect, in order: a word left over after the
+                         command's declared grammar is judged against each entry, and the first that
+                         takes it decides the key the refusal's fix names. Each entry names a key, a
+                         kind or both, and a why. The engine refuses more than 16 entries, an entry
+                         with neither key nor kind, a key the command's | limit operation does not
+                         declare or names twice, a kind no package in the build registers, and a why
+                         that is empty, longer than 512 bytes or holds a control character. The
+                         engine registers the redirect under this plugin's name and removes it when
+                         the plugin stops.";
+                    ze:help "Where a word left over after the command is redirected.";
+                    leaf key {
+                        type string {
+                            length "1..64";
+                            pattern '[a-z][a-z0-9-]*';
+                        }
+                        description
+                            "The | limit key the word is the value of. Absent, a word the kind takes is
+                             a mistyped form of the command's own selector.";
+                        ze:help "Key of | limit the word belongs to.";
+                    }
+                    leaf kind {
+                        type string {
+                            length "1..64";
+                            pattern '[a-z][a-z0-9-]*';
+                        }
+                        description
+                            "The registered value kind that recognizes the word. Absent, the key's own
+                             kind recognizes it.";
+                        ze:help "Value kind that recognizes the word.";
+                    }
+                    leaf why {
+                        type string {
+                            length "1..512";
+                        }
+                        mandatory true;
+                        description
+                            "The sentence the refusal's why gives. One line with no control
+                             character.";
+                        ze:help "Why the word belongs to this key.";
+                    }
+                }
             }
             leaf-list wants-config {
                 type string;
@@ -1029,6 +1107,176 @@ module ze-plugin-engine {
                          operation, never on an alias, an override of a generic operator or
                          limit.";
                     ze:help "The operation is a view that replaces the command's answer.";
+                }
+            }
+            list protocol-provider {
+                key "command protocol";
+                max-elements 16;
+                description
+                    "A protocol provider: for one protocol, the plugin answers a command another
+                     owner opened to providers, such as show rib. A line whose | limit protocol
+                     <protocol> selects the provider is forwarded to the provider's hidden command,
+                     and the provider's keys and views join the command's own on that line alone.
+                     The engine registers the provider under this plugin's name and removes it when
+                     the plugin stops. A compiled-in plugin registers its providers when ze starts
+                     and declares none here.";
+                ze:help "Protocol providers this plugin declares on commands open to providers.";
+                leaf command {
+                    type string;
+                    description
+                        "The path of a command its owner opened to protocol providers. The engine
+                         refuses a command not open to providers.";
+                    ze:help "Command the provider answers for.";
+                }
+                leaf protocol {
+                    type string {
+                        length "1..64";
+                        pattern '[a-z][a-z0-9-]*';
+                    }
+                    description
+                        "A protocol name the engine registered. A plugin cannot add a protocol name,
+                         so the engine refuses a name it did not register, and a second provider of
+                         the same command and protocol.";
+                    ze:help "Protocol whose table the provider answers.";
+                }
+                leaf hidden-command {
+                    type string;
+                    mandatory true;
+                    description
+                        "The command a line selecting the protocol is forwarded to. It MUST be a
+                         command in the command list of this same message, and its node in the
+                         plugin's own module MUST carry ze:hidden. An operator who types it is
+                         refused with the pipe form of the command it answers for.";
+                    ze:help "Hidden command that answers a line selecting the protocol.";
+                }
+                list keys {
+                    key "key";
+                    ordered-by user;
+                    max-elements 16;
+                    description
+                        "The | limit keys the provider adds to the command's own on a line that
+                         selects its protocol, each with the value kind that judges its value. The
+                         engine refuses a kind no package in the build registers, and a key named
+                         like a child, a view or a key of the command.";
+                    ze:help "| limit keys the provider adds.";
+                    leaf key {
+                        type string {
+                            length "1..64";
+                            pattern '[a-z][a-z0-9-]*';
+                        }
+                        description "The key token, typed after | limit.";
+                        ze:help "Key of | limit.";
+                    }
+                    leaf kind {
+                        type string {
+                            length "1..64";
+                            pattern '[a-z][a-z0-9-]*';
+                        }
+                        mandatory true;
+                        description "The name of a registered value kind, such as ip-prefix.";
+                        ze:help "Value kind name.";
+                    }
+                }
+                list views {
+                    key "name";
+                    ordered-by user;
+                    max-elements 32;
+                    description
+                        "The pipe operations the provider adds to the command's own on a line that
+                         selects its protocol, each declared as a pipe operation is, without keys.
+                         The engine refuses a view named like a child, a view or a key of the
+                         command.";
+                    ze:help "Views the provider adds.";
+                    leaf name {
+                        type string {
+                            length "1..64";
+                            pattern '[a-z][a-z0-9-]*';
+                        }
+                        description "The word an operator types after the pipe character.";
+                        ze:help "View name.";
+                    }
+                    leaf description {
+                        type string;
+                        description "One-line summary shown beside the name in completion and help.";
+                        ze:help "One-line summary of the view.";
+                    }
+                    leaf argument {
+                        type enumeration {
+                            enum none { ze:help "Takes no argument words."; }
+                            enum optional { ze:help "Takes optional argument text."; }
+                            enum text { ze:help "Takes argument text."; }
+                            enum count { ze:help "Takes a positive whole number."; }
+                            enum fields { ze:help "Takes one or more field names."; }
+                            enum path { ze:help "Takes a path expression."; }
+                        }
+                        mandatory true;
+                        description "The argument kind accepted after the view's name.";
+                        ze:help "Argument kind of the view.";
+                    }
+                    leaf replaces-answer {
+                        type boolean;
+                        description
+                            "Marks a view that replaces the command's answer rather than narrowing
+                             the data the answer is built from.";
+                        ze:help "The view replaces the command's answer.";
+                    }
+                }
+                leaf-list families {
+                    type string {
+                        length "1..64";
+                        pattern "[^ \t|\"']+";
+                    }
+                    max-elements 16;
+                    ordered-by user;
+                    description
+                        "The canonical address-family names the provider answers, such as
+                         ipv4/unicast. The engine refuses a name neither registered nor declared by
+                         the families list of this same message. None narrows nothing.";
+                    ze:help "Address families the provider answers.";
+                }
+                list redirect {
+                    ordered-by user;
+                    max-elements 16;
+                    description
+                        "The provider's leftover-word redirect, in order: a word left over after the
+                         command and the protocol is judged against each entry, and the first that
+                         takes it decides the key the refusal's fix names. Each entry names a key of
+                         the command or of the provider, a kind or both, and a why. The engine
+                         refuses an entry with neither key nor kind, a key named twice or declared
+                         by neither the command nor the provider, a kind no package in the build
+                         registers, and a why that is empty, longer than 512 bytes or holds a
+                         control character.";
+                    ze:help "Where a word left over after the command and protocol is redirected.";
+                    leaf key {
+                        type string {
+                            length "1..64";
+                            pattern '[a-z][a-z0-9-]*';
+                        }
+                        description
+                            "The | limit key the word is the value of. Absent, a word the kind takes is
+                             a mistyped form of the command's own selector.";
+                        ze:help "Key of | limit the word belongs to.";
+                    }
+                    leaf kind {
+                        type string {
+                            length "1..64";
+                            pattern '[a-z][a-z0-9-]*';
+                        }
+                        description
+                            "The registered value kind that recognizes the word. Absent, the key's own
+                             kind recognizes it.";
+                        ze:help "Value kind that recognizes the word.";
+                    }
+                    leaf why {
+                        type string {
+                            length "1..512";
+                        }
+                        mandatory true;
+                        description
+                            "The sentence the refusal's why gives. One line with no control
+                             character.";
+                        ze:help "Why the word belongs to this key.";
+                    }
                 }
             }
             list participant-nodes {
