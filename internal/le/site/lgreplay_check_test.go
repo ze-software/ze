@@ -47,7 +47,7 @@ func lgReplayBuiltPage(t *testing.T, output string, recording sitelgreplay.Recor
 
 // lgReplayCheckedRefusal requires exactly one refusal that is an operator
 // error whose last line is the command fix, and answers it.
-func lgReplayCheckedRefusal(t *testing.T, refusals []replayRefusal, fix string) *opererr.Error {
+func lgReplayCheckedRefusal(t *testing.T, refusals []artifactRefusal, fix string) *opererr.Error {
 	t.Helper()
 	if len(refusals) != 1 {
 		t.Fatalf("the check answered %d refusals, want 1: %+v", len(refusals), refusals)

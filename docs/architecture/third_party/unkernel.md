@@ -21,6 +21,12 @@ BusyBox and the web standards were read to do, is in
 reuses the runtime of an existing directory only while the runtime input
 record still matches it.
 
+`install-toolchain.sh` installs the toolchain both steps need (LLVM with
+Clang and LLD, Zig, Binaryen, Node.js and the Ubuntu build packages) on
+Ubuntu 24.04 for x86_64, each from a pinned and checked source, so a CI
+runner or a disposable container can build the lab; it prints the variables
+the build reads.
+
 ## Input records
 
 - **Runtime input record.** `build.sh --runtime-inputs` prints the SHA-256 of
@@ -53,6 +59,21 @@ interactive shell call (`build-guest.sh`, `options`). For the launcher's
 downloads it carries `wget` (plain HTTP only, with `-T` timeouts), `tar` with
 gzip support, `gunzip` and `sha256sum` with `-c`.
 
+## The launcher
+
+`ze-lab start` downloads Ze before it starts the daemons. The page maps one
+host name to the nightly base URL, and the launcher declares that name
+(`nightly_host`) and Ze's directory on the site (`nightly_directory`) once,
+at its top, beside the Go declaration the page renders, which a test compares
+with it. After the guest's DHCP lease it downloads `SHA256SUMS` and the two
+archives whole over plain HTTP, never resumed or conditional, because the page
+forwards those headers to a site that answers no CORS preflight. It checks
+both archives against their lines before it unpacks either, and starts no
+daemon when a download or a check fails. A record written last,
+`/run/ze-lab-installed.sha256`, tells a later start in the same guest that
+the files are in place.
+<!-- source: third_party/unkernel/ze-lab.sh -- nightly_host, nightly_directory, fetch_ze, download, verify, install_ze -->
+
 ## Invariants
 
 - An image over 100 MiB is refused: every visitor downloads it to start the
@@ -63,5 +84,6 @@ gzip support, `gunzip` and `sha256sum` with `-c`.
 <!-- source: third_party/unkernel/build-image.sh -- lab_inputs, lab_identity, check_runtime_inputs -->
 <!-- source: third_party/unkernel/build-guest.sh -- BusyBox applet options -->
 <!-- source: third_party/unkernel/build-kernel.sh -- kernel build -->
+<!-- source: third_party/unkernel/install-toolchain.sh -- build toolchain installer -->
 <!-- source: third_party/unkernel/ze-lab.sh -- guest launcher -->
 <!-- source: third_party/unkernel/sdk-guest-network.patch -- buildNet, fetchRoutes -->

@@ -17,7 +17,8 @@ upstream_sources() (
 )
 runtime_inputs() (
     cd "$source_dir"
-    sha256sum SHA256SUMS build.sh build-kernel.sh build-guest.sh build-browser.mjs guest-busybox.patch || return
+    sha256sum SHA256SUMS build.sh build-kernel.sh build-guest.sh build-browser.mjs guest-busybox.patch \
+        sdk-guest-network.patch || return
     # Hash the source files, executable bits and symlink targets consistently
     # across checkouts with different timestamps, owners and umasks.
     upstream_sources | sha256sum | sed 's/  -$/  upstream/'
@@ -97,6 +98,9 @@ while IFS= read -r change; do
     patch --batch --forward --fuzz=0 -d "$build/linux" -p1 < "$patches/linux/$change"
 done < "$patches/linux/series"
 patch --batch --forward --fuzz=0 -d "$build/unkernel" -p1 < "$source_dir/guest-busybox.patch"
+# Ze's MIT change to the SDK's guest network, applied before build-browser.mjs
+# strips the SDK (the patch file's preamble says what it changes).
+patch --batch --forward --fuzz=0 -d "$build/unkernel" -p1 < "$source_dir/sdk-guest-network.patch"
 
 bash "$source_dir/build-kernel.sh" "$build"
 bash "$source_dir/build-guest.sh" "$build"

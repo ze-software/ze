@@ -316,7 +316,9 @@ sees an uncommitted edit to a producer's code. `./le help site build producer`
 lists the producer names from the registry. Edit, run it, look at the page, and
 repeat; the tests and the commit come once the owner approves the pages. What
 the run keeps and skips, and why, is in `website/AI.md`, "Reviewing a page
-while you edit it".
+while you edit it". A render of the homepage also takes `nightly <url>`, which
+points its router lab at a lab build under review ("Review a lab build before
+it is published", below).
 <!-- source: internal/le/site/buildproducer.go -- buildProducers -->
 
 `./le site check` also refuses a page that shows a value of
@@ -363,6 +365,69 @@ The file's checks and the snapshot keys are in
 
 Local regeneration does not authorize a push or deployment. Never push without
 owner instruction.
+
+### Review a lab build before it is published
+
+The homepage's router lab loads its emulator, its image and Ze from the
+nightly site its start card names. A full build always names the published
+one, `https://nightly.ze-software.net/`, which the nightly workflow refreshes
+the night after a lab change lands on main. To see a change to the launcher,
+the image recipe or the emulator before then, publish the lab build into the
+artifact's own ignored `tmp/nightly/`, serve it as a second origin, and render
+the homepage pointed at it. Run from the repository root, on the machine that
+builds the lab:
+
+```sh
+bash third_party/unkernel/build-image.sh tmp/router-lab-review
+python3 third_party/unkernel/nightly.py publish-router-lab tmp/router-lab-review ../gh-pages/tmp/nightly
+python3 third_party/unkernel/nightly.py carry-forward ze ../gh-pages/tmp/nightly
+./le --name session site build producer home nightly https://<host>:8445/
+./website/serve-website.sh
+```
+
+The image build takes a directory that does not exist yet, so it builds the
+runtime too (`third_party/unkernel/README.md`, "Build the image from a fresh
+checkout"). The publication step writes `router-lab/` into
+`../gh-pages/tmp/nightly/`, and the carry-forward copies the live nightly's
+`ze/` beside it, so the guest downloads the published Ze. A review of a Ze
+change publishes a local preview bundle instead of the carry-forward
+(`third_party/unkernel/README.md`, "Publish the nightly site"). Each step
+refuses a site that already holds its project, so a second review starts
+from an empty directory: remove `../gh-pages/tmp/nightly` first.
+
+`<host>` is the address you open the site at. `website/serve-website.sh`
+serves `../gh-pages` on port 8444 and `../gh-pages/tmp/nightly/` on the next
+port, 8445, with the same certificate, and prints both addresses. The second
+listener answers with `access-control-allow-origin: *` and no COOP or COEP
+header, as the nightly site's host does, so the page imports the SDK, starts
+its workers and fetches the image and Ze across origins as a visitor's
+browser does. Open `https://<host>:8445/` once and accept its certificate,
+then open `https://<host>:8444/` and start the lab. The start card shows the
+review build's sizes, and the guest's mapped host name stays
+`nightly.ze-software.net`: the page routes it to the review base.
+<!-- source: website/serve-website.sh -- the preview server: the site on port 8444, the review nightly on the next port, one certificate -->
+
+The `nightly` word exists only on a producer render of the homepage, and it
+names the base for that render only. A full `./le site build` refuses it, and
+`./le site build producer <name> nightly <url>` refuses a run that does not
+render `home` and a value that is not an absolute `https` address ending in
+`/`. A producer render already voids whole-build provenance, so
+`./le site record` refuses the artifact. `./le site check` refuses it too,
+under `nightly` in its report, with this message:
+
+```
+The homepage (index.html) loads its router lab from "https://<host>:8445/", not from the published nightly site https://nightly.ze-software.net/, so this site is not ready to publish
+A producer render with the nightly word points the homepage at a lab build under review. Published, every visitor's browser would import the lab's script from that address. A full build names the published nightly site again
+fix: ./le site build
+```
+
+It refuses a homepage whose start card names no base in the same way, since
+a review base would pass unseen. After the review, `./le site build` names the
+published nightly site again and the check passes. Nothing under `tmp/` is
+published: the artifact's ignore list holds it, and the check and the
+publication receipt skip it.
+<!-- source: internal/le/site/nightlyreview.go -- keywordNightly, namedReviewNightly, reviewNightlyBase, checkNightlyBase -->
+<!-- source: internal/le/site/actions.go -- runBuild, runProducerBuild, checkSiteArtifact -->
 
 ### Record and confirm reviewed publication bytes
 
@@ -2171,7 +2236,8 @@ use.
 | The GitHub Pages response for `https://ze-software.net/` carries `access-control-allow-origin: *` and no `Access-Control-Expose-Headers`; the same page requested with `Accept-Encoding: gzip` is answered with `content-encoding: gzip`. | https://ze-software.net/ 2026-12-16 response-headers | verified: `curl -4 -sSI https://ze-software.net/` answered HTTP/2 200 from server GitHub.com with `access-control-allow-origin: *` and no `access-control-expose-headers` header, first in the session that opened `spec-router-lab-nightly-ze` on 2026-12-15 and again on 2026-12-16; on 2026-12-16 the same request with `-H "Accept-Encoding: gzip"` carried `content-encoding: gzip` | 2026-12-16 |
 | A GitHub Release asset download carries no CORS header: the `github.com/<owner>/<repo>/releases/download/<tag>/<file>` URL answers 302 to `release-assets.githubusercontent.com`, and neither that redirect nor the 200 answer carries `access-control-allow-origin`, even when the request sends an `Origin` header. | https://github.com/cli/cli v2.63.0 releases/download/v2.63.0/gh_2.63.0_checksums.txt | verified: first checked in the session that opened `spec-router-lab-nightly-ze` on 2026-12-15; on 2026-12-16 `curl -4 -sSIL -H "Origin: https://ze-software.net" https://github.com/cli/cli/releases/download/v2.63.0/gh_2.63.0_checksums.txt` answered 302 then 200, with no `access-control-allow-origin` on either response | 2026-12-16 |
 | Before the first Pages deployment of `ze-software/nightly`, its custom domain `nightly.ze-software.net` answers plain HTTP with 404 and HTTPS with GitHub's default certificate (subject `*.github.io`, carrying no name for the custom domain), so an HTTPS client refuses the connection. | https://nightly.ze-software.net/ 2026-12-16 TLS-certificate | verified: on 2026-12-16 `curl -4 -sS http://nightly.ze-software.net/` answered 404, `curl -4 -sS https://nightly.ze-software.net/` failed with "no alternative certificate subject name matches target host name", and `openssl s_client -servername nightly.ze-software.net` showed subject `CN = *.github.io` with the names `*.github.com`, `*.github.io`, `*.githubusercontent.com`, `github.com`, `github.io` and `githubusercontent.com` | 2026-12-16 |
-| GitHub issues a Pages custom domain's own HTTPS certificate only after the repository's first Pages deployment. | https://nightly.ze-software.net/ 2026-12-16 TLS-certificate | unverified: settles after the first deployment of `ze-software/nightly`, when `curl -4 -sSI https://nightly.ze-software.net/` answers 200 with a certificate naming `nightly.ze-software.net` | 2026-12-16 |
+| GitHub issues a Pages custom domain's own HTTPS certificate only after the repository's first Pages deployment. | https://nightly.ze-software.net/ 2026-12-16 TLS-certificate | unverified: the first deployment did not settle it. Run 49876151694 of `ze-software/nightly` deployed the placeholder page at 18:55 UTC on 2026-12-16; at 19:32 UTC `curl -sS http://nightly.ze-software.net/` answered 200 with `Access-Control-Allow-Origin: *`, `curl -sS https://nightly.ze-software.net/` still failed with "no alternative certificate subject name matches target host name", and `gh api repos/ze-software/nightly/pages` showed no `https_certificate` and `https_enforced: false`. Settles when `curl -4 -sSI https://nightly.ze-software.net/` answers 200 with a certificate naming `nightly.ze-software.net`; until then every HTTPS read of the live nightly site fails | 2026-12-16 |
+| A Pages workflow whose one job runs `actions/upload-pages-artifact` and then `actions/deploy-pages` can fail to deploy: the upload succeeds, and the deploy step that follows it in the same job finds no artifact; a rerun of the same job deploys. The cause is not known. GitHub's starter `pages/static.yml` uses that one-job layout, and its `pages/jekyll-gh-pages.yml` uploads in a `build` job and deploys in a `deploy` job that `needs: build`. | https://github.com/ze-software/nightly 64c1dbd .github/workflows/pages.yml, https://github.com/actions/starter-workflows e3c451d60f pages/static.yml, https://github.com/actions/starter-workflows e3c451d60f pages/jekyll-gh-pages.yml | verified: on 2026-12-16 the first attempt of run https://github.com/ze-software/nightly/actions/runs/49876151694 (18:47 UTC, job `deploy`, `upload-pages-artifact@fc324d35` then `deploy-pages@368f8252`) logged the upload's success, then "Fetching artifact metadata for "github-pages" in this workflow run", "Found 0 artifact(s)" and `No artifacts named "github-pages" were found for this workflow run`, and failed; its second attempt (18:55 UTC, the same job) succeeded and created deployment 8610100805 in `github-pages`. The two starter files were read through `gh api repos/actions/starter-workflows/contents/pages/` the same day | 2026-12-16 |
 | A GitHub Pages deployment is created for one repository from an Actions artifact of that same repository, which holds the site's static files, so a workflow publishes only the Pages site of the repository it runs in. | https://docs.github.com/en/rest/pages/pages 2026-12-16 create-a-github-pages-deployment | verified: read on 2026-12-16 in GitHub's REST documentation, "Create a GitHub Pages deployment": "Create a GitHub Pages deployment for a repository."; its `artifact_id` is "The ID of an artifact that contains the .zip or .tar of static assets to deploy." and "The artifact belongs to the repository." | 2026-12-16 |
 | Publishing a Pages site from a GitHub Actions workflow takes the site from an uploaded artifact and needs no branch holding the built files. | https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site 2026-12-16 publishing-with-a-custom-github-actions-workflow | verified: read on 2026-12-16 in GitHub's Pages documentation: a workflow is the choice when you "do not want a dedicated branch to hold your compiled static files", and it should "Use the actions/upload-pages-artifact action to upload the static files as an artifact" | 2026-12-16 |
 | A Pages deployment from an Actions artifact replaces the whole published site and adds no commit to any branch: a file the previous artifact held and the new one lacks is no longer served. | https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages 2026-12-16 artifact | unverified: GitHub's documentation, read on 2026-12-16, describes the artifact ("a compressed `gzip` archive containing a single `tar` file") and states neither part; settles on the first two deployments of `ze-software/nightly`, when `git ls-remote https://github.com/ze-software/nightly` lists the same refs before and after each, and a file only the first artifact held answers 404 after the second | 2026-12-16 |

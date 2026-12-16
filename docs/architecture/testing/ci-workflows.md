@@ -29,6 +29,7 @@ developer host.
 | `./le verify deps vulnerability` | `govulncheck.yml` | schedule `37 5 * * *` | advisory |
 | CodeQL | `codeql.yml` | push, pull_request, schedule `21 16 * * 3` | as configured by the action |
 | Re-applying the vendor patches (`internal/le/vendorpatch/patches`) that a Dependabot Go update drops, then dispatching `verify.yml` on the patched commit | `dependabot-vendor-patches.yml`, job `apply` | push to `dependabot/go_modules/**` by Dependabot | yes: a patch that no longer applies fails it |
+| The nightly development build, in the repository `ze-software/nightly`, not this one. Job `ze` runs `./le build preview run` and `./le build preview check` on Ze's `main` and `third_party/unkernel/nightly.py publish-ze`; job `router-lab` runs `install-toolchain.sh`, `build-image.sh` and `nightly.py publish-router-lab` when the lab build identity changed; job `site` copies every project not rebuilt from the live site with `nightly.py carry-forward` and writes the root index, and job `deploy` deploys it to `https://nightly.ze-software.net/`, only when a project's `SHA256SUMS` changed | `nightly.yml` of `ze-software/nightly`, jobs `source`, `ze`, `router-lab`, `site`, `deploy` | schedule `29 2 * * *`, and `workflow_dispatch` with an optional Ze commit | advisory: a failed project keeps its live files, and the run fails |
 
 `./le test qemu appliance-ota` is a manual appliance-delivery proof, outside
 the scheduled populations above. It builds two credentialed images, performs

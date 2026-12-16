@@ -6,15 +6,16 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,55 +23,35 @@ import (
 )
 
 // TestHomepageRouterLabStartsOnClick observes requests from the published
-// controls. A tiny SDK answers the import so a layout test boots no kernel.
+// controls. The lab build's descriptors and a tiny SDK come from a second
+// origin answering as the nightly site does, so a layout test boots no kernel.
 func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 	paths := renderedBrowserSite(t)
 	stageHomeRecordings(t, paths)
-	runtime := filepath.Join(paths.Output, "assets", "router-lab")
-	if err := os.MkdirAll(runtime, 0o755); err != nil {
-		t.Fatal(err)
+	terminal := stageTerminalAssets(t, paths)
+	renderBrowserProducer(t, paths, "home")
+	nightly := newNightlyOrigin(t)
+	pointHomepageAtNightly(t, paths, nightly.base())
+	// The sizes give the summary the layout checks below hold on one line.
+	lab := nightlyLab{
+		identity:    "04e0240f65ec50d0e4b15ced8fc824382cdd9591abd2ae648d65bd089f9ee8fb",
+		imageSHA256: "9a1c4e7b2d5f8a0c3e6b9d2f5a8c1e4b7d0a3c6f9b2e5d8a1c4f7b0e3d6a9c2f",
+		kernel:      500_000, filesystem: 1_000_000, baseArchive: 320_000, sdkKB: 100,
 	}
-	image := filepath.Join(runtime, "unkernel.wasm")
-	if err := os.WriteFile(image, []byte("fixture"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Truncate(image, 1_500_000); err != nil {
-		t.Fatal(err)
-	}
-	const digest = "04e0240f65ec50d0e4b15ced8fc824382cdd9591abd2ae648d65bd089f9ee8fb"
-	const manifest = `{"imageBytes":1500000,"kernelBytes":500000,"filesystemBytes":1000000,"zeBytes":2700000,"baseArchiveBytes":320000,"configBytes":2400,"sha256":"` + digest + `"}`
-	if err := os.WriteFile(filepath.Join(runtime, "image-sizes.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	const sdk = `export function createKernel(options) {
-		if (options.kernel !== new URL("./unkernel.wasm?v=` + digest + `", import.meta.url).href) throw new Error("incorrect image URL");
-		if (options.cpus !== 1 || options.memoryMiB !== 384) throw new Error("incorrect VM allocation");
+	ze := nightlyZe{arm64Archive: 150_000, configsArchive: 1_200, binary: 2_700_000, configs: 2_400}
+	summary := "About " + formatMB(hundredthsMB(lab.kernel)+hundredthsMB(lab.filesystem)+hundredthsMB(lab.sdkKB*1000+terminal)+
+		hundredthsMB(ze.arm64Archive)+hundredthsMB(ze.configsArchive)) + " to download"
+	nightly.set("/router-lab/build.json", lab.descriptor(t))
+	nightly.set("/ze/build.json", ze.descriptor(t))
+	sdkPath := "/router-lab/" + lab.directory() + "/web.mjs"
+	// The fixture SDK records what the page asked it for, then answers as
+	// before: a console fixture kernel when the test supplies one.
+	nightly.set(sdkPath, `export function createKernel(options) {
+		window.labStart = {sdk: import.meta.url, kernel: options.kernel, net: options.net, cpus: options.cpus, memory: options.memoryMiB};
 		if (window.routerFixture) return window.routerFixture();
 		throw new Error("fixture kernel unavailable");
-	}`
-	if err := os.WriteFile(filepath.Join(runtime, "web.mjs"), []byte(sdk), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"xterm.mjs", "addon-fit.mjs", "xterm.css"} {
-		asset := filepath.Join("assets", "vendor", "xterm", name)
-		copyBrowserInput(t, filepath.Join(paths.Source, asset), filepath.Join(paths.Output, asset))
-	}
-	renderBrowserProducer(t, paths, "home")
-	var requests atomic.Int32
-	mux := http.NewServeMux()
-	mux.Handle("/", http.FileServer(http.Dir(paths.Output)))
-	mux.HandleFunc("/assets/router-lab/", func(w http.ResponseWriter, r *http.Request) {
-		requests.Add(1)
-		if r.URL.Path != "/assets/router-lab/web.mjs" {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/javascript")
-		if _, err := io.WriteString(w, sdk); err != nil {
-			t.Error(err)
-		}
-	})
-	server := httptest.NewServer(mux)
+	}`)
+	server := httptest.NewServer(http.FileServer(http.Dir(paths.Output)))
 	t.Cleanup(server.Close)
 	ctx := newRFCBrowser(t)
 	for _, width := range []int64{1440, 390, 320} {
@@ -111,9 +92,10 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 		    const fixed = [start, download, vm, sizes].every((node, index) =>
 		        Math.abs(node.getBoundingClientRect().top - topBefore[index]) < 1);
 		    sizes.open = !sizes.open;
-		    const browserKey = sizes.querySelector('dt.router-lab-size-browser');
+		    const keys = sizes.querySelectorAll('dt.router-lab-size-key');
+		    const lastKey = keys[keys.length - 1];
 		    const legendFits = !sizes.open ||
-		        browserKey.nextElementSibling.getBoundingClientRect().bottom <= sizes.getBoundingClientRect().bottom + 1;
+		        lastKey.nextElementSibling.getBoundingClientRect().bottom <= sizes.getBoundingClientRect().bottom + 1;
 		    const imageSize = document.createRange();
 		    imageSize.selectNodeContents(download);
 		    const before = introduction.getBoundingClientRect();
@@ -123,7 +105,7 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 		        ports.querySelector('[data-port-links]').hidden &&
 		        ports.querySelector('[data-ze1-port]').value === '2200' && ports.querySelector('[data-ze2-port]').value === '2222' &&
 		        ports.querySelector('[data-port-links] a').href === 'https://127.0.0.1:8443/' &&
-		        download.getBoundingClientRect().height > 0 && download.textContent === 'About 1.85 MB to download' &&
+		        download.getBoundingClientRect().height > 0 && download.textContent === '`+summary+`' &&
 		        download.innerText.split('\n').length === 1 && imageSize.getClientRects().length === 1 &&
 		        sizes.open === (innerWidth > 600) && sizes.getBoundingClientRect().bottom <= frame.bottom + 1 &&
 		        (!sizes.open || sizes.innerText.includes('Ze configurations')) &&
@@ -256,18 +238,59 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 				t.Fatalf("%s lost its introduction, tabs or explanation at width %d", recording.panel, width)
 			}
 		}
-		if n := requests.Load(); n != 0 {
-			t.Fatalf("homepage fetched %d runtime assets before Start", n)
+		// Before Start the page reads the two descriptors and nothing else
+		// of the lab build: no SDK module, no image.
+		for path, n := range nightly.requested() {
+			if path != "/router-lab/build.json" && path != "/ze/build.json" {
+				t.Fatalf("homepage fetched %s from the nightly site %d times before Start", path, n)
+			}
 		}
 	}
+	beforeStart := nightly.requested()
 	if _, err := chromedp.Run(ctx, chromedp.Click(chromedp.CSS("#router-lab-start"))); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := chromedp.Run(ctx, chromedp.Poll[bool](`document.querySelector('#router-lab-status').textContent.includes('fixture kernel unavailable') && document.querySelector('#router-lab-stop').textContent === 'Restart lab'`)); err != nil {
 		t.Fatal(err)
 	}
-	if n := requests.Load(); n != 1 {
-		t.Fatalf("Start fetched %d assets, want the browser SDK entry", n)
+	// Start re-reads the lab build's descriptor once and imports its SDK
+	// entry once; the fixture kernel fetches no image, so nothing else.
+	wantAtStart := map[string]int{"/router-lab/build.json": 1, sdkPath: 1}
+	if atStart := nightly.requestedSince(beforeStart); !maps.Equal(atStart, wantAtStart) {
+		t.Fatalf("Start fetched %v from the nightly site, want exactly %v", atStart, wantAtStart)
+	}
+	status, err := chromedp.Run(ctx, chromedp.Evaluate[string](`document.querySelector('#router-lab-status').textContent`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	buildDirectory := nightly.base() + "router-lab/" + lab.directory() + "/"
+	if !strings.Contains(status, buildDirectory) {
+		t.Errorf("the SDK's error %q does not name the lab build directory %s it loaded", status, buildDirectory)
+	}
+	// Start lab imports the SDK and boots the image of the build directory
+	// router-lab/build.json names, cross-origin and with no version query, and
+	// gives the guest exactly one route: the declared host name to the base.
+	type labStart struct {
+		SDK    string         `json:"sdk"`
+		Kernel string         `json:"kernel"`
+		Net    map[string]any `json:"net"`
+		CPUs   int            `json:"cpus"`
+		Memory int            `json:"memory"`
+	}
+	started, err := chromedp.Run(ctx, chromedp.Evaluate[labStart](`window.labStart`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := regexp.MustCompile(`data-nightly-host="([^"]+)"`).FindStringSubmatch(readHomepage(t, paths))
+	if host == nil {
+		t.Fatal("the homepage renders no nightly host name")
+	}
+	wantNet := map[string]any{"kind": "net", "backend": map[string]any{
+		"kind": "wisp", "servers": []any{}, "routes": map[string]any{host[1]: nightly.base()},
+	}}
+	if started.SDK != buildDirectory+"web.mjs" || started.Kernel != buildDirectory+"unkernel-base.wasm" ||
+		!reflect.DeepEqual(started.Net, wantNet) || started.CPUs != 1 || started.Memory != 384 {
+		t.Errorf("Start lab asked the SDK for %+v, want the SDK and kernel of %s, the net %v, 1 vCPU and 384 MiB", started, buildDirectory, wantNet)
 	}
 	t.Run("independent consoles", func(t *testing.T) {
 		if _, err := chromedp.Run(ctx, chromedp.Evaluate[bool](routerConsoleFixture)); err != nil {

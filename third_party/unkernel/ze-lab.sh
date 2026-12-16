@@ -1,6 +1,16 @@
 #!/bin/sh
-# Start the homepage console's router first. Both daemons share guest loopback.
+# Download Ze and the two lab configs from the nightly site, then start the
+# homepage console's router first. Both daemons share guest loopback.
 set -eu
+
+# The nightly site as the guest reaches it: the host name the page maps to the
+# nightly base URL, and Ze's directory on that site. The page answers plain
+# HTTP on port 80 for this one name and refuses every other.
+# TestNightlyHostNameAgrees compares nightly_host with the Go declaration the
+# page renders.
+nightly_host=nightly.ze-software.net
+nightly_directory=ze
+
 case "${1:-}" in
     '') mode=console ;;
     start) mode=start ;;
@@ -44,9 +54,187 @@ if [ "$mode" = console ] && running_router Ze1 && [ -f /run/ze-lab-Ze1.ready ]; 
 fi
 exec 9>/run/ze-lab.lock
 if ! flock -n 9; then
-    echo "The lab launcher is starting Ze1. Select Startup log to follow it, then select Ze1 CLI." >&2
+    echo "The lab launcher is downloading Ze or starting Ze1. Select Startup log to follow it, then select Ze1 CLI." >&2
     exit 1
 fi
+
+# The files the nightly Ze directory publishes under these names
+# (third_party/unkernel/nightly.py, ZE_ARCHIVES, ZE_LAB_CONFIGS and
+# CHECKSUMS). The configs archive holds etc/ze-lab/Ze1/ze.conf and
+# etc/ze-lab/Ze2/ze.conf; the Ze archive holds ze at its root.
+nightly_url=http://$nightly_host/$nightly_directory
+checksums=SHA256SUMS
+ze_archive=ze-linux-arm64.tar.gz
+config_archive=ze-lab-configs.tar.gz
+# Downloads and the unpacked binary stay on the root file system with
+# /usr/bin, so the binary is renamed into place. The record of a finished
+# installation is written last: without it, the next start downloads again.
+download_dir=/var/cache/ze-lab
+installed=/run/ze-lab-installed.sha256
+# Seconds wget waits to connect, for each line of the answer's head and for
+# each read of its body (BusyBox wget -T; without it, 900). The page answers
+# the connection at once and then waits on the browser's fetch, so an
+# unreachable site fails the first download after one such wait.
+download_timeout=20
+
+# Hundredths of a second since boot. /proc/uptime prints two decimals.
+uptime_cs() {
+    read -r up_time unused < /proc/uptime
+    printf '%s' "$((${up_time%%.*} * 100 + 1${up_time#*.} - 100))"
+}
+seconds_since() {
+    elapsed_cs=$(($(uptime_cs) - $1))
+    printf '%d.%02d' "$((elapsed_cs / 100))" "$((elapsed_cs % 100))"
+}
+megabytes() {
+    printf '%d.%02d' "$(($1 / 1000000))" "$(($1 % 1000000 / 10000))"
+}
+
+# The base system's init brings eth0 up and asks for a DHCP lease in the
+# background (/usr/lib/kw/net background, from /kw/lib/sysinit). "net wait"
+# returns once that attempt has ended, and fails with its message when no
+# lease came.
+network() {
+    if [ ! -e /sys/class/net/eth0 ]; then
+        cat >&2 <<EOF
+The lab's Linux guest has no network device, so it cannot download Ze. No router was started.
+The page gives the guest one network route to the nightly site, and this guest was started without it.
+Reload the page, then press Start lab.
+EOF
+        return 1
+    fi
+    log_command /usr/lib/kw/net wait
+    if ! fetch_error=$(/usr/lib/kw/net wait 2>&1); then
+        cat >&2 <<EOF
+The lab's Linux guest got no network address: ${fetch_error:-no message}
+Without it the guest cannot download Ze, so no router was started.
+Press Start lab again to start a fresh guest.
+EOF
+        return 1
+    fi
+}
+
+# Download one file of the nightly Ze directory whole. wget never gets -c, so
+# it sends no Range or conditional header: the page forwards those to the
+# site, which answers no CORS preflight for them.
+download() {
+    fetch_url=$nightly_url/$1
+    fetch_start=$(uptime_cs)
+    log_command wget -q -T "$download_timeout" -O "$download_dir/$1" "$fetch_url"
+    if ! fetch_error=$(wget -q -T "$download_timeout" -O "$download_dir/$1" "$fetch_url" 2>&1); then
+        cat >&2 <<EOF
+Ze could not be downloaded from $fetch_url.
+Error: ${fetch_error:-wget failed with no message}
+The lab downloads Ze and its two configs from the nightly site at each start, so no router was started.
+Open $fetch_url in a browser tab. When it loads, press Start lab again.
+EOF
+        return 1
+    fi
+    fetch_bytes=$(stat -c %s "$download_dir/$1")
+    startup_message 'Downloaded %s from %s: %s MB (%s bytes) in %s s.\n' "$1" "$fetch_url" "$(megabytes "$fetch_bytes")" "$fetch_bytes" "$(seconds_since "$fetch_start")"
+}
+
+# Check an archive against its line of the nightly SHA256SUMS. Nothing is
+# unpacked from either archive until both pass.
+verify() {
+    if ! fetch_expected=$(awk -v name="$1" '
+        NF == 2 && $2 == name && length($1) == 64 && $1 !~ /[^0-9a-f]/ { print $1; found++ }
+        END { exit (found != 1) }' "$download_dir/$checksums"); then
+        cat >&2 <<EOF
+$nightly_url/$checksums does not list exactly one SHA-256 for $1, so the archive cannot be checked. No router was started.
+The nightly site may be in the middle of an update, or it answered with another page.
+Open $nightly_url/$checksums in a browser tab to see what it serves, then press Start lab again.
+EOF
+        return 1
+    fi
+    printf '%s  %s\n' "$fetch_expected" "$1" > "$download_dir/$1.sha256"
+    log_command sha256sum -c "$1.sha256"
+    if (cd "$download_dir" && sha256sum -c "$1.sha256" >/dev/null 2>&1); then
+        startup_message 'Verified %s: its SHA-256 matches %s.\n' "$1" "$checksums"
+        return 0
+    fi
+    fetch_received=$(sha256sum "$download_dir/$1" 2>&1) || true
+    cat >&2 <<EOF
+$1 failed its checksum check, so nothing was unpacked and no router was started.
+Expected SHA-256 (from $nightly_url/$checksums): $fetch_expected
+Received SHA-256: ${fetch_received%% *}
+The file changed or was cut short on its way to the lab. Press Start lab again to download it again.
+EOF
+    return 1
+}
+
+unpack_failed() {
+    cat >&2 <<EOF
+$1 passed its checksum check but could not be unpacked: ${fetch_error:-no message}
+The guest may be out of memory, so no router was started.
+Run free -m in the Linux shell to see the free memory, then press Start lab again.
+EOF
+}
+
+# Put ze at /usr/bin/ze and the configs under /etc/ze-lab, then ask the
+# binary for its version, which names the commit it was built from.
+install_ze() {
+    fetch_start=$(uptime_cs)
+    log_command tar -xzf "$download_dir/$ze_archive" -C "$download_dir/unpacked" ze
+    if ! fetch_error=$(mkdir "$download_dir/unpacked" 2>&1 &&
+        tar -xzf "$download_dir/$ze_archive" -C "$download_dir/unpacked" ze 2>&1 &&
+        mv -f "$download_dir/unpacked/ze" /usr/bin/ze 2>&1); then
+        unpack_failed "$ze_archive"
+        return 1
+    fi
+    rm -f "$download_dir/$ze_archive"
+    log_command tar -xzf "$download_dir/$config_archive" -C /
+    if ! fetch_error=$(tar -xzf "$download_dir/$config_archive" -C / 2>&1); then
+        unpack_failed "$config_archive"
+        return 1
+    fi
+    startup_message 'Unpacked /usr/bin/ze, /etc/ze-lab/Ze1/ze.conf and /etc/ze-lab/Ze2/ze.conf in %s s.\n' "$(seconds_since "$fetch_start")"
+    log_command /usr/bin/ze version
+    if ! fetch_version=$(/usr/bin/ze version 2>"$download_dir/version.err"); then
+        cat >&2 <<EOF
+The downloaded Ze does not run in the lab, so no router was started.
+Error: $(cat "$download_dir/version.err")
+Press Start lab again. If the same error comes back, report it with this log at https://github.com/ze-software/ze/issues
+EOF
+        return 1
+    fi
+    # A preview build's version is preview-<commit12>-<digest12>.
+    fetch_commit=
+    case $fetch_version in
+        'ze preview-'*) fetch_commit=${fetch_version#ze preview-}; fetch_commit=${fetch_commit%%-*} ;;
+    esac
+    startup_message 'Ze version: %s%s\n' "$fetch_version" "${fetch_commit:+, commit $fetch_commit}"
+    if ! cat "$download_dir/$ze_archive.sha256" "$download_dir/$config_archive.sha256" > "$installed.new" ||
+        ! printf '%s\n' "$fetch_version" >> "$installed.new" ||
+        ! mv -f "$installed.new" "$installed"; then
+        echo "Ze is installed, but the record $installed could not be written, so the next start downloads it again." >&2
+    fi
+    rm -rf "$download_dir"
+}
+
+# Download, verify and unpack Ze unless a finished installation is present.
+# A failed attempt leaves no record, so the next start downloads again; a
+# finished one keeps the files in place, edited configs included.
+fetch_ze() {
+    if [ -s "$installed" ] && [ -x /usr/bin/ze ] && [ -f /etc/ze-lab/Ze1/ze.conf ] && [ -f /etc/ze-lab/Ze2/ze.conf ]; then
+        startup_message 'Ze is already downloaded and verified (%s). Delete %s to download it again.\n' "$(tail -n 1 "$installed")" "$installed"
+        return 0
+    fi
+    rm -f "$installed"
+    network || return 1
+    if ! fetch_error=$(rm -rf "$download_dir" 2>&1 && mkdir -p "$download_dir" 2>&1); then
+        echo "The download directory $download_dir could not be created: $fetch_error" >&2
+        echo "No router was started. Run free -m in the Linux shell to see the free memory, then press Start lab again." >&2
+        return 1
+    fi
+    for fetch_file in "$checksums" "$ze_archive" "$config_archive"; do
+        download "$fetch_file" || return 1
+    done
+    verify "$ze_archive" || return 1
+    verify "$config_archive" || return 1
+    install_ze
+}
+if ! fetch_ze; then exit 1; fi
 
 # /proc/PID/stat reports cumulative user and system time for all threads.
 # Strip pid and (comm) first; a program name can contain spaces.

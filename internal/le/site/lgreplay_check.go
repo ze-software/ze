@@ -32,23 +32,24 @@ const (
 	lgReplayBuildCommand = "./le site build"
 )
 
-// replayRefusal is one reason the artifact's replay is not for publication:
-// the three parts of an operator error, kept apart so the check's answer
-// carries them as data.
-type replayRefusal struct {
+// artifactRefusal is one reason a page of the artifact is not for
+// publication (its looking glass replay, checkLGReplay, or the nightly base its
+// homepage names, checkNightlyBase): the three parts of an operator error,
+// kept apart so the check's answer carries them as data.
+type artifactRefusal struct {
 	Problem string `json:"problem"`
 	Why     string `json:"why"`
 	Fix     string `json:"fix"`
 }
 
 // operatorError answers the refusal as the operator reads it.
-func (refusal replayRefusal) operatorError() *opererr.Error {
+func (refusal artifactRefusal) operatorError() *opererr.Error {
 	return opererr.New(refusal.Problem, refusal.Why, refusal.Fix)
 }
 
-// reportReplayRefusals writes each refusal to the operator: the problem, why
+// reportArtifactRefusals writes each refusal to the operator: the problem, why
 // it matters, and the command that fixes it on the last line.
-func reportReplayRefusals(refusals []replayRefusal) {
+func reportArtifactRefusals(refusals []artifactRefusal) {
 	for _, refusal := range refusals {
 		leaction.ReportError(opererr.New(refusal.Problem, refusal.Why, refusal.Fix))
 	}
@@ -74,7 +75,7 @@ type lgReplayMarks struct {
 // An artifact without the page, and a page whose block says the looking glass
 // is not recorded yet, carry no replay: there is nothing to refuse, and the
 // answer is no refusal.
-func checkLGReplay(ctx context.Context, paths Paths) ([]replayRefusal, error) {
+func checkLGReplay(ctx context.Context, paths Paths) ([]artifactRefusal, error) {
 	page, err := os.ReadFile(filepath.Join(paths.Output, filepath.FromSlash(lgReplayPage))) //nolint:gosec // a site check reads the artifact it was pointed at
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -92,16 +93,16 @@ func checkLGReplay(ctx context.Context, paths Paths) ([]replayRefusal, error) {
 		}
 		// A replay with no stated commit cannot be judged, and is not read as
 		// one that passed.
-		return []replayRefusal{{
+		return []artifactRefusal{{
 			Problem: "The replay on " + lgReplayPage + " does not say which recording it comes from, so it cannot be checked",
 			Why: "The page was built before the replay stated its recording's commit, " +
 				"so a trial recording would pass unseen. Build the site again",
 			Fix: lgReplayBuildCommand,
 		}}, nil
 	}
-	var refusals []replayRefusal
+	var refusals []artifactRefusal
 	if marks.trial {
-		refusals = append(refusals, replayRefusal{
+		refusals = append(refusals, artifactRefusal{
 			Problem: "The replay on " + lgReplayPage + " comes from a trial recording, so this site is not ready to publish",
 			Why: sitelgreplay.File + " was recorded from a checkout with uncommitted changes, so the commit the page names " +
 				"did not alone produce the answers it shows. A trial is for looking at the replay locally. " +
@@ -110,7 +111,7 @@ func checkLGReplay(ctx context.Context, paths Paths) ([]replayRefusal, error) {
 		})
 	}
 	if !lgReplayCommitWellFormed(marks.commit) {
-		return append(refusals, replayRefusal{
+		return append(refusals, artifactRefusal{
 			Problem: "The replay on " + lgReplayPage + " names " + strconv.Quote(marks.commit) + " as its commit, which is not a commit id",
 			Why: "The page tells a reader which code answered, and this names none. " +
 				"Record again from a committed tree, then build the site again",
@@ -122,7 +123,7 @@ func checkLGReplay(ctx context.Context, paths Paths) ([]replayRefusal, error) {
 		return nil, err
 	}
 	if !inHistory {
-		refusals = append(refusals, replayRefusal{
+		refusals = append(refusals, artifactRefusal{
 			Problem: "The replay on " + lgReplayPage + " names commit " + marks.commit + ", which is not in the history of this checkout",
 			Why: "The page tells a reader which code answered, and no reader can find that commit: " +
 				"the recording was made on a branch that was rebased or never landed. " +

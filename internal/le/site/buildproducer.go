@@ -26,6 +26,11 @@ type producerBuildOptions struct {
 	// one runs once, in the order a full build runs it, whatever order they were
 	// named in. Producers marked AlwaysOnPartial also run once.
 	Producers []string
+	// Nightly is the value of the nightly word: the nightly base the homepage
+	// names for this render only, to review a lab build (keywordNightly). It is
+	// empty when the run names none, and the homepage then names
+	// nightlyBaseURL.
+	Nightly string
 }
 
 // producerBuildReport identifies what one producer run wrote.
@@ -58,6 +63,11 @@ type producerBuildReport struct {
 //   - the publication stamp on each page the run wrote, with the stamp the page
 //     was published with carried back when nothing else changed
 //
+// With the nightly word, the homepage names the review base it was given in
+// place of nightlyBaseURL (namedReviewNightly), and `./le site check` refuses the
+// artifact until a full build names the declared base again
+// (checkNightlyBase). The word is refused before anything is written.
+//
 // It skips the steps that rewrite the rest of the site:
 //   - seeding and staging: staging lays the raw source of every page over the
 //     page its producer wrote, and only the named producers run again to
@@ -84,6 +94,10 @@ func buildProducers(options producerBuildOptions) (producerBuildReport, error) {
 		return producerBuildReport{}, err
 	}
 	paths.producerReview = true
+	paths.reviewNightly, err = namedReviewNightly(options)
+	if err != nil {
+		return producerBuildReport{}, err
+	}
 	recorded, err := fullArtifactClaims(paths, options.Output)
 	if err != nil {
 		return producerBuildReport{}, err

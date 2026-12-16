@@ -252,9 +252,16 @@ func renderHomeFixture(t *testing.T) (page, mirror string) {
 	return readArtifact(t, paths.Output, homeDest), readArtifact(t, paths.Output, pageMirrorFile)
 }
 
-// VALIDATES: the pre-launch label counts the current Linux image, nested SDK
-// modules and renderer files, and a checkout without the image disables Start.
-// PREVENTS: advertising an old size after replacing the staged image.
+// VALIDATES: the start card's build-time half. The build measures exactly the
+// three terminal assets a first launch downloads and renders their bytes, the
+// nightly base URL and the guest's mapped host name, and marks every row the
+// page fills from the nightly descriptors, each reading "The size is being
+// read" with no number. A build without the terminal assets disables Start.
+// TestRouterLabDownloadSizeFromNightly (browsertest) checks the page-load half:
+// the rows, the subtotal, the total and the bar the ruling fixes.
+// PREVENTS: a size the build cannot know, the image's, the SDK's or Ze's,
+// written into the card, and the terminal size staying stale after its assets
+// change.
 func TestHomeRouterLabDownloadSize(t *testing.T) {
 	paths := homeFixture(t)
 	render := func() string {
@@ -265,62 +272,73 @@ func TestHomeRouterLabDownloadSize(t *testing.T) {
 		return readArtifact(t, paths.Output, homeDest)
 	}
 	missing := render()
-	if !strings.Contains(missing, `data-image-ready="false"`) || !strings.Contains(missing, "The router lab is unavailable in this build.") {
-		t.Fatal("homepage offered a lab without a staged Linux image")
+	if !strings.Contains(missing, `data-lab-ready="false"`) || !strings.Contains(missing, "The router lab is unavailable in this build.") {
+		t.Fatal("homepage offered a lab without its staged terminal assets")
 	}
-	const image = "assets/router-lab/unkernel.wasm"
-	for name, size := range map[string]int64{
-		image:                                   1_500_000,
-		"assets/router-lab/web.mjs":             100_000,
-		"assets/router-lab/core/worker/tty.mjs": 300_000,
-		"assets/vendor/xterm/xterm.mjs":         100_000,
-		"assets/vendor/xterm/addon-fit.mjs":     5_000,
-		"assets/vendor/xterm/xterm.css":         2_000,
-		"assets/router-lab/SOURCE.md":           8_000_000,
-	} {
+	if strings.Contains(missing, `class="router-lab-sizes"`) {
+		t.Fatal("homepage showed a size breakdown without its staged terminal assets")
+	}
+	stage := func(name string, size int64) {
+		t.Helper()
 		writeArtifactFile(t, paths.Output, name, "")
 		if err := os.Truncate(filepath.Join(paths.Output, name), size); err != nil {
 			t.Fatal(err)
 		}
 	}
-	first := render()
-	if !strings.Contains(first, `data-image-ready="true"`) || !strings.Contains(first, "About 2.01 MB to download") {
-		t.Fatal("homepage lost the size of the staged first-launch files")
-	}
-	if strings.Contains(first, `class="router-lab-sizes"`) || !strings.Contains(first, `data-image-sha256=""`) {
-		t.Fatal("homepage displayed build metadata for a legacy image without a manifest")
-	}
-	if err := os.Truncate(filepath.Join(paths.Output, image), 3_610_200); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(render(), "About 4.12 MB to download") {
-		t.Fatal("homepage kept the old size after the staged Linux image changed")
-	}
-	const manifest = "assets/router-lab/image-sizes.json"
-	const digest = "88007bcdefa0123488007bcdefa0123488007bcdefa0123488007bcdefa01234"
-	writeArtifactFile(t, paths.Output, manifest, `{
-		"imageBytes":3610200,"kernelBytes":1105100,"filesystemBytes":2505100,
-		"zeBytes":138400000,"baseArchiveBytes":2100000,"configBytes":2490,
-		"sha256":"`+digest+`"}`)
-	page := render()
-	for _, want := range []string{
-		`data-image-sha256="` + digest + `"`, "About 4.13 MB to download",
-		`data-cpus="1" data-memory-mib="384"`, "1 vCPU · 384 MiB guest RAM",
-		"VM image subtotal</dt><dd>3.62 MB", `aria-label="Included in the VM image"`,
-		`class="router-lab-download-bar" aria-hidden="true" style="grid-template-columns:1105100fr 2505100fr 507000fr"`,
-		"<h3>Download</h3>", "Kernel + Wasm wrapper</dt><dd>1.11 MB", "Guest filesystem (gzip)</dt><dd>2.51 MB",
-		"Browser SDK + terminal</dt><dd>0.51 MB", "<h3>Inside the guest, unpacked</h3>",
-		"Ze binary</dt><dd>138.4 MB", "Base tools (BusyBox, strace, free, top)</dt><dd>2.1 MB", "Ze configurations</dt><dd>2.5 kB",
+	for name, size := range map[string]int64{
+		"assets/vendor/xterm/xterm.mjs":     100_000,
+		"assets/vendor/xterm/addon-fit.mjs": 5_000,
+		"assets/vendor/xterm/xterm.css":     2_000,
+		// Files the build must not count: the emulator files an older build
+		// staged, its size record, and the terminal's licence.
+		"assets/router-lab/unkernel.wasm":    1_500_000,
+		"assets/router-lab/web.mjs":          100_000,
+		"assets/router-lab/image-sizes.json": 200,
+		"assets/vendor/xterm/LICENSE":        1_000,
 	} {
-		if !strings.Contains(page, want) {
-			t.Errorf("homepage image breakdown missing %q", want)
+		stage(name, size)
+	}
+	page := render()
+	start := strings.Index(page, `<div class="router-lab-intro">`)
+	end := strings.Index(page, `<div class="router-lab-console"`)
+	if start < 0 || end < start {
+		t.Fatal("homepage lost its router lab start card")
+	}
+	card := page[start:end]
+	reading := `">` + routerLabSizeReading + `</dd>`
+	for _, want := range []string{
+		`data-lab-ready="true"`, `data-cpus="1" data-memory-mib="384"`, "1 vCPU · 384 MiB guest RAM",
+		`data-nightly-base="` + nightlyBaseURL + `"`, `data-nightly-host="` + nightlyHostName + `"`,
+		`data-terminal-bytes="107000"`, `<p id="router-lab-download">The download size is being read</p>`,
+		"<h3>Download</h3>", `aria-label="Included in the VM image"`, "<h3>Inside the guest, unpacked</h3>",
+		`<div class="router-lab-download-bar" aria-hidden="true">`,
+		`<span class="router-lab-size-kernel"></span>`, `<span class="router-lab-size-filesystem"></span>`,
+		`<span class="router-lab-size-browser"></span>`, `<span class="router-lab-size-ze"></span>`,
+		`<span class="router-lab-size-configs"></span>`,
+		`VM image subtotal</dt><dd data-router-lab-size="image` + reading,
+		`Kernel + Wasm wrapper</dt><dd data-router-lab-size="kernel` + reading,
+		`Guest filesystem (gzip)</dt><dd data-router-lab-size="filesystem` + reading,
+		`Browser SDK + terminal</dt><dd data-router-lab-size="browser` + reading,
+		`Ze arm64 archive</dt><dd data-router-lab-size="ze-archive` + reading,
+		`Lab configurations archive</dt><dd data-router-lab-size="configs-archive` + reading,
+		`Ze binary</dt><dd data-router-lab-size="ze-binary` + reading,
+		`Base tools (BusyBox, strace, free, top)</dt><dd data-router-lab-size="base` + reading,
+		`Ze configurations</dt><dd data-router-lab-size="configs` + reading,
+	} {
+		if !strings.Contains(card, want) {
+			t.Errorf("homepage start card missing %q", want)
 		}
 	}
-	if err := os.Truncate(filepath.Join(paths.Output, image), 3_700_000); err != nil {
-		t.Fatal(err)
+	// The build knows no size of the image, the SDK or Ze: no figure, no bar
+	// proportion and no image digest of its own.
+	for _, never := range []string{" MB", " kB", " B<", "grid-template-columns", "data-image-sha256", "?v="} {
+		if strings.Contains(card, never) {
+			t.Errorf("homepage start card carries %q, a size or version the build cannot know", never)
+		}
 	}
-	if _, err := homeRouterLabDownload(paths.Output); err == nil || !strings.Contains(err.Error(), "stage the manifest with its image") {
-		t.Errorf("mismatched image and size manifest: got %v", err)
+	stage("assets/vendor/xterm/xterm.css", 3_000)
+	if !strings.Contains(render(), `data-terminal-bytes="108000"`) {
+		t.Fatal("homepage kept the old terminal size after a staged terminal asset changed")
 	}
 }
 

@@ -9,8 +9,9 @@ kernel, a static arm64 BusyBox with `free`, `top`, `wget`, `tar`, `gunzip`
 and `sha256sum`, `strace`, and the `ze-lab` launcher. It carries no Ze
 daemon and no lab configuration. On the
 homepage, **Start lab** boots Linux and runs
-`ze-lab start` in the guest. The launcher starts Ze1 first and opens its CLI as soon as
-Ze1 is ready. Ze2 then starts in the same guest and opens the BGP
+`ze-lab start` in the guest. The launcher downloads Ze and the two lab
+configs from the nightly site ("Ze download at start" below), then starts
+Ze1 and opens its CLI as soon as Ze1 is ready. Ze2 then starts in the same guest and opens the BGP
 connection to Ze1 on `127.0.0.1:1179`. Select **Startup log** to
 see commands and daemon output with UTC timestamps. During quiet startup
 stages, the log shows each daemon’s PID and the CPU ticks it used since the
@@ -63,12 +64,40 @@ Ze2. Once the session reaches Established, `show bgp rib | received` shows
 | `.` | Ze's build scripts, patches, pinned release archives, the guest launcher `ze-lab.sh` and the nightly site writer `nightly.py` (shell, Python and JavaScript, no Go) |
 | `upstream` | The vendored Unkernel source at its pinned commit, never edited in place (TypeScript, Zig and C, no Go) |
 
+## Ze download at start
+
+The image carries no Ze, so `ze-lab start` downloads it in each fresh guest.
+The page maps one host name, `nightly.ze-software.net`, to the nightly site
+and answers plain HTTP on port 80 for it. The guest cannot reach any other
+name or address. The launcher declares that host name and Ze's directory
+`ze` once, at its top. It waits for the guest's DHCP lease, then downloads
+`SHA256SUMS`, `ze-linux-arm64.tar.gz` and `ze-lab-configs.tar.gz` from
+`http://nightly.ze-software.net/ze/` with BusyBox `wget`. Each file comes
+whole, with a 20-second timeout for the connection and each read. The
+launcher checks both archives against their `SHA256SUMS` lines before it
+unpacks either. It then puts `ze` at `/usr/bin/ze` and the configs under
+`/etc/ze-lab/`, and runs `ze version`.
+
+**Startup log** shows each download with its address, its size and its
+duration, the checksum result, the unpack time and the Ze version. A nightly
+build's version is its preview version, which names its commit. When the site
+does not answer or an archive does not match its checksum, the log says what
+failed and why, and no router starts. A checksum failure names the expected
+and received SHA-256. Open the address it names in a browser tab, then press
+**Start lab** again.
+
+From the Linux shell, `ze-lab start` downloads again after a failed attempt.
+After a finished download it keeps the files, edited configs included, while
+`/run/ze-lab-installed.sha256` exists. Delete that file to download again.
+<!-- source: third_party/unkernel/ze-lab.sh -- nightly_host, fetch_ze, download, verify, install_ze -->
+
 ## Diagnose a slow start
 
 The start card shows the lab's vCPU and RAM allocation from the same
 settings that launch the VM. Open **Startup log** to see the actual
 allocation and use `free -m` in the Linux shell to check how much
-memory the guest has available.
+memory the guest has available. Its download and unpack lines show how
+much of the start went to fetching Ze.
 
 Run the local preview from the repository root using Caddy, a required
 tool in `./le setup`.
@@ -255,20 +284,42 @@ bash third_party/unkernel/build-image.sh --lab-identity
 `TestRouterLabInputRecord` checks the record and that the identity changes
 with each of its inputs.
 
-## Update the homepage image
+## How a lab build reaches the homepage
 
-The normal site build reuses the runtime in
-`../gh-pages/assets/router-lab/`. The homepage terminal inside
-`.hero-demo` uses that image until an explicit refresh. To install the
-completed build, copy the whole distribution so the entry, its relative
-module and worker imports, and its sibling Wasm file come from the same
-build. Run from the repository root.
+The site build stages no lab image and no SDK, and nothing is copied into
+`../gh-pages/assets/router-lab/`. The homepage's start card names the
+nightly site, `https://nightly.ze-software.net/`. The page reads
+`router-lab/build.json` there, imports the SDK and boots the image of the
+lab build it names, and the guest downloads Ze from the same site. The
+nightly workflow publishes a new lab build when the lab build identity
+changes on main ("Publish the nightly site", below), so a change to
+`ze-lab.sh`, `build-image.sh` or a runtime input reaches visitors the night
+after it lands.
+
+To see a lab build before then, review it on the local site server. Run
+from the repository root, on the machine that builds the lab:
 
 ```sh
-mkdir -p ../gh-pages/assets/router-lab
-rsync -a --delete tmp/browser-router-lab/dist/ ../gh-pages/assets/router-lab/
-./le site build
+bash third_party/unkernel/build-image.sh tmp/router-lab-review
+python3 third_party/unkernel/nightly.py publish-router-lab tmp/router-lab-review ../gh-pages/tmp/nightly
+python3 third_party/unkernel/nightly.py carry-forward ze ../gh-pages/tmp/nightly
+./le --name session site build producer home nightly https://<host>:8445/
+./website/serve-website.sh
 ```
+
+The image build takes a directory that does not exist yet, so it builds
+the runtime too. The publication step and the carry-forward each refuse a
+site that already holds their project, so remove `../gh-pages/tmp/nightly`
+before a second review. `<host>` is the address you open the site at.
+`website/serve-website.sh` serves the site on port 8444 and the review
+nightly on port 8445, with the same certificate, and answers on the second
+port as the nightly site's host does. Accept the certificate of
+`https://<host>:8445/` once, open `https://<host>:8444/` and start the lab.
+`./le site check` refuses that artifact until a full `./le site build`
+names the published nightly site again, and nothing under `tmp/` is
+published. The steps and the refusal are in
+`docs/contributing/gh-pages.md`, "Review a lab build before it is
+published".
 
 ## Publish the nightly site
 
@@ -307,7 +358,8 @@ directory's `.mjs` files, `entry` and the other `modules`).
 Publish Ze from a preview bundle the checker accepted, then the lab build,
 then the root index. The nightly workflow writes a new site directory on
 each run. A review of a build that has not reached main writes it into
-`../gh-pages/tmp/nightly`, which the review server serves, as below.
+`../gh-pages/tmp/nightly`, which the review server serves ("How a lab build
+reaches the homepage", above).
 
 ```sh
 ./le build preview run output /absolute/path/to/new-preview
@@ -359,6 +411,32 @@ these commands on fixtures.
 <!-- source: third_party/unkernel/nightly.py -- publish_ze, publish_router_lab, carry_forward, site_index -->
 <!-- source: internal/le/site/nightly_publish_test.go -- TestNightlySiteLayout, TestNightlyRouterLabLayout, TestNightlyRouterLabRefusesMismatch -->
 
+## Test the lab end to end
+
+The browser tests that boot a real lab build carry the build tag
+`routerlab`: each boots Linux in Chrome for several minutes, and they read
+two inputs a unit run lacks. `ZE_ROUTER_LAB_BUILD` names a lab build
+directory and `ZE_ROUTER_LAB_PREVIEW` a preview bundle; a relative path is
+read from the repository root. Each test assembles a nightly site from both
+with `nightly.py`, serves it from a second origin that answers as Pages
+does, points the homepage at it and presses **Start lab**. A run with the
+tag and without an input fails and names the command that makes it.
+
+```sh
+./le build preview run output /absolute/path/to/new-preview
+tags="ze_core $(awk '$1 ~ /^ze_/ {print $1}' feature-gates.txt | sort -u | tr '\n' ' ')"
+./le job run label router-lab-e2e command env CGO_ENABLED=0 \
+    ZE_ROUTER_LAB_BUILD=tmp/browser-router-lab ZE_ROUTER_LAB_PREVIEW=/absolute/path/to/new-preview \
+    go test -tags "$tags routerlab" -count=1 -timeout 120m \
+    -run '^TestRouterLab(LauncherDownloadsNightly|LauncherRefusesBadChecksum|DownloadsACompressedArchive|RefusesUnmappedNames|PauseResumeWithNetwork|LauncherReportsUnreachableNightly)$' \
+    ./internal/le/site/browsertest/
+```
+
+`publish-ze` takes the lab configs of the bundle's commit, so a bundle made
+from uncommitted changes needs the checkout still at that commit.
+<!-- source: internal/le/site/browsertest/router_lab_launcher_test.go -- TestRouterLabLauncherDownloadsNightly, TestRouterLabLauncherRefusesBadChecksum, TestRouterLabDownloadsACompressedArchive, TestRouterLabRefusesUnmappedNames, TestRouterLabPauseResumeWithNetwork, TestRouterLabLauncherReportsUnreachableNightly -->
+<!-- source: internal/le/site/browsertest/router_lab_boot_test.go -- labInput, assembleNightlySite, labSite, newLabRun -->
+
 ## Source pins
 
 | Input | Source carried in this directory |
@@ -381,7 +459,8 @@ this directory.
 What the emulator's browser SDK in `upstream/js/` and the guest's BusyBox do,
 and what the web standards they run under require, as read. The guest network
 and the workers decide where the lab's files may be served from, and how a
-file reaches the guest.
+file reaches the guest. The last row records what the toolchain installer
+installed when it was run.
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
@@ -399,7 +478,8 @@ file reaches the guest.
 | Ze's guest kernel has no SMP support: `build-kernel.sh` configures it from `kw_defconfig` with only `IPV6`, `NF_TABLES_IPV6` and `NFT_FIB_IPV6` added, and never merges `kw_smp.config`, the fragment that holds `CONFIG_SMP=y`; the Wasm architecture's `SMP` option has no default. | third_party/unkernel/build-kernel.sh, third_party/unkernel/upstream/kernel/patches/linux/wasm-add-kw_defconfig.patch, third_party/unkernel/upstream/kernel/patches/linux/wasm-add-the-Wasm-WebAssembly-architecture.patch | verified: read on 2026-12-16: `build-kernel.sh` copies `arch/wasm/configs/kw_defconfig` to `ze_defconfig`, enables the three options with `scripts/config` and runs `olddefconfig`; in the defconfig patch `CONFIG_SMP=y` and `CONFIG_NR_CPUS=16` appear only in `arch/wasm/configs/kw_smp.config`, whose header says it is "merged over kw_defconfig (make kw_defconfig kw_smp.config)"; the architecture patch declares `config SMP` as `bool "Symmetric multi-processing (experimental)"` with no `default` line | 2026-12-16 |
 | Under COEP `require-corp`, a response to a CORS-mode request needs no `Cross-Origin-Resource-Policy` header. A `fetch()` of a URL string with no `mode` or `credentials` option is a CORS-mode request whose credentials mode is "same-origin", and a response carrying `access-control-allow-origin: *` passes its CORS check. | https://html.spec.whatwg.org/multipage/browsers.html 2026-12-16 cross-origin-embedder-policies, https://fetch.spec.whatwg.org/ 2026-12-16 http-fetch-cors-check-and-request-class | verified: read in the HTML Living Standard and the Fetch Living Standard as served on 2026-12-16. HTML 7.1.4, the "require-corp" value: "When this value is used, fetching cross-origin resources requires the server's explicit permission through the CORS protocol or the Cross-Origin-Resource-Policy header." Fetch 4.4, HTTP fetch: "If request's response tainting is "cors" and a CORS check for request and response returns failure, then return a network error", and the cross-origin resource policy check runs only "If either request's response tainting or response's type is "opaque"". Fetch 4.10, CORS check: "If request's credentials mode is not "include" and origin is `*`, then return success." Fetch 5.4, the Request class: `mode` "If input is a string, it defaults to "cors"", `credentials` "If input is a string, it defaults to "same-origin"" | 2026-12-16 |
 | In the SDK's browser entry `web.ts` and the modules it reaches, the only URLs named relative to `import.meta.url` are the default kernel (`unkernel.wasm`), the GL renderer (`virgl.mjs`, `virgl.wasm`), the Vulkan shader translator (`kwvk-naga.wasm`) and the three worker starts; a relative kernel, initrd or distro URL is resolved against the page's `location.href`, the Vulkan translator's URL against `location.href` before `import.meta.url`, and the kernel and CPU worker entry modules state that they find nothing through `import.meta.url`. | third_party/unkernel/upstream/js/web.ts bundledKernelUrl, third_party/unkernel/upstream/js/web/platform.ts webPlatform, third_party/unkernel/upstream/js/core/worker-host.ts toWorkerSource, third_party/unkernel/upstream/js/web/disk.ts openDistroDisk, third_party/unkernel/upstream/js/core/vk-shader.ts wasmBytes, third_party/unkernel/upstream/js/web/web-worker-entry.ts, third_party/unkernel/upstream/js/web/web-cpu-entry.ts | verified: read on 2026-12-16 at unkernel 3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56: `grep -rn 'import\.meta\.url\|location\.href'` over `upstream/js/` outside `node/`, `node.ts` and `cli.ts` finds `bundledKernelUrl`, `bundledGlUrl`, `bundledGlWasmUrl` and `bundledVkShaderUrl` in `web.ts`, the `new Worker(new URL(..., import.meta.url))` of `web/worker.ts`, `web/cpu.ts` and `web/wasi.ts`, `absoluteUrl` and `distroSpec` against `location.href` in `web/platform.ts`, the same in `toWorkerSource` and `openDistroDisk`, and `wasmBytes` preferring `location.href`; the entry modules' header comments say "it finds nothing through import.meta.url" | 2026-12-16 |
-| The homepage lab image of website commit 0d6585feb0 records a 114,163,872-byte arm64 `ze` binary (`zeBytes`) inside a gzip-compressed initramfs of 39,659,921 bytes (`filesystemBytes`) that also holds the 1,985,388-byte base archive (`baseArchiveBytes`) and 2,646 bytes of lab configs (`configBytes`); the whole image is 49,041,295 bytes and its kernel 9,381,374. | 0d6585feb0, third_party/unkernel/build-image.sh | verified: on 2026-12-16 `git show 0d6585feb0:assets/router-lab/image-sizes.json` read those six fields; `build-image.sh` writes them from the payload it compresses | 2026-12-16 |
-| `examples/quickstart/r1.conf` and `r2.conf`, from which `build-image.sh` derives the two lab configs, hold no `fib` block, and the derivation adds none: the only plugin endpoint either names is `bgp-rib`. | examples/quickstart/r1.conf, examples/quickstart/r2.conf, third_party/unkernel/build-image.sh | verified: on 2026-12-16 `grep -n fib` over the two configs and over `build-image.sh` found nothing, and `grep -n endpoint` over the configs found `endpoint bgp-rib` in each | 2026-12-16 |
+| The homepage lab image of website commit 0d6585feb0 records a 114,163,872-byte arm64 `ze` binary (`zeBytes`) inside a gzip-compressed initramfs of 39,659,921 bytes (`filesystemBytes`) that also holds the 1,985,388-byte base archive (`baseArchiveBytes`) and 2,646 bytes of lab configs (`configBytes`); the whole image is 49,041,295 bytes and its kernel 9,381,374. | 0d6585feb0, third_party/unkernel/build-image.sh | verified: on 2026-12-16 `git show 0d6585feb0:assets/router-lab/image-sizes.json` read those six fields; `build-image.sh` wrote them from the payload it compressed, until on 2026-12-16 the image stopped carrying Ze and its record lost `zeBytes` and `configBytes` | 2026-12-16 |
+| `examples/quickstart/r1.conf` and `r2.conf`, from which `nightly.py` derives the two lab configs, hold no `fib` block, and the derivation adds none: the only plugin endpoint either names is `bgp-rib`. | examples/quickstart/r1.conf, examples/quickstart/r2.conf, third_party/unkernel/nightly.py derive_lab_config | verified: on 2026-12-16 `grep -n fib` over the two configs and over `build-image.sh`, which then held the derivation, found nothing, and `grep -n endpoint` over the configs found `endpoint bgp-rib` in each; on 2026-12-16 `grep -n 'fib'` and `grep -n 'endpoint'` over `nightly.py`, which now holds it, found nothing | 2026-12-16 |
 | Upstream's own package is built by obuild: the `build` script of `upstream/package.json` is `obuild`, a development dependency at `^0.4.45`. | third_party/unkernel/upstream/package.json | verified: read on 2026-12-16 at unkernel 3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56 | 2026-12-16 |
 | A module Worker started from a Blob URL that a page or a worker created is same-origin with its creator, keeps its creator's embedder policy, and fetches the modules its script imports in "cors" mode, so it may import a module from another origin that answers CORS. | https://url.spec.whatwg.org/ 2026-12-16 origin, https://html.spec.whatwg.org/multipage/workers.html 2026-12-16 set-up-a-worker-environment-settings-object, https://html.spec.whatwg.org/multipage/browsers.html 2026-12-16 create-a-policy-container-from-a-fetch-response, https://html.spec.whatwg.org/multipage/webappapis.html 2026-12-16 fetch-a-single-module-script | verified: read in the URL, HTML and Fetch Living Standards as served on 2026-12-16. URL 4.7, Origin, scheme "blob": "If url's blob URL entry is non-null, then return url's blob URL entry's environment's origin." HTML 10.2.4, "set up a worker environment settings object": "Let origin be a unique opaque origin if worker global scope's url's scheme is "data"; otherwise outside settings's origin." HTML 7.1, "create a policy container from a fetch response": "If response's URL's scheme is "blob", then return a clone of response's URL's blob URL entry's environment's policy container." HTML 8.1.4.2: "fetch a single module script" makes a request whose "mode is "cors"" and sets it to "same-origin" only "If destination is "worker", "sharedworker", or "serviceworker", and isTopLevel is true"; isTopLevel is "false for the fetches resulting from import statements encountered throughout the graph or from import() expressions". The Worker constructor row above quotes "Any same-origin URL (including blob: URLs) can be used" | 2026-12-16 |
+| In a fresh `ubuntu:24.04` container, `install-toolchain.sh` installed LLVM 22.1.8 (apt version `1:22.1.8~++20260714014902+ca7933e47d3a-1~exp1~20260714135019.80` from apt.llvm.org), Zig 0.16.0, Binaryen 133 and Node.js 24.24.0. | third_party/unkernel/install-toolchain.sh | verified: run by the main session on 2026-12-16 in a fresh `ubuntu:24.04` container; the script printed those versions | 2026-12-16 |

@@ -2,26 +2,36 @@
 // Related: home.go renders it; the data files supply the cards and the numbers.
 package site
 
-const routerLabSizeTemplate = `<details class="router-lab-sizes" open>
+// routerLabSizeTemplate is the start card's size breakdown. The build fills
+// only {terminal_bytes}, the website's own terminal assets, and {reading}, the
+// text of a row before the page fills it. router-lab.js reads every
+// data-router-lab-size row's size from the nightly descriptors at page load,
+// rounds it to hundredths of a megabyte, sums the displayed amounts and sizes
+// the bar's segments, which follow the order of the legend.
+const routerLabSizeTemplate = `<details class="router-lab-sizes" open data-terminal-bytes="{terminal_bytes}">
     <summary>Size breakdown</summary>
-    <div class="router-lab-download-bar" aria-hidden="true" style="grid-template-columns:{segments}">
+    <div class="router-lab-download-bar" aria-hidden="true">
         <span class="router-lab-size-kernel"></span>
         <span class="router-lab-size-filesystem"></span>
         <span class="router-lab-size-browser"></span>
+        <span class="router-lab-size-ze"></span>
+        <span class="router-lab-size-configs"></span>
     </div>
     <div class="router-lab-size-groups">
         <div><h3>Download</h3><dl>
-            <dt>VM image subtotal</dt><dd>{image}</dd>
+            <dt>VM image subtotal</dt><dd data-router-lab-size="image">{reading}</dd>
             <dd class="router-lab-image-parts"><dl aria-label="Included in the VM image">
-                <dt class="router-lab-size-key router-lab-size-kernel">Kernel + Wasm wrapper</dt><dd>{kernel}</dd>
-                <dt class="router-lab-size-key router-lab-size-filesystem">Guest filesystem (gzip)</dt><dd>{filesystem}</dd>
+                <dt class="router-lab-size-key router-lab-size-kernel">Kernel + Wasm wrapper</dt><dd data-router-lab-size="kernel">{reading}</dd>
+                <dt class="router-lab-size-key router-lab-size-filesystem">Guest filesystem (gzip)</dt><dd data-router-lab-size="filesystem">{reading}</dd>
             </dl></dd>
-            <dt class="router-lab-size-key router-lab-size-browser">Browser SDK + terminal</dt><dd>{browser}</dd>
+            <dt class="router-lab-size-key router-lab-size-browser">Browser SDK + terminal</dt><dd data-router-lab-size="browser">{reading}</dd>
+            <dt class="router-lab-size-key router-lab-size-ze">Ze arm64 archive</dt><dd data-router-lab-size="ze-archive">{reading}</dd>
+            <dt class="router-lab-size-key router-lab-size-configs">Lab configurations archive</dt><dd data-router-lab-size="configs-archive">{reading}</dd>
         </dl></div>
         <div><h3>Inside the guest, unpacked</h3><dl>
-            <dt>Ze binary</dt><dd>{ze}</dd>
-            <dt>Base tools (BusyBox, strace, free, top)</dt><dd>{base}</dd>
-            <dt>Ze configurations</dt><dd>{configs}</dd>
+            <dt>Ze binary</dt><dd data-router-lab-size="ze-binary">{reading}</dd>
+            <dt>Base tools (BusyBox, strace, free, top)</dt><dd data-router-lab-size="base">{reading}</dd>
+            <dt>Ze configurations</dt><dd data-router-lab-size="configs">{reading}</dd>
         </dl></div>
     </div>
 </details>`
@@ -37,8 +47,11 @@ const routerLabSizeTemplate = `<details class="router-lab-sizes" open>
 //	{hero_demo}                    the recorded terminal the homepage replays
 //	{hero_demo_file} {hero_demo_title}
 //	{hero_demo_transcript}         its file name, manifest title and transcript link
-//	{router_lab_ready} {router_lab_download}  availability and size of the staged lab
-//	{router_lab_sizes} {router_lab_sha256}    component sizes and cache key from its build
+//	{router_lab_ready} {router_lab_download}  whether the terminal assets are staged, and the
+//	                              download summary the page fills from the nightly descriptors
+//	{router_lab_sizes}             the size breakdown, routerLabSizeTemplate
+//	{router_lab_nightly_base} {router_lab_nightly_host}
+//	                              the nightly site the lab loads from and the guest's mapped host name
 //	{router_lab_cpus} {router_lab_memory_mib} settings announced here and used by the launcher
 //	{tour_demo_href}               the browser showcase's demonstration link
 //	{web_demo_poster} {web_demo_transcript}
@@ -91,7 +104,7 @@ const homeTemplate = `        <div class="site-home">
                                 <div class="router-lab-intro">
                                     <div class="router-lab-start-content">
                                         <div class="router-lab-start-actions">
-                                            <button class="button primary" id="router-lab-start" type="button" data-image-ready="{router_lab_ready}" data-image-sha256="{router_lab_sha256}" data-cpus="{router_lab_cpus}" data-memory-mib="{router_lab_memory_mib}" aria-describedby="router-lab-download router-lab-vm" disabled>Start lab</button>
+                                            <button class="button primary" id="router-lab-start" type="button" data-lab-ready="{router_lab_ready}" data-nightly-base="{router_lab_nightly_base}" data-nightly-host="{router_lab_nightly_host}" data-cpus="{router_lab_cpus}" data-memory-mib="{router_lab_memory_mib}" aria-describedby="router-lab-download router-lab-vm" disabled>Start lab</button>
                                             <button class="button ghost" id="router-lab-resume" type="button" hidden>Resume lab</button>
                                         </div>
                                         <div>

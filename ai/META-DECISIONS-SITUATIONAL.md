@@ -328,11 +328,14 @@ or videos.
   file was saved. The file lives in a git-ignored folder of the website, so
   it is never pushed.
 - CI does not generate the website. The site is always generated on request.
-- The browser router lab (`assets/router-lab/`, including `unkernel.wasm`) is
-  regenerated only on explicit demand, never because the website updates. When a
-  replacement lab artifact is published, it must replace the previous built
-  artifact rather than accumulating large binary history in the git repository:
-  built artifact history is not kept, while repository size matters.
+- The browser router lab's page and script are regenerated only on explicit
+  demand, never because the website updates. The lab image and the emulator's
+  browser code are built together by the nightly workflow when their recorded
+  inputs change on main and are published on the nightly site, never in a git
+  repository. When a replacement lab artifact is published, it must replace
+  the previous built artifact rather than accumulating large binary history in
+  the git repository: built artifact history is not kept, while repository
+  size matters.
 - Website screenshots use WebP, alongside lightweight terminal-event playback
   for application demonstrations. Encoded video assets are not published on the
   website or stored in the repository, and CI/CD does not generate videos.
@@ -346,7 +349,14 @@ or videos.
   `data/site-facts.json`; RFC completion data lives in one file per RFC and one
   per profile under `data/rfc/`. Updating that file updates every page that
   shows the value; a page keeps only the last build's value as fallback text
-  inside the marked element, never a copy of its own.
+  inside the marked element, never a copy of its own. The homepage router
+  lab's start card stands apart in two ways. The sizes of the lab image, the
+  emulator code and Ze live once, in the nightly site's `build.json` files,
+  and the page renders them with JavaScript; the site build never reaches the
+  network, so it has no last value of them, and their marked elements read
+  "the size is being read" until the page fills them. The sizes of the
+  terminal assets, the website's own files, are written into the page when the
+  site is built and held in no JSON file.
 
 ## Protocol and RFC scope
 

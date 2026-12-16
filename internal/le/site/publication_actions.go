@@ -46,7 +46,7 @@ func runPublicationRecord(arguments leaction.Arguments) (any, int) {
 	if err != nil {
 		return publicationFailure(err)
 	}
-	reportReplayRefusals(checked.Replay)
+	reportArtifactRefusals(checked.refusals())
 	if code := checked.exit(); code != 0 {
 		return checked, code
 	}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -55,7 +56,14 @@ const buildWhy = "stage website sources and refresh the Pages artifact with nati
 	"The producer of a published route is named in its claim in\n" +
 	"tmp/site/producers-<key>.json, which every build writes.\n" +
 	"A change to a stylesheet, a script, a copied asset or the code the command\n" +
-	"catalog and configuration tree describe needs the full build."
+	"catalog and configuration tree describe needs the full build.\n" +
+	"\n" +
+	"To review a lab build before the nightly site publishes it, publish it into\n" +
+	"../gh-pages/tmp/nightly/, run website/serve-website.sh, and render the\n" +
+	"homepage with the base of the server's second listener:\n" +
+	"  " + nightlyReviewCommand + "\n" +
+	"./le site check refuses that artifact until a full ./le site build names the\n" +
+	"published nightly site again. A full build refuses the nightly word."
 
 var actions = leaction.New(area,
 	leaction.Action{Verb: "build", Heavy: true, Summary: "stage the website and refresh the Pages artifact", Why: buildWhy, Writes: true,
@@ -63,9 +71,10 @@ var actions = leaction.New(area,
 			{Keyword: keywordOutput, Kind: leaction.KindPath, Help: "the directory the Pages artifact is written to", Value: valueDirectory, Requirement: leaction.Optional},
 			{Keyword: keywordPartial, Kind: leaction.KindSwitch, Help: "restage sources over the existing full artifact"},
 			{Keyword: keywordRefresh, Kind: leaction.KindSwitch, Help: "refresh stale feature evidence before the build"},
-			{Keyword: keywordProducer, Kind: leaction.KindLabel, Help: "render only this producer's pages over the artifact", Value: "name", Requirement: leaction.Optional, Repeat: true, Source: producerCandidates},
+			{Keyword: keywordProducer, Kind: leaction.KindLabel, Help: "render only this producer's pages over the artifact; with nightly <url>, the homepage loads a lab build under review", Value: "name", Requirement: leaction.Optional, Repeat: true, Source: producerCandidates},
+			{Keyword: keywordNightly, Kind: leaction.KindString, Help: "with producer home, the https base ending in / the homepage loads the router lab from, for a review of a lab build", Value: "url", Requirement: leaction.Optional},
 		}, AnswerArgs: runBuild},
-	leaction.Action{Verb: "check", Summary: "check the Pages artifact holds no source inputs", Why: "verify that the Pages artifact contains no source-only website inputs, and that the looking glass replay it carries is not a trial recording and names a commit in this checkout's history",
+	leaction.Action{Verb: "check", Summary: "check the Pages artifact holds no source inputs", Why: "verify that the Pages artifact contains no source-only website inputs, that the looking glass replay it carries is not a trial recording and names a commit in this checkout's history, and that its homepage loads the router lab from the published nightly site",
 		Parameters: []leaction.Parameter{
 			{Keyword: keywordOutput, Kind: leaction.KindPath, Help: "the Pages artifact directory to check", Value: valueDirectory, Requirement: leaction.Optional},
 			{Keyword: publicationReceiptKeyword, Kind: leaction.KindSwitch, Help: "verify the saved source and reviewed artifact bytes"},
@@ -99,6 +108,14 @@ func Subs() string                    { return actions.Subs() }
 func Answer(args []string) (any, int) { return actions.Answer(args) }
 
 func runBuild(arguments leaction.Arguments) (any, int) {
+	// The nightly word changes where the homepage loads script from, so only a
+	// producer review render takes it; a full build never names a review base.
+	if arguments.Has(keywordNightly) {
+		if !arguments.Has(keywordProducer) {
+			leaction.ReportError(nightlyOnAFullBuild())
+			return nil, 2
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	restore := context.AfterFunc(ctx, stop)
@@ -150,8 +167,17 @@ func runProducerBuild(root string, arguments leaction.Arguments) (any, int) {
 			"./le site build refresh"))
 		return nil, 2
 	}
+	nightly := arguments.One(keywordNightly)
+	if arguments.Has(keywordNightly) {
+		if nightly == "" {
+			// An empty value would read as no word at all, and the homepage
+			// would name the declared base the reader asked to replace.
+			leaction.ReportError(nightlyBaseRefusal(nightly, "it is empty"))
+			return nil, 2
+		}
+	}
 	report, err := buildProducers(producerBuildOptions{
-		Repository: root, Output: arguments.One(keywordOutput), Producers: arguments.Values(keywordProducer),
+		Repository: root, Output: arguments.One(keywordOutput), Producers: arguments.Values(keywordProducer), Nightly: nightly,
 	})
 	if err != nil {
 		leaction.ReportError(err)
@@ -178,19 +204,32 @@ type checkReport struct {
 	// Replay names each reason the looking glass replay the artifact carries
 	// is not for publication (checkLGReplay): a trial recording, or a
 	// recording whose commit is not in the checkout's history.
-	Replay      []replayRefusal    `json:"replay,omitempty"`
+	Replay []artifactRefusal `json:"replay,omitempty"`
+	// Nightly names each reason the homepage is not for publication
+	// (checkNightlyBase): it names a nightly base other than the declared one,
+	// which a producer render with the nightly word does.
+	Nightly     []artifactRefusal  `json:"nightly,omitempty"`
 	Coverage    Coverage           `json:"coverage"`
 	Publication *publicationReport `json:"publication,omitempty"`
+}
+
+// refusals answers every refusal the check reports as an operator error.
+func (report checkReport) refusals() []artifactRefusal {
+	return slices.Concat(report.Replay, report.Nightly)
 }
 
 // exit answers the status one check reports. An artifact is refused when it
 // carries a source-only input, when a public route has no Markdown mirror, when
 // a named non-route artifact is absent, when a page shows a published value
 // outside its marker, when the plain-figure ratchet lists a page that shows
-// none, when its looking glass replay is not for publication, and when a
+// none, when its looking glass replay is not for publication, when its
+// homepage names a nightly base other than the declared one, and when a
 // published route has no producer or has two.
 func (report checkReport) exit() int {
 	if len(report.Replay) != 0 {
+		return 1
+	}
+	if len(report.Nightly) != 0 {
 		return 1
 	}
 	if len(report.SourceOnly) != 0 || len(report.MissingMirrors) != 0 {
@@ -230,7 +269,7 @@ func runCheck(arguments leaction.Arguments) (any, int) {
 		leaction.ReportError(err)
 		return nil, 2
 	}
-	reportReplayRefusals(report.Replay)
+	reportArtifactRefusals(report.refusals())
 	if code := report.exit(); code != 0 {
 		return report, code
 	}
@@ -276,6 +315,10 @@ func checkSiteArtifact(paths Paths) (checkReport, error) {
 	report.PlainFigures = plain.Figures
 	report.StaleRatchet = plain.StaleRatchet
 	report.Replay, err = checkLGReplay(context.Background(), paths)
+	if err != nil {
+		return report, err
+	}
+	report.Nightly, err = checkNightlyBase(paths)
 	if err != nil {
 		return report, err
 	}

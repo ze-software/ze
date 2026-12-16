@@ -163,7 +163,7 @@ func nightlyChecksumLines(t *testing.T, path string) map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := regexp.MustCompile(`^([0-9a-f]{64})  (\S+)$`)
+	line := regexp.MustCompile(`^([0-9a-f]{64}) {2}(\S+)$`)
 	sums := map[string]string{}
 	for text := range strings.SplitSeq(strings.TrimSuffix(string(data), "\n"), "\n") {
 		matched := line.FindStringSubmatch(text)
@@ -283,7 +283,8 @@ func writeNightlyBundle(t *testing.T, commit string) nightlyBundle {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bundle.manifest = append(body, '\n')
+	body = append(body, '\n')
+	bundle.manifest = body
 	nightlyWrite(t, filepath.Join(dir, "manifest.json"), bundle.manifest)
 	var sums strings.Builder
 	for _, artifact := range manifest.Artifacts {

@@ -38,7 +38,7 @@ func nightlyLiveSite(t *testing.T, live string) string {
 // writeNightlyLiveProject writes a router-lab project into live: a build
 // directory, build.json and index.html, and SHA256SUMS over them followed by
 // extra, and answers every file it wrote.
-func writeNightlyLiveProject(t *testing.T, live string, extra string) map[string][]byte {
+func writeNightlyLiveProject(t *testing.T, live, extra string) map[string][]byte {
 	t.Helper()
 	files := map[string][]byte{
 		nightlyBuildDir + "/web.mjs":                  []byte("export const sdk = 1;\n"),

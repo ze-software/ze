@@ -1,15 +1,39 @@
 #!/usr/bin/env bash
-# Refresh the published guest image while keeping the compiled browser runtime.
+# Build the router lab image: the kernel, the base initramfs and the ze-lab
+# launcher, with no Ze daemon and no lab configuration. Reuses the compiled
+# browser runtime of an existing build directory.
 set -euo pipefail
 
-if [[ $# -lt 1 || $# -gt 2 || -z $1 ]]; then
-    echo "Usage: $0 BUILD_DIRECTORY [PATCHED_GOROOT]" >&2
-    exit 2
-fi
 source_dir=$(cd "$(dirname "$0")" && pwd)
-repo=$(cd "$source_dir/../.." && pwd)
+
+# The lab input record: the runtime input record followed by the digests of
+# this image recipe and of the launcher. Its SHA-256 is the lab build
+# identity, computed only here.
+lab_inputs() (
+    cd "$source_dir"
+    bash build.sh --runtime-inputs || return
+    sha256sum build-image.sh ze-lab.sh
+)
+lab_identity() {
+    local record
+    # A command substitution does not inherit errexit: a failed record must
+    # fail here rather than hash whatever part of it was printed.
+    record=$(lab_inputs) || return
+    printf '%s\n' "$record" | sha256sum | cut -d' ' -f1
+}
+
+usage() {
+    printf 'Usage: %s BUILD_DIRECTORY\n       %s --lab-inputs\n       %s --lab-identity\n' "$0" "$0" "$0" >&2
+    exit 2
+}
+if [[ $# -ne 1 || -z $1 ]]; then usage; fi
+case $1 in
+    --lab-inputs) lab_inputs; exit ;;
+    --lab-identity) lab_identity; exit ;;
+    -*) usage ;;
+esac
+
 build=$(realpath -m -- "$1")
-shift
 if [[ ! -e $build ]]; then
     bash "$source_dir/build.sh" "$build"
 else
@@ -39,108 +63,75 @@ check_runtime_inputs() {
     fi
 }
 check_runtime_inputs
+identity=$(lab_identity)
 
 work=$(mktemp -d -- "$build/.ze-image.XXXXXXXX")
 image=
 cleanup() {
     rm -rf -- "$work"
-    if [[ -n $image ]]; then rm -f -- "$image" "$image.tmp"; fi
+    if [[ -n $image ]]; then rm -f -- "$image"; fi
 }
 trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# The launcher is the image's only Ze file: it runs before anything else can
+# reach the guest.
 payload=$work/root
-install -d -m 755 "$payload"/usr/bin "$payload"/etc/ze-lab/{Ze1,Ze2} "$payload/usr/share/licenses/ze"
-install -m 644 "$repo/LICENSE" "$payload/usr/share/licenses/ze/LICENSE"
+install -d -m 755 "$payload/usr/bin"
 install -m 755 "$source_dir/ze-lab.sh" "$payload/usr/bin/ze-lab"
-install -m 600 "$repo/examples/quickstart/r1.conf" "$payload/etc/ze-lab/Ze1/ze.conf"
-install -m 600 "$repo/examples/quickstart/r2.conf" "$payload/etc/ze-lab/Ze2/ze.conf"
-
-# Derive the browser routers from the quickstart. Both ship the same stored
-# verifier from `printf 'lab\n' | ze passwd` for the public lab account.
-python3 - "$payload/etc/ze-lab" <<'PY'
-import sys
-from pathlib import Path
-
-for router, peer, source_peer, source_port, guest_port in (
-    ("Ze1", "Ze2", "r2", 2221, 2200),
-    ("Ze2", "Ze1", "r1", 2222, 2222),
-):
-    path = Path(sys.argv[1]) / router / "ze.conf"
-    config = path.read_text()
-    listener = f"""environment {{
-    ssh {{
-        enabled true
-        server main {{
-            ip 127.0.0.1
-            port {source_port}
-        }}
-    }}
-"""
-    # Ze1 is ready first in the browser. Have Ze2 dial its waiting peer
-    # on startup so the first route exchange needs no reconnect backoff.
-    no_accept, no_connect = "                accept false\n", "                connect false\n"
-    changes = (
-        (listener, listener.replace(f"port {source_port}", f"port {guest_port}")),
-        ("\nsystem {\n    dns {", f"\nsystem {{\n    host {router}\n    dns {{"),
-        ("            plaintext-password lab\n",
-         '            password "$2a$10$d3UTIlix5z62bXW6nMuDvOpMVCpSQI1oXx1KcHgHTOzh8CcBwFMsS"\n'),
-        (f"\n    peer {source_peer} {{\n", f"\n    peer {peer} {{\n"),
-    )
-    if router == "Ze1":
-        changes += ((no_accept, ""), ("                port 2179\n", "                port 2179\n" + no_connect))
-    else:
-        changes += ((no_connect, ""), ("                port 2179\n", "                port 2179\n" + no_accept))
-    for before, after in changes:
-        if config.count(before) != 1:
-            sys.exit(f"{router}: expected one matching quickstart config block for {before.strip()!r}")
-        config = config.replace(before, after)
-    path.write_text(config)
-PY
-bash "$source_dir/build-ze.sh" "$payload/usr/bin/ze" "$@"
 
 # Linux unpacks consecutive newc archives. Only the second archive changes
-# when Ze or the lab configuration changes.
-python3 "$mkcpio" "$payload" "$work/ze.cpio"
-cat "$base" "$work/ze.cpio" | gzip -n -9 > "$work/initrd.cpio.gz"
-image=$(mktemp -- "$dist/.unkernel.XXXXXXXX")
+# when the launcher changes.
+python3 "$mkcpio" "$payload" "$work/lab.cpio"
+cat "$base" "$work/lab.cpio" | gzip -n -9 > "$work/initrd.cpio.gz"
+image=$(mktemp -- "$dist/.unkernel-base.XXXXXXXX")
 node "$bundler" "$kernel" "$work/initrd.cpio.gz" --cmdline "console=hvc0 rdinit=/init kw.root=base" -o "$image"
 bytes=$(stat -c %s "$image")
+if ((bytes == 0)); then
+    printf 'The bundler wrote an empty image to %s. Run this build again in a fresh directory with bash %q %q\n' \
+        "$image" "$source_dir/build-image.sh" "${build}-new" >&2
+    exit 1
+fi
 if ((bytes > 100 * 1024 * 1024)); then
-    printf 'The image is %s bytes. GitHub accepts files up to 100 MiB. Reduce the guest payload and run this build again.\n' "$bytes" >&2
+    printf 'The image is %s bytes, over the 100 MiB this build accepts: every visitor downloads it to start the lab. Remove files from the guest base (build-guest.sh) and run this build again.\n' "$bytes" >&2
     exit 1
 fi
 chmod 644 "$image"
 check_runtime_inputs
-python3 - "$image" "$work/initrd.cpio.gz" "$base" "$payload" > "$work/image-sizes.json" <<'PY'
+if [[ $(lab_identity) != "$identity" ]]; then
+    printf 'The image recipe or the launcher changed during the build. Run it again with bash %q %q\n' \
+        "$source_dir/build-image.sh" "$build" >&2
+    exit 1
+fi
+# The record the router lab publication step reads beside the image.
+python3 - "$image" "$work/initrd.cpio.gz" "$base" "$identity" > "$work/unkernel-base.json" <<'PY'
 import hashlib
 import json
 import sys
 from pathlib import Path
 
-image, filesystem, base, payload = map(Path, sys.argv[1:])
+image, filesystem, base = map(Path, sys.argv[1:4])
+identity = sys.argv[4]
 with image.open("rb") as stream:
     digest = hashlib.sha256()
     for chunk in iter(lambda: stream.read(1024 * 1024), b""):
         digest.update(chunk)
 image_bytes = image.stat().st_size
 filesystem_bytes = filesystem.stat().st_size
-sizes = {
+record = {
+    "labIdentity": identity,
     "sha256": digest.hexdigest(),
     "imageBytes": image_bytes,
     "kernelBytes": image_bytes - filesystem_bytes,
     "filesystemBytes": filesystem_bytes,
     "baseArchiveBytes": base.stat().st_size,
-    "zeBytes": (payload / "usr/bin/ze").stat().st_size,
-    "configBytes": sum((payload / "etc/ze-lab" / instance / "ze.conf").stat().st_size
-                       for instance in ("Ze1", "Ze2")),
 }
-print(json.dumps(sizes, indent=2))
+print(json.dumps(record, indent=2))
 PY
 install -m 644 "$source_dir/README.md" "$dist/SOURCE.md"
-mv -fT -- "$image" "$dist/unkernel.wasm"
+mv -fT -- "$image" "$dist/unkernel-base.wasm"
 image=
-mv -fT -- "$work/image-sizes.json" "$dist/image-sizes.json"
-printf 'Built %s/dist/unkernel.wasm (%s bytes). At the guest shell, type ze-lab.\n' "$build" "$bytes"
+mv -fT -- "$work/unkernel-base.json" "$dist/unkernel-base.json"
+printf 'Built %s/dist/unkernel-base.wasm (%s bytes), lab build %s.\n' "$build" "$bytes" "$identity"

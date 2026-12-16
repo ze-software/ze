@@ -19,6 +19,11 @@ type Paths struct {
 	// producerReview is set for a named-producer run, which skips RenderAssets.
 	producerReview bool
 
+	// reviewNightly is the nightly base a producer render of the homepage
+	// names with the nightly word (keywordNightly, namedReviewNightly). Every
+	// other render leaves it empty and names nightlyBaseURL (nightlyBase).
+	reviewNightly string
+
 	// testHealth answers the test-health render of Repository. Build sets it
 	// to one run-once read shared by every page that states a test count: a
 	// render walks every test file in the tree, and the build asked for it
@@ -34,6 +39,17 @@ func (p Paths) readTestHealth() (testhealth.Rendered, error) {
 		return liveTestHealth(p.Repository)
 	}
 	return p.testHealth()
+}
+
+// nightlyBase answers the nightly base the homepage names: the review base a
+// producer render was given, and the declared nightlyBaseURL on every other
+// render.
+func (p Paths) nightlyBase() string {
+	if p.reviewNightly == "" {
+		// refuse-by-default: guards renderHome -- no review base was named, so the declared base stands
+		return nightlyBaseURL
+	}
+	return p.reviewNightly
 }
 
 // ResolvePaths derives the site source and output roots from one checkout.

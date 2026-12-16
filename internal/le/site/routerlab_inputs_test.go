@@ -118,8 +118,7 @@ func runUnkernelScript(t *testing.T, fixture, script, argument string) string {
 	command.Dir = fixture
 	output, err := command.Output()
 	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 			t.Fatalf("bash %s %s: %v\n%s", script, argument, err, exitErr.Stderr)
 		}
 		t.Fatalf("bash %s %s: %v", script, argument, err)

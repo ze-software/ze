@@ -27,7 +27,8 @@ busybox_make=(make -C "$busybox" ARCH=arm64
 sed -i 's/echo "-Wl,--warn-common -Wl,-Map,\$EXE.map -Wl,--verbose"/:/' "$busybox/scripts/trylink"
 
 # Start with every applet disabled. Turn on the tools the guest's /init,
-# inittab, network setup and interactive shell call.
+# inittab, network setup, interactive shell and the launcher's downloads
+# (plain HTTP wget with -T, tar with gzip, gunzip, sha256sum -c) call.
 "${busybox_make[@]}" allnoconfig
 options=(
     STATIC BUSYBOX SHOW_USAGE DESKTOP LONG_OPTS
@@ -41,6 +42,8 @@ options=(
     LN LS MKDIR MV PRINTF PS PWD RM SED SLEEP FEATURE_FANCY_SLEEP SYNC TAIL
     TOP FEATURE_TOP_CPU_USAGE_PERCENTAGE FEATURE_TOP_CPU_GLOBAL_PERCENTS
     STAT FEATURE_STAT_FORMAT STTY TOUCH TR TRUE TTY UNAME
+    WGET FEATURE_WGET_TIMEOUT TAR FEATURE_SEAMLESS_GZ FEATURE_TAR_GNU_EXTENSIONS
+    GUNZIP SHA256SUM FEATURE_MD5_SHA1_SUM_CHECK
 )
 config=$build/guest-busybox.config
 awk -v options="${options[*]}" '
@@ -64,8 +67,9 @@ export KW_BUSYBOX="$busybox/busybox" KW_RELEASE=1 KW_SMP=0 KW_VA=0 KW_VK=0
 unset KW_BUILD KW_BASE_OUT KW_DISTRO_OUT KOUT KOUT_SMP
 "$unkernel/kernel/build.sh" base
 
-# Append the native arm64 tracer to the base archive so Ze-only refreshes
-# can reuse both diagnostic tools without a cross-C toolchain.
+# Append the native arm64 tracer to the base archive so image rebuilds,
+# which repack only the launcher, reuse both diagnostic tools without a
+# cross-C toolchain.
 tracer=$build/strace-7.3
 (
     cd "$tracer"

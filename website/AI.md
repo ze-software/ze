@@ -39,7 +39,12 @@ fresh self-signed certificate for localhost and the machine's active IPv4
 addresses on every launch. Open one of the URLs it prints on port 8444
 (configurable via `ZE_PREVIEW_PORT`, leaving port 8443 free for the browser
 lab's `ze-lab-ports.py` HTTPS forward) and accept the certificate in the
-browser. Ctrl+C stops Caddy and removes the temporary certificate and key.
+browser. With the same certificate it always starts a second listener on the
+next port (8445 by default), which serves `../gh-pages/tmp/nightly/`, a lab
+build under review, with `access-control-allow-origin: *` and no COOP or COEP
+header, as the nightly site's host answers; it prints that listener's
+addresses too ("Reviewing a page while you edit it"). Ctrl+C stops Caddy and
+removes the temporary certificate and key.
 
 For a rebuild requested for publication, follow `ai/META-DECISIONS.md`,
 "Website design": refresh the recorded statistics before the full build,
@@ -181,13 +186,35 @@ command that makes one otherwise. It skips seeding, staging and the native
 surfaces: it publishes the command catalog, configuration tree and site facts
 the last full build wrote. The homepage review renders the current stylesheet
 and browser lab launcher into `assets/site.css` and `assets/router-lab.js`.
-It reuses the staged image and SDK in `assets/router-lab/`. A change to
+It stages no lab image or SDK: the page loads the lab from the nightly site
+its start card names, the published one, or a review build under
+`tmp/nightly/` when the render names it with `nightly <url>`. A change to
 other copied assets or to the code those data files describe needs the full build. It stamps
 only the pages it wrote, and carries the previous stamp onto one whose bytes did
 not otherwise change. It merges its claims into the build record rather than
 replacing it, so `./le site check` still reads every other producer's pages as
 claimed. It refuses `partial` and `refresh`, which are whole-site steps.
 <!-- source: internal/le/site/buildproducer.go -- buildProducers, selectProducers, fullArtifactClaims, mergeClaims, stampWritten -->
+
+A change to the router lab's launcher, image recipe or emulator is reviewed
+the same way before the nightly site publishes it. Build the image in a fresh
+directory, publish it with
+`python3 third_party/unkernel/nightly.py publish-router-lab <dir> ../gh-pages/tmp/nightly`,
+copy the live Ze beside it with
+`python3 third_party/unkernel/nightly.py carry-forward ze ../gh-pages/tmp/nightly`,
+render the homepage with
+`./le --name session site build producer home nightly https://<host>:8445/`,
+run `website/serve-website.sh`, accept the certificate of
+`https://<host>:8445/` once and open `https://<host>:8444/`. The start card
+then names the review base, and the page loads the SDK, the image and Ze from
+that second origin, across origins as visitors load them; the guest's mapped
+host name stays the published one. The `nightly` word names the base for that
+render only, and a full build refuses it. `./le site check` refuses the
+artifact while its homepage names any base but the published one, naming the
+homepage, the base and `./le site build`, which restores it. The steps and the
+refusal are in `docs/contributing/gh-pages.md`, "Review a lab build before it
+is published".
+<!-- source: internal/le/site/nightlyreview.go -- keywordNightly, namedReviewNightly, checkNightlyBase -->
 <!-- source: internal/le/site/actions.go -- buildWhy, runProducerBuild -->
 
 ### Website architecture
@@ -776,7 +803,7 @@ website edit.
 
 | Ruling | Scope | Rule that applies it | Test that pins it |
 |--------|-------|----------------------|-------------------|
-| Before a visitor chooses Start lab, show the estimated total download for the first launch. Show the download components in a horizontal stacked bar with a legend below. Group the kernel and compressed filesystem under the VM image subtotal. Show download sizes to two decimal places in MB and add the displayed amounts to calculate the subtotal and total. Center the start controls and resource information vertically within the hero frame. Opening the breakdown keeps the Start lab button and resource labels in place. Use a faint capture of the Ze CLI dashboard behind the start controls. Fit the full capture inside the frame with space on all four sides. Include the published browser SDK and terminal assets in the estimate. Start lab starts Ze1 and Ze2 in one Linux VM and opens Ze1’s interactive CLI in the 16:10 homepage hero. The terminal toolbar uses a red cross for Stop lab and a four-corner icon to expand the same session across the full hero card. The corners turn inward to restore its compact size. Page instructions and startup status belong in a labeled status bar below the guest terminal, separated by a border and the toolbar background. Introduce the live demo above its frame. Below it, explain how to inspect the peer and received route and reach the Linux shell. Each recording also keeps its preface above the player and its explanation underneath. | Homepage hero and management recordings | Homepage producer, `homeTemplate`, `website/assets/js/router-lab.js` and homepage showcase styles | `TestHomeRouterLabDownloadSize`, `TestHomepageRouterLabStartsOnClick`, `TestHomeHeroDerivesFromTheManifest`, `TestHomeManagementWalkthrough` |
+| Before a visitor chooses Start lab, show the estimated total download for the first launch. Show the download components in a horizontal stacked bar with a legend below. Group the kernel and compressed filesystem under the VM image subtotal. Show download sizes to two decimal places in MB and add the displayed amounts to calculate the subtotal and total. Center the start controls and resource information vertically within the hero frame. Opening the breakdown keeps the Start lab button and resource labels in place. Use a faint capture of the Ze CLI dashboard behind the start controls. Fit the full capture inside the frame with space on all four sides. Include the published browser SDK and terminal assets in the estimate. Start lab starts Ze1 and Ze2 in one Linux VM and opens Ze1’s interactive CLI in the 16:10 homepage hero. The terminal toolbar uses a red cross for Stop lab and a four-corner icon to expand the same session across the full hero card. The corners turn inward to restore its compact size. Page instructions and startup status belong in a labeled status bar below the guest terminal, separated by a border and the toolbar background. Introduce the live demo above its frame. Below it, explain how to inspect the peer and received route and reach the Linux shell. Each recording also keeps its preface above the player and its explanation underneath. | Homepage hero and management recordings | Homepage producer, `homeTemplate`, `website/assets/js/router-lab.js` and homepage showcase styles | `TestHomeRouterLabDownloadSize`, `TestRouterLabDownloadSizeFromNightly`, `TestHomepageRouterLabStartsOnClick`, `TestHomeHeroDerivesFromTheManifest`, `TestHomeManagementWalkthrough` |
 | "Choose how to try Ze." immediately follows "Getting started with Ze.". Its four choices are Linux, Docker, Appliance and Containerlab, in that order. Linux can run a router, and Linux and Docker also offer an ExaBGP migration path; those uses are not exclusive. Appliance offers a dedicated router system and Containerlab offers a test network | Homepage deployment choices | `homeTemplate` in `internal/le/site/homebody.go` and Run entries in `website/data/audience.json` | `TestHomepageTrialChoicesFollowGettingStarted`, `TestHomepageDeploymentChoicesUseApprovedPaths` |
 | Connected RFC boxes use a left-to-right gradient matching the recorded mandatory test results bar's colors and proportions | RFC dependency map graph | Shared `proofSegments` in `website/assets/js/rfc-map.js` and proof color variables in `website/assets/rfc-map.css` | `TestRFCMapNodeGradientsMatchRecordedProof` |
 | The approved Lust-inspired design applies across the site: navy foundations, blue primary actions, restrained green accents, neutral rounded panels, floating pill navigation, larger homepage type and ambient blue/green light. Preserve all content and functionality. Open in dark mode unless the reader saved a light preference; keep the theme toggle | All regular website pages; frozen talk decks retain their own design | Shared tokens, base, component and responsive CSS in `website/assets/css/`; `themeBootstrap` in `internal/le/site/shell.go`; theme controls in `website/assets/js/site.js` | `TestApprovedStyleIsTheSharedStylesheet`, `TestApprovedStyleStartsDarkAndKeepsTheSavedChoice` |
@@ -951,13 +978,17 @@ shared configuration through SSH, CLI, web, MCP and APIs.
 `guides/quickstart/`; the demo gallery is secondary. The introduction, actions and
 pre-release notice sit below the headline. The hero holds the live router lab
 in a 16:10 frame beside the copy on desktop and below it on narrow screens.
-The start card measures the first-launch download from the staged image and
-browser assets. When the image includes its build manifest, the card breaks
-out the kernel, compressed filesystem and browser assets and shows unpacked
-sizes for Ze, the base tools and the two router configs. The same manifest’s
-SHA-256 versions the image URL so a rebuild reaches a returning visitor.
-Start lab loads the local browser SDK, boots Linux in a worker, starts the
-two Ze processes in the guest and opens Ze1’s CLI when Ze1 is ready.
+The start card measures the terminal assets when the site is built. When the
+page loads, it reads the lab image's kernel and compressed filesystem sizes,
+the emulator code's size, and Ze's archive and lab configs sizes from the
+nightly site's descriptors, and shows the unpacked sizes of Ze, the base tools
+and the two router configs from the same descriptors. Each lab build is
+published in a directory of its own, so a rebuild reaches a returning visitor
+at new addresses.
+Start lab loads the browser SDK and the image of the lab build the nightly
+site names and boots Linux in a worker; the guest downloads Ze from the
+nightly site, starts the two Ze processes and opens Ze1’s CLI when Ze1 is
+ready.
 The console selector keeps the startup log available throughout the session.
 Linux shell becomes available when Linux boots. Each router’s CLI becomes
 available when its daemon reports ready. Choosing any view keeps it selected
