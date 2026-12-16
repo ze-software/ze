@@ -16,7 +16,7 @@
 - [resolve](#resolve) (11)
 - [send](#send) (9)
 - [set](#set) (6)
-- [show](#show) (295)
+- [show](#show) (293)
 - [system](#system) (7)
 - [thanks](#thanks) (2)
 - [update](#update) (21)
@@ -4293,7 +4293,6 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show isis hostname` | read-only | Show the IS-IS dynamic-hostname mapping (RFC 5301). |
 | `show isis interface` | read-only | Show IS-IS-enabled circuits. |
 | `show isis neighbor` | read-only | Show IS-IS adjacencies. |
-| `show isis route` | read-only | Show IS-IS-computed routes. |
 | `show isis spf-log` | read-only | Show recent IS-IS SPF runs. |
 | `show l2tp` | read-only | L2TP tunnel, session, and subscriber state. |
 | `show l2tp config` | read-only | Show the resolved L2TP configuration. |
@@ -4368,8 +4367,7 @@ Usage: `set system file-descriptors [limit <limit|max>]`
 | `show pppoe session` | read-only | List PPPoE sessions, or show one (narrow with \| limit id \<id\>). |
 | `show probe-round` | read-only | Run a parallel traceroute probe round to a target. |
 | `show resolve rir` | read-only | Show which Regional Internet Registry holds an AS number. |
-| `show rib` | read-only | Show each route the system RIB holds. |
-| `show rib candidates` | read-only | Show every path each protocol offered the Loc-RIB. |
+| `show rib` | read-only | Show every path each protocol offered the Loc-RIB. |
 | `show route` | read-only | Show the kernel routing table. |
 | `show route lookup` | read-only | Look up which route the kernel would use for a given IP. |
 | `show rr` | read-only | Route reflector status and client peers. |
@@ -7049,7 +7047,7 @@ Column orders: `as-set`, `server`, `status`, `ipv4-count`, `ipv6-count`, `refres
 Returns an IS-IS speaker overview (System ID, level, NETs, metric style,
 overload state, and counts of circuits, adjacencies, LSPs, routes, and SPF runs). Use \| status
 or \| summary for focused views, or the subcommands for neighbors, database,
-routes, interfaces, hostnames, and SPF history.
+interfaces, hostnames, and SPF history.
 
 Mode: read-only | Wire: `ze-isis:show-isis`
 Usage: `show isis`
@@ -7067,7 +7065,7 @@ Command-specific:
 - `show isis | status` -- Show IS-IS operational health
 - `show isis | summary` -- Show compact IS-IS totals
 
-**Subcommands:** `database`, `hostname`, `interface`, `neighbor`, `route`, `spf-log`
+**Subcommands:** `database`, `hostname`, `interface`, `neighbor`, `spf-log`
 
 ### `show isis database`
 
@@ -7161,32 +7159,6 @@ Command-specific:
 - `show isis neighbor` -- Show all IS-IS neighbor adjacencies
 - `show isis neighbor | status` -- Show neighbor health rollups and rows
 - `show isis neighbor | summary` -- Show neighbor counts
-
-### `show isis route`
-
-Lists each IPv4 and IPv6 prefix the SPF installed with its family, metric,
-level, up/down bit, and next-hops (address and outgoing interface), wrapped in a routes
-array. Narrow by address family with \| limit family ipv4 or \| limit family ipv6; one word
-typed after the command is that family (show isis route ipv6).
-
-Mode: read-only | Wire: `ze-isis:show-route`
-Usage: `show isis route`
-Answer shape: `tab`
-Address fields: `prefix`, `next-hop`
-Column orders: `prefix`, `family`, `level`, `metric`, `next-hops`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-Command-specific:
-- `status` -- Show IS-IS route rollups and rows
-- `summary` -- Show compact IS-IS route counts by family and level
-- `limit` `family` `<value>` -- Narrow IS-IS routes by address family (ipv4 or ipv6)
-
-**Examples:**
-- `show isis route` -- Show all IPv4 and IPv6 IS-IS routes
-- `show isis route | limit family ipv4` -- Show IPv4 IS-IS routes
-- `show isis route | limit family ipv6` -- Show IPv6 IS-IS routes
-- `show isis route | summary` -- Show IS-IS route counts by family and level
 
 ### `show isis spf-log`
 
@@ -8447,38 +8419,29 @@ Answer shape: `doc`
 
 ### `show rib`
 
-Lists each route the system RIB holds, with its family, next hop, protocol and
-equal-cost paths. The command takes no argument: a word typed after it is refused.
+Lists every path a protocol offered the Loc-RIB, one row per path and per
+equal-cost next hop: the selected paths and their equal-cost members, the paths standing by
+and the paths an import chain hid, each marked selected or hidden, a hidden path with the
+chain that hid it. \| best keeps the selected rows, \| hidden the hidden ones and \| ecmp the
+selected rows of equal-cost groups. One word typed after the command is an address (the
+longest match), a prefix, the start of a prefix or a registered protocol, run as the
+\| limit key that takes it; any other word is refused.
 
 Mode: read-only | Wire: `ze-sysrib:show-rib`
 Usage: `show rib`
 Answer shape: `tab`
 Address fields: `prefix`, `next-hop`
-Column orders: `prefix`, `next-hop`, `protocol`, `priority`, `family`, `route-type`, `ecmp-paths`
-
-**Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
-
-**Subcommands:** `candidates`
-
-### `show rib candidates`
-
-Lists, per prefix, every path a protocol offered the Loc-RIB: the selected
-path, the paths standing by and the paths an import chain hid. Each path shows its source, next hop, distance and
-metric, its tag, IS-IS level or OSPF route type when it carries one, and for a hidden path
-the chain that hid it: source (the protocol's own filter import) or central (rib filter
-import). One word typed after the command is the prefix it narrows to, run as \| limit
-prefix \<prefix\>; any other word is refused.
-
-Mode: read-only | Wire: `ze-sysrib:show-rib-candidates`
-Usage: `show rib candidates`
-Answer shape: `tab`
-Address fields: `prefix`, `next-hop`
-Column orders: `prefix`, `family`, `paths`
+Column orders: `prefix`, `family`, `protocol`, `selected`, `next-hop`, `interface`, `distance`, `metric`, `age`, `table`, `route-type`, `hidden`, `hidden-reason`, `ecmp-paths`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `limit` `prefix` `<value>` -- Narrow the candidate paths to one prefix
+- `best` -- Show the selected rows: the path the RIB selected for each prefix and its equal-cost members
+- `ecmp` -- Show the selected rows of the prefixes that forward over equal-cost paths
+- `hidden` -- Show the paths an import chain hid, with the chain that hid each
+- `histogram` -- Count the prefixes by prefix length for each family
+- `limit` `<protocol|family|longest-match|covering|next-hop|exact|longer|prefix|table>` `<value>` -- Narrow the routes by protocol, family, longest match, covering address, next hop, exact prefix, longer prefixes, prefix text, or routing table
+- `totals` -- Count the rows, prefixes and selected rows by protocol and family
 
 ### `show route`
 
@@ -10099,7 +10062,7 @@ Usage: `update system firmware rollback`
 
 ---
 
-*548 commands total.*
+*546 commands total.*
 
 ## Hidden commands
 
