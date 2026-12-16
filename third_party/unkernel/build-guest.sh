@@ -46,6 +46,10 @@ options=(
     GUNZIP SHA256SUM FEATURE_MD5_SHA1_SUM_CHECK
 )
 config=$build/guest-busybox.config
+# BusyBox declares each applet's globals pointer const, and Zig's Clang loads
+# that pointer before the applet assigns it: awk and wget then write through
+# NULL and die with SIGSEGV on their first line. libbb.h names the remedy,
+# an empty BB_GLOBAL_CONST in CONFIG_EXTRA_CFLAGS.
 awk -v options="${options[*]}" '
     BEGIN {
         count=split(options, names, " ")
@@ -54,9 +58,12 @@ awk -v options="${options[*]}" '
     {
         key=$1 == "#" ? $2 : $1
         sub(/=.*/, "", key)
-        if (!(key in enabled) && key != "CONFIG_SH_IS_NONE" && key != "CONFIG_SH_IS_HUSH") print
+        if (!(key in enabled) && key != "CONFIG_SH_IS_NONE" && key != "CONFIG_SH_IS_HUSH" && key != "CONFIG_EXTRA_CFLAGS") print
     }
-    END { for (i=1; i<=count; i++) print "CONFIG_" names[i] "=y" }
+    END {
+        for (i=1; i<=count; i++) print "CONFIG_" names[i] "=y"
+        print "CONFIG_EXTRA_CFLAGS=\"-DBB_GLOBAL_CONST=\""
+    }
 ' "$busybox/.config" > "$config"
 "${busybox_make[@]}" KBUILD_DEFCONFIG="$config" defconfig
 "${busybox_make[@]}" "-j$jobs" busybox

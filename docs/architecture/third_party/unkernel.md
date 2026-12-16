@@ -59,6 +59,11 @@ interactive shell call (`build-guest.sh`, `options`). For the launcher's
 downloads it carries `wget` (plain HTTP only, with `-T` timeouts), `tar` with
 gzip support, `gunzip` and `sha256sum` with `-c`.
 
+BusyBox is compiled with Zig's Clang and an empty `BB_GLOBAL_CONST`
+(`CONFIG_EXTRA_CFLAGS`). With BusyBox's default, a `const` pointer to each
+applet's globals, Clang reads the pointer before the applet assigns it, so
+`awk` and `wget` write through NULL and die on SIGSEGV at their start.
+
 ## The launcher
 
 `ze-lab start` downloads Ze before it starts the daemons. The page maps one
@@ -87,3 +92,9 @@ the files are in place.
 <!-- source: third_party/unkernel/install-toolchain.sh -- build toolchain installer -->
 <!-- source: third_party/unkernel/ze-lab.sh -- guest launcher -->
 <!-- source: third_party/unkernel/sdk-guest-network.patch -- buildNet, fetchRoutes -->
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| The nightly publishes, beside the preview's arm64 archive kept byte for byte, a stripped arm64 archive that only the router lab downloads. In Thomas's words (voice-transcribed), first "strip" for the preview producer's arm64 build, then "have an extra stripped version for the lab". That the preview producer stays unstripped and the lab's copy is an extra file is the main session's reading of the second message. | Stripping the preview producer's binaries or archives; publishing `ze/ze-linux-arm64.tar.gz` as anything but the preview's arm64 archive, byte for byte; the router lab downloading the unstripped preview archive | plan/post-release/engineering/spec-router-lab-nightly-ze.md | 2026-12-16 |

@@ -81,7 +81,7 @@ func flavorMatrix(featureTags []string) []Flavor {
 			Tags: []string{
 				"debug", "race", "live", "stress", "maprib", "fleetperf", "zetest",
 				"gokrazy", "ze_le", "ze_fleet_ui", "ze_fleet_ui_sample",
-				"integration", "docker",
+				"integration", "docker", "routerlab",
 			},
 			Why: "every additive capability tag that is not a mutually exclusive personality",
 		},
