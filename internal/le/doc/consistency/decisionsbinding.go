@@ -63,6 +63,8 @@ var shippedSourceRoots = []string{
 // `third_party/` is a root because the files Ze keeps there (shell build
 // scripts, Python, patches, vendored Go) carry no `// Design:` header the
 // index reads, so an anchor is the only edge that can cover one of them.
+// `website/` is a root for the same reason: its scripts, styles and data
+// files (website/serve-website.sh among them) carry no such header either.
 var anchorPathRoots = []string{
 	"go.mod",
 	"internal/",
@@ -71,6 +73,7 @@ var anchorPathRoots = []string{
 	"test/",
 	"standards/",
 	"third_party/",
+	"website/",
 }
 
 var (

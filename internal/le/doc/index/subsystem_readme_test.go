@@ -409,6 +409,41 @@ func TestCoverageThirdPartyAnchorCovers(t *testing.T) {
 	}
 }
 
+// VALIDATES: a `<!-- source: -->` anchor naming a shell script under website/
+// covers it, and so does the next name of the same anchor, read relative to
+// the first one's directory.
+// PREVENTS: every edit of website/serve-website.sh refused as hard-uncovered.
+// A shell file carries no `// Design:` header the index reads, so an anchor is
+// its only covering edge, and an anchor root list without website/ dropped
+// every such anchor.
+//
+// MUTATION: (internal/le/doc/consistency/decisionsbinding.go, `"website/",`
+// removed from anchorPathRoots) leaves both scripts with no anchor page, hard
+// uncovered, and turns the test red.
+func TestCoverageWebsiteAnchorCovers(t *testing.T) {
+	const pageRel = "docs/contributing/gh-pages.md"
+	scripts := []string{"website/serve-website.sh", "website/tools/preview.sh"}
+	root := tree(t, map[string]string{
+		pageRel:    "# Website\n\n<!-- source: website/serve-website.sh, tools/preview.sh -- review server -->\n",
+		scripts[0]: "#!/usr/bin/env bash\n",
+		scripts[1]: "#!/usr/bin/env bash\n",
+	})
+
+	for _, rel := range scripts {
+		cov, err := CoveringPages(root, rel)
+		if err != nil {
+			t.Fatalf("CoveringPages(%s): %v", rel, err)
+		}
+		if !slices.Equal(cov.AnchorPages, []string{pageRel}) {
+			t.Errorf("%s AnchorPages = %v, want [%s]", rel, cov.AnchorPages, pageRel)
+		}
+		if !cov.Covered || cov.Class != CoverageClassCovered {
+			t.Errorf("%s anchored by %s = (%v, %q), want (true, %q)",
+				rel, pageRel, cov.Covered, cov.Class, CoverageClassCovered)
+		}
+	}
+}
+
 // VALIDATES: a file that does not exist yet, of a governed extension, is
 // covered by an anchor naming its exact path or its own directory, and owes
 // that anchor page as an existing script does; a new file in the same

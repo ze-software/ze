@@ -331,9 +331,9 @@ A file that has no such header is covered by a page's `<!-- source: -->`
 anchor that names it or its directory. The index reads only Go headers, so an
 anchor is the one edge that reaches a shell script, a Python file or a patch,
 and a `# Design:` line in a shell script counts for nothing. An anchor path
-starts at one of the roots `HasAnchorPathRoot` accepts, `third_party/` among
-them, and a name after a comma is read relative to the directory of the path
-before it. The anchor index and the check that binds a new decision row to
+starts at one of the roots `HasAnchorPathRoot` accepts, `third_party/` and
+`website/` among them, and a name after a comma is read relative to the
+directory of the path before it. The anchor index and the check that binds a new decision row to
 the code read that one list, so they split an anchor into the same paths.
 <!-- source: internal/le/doc/consistency/decisionsbinding.go -- anchorPathRoots, HasAnchorPathRoot -->
 <!-- source: internal/le/doc/index/codetodocs.go -- anchorSegments -->
@@ -346,8 +346,8 @@ nearest existing ancestor directory, as before. A non-Go file that an anchor
 names by its path or its own directory owes that page, as an existing one does.
 When the gate refuses a file for want of coverage, it blames a missing
 `README.md` or primary design doc only for a path inside a required subsystem
-that lacks one; any other path, `third_party/` included, is refused for having
-no covering page.
+that lacks one; any other path, `third_party/` and `website/` included, is
+refused for having no covering page.
 <!-- source: internal/le/doc/index/covering_pages.go -- CoveringPagesWithCache, SubsystemIndexValid -->
 <!-- source: internal/le/hookruntime/docsread_paths.go -- formatDocsCoveredMessage -->
 
