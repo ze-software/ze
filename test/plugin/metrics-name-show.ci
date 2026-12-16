@@ -8,12 +8,15 @@
 # its handler -- a broken route would 404 / reach no handler. The happy-path
 # metric filtering is unit-tested separately. Native.
 #
-# VALIDATES: keyed `| limit name <name>` pipe validation
-# (validateKeyedDeclaredArgument, internal/component/command/pipe_partition.go)
-# is enforced by the daemon dispatcher, so `show metrics | limit name` with no
-# value is refused before reaching the handler.
+# VALIDATES: keyed `| limit name <name>` pipe validation is enforced by the
+# daemon dispatcher, so `show metrics | limit name` with no value is refused
+# before reaching the handler, by the kind the command declares for the key
+# (judgeMissingKeyValue, internal/component/command/value_kind.go): the
+# refusal names the missing name and its fix is the whole line with the
+# kind's example, `show metrics | limit name name1`.
 # PREVENTS: the fixture asserting that the bare form reaches the handler, which
-# is the opposite of what the command model declares.
+# is the opposite of what the command model declares, and a refusal whose fix
+# carries a placeholder instead of a command that runs.
 #
 # The refusal is asserted on the DAEMON's own log line rather than on the
 # observer alone: an observer's verdict travels as plugin stderr the daemon
@@ -85,5 +88,6 @@ EOF_CONF
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=15s
 expect=exit:code=0
-expect=stderr:pattern=pipe filter limit requires a value after key name
+expect=stderr:pattern=missing name in \| limit name
+expect=stderr:pattern=fix: show metrics \| limit name name1
 reject=stderr:pattern=ZE-OBSERVER-FAIL

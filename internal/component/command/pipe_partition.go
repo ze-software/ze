@@ -33,7 +33,8 @@ import (
 // pipeInvalid operation, which every caller's validation reports by its text.
 // meta records every row-shaping operation of the whole chain, declared ones
 // included, because they shaped the answer as much as a generic one.
-// emptyValues records each keyed operation refused only for its empty value
+// valueless records each keyed operation refused only for a value it lacks:
+// a declared key typed with no value (`| limit name`) or with an empty one
 // (`| limit name ""`), whose refusal also sits in residual: the line reader
 // has the key's kind word that refusal (judgeDeclaredLimits).
 // answerReplaced records that a declared operation replaced the shape of the
@@ -50,7 +51,7 @@ type pipePartition struct {
 	command        string
 	declared       []PipeOperation
 	residual       []pipeOp
-	emptyValues    []emptyKeyedValue
+	valueless      []valuelessKey
 	meta           pipeChainMeta
 	renderDepth    int
 	answerReplaced bool
@@ -70,10 +71,12 @@ type pipePartition struct {
 	hiddenCommand string
 }
 
-// emptyKeyedValue is a keyed operation the partition refused for its empty
-// value: the operation, key lowercased and value "", and how many declared
-// operations were typed before it, which places it in typed order among them.
-type emptyKeyedValue struct {
+// valuelessKey is a keyed operation the partition refused for the value it
+// lacks: the operation, whose Args are the key lowercased alone when no value
+// was typed, or the key lowercased and "" when the value typed was empty, and
+// how many declared operations were typed before it, which places it in typed
+// order among them.
+type valuelessKey struct {
 	operation      PipeOperation
 	declaredBefore int
 }
@@ -232,9 +235,9 @@ func partitionPipeChainWith(trimmed string, words []string, ops []pipeOp, lookup
 		}
 		if msg := validateDeclaredArgument(filter, args); msg != "" {
 			part.residual = append(part.residual, pipeOp{kind: pipeInvalid, arg: msg})
-			if isEmptyKeyedValue(filter, args) {
-				part.emptyValues = append(part.emptyValues, emptyKeyedValue{
-					operation:      PipeOperation{Name: filter.Name, Args: []string{strings.ToLower(args[0]), ""}},
+			if operation, lacks := valuelessKeyedOperation(filter, args); lacks {
+				part.valueless = append(part.valueless, valuelessKey{
+					operation:      operation,
 					declaredBefore: len(part.declared),
 				})
 			}
@@ -620,6 +623,8 @@ func validateKeyedDeclaredArgument(filter PipeFilter, values []string) string {
 
 	switch {
 	case len(values) == 1:
+		// This refusal is the guard on every route; the line reader answers
+		// the key's kind's refusal before it (valuelessKeyedOperation).
 		return tb.Str(" requires a value after key ").Str(key).
 			Str("; use: | ").Str(filter.Name).Byte(' ').Str(key).Str(valuePlaceholder).String()
 	case len(values) > 2:
@@ -629,7 +634,7 @@ func validateKeyedDeclaredArgument(filter PipeFilter, values []string) string {
 
 	val := values[1]
 	// This refusal is the guard on every route; the line reader answers the
-	// key's kind's refusal before it where the key is typed (isEmptyKeyedValue).
+	// key's kind's refusal before it where the key is typed (valuelessKeyedOperation).
 	if val == "" {
 		return tb.Str(" requires a non-empty value after key ").Str(key).
 			Str("; use: | ").Str(filter.Name).Byte(' ').Str(key).Str(valuePlaceholder).String()
@@ -642,20 +647,32 @@ func validateKeyedDeclaredArgument(filter PipeFilter, values []string) string {
 	return ""
 }
 
-// isEmptyKeyedValue reports whether validateKeyedDeclaredArgument refused
-// values for its empty value alone: a keyed filter, exactly `<key> <value>`, a
-// key the filter declares, and an empty value.
-func isEmptyKeyedValue(filter PipeFilter, values []string) bool {
+// valuelessKeyedOperation answers the operation validateKeyedDeclaredArgument
+// refused values for, when it refused them only for the value they lack: a
+// keyed filter and a key the filter declares, typed alone (`<key>`, the
+// operation's Args the key alone) or with an empty value (`<key> ""`, the
+// key and ""), the key lowercased. lacks is false for any other refusal.
+func valuelessKeyedOperation(filter PipeFilter, values []string) (operation PipeOperation, lacks bool) {
 	if len(filter.Keys) == 0 {
-		return false
+		return PipeOperation{}, false
 	}
-	if len(values) != 2 {
-		return false
+	if len(values) == 0 {
+		return PipeOperation{}, false
 	}
-	if values[1] != "" {
-		return false
+	key := strings.ToLower(values[0])
+	if !slices.Contains(filter.Keys, key) {
+		return PipeOperation{}, false
 	}
-	return slices.Contains(filter.Keys, strings.ToLower(values[0]))
+	switch len(values) {
+	case 1:
+		return PipeOperation{Name: filter.Name, Args: []string{key}}, true
+	case 2:
+		if values[1] != "" {
+			return PipeOperation{}, false
+		}
+		return PipeOperation{Name: filter.Name, Args: []string{key, ""}}, true
+	}
+	return PipeOperation{}, false
 }
 
 // pipeLanguageHelp is the fix of a refusal on a chain no command owns: the

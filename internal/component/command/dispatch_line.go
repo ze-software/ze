@@ -126,8 +126,9 @@ func ReadDispatchLineWith(input string, resolve CommandResolver) (DispatchLine, 
 
 // readDispatchLine reads input once (scanDispatchLine) and judges it: the
 // words after the command resolve names (judgeCommandTail), then the value of
-// each `| limit` the partition hands the command, and of each it refused for an
-// empty value alone, by its key's kind (judgeDeclaredLimits). On a command its
+// each `| limit` the partition hands the command, and of each it refused only
+// for the value it lacks (a declared key typed with no value, or with an empty
+// one), by its key's kind (judgeDeclaredLimits). On a command its
 // owner opened to protocol providers, a `| limit protocol <p>` stage typed
 // after other `| limit` stages then moves first among the stages
 // (protocolFirstLine), so authorization reads one prefix whatever order the

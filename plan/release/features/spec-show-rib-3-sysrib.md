@@ -34,6 +34,8 @@ What `sysrib` answers today, and what this child turns it into:
 
 Widened scope (2026-12-16, a small defect found in this work, `ai/META-DECISIONS.md` "How agents work"): the shared `show rib` query (`ribrows.Query.addLimit`) refused a `| limit <key>` typed with no value with the fix `ze show rib | limit protocol static` whatever key was typed, so `| limit exact` was told to run a different question, and its value refusals carried examples written beside the value kinds' own (`10.0.0.0/24` for `exact`, whose kind gives `192.0.2.0/24`). The dispatcher's partition refuses a one-word `| limit` before any producer reads it, so the query's refusal answers a caller that hands it operations unjudged; it still owes a fix that runs. The fix types the key the operator typed with the example its own value kind declares, and a key `show rib` does not declare is fixed with the `protocol` key. The examples have one source, the value kind: `ribrows` is a core leaf that cannot import the command registry, so `sysrib`, which declares each key's kind, registers the lookup from `init()` (`ribrows.RegisterKeyExamples`), and `ribrows` keeps no example of its own. AC-14 holds it.
 
+Widened scope (2026-12-16, the same class as AC-14, landed before children 4 to 9 so their tests assert it): the dispatcher refused `| limit <key>` typed with no value (`show rib | limit exact`) in its pipe partition with a plain sentence, `pipe filter limit requires a value after key exact; use: | limit exact <value>`, whose fix is a placeholder, not a command that runs, and which is no operator error. The dispatcher already judged an empty value (`| limit <key> ""`) by the key's kind: the partition records the keyed operation it refused for the value it lacks and the line reader words the refusal by the kind (`judgeDeclaredLimits`). That one route now also takes a key typed with no value: the refusal is an operator error, `missing <noun> in | limit <key>`, its why what the kind takes, its fix the whole line, with the operations typed before the key, followed by the key and the kind's example (`show rib | limit exact 192.0.2.0/24`, `show metrics | limit name name1`). A key that declares no kind has no example: its why says what it takes and its fix is the command's help. The partition's sentence stays the guard of a route that does not read the line. AC-15 holds it.
+
 ## Required Reading
 
 ### Architecture Docs
@@ -298,6 +300,15 @@ Widened scope (2026-12-16, a small defect found in this work, `ai/META-DECISIONS
 | `docs/features/interfaces.md` | Design decisions | `internal/component/plugin/server` | "or `MigrateInterface` RPC exists" | agrees | No interface command is added |
 | `docs/architecture/cli/command-namespacing.md` | Design decisions | `internal/component/plugin/server` | "The token-position rule for operational commands stays unchanged" | agrees | `show rib rpf family <f> address <a>` keeps keyword before value; scoping stays on `\| limit` |
 | `docs/architecture/cli/command-namespacing.md` | Design decisions | `internal/component/plugin/server` | "The BGP Egress Peer Engineering and link-state exporter configuration paths are `bgp epe` and `bgp ls-export`" | agrees | No config path change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/command` | "An install of Ze that is not a package lives under /usr/local" | agrees | No install layout change; AC-15 changes only the dispatcher's refusal of a `\| limit` key typed with no value |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/command` | "The launcher runs the latest installed version" | agrees | No launcher change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/command` | "The systemd unit that ze install systemd writes runs the launcher" | agrees | No systemd unit change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/command` | "Old versions are kept: installing a version removes no other" | agrees | No version removal change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/command` | "The version commands take the spelling the CLI grammar requires" | agrees | No version command change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/command` | "There is no install.sh" | agrees | No release artifact change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/command` | "Ze does not require root to run" | agrees | No privilege change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/command` | "A first-release version directory holds ze alone" | agrees | No version directory change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `internal/component/command` | "On vendor Linux kernels, the generated ze.service unit emits the root-privileged kernel-module loading pre-step" | agrees | No systemd unit change |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -407,6 +418,7 @@ Widened scope (2026-12-16, a small defect found in this work, `ai/META-DECISIONS
 | AC-12 | A test provider registers on `show rib` through child 1's registry | Accepted, because `sysrib` declares `show rib` open to providers; the base set child 1 merges into is `sysrib`'s keys and views | None |
 | AC-13 | After the five kinds move into `sysrib`: `show bgp rib member-a`, `show bgp rib 65000`, `show bgp rib 256.` | Each is refused by the leftover-word refusal; the fix of the first is `show bgp rib \| limit peer member-a`, of the second `show bgp rib \| limit asn 65000`, and the third names no key (a mistyped IP form), its fix showing the IP forms. The order comes from BGP's registered redirect, not from the kind (C-3) | None |
 | AC-14 | The shared `show rib` query handed `\| limit exact`, `\| limit family` or `\| limit longest-match` with no value, `\| limit` with no key, `\| limit peer` with no value, and `\| limit peer 10.0.0.1` (widened scope, Task) | Each is refused with an operator error whose fix types the key the operator typed with the example of that key's own value kind: `ze show rib \| limit exact 192.0.2.0/24`, `ze show rib \| limit family ipv4/unicast`, `ze show rib \| limit longest-match 192.0.2.1`; a missing key, and a key `show rib` does not declare, are fixed with the `protocol` key and the `route-protocol` kind's example. Every key `show rib` declares has the example its kind gives, accepted by that kind wherever the kind holds a value in the build, and `ribrows` holds no example of its own | None |
+| AC-15 | A line read by the dispatcher with a declared `\| limit` key typed and no value after it: `show rib \| limit exact`, `show metrics \| limit name`, `show fleet alarm \| limit hidden`, the key typed after other stages (`... \| peers \| limit pair`), and a key that declares no value kind (widened scope, Task) | Refused before the handler runs with an operator error: the problem `missing <noun> in \| limit <key>`, the why what the key's kind takes (its form sentence, or the values it enumerates), and the fix the whole line, the stages typed before the key included, with the key followed by its kind's example: `show rib \| limit exact 192.0.2.0/24`, `show metrics \| limit name name1`, `show fleet alarm \| limit hidden true`. A key with no kind is refused with a why that says what it takes and the command's help as its fix. No refusal of a missing value carries the placeholder `<value>` | The partition's sentence, which carries `<value>`, on a route that partitions a chain without reading the line (the renderers handed a line the dispatcher already read): the dispatcher refuses the line before any such route runs |
 ## End-to-End User Stories
 
 | # | User does | Path through system | Test proving it works |
@@ -430,6 +442,8 @@ Widened scope (2026-12-16, a small defect found in this work, `ai/META-DECISIONS
 | `TestShowBGPRibLeftoverRedirectAfterKindMove` | AC-13: in `internal/component/bgp/plugin`, the three refusals and their fixes with the kinds registered by `sysrib` | |
 | `TestShowRIBRefusesWhatItCannotNarrow` | AC-14: through `routeViewClient.ShowRIB`, each missing-value row's fix names the typed key and its kind's example; a missing or undeclared key's fix names `protocol` | |
 | `TestShowRIBKeyExamplesFromKinds` | AC-14: every declared key's example is its kind's (`command.KindExample`), accepted by the kind where the kind holds a value; an undeclared key has none | |
+| `TestCanonicalLineMissingLimitValueJudgedByKind` | AC-15: in `internal/component/command`, a key judged by form and a key that enumerates its values, each typed with no value, alone, after a view, after an accepted `\| limit`, and before a refused one, answer the kind's problem, why and whole-line fix; an untyped key answers what it takes and the command's help | |
+| `TestAlarmShowHiddenFilter` (missing-value step) | AC-15: in `internal/component/managed`, `show fleet alarm \| limit hidden` dispatched is refused before the handler with `missing boolean value in \| limit hidden`, both boolean values, and the fix `show fleet alarm \| limit hidden true` | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -446,6 +460,7 @@ Widened scope (2026-12-16, a small defect found in this work, `ai/META-DECISIONS
 | `show-rib-sysrib-deleted-spellings` | `test/ui/` | AC-8 | |
 | `show-rib-sysrib-forked` | `test/plugin/` | AC-9 | |
 | Converted tests naming the deleted spellings or the old shape | existing locations | AC-10 | |
+| `metrics-name-show` | `test/plugin/` | AC-15: `show metrics \| limit name` dispatched by a plugin through the daemon is refused with `missing name in \| limit name` and the fix `show metrics \| limit name name1`, asserted by the observer and on the daemon's own log line | |
 
 ### Interop Tests (Scope: protocol)
 N-A: no wire-visible protocol behavior changes; this child changes command answers only.
@@ -463,6 +478,8 @@ N-A: no wire-visible protocol behavior changes; this child changes command answe
 - `internal/component/plugin/server` - the command registry test's list loses `show ecmp-groups` and the other deleted paths (AC-10)
 - `internal/core/rib/locrib` - the `Path.HiddenBy` comment and a test comment name `show rib` instead of `show rib candidates` (AC-10, `ai/rules/stale-comments.md`)
 - `internal/core/rib/policy` - the `ChainRole.String` comment names `show rib` instead of `show rib candidates` (AC-10, `ai/rules/stale-comments.md`)
+- `internal/component/command` - the line reader judges a declared `| limit` key typed with no value by its kind, on the route that already judged an empty value, and the partition records that operation for it (AC-15, widened scope)
+- `internal/component/managed` - the alarm test's missing-value step asserts the kind's refusal (AC-15)
 
 `internal/le/test/netlab` is read and needs no edit: its `rib.json` capture keeps `show rib`, which now captures every candidate.
 

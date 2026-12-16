@@ -191,19 +191,20 @@ func judgeResolvedTail(resolved *CommandResolution, head, tail []string) (tailJu
 // operation: a value its kind refuses is still refused, and an accepted one
 // stays as the alias spells it, because the line holds no word to rewrite.
 //
-// A `| limit <key> ""` the partition refused for its empty value alone
-// (line.part.emptyValues) is judged too, in the order it was typed among the
-// declared ones, so a typed key answers its kind's problem, why and fix rather
-// than the partition's generic sentence (judgeEmptyLimitValue).
+// A `| limit <key>` typed with no value, and a `| limit <key> ""`, that the
+// partition refused for the value alone (line.part.valueless) are judged too,
+// in the order they were typed among the declared ones, so the key answers
+// its kind's problem, why and fix rather than the partition's generic
+// sentence (judgeValuelessLimit).
 func judgeDeclaredLimits(path string, line *DispatchLine) (text string, changed bool, err error) {
 	var chain [][]string
 	cursor := 0
-	empties := line.part.emptyValues
-	// A line the partition handed no operation and no empty value holds no
+	valueless := line.part.valueless
+	// A line the partition handed no operation and no valueless key holds no
 	// `| limit` value to judge: answered before any registry is read, so an
 	// unpiped line pays no lookup here.
 	if len(line.part.declared) == 0 {
-		if len(empties) == 0 {
+		if len(valueless) == 0 {
 			return line.text, false, nil
 		}
 	}
@@ -211,11 +212,11 @@ func judgeDeclaredLimits(path string, line *DispatchLine) (text string, changed 
 	// included, judges every `| limit` value (operationsForProtocol).
 	operations := operationsForProtocol(path, line.part.protocol)
 	for declaredAt, operation := range line.part.declared {
-		for len(empties) > 0 && empties[0].declaredBefore == declaredAt {
-			if refusal := judgeEmptyLimitValue(path, line.chain, empties[0].operation); refusal != nil {
+		for len(valueless) > 0 && valueless[0].declaredBefore == declaredAt {
+			if refusal := judgeValuelessLimit(&operations, path, line.chain, valueless[0].operation); refusal != nil {
 				return "", false, refusal
 			}
-			empties = empties[1:]
+			valueless = valueless[1:]
 		}
 		if operation.Name != pipeNameLimit {
 			continue
@@ -253,8 +254,8 @@ func judgeDeclaredLimits(path string, line *DispatchLine) (text string, changed 
 			// Not judged by a kind: the partition judged the operation's form.
 		}
 	}
-	for _, empty := range empties {
-		if refusal := judgeEmptyLimitValue(path, line.chain, empty.operation); refusal != nil {
+	for _, lacking := range valueless {
+		if refusal := judgeValuelessLimit(&operations, path, line.chain, lacking.operation); refusal != nil {
 			return "", false, refusal
 		}
 	}
@@ -269,29 +270,57 @@ func judgeDeclaredLimits(path string, line *DispatchLine) (text string, changed 
 	return tb.String(), true, nil
 }
 
-// judgeEmptyLimitValue judges the empty value of operation, a `| limit <key>
-// ""` the partition refused, by the key's kind, and answers the kind's
-// refusal, whose fix repeats path and the operations typed before it. It
-// answers nil for a key that is untyped or undeclared, or whose kind accepts
-// the empty value: the partition's refusal in the residual chain then stands,
-// so the empty value is refused on every route either way.
-func judgeEmptyLimitValue(path string, chain [][]string, operation PipeOperation) *opererr.Error {
+// judgeValuelessLimit judges operation, a `| limit <key>` the partition
+// refused for the value it lacks, by the key's kind on line, the operation set
+// the line reads, and answers the refusal, whose fix repeats path and the
+// operations typed before it. A key typed with no value is refused by
+// judgeMissingKeyValue, so the fix types the key with its kind's example. An
+// empty value is judged by the kind's check (judgeKeyValue); it answers nil
+// for a key that is untyped or undeclared, or whose kind accepts the empty
+// value: the partition's refusal in the residual chain then stands, so the
+// empty value is refused on every route either way.
+func judgeValuelessLimit(line *lineOperations, path string, chain [][]string, operation PipeOperation) *opererr.Error {
 	if operation.Name != pipeNameLimit {
 		return nil
 	}
 	key := operation.Args[0]
 	var fixHead textbuf.Buffer
 	fixHead.Str(path)
-	if typedAt := typedLimitAt(chain, 0, key, ""); typedAt >= 0 {
+	if typedAt := valuelessLimitAt(chain, operation); typedAt >= 0 {
 		for _, typed := range chain[:typedAt] {
 			writePipeStage(&fixHead, typed)
 		}
 	}
-	_, verdict, refusal := JudgeKeyValue(path, fixHead.String(), operation.Name, key, "")
+	if len(operation.Args) == 1 {
+		return judgeMissingKeyValue(line, path, fixHead.String(), operation.Name, key)
+	}
+	_, verdict, refusal := judgeKeyValue(line, path, fixHead.String(), operation.Name, key, "")
 	if verdict == KeyValueRefused {
 		return refusal
 	}
 	return nil
+}
+
+// valuelessLimitAt answers the index of the first operation of chain typed as
+// operation, a `limit <key>` with no value (Args the key alone) or with an
+// empty one (Args the key and ""), the key folded, or -1.
+func valuelessLimitAt(chain [][]string, operation PipeOperation) int {
+	key := operation.Args[0]
+	if len(operation.Args) == 2 {
+		return typedLimitAt(chain, 0, key, "")
+	}
+	for i, typed := range chain {
+		if len(typed) != 2 {
+			continue
+		}
+		if !strings.EqualFold(typed[0], pipeNameLimit) {
+			continue
+		}
+		if strings.EqualFold(typed[1], key) {
+			return i
+		}
+	}
+	return -1
 }
 
 // typedLimitAt answers the index of the first operation of chain, from from

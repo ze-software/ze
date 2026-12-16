@@ -825,14 +825,18 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 	assert.Equal(t, 0, byKind.Counts.Visible)
 
 	// 6. Missing, invalid, and conflicting hidden arguments return actionable refusals.
-	missingResp, missingErr := dispatchWithContext(t, server, ctx, fleetAlarmPath+" | limit hidden")
-	if missingErr != nil {
-		assert.Contains(t, missingErr.Error(), "requires a value after key hidden")
-	} else {
-		require.NotNil(t, missingResp)
-		require.Equal(t, plugin.StatusError, missingResp.Status)
-		assert.Contains(t, missingResp.Error, "requires a value after key hidden")
-	}
+	// A key typed with no value is refused by its kind, the boolean, before
+	// the handler runs: the fix types the key with the kind's example.
+	missingLine := fleetAlarmPath + " | limit hidden"
+	missingResp, missingErr := dispatchWithContext(t, server, ctx, missingLine)
+	require.Error(t, missingErr, missingLine, "the boolean kind refuses the missing value before the handler runs")
+	require.NotNil(t, missingResp, missingLine)
+	require.Equal(t, plugin.StatusError, missingResp.Status, missingLine)
+	assert.Contains(t, missingResp.Error, "missing boolean value in | limit hidden", missingLine)
+	assert.Contains(t, missingResp.Error, alarmHiddenTrue, missingLine)
+	assert.Contains(t, missingResp.Error, alarmHiddenFalse, missingLine)
+	assert.Contains(t, missingResp.Error, "fix: "+hiddenTrueLine, missingLine)
+	assert.NotContains(t, missingResp.Error, "<value>", missingLine)
 
 	for _, badVal := range []string{"yes", "1", "TRUE", "invalid"} {
 		line := fleetAlarmPath + " | limit hidden " + badVal

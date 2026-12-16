@@ -569,6 +569,83 @@ func TestCanonicalLineEmptyLimitValueJudgedByKind(t *testing.T) {
 	}
 }
 
+// TestCanonicalLineMissingLimitValueJudgedByKind asks whether a typed key with
+// no value after it, `| limit <key>`, is refused by the key's kind with an
+// operator error whose fix is the whole line, the operations typed before the
+// key included, with the key followed by its kind's example; and whether an
+// untyped key, which has no example, says what it takes and is fixed by the
+// command's help rather than by a placeholder.
+//
+// VALIDATES: spec-show-rib-3-sysrib AC-15, and commands.md design decisions
+// "A value the key's type refuses is refused with a problem, a why and a fix"
+// for the value never typed, which the partition refused with a plain
+// sentence whose fix carried the placeholder `<value>`.
+// PREVENTS: a missing value answered with `use: | limit pair <value>`, a fix
+// that does not run when pasted, a fix that drops the command or the stages
+// typed before the key, and a fix that names a key other than the one typed.
+func TestCanonicalLineMissingLimitValueJudgedByKind(t *testing.T) {
+	tailFixture(t)
+	for _, tc := range []struct{ input, problem, why, fix string }{
+		// test-pair is judged by form: its why is the form sentence.
+		{
+			"show tailtest | limit pair", "missing pair in | limit pair",
+			"A pair is two words joined by a slash", "show tailtest | limit pair a/b",
+		},
+		{
+			"show tailtest | peers | limit PAIR", "missing pair in | limit pair",
+			"A pair is two words joined by a slash", "show tailtest | peers | limit pair a/b",
+		},
+		// The missing value is typed first, so its refusal answers before the
+		// value typed after it is judged.
+		{
+			"show tailtest | limit pair | limit color blue", "missing pair in | limit pair",
+			"A pair is two words joined by a slash", "show tailtest | limit pair a/b",
+		},
+		// test-color enumerates its values: its why lists them.
+		{
+			"show tailtest | limit color", "missing color in | limit color",
+			"Registered colors are green, red", "show tailtest | limit color red",
+		},
+		{
+			"show tailtest | limit color green | limit pair", "missing pair in | limit pair",
+			"A pair is two words joined by a slash", "show tailtest | limit color green | limit pair a/b",
+		},
+	} {
+		_, err := CanonicalLine(tc.input)
+		refusal := operatorError(t, err)
+		if refusal.Problem() != tc.problem {
+			t.Errorf("%s: problem = %q, want %q", tc.input, refusal.Problem(), tc.problem)
+		}
+		if refusal.Why() != tc.why {
+			t.Errorf("%s: why = %q, want %q", tc.input, refusal.Why(), tc.why)
+		}
+		if refusal.Fix() != tc.fix {
+			t.Errorf("%s: fix = %q, want %q", tc.input, refusal.Fix(), tc.fix)
+		}
+		if strings.Contains(refusal.Error(), "<value>") {
+			t.Errorf("%s: refusal %q carries the placeholder <value>", tc.input, refusal.Error())
+		}
+		if _, readErr := ReadDispatchLine(tc.input); readErr == nil {
+			t.Errorf("%s: ReadDispatchLine accepted the line; want the dispatcher to refuse it", tc.input)
+		}
+	}
+
+	_, err := CanonicalLine("show tailtest | limit name")
+	refusal := operatorError(t, err)
+	if refusal.Problem() != "missing value in | limit name" {
+		t.Errorf("untyped key: problem = %q, want the missing value named", refusal.Problem())
+	}
+	if want := "show tailtest | limit name takes one value after the key"; !strings.Contains(refusal.Why(), want) {
+		t.Errorf("untyped key: why = %q, want it to hold %q", refusal.Why(), want)
+	}
+	if refusal.Fix() != `show command help "show tailtest"` {
+		t.Errorf("untyped key: fix = %q, want the command's help", refusal.Fix())
+	}
+	if strings.Contains(refusal.Error(), "<") {
+		t.Errorf("untyped key: refusal %q carries a placeholder", refusal.Error())
+	}
+}
+
 // TestCanonicalLineKeepsInvocationFlags asks whether a client's invocation
 // flag typed after a command, with its value, is left out of the judgment and
 // kept on the line where it was typed, while the value word beside it is still

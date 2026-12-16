@@ -495,10 +495,10 @@ func metricsNameShow09(ctx context.Context, _ []string) error {
 		}
 		fmt.Fprintf(os.Stderr, "OK: show metrics name reaches handler (%s)\n", got)
 
-		// `| limit name <name>` requires a value after key `name`
-		// (validateKeyedDeclaredArgument, internal/component/command/pipe_partition.go),
-		// so `show metrics | limit name` with no value is refused by the dispatcher
-		// before reaching the handler.
+		// `| limit name` with no value is refused by the dispatcher before the
+		// handler runs, by the kind `show metrics` declares for its `name` key
+		// (judgeMissingKeyValue, internal/component/command/value_kind.go): the
+		// fix is the whole line with the key followed by the kind's example.
 		//
 		// The refusal arrives as a Go ERROR beside statusError, so DispatchCommand
 		// returns err != nil before the handler runs.
@@ -506,11 +506,14 @@ func metricsNameShow09(ctx context.Context, _ []string) error {
 		if bare.err == nil {
 			return fmt.Errorf("metrics-name: missing limit value answered status %q with no error, want the pipe refusal: %s", bare.status, bare.text)
 		}
-		if !strings.Contains(bare.text, "pipe filter limit requires a value after key name") {
+		if !strings.Contains(bare.text, "missing name in | limit name") {
 			return fmt.Errorf("metrics-name: missing limit value was refused for something else: %s", bare.text)
 		}
-		if !strings.Contains(bare.text, "; use: | limit name <value>") {
-			return fmt.Errorf("metrics-name: missing limit value refusal gives no pipe correction: %s", bare.text)
+		if !strings.Contains(bare.text, "fix: show metrics | limit name name1") {
+			return fmt.Errorf("metrics-name: missing limit value refusal gives no runnable fix: %s", bare.text)
+		}
+		if strings.Contains(bare.text, "<value>") {
+			return fmt.Errorf("metrics-name: missing limit value refusal carries a placeholder: %s", bare.text)
 		}
 		fmt.Fprintln(os.Stderr, "OK: show metrics | limit name with no value is refused for the value it needs")
 		return nil

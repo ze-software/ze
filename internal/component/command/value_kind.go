@@ -213,16 +213,9 @@ func JudgeKeyValue(command, fixHead, operation, key, value string) (string, KeyV
 // accepts is refused when the provider's supported families do not hold it
 // (lineOperations.familyRefusal).
 func judgeKeyValue(line *lineOperations, command, fixHead, operation, key, value string) (string, KeyValueVerdict, *opererr.Error) {
-	if !line.found {
-		return "", KeyValueUndeclared, nil
-	}
-	set := line.set
-	filter, declared := set.byName[strings.ToLower(operation)]
-	if !declared {
-		return "", KeyValueUndeclared, nil
-	}
 	key = strings.ToLower(key)
-	if !slices.Contains(filter.Keys, key) {
+	filter, declared := line.keyedFilter(operation, key)
+	if !declared {
 		return "", KeyValueUndeclared, nil
 	}
 	kindName, typed := filter.KeyKinds[key]
@@ -245,6 +238,59 @@ func judgeKeyValue(line *lineOperations, command, fixHead, operation, key, value
 		return "", KeyValueRefused, moved
 	}
 	return "", KeyValueRefused, refusal
+}
+
+// keyedFilter answers the filter the line's operation set declares under
+// operation, and whether it declares key, lowercased by the caller, among its
+// keys. declared is false when the line names no command, the command declares
+// no such operation, or the operation no such key.
+func (l *lineOperations) keyedFilter(operation, key string) (filter PipeFilter, declared bool) {
+	if !l.found {
+		return PipeFilter{}, false
+	}
+	filter, declared = l.set.byName[strings.ToLower(operation)]
+	if !declared {
+		return PipeFilter{}, false
+	}
+	if !slices.Contains(filter.Keys, key) {
+		return PipeFilter{}, false
+	}
+	return filter, true
+}
+
+// judgeMissingKeyValue answers the refusal of `| <operation> <key>` typed
+// with no value after key, on line, the operation set the line reads: the
+// problem names the noun of the kind the command declares for key, the why is
+// what that kind takes (KindWhy), and the fix is fixHead, the operation, key
+// and the kind's example (KindExample), so it runs when pasted. A key whose
+// kind no package in this build registers is refused as its value would be
+// (missingKindRefusal). An untyped key has no example to give: its why says
+// what the key takes, and its fix is the command's help (commandHelpFix). It
+// answers nil for a key line does not declare: the partition, which recorded
+// only a declared key, refuses it anyway.
+func judgeMissingKeyValue(line *lineOperations, command, fixHead, operation, key string) *opererr.Error {
+	key = strings.ToLower(key)
+	filter, declared := line.keyedFilter(operation, key)
+	// refuse-by-default: guards judgeValuelessLimit -- nil leaves the partition's refusal of the line in the residual chain, which every route reports.
+	if !declared {
+		return nil
+	}
+	var problem, why, fix textbuf.Buffer
+	kindName, typed := filter.KeyKinds[key]
+	if !typed {
+		problem.Str("missing value in | ").Str(filter.Name).Byte(' ').Str(key)
+		why.Str(command).Str(" | ").Str(filter.Name).Byte(' ').Str(key).
+			Str(" takes one value after the key: a word of at most ").Int(maxArgLength).
+			Str(" bytes, quoted when it holds a space")
+		return opererr.New(problem.String(), why.String(), commandHelpFix(command))
+	}
+	kind, registered := LookupValueKind(kindName)
+	if !registered {
+		return missingKindRefusal(command, fixHead, filter.Name, key, kindName)
+	}
+	problem.Str("missing ").Str(kind.Noun).Str(" in | ").Str(filter.Name).Byte(' ').Str(key)
+	fix.Str(fixHead).Str(" | ").Str(filter.Name).Byte(' ').Str(key).Byte(' ').Str(KindExample(kind))
+	return opererr.New(problem.String(), KindWhy(kind), redact.Command(fix.String()))
 }
 
 // misplacedRefusal answers the refusal of a value typed for key that is a
