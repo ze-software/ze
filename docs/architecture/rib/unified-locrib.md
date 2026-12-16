@@ -554,8 +554,19 @@ counter: a key and the test a prefix's first row must pass. `AnswerCounting`
 counts them over the rows the views kept and writes them as top-level keys
 after the envelope's own, where the generic `| status` and `| summary` read
 them. `| totals` and `| histogram` carry no producer counter.
+
+The dispatcher judges each `| limit` value by its key's value kind before a
+producer reads it, so the query's own refusals answer a line that reached it
+unjudged. Each one fixes the line with the key the operator typed and an
+example value of that key: `| limit exact` with no value is fixed by
+`ze show rib | limit exact 192.0.2.0/24`, and a key show rib does not have by
+the `protocol` key. The example is the one the key's value kind declares in
+the command registry, which this core package cannot import, so the system
+RIB, which declares the keys' kinds, registers the lookup from `init()`
+(`RegisterKeyExamples`) and the examples have that one source.
 <!-- source: internal/core/rib/ribrows/row.go -- Core, Row, Distance -->
-<!-- source: internal/core/rib/ribrows/query.go -- Query.Add, Query.Exact, Query.Keeps -->
+<!-- source: internal/core/rib/ribrows/query.go -- Query.Add, Query.Exact, Query.Keeps, RegisterKeyExamples, limitFix -->
+<!-- source: internal/component/sysrib/show_rib_pipes.go -- showRIBKeyValues, showRIBKeyExample -->
 <!-- source: internal/core/rib/ribrows/answer.go -- Answer, AnswerCounting, PrefixCounter, CountedRoutes, Narrow, RoutesOf, TotalsOf, HistogramOf -->
 
 Unknown system-RIB commands return a complete operator refusal listing

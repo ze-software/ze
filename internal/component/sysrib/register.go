@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/distance"
+	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -67,6 +68,10 @@ func init() {
 		[]policy.Field{policy.FieldDistance, policy.FieldTag})
 	// The import chain is compiled into the Loc-RIB gate by the policy plugin.
 	policy.MustRegisterRIBImport(policy.RIBImport{Attachment: "rib import", Root: configRootRIB, Scope: policy.RIBScopeCentral})
+	// The shared show rib query fixes a refused `| limit` line with the key
+	// the operator typed and an example its value kind accepts, read through
+	// the key declarations of show_rib_pipes.go (showRIBKeyExample).
+	ribrows.RegisterKeyExamples(showRIBKeyExample)
 
 	_ = events.RegisterNamespace(sysribevents.Namespace,
 		sysribevents.EventBestChange, sysribevents.EventReplayRequest,

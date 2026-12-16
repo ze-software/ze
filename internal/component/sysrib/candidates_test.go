@@ -201,17 +201,30 @@ func TestShowRIBRefusesWhatItCannotNarrow(t *testing.T) {
 	}
 	// A word typed after the command and a value its key's kind refuses are
 	// judged by the dispatcher before this runs (TestShowRIBExactAndLongerTailJudged).
+	// A `| limit` with no value is refused by the dispatcher too; the rows
+	// below reach the shared query as a caller that bypasses it would, and a
+	// missing value's fix types the key the operator typed with the example
+	// of that key's own value kind, so a fix naming another key is red.
+	protocolExample, declared := showRIBKeyExample(ribrows.KeyProtocol)
+	if !declared {
+		t.Fatalf("show rib declares no example for | limit %s", ribrows.KeyProtocol)
+	}
+	protocolFix := "ze show rib | limit protocol " + protocolExample
 	cases := map[string]struct {
 		pipes  []sdk.PipeOperation
 		reason string
 		fix    string
 	}{
-		"missing value": {[]sdk.PipeOperation{limit(ribrows.KeyExact)}, "takes one key and one value", "ze show rib | limit protocol static"},
-		"key twice":     {[]sdk.PipeOperation{limit(ribrows.KeyExact, "10.0.0.0/24"), limit(ribrows.KeyExact, "10.0.1.0/24")}, "is given twice", "ze show rib | limit exact 10.0.1.0/24"},
-		"unknown key":   {[]sdk.PipeOperation{limit("peer", "10.0.0.1")}, "has no | limit key peer", "ze show rib | limit protocol static"},
-		"host bits":     {[]sdk.PipeOperation{limit(ribrows.KeyExact, "10.0.0.1/24")}, "cannot read 10.0.0.1/24", "ze show rib | limit exact 10.0.0.0/24"},
-		"unknown view":  {[]sdk.PipeOperation{{Name: "detail"}}, "has no operation detail", "ze show rib | best"},
-		"two answers":   {[]sdk.PipeOperation{{Name: ribrows.ViewTotals}, {Name: ribrows.ViewHistogram}}, "answers one of", "ze show rib | histogram"},
+		"missing exact value":         {[]sdk.PipeOperation{limit(ribrows.KeyExact)}, "takes one key and one value", "ze show rib | limit exact 192.0.2.0/24"},
+		"missing family value":        {[]sdk.PipeOperation{limit(ribrows.KeyFamily)}, "takes one key and one value", "ze show rib | limit family ipv4/unicast"},
+		"missing longest-match value": {[]sdk.PipeOperation{limit(ribrows.KeyLongestMatch)}, "takes one key and one value", "ze show rib | limit longest-match 192.0.2.1"},
+		"missing key and value":       {[]sdk.PipeOperation{limit()}, "takes one key and one value", protocolFix},
+		"unknown key, missing value":  {[]sdk.PipeOperation{limit("peer")}, "takes one key and one value", protocolFix},
+		"key twice":                   {[]sdk.PipeOperation{limit(ribrows.KeyExact, "10.0.0.0/24"), limit(ribrows.KeyExact, "10.0.1.0/24")}, "is given twice", "ze show rib | limit exact 10.0.1.0/24"},
+		"unknown key":                 {[]sdk.PipeOperation{limit("peer", "10.0.0.1")}, "has no | limit key peer", protocolFix},
+		"host bits":                   {[]sdk.PipeOperation{limit(ribrows.KeyExact, "10.0.0.1/24")}, "cannot read 10.0.0.1/24", "ze show rib | limit exact 10.0.0.0/24"},
+		"unknown view":                {[]sdk.PipeOperation{{Name: "detail"}}, "has no operation detail", "ze show rib | best"},
+		"two answers":                 {[]sdk.PipeOperation{{Name: ribrows.ViewTotals}, {Name: ribrows.ViewHistogram}}, "answers one of", "ze show rib | histogram"},
 	}
 	for name, tc := range cases {
 		_, err := client.ShowRIB(ctx, tc.pipes)

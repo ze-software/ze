@@ -181,3 +181,30 @@ func TestShowRibOpenToProviders(t *testing.T) {
 	assert.Error(t, command.RegisterPluginProtocolProviders(owner+"-view", []command.ProtocolProvider{clashView}),
 		"a provider may not declare show rib's own | best view again")
 }
+
+// VALIDATES: every `| limit` key show rib declares has the example its own
+// value kind gives (command.KindExample), a value that kind accepts wherever
+// the kind holds a value in this build, and a key show rib does not declare
+// has none, so the shared query's fix falls back to a key show rib takes.
+// PREVENTS: a refusal's fix that names a key with a value its kind refuses,
+// or an example kept beside the kind that drifts from it.
+func TestShowRIBKeyExamplesFromKinds(t *testing.T) {
+	for _, decl := range showRIBKeyValues() {
+		example, declared := showRIBKeyExample(decl.Key)
+		require.True(t, declared, "| limit %s has no example", decl.Key)
+		kind, registered := command.LookupValueKind(decl.Kind)
+		require.True(t, registered, "| limit %s names the unregistered kind %s", decl.Key, decl.Kind)
+		assert.Equal(t, command.KindExample(kind), example, "| limit %s example", decl.Key)
+		if kind.Enumerate != nil {
+			if len(kind.Enumerate()) == 0 {
+				// The kind holds no value in this test binary, so no example
+				// can be accepted; the declared one shows the form.
+				continue
+			}
+		}
+		_, verdict, reason := kind.Check(example)
+		assert.Equal(t, command.ValueAccepted, verdict, "| limit %s example %q refused: %s", decl.Key, example, reason)
+	}
+	_, declared := showRIBKeyExample("peer")
+	assert.False(t, declared, "show rib declares no | limit peer, so it has no example")
+}

@@ -46,6 +46,32 @@ const (
 	ViewHistogram = "histogram"
 )
 
+// keyExamples answers, for a show rib `| limit` key, a value the key's value
+// kind accepts, and false for a key show rib does not declare. Each refusal
+// below that names a key fixes the line with it, so the fix types the key the
+// operator typed, with a value that key takes. The example belongs to the
+// key's value kind, declared where the system RIB declares the key
+// (sysrib showRIBPipeDecls) and read from the command registry; this core
+// leaf cannot import that registry, so the system RIB hands the lookup in
+// from init() (RegisterKeyExamples) rather than this package keeping a
+// second copy of the examples. Written once during init and read-only after,
+// so safe for concurrent use.
+var keyExamples func(key string) (string, bool)
+
+// RegisterKeyExamples installs the lookup of show rib's `| limit` key
+// examples. MUST be called once, from the init() of the package that declares
+// the keys' value kinds; a nil lookup or a second call is a Ze defect and
+// panics.
+func RegisterKeyExamples(examples func(key string) (string, bool)) {
+	if examples == nil {
+		panic("BUG: ribrows.RegisterKeyExamples: nil lookup")
+	}
+	if keyExamples != nil {
+		panic("BUG: ribrows.RegisterKeyExamples: registered twice")
+	}
+	keyExamples = examples
+}
+
 // rowTest keeps a row when it answers true.
 type rowTest func(row *Core) bool
 
@@ -117,16 +143,20 @@ func (q *Query) Keeps(row *Core) bool {
 // once: two values of one key would select nothing, never more.
 func (q *Query) addLimit(args []string) error {
 	if len(args) != 2 {
+		// The fix types the key the operator typed, when there is one, so
+		// `| limit exact` is shown `| limit exact <prefix>`, never a line
+		// asking another question.
+		typed := KeyProtocol
+		if len(args) > 0 {
+			typed = strings.ToLower(args[0])
+		}
 		return opererr.New("show rib | limit takes one key and one value",
-			"Each | limit stage narrows the routes by one key",
-			"ze show rib | limit protocol static")
+			"Each | limit stage narrows the routes by one key", limitFix(typed))
 	}
 	key, value := strings.ToLower(args[0]), args[1]
 	if slices.Contains(q.keys, key) {
-		var fix textbuf.Buffer
-		fix.Str("ze show rib | limit ").Str(key).Byte(' ').Str(value)
 		return opererr.New("show rib | limit "+key+" is given twice",
-			"One line narrows by one value of each key, and a route holds one value of each", fix.String())
+			"One line narrows by one value of each key, and a route holds one value of each", limitLine(key, value))
 	}
 	q.keys = append(q.keys, key)
 	switch key {
@@ -135,41 +165,43 @@ func (q *Query) addLimit(args []string) error {
 	case KeyFamily:
 		fam, ok := family.LookupFamily(value)
 		if !ok {
-			return limitValueRefusal(key, value, "ipv4/unicast")
+			return limitValueRefusal(key, value, limitFix(key))
 		}
 		q.limits = append(q.limits, func(row *Core) bool { return row.Family == fam })
 	case KeyLongestMatch:
 		addr, err := netip.ParseAddr(value)
 		if err != nil {
-			return limitValueRefusal(key, value, "192.0.2.1")
+			return limitValueRefusal(key, value, limitFix(key))
 		}
 		q.longestMatch = addr
 	case KeyCovering:
 		addr, err := netip.ParseAddr(value)
 		if err != nil {
-			return limitValueRefusal(key, value, "192.0.2.1")
+			return limitValueRefusal(key, value, limitFix(key))
 		}
 		q.limits = append(q.limits, func(row *Core) bool { return row.Prefix.Contains(addr) })
 	case KeyNextHop:
 		addr, err := netip.ParseAddr(value)
 		if err != nil {
-			return limitValueRefusal(key, value, "192.0.2.1")
+			return limitValueRefusal(key, value, limitFix(key))
 		}
 		q.limits = append(q.limits, func(row *Core) bool { return netip.Addr(row.NextHop) == addr })
 	case KeyExact:
 		prefix, err := netip.ParsePrefix(value)
 		if err != nil {
-			return limitValueRefusal(key, value, "10.0.0.0/24")
+			return limitValueRefusal(key, value, limitFix(key))
 		}
 		if prefix != prefix.Masked() {
-			return limitValueRefusal(key, value, prefix.Masked().String())
+			// The operator's own prefix with its host bits cleared is the
+			// line they meant, closer than the kind's example.
+			return limitValueRefusal(key, value, limitLine(key, prefix.Masked().String()))
 		}
 		q.exact = prefix
 		q.limits = append(q.limits, func(row *Core) bool { return row.Prefix == prefix })
 	case KeyLonger:
 		prefix, err := netip.ParsePrefix(value)
 		if err != nil {
-			return limitValueRefusal(key, value, "10.0.0.0/8")
+			return limitValueRefusal(key, value, limitFix(key))
 		}
 		prefix = prefix.Masked()
 		// The prefix itself is contained in it, so it is listed too.
@@ -190,19 +222,52 @@ func (q *Query) addLimit(args []string) error {
 	default:
 		return opererr.New("show rib has no | limit key "+key,
 			"show rib narrows by protocol, family, longest-match, covering, next-hop, exact, longer, prefix and table",
-			"ze show rib | limit protocol static")
+			limitFix(KeyProtocol))
 	}
 	return nil
 }
 
 // limitValueRefusal refuses a value the key's kind accepted and this key
 // cannot read: a dispatcher defect, answered as a refusal rather than as no
-// narrowing.
-func limitValueRefusal(key, value, example string) error {
-	var fix textbuf.Buffer
-	fix.Str("ze show rib | limit ").Str(key).Byte(' ').Str(example)
+// narrowing. fix is the line that corrects it.
+func limitValueRefusal(key, value, fix string) error {
 	return opererr.New("show rib | limit "+key+" cannot read "+value,
-		"The value reached the producer in a form its key does not take", fix.String())
+		"The value reached the producer in a form its key does not take", fix)
+}
+
+// limitFix answers the line that fixes a refused `| limit` stage typed with
+// key: the key with an example value its kind accepts (keyExamples). A key
+// show rib does not declare is fixed with the protocol key instead, so the
+// fix never names a key the command refuses.
+func limitFix(key string) string {
+	example, declared := keyExample(key)
+	if !declared {
+		key = KeyProtocol
+		example, declared = keyExample(key)
+	}
+	// With no lookup registered (a binary without the system RIB, which
+	// declares the keys) no key has a value to show, and bare show rib is the
+	// line that still runs.
+	if !declared {
+		return "ze show rib"
+	}
+	return limitLine(key, example)
+}
+
+// keyExample answers the example of key through the registered lookup, and
+// false when none is registered.
+func keyExample(key string) (string, bool) {
+	if keyExamples == nil {
+		return "", false
+	}
+	return keyExamples(key)
+}
+
+// limitLine answers the line `ze show rib | limit <key> <value>`.
+func limitLine(key, value string) string {
+	var line textbuf.Buffer
+	line.Str("ze show rib | limit ").Str(key).Byte(' ').Str(value)
+	return line.String()
 }
 
 // rowPasses reports whether every test keeps the row.

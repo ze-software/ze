@@ -32,6 +32,8 @@ What `sysrib` answers today, and what this child turns it into:
 | `show ecmp-groups` | Equal-cost groups the system RIB holds (`sysRIB.showECMPGroups`) | `show rib \| ecmp`; `show ecmp-groups` is an unknown command |
 | `show bgp rib rpf` (served by `bgp-rib`) | Longest-match RPF lookup in the system Loc-RIB | `show rib rpf`, served by `sysrib` with no BGP dependency; children 4 and 5 delete `show bgp rib rpf` |
 
+Widened scope (2026-12-16, a small defect found in this work, `ai/META-DECISIONS.md` "How agents work"): the shared `show rib` query (`ribrows.Query.addLimit`) refused a `| limit <key>` typed with no value with the fix `ze show rib | limit protocol static` whatever key was typed, so `| limit exact` was told to run a different question, and its value refusals carried examples written beside the value kinds' own (`10.0.0.0/24` for `exact`, whose kind gives `192.0.2.0/24`). The dispatcher's partition refuses a one-word `| limit` before any producer reads it, so the query's refusal answers a caller that hands it operations unjudged; it still owes a fix that runs. The fix types the key the operator typed with the example its own value kind declares, and a key `show rib` does not declare is fixed with the `protocol` key. The examples have one source, the value kind: `ribrows` is a core leaf that cannot import the command registry, so `sysrib`, which declares each key's kind, registers the lookup from `init()` (`ribrows.RegisterKeyExamples`), and `ribrows` keeps no example of its own. AC-14 holds it.
+
 ## Required Reading
 
 ### Architecture Docs
@@ -404,6 +406,7 @@ What `sysrib` answers today, and what this child turns it into:
 | AC-11 | A build with `ze_bgp` and one without | `route-protocol`, `address-family`, `exact-prefix`, `route-prefix-text` and `ip-prefix-fragment` are each registered exactly once, by `sysrib`, with their checks unchanged; `internal/component/bgp/plugin` registers none of them; `show bgp \| limit family ipv4` is still refused and `show bgp rib \| limit exact 10.0.0.0/24` still answers (I-4) | None |
 | AC-12 | A test provider registers on `show rib` through child 1's registry | Accepted, because `sysrib` declares `show rib` open to providers; the base set child 1 merges into is `sysrib`'s keys and views | None |
 | AC-13 | After the five kinds move into `sysrib`: `show bgp rib member-a`, `show bgp rib 65000`, `show bgp rib 256.` | Each is refused by the leftover-word refusal; the fix of the first is `show bgp rib \| limit peer member-a`, of the second `show bgp rib \| limit asn 65000`, and the third names no key (a mistyped IP form), its fix showing the IP forms. The order comes from BGP's registered redirect, not from the kind (C-3) | None |
+| AC-14 | The shared `show rib` query handed `\| limit exact`, `\| limit family` or `\| limit longest-match` with no value, `\| limit` with no key, `\| limit peer` with no value, and `\| limit peer 10.0.0.1` (widened scope, Task) | Each is refused with an operator error whose fix types the key the operator typed with the example of that key's own value kind: `ze show rib \| limit exact 192.0.2.0/24`, `ze show rib \| limit family ipv4/unicast`, `ze show rib \| limit longest-match 192.0.2.1`; a missing key, and a key `show rib` does not declare, are fixed with the `protocol` key and the `route-protocol` kind's example. Every key `show rib` declares has the example its kind gives, accepted by that kind wherever the kind holds a value in the build, and `ribrows` holds no example of its own | None |
 ## End-to-End User Stories
 
 | # | User does | Path through system | Test proving it works |
@@ -425,6 +428,8 @@ What `sysrib` answers today, and what this child turns it into:
 | `TestValueKindsRegisteredOnce` | AC-11 | |
 | `TestShowRibOpenToProviders` | AC-12 | |
 | `TestShowBGPRibLeftoverRedirectAfterKindMove` | AC-13: in `internal/component/bgp/plugin`, the three refusals and their fixes with the kinds registered by `sysrib` | |
+| `TestShowRIBRefusesWhatItCannotNarrow` | AC-14: through `routeViewClient.ShowRIB`, each missing-value row's fix names the typed key and its kind's example; a missing or undeclared key's fix names `protocol` | |
+| `TestShowRIBKeyExamplesFromKinds` | AC-14: every declared key's example is its kind's (`command.KindExample`), accepted by the kind where the kind holds a value; an undeclared key has none | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |

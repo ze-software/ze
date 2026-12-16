@@ -35,10 +35,10 @@ func showRIBSelectorChoices() []rpc.SelectorChoiceDecl {
 	}
 }
 
-// showRIBPipeDecls declares show rib's shared `| limit` keys, each with the
-// value kind that judges its value, and its shared views.
-func showRIBPipeDecls() []sdk.PipeDecl {
-	keys := []rpc.KeyValueDecl{
+// showRIBKeyValues declares show rib's shared `| limit` keys, each with the
+// value kind that judges its value.
+func showRIBKeyValues() []rpc.KeyValueDecl {
+	return []rpc.KeyValueDecl{
 		{Key: ribrows.KeyProtocol, Kind: valueKindRouteProtocol},
 		{Key: ribrows.KeyFamily, Kind: valueKindAddressFamily},
 		{Key: ribrows.KeyLongestMatch, Kind: command.ValueKindIPAddressNoZone},
@@ -49,6 +49,31 @@ func showRIBPipeDecls() []sdk.PipeDecl {
 		{Key: ribrows.KeyPrefix, Kind: valueKindRoutePrefixText},
 		{Key: ribrows.KeyTable, Kind: valueKindRoutingTable},
 	}
+}
+
+// showRIBKeyExample answers the value a refusal of the shared show rib query
+// fixes a `| limit` line with (ribrows.RegisterKeyExamples): the example of
+// the value kind showRIBKeyValues declares for key (command.KindExample), so
+// the example has one source, the kind. It answers false for a key show rib
+// does not declare and for a kind no package in this build registered.
+func showRIBKeyExample(key string) (string, bool) {
+	for _, decl := range showRIBKeyValues() {
+		if decl.Key != key {
+			continue
+		}
+		kind, registered := command.LookupValueKind(decl.Kind)
+		if !registered {
+			return "", false
+		}
+		return command.KindExample(kind), true
+	}
+	return "", false
+}
+
+// showRIBPipeDecls declares show rib's shared `| limit` keys
+// (showRIBKeyValues) and its shared views.
+func showRIBPipeDecls() []sdk.PipeDecl {
+	keys := showRIBKeyValues()
 	names := make([]string, 0, len(keys))
 	for _, key := range keys {
 		names = append(names, key.Key)
