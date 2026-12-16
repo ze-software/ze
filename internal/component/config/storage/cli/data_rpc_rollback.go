@@ -88,7 +88,7 @@ func rollbackDaemonConfig(ctx *pluginserver.CommandContext, target *DataRPCTarge
 	}
 	var selected storage.VersionInfo
 	var stamp string
-	var lockoutErr error
+	var refusalErr error
 	err := confirm.WriteOutside(window, func() error {
 		// The live worker excludes window opens during this stored-record
 		// check, giving the same ownership guarantee as an offline writer.
@@ -97,8 +97,12 @@ func rollbackDaemonConfig(ctx *pluginserver.CommandContext, target *DataRPCTarge
 			if readErr != nil {
 				return readErr
 			}
+			if freezeErr := checkDaemonConfigNotFrozen(target); freezeErr != nil {
+				refusalErr = freezeErr
+				return freezeErr
+			}
 			if lockErr := checkDaemonConfigLockout(rollbackCtx, target, data); lockErr != nil {
-				lockoutErr = lockErr
+				refusalErr = lockErr
 				return lockErr
 			}
 			selected = version
@@ -107,8 +111,8 @@ func rollbackDaemonConfig(ctx *pluginserver.CommandContext, target *DataRPCTarge
 			return reloadErr
 		})
 	})
-	if lockoutErr != nil {
-		if opErr, ok := errors.AsType[*opererr.Error](lockoutErr); ok {
+	if refusalErr != nil {
+		if opErr, ok := errors.AsType[*opererr.Error](refusalErr); ok {
 			return zePlugin.OperatorErrorResponse(opErr)
 		}
 	}

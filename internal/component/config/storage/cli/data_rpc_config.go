@@ -182,6 +182,9 @@ func undeclaredClientRefusal(problem, name, client string) *opererr.Error {
 // importDaemonConfig imports content as the daemon's own config, through the
 // reload, inside the confirmed-commit window's worker.
 func importDaemonConfig(ctx context.Context, target *DataRPCTarget, name string, content []byte) *zePlugin.Response {
+	if freezeErr := checkDaemonConfigNotFrozen(target); freezeErr != nil {
+		return zePlugin.OperatorErrorResponse(freezeErr)
+	}
 	if lockErr := checkDaemonConfigLockout(ctx, target, content); lockErr != nil {
 		if opErr, ok := errors.AsType[*opererr.Error](lockErr); ok {
 			return zePlugin.OperatorErrorResponse(opErr)

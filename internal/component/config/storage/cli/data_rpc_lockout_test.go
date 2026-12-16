@@ -18,6 +18,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/ssh/yang"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/pkg/zefs"
 )
 
 const (
@@ -162,4 +163,43 @@ func TestDaemonConfigLockoutFailsClosedOnUnparseableConfig(t *testing.T) {
 		assert.False(t, reloaded, "unparseable running config with missing remote identity must fail closed")
 		requireActive(t, store, configPath, brokenRunning)
 	})
+}
+
+// VALIDATES: a managed device refuses own-config daemon import and rollback
+// with storage.ErrConfigFrozen before the lockout guard parses candidate text.
+// PREVENTS: a managed hub or managed client returning a lockout parse error
+// instead of "this device is managed by a hub" / "fix: request fleet disable".
+func TestManagedDeviceFreezePrecedesLockoutCheck(t *testing.T) {
+	var store storage.Storage
+	var configPath string
+	reloaded := false
+	store, configPath = dataRPCStore(t, func(context.Context) error {
+		reloaded = true
+		return storage.PromoteCandidate(store, configPath)
+	})
+	require.NoError(t, store.WriteVersion(configPath, []byte("unparseable historical revision {"), time.Now().Add(-time.Hour)))
+	require.NoError(t, store.WriteKey(zefs.KeyInstanceManaged.Pattern, []byte("true")))
+
+	target := dataRPC.Load()
+	require.NotNil(t, target)
+	target.Store = storage.BindConfigSource(store, configPath, storage.ConfigSourceStored)
+
+	sshCtx := &pluginserver.CommandContext{
+		RequestContext: t.Context(),
+		Surface:        audit.SSH,
+		RemoteAddr:     "198.51.100.7:54321",
+	}
+
+	resp, err := handleDataConfigUpdate(sshCtx, configArgs(t, importOwnName, "the hub's own configuration, edited"))
+	require.NoError(t, err)
+	require.Equal(t, zePlugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, "this device is managed by a hub")
+	assert.Equal(t, "fix: request fleet disable", lastLine(resp.Error))
+	assert.False(t, reloaded, "frozen import must not reload")
+
+	rollbackResp := rollbackDaemonConfig(sshCtx, target, importOwnName, 2)
+	require.Equal(t, zePlugin.StatusError, rollbackResp.Status)
+	assert.Contains(t, rollbackResp.Error, "this device is managed by a hub")
+	assert.Equal(t, "fix: request fleet disable", lastLine(rollbackResp.Error))
+	assert.False(t, reloaded, "frozen rollback must not reload")
 }

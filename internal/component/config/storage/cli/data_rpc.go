@@ -288,6 +288,9 @@ func restoreSelectedConfigFromSource(ctx context.Context, target *DataRPCTarget,
 				"ze data restore <backup-file> config name <source-name>"))
 		}
 	}
+	if freezeErr := checkDaemonConfigNotFrozen(target); freezeErr != nil {
+		return zePlugin.OperatorErrorResponse(freezeErr)
+	}
 	if lockErr := checkDaemonConfigLockout(ctx, target, selected.Data()); lockErr != nil {
 		if opErr, ok := errors.AsType[*opererr.Error](lockErr); ok {
 			return zePlugin.OperatorErrorResponse(opErr)
@@ -621,6 +624,36 @@ func commandCommitOrigin(ctx *pluginserver.CommandContext) sourceaccess.CommitOr
 		}
 	}
 	return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceFromAudit(ctx.Surface), ctx.RemoteAddr, false, false)
+}
+
+// checkDaemonConfigNotFrozen refuses an operator's mutation of the daemon's
+// own stored configuration while the device is managed by a hub, before the
+// lockout guard parses the candidate text. WriteCandidateVersion enforces the
+// same freeze atomically under the config lock; checking it first keeps a
+// managed device's refusal on storage.ErrConfigFrozen instead of a lockout
+// parse error.
+func checkDaemonConfigNotFrozen(target *DataRPCTarget) *opererr.Error {
+	if target == nil {
+		return nil
+	}
+	if target.Store == nil {
+		return nil
+	}
+	frozen, err := storage.OwnConfigFrozen(target.Store)
+	if err != nil {
+		if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+			return opErr
+		}
+		return opererr.Wrap(err,
+			"the configuration was not changed: could not verify whether this device is managed by a hub",
+			"the store could not answer whether local changes are frozen",
+			"ze show data check",
+		)
+	}
+	if frozen {
+		return storage.ErrConfigFrozen
+	}
+	return nil
 }
 
 // checkDaemonConfigLockout runs the management commit lockout guard before a
