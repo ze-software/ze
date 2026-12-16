@@ -12,6 +12,12 @@ path, and feeds the kernel FIB through the existing event plumbing.
 <!-- source: internal/core/rib/locrib/default.go -- the process-wide instance -->
 <!-- source: internal/core/rib/locrib/shard.go -- sharded Loc-RIB -->
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| Thomas said (voice-transcribed): "The RIB code the reactor code are based on the same commit compile and therefore the families implemented are the same in both side and need no developement to ensure they work. external plugin which may need what the RIB need are out of scope ATM." | Owing work for a forked system RIB, or any other forked plugin, to decode an address family the daemon implements, since both are built from the same commit; treating an address family that only an external plugin introduces as in scope for the RIB at the moment | plan/release/features/spec-show-rib-3-sysrib.md | 2026-12-16 |
+
 ## Owner requirement: internal and external system RIB
 
 On 2026-11-12, Thomas rejected the proposal to make the system RIB internal-only:
@@ -564,10 +570,11 @@ no registry lookup of its own: the dispatcher judged the name against the
 daemon's family registry, which also holds the families plugins declare at
 Stage 1, while a forked producer holds only the families its own `init()`
 registered, so a family the producer does not hold narrows to no rows and is
-never refused. A forked system RIB still cannot read a scanned path of such a
-family, whose candidate record names a family its registry cannot decode, so
-bare `show rib` is refused there while the Loc-RIB holds one (open,
-`plan/journal/process-global-read-across-the-plugin-boundary.md`).
+never refused. The daemon and a forked system RIB are built from the same
+commit, so they implement the same address families, and a forked system RIB
+decodes every family Ze compiles with no work of its own. A family that only
+an external plugin introduces is out of scope for the RIB at the moment (the
+2026-12-16 row of `## Design decisions`).
 
 The query's own refusals of what the dispatcher refuses first (a stage with
 no key or no value, a key show rib does not declare, an address or prefix
