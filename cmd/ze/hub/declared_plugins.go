@@ -77,7 +77,8 @@ func joinDeclaredPlugins(ctx context.Context, firstPass *zeconfig.FirstPassResul
 		pluginServerConfigs(firstPass.External, firstPass.ConfigDir),
 		zeconfig.EnvironmentEntries(firstPass.Environment))
 	wants := make(map[string][]string, len(declarations))
-	for _, declaration := range declarations {
+	for i := range declarations {
+		declaration := &declarations[i]
 		if declaration.Err != nil {
 			continue
 		}
@@ -106,7 +107,8 @@ func joinDeclaredPlugins(ctx context.Context, firstPass *zeconfig.FirstPassResul
 // compared with what this answers (pluginserver.DeclaredModules).
 func declaredModules(declarations []pluginserver.EarlyDeclaration) []yang.ExternalModule {
 	var modules []yang.ExternalModule
-	for _, declaration := range declarations {
+	for i := range declarations {
+		declaration := &declarations[i]
 		if declaration.Err != nil {
 			continue
 		}
@@ -140,7 +142,8 @@ func startedPlugins(external []zePlugin.PluginConfig, declarations []pluginserve
 // whether the plugin defines config, so it is SchemaUnread; the join refuses
 // such a text before any caller asks.
 func schemaOutcome(name string, declarations []pluginserver.EarlyDeclaration) zeconfig.SchemaOutcome {
-	for _, declaration := range declarations {
+	for i := range declarations {
+		declaration := &declarations[i]
 		if declaration.Plugin != name {
 			continue
 		}
@@ -193,7 +196,8 @@ func schemalessPluginLines(schemaless []zePlugin.PluginConfig) string {
 // the plugins undeclaredPluginLines and schemalessPluginLines name on the
 // terminal.
 func recordUndeclaredSchemaStops(declarations []pluginserver.EarlyDeclaration, schemaless []zePlugin.PluginConfig) {
-	for _, declaration := range declarations {
+	for i := range declarations {
+		declaration := &declarations[i]
 		if declaration.Err != nil {
 			pluginserver.RecordUndeclaredSchemaStop(declaration.Plugin, declaration.Err)
 		}
@@ -220,7 +224,8 @@ func declaredPluginNames(plugins []zePlugin.PluginConfig) []string {
 // daemon never received. It answers "" when every plugin declared.
 func undeclaredPluginLines(declarations []pluginserver.EarlyDeclaration) string {
 	var tb textbuf.Buffer
-	for _, declaration := range declarations {
+	for i := range declarations {
+		declaration := &declarations[i]
 		if declaration.Err == nil {
 			continue
 		}

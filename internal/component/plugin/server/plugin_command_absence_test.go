@@ -311,13 +311,13 @@ func TestUnknownCommandRefusalNamesNoHiddenCommand(t *testing.T) {
 	assert.Equal(t, `show command help "show widget"`, refusal.Fix())
 
 	ctx := &CommandContext{Server: &Server{dispatcher: d}}
-	answer, err := lookupCommandHelp(ctx, "show widget", fieldCommand)
+	answer, err := lookupCommandHelp(ctx, "show widget")
 	require.NoError(t, err, "the help of a visible prefix answers")
 	data, isMap := answer.Data.(plugin.Map)
 	require.True(t, isMap, "got %T", answer.Data)
 	assert.Equal(t, []string{"show widget builtin", "show widget plugin"}, data[fieldCommands],
 		"the help lists the visible commands below the prefix, and no hidden one")
 
-	_, err = lookupCommandHelp(ctx, "debug vault", fieldCommand)
+	_, err = lookupCommandHelp(ctx, "debug vault")
 	require.Error(t, err, "a prefix of hidden commands only has no help")
 }

@@ -625,7 +625,7 @@ func CommandHelpResponse(ctx *CommandContext, validated command.ValidatedArgs, l
 		}, errMissingCommandName
 	}
 
-	return lookupCommandHelp(ctx, name, fieldCommand)
+	return lookupCommandHelp(ctx, name)
 }
 
 // boundLeafText answers the text the model bound to leaf: a rest-of-line
@@ -655,7 +655,6 @@ const cmdSystemCommandList = "system command list"
 
 // lookupCommandHelp names the registered provider of a proxied command.
 // The builtin still supplies help when the plugin has no registration.
-// The kind parameter is used in error messages (e.g., "command", "bgp rib command").
 //
 // A name neither registry holds that is a strict word prefix of visible
 // commands (`show`, `show bgp` when no command is registered under it) answers
@@ -663,10 +662,10 @@ const cmdSystemCommandList = "system command list"
 // refusal names as its fix (unknownCommandRefusal), so that fix answers.
 //
 // Any other name answers an operator error. Its first line stays
-// "unknown <kind>: <name>", the text ze-system-cmd.yang states for the help
+// "unknown command: <name>", the text ze-system-cmd.yang states for the help
 // command, and its fix line is the command that lists the names it accepts
 // (ai/rules/user-facing-errors.md).
-func lookupCommandHelp(ctx *CommandContext, name, kind string) (*plugin.Response, error) {
+func lookupCommandHelp(ctx *CommandContext, name string) (*plugin.Response, error) {
 	if ctx != nil {
 		if d := ctx.Dispatcher(); d != nil {
 			if cmd := d.Lookup(name); cmd != nil {
@@ -703,7 +702,7 @@ func lookupCommandHelp(ctx *CommandContext, name, kind string) (*plugin.Response
 	}
 
 	var problem textbuf.Buffer
-	problem.Str("unknown ").Str(kind).Str(": ").Str(name)
+	problem.Str("unknown ").Str(fieldCommand).Str(": ").Str(name)
 	refusal := opererr.New(problem.String(),
 		"No built-in command and no plugin command has this name, so the daemon has no help to show for it.",
 		cmdSystemCommandList)

@@ -52,7 +52,9 @@ const pipeOpLimit = "limit"
 // publishes a `limit` operation whose declared keys match wantKeys.
 func requireLimitPipeKeys(t *testing.T, path string, wantKeys []string) {
 	t.Helper()
-	for _, op := range command.PipeOperationsForCommand(path) {
+	ops := command.PipeOperationsForCommand(path)
+	for i := range ops {
+		op := &ops[i]
 		if op.Name == pipeOpLimit {
 			assert.Equal(t, wantKeys, op.Keys, "limit pipe keys for %q", path)
 			return

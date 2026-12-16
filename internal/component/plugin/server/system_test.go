@@ -424,7 +424,7 @@ func TestCommandDiscoveryTracksProxyProvider(t *testing.T) {
 	}))
 	check := func(source, timeout string) {
 		t.Helper()
-		resp, err := lookupCommandHelp(ctx, path, fieldCommand)
+		resp, err := lookupCommandHelp(ctx, path)
 		require.NoError(t, err)
 		data, ok := resp.Data.(plugin.Map)
 		require.True(t, ok)
@@ -474,7 +474,7 @@ func TestFrozenProxyIgnoresOtherCommand(t *testing.T) {
 	require.True(t, results[0].OK, "registration: %s", results[0].Error)
 	reg.Freeze()
 
-	help, err := lookupCommandHelp(ctx, mixed, fieldCommand)
+	help, err := lookupCommandHelp(ctx, mixed)
 	require.NoError(t, err)
 	data, ok := help.Data.(plugin.Map)
 	require.True(t, ok)
